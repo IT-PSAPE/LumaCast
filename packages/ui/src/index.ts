@@ -16,10 +16,17 @@ export { SegmentedControl } from './segmented-control';
 export { TextBlock, Title, Paragraph, Label } from './text';
 export { EmptyState } from './empty-state';
 export { PlainButton } from './plain-button';
-export { Modal, type ModalProps, type ModalSize } from './modal';
+export { Modal, type ModalProps, type ModalSize, type ModalPlacement } from './modal';
 export { Select, type SelectProps, type SelectOption, type SelectGroup } from './select';
 export { Checkbox, type CheckboxProps } from './checkbox';
 export { Switch, type SwitchProps } from './switch';
+export { Toggle, type ToggleProps } from './toggle';
+export { Input, type InputProps } from './input';
+export { ScrollArea, type ScrollAreaProps, type ScrollAreaOrientation } from './scroll-area';
+export { Rating, type RatingProps } from './rating';
+export { Tile, type TileProps, type TileMediaProps, type TilePartProps } from './tile';
+export { Tally, type TallyProps, type TallyState } from './tally';
+export { ColorSlider, type ColorSliderProps, type ColorSliderChannel } from './color-slider';
 export { PanelResize, PANEL_RESIZE_MIN, PANEL_RESIZE_MAX, PANEL_RESIZE_KEYBOARD_STEP, type PanelResizeProps } from './panel-resize';
 export {
   OverlayStackContext,
@@ -43,11 +50,11 @@ export {
   type UsePointContextMenuResult,
 } from './menu-entries';
 export { Menubar, type MenubarMenu, type MenubarProps } from './menubar';
-export { DropdownMenu, type DropdownMenuProps, type DropdownMenuRenderProps, type DropdownMenuContent } from './dropdown-menu';
+export { DropdownMenu, type DropdownMenuItemProps, type DropdownMenuSubmenuProps, type DropdownMenuRowProps, type DropdownMenuProps, type DropdownMenuRenderProps, type DropdownMenuContent } from './dropdown-menu';
 export { Field, useFieldIds, type FieldProps, type FieldIds, type FieldLabelPlacement } from './field';
 export { TextField, type TextFieldProps } from './text-field';
 export { Textarea, type TextareaProps } from './textarea';
-export { NumberField, type NumberFieldProps } from './number-field';
+export { NumberField, type NumberFieldProps, type NumberFieldRawProps } from './number-field';
 export { Slider, type SliderProps } from './slider';
 export { useSliderInteraction, type SliderInteractionOptions } from './use-slider-interaction';
 export { RangeSlider, type RangeSliderProps, type RangeValue } from './range-slider';
@@ -65,6 +72,10 @@ export {
   type AccordionItemProps,
   type AccordionHeaderProps,
   type AccordionPanelProps,
+  type AccordionTriggerProps,
+  type AccordionContentProps,
+  type AccordionItemState,
+  useAccordionItem,
 } from './accordion';
 export { Separator, type SeparatorProps } from './separator';
 export { Badge, type BadgeProps } from './badge';

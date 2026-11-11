@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -15,8 +15,8 @@ const RELEASE_1_2_0: GitHubRelease = {
   published_at: '2026-02-01T00:00:00.000Z',
   html_url: 'https://github.com/IT-PSAPE/LumaCast/releases/tag/cast-v1.2.0',
   assets: [
-    { name: 'latest-mac.yml', browser_download_url: 'https://example.com/latest-mac.yml', size: 300 },
-    { name: 'LumaCast-1.2.0-arm64-mac.zip', browser_download_url: 'https://example.com/1.2.0.zip', size: 1000 },
+    { name: 'latest-mac.yml', browser_download_url: 'https://github.com/IT-PSAPE/LumaCast/releases/download/latest-mac.yml', size: 300 },
+    { name: 'LumaCast-1.2.0-arm64-mac.zip', browser_download_url: 'https://github.com/IT-PSAPE/LumaCast/releases/download/1.2.0.zip', size: 1000 },
   ],
 };
 
@@ -27,8 +27,8 @@ const RELEASE_1_1_0: GitHubRelease = {
   published_at: '2026-01-01T00:00:00.000Z',
   html_url: 'https://github.com/IT-PSAPE/LumaCast/releases/tag/cast-v1.1.0',
   assets: [
-    { name: 'latest-mac.yml', browser_download_url: 'https://example.com/1.1.0/latest-mac.yml', size: 300 },
-    { name: 'LumaCast-1.1.0-arm64-mac.zip', browser_download_url: 'https://example.com/1.1.0.zip', size: 900 },
+    { name: 'latest-mac.yml', browser_download_url: 'https://github.com/IT-PSAPE/LumaCast/releases/download/1.1.0/latest-mac.yml', size: 300 },
+    { name: 'LumaCast-1.1.0-arm64-mac.zip', browser_download_url: 'https://github.com/IT-PSAPE/LumaCast/releases/download/1.1.0.zip', size: 900 },
   ],
 };
 
@@ -165,7 +165,7 @@ describe('apps/cloud CatalogService', () => {
       cachePath,
       userAgent: 'LumaCloud/test',
       fetch: (async (input: unknown) => {
-        expect(String(input)).toBe('https://example.com/latest-mac.yml');
+        expect(String(input)).toBe('https://github.com/IT-PSAPE/LumaCast/releases/download/latest-mac.yml');
         return textResponse(yaml);
       }) as typeof globalThis.fetch,
     });
@@ -186,5 +186,115 @@ describe('apps/cloud CatalogService', () => {
       { url: 'LumaCast-1.2.0-arm64-mac.zip', sha512: 'A'.repeat(86) + '==', size: 1000 },
     ]);
     expect(metadata.sha512).toBe('A'.repeat(86) + '==');
+  });
+
+  describe('network trust', () => {
+    const withToken = async (run: () => Promise<void>) => {
+      const previous = process.env.GITHUB_TOKEN;
+      process.env.GITHUB_TOKEN = 'secret-token';
+      try {
+        await run();
+      } finally {
+        if (previous === undefined) delete process.env.GITHUB_TOKEN;
+        else process.env.GITHUB_TOKEN = previous;
+      }
+    };
+
+    it('sends the token to api.github.com only, never to a release asset host', async () => {
+      await withToken(async () => {
+        const seen: Array<{ url: string; auth: string | undefined }> = [];
+        const fetchFn = (async (input: unknown, init?: RequestInit) => {
+          const url = String(input);
+          seen.push({ url, auth: (init?.headers as Record<string, string>).Authorization });
+          return url.startsWith('https://api.github.com')
+            ? jsonResponse([RELEASE_1_2_0])
+            : textResponse('version: 1.2.0\nfiles:\n  - url: a\n    sha512: ' + 'A'.repeat(86) + '==\n    size: 1\npath: a\nsha512: ' + 'A'.repeat(86) + '==\n');
+        }) as typeof globalThis.fetch;
+        const catalog = new CatalogService({ cachePath, userAgent: 'LumaCloud/test', fetch: fetchFn });
+        await catalog.refresh();
+        const release = catalog.releasesFor('cast')![0]!;
+        await catalog.metadataFor(release, 'darwin');
+        expect(seen[0]).toEqual({ url: PAGE_1_URL, auth: 'Bearer secret-token' });
+        expect(seen[1]!.url).toContain('https://github.com/');
+        expect(seen[1]!.auth).toBeUndefined();
+      });
+    });
+
+    it('refuses to follow a Link header to another host (and never sends the token there)', async () => {
+      await withToken(async () => {
+        const urls: string[] = [];
+        const fetchFn = (async (input: unknown) => {
+          urls.push(String(input));
+          return jsonResponse([RELEASE_1_2_0], '<https://evil.example.com/releases?page=2>; rel="next"');
+        }) as typeof globalThis.fetch;
+        const catalog = new CatalogService({ cachePath, userAgent: 'LumaCloud/test', fetch: fetchFn });
+        await catalog.refresh();
+        expect(catalog.status).toBe('error');
+        expect(catalog.error).toMatch(/untrusted URL/);
+        expect(urls).toEqual([PAGE_1_URL]);
+      });
+    });
+
+    it('refuses a Link header that points at an allowed host that is not the API', async () => {
+      const fetchFn = (async () =>
+        jsonResponse([RELEASE_1_2_0], '<https://github.com/IT-PSAPE/LumaCast/releases?page=2>; rel="next"')) as unknown as typeof globalThis.fetch;
+      const catalog = new CatalogService({ cachePath, userAgent: 'LumaCloud/test', fetch: fetchFn });
+      await catalog.refresh();
+      expect(catalog.status).toBe('error');
+    });
+
+    it('rejects a fetched catalog whose asset URL is on an unknown host', async () => {
+      const tampered = {
+        ...RELEASE_1_2_0,
+        assets: [{ name: 'x.zip', browser_download_url: 'https://evil.example.com/x.zip', size: 1 }],
+      };
+      const fetchFn = (async () => jsonResponse([tampered])) as unknown as typeof globalThis.fetch;
+      const catalog = new CatalogService({ cachePath, userAgent: 'LumaCloud/test', fetch: fetchFn });
+      await catalog.refresh();
+      expect(catalog.status).toBe('error');
+      expect(catalog.releasesFor('cast')).toBeNull();
+    });
+
+    it('treats a cache with an unknown host as tampering and ignores it whole', async () => {
+      const tampered = {
+        fetchedAt: '2026-01-01T00:00:00.000Z',
+        releases: [
+          RELEASE_1_2_0,
+          { ...RELEASE_1_1_0, assets: [{ name: 'x', browser_download_url: 'http://github.com/x', size: 1 }] },
+        ],
+      };
+      await writeFile(cachePath, JSON.stringify(tampered));
+      const catalog = new CatalogService({ cachePath, userAgent: 'LumaCloud/test' });
+      await catalog.load();
+      expect(catalog.status).toBe('idle');
+      expect(catalog.releasesFor('cast')).toBeNull();
+    });
+
+    it('ignores a cache that does not match the schema', async () => {
+      await writeFile(cachePath, JSON.stringify({ fetchedAt: 1, releases: 'nope' }));
+      const catalog = new CatalogService({ cachePath, userAgent: 'LumaCloud/test' });
+      await catalog.load();
+      expect(catalog.status).toBe('idle');
+    });
+
+    it('rejects a metadata asset URL on an unknown host', async () => {
+      const catalog = new CatalogService({ cachePath, userAgent: 'LumaCloud/test', fetch: (async () => {
+        throw new Error('must not fetch');
+      }) as unknown as typeof globalThis.fetch });
+      await expect(
+        catalog.metadataFor(
+          {
+            app: 'cast',
+            version: '1.2.0',
+            tag: 'cast-v1.2.0',
+            legacy: false,
+            publishedAt: null,
+            notesUrl: RELEASE_1_2_0.html_url,
+            assets: [{ name: 'latest-mac.yml', browser_download_url: 'https://evil.example.com/latest-mac.yml', size: 1 }],
+          },
+          'darwin',
+        ),
+      ).rejects.toThrow(/untrusted URL/);
+    });
   });
 });

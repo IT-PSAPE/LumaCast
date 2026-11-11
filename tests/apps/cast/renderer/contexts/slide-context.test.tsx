@@ -315,3 +315,33 @@ describe('SlideProvider goNext/goPrev — shared armed-vs-browse decision', () =
     expect(slidesCtx?.currentSlideIndex).toBe(0);
   });
 });
+
+describe('SlideProvider restoreLiveSlide (crash recovery)', () => {
+  it('re-arms the previous playlist row and fires no automation triggers', () => {
+    mocks.currentPlaylistRows = [itemRow('entry-a', 'item1'), itemRow('entry-b', 'item1')];
+    render(<Harness />);
+    let restored = false;
+    act(() => { restored = slidesCtx!.restoreLiveSlide(ITEM_REF, 's2', 'entry-b'); });
+    expect(restored).toBe(true);
+    expect(mocks.armOutputPlaylistEntry).toHaveBeenCalledWith('entry-b');
+    expect(mocks.armOutputItem).not.toHaveBeenCalled();
+    expect(triggerTypes()).toEqual([]);
+  });
+
+  it('falls back to arming the item directly when the row is gone', () => {
+    mocks.currentPlaylistRows = [itemRow('entry-a', 'item1')];
+    render(<Harness />);
+    act(() => { slidesCtx!.restoreLiveSlide(ITEM_REF, 's1', 'entry-missing'); });
+    expect(mocks.armOutputItem).toHaveBeenCalledWith(ITEM_REF);
+    expect(mocks.armOutputPlaylistEntry).not.toHaveBeenCalled();
+  });
+
+  it('returns false and arms nothing when the slide no longer exists', () => {
+    render(<Harness />);
+    let restored = true;
+    act(() => { restored = slidesCtx!.restoreLiveSlide(ITEM_REF, 'deleted', null); });
+    expect(restored).toBe(false);
+    expect(mocks.armOutputItem).not.toHaveBeenCalled();
+    expect(mocks.armOutputPlaylistEntry).not.toHaveBeenCalled();
+  });
+});

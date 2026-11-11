@@ -8,10 +8,12 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { buildOperation } from "../../fixtures/operation";
 import { createMockApi } from "../../../../../apps/cloud/renderer/mock-api";
 import { useSuite } from "../../../../../apps/cloud/renderer/hooks/use-suite";
 import { AppsScreen } from "../../../../../apps/cloud/renderer/screens/apps-screen";
 import { useManagedActionOwner } from "../../../../../apps/cloud/renderer/hooks/use-cloud-actions";
+import { useCloudStore } from "../../../../../apps/cloud/renderer/hooks/use-cloud-store";
 import type { CloudDesktopAPI } from "../../../../../apps/cloud/shared/desktop-api";
 import type { OperationSnapshot } from "../../../../../apps/cloud/shared/desktop-api";
 import type { SuiteOverview } from "../../../../../apps/cloud/shared/desktop-api";
@@ -23,8 +25,8 @@ afterEach(() => {
 });
 
 function Harness({ api }: { api: CloudDesktopAPI }) {
-  const { overview, operations, refresh } = useSuite(api);
-  const actions = useManagedActionOwner(api, operations);
+  const { overview, operations, refresh, store } = useSuite(api);
+  const actions = useManagedActionOwner(store, operations);
   if (!overview) return null;
   return (
     <AppsScreen
@@ -38,7 +40,7 @@ function Harness({ api }: { api: CloudDesktopAPI }) {
 }
 
 function StaticApps({ api, overview, operations }: { api: CloudDesktopAPI; overview: SuiteOverview; operations: OperationSnapshot[] }) {
-  const actions = useManagedActionOwner(api, operations);
+  const actions = useManagedActionOwner(useCloudStore(api), operations);
   return <AppsScreen api={api} overview={overview} operations={operations} actions={actions} refresh={async () => { await api.refresh(); }} />;
 }
 
@@ -46,17 +48,15 @@ function completedOperation(
   app: SuiteAppId,
   kind: OperationSnapshot["kind"],
 ): OperationSnapshot {
-  return {
+  return buildOperation({
     id: `done-${app}`,
     app,
     kind,
-    version: "1.0.0",
     status: "done",
     progress: { transferred: 1, total: 1, percent: 100, bytesPerSecond: null },
-    error: null,
     startedAt: new Date(0).toISOString(),
     finishedAt: new Date(1).toISOString(),
-  };
+  });
 }
 
 describe("AppsScreen", () => {

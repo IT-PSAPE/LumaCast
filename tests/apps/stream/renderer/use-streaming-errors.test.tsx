@@ -77,4 +77,23 @@ describe('useStreaming provider errors', () => {
     expect(setActionError).toHaveBeenLastCalledWith(rtmpMessage);
     unmount();
   });
+
+  it('exposes a stream-settings save rejection (secure storage unavailable) without the IPC wrapper', async () => {
+    const save = vi.fn().mockRejectedValue(new Error("Error invoking remote method 'stream:save-stream-service-settings': StreamKeyNotPersistedError: Secure storage is unavailable on this system."));
+    const api = {
+      loadStreamServiceSettings: vi.fn().mockResolvedValue(createDefaultStreamServiceSettings()),
+      saveStreamServiceSettings: save,
+      onStreamStatus: vi.fn(() => () => undefined),
+    } as unknown as StreamAPI;
+    const setActionError = vi.fn();
+    const { result, unmount } = renderHook(() => useStreaming({ api, project: null, programCanvasRef: { current: null }, ensureMixer: vi.fn(), setActionError }));
+    await waitFor(() => expect(api.loadStreamServiceSettings).toHaveBeenCalled());
+    act(() => result.current.setStreamServiceSettings({ ...createDefaultStreamServiceSettings(), streamKey: 'abc' }));
+    await waitFor(() => expect(result.current.streamSettingsSaveError).toBe('Secure storage is unavailable on this system.'), { timeout: 3000 });
+
+    save.mockResolvedValue(undefined);
+    act(() => result.current.setStreamServiceSettings({ ...createDefaultStreamServiceSettings(), streamKey: 'abcd' }));
+    await waitFor(() => expect(result.current.streamSettingsSaveError).toBeNull(), { timeout: 3000 });
+    unmount();
+  });
 });

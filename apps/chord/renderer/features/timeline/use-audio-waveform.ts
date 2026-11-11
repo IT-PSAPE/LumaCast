@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { streamWaveform } from './stream-waveform';
 
 type WaveformState = { src?: string; peaks: number[]; status: 'loading' | 'ready' | 'unavailable' };
 
@@ -67,6 +68,21 @@ function ensureEntry(src: string): WaveformEntry {
 
   void (async () => {
     try {
+      let peaks: number[] | null = null;
+      try {
+        peaks = await streamWaveform(src, entry.controller.signal);
+      } catch {
+        // Streaming decode needs WebCodecs support for the codec; fall back to
+        // whole-file decoding below.
+      }
+      if (entry.controller.signal.aborted) return;
+      if (peaks && peaks.length > 0) {
+        entry.state = { src, peaks, status: 'ready' };
+        touch(src, entry);
+        trimEntries();
+        notify(entry);
+        return;
+      }
       const response = await fetch(src, { signal: entry.controller.signal });
       if (!response.ok) throw new Error('Audio unavailable');
       const bytes = await response.arrayBuffer();

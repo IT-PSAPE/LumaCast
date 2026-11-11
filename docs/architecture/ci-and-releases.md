@@ -1,0 +1,99 @@
+# CI and stable releases
+
+The CI gate, release pipeline, and update feeds. Overview: [../ARCHITECTURE.md](../ARCHITECTURE.md).
+
+## CI and stable releases
+
+Linux validation runs Electron end-to-end tests under Xvfb and configures the installed `chrome-sandbox` helper with root ownership and mode `4755`. Playwright browser diagnostics expose Electron startup failures in the CI log.
+
+Cast has no runtime updater or update-check IPC/menu. Cloud alone initializes
+`electron-updater` in packaged builds against `cloud-feed`, with automatic
+downloading and installation disabled. Managed-app update discovery remains in
+Cloud's release catalog (ADR-0116); app-isolated release feeds remain published
+for metadata and existing shipped clients.
+
+`.github/workflows/ci-validate.yml` owns the common read-only validation job for
+all six apps. The gating workflow `.github/workflows/ci.yml` (ADR-0047) calls it
+directly for Stream and Soundboard. Cast, Cloud, Flux, and Chord call
+`ci-release.yml`, which reuses that validation job and owns the separate release
+and native GPU jobs (ADR-0043). Validation-only callers need no publishing
+permissions or release secrets. Per-app concurrency keeps unrelated apps
+independent, and the validation logic is not duplicated.
+
+Validation also fans out by platform. The `validate` job runs the full Linux
+pipeline; `validate-platforms` repeats `deps`, typecheck, and the app's scoped
+unit tests on `macos-14` and `windows-latest` for each selected app, so tests
+gated on `process.platform` (native helpers, path semantics) execute instead of
+skipping. Build, architecture, and end-to-end stay Linux-only, and the result
+still flows through the single `CI result` status. Flux's end-to-end
+(`npm run e2e --workspace apps/flux`) runs in the Linux job under `xvfb-run`.
+Every job sets `timeout-minutes`, and third-party actions are pinned by commit
+SHA with the tag in a comment. The gate's `detect` job also checks the ADR index
+and warns when the tracked prebuilt NDI addon predates its native sources.
+
+Release signing is warning-only by owner decision: absent Apple or Windows
+secrets produce an annotated warning and unsigned artifacts, and the release
+notes name the unsigned platforms. Signing never fails a release.
+
+- **Gate.** `tool/ci/affected-apps.mjs` derives the app-to-package graph from
+  the workspaces' static `@lumacast/*` imports and declared dependencies, closed
+  transitively. A change under `apps/<app>` or `tests/apps/<app>` selects that
+  app; a change under `packages/<pkg>` or `tests/packages/<pkg>` selects every
+  app that consumes the package; shared tooling (root manifests and
+  configuration, `tool/`, `scripts/`, `tests/tool/`, `.github/`) selects every
+  app; documentation selects none; anything unclassified selects every app. A
+  push diffs from the last successful push run on the branch (so a failed app is
+  retried by the next push), a pull request from its base, and a manual run
+  takes an `apps` input (`all`, `affected`, or a list) and an opt-in `release`
+  input (ADR-0048).
+- **Required result.** `tool/ci/check-results.mjs` checks the detector's exact
+  selection against the caller-job results. Every selected app must succeed;
+  a skipped or missing selected job fails the summary. Documentation-only
+  changes may select no apps.
+- **Local parity.** `tool/ci/run.mjs` is the validation step CI executes and the
+  command a developer runs (`npm run ci -- --app <app>`, `npm run ci:affected`):
+  typecheck, architecture checks, unit tests scoped to the app and its packages,
+  Cast's native NDI tests, the app build, and (with `--e2e`) Cast's Playwright
+  suite. `.nvmrc` pins the Node version CI uses.
+
+- **Trigger.** Pull requests stop after validation. Publishing remains limited
+  to Cast, Cloud, Flux, and Chord, independently of which apps validate. The
+  reusable validation job exposes that release eligibility through
+  `isReleaseApp` in `tool/release-version.mjs`; the release detector requires it
+  for both pushes and manual dispatches. A `main` push releases an eligible app
+  only when that app's own manifest version (`apps/<app>/package.json`) is a
+  stable semantic version strictly greater than its baseline; an unchanged
+  version ends after validation. A manual dispatch is CI-only unless its
+  `release` input is checked; on `main` it then releases each selected app's
+  manifest version without a baseline increase, still skipping a published
+  version and refusing one older than the highest published release
+  (ADR-0048). Prereleases are not generated.
+- **Baseline.** The baseline is `apps/<app>/package.json` as it stood before the
+  push. Cast moved out of the repository root, so while the migration is in
+  flight its pushes fall back to the previous root `package.json` version and
+  keep releasing normally. Cloud and Flux have no such history: with no
+  baseline, a first push validates and publishes nothing. The current version
+  must also exceed the highest already published `<app>-v<version>` release, so
+  a delayed or reverted push cannot hand the latest slot to an old version.
+- **Version release.** Immutable, tagged `<app>-v<version>`, and carrying the
+  installers. It is assembled as a draft and published in one request, so a
+  partially uploaded release is never visible to an updater. All four release
+  apps share the Windows/macOS/Linux packaging matrix; signing is optional when
+  secrets are absent. Only Cast builds the native NDI addon.
+- **Update feed.** A permanent `<app>-feed` release carries generic updater
+  metadata only. Its installer URLs are absolute and point at the immutable
+  `<app>-v<version>` release that produced them. Each selected app pipeline on
+  `main` checks its feed, including eligible manual runs, so a failed update can
+  heal without republishing installers. The feed job drops channel files the
+  release no longer produces, so a feed can never serve two versions.
+- **Latest slot.** Only a Cast version release is published with
+  `make_latest=true`. That is the legacy bridge: only legacy shipped Cast
+  versions (`provider: github`) resolve the repository's latest release, which
+  is always a Cast release. All four release apps use `provider: generic`
+  against their own `<app>-feed` release; Cloud, Flux, Chord, and every feed
+  release are published with `make_latest=false`, so their updates can never
+  resolve against a Cast release.
+
+Cast's identity is unchanged by the move: product name `LumaCast`, app id
+`com.lumacast.app`. Flux is a new app; Cloud is the suite manager described
+below (ADR-0044).

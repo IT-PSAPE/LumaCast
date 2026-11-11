@@ -58,6 +58,13 @@ function renderViewer(
 }
 
 describe("Flux photo preview", () => {
+  it("loads previews with crossOrigin=anonymous so the histogram can read pixels from lumaflux:// URLs", async () => {
+    const preview = vi.fn(async () => "lumaflux://preview/00000000-0000-4000-8000-000000000000");
+    renderViewer(photo("first"), preview);
+    const image = await screen.findByRole("img", { name: "first.jpg" });
+    expect(image.getAttribute("crossorigin")).toBe("anonymous");
+  });
+
   it("shows an inline error and retries a failed preview", async () => {
     const preview = vi
       .fn<(id: string, recipe: ReturnType<typeof neutralRecipe>, max?: number) => Promise<string>>()

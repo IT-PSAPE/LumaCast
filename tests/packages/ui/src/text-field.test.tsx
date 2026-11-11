@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TextField, type TextFieldProps } from '@lumacast/ui';
 
 function setup(props: Partial<TextFieldProps> = {}) {
@@ -48,5 +48,33 @@ describe('TextField escape hatches', () => {
     expect(input).toHaveAttribute('autocomplete', 'off');
     expect(input).toHaveAttribute('spellcheck', 'false');
     expect(input).toHaveAttribute('autocapitalize', 'none');
+  });
+});
+
+describe('TextField onBlur and aria-label', () => {
+  afterEach(cleanup);
+
+  it('names an unlabelled field via aria-label', () => {
+    render(<TextField value="" onValueChange={() => undefined} aria-label="Rename" />);
+    expect(screen.getByRole('textbox', { name: 'Rename' })).toBeTruthy();
+  });
+
+  it('calls onBlur after a change-mode blur', () => {
+    const onBlur = vi.fn();
+    render(<TextField value="a" onValueChange={() => undefined} aria-label="n" onBlur={onBlur} />);
+    const input = screen.getByRole('textbox');
+    fireEvent.focus(input);
+    fireEvent.blur(input);
+    expect(onBlur).toHaveBeenCalledTimes(1);
+  });
+
+  it('commits the deferred draft before calling onBlur', () => {
+    const calls: string[] = [];
+    render(<TextField value="a" commitOn="blur" aria-label="n" onValueChange={(v) => calls.push(`commit:${v}`)} onBlur={() => calls.push('blur')} />);
+    const input = screen.getByRole('textbox');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: 'b' } });
+    fireEvent.blur(input);
+    expect(calls).toEqual(['commit:b', 'blur']);
   });
 });

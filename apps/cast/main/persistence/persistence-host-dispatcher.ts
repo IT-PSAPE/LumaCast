@@ -9,7 +9,10 @@ import {
   type PersistenceRepositoryOptions,
 } from './persistence-protocol';
 
-export type PersistenceRepository = Record<PersistenceMethodName, (...args: unknown[]) => unknown>;
+// `never[]` parameters accept any concrete repository method signature; the
+// arguments arrive as untrusted `unknown[]` and are validated upstream, so the
+// call below goes through `Reflect.apply`.
+export type PersistenceRepository = Record<PersistenceMethodName, (...args: never[]) => unknown>;
 
 export interface PersistenceRepositoryHandle {
   repository: PersistenceRepository;
@@ -106,7 +109,7 @@ export class PersistenceHostDispatcher {
           },
         }]
         : args;
-      const result = await operation.apply(this.handle.repository, operationArgs);
+      const result = await Reflect.apply(operation, this.handle.repository, operationArgs);
       const cloned = cloneForPersistenceTransport(result, `${method} result`);
       if (PROGRESS_METHODS.has(method)) this.emitProgress(requestId, method, 'complete', 1, 1);
       this.emit({ type: 'result', requestId, result: cloned });

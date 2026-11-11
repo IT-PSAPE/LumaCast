@@ -40,3 +40,10 @@ system's notification settings. Quitting Cloud stops monitoring. Session-only
 deduplication avoids adding persistent notification history; another session
 may report a newly observed release again. Existing install/update permissions
 and verified installer placement remain unchanged.
+
+## Amendment (2026-11-11)
+
+Quitting from the tray menu, the application menu, or the OS goes through the
+same guard as any other quit: queued and downloading operations are cancelled,
+and an operation that is verifying, installing, or removing asks the user
+whether to quit after it finishes (ADR-0130).

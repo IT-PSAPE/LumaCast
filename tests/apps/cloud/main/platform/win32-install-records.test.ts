@@ -173,7 +173,7 @@ describe('win32 install records', () => {
               stdout: [
                 'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\X',
                 '    DisplayName    REG_SZ    LumaCast',
-                '    QuietUninstallString    REG_SZ    "C:\\u\\Uninstall.exe" /S',
+                '    QuietUninstallString    REG_SZ    "C:\\Users\\test\\AppData\\Local\\Programs\\LumaCast\\Uninstall.exe" /S',
                 '',
               ].join('\r\n'),
               stderr: '',

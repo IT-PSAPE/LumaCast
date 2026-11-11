@@ -20,6 +20,8 @@ export interface StreamDialogProps {
   platform: StreamPlatform;
   working: boolean;
   settings: StreamServiceSettings;
+  /** Why the last settings save failed (for example the key could not be stored securely). */
+  saveError?: string | null;
   onChangeSettings: (next: StreamServiceSettings) => void;
   videoEncoderOptions: ReadonlyArray<{ value: VideoEncoderFamily; label: string }>;
   systemVideoEncoder: VideoEncoderFamily | null;
@@ -27,7 +29,7 @@ export interface StreamDialogProps {
   onClose: () => void;
 }
 
-export function StreamDialog({ project, setProjectValue, platform, working, settings, onChangeSettings, videoEncoderOptions, systemVideoEncoder, onSubmit, onClose }: StreamDialogProps) {
+export function StreamDialog({ project, setProjectValue, platform, working, settings, saveError = null, onChangeSettings, videoEncoderOptions, systemVideoEncoder, onSubmit, onClose }: StreamDialogProps) {
   const formId = useId();
   const preset = getStreamService(settings.service);
   const validationMessage = validateStreamServiceSettings(settings);
@@ -65,6 +67,7 @@ export function StreamDialog({ project, setProjectValue, platform, working, sett
             <StreamKeyField label={preset.keyLabel} value={settings.streamKey} onValueChange={(streamKey) => update({ streamKey })} />
             {settings.service === 'custom' && <TextField label="Server URL" placeholder="RTMP(S) URL, srt://host:port, or rist://host:port" value={settings.customServer} onValueChange={(customServer) => update({ customServer })} />}
             {validationMessage && <Banner tone="error" size="sm">{validationMessage}</Banner>}
+            {saveError && <Banner tone="error" size="sm">{saveError}</Banner>}
             <div className="stream-bitrate-grid">
               <NumberField label="Video bitrate" suffix="kb/s" min={250} max={50000} step={250} disabled={project.output.streamRateControl === 'quality'} value={project.output.streamVideoBitrateKbps} onValueChange={(value) => updateOutput({ streamVideoBitrateKbps: Math.round(value) })} />
               <NumberField label="Audio bitrate" suffix="kb/s" min={32} max={320} step={16} value={project.output.streamAudioBitrateKbps} onValueChange={(value) => updateOutput({ streamAudioBitrateKbps: Math.round(value) })} />

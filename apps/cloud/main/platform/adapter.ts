@@ -13,7 +13,7 @@ import type {
   InstalledApp,
   SuiteAppDescriptor,
 } from '@lumacast/suite';
-import type { InstallScope } from '../../shared/desktop-api';
+import type { ArtifactVerification, InstallScope } from '../../shared/desktop-api';
 
 export interface ExecResult {
   code: number;
@@ -47,6 +47,12 @@ export interface PlatformEnv {
   platform: HostPlatform;
   arch: HostArch;
   homeDir: string;
+  /**
+   * What carries Cloud's own code signature: the `.app` bundle on macOS, the
+   * executable on Windows. Undefined for an unpackaged (dev) build and on
+   * Linux, which makes Cloud count as unsigned for the trust policy.
+   */
+  selfSignaturePath?: string;
   /** `app.getPath('appData')` — the parent of every app's user-data dir. */
   appDataDir: string;
   /** Cloud's own temp/download directory. */
@@ -62,6 +68,11 @@ export interface InstallRequest {
   signal?: AbortSignal;
   /** Reported while extracting/installing when the step can measure it. */
   onStage?: (stage: string) => void;
+  /**
+   * Called once the artifact's OS signature has been checked, before anything
+   * is executed or replaced. An artifact that must not run rejects instead.
+   */
+  onVerification?: (verification: ArtifactVerification) => void;
 }
 
 export interface UninstallRequest {
@@ -81,6 +92,8 @@ export interface PlatformAdapter {
   /** Installs (or replaces) the app from a verified artifact. Returns the new install. */
   install: (request: InstallRequest) => Promise<InstalledApp>;
   uninstall: (request: UninstallRequest) => Promise<void>;
+  /** Whether the installed app has a running process (replace/uninstall must wait for it to quit). */
+  isRunning: (app: SuiteAppDescriptor, installed: InstalledApp) => Promise<boolean>;
   launch: (app: SuiteAppDescriptor, installed: InstalledApp) => Promise<void>;
   /** The path to reveal in the file manager for an installed app. */
   revealPath: (installed: InstalledApp) => string;

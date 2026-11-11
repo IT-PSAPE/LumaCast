@@ -1,5 +1,5 @@
 import { CastRepository } from '@lumacast/persistence-sqlite';
-import { PersistenceHostDispatcher, type PersistenceRepository } from './persistence-host-dispatcher';
+import { PersistenceHostDispatcher } from './persistence-host-dispatcher';
 import type { PersistenceHostCommand } from './persistence-protocol';
 
 const parentPort = process.parentPort;
@@ -11,7 +11,7 @@ const dispatcher = new PersistenceHostDispatcher({
   createRepository: (options, onProgress) => {
     const repository = new CastRepository({ ...options, onProgress });
     return {
-      repository: repository as unknown as PersistenceRepository,
+      repository,
       close: () => repository.close(),
     };
   },

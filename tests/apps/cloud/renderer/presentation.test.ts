@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { AppRelease, AppState } from '@lumacast/suite';
 import type { OperationSnapshot, SelfUpdateState } from '../../../../apps/cloud/shared/desktop-api';
+import { buildOperation } from '../fixtures/operation';
 import {
   activeOperationFor,
+  failureAdvice,
+  failureHeadline,
+  latestOutcomeFor,
+  operationAnnouncement,
+  verificationLabel,
   formatBytes,
   formatRate,
   formatRelativeTime,
@@ -39,18 +45,12 @@ function makeAppState(overrides: Partial<AppState> = {}): AppState {
 }
 
 function makeOperation(overrides: Partial<OperationSnapshot> = {}): OperationSnapshot {
-  return {
-    id: 'op-1',
-    app: 'cast',
-    kind: 'install',
+  return buildOperation({
     version: '0.1.27',
     status: 'queued',
     progress: { transferred: 0, total: 1000, percent: 0, bytesPerSecond: null },
-    error: null,
-    startedAt: '2026-09-26T00:00:00.000Z',
-    finishedAt: null,
     ...overrides,
-  };
+  });
 }
 
 function makeSelfUpdate(overrides: Partial<SelfUpdateState> = {}): SelfUpdateState {
@@ -330,5 +330,68 @@ describe('revealLabel', () => {
     expect(revealLabel('darwin')).toBe('Show in Finder');
     expect(revealLabel('win32')).toBe('Show in Explorer');
     expect(revealLabel('linux')).toBe('Show in Files');
+  });
+});
+
+describe('failure and verification copy', () => {
+  const base: OperationSnapshot = {
+    id: 'op-1',
+    app: 'cast',
+    kind: 'install',
+    version: '1.2.0',
+    status: 'failed',
+    progress: { transferred: 0, total: null, percent: null, bytesPerSecond: null },
+    error: 'boom',
+    errorCode: null,
+    verification: null,
+    startedAt: '2026-10-01T00:00:00.000Z',
+    finishedAt: '2026-10-01T00:01:00.000Z',
+  };
+
+  it('headlines each kind of failure', () => {
+    expect(failureHeadline(base, 'LumaCast')).toBe('Could not install LumaCast 1.2.0');
+    expect(failureHeadline({ ...base, kind: 'update' }, 'LumaCast')).toBe('Could not update LumaCast 1.2.0');
+    expect(failureHeadline({ ...base, kind: 'downgrade' }, 'LumaCast')).toBe('Could not downgrade LumaCast 1.2.0');
+    expect(failureHeadline({ ...base, kind: 'uninstall' }, 'LumaCast')).toBe('Could not remove LumaCast');
+  });
+
+  it('gives targeted advice only for known causes', () => {
+    expect(failureAdvice({ ...base, errorCode: 'app-running' })).toBe('Quit the app, then retry.');
+    expect(failureAdvice({ ...base, errorCode: 'signature' })).toMatch(/signature was refused/);
+    expect(failureAdvice({ ...base, errorCode: 'untrusted-url' })).toMatch(/does not download from/);
+    expect(failureAdvice(base)).toBeNull();
+  });
+
+  it('labels the publisher verdict', () => {
+    expect(verificationLabel(base)).toBeNull();
+    const withTrust = (trust: 'verified' | 'signed' | 'unverified', signer: string | null) =>
+      verificationLabel({ ...base, verification: { trust, signer, message: '' } });
+    expect(withTrust('verified', 'TEAM1')).toBe('Verified publisher TEAM1');
+    expect(withTrust('signed', 'TEAM1')).toBe('Signed by TEAM1');
+    expect(withTrust('unverified', null)).toBe('Unverified publisher');
+  });
+
+  it('surfaces the newest finished operation only when it is a failure or an unverified install', () => {
+    const done = { ...base, id: 'd', status: 'done' as const };
+    expect(latestOutcomeFor('cast', [done])).toBeUndefined();
+    expect(latestOutcomeFor('cast', [base])?.id).toBe('op-1');
+    const unverified = { ...done, verification: { trust: 'unverified' as const, signer: null, message: '' } };
+    expect(latestOutcomeFor('cast', [unverified])?.id).toBe('d');
+    // A newer success hides an older failure.
+    expect(latestOutcomeFor('cast', [done, base])).toBeUndefined();
+    expect(latestOutcomeFor('flux', [base])).toBeUndefined();
+  });
+
+  it('writes one announcement per status', () => {
+    const say = (status: OperationSnapshot['status'], extra: Partial<OperationSnapshot> = {}) =>
+      operationAnnouncement({ ...base, status, ...extra }, 'LumaCast');
+    expect(say('queued')).toBe('LumaCast install queued.');
+    expect(say('downloading')).toBe('Downloading LumaCast 1.2.0.');
+    expect(say('verifying')).toBe('Verifying LumaCast 1.2.0.');
+    expect(say('installing')).toBe('Installing LumaCast 1.2.0.');
+    expect(say('removing', { kind: 'uninstall' })).toBe('Removing LumaCast.');
+    expect(say('done')).toBe('LumaCast install finished.');
+    expect(say('cancelled')).toBe('LumaCast install cancelled.');
+    expect(say('failed')).toBe('LumaCast install failed. boom');
   });
 });

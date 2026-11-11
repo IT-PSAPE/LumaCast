@@ -19,6 +19,9 @@ import {
 } from "@lumacast/ui";
 import { useSuite } from "./hooks/use-suite";
 import { useManagedActionOwner } from "./hooks/use-cloud-actions";
+import { useOnline } from "./hooks/use-online";
+import { useOperationAnnouncement } from "./hooks/use-operation-announcement";
+import { formatRelativeTime } from "./presentation";
 import { AppsScreen } from "./screens/apps-screen";
 import { UpdatesScreen } from "./screens/updates-screen";
 import { ActivityScreen } from "./screens/activity-screen";
@@ -80,8 +83,10 @@ const SELF_UPDATE_STATUS: Record<SelfUpdateStatus, SelfUpdateEntry> = {
 export function App() {
   useSystemTheme();
 
-  const { overview, operations, loading, operationsLoading, refreshing, operationsError, error, retry, refresh, api } = useSuite();
-  const actions = useManagedActionOwner(api, operations);
+  const { overview, operations, loading, operationsLoading, refreshing, operationsError, error, retry, refresh, api, store } = useSuite();
+  const actions = useManagedActionOwner(store, operations);
+  const online = useOnline(() => void refresh());
+  const announcement = useOperationAnnouncement(operations);
   const [screen, setScreen] = useState<ScreenId>("apps");
 
   // The window has no native title bar, so the chrome (the only drag region)
@@ -155,6 +160,14 @@ export function App() {
         </Sidebar>
 
         <main className="flex-1 overflow-y-auto p-8" aria-busy={refreshing || (screen === "activity" && operationsLoading)}>
+          <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+            {announcement}
+          </div>
+          {!online ? (
+            <Banner tone="warning" className="mb-4" title="You're offline">
+              Showing the catalog from {formatRelativeTime(overview.catalog.fetchedAt, Date.now())}. Installs and updates need a connection.
+            </Banner>
+          ) : null}
           {error ? (
             <Banner
               tone="error"
@@ -187,7 +200,7 @@ export function App() {
                 <EmptyState.Title>Activity unavailable</EmptyState.Title>
               </EmptyState.Root>
             ) : (
-              <ActivityScreen operations={operations} />
+              <ActivityScreen operations={operations} api={api} actions={actions} />
             )
           ) : null}
           {screen === "settings" ? (

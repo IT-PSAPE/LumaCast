@@ -27,6 +27,8 @@ const api: CloudDesktopAPI = {
   reveal: (app) => ipcRenderer.invoke(IPC_CHANNELS.reveal, app),
   openReleaseNotes: (app, version) => ipcRenderer.invoke(IPC_CHANNELS.openReleaseNotes, app, version),
 
+  openLogs: () => ipcRenderer.invoke(IPC_CHANNELS.openLogs),
+
   checkForSelfUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.checkForSelfUpdate),
   installSelfUpdate: () => ipcRenderer.invoke(IPC_CHANNELS.installSelfUpdate),
 

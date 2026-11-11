@@ -23,5 +23,5 @@ export {
   parseUpdateMetadata,
   updateMetadataFileNameFor,
 } from './catalog';
-export { selectInstallArtifact } from './artifacts';
+export { selectInstallArtifact, isSafeArtifactName } from './artifacts';
 export { deriveAppState } from './state';

@@ -1,10 +1,19 @@
-import { EmptyState, Panel, Title } from "@lumacast/ui";
+import { Badge, EmptyState, Panel, ReacstButton, Title } from "@lumacast/ui";
 import { suiteApp } from "@lumacast/suite";
 import type {
+  CloudDesktopAPI,
   OperationKind,
   OperationSnapshot,
 } from "../../shared/desktop-api";
-import { formatRelativeTime, operationStatusLabel } from "../presentation";
+import {
+  failureAdvice,
+  failureHeadline,
+  formatRelativeTime,
+  operationStatusLabel,
+  verificationLabel,
+} from "../presentation";
+import type { ManagedActionOwner } from "../hooks/use-cloud-actions";
+import { useOperationRecovery } from "../hooks/use-operation-recovery";
 
 const ACTIVE_STATUSES = new Set([
   "queued",
@@ -23,12 +32,20 @@ const KIND_LABEL: Record<OperationKind, string> = {
 
 interface ActivityScreenProps {
   operations: OperationSnapshot[];
+  api: CloudDesktopAPI;
+  actions: ManagedActionOwner;
 }
 
-export function ActivityScreen({ operations }: ActivityScreenProps) {
+export function ActivityScreen({ operations, api, actions }: ActivityScreenProps) {
+  const recovery = useOperationRecovery(api, actions);
   return (
     <div className="flex flex-col gap-6">
       <Title.h4>Activity</Title.h4>
+      {recovery.error ? (
+        <p role="alert" className="paragraph-xs text-error">
+          {recovery.error}
+        </p>
+      ) : null}
 
       {operations.length === 0 ? (
         <EmptyState.Root>
@@ -69,13 +86,37 @@ export function ActivityScreen({ operations }: ActivityScreenProps) {
                       />
                     </div>
                   ) : operation.status === "failed" ? (
-                    <p className="paragraph-xs text-error">
-                      {operation.error ?? "The operation failed."}
-                    </p>
+                    <div className="flex flex-col gap-2">
+                      <p className="paragraph-xs text-error" role="alert">
+                        <strong>{failureHeadline(operation, descriptor.productName)}.</strong>{" "}
+                        {operation.error ?? "The operation failed."}{" "}
+                        {failureAdvice(operation)}
+                      </p>
+                      <div className="flex gap-2">
+                        <ReacstButton
+                          variant="ghost"
+                          size="xs"
+                          disabled={!recovery.canRetry(operation)}
+                          onClick={() => recovery.retry(operation)}
+                        >
+                          Retry
+                        </ReacstButton>
+                        <ReacstButton variant="ghost" size="xs" onClick={recovery.openLogs}>
+                          Open logs
+                        </ReacstButton>
+                      </div>
+                    </div>
                   ) : (
-                    <span className="label-xs text-tertiary">
-                      {operationStatusLabel(operation)}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="label-xs text-tertiary">
+                        {operationStatusLabel(operation)}
+                      </span>
+                      {operation.verification ? (
+                        <Badge tone={operation.verification.trust === "unverified" ? "warning" : "success"}>
+                          {verificationLabel(operation)}
+                        </Badge>
+                      ) : null}
+                    </div>
                   )}
                 </Panel.Body>
               </Panel>

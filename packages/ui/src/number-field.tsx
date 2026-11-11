@@ -39,9 +39,7 @@ function parse(draft: string): number | undefined {
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
-export interface NumberFieldProps {
-  value: number;
-  onValueChange: (value: number) => void;
+interface NumberFieldBaseProps {
   /** `blur` (default): commit on blur/Enter. `change`: commit on every valid keystroke. */
   commitOn?: 'blur' | 'change';
   min?: number;
@@ -69,9 +67,127 @@ export interface NumberFieldProps {
   onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
   required?: boolean;
   autoComplete?: string;
+  /** Do not clamp to `min`/`max` on commit or stepping; the bounds stay advertised to assistive tech. */
+  allowOutOfRange?: boolean;
+  /** Accessible name for fields with no visible `label`. */
+  'aria-label'?: string;
+  onBlur?: () => void;
 }
 
-export function NumberField({
+/** Default mode: `value` is a number and edits commit (clamped) as numbers. */
+export interface NumberFieldProps extends NumberFieldBaseProps {
+  raw?: false;
+  value: number;
+  onValueChange: (value: number) => void;
+}
+
+/**
+ * Raw-string mode: `value`/`onChange` carry the TEXT as typed (every keystroke,
+ * unparsed, never reformatted), so the caller owns validation and partial input
+ * such as "", "-" or "1." survives. Arrow/Page/Home/End still step numerically
+ * and report the stepped number as text.
+ */
+export interface NumberFieldRawProps extends NumberFieldBaseProps {
+  raw: true;
+  value: string;
+  onChange: (text: string) => void;
+}
+
+export function NumberField(props: NumberFieldProps | NumberFieldRawProps) {
+  if (props.raw === true) return <RawNumberField {...props} />;
+  return <CommittedNumberField {...props} />;
+}
+
+function RawNumberField({
+  value,
+  onChange,
+  min,
+  max,
+  step = 1,
+  largeStep,
+  precision,
+  suffix,
+  icon,
+  size = 'md',
+  label,
+  labelPlacement,
+  error,
+  hint,
+  disabled,
+  readOnly,
+  id,
+  className,
+  placeholder,
+  ref,
+  onKeyDown,
+  required,
+  autoComplete,
+  allowOutOfRange = false,
+  'aria-label': ariaLabel,
+  onBlur,
+}: NumberFieldRawProps) {
+  const ids = useFieldIds(id, { error, hint });
+  const bound = (n: number) => (allowOutOfRange ? n : clamp(n, min, max));
+  const stepTo = (next: number) => { onChange(format(bound(next), precision)); };
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    onKeyDown?.(event);
+    if (event.defaultPrevented || readOnly) return;
+    const base = parse(value) ?? 0;
+    const large = largeStep ?? step * 10;
+    if (event.key === 'Enter') {
+      event.currentTarget.blur();
+    } else if (event.key === 'Home' && min !== undefined) {
+      event.preventDefault();
+      stepTo(min);
+    } else if (event.key === 'End' && max !== undefined) {
+      event.preventDefault();
+      stepTo(max);
+    } else if (event.key === 'PageUp' || event.key === 'PageDown') {
+      event.preventDefault();
+      stepTo(base + (event.key === 'PageUp' ? large : -large));
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      stepTo(base + (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? large : step));
+    }
+  }
+
+  const parsed = parse(value);
+  return (
+    <Field label={label} labelPlacement={labelPlacement} htmlFor={ids.id} error={error} hint={hint} required={required} disabled={disabled}>
+      <div className={cn(boxVariants({ size }), disabled && 'opacity-50', error && 'ring-1 ring-error', className)}>
+        {icon ? <span className="flex shrink-0 items-center text-tertiary">{icon}</span> : null}
+        <input
+          ref={ref}
+          id={ids.id}
+          type="text"
+          inputMode="decimal"
+          role="spinbutton"
+          aria-label={ariaLabel}
+          aria-valuenow={parsed}
+          aria-valuemin={min}
+          aria-valuemax={max}
+          aria-valuetext={suffix && parsed !== undefined ? `${value} ${suffix}` : undefined}
+          required={required}
+          autoComplete={autoComplete}
+          value={value}
+          placeholder={placeholder}
+          disabled={disabled}
+          readOnly={readOnly}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={ids.describedBy}
+          onChange={(event) => { onChange(event.target.value); }}
+          onBlur={onBlur}
+          onKeyDown={handleKeyDown}
+          className="label-xs w-full min-w-0 flex-1 bg-transparent text-primary outline-none disabled:cursor-not-allowed"
+        />
+        {suffix ? <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">{suffix}</span> : null}
+      </div>
+    </Field>
+  );
+}
+
+function CommittedNumberField({
   value,
   onValueChange,
   commitOn = 'blur',
@@ -96,6 +212,9 @@ export function NumberField({
   onKeyDown,
   required,
   autoComplete,
+  allowOutOfRange = false,
+  'aria-label': ariaLabel,
+  onBlur,
 }: NumberFieldProps) {
   const ids = useFieldIds(id, { error, hint });
   const [draft, setDraft] = useState(() => format(value, precision));
@@ -106,8 +225,10 @@ export function NumberField({
     if (!focused.current) setDraft(format(value, precision));
   }, [value, precision]);
 
+  const bound = (n: number) => (allowOutOfRange ? n : clamp(n, min, max));
+
   function commit(next: number) {
-    const clamped = clamp(next, min, max);
+    const clamped = bound(next);
     setDraft(format(clamped, precision));
     if (clamped !== value) onValueChange(clamped);
   }
@@ -117,7 +238,7 @@ export function NumberField({
     if (commitOn !== 'change') return;
     const parsed = parse(text);
     if (parsed === undefined) return;
-    const clamped = clamp(parsed, min, max);
+    const clamped = bound(parsed);
     if (clamped !== value) onValueChange(clamped);
   }
 
@@ -126,11 +247,13 @@ export function NumberField({
     if (skipBlurCommit.current) {
       skipBlurCommit.current = false;
       setDraft(format(value, precision));
+      onBlur?.();
       return;
     }
     const parsed = parse(draft);
     if (parsed === undefined) setDraft(format(value, precision));
     else commit(parsed);
+    onBlur?.();
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -172,6 +295,7 @@ export function NumberField({
           type="text"
           inputMode="decimal"
           role="spinbutton"
+          aria-label={ariaLabel}
           aria-valuenow={parse(draft) === undefined ? undefined : value}
           aria-valuemin={min}
           aria-valuemax={max}

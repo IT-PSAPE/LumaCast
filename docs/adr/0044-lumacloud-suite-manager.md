@@ -5,6 +5,9 @@
 Accepted. Refines ADR-0043, which left Cloud a deliberately blank app and
 deferred "management features" to future work. ADR-0043's release pipeline,
 tags, and feeds are unchanged and are what this decision builds on.
+Amended 2026-11-11: the managed set is now six apps, and integrity is
+strengthened by network allowlisting, OS signature verification, and
+rollback-safe replacement (ADR-0130).
 
 ## Date
 
@@ -12,7 +15,8 @@ tags, and feeds are unchanged and are what this decision builds on.
 
 ## Context
 
-The suite now ships three apps from one repository, each with its own
+The suite shipped three apps from one repository when this was written (it now
+ships six: Cast, Flux, Chord, Stream, Soundboard and Cloud itself), each with its own
 immutable `<app>-v<version>` release and `<app>-feed` updater feed
 (ADR-0043). Each app can update itself, but nothing could tell a user which
 suite apps exist, which are installed, which are out of date, or install one
@@ -95,7 +99,7 @@ Doing this safely has three hard constraints:
 
 ## Consequences
 
-Users install, update, downgrade, and remove Cast and Flux from one place, and
+Users install, update, downgrade, and remove every managed suite app from one place, and
 see at a glance which app is outdated. The version catalog is only as current
 as the GitHub Releases API, which is public for this repository and
 rate-limited for unauthenticated callers; the cache keeps the hub usable when
@@ -109,8 +113,10 @@ versions.
 
 Grants are stored in Cloud's own settings and are a policy of this app, not
 an operating-system permission; the OS still applies its own prompts
-(Gatekeeper, UAC, `pkexec`) where it would for any installer. macOS installs
-from unsigned CI artifacts are subject to Gatekeeper like any other download.
+(Gatekeeper, UAC, `pkexec`) where it would for any installer. Whether a
+download's publisher is checked is decided by ADR-0130; until releases are
+signed, installs from unsigned CI artifacts are allowed and labelled
+"Unverified publisher".
 
 Every managed identity must be added to the registry in `@lumacast/suite`
 deliberately; a fourth app is not installable until it is.

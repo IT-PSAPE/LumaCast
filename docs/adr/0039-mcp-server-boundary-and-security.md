@@ -66,7 +66,7 @@ IDE, `mcp-remote`). Three things shape that answer:
   hashing/verification rather than importing
   `apps/cast/main/agent/permission-policy.ts`, the same "two copies that must move
   in step" precedent `resolveLocalMediaSourcePath` set across the
-  persistence utility-process boundary (docs/ARCHITECTURE.md, Managed Media
+  persistence utility-process boundary (docs/architecture/cast.md, Managed Media
   Capabilities) — the host is bundled standalone and stays decoupled from
   the rest of `apps/cast/main/agent`. Tokens are never logged.
 - **Request work has explicit limits before schema validation.** The shared

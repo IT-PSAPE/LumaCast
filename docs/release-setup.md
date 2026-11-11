@@ -143,7 +143,7 @@ gh secret set APPLE_APP_SPECIFIC_PASSWORD
 gh secret set APPLE_TEAM_ID
 ```
 
-Without them, the workflow produces unsigned macOS artifacts.
+Without them, the workflow produces unsigned macOS artifacts, emits a CI warning, and the release notes flag macOS as unsigned. The release still publishes.
 
 ## Windows signing
 
@@ -155,7 +155,7 @@ gh secret set WIN_CSC_LINK
 gh secret set WIN_CSC_KEY_PASSWORD
 ```
 
-Without them, the workflow produces unsigned Windows artifacts. Linux artifacts are unsigned.
+Without them, the workflow produces unsigned Windows artifacts, emits a CI warning, and the release notes flag Windows as unsigned. The release still publishes. Linux artifacts are unsigned.
 
 ## Cutting a release
 

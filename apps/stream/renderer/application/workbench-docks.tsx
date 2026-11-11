@@ -1,9 +1,6 @@
-import type { MouseEvent as ReactMouseEvent } from 'react';
-import type { StreamAPI, StreamProject, StreamScene, StreamSource } from '../../shared/desktop-api';
 import { captureAudioModeForSource } from '../../shared/capture-audio';
 import { getVisibleSourceIdsForScenes } from '../../shared/scene-reference-graph';
-import type { DesktopAudioCaptureMode, StreamPlatform } from '../../shared/platform-capabilities';
-import type { RuntimeProject } from '../source-runtime';
+import { desktopAudioCaptureModeForPlatform, supportsApplicationAudioCapture } from '../../shared/platform-capabilities';
 import { dockColumnsMinWidth, dockColumnsTemplate, dockGridColumn } from '../workbench-layout';
 import { formatElapsed } from '../format-elapsed';
 import { getStreamService } from '../../shared/stream-services';
@@ -15,74 +12,8 @@ import { SourcesDockContainer } from './sources-dock';
 import { YouTubeDock } from '../docks/youtube-dock';
 import { ZoomDock } from '../docks/zoom-dock';
 import { ControlsDock } from '../docks/controls-dock';
-import type { UseCaptureResult } from '../features/capture';
-import type { UseSourcesResult } from '../features/sources';
-import type { useWorkspace } from '../features/workspace';
-import type { useScenes } from '../features/scenes';
-import type { useProgram } from '../features/scenes';
-import type { useMultiview } from '../features/multiview';
-import type { useRecording } from '../features/recording';
-import type { useStreaming } from '../features/streaming';
-import type { useReplayBuffer } from '../features/replay-buffer';
 import type { UseWorkbenchLayoutResult } from '../features/workbench';
-import type { useNdi } from './use-ndi';
-import type { SourceStatus } from '../source-availability';
-
-export interface WorkbenchDockFeatures {
-  workspace: Pick<ReturnType<typeof useWorkspace>, 'activeCollectionId'>;
-  sources: UseSourcesResult;
-  capture: UseCaptureResult;
-  scenes: ReturnType<typeof useScenes>;
-  program: ReturnType<typeof useProgram>;
-  multiview: ReturnType<typeof useMultiview>;
-  recording: ReturnType<typeof useRecording>;
-  streaming: ReturnType<typeof useStreaming>;
-  replayBuffer: ReturnType<typeof useReplayBuffer>;
-  ndi: ReturnType<typeof useNdi>;
-}
-
-export interface WorkbenchDockRuntime {
-  project: StreamProject;
-  activeScene: StreamScene;
-  liveScene: StreamScene;
-  allSources: StreamSource[];
-  runtimeDraftProject: RuntimeProject;
-  visibleEditorSources: readonly StreamSource[];
-  visibleDraftSourceIds: ReadonlySet<string>;
-  programSourceIds: ReadonlySet<string>;
-  editorRuntimes: ReadonlyMap<string, MediaStream>;
-  editorMediaElements: ReadonlyMap<string, HTMLMediaElement>;
-  editorMeterLevels: Record<string, number>;
-  resourceStatuses: Readonly<Record<string, SourceStatus>>;
-  videoElements: Map<string, HTMLVideoElement>;
-  imageElements: Map<string, HTMLImageElement>;
-  clockNow: number;
-  recordingDuration: string;
-  providerOperationCount: number;
-  onThumbnailVisibilityChange: (sceneId: string, visible: boolean) => void;
-}
-
-export interface WorkbenchDockActions {
-  openSettings: (event: ReactMouseEvent<HTMLButtonElement>) => void;
-  openNdiInput: () => void;
-  openNdiOutput: () => void;
-  openSourceProperties: (sourceId: string) => void;
-  startSelectedDestinations: () => void;
-  beginProviderOperation: () => () => void;
-  setActionError: (message: string) => void;
-}
-
-export interface WorkbenchDocksProps {
-  api: StreamAPI;
-  platform: StreamPlatform;
-  desktopAudioMode: DesktopAudioCaptureMode;
-  applicationAudioSupported: boolean;
-  working: boolean;
-  workbench: UseWorkbenchLayoutResult;
-  features: WorkbenchDockFeatures;
-  runtime: WorkbenchDockRuntime;
-  actions: WorkbenchDockActions;
-}
+import { useWorkbenchContext } from './workbench-context';
 
 function dockStyle(workbench: UseWorkbenchLayoutResult, dockId: Parameters<typeof dockGridColumn>[1], lastDockId: string | undefined) {
   return {
@@ -92,7 +23,10 @@ function dockStyle(workbench: UseWorkbenchLayoutResult, dockId: Parameters<typeo
   };
 }
 
-export function WorkbenchDocks({ api, platform, desktopAudioMode, applicationAudioSupported, working, workbench, features, runtime, actions }: WorkbenchDocksProps) {
+export function WorkbenchDocks() {
+  const { api, platform, working, workbench, features, runtime, actions } = useWorkbenchContext();
+  const desktopAudioMode = desktopAudioCaptureModeForPlatform(platform);
+  const applicationAudioSupported = supportsApplicationAudioCapture(platform);
   const { project, activeScene, liveScene, allSources, runtimeDraftProject, visibleEditorSources, visibleDraftSourceIds,
     programSourceIds, editorRuntimes, editorMediaElements, editorMeterLevels, resourceStatuses, videoElements, imageElements,
     clockNow, recordingDuration, providerOperationCount, onThumbnailVisibilityChange } = runtime;

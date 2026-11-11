@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import { AGENT_ACTION_EVENTS, AGENT_EVENTS, APP_MENU_EVENTS, IPC, MEDIA_DERIVATIVE_EVENTS, MEDIA_LIBRARY_EVENTS, NDI_AUDIO_TRANSPORT_PORT_CHANNEL, NDI_EVENTS, NDI_FRAME_TRANSPORT_PORT_CHANNEL, PERSISTENCE_CHANNELS, PERSISTENCE_EVENTS, isNdiAudioTransportPortAnnouncement, isNdiFrameTransportPortAnnouncement, type AgentActionCancelledEvent, type AgentActionRequest, type AgentActionResponse, type AgentBatchEvent, type ItemCreateInput, type ItemCreateResult, type ItemDuplicateInput, type ItemDuplicateResult, type LyricBlankSlidesUpdateInput, type MainApi, type ProjectRestoreResult } from '@lumacast/protocol';
 import type { SnapshotPatch } from '@lumacast/protocol';
+import { PATH_GRANT_CHANNELS, RECOVERY_CHANNELS } from './bridge-channels';
+import type { RecoveryInfo, LiveRecoveryState } from './recovery-state';
 import type {
   AgentConfig,
   AgentConfigUpdate,
@@ -121,7 +123,13 @@ ipcRenderer.on(NDI_AUDIO_TRANSPORT_PORT_CHANNEL, (event, announcement: unknown) 
 
 const api = {
   platform: process.platform,
-  getPathForFile: (file: File) => webUtils.getPathForFile(file),
+  getPathForFile: (file: File) => {
+    const filePath = webUtils.getPathForFile(file);
+    // Main only honours bundle/relink paths it can attribute to a dialog or a
+    // real dropped file; this is the dropped-file half of that allowlist.
+    if (filePath) ipcRenderer.send(PATH_GRANT_CHANNELS.grantDroppedPath, filePath);
+    return filePath;
+  },
   readClipboardText: () => ipcRenderer.invoke(IPC.readClipboardText) as Promise<string>,
   writeClipboardText: (text: string) => ipcRenderer.invoke(IPC.writeClipboardText, text) as Promise<void>,
   getInlineWindowMenuItems: () => ipcRenderer.invoke(IPC.getInlineWindowMenuItems) as Promise<import('@lumacast/protocol').InlineWindowMenuItem[]>,
@@ -388,4 +396,10 @@ const api = {
   },
 } satisfies MainApi;
 
-contextBridge.exposeInMainWorld('castApi', api);
+// Cast-local additions outside the shared MainApi contract.
+const recoveryApi = {
+  reportLiveState: (state: LiveRecoveryState | null) => ipcRenderer.send(RECOVERY_CHANNELS.reportLiveState, state),
+  takeRecoveryInfo: () => ipcRenderer.invoke(RECOVERY_CHANNELS.takeRecoveryInfo) as Promise<RecoveryInfo>,
+};
+
+contextBridge.exposeInMainWorld('castApi', { ...api, ...recoveryApi });

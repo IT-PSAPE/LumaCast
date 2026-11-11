@@ -4,7 +4,7 @@
 // `registerIpc` is the thin binding that wires it to real `ipcMain`, real
 // `shell` effects, and this window's push channels — mirroring
 // apps/flux/main/index.ts's sender-validated `ipcMain.handle` wrapper.
-import { ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+import { app, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { z } from 'zod';
 import { isSuiteAppId, type AppRelease, type SuiteAppId } from '@lumacast/suite';
 import type {
@@ -56,6 +56,7 @@ export interface IpcSelfUpdater {
 export interface IpcEffects {
   showItemInFolder: (path: string) => void;
   openExternal: (url: string) => Promise<void>;
+  openLogs: () => Promise<void>;
 }
 
 export type IpcHandlerMap = Record<IpcChannel, (...args: unknown[]) => unknown>;
@@ -139,6 +140,8 @@ export function createIpcHandlers(
       await effects.openExternal(url);
     },
 
+    [IPC_CHANNELS.openLogs]: async () => effects.openLogs(),
+
     [IPC_CHANNELS.checkForSelfUpdate]: async () => selfUpdater.check(),
 
     [IPC_CHANNELS.installSelfUpdate]: async () => {
@@ -160,6 +163,10 @@ export function registerIpc(options: RegisterIpcOptions): void {
       shell.showItemInFolder(path);
     },
     openExternal: (url) => shell.openExternal(url),
+    openLogs: async () => {
+      const failure = await shell.openPath(app.getPath('logs'));
+      if (failure) throw new Error(`Could not open the log folder: ${failure}`);
+    },
   };
   const handlers = createIpcHandlers(manager, selfUpdater, effects);
 

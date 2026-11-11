@@ -12,7 +12,8 @@ import { mkdir, stat } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { imageExtensions } from '@lumacast/photo-model';
 import { configureRawDecoder, RenderPool } from '@lumacast/photo-imaging';
-import { Commands, PhotoService } from '@lumacast/photo-library';
+import { Commands } from '@lumacast/photo-library';
+import { CatalogRecoveryDeclined, openCatalogWithRecovery } from './catalog-recovery';
 import { APP_IDENTITY } from './app-identity';
 import { createMainWindow, RENDERER_INDEX_PATH } from './window';
 import { resolveUserData } from './user-data';
@@ -115,7 +116,28 @@ if (!app.requestSingleInstanceLock()) {
 
       const renderPool = new RenderPool(undefined, resources.renderWorkerEntry);
       pool = renderPool;
-      const service = await PhotoService.open(path.join(dataDir, 'catalog.json'));
+      const service = await openCatalogWithRecovery(path.join(dataDir, 'catalog.json'), {
+        confirmStartFresh: async (detail, catalogPath) => {
+          const { response } = await dialog.showMessageBox({
+            type: 'error',
+            title: 'Photo catalog damaged',
+            message: 'Your photo catalog is damaged and no backup could restore it.',
+            detail: `${detail}\n\nStarting fresh keeps your original photos untouched and sets the damaged catalog aside next to ${path.basename(catalogPath)}. Your edits and ratings in the catalog are not carried over.`,
+            buttons: ['Start fresh', 'Quit'],
+            defaultId: 1,
+            cancelId: 1,
+          });
+          return response === 0;
+        },
+        notifyRestored: (damagedPath) => {
+          void dialog.showMessageBox({
+            type: 'info',
+            title: 'Catalog restored',
+            message: 'Your photo catalog was damaged, so Flux restored the last backup.',
+            detail: `The most recent changes may be missing. The damaged file was kept at ${damagedPath}.`,
+          });
+        },
+      });
       const activeCommands = new Commands(service, (p, r, o) => renderPool.render(p, r, o));
       commands = activeCommands;
 
@@ -200,6 +222,10 @@ if (!app.requestSingleInstanceLock()) {
       });
     })
     .catch((error: unknown) => {
+      if (error instanceof CatalogRecoveryDeclined) {
+        app.quit();
+        return;
+      }
       dialog.showErrorBox('Lumaflux could not start', (error as Error).stack ?? String(error));
       app.quit();
     });

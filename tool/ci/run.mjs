@@ -13,8 +13,9 @@
 //                                                   (default base: origin/main)
 //   node tool/ci/run.mjs --list-steps
 //
-// Options: --e2e runs the Cast end-to-end suite (needs the Playwright Chromium
-// build); --skip <steps> and --only <steps> take comma-separated step names;
+// Options: --e2e runs the end-to-end suites (Cast: Playwright Chromium against
+// the built renderer; Flux: `npm run e2e --workspace apps/flux`, which launches
+// the built Electron app and needs a display, so xvfb-run on Linux); --skip <steps> and --only <steps> take comma-separated step names;
 // --head <ref> pairs with --affected.
 //
 // Steps, in order. Shared steps run once per invocation, app steps once per app:
@@ -26,7 +27,8 @@
 //                 the shared tool tests
 //   native        Cast only: the NDI native addon and frame-transport tests
 //   build         electron-vite build for the app
-//   e2e           Cast only, with --e2e: Playwright against the built app
+//   e2e           Cast and Flux, with --e2e: Playwright against the built renderer (Cast)
+//                 or the built Electron app (Flux)
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -39,6 +41,7 @@ const STEPS = ['deps', 'runtime', 'typecheck', 'architecture', 'unit', 'native',
 const SHARED_STEPS = new Set(['deps', 'architecture']);
 const IS_WINDOWS = process.platform === 'win32';
 const IN_ACTIONS = process.env.GITHUB_ACTIONS === 'true';
+const E2E_APPS = new Set(['cast', 'flux']);
 
 function parseArgs(argv) {
   const options = { apps: [], all: false, affected: false, e2e: false, skip: new Set(), only: null, head: 'HEAD' };
@@ -128,7 +131,7 @@ function stepEnabled(step, options, app) {
   if (options.skip.has(step)) return false;
   if (options.only && !options.only.has(step)) return false;
   if (step === 'native' && app !== 'cast') return false;
-  if (step === 'e2e' && (app !== 'cast' || !options.e2e)) return false;
+  if (step === 'e2e' && (!E2E_APPS.has(app) || !options.e2e)) return false;
   return true;
 }
 
@@ -158,12 +161,19 @@ function planFor(app, graph, options) {
     add('build', `${app}: build`, 'npm', ['run', `build:${app}`]);
   }
   if (stepEnabled('e2e', options, app)) {
-    // Playwright drives the built Electron app, which needs a display on Linux.
-    const args = ['playwright', 'test'];
+    // Both suites need a display on Linux: Cast's Chromium page and Flux's
+    // Electron window. Flux's script launches Electron directly, so CI Linux
+    // (no setuid sandbox helper for this app) opts into --no-sandbox.
+    const flux = app === 'flux';
+    const executable = flux ? 'npm' : 'npx';
+    const args = flux ? ['run', 'e2e', '--workspace', 'apps/flux'] : ['playwright', 'test'];
+    const env = flux
+      ? { ...(IN_ACTIONS && process.platform === 'linux' ? { LUMAFLUX_E2E_NO_SANDBOX: '1' } : {}) }
+      : { DEBUG: 'pw:browser' };
     if (process.platform === 'linux' && hasCommand('xvfb-run')) {
-      add('e2e', `${app}: end-to-end tests`, 'xvfb-run', ['--auto-servernum', 'npx', ...args], { DEBUG: 'pw:browser' });
+      add('e2e', `${app}: end-to-end tests`, 'xvfb-run', ['--auto-servernum', executable, ...args], env);
     } else {
-      add('e2e', `${app}: end-to-end tests`, 'npx', args, { DEBUG: 'pw:browser' });
+      add('e2e', `${app}: end-to-end tests`, executable, args, env);
     }
   }
   return plan;
@@ -177,6 +187,7 @@ function sharedPlan(options) {
   if (!options.skip.has('architecture') && (!options.only || options.only.has('architecture'))) {
     plan.push({ step: 'architecture', label: 'architecture boundaries', executable: 'npm', args: ['run', 'check:architecture'] });
     plan.push({ step: 'architecture', label: 'architecture checker fixtures', executable: 'npm', args: ['run', 'test:architecture'] });
+    plan.push({ step: 'architecture', label: 'ADR index is current', executable: 'npm', args: ['run', 'check:adr'] });
   }
   return plan;
 }

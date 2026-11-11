@@ -33,6 +33,7 @@ function setup(options: {
   source?: StreamSource;
   sources?: StreamSource[];
   isActivelyRecording?: boolean;
+  noSelection?: boolean;
 } = {}) {
   const source = options.source ?? makeSource();
   const sources = options.sources ?? [source];
@@ -45,6 +46,10 @@ function setup(options: {
     fitSource: vi.fn(),
     stretchSource: vi.fn(),
     centerSource: vi.fn(),
+    nudgeSelectedSources: vi.fn(),
+    resizeSelectedSources: vi.fn(),
+    removeSelectedSource: vi.fn(),
+    undoSceneEdit: vi.fn(),
     updateSource: vi.fn((_sourceId: string, _update: (source: StreamSource) => StreamSource) => undefined),
     startRecording: vi.fn().mockResolvedValue(undefined),
     stopRecording: vi.fn(),
@@ -54,16 +59,17 @@ function setup(options: {
     project,
     setProjectValue: vi.fn(),
     setActionError: vi.fn(),
-    selectedSource: source,
-    nudgeSelectedSources: vi.fn(),
+    selectedSource: options.noSelection ? null : source,
+    nudgeSelectedSources: actions.nudgeSelectedSources,
+    resizeSelectedSources: actions.resizeSelectedSources,
     updateSource: actions.updateSource,
     fitSource: actions.fitSource,
     stretchSource: actions.stretchSource,
     centerSource: actions.centerSource,
-    undoSceneEdit: vi.fn(),
+    undoSceneEdit: actions.undoSceneEdit,
     redoSceneEdit: vi.fn(),
     pasteSource: vi.fn().mockResolvedValue(undefined),
-    removeSelectedSource: vi.fn(),
+    removeSelectedSource: actions.removeSelectedSource,
     copySelectedSource: vi.fn(),
     sourceClipboardAvailable: false,
     chooseScene: vi.fn(),
@@ -84,9 +90,60 @@ function setup(options: {
   return { actions, project, source };
 }
 
-function pressShortcut(target: Element | Window, code: string, modifiers: Pick<KeyboardEventInit, 'ctrlKey' | 'metaKey' | 'shiftKey'>) {
+function pressShortcut(target: Element | Window, code: string, modifiers: Pick<KeyboardEventInit, 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>) {
   fireEvent.keyDown(target, { code, key: code.slice(3).toLowerCase(), bubbles: true, ...modifiers });
 }
+
+describe('useHotkeys keyboard canvas editing', () => {
+  it.each([
+    ['ArrowLeft', {}, [-1, 0]],
+    ['ArrowRight', {}, [1, 0]],
+    ['ArrowUp', { shiftKey: true }, [0, -10]],
+    ['ArrowDown', { shiftKey: true }, [0, 10]],
+  ] as const)('moves the selected source with %s %j', (code, modifiers, expected) => {
+    const { actions } = setup();
+    pressShortcut(window, code, modifiers);
+    expect(actions.nudgeSelectedSources).toHaveBeenCalledWith(expected[0], expected[1]);
+    expect(actions.resizeSelectedSources).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['ArrowRight', {}, [1, 0]],
+    ['ArrowLeft', { shiftKey: true }, [-10, 0]],
+    ['ArrowDown', {}, [0, 1]],
+    ['ArrowUp', { shiftKey: true }, [0, -10]],
+  ] as const)('resizes the selected source with Alt+%s %j', (code, modifiers, expected) => {
+    const { actions } = setup();
+    pressShortcut(window, code, { altKey: true, ...modifiers });
+    expect(actions.resizeSelectedSources).toHaveBeenCalledWith(expected[0], expected[1]);
+    expect(actions.nudgeSelectedSources).not.toHaveBeenCalled();
+  });
+
+  it('does nothing without a selected source', () => {
+    const { actions } = setup({ noSelection: true });
+    pressShortcut(window, 'ArrowRight', {});
+    expect(actions.nudgeSelectedSources).not.toHaveBeenCalled();
+  });
+
+  it('removes the selected source with Delete and undoes with Ctrl+Z', () => {
+    const { actions } = setup();
+    pressShortcut(window, 'Delete', {});
+    expect(actions.removeSelectedSource).toHaveBeenCalledOnce();
+    pressShortcut(window, 'KeyZ', { ctrlKey: true });
+    expect(actions.undoSceneEdit).toHaveBeenCalledOnce();
+  });
+
+  it('does not move the source while typing in an input', () => {
+    const { actions } = setup();
+    const input = document.createElement('input');
+    document.body.append(input);
+    pressShortcut(input, 'ArrowRight', {});
+    pressShortcut(input, 'Delete', {});
+    input.remove();
+    expect(actions.nudgeSelectedSources).not.toHaveBeenCalled();
+    expect(actions.removeSelectedSource).not.toHaveBeenCalled();
+  });
+});
 
 describe('useHotkeys source transforms', () => {
   it.each([

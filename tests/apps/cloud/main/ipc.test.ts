@@ -5,10 +5,12 @@ import { describe, expect, it, vi } from 'vitest';
 // but the import still has to resolve to *something* under plain Node/vitest.
 vi.mock('electron', () => ({
   ipcMain: { handle: vi.fn() },
-  shell: { showItemInFolder: vi.fn(), openExternal: vi.fn(async () => {}) },
+  shell: { showItemInFolder: vi.fn(), openExternal: vi.fn(async () => {}), openPath: vi.fn(async () => '') },
+  app: { getPath: vi.fn(() => '/logs') },
 }));
 
 import { createIpcHandlers, type IpcEffects, type IpcSelfUpdater, type IpcSuiteManager } from '../../../../apps/cloud/main/ipc';
+import { buildOperation } from '../fixtures/operation';
 import { IPC_CHANNELS } from '../../../../apps/cloud/main/ipc-channels';
 import type { CloudSettings, OperationSnapshot, SelfUpdateState, SuiteOverview } from '../../../../apps/cloud/shared/desktop-api';
 
@@ -30,17 +32,7 @@ function fakeOverview(): SuiteOverview {
 }
 
 function fakeOperation(): OperationSnapshot {
-  return {
-    id: 'op-1',
-    app: 'cast',
-    kind: 'install',
-    version: '1.0.0',
-    status: 'queued',
-    progress: { transferred: 0, total: null, percent: null, bytesPerSecond: null },
-    error: null,
-    startedAt: '2026-01-01T00:00:00.000Z',
-    finishedAt: null,
-  };
+  return buildOperation();
 }
 
 function fakeSettings(): CloudSettings {
@@ -82,6 +74,7 @@ function makeEffects(overrides: Partial<IpcEffects> = {}): IpcEffects {
   return {
     showItemInFolder: vi.fn(),
     openExternal: vi.fn(async () => {}),
+    openLogs: vi.fn(async () => {}),
     ...overrides,
   };
 }

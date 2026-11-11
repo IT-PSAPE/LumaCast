@@ -171,3 +171,48 @@ describe('Modal', () => {
     expect(screen.getByText('body copy')).not.toBeNull();
   });
 });
+
+describe('Modal hideHeader and placement', () => {
+  it('hideHeader drops the heading and close button but names the dialog via aria-label', () => {
+    render(
+      <OverlayStackProvider>
+        <Modal open onClose={() => undefined} title="Command palette" hideHeader>
+          <input aria-label="Search commands" />
+        </Modal>
+      </OverlayStackProvider>,
+    );
+    const dialog = screen.getByRole('dialog', { name: 'Command palette' });
+    expect(dialog.querySelector('.modal-heading')).toBeNull();
+    expect(screen.queryByRole('heading')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Close dialog' })).toBeNull();
+    expect(screen.getByRole('textbox', { name: 'Search commands' })).toBeTruthy();
+  });
+
+  it('hideHeader still closes on Escape', () => {
+    const onClose = vi.fn();
+    render(
+      <OverlayStackProvider>
+        <Modal open onClose={onClose} title="Palette" hideHeader>
+          <input aria-label="q" />
+        </Modal>
+      </OverlayStackProvider>,
+    );
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("placement='top' pins the popup to the top; default stays centred", () => {
+    const { rerender } = render(
+      <OverlayStackProvider><Modal open onClose={() => undefined} title="A" placement="top">x</Modal></OverlayStackProvider>,
+    );
+    expect(screen.getByRole('dialog', { name: 'A' }).className).toContain('top-[12vh]');
+    rerender(<OverlayStackProvider><Modal open onClose={() => undefined} title="A">x</Modal></OverlayStackProvider>);
+    expect(screen.getByRole('dialog', { name: 'A' }).className).not.toContain('top-[12vh]');
+  });
+
+  it('the default modal is unchanged: heading with title and close button', () => {
+    render(<OverlayStackProvider><Modal open onClose={() => undefined} title="Settings">x</Modal></OverlayStackProvider>);
+    expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close dialog' })).toBeTruthy();
+  });
+});

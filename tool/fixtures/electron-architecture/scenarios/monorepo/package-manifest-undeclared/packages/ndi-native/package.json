@@ -1,0 +1,1 @@
+{"name":"@lumacast/ndi-native","private":true,"main":"src/index.ts","exports":{".":"./src/index.ts"}}

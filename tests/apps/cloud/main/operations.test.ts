@@ -24,7 +24,7 @@ function buildInstallable(version: string, payload: Buffer): Installable {
   const fileName = `LumaCast-${version}-arm64-mac.zip`;
   const sha512 = sha512Base64(payload);
   const size = payload.length;
-  const url = `https://example.com/${version}/${fileName}`;
+  const url = `https://github.com/IT-PSAPE/LumaCast/releases/download/cast-v${version}/${fileName}`;
   const release: AppRelease = {
     app: 'cast',
     version,
@@ -33,7 +33,7 @@ function buildInstallable(version: string, payload: Buffer): Installable {
     publishedAt: null,
     notesUrl: `https://github.com/IT-PSAPE/LumaCast/releases/tag/cast-v${version}`,
     assets: [
-      { name: 'latest-mac.yml', browser_download_url: `https://example.com/${version}/latest-mac.yml`, size: 1 },
+      { name: 'latest-mac.yml', browser_download_url: `https://github.com/IT-PSAPE/LumaCast/releases/download/cast-v${version}/latest-mac.yml`, size: 1 },
       { name: fileName, browser_download_url: url, size },
     ],
   };
@@ -87,6 +87,7 @@ function fakeCatalog(installables: Installable[]) {
 interface AdapterHooks {
   install?: (request: InstallRequest) => Promise<InstalledApp>;
   uninstall?: (request: UninstallRequest) => Promise<void>;
+  isRunning?: () => Promise<boolean>;
 }
 
 function fakeAdapter(hooks: AdapterHooks = {}): PlatformAdapter {
@@ -99,6 +100,7 @@ function fakeAdapter(hooks: AdapterHooks = {}): PlatformAdapter {
       hooks.install ??
       (async (request) => ({ app: request.app.id, version: '0.0.0', location: '/Applications/LumaCast.app', scope: 'user' })),
     uninstall: hooks.uninstall ?? (async () => {}),
+    isRunning: hooks.isRunning ?? (async () => false),
     launch: async () => {},
     revealPath: (installed) => installed.location,
   };
@@ -451,4 +453,138 @@ describe('apps/cloud OperationQueue history', () => {
 
     expect(queue.operations()).toHaveLength(50);
   });
+});
+
+describe('apps/cloud OperationQueue trust and safety', () => {
+  it('surfaces the signature verdict on the operation and keeps it after completion', async () => {
+    const installable = buildInstallable('1.1.0', Buffer.from('c'.repeat(64)));
+    const verdict = { trust: 'unverified' as const, signer: null, message: 'Unverified publisher.' };
+    const queue = new OperationQueue(
+      baseDeps({
+        catalog: fakeCatalog([installable]),
+        fetch: fakeFetch([installable]),
+        adapter: fakeAdapter({
+          install: async (request) => {
+            request.onVerification?.(verdict);
+            return { app: 'cast', version: '1.1.0', location: '/Applications/LumaCast.app', scope: 'user' };
+          },
+        }),
+      }),
+    );
+    const tracker = createTracker(queue);
+    const queued = await queue.enqueueInstall({ app: 'cast' });
+    const finished = await tracker.waitForTerminal(queued.id);
+    expect(finished.status).toBe('done');
+    expect(finished.verification).toEqual(verdict);
+    expect(queue.operations()[0]!.verification).toEqual(verdict);
+  });
+
+  it('fails with errorCode "signature" when the adapter refuses the artifact, keeping the old install', async () => {
+    const installable = buildInstallable('1.1.0', Buffer.from('c'.repeat(64)));
+    const queue = new OperationQueue(
+      baseDeps({
+        catalog: fakeCatalog([installable]),
+        fetch: fakeFetch([installable]),
+        adapter: fakeAdapter({
+          install: async () => {
+            throw Object.assign(new Error('Refusing to install: invalid'), { code: 'signature' });
+          },
+        }),
+      }),
+    );
+    const tracker = createTracker(queue);
+    const queued = await queue.enqueueInstall({ app: 'cast' });
+    const finished = await tracker.waitForTerminal(queued.id);
+    expect(finished).toMatchObject({ status: 'failed', errorCode: 'signature' });
+  });
+
+  it('refuses to download over a running app: fails with errorCode "app-running" before any fetch', async () => {
+    const installable = buildInstallable('1.1.0', Buffer.from('c'.repeat(64)));
+    let fetched = false;
+    const queue = new OperationQueue(
+      baseDeps({
+        catalog: fakeCatalog([installable]),
+        fetch: (async () => {
+          fetched = true;
+          throw new Error('must not fetch');
+        }) as unknown as typeof globalThis.fetch,
+        discover: async () => ({ app: 'cast', version: '1.0.0', location: '/Applications/LumaCast.app', scope: 'user' }),
+        adapter: fakeAdapter({ isRunning: async () => true }),
+      }),
+    );
+    const tracker = createTracker(queue);
+    const queued = await queue.enqueueInstall({ app: 'cast' });
+    const finished = await tracker.waitForTerminal(queued.id);
+    expect(finished).toMatchObject({ status: 'failed', errorCode: 'app-running' });
+    expect(finished.error).toMatch(/LumaCast is running\. Quit it, then retry/);
+    expect(fetched).toBe(false);
+  });
+
+  it('succeeds on retry once the app has been quit', async () => {
+    const installable = buildInstallable('1.1.0', Buffer.from('c'.repeat(64)));
+    let running = true;
+    const queue = new OperationQueue(
+      baseDeps({
+        catalog: fakeCatalog([installable]),
+        fetch: fakeFetch([installable]),
+        discover: async () => ({ app: 'cast', version: '1.0.0', location: '/Applications/LumaCast.app', scope: 'user' }),
+        adapter: fakeAdapter({ isRunning: async () => running }),
+      }),
+    );
+    const tracker = createTracker(queue);
+    const first = await queue.enqueueInstall({ app: 'cast' });
+    expect((await tracker.waitForTerminal(first.id)).errorCode).toBe('app-running');
+    running = false;
+    const second = await queue.enqueueInstall({ app: 'cast' });
+    expect((await tracker.waitForTerminal(second.id)).status).toBe('done');
+  });
+
+  it('refuses to uninstall a running app', async () => {
+    let uninstalled = false;
+    const queue = new OperationQueue(
+      baseDeps({
+        discover: async () => ({ app: 'cast', version: '1.0.0', location: '/Applications/LumaCast.app', scope: 'user' }),
+        adapter: fakeAdapter({
+          isRunning: async () => true,
+          uninstall: async () => {
+            uninstalled = true;
+          },
+        }),
+      }),
+    );
+    const tracker = createTracker(queue);
+    const queued = await queue.enqueueUninstall({ app: 'cast' });
+    expect(await tracker.waitForTerminal(queued.id)).toMatchObject({ status: 'failed', errorCode: 'app-running' });
+    expect(uninstalled).toBe(false);
+  });
+
+  it('rejects a release whose update metadata is for a different version', async () => {
+    const installable = buildInstallable('1.1.0', Buffer.from('c'.repeat(64)));
+    installable.metadata = { ...installable.metadata, version: '9.9.9' };
+    const queue = new OperationQueue(
+      baseDeps({ catalog: fakeCatalog([installable]), fetch: fakeFetch([installable]) }),
+    );
+    const tracker = createTracker(queue);
+    const queued = await queue.enqueueInstall({ app: 'cast' });
+    const finished = await tracker.waitForTerminal(queued.id);
+    expect(finished.status).toBe('failed');
+    expect(finished.error).toMatch(/metadata is for version 9\.9\.9/);
+  });
+
+  it.each(['../../escape.zip', 'sub/evil.zip', 'C:\\evil.zip'])(
+    'never writes an artifact named %s outside the app downloads directory',
+    async (name) => {
+      const installable = buildInstallable('1.1.0', Buffer.from('c'.repeat(64)));
+      installable.release.assets[1]!.name = name;
+      installable.metadata = { ...installable.metadata, files: [{ ...installable.metadata.files[0]!, url: name }] };
+      const queue = new OperationQueue(
+        baseDeps({ catalog: fakeCatalog([installable]), fetch: fakeFetch([installable]) }),
+      );
+      const tracker = createTracker(queue);
+      const queued = await queue.enqueueInstall({ app: 'cast' });
+      const finished = await tracker.waitForTerminal(queued.id);
+      expect(finished.status).toBe('failed');
+      expect(await readdir(downloadsDir)).toEqual([]);
+    },
+  );
 });

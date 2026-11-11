@@ -9,7 +9,7 @@ import {
   createDefaultStreamServiceSettings,
   type StreamAPI, type StreamOutputSettings, type StreamProject, type StreamRuntimeStatus, type StreamServiceSettings,
 } from '../../../shared/desktop-api';
-import { friendlyError } from '../../shared/friendly-error';
+import { friendlyError, ipcErrorMessage } from '../../shared/friendly-error';
 import { providerErrorMessage } from '../../shared/provider-error';
 
 interface ActiveStreaming {
@@ -65,10 +65,17 @@ function buildStreamOutputSettings(output: StreamProject['output']): StreamOutpu
   };
 }
 
-function aggregateOutputStatuses(statuses: Record<string, StreamRuntimeStatus>): StreamRuntimeStatus {
+export function aggregateOutputStatuses(statuses: Record<string, StreamRuntimeStatus>): StreamRuntimeStatus {
   const values = Object.values(statuses);
-  return values.find((value) => value.state === 'live')
-    ?? values.find((value) => value.state === 'connecting')
+  const live = values.find((value) => value.state === 'live');
+  if (live) {
+    // Each destination has its own encoder; surface the worst drop count rather than the first destination's.
+    const dropped = values.reduce<number | undefined>((worst, value) => (
+      value.state === 'live' && value.droppedFrames !== undefined ? Math.max(worst ?? 0, value.droppedFrames) : worst
+    ), undefined);
+    return dropped === undefined ? live : { ...live, droppedFrames: dropped };
+  }
+  return values.find((value) => value.state === 'connecting')
     ?? values.find((value) => value.state === 'error')
     ?? { state: 'stopped' };
 }
@@ -90,6 +97,8 @@ export interface UseStreamingParams {
 export interface UseStreamingResult {
   streamingStartedAt: number | null;
   streamStatus: StreamRuntimeStatus;
+  /** Last stream-service settings save failure (for example the key could not be stored securely), or null. */
+  streamSettingsSaveError: string | null;
   outputStatuses: Record<string, StreamRuntimeStatus>;
   activeOutputIds: string[];
   outputStartedAt: Record<string, number>;
@@ -116,6 +125,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
 
   const [streamingStartedAt, setStreamingStartedAt] = useState<number | null>(null);
   const [outputStatuses, setOutputStatuses] = useState<Record<string, StreamRuntimeStatus>>({});
+  const [streamSettingsSaveError, setStreamSettingsSaveError] = useState<string | null>(null);
   const [reconnectCounts, setReconnectCounts] = useState<Record<string, number>>({});
   const [streamDialogOpen, setStreamDialogOpen] = useState(false);
   const [streamServiceSettings, setStreamServiceSettings] = useState<StreamServiceSettings>(createDefaultStreamServiceSettings);
@@ -260,10 +270,12 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
   useEffect(() => {
     if (!streamServiceSettingsLoadedRef.current) return;
     const timer = window.setTimeout(() => {
-      void api.saveStreamServiceSettings(streamServiceSettings).catch((error) => setActionError(`Stream service settings could not be saved: ${friendlyError(error)}`));
+      void api.saveStreamServiceSettings(streamServiceSettings)
+        .then(() => setStreamSettingsSaveError(null))
+        .catch((error) => setStreamSettingsSaveError(ipcErrorMessage(error)));
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [api, streamServiceSettings, setActionError]);
+  }, [api, streamServiceSettings]);
 
   useEffect(() => api.onStreamStatus((status) => {
     const outputId = status.outputId ?? 'primary';
@@ -624,7 +636,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
   const reconnectCount = Object.values(reconnectCounts).reduce((total, count) => total + count, 0);
 
   return {
-    streamingStartedAt, streamStatus, outputStatuses, activeOutputIds: [...new Set([...streaming.current.keys(), ...(zoomStreaming.current ? ['zoom'] : []), ...startingOutputs.current])],
+    streamingStartedAt, streamStatus, streamSettingsSaveError, outputStatuses, activeOutputIds: [...new Set([...streaming.current.keys(), ...(zoomStreaming.current ? ['zoom'] : []), ...startingOutputs.current])],
     outputStartedAt: Object.fromEntries([
       ...[...streaming.current.values()].map((active) => [active.outputId, active.startedAt]),
       ...(zoomStreaming.current?.started ? [['zoom', zoomStreaming.current.startedAt]] : []),

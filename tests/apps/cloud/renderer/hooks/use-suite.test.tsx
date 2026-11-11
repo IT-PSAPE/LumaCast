@@ -5,6 +5,7 @@ import type {
   OperationSnapshot,
   SuiteOverview,
 } from '../../../../../apps/cloud/shared/desktop-api';
+import { buildOperation } from '../../fixtures/operation';
 import { useSuite } from '../../../../../apps/cloud/renderer/hooks/use-suite';
 
 function makeOverview(overrides: Partial<SuiteOverview> = {}): SuiteOverview {
@@ -26,18 +27,12 @@ function makeOverview(overrides: Partial<SuiteOverview> = {}): SuiteOverview {
 }
 
 function makeOperation(overrides: Partial<OperationSnapshot> = {}): OperationSnapshot {
-  return {
-    id: 'op-1',
-    app: 'cast',
-    kind: 'install',
+  return buildOperation({
     version: '0.1.27',
     status: 'downloading',
     progress: { transferred: 0, total: 1000, percent: 0, bytesPerSecond: null },
-    error: null,
-    startedAt: '2026-09-26T00:00:00.000Z',
-    finishedAt: null,
     ...overrides,
-  };
+  });
 }
 
 function deferred<T>() {
@@ -75,6 +70,7 @@ function createFakeApi(initialOverview: SuiteOverview): FakeApi {
     open: vi.fn(async () => {}),
     reveal: vi.fn(async () => {}),
     openReleaseNotes: vi.fn(async () => {}),
+    openLogs: vi.fn(async () => {}),
     checkForSelfUpdate: vi.fn(async () => initialOverview.selfUpdate),
     installSelfUpdate: vi.fn(async () => {}),
     onOverview: vi.fn((callback: (overview: SuiteOverview) => void) => {

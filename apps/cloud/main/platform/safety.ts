@@ -36,3 +36,24 @@ export function assertNotSelf(app: SuiteAppDescriptor): void {
     throw new Error('LumaCloud cannot install or remove itself');
   }
 }
+
+/** Like `assertInside`, passing when `target` is inside any one of `bases`. */
+export function assertInsideAny(bases: readonly string[], target: string, style: PathStyle = 'posix'): void {
+  for (const base of bases) {
+    try {
+      assertInside(base, target, style);
+      return;
+    } catch {
+      // try the next root
+    }
+  }
+  throw new Error(`Refusing to touch a path outside the install locations (${bases.join(', ')}): ${target}`);
+}
+
+/** The one plain file name `name` must be: no separators, no `..`. */
+export function assertPlainFileName(name: string): string {
+  if (name === '' || name === '.' || name === '..' || /[\\/\u0000]/.test(name) || name.includes('..')) {
+    throw new Error(`Refusing unsafe file name: ${JSON.stringify(name)}`);
+  }
+  return name;
+}

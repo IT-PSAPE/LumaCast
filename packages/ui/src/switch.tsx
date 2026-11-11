@@ -1,4 +1,5 @@
 import { Switch as BaseSwitch } from '@base-ui/react/switch';
+import type { ReactNode } from 'react';
 import { cn } from './cn';
 
 export interface SwitchProps {
@@ -8,15 +9,20 @@ export interface SwitchProps {
   label?: string;
   disabled?: boolean;
   className?: string;
+  /** Render the control as a real `<button type="button" role="switch">` instead of Base UI's default span. */
+  native?: boolean;
+  /** Visible label shown beside the switch; clicking it toggles, and it names the switch. Overrides `label` for naming. */
+  inlineLabel?: ReactNode;
 }
 
-export function Switch({ checked, onCheckedChange, label, disabled, className }: SwitchProps) {
-  return (
+export function Switch({ checked, onCheckedChange, label, disabled, className, native = false, inlineLabel }: SwitchProps) {
+  const control = (
     <BaseSwitch.Root
       checked={checked}
       onCheckedChange={onCheckedChange}
       disabled={disabled}
-      aria-label={label}
+      aria-label={inlineLabel === undefined ? label : undefined}
+      {...(native ? { render: <button type="button" />, nativeButton: true } : {})}
       className={cn(
         'relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-tertiary transition-colors data-[checked]:bg-brand data-disabled:cursor-not-allowed data-disabled:opacity-50 motion-reduce:transition-none',
         'forced-colors:forced-color-adjust-none forced-colors:border-[ButtonText] forced-colors:bg-[Canvas] forced-colors:data-[checked]:bg-[Canvas] forced-colors:data-disabled:border-[GrayText] forced-colors:data-disabled:opacity-100',
@@ -25,5 +31,13 @@ export function Switch({ checked, onCheckedChange, label, disabled, className }:
     >
       <BaseSwitch.Thumb className="block size-4 translate-x-px rounded-full bg-primary transition-transform data-[checked]:translate-x-[17px] motion-reduce:transition-none forced-colors:bg-[ButtonText] forced-colors:data-[checked]:bg-[Highlight] forced-colors:data-disabled:bg-[GrayText] forced-colors:data-[checked]:data-disabled:bg-[GrayText]" />
     </BaseSwitch.Root>
+  );
+
+  if (inlineLabel === undefined) return control;
+  return (
+    <label className={cn('inline-flex items-center gap-2 label-sm text-primary', disabled && 'cursor-not-allowed')}>
+      {control}
+      <span className="select-none">{inlineLabel}</span>
+    </label>
   );
 }

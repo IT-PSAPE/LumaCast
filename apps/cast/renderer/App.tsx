@@ -12,6 +12,7 @@ import { AgentActionDispatcher } from './application/agent/agent-action-dispatch
 import { AgentChatProvider } from './features/agent';
 import { AgentChatPopup } from './features/agent';
 import { CommandPalette } from './application/command-palette';
+import { CrashRecoveryBridge } from './application/crash-recovery';
 import { CommandPaletteProvider } from './contexts/command-palette-context';
 import { CreateItemProvider } from './features/items';
 import { LyricEditorProvider } from './features/items';
@@ -81,6 +82,7 @@ export function App() {
                                     <CanvasProvider>
                                       <CommandPaletteProvider>
                                         <NdiOutputsGate />
+                                        <CrashRecoveryBridge />
                                         <SplitPanel>
                                           <AppLayoutContent />
                                           {/* Inside SplitPanel so workbench.togglePanel can reach the

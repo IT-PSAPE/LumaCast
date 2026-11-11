@@ -21,18 +21,45 @@ import {
   type VersionScheme,
 } from '@lumacast/suite';
 import type {
+  ArtifactVerification,
   CloudSettings,
+  OperationErrorCode,
   OperationKind,
   OperationProgress,
   OperationSnapshot,
   OperationStatus,
 } from '../../shared/desktop-api';
 import type { PlatformAdapter } from '../platform/adapter';
+import { assertInside, assertPlainFileName } from '../platform/safety';
 import { assertManaged } from './permissions';
 import { downloadArtifact } from './download';
 
 /** The last 50 finished operations are kept; older ones are dropped. */
 const MAX_FINISHED_OPERATIONS = 50;
+
+/**
+ * Statuses past the point of no return: bytes are being verified, replaced or
+ * removed on disk, so the operation cannot be cancelled and quitting must
+ * wait for it.
+ */
+const UNCANCELLABLE_ACTIVE_STATUSES: ReadonlySet<OperationStatus> = new Set(['verifying', 'installing', 'removing']);
+
+export function isUncancellableActive(status: OperationStatus): boolean {
+  return UNCANCELLABLE_ACTIVE_STATUSES.has(status);
+}
+
+class AppRunningError extends Error {
+  readonly code = 'app-running';
+  constructor(productName: string) {
+    super(`${productName} is running. Quit it, then retry.`);
+    this.name = 'AppRunningError';
+  }
+}
+
+function errorCodeOf(error: unknown): OperationErrorCode | null {
+  const code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined;
+  return code === 'app-running' || code === 'signature' || code === 'untrusted-url' ? code : null;
+}
 
 const TERMINAL_STATUSES: ReadonlySet<OperationStatus> = new Set(['done', 'failed', 'cancelled']);
 const CANCELLABLE_STATUSES: ReadonlySet<OperationStatus> = new Set(['queued', 'downloading']);
@@ -78,6 +105,9 @@ interface OperationRecord {
   status: OperationStatus;
   progress: OperationProgress;
   error: string | null;
+  errorCode: OperationErrorCode | null;
+  verification: ArtifactVerification | null;
+  removeUserData?: boolean;
   startedAt: string;
   finishedAt: string | null;
   controller: AbortController | null;
@@ -169,6 +199,7 @@ export class OperationQueue extends EventEmitter {
     }
 
     const record = this.createRecord({ app: request.app, kind: 'uninstall', version: installed.version });
+    record.removeUserData = request.removeUserData ?? false;
 
     this.tasks.set(record.id, () => this.runUninstall(record, installed, request.removeUserData ?? false));
     this.pending.push(record.id);
@@ -216,6 +247,8 @@ export class OperationQueue extends EventEmitter {
       status: 'queued',
       progress: emptyProgress(),
       error: null,
+      errorCode: null,
+      verification: null,
       startedAt,
       finishedAt: null,
       controller: null,
@@ -261,6 +294,7 @@ export class OperationQueue extends EventEmitter {
     this.setStatus(record, 'downloading');
 
     try {
+      await this.assertNotRunning(descriptor);
       const metadata = await this.deps.catalog.metadataFor(release, this.deps.platform);
       const artifact = selectInstallArtifact({
         app: descriptor,
@@ -269,7 +303,11 @@ export class OperationQueue extends EventEmitter {
         platform: this.deps.platform,
         arch: this.deps.arch,
       });
-      const destination = path.join(this.deps.downloadsDir, descriptor.id, artifact.name);
+      // The name comes from release data: one plain segment, confined to
+      // this app's download directory, or the release is treated as tampered.
+      const appDownloadsDir = path.join(this.deps.downloadsDir, descriptor.id);
+      const destination = path.join(appDownloadsDir, assertPlainFileName(artifact.name));
+      assertInside(appDownloadsDir, destination);
 
       await downloadArtifact({
         url: artifact.url,
@@ -282,6 +320,8 @@ export class OperationQueue extends EventEmitter {
       });
 
       this.setStatus(record, 'verifying');
+      // The target may have been launched while the download ran.
+      await this.assertNotRunning(descriptor);
       this.setStatus(record, 'installing');
       await this.deps.adapter.install({
         app: descriptor,
@@ -291,6 +331,10 @@ export class OperationQueue extends EventEmitter {
         signal: controller.signal,
         onStage: (stage) => {
           console.debug(`[operations] ${descriptor.productName} install: ${stage}`);
+        },
+        onVerification: (verification) => {
+          record.verification = verification;
+          this.emitChange(record);
         },
       });
 
@@ -316,6 +360,7 @@ export class OperationQueue extends EventEmitter {
     this.setStatus(record, 'removing');
 
     try {
+      await this.assertNotRunning(descriptor);
       await this.deps.adapter.uninstall({
         app: descriptor,
         installed,
@@ -329,6 +374,14 @@ export class OperationQueue extends EventEmitter {
       } else {
         this.fail(record, error);
       }
+    }
+  }
+
+  /** Replacing or removing a running app corrupts it; ask the user to quit it first. */
+  private async assertNotRunning(descriptor: ReturnType<typeof suiteApp>): Promise<void> {
+    const installed = await this.deps.discover(descriptor.id);
+    if (installed && (await this.deps.adapter.isRunning(descriptor, installed))) {
+      throw new AppRunningError(descriptor.productName);
     }
   }
 
@@ -352,6 +405,7 @@ export class OperationQueue extends EventEmitter {
   private fail(record: OperationRecord, error: unknown): void {
     record.status = 'failed';
     record.error = error instanceof Error ? error.message : String(error);
+    record.errorCode = errorCodeOf(error);
     record.finishedAt = (this.deps.now ? this.deps.now() : new Date()).toISOString();
     this.emitChange(record);
     this.trimFinished();
@@ -379,6 +433,9 @@ export class OperationQueue extends EventEmitter {
       status: record.status,
       progress: { ...record.progress },
       error: record.error,
+      errorCode: record.errorCode,
+      verification: record.verification ? { ...record.verification } : null,
+      ...(record.removeUserData === undefined ? {} : { removeUserData: record.removeUserData }),
       startedAt: record.startedAt,
       finishedAt: record.finishedAt,
     };

@@ -1,10 +1,61 @@
-# Automation (Macros & Cues)
+# LumaCast suite glossary
+
+The shared language of the repository: suite-wide terms first, then one section per app. Code, UI,
+and discussion should use these words. Architecture is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md);
+decisions are indexed in [docs/adr/README.md](docs/adr/README.md).
+
+## Suite
+
+**App**:
+One of the six self-contained Electron applications under `apps/*`: Cast, Cloud, Flux, Chord,
+Soundboard, Stream. An app owns its main process, preload, renderer, and the version in its
+`package.json`. No app imports another.
+_Avoid_: Module, plugin.
+
+**Package**:
+Headless shared code under `packages/*`, imported as `@lumacast/<name>`. A package never imports an
+app, and its `src/index.ts` is its only public entry.
+_Avoid_: Library (reserved for Flux's photo library and Cast's media library).
+
+**Affected app**:
+An app CI must validate for a change: the app's own tree, any package it imports directly or
+transitively, or shared tooling selects it.
+
+**Release app**:
+An app that publishes versioned installers: Cast, Cloud, Flux, Chord. Each releases as
+`<app>-v<version>` and updates through its own `<app>-feed` release.
+_Avoid_: Channel.
+
+**Feed**:
+The permanent `<app>-feed` release. It holds updater metadata only; its installer URLs point at the
+immutable version release.
+
+**ADR**:
+An architecture decision record in `docs/adr/`. Numbers are unique and the directory README indexes them.
+
+## Cast
+
+LumaCast presents slides and renders them to NDI.
+
+**Project**:
+The user's whole Cast document, stored in SQLite and exportable as a project backup.
+
+**Item**:
+A Presentation or Lyric in a playlist, referenced by its `ItemRef`. Slides belong to an item.
+
+**Theme**:
+Reusable styling an item or slide inherits live until it is detached.
+
+**Output**:
+An audience or stage NDI sender fed by a sandboxed offscreen render of the shared scene.
+
+### Automation (Macros & Cues)
 
 The automation context drives presentation side-effects (overlays, media, stages, layers) from
 triggers fired by slides, items, or app startup. This glossary fixes the language around
 macros, cues, scope, and lifecycle so that code, UI, and discussion stay aligned.
 
-## Language
+#### Language
 
 **Macro**:
 A named, ordered list of **Cues**. The unit of triggering, scope, looping, and lifecycle.
@@ -26,7 +77,7 @@ The context a Macro's lifetime is bound to. Levels: **global**, **item**, **slid
 *level* is authored on the Macro; the *concrete context* (which slide / item) is captured
 from the trigger at run time.
 _Avoid_: Context (overloaded), Boundary, "deck item" (there is no unified deck-item concept —
-an item is a Presentation, Lyric, or Talk, referenced by its `ItemRef`).
+an item is a Presentation or Lyric, referenced by its `ItemRef`).
 
 **Macro Run** (instance):
 One triggered execution of a Macro, bound to a concrete Scope context, with its own run id.
@@ -47,7 +98,7 @@ the Macro ran.
 _Avoid_: Clear — `*.clear` / `*.clearAll` are forward Cue kinds that put the screen into a clean
 state; "Revert" is the lifecycle undo. Keep them distinct.
 
-## Relationships
+#### Relationships
 
 - A **Macro** contains one or more ordered **Cues**.
 - A **Trigger Binding** fires a **Macro** (scoped/lifecycle-managed) or a bare **Cue** (always
@@ -55,7 +106,7 @@ state; "Revert" is the lifecycle undo. Keep them distinct.
 - A **Macro Run** belongs to exactly one **Scope** context, resolved from its trigger.
 - **Scope exit** applies a Run's authored on-exit behavior: Cancel, Revert, or nothing.
 
-## Example dialogue
+#### Example dialogue
 
 > **Dev:** "If a slide triggers a looping Macro and the operator advances, what happens?"
 > **Domain expert:** "The Run exits scope. If the Macro's on-exit is Cancel, pending delays and
@@ -64,21 +115,21 @@ state; "Revert" is the lifecycle undo. Keep them distinct.
 > **Dev:** "And if they re-take the same slide while it's still running?"
 > **Domain expert:** "A second Run stacks alongside the first — triggers never dedupe."
 
-## Flagged ambiguities
+#### Flagged ambiguities
 
 - "Clear" meant both a forward Cue kind and the lifecycle undo — resolved: the lifecycle undo is
   **Revert**; "clear" refers only to the `*.clear` Cue kinds.
 - "Group" implied a Cue Group entity — resolved: there is no Cue Group; the **Macro** is the group.
 
----
 
-# Rich Text
+
+### Rich Text
 
 Text boxes whose styling can vary *within* the box rather than applying uniformly to the
 whole box. This glossary fixes the language around the content structure, the two levels of
 styling, and how dynamic text relates to formatting, so code, UI, and discussion stay aligned.
 
-## Language
+#### Language
 
 **Rich Text**:
 The capability of a text box to carry styling that varies within it (per word, phrase, or
@@ -118,7 +169,7 @@ text, notes). Bound text is always rendered with a single **Box-level style** �
 to it, because the content does not exist at authoring time.
 _Avoid_: Dynamic style (the binding is dynamic; its styling is plain/box-level).
 
-## Relationships
+#### Relationships
 
 - A **Rich Body** contains one or more ordered **Blocks**.
 - A **Block** contains one or more **Runs**, and carries its own list state.
@@ -130,7 +181,7 @@ _Avoid_: Dynamic style (the binding is dynamic; its styling is plain/box-level).
 - A line's advance and baseline follow the largest size resolved on that line, so an enlarged **Run**
   opens up the line it sits on rather than overlapping its neighbours.
 
-## Example dialogue
+#### Example dialogue
 
 > **Dev:** "If a Run only sets color, where does its weight come from?"
 > **Domain expert:** "The Box-level style. A Run stores overrides only — unset attributes inherit the box."
@@ -140,7 +191,7 @@ _Avoid_: Dynamic style (the binding is dynamic; its styling is plain/box-level).
 > **Domain expert:** "No — it scales with the box. Auto-fit shrinks the whole box's text together, so
 > the word stays proportionally larger than the rest instead of staying at a fixed size."
 
-## Flagged ambiguities
+#### Flagged ambiguities
 
 - "Bold" was used to mean both the per-Run weight toggle and a fixed heavy weight — resolved: a Run's
   **weight** is a true numeric value; the editor exposes a regular↔bold toggle over it for v1.
@@ -148,3 +199,84 @@ _Avoid_: Dynamic style (the binding is dynamic; its styling is plain/box-level).
   **Run-level style** are distinct, and **font family** belongs only to the former.
 - **Font size** was originally scoped as Box-level only — resolved: it is Box-level *and* per-**Run**
   overridable, so it is the one attribute that appears at both levels.
+
+## Cloud
+
+LumaCloud installs, updates, downgrades, removes, and launches the other apps.
+
+**Managed app**:
+An app in the suite registry (`@lumacast/suite`) that Cloud can install and supervise.
+
+**Catalog**:
+The installable versions of each managed app, derived from GitHub release tags. Feeds, drafts, and
+releases without updater metadata are never installable.
+
+**Grant**:
+The per-app permission a user gives Cloud before it may install, update, downgrade, or remove that app.
+Background checks only notify; they never download or install.
+
+## Flux
+
+LumaFlux is the photo editor.
+
+**Library**:
+The indexed catalog of photos Flux manages. **Remove from library** drops catalog references and
+never touches original files.
+
+**Recipe**:
+A photo's non-destructive adjustments (exposure, tone, crop, and so on) applied at render time.
+
+**Batch**:
+A selection of photos fixed when an operation (rating, adjustment, export) opens; later selection
+changes do not alter it.
+
+## Chord
+
+LumaChord turns an audio track and timed lyric cues into a video.
+
+**Cue** (lyric cue):
+A timed line of lyric text with a start and an optional end. Unlike a Cast **Cue**, it has no
+side-effect: it only displays text. The `@lumacast/markers` package imports and exports cue lists
+as CSV, LRC, and SRT.
+
+**Theme**:
+The one universal text style, box, and transition every cue inherits unless it carries an override.
+
+**Project** (`.lumachord`):
+A JSON document: composition size and frame rate, audio and background media, one theme, and cues.
+
+## Soundboard
+
+LumaSoundboard plays named sets of audio.
+
+**Board**:
+A named set of sounds. Playbacks may overlap within a board; switching boards stops the previous one.
+
+**Sound**:
+An imported audio copy with a saved start and end, loop toggle, and optional shortcut. Removing a sound
+deletes the managed copy, never the original file.
+
+## Stream
+
+LumaStream is the live-production app: scenes, capture, mixing, recording, and streaming.
+
+**Scene**:
+A composition of **Sources** on a canvas. Scenes are saved in a **Scene collection**.
+
+**Source**:
+Anything placed in a scene: display, window, or camera capture, an image or slideshow, media, a browser
+page, a presentation, or an NDI input.
+
+**Preview** and **Program**:
+In Studio Mode, edits stay in Preview until **Transition** commits them to Program, which is what is
+on air.
+
+**Scene collection**:
+A named, portable set of scenes and their referenced media.
+
+**Output profile**:
+Shared video, recording, streaming, and hotkey settings that can be imported and exported.
+
+**Output**:
+A destination for Program: a recording, an RTMP/RTMPS, SRT, or RIST stream, or NDI. Each stops
+independently.

@@ -409,6 +409,8 @@ export interface StreamRuntimeStatus {
   /** Zoom SDK connection subphase while the output is still connecting. */
   connectionPhase?: 'joining' | 'starting-output';
   bitrateKbps?: number;
+  /** Frames the encoder reported as dropped since the output started (accumulated across reconnects). */
+  droppedFrames?: number;
   message?: string;
   /** 1-based reconnect attempt while the output is retrying after a dropped connection. */
   reconnectAttempt?: number;

@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import type { MainApi } from '@lumacast/protocol';
+import type { CastRecoveryApi } from './types/recovery';
 
 declare global {
   interface LocalFontData {
@@ -10,7 +11,8 @@ declare global {
   }
 
   interface Window {
-    castApi: MainApi;
+    // The recovery bridge is cast-local and absent outside Electron (browser preview).
+    castApi: MainApi & Partial<CastRecoveryApi>;
     queryLocalFonts?: () => Promise<LocalFontData[]>;
   }
 }

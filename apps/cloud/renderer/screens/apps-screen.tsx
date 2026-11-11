@@ -24,7 +24,8 @@ import { AppCard } from "../components/app-card";
 import { PermissionDialog } from "../components/permission-dialog";
 import { UninstallDialog } from "../components/uninstall-dialog";
 import { VersionsDialog } from "../components/versions-dialog";
-import { activeOperationFor, formatRelativeTime } from "../presentation";
+import { activeOperationFor, formatRelativeTime, latestOutcomeFor } from "../presentation";
+import { useOperationRecovery } from "../hooks/use-operation-recovery";
 import { ActionErrors } from "../components/action-errors";
 import type { ManagedActionOwner } from "../hooks/use-cloud-actions";
 import { useManagedActions } from "../hooks/use-managed-actions";
@@ -122,6 +123,8 @@ export function AppsScreen({
   const [bulkError, setBulkError] = useState<string | null>(null);
   const bulkRunningRef = useRef(false);
   const managed = useManagedActions(api, overview, actions, () => bulkRunningRef.current);
+  const recovery = useOperationRecovery(api, actions);
+  const [dismissedOutcomes, setDismissedOutcomes] = useState<ReadonlySet<string>>(new Set());
   const orderedAppIds = useMemo(
     () => overview.apps.map((state) => state.app),
     [overview.apps],
@@ -277,6 +280,9 @@ export function AppsScreen({
   return (
     <div className="flex flex-col gap-6">
       <Title.h4>Apps</Title.h4>
+      {recovery.error ? (
+        <Banner tone="error" onDismiss={recovery.dismissError}>{recovery.error}</Banner>
+      ) : null}
       <ActionErrors failures={managed.failures} onRetry={managed.retry} onDismiss={managed.dismiss} isBusy={(failure) => actions.busyApps.has(failure.action.action.app)} />
 
       <Toolbar label="Catalog" size="sm" className="px-0">
@@ -377,6 +383,8 @@ export function AppsScreen({
           const descriptor = suiteApp(state.app);
           const isSelf = state.app === "cloud";
           const activeOperation = activeOperationFor(state.app, operations);
+          const latestOutcome = latestOutcomeFor(state.app, operations);
+          const outcome = latestOutcome && !dismissedOutcomes.has(latestOutcome.id) ? latestOutcome : undefined;
 
           return (
             <AppCard
@@ -434,6 +442,13 @@ export function AppsScreen({
               }}
               onCancel={() => {
                 if (activeOperation) void api.cancel(activeOperation.id);
+              }}
+              outcome={outcome}
+              retryDisabled={!managed.ready || bulkRunning || actions.busyApps.has(state.app)}
+              onRetryOutcome={() => outcome && recovery.retry(outcome)}
+              onOpenLogs={recovery.openLogs}
+              onDismissOutcome={() => {
+                if (outcome) setDismissedOutcomes((current) => new Set(current).add(outcome.id));
               }}
             />
           );

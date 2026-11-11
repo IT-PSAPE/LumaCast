@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { selectInstallArtifact } from '../../../../packages/suite/src/artifacts';
+import { isSafeArtifactName, selectInstallArtifact } from '../../../../packages/suite/src/artifacts';
 import { suiteApp } from '../../../../packages/suite/src/registry';
 import type {
   AppRelease,
@@ -224,5 +224,33 @@ describe('selectInstallArtifact — errors and edge cases', () => {
     expect(() => selectInstallArtifact({ app: cast, release, metadata, platform: 'darwin', arch: 'arm64' })).toThrow(
       /size mismatch/,
     );
+  });
+});
+
+describe('selectInstallArtifact — release authenticity guards', () => {
+  const name = 'LumaCast-1.0.0-arm64-mac.zip';
+
+  it('refuses update metadata whose version differs from the release', () => {
+    const release = releaseFor(cast, '1.0.0', [name]);
+    expect(() =>
+      selectInstallArtifact({ app: cast, release, metadata: metadataFor('1.0.1', [name]), platform: 'darwin', arch: 'arm64' }),
+    ).toThrow(/metadata is for version 1\.0\.1, but the release is 1\.0\.0/);
+  });
+
+  it.each(['../evil.zip', 'a/b-arm64-mac.zip', 'a\\b-arm64-mac.zip', 'C:evil-arm64-mac.zip', 'bad\u0000-arm64-mac.zip'])(
+    'refuses a joined asset with the unsafe name %j',
+    (unsafe) => {
+      const release = releaseFor(cast, '1.0.0', [unsafe]);
+      expect(() =>
+        selectInstallArtifact({ app: cast, release, metadata: metadataFor('1.0.0', [unsafe]), platform: 'darwin', arch: 'arm64' }),
+      ).toThrow(/unsafe file name/);
+    },
+  );
+
+  it('isSafeArtifactName accepts plain release file names only', () => {
+    expect(isSafeArtifactName('LumaCast-0.1.27-arm64-mac.zip')).toBe(true);
+    expect(isSafeArtifactName('')).toBe(false);
+    expect(isSafeArtifactName('..')).toBe(false);
+    expect(isSafeArtifactName('a'.repeat(201))).toBe(false);
   });
 });

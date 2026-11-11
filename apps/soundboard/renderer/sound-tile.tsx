@@ -17,7 +17,7 @@ type SoundTileContextValue = {
     range: [number, number]; trackMax: number; canEdit: boolean; trimmed: boolean;
   };
   actions: {
-    toggle: () => void; stop: () => void; seek: (value: number) => void; readPlayhead: () => number;
+    prepare: () => void; toggle: () => void; stop: () => void; seek: (value: number) => void; readPlayhead: () => number;
     changeRange: (range: [number, number]) => void; commitRange: (range: [number, number]) => void; cancelRangePreview: () => void;
     markIn: () => void; markOut: () => void; resetRange: () => void;
     changeLoop: (loop: boolean) => void; clearShortcut: () => void; setRecording: (recording: boolean) => void;
@@ -53,7 +53,7 @@ function SoundTileProvider({ sound, index, children }: SoundTileProps & { childr
       range: range.range, trackMax: range.trackMax, canEdit: range.canEdit, trimmed: range.trimmed,
     },
     actions: {
-      toggle: player.toggle, stop: player.stop, seek: player.seek, readPlayhead: player.readPlayhead,
+      prepare: player.prepare, toggle: player.toggle, stop: player.stop, seek: player.seek, readPlayhead: player.readPlayhead,
       changeRange: range.change, commitRange: (next) => { void range.commit(next); }, cancelRangePreview: range.cancelPreview,
       markIn: range.markIn, markOut: range.markOut, resetRange: range.reset,
       changeLoop: (loop) => { void updateSound(sound.id, { loop }); },
@@ -112,6 +112,7 @@ function SoundTileFrame({ onRemove, children }: { onRemove: () => void; children
     aria-label={`Sound ${sound.name}${selected ? ", selected for group actions" : ""}`}
     className={`sound-card group ${playing ? "is-playing" : ""} ${selected ? "is-multi-selected" : ""}`}
     style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }}
+    onPointerEnter={actions.prepare} onFocus={actions.prepare}
     onContextMenuCapture={() => targetSoundForMenu(sound.id)} onTouchStartCapture={() => targetSoundForMenu(sound.id)}
     onKeyDownCapture={(event) => {
       if (event.target instanceof Element && event.target.closest("[data-sound-selection]") && (event.key === " " || event.key === "Enter") && hasSelectionModifier(event)) {

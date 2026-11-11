@@ -15,6 +15,7 @@ const require = createRequire(import.meta.url);
 const yaml = require('js-yaml') as { load(source: string): unknown };
 interface Step {
   id?: string;
+  if?: string;
   name?: string;
   uses?: string;
   run?: string;
@@ -25,6 +26,8 @@ interface Job {
   needs?: string | string[];
   if?: string;
   uses?: string;
+  'timeout-minutes'?: number;
+  strategy?: { matrix?: { include?: Array<{ os: string; platform: string }> } };
   with?: Record<string, unknown>;
   permissions?: Record<string, string>;
   outputs?: Record<string, string>;
@@ -154,8 +157,8 @@ describe('CI workspace coverage and release isolation', () => {
         }
       }
     }
-    expect(nodeJobs).toBe(7);
-    expect(installs).toBe(4);
+    expect(nodeJobs).toBe(8);
+    expect(installs).toBe(5);
   });
 
   it('prepares the selected app runtime before sandbox and native/build consumers', () => {
@@ -220,7 +223,7 @@ describe('CI workspace coverage and release isolation', () => {
     expect(gate.jobs[app].with?.release).toBeUndefined();
     expect(gate.jobs[app].permissions?.contents).toBe('read');
     expect(validation.permissions?.contents).toBe('read');
-    expect(Object.keys(validation.jobs)).toEqual(['validate']);
+    expect(Object.keys(validation.jobs)).toEqual(['validate', 'validate-platforms']);
   });
 
   it.each(appNames)('resolves %s validation and its release eligibility from the release policy', (app) => {
@@ -246,6 +249,32 @@ describe('CI workspace coverage and release isolation', () => {
     expect(run.status).toBe(1);
     expect(run.stdout).toContain('Unsupported app');
     expect(fs.existsSync(output)).toBe(false);
+  });
+
+  it('validates every selected app on macOS and Windows with typecheck and unit tests', () => {
+    const job = validation.jobs['validate-platforms'];
+    expect(job.strategy?.matrix?.include?.map((entry) => entry.platform)).toEqual(['macos', 'windows']);
+    const run = job.steps!.find((step) => step.name?.startsWith('Validate '))!.run!;
+    expect(run).toBe('node tool/ci/run.mjs --app ${{ inputs.app }} --only deps,typecheck,unit');
+    expect(job.steps!.some((step) => step.run === 'npm run ci:install')).toBe(true);
+  });
+
+  it('bounds every job that runs steps and pins third-party actions by commit SHA', () => {
+    for (const [file, workflow] of [['ci.yml', gate], ['ci-release.yml', pipeline], ['ci-validate.yml', validation]] as const) {
+      for (const [name, job] of Object.entries(workflow.jobs)) {
+        if (job.uses) continue;
+        expect(job['timeout-minutes'], `${file} ${name}`).toBeGreaterThan(0);
+        for (const step of job.steps ?? []) {
+          if (step.uses) expect(step.uses, `${file} ${name}`).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/);
+        }
+      }
+    }
+  });
+
+  it('wires Flux end-to-end into the validation step set', () => {
+    const run = fs.readFileSync(path.join(ROOT, 'tool/ci/run.mjs'), 'utf8');
+    expect(run).toContain("E2E_APPS = new Set(['cast', 'flux'])");
+    expect(validation.jobs.validate.steps!.some((step) => step.if === "inputs.app == 'flux'" && step.run?.includes('xvfb'))).toBe(true);
   });
 
   it('requires release eligibility for both push and requested manual publication', () => {

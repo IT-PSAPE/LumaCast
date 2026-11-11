@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NumberField, type NumberFieldProps } from '@lumacast/ui';
 
 function setup(props: Partial<NumberFieldProps> = {}) {
@@ -237,5 +237,58 @@ describe('NumberField spinbutton contract', () => {
     const { input, onValueChange } = setup({ step: 2, max: 25 });
     fireEvent.keyDown(input, { key: 'PageUp' });
     expect(onValueChange).toHaveBeenLastCalledWith(25);
+  });
+});
+
+describe('NumberField raw-string mode and allowOutOfRange', () => {
+  afterEach(cleanup);
+
+  function Raw(props: { initial?: string; onChange?: (t: string) => void; min?: number; max?: number; allowOutOfRange?: boolean }) {
+    const [text, setText] = useState(props.initial ?? '');
+    return <NumberField raw value={text} min={props.min} max={props.max} allowOutOfRange={props.allowOutOfRange} aria-label="Width" onChange={(t) => { setText(t); props.onChange?.(t); }} />;
+  }
+
+  it('reports exactly what is typed, including partial input, and never reformats', () => {
+    const onChange = vi.fn();
+    render(<Raw onChange={onChange} />);
+    const input = screen.getByRole('spinbutton', { name: 'Width' }) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: '-' } });
+    fireEvent.change(input, { target: { value: '1.' } });
+    fireEvent.blur(input);
+    expect(onChange.mock.calls.map((c) => c[0])).toEqual(['-', '1.']);
+    expect(input.value).toBe('1.');
+  });
+
+  it('steps with arrows as text and clamps unless allowOutOfRange', () => {
+    const { unmount } = render(<Raw initial="9" max={10} />);
+    let input = screen.getByRole('spinbutton') as HTMLInputElement;
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(input.value).toBe('10');
+    unmount();
+    render(<Raw initial="10" max={10} allowOutOfRange />);
+    input = screen.getByRole('spinbutton') as HTMLInputElement;
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(input.value).toBe('11');
+  });
+
+  it('aria-valuenow follows parsable text and is absent for junk', () => {
+    render(<Raw initial="abc" />);
+    const input = screen.getByRole('spinbutton');
+    expect(input.hasAttribute('aria-valuenow')).toBe(false);
+    fireEvent.change(input, { target: { value: '7' } });
+    expect(input).toHaveAttribute('aria-valuenow', '7');
+  });
+
+  it('numeric mode: allowOutOfRange commits an unclamped value; onBlur fires', () => {
+    const onValueChange = vi.fn();
+    const onBlur = vi.fn();
+    render(<NumberField value={5} max={10} allowOutOfRange aria-label="n" onValueChange={onValueChange} onBlur={onBlur} />);
+    const input = screen.getByRole('spinbutton', { name: 'n' });
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: '50' } });
+    fireEvent.blur(input);
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith(50);
+    expect(onBlur).toHaveBeenCalledTimes(1);
   });
 });

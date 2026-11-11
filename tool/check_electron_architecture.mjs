@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 
 // Deterministic import/command-boundary checker for the committed monorepo
-// tree: every application under `apps/<name>/`, the legacy single-app root
-// `app/`, and every workspace package under `packages/<name>/` (parent issue
+// tree: every application under `apps/<name>/` and every workspace package under `packages/<name>/` (parent issue
 // #117, leaf #156, monorepo migration).
 //
 // It parses static ES imports/exports only. Unsupported dynamic patterns
@@ -36,12 +35,10 @@ const APP_SCOPED_ALIASES = {
 // Cast owns its NDI engine session under the existing directory boundary. The
 // Stream app has a separate UtilityProcess adapter, so only its host and host
 // runtime files are NDI boundary code. The main proxy may name host commands,
-// but only the runtime wrapper loads the native package. The legacy root app
-// keeps its own session so migration-time and fixture trees stay covered.
-const NDI_ENGINE_SESSION_ROOTS = ['apps/cast/main/ndi', 'app/main/ndi'];
+// but only the runtime wrapper loads the native package.
+const NDI_ENGINE_SESSION_ROOTS = ['apps/cast/main/ndi'];
 const NDI_PROTOCOL_FILES = new Set([
   'apps/cast/main/ndi/ndi-protocol.ts',
-  'app/main/ndi/ndi-protocol.ts',
   'apps/stream/main/ndi-host-protocol.ts',
 ]);
 const NDI_STREAM_HOST_FILES = new Set([
@@ -172,13 +169,14 @@ const NEVER_ALLOW_LISTABLE_RULES = new Set([
   'runtime-purity',
   'renderer-package-boundary',
   'public-entry',
+  'package-manifest',
 ]);
 
 const RULE_TITLES = {
   'core-purity':
     'Domain/core policy must not import Electron, React, the renderer, the database, main-process code, native modules, or feature code.',
   'contracts-purity':
-    'app/contracts is the runtime decode boundary every zone may depend on; it must not import app/database, app/main, app/renderer, React, Electron, or the native module. It may import app/core.',
+    '<app>/contracts is the runtime decode boundary every zone may depend on; it must not import <app>/database, <app>/main, <app>/renderer, React, Electron, or the native module. It may import app/core.',
   'data-purity':
     'The database layer must not import renderer, feature, or React code.',
   'main-boundary':
@@ -221,8 +219,10 @@ const RULE_TITLES = {
     'Apps are self-contained: no app may import another app, whether through a relative path, an app-scoped alias (@renderer, @rendering), or an app module specifier (@lumacast/<app>, @workspace/<app>/…). An app-scoped alias resolves only inside the importing app, and an alias that resolves nowhere is an error rather than a sibling-app fallback. Share code through a package under packages/* instead.',
   'application-boundary':
     'app/application is the composition root: it may import any zone or package, but only the shell and screens may import app/application.',
+  'package-manifest':
+    'Every @lumacast/<x> a package imports from its src must be declared in that package\'s package.json dependencies or peerDependencies (self and the runtime-loaded ndi-native excepted).',
   'package-app-boundary':
-    'No package under packages/* may import application code under apps/* or the legacy app/ root; packages may not depend on any app.',
+    'No package under packages/* may import application code under apps/*; packages may not depend on any app.',
   'package-purity':
     'A package must not import React, React DOM, Konva, React-Konva, or Electron; packages are headless domain/platform code, except @lumacast/canvas, which may import react/react-dom/konva/react-konva, and @lumacast/ui and @lumacast/selection, which may import react/react-dom but never konva/react-konva (Electron stays banned for all three).',
   'persistence-purity':
@@ -249,18 +249,11 @@ const DEFAULT_ALLOW_LIST = [];
 // ---------------------------------------------------------------------------
 // Zones
 //
-// A path belongs to exactly one app (`apps/<name>/…`, or the legacy root
-// `app/…`) or to one package (`packages/<name>/…`), or to neither (repo
+// A path belongs to exactly one app (`apps/<name>/…`) or to one package (`packages/<name>/…`), or to neither (repo
 // tooling, configs, tests). `zoneOf` reports the within-app or within-package
 // zone; `appOf` reports app ownership, which is what the app-isolation rule
 // keys on.
 // ---------------------------------------------------------------------------
-// The legacy single-app root. `app/` is still checked so in-flight migration
-// trees and the historical fixture graphs keep their coverage; it behaves
-// exactly like an app named for its directory.
-const LEGACY_APP_DIR = 'app';
-const LEGACY_APP_ID = 'root';
-
 const RENDERER_ZONES = new Set(['screens', 'shell', 'ui', 'contexts', 'hooks', 'rendererOther', 'rendererShared', 'runtime']);
 
 function isRendererZone(zone) {
@@ -282,12 +275,11 @@ function canReferenceNdiHostCommands(rel, zone) {
   return zone === 'mainNdi' || zone === 'pkg:engine' || NDI_STREAM_COMMAND_FILES.has(rel);
 }
 
-// `apps/<name>/…` -> { dir: 'apps/<name>', id: '<name>' }; `app/…` -> the
-// legacy root app. Returns null for anything that is not app source.
+// `apps/<name>/…` -> { dir: 'apps/<name>', id: '<name>' }. Returns null for
+// anything that is not app source.
 function appOfPath(rel) {
   const p = rel.split('/');
   if (p[0] === 'apps' && p.length >= 2) return { dir: `apps/${p[1]}`, id: p[1] };
-  if (p[0] === LEGACY_APP_DIR && p.length >= 2) return { dir: LEGACY_APP_DIR, id: LEGACY_APP_ID };
   return null;
 }
 
@@ -311,7 +303,7 @@ function appPrefixOf(rel) {
 
 // The directory an app id refers to, for messages that name a whole app.
 function appDirOfId(id) {
-  return id === LEGACY_APP_ID ? 'app' : `apps/${id}`;
+  return `apps/${id}`;
 }
 
 function zoneOf(rel) {
@@ -319,7 +311,7 @@ function zoneOf(rel) {
   if (p[0] === 'packages' && p.length >= 2) return 'pkg:' + p[1];
   const app = appOfPath(rel);
   if (!app) return null;
-  const sec = p[app.dir === 'app' ? 1 : 2];
+  const sec = p[2];
   if (sec === 'core') return 'core';
   if (sec === 'contracts') return 'contracts';
   if (sec === 'database') return 'data';
@@ -332,8 +324,8 @@ function zoneOf(rel) {
   // main/ndi is the NDI engine session only inside an app that owns one.
   if (sec === 'main') return isNdiSessionPath(rel) ? 'mainNdi' : 'main';
   if (sec === 'renderer') {
-    const third = p[app.dir === 'app' ? 2 : 3];
-    if (third === 'features') return 'feature:' + p[app.dir === 'app' ? 3 : 4];
+    const third = p[3];
+    if (third === 'features') return 'feature:' + p[4];
     if (third === 'screens') return 'screens';
     if (third === 'shell' || third === 'application' || third === 'docks' || third === 'dialogs' || third === 'chrome') return 'shell';
     if (third === 'components' || third === 'utils' || third === 'types' || third === 'rendering') return 'ui';
@@ -725,7 +717,7 @@ function walkFiles(dir, root) {
   return out;
 }
 
-// Every app root in the tree: `apps/<name>` plus the legacy root `app/`.
+// Every app root in the tree: `apps/<name>`.
 function appRoots(rootDir) {
   const roots = [];
   const appsDir = path.join(rootDir, 'apps');
@@ -735,7 +727,6 @@ function appRoots(rootDir) {
       roots.push(`apps/${ent.name}`);
     }
   }
-  if (fs.existsSync(path.join(rootDir, LEGACY_APP_DIR))) roots.push(LEGACY_APP_DIR);
   return roots.sort();
 }
 
@@ -754,7 +745,6 @@ export function check(options = {}) {
   const rootDir = path.resolve(options.rootDir ?? REPO_ROOT);
   const allowList = options.allowList ?? DEFAULT_ALLOW_LIST;
   const appsDir = path.join(rootDir, 'apps');
-  const legacyAppDir = path.join(rootDir, 'app');
   const packagesDir = path.join(rootDir, 'packages');
   const errors = [];
   const stats = { files: 0, edges: 0, exceptionsUsed: 0, apps: 0 };
@@ -768,7 +758,7 @@ export function check(options = {}) {
 
   const publicIndexes = new Set();
   for (const rel of files) {
-    if (/^(?:apps\/[^/]+\/|app\/)renderer\/features\/[^/]+\/index\.tsx?$/.test(rel)) {
+    if (/^apps\/[^/]+\/renderer\/features\/[^/]+\/index\.tsx?$/.test(rel)) {
       publicIndexes.add(rel.replace(/\/index\.tsx?$/, ''));
     }
   }
@@ -836,6 +826,27 @@ export function check(options = {}) {
     const toFeature = toZone?.startsWith('feature:') ? toZone.slice(8) : null;
 
     const add = (rule, detail) => violations.push({ rule, from: fromRel, line, to: toRel ?? e.specifier, detail });
+
+    // Manifest truthfulness: a package's source may only import a sibling
+    // workspace package its own package.json declares (dependencies or
+    // peerDependencies), so the manifests stay the real dependency graph that
+    // the affected-app detection and installs rely on. The runtime-loaded
+    // native addon (@lumacast/ndi-native) is governed by the engine-session
+    // rule instead, and a package may always name itself.
+    const sourcePkg = packageOfPath(fromRel);
+    const siblingMatch = sourcePkg && fromRel.startsWith(`packages/${sourcePkg}/src/`)
+      ? /^@lumacast\/([^/]+)/.exec(e.specifier)
+      : null;
+    if (siblingMatch && siblingMatch[1] !== sourcePkg && siblingMatch[1] !== 'ndi-native') {
+      const manifest = readPackageManifest(path.join(rootDir, 'packages', sourcePkg));
+      if (manifest) {
+        const name = `@lumacast/${siblingMatch[1]}`;
+        const declared = { ...manifest.dependencies, ...manifest.peerDependencies };
+        if (!(name in declared)) {
+          add('package-manifest', `imports ${name} but packages/${sourcePkg}/package.json does not declare it in dependencies or peerDependencies`);
+        }
+      }
+    }
 
     const namedRendererPackage = rendererPackageName(res, toZone, e.specifier);
     if (isRendererZone(fromZone) && namedRendererPackage && !RENDERER_ALLOWED_PACKAGES.has(namedRendererPackage)) {
@@ -1232,8 +1243,8 @@ function runSelfTests() {
       rules: ['feature-isolation', 'feature-cycle'],
       allowList: [
         {
-          from: 'app/renderer/features/a/a.ts',
-          to: 'app/renderer/features/b/b.ts',
+          from: 'apps/cast/renderer/features/a/a.ts',
+          to: 'apps/cast/renderer/features/b/b.ts',
           rules: ['feature-isolation'],
           reason: 'fixture',
           removedBy: 'fixture',
@@ -1256,8 +1267,8 @@ function runSelfTests() {
       rules: ['hooks-purity'],
       allowList: [
         {
-          from: 'app/renderer/hooks/use-shortcuts.ts',
-          to: 'app/renderer/features/items/index.ts',
+          from: 'apps/cast/renderer/hooks/use-shortcuts.ts',
+          to: 'apps/cast/renderer/features/items/index.ts',
           rules: ['hooks-purity'],
           reason: 'fixture',
           removedBy: 'fixture',
@@ -1280,8 +1291,8 @@ function runSelfTests() {
       rules: ['renderer-shared-purity'],
       allowList: [
         {
-          from: 'app/renderer/shared/source-factory.ts',
-          to: 'app/renderer/features/capture/index.ts',
+          from: 'apps/cast/renderer/shared/source-factory.ts',
+          to: 'apps/cast/renderer/features/capture/index.ts',
           rules: ['renderer-shared-purity'],
           reason: 'fixture',
           removedBy: 'fixture',
@@ -1295,8 +1306,8 @@ function runSelfTests() {
       rules: ['runtime-purity'],
       allowList: [
         {
-          from: 'app/renderer/runtime/audio-runtime.ts',
-          to: 'app/renderer/contexts/app-context.ts',
+          from: 'apps/cast/renderer/runtime/audio-runtime.ts',
+          to: 'apps/cast/renderer/contexts/app-context.ts',
           rules: ['runtime-purity'],
           reason: 'fixture',
           removedBy: 'fixture',
@@ -1310,8 +1321,8 @@ function runSelfTests() {
       rules: ['context-purity'],
       allowList: [
         {
-          from: 'app/renderer/contexts/slide-context.ts',
-          to: 'app/renderer/features/automation/events.ts',
+          from: 'apps/cast/renderer/contexts/slide-context.ts',
+          to: 'apps/cast/renderer/features/automation/events.ts',
           rules: ['context-purity'],
           reason: 'fixture',
           removedBy: 'fixture',
@@ -1328,8 +1339,8 @@ function runSelfTests() {
       rules: ['public-entry'],
       allowList: [
         {
-          from: 'app/renderer/screens/dinner/page.tsx',
-          to: 'app/renderer/features/kitchen/knife.tsx',
+          from: 'apps/cast/renderer/screens/dinner/page.tsx',
+          to: 'apps/cast/renderer/features/kitchen/knife.tsx',
           rules: ['public-entry'],
           reason: 'fixture',
           removedBy: 'fixture',
@@ -1343,8 +1354,8 @@ function runSelfTests() {
     scenario('allowlist/covered', 'scenarios/allowlist/covered', 'pass', {
       allowList: [
         {
-          from: 'app/renderer/shell/main-boundary-consumer.ts',
-          to: 'app/main/menu.ts',
+          from: 'apps/cast/renderer/shell/main-boundary-consumer.ts',
+          to: 'apps/cast/main/menu.ts',
           rules: ['renderer-isolation'],
           reason: 'fixture',
           removedBy: 'fixture',
@@ -1355,15 +1366,15 @@ function runSelfTests() {
       rules: ['allow-list'],
       allowList: [
         {
-          from: 'app/renderer/contexts/app-context.tsx',
-          to: 'app/renderer/features/observability/metrics-store.ts',
+          from: 'apps/cast/renderer/contexts/app-context.tsx',
+          to: 'apps/cast/renderer/features/observability/metrics-store.ts',
           rules: ['observability-port'],
           reason: 'fixture',
           removedBy: 'fixture',
         },
         {
-          from: 'app/renderer/contexts/app-store.ts',
-          to: 'app/renderer/features/observability/metrics-store.ts',
+          from: 'apps/cast/renderer/contexts/app-store.ts',
+          to: 'apps/cast/renderer/features/observability/metrics-store.ts',
           rules: ['observability-port'],
           reason: 'fixture (intentionally unused)',
           removedBy: 'fixture',
@@ -1450,6 +1461,11 @@ function runSelfTests() {
     scenario('monorepo/package-to-app', 'scenarios/monorepo/package-to-app', 'fail', {
       rules: ['package-app-boundary'],
     }),
+    // Manifest truthfulness: an imported sibling must be declared.
+    scenario('monorepo/package-manifest-undeclared', 'scenarios/monorepo/package-manifest-undeclared', 'fail', {
+      rules: ['package-manifest'],
+    }),
+    scenario('monorepo/package-manifest-declared', 'scenarios/monorepo/package-manifest-declared', 'pass'),
     // …and by naming an app as a module, for any app in the workspace.
     scenario('monorepo/package-to-app-module-specifier', 'scenarios/monorepo/package-to-app-module-specifier', 'fail', {
       rules: ['package-app-boundary'],

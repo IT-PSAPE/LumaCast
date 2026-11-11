@@ -59,7 +59,7 @@ describe('apps/cloud downloadArtifact', () => {
     const progress: OperationProgress[] = [];
 
     await downloadArtifact({
-      url: 'https://example.com/artifact.zip',
+      url: 'https://github.com/IT-PSAPE/LumaCast/releases/download/cast-v1.0.0/artifact.zip',
       destination,
       expectedSha512,
       expectedSize: buffer.length,
@@ -83,7 +83,7 @@ describe('apps/cloud downloadArtifact', () => {
     const progress: OperationProgress[] = [];
 
     await downloadArtifact({
-      url: 'https://example.com/artifact.zip',
+      url: 'https://github.com/IT-PSAPE/LumaCast/releases/download/cast-v1.0.0/artifact.zip',
       destination,
       expectedSha512,
       expectedSize: buffer.length,
@@ -104,7 +104,7 @@ describe('apps/cloud downloadArtifact', () => {
 
     await expect(
       downloadArtifact({
-        url: 'https://example.com/artifact.zip',
+        url: 'https://github.com/IT-PSAPE/LumaCast/releases/download/cast-v1.0.0/artifact.zip',
         destination,
         expectedSha512: wrongSha512,
         expectedSize: buffer.length,
@@ -124,7 +124,7 @@ describe('apps/cloud downloadArtifact', () => {
 
     await expect(
       downloadArtifact({
-        url: 'https://example.com/artifact.zip',
+        url: 'https://github.com/IT-PSAPE/LumaCast/releases/download/cast-v1.0.0/artifact.zip',
         destination,
         expectedSha512,
         expectedSize: buffer.length,
@@ -149,7 +149,7 @@ describe('apps/cloud downloadArtifact', () => {
     }) as unknown as typeof globalThis.fetch;
 
     await downloadArtifact({
-      url: 'https://example.com/artifact.zip',
+      url: 'https://github.com/IT-PSAPE/LumaCast/releases/download/cast-v1.0.0/artifact.zip',
       destination,
       expectedSha512,
       expectedSize: buffer.length,
@@ -172,7 +172,7 @@ describe('apps/cloud downloadArtifact', () => {
     const expectedSha512 = sha512Base64(buffer);
 
     await downloadArtifact({
-      url: 'https://example.com/artifact.zip',
+      url: 'https://github.com/IT-PSAPE/LumaCast/releases/download/cast-v1.0.0/artifact.zip',
       destination,
       expectedSha512,
       expectedSize: buffer.length,
@@ -180,5 +180,56 @@ describe('apps/cloud downloadArtifact', () => {
     });
 
     expect(await readFile(destination)).toEqual(buffer);
+  });
+});
+
+describe('apps/cloud downloadArtifact network trust', () => {
+  const payload = Buffer.from('payload');
+  const base = () => ({
+    destination,
+    expectedSha512: sha512Base64(payload),
+    expectedSize: payload.length,
+  });
+
+  it('refuses a URL on an unknown host before any request or file is created', async () => {
+    let called = false;
+    const fetchFn = (async () => {
+      called = true;
+      throw new Error('must not fetch');
+    }) as unknown as typeof globalThis.fetch;
+    await expect(
+      downloadArtifact({ ...base(), url: 'https://evil.example.com/a.zip', fetch: fetchFn }),
+    ).rejects.toMatchObject({ name: 'UntrustedUrlError' });
+    expect(called).toBe(false);
+    expect(await fileExists(`${destination}.part`)).toBe(false);
+  });
+
+  it('refuses a redirect to an unknown host', async () => {
+    const fetchFn = (async () => ({
+      ok: false,
+      status: 302,
+      statusText: 'Found',
+      headers: { get: (name: string) => (name.toLowerCase() === 'location' ? 'https://evil.example.com/x' : null) },
+      body: null,
+    })) as unknown as typeof globalThis.fetch;
+    await expect(
+      downloadArtifact({ ...base(), url: 'https://github.com/IT-PSAPE/LumaCast/releases/download/a.zip', fetch: fetchFn }),
+    ).rejects.toMatchObject({ name: 'UntrustedUrlError' });
+    expect(await fileExists(`${destination}.part`)).toBe(false);
+  });
+
+  it('follows an allowed redirect to the asset host', async () => {
+    const urls: string[] = [];
+    const fetchFn = (async (input: unknown) => {
+      const url = String(input);
+      urls.push(url);
+      if (url.startsWith('https://github.com')) {
+        return { ok: false, status: 302, statusText: 'Found', headers: { get: () => 'https://release-assets.githubusercontent.com/blob' }, body: null };
+      }
+      return { ok: true, status: 200, statusText: 'OK', headers: { get: () => null }, body: chunkedBody(payload, 4) };
+    }) as unknown as typeof globalThis.fetch;
+    await downloadArtifact({ ...base(), url: 'https://github.com/IT-PSAPE/LumaCast/releases/download/a.zip', fetch: fetchFn });
+    expect(urls[1]).toBe('https://release-assets.githubusercontent.com/blob');
+    expect((await readFile(destination)).toString()).toBe('payload');
   });
 });

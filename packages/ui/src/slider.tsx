@@ -14,6 +14,10 @@ export interface SliderProps extends Omit<SliderInteractionOptions, 'largeStep' 
   fillFrom?: number;
   label?: string;
   labelPlacement?: FieldLabelPlacement;
+  /** Spoken value (`aria-valuetext`), e.g. "-6 dB" or "Muted". Defaults to the plain number. */
+  valueText?: string;
+  /** Native tooltip on the control. */
+  title?: string;
   id?: string;
   className?: string;
 }
@@ -65,6 +69,8 @@ export function Slider({
   interactionKey,
   label,
   labelPlacement,
+  valueText,
+  title,
   id,
   className,
 }: SliderProps) {
@@ -85,7 +91,7 @@ export function Slider({
     : { left: `${start}%`, width: `${length}%`, top: 0, bottom: 0 };
 
   const control = (
-    <div className={cn('flex items-center gap-2', vertical ? 'h-full flex-col' : 'w-full', className)}>
+    <div title={title} className={cn('flex items-center gap-2', vertical ? 'h-full flex-col' : 'w-full', className)}>
       {/* aria-disabled is inherited by the nested range input. Disabling the
           native input instead would make Base UI blur it during pending work. */}
       <BaseSlider.Root
@@ -104,6 +110,7 @@ export function Slider({
             <BaseSlider.Thumb
               id={ids.id}
               aria-label={label}
+              aria-valuetext={valueText}
               aria-describedby={ids.describedBy}
               className={cn(thumbStyles({ size }), interaction.focusClassName)}
               {...interaction.thumbProps}

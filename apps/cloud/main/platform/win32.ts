@@ -27,7 +27,12 @@ import type {
   UninstallRequest,
 } from './adapter';
 import { RECORD_SCOPES } from './adapter';
-import { assertInside, assertNotSelf } from './safety';
+import { assertInside, assertInsideAny, assertNotSelf } from './safety';
+import {
+  createSignatureTrust,
+  inspectWindowsFile,
+  type SignatureTrust,
+} from './signature';
 import { UPDATER_CACHE_DIR_NAMES, userDataDirCandidates } from './user-data-names';
 import { parseRegQueryOutput, type RegQueryEntry } from './win32-registry';
 
@@ -66,21 +71,17 @@ function stripVersionSuffix(displayName: string): string {
 }
 
 /**
- * Whether an uninstall registry entry belongs to `app`. The display name is
- * compared version-suffix-tolerantly, and the executable name acts as the
- * app-id signal inside the uninstall and icon paths, so an entry is still
- * recognized when its display name was customized.
+ * Whether an uninstall registry entry belongs to `app`: the display name must
+ * equal the descriptor's, version-suffix-tolerantly (`LumaChord 0.1.1`). The
+ * entry's uninstall/icon paths are deliberately NOT consulted: matching on a
+ * substring of them let a foreign entry mentioning the executable name steer
+ * an uninstall.
  */
 function entryMatchesApp(entry: RegQueryEntry, app: SuiteAppDescriptor): boolean {
   const display = entry.values.DisplayName ?? '';
   const target = normalizeDisplayName(app.win.displayName);
   if (normalizeDisplayName(display) === target) return true;
-  if (normalizeDisplayName(stripVersionSuffix(display)) === target) return true;
-  const exeName = app.win.executableName.toLowerCase();
-  for (const field of [entry.values.UninstallString, entry.values.QuietUninstallString, entry.values.DisplayIcon]) {
-    if (field && field.toLowerCase().includes(exeName)) return true;
-  }
-  return false;
+  return normalizeDisplayName(stripVersionSuffix(display)) === target;
 }
 
 /** Reads the file version from a Windows executable via PowerShell. */
@@ -290,12 +291,23 @@ async function clearRecords(deps: PlatformAdapterDeps, app: SuiteAppDescriptor):
   for (const scope of RECORD_SCOPES) await deps.records.remove(app.id, scope);
 }
 
-async function install(deps: PlatformAdapterDeps, request: InstallRequest): Promise<InstalledApp> {
+async function install(
+  deps: PlatformAdapterDeps,
+  trust: SignatureTrust,
+  request: InstallRequest,
+): Promise<InstalledApp> {
   const { app, artifact, artifactPath, signal } = request;
   assertNotSelf(app);
   if (artifact.kind !== 'win-nsis') {
     throw new Error(`win32 adapter expects artifact kind "win-nsis", got "${artifact.kind}"`);
   }
+
+  // Authenticode is checked before the installer is ever executed: an
+  // installer with an invalid signature, or (once Cloud itself is signed) one
+  // from a different publisher, never runs.
+  request.onStage?.('verifying');
+  const verification = await trust.verify(artifactPath, signal);
+  request.onVerification?.(verification);
 
   // NSIS here is always oneClick + perMachine:false: there is no per-machine
   // build to target, so `request.scope` is ignored — the installer always
@@ -316,11 +328,41 @@ async function install(deps: PlatformAdapterDeps, request: InstallRequest): Prom
   return installed;
 }
 
-function appendSilentFlag(uninstallString: string | undefined): string | undefined {
-  if (!uninstallString) {
-    return undefined;
+/** The directories an NSIS install may legitimately live under, per hive. */
+function expectedRoots(env: PlatformEnv, scope: InstalledApp['scope']): string[] {
+  const locations = installLocations(env);
+  const programFiles = ['C:\\Program Files', 'C:\\Program Files (x86)'];
+  if (scope === 'user') return [locations.user];
+  if (scope === 'system') return programFiles;
+  return [locations.user, ...programFiles];
+}
+
+/**
+ * Splits a registry uninstall command into program + args (no shell is ever
+ * involved) and confines it: the program must be an `.exe` inside the app's
+ * install directory, and that directory must sit under an expected root.
+ */
+function confineUninstallCommand(
+  env: PlatformEnv,
+  app: SuiteAppDescriptor,
+  entry: RegQueryEntry,
+  scope: InstalledApp['scope'],
+  command: string,
+): { file: string; args: string[] } {
+  const { file, args } = parseCommandLine(command);
+  const location = inferInstallLocation(entry);
+  if (!location) {
+    throw new Error(`Refusing to run the uninstaller for ${app.win.displayName}: no install location is recorded`);
   }
-  return `${uninstallString} /S`;
+  assertInsideAny(expectedRoots(env, scope), location, 'win32');
+  if (path.win32.normalize(location) === path.win32.normalize(path.win32.parse(location).root)) {
+    throw new Error(`Refusing to run the uninstaller for ${app.win.displayName}: install location is a drive root`);
+  }
+  assertInside(location, file, 'win32');
+  if (!/\.exe$/i.test(file)) {
+    throw new Error(`Refusing to run ${file}: the uninstaller is not an .exe`);
+  }
+  return { file, args };
 }
 
 async function uninstall(deps: PlatformAdapterDeps, request: UninstallRequest): Promise<void> {
@@ -332,11 +374,15 @@ async function uninstall(deps: PlatformAdapterDeps, request: UninstallRequest): 
   if (!entry) {
     throw new Error(`No uninstall registry entry found for ${app.win.displayName}`);
   }
-  const uninstallCommand = entry.values.QuietUninstallString ?? appendSilentFlag(entry.values.UninstallString);
+  const quiet = entry.values.QuietUninstallString;
+  const loud = entry.values.UninstallString;
+  const uninstallCommand = quiet ?? loud;
   if (!uninstallCommand) {
     throw new Error(`Uninstall registry entry for ${app.win.displayName} has no uninstall command`);
   }
-  const { file, args } = parseCommandLine(uninstallCommand);
+  const confined = confineUninstallCommand(deps.env, app, entry, installed.scope, uninstallCommand);
+  const file = confined.file;
+  const args = quiet ? confined.args : [...confined.args, '/S'];
   const result = await deps.exec(file, args, { timeoutMs: 5 * 60 * 1000, signal });
   if (result.code !== 0) {
     throw new Error(`Uninstaller exited ${result.code}: ${result.stderr}`);
@@ -359,6 +405,12 @@ async function uninstall(deps: PlatformAdapterDeps, request: UninstallRequest): 
   }
 }
 
+async function isRunning(deps: PlatformAdapterDeps, app: SuiteAppDescriptor): Promise<boolean> {
+  const exe = app.win.executableName;
+  const result = await deps.exec('tasklist', ['/FI', `IMAGENAME eq ${exe}`, '/FO', 'CSV', '/NH']);
+  return result.code === 0 && result.stdout.toLowerCase().includes(`"${exe.toLowerCase()}"`);
+}
+
 async function launch(deps: PlatformAdapterDeps, app: SuiteAppDescriptor, installed: InstalledApp): Promise<void> {
   if (!deps.spawnDetached) {
     throw new Error('win32 adapter requires spawnDetached to launch apps');
@@ -368,13 +420,18 @@ async function launch(deps: PlatformAdapterDeps, app: SuiteAppDescriptor, instal
 }
 
 export function createWin32PlatformAdapter(deps: PlatformAdapterDeps): PlatformAdapter {
+  const trust = createSignatureTrust({
+    inspect: (target, signal) => inspectWindowsFile(deps.exec, target, { signal }),
+    selfTarget: deps.env.selfSignaturePath,
+  });
   return {
     platform: 'win32',
     installLocations: () => installLocations(deps.env),
     systemScopeWritable: () => deps.fs.writable('C:\\Program Files'),
     discover: (app) => discover(deps, app),
-    install: (request) => install(deps, request),
+    install: (request) => install(deps, trust, request),
     uninstall: (request) => uninstall(deps, request),
+    isRunning: (app) => isRunning(deps, app),
     launch: (app, installedApp) => launch(deps, app, installedApp),
     revealPath: (installedApp) => installedApp.location,
   };

@@ -251,3 +251,86 @@ export function revealLabel(platform: HostPlatform): string {
       return "Show in Files";
   }
 }
+
+const KIND_VERB: Record<OperationSnapshot["kind"], string> = {
+  install: "install",
+  update: "update",
+  downgrade: "downgrade",
+  uninstall: "removal",
+};
+
+/** "Could not install LumaCast 1.2.0" — the headline of a failed operation. */
+export function failureHeadline(operation: OperationSnapshot, productName: string): string {
+  const what = operation.kind === "uninstall" ? `remove ${productName}` : `${operation.kind} ${productName} ${operation.version}`;
+  return `Could not ${what}`;
+}
+
+/** What the user should do about a failed operation, when the cause is known. */
+export function failureAdvice(operation: OperationSnapshot): string | null {
+  switch (operation.errorCode) {
+    case "app-running":
+      return "Quit the app, then retry.";
+    case "signature":
+      return "The download was not installed because its code signature was refused.";
+    case "untrusted-url":
+      return "The release points somewhere LumaCloud does not download from.";
+    default:
+      return null;
+  }
+}
+
+/** The publisher line for a checked artifact; null before the check ran. */
+export function verificationLabel(operation: OperationSnapshot): string | null {
+  const verification = operation.verification;
+  if (!verification) return null;
+  switch (verification.trust) {
+    case "verified":
+      return `Verified publisher ${verification.signer ?? ""}`.trim();
+    case "signed":
+      return `Signed by ${verification.signer ?? "an unknown publisher"}`;
+    case "unverified":
+      return "Unverified publisher";
+  }
+}
+
+/**
+ * The newest finished operation for `app` (operations are newest first), when
+ * it is worth surfacing on the card: a failure, or a completed install whose
+ * publisher could not be verified.
+ */
+export function latestOutcomeFor(
+  app: SuiteAppId,
+  operations: readonly OperationSnapshot[],
+): OperationSnapshot | undefined {
+  const latest = operations.find((operation) => operation.app === app);
+  if (!latest) return undefined;
+  if (latest.status === "failed") return latest;
+  if (latest.status === "done" && latest.verification?.trust === "unverified") return latest;
+  return undefined;
+}
+
+/**
+ * One sentence for the screen-reader live region when an operation changes
+ * status. Progress ticks are not announced; only the transitions are.
+ */
+export function operationAnnouncement(operation: OperationSnapshot, productName: string): string {
+  const verb = KIND_VERB[operation.kind];
+  switch (operation.status) {
+    case "queued":
+      return `${productName} ${verb} queued.`;
+    case "downloading":
+      return `Downloading ${productName} ${operation.version}.`;
+    case "verifying":
+      return `Verifying ${productName} ${operation.version}.`;
+    case "installing":
+      return `Installing ${productName} ${operation.version}.`;
+    case "removing":
+      return `Removing ${productName}.`;
+    case "done":
+      return `${productName} ${verb} finished.`;
+    case "cancelled":
+      return `${productName} ${verb} cancelled.`;
+    case "failed":
+      return `${productName} ${verb} failed. ${operation.error ?? ""}`.trim();
+  }
+}

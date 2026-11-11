@@ -10,15 +10,18 @@ import { msToPx } from './timeline-math';
 export const AUDIO_TRACK_HEIGHT_PX = 56;
 
 export function AudioTrack({ onImportAudio, onRelinkAudio }: { onImportAudio: () => void; onRelinkAudio?: () => void }) {
-  const audio = useChordStore((state) => state.document.project.audio);
+  // Primitive selectors: cue edits must not re-render the waveform row.
+  const audioName = useChordStore((state) => state.document.project.audio?.name);
+  const audio = audioName !== undefined;
   const audioUrl = useChordStore((state) => state.media.audioUrl);
   const audioMissing = useChordStore((state) => state.mediaMissing.audio);
-  const view = useChordStore((state) => state.timeline);
-  const project = useChordStore((state) => state.document.project);
+  const scrollMs = useChordStore((state) => state.timeline.scrollMs);
+  const zoom = useChordStore((state) => state.timeline.zoom);
+  const viewportWidth = useChordStore((state) => state.timeline.viewportWidth);
 
   const waveform = useAudioWaveform(audioUrl ?? undefined);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const durationMs = timelineEndMs(project);
+  const durationMs = useChordStore((state) => timelineEndMs(state.document.project));
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -27,7 +30,7 @@ export function AudioTrack({ onImportAudio, onRelinkAudio }: { onImportAudio: ()
     if (!ctx) return;
 
     const ratio = window.devicePixelRatio || 1;
-    const width = Math.max(0, view.viewportWidth);
+    const width = Math.max(0, viewportWidth);
     const height = AUDIO_TRACK_HEIGHT_PX;
     canvas.width = Math.max(1, Math.round(width * ratio));
     canvas.height = Math.max(1, Math.round(height * ratio));
@@ -42,26 +45,26 @@ export function AudioTrack({ onImportAudio, onRelinkAudio }: { onImportAudio: ()
     const brandColor = getComputedStyle(document.documentElement).getPropertyValue('--color-brand').trim();
     ctx.fillStyle = brandColor || 'currentColor';
     const midY = height / 2;
-    const startMs = view.scrollMs;
-    const endMs = view.scrollMs + (width / view.zoom) * 1000;
+    const startMs = scrollMs;
+    const endMs = scrollMs + (width / zoom) * 1000;
     const startIndex = Math.max(0, Math.floor((startMs / durationMs) * peaks.length) - 1);
     const endIndex = Math.min(peaks.length, Math.ceil((endMs / durationMs) * peaks.length) + 1);
 
     for (let index = startIndex; index < endIndex; index += 1) {
       const peakMs = (index / peaks.length) * durationMs;
-      const x = msToPx(peakMs - startMs, view.zoom);
+      const x = msToPx(peakMs - startMs, zoom);
       if (x < -1 || x > width + 1) continue;
       const barHeight = Math.max(1, (peaks[index] ?? 0) * (height / 2 - 2));
       ctx.fillRect(x, midY - barHeight, 1, barHeight * 2);
     }
-  }, [waveform.peaks, view.scrollMs, view.zoom, view.viewportWidth, durationMs]);
+  }, [waveform.peaks, scrollMs, zoom, viewportWidth, durationMs]);
 
   return (
     <div className="flex border-b border-secondary" style={{ height: AUDIO_TRACK_HEIGHT_PX }} data-ui-region="audio-track">
       <div className="flex w-32 shrink-0 flex-col justify-center gap-0.5 border-r border-secondary bg-primary px-2">
         <span className="label-xs text-secondary">Audio</span>
         {audio ? (
-          <span className={audioMissing ? 'truncate paragraph-xs text-error' : 'truncate paragraph-xs text-tertiary'} title={audio.name}>{audio.name}</span>
+          <span className={audioMissing ? 'truncate paragraph-xs text-error' : 'truncate paragraph-xs text-tertiary'} title={audioName}>{audioName}</span>
         ) : (
           <button type="button" onClick={onImportAudio} className="w-fit label-xs text-brand hover:underline">
             Import audio

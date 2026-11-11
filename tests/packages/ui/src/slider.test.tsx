@@ -171,3 +171,16 @@ describe('Slider', () => {
     }
   });
 });
+
+describe('Slider valueText and title', () => {
+  it('sets aria-valuetext on the thumb input and a title on the control', () => {
+    const { container } = render(<Slider label="Volume" value={-6} min={-60} max={0} valueText="-6 dB" title="Volume: -6 dB" onValueChange={() => undefined} />);
+    expect(screen.getByRole('slider', { name: 'Volume' })).toHaveAttribute('aria-valuetext', '-6 dB');
+    expect(container.querySelector('[title="Volume: -6 dB"]')).not.toBeNull();
+  });
+
+  it('omits aria-valuetext when not provided', () => {
+    render(<Slider label="Volume" value={10} onValueChange={() => undefined} />);
+    expect(screen.getByRole('slider', { name: 'Volume' }).hasAttribute('aria-valuetext')).toBe(false);
+  });
+});

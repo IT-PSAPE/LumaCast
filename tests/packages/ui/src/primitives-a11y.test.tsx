@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import {
-  Accordion, ColorField, ConfirmProvider, EmptyState, Progress, Separator, Spinner, Tooltip, TooltipProvider,
+  Accordion, useAccordionItem, ColorField, ConfirmProvider, EmptyState, Progress, Separator, Spinner, Tooltip, TooltipProvider,
   OverlayStackProvider, normalizeHex, useConfirm, useOverlayStackEntry,
 } from '@lumacast/ui';
 import { STATIC_OVERLAY_Z_INDEX, useToastZIndex } from '../../../../packages/ui/src/overlay';
@@ -230,5 +230,59 @@ describe('Button alias and theme tokens', () => {
       expect(css).toContain(`${t}:`);
     }
     expect(css).toMatch(/#overlay-root\s*{[^}]*z-index:\s*var\(--z-overlay-root/);
+  });
+});
+
+describe('Accordion composable API', () => {
+  it('Trigger/Content render a custom header row with siblings outside the button', () => {
+    const onRename = vi.fn();
+    const { container } = render(
+      <Accordion>
+        <Accordion.Item value="t">
+          <div className="flex">
+            <Accordion.Trigger>Timer one</Accordion.Trigger>
+            <button type="button" onClick={onRename}>Rename</button>
+          </div>
+          <Accordion.Content>Timer body</Accordion.Content>
+        </Accordion.Item>
+      </Accordion>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Timer one' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+    expect(onRename).toHaveBeenCalled();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(trigger);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(a11yViolations(container)).toEqual([]);
+  });
+
+  it('useAccordionItem reports open/disabled/value and throws outside an item', () => {
+    function Probe() {
+      const { open, value, disabled } = useAccordionItem();
+      return <span data-testid="probe">{`${value}:${open}:${disabled}`}</span>;
+    }
+    render(
+      <Accordion defaultValue={['a']}>
+        <Accordion.Item value="a"><Accordion.Trigger>A</Accordion.Trigger><Probe /></Accordion.Item>
+        <Accordion.Item value="b" disabled><Accordion.Trigger>B</Accordion.Trigger><Probe /></Accordion.Item>
+      </Accordion>,
+    );
+    const probes = screen.getAllByTestId('probe').map((el) => el.textContent);
+    expect(probes).toEqual(['a:true:false', 'b:false:true']);
+    cleanup();
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(() => render(<Probe />)).toThrow(/Accordion\.Item/);
+    spy.mockRestore();
+  });
+
+  it('Trigger can hide the chevron and take an aria-label', () => {
+    render(
+      <Accordion>
+        <Accordion.Item value="a"><Accordion.Trigger hideChevron aria-label="Toggle section">⚙</Accordion.Trigger><Accordion.Content>x</Accordion.Content></Accordion.Item>
+      </Accordion>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Toggle section' });
+    expect(trigger.querySelector('svg')).toBeNull();
   });
 });

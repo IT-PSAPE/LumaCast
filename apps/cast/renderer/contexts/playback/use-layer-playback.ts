@@ -1,0 +1,280 @@
+import { buildOverlayPlaybackSnapshot, type OverlayPlaybackSnapshot } from './overlay-playback-snapshot';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { Id } from '@lumacast/kernel';
+import type { MediaAsset, Overlay } from '@lumacast/composition';
+import { activateOverlayPlayback, advanceOverlayPlayback, clearAllOverlayPlayback, clearOverlayPlayback, collapseOverlayPlaybackToSingle, getNextOverlayPlaybackDelay, resolveLayerClearPlan, resolveMediaLayerTarget, type OverlayPlaybackMode, type PresentationLayerKey } from '@lumacast/playback';
+import type { ActiveOverlayLayer, ActiveOverlayPlayback, LayersValue, PresentationLayerActionsValue, PresentationMediaLayerValue, PresentationOverlayLayerValue } from './playback-types';
+import type { ObservabilityPort } from '../observability-port';
+
+export interface LayerPlaybackInputs {
+  setStatusText: (text: string) => void;
+  record: ObservabilityPort['record'];
+  currentOutputItemRef: unknown;
+  outputArmVersion: number;
+  clearOutputItem: () => void;
+  mediaAssetsById: ReadonlyMap<Id, MediaAsset>;
+  overlaysById: ReadonlyMap<Id, Overlay>;
+}
+
+/** Presentation layers: media/video layer assets, overlays, content-layer visibility. */
+export function useLayerPlayback({ setStatusText, record, currentOutputItemRef, outputArmVersion, clearOutputItem, mediaAssetsById, overlaysById }: LayerPlaybackInputs) {
+  const [mediaLayerAssetId, setMediaLayerAssetId] = useState<Id | null>(null);
+  const [videoLayerAssetId, setVideoLayerAssetId] = useState<Id | null>(null);
+  const [contentLayerVisible, setContentLayerVisible] = useState(true);
+  const [overlayMode, setOverlayModeState] = useState<OverlayPlaybackMode>('single');
+  const [overlayPlayback, setOverlayPlayback] = useState<OverlayPlaybackSnapshot>({
+    entries: [],
+    membershipEntries: [],
+    renderLayers: [],
+  });
+  const overlayEntriesRef = useRef(overlayPlayback.entries);
+  overlayEntriesRef.current = overlayPlayback.entries;
+  const overlayMembershipEntries = overlayPlayback.membershipEntries;
+  const activeOverlayLayers = overlayPlayback.renderLayers;
+
+  useEffect(() => {
+    if (!currentOutputItemRef) return;
+    setContentLayerVisible(true);
+  }, [currentOutputItemRef, outputArmVersion]);
+
+  useEffect(() => {
+    const hasMedia = mediaLayerAssetId ? mediaAssetsById.has(mediaLayerAssetId) : false;
+    if (!hasMedia) setMediaLayerAssetId(null);
+  }, [mediaAssetsById, mediaLayerAssetId]);
+
+  useEffect(() => {
+    const hasVideo = videoLayerAssetId ? mediaAssetsById.has(videoLayerAssetId) : false;
+    if (!hasVideo) setVideoLayerAssetId(null);
+  }, [mediaAssetsById, videoLayerAssetId]);
+
+  const stepOverlayPlayback = useCallback((now: number) => {
+    setOverlayPlayback((current) => buildOverlayPlaybackSnapshot(
+      current,
+      advanceOverlayPlayback(current.entries, overlaysById, now),
+      overlaysById,
+      now,
+    ));
+  }, [overlaysById]);
+
+  useEffect(() => {
+    const now = Date.now();
+    const delay = getNextOverlayPlaybackDelay(overlayEntriesRef.current, overlaysById, now);
+    if (delay == null) return undefined;
+    if (delay <= 33) {
+      const frameId = requestAnimationFrame(() => {
+        stepOverlayPlayback(Date.now());
+      });
+      return () => { cancelAnimationFrame(frameId); };
+    }
+    const timeoutId = window.setTimeout(() => {
+      stepOverlayPlayback(Date.now());
+    }, Math.max(0, delay));
+    return () => { window.clearTimeout(timeoutId); };
+  }, [activeOverlayLayers, overlaysById, stepOverlayPlayback]);
+
+  useEffect(() => {
+    const now = Date.now();
+    setOverlayPlayback((current) => buildOverlayPlaybackSnapshot(
+      current,
+      advanceOverlayPlayback(current.entries, overlaysById, now),
+      overlaysById,
+      now,
+    ));
+  }, [overlaysById]);
+
+  const mediaLayerAsset = useMemo(() => {
+    if (!mediaLayerAssetId) return null;
+    return mediaAssetsById.get(mediaLayerAssetId) ?? null;
+  }, [mediaAssetsById, mediaLayerAssetId]);
+
+  const videoLayerAsset = useMemo(() => {
+    if (!videoLayerAssetId) return null;
+    return mediaAssetsById.get(videoLayerAssetId) ?? null;
+  }, [mediaAssetsById, videoLayerAssetId]);
+
+  const activeOverlays = useMemo<ActiveOverlayLayer[]>(() => {
+    return overlayMembershipEntries.flatMap((entry) => {
+      const overlay = overlaysById.get(entry.overlayId);
+      if (!overlay) return [];
+      return [{
+        overlayId: overlay.id,
+        overlay,
+        name: overlay.name,
+        startedAt: entry.startedAt,
+        stackOrder: entry.stackOrder,
+      }];
+    });
+  }, [overlayMembershipEntries, overlaysById]);
+
+  const activeOverlayPlayback = useMemo<ActiveOverlayPlayback[]>(() => {
+    return activeOverlayLayers.map((layer) => ({
+      overlayId: layer.overlayId,
+      overlay: layer.overlay,
+      opacityMultiplier: layer.opacityMultiplier,
+      name: layer.overlay.name,
+      state: layer.state,
+      startedAt: layer.startedAt,
+      remainingAutoClearMs: layer.remainingAutoClearMs,
+      stackOrder: layer.stackOrder,
+    }));
+  }, [activeOverlayLayers]);
+
+  const activeOverlayIds = useMemo(() => activeOverlays.map((overlay) => overlay.overlayId), [activeOverlays]);
+
+  const setMediaLayerAsset = useCallback((assetId: Id) => {
+    const asset = mediaAssetsById.get(assetId);
+    if (!asset) return;
+    if (resolveMediaLayerTarget(asset.type) === 'video') {
+      setVideoLayerAssetId(asset.id);
+      setStatusText(`Video layer: ${asset.name}`);
+      record('layer', 'Video layer set', { assetId: asset.id, name: asset.name });
+      return;
+    }
+    setMediaLayerAssetId(asset.id);
+    setStatusText(`Media layer: ${asset.name}`);
+    record('layer', 'Media layer set', { assetId: asset.id, name: asset.name, type: asset.type });
+  }, [mediaAssetsById, record, setStatusText]);
+
+  const activateOverlay = useCallback((overlayId: Id) => {
+    const overlay = overlaysById.get(overlayId);
+    if (!overlay) return;
+    const now = Date.now();
+    setOverlayPlayback((current) => buildOverlayPlaybackSnapshot(
+      current,
+      activateOverlayPlayback(current.entries, overlaysById, overlayId, overlayMode, now),
+      overlaysById,
+      now,
+    ));
+    setStatusText(`Overlay: ${overlay.name}`);
+    record('overlay', 'Overlay activated', { overlayId, name: overlay.name, mode: overlayMode });
+  }, [overlayMode, overlaysById, record, setStatusText]);
+
+  const clearOverlay = useCallback((overlayId: Id) => {
+    const overlay = overlaysById.get(overlayId);
+    if (!overlay) return;
+    const now = Date.now();
+    setOverlayPlayback((current) => buildOverlayPlaybackSnapshot(
+      current,
+      clearOverlayPlayback(current.entries, overlaysById, overlayId, now),
+      overlaysById,
+      now,
+    ));
+    setStatusText(`Overlay cleared: ${overlay.name}`);
+    record('overlay', 'Overlay cleared', { overlayId, name: overlay.name });
+  }, [overlaysById, record, setStatusText]);
+
+  const setOverlayMode = useCallback((mode: OverlayPlaybackMode) => {
+    const now = Date.now();
+    setOverlayModeState(mode);
+    setOverlayPlayback((current) => buildOverlayPlaybackSnapshot(
+      current,
+      mode === 'single'
+        ? collapseOverlayPlaybackToSingle(current.entries, overlaysById, now)
+        : current.entries,
+      overlaysById,
+      now,
+    ));
+    setStatusText(mode === 'single' ? 'Overlay mode: single' : 'Overlay mode: multiple');
+    record('overlay', 'Overlay mode changed', { mode });
+  }, [overlaysById, record, setStatusText]);
+
+  const clearAllOverlays = useCallback(() => {
+    const now = Date.now();
+    setOverlayPlayback((current) => buildOverlayPlaybackSnapshot(
+      current,
+      clearAllOverlayPlayback(current.entries, overlaysById, now),
+      overlaysById,
+      now,
+    ));
+    setStatusText('All overlays cleared');
+    record('overlay', 'All overlays cleared');
+  }, [overlaysById, record, setStatusText]);
+
+  const showContentLayer = useCallback(() => {
+    setContentLayerVisible(true);
+  }, []);
+
+  const clearLayer = useCallback((layer: PresentationLayerKey) => {
+    const plan = resolveLayerClearPlan(layer);
+    record('layer', 'Layer cleared', { layer });
+    if (plan.clearsMediaLayer) setMediaLayerAssetId(null);
+    if (plan.clearsVideoLayer) setVideoLayerAssetId(null);
+    if (plan.hidesContentLayer) setContentLayerVisible(false);
+    if (plan.clearsOutputItem) clearOutputItem();
+    if (plan.clearsOverlays) {
+      const now = Date.now();
+      setOverlayPlayback((current) => buildOverlayPlaybackSnapshot(
+        current,
+        clearAllOverlayPlayback(current.entries, overlaysById, now),
+        overlaysById,
+        now,
+      ));
+    }
+    setStatusText(plan.statusText);
+  }, [clearOutputItem, overlaysById, record, setStatusText]);
+
+  const clearAllLayers = useCallback(() => {
+    setMediaLayerAssetId(null);
+    setVideoLayerAssetId(null);
+    setContentLayerVisible(false);
+    setOverlayPlayback({ entries: [], membershipEntries: [], renderLayers: [] });
+    clearOutputItem();
+    setStatusText('All layers cleared');
+    record('layer', 'All layers cleared');
+  }, [clearOutputItem, record, setStatusText]);
+
+  const layers = useMemo<LayersValue>(() => ({
+    mediaLayerAssetId,
+    videoLayerAssetId,
+    overlayMode,
+    activeOverlays,
+    activeOverlayIds,
+    contentLayerVisible,
+    mediaLayerAsset,
+    videoLayerAsset,
+    setMediaLayerAsset,
+    activateOverlay,
+    clearOverlay,
+    setOverlayMode,
+    showContentLayer,
+    clearLayer,
+    clearAllOverlays,
+    clearAllLayers,
+  }), [
+    activateOverlay, activeOverlayIds, activeOverlays, clearAllLayers, clearAllOverlays,
+    clearLayer, clearOverlay, contentLayerVisible, mediaLayerAsset, mediaLayerAssetId,
+    overlayMode, setMediaLayerAsset, setOverlayMode, showContentLayer, videoLayerAsset,
+    videoLayerAssetId,
+  ]);
+
+  const mediaLayer = useMemo<PresentationMediaLayerValue>(() => ({
+    mediaLayerAssetId,
+    videoLayerAssetId,
+    mediaLayerAsset,
+    videoLayerAsset,
+    setMediaLayerAsset,
+  }), [mediaLayerAsset, mediaLayerAssetId, setMediaLayerAsset, videoLayerAsset, videoLayerAssetId]);
+
+  const overlayLayer = useMemo<PresentationOverlayLayerValue>(() => ({
+    overlayMode,
+    activeOverlays,
+    activeOverlayIds,
+    activateOverlay,
+    clearOverlay,
+    setOverlayMode,
+    clearAllOverlays,
+  }), [activateOverlay, activeOverlayIds, activeOverlays, clearAllOverlays, clearOverlay, overlayMode, setOverlayMode]);
+
+  const layerActions = useMemo<PresentationLayerActionsValue>(() => ({
+    showContentLayer,
+    clearLayer,
+    clearAllLayers,
+  }), [clearAllLayers, clearLayer, showContentLayer]);
+
+
+  return {
+    layers, mediaLayer, overlayLayer, layerActions,
+    contentLayerVisible, mediaLayerAsset, videoLayerAsset, activeOverlays, activeOverlayPlayback,
+    setVideoLayerAssetId,
+  };
+}

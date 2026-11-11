@@ -34,6 +34,7 @@ jobs:
     name: Cast native GPU ${{ matrix.platform }}
     if: inputs.app == 'cast'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -42,15 +43,15 @@ jobs:
           - { os: macos-14, platform: macos }
           - { os: ubuntu-latest, platform: linux }
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: package-lock.json
       - name: Setup Python on Windows
         if: matrix.platform == 'windows'
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
       - name: Install Linux graphics headers
@@ -81,6 +82,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.release))
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       app: ${{ steps.detect.outputs.app }}
       version: ${{ steps.detect.outputs.version }}
@@ -93,12 +95,12 @@ jobs:
 
     steps:
       - name: Checkout history
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version-file: .nvmrc
 
@@ -192,6 +194,7 @@ jobs:
       - detect
     if: needs.detect.outputs.should_release == 'true'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.detect.outputs.packaging_matrix) }}
@@ -201,10 +204,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -212,7 +215,7 @@ jobs:
 
       - name: Setup Python on Windows
         if: matrix.platform == 'windows'
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
 
@@ -260,7 +263,7 @@ jobs:
             } >> "$GITHUB_ENV"
           else
             echo "CSC_IDENTITY_AUTO_DISCOVERY=false" >> "$GITHUB_ENV"
-            echo "::warning::Apple signing secrets are absent; producing unsigned macOS artifacts."
+            echo "::warning title=Unsigned macOS release::Apple signing secrets (APPLE_CSC_LINK and related) are absent, so this macOS build is unsigned and not notarized. Gatekeeper will warn users and macOS auto-update can fail. The release still publishes by owner decision."
           fi
 
       - name: Configure Windows signing
@@ -278,7 +281,7 @@ jobs:
             } >> "$GITHUB_ENV"
           else
             echo "CSC_IDENTITY_AUTO_DISCOVERY=false" >> "$GITHUB_ENV"
-            echo "::warning::Windows signing secrets are absent; producing unsigned Windows artifacts."
+            echo "::warning title=Unsigned Windows release::Windows signing secrets (WIN_CSC_LINK) are absent, so this Windows build is unsigned and SmartScreen will warn users. The release still publishes by owner decision."
           fi
 
       - name: Package application
@@ -288,7 +291,7 @@ jobs:
         run: npx electron-builder --projectDir "apps/$APP" --publish never ${{ matrix.builder_flag }}
 
       - name: Upload packaged artifacts
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-${{ inputs.app }}-${{ matrix.platform }}
           if-no-files-found: error
@@ -309,6 +312,7 @@ jobs:
       - package
     if: needs.detect.outputs.should_release == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
 
@@ -318,7 +322,7 @@ jobs:
 
     steps:
       - name: Download packaged artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: artifacts
           pattern: release-${{ needs.detect.outputs.app }}-*
@@ -329,6 +333,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MAKE_LATEST: ${{ inputs.app == 'cast' }}
+          # Signing stays warning-only by owner decision; the release notes
+          # say which platforms shipped unsigned so users are not surprised.
+          MAC_SIGNED: ${{ secrets.APPLE_CSC_LINK != '' }}
+          WIN_SIGNED: ${{ secrets.WIN_CSC_LINK != '' }}
         run: |
           set -euo pipefail
 
@@ -350,10 +358,15 @@ jobs:
           if [ -n "$ROW" ]; then
             IS_DRAFT="$(printf '%s' "$ROW" | cut -f2)"
           else
+            UNSIGNED=""
+            [ "$MAC_SIGNED" = "true" ] || UNSIGNED="macOS"
+            [ "$WIN_SIGNED" = "true" ] || UNSIGNED="${UNSIGNED:+$UNSIGNED and }Windows"
+            printf '%s\n' "${UNSIGNED:+**Unsigned ${UNSIGNED} artifacts:** this release was built without code-signing credentials, so the operating system may warn when you open it (Gatekeeper on macOS, SmartScreen on Windows) and automatic updates may fail on ${UNSIGNED}.}" > "$RUNNER_TEMP/signing-notes.md"
             gh release create "$TAG" \
               --repo "$GITHUB_REPOSITORY" \
               --draft \
               --generate-notes \
+              --notes-file "$RUNNER_TEMP/signing-notes.md" \
               --title "$TAG" \
               --target "$GITHUB_SHA" > /dev/null
             IS_DRAFT=true
@@ -385,6 +398,7 @@ jobs:
       needs.detect.result == 'success' &&
       (needs.release.result == 'success' || needs.release.result == 'skipped')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
 
@@ -395,10 +409,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version-file: .nvmrc
           cache: npm

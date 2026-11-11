@@ -18,7 +18,7 @@ import type {
  * Drives `mcp-host.ts`'s actual HTTP handler and the SDK's own `Client` +
  * `StreamableHTTPClientTransport` against it, with a fake `process.parentPort`
  * standing in for the real utility-process channel — the same pattern
- * `tests/app/main/ndi/ndi-host.test.ts` uses for the NDI host. The module is
+ * `tests/apps/cast/main/ndi/ndi-host.test.ts` uses for the NDI host. The module is
  * dynamically re-imported per test so its module-level state (the HTTP
  * server, sessions, current tool/client roster) never leaks between tests.
  */

@@ -184,7 +184,7 @@ describe('win32 platform adapter', () => {
       });
     });
 
-    it('matches via the executable name when the DisplayName is unfamiliar', async () => {
+    it('does not match an entry on its uninstall path alone when the DisplayName is unfamiliar', async () => {
       const uninstallExe = 'C:\\Users\\test\\AppData\\Local\\Programs\\lumacast\\Uninstall LumaCast.exe';
       const rig = createRig({
         exec: (call) => {
@@ -202,12 +202,7 @@ describe('win32 platform adapter', () => {
         },
       });
       const adapter = createWin32PlatformAdapter(rig.deps);
-      await expect(adapter.discover(CAST_APP)).resolves.toEqual({
-        app: 'cast',
-        version: '3.0.0',
-        location: 'C:\\Users\\test\\AppData\\Local\\Programs\\lumacast',
-        scope: 'user',
-      });
+      await expect(adapter.discover(CAST_APP)).resolves.toBeNull();
     });
 
     it('falls back to the icon path when there is no uninstall command', async () => {
@@ -475,11 +470,11 @@ describe('win32 platform adapter', () => {
     });
 
     it('throws when the uninstaller exits non-zero', async () => {
-      const uninstallExe = 'C:\\Uninstall.exe';
+      const uninstallExe = 'C:\\Users\\test\\AppData\\Local\\Programs\\LumaCast\\Uninstall LumaCast.exe';
       const rig = createRig({
         exec: (call) => {
           if (call.args[1]?.startsWith('HKCU')) {
-            return { code: 0, stdout: regEntry('LumaCast', { QuietUninstallString: uninstallExe }), stderr: '' };
+            return { code: 0, stdout: regEntry('LumaCast', { QuietUninstallString: `"${uninstallExe}"` }), stderr: '' };
           }
           if (call.file === uninstallExe) {
             return { code: 1, stdout: '', stderr: 'uninstall failed' };
@@ -498,7 +493,7 @@ describe('win32 platform adapter', () => {
     });
 
     it('removes user-data and updater-cache dirs when removeUserData is set', async () => {
-      const uninstallExe = 'C:\\Uninstall.exe';
+      const uninstallExe = 'C:\\Users\\test\\AppData\\Local\\Programs\\LumaCast\\Uninstall LumaCast.exe';
       const rig = createRig({
         dirs: [
           'C:\\Users\\test\\AppData\\Roaming\\LumaCast',
@@ -506,7 +501,7 @@ describe('win32 platform adapter', () => {
         ],
         exec: (call) => {
           if (call.args[1]?.startsWith('HKCU')) {
-            return { code: 0, stdout: regEntry('LumaCast', { QuietUninstallString: uninstallExe }), stderr: '' };
+            return { code: 0, stdout: regEntry('LumaCast', { QuietUninstallString: `"${uninstallExe}"` }), stderr: '' };
           }
           return emptyReg();
         },

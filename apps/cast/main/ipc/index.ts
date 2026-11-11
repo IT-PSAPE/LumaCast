@@ -11,6 +11,9 @@ import { createMediaHandlers } from './media';
 import { createNdiHandlers, registerNdiChannels } from './ndi';
 import { createProjectHandlers } from './project';
 import { createShellHandlers } from './shell';
+import { registerRendererBridgeChannels } from './renderer-bridge';
+import { createPathGrantRegistry } from '../path-grants';
+import { createRecoveryStateStore } from '../recovery-state';
 import { type RpcHandlerMap, registerRpcHandlers } from './rpc';
 import { type NdiServiceLike } from '@lumacast/engine';
 import { type AppSnapshot, MEDIA_DERIVATIVE_EVENTS, MEDIA_LIBRARY_EVENTS, PERSISTENCE_CHANNELS, PERSISTENCE_EVENTS, type PersistenceProgress } from '@lumacast/protocol';
@@ -107,13 +110,15 @@ export const registerIpcHandlers = (
     return browserWindow ? dialog.showOpenDialog(browserWindow, options) : dialog.showOpenDialog(options);
   }
 
+  const pathGrants = options.pathGrants ?? createPathGrantRegistry();
   const ctx: IpcContext = {
-    repo, ndiService, mediaLibrary, mediaDerivatives, options, getMainWindow,
+    repo, ndiService, mediaLibrary, mediaDerivatives, options, getMainWindow, pathGrants,
     reportPersistenceProgress, getSnapshotWithHeartbeat, getDialogWindow,
     sanitizeSuggestedFileBaseName, sanitizeSuggestedBundleName, ensureFileExtension, ensureBundleExtension,
     showSaveDialogForEvent, showOpenDialogForEvent,
   };
   registerNdiChannels(ctx);
+  registerRendererBridgeChannels({ pathGrants, recoveryState: options.recoveryState ?? createRecoveryStateStore() });
 
   mediaDerivatives.onProgress((progress) => {
     const window = getMainWindow();

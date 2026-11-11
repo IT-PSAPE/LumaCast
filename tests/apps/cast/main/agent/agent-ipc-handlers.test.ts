@@ -12,7 +12,7 @@ import type { IpcMainInvokeEvent } from 'electron';
  * user's granted roots before touching a byte) and MCP client creation (which
  * must store only a hash of the bearer token).
  *
- * `electron` is mocked the same way `tests/app/main/ipc-registration.test.ts`
+ * `electron` is mocked the same way `tests/apps/cast/main/ipc-registration.test.ts`
  * mocks it, and handlers are invoked straight off the captured
  * `ipcMain.handle` registrations.
  */

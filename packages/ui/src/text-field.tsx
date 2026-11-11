@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { cv } from './cv';
 import { Field, useFieldIds, type FieldLabelPlacement } from './field';
 
@@ -63,6 +63,10 @@ export interface TextFieldProps {
   /** Runs before internal key handling; `preventDefault()` skips the internal handling. */
   onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void;
   required?: boolean;
+  /** Accessible name for fields with no visible `label` (overrides the hidden-label name). */
+  'aria-label'?: string;
+  /** Runs after the field's own blur handling (including a deferred commit). */
+  onBlur?: (event: FocusEvent<HTMLInputElement>) => void;
   autoComplete?: string;
   spellCheck?: boolean;
   autoCapitalize?: string;
@@ -91,6 +95,8 @@ export function TextField({
   ref,
   onKeyDown,
   required,
+  'aria-label': ariaLabel,
+  onBlur,
   autoComplete,
   spellCheck,
   autoCapitalize,
@@ -145,7 +151,7 @@ export function TextField({
           readOnly={readOnly}
           autoFocus={autoFocus}
           maxLength={maxLength}
-          aria-label={labelPlacement === 'hidden' ? label : undefined}
+          aria-label={ariaLabel ?? (labelPlacement === 'hidden' ? label : undefined)}
           aria-invalid={error ? true : undefined}
           aria-describedby={ids.describedBy}
           className={inputVariants({ size })}
@@ -157,14 +163,13 @@ export function TextField({
             focused.current = true;
             if (selectOnFocus) event.currentTarget.select();
           }}
-          onBlur={() => {
+          onBlur={(event) => {
             focused.current = false;
-            if (!deferred) return;
-            if (reverting.current) {
-              reverting.current = false;
-              return;
+            if (deferred) {
+              if (reverting.current) reverting.current = false;
+              else if (draft !== value) onValueChange(draft);
             }
-            if (draft !== value) onValueChange(draft);
+            onBlur?.(event);
           }}
           onKeyDown={handleKeyDown}
         />

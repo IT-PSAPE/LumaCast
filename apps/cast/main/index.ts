@@ -6,6 +6,7 @@ import { PERSISTENCE_EVENTS, type PersistenceProgress } from '@lumacast/protocol
 import { createApplicationMenu } from './application-menu';
 import { disposeIpcHandlers, registerIpcHandlers } from './ipc';
 import { createRendererRecovery } from './renderer-recovery';
+import { createRecoveryStateStore } from './recovery-state';
 import { initializeLogger, getLogFilePath } from './logger';
 import { NdiGpuOutput } from './ndi/ndi-gpu-output';
 import { stopWorkbenchNdi } from './ndi/workbench-ndi-lifecycle';
@@ -73,6 +74,7 @@ let latestPersistenceProgress: PersistenceProgress | null = null;
 let persistenceShutdownPromise: Promise<void> | null = null;
 let persistenceShutdownComplete = false;
 let isShuttingDown = false;
+const recoveryState = createRecoveryStateStore();
 function resetGpuOutput(): Promise<void> {
   if (ndiGpuResetPromise) return ndiGpuResetPromise;
   const output = ndiGpuOutput;
@@ -256,6 +258,7 @@ function createMainWindow(): void {
       ? Promise.race([resetGpuOutput(), new Promise<void>((resolve) => setTimeout(resolve, NDI_BLACKOUT_TIMEOUT_MS).unref())])
       : undefined),
     reload: () => {
+      recoveryState.markRecovered();
       if (!window.isDestroyed()) window.webContents.reload();
       showWindow('renderer-recovery');
     },
@@ -415,6 +418,7 @@ app.whenReady().then(() => {
       {
         onPersistenceProgress: reportPersistenceProgress,
         getLatestPersistenceProgress: () => latestPersistenceProgress,
+        recoveryState,
         publishNdiGpuScene: (snapshot) => ndiGpuOutput?.publish(snapshot),
         createNdiFrameTransport: (name) => (
           ndiService instanceof NdiServiceProxy

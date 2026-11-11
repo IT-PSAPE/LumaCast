@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { LiveIndicator, describeLiveTransition, liveIndicatorModel, type LiveIndicatorState } from '../../../../apps/stream/renderer/chrome/live-indicator';
+import { DROPPED_FRAMES_WARNING_THRESHOLD, LiveIndicator, describeLiveTransition, liveIndicatorModel, type LiveIndicatorState } from '../../../../apps/stream/renderer/chrome/live-indicator';
 
 afterEach(cleanup);
 
@@ -10,7 +10,7 @@ const reconnecting: LiveIndicatorState = { ...idle, streamStatus: { state: 'conn
 
 describe('liveIndicatorModel', () => {
   it('is idle with nothing running', () => {
-    expect(liveIndicatorModel(idle)).toEqual({ stream: { kind: 'idle' }, recording: null });
+    expect(liveIndicatorModel(idle)).toEqual({ stream: { kind: 'idle' }, recording: null, dropped: null });
   });
   it('shows duration, bitrate and reconnect count while live', () => {
     expect(liveIndicatorModel({ ...live, reconnectCount: 1 }).stream).toEqual({ kind: 'live', label: 'LIVE 00:01:02 · 4500 kb/s · 1 reconnect' });
@@ -25,6 +25,24 @@ describe('liveIndicatorModel', () => {
     expect(liveIndicatorModel({ ...idle, recording: 'recording', recordingDuration: '00:00:05' }).recording).toBe('REC 00:00:05');
     expect(liveIndicatorModel({ ...idle, recording: 'paused', recordingDuration: '00:00:05' }).recording).toBe('REC PAUSED 00:00:05');
     expect(liveIndicatorModel({ ...idle, recording: 'finalizing' }).recording).toBe('REC FINALIZING');
+  });
+});
+
+describe('dropped frames', () => {
+  it('is hidden at zero, neutral below the threshold, and amber at or above it', () => {
+    expect(liveIndicatorModel({ ...live, streamStatus: { state: 'live', droppedFrames: 0 } }).dropped).toBeNull();
+    expect(liveIndicatorModel({ ...live, streamStatus: { state: 'live', droppedFrames: 4 } }).dropped).toEqual({ label: '4 dropped', warning: false });
+    expect(liveIndicatorModel({ ...live, streamStatus: { state: 'live', droppedFrames: DROPPED_FRAMES_WARNING_THRESHOLD } }).dropped).toEqual({ label: `${DROPPED_FRAMES_WARNING_THRESHOLD} dropped`, warning: true });
+  });
+  it('announces once when the threshold is crossed', () => {
+    const calm = { ...live, streamStatus: { state: 'live' as const, droppedFrames: 2 } };
+    const bad = { ...live, streamStatus: { state: 'live' as const, droppedFrames: DROPPED_FRAMES_WARNING_THRESHOLD } };
+    expect(describeLiveTransition(calm, bad)).toBe('Encoder is dropping frames');
+    expect(describeLiveTransition(bad, { ...bad, streamStatus: { state: 'live', droppedFrames: DROPPED_FRAMES_WARNING_THRESHOLD + 5 } })).toBe('');
+  });
+  it('renders the amber chip beside the LIVE chip', () => {
+    render(<LiveIndicator {...live} streamStatus={{ state: 'live', droppedFrames: 90 }} />);
+    expect(screen.getByText('90 dropped')).toBeInTheDocument();
   });
 });
 

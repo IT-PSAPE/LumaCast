@@ -5,6 +5,7 @@ import { App } from "../../../../apps/soundboard/renderer/App";
 import type { Sound, SoundLibrary, SoundboardAPI, SoundPlaybackSettings } from "../../../../apps/soundboard/shared/desktop-api";
 
 afterEach(() => {
+  hoverObserver?.disconnect();
   cleanup();
   vi.restoreAllMocks();
   vi.useRealTimers();
@@ -34,8 +35,27 @@ function apiFor(initial: SoundLibrary) {
   } satisfies SoundboardAPI & { snapshot: () => SoundLibrary };
 }
 
+// Audio elements are created lazily (first play or when a tile is hovered or
+// focused). These tests are about playback behaviour, so tiles are "hovered"
+// as soon as they appear; the lazy contract itself is tested in use-sound-player.
+let hoverObserver: MutationObserver | null = null;
+function prepareTilesOnAppear() {
+  const prepare = () => {
+    for (const tile of document.querySelectorAll<HTMLElement>("[data-sound-id]:not([data-prepared])")) {
+      tile.setAttribute("data-prepared", "");
+      fireEvent.pointerEnter(tile);
+    }
+  };
+  hoverObserver?.disconnect();
+  hoverObserver = new MutationObserver(prepare);
+  hoverObserver.observe(document.body, { childList: true, subtree: true });
+  prepare();
+}
+
 function renderApp(element: Parameters<typeof render>[0]) {
-  return render(<ConfirmProvider>{element}</ConfirmProvider>);
+  const view = render(<ConfirmProvider>{element}</ConfirmProvider>);
+  prepareTilesOnAppear();
+  return view;
 }
 
 function deferred<T>() {

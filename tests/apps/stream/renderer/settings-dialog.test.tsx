@@ -72,6 +72,13 @@ function renderDialog(overrides: Partial<SettingsDialogProps> & { project?: Stre
 }
 
 describe('SettingsDialog', () => {
+  it('shows why stream settings could not be saved on the Stream page', () => {
+    const settings = { ...createDefaultStreamServiceSettings(), streamKey: 'k' };
+    renderDialog({ initialPage: 'stream', streamServiceSettings: settings, streamSettingsSaveError: 'Secure storage is unavailable on this system.' });
+    expect(screen.getByText('Secure storage is unavailable on this system.')).toBeInTheDocument();
+  });
+
+
   it('locks destination edits when output starts while keeping other settings available', () => {
     const settings = { ...createDefaultStreamServiceSettings(), streamKey: 'test-stream-key' };
     const onSaveStreamServiceSettings = vi.fn();

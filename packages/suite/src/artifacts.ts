@@ -18,11 +18,31 @@ interface Candidate {
   size: number;
 }
 
+/**
+ * An artifact name becomes a file name on the user's disk, so it must be one
+ * plain path segment: no separators, no `..`, no control characters, no
+ * drive-letter/stream syntax. Anything else is a tampered catalog.
+ */
+export function isSafeArtifactName(name: string): boolean {
+  if (name.length === 0 || name.length > 200) return false;
+  if (name === '.' || name === '..' || name.includes('..')) return false;
+  // eslint-disable-next-line no-control-regex
+  return !/[\\/:*?"<>|\u0000-\u001f]/.test(name);
+}
+
 function joinCandidates(release: AppRelease, metadata: UpdateMetadata): Candidate[] {
+  if (metadata.version !== release.version) {
+    throw new Error(
+      `Update metadata is for version ${metadata.version}, but the release is ${release.version}.`,
+    );
+  }
   const candidates: Candidate[] = [];
   for (const file of metadata.files) {
     const asset = release.assets.find((candidate) => candidate.name === file.url);
     if (!asset) continue; // Metadata names a file this release did not attach.
+    if (!isSafeArtifactName(asset.name)) {
+      throw new Error(`Refusing release asset with an unsafe file name: ${JSON.stringify(asset.name)}`);
+    }
     if (asset.size !== file.size) {
       throw new Error(
         `Update metadata size mismatch for "${file.url}": metadata says ${file.size}, asset says ${asset.size}.`,

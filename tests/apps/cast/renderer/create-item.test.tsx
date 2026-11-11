@@ -89,7 +89,7 @@ function renderDialog(type: ItemType, options: {
 
 // FieldSelect is a Base UI Select: a combobox trigger that opens a listbox.
 // jsdom commits a selection through the keyboard (ArrowDown to the option,
-// Enter), the same sequence tests/app/renderer/components/form/field.test.tsx uses.
+// Enter), the same sequence tests/apps/cast/renderer/components/form/field.test.tsx uses.
 async function settle() {
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 }

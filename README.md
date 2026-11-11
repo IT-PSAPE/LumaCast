@@ -1,15 +1,25 @@
-# LumaCast Prototype
+# LumaCast suite
 
-Cross-platform Electron prototype for a ProPresenter-style presentation workflow focused on reusable content, slide rendering, and NDI output.
+A suite of six cross-platform Electron desktop apps for presentation, photo, lyric-video, audio, and live-production work, built on shared headless packages.
 
-The repository is a workspace of six apps and their shared packages:
+The repository is an npm workspace of six apps and their shared packages. Each app links to its architecture notes:
 
-- `apps/cast` — LumaCast, the NDI presentation app
-- `apps/cloud` — LumaCloud, the suite manager: installs, updates, downgrades, and removes the other apps
-- `apps/flux` — Lumaflux, the photo editor
-- `apps/chord` — LumaChord, the lyric-video maker: audio plus timed lyric cues rendered and exported as video
-- `apps/soundboard` — LumaSoundboard, a standalone desktop app with named boards, audio import, and per-sound play, pause, stop, and removal
-- `apps/stream` — LumaStream, a Windows-first live production app with scenes, capture sources, imported media, audio mixing, configurable WebM/MP4/Matroska recording, and RTMP/RTMPS output
+- `apps/cast` — LumaCast, the NDI presentation app ([architecture](docs/architecture/cast.md))
+- `apps/cloud` — LumaCloud, the suite manager: installs, updates, downgrades, and removes the other apps ([architecture](docs/architecture/cloud.md))
+- `apps/flux` — Lumaflux, the photo editor ([architecture](docs/architecture/flux.md))
+- `apps/chord` — LumaChord, the lyric-video maker: audio plus timed lyric cues rendered and exported as video ([architecture](docs/architecture/chord.md))
+- `apps/soundboard` — LumaSoundboard, a standalone desktop app with named boards, audio import, and per-sound play, pause, stop, and removal ([architecture](docs/architecture/soundboard.md))
+- `apps/stream` — LumaStream, a Windows-first live production app with scenes, capture sources, imported media, audio mixing, configurable WebM/MP4/Matroska recording, and RTMP/RTMPS/SRT/RIST/NDI output ([architecture](docs/architecture/stream.md))
+
+The suite glossary is [CONTEXT.md](CONTEXT.md); decisions are indexed in [docs/adr/](docs/adr/README.md).
+
+## Getting started
+
+1. Use the pinned toolchain: `nvm use` (Node from `.nvmrc`).
+2. Install: `npx --yes npm@11.21.2 install`.
+3. Run an app: `npm run dev:cast` (or `dev:cloud`, `dev:flux`, `dev:chord`, `dev:soundboard`, `dev:stream`).
+4. Test: `npm test` runs the whole Vitest suite; for one app, `npx vitest run tests/apps/<app>`.
+5. Run CI locally before pushing: `npm run ci -- --app <app>` for one app, or `npm run ci:affected` for exactly what the gate would run for your diff.
 
 Each app is self-contained: it ships its own main process, renderer, and
 `package.json` (which owns its release version), and it shares only the
@@ -323,7 +333,7 @@ Run unit tests:
 npm test
 ```
 
-Run end-to-end tests:
+Run Cast's end-to-end tests (Playwright against the built renderer; see `playwright.config.ts`):
 
 ```bash
 npm run test:e2e
@@ -336,7 +346,7 @@ npm run build:flux
 npm run e2e --workspace apps/flux
 ```
 
-It creates temporary photos and catalogs, preserves source files, and writes screenshots and timing results to `apps/flux/output/playwright/`. Use the workspace Node version from `.nvmrc`.
+It creates temporary photos and catalogs, preserves source files, and writes screenshots and timing results to `apps/flux/output/playwright/`. Use the workspace Node version from `.nvmrc`. CI runs it for Flux through `npm run ci -- --app flux --e2e` (under `xvfb-run` on Linux). Cast and Flux are the only apps with end-to-end suites.
 
 Check the architecture rules against the working tree:
 
@@ -348,6 +358,12 @@ Run the architecture rule fixtures:
 
 ```bash
 npm run test:architecture
+```
+
+After adding or editing an ADR, regenerate the index (CI fails when it is stale):
+
+```bash
+npm run adr:index
 ```
 
 `npm run test:e2e` now bootstraps itself from a fresh shell:
@@ -376,9 +392,10 @@ If the addon is missing or the runtime library cannot be found, the app falls ba
 
 ## CI and releases
 
-- One entry point, [.github/workflows/ci.yml](.github/workflows/ci.yml), runs on every pull request and push to `main`. Its `detect` job works out which apps the change affects ([tool/ci/affected-apps.mjs](tool/ci/affected-apps.mjs): the app's own tree, any package it imports directly or transitively, or shared tooling). Cast, Cloud, Flux, and Chord call [.github/workflows/ci-release.yml](.github/workflows/ci-release.yml); Stream and Soundboard call the read-only [.github/workflows/ci-validate.yml](.github/workflows/ci-validate.yml), which also supplies validation for the release pipeline. A documentation-only change runs nothing. A manual run takes an `apps` input: `all`, `affected`, or a list such as `cast,flux`.
-- CI is reproducible locally. `npm run ci -- --app cast` runs exactly the validation steps CI runs for Cast (add `--e2e` for the Playwright suite); `npm run ci:affected` runs the apps the gate would select for your diff against `origin/main`; `npm run ci:apps -- --base origin/main` only prints the selection. Use the Node version in `.nvmrc` (`nvm use`) to match CI. Only packaging for Windows and Linux needs the hosted runners.
+- One entry point, [.github/workflows/ci.yml](.github/workflows/ci.yml), runs on every pull request and push to `main`. Its `detect` job also checks the ADR index and warns when the tracked prebuilt NDI addon is older than its native sources, and works out which apps the change affects ([tool/ci/affected-apps.mjs](tool/ci/affected-apps.mjs): the app's own tree, any package it imports directly or transitively, or shared tooling). Cast, Cloud, Flux, and Chord call [.github/workflows/ci-release.yml](.github/workflows/ci-release.yml); Stream and Soundboard call the read-only [.github/workflows/ci-validate.yml](.github/workflows/ci-validate.yml), which also supplies validation for the release pipeline. Besides the full Linux validation, each selected app's typecheck and unit tests also run on macOS and Windows so platform-gated tests do not silently skip. A documentation-only change runs no app pipeline. A manual run takes an `apps` input: `all`, `affected`, or a list such as `cast,flux`.
+- CI is reproducible locally. `npm run ci -- --app cast` runs exactly the validation steps CI runs for Cast (add `--e2e` for the Playwright suite); `npm run ci:affected` runs the apps the gate would select for your diff against `origin/main`; `npm run ci:apps -- --base origin/main` only prints the selection. Use the Node version in `.nvmrc` (`nvm use`) to match CI. Only packaging and the macOS/Windows legs need the hosted runners.
 - Releases are stable only; there is no prerelease workflow.
+- Release signing is warning-only by owner decision: when Apple or Windows signing secrets are absent the build is unsigned, CI warns, and the release notes flag the unsigned platforms.
 - A push to `main` releases an app only when that app's own `package.json` version (`apps/<app>/package.json`) is a stable semantic version **strictly greater** than its baseline. A missing baseline or unchanged version ends after validation; Cast can fall back to the previous root manifest during migration. A manual dispatch validates by default; checking `release` on `main` may publish an unpublished eligible version without a baseline increase, provided it exceeds the highest published version.
 - The version release is immutable, tagged `<app>-v<version>`, and carries the installers. A permanent `<app>-feed` release carries generic updater metadata only: its installer URLs are absolute and point at the immutable `<app>-v<version>` release that produced them.
 - All four release apps ship `provider: generic` against their own `<app>-feed` release. Only legacy shipped Cast versions read the repository's "latest release" slot (`provider: github`); that slot is still taken only by a Cast version release (`make_latest=true`), and no other app or feed release ever takes it.
@@ -432,7 +449,7 @@ Cast is the visual reference for the suite. Stream uses the same semantic colors
 typography, buttons, and menus from `@lumacast/ui`; its styles define production
 layout without a separate palette or text scale.
 
-See [AGENTS.md](AGENTS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full layering rules and per-package charters, and [docs/adr/0043-root-apps-and-per-app-release-pipeline.md](docs/adr/0043-root-apps-and-per-app-release-pipeline.md) for the app layout and release pipeline decisions, and [docs/adr/0044-lumacloud-suite-manager.md](docs/adr/0044-lumacloud-suite-manager.md) for the LumaCloud suite manager.
+See [AGENTS.md](AGENTS.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (with the per-app notes and package charters in [docs/architecture/](docs/architecture/workspace.md)) for the full layering rules, and [docs/adr/0043-root-apps-and-per-app-release-pipeline.md](docs/adr/0043-root-apps-and-per-app-release-pipeline.md) for the app layout and release pipeline decisions, and [docs/adr/0044-lumacloud-suite-manager.md](docs/adr/0044-lumacloud-suite-manager.md) for the LumaCloud suite manager.
 
 ## Notes
 

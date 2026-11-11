@@ -1,6 +1,10 @@
 name: App CI
 
-# Read-only validation shared by all application workspaces. Publishing wraps
+# Read-only validation shared by all application workspaces. The `validate`
+# job is the full Linux pipeline (typecheck, architecture, unit, native, build,
+# end-to-end). `validate-platforms` repeats typecheck and unit tests on macOS and
+# Windows for the same app, so platform-gated tests (native helpers, path and
+# filesystem semantics) run instead of silently skipping on Linux. Publishing wraps
 # this workflow separately in ci-release.yml and owns its write permissions.
 on:
   workflow_call:
@@ -24,15 +28,16 @@ jobs:
   validate:
     name: ${{ inputs.app }} validate
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     outputs:
       release_app: ${{ steps.app.outputs.release_app }}
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -68,6 +73,10 @@ jobs:
         if: inputs.app == 'cast'
         run: npx playwright install --with-deps chromium
 
+      - name: Install Linux display server for Electron end-to-end
+        if: inputs.app == 'flux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+
       - name: Prepare app Electron
         id: runtime
         env:
@@ -87,3 +96,44 @@ jobs:
       # end-to-end steps run locally through `npm run ci -- --app <app> --e2e`.
       - name: Validate ${{ inputs.app }}
         run: node tool/ci/run.mjs --app ${{ inputs.app }} --e2e
+
+  # Platform legs run only for the apps the caller selected (the gate already
+  # filters by affected app) and only the steps whose results depend on the OS:
+  # typecheck and the app's scoped unit tests. Build, architecture and
+  # end-to-end stay Linux-only, and packaging is covered by the release jobs.
+  validate-platforms:
+    name: ${{ inputs.app }} validate ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-14, platform: macos }
+          - { os: windows-latest, platform: windows }
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Setup Python on Windows
+        if: matrix.platform == 'windows'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Select declared npm
+        run: npm run ci:setup-npm
+
+      - name: Install dependencies
+        run: npm run ci:install
+
+      - name: Validate ${{ inputs.app }} on ${{ matrix.platform }}
+        run: node tool/ci/run.mjs --app ${{ inputs.app }} --only deps,typecheck,unit

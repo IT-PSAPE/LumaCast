@@ -3,6 +3,8 @@ import type { NdiServiceLike } from '@lumacast/engine';
 import type { AppSnapshot, NdiGpuSceneSnapshot, NdiOutputName, PersistenceProgress } from '@lumacast/protocol';
 import type { MediaDerivativeService } from '../media-derivatives';
 import type { MediaLibraryService } from '../media-library';
+import type { PathGrantRegistry } from '../path-grants';
+import type { RecoveryStateStore } from '../recovery-state';
 import type { PersistenceServiceLike } from '../persistence/persistence-service-proxy';
 
 export interface IpcOptions {
@@ -11,6 +13,9 @@ export interface IpcOptions {
   publishNdiGpuScene?: (snapshot: NdiGpuSceneSnapshot) => void;
   createNdiFrameTransport?: (name: NdiOutputName) => MessagePortMain | null;
   createNdiAudioTransport?: (name: NdiOutputName) => MessagePortMain | null;
+  /** Shared with the window recovery wiring in `index.ts`; created internally when omitted. */
+  recoveryState?: RecoveryStateStore;
+  pathGrants?: PathGrantRegistry;
 }
 
 /** Shared services and helpers every domain module receives from `registerIpcHandlers`. */
@@ -20,6 +25,7 @@ export interface IpcContext {
   mediaLibrary: MediaLibraryService;
   mediaDerivatives: MediaDerivativeService;
   options: IpcOptions;
+  pathGrants: PathGrantRegistry;
   getMainWindow: () => BrowserWindow | null;
   reportPersistenceProgress: (progress: PersistenceProgress) => void;
   getSnapshotWithHeartbeat: () => Promise<AppSnapshot>;

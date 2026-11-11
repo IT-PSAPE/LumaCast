@@ -20,6 +20,7 @@ export function shortcutRows(platform: StreamPlatform): Array<[string, string]> 
     ['Crop Source', `${modifier} + resize handle`],
     ['Ignore Snapping', 'Alt + drag'],
     ['Move Source', 'Arrow keys (Shift = 10px)'],
+    ['Resize Source', 'Alt + Arrow keys (Shift = 10px)'],
     ['Rename Scene', 'F2'],
     ['Remove Scene', 'Delete'],
     ['Reorder Scene', primaryShortcutLabel(platform, '↑ / ↓')],

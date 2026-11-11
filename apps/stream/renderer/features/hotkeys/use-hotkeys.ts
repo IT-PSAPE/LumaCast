@@ -14,6 +14,7 @@ export interface UseHotkeysParams {
   setActionError: (message: string) => void;
   selectedSource: StreamSource | null;
   nudgeSelectedSources: (dx: number, dy: number) => void;
+  resizeSelectedSources: (dw: number, dh: number) => void;
   updateSource: (sourceId: string, update: (source: StreamSource) => StreamSource) => void;
   fitSource: (source: StreamSource) => void;
   stretchSource: (source: StreamSource) => void;
@@ -62,7 +63,7 @@ export interface UseHotkeysResult {
  */
 export function useHotkeys(params: UseHotkeysParams): UseHotkeysResult {
   const {
-    api, project, setProjectValue, setActionError, selectedSource, nudgeSelectedSources, updateSource, fitSource, stretchSource, centerSource,
+    api, project, setProjectValue, setActionError, selectedSource, nudgeSelectedSources, resizeSelectedSources, updateSource, fitSource, stretchSource, centerSource,
     undoSceneEdit, redoSceneEdit, pasteSource, removeSelectedSource, copySelectedSource,
     sourceClipboardAvailable, chooseScene, startRecording, stopRecording, isRecording, isActivelyRecording, stopStreaming,
     isStreaming, openStreamDialog, startReplayBuffer, stopReplayBuffer, saveReplay, isReplayBufferActive, openSettings,
@@ -200,12 +201,12 @@ export function useHotkeys(params: UseHotkeysParams): UseHotkeysResult {
   // the effect register its window listener once with a stable `[]`
   // dependency array instead of tearing it down and re-attaching it on every render.
   const globalKeydownRef = useRef({
-    selectedSource, project, redoSceneEdit, undoSceneEdit, pasteSource, nudgeSelectedSources,
+    selectedSource, project, redoSceneEdit, undoSceneEdit, pasteSource, nudgeSelectedSources, resizeSelectedSources,
     removeSelectedSource, stopRecording, startRecording, fitSource, stretchSource,
     centerSource, updateSource, copySelectedSource, isActivelyRecording, openSettings,
   });
   globalKeydownRef.current = {
-    selectedSource, project, redoSceneEdit, undoSceneEdit, pasteSource, nudgeSelectedSources,
+    selectedSource, project, redoSceneEdit, undoSceneEdit, pasteSource, nudgeSelectedSources, resizeSelectedSources,
     removeSelectedSource, stopRecording, startRecording, fitSource, stretchSource,
     centerSource, updateSource, copySelectedSource, isActivelyRecording, openSettings,
   };
@@ -273,7 +274,9 @@ export function useHotkeys(params: UseHotkeysParams): UseHotkeysResult {
       const shift = shifts[event.code];
       if (shift) {
         event.preventDefault();
-        context.nudgeSelectedSources(shift[0], shift[1]);
+        // Alt+Arrow resizes (Right/Down grow, Left/Up shrink); plain Arrow moves. Shift = 10 px.
+        if (event.altKey && !modifier) context.resizeSelectedSources(shift[0], shift[1]);
+        else context.nudgeSelectedSources(shift[0], shift[1]);
       }
     };
     window.addEventListener('keydown', onKeyDown);

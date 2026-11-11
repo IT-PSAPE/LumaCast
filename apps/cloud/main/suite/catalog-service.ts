@@ -20,6 +20,7 @@ import {
   type UpdateMetadata,
 } from '@lumacast/suite';
 import type { CatalogStatus } from '../../shared/desktop-api';
+import { assertAllowedUrl, assertApiUrl, fetchAllowlisted } from './github-allowlist';
 
 const GITHUB_RELEASES_URL = 'https://api.github.com/repos/IT-PSAPE/LumaCast/releases?per_page=100';
 // A generous but finite bound: at 100 releases/page this covers 1000
@@ -60,6 +61,19 @@ export interface CatalogServiceOptions {
   fetch?: typeof globalThis.fetch;
   /** Sent as the `User-Agent` header, e.g. `LumaCloud/0.1.0`. */
   userAgent: string;
+}
+
+/**
+ * Every URL a release carries must be on the allowlist. A release list whose
+ * asset or page URLs point elsewhere is a tampered cache or response: it is
+ * rejected whole rather than filtered, so nothing downstream can be tricked
+ * into trusting a partial catalog.
+ */
+function assertReleaseUrlsTrusted(releases: ReadonlyArray<z.infer<typeof githubReleaseSchema>>): void {
+  for (const release of releases) {
+    assertAllowedUrl(release.html_url);
+    for (const asset of release.assets) assertAllowedUrl(asset.browser_download_url);
+  }
 }
 
 function githubAuthToken(): string | undefined {
@@ -115,12 +129,13 @@ export class CatalogService {
 
     try {
       const cached = cacheFileSchema.parse(JSON.parse(text));
+      assertReleaseUrlsTrusted(cached.releases);
       this.releases = cached.releases;
       this.fetchedAt = cached.fetchedAt;
       this.hasData = true;
       this.status = 'ready';
     } catch (error) {
-      console.error('[catalog-service] invalid catalog cache, ignoring', error);
+      console.error('[catalog-service] invalid or tampered catalog cache, ignoring', error);
     }
   }
 
@@ -153,7 +168,7 @@ export class CatalogService {
 
     while (url && page < MAX_PAGES) {
       page += 1;
-      const response = await this.fetchFn(url, {
+      const response = await fetchAllowlisted(this.fetchFn, url, {
         headers: requestHeaders(this.userAgent, 'application/vnd.github+json'),
       });
       if (!response.ok) {
@@ -164,10 +179,14 @@ export class CatalogService {
         throw new Error('GitHub releases response was not an array');
       }
       collected.push(...body);
-      url = nextPageUrl(response.headers.get('link'));
+      const next = nextPageUrl(response.headers.get('link'));
+      if (next) assertApiUrl(next);
+      url = next;
     }
 
-    return githubReleaseListSchema.parse(collected);
+    const releases = githubReleaseListSchema.parse(collected);
+    assertReleaseUrlsTrusted(releases);
+    return releases;
   }
 
   private async persistCache(): Promise<void> {
@@ -191,7 +210,7 @@ export class CatalogService {
       throw new Error(`Release ${release.tag} has no ${fileName} asset for ${platform}`);
     }
 
-    const response = await this.fetchFn(asset.browser_download_url, {
+    const response = await fetchAllowlisted(this.fetchFn, asset.browser_download_url, {
       headers: requestHeaders(this.userAgent, 'application/octet-stream'),
     });
     if (!response.ok) {

@@ -497,7 +497,7 @@ describe('call-site boundary — no UI module reimplements or bypasses the prove
     'window.castApi.syncThemeToLinkedItems',
   ])('keeps direct %s calls confined to the authoritative command', (callSite) => {
     const rendererRoot = path.resolve(__dirname, '../../../../../../apps/cast/renderer');
-    const authoritative = path.resolve(rendererRoot, 'contexts/asset-editor/asset-editor-context.tsx');
+    const authoritative = path.resolve(rendererRoot, 'contexts/asset-editor/use-theme-editor.ts');
     const files = walkFiles(rendererRoot);
 
     expect(files.length).toBeGreaterThan(0);

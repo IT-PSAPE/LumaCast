@@ -67,7 +67,7 @@ describe('ControlsDock', () => {
     const actions = screen.getByRole('button', { name: 'Start Streaming' }).parentElement!;
     expect(ndi.parentElement).toBe(actions);
     expect([...actions.children].map((action) => action.textContent)).toEqual([
-      'Start Streaming', ndiSending ? 'NDI output · Active' : 'NDI output', 'Record', 'Start Replay Buffer', 'Save Replay',
+      'Start Streaming', 'Record', ndiSending ? 'NDI output · Active' : 'NDI output', 'Start Replay Buffer', 'Save Replay',
     ]);
     expect(ndi).toHaveAttribute('aria-haspopup', 'dialog');
     fireEvent.click(ndi);
@@ -151,5 +151,27 @@ describe('ControlsDock', () => {
     renderDock({ recordingFinalizing: true });
     expect(screen.getByRole('button', { name: 'Finalizing recording…' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Record' })).toBeNull();
+  });
+});
+
+describe('ControlsDock tally and reconnect wording', () => {
+  it('names a dropped stream as reconnecting with its attempt and offers Stop rather than Cancel', () => {
+    renderDock({ streamOutputs: [{ id: 'primary', label: 'Output', status: { state: 'connecting', reconnectAttempt: 3 }, duration: '00:10:00' }] });
+    expect(screen.getByText('Reconnecting · Output · attempt 3')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Stop Output' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Cancel Output' })).toBeNull();
+  });
+
+  it('keeps Cancel for a first connect', () => {
+    renderDock({ streamOutputs: [{ id: 'primary', label: 'Output', status: { state: 'connecting' }, duration: '00:00:00' }] });
+    expect(screen.getByRole('button', { name: 'Cancel Output' })).toBeTruthy();
+  });
+
+  it('lists Record directly after Start Streaming, before NDI output and the replay buffer', () => {
+    renderDock();
+    const names = screen.getAllByRole('button').map((button) => button.textContent ?? '');
+    const order = ['Start Streaming', 'Record', 'NDI output', 'Start Replay Buffer'].map((name) => names.findIndex((text) => text.startsWith(name)));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 });

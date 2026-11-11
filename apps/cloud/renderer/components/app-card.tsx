@@ -2,6 +2,7 @@ import { Check, MoreHorizontal } from "lucide-react";
 import type { SelectionModifiers } from "@lumacast/selection";
 import {
   Badge,
+  Banner,
   Panel,
   PointContextMenu,
   Paragraph,
@@ -22,6 +23,8 @@ import type {
   SelfUpdateState,
 } from "../../shared/desktop-api";
 import {
+  failureAdvice,
+  failureHeadline,
   isCancellable,
   operationStatusLabel,
   primaryAction,
@@ -57,6 +60,12 @@ interface AppCardProps {
   onUninstall: () => void;
   onReleaseNotes: () => void;
   onCancel: () => void;
+  /** The newest finished operation worth surfacing: a failure, or an install with an unverified publisher. */
+  outcome?: OperationSnapshot;
+  retryDisabled?: boolean;
+  onRetryOutcome?: () => void;
+  onOpenLogs?: () => void;
+  onDismissOutcome?: () => void;
 }
 
 export function AppCard({
@@ -78,6 +87,11 @@ export function AppCard({
   onUninstall,
   onReleaseNotes,
   onCancel,
+  outcome,
+  retryDisabled = false,
+  onRetryOutcome,
+  onOpenLogs,
+  onDismissOutcome,
 }: AppCardProps) {
   const primary = primaryAction(
     state,
@@ -253,6 +267,47 @@ export function AppCard({
             {primary.label}
           </ReacstButton>
         )}
+
+        {!activeOperation && outcome?.status === "failed" ? (
+          <Banner
+            tone="error"
+            size="sm"
+            title={failureHeadline(outcome, descriptor.productName)}
+            onDismiss={onDismissOutcome}
+            action={
+              <span className="flex gap-1">
+                <ReacstButton
+                  variant="ghost"
+                  size="xs"
+                  disabled={retryDisabled}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onRetryOutcome?.();
+                  }}
+                >
+                  Retry
+                </ReacstButton>
+                <ReacstButton
+                  variant="ghost"
+                  size="xs"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onOpenLogs?.();
+                  }}
+                >
+                  Open logs
+                </ReacstButton>
+              </span>
+            }
+          >
+            {outcome.error ?? "The operation failed."} {failureAdvice(outcome)}
+          </Banner>
+        ) : null}
+        {!activeOperation && outcome?.status === "done" ? (
+          <Paragraph.xs className="text-warning">
+            {outcome.verification?.message ?? "Unverified publisher."}
+          </Paragraph.xs>
+        ) : null}
       </Panel.Body>
     </Panel>
   );

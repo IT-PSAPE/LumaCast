@@ -41,6 +41,17 @@ const SIZE_CLASS: Record<ModalSize, string | undefined> = {
   full: 'w-[95vw] h-[92vh] max-h-[92vh]',
 };
 
+export type ModalPlacement = 'center' | 'top';
+
+// `top` pins the popup near the top edge (command palette). The base `.modal`
+// centres with `transform: translate(-50%, -50%)`, so the override rewrites
+// `transform` itself (not the independent `translate` property) to keep the
+// horizontal centring.
+const PLACEMENT_CLASS: Record<ModalPlacement, string | undefined> = {
+  center: undefined,
+  top: 'top-[12vh] [transform:translate(-50%,0)]',
+};
+
 export interface ModalProps {
   open: boolean;
   onClose: () => void;
@@ -62,6 +73,14 @@ export interface ModalProps {
   initialFocus?: RefObject<HTMLElement | null>;
   /** ARIA role of the popup. Defaults to `dialog`; use `alertdialog` for interruptions that need a response. */
   role?: 'dialog' | 'alertdialog';
+  /**
+   * Omit the heading row (title, description, close button). `title` then
+   * becomes the dialog's `aria-label` and remains required; Escape and backdrop
+   * dismissal still follow `dismissible`.
+   */
+  hideHeader?: boolean;
+  /** Vertical position. Defaults to `center`; `top` suits command-palette style dialogs. */
+  placement?: ModalPlacement;
 }
 
 // Modal is the app's dialog surface. The class names are part of the stylesheet
@@ -80,6 +99,8 @@ export function Modal({
   dismissible = true,
   initialFocus,
   role = 'dialog',
+  hideHeader = false,
+  placement = 'center',
 }: ModalProps) {
   // Join the overlay stack so a modal opened from another modal is layered
   // above it, and so only the topmost one reacts to Escape. z-index is owned by
@@ -103,11 +124,15 @@ export function Modal({
       <Dialog.Portal container={container}>
         <Dialog.Backdrop className="modal-backdrop pointer-events-auto" style={{ zIndex: backdropZIndex }} />
         <Dialog.Popup
-          className={cn('modal pointer-events-auto', SIZE_CLASS[size], className)}
+          className={cn('modal pointer-events-auto', SIZE_CLASS[size], PLACEMENT_CLASS[placement], className)}
           style={{ zIndex }}
           initialFocus={initialFocus}
           role={role}
+          aria-label={hideHeader ? title : undefined}
         >
+          {hideHeader ? (
+            description ? <Dialog.Description className="sr-only">{description}</Dialog.Description> : null
+          ) : (
           <div className="modal-heading">
             {description ? (
               <div className="min-w-0">
@@ -125,6 +150,7 @@ export function Modal({
               </Dialog.Close>
             ) : null}
           </div>
+          )}
           {children}
           {footer ? (
             <div className="flex flex-none items-center justify-end gap-2 border-t border-t-[var(--border-color-primary)] px-4 py-3">

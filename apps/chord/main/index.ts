@@ -29,7 +29,7 @@ import { MediaAdmissions, MEDIA_EXTENSIONS_BY_KIND, MEDIA_SCHEME, MEDIA_SCHEME_P
 import { PROJECT_DIALOG_FILTERS, RecentProjectsStore, readProjectFile, readTextFileWithLimit, writeProjectFile, writeTextFile } from './project-io';
 import { resolveUserData } from './user-data';
 import { createMainWindow } from './window';
-import { WindowLifetime } from './window-lifetime';
+import { WindowController } from './window-controller';
 
 // Registered before app.whenReady(): privileges cannot be granted afterwards.
 // `standard` keeps `lumachord://` same-origin with the renderer document
@@ -70,28 +70,26 @@ function extractProjectPathFromArgv(argv: string[]): string | null {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  let mainWindow: BrowserWindow | null = null;
-  let pendingOpenPath: string | null = null;
-
   const admissions = new MediaAdmissions();
-  let mainLifetime: WindowLifetime | null = null;
-  let predecessorDrain: Promise<void> = Promise.resolve();
-  let predecessor: WindowLifetime | null = null;
-  let opening: Promise<void> | null = null;
-  let quitting = false;
-  let allowQuit = false;
-  let rendererReady = false;
-  let initialized = false;
+  const windows = new WindowController({
+    createWindow: () => createMainWindow(),
+    createSinks: () => new ExportSinkRegistry(),
+    sendCloseRequest: (window) => sendMenuCommand(window as BrowserWindow, 'close'),
+    sendOpenRequest: (window, filePath) => sendOpenProjectRequest(window as BrowserWindow, filePath),
+    quitApp: () => app.quit(),
+    onError: (message, error) => console.error(`[main] ${message}`, error),
+  });
+  // The controller returns the window it was handed; dialogs and menus need
+  // the concrete BrowserWindow.
+  const getWindow = () => windows.window as BrowserWindow | null;
 
-  const currentSinks = () => {
-    if (!mainLifetime) throw new Error('No active renderer');
-    return mainLifetime.sinks;
-  };
+  const currentSinks = () => windows.sinks;
   const dirtyTracker = new DocumentDirtyTracker();
   const recentStore = new RecentProjectsStore(path.join(userData.dir, 'recent-projects.json'));
 
   const dialogs: IpcDialogs = {
     async showOpenProjectDialog() {
+      const mainWindow = getWindow();
       if (!mainWindow) return null;
       const result = await dialog.showOpenDialog(mainWindow, {
         properties: ['openFile'],
@@ -100,6 +98,7 @@ if (!app.requestSingleInstanceLock()) {
       return result.filePaths[0] ?? null;
     },
     async showSaveProjectDialog(suggestedName) {
+      const mainWindow = getWindow();
       if (!mainWindow) return null;
       const result = await dialog.showSaveDialog(mainWindow, {
         defaultPath: `${suggestedName}.${PROJECT_FILE_EXTENSION}`,
@@ -108,6 +107,7 @@ if (!app.requestSingleInstanceLock()) {
       return result.canceled ? null : (result.filePath ?? null);
     },
     async showOpenMediaDialog(kind) {
+      const mainWindow = getWindow();
       if (!mainWindow) return null;
       // A background is an image or a video; one picker offers both and the
       // handler admits whichever kind the chosen file actually is.
@@ -122,6 +122,7 @@ if (!app.requestSingleInstanceLock()) {
       return result.filePaths[0] ?? null;
     },
     async showSaveCueDialog(suggestedName, format) {
+      const mainWindow = getWindow();
       if (!mainWindow) return null;
       const result = await dialog.showSaveDialog(mainWindow, {
         defaultPath: `${suggestedName}.${format}`,
@@ -130,6 +131,7 @@ if (!app.requestSingleInstanceLock()) {
       return result.canceled ? null : (result.filePath ?? null);
     },
     async showSaveExportDialog(suggestedName, extension) {
+      const mainWindow = getWindow();
       if (!mainWindow) return null;
       const result = await dialog.showSaveDialog(mainWindow, {
         defaultPath: `${suggestedName}.${extension}`,
@@ -141,22 +143,15 @@ if (!app.requestSingleInstanceLock()) {
   const ipcDeps: IpcDeps = {
     dialogs,
     windowControl: {
-      documentNavigationReady: async () => {
-        const lifetime = mainLifetime;
-        const window = mainWindow;
-        if (!lifetime || !window) return;
-        const ready = await lifetime.rendererReady();
-        if (!ready || mainLifetime !== lifetime || mainWindow !== window) return;
-        rendererReady = true;
-        flushOpenPath();
-      },
-      requestWindowClose: (approved) => mainLifetime?.finishClose(approved) ?? Promise.resolve(false),
-      setTitle: (title) => mainWindow?.setTitle(title),
+      documentNavigationReady: () => windows.documentNavigationReady(),
+      requestWindowClose: (approved) => windows.requestWindowClose(approved),
+      setTitle: (title) => getWindow()?.setTitle(title),
       setDocumentEdited: (edited) => {
-        if (process.platform === 'darwin') mainWindow?.setDocumentEdited(edited);
+        if (process.platform === 'darwin') getWindow()?.setDocumentEdited(edited);
       },
       setEditableFocus: (editable) => setEditableFocus(editable),
       showApplicationMenu: (x, y) => {
+        const mainWindow = getWindow();
         if (!mainWindow) return;
         Menu.getApplicationMenu()?.popup({ window: mainWindow, x: Math.round(x), y: Math.round(y) });
       },
@@ -196,22 +191,7 @@ if (!app.requestSingleInstanceLock()) {
 
   const ipcHandlers = createIpcHandlers(ipcDeps);
 
-  function flushOpenPath(): void {
-    if (!rendererReady || !mainWindow || !pendingOpenPath) return;
-    const filePath = pendingOpenPath;
-    pendingOpenPath = null;
-    sendOpenProjectRequest(mainWindow, filePath);
-    mainWindow.show();
-    mainWindow.focus();
-  }
-
-  function openDocumentPath(filePath: string): void {
-    // Send the intent before file I/O. Renderer navigation owns acquisition,
-    // consent, and request order for OS, recent, and ordinary Open alike.
-    pendingOpenPath = filePath;
-    flushOpenPath();
-    if (!mainWindow && initialized) void openMainWindow().catch((error: unknown) => console.error('[main] window creation failed', error));
-  }
+  const openDocumentPath = (filePath: string) => windows.openDocumentPath(filePath);
 
   // Must be registered before app.whenReady(): macOS can deliver open-file
   // for a double-clicked project before the app has finished launching.
@@ -221,64 +201,11 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on('second-instance', (_event, argv) => {
-    mainWindow?.show();
-    mainWindow?.focus();
+    getWindow()?.show();
+    getWindow()?.focus();
     const filePath = extractProjectPathFromArgv(argv);
     if (filePath) openDocumentPath(filePath);
   });
-
-  function openMainWindow(): Promise<void> {
-    if (mainWindow) return Promise.resolve();
-    if (opening) return opening;
-    opening = (async () => {
-      // A successor never admits export work before its predecessor drains.
-      await (predecessor?.retire() ?? predecessorDrain);
-      if (mainWindow || quitting || allowQuit) return;
-      const window = createMainWindow();
-      mainWindow = window;
-      rendererReady = false;
-      const lifetime = new WindowLifetime({
-        createSinks: () => new ExportSinkRegistry(),
-        sendCloseRequest: () => {
-          if (mainWindow === window && mainLifetime === lifetime) sendMenuCommand(window, 'close');
-        },
-        replayClose: () => {
-          if (mainWindow === window && mainLifetime === lifetime && !window.isDestroyed()) window.close();
-        },
-        onCloseSettled: (closed) => { if (!closed && mainLifetime === lifetime) quitting = false; },
-      });
-      mainLifetime = lifetime;
-      window.on('close', (event) => lifetime.nativeClose(event));
-      window.webContents.on('will-prevent-unload', () => lifetime.unloadPrevented());
-      const retireRenderer = (gone: boolean) => {
-        const current = mainWindow === window && mainLifetime === lifetime;
-        if (current) rendererReady = false;
-        const drain = lifetime.rendererLost(gone);
-        if (current) { predecessor = lifetime; predecessorDrain = drain; }
-        void drain.catch((error: unknown) => console.error('[main] renderer cleanup failed', error));
-      };
-      window.webContents.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
-        if (isMainFrame && !isInPlace) retireRenderer(false);
-      });
-      window.webContents.on('render-process-gone', () => retireRenderer(true));
-      window.webContents.on('destroyed', () => retireRenderer(true));
-      window.on('closed', () => {
-        const drain = lifetime.closed();
-        if (mainWindow === window && mainLifetime === lifetime) {
-          predecessorDrain = drain;
-          predecessor = lifetime;
-          mainWindow = null;
-          mainLifetime = null;
-          rendererReady = false;
-        }
-        void drain.then(() => {
-          if (quitting && !mainWindow && !allowQuit) { allowQuit = true; app.quit(); }
-        }, (error: unknown) => console.error('[main] window cleanup failed', error));
-      });
-      flushOpenPath();
-    })().finally(() => { opening = null; });
-    return opening;
-  }
 
   app.whenReady().then(async () => {
     if (process.platform === 'win32') {
@@ -293,13 +220,13 @@ if (!app.requestSingleInstanceLock()) {
 
     protocol.handle(MEDIA_SCHEME, createMediaProtocolHandler(admissions));
 
-    registerIpc({ handlers: ipcHandlers, getWindow: () => mainWindow });
+    registerIpc({ handlers: ipcHandlers, getWindow });
 
     installApplicationMenu({
       platform: process.platform,
       isPackaged: app.isPackaged,
       recentProjects: await recentStore.list(),
-      emit: (command) => sendMenuCommand(mainWindow, command),
+      emit: (command) => sendMenuCommand(getWindow(), command),
       onOpenRecent: (recentPath) => openDocumentPath(recentPath),
       onOpenReleaseNotes: () => {
         // Defense in depth: RELEASES_URL is a fixed https://github.com/...
@@ -310,14 +237,14 @@ if (!app.requestSingleInstanceLock()) {
       },
     });
 
-    initialized = true;
-    await openMainWindow();
+    windows.markInitialized();
+    await windows.open();
 
     // macOS keeps the process alive with no windows; clicking the dock icon
     // reopens the shell rather than doing nothing.
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {
-        void openMainWindow().catch((error: unknown) => console.error('[main] window creation failed', error));
+        void windows.open().catch((error: unknown) => console.error('[main] window creation failed', error));
       }
     });
 
@@ -331,13 +258,9 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on('before-quit', (event) => {
-    if (allowQuit) return;
+    if (windows.quitAllowed) return;
     event.preventDefault();
-    quitting = true;
-    if (mainWindow) mainWindow.close();
-    else void (predecessor?.retire() ?? predecessorDrain).then(() => {
-      if (quitting && !mainWindow && !allowQuit) { allowQuit = true; app.quit(); }
-    }, (error: unknown) => { quitting = false; console.error('[main] quit cleanup failed', error); });
+    windows.beginQuit();
   });
 
   app.on('window-all-closed', () => {

@@ -39,6 +39,8 @@ interface SlideContextValue {
   selectPlaylistEntry: (entryId: Id) => void;
   selectPlaylistItem: (itemRef: ItemRef) => void;
   activateScheduledSlide: (itemRef: ItemRef, slideId: Id) => void;
+  /** Re-arms a previous live slide after crash recovery; fires no automation triggers. Returns false when the slide no longer exists. */
+  restoreLiveSlide: (itemRef: ItemRef, slideId: Id, playlistEntryId: Id | null) => boolean;
   createSlide: () => Promise<void>;
   setLyricBlankSlides: (mode: LyricBlankSlideMode) => Promise<void>;
   duplicateSlide: (slideId: Id) => Promise<void>;
@@ -526,6 +528,26 @@ export function SlideProvider({ children }: { children: ReactNode }) {
     slidesForItemRef,
   ]);
 
+  const restoreLiveSlide = useCallback((itemRef: ItemRef, slideId: Id, playlistEntryId: Id | null): boolean => {
+    const slideIndex = slidesForItemRef(itemRef).findIndex((s) => s.id === slideId);
+    if (slideIndex < 0) return false;
+    const row = playlistEntryId
+      ? currentPlaylistRows.find((candidate) => (
+        candidate.id === playlistEntryId
+        && candidate.kind === 'item'
+        && itemRefsEqual(getPlaylistEntryItemRef(candidate), itemRef)
+      ))
+      : undefined;
+    if (row) {
+      liveSelection.update(row.id, slideIndex);
+      armOutputPlaylistEntry(row.id);
+    } else {
+      liveSelection.update(itemRefKey(itemRef), slideIndex);
+      armOutputItem(itemRef);
+    }
+    return true;
+  }, [armOutputItem, armOutputPlaylistEntry, currentPlaylistRows, liveSelection, slidesForItemRef]);
+
   const value = useMemo<SlideContextValue>(() => ({
     slides,
     currentSlideIndex,
@@ -547,6 +569,7 @@ export function SlideProvider({ children }: { children: ReactNode }) {
     selectPlaylistEntry,
     selectPlaylistItem,
     activateScheduledSlide,
+    restoreLiveSlide,
     createSlide: createSlideAction,
     setLyricBlankSlides: setLyricBlankSlidesAction,
     duplicateSlide: duplicateSlideAction,
@@ -557,6 +580,7 @@ export function SlideProvider({ children }: { children: ReactNode }) {
     updateCurrentSlideBackground,
   }), [
     activateScheduledSlide,
+    restoreLiveSlide,
     activateSlide,
     armCurrentPlaylistSelection,
     createSlideAction,

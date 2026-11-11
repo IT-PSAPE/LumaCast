@@ -13,6 +13,8 @@ import { createCloudTray } from './tray';
 import { createPlatformAdapter } from './platform';
 import { createNodePlatformDeps } from './platform/node-deps';
 import type { PlatformEnv } from './platform/adapter';
+import { createQuitGuard, describeBusyOperations } from './quit-guard';
+import { sweepDownloads } from './suite/download-sweep';
 import { CatalogService } from './suite/catalog-service';
 import { InstallRecordStore } from './suite/install-records';
 import { SettingsStore } from './suite/settings-store';
@@ -66,7 +68,6 @@ if (!app.requestSingleInstanceLock()) {
   let selfUpdater: SelfUpdater | undefined;
   let backgroundUpdates: BackgroundUpdateMonitor | undefined;
   let tray: Tray | null = null;
-  let quitting = false;
 
   function openMainWindow(): BrowserWindow {
     mainWindow = createMainWindow();
@@ -96,6 +97,11 @@ if (!app.requestSingleInstanceLock()) {
       const userDataDir = app.getPath('userData');
       await mkdir(userDataDir, { recursive: true });
       const downloadsDir = path.join(userDataDir, 'downloads');
+      // Nothing is in flight yet: clear interrupted downloads/extracts and
+      // long-stale installers. Never blocks startup on failure.
+      await sweepDownloads(downloadsDir).catch((error: unknown) => {
+        console.error('[main] download sweep failed', error);
+      });
 
       const settings = await SettingsStore.open(path.join(userDataDir, 'settings.json'));
 
@@ -111,6 +117,15 @@ if (!app.requestSingleInstanceLock()) {
         homeDir: app.getPath('home'),
         appDataDir: app.getPath('appData'),
         downloadsDir,
+        // The code signature lives on the .app bundle (macOS) or the exe
+        // (Windows). Dev runs and Linux have none, so Cloud counts as unsigned.
+        selfSignaturePath: !app.isPackaged
+          ? undefined
+          : PLATFORM === 'darwin'
+            ? deriveSelfLocation(PLATFORM, process.execPath)
+            : PLATFORM === 'win32'
+              ? process.execPath
+              : undefined,
       };
       const records = await InstallRecordStore.open(path.join(userDataDir, 'installs.json'));
       const adapter = createPlatformAdapter({
@@ -199,28 +214,45 @@ if (!app.requestSingleInstanceLock()) {
       app.exit(1);
     });
 
-  // Quit is deferred once so an in-flight download/queue can drain: any
-  // operation that has not reached the point of no return (actually
-  // installing/removing) is cancelled, rather than left to write a
-  // half-downloaded artifact after the process is gone.
+  // Quit is guarded: cancellable work (queued, downloading) is cancelled, but
+  // an install/removal that is already changing files on disk is allowed to
+  // finish — the user is asked, and "Quit after it finishes" waits for it.
+  const quitGuard = createQuitGuard({
+    operations: () => manager?.operations() ?? [],
+    cancel: (id) => manager!.cancel(id),
+    onOperationChange: (listener) => {
+      const activeManager = manager;
+      activeManager?.on('operation-change', listener);
+      return () => {
+        activeManager?.off('operation-change', listener);
+      };
+    },
+    confirm: async (busy) => {
+      const { message, detail } = describeBusyOperations(busy);
+      const options = {
+        type: 'question' as const,
+        buttons: ['Quit after it finishes', 'Cancel'],
+        defaultId: 1,
+        cancelId: 1,
+        message,
+        detail,
+      };
+      const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+      const { response } = window
+        ? await dialog.showMessageBox(window, options)
+        : await dialog.showMessageBox(options);
+      return response === 0 ? 'wait' : 'cancel';
+    },
+    quit: () => app.quit(),
+  });
+
   app.on('before-quit', (event) => {
+    if (!manager) return;
+    quitGuard.handleBeforeQuit(event);
+  });
+  app.on('will-quit', () => {
     backgroundUpdates?.stop();
     tray?.destroy();
     tray = null;
-    if (quitting || !manager) return;
-    event.preventDefault();
-    quitting = true;
-    const activeManager = manager;
-    void (async () => {
-      try {
-        const cancellable = activeManager
-          .operations()
-          .filter((operation) => operation.status === 'queued' || operation.status === 'downloading');
-        await Promise.all(cancellable.map((operation) => activeManager.cancel(operation.id).catch(() => {})));
-        await new Promise((resolve) => setTimeout(resolve, 250));
-      } finally {
-        app.quit();
-      }
-    })();
   });
 }

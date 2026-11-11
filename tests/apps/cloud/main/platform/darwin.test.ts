@@ -99,22 +99,41 @@ describe('darwin platform adapter', () => {
       await expect(adapter.discover(CAST_APP)).resolves.toBeNull();
     });
 
-    it('falls back to mdfind when neither well-known location has it', async () => {
+    it('falls back to mdfind, accepting only a bundle under an install root', async () => {
       const rig = createRig({
-        files: { '/Volumes/External/LumaCast.app/Contents/Info.plist': CAST_PLIST },
-        dirs: ['/Volumes/External/LumaCast.app'],
+        files: {
+          '/Volumes/External/LumaCast.app/Contents/Info.plist': CAST_PLIST,
+          '/Users/test/Applications/Tools/LumaCast.app/Contents/Info.plist': CAST_PLIST,
+        },
+        dirs: ['/Volumes/External/LumaCast.app', '/Users/test/Applications/Tools/LumaCast.app'],
         exec: (call) =>
-          call.file === 'mdfind' ? { code: 0, stdout: '/Volumes/External/LumaCast.app\n', stderr: '' } : OK,
+          call.file === 'mdfind'
+            ? {
+                code: 0,
+                stdout: '/Volumes/External/LumaCast.app\n/Users/test/Applications/Tools/LumaCast.app\n',
+                stderr: '',
+              }
+            : OK,
       });
       const adapter = createDarwinPlatformAdapter(rig.deps);
       await expect(adapter.discover(CAST_APP)).resolves.toEqual({
         app: 'cast',
         version: '1.2.3',
-        location: '/Volumes/External/LumaCast.app',
-        scope: 'unknown',
+        location: '/Users/test/Applications/Tools/LumaCast.app',
+        scope: 'user',
       });
       const mdfindCall = rig.calls.find((call) => call.file === 'mdfind');
       expect(mdfindCall?.args).toEqual(['kMDItemCFBundleIdentifier == "com.lumacast.app"']);
+    });
+
+    it('never manages an mdfind hit outside the install roots', async () => {
+      const rig = createRig({
+        files: { '/Volumes/External/LumaCast.app/Contents/Info.plist': CAST_PLIST },
+        dirs: ['/Volumes/External/LumaCast.app'],
+        exec: (call) => (call.file === 'mdfind' ? { code: 0, stdout: '/Volumes/External/LumaCast.app\n', stderr: '' } : OK),
+      });
+      const adapter = createDarwinPlatformAdapter(rig.deps);
+      await expect(adapter.discover(CAST_APP)).resolves.toBeNull();
     });
 
     it('returns null when nothing is found anywhere', async () => {
@@ -153,7 +172,7 @@ describe('darwin platform adapter', () => {
       const stages: string[] = [];
       const installed = await adapter.install(baseRequest({ onStage: (s) => stages.push(s) }));
 
-      expect(stages).toEqual(['extracting', 'placing']);
+      expect(stages).toEqual(['extracting', 'verifying', 'placing']);
       expect(installed).toEqual({
         app: 'cast',
         version: '1.2.3',
@@ -166,7 +185,7 @@ describe('darwin platform adapter', () => {
       expect(dittoCall?.args[1]).toBe('-k');
     });
 
-    it('trashes an existing bundle before placing the new one', async () => {
+    it('moves an existing bundle aside as a backup, places the new one, then drops the backup', async () => {
       let stagingDir = '';
       const rig = createRig({
         writableDirs: ['/Users/test/Applications'],
@@ -183,7 +202,13 @@ describe('darwin platform adapter', () => {
       });
       const adapter = createDarwinPlatformAdapter(rig.deps);
       await adapter.install(baseRequest());
-      expect(rig.fs.trashed).toEqual(['/Users/test/Applications/LumaCast.app']);
+      const target = '/Users/test/Applications/LumaCast.app';
+      expect(rig.fs.renamed[0]).toMatchObject({ from: target });
+      const backup = rig.fs.renamed[0]!.to;
+      expect(backup).toMatch(/^\/Users\/test\/Applications\/\.LumaCast\.app\.backup-/);
+      expect(rig.fs.renamed[1]).toEqual({ from: `${stagingDir}/LumaCast.app`, to: target });
+      expect(rig.fs.removed).toContain(backup);
+      expect(rig.fs.trashed).toEqual([]);
     });
 
     it('rejects a downloaded bundle whose Info.plist identifies as a different app', async () => {
@@ -297,7 +322,11 @@ describe('darwin platform adapter', () => {
     });
 
     it('uses an elevated rm -rf when the containing dir is not writable', async () => {
-      const rig = createRig({ exec: () => OK });
+      const rig = createRig({
+        files: { '/Applications/LumaCast.app/Contents/Info.plist': CAST_PLIST },
+        dirs: ['/Applications/LumaCast.app'],
+        exec: () => OK,
+      });
       const adapter = createDarwinPlatformAdapter(rig.deps);
       await adapter.uninstall(
         baseUninstall({

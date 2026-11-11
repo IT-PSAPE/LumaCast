@@ -89,6 +89,25 @@ export interface OperationProgress {
   bytesPerSecond: number | null;
 }
 
+/**
+ * What the OS signature check concluded about a downloaded artifact.
+ * `verified`: validly signed by the same team/publisher as LumaCloud itself.
+ * `signed`: validly signed, but LumaCloud is unsigned so there is no trust
+ * anchor to compare against. `unverified`: no OS signature (or none the
+ * platform can check) — shown to the user as an unverified publisher.
+ */
+export type ArtifactTrust = 'verified' | 'signed' | 'unverified';
+
+export interface ArtifactVerification {
+  trust: ArtifactTrust;
+  /** Team identifier (macOS) or certificate common name (Windows); null when unsigned. */
+  signer: string | null;
+  message: string;
+}
+
+/** Machine-readable failure causes the UI offers specific recovery for. */
+export type OperationErrorCode = 'app-running' | 'signature' | 'untrusted-url';
+
 export interface OperationSnapshot {
   id: string;
   app: SuiteAppId;
@@ -98,6 +117,12 @@ export interface OperationSnapshot {
   status: OperationStatus;
   progress: OperationProgress;
   error: string | null;
+  /** Set on a failed operation when the cause has a dedicated recovery. */
+  errorCode: OperationErrorCode | null;
+  /** For an uninstall: whether the app's user data was also removed (needed to retry it faithfully). */
+  removeUserData?: boolean;
+  /** The signature verdict, once the artifact has been checked; null before. */
+  verification: ArtifactVerification | null;
   startedAt: string;
   finishedAt: string | null;
 }
@@ -148,6 +173,8 @@ export interface CloudDesktopAPI {
 
   open: (app: SuiteAppId) => Promise<void>;
   reveal: (app: SuiteAppId) => Promise<void>;
+  /** Opens LumaCloud's log folder in the OS file manager. */
+  openLogs: () => Promise<void>;
   /** Opens a release's GitHub notes in the OS browser. */
   openReleaseNotes: (app: SuiteAppId, version: string) => Promise<void>;
 

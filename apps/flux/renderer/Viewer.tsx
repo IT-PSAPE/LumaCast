@@ -11,8 +11,7 @@ import {
   RefreshCcw,
 } from "lucide-react";
 import type { Photo, Recipe } from "@lumacast/photo-model";
-import { neutralRecipe } from "@lumacast/photo-model";
-import { LatestPreview } from "./latest-preview";
+import { usePreviewPipeline } from "./hooks/use-preview-pipeline";
 import { ReacstButton, Toolbar } from "@lumacast/ui";
 import {
   histogram,
@@ -23,8 +22,6 @@ import {
 } from "./histogram-data";
 import { fullCrop, resizeCrop, sameCrop, type CropBox } from "./crop";
 import { primaryShortcutLabel } from "./shortcuts";
-// Main caps 1:1 renders at the same edge length, bounding memory on both sides.
-const FULL_PREVIEW_MAX_DIMENSION = 8192;
 export function Viewer({
   onHistogram,
   onSample,
@@ -66,21 +63,7 @@ export function Viewer({
   canPrevious: boolean;
   canNext: boolean;
 }) {
-  const [frame, setFrame] = useState<{
-    source: string;
-    src: string;
-  } | null>(null),
-    [original, setOriginal] = useState<{
-      source: string;
-      src: string;
-    } | null>(null),
-    [compare, setCompare] = useState(false),
-    [loading, setLoading] = useState(false);
-  const [previewFailure, setPreviewFailure] = useState<{
-    requestKey: string;
-    message: string;
-  } | null>(null);
-  const [retry, setRetry] = useState(0);
+  const [compare, setCompare] = useState(false);
   const [zoom, setZoom] = useState(1),
     [pan, setPan] = useState({ x: 0, y: 0 }),
     [full, setFull] = useState(false);
@@ -103,7 +86,6 @@ export function Viewer({
     setRaster(context.getImageData(0, 0, canvas.width, canvas.height));
   }
   const img = useRef<HTMLImageElement>(null),
-    serial = useRef(0),
     pixelFit = useRef(false);
   const drag = useRef<{
     photoId: string;
@@ -127,7 +109,6 @@ export function Viewer({
     setPan({ x: 0, y: 0 });
     setCompare(false);
     setFull(false);
-    setOriginal(null);
   }, [photo.id, composition]);
   useEffect(() => {
     if (lastAspect.current === aspect) return;
@@ -144,101 +125,14 @@ export function Viewer({
     setCrop(box);
     onCrop(box);
   }, [aspect, composition]);
-  const renderRecipe =
-    composition && !compare ? { ...recipe, crop: null } : recipe;
-  // Content key of the request: a structural identity string, not an equality shortcut.
-  const recipeKey = JSON.stringify(renderRecipe);
-  const sourceKey = `${photo.id}:${photo.path}:${photo.size}`;
-  const context = JSON.stringify([
-    sourceKey,
-    composition,
-    compare,
-    full,
-  ]);
-  const requestKey = JSON.stringify([context, recipeKey, retry]);
-  const activeContext = useRef(context);
-  activeContext.current = context;
-  const activeRequest = useRef(requestKey);
-  activeRequest.current = requestKey;
-  const currentSrc = frame?.source === sourceKey ? frame.src : "";
-  const currentOriginal =
-    original?.source === sourceKey ? original.src : "";
-  const currentFailure =
-    previewFailure?.requestKey === requestKey ? previewFailure : null;
-  const originalCache = useRef<{ key: string; src: string } | undefined>(
-    undefined,
-  );
-  type Request = {
-    id: string;
-    source: string;
-    recipe: Recipe;
-    compare: boolean;
-    full: boolean;
-  };
-  const queue = useRef<LatestPreview<
-    Request,
-    { before: string; after: string }
-  > | null>(null);
-  if (!queue.current)
-    queue.current = new LatestPreview(async (request) => {
-      let before = "";
-      if (request.compare) {
-        if (originalCache.current?.key === request.source)
-          before = originalCache.current.src;
-        else {
-          before = await preview(request.id, neutralRecipe(), 1600);
-          originalCache.current = { key: request.source, src: before };
-        }
-      }
-      const after = await preview(
-        request.id,
-        request.recipe,
-        request.full ? FULL_PREVIEW_MAX_DIMENSION : 1600,
-      );
-      return { before, after };
-    });
-  useEffect(() => {
-    const id = ++serial.current;
-    setLoading(true);
-    setPreviewFailure(null);
-    void queue
-      .current!.request({
-        id: photo.id,
-        source: sourceKey,
-        recipe: renderRecipe,
-        compare,
-        full,
-      })
-      .then(({ before, after }) => {
-        // Show completed frames while dragging; coalesce waiting work, not visible feedback.
-        // A different photo or viewing mode must never receive a stale frame.
-        if (activeContext.current === context) {
-          setOriginal({ source: sourceKey, src: before });
-          setFrame({ source: sourceKey, src: after });
-        }
-      })
-      .catch((e) => {
-        if (
-          serial.current === id &&
-          activeContext.current === context &&
-          activeRequest.current === requestKey &&
-          !String(e).includes("SUPERSEDED")
-        ) {
-          setPreviewFailure({ requestKey, message: String(e) });
-          onError(String(e));
-        }
-      })
-      .finally(() => {
-        if (serial.current === id) setLoading(false);
-      });
-  }, [requestKey]);
-  useEffect(
-    () => () => {
-      activeContext.current = "";
-      serial.current++;
-    },
-    [],
-  );
+  const {
+    src: currentSrc,
+    originalSrc: currentOriginal,
+    failure: currentFailure,
+    loading,
+    refreshOriginal,
+    retryPreview,
+  } = usePreviewPipeline({ photo, recipe, composition, compare, full, preview, onError });
   useEffect(() => {
     rasterPhoto.current = "";
     setRaster(null);
@@ -390,10 +284,7 @@ export function Viewer({
           pressed={compare}
           onClick={() => {
             if (!compare) {
-              // An explicit comparison starts with a fresh read of the source;
-              // it may have been replaced outside Flux since the last session.
-              originalCache.current = undefined;
-              setOriginal(null);
+              refreshOriginal();
             }
             setCompare(!compare);
             fit();
@@ -610,11 +501,7 @@ export function Viewer({
             </span>
             <ReacstButton
               size="sm"
-              onClick={() => {
-                originalCache.current = undefined;
-                setPreviewFailure(null);
-                setRetry((value) => value + 1);
-              }}
+              onClick={retryPreview}
             >
               Retry preview
             </ReacstButton>

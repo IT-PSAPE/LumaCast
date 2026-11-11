@@ -21,7 +21,7 @@ export function AppStatusBar({ output, working, streamStatus, streamDuration, re
         {streamStatus.state === 'error' && <StatusBar.Item tone="error">Error</StatusBar.Item>}
         {working && <StatusBar.Item tone="warning">Working…</StatusBar.Item>}
         {streamStatus.state === 'connecting' && <StatusBar.Item tone="warning">Connecting</StatusBar.Item>}
-        {streamStatus.state === 'live' && <StatusBar.Item>LIVE {streamDuration} · {streamStatus.bitrateKbps ?? 0} kb/s</StatusBar.Item>}
+        {streamStatus.state === 'live' && <StatusBar.Item>LIVE {streamDuration} · {streamStatus.bitrateKbps ?? 0} kb/s{streamStatus.droppedFrames ? ` · ${streamStatus.droppedFrames} dropped` : ''}</StatusBar.Item>}
         {reconnectCount > 0 && <StatusBar.Item>Reconnects: {reconnectCount}</StatusBar.Item>}
         {recording.finalizing
           ? <StatusBar.Item>REC Finalizing</StatusBar.Item>

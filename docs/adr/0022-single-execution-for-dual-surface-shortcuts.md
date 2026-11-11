@@ -69,7 +69,7 @@ Copy, Paste and Undo.
 - The two command vocabularies stay separate, so the coupling between them is
   the explicit `SHORTCUT_TO_MENU_COMMAND` map. A new shortcut that duplicates a
   menu command must be added there or it will double-fire on macOS; the
-  `registerAccelerator` coverage test in `tests/app/main/application-menu.test.ts`
+  `registerAccelerator` coverage test in `tests/apps/cast/main/application-menu.test.ts`
   pins the menu half of the same contract.
 - The claim window is a timing assumption, not a handshake. It holds because
   the renderer receives the key event directly while the menu command takes an
@@ -100,5 +100,5 @@ textarea, or contenteditable on macOS.
 - With no text field focused the menu is unchanged, and the single-dispatcher
   rules above still apply to canvas and slide actions.
 - The menu already rebuilt on focus changes (`canCut`/`canPaste` depend on
-  focus), so this adds no rebuild churn; `tests/app/main/application-menu.test.ts`
+  focus), so this adds no rebuild churn; `tests/apps/cast/main/application-menu.test.ts`
   pins both shapes and the one-rebuild-per-transition behaviour.

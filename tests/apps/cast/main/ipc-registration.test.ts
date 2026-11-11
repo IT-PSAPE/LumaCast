@@ -19,7 +19,7 @@ import type { IpcMainInvokeEvent, MessagePortMain } from 'electron';
  * nothing extra.
  *
  * `electron` is mocked following the pattern in
- * tests/app/main/application-menu.test.ts: `vi.mock('electron', ...)` with
+ * tests/apps/cast/main/application-menu.test.ts: `vi.mock('electron', ...)` with
  * `vi.fn()` spies, declared before importing the module under test.
  * `./security`'s `assertTrustedIpcSender` is also mocked to a no-op so tests
  * can invoke captured handlers directly without constructing a real trusted
@@ -98,6 +98,14 @@ import {
   type NdiOutputName,
   type PersistenceProgress,
 } from '@lumacast/protocol';
+vi.mock('../../../../apps/cast/main/deck-bundle-archive', () => ({
+  readDeckBundleArchive: vi.fn(async () => ({ items: [] })),
+  writeDeckBundleArchive: vi.fn(async () => undefined),
+}));
+
+import { dialog } from 'electron';
+import { PATH_GRANT_CHANNELS, RECOVERY_CHANNELS } from '../../../../apps/cast/main/bridge-channels';
+import { readDeckBundleArchive, writeDeckBundleArchive } from '../../../../apps/cast/main/deck-bundle-archive';
 import { registerIpcHandlers } from '../../../../apps/cast/main/ipc';
 import { MediaDerivativeService } from '../../../../apps/cast/main/media-derivatives';
 import { MediaLibraryService } from '../../../../apps/cast/main/media-library';
@@ -206,7 +214,8 @@ describe('main IPC registration (issue #152)', () => {
     // compared against are Map keys typed as plain strings, and the point of
     // the test is to catch a channel *outside* the canonical union.
     const canonicalChannels = new Set<string>(RPC_CHANNEL_NAMES.map((name) => IPC[name]));
-    const registeredChannels = [...handleRegistrations.keys()];
+    // The cast-local recovery bridge is the one deliberate addition.
+    const registeredChannels = [...handleRegistrations.keys()].filter((channel) => channel !== RECOVERY_CHANNELS.takeRecoveryInfo);
     const extra = registeredChannels.filter((channel) => !canonicalChannels.has(channel));
 
     expect(extra, `unexpected ipcMain.handle registration(s) for: ${extra.join(', ')}`).toEqual([]);
@@ -524,6 +533,77 @@ describe('main IPC registration (issue #152)', () => {
     expect(order).toEqual(['get', 'apply', 'invalidate', 'schedule']);
     expect(invalidateManySpy).toHaveBeenCalledWith(['asset-1']);
     expect(scheduleBatchSpy).toHaveBeenCalledWith(['asset-1']);
+  });
+
+  describe('bundle path grants', () => {
+    const handler = (channel: string) => handleRegistrations.get(channel)!;
+
+    it('rejects import and export paths that no dialog or drop produced', async () => {
+      await expect(handler(IPC.inspectImportBundle)(fakeEvent(), '/etc/evil.cst')).rejects.toThrow(/not chosen in a file dialog/);
+      await expect(handler(IPC.finalizeImportBundle)(fakeEvent(), '/etc/evil.cst', [])).rejects.toThrow(/not chosen in a file dialog/);
+      await expect(handler(IPC.exportBundle)(fakeEvent(), ['item-1'], '/etc/cron.d/evil')).rejects.toThrow(/not chosen in a file dialog/);
+      expect(readDeckBundleArchive).not.toHaveBeenCalled();
+      expect(writeDeckBundleArchive).not.toHaveBeenCalled();
+    });
+
+    it('honours a path returned by the import dialog', async () => {
+      vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({ canceled: false, filePaths: ['/tmp/deck.cst'] });
+      repositoryMethods.inspectImportBundle = vi.fn(async () => ({ ok: true }));
+      expect(await handler(IPC.chooseBundleImportPath)(fakeEvent())).toBe('/tmp/deck.cst');
+      await handler(IPC.inspectImportBundle)(fakeEvent(), '/tmp/deck.cst');
+      expect(readDeckBundleArchive).toHaveBeenCalledWith('/tmp/deck.cst');
+    });
+
+    it('honours the extension-normalised path returned by the export dialog, and only that path', async () => {
+      vi.mocked(dialog.showSaveDialog).mockResolvedValueOnce({ canceled: false, filePath: '/tmp/out' });
+      repositoryMethods.exportBundle = vi.fn(async () => ({ items: [1] }));
+      expect(await handler(IPC.chooseBundleExportPath)(fakeEvent(), 'Deck')).toBe('/tmp/out.cst');
+      await expect(handler(IPC.exportBundle)(fakeEvent(), ['item-1'], '/tmp/other.cst')).rejects.toThrow(/not chosen/);
+      await expect(handler(IPC.exportBundle)(fakeEvent(), ['item-1'], '/tmp/out.cst')).resolves.toEqual({ filePath: '/tmp/out.cst', itemCount: 1 });
+      expect(writeDeckBundleArchive).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not let an import grant authorise an export', async () => {
+      vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({ canceled: false, filePaths: ['/tmp/deck.cst'] });
+      await handler(IPC.chooseBundleImportPath)(fakeEvent());
+      await expect(handler(IPC.exportBundle)(fakeEvent(), ['item-1'], '/tmp/deck.cst')).rejects.toThrow(/not chosen/);
+    });
+
+    it('accepts a dropped file path granted through the preload channel', async () => {
+      onRegistrations.get(PATH_GRANT_CHANNELS.grantDroppedPath)!({}, '/Users/me/dropped.cst');
+      repositoryMethods.inspectImportBundle = vi.fn(async () => ({ ok: true }));
+      await handler(IPC.inspectImportBundle)(fakeEvent(), '/Users/me/dropped.cst');
+      expect(readDeckBundleArchive).toHaveBeenCalledWith('/Users/me/dropped.cst');
+      // A dropped file never authorises writing.
+      await expect(handler(IPC.exportBundle)(fakeEvent(), ['item-1'], '/Users/me/dropped.cst')).rejects.toThrow(/not chosen/);
+    });
+
+    it('ignores non-string and relative dropped paths', async () => {
+      onRegistrations.get(PATH_GRANT_CHANNELS.grantDroppedPath)!({}, { path: '/tmp/x.cst' });
+      onRegistrations.get(PATH_GRANT_CHANNELS.grantDroppedPath)!({}, 'relative/x.cst');
+      await expect(handler(IPC.inspectImportBundle)(fakeEvent(), 'relative/x.cst')).rejects.toThrow(/not chosen/);
+    });
+
+    it('requires relink replacement media to come from a dialog or drop', async () => {
+      await expect(handler(IPC.finalizeImportBundle)(fakeEvent(), '/tmp/none.cst', [{ action: 'replace', replacementPath: '/etc/passwd' }]))
+        .rejects.toThrow();
+    });
+  });
+
+  describe('recovery bridge', () => {
+    it('never reports live state unless a recovery was armed', async () => {
+      const live = { itemRef: { type: 'presentation', id: 'p1' }, playlistEntryId: 'e1', slideId: 's1' };
+      onRegistrations.get(RECOVERY_CHANNELS.reportLiveState)!({}, live);
+      const take = handleRegistrations.get(RECOVERY_CHANNELS.takeRecoveryInfo)!;
+      expect(await take(fakeEvent())).toEqual({ recovered: false, liveState: null });
+    });
+
+    it('does not store malformed live state', async () => {
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      onRegistrations.get(RECOVERY_CHANNELS.reportLiveState)!({}, { itemRef: { type: 'nope', id: 'x' }, playlistEntryId: null, slideId: 's' });
+      expect(errorSpy).toHaveBeenCalled();
+      errorSpy.mockRestore();
+    });
   });
 
   it('masks progress patches before sending them to the renderer', () => {

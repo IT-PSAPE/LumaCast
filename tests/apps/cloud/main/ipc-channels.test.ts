@@ -51,6 +51,7 @@ function fakeEffects(): IpcEffects {
   return {
     showItemInFolder: () => undefined,
     openExternal: async () => undefined,
+    openLogs: async () => undefined,
   };
 }
 
@@ -74,6 +75,7 @@ describe('apps/cloud IPC channel identity', () => {
       'suite-open',
       'suite-reveal',
       'suite-open-release-notes',
+      'cloud-open-logs',
       'cloud-check-for-update',
       'cloud-install-update',
     ]);
@@ -106,6 +108,7 @@ describe('apps/cloud IPC channel identity', () => {
       open: IPC_CHANNELS.open,
       reveal: IPC_CHANNELS.reveal,
       openReleaseNotes: IPC_CHANNELS.openReleaseNotes,
+      openLogs: IPC_CHANNELS.openLogs,
       checkForSelfUpdate: IPC_CHANNELS.checkForSelfUpdate,
       installSelfUpdate: IPC_CHANNELS.installSelfUpdate,
     };

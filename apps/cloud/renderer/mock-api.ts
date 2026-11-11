@@ -239,6 +239,8 @@ export function createMockApi(): CloudDesktopAPI {
         bytesPerSecond: null,
       },
       error: null,
+      errorCode: null,
+      verification: null,
       startedAt: nowIso(),
       finishedAt: null,
     };
@@ -353,6 +355,8 @@ export function createMockApi(): CloudDesktopAPI {
       notifyOverview();
       return cloneOverview();
     },
+
+    async openLogs() {},
 
     async releases(app) {
       return RELEASES_BY_APP[app].map((entry) => ({ ...entry }));

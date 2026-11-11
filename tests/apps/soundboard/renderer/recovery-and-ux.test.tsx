@@ -93,7 +93,8 @@ describe("tile keyboard and status", () => {
   it("announces a playback error through an alert", async () => {
     const elements: FakeAudio[] = [];
     renderApp(makeApi(), elements);
-    await screen.findByRole("group", { name: "Sound Door" });
+    const tile = await screen.findByRole("group", { name: "Sound Door" });
+    act(() => { tile.focus(); });
     act(() => { elements[0]!.dispatch("error"); });
     expect(await screen.findByRole("alert")).toBeInTheDocument();
   });

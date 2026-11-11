@@ -88,6 +88,9 @@ const AGENT_EVENT_METHOD_NAMES: Record<keyof typeof AGENT_EVENTS, string> = {
 };
 
 const UTIL_METHOD_NAMES = ['platform', 'getPathForFile'];
+// Cast-local crash-recovery bridge (apps/cast/main/bridge-channels.ts, ADR 0131),
+// deliberately outside the shared MainApi contract.
+const CAST_LOCAL_METHOD_NAMES = ['reportLiveState', 'takeRecoveryInfo'];
 
 const frameNames: readonly string[] = NDI_FRAME_CHANNEL_NAMES;
 const rpcNames = Object.keys(IPC).filter((key) => !frameNames.includes(key));
@@ -142,7 +145,7 @@ describe('ipc contract: RPC/event/frame classification', () => {
 
 describe('ipc contract: preload exposes exactly the canonical MainApi surface', () => {
   it('has no extra and no missing operations, events, frame senders, or utilities', () => {
-    const expectedKeys = [...rpcNames, ...eventMethodNames, ...frameNames, ...UTIL_METHOD_NAMES].sort();
+    const expectedKeys = [...rpcNames, ...eventMethodNames, ...frameNames, ...UTIL_METHOD_NAMES, ...CAST_LOCAL_METHOD_NAMES].sort();
     const actualKeys = Object.keys(exposedApi()).sort();
     expect(actualKeys).toEqual(expectedKeys);
   });

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { DropdownMenu } from '@lumacast/ui';
 
@@ -57,5 +57,64 @@ describe('DropdownMenu', () => {
     await settle();
     expect(screen.queryByText('Done')).toBeNull();
     expect(screen.getByRole('button', { name: 'Open' }).getAttribute('aria-expanded')).toBe('false');
+  });
+});
+
+describe('DropdownMenu compound parts', () => {
+  it('composes Item, Separator and Submenu', async () => {
+    const onSelect = vi.fn();
+    render(
+      <DropdownMenu trigger={<button type="button">Open</button>}>
+        <DropdownMenu.Item label="Rename" shortcut="F2" onSelect={onSelect} />
+        <DropdownMenu.Separator />
+        <DropdownMenu.Item label="Delete" danger />
+        <DropdownMenu.Submenu label="Move to"><DropdownMenu.Item label="Inbox" /></DropdownMenu.Submenu>
+      </DropdownMenu>,
+    );
+    await openMenu();
+    expect(screen.getByRole('separator')).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: /Move to/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Rename/ }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('Item supports checked state', async () => {
+    render(
+      <DropdownMenu trigger={<button type="button">Open</button>}>
+        <DropdownMenu.Item label="Grid" checked />
+      </DropdownMenu>,
+    );
+    await openMenu();
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Grid' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('Row hosts a labelled control whose arrow keys do not move menu focus; Escape still closes', async () => {
+    render(
+      <DropdownMenu trigger={<button type="button">Open</button>}>
+        <DropdownMenu.Item label="Mute" />
+        <DropdownMenu.Row label="Volume"><input type="range" aria-label="Level" defaultValue={50} /></DropdownMenu.Row>
+        <DropdownMenu.Item label="Other" />
+      </DropdownMenu>,
+    );
+    await openMenu();
+    const group = screen.getByRole('group', { name: 'Volume' });
+    const range = screen.getByRole('slider', { name: 'Level' });
+    range.focus();
+    fireEvent.keyDown(range, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(range);
+    expect(group.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(range, { key: 'Escape' });
+    await settle();
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('matchTriggerWidth lifts the max width and binds min width to the anchor', async () => {
+    render(<DropdownMenu matchTriggerWidth trigger={<button type="button">Open</button>} entries={[{ id: 'a', label: 'Alpha' }]} />);
+    await openMenu();
+    const menu = screen.getByRole('menu');
+    expect(menu.className).toContain('min-w-(--anchor-width)');
+    expect(menu.className).toContain('max-w-none');
   });
 });

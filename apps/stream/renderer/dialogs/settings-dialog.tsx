@@ -87,6 +87,8 @@ export interface SettingsDialogProps {
   streamServiceSettings?: StreamServiceSettings;
   onSaveStreamServiceSettings?: (settings: StreamServiceSettings) => void;
   streamDestinationsLocked?: boolean;
+  /** Why the stream service settings (typically the key) could not be saved, if the last save failed. */
+  streamSettingsSaveError?: string | null;
   /** Page to open on first render; defaults to the last page visited this session. */
   initialPage?: SettingsPage;
   onRemuxRecording?: () => void;
@@ -145,6 +147,7 @@ export function SettingsDialog({
   streamServiceSettings,
   onSaveStreamServiceSettings,
   streamDestinationsLocked = false,
+  streamSettingsSaveError = null,
   initialPage,
   onRemuxRecording,
 }: SettingsDialogProps) {
@@ -275,6 +278,7 @@ export function SettingsDialog({
           <StreamPage
             settings={draft.streamServiceSettings}
             locked={streamDestinationsLocked}
+            saveError={streamSettingsSaveError}
             onChangeService={changeStreamService}
             onUpdate={updateStreamService}
             onUpdateYoutube={updateYoutubeDraft}
@@ -362,12 +366,14 @@ function GeneralPage({ seconds, disabled, onChange }: { seconds: number; disable
 function StreamPage({
   settings,
   locked,
+  saveError,
   onChangeService,
   onUpdate,
   onUpdateYoutube,
 }: {
   settings: StreamServiceSettings;
   locked: boolean;
+  saveError: string | null;
   onChangeService: (service: StreamServiceId) => void;
   onUpdate: (patch: Partial<StreamServiceSettings>) => void;
   onUpdateYoutube: (patch: Partial<YouTubeBroadcastDraft>) => void;
@@ -396,6 +402,7 @@ function StreamPage({
       )}
       <StreamKeyField label={preset.keyLabel} value={settings.streamKey} onValueChange={(streamKey) => onUpdate({ streamKey })} />
       {validationMessage && <Banner tone="warning" size="sm">{validationMessage}</Banner>}
+      {saveError && <Banner tone="error" size="sm">{saveError}</Banner>}
       {settings.service === 'youtube' && (
         <>
           <div className="popover-heading video-heading"><strong>Broadcast</strong></div>

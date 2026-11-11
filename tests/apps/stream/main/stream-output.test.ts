@@ -269,6 +269,19 @@ describe('Stream output destination and reconnect', () => {
     await output.stop(id);
   });
 
+  it('reports dropped frames from progress and accumulates them across reconnects', async () => {
+    const { output, id, children, statuses } = harness(2, 1024 * 1024, 0);
+    await output.write(id, chunk('webm-header'));
+    children[0]!.stderr.write('bitrate=1000kbits/s\ndrop_frames=5\nprogress=continue\n');
+    expect(statuses.at(-1)).toMatchObject({ state: 'live', droppedFrames: 5 });
+
+    children[0]!.fail();
+    await waitFor(() => children.length === 2);
+    children[1]!.stderr.write('drop_frames=3\nprogress=continue\n');
+    expect(statuses.at(-1)).toMatchObject({ state: 'live', droppedFrames: 8 });
+    await output.stop(id);
+  });
+
   it('clears startup timeout on progress in external mode without bypassing provider status gating', async () => {
     vi.useFakeTimers();
     const { output, id, children, statuses } = harness(2, 1024 * 1024, 0, undefined, settings, 100, 'youtube', 'external');

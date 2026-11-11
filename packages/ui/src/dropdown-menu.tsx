@@ -1,8 +1,8 @@
-import { useCallback, useState, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import { cn } from './cn';
-import { SURFACE_CLASSES } from './context-menu';
-import { MenuEntries, type MenuEntry } from './menu-entries';
+import { ContextMenu, SURFACE_CLASSES } from './context-menu';
+import { MenuEntries, type MenuEntry, type MenuItem } from './menu-entries';
 import { useOverlayContainer, useOverlayStackEntry } from './overlay';
 
 const VIEWPORT_PADDING = 8;
@@ -29,6 +29,8 @@ export type DropdownMenuProps = DropdownMenuContent & {
   onOpenChange?: (open: boolean) => void;
   /** Explicit popup name; otherwise the trigger supplies its accessible name. */
   label?: string;
+  /** Make the panel at least as wide as the trigger and lift the default max width (select-like pickers). */
+  matchTriggerWidth?: boolean;
   className?: string;
 };
 
@@ -44,12 +46,15 @@ export type DropdownMenuProps = DropdownMenuContent & {
  * headings, descriptions, static preview rows, or hand-built items. Both
  * render on the same surface.
  *
- * Do NOT put focusable form controls (sliders, inputs, selects, switches) in
- * `children`: a menu is a roving-focus `menuitem` widget, so arrow keys inside
- * a slider would also move the menu's focus and the ARIA contract breaks.
- * Control-heavy panels belong in `Popover`, not `DropdownMenu`.
+ * Compose rows with `DropdownMenu.Item`, `.Separator`, `.Submenu` and `.Row`.
+ *
+ * A focusable form control (a volume slider, a small input) belongs inside
+ * `DropdownMenu.Row`, which is a labelled `role="group"` that keeps the
+ * control's keys (arrows, Home/End, typing) away from the menu's roving focus
+ * while Escape and Tab still reach the menu. Control-heavy panels with many
+ * fields still belong in `Popover`.
  */
-export function DropdownMenu({
+function Root({
   trigger,
   entries,
   children,
@@ -60,6 +65,7 @@ export function DropdownMenu({
   open,
   onOpenChange,
   label,
+  matchTriggerWidth = false,
   className,
 }: DropdownMenuProps) {
   const isControlled = open !== undefined;
@@ -90,7 +96,7 @@ export function DropdownMenu({
         >
           <Menu.Popup
             {...(label !== undefined ? { 'aria-label': label, 'aria-labelledby': undefined } : {})}
-            className={cn(SURFACE_CLASSES, className)}
+            className={cn(SURFACE_CLASSES, matchTriggerWidth && 'min-w-(--anchor-width) max-w-none', className)}
           >
             {entries
               ? <MenuEntries entries={entries} />
@@ -101,3 +107,55 @@ export function DropdownMenu({
     </Menu.Root>
   );
 }
+
+export interface DropdownMenuItemProps extends Omit<MenuItem, 'id' | 'children'> {
+  /** Stable key; defaults to the label. */
+  id?: string;
+}
+
+/** A single selectable row, styled identically to `entries` rows. Must sit inside a `DropdownMenu`. */
+function Item({ id, label, ...rest }: DropdownMenuItemProps) {
+  return <MenuEntries entries={[{ id: id ?? label, label, ...rest }]} />;
+}
+
+function Separator() {
+  return <ContextMenu.Separator />;
+}
+
+export interface DropdownMenuSubmenuProps {
+  label: ReactNode;
+  disabled?: boolean;
+  children: ReactNode;
+}
+
+/** A flyout submenu; its children are `DropdownMenu.Item`/`.Separator`/`.Row`. */
+function Submenu({ label, disabled, children }: DropdownMenuSubmenuProps) {
+  return <ContextMenu.Submenu label={label} disabled={disabled}>{children}</ContextMenu.Submenu>;
+}
+
+export interface DropdownMenuRowProps {
+  /** Accessible name of the row (e.g. "Volume"). Required: a group without a name is mute. */
+  label: string;
+  className?: string;
+  children: ReactNode;
+}
+
+const KEYS_LEFT_TO_MENU = new Set(['Escape', 'Tab']);
+
+/** Hosts an arbitrary control (slider, input) in the menu without it fighting the menu's keyboard navigation. */
+function Row({ label, className, children }: DropdownMenuRowProps) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className={cn('px-2 py-1.5 text-sm text-secondary', className)}
+      onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
+        if (!KEYS_LEFT_TO_MENU.has(event.key)) event.stopPropagation();
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+export const DropdownMenu = Object.assign(Root, { Item, Separator, Submenu, Row });

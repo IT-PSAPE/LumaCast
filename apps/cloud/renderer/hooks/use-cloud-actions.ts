@@ -2,95 +2,30 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SuiteAppId } from "@lumacast/suite";
 import type { CloudDesktopAPI, OperationSnapshot } from "../../shared/desktop-api";
 import { activeOperationFor } from "../presentation";
+import { isTerminalOperation, type CloudStore } from "../store/cloud-store";
+import { useCloudSelector } from "./use-cloud-store";
 
-const terminal = (operation: OperationSnapshot) =>
-  ["done", "failed", "cancelled"].includes(operation.status);
-
-interface Admission {
-  operationId?: string;
-  latest?: OperationSnapshot;
-}
-
-// Admission belongs to the bridge, not a mounted screen. Navigation or reuse
-// of the same bridge cannot submit an app twice while its reply is pending.
-const owners = new WeakMap<CloudDesktopAPI, ReturnType<typeof createOwner>>();
-
-function createOwner(api: CloudDesktopAPI) {
-  const pending = new Map<SuiteAppId, Admission>();
-  const revisions = new Map<SuiteAppId, number>();
-  const listeners = new Set<() => void>();
-  let unsubscribe: (() => void) | null = null;
-  const publish = () => listeners.forEach((listener) => listener());
-  const release = (app: SuiteAppId, admission: Admission) => {
-    if (pending.get(app) !== admission) return;
-    pending.delete(app);
-    if (pending.size === 0) {
-      unsubscribe?.();
-      unsubscribe = null;
-    }
-    publish();
-  };
-  return {
-    isBusy: (app: SuiteAppId) => pending.has(app),
-    busyApps: () => [...pending.keys()],
-    revision: (app: SuiteAppId) => revisions.get(app) ?? 0,
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => { listeners.delete(listener); };
-    },
-    async admit(app: SuiteAppId, work: () => Promise<OperationSnapshot | void>) {
-      if (pending.has(app)) throw new Error("This app already has an operation in progress.");
-      const admission: Admission = {};
-      pending.set(app, admission);
-      revisions.set(app, (revisions.get(app) ?? 0) + 1);
-      try {
-        unsubscribe ??= api.onOperation((operation) => {
-          const current = pending.get(operation.app);
-          if (!current) return;
-          // One latest event per outstanding app handles a terminal push that
-          // arrives before its IPC reply, without retaining operation history.
-          current.latest = operation;
-          if (current.operationId === operation.id && terminal(operation)) {
-            release(operation.app, current);
-          }
-        });
-        publish();
-        const operation = await work();
-        if (operation && !terminal(operation)) {
-          admission.operationId = operation.id;
-          if (admission.latest?.id !== operation.id || !terminal(admission.latest)) {
-            return operation;
-          }
-        }
-        release(app, admission);
-        return operation;
-      } catch (error) {
-        release(app, admission);
-        throw error;
-      }
-    },
-  };
-}
-
-export function useManagedActionOwner(api: CloudDesktopAPI, operations: OperationSnapshot[]) {
+/**
+ * The per-app admission surface the action hooks use. Admission state lives in
+ * the cloud store (one owner, one subscription); this only adapts it for
+ * render: `operations` is the caller's current operation list, so an operation
+ * seen by the UI counts as busy even before the store's admission map does.
+ */
+export function useManagedActionOwner(store: CloudStore, operations: OperationSnapshot[]) {
   const currentOperations = useRef(operations);
   useLayoutEffect(() => { currentOperations.current = operations; }, [operations]);
-  const owner = useMemo(() => {
-    let current = owners.get(api);
-    if (!current) { current = createOwner(api); owners.set(api, current); }
-    return current;
-  }, [api]);
-  const [, render] = useState(0);
-  useEffect(() => owner.subscribe(() => render((value) => value + 1)), [owner]);
+  // Re-render when admissions change; the selector returns the store's own
+  // stable Set so it only fires on a real change.
+  const admitted = useCloudSelector(store, (snapshot) => snapshot.admittedApps);
   return {
-    admit: owner.admit,
-    revision: owner.revision,
+    admit: store.admit,
+    revision: store.revision,
     // Render from the current snapshot. The ref below is for event handlers
     // captured by an older render, and is only refreshed after this render.
-    busyApps: new Set([...owner.busyApps(), ...operations.filter((operation) => !terminal(operation)).map((operation) => operation.app)]),
-    // Existing operations are seeded by useSuite; owned replies cover the gap
+    busyApps: new Set([...admitted, ...operations.filter((operation) => !isTerminalOperation(operation)).map((operation) => operation.app)]),
+    // Existing operations are seeded by the store; owned replies cover the gap
     // before a queued push and remain owned until their terminal push.
-    isBusy: (app: SuiteAppId) => owner.isBusy(app) || Boolean(activeOperationFor(app, currentOperations.current)),
+    isBusy: (app: SuiteAppId) => store.isAdmitted(app) || Boolean(activeOperationFor(app, currentOperations.current)),
   };
 }
 

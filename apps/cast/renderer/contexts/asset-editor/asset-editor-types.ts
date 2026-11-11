@@ -1,0 +1,105 @@
+import type { Id } from '@lumacast/kernel';
+import type { ItemRef, ItemType, Overlay, SlideElement, Stage, ThemeOwnerType } from '@lumacast/composition';
+import type { EditorThemeSource } from '@lumacast/canvas';
+import type { OverlayUpdateInput } from '@lumacast/protocol';
+import type { ThemeDraftInput } from './use-theme-family';
+import type { useCast } from '../app-context';
+
+export type MutatePatch = ReturnType<typeof useCast>['mutatePatch'];
+export type SetStatusText = ReturnType<typeof useCast>['setStatusText'];
+
+export type ThemeApplyTarget =
+  | { type: 'item'; itemRef: ItemRef }
+  | { type: 'overlay'; overlayId: Id };
+
+export interface ThemeEditorValue {
+  themeType: ThemeOwnerType;
+  setThemeType: (themeType: ThemeOwnerType) => void;
+  themes: EditorThemeSource[];
+  /** Every family's themes, for consumers that render all families at once. */
+  themesByType: Record<ThemeOwnerType, EditorThemeSource[]>;
+  currentThemeId: Id | null;
+  currentTheme: EditorThemeSource | null;
+  hasPendingChanges: boolean;
+  isPushingChanges: boolean;
+  nameFocusRequest: number;
+  setCurrentThemeId: (themeId: Id | null) => void;
+  openThemeEditor: (themeType: ThemeOwnerType, themeId: Id) => void;
+  updateThemeDraft: (input: ThemeDraftInput) => void;
+  replaceThemeElements: (elements: SlideElement[]) => void;
+  createTheme: (themeType: ThemeOwnerType) => void;
+  applyThemeToTarget: (themeId: Id, target: ThemeApplyTarget) => Promise<void>;
+  resolveThemeIdForMutation: (themeId: Id) => Promise<Id>;
+  detachThemeFromItem: (itemRef: ItemRef) => Promise<void>;
+  /**
+   * @deprecated Manual sync is unnecessary — linked slides resolve the
+   * current theme live at read time. Kept for RPC compat only.
+   */
+  syncLinkedItems: (themeId: Id, itemType: ItemType) => Promise<void>;
+  deleteTheme: (themeId: Id) => void;
+  duplicateTheme: (themeId: Id) => void;
+  renameTheme: (themeId: Id, name: string) => void;
+  /**
+   * Persists a drag-reorder of the theme list for the owning family. Unlike the
+   * staged create/rename/delete actions this writes through immediately —
+   * `pushChanges` has no vocabulary for position, so a staged-only reorder
+   * would be discarded the moment the buffer cleared.
+   */
+  reorderTheme: (themeId: Id, newOrder: number) => Promise<void>;
+  requestNameFocus: (themeId: Id) => void;
+  pushChanges: () => Promise<Id | null>;
+}
+
+export interface OverlayEditorValue {
+  overlays: Overlay[];
+  currentOverlayId: Id | null;
+  currentOverlay: Overlay | null;
+  hasPendingChanges: boolean;
+  isPushingChanges: boolean;
+  nameFocusRequest: number;
+  setCurrentOverlayId: (overlayId: Id | null) => void;
+  updateOverlayDraft: (input: OverlayUpdateInput) => void;
+  createOverlay: () => Promise<void>;
+  duplicateOverlay: (overlayId: Id) => void;
+  deleteCurrentOverlay: () => Promise<void>;
+  deleteOverlay: (overlayId: Id) => Promise<void>;
+  /** Persists a drag-reorder of the overlay list (writes through — see reorderTheme). */
+  reorderOverlay: (overlayId: Id, newOrder: number) => Promise<void>;
+  requestNameFocus: (overlayId: Id) => void;
+  pushChanges: () => Promise<void>;
+}
+
+export interface DeckEditorValue {
+  hasPendingChanges: boolean;
+  isPushingChanges: boolean;
+  getSlideElements: (slideId: Id) => SlideElement[];
+  replaceSlideElements: (slideId: Id, elements: SlideElement[]) => void;
+  pushChanges: () => Promise<void>;
+}
+
+export interface StageEditorValue {
+  stages: Stage[];
+  currentStageId: Id | null;
+  currentStage: Stage | null;
+  hasPendingChanges: boolean;
+  isPushingChanges: boolean;
+  nameFocusRequest: number;
+  setCurrentStageId: (stageId: Id | null) => void;
+  updateStageDraft: (input: { id: Id; name?: string; elements?: SlideElement[] }) => void;
+  replaceStageElements: (elements: SlideElement[]) => void;
+  createStage: () => Promise<Id | null>;
+  duplicateStage: (stageId: Id) => void;
+  deleteCurrentStage: () => Promise<void>;
+  deleteStage: (stageId: Id) => Promise<void>;
+  /** Persists a drag-reorder of the stage list (writes through — see reorderTheme). */
+  reorderStage: (stageId: Id, newOrder: number) => Promise<void>;
+  requestNameFocus: (stageId: Id) => void;
+  pushChanges: () => Promise<void>;
+}
+
+export interface AssetEditorContextValue {
+  overlay: OverlayEditorValue;
+  theme: ThemeEditorValue;
+  deck: DeckEditorValue;
+  stage: StageEditorValue;
+}

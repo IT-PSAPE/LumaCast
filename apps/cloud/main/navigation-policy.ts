@@ -16,8 +16,9 @@ const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '
 // input, IPC payloads, or configuration.
 //
 // https://github.com — release notes only. `suite-open-release-notes`
-// resolves a release's notes URL from the signed catalog (always a
-// github.com/IT-PSAPE/LumaCast release page) and hands it to
+// resolves a release's notes URL from the release catalog (fetched over https
+// from api.github.com; the catalog is not signed, so main re-checks the URL is
+// on github.com) and hands it to
 // `shell.openExternal`; this is what lets that call through the deny-by-default
 // window-open handler.
 const APPROVED_EXTERNAL_ORIGINS: ReadonlySet<string> = new Set(['https://github.com']);

@@ -117,6 +117,40 @@ export function translateSourceSelection(
   return translateNodes(sources, true, false);
 }
 
+/** Smallest width/height, in canvas pixels, that keyboard resizing can reach. */
+export const MIN_KEYBOARD_RESIZE_SIZE = 8;
+
+/**
+ * Resize selected leaf sources by a width/height delta, anchored at the top-left
+ * corner. Hidden, locked and group sources (and anything beneath them) are left
+ * untouched, and a source never shrinks below MIN_KEYBOARD_RESIZE_SIZE.
+ */
+export function resizeSourceSelection(
+  sources: readonly StreamSource[],
+  selectedIds: readonly string[],
+  dw: number,
+  dh: number,
+): StreamSource[] {
+  if ((dw === 0 && dh === 0) || selectedIds.length === 0) return [...sources];
+  const selected = new Set(selectedIds);
+  const resizeNodes = (nodes: readonly StreamSource[], ancestorsOk: boolean, selectedAncestor: boolean): StreamSource[] => nodes.map((source) => {
+    if (!ancestorsOk || source.visible === false || source.locked) return source;
+    const owns = selectedAncestor || selected.has(source.id);
+    if (source.kind === 'group') {
+      const children = resizeNodes(source.children ?? [], true, owns);
+      if (children.every((child, index) => child === source.children?.[index])) return source;
+      const bounds = computeGroupBoundingTransform(children);
+      return { ...source, children, transform: bounds ? { ...bounds, ...(source.transform.rotation === undefined ? {} : { rotation: source.transform.rotation }) } : source.transform };
+    }
+    if (!owns || !supportsTransform(source)) return source;
+    const width = Math.max(MIN_KEYBOARD_RESIZE_SIZE, Math.round(source.transform.width + dw));
+    const height = Math.max(MIN_KEYBOARD_RESIZE_SIZE, Math.round(source.transform.height + dh));
+    if (width === source.transform.width && height === source.transform.height) return source;
+    return { ...source, transform: { ...source.transform, width, height } };
+  });
+  return resizeNodes(sources, true, false);
+}
+
 /** Selected node outlines that are visible in the canvas, without duplicate child frames. */
 export function visibleSelectedSourceRoots(sources: readonly StreamSource[], selectedIds: readonly string[]): StreamSource[] {
   const selected = new Set(selectedIds);

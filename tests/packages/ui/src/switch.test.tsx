@@ -36,3 +36,29 @@ describe('Switch', () => {
     expect(onCheckedChange).not.toHaveBeenCalled();
   });
 });
+
+describe('Switch native + inlineLabel', () => {
+  it('native renders a real focusable <button type=button role=switch>', () => {
+    const onCheckedChange = vi.fn();
+    render(<Switch native checked={false} onCheckedChange={onCheckedChange} label="Audio sync" />);
+    const control = screen.getByRole('switch', { name: 'Audio sync' });
+    expect(control.tagName).toBe('BUTTON');
+    expect(control).toHaveAttribute('type', 'button');
+    fireEvent.click(control);
+    expect(onCheckedChange.mock.calls[0]?.[0]).toBe(true);
+  });
+
+  it('default render is still not a button element', () => {
+    render(<Switch checked onCheckedChange={() => undefined} label="x" />);
+    expect(screen.getByRole('switch', { name: 'x' }).tagName).not.toBe('BUTTON');
+  });
+
+  it('inlineLabel names the switch and clicking the text toggles it', () => {
+    const onCheckedChange = vi.fn();
+    render(<Switch native checked={false} onCheckedChange={onCheckedChange} inlineLabel="Sync audio" />);
+    const control = screen.getByRole('switch', { name: 'Sync audio' });
+    expect(control).toBeTruthy();
+    fireEvent.click(screen.getByText('Sync audio'));
+    expect(onCheckedChange.mock.calls[0]?.[0]).toBe(true);
+  });
+});

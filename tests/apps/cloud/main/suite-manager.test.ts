@@ -102,6 +102,10 @@ class FakeAdapter implements PlatformAdapter {
     this.installed.delete(request.app.id);
   }
 
+  async isRunning(): Promise<boolean> {
+    return false;
+  }
+
   async launch(app: SuiteAppDescriptor): Promise<void> {
     this.launchCalls.push(app.id);
   }

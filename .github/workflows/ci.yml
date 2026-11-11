@@ -48,6 +48,7 @@ jobs:
   detect:
     name: Detect affected apps
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       actions: read
       contents: read
@@ -63,14 +64,22 @@ jobs:
 
     steps:
       - name: Checkout history
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version-file: .nvmrc
+
+      # Documentation-only changes select no app, so the ADR index is checked
+      # here, with no dependency install, to cover them too.
+      - name: Check ADR index
+        run: node tool/adr-index.mjs --check
+
+      - name: Warn when the prebuilt NDI addon is stale
+        run: node tool/ci/check-ndi-prebuilt.mjs
 
       - name: Resolve baseline
         id: baseline
@@ -250,12 +259,13 @@ jobs:
       - stream
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version-file: .nvmrc
 

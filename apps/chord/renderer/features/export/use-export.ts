@@ -136,11 +136,20 @@ export async function startExport(
   }
 }
 
-// Development only: lets the CDP smoke test run a real export without the
-// native save dialog. Dead-code eliminated from production bundles.
+// Development only: lets the CDP smoke test start a real export. The output
+// path must come from `chooseExportPath` (main only opens approved paths), so
+// the hook runs the normal dialog flow; a smoke script stubs the native save
+// dialog in the main process (`dialog.showSaveDialog`) to answer it.
+// Dead-code eliminated from production bundles.
 if (import.meta.env.DEV && typeof window !== 'undefined') {
   (window as unknown as { __lumachordStartExport?: unknown }).__lumachordStartExport =
-    (settings: ExportSettings, outputPath: string) => startExport(settings, new AbortController(), { outputPath });
+    async (settings: ExportSettings) => {
+      const api = window.lumachord;
+      const { document } = useChordStore.getState();
+      const outputPath = await api?.chooseExportPath(exportFileName(document.project.title, settings), extensionFor(settings));
+      if (!outputPath) return;
+      await startExport(settings, new AbortController(), { outputPath });
+    };
 }
 
 export function useExport(): UseExportResult {

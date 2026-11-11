@@ -1,4 +1,4 @@
 // Forbidden: no package may depend on the application.
-import { coreThing } from '../../../app/core/thing';
+import { coreThing } from '../../../apps/cast/core/thing';
 
 export const widgetThing = coreThing;

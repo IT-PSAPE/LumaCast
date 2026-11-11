@@ -8,6 +8,9 @@ export type LiveIndicatorModel =
   | { kind: 'reconnecting'; label: string }
   | { kind: 'live'; label: string };
 
+/** Dropped frames at or above this count turn the chip amber. */
+export const DROPPED_FRAMES_WARNING_THRESHOLD = 30;
+
 export interface LiveIndicatorState {
   streamStatus: StreamRuntimeStatus;
   streamDuration: string;
@@ -21,7 +24,7 @@ export interface LiveIndicatorState {
  * Reconnecting outranks everything: it is the one state an operator must
  * never miss. Red means on air, per the suite tally contract.
  */
-export function liveIndicatorModel(state: LiveIndicatorState): { stream: LiveIndicatorModel; recording: string | null } {
+export function liveIndicatorModel(state: LiveIndicatorState): { stream: LiveIndicatorModel; recording: string | null; dropped: { label: string; warning: boolean } | null } {
   const { streamStatus: status } = state;
   let stream: LiveIndicatorModel = { kind: 'idle' };
   if (status.state === 'connecting' && status.reconnectAttempt !== undefined) {
@@ -36,7 +39,11 @@ export function liveIndicatorModel(state: LiveIndicatorState): { stream: LiveInd
   const recording = state.recording === 'recording' ? `REC ${state.recordingDuration}`
     : state.recording === 'paused' ? `REC PAUSED ${state.recordingDuration}`
       : state.recording === 'finalizing' ? 'REC FINALIZING' : null;
-  return { stream, recording };
+  const droppedFrames = stream.kind === 'live' ? status.droppedFrames ?? 0 : 0;
+  const dropped = droppedFrames > 0
+    ? { label: `${droppedFrames} dropped`, warning: droppedFrames >= DROPPED_FRAMES_WARNING_THRESHOLD }
+    : null;
+  return { stream, recording, dropped };
 }
 
 function streamPhase(state: LiveIndicatorState): string {
@@ -60,6 +67,9 @@ export function describeLiveTransition(prev: LiveIndicatorState | null, next: Li
     else if (after === 'error') parts.push(`Stream failed${next.streamStatus.message ? `: ${next.streamStatus.message}` : ''}`);
     else if (after === 'stopped' && before !== 'error') parts.push('Stream stopped');
   }
+  const warnBefore = (prev?.streamStatus.droppedFrames ?? 0) >= DROPPED_FRAMES_WARNING_THRESHOLD;
+  const warnAfter = after === 'live' && (next.streamStatus.droppedFrames ?? 0) >= DROPPED_FRAMES_WARNING_THRESHOLD;
+  if (!warnBefore && warnAfter) parts.push('Encoder is dropping frames');
   const recBefore = prev?.recording ?? 'off';
   if (recBefore !== next.recording) {
     if (next.recording === 'recording') parts.push(recBefore === 'paused' ? 'Recording resumed' : 'Recording started');
@@ -77,11 +87,11 @@ export function describeLiveTransition(prev: LiveIndicatorState | null, next: Li
  * polite live region announces only state changes.
  */
 export function LiveIndicator(state: LiveIndicatorState) {
-  const { stream, recording } = liveIndicatorModel(state);
+  const { stream, recording, dropped } = liveIndicatorModel(state);
   const failed = state.streamStatus.state === 'error';
   const previous = useRef<LiveIndicatorState | null>(null);
   const [announcement, setAnnouncement] = useState('');
-  const signature = `${streamPhase(state)}|${state.recording}`;
+  const signature = `${streamPhase(state)}|${state.recording}|${dropped?.warning ?? false}`;
   useEffect(() => {
     const message = describeLiveTransition(previous.current, state);
     previous.current = state;
@@ -92,6 +102,7 @@ export function LiveIndicator(state: LiveIndicatorState) {
       <span role="status" aria-live="polite" className="sr-only">{announcement}</span>
       <div className="flex items-center gap-2" aria-hidden="true">
         {stream.kind === 'live' && <Badge variant="solid" tone="error" dot pulse>{stream.label}</Badge>}
+        {dropped && <Badge variant="soft" tone={dropped.warning ? 'warning' : 'neutral'}>{dropped.label}</Badge>}
         {stream.kind === 'reconnecting' && <Badge variant="solid" tone="warning" dot pulse>{stream.label}</Badge>}
         {stream.kind === 'connecting' && <Badge variant="soft" tone="warning" dot>{stream.label}</Badge>}
         {failed && stream.kind === 'idle' && <Badge variant="solid" tone="error">STREAM FAILED</Badge>}

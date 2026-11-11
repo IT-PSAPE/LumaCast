@@ -5,3 +5,12 @@ export function friendlyError(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
   return 'Something went wrong. Please try again.';
 }
+
+/**
+ * Message of an error that crossed Electron IPC. `ipcRenderer.invoke` prefixes
+ * the main-process message with "Error invoking remote method '<channel>': Name: ";
+ * strip that so the operator sees only the actionable sentence.
+ */
+export function ipcErrorMessage(error: unknown): string {
+  return friendlyError(error).replace(/^Error invoking remote method '[^']*':\s*(?:[A-Za-z]*Error:\s*)?/, '');
+}

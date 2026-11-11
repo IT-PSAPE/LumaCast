@@ -10,6 +10,7 @@ import {
   readdir,
   access,
   unlink,
+  copyFile,
 } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
@@ -83,7 +84,21 @@ export type ChangeEvent =
   | { kind: "jobs" }
   | { kind: "selection"; source: string }
   | { kind: "missing" };
+const stamp = () => new Date().toISOString().replace(/[:.]/g, "-");
+
+/** The catalog is unreadable and no usable backup exists; `PhotoService.startFresh` resolves it. */
+export class CatalogDamagedError extends Error {
+  readonly code = "CATALOG_DAMAGED";
+  constructor(
+    message: string,
+    readonly catalogPath: string,
+  ) {
+    super(message);
+  }
+}
+
 export class PhotoService extends EventEmitter {
+  private recoveredFrom: string | undefined;
   private selection: string[] = [];
   private selectionTimer: ReturnType<typeof setTimeout> | undefined;
   private selectionDirty = false;
@@ -108,50 +123,95 @@ export class PhotoService extends EventEmitter {
   static async open(catalogPath: string) {
     const s = new PhotoService(catalogPath);
     await mkdir(path.dirname(catalogPath), { recursive: true });
+    let raw: unknown;
     try {
-      const raw = JSON.parse(await readFile(catalogPath, "utf8"));
-      if (raw.version !== 1) throw new Error("Unsupported catalog version");
-      const photos = z.array(photoSchema).parse(raw.photos);
-      const photoIds = new Set<string>();
-      for (const photo of photos) {
-        if (photoIds.has(photo.id))
-          throw new Error(`Duplicate photo ID: ${photo.id}`);
-        photoIds.add(photo.id);
-      }
-      const selection = z.array(idSchema).parse(raw.selection ?? []);
-      // The selection file, when present, is newer than the catalog copy.
-      const saved = await readFile(s.selectionPath, "utf8").then(
-        (text) => {
-          try {
-            return z.array(idSchema).parse(JSON.parse(text));
-          } catch {
-            return undefined;
-          }
-        },
-        () => undefined,
-      );
-      s.selection = [...new Set(saved ?? selection)].filter((id) =>
-        photoIds.has(id),
-      );
-      s.data = {
-        version: 1,
-        photos,
-        selection: s.selection,
-        activity: z.array(activitySchema).max(200).parse(raw.activity ?? []),
-      };
-      await Promise.all(
-        s.data.photos.map(async (p) => {
-          p.missing = !(await access(p.path).then(
-            () => true,
-            () => false,
-          ));
-        }),
-      );
+      raw = JSON.parse(await readFile(catalogPath, "utf8"));
+      await s.load(raw);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
-        throw new Error(`Cannot load catalog: ${(e as Error).message}`);
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return s;
+      return s.recover(e as Error);
     }
     return s;
+  }
+  /**
+   * The catalog could not be read. Restores the last backup when it is valid
+   * (the damaged file is set aside, never deleted); otherwise throws
+   * `CatalogDamagedError`, which the host resolves with `startFresh`.
+   */
+  private async recover(cause: Error): Promise<PhotoService> {
+    try {
+      await this.load(JSON.parse(await readFile(this.backupPath, "utf8")));
+    } catch {
+      throw new CatalogDamagedError(
+        `Cannot load catalog: ${cause.message}`,
+        this.catalogPath,
+      );
+    }
+    const damagedPath = `${this.catalogPath}.damaged-${stamp()}`;
+    await rename(this.catalogPath, damagedPath);
+    await writeFile(
+      this.catalogPath,
+      JSON.stringify({ ...this.data, selection: this.selection }),
+      { mode: 0o600 },
+    );
+    this.recoveredFrom = damagedPath;
+    return this;
+  }
+  /** Sets the damaged catalog and its backup aside, then opens an empty catalog. */
+  static async startFresh(catalogPath: string) {
+    const suffix = `.damaged-${stamp()}`;
+    for (const file of [catalogPath, `${catalogPath}.bak`]) {
+      await rename(file, `${file}${suffix}`).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+      });
+    }
+    return PhotoService.open(catalogPath);
+  }
+  /** Where the damaged catalog was set aside when this session restored a backup. */
+  get restoredFrom(): string | undefined {
+    return this.recoveredFrom;
+  }
+  private get backupPath() {
+    return `${this.catalogPath}.bak`;
+  }
+  private async load(raw: any) {
+    if (raw.version !== 1) throw new Error("Unsupported catalog version");
+    const photos = z.array(photoSchema).parse(raw.photos);
+    const photoIds = new Set<string>();
+    for (const photo of photos) {
+      if (photoIds.has(photo.id))
+        throw new Error(`Duplicate photo ID: ${photo.id}`);
+      photoIds.add(photo.id);
+    }
+    const selection = z.array(idSchema).parse(raw.selection ?? []);
+    // The selection file, when present, is newer than the catalog copy.
+    const saved = await readFile(this.selectionPath, "utf8").then(
+      (text) => {
+        try {
+          return z.array(idSchema).parse(JSON.parse(text));
+        } catch {
+          return undefined;
+        }
+      },
+      () => undefined,
+    );
+    this.selection = [...new Set(saved ?? selection)].filter((id) =>
+      photoIds.has(id),
+    );
+    this.data = {
+      version: 1,
+      photos,
+      selection: this.selection,
+      activity: z.array(activitySchema).max(200).parse(raw.activity ?? []),
+    };
+    await Promise.all(
+      this.data.photos.map(async (p) => {
+        p.missing = !(await access(p.path).then(
+          () => true,
+          () => false,
+        ));
+      }),
+    );
   }
   async idle() {
     await this.tail;
@@ -255,6 +315,9 @@ export class PhotoService extends EventEmitter {
       const temp = `${this.catalogPath}.${randomUUID()}.tmp`;
       try {
         await writeFile(temp, JSON.stringify(next), { mode: 0o600 });
+        // The catalog being replaced loaded or saved cleanly, so it is a good
+        // restore point. A backup failure must not fail the edit.
+        await copyFile(this.catalogPath, this.backupPath).catch(() => {});
         await rename(temp, this.catalogPath);
       } finally {
         await unlink(temp).catch(() => {});

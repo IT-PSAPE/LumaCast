@@ -23,7 +23,7 @@ import type { StreamAPI } from '../../../shared/desktop-api';
 import { friendlyError } from '../../shared/friendly-error';
 import { getOriginSourceId, toRuntimeSource } from '../../source-runtime';
 import { createSource, DEFAULT_AUDIO_FILTERS, DEFAULT_CHROMA_KEY, DEFAULT_SOURCE_CROP, DEFAULT_SOURCE_FILTERS, defaultTransform } from '../../shared/source-factory';
-import { canResizeSourceTree, isSourceTransformableInTree, selectedSourceRoots, sourceCanvasSelectionOrder, sourceRowOrder, translateSourceSelection } from '../../source-selection';
+import { canResizeSourceTree, isSourceTransformableInTree, selectedSourceRoots, sourceCanvasSelectionOrder, resizeSourceSelection, sourceRowOrder, translateSourceSelection } from '../../source-selection';
 
 export type SourceSelectionEvent = Pick<SelectionModifiers, 'shiftKey' | 'metaKey' | 'ctrlKey'> & { type?: string };
 
@@ -235,6 +235,7 @@ export interface UseSourcesResult {
 
   removeSelectedSource: () => void;
   nudgeSelectedSources: (dx: number, dy: number) => void;
+  resizeSelectedSources: (dw: number, dh: number) => void;
   copySelectedSource: (sourceId?: string) => void;
   pasteSource: () => Promise<void>;
   moveSource: (sourceId: string, direction: -1 | 1) => void;
@@ -652,6 +653,21 @@ export function useSources(params: UseSourcesParams): UseSourcesResult {
     });
   };
 
+  const resizeSelectedSources = (dw: number, dh: number) => {
+    if (!activeScene || selectedSourceIds.length === 0 || (dw === 0 && dh === 0)) return;
+    setProjectValue((current) => {
+      let changed = false;
+      const scenes = current.scenes.map((scene) => {
+        if (scene.id !== activeScene.id) return scene;
+        const sources = resizeSourceSelection(scene.sources, selectedSourceIds, dw, dh);
+        if (sources.every((source, index) => source === scene.sources[index])) return scene;
+        changed = true;
+        return { ...scene, sources };
+      });
+      return changed ? { ...current, scenes } : current;
+    });
+  };
+
   const copySelectedSource = (sourceId?: string) => {
     const source = sourceId
       ? flattenSourceNodes(activeScene?.sources ?? []).find((item) => item.id === sourceId) ?? null
@@ -1003,7 +1019,7 @@ export function useSources(params: UseSourcesParams): UseSourcesResult {
     updateSourceAudioTrack, updateSourceAudio, updateBrowserAudio, updateSourceFilters, updateSourceChromaKey,
     updateSourceCrop, updateSourceAudioFilters,
     toggleMediaPlayback, restartMediaPlayback, stopMediaPlayback,
-    removeSelectedSource, nudgeSelectedSources, copySelectedSource, pasteSource, moveSource, moveSourceTo, onReorderSources,
+    removeSelectedSource, nudgeSelectedSources, resizeSelectedSources, copySelectedSource, pasteSource, moveSource, moveSourceTo, onReorderSources,
     groupSelectedSources, ungroupSelectedSource,
     handleStagePointerDown, handleStagePointerMove, handleStagePointerUp,
     resetForWorkspaceChange,

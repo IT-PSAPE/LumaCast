@@ -32,6 +32,7 @@ describe('apps/cloud DesktopAPI contract', () => {
       'operations',
       'open',
       'reveal',
+      'openLogs',
       'openReleaseNotes',
       'checkForSelfUpdate',
       'installSelfUpdate',

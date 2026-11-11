@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { buildOperation } from "../../fixtures/operation";
 import { createMockApi } from "../../../../../apps/cloud/renderer/mock-api";
 import { useSuite } from "../../../../../apps/cloud/renderer/hooks/use-suite";
 import { useManagedActionOwner } from "../../../../../apps/cloud/renderer/hooks/use-cloud-actions";
+import { useCloudStore } from "../../../../../apps/cloud/renderer/hooks/use-cloud-store";
+import { createCloudStore, type CloudStore } from "../../../../../apps/cloud/renderer/store/cloud-store";
 import { useManagedActions } from "../../../../../apps/cloud/renderer/hooks/use-managed-actions";
 import { AppsScreen } from "../../../../../apps/cloud/renderer/screens/apps-screen";
 import { UpdatesScreen } from "../../../../../apps/cloud/renderer/screens/updates-screen";
@@ -19,13 +22,12 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 function operation(app: SuiteAppId, status: OperationSnapshot["status"] = "done"): OperationSnapshot {
-  return { id: `owned-${app}`, app, kind: "install", version: "1.0.0", status,
-    progress: { transferred: 0, total: null, percent: null, bytesPerSecond: null }, error: null,
-    startedAt: new Date(0).toISOString(), finishedAt: status === "queued" ? null : new Date(1).toISOString() };
+  return buildOperation({ id: `owned-${app}`, app, status, finishedAt: status === "queued" ? null : new Date(1).toISOString(), startedAt: new Date(0).toISOString() });
 }
-function Harness({ api, view = "apps" }: { api: CloudDesktopAPI; view?: "apps" | "updates" | "settings" }) {
+function Harness({ api, view = "apps", onStore }: { api: CloudDesktopAPI; view?: "apps" | "updates" | "settings"; onStore?: (store: CloudStore) => void }) {
   const suite = useSuite(api);
-  const actions = useManagedActionOwner(api, suite.operations);
+  onStore?.(suite.store);
+  const actions = useManagedActionOwner(suite.store, suite.operations);
   if (!suite.overview) return null;
   if (view === "settings") return <SettingsScreen api={api} overview={suite.overview} />;
   if (view === "updates") return <UpdatesScreen api={api} overview={suite.overview} actions={actions} />;
@@ -202,13 +204,13 @@ describe("Cloud action recovery", () => {
   it("rechecks a stale bulk approval against a newer card admission", async () => {
     const api = createMockApi(); await api.grant("cast");
     const uninstall = vi.spyOn(api, "uninstall");
-    render(<Harness api={api} />);
+    let store!: CloudStore;
+    render(<Harness api={api} onStore={(current) => { store = current; }} />);
     fireEvent.click(await screen.findByText("LumaCast"));
     fireEvent.click(screen.getByRole("button", { name: "Uninstall (1)" }));
     const review = await screen.findByRole("dialog", { name: "Remove selected apps?" });
-    const owner = renderHook(() => useManagedActionOwner(api, []));
     const reply = deferred<OperationSnapshot>(); let work!: Promise<OperationSnapshot | void>;
-    act(() => { work = owner.result.current.admit("cast", () => reply.promise); });
+    act(() => { work = store.admit("cast", () => reply.promise); });
     fireEvent.click(within(review).getByRole("button", { name: "Remove" }));
     expect(await screen.findByText(/Stopped at LumaCast.*busy/)).toBeInTheDocument();
     expect(uninstall).not.toHaveBeenCalled();
@@ -225,7 +227,8 @@ describe("Cloud action recovery", () => {
     render(<Harness api={api} />);
     const cast = await screen.findByRole("group", { name: "LumaCast" });
     fireEvent.click(within(cast).getByRole("button", { name: "Update" }));
-    await waitFor(() => expect(listeners.size).toBe(2));
+    // One owned operation subscription for the store's whole life.
+    await waitFor(() => expect(listeners.size).toBe(1));
     act(() => listeners.forEach((listener) => listener(operation("cast", "queued"))));
     expect(within(cast).getByRole("progressbar")).toBeInTheDocument();
     act(() => listeners.forEach((listener) => listener(operation("cast"))));
@@ -239,7 +242,7 @@ describe("Cloud action recovery", () => {
 describe("Cloud shared admission and feedback lifetimes", () => {
   function managedHook(api: CloudDesktopAPI, overview: SuiteOverview, initialOperations: OperationSnapshot[] = []) {
     return renderHook(({ currentApi, currentOverview, operations }) => {
-      const owner = useManagedActionOwner(currentApi, operations);
+      const owner = useManagedActionOwner(useCloudStore(currentApi), operations);
       return { owner, managed: useManagedActions(currentApi, currentOverview, owner) };
     }, { initialProps: { currentApi: api, currentOverview: overview, operations: initialOperations } });
   }
@@ -285,7 +288,7 @@ describe("Cloud shared admission and feedback lifetimes", () => {
     expect(hook.result.current.managed.pending?.action.app).toBe("flux");
   });
 
-  it("keeps a same-object API admission across A/B/A and blocks retired grant follow-on", async () => {
+  it("gives a returning bridge a fresh store and blocks the retired grant follow-on", async () => {
     const api = createMockApi(); const other = createMockApi();
     const overview = await api.overview(); const otherOverview = await other.overview();
     const reply = deferred<CloudSettings>(); vi.spyOn(api, "grant").mockReturnValueOnce(reply.promise);
@@ -295,9 +298,9 @@ describe("Cloud shared admission and feedback lifetimes", () => {
     act(() => hook.result.current.managed.allow(hook.result.current.managed.pending!));
     hook.rerender({ currentApi: other, currentOverview: otherOverview, operations: [] });
     hook.rerender({ currentApi: api, currentOverview: overview, operations: [] });
-    expect(hook.result.current.owner.isBusy("flux")).toBe(true);
-    act(() => hook.result.current.managed.request({ kind: "install", app: "flux" }));
-    expect(hook.result.current.managed.pending).toBeNull();
+    // Admission belongs to the store of the mounted owner; the store for the
+    // earlier mount of this bridge is retired along with its feedback session.
+    expect(hook.result.current.owner.isBusy("flux")).toBe(false);
     await act(async () => reply.resolve(overview.settings));
     expect(install).not.toHaveBeenCalled();
     expect(hook.result.current.owner.isBusy("flux")).toBe(false);
@@ -318,7 +321,8 @@ describe("Cloud shared admission and feedback lifetimes", () => {
   it.each([false, true])("tracks queued replies and the terminal-before-reply race (%s) without leaked observers", async (earlyTerminal) => {
     const api = createMockApi(); const listeners = new Set<(operation: OperationSnapshot) => void>();
     vi.spyOn(api, "onOperation").mockImplementation((callback) => { listeners.add(callback); return () => { listeners.delete(callback); }; });
-    const hook = renderHook(() => useManagedActionOwner(api, []));
+    const store = createCloudStore(api); store.start();
+    const hook = renderHook(() => useManagedActionOwner(store, []));
     const reply = deferred<OperationSnapshot>(); let work!: Promise<OperationSnapshot | void>;
     act(() => { work = hook.result.current.admit("cast", () => reply.promise); });
     expect(hook.result.current.isBusy("cast")).toBe(true); expect(listeners.size).toBe(1);
@@ -326,6 +330,8 @@ describe("Cloud shared admission and feedback lifetimes", () => {
     await act(async () => { reply.resolve(operation("cast", "queued")); await work; });
     expect(hook.result.current.isBusy("cast")).toBe(!earlyTerminal);
     if (!earlyTerminal) act(() => listeners.forEach((listener) => listener(operation("cast"))));
-    expect(hook.result.current.isBusy("cast")).toBe(false); expect(listeners.size).toBe(0);
+    expect(hook.result.current.isBusy("cast")).toBe(false);
+    // The store keeps its single subscription for its lifetime and releases it on stop.
+    expect(listeners.size).toBe(1); store.stop(); expect(listeners.size).toBe(0);
   });
 });

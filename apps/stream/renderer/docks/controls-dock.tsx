@@ -33,6 +33,12 @@ export interface ControlsDockProps {
   recordingDuration: string;
 }
 
+/** Tally wording: red Live, amber while connecting, and the reconnect attempt when an established stream dropped. */
+export function outputStateLabel(label: string, status: StreamRuntimeStatus): string {
+  if (status.state !== 'connecting') return `Live · ${label}`;
+  return status.reconnectAttempt !== undefined ? `Reconnecting · ${label} · attempt ${status.reconnectAttempt}` : `Connecting · ${label}`;
+}
+
 export function ControlsDock({
   ndiSending,
   ndiStarting = false,
@@ -72,16 +78,18 @@ export function ControlsDock({
       <div className="control-body">
         <div className="control-rows">
           {activeOutputs.length === 0
-            ? <ReacstButton className="control-row control-action" variant="success" disabled={working || streamingStartDisabled} onClick={onGoLive}><Radio size={13} />Start Streaming</ReacstButton>
+            ? <ReacstButton className="control-row control-action control-primary" variant="success" disabled={working || streamingStartDisabled} onClick={onGoLive}><Radio size={13} />Start Streaming</ReacstButton>
             : activeOutputs.map(({ id, label, status, duration }) => {
               const connecting = status.state === 'connecting';
-              const actionLabel = connecting ? `Cancel ${label}` : `Stop ${label}`;
+              // A dropped established stream is stopped, not cancelled; Cancel is only for a first connect.
+              const firstConnect = connecting && status.reconnectAttempt === undefined;
+              const actionLabel = firstConnect ? `Cancel ${label}` : `Stop ${label}`;
               return (
                 <div className="control-output-row" key={id}>
-                  <span className="control-output-state"><StatusDot tone={connecting ? 'warning' : 'success'} />{connecting ? `Connecting · ${label}` : `Live · ${label}`}</span>
+                  <span className="control-output-state"><StatusDot tone={connecting ? 'warning' : 'error'} />{outputStateLabel(label, status)}</span>
                   {!connecting && <span className="control-duration" aria-label={`${label} duration`}>{duration}</span>}
                   <ReacstButton className="control-row-action control-output-action" variant="danger" size="sm" aria-label={actionLabel} onClick={() => onStopStreaming(id)}>
-                    <Square size={11} fill="currentColor" />{connecting ? 'Cancel' : 'Stop'}
+                    <Square size={11} fill="currentColor" />{firstConnect ? 'Cancel' : 'Stop'}
                   </ReacstButton>
                 </div>
               );
@@ -94,14 +102,10 @@ export function ControlsDock({
             </div>
           ))}
 
-          <ReacstButton className="control-row control-action" aria-haspopup="dialog" onClick={onOpenNdiOutput}>
-            <Network size={13} />NDI output{ndiState ? ` · ${ndiState}` : ''}
-          </ReacstButton>
-
           {recordingFinalizing ? (
-            <ReacstButton className="control-row control-action" disabled><StatusDot tone="error" size="md" />Finalizing recording…</ReacstButton>
+            <ReacstButton className="control-row control-action control-primary" disabled><StatusDot tone="error" size="md" />Finalizing recording…</ReacstButton>
           ) : recordingStartedAt === null ? (
-            <ReacstButton className="control-row control-action" disabled={working} onClick={onStartRecording}><StatusDot tone="error" size="md" />Record</ReacstButton>
+            <ReacstButton className="control-row control-action control-primary" disabled={working} onClick={onStartRecording}><StatusDot tone="error" size="md" />Record</ReacstButton>
           ) : (
             <div className="control-recording-row">
               <span className="control-output-state"><StatusDot tone="error" />{recordingPausedAt === null ? 'Recording' : 'Paused'}</span>
@@ -112,6 +116,10 @@ export function ControlsDock({
               <ReacstButton className="control-row-action control-recording-stop" variant="danger" size="sm" aria-label="Stop recording" onClick={onStopRecording}><Square size={11} fill="currentColor" />Stop</ReacstButton>
             </div>
           )}
+
+          <ReacstButton className="control-row control-action" aria-haspopup="dialog" onClick={onOpenNdiOutput}>
+            <Network size={13} />NDI output{ndiState ? ` · ${ndiState}` : ''}
+          </ReacstButton>
 
           <ReacstButton className="control-row control-action" variant={replayBufferStartedAt === null ? 'default' : 'danger'} disabled={replayBufferStartedAt === null ? working : false} onClick={replayBufferStartedAt === null ? onStartReplayBuffer : onStopReplayBuffer}>
             {replayBufferStartedAt === null ? <><Radio size={13} />Start Replay Buffer</> : <><Square size={11} fill="currentColor" />Stop Replay Buffer</>}

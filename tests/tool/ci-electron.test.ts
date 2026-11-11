@@ -105,6 +105,14 @@ describe('local runtime prerequisites', () => {
     expect(plan[0]).toMatchObject({ step: 'runtime', executable: process.execPath, args: ['tool/ci/prepare-electron.mjs', '--app', 'cast'] });
     expect(plan.slice(1).every((entry) => entry.step === step)).toBe(true);
   });
+  it('plans Flux end-to-end through its workspace script and no other app but Cast', () => {
+    const flux: DependencyGraph = { ...graph, apps: ['flux', 'stream'], appPackages: new Map([['flux', new Set()], ['stream', new Set()]]) };
+    const plan = planFor('flux', flux, parseArgs(['--app', 'flux', '--e2e', '--only', 'e2e']));
+    const e2e = plan.find((entry) => entry.step === 'e2e')!;
+    expect([e2e.executable, ...e2e.args].join(' ')).toMatch(/(^| )npm run e2e --workspace apps\/flux$/);
+    expect(planFor('stream', flux, parseArgs(['--app', 'stream', '--e2e'])).some((entry) => entry.step === 'e2e')).toBe(false);
+    expect(planFor('flux', flux, parseArgs(['--app', 'flux'])).some((entry) => entry.step === 'e2e')).toBe(false);
+  });
   it.each(['typecheck', 'architecture'])('does not download a runtime for --only %s', (step) => {
     expect(planFor('cast', graph, parseArgs(['--app', 'cast', '--only', step])).some((entry) => entry.step === 'runtime')).toBe(false);
   });

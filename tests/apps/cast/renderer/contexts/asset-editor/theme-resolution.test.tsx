@@ -543,7 +543,7 @@ describe('applyThemeToItem call-site boundary', () => {
 
   it('keeps direct applyThemeToItem calls confined to the authoritative command', () => {
     const rendererRoot = path.resolve(__dirname, '../../../../../../apps/cast/renderer');
-    const authoritative = path.resolve(rendererRoot, 'contexts/asset-editor/asset-editor-context.tsx');
+    const authoritative = path.resolve(rendererRoot, 'contexts/asset-editor/use-theme-editor.ts');
     const files = walkFiles(rendererRoot);
 
     expect(files.length).toBeGreaterThan(0);

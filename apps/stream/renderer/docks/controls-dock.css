@@ -2,6 +2,7 @@
 .control-body { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
 .control-rows { display: grid; gap: var(--space-1); padding: var(--space-1-5) var(--space-2); }
 .control-row { width: 100%; min-width: 0; min-height: 30px; justify-content: flex-start; padding-inline: var(--space-1-5); }
+.control-primary { min-height: 38px; font-weight: 600; }
 .control-row > svg { flex: 0 0 auto; }
 .control-output-row,
 .control-recording-row { min-width: 0; min-height: 34px; display: flex; align-items: center; gap: var(--space-1-5); padding: 0 var(--space-1-5); border: 1px solid var(--border-color-primary); border-radius: var(--radius-control); background: var(--background-color-secondary); }

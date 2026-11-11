@@ -57,7 +57,7 @@ describe('darwin discover with unreadable or partial bundle metadata', () => {
 
 describe('darwin install records', () => {
   it('reuses a recorded custom location without calling mdfind', async () => {
-    const custom = '/Volumes/Tools/LumaCast.app';
+    const custom = '/Applications/Tools/LumaCast.app';
     const records = createFakeRecords([{ app: 'cast', version: '1.0.0', location: custom, scope: 'unknown' }]);
     const r = rig({ records, dirs: [custom], files: { [PLIST_PATH(custom)]: plist('com.lumacast.app', '1.4.0') } });
     await expect(r.adapter.discover(CAST_APP)).resolves.toEqual({
@@ -67,6 +67,13 @@ describe('darwin install records', () => {
       scope: 'unknown',
     });
     expect(r.calls.filter((c) => c.file === 'mdfind')).toHaveLength(0);
+  });
+
+  it('ignores a recorded location outside the install roots, even with the right bundle id', async () => {
+    const outside = '/Volumes/Tools/LumaCast.app';
+    const records = createFakeRecords([{ app: 'cast', version: '1.0.0', location: outside, scope: 'unknown' }]);
+    const r = rig({ records, dirs: [outside], files: { [PLIST_PATH(outside)]: plist('com.lumacast.app', '1.4.0') } });
+    await expect(r.adapter.discover(CAST_APP)).resolves.toBeNull();
   });
 
   it('honours a system-scope record', async () => {

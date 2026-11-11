@@ -50,6 +50,8 @@
     "test:ndi-transport": "node tool/test-ndi-frame-transport.mjs",
     "check:architecture": "node tool/check_electron_architecture.mjs",
     "test:architecture": "node tool/check_electron_architecture.mjs --test",
+    "adr:index": "node tool/adr-index.mjs",
+    "check:adr": "node tool/adr-index.mjs --check",
     "ci": "node tool/ci/run.mjs",
     "ci:setup-npm": "node tool/ci/setup-npm.mjs setup",
     "ci:install": "node tool/ci/setup-npm.mjs install",

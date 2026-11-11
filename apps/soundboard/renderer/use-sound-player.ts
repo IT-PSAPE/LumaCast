@@ -6,6 +6,10 @@ const OUT_OF_RANGE = "The saved time range is outside this audio file.";
 
 // This owner is independent of library object identity, settings saves and UI
 // callbacks. Only a different sound ID or audio factory replaces its resource.
+// The audio element is created lazily: on first play, or when `prepare()` is
+// called (pointer enters or focuses the tile, which the range editor needs for
+// the duration). A library of many sounds therefore holds no media elements
+// until they are used, and each element is disposed when its tile unmounts.
 export function useSoundPlayer({ sound, settings, busy, audioFactory }: {
   sound: Sound;
   settings: SoundPlaybackSettings;
@@ -28,6 +32,9 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory }: {
   const [current, setCurrent] = useState(0);
   const [duration, setDuration] = useState(0);
   const [error, setError] = useState("");
+  const [activated, setActivated] = useState(false);
+  // A play requested before the element existed starts once metadata arrives.
+  const wantsPlay = useRef(false);
 
   const clearBoundary = useCallback(() => {
     if (boundaryTimer.current !== null) window.clearTimeout(boundaryTimer.current);
@@ -145,9 +152,14 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory }: {
       }
     }
   }, [busy, clearBoundary, setPlaying, pause, scheduleBoundary, validPlayback]);
-  toggleRequest.current = () => { void togglePlay(); };
+  toggleRequest.current = () => {
+    if (!audio.current) { wantsPlay.current = true; setActivated(true); return; }
+    void togglePlay();
+  };
+  const prepare = useCallback(() => setActivated(true), []);
 
   useEffect(() => {
+    if (!activated) return;
     alive.current = true;
     const element = audioFactory(soundRef.current);
     audio.current = element;
@@ -171,6 +183,7 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory }: {
           playIntent.current = false;
           element.pause();
         }
+        wantsPlay.current = false;
         setError(length > 0 ? OUT_OF_RANGE : "Audio duration couldn’t be read.");
         return;
       }
@@ -179,6 +192,7 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory }: {
         setCurrent(settingsRef.current.startTime);
       } else scheduleBoundary();
       setError("");
+      if (wantsPlay.current) { wantsPlay.current = false; toggleRequest.current(); }
     };
     const onPlay = () => { if (alive.current) { setPlaying(true); setError(""); scheduleBoundary(); } };
     const onPause = () => { clearBoundary(); if (alive.current) setPlaying(false); };
@@ -197,7 +211,7 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory }: {
         }).catch(() => { if (alive.current && request === playRequest.current && playIntent.current) { playIntent.current = false; setPlaying(false); setError("This audio segment couldn’t be played."); } });
       } else { playIntent.current = false; resetToSegmentStart(); }
     };
-    const onError = () => { playRequest.current++; playIntent.current = false; clearBoundary(); if (alive.current) { setPlaying(false); setError("This audio file couldn’t be loaded."); } };
+    const onError = () => { wantsPlay.current = false; playRequest.current++; playIntent.current = false; clearBoundary(); if (alive.current) { setPlaying(false); setError("This audio file couldn’t be loaded."); } };
     element.addEventListener("timeupdate", onTime);
     element.addEventListener("loadedmetadata", onMetadata);
     element.addEventListener("durationchange", onMetadata);
@@ -208,6 +222,7 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory }: {
     if (Number.isFinite(element.duration) && element.duration > 0) onMetadata();
     return () => {
       alive.current = false;
+      wantsPlay.current = false;
       playRequest.current++;
       clearBoundary();
       element.pause();
@@ -223,7 +238,7 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory }: {
       element.load();
       audio.current = null;
     };
-  }, [audioFactory, clearBoundary, handleBoundary, setPlaying, resetToSegmentStart, scheduleBoundary, sound.id, stop, validPlayback]);
+  }, [activated, audioFactory, clearBoundary, handleBoundary, setPlaying, resetToSegmentStart, scheduleBoundary, sound.id, stop, validPlayback]);
 
   useEffect(() => {
     const element = audio.current;
@@ -260,5 +275,5 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory }: {
   const toggle = useCallback(() => toggleRequest.current(), []);
   const readPlayhead = () => audio.current?.currentTime ?? current;
 
-  return { playing, current, duration, error, canPlay: duration > 0 && validPlayback(settings), toggle, stop, seek: seekTo, readPlayhead };
+  return { playing, current, duration, error, canPlay: !activated || (duration > 0 && validPlayback(settings)), prepare, toggle, stop, seek: seekTo, readPlayhead };
 }

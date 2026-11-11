@@ -9,7 +9,7 @@ import { type AppSnapshot, type BundleBrokenReferenceDecision, type BundleExport
 import { writeFile } from 'node:fs/promises';
 
 export function createProjectHandlers(ctx: IpcContext) {
-  const { repo, mediaLibrary, mediaDerivatives, reportPersistenceProgress, getSnapshotWithHeartbeat, sanitizeSuggestedFileBaseName, sanitizeSuggestedBundleName, ensureFileExtension, ensureBundleExtension, showSaveDialogForEvent, showOpenDialogForEvent } = ctx;
+  const { repo, mediaLibrary, mediaDerivatives, reportPersistenceProgress, getSnapshotWithHeartbeat, sanitizeSuggestedFileBaseName, sanitizeSuggestedBundleName, ensureFileExtension, ensureBundleExtension, showSaveDialogForEvent, showOpenDialogForEvent, pathGrants } = ctx;
   return defineHandlers({
     getSnapshot: () => getSnapshotWithHeartbeat(),
     applySnapshotPatch: async (_event, patch: import('@lumacast/protocol').SnapshotPatch) => {
@@ -34,7 +34,9 @@ export function createProjectHandlers(ctx: IpcContext) {
         properties: ['createDirectory', 'showOverwriteConfirmation'],
       });
       if (result.canceled || !result.filePath) return null;
-      return ensureBundleExtension(result.filePath);
+      const exportPath = ensureBundleExtension(result.filePath);
+      pathGrants.grant('bundle-export', exportPath);
+      return exportPath;
     },
     chooseBundleImportPath: async (event) => {
       const result = await showOpenDialogForEvent(event, {
@@ -42,7 +44,9 @@ export function createProjectHandlers(ctx: IpcContext) {
         filters: [{ name: 'CST Bundle', extensions: ['cst'] }],
         properties: ['openFile'],
       });
-      return result.canceled ? null : (result.filePaths[0] ?? null);
+      const importPath = result.canceled ? null : (result.filePaths[0] ?? null);
+      if (importPath) pathGrants.grant('bundle-import', importPath);
+      return importPath;
     },
     chooseImportReplacementMediaPath: async (event) => {
       const result = await showOpenDialogForEvent(event, {
@@ -50,7 +54,9 @@ export function createProjectHandlers(ctx: IpcContext) {
         filters: [{ name: 'Media', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'mov', 'webm', 'm4v'] }],
         properties: ['openFile'],
       });
-      return result.canceled ? null : (result.filePaths[0] ?? null);
+      const replacementPath = result.canceled ? null : (result.filePaths[0] ?? null);
+      if (replacementPath) pathGrants.grant('replacement-media', replacementPath);
+      return replacementPath;
     },
     exportBundle: async (_event, itemIds: Id[], filePath: string, options?: BundleExportOptions) => {
       const ctx = rpcContext('exportBundle');
@@ -65,8 +71,9 @@ export function createProjectHandlers(ctx: IpcContext) {
       const validatedOptions = options === undefined
         ? undefined
         : decodeBundleExportOptions(options, rpcContext('exportBundle', 'options'));
-      const bundle = await repo.exportBundle(itemIds, validatedOptions);
       const normalizedPath = ensureBundleExtension(filePath);
+      pathGrants.assertGranted('bundle-export', normalizedPath);
+      const bundle = await repo.exportBundle(itemIds, validatedOptions);
       await writeDeckBundleArchive(normalizedPath, bundle);
       return { filePath: normalizedPath, itemCount: bundle.items.length };
     },
@@ -85,6 +92,7 @@ export function createProjectHandlers(ctx: IpcContext) {
     },
     inspectImportBundle: async (_event, filePath: string) => {
       expectRpcPrimitiveArgs([filePath], [{ name: 'filePath', kind: 'string' }], rpcContext('inspectImportBundle'));
+      pathGrants.assertGranted('bundle-import', filePath);
       const bundle = await readDeckBundleArchive(filePath);
       return repo.inspectImportBundle(bundle);
     },
@@ -97,6 +105,12 @@ export function createProjectHandlers(ctx: IpcContext) {
       const validatedDecisions = decisions.map((decision, index) =>
         decodeBundleBrokenReferenceDecision(decision, rpcContext('finalizeImportBundle', `decisions[${index}]`))
       );
+      pathGrants.assertGranted('bundle-import', filePath);
+      for (const decision of validatedDecisions) {
+        if (decision.action === 'replace' && decision.replacementPath) {
+          pathGrants.assertGranted('replacement-media', decision.replacementPath);
+        }
+      }
       // A relink points at a file outside the app just as an import does, so
       // the replacement is copied into the library before it is persisted.
       const adoptedDecisions = await Promise.all(validatedDecisions.map(async (decision) => (

@@ -14,7 +14,12 @@ import type {
 } from './adapter';
 import { RECORD_SCOPES } from './adapter';
 import { readInfoPlist } from './info-plist';
-import { assertInside, assertNotSelf } from './safety';
+import { assertInside, assertInsideAny, assertNotSelf } from './safety';
+import {
+  createSignatureTrust,
+  inspectMacBundle,
+  type SignatureTrust,
+} from './signature';
 import { updaterCacheDir, userDataDirCandidates } from './user-data-names';
 
 function installLocations(env: PlatformEnv): Record<InstallScope, string> {
@@ -40,6 +45,24 @@ async function runElevated(deps: PlatformAdapterDeps, shellCommand: string, sign
   if (result.code !== 0) {
     throw new Error(`Elevated operation failed (${result.code}): ${result.stderr}`);
   }
+}
+
+function escapeForRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Which install root `bundlePath` sits under, or null when it is under neither. */
+function scopeForPath(env: PlatformEnv, bundlePath: string): 'user' | 'system' | null {
+  const locations = installLocations(env);
+  for (const scope of ['user', 'system'] as const) {
+    try {
+      assertInside(locations[scope], bundlePath);
+      return scope;
+    } catch {
+      // not under this root
+    }
+  }
+  return null;
 }
 
 async function readBundleAt(
@@ -85,6 +108,9 @@ async function discover(deps: PlatformAdapterDeps, app: SuiteAppDescriptor): Pro
     for (const scope of RECORD_SCOPES) {
       const record = deps.records.get(app.id, scope);
       if (!record) continue;
+      // A record file is user-writable data: a location outside the install
+      // roots is never trusted, whatever bundle id it claims.
+      if (!scopeForPath(deps.env, record.location)) continue;
       const found = await readBundleAt(deps, app, record.location, scope, record);
       if (found) return found;
     }
@@ -102,20 +128,26 @@ async function discover(deps: PlatformAdapterDeps, app: SuiteAppDescriptor): Pro
     return fromSystem;
   }
 
-  // Neither well-known location has it (a custom install dir, e.g.) — ask
-  // Spotlight's metadata index for any bundle registered under this id.
+  // Neither well-known location has it (a custom folder under an install
+  // root, e.g.) — ask Spotlight's metadata index for bundles registered under
+  // this id. A hit is only accepted when it lies under an install root and
+  // its Info.plist carries the exact bundle id; Spotlight can index any
+  // volume or download folder, and nothing outside the roots is ever managed.
   const result = await deps.exec('mdfind', [`kMDItemCFBundleIdentifier == "${app.bundleId}"`]);
   if (result.code !== 0) {
     return null;
   }
-  const candidate = result.stdout
+  const candidates = result.stdout
     .split('\n')
     .map((line) => line.trim())
-    .find((line) => line.endsWith('.app'));
-  if (!candidate) {
-    return null;
+    .filter((line) => line.endsWith('.app'));
+  for (const candidate of candidates) {
+    const scope = scopeForPath(deps.env, candidate);
+    if (!scope) continue;
+    const found = await readBundleAt(deps, app, candidate, scope);
+    if (found) return found;
   }
-  return readBundleAt(deps, app, candidate, 'unknown');
+  return null;
 }
 
 async function findAppBundle(deps: PlatformAdapterDeps, dir: string): Promise<string> {
@@ -180,7 +212,95 @@ function randomSuffix(): string {
   return Math.random().toString(36).slice(2, 10);
 }
 
-async function install(deps: PlatformAdapterDeps, request: InstallRequest): Promise<InstalledApp> {
+interface Swap {
+  /** Drops the backup once the new bundle has been confirmed. */
+  commit: () => Promise<void>;
+  /** Puts the previous bundle (if any) back and removes the new one. */
+  rollback: () => Promise<void>;
+}
+
+/**
+ * Replaces `targetPath` with the staged bundle without ever leaving the user
+ * with neither: the old bundle is renamed aside (same directory, so the
+ * rename is atomic), the staged bundle is moved in, and a failure at any step
+ * restores the old bundle. The backup survives until `commit()`, so the
+ * caller can still roll back after verifying the result.
+ */
+async function swapIntoPlace(
+  deps: PlatformAdapterDeps,
+  stagedAppPath: string,
+  targetDir: string,
+  targetPath: string,
+  bundleName: string,
+  signal?: AbortSignal,
+): Promise<Swap> {
+  const backupPath = path.posix.join(targetDir, `.${bundleName}.backup-${randomSuffix()}`);
+  assertInside(targetDir, backupPath);
+
+  if (!(await deps.fs.writable(targetDir))) {
+    // Elevated: one script does the whole swap so the restore on failure
+    // happens inside the same privileged shell. `$?` is not needed — each
+    // step is guarded explicitly.
+    const q = shellQuote;
+    const script = [
+      `if [ -e ${q(targetPath)} ]; then mv ${q(targetPath)} ${q(backupPath)} || exit 1; fi`,
+      `if ditto ${q(stagedAppPath)} ${q(targetPath)}; then rm -rf ${q(backupPath)}; ` +
+        `else rm -rf ${q(targetPath)}; if [ -e ${q(backupPath)} ]; then mv ${q(backupPath)} ${q(targetPath)}; fi; exit 1; fi`,
+    ].join('; ');
+    await runElevated(deps, script, signal);
+    return { commit: async () => undefined, rollback: async () => undefined };
+  }
+
+  const hadPrevious = await deps.fs.exists(targetPath);
+  if (hadPrevious) {
+    await deps.fs.rename(targetPath, backupPath);
+  }
+
+  const restore = async (): Promise<void> => {
+    await deps.fs.remove(targetPath).catch(() => undefined);
+    if (hadPrevious) {
+      try {
+        await deps.fs.rename(backupPath, targetPath);
+      } catch (error) {
+        throw new Error(
+          `Could not restore the previous ${bundleName}; it is preserved at ${backupPath}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+  };
+
+  try {
+    try {
+      await deps.fs.rename(stagedAppPath, targetPath);
+    } catch {
+      // Cross-volume rename (EXDEV — staging on a different filesystem
+      // than the target) can't move; copy, then drop the staging copy.
+      const copyResult = await deps.exec('ditto', [stagedAppPath, targetPath], { signal });
+      if (copyResult.code !== 0) {
+        throw new Error(`ditto place failed (${copyResult.code}): ${copyResult.stderr}`);
+      }
+      await deps.fs.remove(stagedAppPath);
+    }
+  } catch (error) {
+    await restore();
+    throw error;
+  }
+
+  return {
+    commit: async () => {
+      if (hadPrevious) await deps.fs.remove(backupPath).catch(() => undefined);
+    },
+    rollback: restore,
+  };
+}
+
+async function install(
+  deps: PlatformAdapterDeps,
+  trust: SignatureTrust,
+  request: InstallRequest,
+): Promise<InstalledApp> {
   const { app, artifact, artifactPath, scope, signal, onStage } = request;
   assertNotSelf(app);
 
@@ -209,44 +329,33 @@ async function install(deps: PlatformAdapterDeps, request: InstallRequest): Prom
       );
     }
 
+    // The staged bundle is verified, never the archive: this is the code
+    // that will run. Nothing under the install location changes before this.
+    onStage?.('verifying');
+    const verification = await trust.verify(stagedAppPath, signal);
+    request.onVerification?.(verification);
+
     onStage?.('placing');
     const targetPath = path.posix.join(targetDir, bundleName);
     assertInside(targetDir, targetPath);
 
-    const writable = await deps.fs.writable(targetDir);
-    if (writable) {
-      if (await deps.fs.exists(targetPath)) {
-        // Trash rather than rm: a failed placement is then recoverable.
-        await deps.fs.trash(targetPath);
+    const swap = await swapIntoPlace(deps, stagedAppPath, targetDir, targetPath, bundleName, signal);
+    let installed: InstalledApp | null;
+    try {
+      installed = await readBundleAt(deps, app, targetPath, scope);
+      if (!installed) {
+        throw new Error(`Install completed but ${bundleName} was not found afterward`);
       }
-      try {
-        await deps.fs.rename(stagedAppPath, targetPath);
-      } catch {
-        // Cross-volume rename (EXDEV — staging on a different filesystem
-        // than the target) can't move; copy then drop the staging copy.
-        const copyResult = await deps.exec('ditto', [stagedAppPath, targetPath]);
-        if (copyResult.code !== 0) {
-          throw new Error(`ditto place failed (${copyResult.code}): ${copyResult.stderr}`);
-        }
-        await deps.fs.remove(stagedAppPath);
-      }
-    } else {
-      const shellCommand = [
-        `rm -rf ${shellQuote(targetPath)}`,
-        `ditto ${shellQuote(stagedAppPath)} ${shellQuote(targetPath)}`,
-      ].join(' && ');
-      await runElevated(deps, shellCommand, signal);
+      await deps.records?.set(installed);
+    } catch (error) {
+      await swap.rollback();
+      throw error;
     }
+    await swap.commit();
+    return installed;
   } finally {
     await deps.fs.remove(stagingDir).catch(() => undefined);
   }
-
-  const installed = await discover(deps, app);
-  if (!installed) {
-    throw new Error(`Install completed but ${bundleName} was not found afterward`);
-  }
-  await deps.records?.set(installed);
-  return installed;
 }
 
 function failUnsupportedArtifact(kind: string): never {
@@ -263,6 +372,24 @@ async function uninstall(deps: PlatformAdapterDeps, request: UninstallRequest): 
   const locations = installLocations(deps.env);
   if (installed.scope === 'user' || installed.scope === 'system') {
     assertInside(locations[installed.scope], installed.location);
+  } else {
+    // 'unknown' scope must not be a bypass: the bundle still has to sit under
+    // one of the two install roots.
+    assertInsideAny([locations.user, locations.system], installed.location);
+  }
+  // Exact bundle identity, re-read from disk at the moment of removal.
+  let installedBundleId: string | null | undefined;
+  try {
+    installedBundleId = readInfoPlist(
+      await deps.fs.readFile(path.posix.join(installed.location, 'Contents', 'Info.plist')),
+    ).bundleId;
+  } catch {
+    throw new Error(`Refusing to remove ${installed.location}: its bundle identity could not be read`);
+  }
+  if (installedBundleId !== app.bundleId) {
+    throw new Error(
+      `Refusing to remove ${installed.location}: bundle id ${installedBundleId ?? 'unknown'} is not ${app.bundleId}`,
+    );
   }
 
   const containingDir = path.posix.dirname(installed.location);
@@ -289,6 +416,13 @@ async function uninstall(deps: PlatformAdapterDeps, request: UninstallRequest): 
   }
 }
 
+async function isRunning(deps: PlatformAdapterDeps, installed: InstalledApp): Promise<boolean> {
+  // The main executable lives at <bundle>/Contents/MacOS/; helper processes
+  // live under Contents/Frameworks, so this matches only the app proper.
+  const result = await deps.exec('pgrep', ['-f', `${escapeForRegExp(installed.location)}/Contents/MacOS/`]);
+  return result.code === 0;
+}
+
 async function launch(deps: PlatformAdapterDeps, app: SuiteAppDescriptor, installed: InstalledApp): Promise<void> {
   const result = await deps.exec('open', ['-a', installed.location]);
   if (result.code !== 0) {
@@ -297,13 +431,19 @@ async function launch(deps: PlatformAdapterDeps, app: SuiteAppDescriptor, instal
 }
 
 export function createDarwinPlatformAdapter(deps: PlatformAdapterDeps): PlatformAdapter {
+  const trust = createSignatureTrust({
+    inspect: (target, signal) => inspectMacBundle(deps.exec, target, { gatekeeper: true, signal }),
+    inspectSelf: (target) => inspectMacBundle(deps.exec, target, { gatekeeper: false }),
+    selfTarget: deps.env.selfSignaturePath,
+  });
   return {
     platform: 'darwin',
     installLocations: () => installLocations(deps.env),
     systemScopeWritable: () => deps.fs.writable('/Applications'),
     discover: (app) => discover(deps, app),
-    install: (request) => install(deps, request),
+    install: (request) => install(deps, trust, request),
     uninstall: (request) => uninstall(deps, request),
+    isRunning: (_app, installedApp) => isRunning(deps, installedApp),
     launch: (app, installedApp) => launch(deps, app, installedApp),
     revealPath: (installedApp) => installedApp.location,
   };
