@@ -9,6 +9,7 @@ import {
 import { ColorField, EmptyState, Label, NumberField, Panel, ReacstButton, Section, SegmentedControl, Select, Switch, Textarea } from '@lumacast/ui';
 import type { TextCaseTransform, TextHorizontalAlign, TextVerticalAlign } from '@lumacast/composition';
 import { resolveCueStyle } from '../../../shared/cue-model';
+import { DEFAULT_CONTENT_BLACK } from '../../../shared/project';
 import type {
   ChordCue,
   CueOverride,
@@ -212,7 +213,7 @@ function SingleCueEditor({ cue }: { cue: ChordCue }) {
               </div>
               {resolved.text.textStrokeEnabled ? (
                 <Section.Row columns={2}>
-                  <ColorField value={resolved.text.textStrokeColor ?? '#000000'} onValueChange={(value) => patchOverrideText({ textStrokeColor: value })} label="Stroke colour" labelPlacement="hidden" picker={<NativeColorPicker value={resolved.text.textStrokeColor ?? '#000000'} onValueChange={(value) => patchOverrideText({ textStrokeColor: value })} />} />
+                  <ColorField value={resolved.text.textStrokeColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchOverrideText({ textStrokeColor: value })} label="Stroke colour" labelPlacement="hidden" picker={<NativeColorPicker value={resolved.text.textStrokeColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchOverrideText({ textStrokeColor: value })} />} />
                   <NumberField value={resolved.text.textStrokeWidth ?? 2} min={0} onValueChange={(value) => patchOverrideText({ textStrokeWidth: value })} label="Stroke width" labelPlacement="hidden" suffix="px" />
                 </Section.Row>
               ) : null}
@@ -223,7 +224,7 @@ function SingleCueEditor({ cue }: { cue: ChordCue }) {
               {resolved.text.textShadowEnabled ? (
                 <>
                   <Section.Row columns={2}>
-                    <ColorField value={resolved.text.textShadowColor ?? '#000000'} onValueChange={(value) => patchOverrideText({ textShadowColor: value })} label="Shadow colour" labelPlacement="hidden" picker={<NativeColorPicker value={resolved.text.textShadowColor ?? '#000000'} onValueChange={(value) => patchOverrideText({ textShadowColor: value })} />} />
+                    <ColorField value={resolved.text.textShadowColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchOverrideText({ textShadowColor: value })} label="Shadow colour" labelPlacement="hidden" picker={<NativeColorPicker value={resolved.text.textShadowColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchOverrideText({ textShadowColor: value })} />} />
                     <NumberField value={resolved.text.textShadowBlur ?? 0} min={0} onValueChange={(value) => patchOverrideText({ textShadowBlur: value })} label="Shadow blur" labelPlacement="hidden" suffix="px" />
                   </Section.Row>
                   <Section.Row columns={2}>

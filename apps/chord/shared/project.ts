@@ -5,8 +5,13 @@
 // without an adapter.
 import type { RichBody, TextElementPayload } from '@lumacast/composition';
 
-export const PROJECT_FORMAT_VERSION = 1 as const;
+// v2: media `path` in a project file may be relative to the file's folder. The
+// in-memory model (and everything crossing IPC) always holds absolute paths.
+export const PROJECT_FORMAT_VERSION = 2 as const;
 export const PROJECT_FILE_EXTENSION = 'lumachord';
+
+/** Document-content default for backgrounds and text stroke/shadow colours (not UI chrome). */
+export const DEFAULT_CONTENT_BLACK = '#000000';
 
 export type FrameRate = 24 | 25 | 30 | 60;
 export const FRAME_RATES: readonly FrameRate[] = [24, 25, 30, 60];
@@ -28,7 +33,7 @@ export interface ChordComposition extends CompositionSize {
   fps: FrameRate;
 }
 
-/** A media file the user imported. `path` is the absolute path on disk. */
+/** A media file the user imported. In memory `path` is absolute; on disk (v2+) it may be relative to the project file. */
 export interface ChordMediaRef {
   path: string;
   name: string;

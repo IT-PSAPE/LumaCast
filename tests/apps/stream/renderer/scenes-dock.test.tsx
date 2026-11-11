@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, within, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ScenesDock, type ScenesDockProps } from '../../../../apps/stream/renderer/docks/scenes-dock';
 import type { StreamScene } from '../../../../apps/stream/shared/desktop-api';
 
@@ -42,6 +42,14 @@ function rowFor(name: string): HTMLButtonElement {
 }
 
 describe('ScenesDock', () => {
+  it('exposes the scene list as a named group with a single roving tab stop', () => {
+    renderDock({ scenes: [makeScene('a', 'Alpha'), makeScene('b', 'Beta')], activeSceneId: 'a', liveSceneId: 'a' });
+    const group = screen.getByRole('group', { name: 'Scenes' });
+    const rows = within(group).getAllByRole('button', { name: /Alpha|Beta/ });
+    expect(rows.filter((row) => row.tabIndex === 0)).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Add scene' })).toBeInTheDocument();
+  });
+
   it('uses the shared dock header and no longer renders the old footer', () => {
     renderDock();
     expect(document.querySelector('.scene-dock-footer')).toBeNull();

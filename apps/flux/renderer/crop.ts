@@ -39,3 +39,9 @@ export function resizeCrop(
     height,
   };
 }
+
+export function sameCrop(a: CropBox | null | undefined, b: CropBox | null | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+}

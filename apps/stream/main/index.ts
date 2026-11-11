@@ -26,6 +26,9 @@ import { applicationAudioHelperFilename, toStreamPlatform } from '../shared/plat
 import { registerNdiIpc } from './ndi-bridge';
 import { PresentationImporter } from './presentation-import';
 import { WorkspaceShutdown } from './workspace-shutdown';
+import { confirmLiveQuit } from './live-quit-policy';
+import { ShutdownCoordinator } from './shutdown-coordinator';
+import { killActiveRecordingFinalizers } from './recording-finalizer';
 
 protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: MEDIA_SCHEME_PRIVILEGES }]);
 app.setName('LumaStream');
@@ -78,8 +81,6 @@ const ndiIpc = registerNdiIpc(
 );
 
 const workspaceShutdown = new WorkspaceShutdown(ipcMain, () => mainWindow?.webContents ?? null, isTrustedUrl, () => projectStore.flush());
-let shutdownComplete = false;
-let shutdownTask: Promise<void> | null = null;
 let closeTask: Promise<void> | null = null;
 let reloadTask: Promise<void> | null = null;
 let closeApproved = false;
@@ -87,19 +88,32 @@ let reloadApproved = false;
 const showSaveError = (error: unknown) => {
   dialog.showErrorBox('Stream could not save project settings', error instanceof Error ? error.message : 'Project settings could not be saved. Try closing Stream again.');
 };
-app.on('before-quit', (event) => {
-  if (shutdownComplete) return;
-  event.preventDefault();
-  if (shutdownTask) return;
-  shutdownTask = workspaceShutdown.flush().then(async () => {
+const shutdown = new ShutdownCoordinator({
+  liveActivity: () => ({ streamOutputs: streamOutput.activeCount, recordings: recordings.activeCount }),
+  confirmLive: (activity) => confirmLiveQuit(activity, (options) => {
+    const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+    return window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
+  }),
+  flush: () => workspaceShutdown.flush(),
+  teardown: async () => {
     browserSources.closeAll();
     applicationAudio.stopAll();
     await Promise.allSettled([youtubeLive.stopAll(), streamOutput.stopAll(), recordings.closeAll(), ndiIpc.close()]);
     zoomStreaming.stopAll();
-    shutdownComplete = true;
-    app.quit();
-  }).catch(showSaveError).finally(() => { shutdownTask = null; });
+  },
+  killAll: () => {
+    streamOutput.killAll();
+    recordingRemuxer.killAll();
+    killActiveRecordingFinalizers();
+    applicationAudio.stopAll();
+  },
+  quit: () => app.quit(),
+  onError: showSaveError,
 });
+app.on('before-quit', (event) => shutdown.handleBeforeQuit(event));
+// Termination signals and process exit never leave encoder or helper children behind.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => shutdown.forceQuit());
+process.on('exit', () => shutdown.handleProcessExit());
 
 if (app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
@@ -146,29 +160,30 @@ if (app.requestSingleInstanceLock()) {
     capture.register();
     mainWindow = createMainWindow();
     mainWindow.on('close', (event) => {
-      if (closeApproved || shutdownComplete) return;
+      if (closeApproved || shutdown.isComplete) return;
       event.preventDefault();
-      if (closeTask || shutdownTask) return;
-      closeTask = workspaceShutdown.flush().then(() => {
+      if (closeTask || shutdown.isShuttingDown) return;
+      closeTask = shutdown.prepareWindowClose().then((proceed) => {
+        if (!proceed) return;
         closeApproved = true;
         mainWindow?.close();
       }).catch(showSaveError).finally(() => { closeTask = null; });
     });
     // Windows session shutdown skips app's before-quit; cancel the session
     // close and enter the same graceful persistence/output teardown path.
-    mainWindow.on('query-session-end', (event) => { event.preventDefault(); app.quit(); });
+    mainWindow.on('query-session-end', (event) => { event.preventDefault(); shutdown.forceQuit(); });
     mainWindow.webContents.on('will-prevent-unload', (event) => {
       // Ignore the renderer's app-owned beforeunload prevention only after
       // persistence has approved this close, quit, or one reload.
-      if (closeApproved || shutdownComplete || reloadApproved) {
+      if (closeApproved || shutdown.isComplete || reloadApproved) {
         reloadApproved = false;
         event.preventDefault();
         return;
       }
-      if (reloadTask || closeTask || shutdownTask) return;
+      if (reloadTask || closeTask || shutdown.isShuttingDown) return;
       const contents = mainWindow?.webContents;
       reloadTask = workspaceShutdown.flush().then(() => {
-        if (closeTask || shutdownTask || !contents || contents.isDestroyed() || contents !== mainWindow?.webContents) return;
+        if (closeTask || shutdown.isShuttingDown || !contents || contents.isDestroyed() || contents !== mainWindow?.webContents) return;
         reloadApproved = true;
         contents.reload();
       }).catch(showSaveError).finally(() => { reloadTask = null; });
@@ -191,7 +206,9 @@ if (app.requestSingleInstanceLock()) {
   app.quit();
 }
 
-app.on('will-quit', () => {
+app.on('will-quit', (event) => {
+  shutdown.handleWillQuit(event);
+  if (!shutdown.isComplete) return;
   unregisterIpc();
   ndiIpc.unregister();
   browserSources.closeAll();

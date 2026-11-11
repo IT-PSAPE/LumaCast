@@ -1,10 +1,11 @@
-import { app, BrowserWindow, Menu, nativeImage, nativeTheme, protocol, shell, type BrowserWindowConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, protocol, shell, type BrowserWindowConstructorOptions } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { applyTitleBarOverlay, windowChromeOptions } from '@lumacast/desktop';
 import { PERSISTENCE_EVENTS, type PersistenceProgress } from '@lumacast/protocol';
 import { createApplicationMenu } from './application-menu';
-import { registerIpcHandlers } from './ipc';
+import { disposeIpcHandlers, registerIpcHandlers } from './ipc';
+import { createRendererRecovery } from './renderer-recovery';
 import { initializeLogger, getLogFilePath } from './logger';
 import { NdiGpuOutput } from './ndi/ndi-gpu-output';
 import { stopWorkbenchNdi } from './ndi/workbench-ndi-lifecycle';
@@ -59,6 +60,8 @@ console.log(`[main] logFile=${getLogFilePath()}`);
 console.log(`[main] argv=${process.argv.slice(1).join(' ')}`);
 
 let mainWindow: BrowserWindow | null = null;
+const NDI_BLACKOUT_TIMEOUT_MS = 3_000;
+const PERSISTENCE_DRAIN_TIMEOUT_MS = 3_000;
 const WORKBENCH_MIN_WIDTH = 140 + 360 + 140;
 const WORKBENCH_MIN_HEIGHT = Math.max(360 + 96, 240 + 120) + 96;
 const ndiConfigStore = new NdiConfigStore(userDataPath);
@@ -182,7 +185,9 @@ function createRendererWindowOptions(width: number, height: number): BrowserWind
     ...windowChromeOptions(process.platform),
     webPreferences: {
       preload: path.join(__dirname, '../preload/preload.js'),
-      sandbox: false,
+      // The preload is one bundled file that needs only contextBridge,
+      // ipcRenderer, webUtils and process.platform (ADR-0007 amendment).
+      sandbox: true,
       backgroundThrottling: false,
       contextIsolation: true,
       nodeIntegration: false,
@@ -242,19 +247,49 @@ function createMainWindow(): void {
     console.error('[renderer] did-fail-load', { errorCode, errorDescription, validatedURL });
     showWindow('did-fail-load');
   });
+  // The renderer is the source of NDI frames, so a crash or hang blacks out
+  // the receivers first, then recovers once automatically and prompts
+  // (Reload / Quit) if it fails again inside the loop window.
+  const recovery = createRendererRecovery({
+    now: () => Date.now(),
+    blackoutNdi: () => (ndiService
+      ? Promise.race([resetGpuOutput(), new Promise<void>((resolve) => setTimeout(resolve, NDI_BLACKOUT_TIMEOUT_MS).unref())])
+      : undefined),
+    reload: () => {
+      if (!window.isDestroyed()) window.webContents.reload();
+      showWindow('renderer-recovery');
+    },
+    forceCrash: () => {
+      if (!window.isDestroyed()) window.webContents.forcefullyCrashRenderer();
+    },
+    prompt: async () => {
+      showWindow('renderer-recovery-prompt');
+      const result = await dialog.showMessageBox(window, {
+        type: 'error',
+        title: APP_NAME,
+        message: `${APP_NAME} stopped responding and could not recover automatically.`,
+        detail: 'NDI outputs have been blanked. Reload the window to continue, or quit.',
+        buttons: ['Reload', 'Quit'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      });
+      return result.response === 0 ? 'reload' : 'quit';
+    },
+    quit: () => app.quit(),
+    isShuttingDown: () => isShuttingDown,
+    isWindowDestroyed: () => window.isDestroyed(),
+    log: (message, detail) => console.error(`[renderer-recovery] ${message}`, detail ?? ''),
+    setTimer: (callback, ms) => setTimeout(callback, ms),
+    clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+  });
+  window.once('closed', () => recovery.dispose());
   window.webContents.on('render-process-gone', (_event, details) => {
     console.error('[renderer] render-process-gone', details);
-    // The renderer is the source of NDI frames — once it's gone, receivers
-    // would otherwise see whatever frame was in flight. Flush a quick
-    // blackout burst so the cutoff is visually clean.
-    if (ndiService) {
-      try {
-        void resetGpuOutput();
-      } catch (error) {
-        console.error('[Main process render-process-gone blackout]', error);
-      }
-    }
     showWindow('render-process-gone');
+    void recovery.onProcessGone(details).catch((error: unknown) => {
+      console.error('[renderer-recovery] failed', error);
+    });
   });
   window.webContents.on('preload-error', (_event, preloadPath, error) => {
     console.error('[renderer] preload-error', { preloadPath, message: error?.message, stack: error?.stack });
@@ -264,7 +299,9 @@ function createMainWindow(): void {
   });
   window.on('unresponsive', () => {
     console.warn('[window] unresponsive');
+    recovery.onUnresponsive();
   });
+  window.on('responsive', () => recovery.onResponsive());
 
   // Deny-by-default renderer trust boundary (issue #158): navigation may
   // only stay within the application's own origin, and new-window requests
@@ -417,7 +454,15 @@ app.on('before-quit', (event) => {
   event.preventDefault();
   if (persistenceShutdownPromise) return;
 
-  persistenceShutdownPromise = Promise.all([persistenceService?.destroy(2_000) ?? Promise.resolve(), ndiGpuOutput?.stop() ?? ndiGpuResetPromise ?? Promise.resolve()]).then(() => undefined)
+  // Order matters for edit safety: stop producers of new writes (agent runs,
+  // MCP clients), let every request already accepted by the persistence proxy
+  // settle, and only then ask the host to close. `destroy` rejects new calls,
+  // so skipping the drain would drop an in-flight edit.
+  persistenceShutdownPromise = (async () => {
+    await disposeIpcHandlers();
+    await persistenceService?.whenIdle(PERSISTENCE_DRAIN_TIMEOUT_MS);
+    await Promise.all([persistenceService?.destroy(2_000) ?? Promise.resolve(), ndiGpuOutput?.stop() ?? ndiGpuResetPromise ?? Promise.resolve()]);
+  })()
     .catch((error) => {
       console.error('[Main process persistence shutdown failure]', error);
     })

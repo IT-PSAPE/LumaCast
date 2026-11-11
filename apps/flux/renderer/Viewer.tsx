@@ -21,8 +21,10 @@ import {
   type HistogramData,
   type PixelReadout,
 } from "./histogram-data";
-import { fullCrop, resizeCrop, type CropBox } from "./crop";
+import { fullCrop, resizeCrop, sameCrop, type CropBox } from "./crop";
 import { primaryShortcutLabel } from "./shortcuts";
+// Main caps 1:1 renders at the same edge length, bounding memory on both sides.
+const FULL_PREVIEW_MAX_DIMENSION = 8192;
 export function Viewer({
   onHistogram,
   onSample,
@@ -119,7 +121,7 @@ export function Viewer({
   const lastAspect = useRef(aspect);
   useEffect(() => {
     setCrop(recipe.crop ?? fullCrop);
-  }, [photo.id, JSON.stringify(recipe.crop)]);
+  }, [photo.id, recipe.crop?.x, recipe.crop?.y, recipe.crop?.width, recipe.crop?.height]);
   useEffect(() => {
     setZoom(1);
     setPan({ x: 0, y: 0 });
@@ -144,6 +146,7 @@ export function Viewer({
   }, [aspect, composition]);
   const renderRecipe =
     composition && !compare ? { ...recipe, crop: null } : recipe;
+  // Content key of the request: a structural identity string, not an equality shortcut.
   const recipeKey = JSON.stringify(renderRecipe);
   const sourceKey = `${photo.id}:${photo.path}:${photo.size}`;
   const context = JSON.stringify([
@@ -190,7 +193,7 @@ export function Viewer({
       const after = await preview(
         request.id,
         request.recipe,
-        request.full ? 20000 : 1600,
+        request.full ? FULL_PREVIEW_MAX_DIMENSION : 1600,
       );
       return { before, after };
     });
@@ -252,7 +255,7 @@ export function Viewer({
           composition && !compare ? crop : undefined,
         ),
       );
-  }, [raster, JSON.stringify(crop), composition, compare, photo.id]);
+  }, [raster, crop.x, crop.y, crop.width, crop.height, composition, compare, photo.id]);
   useEffect(() => {
     const canvas = overlay.current,
       element = img.current;
@@ -450,7 +453,7 @@ export function Viewer({
             currentDrag.photoId === photo.id &&
             currentDrag.revision === photo.revision &&
             currentDrag.handle !== "pan" &&
-            JSON.stringify(currentDrag.box) !== JSON.stringify(cropRef.current)
+            !sameCrop(currentDrag.box, cropRef.current)
           ) {
             onCrop(cropRef.current, currentDrag.photoId, currentDrag.revision);
           } else if (
@@ -502,6 +505,9 @@ export function Viewer({
               src={currentSrc}
               alt={compare ? `Edited ${photo.name}` : photo.name}
               draggable={false}
+              // Anonymous CORS keeps the canvas readable for the histogram now
+              // that frames arrive as lumaflux:// URLs rather than data URLs.
+              crossOrigin="anonymous"
               onLoad={(e) => {
                 analyzeImage(e.currentTarget);
                 if (pixelFit.current) {
@@ -574,13 +580,19 @@ export function Viewer({
             )}
           </div>
         ) : (
-          <p className="muted">
-            {photo.missing
-              ? "Original file is missing. Relink it to continue."
-              : loading
-                ? "Rendering preview…"
-                : "Preview unavailable."}
-          </p>
+          photo.missing ? (
+            <div role="alert" className="flex flex-col items-center gap-2 text-sm text-primary">
+              <strong>Original missing</strong>
+              <span className="muted small">{photo.path}</span>
+              <ReacstButton size="sm" disabled={busy} onClick={() => onAction("relink")}>
+                Locate…
+              </ReacstButton>
+            </div>
+          ) : (
+            <p className="muted">
+              {loading ? "Rendering preview…" : "Preview unavailable."}
+            </p>
+          )
         )}
         {loading && currentSrc && (
           <span className="canvas-status">Rendering…</span>

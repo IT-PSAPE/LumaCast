@@ -147,4 +147,16 @@ describe("Flux photo preview", () => {
     fireEvent.click(screen.getByRole("button", { name: "Relink original" }));
     expect(onAction).toHaveBeenCalledWith("relink");
   });
+
+  it("shows an Original missing state with Locate when the catalog flags the file", async () => {
+    const onAction = vi.fn();
+    const preview = vi.fn(async () => {
+      throw new Error("ENOENT");
+    });
+    renderViewer({ ...photo("gone"), missing: true }, preview, onAction);
+
+    expect(await screen.findByText("Original missing")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Locate…" }));
+    expect(onAction).toHaveBeenCalledWith("relink");
+  });
 });

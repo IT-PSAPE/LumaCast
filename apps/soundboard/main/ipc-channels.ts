@@ -6,4 +6,7 @@ export const IPC_CHANNELS = {
   importSounds: 'soundboard:import-sounds',
   removeSound: 'soundboard:remove-sound',
   updateSound: 'soundboard:update-sound',
+  undoRemoval: 'soundboard:undo-removal',
+  recoveryState: 'soundboard:recovery-state',
+  startFresh: 'soundboard:start-fresh',
 } as const;

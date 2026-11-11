@@ -19,6 +19,7 @@ export interface DesktopAPI {
   chooseImport: (folder?: boolean) => Promise<string[]>;
   chooseDirectory: () => Promise<string | null>;
   chooseRelink: () => Promise<string | null>;
+  /** Renders a viewer frame in main and resolves to a `lumaflux://preview/<token>` URL. */
   preview: (
     id: string,
     recipe?: Recipe,

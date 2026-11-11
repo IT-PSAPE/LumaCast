@@ -10,7 +10,7 @@
 // against a synthesized in-progress assistant message; `message_completed`
 // replaces it outright, so a dropped or reordered delta never leaves the
 // transcript stuck mid-stream.
-import { createContext, useContext, useEffect, useReducer, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useReducer, useState, type ReactNode } from 'react';
 import type { Id } from '@lumacast/kernel';
 import { createId, nowIso } from '@lumacast/kernel';
 import { agentProviderBaseUrl } from '@lumacast/protocol';
@@ -349,6 +349,10 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
     writeStoredState({ open: state.open, threadId: state.threadId });
   }, [state.open, state.threadId]);
 
+  // The thread id restored from storage, captured once so the mount effect
+  // below depends on a stable value rather than the live `state.threadId`.
+  const [restoredThreadId] = useState(() => state.threadId);
+
   // Mount-once: the thread list (for the threads view and the trigger's
   // running indicator, which needs no popup open) and the restored thread's
   // messages, if any.
@@ -357,7 +361,7 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
     void window.castApi.agentListThreads().then((threads) => {
       if (!cancelled) dispatch({ type: 'threads-loaded', threads });
     });
-    const restoredId = state.threadId;
+    const restoredId = restoredThreadId;
     if (restoredId) {
       void window.castApi.agentGetThread({ id: restoredId }).then((thread) => {
         if (cancelled) return;
@@ -368,10 +372,7 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-    // Runs once on mount only — `state.threadId` here is deliberately the
-    // value restored from storage, not a live dependency.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [restoredThreadId]);
 
   // Subscribe once to the streamed run feed; unsubscribe on unmount.
   useEffect(() => {

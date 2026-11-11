@@ -2,6 +2,7 @@
 // `<input type="color">` only carries RGB, so any alpha suffix on the current
 // value is re-appended to every emitted colour.
 import { useCallback } from 'react';
+import { DEFAULT_CONTENT_BLACK } from '../../shared/project';
 
 export interface NativeColorPickerProps {
   /** `#RRGGBB` or `#RRGGBBAA`. */
@@ -10,7 +11,7 @@ export interface NativeColorPickerProps {
 }
 
 export function NativeColorPicker({ value, onValueChange }: NativeColorPickerProps) {
-  const rgb = /^#[0-9a-f]{6}/i.test(value) ? value.slice(0, 7) : '#000000';
+  const rgb = /^#[0-9a-f]{6}/i.test(value) ? value.slice(0, 7) : DEFAULT_CONTENT_BLACK;
   const alpha = /^#[0-9a-f]{8}$/i.test(value) ? value.slice(7) : '';
 
   // Opens the OS picker as soon as the popover mounts (the click that opened

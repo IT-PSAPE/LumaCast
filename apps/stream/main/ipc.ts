@@ -57,6 +57,8 @@ function profileFileStem(name: string): string {
   return name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').replace(/[. ]+$/g, '').slice(0, 80) || 'Stream Profile';
 }
 
+type IpcHandler = Parameters<typeof ipcMain.handle>[1];
+
 export function registerStreamIpc(
   projectStore: ProjectStore,
   audioSettings: AudioSettingsStore,
@@ -83,7 +85,7 @@ export function registerStreamIpc(
     if (!contents || !isTrustedInvocation(event, contents, isTrustedUrl)) throw new Error('Untrusted renderer invocation.');
     return contents;
   };
-  const handlers: Array<[string, (event: IpcMainInvokeEvent, ...args: any[]) => unknown]> = [
+  const handlers: Array<[string, IpcHandler]> = [
     [IPC_CHANNELS.readClipboardText, (event) => { authorize(event); return clipboard.readText(); }],
     [IPC_CHANNELS.quit, (event) => { authorize(event); app.quit(); }],
     [IPC_CHANNELS.loadProject, (event) => { authorize(event); return projectStore.load(); }],

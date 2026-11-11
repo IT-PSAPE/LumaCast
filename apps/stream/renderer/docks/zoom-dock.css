@@ -13,7 +13,7 @@
   place-items: center;
   overflow: hidden;
   border-radius: var(--radius-container);
-  background: #2d8cff;
+  background: var(--provider-zoom-brand);
 }
 
 .zoom-brand-icon img {

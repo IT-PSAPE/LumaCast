@@ -77,7 +77,17 @@ type Catalog = {
   selection: string[];
   activity: AppState["activity"];
 };
+/** Selection is session state: written lazily to its own small file. */
+const SELECTION_SAVE_DELAY_MS = 500;
+export type ChangeEvent =
+  | { kind: "jobs" }
+  | { kind: "selection"; source: string }
+  | { kind: "missing" };
 export class PhotoService extends EventEmitter {
+  private selection: string[] = [];
+  private selectionTimer: ReturnType<typeof setTimeout> | undefined;
+  private selectionDirty = false;
+  private selectionWrite: Promise<void> = Promise.resolve();
   private data: Catalog = {
     version: 1,
     photos: [],
@@ -88,6 +98,12 @@ export class PhotoService extends EventEmitter {
   readonly jobs: ExportJob[] = [];
   private constructor(readonly catalogPath: string) {
     super();
+  }
+  get selectionPath() {
+    return path.join(
+      path.dirname(this.catalogPath),
+      `${path.basename(this.catalogPath, ".json")}.selection.json`,
+    );
   }
   static async open(catalogPath: string) {
     const s = new PhotoService(catalogPath);
@@ -103,10 +119,24 @@ export class PhotoService extends EventEmitter {
         photoIds.add(photo.id);
       }
       const selection = z.array(idSchema).parse(raw.selection ?? []);
+      // The selection file, when present, is newer than the catalog copy.
+      const saved = await readFile(s.selectionPath, "utf8").then(
+        (text) => {
+          try {
+            return z.array(idSchema).parse(JSON.parse(text));
+          } catch {
+            return undefined;
+          }
+        },
+        () => undefined,
+      );
+      s.selection = [...new Set(saved ?? selection)].filter((id) =>
+        photoIds.has(id),
+      );
       s.data = {
         version: 1,
         photos,
-        selection: [...new Set(selection)].filter((id) => photoIds.has(id)),
+        selection: s.selection,
         activity: z.array(activitySchema).max(200).parse(raw.activity ?? []),
       };
       await Promise.all(
@@ -125,9 +155,75 @@ export class PhotoService extends EventEmitter {
   }
   async idle() {
     await this.tail;
+    await this.flushSelection();
   }
   state(): AppState {
-    return structuredClone({ ...this.data, jobs: this.jobs });
+    return structuredClone({
+      ...this.data,
+      selection: this.selection,
+      jobs: this.jobs,
+    });
+  }
+  /**
+   * Re-checks whether originals still exist (all photos, or the given ids).
+   * In-memory only: `missing` is derived from the disk, never an edit, so it
+   * writes nothing and adds no activity. Emits one change if any flag moved.
+   */
+  async refreshMissing(ids?: string[]): Promise<string[]> {
+    const wanted = ids ? new Set(ids) : undefined;
+    const targets = this.data.photos.filter((p) => !wanted || wanted.has(p.id));
+    const checked = await Promise.all(
+      targets.map(async (p) => ({
+        id: p.id,
+        path: p.path,
+        missing: !(await access(p.path).then(
+          () => true,
+          () => false,
+        )),
+      })),
+    );
+    const changed: string[] = [];
+    for (const result of checked) {
+      const live = this.data.photos.find((p) => p.id === result.id);
+      // A relink that landed during the check wins over a stale answer.
+      if (!live || live.path !== result.path) continue;
+      if (Boolean(live.missing) !== result.missing) {
+        live.missing = result.missing;
+        changed.push(live.id);
+      }
+    }
+    if (changed.length) this.emit("change", { kind: "missing" });
+    return changed;
+  }
+  private scheduleSelectionSave() {
+    this.selectionDirty = true;
+    if (this.selectionTimer) return;
+    this.selectionTimer = setTimeout(() => {
+      this.selectionTimer = undefined;
+      void this.flushSelection();
+    }, SELECTION_SAVE_DELAY_MS);
+    this.selectionTimer.unref?.();
+  }
+  private async flushSelection() {
+    if (this.selectionTimer) {
+      clearTimeout(this.selectionTimer);
+      this.selectionTimer = undefined;
+    }
+    this.selectionWrite = this.selectionWrite.then(async () => {
+      if (!this.selectionDirty) return;
+      this.selectionDirty = false;
+      const temp = `${this.selectionPath}.${randomUUID()}.tmp`;
+      try {
+        await writeFile(temp, JSON.stringify(this.selection), { mode: 0o600 });
+        await rename(temp, this.selectionPath);
+      } catch (error) {
+        // Selection is convenience state; losing it must never fail a command.
+        console.error("Selection could not be saved:", (error as Error).message);
+      } finally {
+        await unlink(temp).catch(() => {});
+      }
+    });
+    await this.selectionWrite;
   }
   photo(id: string): Photo {
     const p = this.data.photos.find((p) => p.id === id);
@@ -145,6 +241,10 @@ export class PhotoService extends EventEmitter {
     const run = this.tail.then(async () => {
       const next = structuredClone(this.data);
       const result = await fn(next);
+      // Selection moves outside the mutation queue; carry the latest value
+      // through and drop ids this mutation removed.
+      const remaining = new Set(next.photos.map((photo) => photo.id));
+      next.selection = this.selection.filter((id) => remaining.has(id));
       next.activity.unshift({
         id: randomUUID(),
         time: new Date().toISOString(),
@@ -160,6 +260,7 @@ export class PhotoService extends EventEmitter {
         await unlink(temp).catch(() => {});
       }
       this.data = next;
+      this.selection = next.selection;
       this.emit("change");
       return result;
     });
@@ -323,14 +424,19 @@ export class PhotoService extends EventEmitter {
       return requested;
     });
   }
+  /**
+   * Selection is session state, not an edit: it updates memory immediately,
+   * adds no activity row, never rewrites the catalog, and is persisted lazily
+   * (debounced) to its own small file.
+   */
   async select(ids: string[], source = "UI") {
     z.array(idSchema).max(MAX_PHOTO_BATCH_SIZE).parse(ids);
-    return this.mutate("Change selection", source, (next) => {
-      const availableIds = new Set(next.photos.map((photo) => photo.id));
-      if (ids.some((id) => !availableIds.has(id)))
-        throw new Error("NOT_FOUND: Selection contains missing photo");
-      next.selection = [...new Set(ids)];
-    });
+    const availableIds = new Set(this.data.photos.map((photo) => photo.id));
+    if (ids.some((id) => !availableIds.has(id)))
+      throw new Error("NOT_FOUND: Selection contains missing photo");
+    this.selection = [...new Set(ids)];
+    this.scheduleSelectionSave();
+    this.emit("change", { kind: "selection", source } satisfies ChangeEvent);
   }
   async removeFromLibrary(ids: string[], source = "UI") {
     const requested = [

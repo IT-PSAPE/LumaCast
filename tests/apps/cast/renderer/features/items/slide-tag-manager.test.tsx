@@ -14,21 +14,6 @@ vi.mock('../../../../../../apps/cast/renderer/contexts/app-context', () => ({
   useCast: () => ({ mutatePatch: (action: () => Promise<unknown>) => action(), setStatusText: vi.fn() }),
 }));
 
-vi.mock('../../../../../../apps/cast/renderer/components/overlays/dialog', () => ({
-  Dialog: {
-    Root: ({ children, open }: { children: React.ReactNode; open?: boolean }) => open ? <div>{children}</div> : null,
-    Portal: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    Backdrop: () => null,
-    Positioner: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    Content: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-    Header: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    Title: ({ children }: { children: React.ReactNode }) => <h1>{children}</h1>,
-    CloseButton: () => null,
-    Body: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    Footer: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-  },
-}));
-
 vi.mock('../../../../../../apps/cast/renderer/components/form/field', () => ({
   FieldInput: ({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) => (
     <label>{label}<input value={value} onChange={(event) => onChange(event.target.value)} /></label>

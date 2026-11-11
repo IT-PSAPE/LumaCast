@@ -129,6 +129,11 @@ export class RecordingStore {
     return session.closePromise;
   }
 
+  /** Recordings that have not finished closing. */
+  get activeCount(): number {
+    return this.sessions.size;
+  }
+
   async closeAll(): Promise<void> {
     await Promise.all([...this.sessions.keys()].map((id) => this.close(id).catch(() => undefined)));
   }

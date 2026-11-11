@@ -1,9 +1,10 @@
-import { app, BrowserWindow, dialog, protocol } from 'electron';
+import { app, BrowserWindow, dialog, protocol, session } from 'electron';
 import path from 'node:path';
 import { LibraryStore } from './library-store';
 import { createMediaProtocolHandler, MEDIA_SCHEME, MEDIA_SCHEME_PRIVILEGES } from './media-scheme';
 import { audioDialogExtensions, registerSoundboardIpc } from './ipc';
 import { isTrustedRendererUrl, resolveDevServerOrigin } from './navigation-policy';
+import { denyAllPermissions } from './permissions';
 import { prepareUserDataDirectory } from './user-data';
 import { createMainWindow } from './window';
 
@@ -38,6 +39,7 @@ else {
 
   app.on('second-instance', () => { mainWindow?.show(); mainWindow?.focus(); });
   app.whenReady().then(async () => {
+    denyAllPermissions(session.defaultSession);
     await protocol.handle(MEDIA_SCHEME, createMediaProtocolHandler(dataDir, () => store.load()));
     mainWindow = createMainWindow();
     mainWindow.on('closed', () => { mainWindow = null; });

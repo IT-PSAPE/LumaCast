@@ -253,7 +253,7 @@ export class Commands {
         return this.service.relink(a.id, a.path);
       }
       case "export_photos":
-        return this.exports.start(args as any);
+        return this.exports.start(args as Parameters<ExportManager["start"]>[0]);
       case "get_export_job":
         return this.exports.get(z.object({ id }).parse(args).id);
       case "cancel_export_job":

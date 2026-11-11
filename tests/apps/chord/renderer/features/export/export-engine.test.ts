@@ -149,6 +149,25 @@ function input(settings: ExportSettings) {
   };
 }
 
+describe('missing media never degrades an export silently', () => {
+  it('rejects a video export that includes audio when the audio URL is unresolved', async () => {
+    await expect(runExport({ ...input({ ...video, includeAudio: true }), audioUrl: null })).rejects.toThrow(/audio file is missing/);
+  });
+
+  it('rejects an audio export when the audio URL is unresolved', async () => {
+    await expect(runExport({ ...input(audio), audioUrl: null })).rejects.toThrow(/audio file is missing/);
+  });
+
+  it('rejects when the background is missing unless the user agreed', async () => {
+    await expect(runExport({ ...input(video), backgroundUrl: null })).rejects.toThrow(/background file is missing/);
+    await expect(runExport({ ...input(video), backgroundUrl: null, allowMissingBackground: true })).resolves.toBeUndefined();
+  });
+
+  it('allows a video export without audio when audio is excluded', async () => {
+    await expect(runExport({ ...input(video), audioUrl: null })).resolves.toBeUndefined();
+  });
+});
+
 describe('export resource ownership', () => {
   it('cleans the renderer and output when background preparation rejects', async () => {
     vi.mocked(fetch).mockRejectedValue(new Error('preparation failed'));

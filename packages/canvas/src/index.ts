@@ -93,3 +93,11 @@ export { SceneNodeText } from './scene-node-text';
 
 export { needsOpaqueBackdrop, SceneSlideBackground } from './scene-slide-background';
 export { SceneOutputStage } from './scene-output-stage';
+
+export {
+  SELECTION_ACCENT,
+  SELECTION_ACCENT_FILL,
+  SELECTION_ACCENT_HIGHLIGHT,
+  SELECTION_GUIDE,
+  SELECTION_ANCHOR_STROKE,
+} from './selection-colors';

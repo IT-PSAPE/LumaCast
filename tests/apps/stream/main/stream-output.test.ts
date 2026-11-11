@@ -8,7 +8,7 @@ import type { StreamOutputSettings, StreamRuntimeStatus } from '../../../../apps
 
 vi.mock('../../../../apps/stream/main/media-engine-path', () => ({ bundledMediaEnginePath: () => 'ffmpeg' }));
 
-import { StreamOutput } from '../../../../apps/stream/main/stream-output';
+import { StreamOutput, validateDestination } from '../../../../apps/stream/main/stream-output';
 
 const settings: StreamOutputSettings = {
   width: 1920,
@@ -68,6 +68,7 @@ function harness(
   startupTimeoutMs = 30_000,
   outputId = 'primary',
   statusMode: 'transport' | 'external' = 'transport',
+  extraRetryOptions: Partial<ConstructorParameters<typeof StreamOutput>[2]> = {},
 ) {
   const children: FakeOutputProcess[] = [];
   const argumentsList: string[][] = [];
@@ -82,7 +83,7 @@ function harness(
   const output = new StreamOutput(
     () => contents as unknown as WebContents,
     spawnProcess as unknown as typeof import('node:child_process').spawn,
-    { maxRetries, retryDelayMs, maxRecoveryBufferBytes, startupTimeoutMs },
+    { maxRetries, retryDelayMs, maxRecoveryBufferBytes, startupTimeoutMs, retryJitter: 0, ...extraRetryOptions },
   );
   const id = output.start(destination, outputSettings, outputId, statusMode);
   return { output, id, children, statuses, spawnProcess, argumentsList };
@@ -375,15 +376,74 @@ describe('Stream output destination and reconnect', () => {
     await output.stop(id);
   });
 
-  it('terminates the encoder when the bounded recovery buffer fills', async () => {
-    const { output, id, children, statuses } = harness(2, 4, 10_000);
+  it('discards the stale backlog instead of ending the stream when the recovery buffer fills', async () => {
+    const { output, id, children, statuses } = harness(Number.POSITIVE_INFINITY, 4, 10_000);
     await output.write(id, chunk('h'));
     children[0]!.emit('error', new Error('transient encoder error'));
 
-    await expect(output.write(id, chunk('media'))).rejects.toThrow('media buffer filled');
+    await expect(output.write(id, chunk('aaa'))).resolves.toBeUndefined();
+    await expect(output.write(id, chunk('bbb'))).resolves.toBeUndefined();
 
-    expect(children[0]!.kill).toHaveBeenCalledOnce();
-    expect(statuses.at(-1)).toMatchObject({ state: 'error' });
+    expect(statuses.some((status) => status.state === 'error')).toBe(false);
+    expect(output.activeCount).toBe(1);
     await output.stop(id);
+  });
+
+  it('keeps retrying indefinitely with capped, jittered backoff and reports each attempt', async () => {
+    vi.useFakeTimers();
+    const { output, id, children, statuses } = harness(
+      Number.POSITIVE_INFINITY, 1024 * 1024, 1000, undefined, settings, 10_000_000, 'primary', 'transport',
+      { maxRetryDelayMs: 4000, retryJitter: 0.25, random: () => 1 },
+    );
+    await output.write(id, chunk('webm-header'));
+    for (let attempt = 1; attempt <= 12; attempt += 1) {
+      children.at(-1)!.fail();
+      await vi.advanceTimersByTimeAsync(5001);
+      expect(children).toHaveLength(attempt + 1);
+    }
+    const attempts = statuses.filter((status) => status.reconnectAttempt !== undefined);
+    expect(attempts.map((status) => status.reconnectAttempt)).toEqual(Array.from({ length: 12 }, (_, index) => index + 1));
+    expect(attempts.map((status) => status.nextRetryMs).slice(0, 5)).toEqual([1250, 2500, 5000, 5000, 5000]);
+    expect(statuses.some((status) => status.state === 'error')).toBe(false);
+    await output.stop(id);
+  });
+
+  it('killAll terminates every encoder synchronously and clears retry timers', async () => {
+    vi.useFakeTimers();
+    const { output, id, children } = harness(Number.POSITIVE_INFINITY, 1024 * 1024, 1000);
+    await output.write(id, chunk('webm-header'));
+    children[0]!.fail();
+    output.killAll();
+    expect(output.activeCount).toBe(0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(children).toHaveLength(1);
+    const second = harness();
+    second.output.killAll();
+    expect(second.children[0]!.kill).toHaveBeenCalledOnce();
+  });
+});
+
+describe('SRT and RIST destination options', () => {
+  it.each([
+    'srt://h.example:9000?mode=caller&latency=120&passphrase=abc123_X-y',
+    'srt://h.example:9000?streamid=live.stream-1',
+    'rist://h.example:9001?buffer_size=2000&fifo_size=1024',
+    'srt://h.example:9000',
+  ])('accepts %s', (destination) => {
+    expect(validateDestination(destination)).toContain(destination.split('?')[0]);
+  });
+
+  it.each([
+    ['unknown key', 'srt://h.example:9000?protocol_whitelist=file'],
+    ['file injection', 'srt://h.example:9000?filename=/etc/passwd'],
+    ['repeated key', 'srt://h.example:9000?mode=caller&mode=listener'],
+    ['encoded separator in value', 'srt://h.example:9000?mode=caller%26latency%3D1'],
+    ['shell metacharacters', 'srt://h.example:9000?streamid=a;rm'],
+    ['quote in value', 'srt://h.example:9000?streamid=%22x'],
+    ['space in value', 'srt://h.example:9000?streamid=a%20b'],
+    ['rist unknown key', 'rist://h.example:9001?foo=1'],
+    ['srt key on rist', 'rist://h.example:9001?latency=1'],
+  ])('rejects %s', (_reason, destination) => {
+    expect(() => validateDestination(destination)).toThrow();
   });
 });

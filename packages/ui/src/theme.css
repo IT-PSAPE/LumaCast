@@ -272,6 +272,24 @@
        solid actions. Its inset placement survives clipped, dense chrome. */
     --color-focus-ring: var(--text-color-primary);
 
+    /* ELEVATION, STACKING AND MOTION SCALES
+       New tokens only; they sit beside (and do not replace) Tailwind's
+       `shadow-*` defaults and the chat-specific motion below. Names avoid
+       Tailwind's own theme namespaces (`--ease-*`, `--duration-*`) so they never
+       change an existing utility. */
+    --shadow-popover: 0 8px 24px color-mix(in srgb, var(--color-black) 35%, transparent);
+    --shadow-modal: 0 22px 70px color-mix(in srgb, var(--color-black) 60%, transparent);
+
+    /* Stacking: the overlay portal root. Per-overlay slots are assigned in JS
+       from the overlay stack (overlay.tsx) and sit below this value. */
+    --z-overlay-root: 9000;
+
+    --motion-duration-fast: 120ms;
+    --motion-duration-base: 180ms;
+    --motion-duration-slow: 300ms;
+    --motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+    --motion-ease-out: cubic-bezier(0, 0, 0.2, 1);
+
     /* MOTION (agent chat)
        Small, named motion tokens for the assistant transcript (ADR-0038): a
        message/step settling in, the "Thinking…" shimmer, and the streaming
@@ -340,7 +358,7 @@ body,
 #overlay-root {
   position: fixed;
   inset: 0;
-  z-index: 9000;
+  z-index: var(--z-overlay-root, 9000);
   pointer-events: none;
 }
 

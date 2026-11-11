@@ -17,6 +17,8 @@ vi.mock('../../../../../../apps/chord/renderer/shell/media-import', () => ({
   importAudio: vi.fn(),
   importBackground: vi.fn(),
   importLyrics: vi.fn(),
+  relinkAudio: vi.fn(),
+  relinkBackground: vi.fn(),
 }));
 
 vi.mock('../../../../../../apps/chord/renderer/features/export/export-dialog', () => ({

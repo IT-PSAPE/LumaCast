@@ -551,10 +551,10 @@ export function SourcesDock({
           onKeyDown={(event) => handleRowKeyDown(event, source)}
           onPointerDown={(event) => handleRowPointerDown(event, source)}
         >
-          {isGroup ? <button className="group-expand-button" aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${source.name}`} aria-expanded={!collapsed} onClick={(event) => {
+          {isGroup ? <ReacstButton.Icon variant="ghost" size="xs" label={`${collapsed ? 'Expand' : 'Collapse'} ${source.name}`} aria-expanded={!collapsed} onClick={(event) => {
             event.stopPropagation();
             setCollapsedGroupIds((current) => collapsed ? current.filter((id) => id !== source.id) : [...current, source.id]);
-          }}>{collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}</button> : null}
+          }}>{collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}</ReacstButton.Icon> : null}
           <span className={`source-type-icon ${source.kind}`}>{sourceIcon(source.kind, source.mediaKind)}</span>
           {renamingId === source.id
             ? <input
@@ -597,7 +597,7 @@ export function SourcesDock({
 
   const sourceActionsDropdown = (
     <DropdownMenu open={sourceActionsMenuOpen} onOpenChange={setSourceActionsMenuOpen} className="source-menu" side="top" align="end" sideOffset={6} label="Source actions"
-      trigger={<button ref={sourceActionsTriggerRef} className="mini-icon" aria-label="More source actions"><MoreHorizontal size={16} /></button>}>
+      trigger={<ReacstButton.Icon ref={sourceActionsTriggerRef} variant="ghost" size="sm" label="More source actions"><MoreHorizontal size={16} /></ReacstButton.Icon>}>
       <ContextMenu.Item disabled={!selectedSource} onSelect={() => { if (selectedSource) showSourceProperties(selectedSource.id); }}>Properties</ContextMenu.Item>
       <ContextMenu.Item disabled={!selectedSource} onSelect={() => { if (selectedSource) showSourceFilters(selectedSource.id); }}>Filters</ContextMenu.Item>
       <ContextMenu.Separator />
@@ -620,7 +620,7 @@ export function SourcesDock({
   );
   const addSourceDropdown = (
     <DropdownMenu open={sourceMenuOpen} onOpenChange={setSourceMenuOpen} className="source-menu" align="end" sideOffset={6} label="Add source"
-      trigger={<button ref={sourceMenuTriggerRef} className="mini-icon" aria-label="Add source"><Plus size={16} /></button>}>
+      trigger={<ReacstButton.Icon ref={sourceMenuTriggerRef} variant="ghost" size="sm" label="Add source"><Plus size={16} /></ReacstButton.Icon>}>
       <div className="menu-label">Capture</div>
       <ContextMenu.Item onSelect={() => addSourceMenu.onOpenCapturePicker('screen')}><Monitor size={15} />Display Capture</ContextMenu.Item>
       <ContextMenu.Item onSelect={() => addSourceMenu.onOpenCapturePicker('window')}><Grid2X2 size={15} />Window Capture</ContextMenu.Item>

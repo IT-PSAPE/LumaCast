@@ -61,7 +61,7 @@ describe('apps/flux IPC channel identity', () => {
   });
 
   it('registers a main-process handler for every channel the renderer can invoke', () => {
-    const main = readFileSync(path.join(APP_DIR, 'main/index.ts'), 'utf8');
+    const main = readFileSync(path.join(APP_DIR, 'main/ipc.ts'), 'utf8');
     const registered = [...main.matchAll(/handle\(IPC_CHANNELS\.(\w+)/g)].map((m) => m[1]);
     const expected = Object.keys(IPC_CHANNELS);
 

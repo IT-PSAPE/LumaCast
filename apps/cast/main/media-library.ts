@@ -276,13 +276,13 @@ function collectReferencedLibraryFiles(snapshot: AppSnapshot): Set<string> {
   };
 
   const addElement = (element: SlideElement) => {
-    const fields = element.payload as unknown as Record<string, unknown>;
+    const readField = (key: string): unknown => Reflect.get(element.payload, key);
     if (element.type === 'group') {
-      const children = fields.children;
+      const children = readField('children');
       if (Array.isArray(children)) (children as SlideElement[]).forEach(addElement);
       return;
     }
-    if (element.type === 'image' || element.type === 'video') addSource(fields.src as string | undefined);
+    if (element.type === 'image' || element.type === 'video') addSource(readField('src') as string | undefined);
   };
 
   const addComposition = (entity: { background?: SlideBackground | null; elements: SlideElement[] }) => {

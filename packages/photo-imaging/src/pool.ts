@@ -8,8 +8,27 @@ type Job = {
   options: RenderOptions;
   resolve: (b: Buffer) => void;
   reject: (e: Error) => void;
+  attempts: number;
 };
-type Slot = { worker: Worker; job?: Job; failed: boolean };
+/** The slice of a worker thread the pool depends on. Injectable for tests. */
+export type PoolWorker = Pick<Worker, "on" | "postMessage" | "terminate">;
+export type PoolOptions = {
+  /** Creates one worker; defaults to a `node:worker_threads` Worker. */
+  createWorker?: (entry: URL | string, execArgv: string[]) => PoolWorker;
+  /** Crashes tolerated inside `crashWindowMs` before respawning stops. */
+  maxCrashes?: number;
+  crashWindowMs?: number;
+  /** First respawn delay; doubles per recent crash, capped at `maxBackoffMs`. */
+  backoffMs?: number;
+  maxBackoffMs?: number;
+};
+const DEFAULT_MAX_CRASHES = 5;
+const DEFAULT_CRASH_WINDOW_MS = 30_000;
+const DEFAULT_BACKOFF_MS = 100;
+const DEFAULT_MAX_BACKOFF_MS = 5_000;
+/** A job survives one worker crash; a second means the job itself is the cause. */
+const MAX_JOB_ATTEMPTS = 2;
+type Slot = { worker: PoolWorker; job?: Job; failed: boolean };
 const SOURCE_WORKER_EXTENSIONS = new Set([".ts", ".mts", ".cts"]);
 // The compiled worker and its TypeScript source, beside the module that loads it.
 const COMPILED_WORKER = "./worker.js";
@@ -41,7 +60,25 @@ export class RenderPool {
   private closed = false;
   private readonly workerEntry: URL | string;
   private readonly needsSourceLoader: boolean;
-  constructor(concurrency = 2, workerEntry?: URL | string) {
+  private readonly createWorker: NonNullable<PoolOptions["createWorker"]>;
+  private readonly maxCrashes: number;
+  private readonly crashWindowMs: number;
+  private readonly backoffMs: number;
+  private readonly maxBackoffMs: number;
+  private crashTimes: number[] = [];
+  private respawnTimers = new Set<ReturnType<typeof setTimeout>>();
+  constructor(
+    concurrency = 2,
+    workerEntry?: URL | string,
+    options: PoolOptions = {},
+  ) {
+    this.createWorker =
+      options.createWorker ??
+      ((entry, execArgv) => new Worker(entry, { execArgv }));
+    this.maxCrashes = options.maxCrashes ?? DEFAULT_MAX_CRASHES;
+    this.crashWindowMs = options.crashWindowMs ?? DEFAULT_CRASH_WINDOW_MS;
+    this.backoffMs = options.backoffMs ?? DEFAULT_BACKOFF_MS;
+    this.maxBackoffMs = options.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS;
     // Resolved up front so a misconfigured build fails at construction with an
     // actionable message instead of at the first render, one opaque worker
     // exit at a time.
@@ -61,9 +98,10 @@ export class RenderPool {
     throw new Error(MISSING_WORKER_MESSAGE);
   }
   private spawn() {
-    const worker = new Worker(this.workerEntry, {
-      execArgv: this.needsSourceLoader ? SOURCE_LOADER_EXEC_ARGV : [],
-    });
+    const worker = this.createWorker(
+      this.workerEntry,
+      this.needsSourceLoader ? SOURCE_LOADER_EXEC_ARGV : [],
+    );
     const slot: Slot = { worker, failed: false };
     this.slots.push(slot);
     worker.on(
@@ -80,21 +118,63 @@ export class RenderPool {
         this.drain();
       },
     );
+    // A dead worker is replaced. Only its own in-flight job is affected (retried
+    // once, then failed); the queued backlog is untouched and runs on the
+    // replacement. Respawning stops after a crash loop, and only then is the
+    // backlog rejected.
     const fail = (error: Error) => {
       if (slot.failed) return;
       slot.failed = true;
-      slot.job?.reject(error);
-      slot.job = undefined;
       this.slots = this.slots.filter((s) => s !== slot);
-      if (!this.closed) {
-        for (const job of this.queue) job.reject(error);
-        this.queue = [];
+      void worker.terminate?.();
+      const job = slot.job;
+      slot.job = undefined;
+      if (this.closed) {
+        job?.reject(error);
+        return;
       }
+      if (job) {
+        job.attempts += 1;
+        if (job.attempts < MAX_JOB_ATTEMPTS) this.queue.unshift(job);
+        else job.reject(error);
+      }
+      this.scheduleRespawn(error);
+      this.drain();
     };
     worker.on("error", fail);
     worker.on("exit", (code) => {
       if (!this.closed) fail(new Error(`Image worker stopped (${code})`));
     });
+  }
+  private scheduleRespawn(error: Error) {
+    const now = Date.now();
+    this.crashTimes = this.crashTimes.filter(
+      (t) => now - t < this.crashWindowMs,
+    );
+    this.crashTimes.push(now);
+    if (this.crashTimes.length <= this.maxCrashes) {
+      const delay = Math.min(
+        this.maxBackoffMs,
+        this.backoffMs * 2 ** (this.crashTimes.length - 1),
+      );
+      const timer = setTimeout(() => {
+        this.respawnTimers.delete(timer);
+        if (this.closed) return;
+        this.spawn();
+        this.drain();
+      }, delay);
+      timer.unref?.();
+      this.respawnTimers.add(timer);
+      return;
+    }
+    // Crash loop: no replacement. If nothing else can serve the backlog, fail it.
+    if (!this.slots.length && !this.respawnTimers.size) {
+      const stopped = new Error(
+        `Image workers keep crashing (${error.message}). Restart Lumaflux.`,
+      );
+      for (const job of this.queue) job.reject(stopped);
+      this.queue = [];
+    }
   }
   private drain() {
     for (const slot of this.slots) {
@@ -121,7 +201,7 @@ export class RenderPool {
   ): Promise<Buffer> {
     if (this.closed)
       return Promise.reject(new Error("Image workers are closed"));
-    if (!this.slots.length)
+    if (!this.slots.length && !this.respawnTimers.size)
       return Promise.reject(
         new Error("Image workers stopped. Restart Lumaflux."),
       );
@@ -130,7 +210,7 @@ export class RenderPool {
         new Error("Render queue is full; try again shortly"),
       );
     return new Promise((resolve, reject) => {
-      const job = { filePath, recipe, options, resolve, reject };
+      const job: Job = { filePath, recipe, options, resolve, reject, attempts: 0 };
       // Canvas updates must not wait behind a gallery's queued thumbnails or exports.
       const interactive =
         options.preview !== undefined && (options.maxDimension ?? 1600) > 360;
@@ -150,6 +230,8 @@ export class RenderPool {
   }
   async close() {
     this.closed = true;
+    for (const timer of this.respawnTimers) clearTimeout(timer);
+    this.respawnTimers.clear();
     const error = new Error("Image workers closed");
     for (const job of this.queue) job.reject(error);
     this.queue = [];

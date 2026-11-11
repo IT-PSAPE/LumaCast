@@ -148,6 +148,10 @@ vi.mock('@lumacast/composition', () => ({
 }));
 
 vi.mock('@lumacast/canvas', () => ({
+  SELECTION_ACCENT: '#4DA3FF',
+  SELECTION_ACCENT_FILL: '#4DA3FF22',
+  SELECTION_ANCHOR_STROKE: '#0F1A2A',
+  SELECTION_GUIDE: '#49D6A3',
   SceneSlideBackground: () => null,
   useSceneStageEditor: mocks.useSceneStageEditor,
   useSceneStageViewport: mocks.useSceneStageViewport,

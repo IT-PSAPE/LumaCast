@@ -128,7 +128,7 @@ function redactErrorLike(error: Error, depth: number, seen: WeakSet<object>): Er
   for (const key of Object.keys(error)) {
     if (key === 'message' || key === 'stack' || key === 'name') continue;
     (clone as Record<string, unknown>)[key] = redactValueInternal(
-      (error as unknown as Record<string, unknown>)[key],
+      Reflect.get(error, key) as unknown,
       depth + 1,
       seen,
       key,

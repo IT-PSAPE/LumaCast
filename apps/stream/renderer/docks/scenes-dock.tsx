@@ -428,7 +428,7 @@ export function ScenesDock({
           }}><Trash2 /></ReacstButton.Icon>}
         </>}
       />
-      <div className="scene-list" onKeyDown={handleSelectionKeys}>
+      <div className="scene-list" role="group" aria-label="Scenes" onKeyDown={handleSelectionKeys}>
         {scenes.map((scene, index) => {
           const isActive = scene.id === activeSceneId;
           const isMultiSelected = selection.selectedIds.has(scene.id);
@@ -509,8 +509,8 @@ export function ScenesDock({
         title={`Delete ${pendingDeleteIds?.length ?? 0} scenes?`}
         className="scene-modal"
         footer={<>
-          <button className="secondary-button" type="button" onClick={() => setPendingDeleteIds(null)}>Cancel</button>
-          <button className="primary-button danger-button" type="button" onClick={confirmRemoveSelected}>Delete {pendingDeleteIds?.length ?? 0} scenes</button>
+          <ReacstButton size="lg" onClick={() => setPendingDeleteIds(null)}>Cancel</ReacstButton>
+          <ReacstButton size="lg" variant="danger" onClick={confirmRemoveSelected}>Delete {pendingDeleteIds?.length ?? 0} scenes</ReacstButton>
         </>}
       >
         <div className="scene-delete-copy">

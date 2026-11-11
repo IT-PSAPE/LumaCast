@@ -7,6 +7,14 @@ import type { AudioTrack, RecordingOutputSettings } from '../shared/desktop-api'
 import { bundledMediaEnginePath } from './media-engine-path';
 import { buildRecordingVideoEncoderArguments } from './output-encoder';
 
+const activeFinalizerChildren = new Set<ChildProcess>();
+
+/** Last-resort kill for abnormal exit paths; graceful quit awaits finalization instead. */
+export function killActiveRecordingFinalizers(): void {
+  for (const child of activeFinalizerChildren) child.kill();
+  activeFinalizerChildren.clear();
+}
+
 export interface RecordingMuxInputs {
   videoPath: string;
   audioTracks: Array<{ track: AudioTrack; path: string }>;
@@ -72,9 +80,13 @@ export class RecordingFinalizer {
         finish(new Error('The bundled media engine could not start.'));
         return;
       }
+      activeFinalizerChildren.add(child);
       child.stderr?.on('data', () => undefined);
       child.on('error', () => finish(new Error('The bundled media engine could not start.')));
-      child.on('close', (code) => finish(code === 0 ? undefined : new Error('The recording encoder failed.')));
+      child.on('close', (code) => {
+        activeFinalizerChildren.delete(child);
+        finish(code === 0 ? undefined : new Error('The recording encoder failed.'));
+      });
     });
   }
 }

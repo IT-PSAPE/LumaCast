@@ -35,14 +35,40 @@ async function writeFileAtomically(filePath: string, contents: string): Promise<
   }
 }
 
+/** Stored form: a forward-slash relative path when the media lives inside the project's folder, else the absolute path. */
+export function toStoredMediaPath(mediaPath: string, projectFilePath: string): string {
+  if (!path.isAbsolute(mediaPath)) return mediaPath;
+  const dir = path.dirname(projectFilePath);
+  const relative = path.relative(dir, mediaPath);
+  if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) return mediaPath;
+  return relative.split(path.sep).join('/');
+}
+
+/** In-memory form: always absolute, resolving a stored relative path against the project's folder. */
+export function fromStoredMediaPath(storedPath: string, projectFilePath: string): string {
+  if (path.isAbsolute(storedPath) || path.win32.isAbsolute(storedPath)) return storedPath;
+  return path.resolve(path.dirname(projectFilePath), ...storedPath.split('/'));
+}
+
+function mapMediaPaths(project: ChordProject, map: (mediaPath: string) => string): ChordProject {
+  return {
+    ...project,
+    audio: project.audio ? { ...project.audio, path: map(project.audio.path) } : null,
+    background: project.background.kind === 'color'
+      ? project.background
+      : { ...project.background, media: { ...project.background.media, path: map(project.background.media.path) } },
+  };
+}
+
 export async function readProjectFile(filePath: string): Promise<ProjectDocument> {
   const text = await readFile(filePath, 'utf8');
-  const project = parseProjectFile(text);
+  const project = mapMediaPaths(parseProjectFile(text), (mediaPath) => fromStoredMediaPath(mediaPath, filePath));
   return { project, path: filePath };
 }
 
 export async function writeProjectFile(filePath: string, project: ChordProject): Promise<void> {
-  await writeFileAtomically(filePath, serializeProject(project));
+  const stored = mapMediaPaths(project, (mediaPath) => toStoredMediaPath(mediaPath, filePath));
+  await writeFileAtomically(filePath, serializeProject(stored));
 }
 
 async function fileExists(filePath: string): Promise<boolean> {

@@ -1,7 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { copyFile, lstat, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { defaultPlaybackSettings, type Sound, type SoundBoard, type SoundLibrary, type SoundPlaybackSettings, type SoundShortcut } from '../shared/desktop-api';
+import {
+  defaultPlaybackSettings,
+  type LibraryRecovery,
+  type Sound,
+  type SoundBoard,
+  type SoundLibrary,
+  type SoundPlaybackSettings,
+  type SoundShortcut,
+} from '../shared/desktop-api';
 
 export const AUDIO_EXTENSIONS = ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'opus'] as const;
 const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -87,33 +95,78 @@ async function writeAtomically(filePath: string, content: string): Promise<void>
   }
 }
 
+export const TRASH_RETENTION_DAYS = 30;
+const UNDO_STACK_LIMIT = 20;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The library file could not be read and no usable backup exists. Recoverable through `startFresh()`. */
+export class LibraryDamagedError extends Error {
+  readonly code = 'LIBRARY_DAMAGED';
+}
+
+export interface LibraryStoreOptions {
+  now?: () => number;
+  /** Moves a managed file; defaults to rename. Injectable so tests can simulate a locked file. */
+  moveFile?: (from: string, to: string) => Promise<unknown>;
+  trashRetentionDays?: number;
+}
+
+type Removal =
+  | { kind: 'sound'; boardId: string; index: number; sound: Sound; trashEntry: string }
+  | { kind: 'board'; index: number; board: SoundBoard; trashEntry: string };
+
 export class LibraryStore {
   private mutationQueue: Promise<unknown> = Promise.resolve();
   private initialized: Promise<SoundLibrary> | null = null;
+  private recovery: LibraryRecovery = 'none';
+  private maintenanceDone = false;
+  private readonly removals: Removal[] = [];
+  private readonly now: () => number;
+  private readonly moveFile: (from: string, to: string) => Promise<unknown>;
+  private readonly retentionMs: number;
 
-  constructor(private readonly directory: string, private readonly removeManagedFile: (filePath: string) => Promise<unknown> = (filePath) => unlink(filePath)) {}
+  constructor(private readonly directory: string, options: LibraryStoreOptions = {}) {
+    this.now = options.now ?? Date.now;
+    this.moveFile = options.moveFile ?? ((from, to) => rename(from, to));
+    this.retentionMs = (options.trashRetentionDays ?? TRASH_RETENTION_DAYS) * DAY_MS;
+  }
 
   private get libraryPath(): string { return path.join(this.directory, 'library.json'); }
+  private get backupPath(): string { return `${this.libraryPath}.bak`; }
   private get audioDirectory(): string { return path.join(this.directory, 'audio'); }
+  private get trashDirectory(): string { return path.join(this.directory, 'trash'); }
+
+  recoveryState(): LibraryRecovery { return this.recovery; }
+
+  private stamp(): string { return new Date(this.now()).toISOString().replace(/[:.]/g, '-'); }
 
   private loadOnce(): Promise<SoundLibrary> {
     if (!this.initialized) {
       const pending = (async () => {
         await mkdir(this.audioDirectory, { recursive: true });
+        if (this.recovery === 'damaged') this.recovery = 'none';
         let serialized: string;
         try {
           serialized = await readFile(this.libraryPath, 'utf8');
         } catch (error) {
-          if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-            const empty: SoundLibrary = { version: 2, boards: [] };
-            await writeAtomically(this.libraryPath, JSON.stringify(empty, null, 2));
-            return empty;
-          }
-          throw error;
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+          const restored = await this.readBackup();
+          if (restored) return this.finishRecovery(restored.library);
+          const empty: SoundLibrary = { version: 2, boards: [] };
+          await writeAtomically(this.libraryPath, JSON.stringify(empty, null, 2));
+          return this.afterLoad(empty);
         }
-        const parsed = parseLibrary(JSON.parse(serialized) as unknown);
-        if (parsed.migrated) await writeAtomically(this.libraryPath, JSON.stringify(parsed.library, null, 2));
-        return parsed.library;
+        let parsed: { library: SoundLibrary; migrated: boolean };
+        try {
+          parsed = parseLibrary(JSON.parse(serialized) as unknown);
+        } catch (cause) {
+          return this.recoverFromBackup(cause);
+        }
+        if (parsed.migrated) {
+          await this.backupCurrent();
+          await writeAtomically(this.libraryPath, JSON.stringify(parsed.library, null, 2));
+        }
+        return this.afterLoad(parsed.library);
       })();
       this.initialized = pending;
       void pending.catch(() => {
@@ -121,6 +174,102 @@ export class LibraryStore {
       });
     }
     return this.initialized;
+  }
+
+  private async readBackup(): Promise<{ library: SoundLibrary } | null> {
+    try {
+      return parseLibrary(JSON.parse(await readFile(this.backupPath, 'utf8')) as unknown);
+    } catch {
+      return null;
+    }
+  }
+
+  private async recoverFromBackup(cause: unknown): Promise<SoundLibrary> {
+    const restored = await this.readBackup();
+    if (!restored) {
+      this.recovery = 'damaged';
+      const reason = cause instanceof Error ? cause.message : String(cause);
+      throw new LibraryDamagedError(`Your sound library file is damaged and no usable backup was found. ${reason}`);
+    }
+    await rename(this.libraryPath, `${this.libraryPath}.damaged-${this.stamp()}`);
+    return this.finishRecovery(restored.library);
+  }
+
+  private async finishRecovery(library: SoundLibrary): Promise<SoundLibrary> {
+    await writeAtomically(this.libraryPath, JSON.stringify(library, null, 2));
+    this.recovery = 'restored';
+    return this.afterLoad(library);
+  }
+
+  /** Once per launch: purge expired trash and move audio the library no longer references into the trash. */
+  private async afterLoad(library: SoundLibrary): Promise<SoundLibrary> {
+    if (this.maintenanceDone) return library;
+    this.maintenanceDone = true;
+    try {
+      await this.purgeTrash();
+      const referenced = new Set(library.boards.flatMap((board) => board.sounds.map((sound) => sound.fileName)));
+      const orphans = (await readdir(this.audioDirectory)).filter((name) => !referenced.has(name));
+      if (orphans.length > 0) await this.moveToTrash(orphans);
+    } catch (error) {
+      console.warn('[soundboard] library maintenance failed', error);
+    }
+    return library;
+  }
+
+  private async purgeTrash(): Promise<void> {
+    let entries: string[];
+    try {
+      entries = await readdir(this.trashDirectory);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw error;
+    }
+    const cutoff = this.now() - this.retentionMs;
+    await Promise.all(entries.map(async (entry) => {
+      const removedAt = Number(/^(\d+)-/.exec(entry)?.[1]);
+      if (Number.isFinite(removedAt) && removedAt < cutoff) await rm(path.join(this.trashDirectory, entry), { recursive: true, force: true });
+    }));
+  }
+
+  /** Moves managed audio into a timestamped trash entry. Never throws: leftovers are collected on the next launch. */
+  private async moveToTrash(fileNames: string[]): Promise<string> {
+    const entry = `${this.now()}-${randomUUID()}`;
+    const entryPath = path.join(this.trashDirectory, entry);
+    await mkdir(entryPath, { recursive: true });
+    await Promise.all(fileNames.map((fileName) => this.moveFile(path.join(this.audioDirectory, fileName), path.join(entryPath, fileName)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') console.warn('[soundboard] could not move managed audio to the trash', error);
+    })));
+    return entry;
+  }
+
+  private async restoreFromTrash(entry: string, fileNames: string[]): Promise<void> {
+    for (const fileName of fileNames) {
+      const target = path.join(this.audioDirectory, fileName);
+      try {
+        await this.moveFile(path.join(this.trashDirectory, entry, fileName), target);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        // Not in the trash: acceptable only if the file never left audio/ (a failed move).
+        await lstat(target).catch(() => { throw new Error('The audio for this item is no longer available, so it cannot be restored.'); });
+      }
+    }
+  }
+
+  private async backupCurrent(): Promise<void> {
+    let current: string;
+    try {
+      current = await readFile(this.libraryPath, 'utf8');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[soundboard] could not read the library for backup', error);
+      return;
+    }
+    try {
+      parseLibrary(JSON.parse(current) as unknown);
+      await writeAtomically(this.backupPath, current);
+    } catch (error) {
+      // A current file that is itself invalid must not replace the last good backup.
+      console.warn('[soundboard] skipped library backup', error);
+    }
   }
 
   async load(): Promise<SoundLibrary> {
@@ -144,7 +293,64 @@ export class LibraryStore {
   }
 
   private async save(library: SoundLibrary): Promise<void> {
+    await this.backupCurrent();
     await writeAtomically(this.libraryPath, JSON.stringify(library, null, 2));
+  }
+
+  private recordRemoval(removal: Removal): void {
+    this.removals.push(removal);
+    if (this.removals.length > UNDO_STACK_LIMIT) this.removals.shift();
+  }
+
+  /** Restores the most recent removal of this session (last in, first out). */
+  undoRemoval(): Promise<SoundLibrary> {
+    return this.mutate(async (library) => {
+      const removal = this.removals.pop();
+      if (!removal) throw new Error('There is nothing to restore.');
+      try {
+        if (removal.kind === 'board') {
+          if (library.boards.some((board) => board.id === removal.board.id)) throw new Error('Board already exists.');
+          await this.restoreFromTrash(removal.trashEntry, removal.board.sounds.map((sound) => sound.fileName));
+          library.boards.splice(Math.min(removal.index, library.boards.length), 0, removal.board);
+        } else {
+          const board = library.boards.find((item) => item.id === removal.boardId);
+          if (!board) throw new Error('The board this sound belonged to no longer exists.');
+          await this.restoreFromTrash(removal.trashEntry, [removal.sound.fileName]);
+          const restored = structuredClone(removal.sound);
+          const taken = new Set(board.sounds.flatMap((item) => item.playback?.shortcut ? [shortcutKey(item.playback.shortcut)] : []));
+          // A shortcut reassigned while the sound was gone must not make the library invalid.
+          if (restored.playback?.shortcut && taken.has(shortcutKey(restored.playback.shortcut))) restored.playback = { ...restored.playback, shortcut: null };
+          board.sounds.splice(Math.min(removal.index, board.sounds.length), 0, restored);
+        }
+        await this.save(library);
+      } catch (error) {
+        this.removals.push(removal);
+        throw error;
+      }
+      return structuredClone(library);
+    });
+  }
+
+  /**
+   * After an unrecoverable load failure: sets the damaged file aside (never deleted) and starts an empty library.
+   * Audio from the old library stays in audio/ for this session and is trashed, then purged, on later launches.
+   */
+  startFresh(): Promise<SoundLibrary> {
+    const result = this.mutationQueue.then(async () => {
+      if (this.recovery !== 'damaged') throw new Error('The sound library is not damaged.');
+      const suffix = `.damaged-${this.stamp()}`;
+      for (const file of [this.libraryPath, this.backupPath]) {
+        await rename(file, `${file}${suffix}`).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
+      }
+      const empty: SoundLibrary = { version: 2, boards: [] };
+      await writeAtomically(this.libraryPath, JSON.stringify(empty, null, 2));
+      this.maintenanceDone = true;
+      this.recovery = 'none';
+      this.initialized = Promise.resolve(empty);
+      return structuredClone(empty);
+    });
+    this.mutationQueue = result.catch(() => undefined);
+    return result;
   }
 
   createBoard(name: string): Promise<SoundLibrary> {
@@ -174,9 +380,8 @@ export class LibraryStore {
       if (index < 0) throw new Error('Board was not found.');
       const [removed] = library.boards.splice(index, 1);
       await this.save(library);
-      await Promise.all(removed.sounds.map((sound) => this.removeManagedFile(path.join(this.audioDirectory, sound.fileName)).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== 'ENOENT') console.warn('[soundboard] removed board metadata but could not delete managed audio', error);
-      })));
+      const trashEntry = await this.moveToTrash(removed.sounds.map((sound) => sound.fileName));
+      this.recordRemoval({ kind: 'board', index, board: removed, trashEntry });
       return structuredClone(library);
     });
   }
@@ -221,9 +426,8 @@ export class LibraryStore {
       if (index < 0) throw new Error('Sound was not found.');
       const [removed] = board.sounds.splice(index, 1);
       await this.save(library);
-      await this.removeManagedFile(path.join(this.audioDirectory, removed.fileName)).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== 'ENOENT') console.warn('[soundboard] removed sound metadata but could not delete managed audio', error);
-      });
+      const trashEntry = await this.moveToTrash([removed.fileName]);
+      this.recordRemoval({ kind: 'sound', boardId, index, sound: removed, trashEntry });
       return structuredClone(library);
     });
   }

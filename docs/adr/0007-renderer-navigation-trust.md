@@ -18,6 +18,16 @@ Accepted
 > a present referrer must satisfy the narrowed renderer URL policy. URL denials
 > do not expose the rejected URL in errors or logs.
 
+> **Amendment (2026-11-11):** The main window now runs with
+> `webPreferences.sandbox: true`. The prerequisite audit found the preload
+> (`apps/cast/main/preload.ts`) bundles into one file whose only runtime
+> require is `electron` (`contextBridge`, `ipcRenderer`, `webUtils`) plus
+> `process.platform`, all available to sandboxed preloads; protocol and
+> workspace packages are bundled in, not required. A test pins this. The
+> "Sandboxing stays `false`" bullet below is superseded. Remaining unverified:
+> packaged macOS/Windows signing behaviour with a sandboxed renderer, and a
+> manual smoke of drag-drop media and NDI transport ports in a built app.
+
 ## Context
 
 Issue #158 (parent #119, depends on #114/#115) closes a gap found during the

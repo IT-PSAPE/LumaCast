@@ -53,8 +53,9 @@ export interface SecureWebPreferences {
 export function createSecureWebPreferences(preloadPath: string): SecureWebPreferences {
   return {
     preload: preloadPath,
-    // The renderer needs no Node access, so it runs fully sandboxed behind a
-    // preload that exposes no bridge surface yet.
+    // The renderer needs no Node access, so it runs fully sandboxed; its only
+    // privileged surface is the validated IPC bridge `preload.ts` exposes as
+    // `window.lumachord` (see shared/desktop-api.ts).
     sandbox: true,
     contextIsolation: true,
     nodeIntegration: false,

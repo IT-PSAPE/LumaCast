@@ -79,6 +79,7 @@ export function createTestStore(overrides: Partial<TestChordStore> = {}): TestCh
     tapOrder: null,
     inspectorTab: 'cue',
     media: { audioUrl: null, backgroundUrl: null },
+    mediaMissing: { audio: false, background: false },
     canUndo: false,
     canRedo: false,
     exportJob: { status: 'idle', percent: 0, etaMs: null, outputPath: null, error: null },
@@ -111,6 +112,7 @@ export function createTestStore(overrides: Partial<TestChordStore> = {}): TestCh
     setComposition: vi.fn(),
     setAudio: vi.fn(),
     setTitle: vi.fn(),
+    markMediaMissing: vi.fn(),
 
     select: vi.fn(),
     selectFromInteraction: vi.fn(() => []),

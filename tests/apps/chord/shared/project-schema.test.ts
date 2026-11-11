@@ -69,7 +69,7 @@ describe('chordProjectSchema / parseProjectFile round trip', () => {
     const text = serializeProject(createEmptyProject(NOW, 'project-1'));
     expect(text.endsWith('\n')).toBe(true);
     expect(text.slice(0, 2)).toBe('{\n');
-    expect(text).toContain('\n  "formatVersion": 1,\n');
+    expect(text).toContain('\n  "formatVersion": 2,\n');
   });
 
   it('produces a stable key order regardless of input key order', () => {
@@ -107,8 +107,25 @@ describe('parseProjectFile error handling', () => {
   });
 
   it('rejects an unsupported version with a readable message', () => {
-    const project = { ...createEmptyProject(NOW, 'project-1'), formatVersion: 3 };
-    expect(() => parseProjectFile(JSON.stringify(project))).toThrow('Unsupported project version 3');
+    const project = { ...createEmptyProject(NOW, 'project-1'), formatVersion: 0 };
+    expect(() => parseProjectFile(JSON.stringify(project))).toThrow('Unsupported project version 0');
+  });
+
+  it('rejects a future version with a clear upgrade message', () => {
+    const project = { ...createEmptyProject(NOW, 'project-1'), formatVersion: 99 };
+    expect(() => parseProjectFile(JSON.stringify(project))).toThrow(/newer version of LumaChord \(format 99\)/);
+  });
+
+  it('migrates a v1 file to the current version', () => {
+    const v1 = { ...createEmptyProject(NOW, 'project-1'), formatVersion: 1 };
+    const parsed = parseProjectFile(JSON.stringify(v1));
+    expect(parsed.formatVersion).toBe(2);
+    expect(parsed.id).toBe('project-1');
+  });
+
+  it('keeps the current-version schema strict after migration', () => {
+    const v1 = { ...createEmptyProject(NOW, 'project-1'), formatVersion: 1, extra: true };
+    expect(() => parseProjectFile(JSON.stringify(v1))).toThrow();
   });
 
   it('reports a field path for an invalid field', () => {
@@ -188,7 +205,7 @@ describe('chordProjectSchema.safeParse', () => {
 describe('createEmptyProject', () => {
   it('creates a blank, untitled 1080p30 project with the classic theme and no cues', () => {
     const project = createEmptyProject(NOW, 'id-1');
-    expect(project.formatVersion).toBe(1);
+    expect(project.formatVersion).toBe(2);
     expect(project.title).toBe('Untitled');
     expect(project.composition).toEqual({ width: 1920, height: 1080, fps: 30 });
     expect(project.background).toEqual({ kind: 'color', color: '#000000' });

@@ -81,6 +81,7 @@ export function createChordStore(api: ChordDesktopAPI) {
     let documentSession = 0;
     let documentRequest = 0;
     let pendingSave = Promise.resolve();
+    const missingKey = { audioUrl: 'audio', backgroundUrl: 'background' } as const;
     const mediaRequests: Record<keyof ResolvedMedia, number> = { audioUrl: 0, backgroundUrl: 0 };
 
     async function resolveMedia(channel: keyof ResolvedMedia, path: string, request: number, session: number): Promise<void> {
@@ -93,7 +94,10 @@ export function createChordStore(api: ChordDesktopAPI) {
       }
       if (session !== documentSession || request !== mediaRequests[channel]
         || mediaPaths(get().document.project)[channel] !== path) return;
-      set((state) => ({ media: { ...state.media, [channel]: url } }));
+      set((state) => ({
+        media: { ...state.media, [channel]: url },
+        mediaMissing: { ...state.mediaMissing, [missingKey[channel]]: url === null },
+      }));
     }
 
     // Clear changed sources in the same update as the project, then resolve each
@@ -106,10 +110,16 @@ export function createChordStore(api: ChordDesktopAPI) {
       let media = current;
       for (const channel of ['audioUrl', 'backgroundUrl'] as const) {
         const supplied = channel in known;
-        if (previous !== null && before[channel] === after[channel] && !supplied) continue;
+        if (previous !== null && before[channel] === after[channel]
+          && (!supplied || known[channel] === current[channel])) continue;
         if (media === current) media = { ...current };
         const request = ++mediaRequests[channel];
         const path = after[channel];
+        // A changed reference starts unflagged; a failed lookup re-flags it.
+        const unresolved = supplied && path !== null && (known[channel] ?? null) === null;
+        if (get().mediaMissing[missingKey[channel]] !== unresolved) {
+          set((state) => ({ mediaMissing: { ...state.mediaMissing, [missingKey[channel]]: unresolved } }));
+        }
         media[channel] = path === null ? null : supplied ? known[channel] ?? null : null;
         if (path !== null && !supplied) void resolveMedia(channel, path, request, documentSession);
       }
@@ -165,6 +175,7 @@ export function createChordStore(api: ChordDesktopAPI) {
       tapOrder: null,
       inspectorTab: 'cue',
       media: { audioUrl: null, backgroundUrl: null },
+      mediaMissing: { audio: false, background: false },
       canUndo: false,
       canRedo: false,
       exportJob: emptyExportJob(),
@@ -445,6 +456,11 @@ export function createChordStore(api: ChordDesktopAPI) {
         updateProject(audio ? 'Set audio' : 'Remove audio', (draft) => {
           draft.audio = audio;
         }, { audioUrl: url });
+      },
+
+      markMediaMissing: (channel) => {
+        if (get().mediaMissing[channel]) return;
+        set((state) => ({ mediaMissing: { ...state.mediaMissing, [channel]: true } }));
       },
 
       setTitle: (title) => {

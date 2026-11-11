@@ -21,7 +21,7 @@ const WINDOW_MIN_HEIGHT = 700;
 // bundle and the preload bundle each derive the same files they are built
 // beside in out/.
 const PRELOAD_PATH = path.join(__dirname, '../preload/preload.js');
-const RENDERER_INDEX_PATH = path.join(__dirname, '../renderer/index.html');
+export const RENDERER_INDEX_PATH = path.join(__dirname, '../renderer/index.html');
 
 export function createMainWindow(): BrowserWindow {
   const devServerUrl = process.env.ELECTRON_RENDERER_URL;

@@ -46,6 +46,8 @@ vi.mock('../../../../../apps/chord/renderer/shell/media-import', () => ({
   importBackgroundFromFile: vi.fn(),
   importLyricsFromFile: vi.fn(),
   importDroppedFiles: mocks.importDroppedFiles,
+  relinkAudio: vi.fn(),
+  relinkBackground: vi.fn(),
 }));
 
 vi.mock('../../../../../apps/chord/renderer/shell/top-bar', () => ({

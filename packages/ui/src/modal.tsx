@@ -1,6 +1,7 @@
 import { type ReactNode, type RefObject } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
 import { cn } from './cn';
+import { PlainButton } from './plain-button';
 import { useOverlayContainer, useOverlayStackEntry } from './overlay';
 
 // The close glyph is inlined rather than pulled from an icon package: @lumacast/ui
@@ -119,7 +120,7 @@ export function Modal({
               <Dialog.Title>{title}</Dialog.Title>
             )}
             {dismissible ? (
-              <Dialog.Close className="btn icon" aria-label="Close dialog" disabled={closeDisabled}>
+              <Dialog.Close render={<PlainButton className="icon" />} aria-label="Close dialog" disabled={closeDisabled}>
                 <CloseIcon size={18} />
               </Dialog.Close>
             ) : null}

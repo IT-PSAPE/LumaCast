@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -6,7 +6,9 @@ import {
   PROJECT_DIALOG_FILTERS,
   RecentProjectsStore,
   readProjectFile,
+  fromStoredMediaPath,
   readTextFileWithLimit,
+  toStoredMediaPath,
   writeProjectFile,
   writeTextFile,
 } from '../../../../apps/chord/main/project-io';
@@ -41,6 +43,42 @@ describe('apps/chord readProjectFile / writeProjectFile', () => {
 
     expect(document.path).toBe(filePath);
     expect(document.project).toEqual(project);
+  });
+
+  it('stores media inside the project folder as relative paths and absolute otherwise, and reads back absolute', async () => {
+    const filePath = path.join(dir, `song.${PROJECT_FILE_EXTENSION}`);
+    const inside = path.join(dir, 'media', 'track.mp3');
+    const outside = path.join(tmpdir(), 'elsewhere', 'bg.png');
+    const project = {
+      ...createEmptyProject('2026-09-26T00:00:00.000Z', 'project-1'),
+      audio: { path: inside, name: 'track.mp3', durationMs: 1000 },
+      background: { kind: 'image' as const, media: { path: outside, name: 'bg.png', durationMs: null }, fit: 'cover' as const, dim: 0, blur: 0, loop: false },
+    };
+    await writeProjectFile(filePath, project);
+    const onDisk = JSON.parse(readFileSync(filePath, 'utf8'));
+    expect(onDisk.audio.path).toBe('media/track.mp3');
+    expect(onDisk.background.media.path).toBe(outside);
+    const document = await readProjectFile(filePath);
+    expect(document.project.audio?.path).toBe(inside);
+  });
+
+  it('keeps media resolving after the project folder is moved', async () => {
+    const from = path.join(dir, 'a');
+    const to = path.join(dir, 'b');
+    mkdirSync(from);
+    const project = { ...createEmptyProject('2026-09-26T00:00:00.000Z', 'p'), audio: { path: path.join(from, 'x.mp3'), name: 'x.mp3', durationMs: 1 } };
+    await writeProjectFile(path.join(from, 'p.lumachord'), project);
+    renameSync(from, to);
+    const document = await readProjectFile(path.join(to, 'p.lumachord'));
+    expect(document.project.audio?.path).toBe(path.join(to, 'x.mp3'));
+  });
+
+  it('maps stored paths in both directions', () => {
+    const file = path.join(dir, 'p.lumachord');
+    expect(toStoredMediaPath(path.join(dir, 'a', 'b.mp3'), file)).toBe('a/b.mp3');
+    expect(toStoredMediaPath(path.join(dir, '..', 'b.mp3'), file)).toBe(path.resolve(dir, '..', 'b.mp3'));
+    expect(fromStoredMediaPath('a/b.mp3', file)).toBe(path.join(dir, 'a', 'b.mp3'));
+    expect(fromStoredMediaPath('/abs/b.mp3', file)).toBe('/abs/b.mp3');
   });
 
   it('writes atomically: no tmp file survives a successful write', async () => {

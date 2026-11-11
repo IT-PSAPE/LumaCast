@@ -23,6 +23,7 @@ import {
   type ChordCue,
 } from './project';
 import { normalizeCues } from './cue-model';
+import { migrateProject, UnsupportedProjectVersionError } from './project-migrations';
 import { DEFAULT_PRESET_ID, findPreset } from './theme-presets';
 
 export class ProjectFileError extends Error {
@@ -254,11 +255,15 @@ export function parseProjectFile(text: string): ChordProject {
   if (typeof raw.formatVersion !== 'number') {
     throw new ProjectFileError('This file is not a LumaChord project');
   }
-  if (raw.formatVersion !== PROJECT_FORMAT_VERSION) {
-    throw new ProjectFileError(`Unsupported project version ${raw.formatVersion}`);
+  let migrated: Record<string, unknown>;
+  try {
+    migrated = migrateProject(raw);
+  } catch (error) {
+    if (error instanceof UnsupportedProjectVersionError) throw new ProjectFileError(error.message);
+    throw error;
   }
 
-  const result = chordProjectSchema.safeParse(raw);
+  const result = chordProjectSchema.safeParse(migrated);
   if (!result.success) {
     const issue = result.error.issues[0];
     const path = issue.path.join('.');

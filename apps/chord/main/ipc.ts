@@ -185,6 +185,11 @@ export function createIpcHandlers(deps: IpcDeps): IpcHandlerMap {
   // paths only". Tracked here (not in ExportSinkRegistry) because a path is
   // revealable as soon as it's chosen, even before exportOpen is called.
   const revealableExportPaths = new Set<string>();
+  // Write authority. The renderer names paths, but main only writes where the
+  // user pointed a native dialog or where a project was successfully opened,
+  // so a compromised renderer cannot create or replace arbitrary files.
+  const approvedProjectPaths = new Set<string>();
+  const approvedExportPaths = new Set<string>();
 
   const recentEntryFor = (path: string, project: ChordProject): RecentProject => ({
     path,
@@ -206,6 +211,7 @@ export function createIpcHandlers(deps: IpcDeps): IpcHandlerMap {
       if (!path) return null;
 
       const document = await deps.projectStore.read(path);
+      approvedProjectPaths.add(path);
       await admitProjectMedia(deps.admissions, document.project);
       await deps.recentProjects.push(recentEntryFor(path, document.project));
       return document;
@@ -220,6 +226,9 @@ export function createIpcHandlers(deps: IpcDeps): IpcHandlerMap {
         const chosen = await deps.dialogs.showSaveProjectDialog(document.project.title || 'Untitled');
         if (!chosen) return null;
         path = chosen;
+        approvedProjectPaths.add(chosen);
+      } else if (!approvedProjectPaths.has(path)) {
+        throw new Error(`Refusing to save to a path that was not opened or chosen in a dialog: ${path}`);
       }
 
       await deps.projectStore.write(path, document.project);
@@ -298,12 +307,18 @@ export function createIpcHandlers(deps: IpcDeps): IpcHandlerMap {
       const suggestedName = pathSchema.parse(suggestedNameArg);
       const extension = extensionSchema.parse(extensionArg);
       const path = await deps.dialogs.showSaveExportDialog(suggestedName, extension);
-      if (path) revealableExportPaths.add(path);
+      if (path) {
+        revealableExportPaths.add(path);
+        approvedExportPaths.add(path);
+      }
       return path;
     },
 
     [IPC_CHANNELS.exportOpen]: async (pathArg: unknown): Promise<ExportSink> => {
       const path = pathSchema.parse(pathArg);
+      if (!approvedExportPaths.has(path)) {
+        throw new Error(`Refusing to export to a path that was not chosen in a dialog: ${path}`);
+      }
       const sink = await deps.exportSinks.open(path);
       revealableExportPaths.add(sink.path);
       return sink;

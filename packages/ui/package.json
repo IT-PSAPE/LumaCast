@@ -18,6 +18,7 @@
     "react-dom": "^19.2.4"
   },
   "dependencies": {
+    "@lumacast/kernel": "file:../kernel",
     "tailwind-merge": "^3.5.0"
   }
 }

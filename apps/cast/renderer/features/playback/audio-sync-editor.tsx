@@ -156,7 +156,7 @@ export function useAudioSync(): AudioSyncController {
   // it captured at commit time, so interleaved records never drop markers.
   const saveChainRef = useRef<Promise<void>>(Promise.resolve());
 
-  function readPersistedDraft(forAssetId: Id): AudioSyncDraft {
+  const readPersistedDraft = useCallback((forAssetId: Id): AudioSyncDraft => {
     const id = buildAudioSyncScheduleId(forAssetId);
     const existing = schedules.find((schedule) => schedule.id === id && schedule.kind === 'audio-sync');
     if (existing && existing.kind === 'audio-sync') {
@@ -167,7 +167,7 @@ export function useAudioSync(): AudioSyncController {
       };
     }
     return { enabled: false, itemRef: null, markers: [] };
-  }
+  }, [schedules]);
 
   // Load on asset switch, then follow external undo/redo/snapshot changes
   // only while no saves are pending. Saves capture their target asset id at
@@ -203,10 +203,7 @@ export function useAudioSync(): AudioSyncController {
       errorAssetRef.current = null;
       setError(null);
     }
-    // `readPersistedDraft` closes over `schedules`; listing it keeps the
-    // effect in sync with snapshot updates (undo/redo included).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [assetId, loadedForAssetId, schedules]);
+  }, [assetId, loadedForAssetId, readPersistedDraft]);
 
   const enqueueSave = useCallback((target: Id, schedule: PlaybackSchedule) => {
     pendingSavesRef.current += 1;

@@ -2,6 +2,7 @@ import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
+import { devCspPlugin } from './script/dev-csp';
 
 // Workspace packages whose package.json "main" is raw TypeScript; they stay
 // bundled via alias because Node's CJS loader cannot parse them externally.
@@ -16,7 +17,7 @@ function workspaceAlias(): Record<string, string> {
   );
 }
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   main: {
     plugins: [externalizeDepsPlugin({ exclude: [...BUNDLED_WORKSPACE_PACKAGES] })],
     resolve: { alias: workspaceAlias() },
@@ -34,7 +35,8 @@ export default defineConfig({
   },
   renderer: {
     root: path.resolve(__dirname, 'renderer'),
-    plugins: [tailwindcss(), react()],
+    // The Vite dev server's HMR socket is the only reason the CSP may allow ws://; production HTML never does.
+    plugins: [tailwindcss(), react(), ...(command === 'serve' ? [devCspPlugin()] : [])],
     resolve: {
       dedupe: ['react', 'react-dom', '@base-ui/react'],
       alias: [
@@ -49,4 +51,4 @@ export default defineConfig({
       rollupOptions: { input: path.resolve(__dirname, 'renderer/index.html') },
     },
   },
-});
+}));

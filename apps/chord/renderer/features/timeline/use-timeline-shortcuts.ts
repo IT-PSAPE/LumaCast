@@ -17,14 +17,17 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 export function useTimelineShortcuts(): void {
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.defaultPrevented || isEditableTarget(event.target)) return;
+      if (event.defaultPrevented || isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return;
       const state = useChordStore.getState();
       const meta = event.metaKey || event.ctrlKey;
+      // Bare-key commands (Space, M, S, L, T, brackets) must not fire for Ctrl/Cmd/Alt chords.
+      const plain = !meta && !event.altKey;
       const cues = state.document.project.cues;
       const fps = state.document.project.composition.fps;
 
       switch (event.key) {
         case ' ':
+          if (!plain) return;
           // A focused native/custom button owns Space activation, including
           // events from its composed descendants. Other transport keys stay
           // global unless their control has already handled the event.
@@ -62,13 +65,14 @@ export function useTimelineShortcuts(): void {
         }
         case 'm':
         case 'M':
+          if (!plain) return;
           event.preventDefault();
           if (state.tool === 'tap') state.tapMark();
           else state.addCue(state.playback.timeMs);
           return;
         case 's':
         case 'S':
-          if (state.selection.length === 0) return;
+          if (!plain || state.selection.length === 0) return;
           event.preventDefault();
           state.beginTransaction(state.selection.length > 1 ? `Split ${state.selection.length} cues` : 'Split cue');
           try {
@@ -101,12 +105,12 @@ export function useTimelineShortcuts(): void {
           duplicateSelectedCue();
           return;
         case '[':
-          if (meta) return;
+          if (!plain) return;
           event.preventDefault();
           trimSelectedCueToPlayhead('start');
           return;
         case ']':
-          if (meta) return;
+          if (!plain) return;
           event.preventDefault();
           trimSelectedCueToPlayhead('end');
           return;
@@ -135,11 +139,13 @@ export function useTimelineShortcuts(): void {
           return;
         case 'l':
         case 'L':
+          if (!plain) return;
           event.preventDefault();
           state.setLoop(!state.playback.loop);
           return;
         case 't':
         case 'T':
+          if (!plain) return;
           event.preventDefault();
           state.setTool(state.tool === 'tap' ? 'select' : 'tap');
           return;

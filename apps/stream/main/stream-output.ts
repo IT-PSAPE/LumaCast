@@ -5,6 +5,7 @@ import type { Readable, Writable } from 'node:stream';
 import type { StreamOutputSettings, StreamRuntimeStatus } from '../shared/desktop-api';
 import { bundledMediaEnginePath } from './media-engine-path';
 import { buildStreamVideoEncoderArguments } from './output-encoder';
+import { reconnectDelayMs } from './reconnect-policy';
 
 type OutputProcess = ChildProcessByStdio<Writable, null, Readable>;
 export type StreamOutputStatusMode = 'transport' | 'external';
@@ -34,20 +35,53 @@ interface StreamingSession {
 }
 
 export interface StreamOutputRetryOptions {
+  /** Reconnect attempts before giving up. Infinity retries until the operator stops the output. */
   maxRetries: number;
   retryDelayMs: number;
+  maxRetryDelayMs: number;
+  /** Fraction of each delay randomised in both directions. */
+  retryJitter: number;
+  random: () => number;
   maxRecoveryBufferBytes: number;
   startupTimeoutMs: number;
 }
 
 const DEFAULT_RETRY_OPTIONS: StreamOutputRetryOptions = {
-  maxRetries: 5,
+  maxRetries: Number.POSITIVE_INFINITY,
   retryDelayMs: 1000,
+  maxRetryDelayMs: 15_000,
+  retryJitter: 0.25,
+  random: Math.random,
   maxRecoveryBufferBytes: 64 * 1024 * 1024,
   startupTimeoutMs: 30_000,
 };
 
-function validateDestination(value: unknown): string {
+const SRT_QUERY_OPTIONS = new Set([
+  'mode', 'latency', 'rcvlatency', 'peerlatency', 'passphrase', 'pbkeylen', 'streamid', 'maxbw', 'oheadbw',
+  'connect_timeout', 'tlpktdrop', 'transtype', 'payload_size', 'pkt_size', 'ipttl', 'iptos', 'lossmaxttl',
+  'minversion', 'enforced_encryption', 'nakreport', 'rcvbuf', 'sndbuf',
+]);
+const RIST_QUERY_OPTIONS = new Set([
+  'rist_profile', 'buffer_size', 'fifo_size', 'overrun_nonfatal', 'pkt_size', 'log_level', 'secret', 'encryption',
+]);
+const QUERY_KEY_PATTERN = /^[a-z0-9_]{1,40}$/;
+// Values are conservative: no whitespace, quotes, shell or FFmpeg option separators.
+const QUERY_VALUE_PATTERN = /^[A-Za-z0-9._~:+\-]{0,512}$/;
+
+function validateTransportQuery(url: URL): void {
+  const allowed = url.protocol === 'srt:' ? SRT_QUERY_OPTIONS : RIST_QUERY_OPTIONS;
+  const seen = new Set<string>();
+  for (const [key, value] of url.searchParams) {
+    if (!QUERY_KEY_PATTERN.test(key) || !allowed.has(key)) {
+      throw new Error(`The ${url.protocol.slice(0, -1).toUpperCase()} option "${key.slice(0, 40)}" is not supported.`);
+    }
+    if (seen.has(key)) throw new Error(`The ${url.protocol.slice(0, -1).toUpperCase()} option "${key}" is repeated.`);
+    seen.add(key);
+    if (!QUERY_VALUE_PATTERN.test(value)) throw new Error(`The value for the "${key}" option contains unsupported characters.`);
+  }
+}
+
+export function validateDestination(value: unknown): string {
   if (typeof value !== 'string' || value.length > 2048 || /[\u0000-\u001f\u007f]/.test(value) || value.includes('#')) {
     throw new Error('Enter a valid RTMP, RTMPS, SRT, or RIST server URL.');
   }
@@ -60,6 +94,7 @@ function validateDestination(value: unknown): string {
     if (!url.hostname || !url.port || (url.pathname && url.pathname !== '/')) {
       throw new Error('Enter an SRT or RIST server URL with a host and port, followed by optional FFmpeg query options.');
     }
+    validateTransportQuery(url);
     return url.toString();
   }
   if ((url.protocol !== 'rtmp:' && url.protocol !== 'rtmps:') || !url.hostname
@@ -149,6 +184,24 @@ export class StreamOutput {
       if (!isHeader) this.bufferForRecovery(session, bytes);
     }
     if (session.failure) throw session.failure;
+  }
+
+  /** Number of stream outputs that have not finished stopping. */
+  get activeCount(): number {
+    return this.active.size;
+  }
+
+  /** Synchronous last resort for abnormal exit: kills every encoder and clears timers. */
+  killAll(): void {
+    for (const session of this.active.values()) {
+      this.clearStartupTimer(session);
+      if (session.retryTimer) clearTimeout(session.retryTimer);
+      session.retryTimer = null;
+      session.stopping = true;
+      try { session.child.kill(); } catch { /* The encoder may already have exited. */ }
+      session.close();
+    }
+    this.active.clear();
   }
 
   stop(id: string): Promise<void> {
@@ -262,8 +315,18 @@ export class StreamOutput {
     }
 
     session.retryCount += 1;
-    this.sendStatus({ state: 'connecting' }, session.outputId);
-    const delay = Math.min(this.retryOptions.retryDelayMs * (2 ** (session.retryCount - 1)), 8000);
+    const delay = reconnectDelayMs(session.retryCount, {
+      baseDelayMs: this.retryOptions.retryDelayMs,
+      maxDelayMs: this.retryOptions.maxRetryDelayMs,
+      jitter: this.retryOptions.retryJitter,
+      random: this.retryOptions.random,
+    });
+    this.sendStatus({
+      state: 'connecting',
+      reconnectAttempt: session.retryCount,
+      nextRetryMs: delay,
+      message: `Connection lost. Reconnecting (attempt ${session.retryCount}).`,
+    }, session.outputId);
     session.retryTimer = setTimeout(() => {
       session.retryTimer = null;
       if (!this.isActive(session) || session.stopping || session.failure) return;
@@ -303,8 +366,11 @@ export class StreamOutput {
 
   private bufferForRecovery(session: StreamingSession, bytes: Buffer): void {
     if (session.recoveryBytes + bytes.byteLength > this.retryOptions.maxRecoveryBufferBytes) {
-      this.failSession(session, new Error('The stream could not reconnect before its media buffer filled.'));
-      return;
+      // Keep retrying through a long outage: discard the stale backlog (the
+      // header is replayed separately) rather than ending the broadcast.
+      session.recoveryChunks = [];
+      session.recoveryBytes = 0;
+      if (bytes.byteLength > this.retryOptions.maxRecoveryBufferBytes) return;
     }
     session.recoveryChunks.push(Buffer.from(bytes));
     session.recoveryBytes += bytes.byteLength;

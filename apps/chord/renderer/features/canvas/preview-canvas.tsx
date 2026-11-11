@@ -17,6 +17,12 @@ import { useBackgroundVideoSync } from './use-background-video-sync';
 const PREVIEW_SLIDE_ID = 'chord-preview';
 const SAFE_AREA_INSET = 0.05; // 90% title-safe guide
 
+/** Konva paints to a canvas and cannot see CSS variables, so resolve the brand token once per mount. */
+function readBrandColor(): string {
+  const value = getComputedStyle(document.documentElement).getPropertyValue('--color-brand').trim();
+  return value || 'currentColor';
+}
+
 interface ViewportSize {
   width: number;
   height: number;
@@ -111,6 +117,8 @@ function PreviewOverlayStage({ viewport, fit, editable, onClearSelection }: Prev
     commitCueBox(editable.cueId, { x: rect.x(), y: rect.y(), width, height, rotation: rect.rotation() });
   }, [editable]);
 
+  const brandColor = useMemo(readBrandColor, []);
+
   return (
     <Stage width={viewport.width} height={viewport.height} className="absolute inset-0" onMouseDown={handleStageMouseDown}>
       <Layer>
@@ -123,8 +131,8 @@ function PreviewOverlayStage({ viewport, fit, editable, onClearSelection }: Prev
               width={editable.box.width}
               height={editable.box.height}
               rotation={editable.box.rotation}
-              fill="rgba(77,163,255,0.08)"
-              stroke="#4DA3FF"
+              fill="transparent"
+              stroke={brandColor}
               strokeWidth={Math.max(0.5, 1 / fit.scale)}
               draggable
               onDragStart={handleDragStart}
@@ -136,9 +144,9 @@ function PreviewOverlayStage({ viewport, fit, editable, onClearSelection }: Prev
             ref={transformerRef}
             rotateEnabled
             anchorSize={10}
-            borderStroke="#4DA3FF"
-            anchorStroke="#0F1A2A"
-            anchorFill="#4DA3FF"
+            borderStroke={brandColor}
+            anchorStroke={brandColor}
+            anchorFill={brandColor}
             boundBoxFunc={(oldBox, newBox) => (Math.abs(newBox.width) < 16 || Math.abs(newBox.height) < 16 ? oldBox : newBox)}
           />
         </Group>

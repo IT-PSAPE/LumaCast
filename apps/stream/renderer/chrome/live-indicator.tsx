@@ -1,0 +1,103 @@
+import { useEffect, useRef, useState } from 'react';
+import { Badge } from '@lumacast/ui';
+import type { StreamRuntimeStatus } from '../../shared/desktop-api';
+
+export type LiveIndicatorModel =
+  | { kind: 'idle' }
+  | { kind: 'connecting'; label: string }
+  | { kind: 'reconnecting'; label: string }
+  | { kind: 'live'; label: string };
+
+export interface LiveIndicatorState {
+  streamStatus: StreamRuntimeStatus;
+  streamDuration: string;
+  reconnectCount: number;
+  recording: 'off' | 'recording' | 'paused' | 'finalizing';
+  recordingDuration: string;
+}
+
+/**
+ * Collapses stream/recording state into the single on-air chip text.
+ * Reconnecting outranks everything: it is the one state an operator must
+ * never miss. Red means on air, per the suite tally contract.
+ */
+export function liveIndicatorModel(state: LiveIndicatorState): { stream: LiveIndicatorModel; recording: string | null } {
+  const { streamStatus: status } = state;
+  let stream: LiveIndicatorModel = { kind: 'idle' };
+  if (status.state === 'connecting' && status.reconnectAttempt !== undefined) {
+    const retry = status.nextRetryMs !== undefined ? ` · retry in ${Math.max(1, Math.ceil(status.nextRetryMs / 1000))}s` : '';
+    stream = { kind: 'reconnecting', label: `RECONNECTING · attempt ${status.reconnectAttempt}${retry}` };
+  } else if (status.state === 'connecting') {
+    stream = { kind: 'connecting', label: 'CONNECTING' };
+  } else if (status.state === 'live') {
+    const reconnects = state.reconnectCount > 0 ? ` · ${state.reconnectCount} reconnect${state.reconnectCount === 1 ? '' : 's'}` : '';
+    stream = { kind: 'live', label: `LIVE ${state.streamDuration}${status.bitrateKbps ? ` · ${status.bitrateKbps} kb/s` : ''}${reconnects}` };
+  }
+  const recording = state.recording === 'recording' ? `REC ${state.recordingDuration}`
+    : state.recording === 'paused' ? `REC PAUSED ${state.recordingDuration}`
+      : state.recording === 'finalizing' ? 'REC FINALIZING' : null;
+  return { stream, recording };
+}
+
+function streamPhase(state: LiveIndicatorState): string {
+  const { streamStatus: status } = state;
+  if (status.state === 'connecting') return status.reconnectAttempt !== undefined ? `reconnecting:${status.reconnectAttempt}` : 'connecting';
+  return status.state;
+}
+
+/**
+ * Plain-language announcement for a change between two snapshots, or '' when
+ * nothing an operator needs to hear changed. Contains no ticking clock.
+ */
+export function describeLiveTransition(prev: LiveIndicatorState | null, next: LiveIndicatorState): string {
+  const before = prev ? streamPhase(prev) : 'stopped';
+  const after = streamPhase(next);
+  const parts: string[] = [];
+  if (before !== after) {
+    if (after.startsWith('reconnecting:')) parts.push(`Stream reconnecting, attempt ${after.split(':')[1]}`);
+    else if (after === 'connecting') parts.push('Stream connecting');
+    else if (after === 'live') parts.push(before.startsWith('reconnecting') ? 'Stream reconnected and live' : 'Stream is live');
+    else if (after === 'error') parts.push(`Stream failed${next.streamStatus.message ? `: ${next.streamStatus.message}` : ''}`);
+    else if (after === 'stopped' && before !== 'error') parts.push('Stream stopped');
+  }
+  const recBefore = prev?.recording ?? 'off';
+  if (recBefore !== next.recording) {
+    if (next.recording === 'recording') parts.push(recBefore === 'paused' ? 'Recording resumed' : 'Recording started');
+    else if (next.recording === 'paused') parts.push('Recording paused');
+    else if (next.recording === 'finalizing') parts.push('Recording stopped, finalizing');
+    else if (recBefore === 'finalizing') parts.push('Recording saved');
+    else parts.push('Recording stopped');
+  }
+  return parts.join('. ');
+}
+
+/**
+ * Always-visible on-air indicator for the title bar. The visible chips are
+ * hidden from assistive tech (the clock would re-announce twice a second); a
+ * polite live region announces only state changes.
+ */
+export function LiveIndicator(state: LiveIndicatorState) {
+  const { stream, recording } = liveIndicatorModel(state);
+  const failed = state.streamStatus.state === 'error';
+  const previous = useRef<LiveIndicatorState | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const signature = `${streamPhase(state)}|${state.recording}`;
+  useEffect(() => {
+    const message = describeLiveTransition(previous.current, state);
+    previous.current = state;
+    if (message) setAnnouncement(message);
+  }, [signature]);
+  return (
+    <div className="flex items-center gap-2" data-live-state={stream.kind}>
+      <span role="status" aria-live="polite" className="sr-only">{announcement}</span>
+      <div className="flex items-center gap-2" aria-hidden="true">
+        {stream.kind === 'live' && <Badge variant="solid" tone="error" dot pulse>{stream.label}</Badge>}
+        {stream.kind === 'reconnecting' && <Badge variant="solid" tone="warning" dot pulse>{stream.label}</Badge>}
+        {stream.kind === 'connecting' && <Badge variant="soft" tone="warning" dot>{stream.label}</Badge>}
+        {failed && stream.kind === 'idle' && <Badge variant="solid" tone="error">STREAM FAILED</Badge>}
+        {recording && <Badge variant={state.recording === 'recording' ? 'solid' : 'soft'} tone="error" dot>{recording}</Badge>}
+        {stream.kind === 'idle' && !failed && !recording && <Badge variant="soft" tone="neutral">OFF AIR</Badge>}
+      </div>
+    </div>
+  );
+}

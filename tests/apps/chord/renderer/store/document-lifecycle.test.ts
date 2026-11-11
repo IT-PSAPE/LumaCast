@@ -177,6 +177,33 @@ describe('Chord document media consistency', () => {
     await vi.waitFor(() => expect(store.getState().media).toEqual({ audioUrl: null, backgroundUrl: 'lumachord://file/image.png' }));
   });
 
+  it('flags media whose lookup fails or resolves to null as missing, and clears the flag when relinked', async () => {
+    const { store } = setup({ mediaUrl: async (path) => (path === audio.path ? null : 'lumachord://file/image.png') });
+    const loaded = document('missing');
+    loaded.project.audio = audio;
+    loaded.project.background = { kind: 'image', media: image, fit: 'cover', dim: 0, blur: 0, loop: false };
+    store.getState().loadDocument(loaded);
+    await vi.waitFor(() => expect(store.getState().mediaMissing).toEqual({ audio: true, background: false }));
+    store.getState().setAudio({ path: '/new.wav', name: 'New', durationMs: 5 }, 'lumachord://file/new.wav');
+    expect(store.getState().mediaMissing.audio).toBe(false);
+  });
+
+  it('keeps a missing flag through unrelated background style edits', async () => {
+    const { store } = setup({ mediaUrl: async () => null });
+    const loaded = document('missing-bg');
+    loaded.project.background = { kind: 'image', media: image, fit: 'cover', dim: 0, blur: 0, loop: false };
+    store.getState().loadDocument(loaded);
+    await vi.waitFor(() => expect(store.getState().mediaMissing.background).toBe(true));
+    store.getState().setBackground({ kind: 'image', media: image, fit: 'contain', dim: 0.2, blur: 0, loop: false }, store.getState().media.backgroundUrl);
+    expect(store.getState().mediaMissing.background).toBe(true);
+  });
+
+  it('markMediaMissing flags a channel that loaded a URL but failed to play', () => {
+    const { store } = setup();
+    store.getState().markMediaMissing('audio');
+    expect(store.getState().mediaMissing.audio).toBe(true);
+  });
+
   it('ignores older media resolution after reopening the same project id', async () => {
     const older = deferred<string | null>();
     const newer = deferred<string | null>();

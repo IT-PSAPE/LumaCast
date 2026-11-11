@@ -35,6 +35,9 @@ export interface SoundLibrary {
   boards: SoundBoard[];
 }
 
+/** Outcome of opening library.json: restored from the rolling backup, or unreadable with no backup. */
+export type LibraryRecovery = 'none' | 'restored' | 'damaged';
+
 export interface SoundboardAPI {
   load(): Promise<SoundLibrary>;
   createBoard(name: string): Promise<SoundLibrary>;
@@ -43,6 +46,11 @@ export interface SoundboardAPI {
   importSounds(boardId: string): Promise<SoundLibrary>;
   removeSound(boardId: string, soundId: string): Promise<SoundLibrary>;
   updateSound(boardId: string, soundId: string, settings: SoundPlaybackSettings): Promise<SoundLibrary>;
+  /** Restores the most recent sound or board removal of this session. */
+  undoRemoval(): Promise<SoundLibrary>;
+  recoveryState(): Promise<LibraryRecovery>;
+  /** Only valid while the library is damaged; the damaged file is kept beside the new library. */
+  startFresh(): Promise<SoundLibrary>;
 }
 
 export function soundUrl(soundId: string): string {

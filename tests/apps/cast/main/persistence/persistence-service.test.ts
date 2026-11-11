@@ -506,3 +506,29 @@ describe('PersistenceServiceProxy', () => {
     await expect(destroying).resolves.toBeUndefined();
   });
 });
+
+describe('PersistenceServiceProxy.whenIdle', () => {
+  it('resolves immediately with nothing pending and waits for accepted requests otherwise', async () => {
+    const transport = new FakeTransport();
+    const proxy = new PersistenceServiceProxy({ transport, repositoryOptions });
+    await expect(proxy.whenIdle(50)).resolves.toBeUndefined();
+    transport.emit({ type: 'ready' });
+    const call = proxy.createPlaylist('One');
+    let idle = false;
+    const waiting = proxy.whenIdle(2_000).then(() => { idle = true; });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(idle).toBe(false);
+    transport.emit({ type: 'result', requestId: 1, result: { patchVersion: 1 } });
+    await call;
+    await waiting;
+    expect(idle).toBe(true);
+  });
+
+  it('gives up after the timeout so quit is never blocked', async () => {
+    const transport = new FakeTransport();
+    const proxy = new PersistenceServiceProxy({ transport, repositoryOptions });
+    transport.emit({ type: 'ready' });
+    void proxy.createPlaylist('Stuck').catch(() => undefined);
+    await expect(proxy.whenIdle(40)).resolves.toBeUndefined();
+  });
+});

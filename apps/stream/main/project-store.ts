@@ -1,4 +1,5 @@
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
+import { backupBeforeRewrite, migrateDocument, type MigrationSet } from './schema-migration';
 import path from 'node:path';
 import { defaultVideoEncoderForPlatform, isVideoEncoderAvailableOnPlatform, type StreamPlatform } from '../shared/platform-capabilities';
 import { CAMERA_FRAME_RATE_OPTIONS, CAMERA_RESOLUTION_OPTIONS, createDefaultProject, createDefaultTextStyle, DEFAULT_STREAM_GLOBAL_HOTKEYS, isAudioTrack, isVideoEncoderFamily, MAX_STREAM_PROFILES, MAX_STREAM_SCENE_COLLECTIONS, normalizeAudioTracks, supportsVideoRateControl, type AudioMonitoring, type AudioTrack, type CameraFrameRatePreset, type CameraResolutionPreset, type CaptureCursorMode, type ChromaKeyFilter, type RecordingContainer, type SceneCollectionSummary, type SourceCrop, type StreamProfile, type StreamProfileDocument, type StreamProfileSummary, type StreamProject, type StreamScene, type StreamSource, type StreamTextStyle, type StreamWorkspace, type VideoEncoderFamily, type VideoRateControlMode } from '../shared/desktop-api';
@@ -18,6 +19,12 @@ const MEDIA_EXTENSIONS: Record<string, string[]> = {
   video: ['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi'],
   audio: ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'opus'],
 };
+
+/** Pure vN -> vN+1 steps. Add a step here (and bump currentVersion) when a persisted shape changes. */
+export const PROJECT_MIGRATIONS: MigrationSet = { label: 'scene collection', currentVersion: 1, steps: {} };
+export const COLLECTION_INDEX_MIGRATIONS: MigrationSet = { label: 'scene-collection index', currentVersion: 1, steps: {} };
+export const PROFILE_INDEX_MIGRATIONS: MigrationSet = { label: 'profile index', currentVersion: 1, steps: {} };
+export const PROFILE_DOCUMENT_MIGRATIONS: MigrationSet = { label: 'profile file', currentVersion: 1, steps: {} };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -593,11 +600,12 @@ function decodeProfileIndex(value: unknown, platform: StreamPlatform): ProfileIn
 }
 
 function decodeProfileDocument(value: unknown, platform: StreamPlatform): StreamProfileDocument {
-  if (!isRecord(value) || value.format !== 'lumastream-profile' || value.version !== 1) {
+  if (!isRecord(value) || value.format !== 'lumastream-profile') {
     throw new Error('This file is not a supported LumaStream profile.');
   }
-  const name = validateProfileName(value.name);
-  const decoded = decodeProject({ ...createDefaultProject(platform), output: value.output, hotkeys: value.hotkeys }, platform);
+  const document = migrateDocument(value, PROFILE_DOCUMENT_MIGRATIONS).document;
+  const name = validateProfileName(document.name);
+  const decoded = decodeProject({ ...createDefaultProject(platform), output: document.output, hotkeys: document.hotkeys }, platform);
   return { format: 'lumastream-profile', version: 1, name, output: decoded.output, hotkeys: decoded.hotkeys };
 }
 
@@ -926,7 +934,12 @@ export class ProjectStore {
     try {
       const bytes = await readFile(this.indexPath);
       if (bytes.byteLength > 1024 * 1024) throw new Error('The scene-collection index is too large to open.');
-      this.collectionIndex = decodeCollectionIndex(JSON.parse(bytes.toString('utf8')));
+      const migration = migrateDocument(JSON.parse(bytes.toString('utf8')), COLLECTION_INDEX_MIGRATIONS);
+      this.collectionIndex = decodeCollectionIndex(migration.document);
+      if (migration.migrated) {
+        await backupBeforeRewrite(this.indexPath, migration.fromVersion);
+        await writeJsonAtomic(this.indexPath, this.collectionIndex);
+      }
       return this.collectionIndex;
     } catch (error) {
       if (!isRecord(error) || error.code !== 'ENOENT') throw error;
@@ -936,7 +949,7 @@ export class ProjectStore {
     try {
       const bytes = await readFile(this.legacyPath);
       if (bytes.byteLength > MAX_PROJECT_BYTES) throw new Error('Stream project is too large to open.');
-      initial = decodeProject(JSON.parse(bytes.toString('utf8')), this.platform);
+      initial = decodeProject(migrateDocument(JSON.parse(bytes.toString('utf8')), PROJECT_MIGRATIONS).document, this.platform);
     } catch (error) {
       if (!isRecord(error) || error.code !== 'ENOENT') throw error;
     }
@@ -953,7 +966,12 @@ export class ProjectStore {
     try {
       const bytes = await readFile(this.profilesPath);
       if (bytes.byteLength > 4 * 1024 * 1024) throw new Error('The profile index is too large to open.');
-      this.profileIndex = decodeProfileIndex(JSON.parse(bytes.toString('utf8')), this.platform);
+      const migration = migrateDocument(JSON.parse(bytes.toString('utf8')), PROFILE_INDEX_MIGRATIONS);
+      this.profileIndex = decodeProfileIndex(migration.document, this.platform);
+      if (migration.migrated) {
+        await backupBeforeRewrite(this.profilesPath, migration.fromVersion);
+        await writeJsonAtomic(this.profilesPath, this.profileIndex);
+      }
       return this.profileIndex;
     } catch (error) {
       if (!isRecord(error) || error.code !== 'ENOENT') throw error;
@@ -996,9 +1014,16 @@ export class ProjectStore {
   }
 
   private async readProject(id: string): Promise<StreamProject> {
-    const bytes = await readFile(this.projectPath(id));
+    const projectPath = this.projectPath(id);
+    const bytes = await readFile(projectPath);
     if (bytes.byteLength > MAX_PROJECT_BYTES) throw new Error('Stream project is too large to open.');
-    return decodeProject(JSON.parse(bytes.toString('utf8')), this.platform);
+    const migration = migrateDocument(JSON.parse(bytes.toString('utf8')), PROJECT_MIGRATIONS);
+    const project = decodeProject(migration.document, this.platform);
+    if (migration.migrated) {
+      await backupBeforeRewrite(projectPath, migration.fromVersion);
+      await writeJsonAtomic(projectPath, project);
+    }
+    return project;
   }
 
   private projectPath(id: string): string {

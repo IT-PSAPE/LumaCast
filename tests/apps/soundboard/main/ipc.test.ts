@@ -22,6 +22,9 @@ function makeHarness(boards: SoundLibrary = library) {
     importSounds: vi.fn().mockResolvedValue(boards),
     removeSound: vi.fn().mockResolvedValue(boards),
     updateSound: vi.fn().mockResolvedValue(boards),
+    undoRemoval: vi.fn().mockResolvedValue(boards),
+    recoveryState: vi.fn().mockReturnValue('none'),
+    startFresh: vi.fn().mockResolvedValue(boards),
   };
   const dialogs = { chooseAudioFiles: vi.fn().mockResolvedValue(null) };
   electronMock.handle.mockClear();
@@ -59,6 +62,9 @@ describe('soundboard IPC trust boundary', () => {
     expect(store.importSounds).not.toHaveBeenCalled();
     expect(store.removeSound).not.toHaveBeenCalled();
     expect(store.updateSound).not.toHaveBeenCalled();
+    expect(store.undoRemoval).not.toHaveBeenCalled();
+    expect(store.recoveryState).not.toHaveBeenCalled();
+    expect(store.startFresh).not.toHaveBeenCalled();
     expect(dialogs.chooseAudioFiles).not.toHaveBeenCalled();
   });
 
@@ -71,6 +77,11 @@ describe('soundboard IPC trust boundary', () => {
     await handlers.get(IPC_CHANNELS.removeSound)!(event, BOARD_ID, SOUND_ID);
     const playback = { startTime: 1, endTime: 3, loop: true, shortcut: null };
     await handlers.get(IPC_CHANNELS.updateSound)!(event, BOARD_ID, SOUND_ID, playback);
+    await handlers.get(IPC_CHANNELS.undoRemoval)!(event);
+    await expect(handlers.get(IPC_CHANNELS.recoveryState)!(event)).resolves.toBe('none');
+    await handlers.get(IPC_CHANNELS.startFresh)!(event);
+    expect(store.undoRemoval).toHaveBeenCalledOnce();
+    expect(store.startFresh).toHaveBeenCalledOnce();
     expect(store.load).toHaveBeenCalledOnce();
     expect(store.createBoard).toHaveBeenCalledWith('New board');
     expect(store.renameBoard).toHaveBeenCalledWith(BOARD_ID, 'Renamed');

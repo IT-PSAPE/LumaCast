@@ -10,6 +10,9 @@ const api: SoundboardAPI = {
   importSounds: (boardId) => ipcRenderer.invoke(IPC_CHANNELS.importSounds, boardId),
   removeSound: (boardId, soundId) => ipcRenderer.invoke(IPC_CHANNELS.removeSound, boardId, soundId),
   updateSound: (boardId, soundId, settings) => ipcRenderer.invoke(IPC_CHANNELS.updateSound, boardId, soundId, settings),
+  undoRemoval: () => ipcRenderer.invoke(IPC_CHANNELS.undoRemoval),
+  recoveryState: () => ipcRenderer.invoke(IPC_CHANNELS.recoveryState),
+  startFresh: () => ipcRenderer.invoke(IPC_CHANNELS.startFresh),
 };
 
 contextBridge.exposeInMainWorld('soundboard', api);

@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { ChevronDown, Headphones } from 'lucide-react';
-import { Checkbox, Modal, Select } from '@lumacast/ui';
+import { Checkbox, Modal, ReacstButton, Select } from '@lumacast/ui';
 import { WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE, type CaptureAudioMode } from '../../shared/capture-audio';
 import type { AudioApplicationOption, CaptureCursorMode, DesktopSourceOption } from '../../shared/desktop-api';
 import { explicitAudioInputDevices, type InputCaptureKind, type InputDeviceOption } from '../features/capture';
@@ -71,7 +71,7 @@ export function CapturePicker({
   const canCapture = captureKind === 'window' || captureAudioMode !== 'application' || selectedCaptureAudioApplication !== null;
 
   return (
-    <Modal open title={captureTargetSourceId ? (runtimesSnapshot.has(captureTargetSourceId) ? 'Change capture' : 'Reconnect capture') : captureKind === 'audio' ? 'Select a display for audio' : captureKind === 'screen' ? 'Select a display' : 'Select a window'} className="capture-modal" onClose={onClose} footer={<button className="secondary-button" disabled={working} onClick={onClose}>Cancel</button>}>
+    <Modal open title={captureTargetSourceId ? (runtimesSnapshot.has(captureTargetSourceId) ? 'Change capture' : 'Reconnect capture') : captureKind === 'audio' ? 'Select a display for audio' : captureKind === 'screen' ? 'Select a display' : 'Select a window'} className="capture-modal" onClose={onClose} footer={<ReacstButton size="lg" disabled={working} onClick={onClose}>Cancel</ReacstButton>}>
         <div className="capture-grid">{captureOptions.length === 0 ? <div className="capture-empty">No {captureKind === 'window' ? 'windows' : 'displays'} are available.</div> : captureOptions.map((option) => <button key={option.id} className="capture-option" disabled={working || !canCapture} onClick={() => onSelect(option)}>
           <img src={option.thumbnail} alt="" /><span className="capture-option-name">{option.name}</span>
         </button>)}</div>
@@ -124,7 +124,7 @@ export function CapturePicker({
                 onValueChange={(value) => onSelectCaptureAudioApplication(listedApplications.find((application) => applicationOptionValue(application) === value) ?? null)}
                 options={applicationOptions}
               />
-              {captureAudioApplications === null && !captureAudioApplicationLoading && <button className="secondary-button" disabled={working} onClick={onLoadCaptureAudioApplications}>Refresh applications</button>}
+              {captureAudioApplications === null && !captureAudioApplicationLoading && <ReacstButton size="lg" disabled={working} onClick={onLoadCaptureAudioApplications}>Refresh applications</ReacstButton>}
               {captureAudioApplications?.length === 0 && !captureAudioApplicationLoading && <div className="capture-empty">No applications are available.</div>}
             </>}
           </>}
@@ -149,7 +149,7 @@ export interface InputDevicePickerProps {
 
 export function InputDevicePicker({ kind, devices, audioDevices, captureAudioEnabled, setCaptureAudioEnabled, audioDeviceId, setAudioDeviceId, working, onChoose, onClose }: InputDevicePickerProps) {
   return (
-    <Modal open title={`Select a ${kind === 'camera' ? 'camera' : 'microphone'}`} className="capture-modal device-modal" onClose={onClose} closeDisabled={working} footer={<button className="secondary-button" disabled={working} onClick={onClose}>Cancel</button>}>
+    <Modal open title={`Select a ${kind === 'camera' ? 'camera' : 'microphone'}`} className="capture-modal device-modal" onClose={onClose} closeDisabled={working} footer={<ReacstButton size="lg" disabled={working} onClick={onClose}>Cancel</ReacstButton>}>
         <div className="device-picker-list">{devices.length === 0
           ? <div className="capture-empty">No devices are available.</div>
           : devices.map((device) => <button key={device.deviceId || device.label} disabled={working} onClick={() => onChoose(device)}><span>{device.label}</span><ChevronDown size={14} /></button>)}</div>
@@ -175,7 +175,7 @@ export interface ApplicationAudioPickerProps {
 
 export function ApplicationAudioPicker({ options, targetSourceId, runtimesSnapshot, working, onChoose, onClose }: ApplicationAudioPickerProps) {
   return (
-    <Modal open title={targetSourceId ? (runtimesSnapshot.has(targetSourceId) ? 'Change application' : 'Reconnect application') : 'Select an application'} className="capture-modal device-modal" onClose={onClose} closeDisabled={working} footer={<button className="secondary-button" disabled={working} onClick={onClose}>Cancel</button>}>
+    <Modal open title={targetSourceId ? (runtimesSnapshot.has(targetSourceId) ? 'Change application' : 'Reconnect application') : 'Select an application'} className="capture-modal device-modal" onClose={onClose} closeDisabled={working} footer={<ReacstButton size="lg" disabled={working} onClick={onClose}>Cancel</ReacstButton>}>
         <p className="px-5 pt-4 text-sm text-secondary">Captures audio from the selected app, including its other windows.</p>
         <div className="device-picker-list">{options.length === 0
           ? <div className="capture-empty">No apps with audio sessions are available.</div>

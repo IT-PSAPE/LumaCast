@@ -1,7 +1,7 @@
 import type { ApplicationAudioConsumer } from '../../../shared/application-audio-transport';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { AudioMixerEngine } from '../../audio-mixer';
-import { audioOutputDeviceOptions, type AudioOutputDeviceOption } from '../../audio-output-devices';
+import type { AudioOutputDeviceOption } from '../../audio-output-devices';
 import { retainDesktopAudioTracks } from '../../desktop-audio-capture';
 import { bindDesktopCaptureSource } from '../../desktop-capture-binding';
 import { captureTargetForOption } from '../../../shared/capture-target';
@@ -15,7 +15,6 @@ import {
 import { listenForMediaStreamEnd } from '../../media-stream-ended';
 import { flattenSourceNodes } from '../../../shared/source-tree';
 import {
-  createDefaultStreamAudioSettings,
   type AudioApplicationOption,
   type CaptureCursorMode,
   type DesktopSourceOption,
@@ -32,63 +31,32 @@ import { createSource, DEFAULT_AUDIO_FILTERS } from '../../shared/source-factory
 import { desktopAudioCaptureModeForPlatform, supportsApplicationAudioCapture } from '../../../shared/platform-capabilities';
 import { getVisibleSourceIdsForScenes } from '../../../shared/scene-reference-graph';
 import { useBrowserSessions } from './use-browser-sessions';
+import { useAudioMixer } from './use-audio-mixer';
+import { useInputDevices } from './use-input-devices';
+import { useBrowserCapture } from './use-browser-capture';
+import { useInputCapture } from './use-input-capture';
 import {
-  applyBrowserFrame,
-  audioInputCaptureConstraints,
-  browserAudioCaptureConstraints,
+  CaptureOperationCancelled,
+  committedAudioSettingsFor,
+  committedSourceFor,
+  createKeyedLock,
+  desktopRestoreConstraints,
+  hasLiveVideoTrack,
+  isCaptureOperationCancelled,
+  type DesktopRestoreReason,
+  type SourceStatus,
+} from './capture-support';
+import {
   combineCaptureStreams,
-  explicitAudioInputDevices,
   getInputCaptureStream,
-  inputCaptureConstraints,
   listInputDevices,
-  monitoringDeviceError,
-  pairedCameraAudioDeviceId,
   type InputCaptureKind,
   type InputDeviceOption,
 } from './helpers';
 
 export type ApplicationAudioInput = Awaited<ReturnType<AudioMixerEngine['createApplicationAudioInput']>>;
 
-export interface SourceStatus {
-  state: 'starting' | 'ready' | 'warning' | 'unavailable';
-  message?: string;
-}
-
-class CaptureOperationCancelled extends Error {
-  constructor() {
-    super('Capture operation belongs to an earlier workspace.');
-    this.name = 'CaptureOperationCancelled';
-  }
-}
-
-type DesktopRestoreReason = 'startup' | 'track-ended';
-
-function desktopRestoreConstraints(sourceId: string, frameRate: number, cursorMode: CaptureCursorMode, includeAudio: boolean): MediaStreamConstraints {
-  const video = {
-    mandatory: {
-      chromeMediaSource: 'desktop',
-      chromeMediaSourceId: sourceId,
-      maxFrameRate: frameRate,
-    },
-    cursor: cursorMode,
-  } as unknown as MediaTrackConstraints;
-  const audio = includeAudio ? {
-    mandatory: {
-      chromeMediaSource: 'desktop',
-      chromeMediaSourceId: sourceId,
-      echoCancellation: false,
-    },
-  } as unknown as MediaTrackConstraints : false;
-  return { video, audio };
-}
-
-function hasLiveVideoTrack(stream: MediaStream): boolean {
-  return stream.getVideoTracks().some((track) => track.readyState === 'live');
-}
-
-function isCaptureOperationCancelled(error: unknown): boolean {
-  return error instanceof CaptureOperationCancelled;
-}
+export type { SourceStatus };
 
 export interface UseCaptureParams {
   api: StreamAPI;
@@ -218,19 +186,14 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
   const [selectedCaptureAudioApplication, setSelectedCaptureAudioApplication] = useState<AudioApplicationOption | null>(null);
   const [applicationAudioOptions, setApplicationAudioOptions] = useState<AudioApplicationOption[] | null>(null);
   const [applicationAudioTargetSourceId, setApplicationAudioTargetSourceId] = useState<string | null>(null);
-  const [inputDevicePicker, setInputDevicePicker] = useState<InputCaptureKind | null>(null);
-  const [inputDeviceOptions, setInputDeviceOptions] = useState<Record<InputCaptureKind, InputDeviceOption[]>>({ camera: [], microphone: [] });
-  const [cameraAudioEnabled, setCameraAudioEnabled] = useState(true);
-  const [cameraAudioDeviceId, setCameraAudioDeviceId] = useState('');
   const [captureCursorMode, setCaptureCursorMode] = useState<CaptureCursorMode>('motion');
-  const [audioSettings, setAudioSettings] = useState<StreamAudioSettings>(createDefaultStreamAudioSettings);
-  const [audioOutputDevices, setAudioOutputDevices] = useState<AudioOutputDeviceOption[]>([]);
-  const [audioSettingsError, setAudioSettingsError] = useState('');
-  const [meterLevels, setMeterLevels] = useState<Record<string, number>>({});
   const [sourceStatuses, setSourceStatuses] = useState<Record<string, SourceStatus>>({});
   const [mediaPlaybackStates, setMediaPlaybackStates] = useState<Record<string, { paused: boolean; ended: boolean }>>({});
   const [runtimeRevision, setRuntimeRevision] = useState(0);
-  const [inputDeviceRevision, setInputDeviceRevision] = useState(0);
+
+  const { mixer, ensureMixer, releaseMixer, audioSettings, audioOutputDevices, audioSettingsError, updateMonitoringDevice, refreshAudioOutputDevices, meterLevels, setMeterLevels } = useAudioMixer(api);
+  const inputRestoreAttempts = useRef(new Set<string>());
+  const { inputDeviceOptions, setInputDeviceOptions, inputDeviceRevision } = useInputDevices(() => inputRestoreAttempts.current.clear());
 
   const runtimes = useRef(new Map<string, MediaStream>());
   const runtimeSources = useRef(new Map<string, RuntimeSource>());
@@ -240,18 +203,11 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
   const applicationAudioInputs = useRef(new Map<string, ApplicationAudioInput>());
   const audioConsumer = useRef<ApplicationAudioConsumer>(async () => false);
   const applicationAudioSessions = useRef(new Map<string, { pid: number; path: string }>());
-  const mixer = useRef<AudioMixerEngine | null>(null);
-  const audioSettingsRef = useRef(audioSettings);
-  audioSettingsRef.current = audioSettings;
-  const browserAudioInFlight = useRef(new Set<string>());
-  const pendingBrowserFrames = useRef(new Map<string, ArrayBuffer>());
   const nativeAudioStartupFailures = useRef(new WeakMap<ApplicationAudioInput, string>());
-  const inputRestoreAttempts = useRef(new Set<string>());
   const inputRestoreInFlight = useRef(new Set<string>());
   const noiseSuppressionFailures = useRef(new Set<string>());
   const restoreBlockedProject = useRef<StreamProject | null>(null);
   const captureSessionGeneration = useRef(0);
-  const nativeCaptureLocks = useRef(new Map<string, Promise<void>>());
   const programProjectRef = useRef(programProject);
   const programSourceIdsRef = useRef(programSourceIds);
   const programSourceOriginIdsRef = useRef(programSourceOriginIds);
@@ -271,20 +227,7 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
     return visibleIds.has(getSourceRuntimeId(source));
   }, [projectRef]);
 
-  const withNativeCaptureLock = useCallback(async <T,>(runtimeId: string, operation: () => Promise<T>): Promise<T> => {
-    const previous = nativeCaptureLocks.current.get(runtimeId) ?? Promise.resolve();
-    let release!: () => void;
-    const currentLock = new Promise<void>((resolve) => { release = resolve; });
-    const queuedLock = previous.catch(() => undefined).then(() => currentLock);
-    nativeCaptureLocks.current.set(runtimeId, queuedLock);
-    await previous.catch(() => undefined);
-    try {
-      return await operation();
-    } finally {
-      release();
-      if (nativeCaptureLocks.current.get(runtimeId) === queuedLock) nativeCaptureLocks.current.delete(runtimeId);
-    }
-  }, []);
+  const withNativeCaptureLock = useRef(createKeyedLock()).current;
 
   const findSourceByOrigin = useCallback((sourceId: string, kind?: StreamSource['kind']) => {
     const draftSource = projectRef.current?.scenes
@@ -325,30 +268,11 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
     }
   }, []);
 
-  const committedSource = useCallback((runtimeId: string): StreamSource | undefined => {
-    const committed = programProjectRef.current;
-    if (!committed) return undefined;
-    const visibleOrigins = programSourceOriginIdsRef.current;
-    const candidates = committed.scenes
-      .flatMap((scene) => flattenSourceNodes(scene.sources))
-      .filter((candidate) => candidate.id === runtimeId
-        && (visibleOrigins ? visibleOrigins.has(getOriginSourceId(candidate)) : candidate.visible));
-    return candidates[candidates.length - 1];
-  }, []);
+  const committedSource = useCallback((runtimeId: string): StreamSource | undefined =>
+    committedSourceFor(programProjectRef.current, programSourceOriginIdsRef.current, runtimeId), []);
 
-  const committedAudioSettings = useCallback((runtimeId: string) => {
-    const source = committedSource(runtimeId);
-    return {
-      volume: source?.volume ?? 1,
-      muted: source?.muted ?? false,
-      balance: source?.balance ?? 0,
-      audioFilters: source?.audioFilters ?? DEFAULT_AUDIO_FILTERS,
-      audioMonitoring: source?.audioMonitoring ?? 'off' as const,
-      audioTracks: source?.audioTracks ?? [1 as const],
-      programActive: programSourceIdsRef.current.has(runtimeId)
-        && (source?.kind !== 'browser' || source.browserAudioEnabled === true),
-    };
-  }, [committedSource]);
+  const committedAudioSettings = useCallback((runtimeId: string) =>
+    committedAudioSettingsFor(committedSource(runtimeId), programSourceIdsRef.current.has(runtimeId)), [committedSource]);
 
   const applyCommittedAudioSettings = useCallback(async (runtimeId: string, isCurrent: () => boolean = () => true) => {
     const audioMixer = mixer.current;
@@ -373,56 +297,11 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
     }
   }, [committedAudioSettings, setActionError]);
 
-  const refreshAudioOutputDevices = useCallback(async () => {
-    try {
-      setAudioOutputDevices(audioOutputDeviceOptions(await navigator.mediaDevices.enumerateDevices()));
-    } catch {
-      setAudioSettingsError('Audio output devices could not be listed.');
-    }
-  }, []);
-
   const clearNoiseSuppressionPreference = useCallback((sourceId: string) => {
     const source = runtimeSources.current.get(sourceId) ?? allSourcesRef.current.find((candidate) => candidate.id === sourceId);
     const originSourceId = source ? getOriginSourceId(source) : sourceId;
     updateSource(originSourceId, (current) => ({ ...current, audioFilters: { ...DEFAULT_AUDIO_FILTERS, ...current.audioFilters, noiseSuppression: false } }));
   }, [allSourcesRef, updateSource]);
-
-  const ensureMixer = useCallback(() => {
-    if (!mixer.current) {
-      mixer.current = new AudioMixerEngine();
-      const selectedDeviceId = audioSettingsRef.current.monitoringDeviceId;
-      if (selectedDeviceId) {
-        void mixer.current.setMonitoringDevice(selectedDeviceId).then(() => setAudioSettingsError(''))
-          .catch((error) => setAudioSettingsError(monitoringDeviceError(error)));
-      }
-    }
-    return mixer.current;
-  }, []);
-
-  const updateMonitoringDevice = async (monitoringDeviceId: string) => {
-    const nextSettings = { monitoringDeviceId };
-    audioSettingsRef.current = nextSettings;
-    setAudioSettings(nextSettings);
-    setAudioSettingsError('');
-    try {
-      await api.saveAudioSettings(nextSettings);
-    } catch (error) {
-      setAudioSettingsError(`Audio settings could not be saved: ${friendlyError(error)}`);
-    }
-    if (!mixer.current) return;
-    try {
-      await mixer.current.setMonitoringDevice(monitoringDeviceId);
-    } catch (error) {
-      setAudioSettingsError(monitoringDeviceError(error));
-    }
-  };
-
-  const onBrowserElement = useCallback((sourceId: string, image: HTMLImageElement) => {
-    const frame = pendingBrowserFrames.current.get(sourceId);
-    if (!frame) return;
-    pendingBrowserFrames.current.delete(sourceId);
-    applyBrowserFrame(image, frame);
-  }, []);
 
   const connectMediaElement = useCallback(async (source: StreamSource, element: HTMLMediaElement) => {
     const generation = captureSessionGeneration.current;
@@ -1223,158 +1102,13 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
     }
   };
 
-  const openInputDevicePicker = async (kind: InputCaptureKind) => {
-    if (working) return;
-    setWorking(true);
-    closeSourceMenu();
-    setActionError('');
-    let permissionStream: MediaStream | null = null;
-    try {
-      permissionStream = await navigator.mediaDevices.getUserMedia(inputCaptureConstraints(kind));
-      permissionStream.getTracks().forEach((track) => track.stop());
-      permissionStream = null;
-      const devices = await listInputDevices(kind);
-      setInputDeviceOptions((current) => ({ ...current, [kind]: devices }));
-      if (kind === 'camera') {
-        const audioDevices = await listInputDevices('microphone').catch(() => []);
-        setInputDeviceOptions((current) => ({ ...current, microphone: audioDevices }));
-        setCameraAudioEnabled(true);
-        setCameraAudioDeviceId('');
-      }
-      setInputDevicePicker(kind);
-      if (devices.length === 0) setActionError(`No ${kind === 'camera' ? 'cameras' : 'microphones'} are available.`);
-    } catch (error) {
-      permissionStream?.getTracks().forEach((track) => track.stop());
-      setActionError(`Could not list ${kind === 'camera' ? 'cameras' : 'microphones'}: ${friendlyError(error)}`);
-    } finally { setWorking(false); }
-  };
-
-  const chooseInputDevice = async (device: InputDeviceOption) => {
-    const kind = inputDevicePicker;
-    if (!kind || !project || working) return;
-    const pairedAudioDeviceId = kind === 'camera' ? pairedCameraAudioDeviceId(device, inputDeviceOptions.microphone) : undefined;
-    const selectedAudioDeviceId = kind === 'camera' ? (cameraAudioDeviceId || pairedAudioDeviceId) : undefined;
-    if (kind === 'camera' && cameraAudioEnabled && !selectedAudioDeviceId) {
-      setActionError(explicitAudioInputDevices(inputDeviceOptions.microphone).length === 0
-        ? 'No audio input is available. Turn off Capture audio to add this camera without sound.'
-        : 'Select an audio input or turn off Capture audio.');
-      return;
-    }
-    const generation = captureSessionGeneration.current;
-    setWorking(true);
-    setActionError('');
-    let stream: MediaStream | null = null;
-    let audioError: unknown;
-    try {
-      const acquired = await getInputCaptureStream(kind, device.deviceId || undefined, undefined, kind === 'camera' && cameraAudioEnabled, selectedAudioDeviceId);
-      stream = acquired.stream;
-      audioError = acquired.audioError;
-      if (generation !== captureSessionGeneration.current) throw new CaptureOperationCancelled();
-      const label = stream.getVideoTracks()[0]?.label || stream.getTracks()[0]?.label || device.label;
-      const source = createSource(kind, project.output, label, {
-        ...(device.deviceId ? { deviceId: device.deviceId } : {}),
-        ...(kind === 'camera' ? { captureAudioEnabled: cameraAudioEnabled, ...(selectedAudioDeviceId ? { audioDeviceId: selectedAudioDeviceId } : {}) } : {}),
-      });
-      await attachRuntime(source, stream);
-      if (generation !== captureSessionGeneration.current) throw new CaptureOperationCancelled();
-      addToActiveScene(source);
-      setInputDevicePicker(null);
-      if (audioError) reportCameraAudioFailure(toRuntimeSource(source).id, audioError);
-    } catch (error) {
-      stream?.getTracks().forEach((track) => track.stop());
-      if (!isCaptureOperationCancelled(error)) setActionError(`Could not start ${kind === 'camera' ? 'camera' : 'microphone'}: ${friendlyError(error)}`);
-    } finally { setWorking(false); }
-  };
-
-  const switchInputDevice = async (source: StreamSource, deviceId: string | undefined) => {
-    if ((source.kind !== 'camera' && source.kind !== 'microphone') || working) return;
-    const generation = captureSessionGeneration.current;
-    const kind = source.kind;
-    if (!isVisibleInDraft(source)) {
-      const label = inputDeviceOptions[kind].find((option) => option.deviceId === deviceId)?.label ?? source.name;
-      updateSource(getOriginSourceId(source), (current) => ({ ...current, name: label, deviceId }));
-      return;
-    }
-    setWorking(true);
-    setActionError('');
-    let stream: MediaStream | null = null;
-    let audioError: unknown;
-    try {
-      const acquired = await getInputCaptureStream(kind, deviceId, source, source.captureAudioEnabled === true, source.audioDeviceId);
-      stream = acquired.stream;
-      audioError = acquired.audioError;
-      if (generation !== captureSessionGeneration.current) throw new CaptureOperationCancelled();
-      const label = stream.getTracks()[0]?.label || source.name;
-      const nextSource = { ...source, name: label, deviceId };
-      await attachRuntime(nextSource, stream);
-      if (generation !== captureSessionGeneration.current) throw new CaptureOperationCancelled();
-      updateSource(getOriginSourceId(source), (current) => ({ ...current, name: label, deviceId }));
-      const devices = await listInputDevices(kind).catch(() => null);
-      if (generation !== captureSessionGeneration.current) throw new CaptureOperationCancelled();
-      if (devices) setInputDeviceOptions((current) => ({ ...current, [kind]: devices }));
-      if (kind === 'camera') {
-        const audioDevices = await listInputDevices('microphone').catch(() => null);
-        if (generation !== captureSessionGeneration.current) throw new CaptureOperationCancelled();
-        if (audioDevices) setInputDeviceOptions((current) => ({ ...current, microphone: audioDevices }));
-      }
-      if (kind === 'camera' && audioError) reportCameraAudioFailure(toRuntimeSource(nextSource).id, audioError);
-    } catch (error) {
-      stream?.getTracks().forEach((track) => track.stop());
-      if (!isCaptureOperationCancelled(error)) setActionError(`Could not switch ${kind === 'camera' ? 'camera' : 'microphone'}: ${friendlyError(error)}`);
-    } finally { setWorking(false); }
-  };
-
-  const updateCameraAudioSettings = async (
-    source: StreamSource,
-    settings: Pick<StreamSource, 'captureAudioEnabled' | 'audioDeviceId'>,
-  ) => {
-    if (source.kind !== 'camera' || working) return;
-    if (!isVisibleInDraft(source)) {
-      updateSource(getOriginSourceId(source), (current) => ({ ...current, ...settings }));
-      return;
-    }
-    const nextSource = { ...source, ...settings };
-    const runtimeId = toRuntimeSource(source).id;
-    const currentStream = runtimes.current.get(runtimeId);
-    const videoTracks = currentStream?.getVideoTracks().map((track) => track.clone()) ?? [];
-    if (videoTracks.length === 0) {
-      updateSource(getOriginSourceId(source), (current) => ({ ...current, ...settings }));
-      return;
-    }
-    setWorking(true);
-    setActionError('');
-    const generation = captureSessionGeneration.current;
-    let nextStream = new MediaStream(videoTracks);
-    let audioError: unknown;
-    try {
-      if (settings.captureAudioEnabled) {
-        if (!settings.audioDeviceId) {
-          audioError = new Error('Select an audio input to capture camera sound.');
-        } else {
-          try {
-            const audioInput = await navigator.mediaDevices.getUserMedia(audioInputCaptureConstraints(settings.audioDeviceId));
-            const tracks = audioInput.getAudioTracks();
-            if (tracks.length === 0) {
-              audioInput.getTracks().forEach((track) => track.stop());
-              audioError = new Error('The selected audio input did not provide an audio track.');
-            } else {
-              nextStream = new MediaStream([...videoTracks, ...tracks]);
-            }
-          } catch (error) {
-            audioError = error;
-          }
-        }
-      }
-      if (generation !== captureSessionGeneration.current) throw new CaptureOperationCancelled();
-      await attachRuntime(nextSource, nextStream);
-      if (generation !== captureSessionGeneration.current) throw new CaptureOperationCancelled();
-      updateSource(getOriginSourceId(source), (current) => ({ ...current, ...settings }));
-      if (audioError) reportCameraAudioFailure(toRuntimeSource(nextSource).id, audioError);
-    } catch (error) {
-      nextStream.getTracks().forEach((track) => track.stop());
-      if (!isCaptureOperationCancelled(error)) setActionError(`Camera audio settings could not be changed: ${friendlyError(error)}`);
-    } finally { setWorking(false); }
-  };
+  const {
+    inputDevicePicker, setInputDevicePicker, cameraAudioEnabled, setCameraAudioEnabled, cameraAudioDeviceId, setCameraAudioDeviceId,
+    openInputDevicePicker, chooseInputDevice, switchInputDevice, updateCameraAudioSettings, updateCameraCaptureSettings, resetInputCapture,
+  } = useInputCapture({
+    project, working, setWorking, setActionError, closeSourceMenu, addToActiveScene, updateSource, captureSessionGeneration,
+    runtimes, attachRuntime, isVisibleInDraft, reportCameraAudioFailure, inputDeviceOptions, setInputDeviceOptions,
+  });
 
   const toggleDesktopCaptureAudio = async (source: StreamSource, enabled: boolean) => {
     if ((source.kind !== 'display' && source.kind !== 'window') || working) return;
@@ -1428,120 +1162,7 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
     } finally { setWorking(false); }
   };
 
-  const updateCameraCaptureSettings = async (
-    source: StreamSource,
-    settings: Pick<StreamSource, 'cameraResolution' | 'cameraFrameRate'>,
-  ) => {
-    if (source.kind !== 'camera' || working) return;
-    if (!isVisibleInDraft(source)) {
-      updateSource(getOriginSourceId(source), (current) => ({ ...current, ...settings }));
-      return;
-    }
-    const nextSource = { ...source, ...settings };
-    const runtimeId = toRuntimeSource(source).id;
-    if (!runtimes.current.has(runtimeId)) {
-      updateSource(getOriginSourceId(source), (current) => ({ ...current, ...settings }));
-      return;
-    }
-    setWorking(true);
-    const generation = captureSessionGeneration.current;
-    setActionError('');
-    let stream: MediaStream | null = null;
-    let audioError: unknown;
-    try {
-      const acquired = await getInputCaptureStream('camera', source.deviceId, nextSource, source.captureAudioEnabled === true, source.audioDeviceId);
-      stream = acquired.stream;
-      audioError = acquired.audioError;
-      if (generation !== captureSessionGeneration.current) throw new CaptureOperationCancelled();
-      await attachRuntime(nextSource, stream);
-      if (generation !== captureSessionGeneration.current) throw new CaptureOperationCancelled();
-      updateSource(getOriginSourceId(source), (current) => ({ ...current, ...settings }));
-      if (audioError) reportCameraAudioFailure(toRuntimeSource(nextSource).id, audioError);
-    } catch (error) {
-      stream?.getTracks().forEach((track) => track.stop());
-      if (!isCaptureOperationCancelled(error)) setActionError(`Could not change camera settings: ${friendlyError(error)}`);
-    } finally { setWorking(false); }
-  };
-
   // --- effects -------------------------------------------------------------
-
-  useEffect(() => {
-    let active = true;
-    void api.loadAudioSettings().then((settings) => {
-      if (!active) return;
-      audioSettingsRef.current = settings;
-      setAudioSettings(settings);
-      if (settings.monitoringDeviceId && mixer.current) {
-        void mixer.current.setMonitoringDevice(settings.monitoringDeviceId).then(() => setAudioSettingsError(''))
-          .catch((error) => setAudioSettingsError(monitoringDeviceError(error)));
-      }
-    }).catch((error) => {
-      if (active) setAudioSettingsError(`Audio settings could not be loaded: ${friendlyError(error)}`);
-    });
-    return () => { active = false; };
-  }, [api]);
-
-  useEffect(() => {
-    let active = true;
-    const refreshDevices = () => {
-      void navigator.mediaDevices.enumerateDevices().then((devices) => {
-        if (!active) return;
-        const options = audioOutputDeviceOptions(devices);
-        setAudioOutputDevices(options);
-        const selectedId = audioSettingsRef.current.monitoringDeviceId;
-        const engine = mixer.current;
-        if (!engine || !selectedId) return;
-        if (options.some((device) => device.deviceId === selectedId)) {
-          void engine.setMonitoringDevice(selectedId).then(() => setAudioSettingsError(''))
-            .catch((error) => setAudioSettingsError(monitoringDeviceError(error)));
-        } else {
-          void engine.setMonitoringDevice('').catch(() => undefined);
-          setAudioSettingsError('Saved monitoring device is unavailable. Using System Default.');
-        }
-      }).catch(() => {
-        if (active) setAudioSettingsError('Audio output devices could not be listed.');
-      });
-    };
-    refreshDevices();
-    navigator.mediaDevices.addEventListener('devicechange', refreshDevices);
-    return () => {
-      active = false;
-      navigator.mediaDevices.removeEventListener('devicechange', refreshDevices);
-    };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    const refreshDevices = () => {
-      inputRestoreAttempts.current.clear();
-      setInputDeviceRevision((revision) => revision + 1);
-      for (const kind of ['camera', 'microphone'] as const) {
-        void listInputDevices(kind).then((devices) => {
-          if (active) setInputDeviceOptions((current) => ({ ...current, [kind]: devices }));
-        }).catch(() => undefined);
-      }
-    };
-    navigator.mediaDevices.addEventListener('devicechange', refreshDevices);
-    return () => {
-      active = false;
-      navigator.mediaDevices.removeEventListener('devicechange', refreshDevices);
-    };
-  }, []);
-
-  useEffect(() => api.onBrowserSourceFrame((sourceId, frame) => {
-    const image = imageElements.current.get(sourceId);
-    if (image) applyBrowserFrame(image, frame);
-    else pendingBrowserFrames.current.set(sourceId, frame);
-  }), [api, imageElements]);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      const next: Record<string, number> = {};
-      for (const sourceId of mixer.current?.sourceIds() ?? []) next[sourceId] = mixer.current?.level(sourceId) ?? 0;
-      setMeterLevels(next);
-    }, 80);
-    return () => window.clearInterval(timer);
-  }, []);
 
   useEffect(() => () => {
     captureSessionGeneration.current += 1;
@@ -1551,7 +1172,7 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
     restoreBlockedProject.current = null;
     inputRestoreAttempts.current.clear();
     inputRestoreInFlight.current.clear();
-    browserAudioInFlight.current.clear();
+    resetBrowserCapture();
     mediaElementConnectionOwners.current.clear();
     for (const stream of runtimes.current.values()) stream.getTracks().forEach((track) => track.stop());
     runtimes.current.clear();
@@ -1562,11 +1183,13 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
     }
     applicationAudioInputs.current.clear();
     applicationAudioSessions.current.clear();
-    pendingBrowserFrames.current.clear();
-    const previousMixer = mixer.current;
-    mixer.current = null;
-    void previousMixer?.close();
+    releaseMixer();
   }, [api]);
+
+  const { onBrowserElement, resetBrowserCapture } = useBrowserCapture({
+    api, allSources, allSourcesRef, activeSourceIds, activeSourceIdsRef, imageElements, runtimes, runtimeRevision,
+    captureSessionGeneration, attachRuntime, stopRuntimeRaw, setSourceStatus,
+  });
 
   const browserSessions = useBrowserSessions({
     api,
@@ -1580,10 +1203,6 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
     onError: setActionError,
     onSourceStatus: setSourceStatus,
   });
-
-  const activeBrowserSources = allSources.filter((source) => activeSourceIds.has(source.id) && source.kind === 'browser');
-  const browserAudioSignature = JSON.stringify(activeBrowserSources
-    .map((source) => ({ id: source.id, enabled: source.browserAudioEnabled === true, url: source.url ?? '' })));
 
   const consumeApplicationAudioFrame = useCallback(async (sourceId: string, frame: ArrayBuffer | { error: string }): Promise<boolean> => {
     const input = applicationAudioInputs.current.get(sourceId);
@@ -1626,50 +1245,6 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
   }, [api, attachRuntime, setActionError, setSourceStatus, stopRuntimeRaw]);
   useLayoutEffect(() => { audioConsumer.current = consumeApplicationAudioFrame; }, [consumeApplicationAudioFrame]);
   useEffect(() => api.onApplicationAudioFrame((sourceId, frame) => audioConsumer.current(sourceId, frame)), [api]);
-
-  useEffect(() => {
-    const enabledBrowserSources = JSON.parse(browserAudioSignature) as Array<{ id: string; enabled: boolean }>;
-    const enabledIds = new Set(enabledBrowserSources.filter((source) => source.enabled).map((source) => source.id));
-    for (const sourceId of runtimes.current.keys()) {
-      const source = allSourcesRef.current.find((item) => item.id === sourceId);
-      if (source?.kind === 'browser' && !enabledIds.has(sourceId)) stopRuntimeRaw(sourceId, false);
-    }
-    for (const { id, enabled } of enabledBrowserSources) {
-      const generation = captureSessionGeneration.current;
-      const operationKey = `${id}:${generation}`;
-      if (!enabled || runtimes.current.has(id) || browserAudioInFlight.current.has(operationKey)) continue;
-      browserAudioInFlight.current.add(operationKey);
-      void (async () => {
-        let stream: MediaStream | null = null;
-        try {
-          const captureId = await api.getBrowserSourceAudioCaptureId(id);
-          if (generation !== captureSessionGeneration.current || !activeSourceIdsRef.current.has(id)) return;
-          stream = await navigator.mediaDevices.getUserMedia(browserAudioCaptureConstraints(captureId));
-          if (generation !== captureSessionGeneration.current || !activeSourceIdsRef.current.has(id)) {
-            stream.getTracks().forEach((track) => track.stop());
-            stream = null;
-            return;
-          }
-          if (stream.getAudioTracks().length === 0) throw new Error('The browser source did not provide an audio track.');
-          const source = allSourcesRef.current.find((item) => item.id === id && item.kind === 'browser' && item.browserAudioEnabled);
-          if (!source) {
-            stream.getTracks().forEach((track) => track.stop());
-            return;
-          }
-          await attachRuntime(source, stream);
-          stream = null;
-        } catch (error) {
-          stream?.getTracks().forEach((track) => track.stop());
-          if (generation === captureSessionGeneration.current && activeSourceIdsRef.current.has(id)
-            && allSourcesRef.current.some((item) => item.id === id && item.kind === 'browser' && item.browserAudioEnabled)) {
-            setSourceStatus(id, { state: 'unavailable', message: friendlyError(error) });
-          }
-        } finally {
-          browserAudioInFlight.current.delete(operationKey);
-        }
-      })();
-    }
-  }, [activeSourceIdsRef, allSourcesRef, api, attachRuntime, browserAudioSignature, runtimeRevision, setSourceStatus, stopRuntimeRaw]);
 
   useEffect(() => {
     const routeIds = new Set([...allSources.map((source) => source.id), ...(mixer.current?.sourceIds() ?? [])]);
@@ -1975,7 +1550,6 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
     restoreBlockedProject.current = projectRef.current;
     inputRestoreAttempts.current.clear();
     inputRestoreInFlight.current.clear();
-    browserAudioInFlight.current.clear();
     mediaElementConnectionOwners.current.clear();
     const runtimeIds = new Set([
       ...runtimes.current.keys(),
@@ -1984,7 +1558,7 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
     ]);
     for (const runtimeId of runtimeIds) stopRuntimeRaw(runtimeId);
     browserSessions.reset();
-    pendingBrowserFrames.current.clear();
+    resetBrowserCapture();
     runtimeSources.current.clear();
     previouslyOwnedRuntimeIds.current.clear();
     setMeterLevels({});
@@ -1999,9 +1573,7 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
     setSelectedCaptureAudioApplication(null);
     setApplicationAudioOptions(null);
     setApplicationAudioTargetSourceId(null);
-    setInputDevicePicker(null);
-    setCameraAudioEnabled(true);
-    setCameraAudioDeviceId('');
+    resetInputCapture();
   };
 
   return {

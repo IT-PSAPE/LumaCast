@@ -19,7 +19,8 @@ import {
 import { COMPOSITION_PRESETS, FRAME_RATES, type FrameRate } from '../../../shared/project';
 import { useChordStore } from '../../store';
 import { resolveTimelineEndMs } from '../../rendering/build-frame-scene';
-import { estimateAudioBitrate } from './export-plan';
+import { confirmChoice } from '../../components/confirm-dialog';
+import { estimateAudioBitrate, missingExportMedia } from './export-plan';
 import { useExport } from './use-export';
 
 type ExportKind = ExportSettings['kind'];
@@ -128,6 +129,38 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
     }
     const preset = RESOLUTION_PRESETS.find((entry) => entry.id === id);
     if (preset) setVideo((current) => ({ ...current, width: preset.width, height: preset.height }));
+  }
+
+  // Missing media never degrades an export silently: audio is dropped only on
+  // an explicit choice, and a plain background only after confirmation.
+  async function handleExport(): Promise<void> {
+    const { media } = useChordStore.getState();
+    let run = settings;
+    const missing = missingExportMedia(project, media, run);
+    if (missing.audio) {
+      if (run.kind === 'audio') {
+        await confirmChoice('Audio file missing', [{ value: 'ok', label: 'OK' }], 'There is no audio to export. Relink the audio file first.');
+        return;
+      }
+      const choice = await confirmChoice(
+        'Audio file missing',
+        [{ value: 'continue', label: 'Export without audio', variant: 'danger' }, { value: 'cancel', label: 'Cancel' }],
+        'Audio file missing — export without audio?',
+      );
+      if (choice !== 'continue') return;
+      run = { ...video, includeAudio: false };
+    }
+    let allowMissingBackground = false;
+    if (missingExportMedia(project, media, run).background) {
+      const choice = await confirmChoice(
+        'Background file missing',
+        [{ value: 'continue', label: 'Export without background', variant: 'danger' }, { value: 'cancel', label: 'Cancel' }],
+        'Background file missing — export with a plain background?',
+      );
+      if (choice !== 'continue') return;
+      allowMissingBackground = true;
+    }
+    void start(run, { allowMissingBackground });
   }
 
   function handleClose(): void {
@@ -255,7 +288,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
         ) : null}
 
         {showActions && !isDone ? (
-          <ReacstButton variant="take" onClick={() => { void start(settings); }}>Export</ReacstButton>
+          <ReacstButton variant="take" onClick={() => { void handleExport(); }}>Export</ReacstButton>
         ) : null}
 
         {exportJob.status === 'failed' && exportJob.error ? (

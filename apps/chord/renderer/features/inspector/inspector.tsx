@@ -8,9 +8,11 @@ import { ThemeTab } from './theme-tab';
 
 export interface InspectorProps {
   onImportBackground: () => void;
+  /** Picks a replacement for missing background media; defaults to the import picker. */
+  onRelinkBackground?: () => void;
 }
 
-export function Inspector({ onImportBackground }: InspectorProps) {
+export function Inspector({ onImportBackground, onRelinkBackground }: InspectorProps) {
   const inspectorTab = useChordStore((s) => s.inspectorTab);
   const setInspectorTab = useChordStore((s) => s.setInspectorTab);
 
@@ -30,7 +32,7 @@ export function Inspector({ onImportBackground }: InspectorProps) {
         <CueTab />
       </Tabs.Panel>
       <Tabs.Panel value="theme" className="flex flex-col">
-        <ThemeTab onImportBackground={onImportBackground} />
+        <ThemeTab onImportBackground={onImportBackground} onRelinkBackground={onRelinkBackground ?? onImportBackground} />
       </Tabs.Panel>
     </Tabs>
     </Panel>

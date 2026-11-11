@@ -2715,15 +2715,12 @@ export class CastRepository {
             now,
           );
       }
+
+      if (input.playlistId) {
+        this.insertPlaylistItemRow(input.playlistId, { type: input.type, id: itemId }, input.position);
+      }
     });
     tx();
-
-    // Deliberately a separate transaction from the item/slide/element insert
-    // above: `insertPlaylistItemRow` opens its own transaction, and this
-    // lightweight sqlite wrapper's BEGIN IMMEDIATE/COMMIT does not nest.
-    if (input.playlistId) {
-      this.insertPlaylistItemRow(input.playlistId, { type: input.type, id: itemId }, input.position);
-    }
 
     const patchSpec: BuildPatchSpec = {
       upsertSlideIds: [slideId],

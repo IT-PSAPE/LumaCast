@@ -9,9 +9,10 @@ import { msToPx } from './timeline-math';
 
 export const AUDIO_TRACK_HEIGHT_PX = 56;
 
-export function AudioTrack({ onImportAudio }: { onImportAudio: () => void }) {
+export function AudioTrack({ onImportAudio, onRelinkAudio }: { onImportAudio: () => void; onRelinkAudio?: () => void }) {
   const audio = useChordStore((state) => state.document.project.audio);
   const audioUrl = useChordStore((state) => state.media.audioUrl);
+  const audioMissing = useChordStore((state) => state.mediaMissing.audio);
   const view = useChordStore((state) => state.timeline);
   const project = useChordStore((state) => state.document.project);
 
@@ -39,7 +40,7 @@ export function AudioTrack({ onImportAudio }: { onImportAudio: () => void }) {
     if (peaks.length === 0 || durationMs <= 0) return;
 
     const brandColor = getComputedStyle(document.documentElement).getPropertyValue('--color-brand').trim();
-    ctx.fillStyle = brandColor || '#0074cc';
+    ctx.fillStyle = brandColor || 'currentColor';
     const midY = height / 2;
     const startMs = view.scrollMs;
     const endMs = view.scrollMs + (width / view.zoom) * 1000;
@@ -60,7 +61,7 @@ export function AudioTrack({ onImportAudio }: { onImportAudio: () => void }) {
       <div className="flex w-32 shrink-0 flex-col justify-center gap-0.5 border-r border-secondary bg-primary px-2">
         <span className="label-xs text-secondary">Audio</span>
         {audio ? (
-          <span className="truncate paragraph-xs text-tertiary" title={audio.name}>{audio.name}</span>
+          <span className={audioMissing ? 'truncate paragraph-xs text-error' : 'truncate paragraph-xs text-tertiary'} title={audio.name}>{audio.name}</span>
         ) : (
           <button type="button" onClick={onImportAudio} className="w-fit label-xs text-brand hover:underline">
             Import audio
@@ -68,7 +69,14 @@ export function AudioTrack({ onImportAudio }: { onImportAudio: () => void }) {
         )}
       </div>
       <div className="relative flex-1 overflow-hidden bg-secondary">
-        {audio ? (
+        {audio && audioMissing ? (
+          <div role="alert" className="absolute inset-0 flex items-center justify-center gap-2 paragraph-xs text-error" data-ui-region="audio-missing">
+            <span>Audio file missing</span>
+            <button type="button" onClick={onRelinkAudio ?? onImportAudio} className="label-xs text-brand hover:underline">
+              Relink…
+            </button>
+          </div>
+        ) : audio ? (
           <canvas ref={canvasRef} className="absolute inset-0" />
         ) : (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center paragraph-xs text-tertiary">

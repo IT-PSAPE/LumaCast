@@ -11,7 +11,7 @@ import { LumaCastPanel } from '../../../../../../apps/cast/renderer/components/l
 // plus className, and asserts both land on the actual rendered element.
 
 describe('LumaCastPanel', () => {
-  it('Root forwards a data-* attribute and className to the rendered <aside>', () => {
+  it('Root forwards a data-* attribute and className to the rendered <section>', () => {
     render(
       <LumaCastPanel.Root data-ui-region="inspector-panel" className="custom-root">
         content
@@ -19,20 +19,8 @@ describe('LumaCastPanel', () => {
     );
     const node = document.querySelector('[data-ui-region="inspector-panel"]');
     expect(node).not.toBeNull();
-    expect(node?.tagName).toBe('ASIDE');
+    expect(node?.tagName).toBe('SECTION');
     expect(node?.classList.contains('custom-root')).toBe(true);
-  });
-
-  it('Header forwards a data-* attribute and className to the rendered <header>', () => {
-    render(
-      <LumaCastPanel.Header data-ui-marker="header" className="custom-header">
-        content
-      </LumaCastPanel.Header>,
-    );
-    const node = document.querySelector('[data-ui-marker="header"]');
-    expect(node).not.toBeNull();
-    expect(node?.tagName).toBe('HEADER');
-    expect(node?.classList.contains('custom-header')).toBe(true);
   });
 
   it('Content forwards a data-* attribute and className to the rendered element', () => {
@@ -44,17 +32,6 @@ describe('LumaCastPanel', () => {
     const node = document.querySelector('[data-ui-marker="content"]');
     expect(node).not.toBeNull();
     expect(node?.classList.contains('custom-content')).toBe(true);
-  });
-
-  it('Footer forwards a data-* attribute and className to its outer wrapper', () => {
-    render(
-      <LumaCastPanel.Footer data-ui-marker="footer" className="custom-footer">
-        content
-      </LumaCastPanel.Footer>,
-    );
-    const node = document.querySelector('[data-ui-marker="footer"]');
-    expect(node).not.toBeNull();
-    expect(node?.classList.contains('custom-footer')).toBe(true);
   });
 
   it('Group forwards a data-* attribute and className to the rendered element', () => {

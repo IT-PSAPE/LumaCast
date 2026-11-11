@@ -10,7 +10,7 @@
 export { clsx, type ClassDictionary, type ClassValue } from './clsx';
 export { cn } from './cn';
 export { cv } from './cv';
-export { ReacstButton, type ButtonVariant, type ButtonSize, type ButtonShape, type ButtonRootProps, type IconButtonProps } from './button';
+export { Button, ReacstButton, type ButtonVariant, type ButtonSize, type ButtonShape, type ButtonRootProps, type IconButtonProps } from './button';
 export { ReacstButtonGroup } from './button-group';
 export { SegmentedControl } from './segmented-control';
 export { TextBlock, Title, Paragraph, Label } from './text';

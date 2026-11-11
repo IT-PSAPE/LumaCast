@@ -222,7 +222,7 @@ describe('Lumaflux photo selection', () => {
     let finishRecovery!: (value: AppState) => void;
     const oldRecovery = new Promise<AppState>((resolve) => { finishRecovery = resolve; });
     let reads = 0;
-    getAppStateOverride = async () => ++reads === 3 ? oldRecovery : structuredClone(appState);
+    getAppStateOverride = async () => ++reads === 2 ? oldRecovery : structuredClone(appState);
     let selections = 0;
     setSelectionOverride = async ({ ids }) => {
       if (++selections === 1) throw new Error('Selection rejected');
@@ -232,17 +232,35 @@ describe('Lumaflux photo selection', () => {
     renderApp();
     const one = await screen.findByRole('button', { name: 'Select Alpha.jpg' });
     fireEvent.click(screen.getByRole('button', { name: 'Select Bravo.jpg' }));
-    await waitFor(() => expect(reads).toBe(3));
+    // A selection command no longer refreshes the catalog; only the failure recovery reads.
+    await waitFor(() => expect(reads).toBe(2));
     const obsolete = structuredClone(appState);
     fireEvent.click(screen.getByRole('button', { name: 'Select Charlie.jpg' }), { ctrlKey: true });
     await waitFor(() => expect(appState.selection).toEqual(['two', 'three']));
-    await waitFor(() => expect(reads).toBe(4));
+    await waitFor(() => expect(reads).toBe(3));
     await act(async () => finishRecovery(obsolete));
     fireEvent.click(one, { ctrlKey: true });
     await waitFor(() => expect(appState.selection).toEqual(['one', 'two', 'three']));
     expect(command.mock.calls.filter(([name]) => name === 'set_selection').at(-1)).toEqual([
       'set_selection', { ids: ['one', 'two', 'three'] },
     ]);
+  });
+
+  it('applies a selection click locally without re-reading the whole catalog', async () => {
+    appState = {
+      photos: [makePhoto('one', 'Alpha'), makePhoto('two', 'Bravo')],
+      selection: [], jobs: [], activity: [],
+    };
+    renderApp();
+    await screen.findByRole('button', { name: 'Select Alpha.jpg' });
+    const reads = () => command.mock.calls.filter(([name]) => name === 'get_app_state').length;
+    const before = reads();
+    // Main does not echo UI-sourced selection changes.
+    setSelectionOverride = async ({ ids }) => { appState.selection = [...ids]; };
+    fireEvent.click(screen.getByRole('button', { name: 'Select Bravo.jpg' }));
+    await waitFor(() => expect(appState.selection).toEqual(['two']));
+    expect(screen.getByRole('button', { name: 'Select Bravo.jpg' })).toHaveAttribute('aria-pressed', 'true');
+    expect(reads()).toBe(before);
   });
 
   it('keeps keyboard adjustment focus through pending commits and uses the refreshed revision', async () => {

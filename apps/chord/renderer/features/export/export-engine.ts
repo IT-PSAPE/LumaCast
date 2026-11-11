@@ -42,6 +42,7 @@ import {
   audioCodecsForContainer,
   estimateAudioBitrate,
   estimateEta,
+  missingExportMedia,
   pickAudioCodec,
   pickVideoCodec,
   planFrames,
@@ -80,6 +81,8 @@ export interface RunExportInput {
   sink: ExportSink;
   onProgress: (progress: ExportProgress) => void;
   signal: AbortSignal;
+  /** Export a missing image/video background as a plain frame; set only after the user agreed. */
+  allowMissingBackground?: boolean;
 }
 
 const EXPORT_SLIDE_ID = 'chord-export';
@@ -411,6 +414,12 @@ async function runImageExport(input: RunExportInput): Promise<void> {
 // ── Dispatcher ───────────────────────────────────────────────────────────
 
 export async function runExport(input: RunExportInput): Promise<void> {
+  // Never degrade silently: a referenced file that cannot be read fails the export.
+  const missing = missingExportMedia(input.project, input, input.settings);
+  if (missing.audio) throw new Error('The audio file is missing. Relink it or export without audio.');
+  if (missing.background && !input.allowMissingBackground) {
+    throw new Error('The background file is missing. Relink it or confirm exporting without it.');
+  }
   if (input.settings.kind === 'image') return runImageExport(input);
   if (input.settings.kind === 'audio') return runAudioExport(input);
   return runVideoExport(input);

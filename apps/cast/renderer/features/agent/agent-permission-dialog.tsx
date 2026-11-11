@@ -5,11 +5,10 @@
 // requests arrive from the dispatcher's async loop, not from a React event, and
 // more than one can be outstanding while the user is still reading the first.
 // The queue shows them one at a time in arrival order.
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { ActionId, ActionRiskClass } from '@lumacast/commands';
 import { describeAgentPrincipal, type AgentPrincipal } from '@lumacast/protocol';
-import { ReacstButton, cn } from '@lumacast/ui';
-import { Dialog } from '../../components/overlays/dialog';
+import { Modal, ReacstButton, cn } from '@lumacast/ui';
 
 export type AgentPermissionAnswer = 'allow-once' | 'always-allow' | 'deny';
 
@@ -107,75 +106,73 @@ export function AgentPermissionDialog() {
     head.resolve(value);
   }, []);
 
+  const hasPrompt = current !== null;
+  // The dialog is not dismissible (a stray backdrop click must not answer a
+  // permission prompt), so Escape and Enter are handled here: Escape denies,
+  // Enter allows once. A focused button already owns Enter; without that guard
+  // the key would answer the focused button *and* allow the next queued prompt.
+  useEffect(() => {
+    if (!hasPrompt) return undefined;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        answer('deny');
+      } else if (event.key === 'Enter') {
+        if ((event.target as HTMLElement | null)?.closest('button')) return;
+        event.preventDefault();
+        answer('allow-once');
+      }
+    }
+    document.addEventListener('keydown', onKeyDown, true);
+    return () => document.removeEventListener('keydown', onKeyDown, true);
+  }, [answer, hasPrompt, current]);
+
   if (!current) return null;
 
   const { prompt } = current;
   const fields = paramEntries(prompt.params);
 
   return (
-    <Dialog.Root
-      open
-      closeOnBackdropClick={false}
-      onOpenChange={(isOpen) => { if (!isOpen) answer('deny'); }}
-    >
-      <Dialog.Portal>
-        <Dialog.Backdrop />
-        <Dialog.Positioner>
-          <Dialog.Content
-            data-ui-region="agent-permission-dialog"
-            className="max-w-lg"
-            onKeyDown={(event) => {
-              // A focused button already owns Enter; without this guard the
-              // key would answer the focused button *and* allow the next
-              // prompt in the queue.
-              if (event.key !== 'Enter' || event.defaultPrevented) return;
-              if ((event.target as HTMLElement | null)?.closest('button')) return;
-              event.preventDefault();
-              answer('allow-once');
-            }}
+    <Modal open onClose={() => answer('deny')} title={prompt.title} dismissible={false} size="sm">
+      <div data-ui-region="agent-permission-dialog" className="flex min-h-0 flex-1 flex-col">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
+          <span
+            className={cn(
+              'inline-block rounded-control bg-tertiary px-2 py-0.5 label-xs',
+              isSevere(prompt.risk) ? 'text-error' : 'text-secondary',
+            )}
           >
-            <Dialog.Header>
-              <Dialog.Title>{prompt.title}</Dialog.Title>
-              <span
-                className={cn(
-                  'shrink-0 rounded-control bg-tertiary px-2 py-0.5 label-xs',
-                  isSevere(prompt.risk) ? 'text-error' : 'text-secondary',
-                )}
-              >
-                {RISK_LABELS[prompt.risk]}
-              </span>
-            </Dialog.Header>
-            <Dialog.Body className="space-y-3 px-4 py-4">
-              <div className="text-sm text-secondary">{describeAgentPrincipal(prompt.principal)}</div>
-              {prompt.interlock ? <div className="text-sm text-error">An output is live.</div> : null}
-              {fields.length > 0 ? (
-                <dl className="m-0 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1 font-mono text-xs">
-                  {fields.map((field) => (
-                    <div key={field.key} className="contents">
-                      <dt className="truncate text-tertiary">{field.key}</dt>
-                      <dd className="m-0 truncate text-primary" title={field.full}>{field.display}</dd>
-                    </div>
-                  ))}
-                </dl>
-              ) : null}
-            </Dialog.Body>
-            <Dialog.Footer className="justify-end gap-2">
-              <ReacstButton variant="ghost" onClick={() => answer('deny')}>Deny</ReacstButton>
-              {prompt.interlock ? null : (
-                <ReacstButton variant="default" onClick={() => answer('always-allow')}>
-                  {`Always allow ${prompt.risk}`}
-                </ReacstButton>
-              )}
-              <ReacstButton
-                variant={isSevere(prompt.risk) ? 'danger' : 'take'}
-                onClick={() => answer('allow-once')}
-              >
-                Allow once
-              </ReacstButton>
-            </Dialog.Footer>
-          </Dialog.Content>
-        </Dialog.Positioner>
-      </Dialog.Portal>
-    </Dialog.Root>
+            {RISK_LABELS[prompt.risk]}
+          </span>
+          <div className="text-sm text-secondary">{describeAgentPrincipal(prompt.principal)}</div>
+          {prompt.interlock ? <div role="alert" className="text-sm text-error">An output is live.</div> : null}
+          {fields.length > 0 ? (
+            <dl className="m-0 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1 font-mono text-xs">
+              {fields.map((field) => (
+                <div key={field.key} className="contents">
+                  <dt className="truncate text-tertiary">{field.key}</dt>
+                  <dd className="m-0 truncate text-primary" title={field.full}>{field.display}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+        </div>
+        <div className="flex items-center justify-end gap-2 border-t border-primary px-4 py-3">
+          <ReacstButton variant="ghost" onClick={() => answer('deny')}>Deny</ReacstButton>
+          {prompt.interlock ? null : (
+            <ReacstButton variant="default" onClick={() => answer('always-allow')}>
+              {`Always allow ${prompt.risk}`}
+            </ReacstButton>
+          )}
+          <ReacstButton
+            variant={isSevere(prompt.risk) ? 'danger' : 'take'}
+            onClick={() => answer('allow-once')}
+          >
+            Allow once
+          </ReacstButton>
+        </div>
+      </div>
+    </Modal>
   );
 }

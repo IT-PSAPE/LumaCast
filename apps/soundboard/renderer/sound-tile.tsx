@@ -1,28 +1,13 @@
 import { createContext, use, useEffect, type KeyboardEvent, type ReactNode } from "react";
 import { AudioLines, CircleStop, Ellipsis, Pause, Play, Repeat } from "lucide-react";
-import { Banner, ContextMenu, DropdownMenu, RangeSlider, ReacstButton as Button, useContextMenuTrigger, type MenuEntry } from "@lumacast/ui";
+import { Banner, ContextMenu, DropdownMenu, RangeSlider, ReacstButton as Button, StatusDot, useContextMenuTrigger, type MenuEntry } from "@lumacast/ui";
 import { defaultPlaybackSettings, type Sound, type SoundPlaybackSettings } from "../shared/desktop-api";
-import type { AudioFactory, RegisterTile, SaveSoundSettings } from "./sound-ports";
+import { useBoardController } from "./board-controller";
 import { isTextEntryTarget, shortcutLabel, useShortcutRecording } from "./sound-shortcuts";
 import { useSoundPlayer } from "./use-sound-player";
 import { MIN_RANGE, useSoundRange } from "./use-sound-range";
 
-type Modifiers = { shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean };
-type SoundTileProps = {
-  sound: Sound;
-  index: number;
-  busy: boolean;
-  selected: boolean;
-  onSelectionClick: (id: string, modifiers: Modifiers) => void;
-  onSelectionToggle: (id: string, checked: boolean) => void;
-  onContextMenuTarget: (id: string) => void;
-  onRemove: () => void;
-  onUpdate: SaveSoundSettings;
-  recording: boolean;
-  onRecordingChange: (recording: boolean) => void;
-  audioFactory: AudioFactory;
-  register: RegisterTile;
-};
+type SoundTileProps = { sound: Sound; index: number };
 
 type SoundTileContextValue = {
   state: {
@@ -47,15 +32,19 @@ function useSoundTile() {
 
 // The sound's resource and edit lifetimes live above its composed UI parts.
 // Context exposes the product state/actions, without audio elements or refs.
-function SoundTileProvider({ sound, index, busy, recording, onRecordingChange, onUpdate, audioFactory, register, children }: Pick<SoundTileProps, "sound" | "index" | "busy" | "recording" | "onRecordingChange" | "onUpdate" | "audioFactory" | "register"> & { children: ReactNode }) {
+// Board-level state (busy, selection, handlers) is read from the board controller.
+function SoundTileProvider({ sound, index, children }: SoundTileProps & { children: ReactNode }) {
+  const { state: { busy, recordingShortcutId, audioFactory }, actions: { updateSound, setRecordingShortcutId, registerTile } } = useBoardController();
+  const recording = recordingShortcutId === sound.id;
+  const onRecordingChange = (isRecording: boolean) => setRecordingShortcutId(isRecording ? sound.id : null);
   const settings = sound.playback ?? defaultPlaybackSettings();
   const player = useSoundPlayer({ sound, settings, busy, audioFactory });
-  const range = useSoundRange({ soundId: sound.id, settings, duration: player.duration, readPlayhead: player.readPlayhead, save: onUpdate });
-  useShortcutRecording({ soundId: sound.id, recording, onRecordingChange, save: onUpdate });
+  const range = useSoundRange({ soundId: sound.id, settings, duration: player.duration, readPlayhead: player.readPlayhead, save: updateSound });
+  useShortcutRecording({ soundId: sound.id, recording, onRecordingChange, save: updateSound });
   useEffect(() => {
-    register(sound.id, { stop: player.stop, toggle: player.toggle });
-    return () => register(sound.id, null);
-  }, [register, sound.id, player.stop, player.toggle]);
+    registerTile(sound.id, { stop: player.stop, toggle: player.toggle });
+    return () => registerTile(sound.id, null);
+  }, [registerTile, sound.id, player.stop, player.toggle]);
 
   const value: SoundTileContextValue = {
     state: {
@@ -67,38 +56,49 @@ function SoundTileProvider({ sound, index, busy, recording, onRecordingChange, o
       toggle: player.toggle, stop: player.stop, seek: player.seek, readPlayhead: player.readPlayhead,
       changeRange: range.change, commitRange: (next) => { void range.commit(next); }, cancelRangePreview: range.cancelPreview,
       markIn: range.markIn, markOut: range.markOut, resetRange: range.reset,
-      changeLoop: (loop) => { void onUpdate(sound.id, { loop }); },
-      clearShortcut: () => { void onUpdate(sound.id, { shortcut: null }); },
+      changeLoop: (loop) => { void updateSound(sound.id, { loop }); },
+      clearShortcut: () => { void updateSound(sound.id, { shortcut: null }); },
       setRecording: onRecordingChange,
     },
   };
   return <SoundTileContext value={value}>{children}</SoundTileContext>;
 }
 
-export function SoundTile(props: SoundTileProps) {
+export function SoundTile({ sound, index }: SoundTileProps) {
+  const { state: { selectedSoundIds }, actions: { removeSound } } = useBoardController();
+  const selected = selectedSoundIds.has(sound.id);
+  const remove = () => removeSound(sound);
   return <ContextMenu.Root>
-    <SoundTileProvider sound={props.sound} index={props.index} busy={props.busy} recording={props.recording} onRecordingChange={props.onRecordingChange} onUpdate={props.onUpdate} audioFactory={props.audioFactory} register={props.register}>
-      <SoundTileFrame selected={props.selected} onSelectionClick={props.onSelectionClick} onContextMenuTarget={props.onContextMenuTarget} onRemove={props.onRemove}>
-        <SoundTileHeader selected={props.selected} onSelectionToggle={props.onSelectionToggle} onRemove={props.onRemove} />
+    <SoundTileProvider sound={sound} index={index}>
+      <SoundTileFrame onRemove={remove}>
+        <SoundTileHeader onRemove={remove} />
         <SoundTileRange />
         <SoundTileTransport />
         <SoundTileFeedback />
       </SoundTileFrame>
-      <ContextMenu.Portal><ContextMenu.Menu aria-label={`Actions for ${props.sound.name}`}>
-        <ContextMenu.Item variant="destructive" onSelect={props.onRemove}>{props.selected ? "Remove selected sounds" : "Remove sound"}</ContextMenu.Item>
+      <ContextMenu.Portal><ContextMenu.Menu aria-label={`Actions for ${sound.name}`}>
+        <ContextMenu.Item variant="destructive" onSelect={remove}>{selected ? "Remove selected sounds" : "Remove sound"}</ContextMenu.Item>
       </ContextMenu.Menu></ContextMenu.Portal>
     </SoundTileProvider>
   </ContextMenu.Root>;
 }
 
-function SoundTileFrame({ selected, onSelectionClick, onContextMenuTarget, onRemove, children }: Pick<SoundTileProps, "selected" | "onSelectionClick" | "onContextMenuTarget" | "onRemove"> & { children: ReactNode }) {
+const hasSelectionModifier = (event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => event.shiftKey || event.metaKey || event.ctrlKey;
+const modifiersOf = (event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => ({ shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey });
+
+function SoundTileFrame({ onRemove, children }: { onRemove: () => void; children: ReactNode }) {
   const { state: { sound, index, playing }, actions } = useSoundTile();
+  const { state: { selectedSoundIds }, actions: { selectSound, targetSoundForMenu } } = useBoardController();
+  const selected = selectedSoundIds.has(sound.id);
   const { ref: triggerRef, ...triggerHandlers } = useContextMenuTrigger({ onDelete: onRemove });
   const onCardKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     // React portal events bubble here too; only keys from inside the card count.
     if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
     if (!event.currentTarget.contains(event.target as Node) || isTextEntryTarget(event.target)) return;
-    if (event.code === "KeyI") { event.preventDefault(); actions.markIn(); }
+    // With the tile itself focused, Space/Enter play or pause and Escape stops it.
+    if (event.target === event.currentTarget && (event.code === "Space" || event.code === "Enter")) { event.preventDefault(); actions.toggle(); }
+    else if (event.target === event.currentTarget && event.code === "Escape" && playing) { event.preventDefault(); actions.stop(); }
+    else if (event.code === "KeyI") { event.preventDefault(); actions.markIn(); }
     else if (event.code === "KeyO") { event.preventDefault(); actions.markOut(); }
     else if ((event.code === "ArrowLeft" || event.code === "ArrowRight") && (event.target as Element).closest("[data-transport]")) {
       event.preventDefault();
@@ -106,28 +106,40 @@ function SoundTileFrame({ selected, onSelectionClick, onContextMenuTarget, onRem
     }
   };
 
-  return <article {...triggerHandlers} ref={triggerRef} role="group" data-sound-id={sound.id} data-multi-selected={selected ? "true" : undefined} aria-label={`Sound ${sound.name}${selected ? ", selected for group actions" : ""}`} className={`sound-card group ${playing ? "is-playing" : ""} ${selected ? "is-multi-selected" : ""}`} style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }} onContextMenuCapture={() => onContextMenuTarget(sound.id)} onTouchStartCapture={() => onContextMenuTarget(sound.id)} onKeyDownCapture={(event) => {
-    if (event.target instanceof Element && event.target.closest("[data-sound-selection]") && (event.key === " " || event.key === "Enter") && (event.shiftKey || event.metaKey || event.ctrlKey)) {
-      onSelectionClick(sound.id, { shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey });
+  return <article
+    {...triggerHandlers} ref={triggerRef} role="group" tabIndex={0} data-sound-id={sound.id}
+    data-multi-selected={selected ? "true" : undefined} data-playing={playing ? "true" : undefined}
+    aria-label={`Sound ${sound.name}${selected ? ", selected for group actions" : ""}`}
+    className={`sound-card group ${playing ? "is-playing" : ""} ${selected ? "is-multi-selected" : ""}`}
+    style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }}
+    onContextMenuCapture={() => targetSoundForMenu(sound.id)} onTouchStartCapture={() => targetSoundForMenu(sound.id)}
+    onKeyDownCapture={(event) => {
+      if (event.target instanceof Element && event.target.closest("[data-sound-selection]") && (event.key === " " || event.key === "Enter") && hasSelectionModifier(event)) {
+        selectSound(sound.id, modifiersOf(event));
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) targetSoundForMenu(sound.id);
+    }}
+    onClickCapture={(event) => {
+      if (!hasSelectionModifier(event)) return;
+      selectSound(sound.id, modifiersOf(event));
       event.preventDefault();
       event.stopPropagation();
-      return;
-    }
-    if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) onContextMenuTarget(sound.id);
-  }} onClickCapture={(event) => {
-    if (!event.shiftKey && !event.metaKey && !event.ctrlKey) return;
-    onSelectionClick(sound.id, { shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey });
-    event.preventDefault();
-    event.stopPropagation();
-  }} onKeyDown={(event) => { triggerHandlers.onKeyDown?.(event); onCardKeyDown(event); }}>
+    }}
+    onKeyDown={(event) => { triggerHandlers.onKeyDown?.(event); onCardKeyDown(event); }}
+  >
     {children}
   </article>;
 }
 
 const reveal = "opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100";
 
-function SoundTileHeader({ selected, onSelectionToggle, onRemove }: Pick<SoundTileProps, "selected" | "onSelectionToggle" | "onRemove">) {
-  const { state: { sound, index, busy, recording, settings, shortcutText, canEdit, trimmed }, actions } = useSoundTile();
+function SoundTileHeader({ onRemove }: { onRemove: () => void }) {
+  const { state: { sound, busy, recording, settings, shortcutText, canEdit, trimmed, playing }, actions } = useSoundTile();
+  const { state: { selectedSoundIds }, actions: { toggleSoundSelection } } = useBoardController();
+  const selected = selectedSoundIds.has(sound.id);
   const menuEntries: MenuEntry[] = [
     { id: "in", label: "Set in at playhead", shortcut: "I", onSelect: actions.markIn, disabled: !canEdit },
     { id: "out", label: "Set out at playhead", shortcut: "O", onSelect: actions.markOut, disabled: !canEdit },
@@ -141,11 +153,11 @@ function SoundTileHeader({ selected, onSelectionToggle, onRemove }: Pick<SoundTi
     { id: "remove", label: selected ? "Remove selected sounds" : "Remove sound", danger: true, onSelect: onRemove, disabled: busy },
   ];
   return <div className="card-head">
-    <input data-sound-selection="" type="checkbox" className="size-4 shrink-0 accent-brand focus-visible:outline-2 focus-visible:outline-brand" aria-label={`Select sound ${sound.name}`} checked={selected} disabled={busy} onChange={(event) => onSelectionToggle(sound.id, event.currentTarget.checked)} />
-    <div className={`sound-art art-${index % 5}`}><AudioLines size={16} /></div>
+    <input data-sound-selection="" type="checkbox" className="size-4 shrink-0 accent-brand focus-visible:outline-2 focus-visible:outline-brand" aria-label={`Select sound ${sound.name}`} checked={selected} disabled={busy} onChange={(event) => toggleSoundSelection(sound.id, event.currentTarget.checked)} />
+    <div className="sound-art"><AudioLines size={16} /></div>
     <div className="sound-copy"><h2 title={sound.name}>{sound.name}</h2><p>{recording
       ? <Button size="xs" variant="take" label={`Cancel shortcut recording for ${sound.name}`} onClick={() => actions.setRecording(false)}>Press a key · Esc</Button>
-      : <>{audioType(sound.fileName)}{shortcutText && <> · <kbd>{shortcutText}</kbd></>}</>}</p></div>
+      : <>{playing && <><span className="font-semibold text-brand"><StatusDot tone="success" /> Playing</span> · </>}{audioType(sound.fileName)}{shortcutText && <> · <kbd>{shortcutText}</kbd></>}</>}</p></div>
     <DropdownMenu align="end" entries={menuEntries} trigger={<Button.Icon label={`More actions for ${sound.name}`} variant="ghost" size="sm" className={`${reveal} aria-expanded:opacity-100`}><Ellipsis /></Button.Icon>} />
   </div>;
 }

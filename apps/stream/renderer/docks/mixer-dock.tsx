@@ -194,9 +194,9 @@ export function MixerDock({
         icon={<AudioLines />}
         titleSuffix={staged ? <span className="mixer-stage-badge" title="Mixer changes are staged until this scene transitions to Program"><Badge size="sm" tone="brand" shape="box">STAGED</Badge></span> : undefined}
         onHide={onHide}
-        menuTrigger={<button ref={titleMenuButtonRef} className="mini-icon" aria-label="Audio Mixer actions" aria-haspopup="menu" aria-expanded={titleMenu.open} onClick={openTitleMenu}>
+        menuTrigger={<ReacstButton.Icon ref={titleMenuButtonRef} variant="ghost" size="sm" label="Audio Mixer actions" aria-haspopup="menu" aria-expanded={titleMenu.open} onClick={openTitleMenu}>
           <MoreHorizontal size={16} />
-        </button>}
+        </ReacstButton.Icon>}
       />
       {meteredSources.length === 0
         ? (

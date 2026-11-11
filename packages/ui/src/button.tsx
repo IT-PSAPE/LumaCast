@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
-import { Button } from '@base-ui/react/button';
+import { Button as BaseButton } from '@base-ui/react/button';
 import { cn } from './cn';
 import { cv } from './cv';
 import { Tooltip } from './tooltip';
@@ -183,7 +183,7 @@ function renderButton(
   }: ButtonSharedProps,
 ) {
   const button = (
-    <Button
+    <BaseButton
       ref={ref}
       type={type}
       disabled={disabled || loading}
@@ -201,7 +201,7 @@ function renderButton(
     >
       {loading && kind === 'text' ? <span className="invisible contents">{children}</span> : children}
       {loading ? <Spinner /> : null}
-    </Button>
+    </BaseButton>
   );
 
   return tooltip ? <Tooltip content={tooltip}>{button}</Tooltip> : button;
@@ -215,6 +215,9 @@ function Icon(props: IconButtonProps) {
   return renderButton('icon', props);
 }
 
-export const ReacstButton = Object.assign(Root, {
+export const Button = Object.assign(Root, {
   Icon,
 });
+
+/** @deprecated Use `Button`. Kept so existing `ReacstButton` imports keep working. */
+export const ReacstButton = Button;

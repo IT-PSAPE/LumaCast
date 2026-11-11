@@ -31,8 +31,10 @@ test('native audio submission is isolated without changing the A/V clock contrac
   assert.match(source, /kSenderClockAudio\s*=\s*false/);
   assert.match(source, /class AudioSendWorker/);
   assert.match(source, /bool Enqueue\(QueuedAudioFrame frame\)/);
-  assert.match(source, /queue_\.size\(\) < kMaxQueuedAudioFrames/);
-  assert.match(source, /spaceAvailable_\.wait/);
+  assert.match(source, /queue_\.size\(\) >= kMaxQueuedAudioFrames/);
+  assert.match(source, /queue_\.pop_front\(\);\s*droppedFrames_\.fetch_add/);
+  assert.doesNotMatch(source, /spaceAvailable_/);
+  assert.match(source, /getDroppedAudioFrames/);
   assert.match(source, /audioWorker->Stop\(\)/);
   assert.match(source, /audioWorker->Enqueue\(std::move\(queued\)\)/);
 });

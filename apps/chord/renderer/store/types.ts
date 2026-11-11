@@ -52,6 +52,12 @@ export interface ResolvedMedia {
   backgroundUrl: string | null;
 }
 
+/** Which referenced media files main could not admit (moved, deleted, unreadable). */
+export interface MissingMedia {
+  audio: boolean;
+  background: boolean;
+}
+
 export interface ChordState {
   document: ProjectDocument;
   dirty: boolean;
@@ -74,6 +80,8 @@ export interface ChordState {
   tapOrder: readonly string[] | null;
   inspectorTab: InspectorTab;
   media: ResolvedMedia;
+  /** True once a lookup or load for that channel failed; cleared when the reference changes or relinks. */
+  mediaMissing: MissingMedia;
   canUndo: boolean;
   canRedo: boolean;
   exportJob: ExportJobState;
@@ -116,6 +124,8 @@ export interface ChordActions {
   setComposition: (patch: Partial<ChordComposition>) => void;
   setAudio: (audio: ChordMediaRef | null, url: string | null) => void;
   setTitle: (title: string) => void;
+  /** Flags a channel whose file failed to load after its URL resolved (e.g. deleted since admission). */
+  markMediaMissing: (channel: keyof MissingMedia) => void;
 
   // Selection, tools, view
   select: (ids: readonly string[], mode?: SelectMode) => void;

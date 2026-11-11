@@ -47,9 +47,10 @@ constexpr bool kSenderClockVideo = false;
 // the device clock and NDI synthesizes matching timecodes. The worker isolates
 // submission from video; it must not add a second audio clock.
 constexpr bool kSenderClockAudio = false;
-// Bound native buffering without dropping samples. If a pathological NDI stall
-// fills the queue, the utility host applies backpressure until the audio worker
-// catches up. At 1024 samples/48 kHz this holds about 170 ms.
+// Bound native buffering. If a pathological NDI stall fills the queue, the
+// oldest queued frame is dropped (and counted, see getDroppedAudioFrames) so the
+// utility-process JavaScript thread is never blocked. At 1024 samples/48 kHz
+// this holds about 170 ms.
 constexpr size_t kMaxQueuedAudioFrames = 8U;
 constexpr size_t kMaxReceivePixels = 8294400U;
 constexpr size_t kMaxReceiveAudioSamples = 1048576U;
@@ -202,8 +203,8 @@ struct QueuedAudioFrame {
 // NDI documents audio/video submission on separate threads as supported. A
 // per-sender worker prevents video conversion/submission on the utility-process
 // JavaScript thread from delaying audio submission. FIFO backpressure preserves
-// every captured sample and its ordering so the threading boundary cannot
-// introduce an audio discontinuity or silently move audio relative to video.
+// ordering. Under normal operation every captured sample is submitted; only a
+// stalled sender (queue full) drops the oldest frame, never blocking JS.
 class AudioSendWorker {
  public:
   AudioSendWorker(FnNdiSendAudioV2 sendAudio,
@@ -215,15 +216,24 @@ class AudioSendWorker {
   AudioSendWorker(const AudioSendWorker&) = delete;
   AudioSendWorker& operator=(const AudioSendWorker&) = delete;
 
+  // Never blocks the caller. When the queue is full the oldest frame is
+  // dropped and counted. Returns false only when the worker is stopping.
   bool Enqueue(QueuedAudioFrame frame) {
-    std::unique_lock<std::mutex> lock(mutex_);
-    spaceAvailable_.wait(lock, [this]() {
-      return stopping_ || queue_.size() < kMaxQueuedAudioFrames;
-    });
-    if (stopping_) return false;
-    queue_.push_back(std::move(frame));
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (stopping_) return false;
+      if (queue_.size() >= kMaxQueuedAudioFrames) {
+        queue_.pop_front();
+        droppedFrames_.fetch_add(1U, std::memory_order_relaxed);
+      }
+      queue_.push_back(std::move(frame));
+    }
     ready_.notify_one();
     return true;
+  }
+
+  uint64_t DroppedFrames() const {
+    return droppedFrames_.load(std::memory_order_relaxed);
   }
 
   void Stop() {
@@ -235,7 +245,6 @@ class AudioSendWorker {
       stopping_ = true;
     }
     ready_.notify_one();
-    spaceAvailable_.notify_all();
     if (thread_.joinable()) {
       thread_.join();
     }
@@ -256,7 +265,6 @@ class AudioSendWorker {
         }
         queued = std::move(queue_.front());
         queue_.pop_front();
-        spaceAvailable_.notify_one();
       }
 
       NDIlib_audio_frame_v2_t frame{};
@@ -277,7 +285,7 @@ class AudioSendWorker {
   NDIlib_send_instance_t sender_ = nullptr;
   std::mutex mutex_;
   std::condition_variable ready_;
-  std::condition_variable spaceAvailable_;
+  std::atomic<uint64_t> droppedFrames_{0U};
   std::deque<QueuedAudioFrame> queue_;
   bool stopping_ = false;
   std::thread thread_;
@@ -2112,6 +2120,21 @@ Napi::Value SendAudioFrame(const Napi::CallbackInfo& info) {
   return env.Undefined();
 }
 
+Napi::Value GetDroppedAudioFrames(const Napi::CallbackInfo& info) {
+  Napi::Env env = info.Env();
+  if (info.Length() != 1 || !info[0].IsString()) {
+    Napi::TypeError::New(env, "getDroppedAudioFrames expects (senderName)").ThrowAsJavaScriptException();
+    return env.Undefined();
+  }
+  auto& state = State();
+  std::lock_guard<std::mutex> guard(state.mutex);
+  auto senderIt = state.senders.find(info[0].As<Napi::String>().Utf8Value());
+  if (senderIt == state.senders.end() || !senderIt->second.audioWorker) {
+    return Napi::Number::New(env, 0);
+  }
+  return Napi::Number::New(env, static_cast<double>(senderIt->second.audioWorker->DroppedFrames()));
+}
+
 Napi::Value GetSenderConnections(const Napi::CallbackInfo& info) {
   Napi::Env env = info.Env();
 
@@ -2254,6 +2277,7 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   exports.Set("discardSharedTexture", Napi::Function::New(env, DiscardSharedTexture));
   exports.Set("replaySharedTextureFrame", Napi::Function::New(env, ReplaySharedTextureFrame));
   exports.Set("sendAudioFrame", Napi::Function::New(env, SendAudioFrame));
+  exports.Set("getDroppedAudioFrames", Napi::Function::New(env, GetDroppedAudioFrames));
   exports.Set("getSenderConnections", Napi::Function::New(env, GetSenderConnections));
   exports.Set("getSenderTally", Napi::Function::New(env, GetSenderTally));
   exports.Set("destroySender", Napi::Function::New(env, DestroySender));

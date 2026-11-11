@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import { Modal, NumberField, ReacstButton, Select, StatusBar, StatusDot, Toolbar, TooltipProvider } from '@lumacast/ui';
+import { ReacstButton, StatusDot, TooltipProvider } from '@lumacast/ui';
 import { Clapperboard, ExternalLink, MousePointer2, Radio, Settings } from 'lucide-react';
 import { CanvasComposition, RuntimeVideoBank } from './canvas-composition';
-import { SlideControls } from './slide-controls';
-import { MediaControls } from './media-controls';
-import { isSlideSource, navigateSlidePlayback, resetSlidePlaybackStore } from './slideshow';
+import { ProgramControls } from './application/program-controls';
+import { resetSlidePlaybackStore } from './slideshow';
 import { resolveSlideControlSource, slideControlSources } from './slide-control-sources';
 import { BrowserInteractionOverlay } from './browser-interaction';
-import type { SceneTransitionType } from './scene-transition';
 import { TitleBar } from './chrome/title-bar';
+import { LiveIndicator } from './chrome/live-indicator';
+import { SelectionFrames } from './application/selection-frames';
+import { AppStatusBar } from './application/app-status-bar';
+import { AboutDialog, ShortcutsDialog } from './dialogs/info-dialogs';
 import { buildAppMenus } from './shared/app-menu';
 import { StreamDialog } from './dialogs/stream-dialog';
 import { NdiDialog } from './dialogs/ndi-dialog';
@@ -18,23 +20,23 @@ import { BrowserSourceDialog } from './dialogs/workspace-dialogs';
 import { NameDialog } from './dialogs/name-dialog';
 import { ApplicationAudioPicker, CapturePicker, InputDevicePicker } from './dialogs/pickers';
 import { SettingsDialog } from './dialogs/settings-dialog';
+import { useRuntimeScopes } from './features/scenes';
 import { WorkbenchDocks } from './application/workbench-docks';
 import { outputRectFromCanvasRect } from './output-scaling';
 import { supportsAudioOutputSelection } from './monitor-device-routing';
 import { fitPreviewSize } from './preview-layout';
 import { multiviewTileCapacityFor } from './multiview-window';
 import { ActionNotifications } from './action-notifications';
-import { getOriginSourceId, getSourceRuntimeId, mergeRuntimeSources, toRuntimeProject, toRuntimeSource } from './source-runtime';
+import { getSourceRuntimeId } from './source-runtime';
 import { projectRuntimeMap, projectRuntimeRecord } from './runtime-projection';
 import type { SourceStatus } from './source-availability';
 import { formatElapsed } from './format-elapsed';
 import { recordingElapsedTime } from './recording-controls';
-import { flattenSourceNodes } from '../shared/source-tree';
 import { getVisibleSourceIdsForScenes } from '../shared/scene-reference-graph';
 import { canResizeSourceTree, isSourceTransformableInTree, visibleSelectedSourceRoots } from './source-selection';
 import { workbenchRowsTemplate } from './workbench-layout';
 import {
-  desktopAudioCaptureModeForPlatform, isVideoEncoderAvailableOnPlatform, primaryShortcutLabel,
+  desktopAudioCaptureModeForPlatform, isVideoEncoderAvailableOnPlatform,
   supportsApplicationAudioCapture, supportsDisplayCaptureSystemAudio, systemVideoEncoderForPlatform,
 } from '../shared/platform-capabilities';
 import { VIDEO_ENCODER_OPTIONS } from '../shared/desktop-api';
@@ -54,14 +56,6 @@ import { useHotkeys } from './features/hotkeys';
 import { useRuntimeStats } from './features/status';
 import { useAppMenu } from './features/chrome';
 import { useNativeMenu } from './features/chrome';
-
-const transitionOptions: { value: SceneTransitionType; label: string }[] = [
-  { value: 'Fade', label: 'Fade' },
-  { value: 'Cut', label: 'Cut' },
-  { value: 'Swipe', label: 'Swipe' },
-  { value: 'Slide', label: 'Slide' },
-  { value: 'FadeToColor', label: 'Fade to Color' },
-];
 
 // Populated only if the build defines it (no current Vite config does); the
 // About dialog falls back to the product name alone when it's absent.
@@ -151,33 +145,13 @@ export function App() {
   });
   const { project, setProjectValue, allSources, projectRef } = workspace;
 
-  const activeScene = project?.scenes.find((scene) => scene.id === project.activeSceneId) ?? null;
   const program = useProgram({ project, workspaceKey: `${workspace.activeCollectionId ?? ''}:${workspace.activeProfileId ?? ''}` });
-  const liveScene = program.programScene;
-  const runtimeDraftProject = useMemo(() => project ? toRuntimeProject(project) : null, [project]);
-  const runtimeProgramProject = useMemo(() => program.programProject ? toRuntimeProject(program.programProject) : null, [program.programProject]);
-  const runtimeOutgoingProject = useMemo(() => program.outgoingProject ? toRuntimeProject(program.outgoingProject) : null, [program.outgoingProject]);
-  const draftOriginIds = useMemo(() => project && activeScene
-    ? getVisibleSourceIdsForScenes(project.scenes, [activeScene.id]) : new Set<string>(), [project, activeScene?.id]);
-  const programOriginIds = useMemo(() => program.programProject && liveScene
-    ? getVisibleSourceIdsForScenes(program.programProject.scenes, [liveScene.id]) : new Set<string>(), [program.programProject, liveScene?.id]);
-  const outgoingOriginIds = useMemo(() => program.outgoingProject && program.outgoingScene
-    ? getVisibleSourceIdsForScenes(program.outgoingProject.scenes, [program.outgoingScene.id]) : new Set<string>(), [program.outgoingProject, program.outgoingScene?.id]);
-  const runtimeSources = useMemo(() => mergeRuntimeSources({
-    draftScenes: runtimeDraftProject?.scenes ?? [], programScenes: runtimeProgramProject?.scenes ?? [], outgoingScenes: runtimeOutgoingProject?.scenes,
-    draftSourceIds: draftOriginIds, programSourceIds: programOriginIds, outgoingSourceIds: outgoingOriginIds,
-  }), [runtimeDraftProject?.scenes, runtimeProgramProject?.scenes, runtimeOutgoingProject?.scenes, draftOriginIds, programOriginIds, outgoingOriginIds]);
-  const editorRuntimeSources = useMemo(() => runtimeDraftProject?.scenes.flatMap((scene) => flattenSourceNodes(scene.sources)) ?? [], [runtimeDraftProject]);
-  const referencedSourceIds = useMemo(() => new Set([
-    ...editorRuntimeSources,
-    ...(runtimeProgramProject?.scenes.flatMap((scene) => flattenSourceNodes(scene.sources)) ?? []),
-    ...(runtimeOutgoingProject?.scenes.flatMap((scene) => flattenSourceNodes(scene.sources)) ?? []),
-  ].map((source) => source.id)), [editorRuntimeSources, runtimeProgramProject, runtimeOutgoingProject]);
-  const visibleDraftSourceIds = useMemo(() => project
-    ? getVisibleSourceIdsForScenes(project.scenes, project.scenes.map((scene) => scene.id))
-    : new Set<string>(), [project?.scenes]);
-  const visibleEditorRuntimeSources = useMemo(() => editorRuntimeSources.filter((source) => visibleDraftSourceIds.has(getOriginSourceId(source))),
-    [editorRuntimeSources, visibleDraftSourceIds]);
+  const {
+    activeScene, liveScene, runtimeDraftProject, runtimeProgramProject, runtimeOutgoingProject,
+    programOriginIds, runtimeSources, referencedSourceIds,
+    visibleDraftSourceIds, visibleEditorRuntimeSources, programSourceIds, previewMediaSourceIds,
+    retainedSourceIds, slideshowPlaybackSources,
+  } = useRuntimeScopes(project, program);
   const runtimeSourcesRef = useRef(runtimeSources);
   runtimeSourcesRef.current = runtimeSources;
   useEffect(() => {
@@ -187,27 +161,6 @@ export function App() {
   }, [runtimeSources]);
   const runtimeProjectRef = useRef(runtimeDraftProject);
   runtimeProjectRef.current = runtimeDraftProject;
-  const programSourceIds = useMemo(() => runtimeProgramProject && liveScene
-    ? getVisibleSourceIdsForScenes(runtimeProgramProject.scenes, [liveScene.id]) : new Set<string>(), [runtimeProgramProject, liveScene?.id]);
-  const previewMediaSourceIds = useMemo(() => new Set(project?.studioMode
-    ? editorRuntimeSources.filter((source) => draftOriginIds.has(getOriginSourceId(source))).map((source) => source.id)
-    : []), [project?.studioMode, editorRuntimeSources, draftOriginIds]);
-  const retainedSourceIds = useMemo(() => {
-    const ids = new Set(programSourceIds);
-    if (runtimeOutgoingProject && program.outgoingScene) {
-      for (const id of getVisibleSourceIdsForScenes(runtimeOutgoingProject.scenes, [program.outgoingScene.id])) ids.add(id);
-    }
-    return ids;
-  }, [programSourceIds, runtimeOutgoingProject, program.outgoingScene?.id]);
-  const slideshowPlaybackSources = useMemo(() => {
-    const visibleSources = (snapshot: typeof program.programProject, sceneId: string | undefined) => {
-      if (!snapshot || !sceneId) return [];
-      const ids = getVisibleSourceIdsForScenes(snapshot.scenes, [sceneId]);
-      return snapshot.scenes.flatMap((scene) => flattenSourceNodes(scene.sources)).filter((source) => ids.has(source.id) && isSlideSource(source))
-        .map((source) => toRuntimeSource(source));
-    };
-    return [...visibleSources(program.outgoingProject, program.outgoingScene?.id), ...visibleSources(program.programProject, liveScene?.id)];
-  }, [program.programProject, program.outgoingProject, liveScene?.id, program.outgoingScene?.id]);
   const reportResourceStatus = useCallback((sourceId: string, status: SourceStatus) => {
     setResourceStatuses((current) => current[sourceId]?.state === status.state && current[sourceId]?.message === status.message
       ? current : { ...current, [sourceId]: status });
@@ -406,7 +359,7 @@ export function App() {
   useNativeMenu({ api, platform, menus: appMenus });
 
   if (!project || !activeScene || !liveScene) return <TooltipProvider>
-    <main className="app-shell" style={{ gridTemplateRows: '36px minmax(0, 1fr)' }}>
+    <main className="app-shell app-shell--loading">
       <TitleBar platform={platform} menuMode={platform === 'darwin' ? 'native' : 'hamburger'} title="LumaStream" menus={appMenus} />
       {workspace.loadingError ? <section className="fatal" aria-labelledby="workspace-load-error">
         <div className="fatal-mark"><Radio size={24} /></div>
@@ -457,7 +410,7 @@ export function App() {
     setBrowserInteract(false);
     browserInteractionButtonRef.current?.focus();
   };
-  const selectionHandles = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+  const modifierLabel = platform === 'darwin' ? '⌘' : 'Ctrl';
   const visibleDockIds = workbench.visibleDockIds;
 
 
@@ -490,6 +443,9 @@ export function App() {
         />)}
       </div>}
       <TitleBar platform={platform} menuMode={platform === 'darwin' ? 'native' : 'hamburger'} title="LumaStream" menus={appMenus}>
+        <LiveIndicator streamStatus={streaming.streamStatus} streamDuration={streamDuration} reconnectCount={streaming.reconnectCount}
+          recording={recording.recordingFinalizing ? 'finalizing' : recording.recordingStartedAt === null ? 'off' : recording.recordingPausedAt === null ? 'recording' : 'paused'}
+          recordingDuration={duration} />
         <ReacstButton variant="ghost" size="sm" pressed={project.studioMode} disabled={scenes.transition !== null} onClick={scenes.toggleStudioMode}><Clapperboard size={14} />Studio Mode</ReacstButton>
         <ReacstButton.Icon variant="ghost" size="sm" label="Open program projector" tooltip="Open program projector" onClick={() => multiview.openProjector('program')}><ExternalLink /></ReacstButton.Icon>
         <ReacstButton.Icon variant="ghost" size="sm" label="Open settings" tooltip="Settings" onClick={openSettings}><Settings /></ReacstButton.Icon>
@@ -573,7 +529,7 @@ export function App() {
                 {browserInteract && <BrowserInteractionOverlay scene={runtimePreviewScene} output={project.output} selectedSourceId={browserInteractionSourceId}
                   imageElements={imageElements.current} sendBrowserSourceInput={api.sendBrowserSourceInput} onExit={exitBrowserInteraction}
                   onError={(error) => setActionError(`Browser interaction failed: ${friendlyError(error)}`)} />}
-                {selectedSourceFrames.map(({ source, rect }) => <div key={source.id} className={`selection-frame ${source.locked ? 'locked' : ''}`} style={{ left: `${(rect.x / project.output.width) * 100}%`, top: `${(rect.y / project.output.height) * 100}%`, width: `${(rect.width / project.output.width) * 100}%`, height: `${(rect.height / project.output.height) * 100}%`, transform: source.kind === 'group' ? undefined : `rotate(${source.transform.rotation ?? 0}deg)`, transformOrigin: 'center' }}>{canResizeSelectedSource && source.id === sources.selectedSourceId && selectionHandles.map((handle) => <span key={handle} className={`resize-handle resize-${handle}`} data-resize-handle={handle} title={`Drag to resize · Shift: preserve aspect · ${platform === 'darwin' ? '⌘' : 'Ctrl'}: crop · Alt: ignore snapping`} />)}</div>)}
+                <SelectionFrames frames={selectedSourceFrames} output={project.output} canResize={canResizeSelectedSource} primarySourceId={sources.selectedSourceId} modifierLabel={modifierLabel} />
               </div>
             </div>}
             <div key="program-panel" className="stage-panel program-panel">
@@ -584,33 +540,21 @@ export function App() {
                 {!project.studioMode && browserInteract && <BrowserInteractionOverlay scene={runtimeProgramScene} output={project.output} selectedSourceId={browserInteractionSourceId}
                   imageElements={imageElements.current} sendBrowserSourceInput={api.sendBrowserSourceInput} onExit={exitBrowserInteraction}
                   onError={(error) => setActionError(`Browser interaction failed: ${friendlyError(error)}`)} />}
-                {!project.studioMode && selectedSourceFrames.map(({ source, rect }) => <div key={source.id} className={`selection-frame ${source.locked ? 'locked' : ''}`} style={{ left: `${(rect.x / project.output.width) * 100}%`, top: `${(rect.y / project.output.height) * 100}%`, width: `${(rect.width / project.output.width) * 100}%`, height: `${(rect.height / project.output.height) * 100}%`, transform: source.kind === 'group' ? undefined : `rotate(${source.transform.rotation ?? 0}deg)`, transformOrigin: 'center' }}>{canResizeSelectedSource && source.id === sources.selectedSourceId && selectionHandles.map((handle) => <span key={handle} className={`resize-handle resize-${handle}`} data-resize-handle={handle} title={`Drag to resize · Shift: preserve aspect · ${platform === 'darwin' ? '⌘' : 'Ctrl'}: crop · Alt: ignore snapping`} />)}</div>)}
+                {!project.studioMode && <SelectionFrames frames={selectedSourceFrames} output={project.output} canResize={canResizeSelectedSource} primarySourceId={sources.selectedSourceId} modifierLabel={modifierLabel} />}
               </div>
             </div>
           </div>
-          <Toolbar size="sm" label="Program controls" className="border-t border-primary text-sm text-tertiary">
-            <Toolbar.Group label="Transition">
-              <Select<SceneTransitionType> size="sm" className="w-28" label="Scene transition" labelPlacement="hidden" value={scenes.transitionType} onValueChange={scenes.setTransitionType} options={transitionOptions} />
-              {scenes.transitionType === 'FadeToColor' && (
-                <label className="flex items-center gap-1.5 rounded-control bg-tertiary px-2 py-1">
-                  <span>Color</span>
-                  <input aria-label="Transition color" type="color" className="h-[18px] w-[19px] cursor-pointer rounded-hairline border border-primary bg-transparent p-px [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-hairline [&::-webkit-color-swatch]:border-0" value={scenes.transitionColor} onChange={(event) => scenes.setTransitionColor(event.target.value)} />
-                </label>
-              )}
-              <NumberField size="sm" className="w-24" label="Transition duration in milliseconds" labelPlacement="hidden" suffix="ms" commitOn="change" min={50} max={5000} step={50} value={scenes.transitionMs} onValueChange={scenes.setTransitionMs} />
-              {project.studioMode && <ReacstButton variant="success" size="sm" aria-label="Transition scene" title="Transition scene" disabled={!program.canTransition(project.activeSceneId)} onClick={() => scenes.transitionScene()}>Transition <Clapperboard size={13} /></ReacstButton>}
-            </Toolbar.Group>
-            <MediaControls sources={runtimeSources} programSourceIds={programSourceIds} previewSourceIds={previewMediaSourceIds}
-              elements={mediaElements.current} playbackStates={capture.mediaPlaybackStates} resourceStatuses={resourceStatuses} onError={setActionError} />
-            <Toolbar.Spacer />
-            {availableSlideSources.length > 0 && <Toolbar.Group label="Slide source">
-              <Select size="sm" className="w-40" label="Slide source" labelPlacement="hidden" placeholder="Choose slides" value={slideControlSource ? getSourceRuntimeId(slideControlSource) : ''} onValueChange={setSlideTargetSessionId}
-                options={availableSlideSources.map((source) => ({ value: getSourceRuntimeId(source), label: source.name }))} />
-            </Toolbar.Group>}
-            <SlideControls source={slideControlSource} onNavigate={(action) => {
-              if (slideControlSource) navigateSlidePlayback(slideControlSource, action);
-            }} />
-          </Toolbar>
+          <ProgramControls
+            studioMode={project.studioMode}
+            transition={{
+              type: scenes.transitionType, setType: scenes.setTransitionType, color: scenes.transitionColor, setColor: scenes.setTransitionColor,
+              ms: scenes.transitionMs, setMs: scenes.setTransitionMs, canTransition: program.canTransition(project.activeSceneId),
+              onTransition: () => scenes.transitionScene(),
+            }}
+            media={{ sources: runtimeSources, programSourceIds, previewSourceIds: previewMediaSourceIds, elements: mediaElements.current,
+              playbackStates: capture.mediaPlaybackStates, resourceStatuses, onError: setActionError }}
+            slides={{ sources: availableSlideSources, selected: slideControlSource, onSelect: setSlideTargetSessionId }}
+          />
         </section>
 
         <WorkbenchDocks
@@ -653,38 +597,9 @@ export function App() {
         />
       </section>
 
-      <StatusBar label="Stream status">
-        <StatusBar.Start>
-          {streaming.streamStatus.state === 'error' && <StatusBar.Item tone="error">Error</StatusBar.Item>}
-          {working && <StatusBar.Item tone="warning">Working…</StatusBar.Item>}
-          {streaming.streamStatus.state === 'connecting' && <StatusBar.Item tone="warning">Connecting</StatusBar.Item>}
-          {streaming.streamStatus.state === 'live' && <StatusBar.Item>LIVE {streamDuration} · {streaming.streamStatus.bitrateKbps ?? 0} kb/s</StatusBar.Item>}
-          {streaming.reconnectCount > 0 && <StatusBar.Item>Reconnects: {streaming.reconnectCount}</StatusBar.Item>}
-          {recording.recordingFinalizing
-            ? <StatusBar.Item>REC Finalizing</StatusBar.Item>
-            : recording.recordingStartedAt !== null
-              ? <StatusBar.Item>{recording.recordingPausedAt === null ? 'REC' : 'REC Paused'} {duration}</StatusBar.Item>
-              : null}
-          {!working && streaming.streamStatus.state !== 'connecting' && streaming.streamStatus.state !== 'live'
-            && recording.recordingStartedAt === null && !recording.recordingFinalizing
-            && streaming.streamStatus.state !== 'error'
-            && <StatusBar.Item icon={<StatusDot tone="success" />}>Ready</StatusBar.Item>}
-        </StatusBar.Start>
-        <StatusBar.End>
-          {project.output.baseWidth !== project.output.width || project.output.baseHeight !== project.output.height ? <>
-            <StatusBar.Item>Canvas {project.output.baseWidth} × {project.output.baseHeight}</StatusBar.Item>
-            <StatusBar.Divider />
-            <StatusBar.Item>Output {project.output.width} × {project.output.height}</StatusBar.Item>
-            <StatusBar.Divider />
-          </> : <StatusBar.Item>Canvas {project.output.width} × {project.output.height}</StatusBar.Item>}
-
-          <StatusBar.Item>{project.output.frameRate} FPS</StatusBar.Item>
-          {runtimeStats.runtimeStats && <>
-            <StatusBar.Divider />
-            <StatusBar.Item>CPU {Math.round(runtimeStats.runtimeStats.cpuPercent)}%</StatusBar.Item>
-          </>}
-        </StatusBar.End>
-      </StatusBar>
+      <AppStatusBar output={project.output} working={working} streamStatus={streaming.streamStatus} streamDuration={streamDuration}
+        reconnectCount={streaming.reconnectCount} runtimeStats={runtimeStats.runtimeStats}
+        recording={{ startedAt: recording.recordingStartedAt, pausedAt: recording.recordingPausedAt, finalizing: recording.recordingFinalizing, duration }} />
 
       {scenes.sceneDialog && <NameDialog
         noun="Scene"
@@ -790,32 +705,9 @@ export function App() {
         onClose={() => { capture.setApplicationAudioOptions(null); capture.setApplicationAudioTargetSourceId(null); }}
       />}
 
-      {shortcutsDialogOpen && <Modal open title="Keyboard Shortcuts" className="scene-modal" onClose={() => setShortcutsDialogOpen(false)}>
-        <dl className="settings-token-legend" style={{ padding: '18px', maxHeight: '60vh', overflowY: 'auto' }}>
-          <div className="settings-token-row"><dt>Settings</dt><dd>{primaryShortcutLabel(platform, ',')}</dd></div>
-          <div className="settings-token-row"><dt>Undo</dt><dd>{primaryShortcutLabel(platform, 'Z')}</dd></div>
-          <div className="settings-token-row"><dt>Redo</dt><dd>{primaryShortcutLabel(platform, 'Z', true)}</dd></div>
-          <div className="settings-token-row"><dt>Copy Source</dt><dd>{primaryShortcutLabel(platform, 'C')}</dd></div>
-          <div className="settings-token-row"><dt>Paste Source</dt><dd>{primaryShortcutLabel(platform, 'V')}</dd></div>
-          <div className="settings-token-row"><dt>Delete Source</dt><dd>Delete</dd></div>
-          <div className="settings-token-row"><dt>Toggle Recording</dt><dd>Ctrl+Shift+R</dd></div>
-          <div className="settings-token-row"><dt>Fit Source to Screen</dt><dd>{primaryShortcutLabel(platform, 'F')}</dd></div>
-          <div className="settings-token-row"><dt>Stretch Source to Screen</dt><dd>{primaryShortcutLabel(platform, 'S')}</dd></div>
-          <div className="settings-token-row"><dt>Center Source</dt><dd>{primaryShortcutLabel(platform, 'D')}</dd></div>
-          <div className="settings-token-row"><dt>Reset Transform</dt><dd>{primaryShortcutLabel(platform, 'R')}</dd></div>
-          <div className="settings-token-row"><dt>Preserve Aspect Ratio</dt><dd>Shift + resize handle</dd></div>
-          <div className="settings-token-row"><dt>Crop Source</dt><dd>{platform === 'darwin' ? '⌘' : 'Ctrl'} + resize handle</dd></div>
-          <div className="settings-token-row"><dt>Ignore Snapping</dt><dd>Alt + drag</dd></div>
-          <div className="settings-token-row"><dt>Move Source</dt><dd>Arrow keys (Shift = 10px)</dd></div>
-          <div className="settings-token-row"><dt>Rename Scene</dt><dd>F2</dd></div>
-          <div className="settings-token-row"><dt>Remove Scene</dt><dd>Delete</dd></div>
-          <div className="settings-token-row"><dt>Reorder Scene</dt><dd>{primaryShortcutLabel(platform, '↑ / ↓')}</dd></div>
-        </dl>
-      </Modal>}
+      {shortcutsDialogOpen && <ShortcutsDialog platform={platform} onClose={() => setShortcutsDialogOpen(false)} />}
 
-      {aboutDialogOpen && <Modal open title="About LumaStream" className="scene-modal" onClose={() => setAboutDialogOpen(false)}>
-        <div className="scene-delete-copy">LumaStream{appVersion ? ` ${appVersion}` : ''}</div>
-      </Modal>}
+      {aboutDialogOpen && <AboutDialog version={appVersion} onClose={() => setAboutDialogOpen(false)} />}
     </main>
     </TooltipProvider>
   );

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLatest } from '@renderer/hooks/use-latest';
 import type { LogReadResult, LogSessionSummary } from '@lumacast/protocol';
 import { SectionShell } from './section-shell';
 import { formatBytes, lineColor } from './observability-format';
@@ -11,6 +12,9 @@ export function LogViewerSection() {
   const [selected, setSelected] = useState<string | null>(null);
   const [lines, setLines] = useState<string[]>([]);
   const [tailOffset, setTailOffset] = useState(0);
+  // The polled closure reads the newest offset without the effect re-running
+  // (and restarting the live tail) on every offset change.
+  const tailOffsetRef = useLatest(tailOffset);
   const [levelFilter, setLevelFilter] = useState<LogLevelFilter>('all');
   const [loading, setLoading] = useState(false);
   const lineContainerRef = useRef<HTMLDivElement>(null);
@@ -57,7 +61,7 @@ export function LogViewerSection() {
     if (session?.isCurrent) {
       intervalId = window.setInterval(async () => {
         try {
-          const result = await window.castApi.obsReadLogSession(selected!, tailOffset, 1000);
+          const result = await window.castApi.obsReadLogSession(selected!, tailOffsetRef.current, 1000);
           if (cancelled) return;
           if (result.lines.length > 0) {
             setLines((prev) => prev.concat(result.lines).slice(-5000));
@@ -73,11 +77,7 @@ export function LogViewerSection() {
       cancelled = true;
       if (intervalId !== undefined) window.clearInterval(intervalId);
     };
-    // tailOffset intentionally excluded — we update it inside the polled
-    // closure and re-running the effect on every offset change would break
-    // the live tail.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected, sessions]);
+  }, [selected, sessions, tailOffsetRef]);
 
   // Auto-scroll to bottom on new lines unless the user has scrolled away.
   useEffect(() => {

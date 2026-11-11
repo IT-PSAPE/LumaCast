@@ -7,10 +7,11 @@ import {
   AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart,
   Italic, Underline, X,
 } from 'lucide-react';
-import { cn, Label, Panel, PlainButton, ReacstButton, Section, SegmentedControl, Select, Switch, ColorField, NumberField } from '@lumacast/ui';
+import { Banner, cn, Label, Panel, PlainButton, ReacstButton, Section, SegmentedControl, Select, Switch, ColorField, NumberField } from '@lumacast/ui';
 import type { TextCaseTransform, TextHorizontalAlign, TextVerticalAlign } from '@lumacast/composition';
 import { THEME_PRESETS } from '../../../shared/theme-presets';
 import type { MediaFit, TextStyle, TransitionKind } from '../../../shared/project';
+import { DEFAULT_CONTENT_BLACK } from '../../../shared/project';
 import { useChordStore } from '../../store';
 import { NativeColorPicker } from '../../components/native-color-picker';
 import { useSystemFonts } from './use-system-fonts';
@@ -41,11 +42,12 @@ const FIT_OPTIONS: Array<{ value: MediaFit; label: string }> = [
   { value: 'fill', label: 'Fill' },
 ];
 
-export function ThemeTab({ onImportBackground }: { onImportBackground: () => void }) {
+export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportBackground: () => void; onRelinkBackground: () => void }) {
   const theme = useChordStore((s) => s.document.project.theme);
   const composition = useChordStore((s) => s.document.project.composition);
   const background = useChordStore((s) => s.document.project.background);
   const backgroundUrl = useChordStore((s) => s.media.backgroundUrl);
+  const backgroundMissing = useChordStore((s) => s.mediaMissing.background);
   const setTheme = useChordStore((s) => s.setTheme);
   const applyPreset = useChordStore((s) => s.applyPreset);
   const setBackground = useChordStore((s) => s.setBackground);
@@ -210,7 +212,7 @@ export function ThemeTab({ onImportBackground }: { onImportBackground: () => voi
           </div>
           {theme.text.textStrokeEnabled ? (
             <Section.Row columns={2}>
-              <ColorField value={theme.text.textStrokeColor ?? '#000000'} onValueChange={(value) => patchText({ textStrokeColor: value })} label="Stroke colour" labelPlacement="hidden" picker={<NativeColorPicker value={theme.text.textStrokeColor ?? '#000000'} onValueChange={(value) => patchText({ textStrokeColor: value })} />} />
+              <ColorField value={theme.text.textStrokeColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchText({ textStrokeColor: value })} label="Stroke colour" labelPlacement="hidden" picker={<NativeColorPicker value={theme.text.textStrokeColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchText({ textStrokeColor: value })} />} />
               <NumberField value={theme.text.textStrokeWidth ?? 2} min={0} onValueChange={(value) => patchText({ textStrokeWidth: value })} label="Stroke width" labelPlacement="hidden" suffix="px" />
             </Section.Row>
           ) : null}
@@ -222,7 +224,7 @@ export function ThemeTab({ onImportBackground }: { onImportBackground: () => voi
           {theme.text.textShadowEnabled ? (
             <>
               <Section.Row columns={2}>
-                <ColorField value={theme.text.textShadowColor ?? '#000000'} onValueChange={(value) => patchText({ textShadowColor: value })} label="Shadow colour" labelPlacement="hidden" picker={<NativeColorPicker value={theme.text.textShadowColor ?? '#000000'} onValueChange={(value) => patchText({ textShadowColor: value })} />} />
+                <ColorField value={theme.text.textShadowColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchText({ textShadowColor: value })} label="Shadow colour" labelPlacement="hidden" picker={<NativeColorPicker value={theme.text.textShadowColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchText({ textShadowColor: value })} />} />
                 <NumberField value={theme.text.textShadowBlur ?? 0} min={0} onValueChange={(value) => patchText({ textShadowBlur: value })} label="Shadow blur" labelPlacement="hidden" suffix="px" />
               </Section.Row>
               <Section.Row columns={2}>
@@ -253,7 +255,7 @@ export function ThemeTab({ onImportBackground }: { onImportBackground: () => voi
             fill
             value={background.kind}
             onValueChange={(value) => {
-              if (value === 'color') setBackground({ kind: 'color', color: background.kind === 'color' ? background.color : '#000000' }, null);
+              if (value === 'color') setBackground({ kind: 'color', color: background.kind === 'color' ? background.color : DEFAULT_CONTENT_BLACK }, null);
               else onImportBackground();
             }}
           >
@@ -272,12 +274,17 @@ export function ThemeTab({ onImportBackground }: { onImportBackground: () => voi
                   <PlainButton onClick={onImportBackground}>Choose…</PlainButton>
                   <ReacstButton.Icon
                     label="Remove background"
-                    onClick={() => setBackground({ kind: 'color', color: '#000000' }, null)}
+                    onClick={() => setBackground({ kind: 'color', color: DEFAULT_CONTENT_BLACK }, null)}
                   >
                     <X size={14} />
                   </ReacstButton.Icon>
                 </div>
               </div>
+              {backgroundMissing ? (
+                <Banner tone="error" size="sm" action={<PlainButton onClick={onRelinkBackground}>Relink…</PlainButton>}>
+                  Background file missing
+                </Banner>
+              ) : null}
               <Select
                 value={background.fit}
                 options={FIT_OPTIONS}

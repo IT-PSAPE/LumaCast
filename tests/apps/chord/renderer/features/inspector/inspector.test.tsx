@@ -107,3 +107,41 @@ describe('Inspector', () => {
     expect(patch.box?.x).toBeTypeOf('number');
   });
 });
+
+describe('Inspector tabs and background relink', () => {
+  const bg = { kind: 'image' as const, media: { path: '/b.png', name: 'b.png', durationMs: null }, fit: 'cover' as const, dim: 0, blur: 0, loop: false };
+
+  it('switches tabs through setInspectorTab', () => {
+    testStore = createTestStore({ inspectorTab: 'cue' });
+    render(<Inspector onImportBackground={() => {}} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Theme' }));
+    expect(testStore.setInspectorTab).toHaveBeenCalledWith('theme');
+  });
+
+  it('shows the Theme tab content when selected', () => {
+    testStore = createTestStore({ inspectorTab: 'theme' });
+    render(<Inspector onImportBackground={() => {}} />);
+    expect(screen.getByText('Background')).toBeInTheDocument();
+  });
+
+  it('shows a missing-background banner with Relink on the Theme tab', () => {
+    const base = createTestStore();
+    testStore = createTestStore({
+      inspectorTab: 'theme',
+      document: { project: { ...base.document.project, background: bg }, path: null },
+      mediaMissing: { audio: false, background: true },
+    });
+    const relink = vi.fn();
+    render(<Inspector onImportBackground={() => {}} onRelinkBackground={relink} />);
+    expect(screen.getByText('Background file missing')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Relink…' }));
+    expect(relink).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the banner when the background resolves', () => {
+    const base = createTestStore();
+    testStore = createTestStore({ inspectorTab: 'theme', document: { project: { ...base.document.project, background: bg }, path: null } });
+    render(<Inspector onImportBackground={() => {}} />);
+    expect(screen.queryByText('Background file missing')).toBeNull();
+  });
+});

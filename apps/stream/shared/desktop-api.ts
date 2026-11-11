@@ -410,6 +410,10 @@ export interface StreamRuntimeStatus {
   connectionPhase?: 'joining' | 'starting-output';
   bitrateKbps?: number;
   message?: string;
+  /** 1-based reconnect attempt while the output is retrying after a dropped connection. */
+  reconnectAttempt?: number;
+  /** Delay before the next reconnect attempt starts, in milliseconds. */
+  nextRetryMs?: number;
 }
 
 /** CPU/memory footprint across the app's processes (main + renderer + GPU), sampled on each call. */

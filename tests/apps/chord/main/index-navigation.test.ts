@@ -8,7 +8,7 @@ vi.mock('electron', () => ({
   get app() { return mocks.app; },
   BrowserWindow: { getAllWindows: () => mocks.windows.filter((window) => !window.destroyed) },
   protocol: { registerSchemesAsPrivileged: vi.fn(), handle: vi.fn() },
-  dialog: {}, Menu: { getApplicationMenu: () => null }, shell: { showItemInFolder: vi.fn() },
+  dialog: { showSaveDialog: vi.fn(async () => ({ canceled: false, filePath: '/synthetic/export.mp4' })) }, Menu: { getApplicationMenu: () => null }, shell: { showItemInFolder: vi.fn() },
   ipcMain: { handle: (name: string, handler: (...args: any[]) => any) => mocks.handlers.set(name, handler) },
 }));
 vi.mock('node:fs/promises', async (importOriginal) => { const original = await importOriginal<typeof import('node:fs/promises')>(); const mkdir = vi.fn(async () => {}); return { ...original, mkdir, default: { ...original, mkdir } }; });
@@ -142,6 +142,13 @@ describe('actual Chord main navigation wiring', () => {
     expect(mocks.app.quit).toHaveBeenCalledOnce();
   });
 
+  it('registered IPC refuses an export path that was not chosen in a dialog', async () => {
+    const window = mocks.windows[0];
+    await invoke(window, IPC_CHANNELS.documentNavigationReady);
+    await expect(invoke(window, IPC_CHANNELS.exportOpen, '/synthetic/not-chosen.mp4')).rejects.toThrow(/not chosen in a dialog/);
+    expect(mocks.registries[0].open).not.toHaveBeenCalled();
+  });
+
   it('a fresh window cannot admit exports before its destroyed predecessor drains', async () => {
     const window = mocks.windows[0];
     await invoke(window, IPC_CHANNELS.documentNavigationReady);
@@ -159,6 +166,7 @@ describe('actual Chord main navigation wiring', () => {
     expect(mocks.windows).toHaveLength(2);
     const successor = mocks.windows[1];
     await invoke(successor, IPC_CHANNELS.documentNavigationReady);
+    await invoke(successor, IPC_CHANNELS.chooseExportPath, 'export', 'mp4');
     await invoke(successor, IPC_CHANNELS.exportOpen, '/synthetic/export.mp4');
     expect(mocks.registries[1].open).toHaveBeenCalledWith('/synthetic/export.mp4');
     expect(mocks.registries[0].open).not.toHaveBeenCalled();

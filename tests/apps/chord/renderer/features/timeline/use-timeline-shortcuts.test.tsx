@@ -184,3 +184,44 @@ describe('useTimelineShortcuts: focused control ownership', () => {
     expect(testStore.stepFrames).toHaveBeenCalledExactlyOnceWith(1);
   });
 });
+
+describe('useTimelineShortcuts: modifiers and focus on bare-key commands', () => {
+  const bare = ['s', 'm', 'l', 't', ' ', '[', ']'] as const;
+
+  it.each(bare)('%s with Ctrl, Meta or Alt does nothing', (key) => {
+    render(<Harness />);
+    for (const mods of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }]) {
+      fireEvent.keyDown(window, { key, ...mods });
+    }
+    expect(testStore.splitCueAt).not.toHaveBeenCalled();
+    expect(testStore.addCue).not.toHaveBeenCalled();
+    expect(testStore.setLoop).not.toHaveBeenCalled();
+    expect(testStore.setTool).not.toHaveBeenCalled();
+    expect(testStore.togglePlay).not.toHaveBeenCalled();
+  });
+
+  it('plain s, l and t still act', () => {
+    render(<Harness />);
+    fireEvent.keyDown(window, { key: 's' });
+    fireEvent.keyDown(window, { key: 'l' });
+    fireEvent.keyDown(window, { key: 't' });
+    expect(testStore.splitCueAt).toHaveBeenCalledWith('a', 2500);
+    expect(testStore.setLoop).toHaveBeenCalledWith(true);
+    expect(testStore.setTool).toHaveBeenCalledWith('tap');
+  });
+
+  it('Ctrl+S is not swallowed (default not prevented)', () => {
+    render(<Harness />);
+    const notPrevented = fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    expect(notPrevented).toBe(true);
+  });
+
+  it('ignores bare keys while an editable field is focused even if the event targets window', () => {
+    const { getByLabelText } = render(<Harness />);
+    getByLabelText('Lyric').focus();
+    fireEvent.keyDown(window, { key: 's' });
+    fireEvent.keyDown(window, { key: 'm' });
+    expect(testStore.splitCueAt).not.toHaveBeenCalled();
+    expect(testStore.addCue).not.toHaveBeenCalled();
+  });
+});

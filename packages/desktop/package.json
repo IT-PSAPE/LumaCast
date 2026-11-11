@@ -8,5 +8,8 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@lumacast/kernel": "file:../kernel"
   }
 }

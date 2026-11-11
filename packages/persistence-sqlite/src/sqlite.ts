@@ -122,17 +122,42 @@ export class SqliteDatabase {
     return row;
   }
 
+  private transactionDepth = 0;
+
+  /**
+   * Wraps `callback` in a transaction. The outermost call uses
+   * `BEGIN IMMEDIATE`; nested calls use SAVEPOINTs so transactional methods
+   * can safely call each other. A failing ROLLBACK never masks the original
+   * error: the original is rethrown with the rollback failure attached as
+   * `rollbackError`.
+   */
   transaction<TArgs extends unknown[], TResult>(callback: (...args: TArgs) => TResult): (...args: TArgs) => TResult {
     return (...args: TArgs) => {
-      this.database.exec('BEGIN IMMEDIATE');
+      const nested = this.transactionDepth > 0;
+      const savepoint = `lumacast_sp_${this.transactionDepth}`;
+      this.database.exec(nested ? `SAVEPOINT ${savepoint}` : 'BEGIN IMMEDIATE');
+      this.transactionDepth += 1;
 
       try {
         const result = callback(...args);
-        this.database.exec('COMMIT');
+        this.database.exec(nested ? `RELEASE SAVEPOINT ${savepoint}` : 'COMMIT');
         return result;
       } catch (error) {
-        this.database.exec('ROLLBACK');
+        try {
+          if (nested) {
+            this.database.exec(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+            this.database.exec(`RELEASE SAVEPOINT ${savepoint}`);
+          } else {
+            this.database.exec('ROLLBACK');
+          }
+        } catch (rollbackError) {
+          if (error instanceof Error) {
+            (error as Error & { rollbackError?: unknown }).rollbackError = rollbackError;
+          }
+        }
         throw error;
+      } finally {
+        this.transactionDepth -= 1;
       }
     };
   }

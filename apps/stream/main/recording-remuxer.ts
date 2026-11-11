@@ -27,6 +27,14 @@ function samePath(left: string, right: string): boolean {
 }
 
 export class RecordingRemuxer {
+  private readonly children = new Set<ChildProcess>();
+
+  /** Kills any in-flight remux so quitting never orphans a media-engine process. */
+  killAll(): void {
+    for (const child of this.children) child.kill();
+    this.children.clear();
+  }
+
   constructor(
     private readonly getWindow: () => BrowserWindow | null,
     private readonly spawnProcess: typeof spawn = spawn,
@@ -92,11 +100,15 @@ export class RecordingRemuxer {
         finish(new Error('The bundled media engine could not start.'));
         return;
       }
+      this.children.add(child);
       child.stderr?.on('data', () => undefined);
       child.on('error', () => finish(new Error('The bundled media engine could not start.')));
-      child.on('close', (code) => finish(code === 0
-        ? undefined
-        : new Error('The recording could not be remuxed. Its video or audio codec may not be supported by MP4.')));
+      child.on('close', (code) => {
+        this.children.delete(child);
+        finish(code === 0
+          ? undefined
+          : new Error('The recording could not be remuxed. Its video or audio codec may not be supported by MP4.'));
+      });
     });
   }
 }

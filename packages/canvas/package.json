@@ -6,6 +6,9 @@
   "types": "src/index.ts",
   "sideEffects": false,
   "dependencies": {
+    "@lumacast/composition": "file:../composition",
+    "@lumacast/kernel": "file:../kernel",
+    "@lumacast/protocol": "file:../protocol",
     "@lumacast/selection": "file:../selection"
   },
   "description": "The Konva scene renderer and canvas editor: scene-node components, the stage editing/marquee/viewport interaction hooks, image/video resolution, and the inline text-editing primitives shared by the editor and NDI capture paths. The only package permitted to import konva/react-konva; React/react-dom are also used by the shared UI and selection packages.",

@@ -3,16 +3,48 @@
 // buttons, the ruler, the lyric track) only ever reads `playback` state or
 // calls `seek`/`play`/`pause`/`stepFrames` — never touches `audio.currentTime`
 // or `requestAnimationFrame` directly.
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { frameDurationMs } from '../../../shared/cue-model';
 import { useChordStore } from '../../store';
 import { timelineEndMs } from '../../utils/timeline-end';
 
-export function usePlaybackClock(audioElement: HTMLAudioElement | null): void {
+/**
+ * True only while the element has an audio source that actually loaded. The
+ * `<audio>` element is always mounted, so its mere existence says nothing: with
+ * no source, or one that failed to load (moved/deleted file), `currentTime`
+ * never advances and the wall clock must drive the playhead instead.
+ */
+function useAudioPlayable(audioElement: HTMLAudioElement | null, audioUrl: string | null): HTMLAudioElement | null {
+  const [playable, setPlayable] = useState(false);
+  useEffect(() => {
+    if (!audioElement || !audioUrl) {
+      setPlayable(false);
+      return;
+    }
+    const update = () => setPlayable(!audioElement.error && audioElement.readyState >= 1);
+    const fail = () => setPlayable(false);
+    update();
+    audioElement.addEventListener('loadedmetadata', update);
+    audioElement.addEventListener('canplay', update);
+    audioElement.addEventListener('error', fail);
+    audioElement.addEventListener('emptied', fail);
+    return () => {
+      audioElement.removeEventListener('loadedmetadata', update);
+      audioElement.removeEventListener('canplay', update);
+      audioElement.removeEventListener('error', fail);
+      audioElement.removeEventListener('emptied', fail);
+    };
+  }, [audioElement, audioUrl]);
+  return audioElement && audioUrl && playable ? audioElement : null;
+}
+
+export function usePlaybackClock(mountedAudioElement: HTMLAudioElement | null): void {
   const playing = useChordStore((state) => state.playback.playing);
   const timeMs = useChordStore((state) => state.playback.timeMs);
+  const audioUrl = useChordStore((state) => state.media.audioUrl);
+  const audioElement = useAudioPlayable(mountedAudioElement, audioUrl);
 
-  // performance.now()-based clock, used only when there is no audio element.
+  // performance.now()-based clock, used whenever no playable audio is loaded.
   const clockOffsetMsRef = useRef(0);
   const clockStartRef = useRef(0);
   // The last timeMs this hook itself wrote via `tick`, so an external seek

@@ -22,6 +22,7 @@ import type { SceneRenderStageProps } from '../../rendering/scene-render-stage';
 import { InlineTextEditor } from './inline-text-editor';
 import { SceneNode } from '../../rendering/scene-node';
 import type { SceneNodeInteractions } from '../../rendering/scene-node';
+import { SELECTION_ACCENT, SELECTION_ACCENT_FILL, SELECTION_ANCHOR_STROKE, SELECTION_GUIDE } from '@lumacast/canvas';
 
 type SceneStageProps = SceneRenderStageProps;
 export { pinFixedViewportStagePixelRatio, publishCaptureSurface };
@@ -218,7 +219,7 @@ function EditableSceneStage({
                 <Line
                   key={`${guide.orientation}-${index}`}
                   points={guide.points}
-                  stroke="#49D6A3"
+                  stroke={SELECTION_GUIDE}
                   dash={[6, 4]}
                   strokeWidth={1 / viewport.sceneScale}
                 />
@@ -231,9 +232,9 @@ function EditableSceneStage({
                 rotationSnaps={editor.shiftPressed ? snaps : []}
                 rotationSnapTolerance={5}
                 anchorSize={10}
-                borderStroke="#4DA3FF"
-                anchorStroke="#0F1A2A"
-                anchorFill="#4DA3FF"
+                borderStroke={SELECTION_ACCENT}
+                anchorStroke={SELECTION_ANCHOR_STROKE}
+                anchorFill={SELECTION_ACCENT}
                 boundBoxFunc={(oldBox, newBox) => {
                   if (Math.abs(newBox.width) < 16 || Math.abs(newBox.height) < 16) return oldBox;
                   return newBox;
@@ -249,8 +250,8 @@ function EditableSceneStage({
                 y={editor.selectionBox.y}
                 width={editor.selectionBox.width}
                 height={editor.selectionBox.height}
-                fill="#4DA3FF22"
-                stroke="#4DA3FF"
+                fill={SELECTION_ACCENT_FILL}
+                stroke={SELECTION_ACCENT}
                 dash={[6, 4]}
               />
             </Layer>

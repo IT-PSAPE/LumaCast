@@ -83,3 +83,72 @@ describe('SqliteDatabase.prepare', () => {
     expect(prepareSpy).toHaveBeenCalledTimes(preparesBeforeHit);
   });
 });
+
+describe('SqliteDatabase.transaction', () => {
+  function withTable(): SqliteDatabase {
+    const db = openMemoryDatabase();
+    db.exec('CREATE TABLE t (id INTEGER PRIMARY KEY)');
+    return db;
+  }
+  const count = (db: SqliteDatabase) => (db.prepare('SELECT COUNT(*) AS n FROM t').get() as { n: number }).n;
+
+  it('nests via savepoints and commits both levels', () => {
+    const db = withTable();
+    const inner = db.transaction(() => db.exec('INSERT INTO t VALUES (2)'));
+    db.transaction(() => {
+      db.exec('INSERT INTO t VALUES (1)');
+      inner();
+    })();
+    expect(count(db)).toBe(2);
+  });
+
+  it('rolls back only the inner level when the inner callback throws and the outer catches', () => {
+    const db = withTable();
+    const inner = db.transaction(() => {
+      db.exec('INSERT INTO t VALUES (2)');
+      throw new Error('inner');
+    });
+    db.transaction(() => {
+      db.exec('INSERT INTO t VALUES (1)');
+      expect(inner).toThrow('inner');
+    })();
+    expect(count(db)).toBe(1);
+  });
+
+  it('rolls everything back when the error propagates through the outer level', () => {
+    const db = withTable();
+    const inner = db.transaction(() => db.exec('INSERT INTO t VALUES (2)'));
+    expect(() =>
+      db.transaction(() => {
+        db.exec('INSERT INTO t VALUES (1)');
+        inner();
+        throw new Error('outer');
+      })()
+    ).toThrow('outer');
+    expect(count(db)).toBe(0);
+    db.transaction(() => db.exec('INSERT INTO t VALUES (3)'))();
+    expect(count(db)).toBe(1);
+  });
+
+  it('does not mask the original error when ROLLBACK itself fails', () => {
+    const db = withTable();
+    const raw = (db as unknown as { database: { exec: (sql: string) => void } }).database;
+    const realExec = raw.exec.bind(raw);
+    raw.exec = (sql: string) => {
+      if (sql === 'ROLLBACK') throw new Error('rollback boom');
+      realExec(sql);
+    };
+    let caught: unknown;
+    try {
+      db.transaction(() => {
+        throw new Error('original');
+      })();
+    } catch (error) {
+      caught = error;
+    }
+    expect((caught as Error).message).toBe('original');
+    expect(((caught as { rollbackError?: Error }).rollbackError)?.message).toBe('rollback boom');
+    raw.exec = realExec;
+    realExec('ROLLBACK');
+  });
+});

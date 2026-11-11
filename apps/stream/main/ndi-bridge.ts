@@ -381,7 +381,7 @@ export function registerNdiIpc(
       throw new Error('Untrusted renderer invocation.');
     }
   };
-  const handlers: Array<[string, (event: IpcMainInvokeEvent, ...args: any[]) => unknown]> = [
+  const handlers: Array<[string, Parameters<typeof ipcMain.handle>[1]]> = [
     [IPC_CHANNELS.ndiDiscover, (event) => { authorize(event); return bridge.discover(); }],
     [IPC_CHANNELS.ndiStartReceive, (event, source: NdiSource, includeAudio?: unknown) => { authorize(event); return bridge.startReceive(source, includeAudio); }],
     [IPC_CHANNELS.ndiReadFrame, (event, id: string) => { authorize(event); return bridge.readFrame(id); }],

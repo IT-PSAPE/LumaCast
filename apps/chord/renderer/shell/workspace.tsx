@@ -9,7 +9,7 @@ import { AudioElement } from '../features/playback';
 import { PreviewCanvas } from '../features/canvas';
 import { Timeline } from '../features/timeline';
 import { Inspector } from '../features/inspector';
-import { importAudio, importBackground, importDroppedFiles } from './media-import';
+import { importAudio, importBackground, importDroppedFiles, relinkAudio, relinkBackground } from './media-import';
 import { TopBar } from './top-bar';
 
 const INSPECTOR_DEFAULT_WIDTH = 320;
@@ -70,12 +70,12 @@ export function Workspace({ onSave }: { onSave: () => void }) {
               >
                 <ChevronRight size={16} />
               </ReacstButton.Icon>
-              <Inspector onImportBackground={importBackground} />
+              <Inspector onImportBackground={importBackground} onRelinkBackground={relinkBackground} />
             </div>
           </>
         )}
       </div>
-      <Timeline onImportAudio={importAudio} />
+      <Timeline onImportAudio={importAudio} onRelinkAudio={relinkAudio} />
       <AudioElement />
     </div>
   );

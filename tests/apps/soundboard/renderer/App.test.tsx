@@ -28,6 +28,9 @@ function apiFor(initial: SoundLibrary) {
     importSounds: vi.fn(async (id) => { const item = value.boards.find((candidate) => candidate.id === id); item?.sounds.push(sound(`${id}-sound`, "Imported cue")); return clone(); }),
     removeSound: vi.fn(async (boardId, soundId) => { const item = value.boards.find((candidate) => candidate.id === boardId); if (item) item.sounds = item.sounds.filter((itemSound) => itemSound.id !== soundId); return clone(); }),
     updateSound: vi.fn(async (boardId: string, soundId: string, playback: SoundPlaybackSettings) => { const item = value.boards.find((candidate) => candidate.id === boardId)?.sounds.find((candidate) => candidate.id === soundId); if (item) item.playback = structuredClone(playback); return clone(); }),
+    undoRemoval: vi.fn(async () => clone()),
+    recoveryState: vi.fn(async () => "none" as const),
+    startFresh: vi.fn(async () => clone()),
   } satisfies SoundboardAPI & { snapshot: () => SoundLibrary };
 }
 

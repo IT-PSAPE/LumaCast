@@ -22,12 +22,26 @@ export function useAudioDuration(audioElement: HTMLAudioElement | null): void {
   }, [audioElement]);
 }
 
+/** A source that resolved to a URL but fails to load (file deleted since admission) is reported as missing. */
+export function useAudioMissingReport(audioElement: HTMLAudioElement | null): void {
+  useEffect(() => {
+    if (!audioElement) return;
+    function handleError() {
+      if (!audioElement!.getAttribute('src')) return;
+      useChordStore.getState().markMediaMissing('audio');
+    }
+    audioElement.addEventListener('error', handleError);
+    return () => audioElement.removeEventListener('error', handleError);
+  }, [audioElement]);
+}
+
 export function AudioElement() {
   const audioUrl = useChordStore((state) => state.media.audioUrl);
   const [audioElement, setAudioElement] = useState<HTMLAudioElement | null>(null);
 
   usePlaybackClock(audioElement);
   useAudioDuration(audioElement);
+  useAudioMissingReport(audioElement);
 
   return (
     <audio

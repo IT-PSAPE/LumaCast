@@ -170,6 +170,7 @@ describe('apps/chord createIpcHandlers: saveProject', () => {
     const deps = makeDeps();
     const handlers = createIpcHandlers(deps);
     const doc = { project: project(), path: '/tmp/song.lumachord' };
+    await handlers[IPC_CHANNELS.openProject]('/tmp/song.lumachord');
 
     const result = await handlers[IPC_CHANNELS.saveProject](doc);
 
@@ -179,6 +180,24 @@ describe('apps/chord createIpcHandlers: saveProject', () => {
     expect(deps.recentProjects.push).toHaveBeenCalledWith(
       expect.objectContaining({ path: '/tmp/song.lumachord' }),
     );
+  });
+
+  it('refuses to save to a renderer-supplied path that was never opened or chosen', async () => {
+    const deps = makeDeps();
+    const handlers = createIpcHandlers(deps);
+    await expect(
+      handlers[IPC_CHANNELS.saveProject]({ project: project(), path: '/Users/x/.ssh/authorized_keys' }),
+    ).rejects.toThrow(/not opened or chosen/);
+    expect(deps.projectStore.write).not.toHaveBeenCalled();
+  });
+
+  it('allows later saves to a path chosen in the save dialog', async () => {
+    const deps = makeDeps({ dialogs: { showSaveProjectDialog: vi.fn(async () => '/tmp/chosen.lumachord') } });
+    const handlers = createIpcHandlers(deps);
+    await handlers[IPC_CHANNELS.saveProject]({ project: project(), path: null });
+    await expect(handlers[IPC_CHANNELS.saveProject]({ project: project(), path: '/tmp/chosen.lumachord' }))
+      .resolves.toBe('/tmp/chosen.lumachord');
+    expect(deps.dialogs.showSaveProjectDialog).toHaveBeenCalledOnce();
   });
 
   it('shows a save dialog when the document has no path', async () => {
@@ -393,9 +412,17 @@ describe('apps/chord createIpcHandlers: cue export / general export / reveal', (
     expect(deps.dialogs.showSaveExportDialog).toHaveBeenCalledWith('out', 'mp4');
   });
 
-  it('exportOpen/Write/Close/Abort delegate to the sink registry', async () => {
+  it('exportOpen refuses a path that was not chosen in the export dialog', async () => {
     const deps = makeDeps();
     const handlers = createIpcHandlers(deps);
+    await expect(handlers[IPC_CHANNELS.exportOpen]('/tmp/evil.mp4')).rejects.toThrow(/not chosen in a dialog/);
+    expect(deps.exportSinks.open).not.toHaveBeenCalled();
+  });
+
+  it('exportOpen/Write/Close/Abort delegate to the sink registry', async () => {
+    const deps = makeDeps({ dialogs: { showSaveExportDialog: vi.fn(async () => '/tmp/out.mp4') } });
+    const handlers = createIpcHandlers(deps);
+    await handlers[IPC_CHANNELS.chooseExportPath]('out', 'mp4');
 
     const sink = await handlers[IPC_CHANNELS.exportOpen]('/tmp/out.mp4');
     expect(sink).toEqual({ id: 'sink-1', path: '/tmp/out.mp4' });
@@ -437,10 +464,11 @@ describe('apps/chord createIpcHandlers: cue export / general export / reveal', (
     expect(deps.shellEffects.showItemInFolder).toHaveBeenCalledWith('/tmp/out.mp4');
   });
 
-  it('revealPath allows a path opened via exportOpen even without chooseExportPath', async () => {
-    const deps = makeDeps();
+  it('revealPath allows the sink path returned by exportOpen', async () => {
+    const deps = makeDeps({ dialogs: { showSaveExportDialog: vi.fn(async () => '/tmp/out.mp4') } });
     const handlers = createIpcHandlers(deps);
 
+    await handlers[IPC_CHANNELS.chooseExportPath]('out', 'mp4');
     await handlers[IPC_CHANNELS.exportOpen]('/tmp/out.mp4');
     await handlers[IPC_CHANNELS.revealPath]('/tmp/out.mp4');
 

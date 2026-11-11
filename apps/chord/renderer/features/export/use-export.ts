@@ -14,13 +14,15 @@ function extensionFor(settings: ExportSettings): string {
 }
 
 export interface UseExportResult {
-  start(settings: ExportSettings): Promise<void>;
+  start(settings: ExportSettings, options?: StartExportOptions): Promise<void>;
   cancel(): void;
 }
 
 export interface StartExportOptions {
   /** Skip the save dialog and write here (a re-export, or an automated run). */
   outputPath?: string;
+  /** The user agreed to export a missing image/video background as a plain frame. */
+  allowMissingBackground?: boolean;
 }
 
 interface ExportOperation {
@@ -103,7 +105,7 @@ export async function startExport(
     const sink: ExportSink = { write: (position, bytes) => api.exportWrite(sinkId, position, bytes) };
     await runExport({
       project: document.project, settings: exportSettings, audioUrl: media.audioUrl, backgroundUrl: media.backgroundUrl,
-      sink, signal: controller.signal,
+      sink, signal: controller.signal, allowMissingBackground: options.allowMissingBackground,
       onProgress: (progress) => {
         if (canContinue()) updateJob({ status: progress.stage, percent: progress.percent, etaMs: progress.etaMs });
       },
@@ -145,13 +147,13 @@ export function useExport(): UseExportResult {
   const controllerRef = useRef<AbortController | null>(null);
   useEffect(() => () => cancelController(controllerRef.current), []);
 
-  const start = useCallback(async (settings: ExportSettings): Promise<void> => {
+  const start = useCallback(async (settings: ExportSettings, options?: StartExportOptions): Promise<void> => {
     // A rejected admission must not replace the controller of the running job.
     if (hasCurrentOperation()) return;
     const controller = new AbortController();
     controllerRef.current = controller;
     try {
-      await startExport(settings, controller);
+      await startExport(settings, controller, options);
     } finally {
       if (controllerRef.current === controller) controllerRef.current = null;
     }

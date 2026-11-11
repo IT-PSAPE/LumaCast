@@ -62,4 +62,15 @@ describe('cast StatusBar', () => {
     render(<StatusBar />);
     expect(screen.getByText('Processing...')).not.toBeNull();
   });
+
+  it('announces status text and on-air state through polite live regions', () => {
+    state.live = { audienceLive: true, stageLive: false };
+    render(<StatusBar />);
+    const status = screen.getByRole('status', { name: 'Status' });
+    expect(status.getAttribute('aria-live')).toBe('polite');
+    expect(status.textContent).toBe('Ready');
+    const output = screen.getByRole('status', { name: 'Output state' });
+    expect(output.getAttribute('aria-live')).toBe('polite');
+    expect(output.textContent).toBe('Audience live. Stage idle.');
+  });
 });

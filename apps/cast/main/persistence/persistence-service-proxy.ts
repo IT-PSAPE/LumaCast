@@ -81,6 +81,26 @@ export class PersistenceServiceProxy {
     return () => this.progressListeners.delete(listener);
   }
 
+  /**
+   * Resolves once every request already accepted by the proxy has settled, or
+   * after `timeoutMs`. Used before `destroy` so a quit never drops an edit the
+   * renderer had already handed to main.
+   */
+  whenIdle(timeoutMs: number): Promise<void> {
+    if (this.pending.size === 0 || this.fatalError || this.destroying) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(finish, timeoutMs);
+      const poll = setInterval(() => {
+        if (this.pending.size === 0 || this.fatalError) finish();
+      }, 10);
+      function finish(): void {
+        clearTimeout(timer);
+        clearInterval(poll);
+        resolve();
+      }
+    });
+  }
+
   destroy(timeoutMs = 2_000): Promise<void> {
     if (this.destroyPromise) return this.destroyPromise;
     this.destroying = true;

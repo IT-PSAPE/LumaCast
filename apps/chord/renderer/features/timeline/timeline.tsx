@@ -19,9 +19,11 @@ const WHEEL_ZOOM_FACTOR = 1.1;
 
 export interface TimelineProps {
   onImportAudio: () => void;
+  /** Picks a replacement for missing audio; defaults to the import picker. */
+  onRelinkAudio?: () => void;
 }
 
-export function Timeline({ onImportAudio }: TimelineProps) {
+export function Timeline({ onImportAudio, onRelinkAudio }: TimelineProps) {
   useTimelineShortcuts();
 
   const view = useChordStore((state) => state.timeline);
@@ -84,7 +86,7 @@ export function Timeline({ onImportAudio }: TimelineProps) {
       <div ref={scrollContainerRef} className="relative flex-1 overflow-y-auto overflow-x-hidden" onWheel={handleWheel}>
         <div className="relative" style={{ height: TRACKS_HEIGHT_PX }} data-ui-region="timeline-tracks">
           <TimeRuler />
-          <AudioTrack onImportAudio={onImportAudio} />
+          <AudioTrack onImportAudio={onImportAudio} onRelinkAudio={onRelinkAudio ?? onImportAudio} />
           <LyricTrack />
           <Playhead />
         </div>

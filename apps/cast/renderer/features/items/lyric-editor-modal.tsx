@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useLatest } from '@renderer/hooks/use-latest';
 import { Settings } from 'lucide-react';
 import { ReacstButton, useConfirm, Modal } from '@lumacast/ui';
 import type { LyricBlankSlideMode } from '@lumacast/composition';
@@ -36,14 +37,17 @@ export function LyricEditorModal({ isOpen, onClose }: LyricEditorModalProps) {
   const [blankSlideMode, setBlankSlideMode] = useState<LyricBlankSlideMode>('none');
   const sessionBlankSlideModeRef = useRef<LyricBlankSlideMode>('none');
 
+  // Session reset happens when the modal opens, reading the values current at
+  // that moment rather than re-running as they change.
+  const openingStateRef = useLatest({ initialBlocks, currentItem });
   useEffect(() => {
     if (!isOpen) return;
+    const { initialBlocks, currentItem } = openingStateRef.current;
     setSessionBlocks(initialBlocks);
     const mode = currentItem && 'blankSlideMode' in currentItem ? currentItem.blankSlideMode ?? 'none' : 'none';
     setBlankSlideMode(mode);
     sessionBlankSlideModeRef.current = mode;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+  }, [isOpen, openingStateRef]);
 
   useEffect(() => {
     sessionBlocksRef.current = sessionBlocks;

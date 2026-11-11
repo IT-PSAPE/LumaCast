@@ -121,15 +121,18 @@ async function applyAudio(imported: ImportedFile, request: AcceptedImport): Prom
   useChordStore.getState().setAudio(media, imported.url);
 }
 
-async function applyBackground(imported: ImportedFile, request: AcceptedImport): Promise<void> {
+async function applyBackground(imported: ImportedFile, request: AcceptedImport, keepStyle = false): Promise<void> {
   if (imported.kind !== 'image' && imported.kind !== 'video') return;
   const durationMs = imported.kind === 'video' && imported.url
     ? await probeMediaDuration(imported.url, 'video', request.controller.signal) : null;
   if (!request.isCurrent()) return;
   const media: ChordMediaRef = { path: imported.path, name: imported.name, durationMs };
-  useChordStore.getState().setBackground({
-    kind: imported.kind, media, fit: 'cover', dim: 0, blur: 0, loop: imported.kind === 'video',
-  }, imported.url);
+  const current = useChordStore.getState().document.project.background;
+  // Relinking a missing file swaps the media only; the look the user tuned stays.
+  const style = keepStyle && current.kind !== 'color'
+    ? { fit: current.fit, dim: current.dim, blur: current.blur, loop: current.loop }
+    : { fit: 'cover' as const, dim: 0, blur: 0, loop: imported.kind === 'video' };
+  useChordStore.getState().setBackground({ kind: imported.kind, media, ...style }, imported.url);
 }
 
 /** Stop waiting locally when superseded; the IPC reply/rejection stays observed. */
@@ -189,14 +192,14 @@ function channelFor(imported: ImportedFile): ImportChannel | null {
       : imported.kind === 'cues' ? 'lyrics' : null;
 }
 
-async function applyFile(imported: ImportedFile, action: ImportAction, index = 0): Promise<void> {
+async function applyFile(imported: ImportedFile, action: ImportAction, index = 0, keepStyle = false): Promise<void> {
   const channel = channelFor(imported);
   if (!channel) return;
   const request = acceptFile(action, channel, index);
   if (!request) return;
   try {
     if (channel === 'audio') await applyAudio(imported, request);
-    else if (channel === 'background') await applyBackground(imported, request);
+    else if (channel === 'background') await applyBackground(imported, request, keepStyle);
     else await applyLyrics(imported, request);
   } catch (error) {
     if (request.isCurrent()) toast({ description: errorMessage(error, importFailure[channel]), tone: 'error' });
@@ -221,12 +224,12 @@ export function importLyricsFromFile(imported: ImportedFile): Promise<void> {
   return imported.kind === 'cues' ? importFromFile(imported) : Promise.resolve();
 }
 
-async function pickImport(kind: 'audio' | 'image' | 'cues'): Promise<void> {
+async function pickImport(kind: 'audio' | 'image' | 'cues', keepStyle = false): Promise<void> {
   const action = beginImport();
   const channel = kind === 'audio' ? 'audio' : kind === 'image' ? 'background' : 'lyrics';
   try {
     const imported = await getApi().importMedia(kind);
-    if (imported && channelFor(imported) === channel && action.isCurrent()) await applyFile(imported, action);
+    if (imported && channelFor(imported) === channel && action.isCurrent()) await applyFile(imported, action, 0, keepStyle);
   } catch (error) {
     if (canAccept(action, channel, 0)) toast({ description: errorMessage(error, importFailure[channel]), tone: 'error' });
   } finally {
@@ -239,6 +242,14 @@ export function importAudio(): Promise<void> {
 }
 export function importBackground(): Promise<void> {
   return pickImport('image');
+}
+/** Picks a replacement for missing audio. */
+export function relinkAudio(): Promise<void> {
+  return pickImport('audio');
+}
+/** Picks a replacement for a missing background, keeping its fit, dim, blur and loop. */
+export function relinkBackground(): Promise<void> {
+  return pickImport('image', true);
 }
 export function importLyrics(): Promise<void> {
   return pickImport('cues');

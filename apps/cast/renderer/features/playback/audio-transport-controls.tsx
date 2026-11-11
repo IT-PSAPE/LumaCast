@@ -1,5 +1,6 @@
 import { VolumeControl } from './volume-control';
 import { useEffect, useRef, useState } from 'react';
+import { useLatest } from '@renderer/hooks/use-latest';
 import { Pause, Play, Repeat, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react';
 import { ReacstButton } from '@lumacast/ui';
 import { useAudio } from '../../contexts/playback/playback-context';
@@ -51,13 +52,14 @@ export function AudioTransportControls() {
     audioSync.record();
   }
 
+  // One stable listener that always calls the latest handler, so it is not
+  // re-registered on every playback tick.
+  const markerShortcutRef = useLatest(handleMarkerShortcut);
   useEffect(() => {
-    window.addEventListener('keydown', handleMarkerShortcut);
-    return () => window.removeEventListener('keydown', handleMarkerShortcut);
-    // `audioSync.record` stays stable between playback ticks (it only changes
-    // on draft edits), so the listener is not re-registered on every timeupdate.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [audioSync.record, audioSync.assetId, hasAudio, overlayOpen]);
+    const listener = (event: KeyboardEvent) => markerShortcutRef.current(event);
+    window.addEventListener('keydown', listener);
+    return () => window.removeEventListener('keydown', listener);
+  }, [markerShortcutRef]);
 
   function handleSeek(next: number) {
     if (!Number.isFinite(next)) return;

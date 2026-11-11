@@ -8,6 +8,7 @@ import { Group, Image as KonvaImage, Layer, Rect, Stage } from 'react-konva';
 import Konva from 'konva';
 import { SceneNodeText, SceneSlideBackground, resolveMediaFit } from '@lumacast/canvas';
 import { sceneNodeFrame } from '@lumacast/composition';
+import { DEFAULT_CONTENT_BLACK } from '../../shared/project';
 import type { FrameScene } from './build-frame-scene';
 
 export interface StageFit {
@@ -162,7 +163,7 @@ export function ChordStage({ scene, viewport, backgroundFrame = null, stageRef }
         <Group x={fit.offsetX} y={fit.offsetY} scaleX={fit.scale} scaleY={fit.scale}>
           <ChordStageBackground scene={scene} backgroundFrame={backgroundFrame} />
           {scene.dim > 0 ? (
-            <Rect x={0} y={0} width={scene.width} height={scene.height} fill="#000000" opacity={scene.dim} listening={false} />
+            <Rect x={0} y={0} width={scene.width} height={scene.height} fill={DEFAULT_CONTENT_BLACK} opacity={scene.dim} listening={false} />
           ) : null}
           {scene.cue ? <ChordStageCue cue={scene.cue} /> : null}
         </Group>

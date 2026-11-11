@@ -7,3 +7,11 @@ export { createAppWindow } from './app-window';
 export type { AppWindowOptions } from './app-window';
 export { assertJsonRequestBudget, readBoundedJsonRequest, JsonRequestLimitError } from './bounded-json';
 export type { JsonRequestLimits } from './bounded-json';
+export {
+  createSecureWebPreferences,
+  createNavigationPolicy,
+  resolveDevServerOrigin,
+  isTrustedRendererUrl,
+  describeUrlSchemeForLogging,
+} from './navigation-policy';
+export type { SecureWebPreferences, RendererTrustOptions, NavigationPolicy, NavigationPolicyOptions } from './navigation-policy';

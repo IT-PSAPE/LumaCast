@@ -24,6 +24,8 @@ import { SegmentedControl } from '@lumacast/ui';
 import { ColorPicker } from '@renderer/components/form/color-picker';
 import { FieldInput } from '@renderer/components/form/field';
 import { resolveInlineTextAlign, useFontAvailabilityEpoch, textLineBleedPadding } from '@lumacast/canvas';
+import { useLatest } from '@renderer/hooks/use-latest';
+import { SELECTION_ACCENT, SELECTION_ACCENT_HIGHLIGHT } from '@lumacast/canvas';
 
 interface InlineTextEditorProps {
   editingTextId: string;
@@ -61,7 +63,7 @@ interface InlineTextEditorProps {
 
 const EDITOR_STYLE_ID = 'rich-text-editor-style';
 const SELECTION_HIGHLIGHT = 'rt-editor-selection';
-const SELECTION_COLOR = 'rgba(77,163,255,0.35)';
+const SELECTION_COLOR = SELECTION_ACCENT_HIGHLIGHT;
 
 function ensureEditorStyle(): void {
   if (typeof document === 'undefined' || document.getElementById(EDITOR_STYLE_ID)) return;
@@ -502,17 +504,19 @@ export function InlineTextEditor({ editingTextId, effectiveElements, sceneOffset
   }, []);
 
   // Mount: paint the model into the DOM, focus, select all.
+  const mountRef = useLatest({ box, markerWidthEm, syncRange });
+  const payloadPresentRef = useLatest(Boolean(payload));
   useEffect(() => {
     const root = editorRef.current;
-    if (!root || !payload) return;
+    if (!root || !payloadPresentRef.current) return;
     ensureEditorStyle();
     committedRef.current = false;
-    root.innerHTML = bodyToHtml(bodyRef.current, box, { markerWidthEm });
+    root.innerHTML = bodyToHtml(bodyRef.current, mountRef.current.box, { markerWidthEm: mountRef.current.markerWidthEm });
     const focusAndSelect = () => {
       root.focus();
       const selection = window.getSelection();
       if (selection) selection.selectAllChildren(root);
-      syncRange();
+      mountRef.current.syncRange();
     };
     if (typeof requestAnimationFrame !== 'function') {
       focusAndSelect();
@@ -520,8 +524,8 @@ export function InlineTextEditor({ editingTextId, effectiveElements, sceneOffset
     }
     const frame = requestAnimationFrame(focusAndSelect);
     return () => cancelAnimationFrame(frame);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editingTextId]);
+    // Keyed on the edit target only: the model is painted once per edit.
+  }, [editingTextId, mountRef, payloadPresentRef]);
 
   // The document's own selection event covers keyboard, mouse (including drags
   // that end outside the editor), and programmatic changes alike.
@@ -729,20 +733,26 @@ export function InlineTextEditor({ editingTextId, effectiveElements, sceneOffset
   // UNSCALED element units (matching scene-node-text.tsx's own `fontSize`).
   // With auto-fit this is the size the canvas will draw the committed text at,
   // recomputed from the live body on every change.
+  const hasText = Boolean(element && payload);
+  const autoFit = payload?.autoFit ?? false;
+  const payloadFontSize = payload?.fontSize ?? 0;
+  const autoFitMaxFontSize = payload?.autoFitMaxFontSize ?? payloadFontSize;
+  const elementWidth = element?.width ?? 0;
+  const elementHeight = element?.height ?? 0;
   const baseFontSize = useMemo(() => {
-    if (!element || !payload) return 0;
-    return payload.autoFit
+    if (!hasText) return 0;
+    return autoFit
       ? computeAutoFitRichTextFontSize({
           body,
           box,
-          width: element.width,
-          height: element.height,
+          width: elementWidth,
+          height: elementHeight,
           lineHeight,
-          maxFontSize: payload.autoFitMaxFontSize ?? payload.fontSize,
+          maxFontSize: autoFitMaxFontSize,
         })
-      : payload.fontSize;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [payload?.autoFit, payload?.autoFitMaxFontSize, payload?.fontSize, lineHeight, body, box, element?.width, element?.height, fontEpoch]);
+      : payloadFontSize;
+    // `fontEpoch` re-measures once system fonts finish loading.
+  }, [hasText, autoFit, autoFitMaxFontSize, payloadFontSize, lineHeight, body, box, elementWidth, elementHeight, fontEpoch]);
   const maxFontSizeEm = useMemo(() => bodyMaxFontSizeEm(body, box), [body, box]);
 
   if (!element || !payload) return null;
@@ -887,7 +897,7 @@ export function InlineTextEditor({ editingTextId, effectiveElements, sceneOffset
           opacity: element.opacity,
           // `outline` never participates in the box model, so the selection
           // indicator cannot shift the text; -2px keeps it inside the frame edge.
-          outline: '2px solid #4DA3FF',
+          outline: `2px solid ${SELECTION_ACCENT}`,
           outlineOffset: '-2px',
           transform: frameTransform(element, payload, width, height),
           transformOrigin: 'top left',

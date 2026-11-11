@@ -1,39 +1,26 @@
 import { forwardRef, type ButtonHTMLAttributes, type ComponentPropsWithoutRef, type ReactNode } from 'react';
-import { cn, cv } from '@lumacast/ui';
+import { cn, cv, Panel } from '@lumacast/ui';
 
 type PanelMenuLevelProps = {
     child?: boolean;
 };
 
-function PanelRoot({ children, className, ...rest }: ComponentPropsWithoutRef<'aside'>) {
+// Cast's panel vocabulary composed from @lumacast/ui Panel. Root and Content are
+// the ui surface; Group/GroupTitle/GroupFooter/MenuItem are cast-specific
+// sidebar parts the ui Panel has no equivalent for.
+function PanelRoot({ children, className, ...rest }: ComponentPropsWithoutRef<'section'>) {
     return (
-        <aside {...rest} className={cn('w-full flex flex-col border-r border-secondary overflow-hidden bg-primary area-sidebar w-sidebar', className)} >
+        <Panel {...rest} fill={false} className={cn('border-r border-secondary', className)}>
             {children}
-        </aside>
-    );
-}
-
-function PanelHeader({ children, className, ...rest }: ComponentPropsWithoutRef<'header'>) {
-    return (
-        <header {...rest} className={cn('w-full px-2 border-b border-secondary inline-flex justify-start items-center overflow-hidden', className)} >
-            {children}
-        </header>
+        </Panel>
     );
 }
 
 function PanelContent({ children, className, ...rest }: ComponentPropsWithoutRef<'div'>) {
     return (
-        <div {...rest} className={cn('w-full inline-flex flex-col justify-start items-start min-h-0 flex-1 overflow-y-auto scrollbar-hidden', className)} >
+        <Panel.Body {...rest} className={cn('inline-flex w-full flex-col items-start justify-start scrollbar-hidden', className)}>
             {children}
-        </div>
-    );
-}
-
-function PanelFooter({ children, className, ...rest }: ComponentPropsWithoutRef<'div'>) {
-    return (
-        <div {...rest} className={cn('px-2 border-t border-secondary inline-flex justify-start items-center overflow-hidden', className)} >
-            <div className="flex-1 rounded-container flex justify-start items-center gap-2">{children}</div>
-        </div>
+        </Panel.Body>
     );
 }
 
@@ -108,9 +95,7 @@ const PanelMenuItem = forwardRef<HTMLButtonElement, PanelMenuItemProps>(function
 
 export const LumaCastPanel = {
     Root: PanelRoot,
-    Header: PanelHeader,
     Content: PanelContent,
-    Footer: PanelFooter,
     Group: PanelGroup,
     GroupTitle: PanelGroupTitle,
     GroupFooter: PanelGroupFooter,

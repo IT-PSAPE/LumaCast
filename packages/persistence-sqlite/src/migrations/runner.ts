@@ -46,6 +46,8 @@ export interface RunMigrationsOptions {
   onBackupCreated?: (backupPath: string) => void;
   /** Best-effort observer for migration progress. Observer failures are ignored. */
   onProgress?: (progress: MigrationProgress) => void;
+  /** Test seam: overrides the migration list (defaults to `MIGRATIONS`). */
+  migrations?: readonly Migration[];
 }
 
 export interface MigrationProgress {
@@ -161,6 +163,9 @@ export function applyMigrationsThroughVersion(db: SqliteDatabase, targetVersion:
     try {
       const applyMigration = db.transaction(() => {
         migration.up(db);
+        if (migration.requiresForeignKeysOff) {
+          assertNoForeignKeyViolations(db, migration.version);
+        }
         setUserVersion(db, migration.version);
       });
       applyMigration();
@@ -170,6 +175,24 @@ export function applyMigrationsThroughVersion(db: SqliteDatabase, targetVersion:
       }
     }
   }
+}
+
+/**
+ * Table-rebuild migrations run with foreign keys OFF, so orphans would go
+ * unnoticed. Called inside the migration transaction: a violation throws and
+ * rolls back the migration (the pre-migration backup remains).
+ */
+function assertNoForeignKeyViolations(db: SqliteDatabase, version: number): void {
+  const rows = db.prepare('PRAGMA foreign_key_check').all() as Array<Record<string, unknown>>;
+  if (rows.length === 0) return;
+  const sample = rows
+    .slice(0, 5)
+    .map((row) => `${String(row.table)}#${String(row.rowid)} -> ${String(row.parent)}`)
+    .join(', ');
+  throw new Error(
+    `Migration to schema version ${version} left ${rows.length} foreign key violation(s) (${sample}). ` +
+      'The migration was rolled back; restore from the pre-migration backup if needed.'
+  );
 }
 
 /**
@@ -202,7 +225,7 @@ export function runMigrations(db: SqliteDatabase, dbPath: string, options: RunMi
     throw new FutureSchemaVersionError(currentVersion, LATEST_SCHEMA_VERSION);
   }
 
-  const pending: Migration[] = MIGRATIONS.filter((migration) => migration.version > currentVersion);
+  const pending: Migration[] = (options.migrations ?? MIGRATIONS).filter((migration) => migration.version > currentVersion);
   if (pending.length === 0) {
     reportProgress(options, { phase: 'complete', completed: 1, total: 1 });
     return;
@@ -225,6 +248,9 @@ export function runMigrations(db: SqliteDatabase, dbPath: string, options: RunMi
     try {
       const applyMigration = db.transaction(() => {
         migration.up(db);
+        if (migration.requiresForeignKeysOff) {
+          assertNoForeignKeyViolations(db, migration.version);
+        }
         setUserVersion(db, migration.version);
       });
       applyMigration();

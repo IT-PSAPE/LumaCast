@@ -14,6 +14,7 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import {
   McpServer,
   ResourceTemplate,
@@ -95,12 +96,12 @@ export function createMcpServer(commands: Commands, roots: string[]) {
   );
   const id = z.string().min(1);
   const expectedRevision = z.number().int().nonnegative();
-  function tool(
+  function tool<Shape extends z.ZodRawShape>(
     name: string,
     description: string,
-    inputSchema: any,
+    inputSchema: Shape,
     readOnly: boolean,
-    handler: (args: any) => Promise<any>,
+    handler: (args: z.infer<z.ZodObject<Shape>>) => Promise<CallToolResult>,
   ) {
     server.registerTool(
       name,
@@ -114,13 +115,16 @@ export function createMcpServer(commands: Commands, roots: string[]) {
           openWorldHint: false,
         },
       },
-      async (args: any) => {
+      // The SDK's callback type is a conditional over the raw shape that a
+      // generic Shape cannot resolve; the cast is confined to this one call and
+      // the handler's own argument type stays derived from the schema.
+      (async (args: z.infer<z.ZodObject<Shape>>) => {
         try {
           return await handler(args);
         } catch (e) {
           return errorResult(e);
         }
-      },
+      }) as never,
     );
   }
   tool(

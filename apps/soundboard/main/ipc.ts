@@ -49,6 +49,18 @@ export function registerSoundboardIpc(store: LibraryStore, dialogs: IpcDialogs, 
       assertTrusted(event);
       return store.updateSound(boardId, soundId, settings);
     }],
+    [IPC_CHANNELS.undoRemoval, async (event) => {
+      assertTrusted(event);
+      return store.undoRemoval();
+    }],
+    [IPC_CHANNELS.recoveryState, async (event) => {
+      assertTrusted(event);
+      return store.recoveryState();
+    }],
+    [IPC_CHANNELS.startFresh, async (event) => {
+      assertTrusted(event);
+      return store.startFresh();
+    }],
   ];
   for (const [channel, handler] of handlers) ipcMain.handle(channel, handler);
   return () => { for (const [channel] of handlers) ipcMain.removeHandler(channel); };

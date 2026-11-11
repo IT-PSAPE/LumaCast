@@ -104,6 +104,9 @@ export function sendAudioFrame(
   samplesPerChannel: number,
 ): void;
 
+/** Audio frames dropped (oldest first) because the NDI sender stalled and the bounded queue filled. 0 for an unknown sender. */
+export function getDroppedAudioFrames(senderName: string): number;
+
 export function getSenderConnections(senderName: string, timeoutMs?: number): number;
 
 // Polls the bidirectional NDI tally signal that receivers send back. Returns

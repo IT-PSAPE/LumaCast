@@ -75,11 +75,18 @@ function decodeStreamServiceSettings(value: unknown): StreamServiceSettings {
   };
 }
 
-function encodeStreamKey(streamKey: string, secureStorage: SecureStorage): { encoding: StreamKeyEncoding; value: string } {
-  if (streamKey.length > 0 && secureStorage.isEncryptionAvailable()) {
-    return { encoding: 'safe-storage', value: secureStorage.encryptString(streamKey).toString('base64') };
+/** Thrown after a save when the stream key could only be kept in memory. */
+export class StreamKeyNotPersistedError extends Error {
+  constructor() {
+    super('Secure storage is unavailable on this system, so the stream key was not saved to disk. It is kept for this session only; enter it again after restarting.');
+    this.name = 'StreamKeyNotPersistedError';
   }
-  return { encoding: 'plain', value: streamKey };
+}
+
+function encodeStreamKey(streamKey: string, secureStorage: SecureStorage): { encoding: StreamKeyEncoding; value: string } | null {
+  if (streamKey === '') return { encoding: 'safe-storage', value: '' };
+  if (!secureStorage.isEncryptionAvailable()) return null;
+  return { encoding: 'safe-storage', value: secureStorage.encryptString(streamKey).toString('base64') };
 }
 
 function decodeStreamKey(encoding: unknown, value: unknown, secureStorage: SecureStorage): string {
@@ -101,9 +108,11 @@ function decodeStreamKey(encoding: unknown, value: unknown, secureStorage: Secur
  * `<dataDirectory>/stream-settings.json`, written atomically following the
  * pattern in `recording-preferences-store.ts`. The stream key is encrypted at
  * rest with Electron's `safeStorage` (OS keychain-backed) whenever it is
- * available; otherwise it is written in plain text with
- * `streamKeyEncoding: "plain"` so a round trip never silently loses the key.
- * The key is never logged. Unlike `RecordingPreferencesStore`, `load()` never
+ * available. When it is not, the key is never written to disk: the other
+ * settings are saved, the key is held in memory for the session, and `save()`
+ * rejects with `StreamKeyNotPersistedError`. Legacy plain-text files are still
+ * read so existing users keep their key until the next save. The key is never
+ * logged. Unlike `RecordingPreferencesStore`, `load()` never
  * throws: a missing, oversized, corrupt, or otherwise malformed file falls
  * back to defaults rather than surfacing a decode error, since this store
  * backs a dock that should always render something usable.
@@ -111,6 +120,8 @@ function decodeStreamKey(encoding: unknown, value: unknown, secureStorage: Secur
 export class StreamSettingsStore {
   private readonly filePath: string;
   private saveQueue: Promise<void> = Promise.resolve();
+  /** Stream key that could not be persisted; survives only for this session. */
+  private sessionStreamKey: string | null = null;
 
   constructor(private readonly dataDirectory: string, private readonly secureStorage: SecureStorage = electronSecureStorage) {
     this.filePath = path.join(dataDirectory, 'stream-settings.json');
@@ -125,7 +136,8 @@ export class StreamSettingsStore {
         return createDefaultStreamServiceSettings();
       }
       const record = parsed as Record<string, unknown>;
-      const streamKey = decodeStreamKey(record.streamKeyEncoding, record.streamKey, this.secureStorage);
+      const decodedKey = decodeStreamKey(record.streamKeyEncoding, record.streamKey, this.secureStorage);
+      const streamKey = decodedKey === '' && this.sessionStreamKey !== null ? this.sessionStreamKey : decodedKey;
       return decodeStreamServiceSettings({ ...record, streamKey });
     } catch {
       return createDefaultStreamServiceSettings();
@@ -136,13 +148,17 @@ export class StreamSettingsStore {
     const settings = decodeStreamServiceSettings(value);
     const saving = this.saveQueue.then(() => this.persist(settings));
     this.saveQueue = saving.then(() => undefined, () => undefined);
-    await saving;
+    const persisted = await saving;
+    if (!persisted) throw new StreamKeyNotPersistedError();
     return settings;
   }
 
-  private async persist(settings: StreamServiceSettings): Promise<void> {
+  /** Returns false when the stream key could not be written to disk. */
+  private async persist(settings: StreamServiceSettings): Promise<boolean> {
     await mkdir(this.dataDirectory, { recursive: true });
-    const encryptedKey = encodeStreamKey(settings.streamKey, this.secureStorage);
+    const encoded = encodeStreamKey(settings.streamKey, this.secureStorage);
+    this.sessionStreamKey = encoded ? null : settings.streamKey;
+    const encryptedKey = encoded ?? { encoding: 'safe-storage' as const, value: '' };
     const payload: PersistedStreamServiceSettings = {
       version: 1,
       service: settings.service,
@@ -160,5 +176,6 @@ export class StreamSettingsStore {
     } finally {
       await rm(temporaryPath, { force: true }).catch(() => undefined);
     }
+    return encoded !== null;
   }
 }

@@ -2,7 +2,6 @@ import { Layers2, LayoutTemplate, ListMusic, Monitor, Search, Workflow } from 'l
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getItemTypeLabel } from '@lumacast/composition';
 import type { ItemRef, ItemType, MediaAsset, Overlay, Stage } from '@lumacast/composition';
-import { Dialog } from '@renderer/components/overlays/dialog';
 import { ItemIcon, MediaAssetIcon } from '@renderer/components/display/entity-icon';
 import { useCast } from '@renderer/contexts/app-context';
 import { useNavigation } from '@renderer/contexts/navigation-context';
@@ -14,7 +13,7 @@ import {
   useStageEditor,
   useThemeEditor,
 } from '@renderer/contexts/asset-editor/asset-editor-context';
-import { cn } from '@lumacast/ui';
+import { Modal, cn } from '@lumacast/ui';
 import { useCommandPalette } from '../contexts/command-palette-context';
 import { useAutomation } from '../features/automation';
 
@@ -272,11 +271,7 @@ export function CommandPalette() {
   }
 
   return (
-    <Dialog.Root open={isOpen} onOpenChange={(next) => { if (!next) close(); }}>
-      <Dialog.Portal>
-        <Dialog.Backdrop />
-        <Dialog.Positioner className="items-start pt-[15vh]">
-          <Dialog.Content className="w-full max-w-xl">
+    <Modal open={isOpen} onClose={close} title="Command palette" size="sm" className="w-[min(36rem,95vw)]">
             <div className="flex items-center gap-2 border-b border-primary px-4 py-3">
               <Search size={16} className="text-secondary shrink-0" />
               <input
@@ -290,7 +285,7 @@ export function CommandPalette() {
                 spellCheck={false}
               />
             </div>
-            <Dialog.Body className="overflow-y-auto px-1 py-1 max-h-[50vh]">
+            <div className="overflow-y-auto px-1 py-1 max-h-[50vh]">
               {results.length === 0 ? (
                 <div className="px-3 py-6 text-center text-sm text-secondary">
                   {snapshot ? 'No matches' : 'Loading…'}
@@ -333,11 +328,8 @@ export function CommandPalette() {
                   ))}
                 </div>
               )}
-            </Dialog.Body>
-          </Dialog.Content>
-        </Dialog.Positioner>
-      </Dialog.Portal>
-    </Dialog.Root>
+            </div>
+    </Modal>
   );
 }
 

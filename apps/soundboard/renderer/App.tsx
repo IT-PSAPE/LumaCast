@@ -1,20 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { AudioLines, CircleStop, Disc3, FolderPlus, Plus, RotateCcw, Volume2 } from "lucide-react";
 import {
-  AudioLines,
-  CircleStop,
-  Disc3,
-  FolderPlus,
-  Headphones,
-  Plus,
-  RotateCcw,
-  Sparkles,
-  Volume2,
-} from "lucide-react";
-import { Banner, ContextMenu, EmptyState, ListRow, Panel, ReacstButton as Button, Sidebar, StatusBar, StatusDot, TextField, WindowChrome, useConfirm, useContextMenuTrigger } from "@lumacast/ui";
+  Banner, ContextMenu, EmptyState, ListRow, Panel, ReacstButton as Button, Sidebar, StatusBar, StatusDot,
+  TextField, Toaster, WindowChrome, useConfirm, useContextMenuTrigger, useToast,
+} from "@lumacast/ui";
 import { useMultiSelection, useMultiSelectionKeyHandler } from "@lumacast/selection";
 import type { Sound, SoundBoard, SoundLibrary, SoundboardAPI, SoundShortcut } from "../shared/desktop-api";
-import { defaultPlaybackSettings } from "../shared/desktop-api";
-import { soundUrl } from "../shared/desktop-api";
+import type { LibraryRecovery } from "../shared/desktop-api";
+import { defaultPlaybackSettings, soundUrl } from "../shared/desktop-api";
+import { BoardControllerContext, useBoardController, type BoardController } from "./board-controller";
 import type { AudioFactory, SaveSoundSettings, TileControls } from "./sound-ports";
 import { isEditableTarget, isTextEntryTarget } from "./sound-shortcuts";
 import { SoundTile } from "./sound-tile";
@@ -31,6 +25,8 @@ const browserAudio: AudioFactory = (sound) => {
 function matchesShortcut(event: KeyboardEvent, shortcut: SoundShortcut | null | undefined) {
   return Boolean(shortcut && event.code === shortcut.code && event.ctrlKey === shortcut.ctrl && event.altKey === shortcut.alt && event.shiftKey === shortcut.shift && event.metaKey === shortcut.meta);
 }
+
+const UNDO_TOAST_ID = "soundboard-undo";
 
 function friendlyError(error: unknown) {
   return error instanceof Error && error.message ? error.message : "Something went wrong. Please try again.";
@@ -57,7 +53,9 @@ export function App({ api = window.soundboard, audioFactory = browserAudio }: { 
   const [newBoardName, setNewBoardName] = useState("");
   const [renameValue, setRenameValue] = useState<string | null>(null);
   const [recordingShortcutId, setRecordingShortcutId] = useState<string | null>(null);
+  const [recovery, setRecovery] = useState<LibraryRecovery>("none");
   const confirm = useConfirm();
+  const { toast, dismiss } = useToast();
   const controls = useRef(new Map<string, TileControls>());
   const busyRef = useRef(false);
   const libraryRef = useRef<LibrarySnapshot | null>(null);
@@ -94,8 +92,10 @@ export function App({ api = window.soundboard, audioFactory = browserAudio }: { 
       const next = await api.load();
       if (request !== loadRequest.current) return;
       applyLibrary(next);
+      setRecovery(await api.recoveryState().catch(() => "none" as const));
     } catch (error) {
       loadError = friendlyError(error);
+      if (api) setRecovery(await api.recoveryState().catch(() => "none" as const));
     } finally {
       if (request === loadRequest.current) setLoadState({ api, loading: false, error: loadError });
     }
@@ -115,6 +115,7 @@ export function App({ api = window.soundboard, audioFactory = browserAudio }: { 
     setNewBoardName("");
     setRecordingShortcutId(null);
     setActionError("");
+    setRecovery("none");
     void load();
     return () => { lifetime.controller.abort(); loadRequest.current++; };
   }, [load]);
@@ -189,6 +190,35 @@ export function App({ api = window.soundboard, audioFactory = browserAudio }: { 
     if (!soundSelection.selectedIds.has(soundId)) soundSelection.select(soundId);
   };
 
+  // Removals move audio to the app trash; the toast undoes the most recent removals of this batch.
+  const offerUndo = (title: string, count: number) => {
+    if (count === 0) return;
+    toast({
+      id: UNDO_TOAST_ID, title, tone: "info", duration: 15_000,
+      action: { label: "Undo", onClick: () => { dismiss(UNDO_TOAST_ID); void undoRemovals(count); } },
+    });
+  };
+
+  const undoRemovals = async (count: number) => {
+    if (!api) return;
+    for (let restored = 0; restored < count; restored += 1) {
+      if (!await mutate(() => api.undoRemoval())) break;
+    }
+  };
+
+  const startFresh = () => {
+    if (!api) return;
+    void (async () => {
+      try {
+        applyLibrary(await api.startFresh());
+        setRecovery("none");
+        setLoadState({ api, loading: false, error: "" });
+      } catch (error) {
+        setLoadState({ api, loading: false, error: friendlyError(error) });
+      }
+    })();
+  };
+
   const removeBoards = async (clickedId: string) => {
     const lifetime = mutationLifetime.current;
     const ids = boardSelection.actionIds(clickedId);
@@ -201,10 +231,13 @@ export function App({ api = window.soundboard, audioFactory = browserAudio }: { 
       tone: "danger",
     });
     if (!confirmed || mutationLifetime.current !== lifetime || lifetime.controller.signal.aborted) return;
+    let removed = 0;
     for (const board of targets) {
       board.sounds.forEach((sound) => controls.current.get(sound.id)?.stop());
       if (!await mutate(() => api.removeBoard(board.id))) break;
+      removed += 1;
     }
+    offerUndo(removed === 1 ? `Removed “${targets[0]!.name}”` : `Removed ${removed} boards`, removed);
   };
 
   const removeSounds = async (clickedId: string) => {
@@ -220,10 +253,13 @@ export function App({ api = window.soundboard, audioFactory = browserAudio }: { 
       tone: "danger",
     });
     if (!confirmed || mutationLifetime.current !== lifetime || lifetime.controller.signal.aborted) return;
+    let removed = 0;
     for (const sound of targets) {
       controls.current.get(sound.id)?.stop();
       if (!await mutate(() => api.removeSound(boardId, sound.id))) break;
+      removed += 1;
     }
+    offerUndo(removed === 1 ? `Removed “${targets[0]!.name}”` : `Removed ${removed} sounds`, removed);
   };
 
   const onBoardCollectionKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
@@ -320,43 +356,115 @@ export function App({ api = window.soundboard, audioFactory = browserAudio }: { 
   const chrome = <WindowChrome><WindowChrome.Start draggable><WindowChrome.Title>LumaSoundboard</WindowChrome.Title></WindowChrome.Start></WindowChrome>;
 
   if (loading && !library) {
-    return <div className="app-frame">{chrome}<main className="loading-screen"><div className="loader-mark"><AudioLines size={26} /></div><p>Loading your sound library</p></main></div>;
+    return <div className="app-frame">{chrome}<main className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-tertiary"><AudioLines size={26} className="text-brand" /><p className="text-xs" role="status">Loading your sound library</p></main></div>;
   }
   if (loadError && !library) {
-    return <div className="app-frame">{chrome}<main className="loading-screen"><div className="error-card"><h1>Couldn’t open your boards</h1><p>{loadError}</p><Button variant="primary" size="xl" label="Try again" onClick={() => void load()}><RotateCcw size={16} /> Try again</Button></div></main></div>;
+    const damaged = recovery === "damaged";
+    return (
+      <div className="app-frame">{chrome}
+        <main className="flex min-h-0 flex-1 flex-col items-center justify-center">
+          <div className="w-[min(440px,90vw)] rounded-surface border border-primary bg-secondary p-8 text-center">
+            <h1 className="mb-2 text-xl font-bold text-primary">{damaged ? "Your library file is damaged" : "Couldn’t open your boards"}</h1>
+            <p className="mb-5 text-xs leading-relaxed text-secondary">{loadError}</p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button variant="primary" size="xl" label="Try again" onClick={() => void load()}><RotateCcw size={16} /> Try again</Button>
+              {damaged && <Button size="xl" label="Start fresh (keeps a copy of the damaged file)" onClick={startFresh}>Start fresh (keeps a copy of the damaged file)</Button>}
+            </div>
+          </div>
+        </main>
+      </div>
+    );
   }
+
+  const controller: BoardController = {
+    state: { busy, renameValue, recordingShortcutId, selectedSoundIds: soundSelection.selectedIds, audioFactory },
+    actions: {
+      setRenameValue, rename: renameBoard, importSounds, removeSound: (item) => { void removeSounds(item.id); },
+      updateSound, setRecordingShortcutId, registerTile, selectSound: handleSoundClick,
+      toggleSoundSelection: handleSoundSelectionToggle, targetSoundForMenu: handleSoundContextMenuTarget,
+      onCollectionKeyDown: onSoundCollectionKeyDown,
+    },
+  };
+  const soundCount = library?.boards.reduce((total, item) => total + item.sounds.length, 0) ?? 0;
+  const boardCount = library?.boards.length ?? 0;
+  const createBoardForm = (className: string, fieldClassName: string, placeholder: string, label: string) => (
+    <form className={className} onSubmit={(event) => { event.preventDefault(); createBoard(); }}>
+      <TextField label={label} labelPlacement="hidden" value={newBoardName} onValueChange={setNewBoardName} placeholder={placeholder} maxLength={48} disabled={busy} className={fieldClassName} />
+      <Button variant="primary" size="xl" label="Create board" type="submit" disabled={busy || !newBoardName.trim()}><FolderPlus size={16} /> Create board</Button>
+    </form>
+  );
 
   return (
     <div className="app-frame">
-    {chrome}
-    <div className="app-shell">
-      <Sidebar width={258} className="board-rail">
-        <Sidebar.Group label="Your boards">
-          <Sidebar.Nav aria-label="Sound boards" data-shortcuts-scope="ignore" onKeyDown={onBoardCollectionKeyDown}>
-            {library?.boards.map((board) => <SoundBoardRow key={board.id} board={board} busy={busy} active={board.id === activeBoardId} selected={boardSelection.selectedIds.has(board.id)} onClick={handleBoardClick} onSelectionToggle={handleBoardSelectionToggle} onContextMenuTarget={handleBoardContextMenuTarget} onRemove={removeBoards} />)}
-          </Sidebar.Nav>
-          <form className="mt-2" onSubmit={(event) => { event.preventDefault(); createBoard(); }}>
-            <TextField label="New board name" labelPlacement="hidden" value={newBoardName} onValueChange={setNewBoardName} placeholder="Name a new board" maxLength={48} disabled={busy} trailing={<Button.Icon type="submit" label="Create board" variant="ghost" size="sm" disabled={busy || !newBoardName.trim()}><Plus size={17} /></Button.Icon>} />
-          </form>
-        </Sidebar.Group>
-        <Sidebar.Footer className="flex items-center gap-2 text-xs text-tertiary"><Headphones size={17} className="text-brand" /><span>Ready when you are.</span><Sparkles className="ml-auto" size={15} /></Sidebar.Footer>
-      </Sidebar>
+      {chrome}
+      <div className="app-shell">
+        <Sidebar width={258} className="board-rail">
+          <Sidebar.Group label="Your boards">
+            <Sidebar.Nav aria-label="Sound boards" data-shortcuts-scope="ignore" onKeyDown={onBoardCollectionKeyDown}>
+              {library?.boards.map((item) => (
+                <SoundBoardRow
+                  key={item.id} board={item} busy={busy} active={item.id === activeBoardId}
+                  selected={boardSelection.selectedIds.has(item.id)} onClick={handleBoardClick}
+                  onSelectionToggle={handleBoardSelectionToggle} onContextMenuTarget={handleBoardContextMenuTarget}
+                  onRemove={removeBoards}
+                />
+              ))}
+            </Sidebar.Nav>
+            <form className="mt-2" onSubmit={(event) => { event.preventDefault(); createBoard(); }}>
+              <TextField
+                label="New board name" labelPlacement="hidden" value={newBoardName} onValueChange={setNewBoardName}
+                placeholder="Name a new board" maxLength={48} disabled={busy}
+                trailing={<Button.Icon type="submit" label="Create board" variant="ghost" size="sm" disabled={busy || !newBoardName.trim()}><Plus size={17} /></Button.Icon>}
+              />
+            </form>
+          </Sidebar.Group>
+        </Sidebar>
 
-      <Panel className="min-w-0">
-        <Panel.Header>
-          <Panel.HeaderTitle icon={<Volume2 size={16} />}>{activeBoard?.name ?? "Boards"}</Panel.HeaderTitle>
-          {activeBoard && <Panel.HeaderActions><Button size="md" label="Add sounds" onClick={importSounds} disabled={busy}><Plus size={16} /><span>Add sounds</span></Button>{activeBoard.sounds.length > 0 && <Button variant="ghost" size="md" label="Stop all" onClick={stopAll}><CircleStop size={16} /><span>Stop all</span></Button>}</Panel.HeaderActions>}
-        </Panel.Header>
-        <Panel.Body>
-        <div className="content">
-          {actionError && <Banner tone="error" size="sm" className="mb-6" onDismiss={() => setActionError("")}>{actionError}</Banner>}
-          {library?.boards.length === 0 ? <EmptyState.Root className="min-h-[calc(100vh-196px)]"><EmptyState.Icon><AudioLines size={32} /></EmptyState.Icon><EmptyState.Title>Your soundboard begins here</EmptyState.Title><EmptyState.Description>Create a board to keep your sounds organized and ready to play.</EmptyState.Description><EmptyState.Action><form className="flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); createBoard(); }}><TextField label="Board name" labelPlacement="hidden" value={newBoardName} onValueChange={setNewBoardName} placeholder="e.g. Studio cues" maxLength={48} disabled={busy} className="w-52" /><Button variant="primary" size="xl" label="Create board" type="submit" disabled={busy || !newBoardName.trim()}><FolderPlus size={16} /> Create board</Button></form></EmptyState.Action></EmptyState.Root>
-          : activeBoard ? <BoardContent key={activeBoard.id} board={activeBoard} busy={busy} renameValue={renameValue} setRenameValue={setRenameValue} onRename={renameBoard} onImport={importSounds} onRemove={(sound) => { void removeSounds(sound.id); }} onUpdateSound={updateSound} recordingShortcutId={recordingShortcutId} setRecordingShortcutId={setRecordingShortcutId} audioFactory={audioFactory} register={registerTile} selectedSoundIds={soundSelection.selectedIds} onSoundSelectionClick={handleSoundClick} onSoundSelectionToggle={handleSoundSelectionToggle} onSoundContextMenuTarget={handleSoundContextMenuTarget} onSoundCollectionKeyDown={onSoundCollectionKeyDown} /> : <EmptyState.Root className="min-h-[calc(100vh-196px)]"><EmptyState.Icon><AudioLines size={32} /></EmptyState.Icon><EmptyState.Title>No board selected</EmptyState.Title></EmptyState.Root>}
-        </div>
-        </Panel.Body>
-      </Panel>
-    </div>
-    <StatusBar label="Library status"><StatusBar.Start><StatusBar.Item tone="success" icon={<StatusDot tone="success" />}>Local library</StatusBar.Item></StatusBar.Start></StatusBar>
+        <Panel className="min-w-0">
+          <Panel.Header>
+            <Panel.HeaderTitle icon={<Volume2 size={16} />}>{activeBoard?.name ?? "Boards"}</Panel.HeaderTitle>
+            {activeBoard && (
+              <Panel.HeaderActions>
+                <Button size="md" label="Add sounds" onClick={importSounds} disabled={busy}><Plus size={16} /><span>Add sounds</span></Button>
+                {activeBoard.sounds.length > 0 && <Button variant="ghost" size="md" label="Stop all" onClick={stopAll}><CircleStop size={16} /><span>Stop all</span></Button>}
+              </Panel.HeaderActions>
+            )}
+          </Panel.Header>
+          <Panel.Body>
+            <div className="content">
+              {recovery === "restored" && (
+                <Banner tone="warning" size="sm" className="mb-6" onDismiss={() => setRecovery("none")}>
+                  Your library file was damaged, so it was restored from the last backup. Changes from your most recent edit may be missing. The damaged file was kept in the app data folder.
+                </Banner>
+              )}
+              {actionError && <Banner tone="error" size="sm" className="mb-6" onDismiss={() => setActionError("")}>{actionError}</Banner>}
+              {boardCount === 0 ? (
+                <EmptyState.Root className="min-h-[calc(100vh-196px)]">
+                  <EmptyState.Icon><AudioLines size={32} /></EmptyState.Icon>
+                  <EmptyState.Title>Your soundboard begins here</EmptyState.Title>
+                  <EmptyState.Description>Create a board to keep your sounds organized and ready to play.</EmptyState.Description>
+                  <EmptyState.Action>{createBoardForm("flex items-center gap-2", "w-52", "e.g. Studio cues", "Board name")}</EmptyState.Action>
+                </EmptyState.Root>
+              ) : activeBoard ? (
+                <BoardControllerContext value={controller}><BoardContent key={activeBoard.id} board={activeBoard} /></BoardControllerContext>
+              ) : (
+                <EmptyState.Root className="min-h-[calc(100vh-196px)]">
+                  <EmptyState.Icon><AudioLines size={32} /></EmptyState.Icon>
+                  <EmptyState.Title>No board selected</EmptyState.Title>
+                </EmptyState.Root>
+              )}
+            </div>
+          </Panel.Body>
+        </Panel>
+      </div>
+      <StatusBar label="Library status">
+        <StatusBar.Start>
+          <StatusBar.Item tone={busy ? "warning" : "success"} icon={<StatusDot tone={busy ? "warning" : "success"} />}>
+            {busy ? "Saving" : `${boardCount} ${boardCount === 1 ? "board" : "boards"} · ${soundCount} ${soundCount === 1 ? "sound" : "sounds"}`}
+          </StatusBar.Item>
+        </StatusBar.Start>
+      </StatusBar>
+      <Toaster position="bottom-center" />
     </div>
   );
 }
@@ -403,12 +511,27 @@ function SoundBoardRowBody({ board, busy, active, selected, onClick, onSelection
   </div>;
 }
 
-function BoardContent({ board, busy, renameValue, setRenameValue, onRename, onImport, onRemove, onUpdateSound, recordingShortcutId, setRecordingShortcutId, audioFactory, register, selectedSoundIds, onSoundSelectionClick, onSoundSelectionToggle, onSoundContextMenuTarget, onSoundCollectionKeyDown }: {
-  board: SoundBoard; busy: boolean; renameValue: string | null; setRenameValue: (value: string | null) => void; onRename: (event: FormEvent) => void; onImport: () => void; onRemove: (sound: Sound) => void; onUpdateSound: SaveSoundSettings; recordingShortcutId: string | null; setRecordingShortcutId: (soundId: string | null) => void; audioFactory: AudioFactory; register: (id: string, controls: TileControls | null) => void; selectedSoundIds: ReadonlySet<string>; onSoundSelectionClick: (id: string, modifiers: { shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean }) => void; onSoundSelectionToggle: (id: string, checked: boolean) => void; onSoundContextMenuTarget: (id: string) => void; onSoundCollectionKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
-}) {
+function BoardContent({ board }: { board: SoundBoard }) {
+  const { state: { busy, renameValue }, actions: { setRenameValue, rename, importSounds, onCollectionKeyDown } } = useBoardController();
+  const unchanged = !renameValue?.trim() || renameValue.trim() === board.name;
   return <>
-      <div className="board-heading"><div><form className="title-form" onSubmit={onRename}><TextField label="Board name" labelPlacement="hidden" value={renameValue ?? board.name} onValueChange={setRenameValue} maxLength={48} disabled={busy} className="w-[min(100%,360px)]" /><Button variant="take" size="sm" label="Save" type="submit" disabled={busy || !renameValue?.trim() || renameValue.trim() === board.name}>Save</Button></form></div></div>
-    {board.sounds.length === 0 ? <EmptyState.Root className="min-h-[375px] rounded-surface border border-dashed border-primary"><EmptyState.Icon><Volume2 size={22} /></EmptyState.Icon><EmptyState.Title>No sounds in this board</EmptyState.Title><EmptyState.Description>Add audio files to start building your collection.</EmptyState.Description><EmptyState.Action><Button variant="primary" size="xl" label="Add sounds" onClick={onImport} disabled={busy}><Plus size={16} /> Add sounds</Button></EmptyState.Action></EmptyState.Root>
-      : <div className="sound-grid" data-shortcuts-scope="ignore" onKeyDown={onSoundCollectionKeyDown}>{board.sounds.map((sound, index) => <SoundTile key={sound.id} sound={sound} index={index} busy={busy} selected={selectedSoundIds.has(sound.id)} onSelectionClick={onSoundSelectionClick} onSelectionToggle={onSoundSelectionToggle} onContextMenuTarget={onSoundContextMenuTarget} onRemove={() => onRemove(sound)} onUpdate={onUpdateSound} recording={recordingShortcutId === sound.id} onRecordingChange={(isRecording) => setRecordingShortcutId(isRecording ? sound.id : null)} audioFactory={audioFactory} register={register} />)}</div>}
+    <div className="board-heading">
+      <form className="title-form" onSubmit={rename}>
+        <TextField label="Board name" labelPlacement="hidden" value={renameValue ?? board.name} onValueChange={setRenameValue} maxLength={48} disabled={busy} className="w-[min(100%,360px)]" />
+        <Button variant="take" size="sm" label="Save" type="submit" disabled={busy || unchanged}>Save</Button>
+      </form>
+    </div>
+    {board.sounds.length === 0 ? (
+      <EmptyState.Root className="min-h-[375px] rounded-surface border border-dashed border-primary">
+        <EmptyState.Icon><Volume2 size={22} /></EmptyState.Icon>
+        <EmptyState.Title>No sounds in this board</EmptyState.Title>
+        <EmptyState.Description>Add audio files to start building your collection.</EmptyState.Description>
+        <EmptyState.Action><Button variant="primary" size="xl" label="Add sounds" onClick={importSounds} disabled={busy}><Plus size={16} /> Add sounds</Button></EmptyState.Action>
+      </EmptyState.Root>
+    ) : (
+      <div className="sound-grid" data-shortcuts-scope="ignore" onKeyDown={onCollectionKeyDown}>
+        {board.sounds.map((sound, index) => <SoundTile key={sound.id} sound={sound} index={index} />)}
+      </div>
+    )}
   </>;
 }

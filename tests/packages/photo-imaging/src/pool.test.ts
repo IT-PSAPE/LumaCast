@@ -162,3 +162,105 @@ describe('RenderPool worker entry selection', () => {
     for (const worker of spawned) expect(worker.terminated).toBe(true);
   });
 });
+
+type Handler = (...args: never[]) => void;
+class ScriptedWorker {
+  handlers = new Map<string, Handler>();
+  posted: { filePath: string }[] = [];
+  terminated = false;
+  on(event: string, handler: Handler) {
+    this.handlers.set(event, handler);
+    return this;
+  }
+  postMessage(message: { filePath: string }) {
+    this.posted.push(message);
+  }
+  async terminate() {
+    this.terminated = true;
+    return 0;
+  }
+  emit(event: string, ...args: unknown[]) {
+    (this.handlers.get(event) as (...a: unknown[]) => void)?.(...args);
+  }
+  reply(buf: number[]) {
+    this.emit('message', { buf: new Uint8Array(buf) });
+  }
+}
+
+function fakePool(options: { maxCrashes?: number } = {}) {
+  const workers: ScriptedWorker[] = [];
+  const pool = new RenderPool(2, 'worker.js', {
+    createWorker: () => {
+      const worker = new ScriptedWorker();
+      workers.push(worker);
+      return worker as never;
+    },
+    backoffMs: 5,
+    maxBackoffMs: 5,
+    ...options,
+  });
+  return { pool, workers };
+}
+
+const settled = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('RenderPool crash recovery', () => {
+  it('replaces a crashed worker, retries its job once and keeps the queued backlog', async () => {
+    const { pool, workers } = fakePool();
+    const results = ['a', 'b', 'c', 'd'].map((f) =>
+      pool.render(f, neutralRecipe()).then(
+        (b) => ({ ok: [...b] }),
+        (e: Error) => ({ error: e.message }),
+      ),
+    );
+    expect(workers).toHaveLength(2);
+    expect(workers[0]!.posted.map((p) => p.filePath)).toEqual(['a']);
+    workers[0]!.emit('exit', 1);
+    await settled();
+    // A replacement exists and the in-flight job `a` was re-queued, not lost.
+    expect(workers).toHaveLength(3);
+    const replacement = workers[2]!;
+    expect(replacement.posted.map((p) => p.filePath)).toEqual(['a']);
+    replacement.reply([1]);
+    workers[1]!.reply([2]);
+    await settled();
+    replacement.reply([3]);
+    workers[1]!.reply([4]);
+    const settledResults = await Promise.all(results);
+    expect(settledResults.every((r) => 'ok' in r)).toBe(true);
+    await pool.close();
+  });
+
+  it('fails only the in-flight job when it crashes a worker twice', async () => {
+    const { pool, workers } = fakePool();
+    const poison = pool.render('poison', neutralRecipe()).catch((e: Error) => e);
+    const other = pool.render('other', neutralRecipe());
+    const queued = pool.render('queued', neutralRecipe());
+    workers[0]!.emit('error', new Error('boom'));
+    await settled();
+    workers[2]!.emit('error', new Error('boom again'));
+    expect(await poison).toBeInstanceOf(Error);
+    workers[1]!.reply([2]);
+    await settled();
+    expect(workers[1]!.posted.map((p) => p.filePath)).toContain('queued');
+    workers[1]!.reply([3]);
+    await expect(other).resolves.toBeDefined();
+    await expect(queued).resolves.toBeDefined();
+    await pool.close();
+  });
+
+  it('stops respawning after a crash loop and rejects the backlog', async () => {
+    const { pool, workers } = fakePool({ maxCrashes: 2 });
+    const first = pool.render('a', neutralRecipe()).catch((e: Error) => e);
+    const second = pool.render('b', neutralRecipe()).catch((e: Error) => e);
+    const third = pool.render('c', neutralRecipe()).catch((e: Error) => e);
+    for (let i = 0; i < 12; i++) {
+      for (const w of workers) w.emit('exit', 1);
+      await settled(15);
+    }
+    const errors = await Promise.all([first, second, third]);
+    expect(errors.every((e) => e instanceof Error)).toBe(true);
+    await expect(pool.render('d', neutralRecipe())).rejects.toThrow(/Restart/);
+    await pool.close();
+  });
+});

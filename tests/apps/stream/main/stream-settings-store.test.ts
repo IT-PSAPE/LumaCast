@@ -54,18 +54,25 @@ describe('Stream service settings store', () => {
     await expect(store.load()).resolves.toEqual(settings);
   });
 
-  it('falls back to plain-text storage when encryption is unavailable', async () => {
+  it('refuses to persist the key when encryption is unavailable but keeps it for the session', async () => {
     vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValue(false);
     const { directory, store } = await createStore();
     const settings = { ...createDefaultStreamServiceSettings(), streamKey: 'plain-key' };
-    await store.save(settings);
+    await expect(store.save(settings)).rejects.toThrow(/not saved to disk/);
 
-    const persisted = JSON.parse(await readFile(path.join(directory, 'stream-settings.json'), 'utf8'));
-    expect(persisted.streamKeyEncoding).toBe('plain');
-    expect(persisted.streamKey).toBe('plain-key');
+    const raw = await readFile(path.join(directory, 'stream-settings.json'), 'utf8');
+    expect(raw).not.toContain('plain-key');
     expect(safeStorage.encryptString).not.toHaveBeenCalled();
-
     await expect(store.load()).resolves.toEqual(settings);
+  });
+
+  it('still reads a legacy plain-text key file', async () => {
+    const { directory, store } = await createStore();
+    await writeFile(path.join(directory, 'stream-settings.json'), JSON.stringify({
+      version: 1, service: 'youtube', serverId: 'primary', customServer: '', streamKeyEncoding: 'plain', streamKey: 'legacy',
+      youtube: { title: '', description: '', privacy: 'unlisted' },
+    }), 'utf8');
+    expect((await store.load()).streamKey).toBe('legacy');
   });
 
   it('never writes the stream key in plaintext when encryption is available', async () => {
