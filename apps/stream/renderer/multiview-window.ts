@@ -1,4 +1,5 @@
 import { PROJECTOR_WINDOW_NAMES } from '../shared/projector';
+import { readMultiviewColors, type MultiviewColors } from './chrome-colors';
 import { computeMultiviewLayout, hitTestMultiview, type MultiviewTile } from './multiview-layout';
 
 export interface MultiviewScene {
@@ -39,10 +40,6 @@ export function multiviewTileCapacityFor(sceneCount: number): 8 | 18 | 24 {
   return 24;
 }
 
-const PREVIEW_BORDER = '#78adfb';
-const PROGRAM_BORDER = '#f06467';
-const NEUTRAL_BORDER = '#3a4049';
-const PLACEHOLDER_FILL = '#1b1d22';
 const WATCH_INTERVAL_MS = 500;
 
 export function openMultiviewWindow(
@@ -149,12 +146,12 @@ export function openMultiviewWindow(
     throw new Error('The multiview output could not be shared with the window.');
   }
 
-  function drawTile(ctx: CanvasRenderingContext2D, tile: MultiviewTile, scenesById: Map<string, MultiviewScene>): void {
+  function drawTile(ctx: CanvasRenderingContext2D, tile: MultiviewTile, scenesById: Map<string, MultiviewScene>, colors: MultiviewColors): void {
     const sourceCanvas = tile.kind === 'scene' ? source.getCanvas('scene', tile.sceneId) : source.getCanvas(tile.kind);
     ctx.save();
     // Always paint a dark fill first, so a missing/letterboxed canvas reads as
     // an empty tile rather than falling through to the window's black backdrop.
-    ctx.fillStyle = PLACEHOLDER_FILL;
+    ctx.fillStyle = colors.placeholder;
     ctx.fillRect(tile.x, tile.y, tile.width, tile.height);
     if (sourceCanvas && sourceCanvas.width > 0 && sourceCanvas.height > 0) {
       ctx.drawImage(sourceCanvas, tile.x, tile.y, tile.width, tile.height);
@@ -164,13 +161,13 @@ export function openMultiviewWindow(
     // Every tile gets a neutral outline so inactive scene tiles are still
     // legible against the black backdrop; preview/program tiles (and the
     // scene currently live in them) override it with their accent color.
-    let border = NEUTRAL_BORDER;
+    let border = colors.neutral;
     let borderWidth = 1;
     let caption: string | null = null;
-    if (tile.kind === 'preview') { border = PREVIEW_BORDER; borderWidth = 2; caption = 'PREVIEW'; }
-    else if (tile.kind === 'program') { border = PROGRAM_BORDER; borderWidth = 2; caption = 'PROGRAM'; }
-    else if (scene?.isProgram) { border = PROGRAM_BORDER; borderWidth = 2; caption = 'PROGRAM'; }
-    else if (scene?.isPreview) { border = PREVIEW_BORDER; borderWidth = 2; caption = 'PREVIEW'; }
+    if (tile.kind === 'preview') { border = colors.preview; borderWidth = 2; caption = 'PREVIEW'; }
+    else if (tile.kind === 'program') { border = colors.program; borderWidth = 2; caption = 'PROGRAM'; }
+    else if (scene?.isProgram) { border = colors.program; borderWidth = 2; caption = 'PROGRAM'; }
+    else if (scene?.isPreview) { border = colors.preview; borderWidth = 2; caption = 'PREVIEW'; }
 
     if (tile.width > 4 && tile.height > 4) {
       ctx.strokeStyle = border;
@@ -200,7 +197,8 @@ export function openMultiviewWindow(
     const scenes = source.scenes();
     const scenesById = new Map(scenes.map((scene) => [scene.id, scene] as const));
     latestTiles = computeMultiviewLayout(canvas.width, canvas.height, scenes.map((scene) => scene.id), { maxScenes });
-    for (const tile of latestTiles) drawTile(context, tile, scenesById);
+    const colors = readMultiviewColors();
+    for (const tile of latestTiles) drawTile(context, tile, scenesById, colors);
   }
 
   function tick(): void {

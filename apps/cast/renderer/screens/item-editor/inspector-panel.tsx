@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Panel, ReacstButton, Tabs } from '@lumacast/ui';
+import { Panel, Button, Tabs } from '@lumacast/ui';
 import { useElements } from '@renderer/contexts/canvas/canvas-context';
 import { useInspector } from '../../features/inspector';
 import { ItemInspector } from '../../features/inspector';
@@ -82,9 +82,9 @@ export function ItemEditorInspectorPanel() {
           {/* saveChanges → pushChanges → updateElementsBatch/deleteElementsBatch
               rejects when an element no longer exists (#214); mutatePatch has
               already reported the failure, so absorb the rethrow here. */}
-          <ReacstButton onClick={() => { void actions.saveChanges().catch(() => undefined); }} disabled={state.isPushingChanges} className="w-full">
+          <Button onClick={() => { void actions.saveChanges().catch(() => undefined); }} disabled={state.isPushingChanges} className="w-full">
             {state.isPushingChanges ? 'Pushing…' : 'Save Changes'}
-          </ReacstButton>
+          </Button>
         </Panel.Footer>
       )}
     </Panel>

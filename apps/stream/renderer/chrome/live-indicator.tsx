@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Badge } from '@lumacast/ui';
+import { Badge, Tally } from '@lumacast/ui';
 import type { StreamRuntimeStatus } from '../../shared/desktop-api';
 
 export type LiveIndicatorModel =
@@ -101,13 +101,15 @@ export function LiveIndicator(state: LiveIndicatorState) {
     <div className="flex items-center gap-2" data-live-state={stream.kind}>
       <span role="status" aria-live="polite" className="sr-only">{announcement}</span>
       <div className="flex items-center gap-2" aria-hidden="true">
-        {stream.kind === 'live' && <Badge variant="solid" tone="error" dot pulse>{stream.label}</Badge>}
+        {stream.kind === 'live' && <Tally state="live" label={stream.label} />}
         {dropped && <Badge variant="soft" tone={dropped.warning ? 'warning' : 'neutral'}>{dropped.label}</Badge>}
         {stream.kind === 'reconnecting' && <Badge variant="solid" tone="warning" dot pulse>{stream.label}</Badge>}
         {stream.kind === 'connecting' && <Badge variant="soft" tone="warning" dot>{stream.label}</Badge>}
         {failed && stream.kind === 'idle' && <Badge variant="solid" tone="error">STREAM FAILED</Badge>}
-        {recording && <Badge variant={state.recording === 'recording' ? 'solid' : 'soft'} tone="error" dot>{recording}</Badge>}
-        {stream.kind === 'idle' && !failed && !recording && <Badge variant="soft" tone="neutral">OFF AIR</Badge>}
+        {recording && (state.recording === 'recording'
+          ? <Tally state="recording" label={recording} />
+          : <Badge variant="soft" tone="error" dot>{recording}</Badge>)}
+        {stream.kind === 'idle' && !failed && !recording && <Tally state="idle" label="OFF AIR" />}
       </div>
     </div>
   );

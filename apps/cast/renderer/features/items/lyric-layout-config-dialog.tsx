@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Baseline, Layers, MoveHorizontal, MoveVertical, Type } from 'lucide-react';
-import { ReacstButton, Label, Select, Modal } from '@lumacast/ui';
+import { Button, Label, Select, Modal } from '@lumacast/ui';
 import { FieldIcon, FieldInput } from '../../components/form/field';
 import { Section } from '../../components/layout/inspector-section';
 import { useSystemFonts } from '../../hooks/use-system-fonts';
@@ -55,10 +55,10 @@ export function LyricLayoutConfigDialog({ isOpen, onClose, config, onSave }: Lyr
       className="max-w-md"
       footer={(
         <div className="flex w-full items-center justify-between gap-2">
-          <ReacstButton variant="ghost" onClick={handleReset}>Reset</ReacstButton>
+          <Button variant="ghost" onClick={handleReset}>Reset</Button>
           <div className="flex items-center gap-2">
-            <ReacstButton variant="ghost" onClick={onClose}>Cancel</ReacstButton>
-            <ReacstButton variant="take" onClick={handleSubmit}>Apply</ReacstButton>
+            <Button variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button variant="take" onClick={handleSubmit}>Apply</Button>
           </div>
         </div>
       )}

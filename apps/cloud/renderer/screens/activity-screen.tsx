@@ -1,4 +1,4 @@
-import { Badge, EmptyState, Panel, ReacstButton, Title } from "@lumacast/ui";
+import { Badge, EmptyState, Panel, Progress, Button, Title } from "@lumacast/ui";
 import { suiteApp } from "@lumacast/suite";
 import type {
   CloudDesktopAPI,
@@ -77,14 +77,11 @@ export function ActivityScreen({ operations, api, actions }: ActivityScreenProps
                 </Panel.Header>
                 <Panel.Body scroll={false} padded className="pt-0">
                   {isActive ? (
-                    <div className="h-1 w-full overflow-hidden rounded-full bg-tertiary">
-                      <div
-                        className="h-full rounded-full bg-brand transition-all"
-                        style={{
-                          width: `${operation.progress.percent ?? 30}%`,
-                        }}
-                      />
-                    </div>
+                    <Progress
+                      size="sm"
+                      value={operation.progress.percent}
+                      label={`${KIND_LABEL[operation.kind]} ${descriptor.productName}`}
+                    />
                   ) : operation.status === "failed" ? (
                     <div className="flex flex-col gap-2">
                       <p className="paragraph-xs text-error" role="alert">
@@ -93,17 +90,17 @@ export function ActivityScreen({ operations, api, actions }: ActivityScreenProps
                         {failureAdvice(operation)}
                       </p>
                       <div className="flex gap-2">
-                        <ReacstButton
+                        <Button
                           variant="ghost"
                           size="xs"
                           disabled={!recovery.canRetry(operation)}
                           onClick={() => recovery.retry(operation)}
                         >
                           Retry
-                        </ReacstButton>
-                        <ReacstButton variant="ghost" size="xs" onClick={recovery.openLogs}>
+                        </Button>
+                        <Button variant="ghost" size="xs" onClick={recovery.openLogs}>
                           Open logs
-                        </ReacstButton>
+                        </Button>
                       </div>
                     </div>
                   ) : (

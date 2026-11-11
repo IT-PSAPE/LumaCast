@@ -171,7 +171,7 @@ vi.mock('@lumacast/ui', async () => {
   // positioning/portal machinery. The real component gates the whole tree
   // behind `menuPosition ? <ContextMenu.Root> : null` in scene-stage.tsx, so
   // `Root` here always renders its children once mounted. Everything else
-  // `@lumacast/ui` exports (cn, ReacstButton, …) passes through unmocked.
+  // `@lumacast/ui` exports (cn, Button, …) passes through unmocked.
   const actual = await vi.importActual<typeof import('@lumacast/ui')>('@lumacast/ui');
   const Root = ({ children }: { children?: React.ReactNode }) => h('div', { 'data-testid': 'context-menu' }, children);
   const Portal = ({ children }: { children?: React.ReactNode }) => h(React.Fragment, null, children);

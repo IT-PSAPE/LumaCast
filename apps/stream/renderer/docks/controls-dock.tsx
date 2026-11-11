@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactNode } from 'react';
 import { Copy, Network, Pause, Play, Radio, SlidersHorizontal, Square } from 'lucide-react';
-import { Panel, ReacstButton, StatusDot } from '@lumacast/ui';
+import { Panel, Button, StatusDot } from '@lumacast/ui';
 import { DockHeader } from './dock-header';
 import type { StreamRuntimeStatus } from '../../shared/desktop-api';
 import './controls-dock.css';
@@ -78,7 +78,7 @@ export function ControlsDock({
       <div className="control-body">
         <div className="control-rows">
           {activeOutputs.length === 0
-            ? <ReacstButton className="control-row control-action control-primary" variant="success" disabled={working || streamingStartDisabled} onClick={onGoLive}><Radio size={13} />Start Streaming</ReacstButton>
+            ? <Button className="control-row control-action control-primary" variant="success" disabled={working || streamingStartDisabled} onClick={onGoLive}><Radio size={13} />Start Streaming</Button>
             : activeOutputs.map(({ id, label, status, duration }) => {
               const connecting = status.state === 'connecting';
               // A dropped established stream is stopped, not cancelled; Cancel is only for a first connect.
@@ -88,9 +88,9 @@ export function ControlsDock({
                 <div className="control-output-row" key={id}>
                   <span className="control-output-state"><StatusDot tone={connecting ? 'warning' : 'error'} />{outputStateLabel(label, status)}</span>
                   {!connecting && <span className="control-duration" aria-label={`${label} duration`}>{duration}</span>}
-                  <ReacstButton className="control-row-action control-output-action" variant="danger" size="sm" aria-label={actionLabel} onClick={() => onStopStreaming(id)}>
+                  <Button className="control-row-action control-output-action" variant="danger" size="sm" aria-label={actionLabel} onClick={() => onStopStreaming(id)}>
                     <Square size={11} fill="currentColor" />{firstConnect ? 'Cancel' : 'Stop'}
-                  </ReacstButton>
+                  </Button>
                 </div>
               );
             })}
@@ -103,28 +103,28 @@ export function ControlsDock({
           ))}
 
           {recordingFinalizing ? (
-            <ReacstButton className="control-row control-action control-primary" disabled><StatusDot tone="error" size="md" />Finalizing recording…</ReacstButton>
+            <Button className="control-row control-action control-primary" disabled><StatusDot tone="error" size="md" />Finalizing recording…</Button>
           ) : recordingStartedAt === null ? (
-            <ReacstButton className="control-row control-action control-primary" disabled={working} onClick={onStartRecording}><StatusDot tone="error" size="md" />Record</ReacstButton>
+            <Button className="control-row control-action control-primary" disabled={working} onClick={onStartRecording}><StatusDot tone="error" size="md" />Record</Button>
           ) : (
             <div className="control-recording-row">
               <span className="control-output-state"><StatusDot tone="error" />{recordingPausedAt === null ? 'Recording' : 'Paused'}</span>
               <span className="control-duration" aria-label="Recording duration">{recordingDuration}</span>
               {recordingPausedAt === null
-                ? <ReacstButton className="control-row-action control-recording-action" size="sm" aria-label="Pause recording" onClick={onPauseRecording}><Pause size={12} fill="currentColor" />Pause</ReacstButton>
-                : <ReacstButton className="control-row-action control-recording-action" size="sm" aria-label="Resume recording" onClick={onResumeRecording}><Play size={12} fill="currentColor" />Resume</ReacstButton>}
-              <ReacstButton className="control-row-action control-recording-stop" variant="danger" size="sm" aria-label="Stop recording" onClick={onStopRecording}><Square size={11} fill="currentColor" />Stop</ReacstButton>
+                ? <Button className="control-row-action control-recording-action" size="sm" aria-label="Pause recording" onClick={onPauseRecording}><Pause size={12} fill="currentColor" />Pause</Button>
+                : <Button className="control-row-action control-recording-action" size="sm" aria-label="Resume recording" onClick={onResumeRecording}><Play size={12} fill="currentColor" />Resume</Button>}
+              <Button className="control-row-action control-recording-stop" variant="danger" size="sm" aria-label="Stop recording" onClick={onStopRecording}><Square size={11} fill="currentColor" />Stop</Button>
             </div>
           )}
 
-          <ReacstButton className="control-row control-action" aria-haspopup="dialog" onClick={onOpenNdiOutput}>
+          <Button className="control-row control-action" aria-haspopup="dialog" onClick={onOpenNdiOutput}>
             <Network size={13} />NDI output{ndiState ? ` · ${ndiState}` : ''}
-          </ReacstButton>
+          </Button>
 
-          <ReacstButton className="control-row control-action" variant={replayBufferStartedAt === null ? 'default' : 'danger'} disabled={replayBufferStartedAt === null ? working : false} onClick={replayBufferStartedAt === null ? onStartReplayBuffer : onStopReplayBuffer}>
+          <Button className="control-row control-action" variant={replayBufferStartedAt === null ? 'default' : 'danger'} disabled={replayBufferStartedAt === null ? working : false} onClick={replayBufferStartedAt === null ? onStartReplayBuffer : onStopReplayBuffer}>
             {replayBufferStartedAt === null ? <><Radio size={13} />Start Replay Buffer</> : <><Square size={11} fill="currentColor" />Stop Replay Buffer</>}
-          </ReacstButton>
-          <ReacstButton className="control-row control-action" disabled={!canSaveReplay || working} onClick={onSaveReplay}><Copy size={13} />Save Replay</ReacstButton>
+          </Button>
+          <Button className="control-row control-action" disabled={!canSaveReplay || working} onClick={onSaveReplay}><Copy size={13} />Save Replay</Button>
         </div>
       </div>
     </Panel>

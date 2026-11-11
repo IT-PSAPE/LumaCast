@@ -1,8 +1,7 @@
 import { useCallback, useRef } from 'react';
 import { Plus } from 'lucide-react';
-import { ReacstButton, EmptyState, Label } from '@lumacast/ui';
+import { Button, EmptyState, Label, ScrollArea } from '@lumacast/ui';
 import { LumaCastPanel } from '@renderer/components/layout/panel';
-import { ScrollArea } from '../../components/layout/scroll-area';
 import { useNavigation } from '../../contexts/navigation-context';
 import { PlaylistRowList } from './playlist-row-list';
 
@@ -26,21 +25,16 @@ export function PlaylistRowsBrowser() {
       <LumaCastPanel.Group>
         <LumaCastPanel.GroupTitle className='border-t'>
           <Label.xs className='mr-auto'>Items</Label.xs>
-          <ReacstButton.Icon onClick={handleNewSeparator} aria-label="New separator" title="New separator">
+          <Button.Icon onClick={handleNewSeparator} aria-label="New separator" title="New separator">
             <Plus />
-          </ReacstButton.Icon>
+          </Button.Icon>
         </LumaCastPanel.GroupTitle>
       </LumaCastPanel.Group>
 
       <LumaCastPanel.Group className="flex-1 min-h-0">
-        <ScrollArea.Root>
-          <ScrollArea.Viewport ref={viewportRef}>
+        <ScrollArea className="size-full" viewportRef={viewportRef}>
             <PlaylistRowList rows={currentPlaylistRows} playlistId={currentPlaylistId} getScrollElement={getScrollElement} />
-          </ScrollArea.Viewport>
-          <ScrollArea.Scrollbar>
-            <ScrollArea.Thumb />
-          </ScrollArea.Scrollbar>
-        </ScrollArea.Root>
+        </ScrollArea>
       </LumaCastPanel.Group>
     </div>
   );

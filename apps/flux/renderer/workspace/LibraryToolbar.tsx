@@ -16,10 +16,10 @@ export function LibraryToolbar() {
     <Toolbar size="sm" label="Library" variant="bordered" className="max-[1200px]:gap-1.5">
       <Toolbar.Start>
         <div>
-          <h1 className="max-w-[350px] truncate">
+          <h1 className="max-w-[350px] truncate text-xs font-medium">
             {section === "all" ? "All photos" : section === "favorites" ? "Favorites" : section.split(/[\\/]/).pop()}
           </h1>
-          <span className="muted small">
+          <span className="text-tertiary label-xs">
             {count} photo{count === 1 ? "" : "s"}
             {selectionCount ? ` · ${selectionCount} selected` : ""}
           </span>

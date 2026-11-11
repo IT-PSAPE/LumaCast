@@ -11,7 +11,7 @@ import type {
   AgentPermissionMatrix,
   AgentPermissionTier,
 } from '@lumacast/protocol';
-import { ReacstButton, SegmentedControl, Label, Select, Checkbox, TextField, useConfirm } from '@lumacast/ui';
+import { Button, SegmentedControl, Label, Select, Checkbox, TextField, useConfirm } from '@lumacast/ui';
 import { FieldTextarea } from '@renderer/components/form/field';
 import { AgentConnections } from './agent-connections';
 import { Section } from '@renderer/components/layout/inspector-section';
@@ -300,12 +300,12 @@ export function AgentSettingsPanel() {
               {config.filesystem.allowedRoots.map((path) => (
                 <li key={path} className="flex items-center justify-between gap-2">
                   <span className="min-w-0 truncate font-mono text-sm text-secondary" title={path}>{truncateMiddle(path)}</span>
-                  <ReacstButton variant="danger" onClick={() => void handleRemoveFolder(path)}>Remove</ReacstButton>
+                  <Button variant="danger" onClick={() => void handleRemoveFolder(path)}>Remove</Button>
                 </li>
               ))}
             </ul>
           )}
-          <ReacstButton onClick={() => void handleAddFolder()}>Add folder…</ReacstButton>
+          <Button onClick={() => void handleAddFolder()}>Add folder…</Button>
           {filesError ? <p role="alert" className="text-sm text-error">{filesError}</p> : null}
         </Section.Body>
       </Section.Root>
@@ -314,7 +314,7 @@ export function AgentSettingsPanel() {
         <Section.Header>
           <div className="flex w-full items-center justify-between">
             <Label.xs>MCP server</Label.xs>
-            <ReacstButton variant="ghost" onClick={handleCopyMcpSetup}>Copy setup</ReacstButton>
+            <Button variant="ghost" onClick={handleCopyMcpSetup}>Copy setup</Button>
           </div>
         </Section.Header>
         <Section.Body>
@@ -346,7 +346,7 @@ export function AgentSettingsPanel() {
                       <td className="py-1.5 text-secondary">{formatTimestamp(client.createdAt)}</td>
                       <td className="py-1.5 text-secondary">{client.lastSeenAt ? formatTimestamp(client.lastSeenAt) : 'Never'}</td>
                       <td className="py-1.5 text-right">
-                        <ReacstButton variant="danger" onClick={() => void handleRevokeClient(client)}>Revoke</ReacstButton>
+                        <Button variant="danger" onClick={() => void handleRevokeClient(client)}>Revoke</Button>
                       </td>
                     </tr>
                   );
@@ -360,22 +360,22 @@ export function AgentSettingsPanel() {
               <TextField label="Token" value={revealedClient.token} onValueChange={() => undefined} disabled />
               <p className="text-sm text-tertiary">This token won&apos;t be shown again.</p>
               <div className="flex items-center gap-2">
-                <ReacstButton onClick={handleCopyToken}>Copy token</ReacstButton>
-                <ReacstButton onClick={handleCopyConfig}>Copy config</ReacstButton>
-                <ReacstButton variant="ghost" onClick={() => setRevealedClient(null)}>Done</ReacstButton>
+                <Button onClick={handleCopyToken}>Copy token</Button>
+                <Button onClick={handleCopyConfig}>Copy config</Button>
+                <Button variant="ghost" onClick={() => setRevealedClient(null)}>Done</Button>
               </div>
             </div>
           ) : addingClient ? (
             <div className="flex items-center gap-2">
               <TextField value={newClientName} onValueChange={setNewClientName} placeholder="Client name" label="Client name" labelPlacement="hidden" className="flex-1" />
               <Select value={newClientTier} onValueChange={(value) => setNewClientTier(value as AgentPermissionTier)} options={[...AGENT_PERMISSION_TIERS.map((tier) => ({ value: tier.id, label: tier.label }))]} className="w-full" />
-              <ReacstButton onClick={() => void handleCreateClient()} disabled={!newClientName.trim() || creatingClient}>
+              <Button onClick={() => void handleCreateClient()} disabled={!newClientName.trim() || creatingClient}>
                 {creatingClient ? 'Creating…' : 'Create'}
-              </ReacstButton>
-              <ReacstButton variant="ghost" onClick={() => { setAddingClient(false); setNewClientName(''); }}>Cancel</ReacstButton>
+              </Button>
+              <Button variant="ghost" onClick={() => { setAddingClient(false); setNewClientName(''); }}>Cancel</Button>
             </div>
           ) : (
-            <ReacstButton onClick={() => setAddingClient(true)}>Add client</ReacstButton>
+            <Button onClick={() => setAddingClient(true)}>Add client</Button>
           )}
 
           {mcpError ? <p role="alert" className="text-sm text-error">{mcpError}</p> : null}

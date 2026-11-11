@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Checkbox, Modal, ReacstButton } from "@lumacast/ui";
+import { Checkbox, Modal, Button } from "@lumacast/ui";
 import type { SuiteAppDescriptor } from "@lumacast/suite";
 
 interface UninstallDialogProps {
@@ -35,15 +35,15 @@ export function UninstallDialog({
         onCheckedChange={setRemoveUserData}
       />
       <div className="mt-6 flex justify-end gap-2">
-        <ReacstButton variant="ghost" onClick={onClose}>
+        <Button variant="ghost" onClick={onClose}>
           Cancel
-        </ReacstButton>
-        <ReacstButton
+        </Button>
+        <Button
           variant="danger"
           onClick={() => onConfirm(removeUserData)}
         >
           Remove
-        </ReacstButton>
+        </Button>
       </div>
     </Modal>
   );

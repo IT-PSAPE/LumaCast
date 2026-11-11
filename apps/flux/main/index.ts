@@ -27,8 +27,8 @@ import { registerFluxIpc } from './ipc';
 import { LUMAFLUX_SCHEME, LUMAFLUX_SCHEME_PRIVILEGES, createLumafluxProtocol, THUMBNAIL_SIZE } from './lumaflux-protocol';
 import { PreviewStore } from './preview-store';
 import { denyAllPermissions } from './permissions';
-import { isTrustedRendererUrl, resolveDevServerOrigin } from './navigation-policy';
 import { throttle } from './throttle';
+import { isTrustedRendererUrl, resolveDevServerOrigin } from '@lumacast/desktop';
 
 // The `lumaflux:` scheme serves thumbnails and viewer previews to <img>
 // elements. Privileges cannot be granted after `app.whenReady()`.
@@ -116,6 +116,9 @@ if (!app.requestSingleInstanceLock()) {
 
       const renderPool = new RenderPool(undefined, resources.renderWorkerEntry);
       pool = renderPool;
+      // The native dialog is the blocking acknowledgement; this keeps what was
+      // lost visible in the window afterwards (taken once by the renderer).
+      let restoredNotice: { damagedPath: string } | null = null;
       const service = await openCatalogWithRecovery(path.join(dataDir, 'catalog.json'), {
         confirmStartFresh: async (detail, catalogPath) => {
           const { response } = await dialog.showMessageBox({
@@ -130,6 +133,7 @@ if (!app.requestSingleInstanceLock()) {
           return response === 0;
         },
         notifyRestored: (damagedPath) => {
+          restoredNotice = { damagedPath };
           void dialog.showMessageBox({
             type: 'info',
             title: 'Catalog restored',
@@ -179,6 +183,13 @@ if (!app.requestSingleInstanceLock()) {
         commands: activeCommands,
         previews,
         onPreviewFailure: recheck,
+        recovery: {
+          take: () => {
+            const notice = restoredNotice;
+            restoredNotice = null;
+            return notice;
+          },
+        },
         agent: { state: () => settings.state(), configure: (roots) => settings.configure(roots) },
         dialogs: {
           chooseImport: async (folder) =>

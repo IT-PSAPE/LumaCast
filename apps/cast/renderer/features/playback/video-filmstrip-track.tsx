@@ -1,4 +1,3 @@
-import { Slider } from '@base-ui/react/slider';
 import { formatPlaybackTime } from './format-playback-time';
 import { useVideoFilmstrip } from './use-video-filmstrip';
 
@@ -53,24 +52,24 @@ export function VideoFilmstripTrack({
             {filmstrip.status === 'loading' ? 'Loading preview…' : 'Preview unavailable'}
           </span>
         ) : null}
-        <Slider.Root
+        {/* Invisible full-bleed range input: native slider semantics (role, name,
+            arrows/Home/End/Page keys) with click-anywhere-to-seek over the waveform. */}
+        <input
+          type="range"
+          aria-label="Video scrubber"
           value={safeTime}
           min={0}
           max={duration > 0 ? duration : 0.01}
           step={0.01}
           disabled={disabled || duration <= 0}
-          onValueChange={(next) => onSeek(Array.isArray(next) ? next[0]! : next)}
-          className="absolute inset-0 h-full w-full"
-        >
-          <Slider.Control
-            onPointerDown={() => onScrubStart()}
-            onPointerUp={onScrubEnd}
-            onPointerCancel={onScrubEnd}
-            className="absolute inset-0 h-full w-full cursor-ew-resize has-[input:focus-visible]:bg-white/20"
-          >
-            <Slider.Thumb aria-label="Video scrubber" onBlur={onScrubEnd} className="outline-none" />
-          </Slider.Control>
-        </Slider.Root>
+          onChange={(event) => onSeek(event.currentTarget.valueAsNumber)}
+          onPointerDown={() => onScrubStart()}
+          onPointerUp={onScrubEnd}
+          onPointerCancel={onScrubEnd}
+          onBlur={onScrubEnd}
+          className="peer absolute inset-0 m-0 h-full w-full touch-none cursor-ew-resize appearance-none bg-transparent opacity-0 disabled:cursor-not-allowed"
+        />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-white/0 peer-focus-visible:bg-white/20" />
         <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-white shadow-sm" style={{ left: `${progress}%` }} />
       </div>
       <div className="mt-0.5 flex justify-between text-[10px] tabular-nums text-tertiary">

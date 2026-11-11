@@ -9,7 +9,7 @@ describe('SHORTCUTS table', () => {
       'openCommandPalette', 'setSlideBrowserMode',
       'takeSlide', 'deleteSelected', 'clearSelection',
       'nudgeOrGoNext', 'nudgeOrGoPrev', 'nudgeUp', 'nudgeDown', 'activateSlide',
-      'groupSelection', 'ungroupSelection',
+      'groupSelection', 'ungroupSelection', 'clearAllLayers',
     ];
     const ids = SHORTCUTS.map((s) => s.id);
     for (const id of allIds) {
@@ -40,6 +40,21 @@ describe('SHORTCUTS table', () => {
       'redo(ctx:editSlideBrowser) vs globalRedo(ctx:always)',
       'undo(ctx:editSlideBrowser) vs globalUndo(ctx:always)',
     ]);
+  });
+
+  it('clearAllLayers is a Cmd/Ctrl+Shift+Backspace chord that no other shortcut shares', () => {
+    const clearAll = SHORTCUTS.find((s) => s.id === 'clearAllLayers');
+    expect(clearAll).toMatchObject({
+      key: 'Backspace',
+      context: 'always',
+      category: 'playback',
+      modifiers: { meta: true, shift: true, alt: false },
+      accelerator: { mac: 'Cmd+Shift+Backspace', other: 'Ctrl+Shift+Backspace' },
+    });
+    // Backspace alone is deleteSelected: modifiers are exact-match, so the two never overlap.
+    const deleteSelected = SHORTCUTS.find((s) => s.id === 'deleteSelected');
+    expect(deleteSelected?.modifiers).toEqual({ meta: false, shift: false, alt: false });
+    expect(SHORTCUTS.filter((s) => s.key.toLowerCase().includes('backspace')).map((s) => s.id).sort()).toEqual(['clearAllLayers', 'deleteSelected']);
   });
 
   it('scoped undo/redo are placed before their global counterparts (first-match-wins ordering)', () => {

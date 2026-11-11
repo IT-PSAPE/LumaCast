@@ -40,8 +40,7 @@ import type {
   AgentToolCallStatus,
 } from '@lumacast/protocol';
 import { AGENT_PROVIDERS, agentProviderBaseUrl, inferModelVendor, prettifyModelId } from '@lumacast/protocol';
-import { ReacstButton, EmptyState, DropdownMenu, cn, useOverlayContainer, useOverlayStackEntry, useConfirm } from '@lumacast/ui';
-import { Dropdown, useDropdown } from '@renderer/components/form/dropdown';
+import { Button, ContextMenu, EmptyState, DropdownMenu, cn, useOverlayContainer, useOverlayStackEntry, useConfirm } from '@lumacast/ui';
 import { RenameField, type RenameFieldHandle } from '@renderer/components/form/rename-field';
 import { useWorkbench } from '@renderer/contexts/workbench-context';
 import { ModelVendorLogo } from '@renderer/features/agent/model-vendor-logo';
@@ -137,23 +136,23 @@ function Header() {
           {state.view === 'threads' ? 'Threads' : 'Assistant'}
         </span>
       )}
-      <ReacstButton.Icon
+      <Button.Icon
         label={state.view === 'threads' ? 'Back to conversation' : 'Threads'}
         variant="ghost"
         active={state.view === 'threads'}
         onClick={() => actions.setView(state.view === 'threads' ? ('transcript' satisfies AgentChatView) : ('threads' satisfies AgentChatView))}
       >
         <List />
-      </ReacstButton.Icon>
-      <ReacstButton.Icon label="New thread" variant="ghost" onClick={() => void actions.createThread()}>
+      </Button.Icon>
+      <Button.Icon label="New thread" variant="ghost" onClick={() => void actions.createThread()}>
         <Plus />
-      </ReacstButton.Icon>
+      </Button.Icon>
       {showThreadChrome ? (
         <HeaderMenu threadId={activeThread.id} title={activeThread.title} onRequestRename={() => renameRef.current?.startEditing()} />
       ) : null}
-      <ReacstButton.Icon label="Close" variant="ghost" onClick={actions.close}>
+      <Button.Icon label="Close" variant="ghost" onClick={actions.close}>
         <X />
-      </ReacstButton.Icon>
+      </Button.Icon>
     </div>
   );
 }
@@ -228,9 +227,9 @@ function ThreadList() {
             <div className="truncate text-primary">{thread.title}</div>
             <div className="text-xs text-tertiary">{formatRelativeTime(thread.updatedAt)} · {thread.messageCount} messages</div>
           </div>
-          <ReacstButton.Icon label="Delete thread" variant="ghost" onClick={(event) => void handleDelete(thread, event)}>
+          <Button.Icon label="Delete thread" variant="ghost" onClick={(event) => void handleDelete(thread, event)}>
             <Trash2 size={14} />
-          </ReacstButton.Icon>
+          </Button.Icon>
         </div>
       ))}
     </div>
@@ -592,7 +591,7 @@ function Composer() {
     return (
       <div className="mx-3 mb-3 flex shrink-0 items-center justify-between gap-2 rounded-container border border-primary bg-secondary/60 px-3 py-2 text-sm text-secondary">
         <span>Assistant isn&rsquo;t configured.</span>
-        <ReacstButton
+        <Button
           variant="default"
           onClick={() => {
             actions.close();
@@ -601,7 +600,7 @@ function Composer() {
           }}
         >
           Open settings
-        </ReacstButton>
+        </Button>
       </div>
     );
   }
@@ -649,7 +648,7 @@ function Composer() {
       />
       <div className="flex items-center justify-between gap-2 px-2 pb-2">
         <ModelPicker />
-        <ReacstButton.Icon
+        <Button.Icon
           label={running ? 'Stop' : 'Send'}
           variant={running ? 'outline' : 'primary'}
           size="lg"
@@ -659,18 +658,10 @@ function Composer() {
           className={running ? 'shrink-0 bg-primary hover:bg-tertiary' : 'shrink-0 data-disabled:opacity-40'}
         >
           {running ? <Square size={12} className="fill-current" /> : <ArrowUp size={14} />}
-        </ReacstButton.Icon>
+        </Button.Icon>
       </div>
     </div>
   );
-}
-
-function ModelPickerFocusOnInvalid({ invalid }: { invalid: boolean }) {
-  const { triggerRef } = useDropdown();
-  useEffect(() => {
-    if (invalid) triggerRef.current?.focus();
-  }, [invalid, triggerRef]);
-  return null;
 }
 
 function savedModel(id: string): AgentModelInfo {
@@ -706,27 +697,37 @@ function ModelPicker() {
   }, [signature]);
   const selectedModel = provider && model ? catalogs[catalogKey(provider)]?.models.find((entry) => entry.id === model) ?? savedModel(model) : null;
   const label = selectedModel?.label ?? 'Model';
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const invalid = state.modelValidation === 'not-found';
+  useEffect(() => {
+    if (invalid) triggerRef.current?.focus();
+  }, [invalid]);
 
   if (!thread) {
     const error = provider ? catalogs[catalogKey(provider)]?.error : null;
-    return <div className="flex items-center gap-2 self-start px-2 py-1 text-xs text-tertiary"><ModelVendorLogo vendor={selectedModel?.vendor ?? null} className="size-3.5" /><span>{label}</span>{error && provider ? <><span role="alert" title={error} className="text-error">Couldn’t load models.</span><ReacstButton variant="ghost" onClick={() => loadCatalog(provider, catalogKey(provider), state.config ? agentProviderBaseUrl(state.config, provider) : null, true)}>Retry</ReacstButton></> : null}</div>;
+    return <div className="flex items-center gap-2 self-start px-2 py-1 text-xs text-tertiary"><ModelVendorLogo vendor={selectedModel?.vendor ?? null} className="size-3.5" /><span>{label}</span>{error && provider ? <><span role="alert" title={error} className="text-error">Couldn’t load models.</span><Button variant="ghost" onClick={() => loadCatalog(provider, catalogKey(provider), state.config ? agentProviderBaseUrl(state.config, provider) : null, true)}>Retry</Button></> : null}</div>;
   }
 
   return (
-    <Dropdown className="self-start">
-      <ModelPickerFocusOnInvalid invalid={state.modelValidation === 'not-found'} />
-      <Dropdown.Trigger disabled={running} aria-label="Model" className="flex items-center gap-1 rounded-full px-2 py-0.5 text-xs text-secondary hover:bg-tertiary cursor-pointer disabled:opacity-50">
-        <ModelVendorLogo vendor={selectedModel?.vendor ?? null} className="size-3.5" />
-        <span className="max-w-40 truncate">{label}</span>
-        {selectedModel?.isFree ? <span className="rounded-control bg-success/15 px-1 py-0.5 text-[10px] font-medium text-success">Free</span> : null}
-        <ChevronDown size={12} className="shrink-0 text-tertiary" />
-      </Dropdown.Trigger>
-      <Dropdown.Panel placement="top-start" className="max-h-64 min-w-48 overflow-y-auto">
-        <Dropdown.Item disabled={running} onClick={() => void actions.setThreadModel(thread.id, null, null)}>
+    <DropdownMenu
+      side="top"
+      align="start"
+      matchTriggerWidth
+      className="max-h-64 min-w-48"
+      trigger={(
+        <button ref={triggerRef} type="button" aria-label="Model" disabled={running} className="flex items-center gap-1 self-start rounded-full px-2 py-0.5 text-xs text-secondary hover:bg-tertiary cursor-pointer disabled:opacity-50">
+          <ModelVendorLogo vendor={selectedModel?.vendor ?? null} className="size-3.5" />
+          <span className="max-w-40 truncate">{label}</span>
+          {selectedModel?.isFree ? <span className="rounded-control bg-success/15 px-1 py-0.5 text-[10px] font-medium text-success">Free</span> : null}
+          <ChevronDown size={12} className="shrink-0 text-tertiary" />
+        </button>
+      )}
+    >
+        <ContextMenu.Item disabled={running} onSelect={() => void actions.setThreadModel(thread.id, null, null)}>
           <span className="flex-1">Default</span>
           {!isOverride ? <Check size={14} /> : null}
-        </Dropdown.Item>
-        <Dropdown.Separator />
+        </ContextMenu.Item>
+        <DropdownMenu.Separator />
         {connections.map((connection) => (
           <ProviderModelGroup key={catalogKey(connection.id)} label={connection.label}
             models={catalogs[catalogKey(connection.id)]?.models ?? []} loading={catalogs[catalogKey(connection.id)]?.loading ?? true} error={catalogs[catalogKey(connection.id)]?.error ?? null}
@@ -736,8 +737,7 @@ function ModelPicker() {
             onSelect={(id) => void actions.setThreadModel(thread.id, connection.id, id)}
             />
         ))}
-      </Dropdown.Panel>
-    </Dropdown>
+    </DropdownMenu>
   );
 }
 
@@ -755,15 +755,15 @@ function ProviderModelGroup({ label, models, loading, error, onRetry, shortlist,
     <div role="group" aria-label={label}>
       <div className="px-2 pt-2 pb-1 text-xs font-medium text-tertiary">{label}</div>
       {loading ? <div className="px-2 py-1 text-xs text-tertiary">Loading…</div> : null}
-      {error ? <div className="flex items-center gap-2 px-2 py-1.5"><span role="alert" title={error} className="flex-1 text-xs text-error">Couldn’t load models.</span><ReacstButton variant="ghost" onClick={onRetry}>Retry</ReacstButton></div> : null}
+      {error ? <DropdownMenu.Row label={`${label} retry`} className="flex items-center gap-2"><span role="alert" title={error} className="flex-1 text-xs text-error">Couldn’t load models.</span><Button variant="ghost" onClick={onRetry}>Retry</Button></DropdownMenu.Row> : null}
       {!loading && !error && visible.length === 0 ? <div className="px-2 py-1 text-xs text-tertiary">No models available.</div> : null}
       {visible.map((entry) => (
-        <Dropdown.Item key={entry.id} disabled={disabled} onClick={() => onSelect(entry.id)}>
+        <ContextMenu.Item key={entry.id} disabled={disabled} onSelect={() => onSelect(entry.id)}>
           <ModelVendorLogo vendor={entry.vendor} className="size-3.5" />
           <span className="flex-1 truncate">{entry.label}</span>
           {entry.isFree ? <span className="rounded-control bg-success/15 px-1 py-0.5 text-[10px] font-medium text-success">Free</span> : null}
           {isOverride && activeModel === entry.id ? <Check size={14} /> : null}
-        </Dropdown.Item>
+        </ContextMenu.Item>
       ))}
     </div>
   );

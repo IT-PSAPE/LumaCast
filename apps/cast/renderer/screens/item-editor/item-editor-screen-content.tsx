@@ -3,8 +3,7 @@ import { useCallback, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { LumaCastPanel } from '@renderer/components/layout/panel';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
-import { EmptyState, DropdownMenu, Panel } from '@lumacast/ui';
-import { ScrollArea } from '@renderer/components/layout/scroll-area';
+import { EmptyState, DropdownMenu, Panel, ScrollArea } from '@lumacast/ui';
 import { FieldTextarea } from '../../components/form/field';
 import { StagePanel } from '../../features/canvas';
 import { useItemEditorScreen } from './screen-context';
@@ -59,14 +58,9 @@ export function ItemEditorScreenContent() {
                       <EmptyState.Description>Click the + button to add your first slide.</EmptyState.Description>
                     </EmptyState.Root>
                   ) : (
-                    <ScrollArea.Root scrollPadding={8}>
-                      <ScrollArea.Viewport ref={slideListViewportRef} className="p-2">
+                    <ScrollArea className="size-full" viewportRef={slideListViewportRef} viewportClassName="p-2 scroll-p-2">
                         <ItemEditorSlideList getScrollElement={getSlideListScrollElement} />
-                      </ScrollArea.Viewport>
-                      <ScrollArea.Scrollbar>
-                        <ScrollArea.Thumb />
-                      </ScrollArea.Scrollbar>
-                    </ScrollArea.Root>
+                    </ScrollArea>
                   )}
                 </Panel.Body>
               </Panel>
@@ -95,12 +89,12 @@ export function ItemEditorScreenContent() {
             <section data-ui-region="slide-notes-panel" className="relative h-full min-h-0 overflow-hidden border-t border-primary bg-secondary">
               {/* <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex justify-end">
                 <div className="pointer-events-auto flex items-center gap-2 rounded-surface border border-primary bg-primary/95 p-1 shadow-sm backdrop-blur-sm">
-                  <ReacstButton onClick={state.notesPanel.handleResetNotes} disabled={!state.notesPanel.hasSlide || !state.notesPanel.isDirty} variant="ghost">
+                  <Button onClick={state.notesPanel.handleResetNotes} disabled={!state.notesPanel.hasSlide || !state.notesPanel.isDirty} variant="ghost">
                     Reset
-                  </ReacstButton>
-                  <ReacstButton onClick={state.notesPanel.handleSaveNotes} disabled={!state.notesPanel.canEdit || !state.notesPanel.isDirty}>
+                  </Button>
+                  <Button onClick={state.notesPanel.handleSaveNotes} disabled={!state.notesPanel.canEdit || !state.notesPanel.isDirty}>
                     Save
-                  </ReacstButton>
+                  </Button>
                 </div>
               </div> */}
               <FieldTextarea

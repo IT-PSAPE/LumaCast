@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical } from 'lucide-react';
 import type { SlideElement } from '@lumacast/composition';
-import { Label, ReacstButton } from '@lumacast/ui';
+import { Label, Button } from '@lumacast/ui';
 import { useElements } from '../../contexts/canvas/canvas-context';
 import { FieldInput } from '../../components/form/field';
 import { IconGroup } from '../../components/icon-group';
@@ -158,12 +158,12 @@ export function MultiSelectionInspector() {
             </IconGroup.Root>
           </Section.Row>
           <Section.Row>
-            <ReacstButton variant="ghost" className="flex-1" disabled={!canDistribute} onClick={() => { void distributeSelection('horizontal').catch(() => undefined); }}>
+            <Button variant="ghost" className="flex-1" disabled={!canDistribute} onClick={() => { void distributeSelection('horizontal').catch(() => undefined); }}>
               Distribute horizontally
-            </ReacstButton>
-            <ReacstButton variant="ghost" className="flex-1" disabled={!canDistribute} onClick={() => { void distributeSelection('vertical').catch(() => undefined); }}>
+            </Button>
+            <Button variant="ghost" className="flex-1" disabled={!canDistribute} onClick={() => { void distributeSelection('vertical').catch(() => undefined); }}>
               Distribute vertically
-            </ReacstButton>
+            </Button>
           </Section.Row>
         </Section.Body>
       </Section.Root>
@@ -172,20 +172,20 @@ export function MultiSelectionInspector() {
         <Section.Header><Label.xs>Objects</Label.xs></Section.Header>
         <Section.Body>
           <div className="grid grid-cols-2 gap-2">
-            <ReacstButton variant="ghost" disabled={editableElements.length < 2} onClick={() => { void groupSelection().catch(() => undefined); }}>
+            <Button variant="ghost" disabled={editableElements.length < 2} onClick={() => { void groupSelection().catch(() => undefined); }}>
               Group
-            </ReacstButton>
+            </Button>
             {selectedGroups.length === 1 ? (
-              <ReacstButton variant="ghost" onClick={() => { void ungroupSelection(selectedGroups[0].id).catch(() => undefined); }}>
+              <Button variant="ghost" onClick={() => { void ungroupSelection(selectedGroups[0].id).catch(() => undefined); }}>
                 Ungroup
-              </ReacstButton>
+              </Button>
             ) : null}
-            <ReacstButton variant="ghost" disabled={selectedElements.length === 0} onClick={() => { void duplicateSelection().catch(() => undefined); }}>
+            <Button variant="ghost" disabled={selectedElements.length === 0} onClick={() => { void duplicateSelection().catch(() => undefined); }}>
               Duplicate
-            </ReacstButton>
-            <ReacstButton variant="danger" disabled={selectedElements.length === 0} onClick={() => { void deleteSelected().catch(() => undefined); }}>
+            </Button>
+            <Button variant="danger" disabled={selectedElements.length === 0} onClick={() => { void deleteSelected().catch(() => undefined); }}>
               Delete
-            </ReacstButton>
+            </Button>
           </div>
         </Section.Body>
       </Section.Root>

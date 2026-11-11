@@ -1,6 +1,6 @@
 import {
   ListRow,
-  ReacstButton,
+  Button,
   SegmentedControl,
   Switch,
   Title,
@@ -92,7 +92,7 @@ export function SettingsScreen({ overview, api }: SettingsScreenProps) {
                   {suiteApp(grant.app).productName}
                 </ListRow.Label>
                 <ListRow.Actions>
-                  <ReacstButton
+                  <Button
                     variant="ghost"
                     disabled={busy}
                     onClick={() => {
@@ -100,7 +100,7 @@ export function SettingsScreen({ overview, api }: SettingsScreenProps) {
                     }}
                   >
                     Revoke
-                  </ReacstButton>
+                  </Button>
                 </ListRow.Actions>
               </ListRow>
             ))}
@@ -114,14 +114,14 @@ export function SettingsScreen({ overview, api }: SettingsScreenProps) {
           <span className="paragraph-sm text-secondary">
             LumaCloud {host.cloudVersion}
           </span>
-          <ReacstButton
+          <Button
             variant="ghost"
             onClick={() => {
               void api.checkForSelfUpdate();
             }}
           >
             Check for Updates
-          </ReacstButton>
+          </Button>
         </div>
       </section>
     </div>

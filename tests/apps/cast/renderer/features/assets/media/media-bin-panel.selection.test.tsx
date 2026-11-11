@@ -74,6 +74,10 @@ vi.mock('../../../../../../../apps/cast/renderer/contexts/slide-context', () => 
   }),
 }));
 
+vi.mock('../../../../../../../apps/cast/renderer/hooks/use-clear-all-output', () => ({
+  useClearAllOutput: () => vi.fn(),
+}));
+
 vi.mock('../../../../../../../apps/cast/renderer/features/items/deck-browser-context', () => ({
   useDeckBrowser: () => ({ setSlideBrowserMode: vi.fn() }),
 }));

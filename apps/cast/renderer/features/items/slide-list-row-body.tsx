@@ -6,7 +6,7 @@ import { cn, ContextMenu, useContextMenuTrigger } from '@lumacast/ui';
 import { LazySceneStage } from '@renderer/components/display/lazy-scene-stage';
 import { SceneFrame } from '@renderer/components/display/scene-frame';
 import { Thumbnail } from '@renderer/components/display/thumbnail';
-import { useScrollAreaActiveItem } from '@renderer/components/layout/scroll-area';
+import { useScrollAreaActiveItem } from '@renderer/components/layout/use-scroll-active-item';
 import type { SlideBrowserIntegrations } from './slide-browser-integrations';
 import { useProjectContent } from '../../contexts/use-project-content';
 import { getLabelColors } from '../../utils/label-colors';

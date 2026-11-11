@@ -1,5 +1,5 @@
 import { useWorkbench } from '../../contexts/workbench-context';
-import { ReacstButton } from '@lumacast/ui';
+import { Button } from '@lumacast/ui';
 import { LumaCastPanel } from '@renderer/components/layout/panel';
 import { RectangleHorizontal, LayoutGrid } from 'lucide-react';
 import { SingleSurfacePicker } from './single-surface-picker';
@@ -19,13 +19,13 @@ export function ProgramModeHeader() {
 
   return (
     <LumaCastPanel.GroupTitle>
-      <ReacstButton.Icon
+      <Button.Icon
         variant="ghost"
         label={programMode === 'single' ? 'Switch to all program views' : 'Switch to single program view'}
         onClick={handleModeToggle}
       >
         {programMode === 'single' ? <RectangleHorizontal /> : <LayoutGrid />}
-      </ReacstButton.Icon>
+      </Button.Icon>
       {programMode === 'single' ? <SingleSurfacePicker /> : <GridDensityControl />}
     </LumaCastPanel.GroupTitle>
   );

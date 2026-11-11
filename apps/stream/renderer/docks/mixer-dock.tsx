@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { AudioLines, MoreHorizontal, Settings2, Volume2, VolumeX } from 'lucide-react';
-import { Badge, EmptyState, Meter, PointContextMenu, Panel, ReacstButton, Slider, usePointContextMenu, type MenuEntry } from '@lumacast/ui';
+import { Badge, EmptyState, Meter, PointContextMenu, Panel, Button, Slider, usePointContextMenu, type MenuEntry } from '@lumacast/ui';
 import { sourceIcon } from '../source-ui';
 import { METER_FLOOR_DB, METER_ZONES, linearToDb, updatePeakHold, type MeterZoneTone, type PeakHoldState } from '../audio-meter-model';
 import { AdvancedAudioDialog } from '../dialogs/advanced-audio-dialog';
@@ -194,9 +194,9 @@ export function MixerDock({
         icon={<AudioLines />}
         titleSuffix={staged ? <span className="mixer-stage-badge" title="Mixer changes are staged until this scene transitions to Program"><Badge size="sm" tone="brand" shape="box">STAGED</Badge></span> : undefined}
         onHide={onHide}
-        menuTrigger={<ReacstButton.Icon ref={titleMenuButtonRef} variant="ghost" size="sm" label="Audio Mixer actions" aria-haspopup="menu" aria-expanded={titleMenu.open} onClick={openTitleMenu}>
+        menuTrigger={<Button.Icon ref={titleMenuButtonRef} variant="ghost" size="sm" label="Audio Mixer actions" aria-haspopup="menu" aria-expanded={titleMenu.open} onClick={openTitleMenu}>
           <MoreHorizontal size={16} />
-        </ReacstButton.Icon>}
+        </Button.Icon>}
       />
       {meteredSources.length === 0
         ? (
@@ -216,7 +216,7 @@ export function MixerDock({
             updateAudio(source.id, { volume: value / 100, muted: false });
           };
           const muteButton = (
-            <ReacstButton.Icon
+            <Button.Icon
               variant="ghost"
               size="xs"
               pressed={source.muted}
@@ -225,12 +225,12 @@ export function MixerDock({
               onClick={() => updateAudio(source.id, { volume: source.volume, muted: !source.muted })}
             >
               {source.muted ? <VolumeX /> : <Volume2 />}
-            </ReacstButton.Icon>
+            </Button.Icon>
           );
           const gearButton = (
-            <ReacstButton.Icon variant="ghost" size="xs" label={`${source.name} options`} onClick={(event) => openChannelMenu(event, source.id)}>
+            <Button.Icon variant="ghost" size="xs" label={`${source.name} options`} onClick={(event) => openChannelMenu(event, source.id)}>
               <Settings2 />
-            </ReacstButton.Icon>
+            </Button.Icon>
           );
 
           if (layout === 'vertical') {

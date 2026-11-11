@@ -25,6 +25,7 @@ describe('apps/flux DesktopAPI contract', () => {
       'onMenuCommand',
       'settings',
       'updateSettings',
+      'takeRecoveryNotice',
     ]);
   });
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Modal, ReacstButton, Select, TextField } from '@lumacast/ui';
+import { Modal, Button, Select, TextField } from '@lumacast/ui';
 import type { AudioTrack, StreamProject } from '../../shared/desktop-api';
 import type { NdiSource, StreamNdiAPI } from '../../shared/ndi';
 import { ndiOutputFrameRate, ndiOutputSize } from '../ndi-media';
@@ -48,9 +48,9 @@ export function NdiDialog({ api, mode, onClose, onSelect, sending, starting, sto
   return <Modal open onClose={onClose} title={mode === 'input' ? 'Add NDI source' : 'NDI Program output'} size="sm">
     <div className="flex min-h-0 flex-col gap-3 overflow-auto p-4">
       {!api ? <p role="alert">NDI is unavailable in this build.</p> : mode === 'input' ? <>
-        <ReacstButton size="sm" disabled={busy} onClick={() => void discover()}>{busy ? 'Finding sources…' : 'Refresh sources'}</ReacstButton>
+        <Button size="sm" disabled={busy} onClick={() => void discover()}>{busy ? 'Finding sources…' : 'Refresh sources'}</Button>
         {!busy && !error && sources.length === 0 && <p>No NDI sources found on this network.</p>}
-        {sources.map((source) => <ReacstButton key={`${source.name}:${source.urlAddress ?? ''}`} onClick={() => onSelect(source)}>{source.name}</ReacstButton>)}
+        {sources.map((source) => <Button key={`${source.name}:${source.urlAddress ?? ''}`} onClick={() => onSelect(source)}>{source.name}</Button>)}
       </> : <>
         <TextField label="NDI name" value={name} onValueChange={setName} disabled={sending || starting || stopping} />
         <Select label="Audio track" value={track} onValueChange={setTrack} disabled={sending || starting || stopping}
@@ -58,8 +58,8 @@ export function NdiDialog({ api, mode, onClose, onSelect, sending, starting, sto
         {size && output && <p>{size.width} × {size.height} · {ndiOutputFrameRate(output.frameRate)} FPS · Stereo</p>}
         <p role="status">{stopping ? 'Stopping NDI…' : sending ? 'Broadcasting Program over NDI' : starting ? 'Starting NDI…' : 'NDI output stopped'}</p>
         {sending || starting || stopping
-          ? <ReacstButton disabled={stopping} onClick={() => void onStop()}>Stop NDI output</ReacstButton>
-          : <ReacstButton disabled={!name.trim() || name.length > 128 || !output} onClick={() => void onStart(name, track)}>Start NDI output</ReacstButton>}
+          ? <Button disabled={stopping} onClick={() => void onStop()}>Stop NDI output</Button>
+          : <Button disabled={!name.trim() || name.length > 128 || !output} onClick={() => void onStart(name, track)}>Start NDI output</Button>}
       </>}
       {error && <p role="alert">{error}</p>}
     </div>

@@ -2,9 +2,20 @@ import { app, BrowserWindow, nativeTheme, type BrowserWindowConstructorOptions }
 import path from 'node:path';
 import { projectorTitleForFrameName } from '../shared/projector';
 import { toStreamPlatform } from '../shared/platform-capabilities';
-import { isProjectorPopupUrl, isTrustedRendererUrl, resolveDevServerOrigin } from './navigation-policy';
 import { hardenPopupWebContents } from './popup-policy';
-import { applyTitleBarOverlay, windowChromeOptions } from '@lumacast/desktop';
+import {
+  applyTitleBarOverlay,
+  createNavigationPolicy,
+  createSecureWebPreferences,
+  isTrustedRendererUrl,
+  resolveDevServerOrigin,
+  windowChromeOptions,
+} from '@lumacast/desktop';
+import { createPreloadlessWebPreferences } from './web-preferences';
+
+// The only in-app window the renderer may open is the projector/multiview
+// popup, created from an inherited-origin blank document.
+const navigationPolicy = createNavigationPolicy({ allowedPopupUrls: ['about:blank'] });
 
 export function createMainWindow(): BrowserWindow {
   const preload = path.join(__dirname, '../preload/preload.js');
@@ -25,17 +36,10 @@ export function createMainWindow(): BrowserWindow {
     // caption-button overlay. Projector popups below keep native chrome.
     ...windowChromeOptions(toStreamPlatform(process.platform)),
     webPreferences: {
-      preload,
+      ...createSecureWebPreferences(preload),
       // Program composition and capture polling must keep running when covered
       // or minimized; this renderer also supplies recording and live outputs.
       backgroundThrottling: false,
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false,
-      nodeIntegrationInWorker: false,
-      nodeIntegrationInSubFrames: false,
-      webSecurity: true,
-      allowRunningInsecureContent: false,
     },
   } satisfies BrowserWindowConstructorOptions);
   // Caption buttons follow the OS theme (no-op on macOS). Same pattern as
@@ -52,7 +56,7 @@ export function createMainWindow(): BrowserWindow {
   // their own once Electron creates them; harden each one as it's created.
   window.webContents.on('did-create-window', (popup) => { hardenPopupWebContents(popup.webContents); });
   window.webContents.setWindowOpenHandler(({ url, frameName }) => {
-    if (!isProjectorPopupUrl(url)) return { action: 'deny' };
+    if (!navigationPolicy.isAllowedPopupUrl(url)) return { action: 'deny' };
     return {
       action: 'allow',
       overrideBrowserWindowOptions: {
@@ -64,15 +68,7 @@ export function createMainWindow(): BrowserWindow {
         show: true,
         backgroundColor: '#000000',
         icon: path.join(app.getAppPath(), 'resources', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
-        webPreferences: {
-          sandbox: true,
-          contextIsolation: true,
-          nodeIntegration: false,
-          nodeIntegrationInWorker: false,
-          nodeIntegrationInSubFrames: false,
-          webSecurity: true,
-          allowRunningInsecureContent: false,
-        },
+        webPreferences: createPreloadlessWebPreferences(),
       },
     };
   });

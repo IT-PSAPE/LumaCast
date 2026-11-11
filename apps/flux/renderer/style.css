@@ -17,6 +17,7 @@
 @import "@lumacast/ui/theme.css";
 
 @source "./*.{ts,tsx}";
+@source "./workspace/*.{ts,tsx}";
 @source "../../../../packages/ui/src/*.{ts,tsx}";
 
 /* The shared theme's base type is sized for the suite's app shell; Flux is a
@@ -54,21 +55,6 @@ body {
   inset: 0;
   overflow: hidden;
 }
-/* Raw buttons (photo tiles, stars, filmstrip, histogram zones) still need the
- * pointer; @lumacast/ui buttons carry their own cursor and disabled styling. */
-button:not([data-disabled]) {
-  cursor: pointer;
-}
-button:disabled:not([data-disabled]) {
-  cursor: default;
-  opacity: 0.4;
-}
-button {
-  outline-offset: 3px;
-}
-button:focus-visible {
-  outline: 2px solid var(--color-brand);
-}
 ::selection {
   background: color-mix(in oklab, var(--color-brand) 45%, transparent);
   color: var(--text-color-primary);
@@ -79,214 +65,9 @@ h3,
 p {
   margin: 0;
 }
-h1 {
-  font-size: 12px;
-  font-weight: 550;
-  line-height: 1.4;
-}
-h2 {
-  font-size: 12px;
-  font-weight: 550;
-}
-h3 {
-  font-size: 13px;
-  margin: var(--space-6) 0 var(--space-2);
-  font-weight: 550;
-}
-.muted {
-  color: var(--text-color-tertiary);
-}
-.small {
-  font-size: 11px;
-  line-height: 1.6;
-}
-.spacer {
-  flex: 1;
-}
-.app {
-  height: 100vh;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.workspace {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-}
-.main-area {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  position: relative;
-  background: var(--background-color-primary);
-}
-.gallery {
-  flex: 1;
-  overflow: auto;
-  display: grid;
-  align-content: start;
-  gap: var(--space-3) var(--space-3);
-  padding: var(--space-3);
-}
-.photo-tile {
-  min-width: 0;
-  padding: var(--space-1);
-  border: 1px solid var(--color-transparent);
-  border-radius: var(--radius-container);
-}
-.photo-tile.selected {
-  background: color-mix(in oklab, var(--color-brand) 15%, transparent);
-  border-color: color-mix(in oklab, var(--color-brand) 50%, transparent);
-}
-.photo-tile.focused {
-  border-color: var(--color-brand);
-}
-.photo-image {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  position: relative;
-  aspect-ratio: 1.4;
-  background: var(--color-black);
-  width: 100%;
-  border: 0;
-  padding: var(--space-2);
-  border-radius: var(--radius-hairline);
-  overflow: hidden;
-}
-.photo-image img {
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
-}
-.selection-check {
-  position: absolute;
-  top: 7px;
-  left: 7px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 19px;
-  height: 19px;
-  border-radius: var(--radius-control);
-  color: var(--color-black);
-  background: var(--color-brand);
-}
-.tile-info {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  margin: var(--space-2) var(--space-0-5) var(--space-1);
-}
-.tile-info > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
-}
-.tile-bottom {
-  display: flex;
-  justify-content: flex-end;
-  margin: 0 var(--space-0-5) var(--space-1);
-}
-.gallery-footer {
-  height: 32px;
-  display: flex;
-  align-items: center;
-  padding: 0 var(--space-4);
-  border-top: 1px solid var(--border-color-primary);
-  flex-shrink: 0;
-}
-/* Help prose sits inside an accordion panel that already owns the gutters, so
- * it adds only the closing gap. */
-.panel-help {
-  padding: 0 0 var(--space-2);
-  font-size: var(--text-caption);
-  line-height: var(--text-caption--line-height);
-}
-.adjustment {
-  margin: var(--space-1) 0 var(--space-1);
-}
-.slider-label {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 10px;
-  color: var(--text-color-secondary);
-}
-.value-reset {
-  border: 0;
-  background: var(--color-transparent);
-  color: var(--text-color-secondary);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  min-width: 40px;
-  text-align: right;
-  padding: 0;
-  cursor: pointer;
-}
-/* Lens profile facts: label column, value column, no paragraph. */
-.lens-meta {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  align-items: baseline;
-  gap: var(--space-1) var(--space-2);
-  margin: 0 0 var(--space-2);
-  font-size: 10px;
-  line-height: 1.5;
-}
-.lens-meta dt {
-  color: var(--text-color-tertiary);
-}
-.lens-meta dd {
-  margin: 0;
-  color: var(--text-color-secondary);
-  overflow-wrap: anywhere;
-}
-.lens-meta-empty {
-  margin: 0 0 var(--space-2);
-  font-size: 10px;
-}
-/* Definition lists align their label column, including the grouped rows the
- * Info tab wraps in a div, so `display: contents` keeps them in the grid. */
-.metadata {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  align-items: baseline;
-  gap: var(--space-1) var(--space-2);
-  font-size: var(--text-caption);
-  line-height: var(--text-caption--line-height);
-}
-.metadata > div {
-  display: contents;
-}
-.metadata dt {
-  color: var(--text-color-tertiary);
-}
-.metadata dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.viewer {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-.zoom-label {
-  min-width: 35px;
-  text-align: center;
-  font-size: var(--text-annotation);
-  line-height: var(--text-annotation--line-height);
-  color: var(--text-color-tertiary);
-  font-variant-numeric: tabular-nums;
-}
+
+/* Viewer canvas: pan/zoom surface. Photography matte is a neutral display
+ * token, not part of the UI palette. */
 .canvas {
   flex: 1;
   min-height: 0;
@@ -298,7 +79,6 @@ h3 {
   padding: var(--space-6);
   cursor: grab;
   touch-action: none;
-  /* Photography matte: a neutral display token, not part of the UI palette. */
   background: var(--color-black);
 }
 .canvas:active {
@@ -306,6 +86,10 @@ h3 {
 }
 .canvas.cropping {
   cursor: default;
+}
+.canvas.comparing {
+  gap: var(--space-5);
+  align-items: stretch;
 }
 .image-wrap {
   position: relative;
@@ -322,203 +106,6 @@ h3 {
   object-fit: contain;
   pointer-events: none;
   user-select: none;
-}
-.crop-rectangle {
-  position: absolute;
-  z-index: 2;
-  border: 1px solid var(--color-white);
-  box-shadow: 0 0 0 2000px
-    color-mix(in oklab, var(--color-black) 53%, transparent);
-  pointer-events: auto;
-  cursor: move;
-  touch-action: none;
-}
-.crop-rectangle i {
-  position: absolute;
-  left: 33.333%;
-  height: 100%;
-  border-left: 1px solid
-    color-mix(in oklab, var(--color-white) 40%, transparent);
-  pointer-events: none;
-}
-.crop-rectangle i + i {
-  left: 66.666%;
-}
-.crop-rectangle:before,
-.crop-rectangle:after {
-  content: "";
-  position: absolute;
-  left: 0;
-  width: 100%;
-  top: 33.333%;
-  border-top: 1px solid color-mix(in oklab, var(--color-white) 40%, transparent);
-}
-.crop-rectangle:after {
-  top: 66.666%;
-}
-.canvas-status {
-  position: absolute;
-  bottom: 14px;
-  right: 14px;
-  padding: var(--space-1) var(--space-2);
-  background: color-mix(
-    in oklab,
-    var(--background-color-secondary) 91%,
-    transparent
-  );
-  border-radius: var(--radius-control);
-  font-size: 10px;
-  pointer-events: none;
-  color: var(--text-color-secondary);
-}
-.filmstrip {
-  display: flex;
-  align-items: center;
-  height: 72px;
-  gap: var(--space-1);
-  padding: var(--space-2) var(--space-2);
-  border-top: 1px solid var(--border-color-primary);
-  overflow-x: auto;
-  flex-shrink: 0;
-}
-.filmstrip button {
-  height: 54px;
-  width: 70px;
-  flex-shrink: 0;
-  padding: var(--space-1);
-  background: var(--color-black);
-  border: 1px solid var(--border-color-primary);
-  border-radius: var(--radius-control);
-}
-.filmstrip button.active,
-.filmstrip button.selected {
-  border-color: var(--color-brand);
-}
-.filmstrip button.active {
-  background: color-mix(in oklab, var(--color-brand) 18%, transparent);
-}
-.filmstrip img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-.error {
-  color: color-mix(in oklab, var(--color-error) 70%, var(--text-color-primary));
-  font-size: 12px;
-  line-height: 1.6;
-  margin-top: var(--space-2);
-  overflow-wrap: anywhere;
-}
-.agent-switch {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: var(--space-5);
-  padding: var(--space-4) 0;
-  border-top: 1px solid var(--border-color-primary);
-  border-bottom: 1px solid var(--border-color-primary);
-}
-.root-list {
-  margin: var(--space-3) 0;
-}
-.root-list > div {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) 0;
-}
-.root-list span {
-  overflow-wrap: anywhere;
-  flex: 1;
-  font-size: 11px;
-  color: var(--text-color-secondary);
-}
-.config {
-  padding: var(--space-3);
-  background: var(--background-color-primary);
-  border: 1px solid var(--border-color-primary);
-  border-radius: var(--radius-container);
-  font-size: 10px;
-  line-height: 1.6;
-  overflow: auto;
-  max-height: 240px;
-  margin: var(--space-3) 0;
-  user-select: text;
-}
-.missing-label {
-  position: absolute;
-  background: color-mix(in oklab, var(--color-error) 20%, transparent);
-  bottom: 5px;
-  padding: var(--space-1) var(--space-1-5);
-  font-size: 10px;
-  color: var(--text-color-primary);
-}
-.inspector-shell {
-  flex: none;
-  min-width: 0;
-  display: flex;
-}
-.crop-handle {
-  position: absolute;
-  width: 10px;
-  height: 10px;
-  background: var(--color-white);
-  border: 1px solid var(--background-color-secondary);
-  padding: 0;
-  border-radius: 0;
-  touch-action: none;
-}
-.handle-n {
-  left: 50%;
-  top: 0;
-  transform: translate(-50%, -50%);
-  cursor: ns-resize;
-}
-.handle-s {
-  left: 50%;
-  bottom: 0;
-  transform: translate(-50%, 50%);
-  cursor: ns-resize;
-}
-.handle-e {
-  right: 0;
-  top: 50%;
-  transform: translate(50%, -50%);
-  cursor: ew-resize;
-}
-.handle-w {
-  left: 0;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  cursor: ew-resize;
-}
-.handle-ne {
-  right: 0;
-  top: 0;
-  transform: translate(50%, -50%);
-  cursor: nesw-resize;
-}
-.handle-nw {
-  left: 0;
-  top: 0;
-  transform: translate(-50%, -50%);
-  cursor: nwse-resize;
-}
-.handle-se {
-  right: 0;
-  bottom: 0;
-  transform: translate(50%, 50%);
-  cursor: nwse-resize;
-}
-.handle-sw {
-  left: 0;
-  bottom: 0;
-  transform: translate(-50%, 50%);
-  cursor: nesw-resize;
-}
-.canvas.comparing {
-  gap: var(--space-5);
-  align-items: stretch;
 }
 .compare-pane {
   position: relative;
@@ -538,62 +125,79 @@ h3 {
   object-fit: contain;
   min-height: 0;
 }
-.compare-pane figcaption,
-.compare-label {
-  font-size: 11px;
+.compare-pane figcaption {
+  font-size: var(--text-caption);
   color: var(--text-color-secondary);
 }
-.folder-explorer {
-  padding: var(--space-2);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1-5);
-  min-height: 0;
+.clipping-overlay {
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
 }
-.directory-entries {
-  max-height: 35vh;
-  overflow: auto;
+.clipping-overlay[data-active="false"] {
+  visibility: hidden;
 }
-.folder-path {
-  display: flex;
-  gap: var(--space-1);
-  align-items: center;
+
+/* Crop frame: a dimming box-shadow, rule-of-thirds guides and eight handles.
+ * Handle position comes from --x/--y so each direction is one declaration. */
+.crop-rectangle {
+  position: absolute;
+  z-index: 2;
+  border: 1px solid var(--color-white);
+  box-shadow: 0 0 0 2000px color-mix(in oklab, var(--color-black) 53%, transparent);
+  pointer-events: auto;
+  cursor: move;
+  touch-action: none;
 }
-.folder-path span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 10px;
+.crop-rectangle i {
+  position: absolute;
+  left: 33.333%;
+  height: 100%;
+  border-left: 1px solid color-mix(in oklab, var(--color-white) 40%, transparent);
+  pointer-events: none;
 }
-.histogram-panel {
-  flex: none;
-  padding: var(--space-1-5) var(--space-2) var(--space-1);
-  border-bottom: 1px solid var(--border-color-primary);
+.crop-rectangle i + i {
+  left: 66.666%;
 }
-.histogram-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  height: 20px;
-  font-size: 10px;
-  color: var(--text-color-tertiary);
+.crop-rectangle:before,
+.crop-rectangle:after {
+  content: "";
+  position: absolute;
+  left: 0;
+  width: 100%;
+  top: 33.333%;
+  border-top: 1px solid color-mix(in oklab, var(--color-white) 40%, transparent);
 }
-.clipping-toggle {
-  background: var(--color-transparent);
-  border: 1px solid var(--color-transparent);
-  width: 19px;
-  height: 17px;
+.crop-rectangle:after {
+  top: 66.666%;
+}
+.crop-handle {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  transform: translate(-50%, -50%);
+  width: 10px;
+  height: 10px;
   padding: 0;
-  font-size: 10px;
-  line-height: 14px;
-  cursor: pointer;
+  background: var(--color-white);
+  border: 1px solid var(--background-color-secondary);
+  touch-action: none;
+  cursor: var(--cursor);
 }
-.clipping-toggle[aria-pressed="true"] {
-  border-color: var(--text-color-secondary);
+.crop-handle:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 3px;
 }
-.clipping-toggle:focus-visible {
-  outline: 1px solid var(--color-brand);
-}
+.handle-n { --x: 50%; --y: 0%; --cursor: ns-resize; }
+.handle-s { --x: 50%; --y: 100%; --cursor: ns-resize; }
+.handle-e { --x: 100%; --y: 50%; --cursor: ew-resize; }
+.handle-w { --x: 0%; --y: 50%; --cursor: ew-resize; }
+.handle-ne { --x: 100%; --y: 0%; --cursor: nesw-resize; }
+.handle-nw { --x: 0%; --y: 0%; --cursor: nwse-resize; }
+.handle-se { --x: 100%; --y: 100%; --cursor: nwse-resize; }
+.handle-sw { --x: 0%; --y: 100%; --cursor: nesw-resize; }
+
+/* Histogram plot: SVG with five invisible drag zones laid over it. */
 .histogram-plot {
   position: relative;
   height: 80px;
@@ -624,49 +228,9 @@ h3 {
 .histogram-zone.hovered,
 .histogram-zone:focus-visible {
   background: color-mix(in oklab, var(--text-color-primary) 7%, transparent);
-  outline: 1px solid
-    color-mix(in oklab, var(--text-color-primary) 19%, transparent);
+  outline: 1px solid color-mix(in oklab, var(--text-color-primary) 19%, transparent);
   outline-offset: -1px;
 }
 .histogram-zone:disabled {
   cursor: default;
-}
-.histogram-empty {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  color: var(--text-color-tertiary);
-  font-size: 10px;
-  pointer-events: none;
-}
-.histogram-readout {
-  height: 22px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 10px;
-  color: var(--text-color-tertiary);
-  font-variant-numeric: tabular-nums;
-}
-.rgb-readout {
-  display: flex;
-  gap: var(--space-2);
-}
-.clipping-overlay {
-  position: absolute;
-  pointer-events: none;
-  z-index: 1;
-}
-.clipping-overlay[data-active="false"] {
-  visibility: hidden;
-}
-@media (max-width: 1200px) {
-  .gallery {
-    padding: var(--space-3);
-    gap: var(--space-2);
-  }
-  .gallery-footer {
-    padding: 0 var(--space-2);
-  }
 }

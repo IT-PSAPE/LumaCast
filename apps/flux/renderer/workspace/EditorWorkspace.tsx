@@ -80,7 +80,7 @@ export function EditorInspector() {
   return (
     <>
       <PanelResize side="right" width={rightWidth} onChange={(w) => ui.set({ rightWidth: Math.max(240, w) })} />
-      <div className="inspector-shell" style={{ width: rightWidth }}>
+      <div className="inspector-shell flex min-w-0 flex-none" style={{ width: rightWidth }}>
         <Adjustments
           histogramData={histogramFrame?.id === photo?.id ? (histogramFrame?.data ?? null) : null}
           pixelSample={pixelSample}

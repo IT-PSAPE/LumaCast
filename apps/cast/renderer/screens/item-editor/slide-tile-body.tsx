@@ -6,7 +6,7 @@ import { ContextMenu, useContextMenuTrigger } from '@lumacast/ui';
 import { Thumbnail } from '../../components/display/thumbnail';
 import { SceneFrame } from '@renderer/components/display/scene-frame';
 import { LazySceneStage } from '@renderer/components/display/lazy-scene-stage';
-import { useScrollAreaActiveItem } from '@renderer/components/layout/scroll-area';
+import { useScrollAreaActiveItem } from '@renderer/components/layout/use-scroll-active-item';
 import { useProjectContent } from '../../contexts/use-project-content';
 import { getLabelColors } from '../../utils/label-colors';
 import { SlideActionsMenu } from '../shared/slide-actions-menu';

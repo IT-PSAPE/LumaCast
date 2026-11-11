@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import type { RefObject } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
-import { Checkbox, EmptyState, Modal, NumberField, ReacstButton, Select, Slider } from '@lumacast/ui';
+import { Checkbox, EmptyState, Modal, NumberField, Button, Select, Slider } from '@lumacast/ui';
 import { AUDIO_TRACKS, type AudioMonitoring, type AudioTrack, type StreamSource } from '../../shared/desktop-api';
 import './advanced-audio-dialog.css';
 
@@ -92,14 +92,14 @@ function AdvancedAudioRow({ source, onUpdate }: { source: StreamSource; onUpdate
   return (
     <tr>
       <td className="advanced-audio-mute-col">
-        <ReacstButton.Icon
+        <Button.Icon
           variant={source.muted ? 'danger' : 'ghost'}
           active={source.muted}
           label={source.muted ? `Unmute ${source.name}` : `Mute ${source.name}`}
           onClick={() => onUpdate(source.id, { muted: !source.muted })}
         >
           {source.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
-        </ReacstButton.Icon>
+        </Button.Icon>
       </td>
       <td className="advanced-audio-name" title={source.name}>{source.name}</td>
       <td>

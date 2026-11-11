@@ -1,15 +1,14 @@
 /// <reference types="vite/client" />
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { Banner, EmptyState, Panel, ReacstButton, StatusDot, type MenuEntry, type StatusTone } from '@lumacast/ui';
+import { Banner, EmptyState, ListRow, Panel, Button, ScrollArea, StatusDot, type MenuEntry, type StatusTone } from '@lumacast/ui';
 import type { StreamAPI, StreamRuntimeStatus, StreamServiceSettings, ZoomAccount, ZoomMeeting } from '../../shared/desktop-api';
 import { formatElapsed } from '../format-elapsed';
 import { providerErrorMessage } from '../shared/provider-error';
 import { CreateZoomMeetingDialog, ZoomSettingsDialog } from './zoom-dialogs';
-import { DockHeader } from './dock-header';
+import { DOCK_BODY_VIEWPORT, DockHeader } from './dock-header';
 import calendarIcon from '../assets/zoom/calendar-days.svg';
 import zoomWordmark from '../assets/zoom/brand-zoom.svg';
-import './zoom-dock.css';
 
 const STATUS_TONES: Record<StreamRuntimeStatus['state'], StatusTone> = { live: 'success', connecting: 'warning', error: 'error', stopped: 'neutral' };
 type ZoomMeetingMetadata = Pick<ZoomMeeting, 'id' | 'topic' | 'startTime' | 'durationMinutes'>;
@@ -37,10 +36,10 @@ function ZoomNotice({ title, description, children, tone = 'info' }: {
   children?: ReactNode;
   tone?: 'info' | 'warning' | 'error';
 }) {
-  return <EmptyState.Root className="zoom-panel-notice" data-tone={tone}>
+  return <EmptyState.Root className="min-h-0 min-w-0" data-tone={tone}>
     <EmptyState.Title>{title}</EmptyState.Title>
     {description && <EmptyState.Description>{description}</EmptyState.Description>}
-    {children && <EmptyState.Action className="zoom-panel-notice__actions">{children}</EmptyState.Action>}
+    {children && <EmptyState.Action className="mt-0.5 flex-wrap justify-center">{children}</EmptyState.Action>}
   </EmptyState.Root>;
 }
 
@@ -54,8 +53,8 @@ function displayMeetingTime(value: string): string {
 }
 
 function ZoomBrandIcon() {
-  return <span className="zoom-brand-icon" aria-hidden="true">
-    <img src={zoomWordmark} alt="" width="18.1339" height="4.07512" />
+  return <span className="grid size-6 shrink-0 place-items-center overflow-hidden rounded-container bg-[var(--provider-zoom-brand)]" aria-hidden="true">
+    <img className="block" src={zoomWordmark} alt="" width="18.1339" height="4.07512" />
   </span>;
 }
 
@@ -63,24 +62,17 @@ function ZoomMeetingRow({ meeting, selected, disabled, rowRef, onSelect }: {
   meeting: ZoomMeeting;
   selected: boolean;
   disabled: boolean;
-  rowRef?: Ref<HTMLButtonElement>;
+  rowRef?: Ref<HTMLDivElement>;
   onSelect(): void;
 }) {
-  return <button
-    ref={rowRef}
-    className="zoom-meeting-row"
-    type="button"
-    disabled={disabled}
-    aria-pressed={selected}
-    data-selected={selected || undefined}
-    onClick={onSelect}
-  >
-    <span className="zoom-meeting-row__icon" aria-hidden="true"><img src={calendarIcon} alt="" width="16" height="16" /></span>
-    <span className="zoom-meeting-row__content">
-      <span className="zoom-meeting-row__title">{meeting.topic}</span>
-      <span className="zoom-meeting-row__date">{displayMeetingTime(meeting.startTime)} · {meeting.durationMinutes} min</span>
-    </span>
-  </button>;
+  return <div ref={rowRef}>
+    <ListRow as="button" selected={selected} disabled={disabled} className="min-h-14" onClick={onSelect}>
+      <ListRow.Leading>
+        <span className="grid size-8 place-items-center rounded-control bg-tertiary" aria-hidden="true"><img className="block size-4" src={calendarIcon} alt="" width="16" height="16" /></span>
+      </ListRow.Leading>
+      <ListRow.Label description={`${displayMeetingTime(meeting.startTime)} · ${meeting.durationMinutes} min`}>{meeting.topic}</ListRow.Label>
+    </ListRow>
+  </div>;
 }
 
 function ZoomMeetingDetails({ meeting, status, elapsed, canReturn, onReturn }: {
@@ -97,32 +89,33 @@ function ZoomMeetingDetails({ meeting, status, elapsed, canReturn, onReturn }: {
         : status.connectionPhase === 'starting-output' ? 'Starting output' : 'Connecting'
       : status.state === 'error' ? 'Error' : 'Waiting for meeting output';
 
-  return <section className="zoom-selected-view" aria-label="Selected Zoom meeting">
-    <div className="zoom-meeting-details">
-      <div className="zoom-meeting-details__title">
-        <span className="zoom-meeting-details__icon" aria-hidden="true"><img src={calendarIcon} alt="" width="16" height="16" /></span>
-        <strong title={meeting.topic}>{meeting.topic}</strong>
+  return <section className="flex min-h-full w-full min-w-0 flex-1 shrink-0 flex-col" aria-label="Selected Zoom meeting">
+    <div className="flex min-w-0 flex-col gap-5 px-1 py-2">
+      <div className="flex min-w-0 items-start gap-2">
+        <span className="grid size-4 shrink-0 place-items-center" aria-hidden="true"><img className="block size-4" src={calendarIcon} alt="" width="16" height="16" /></span>
+        <strong className="label-sm min-w-0 truncate" title={meeting.topic}>{meeting.topic}</strong>
       </div>
-      <div className="zoom-meeting-details__status" role="status" aria-live="polite" aria-atomic="true">
+      <div className="label-xs flex min-w-0 items-center gap-2 text-secondary" role="status" aria-live="polite" aria-atomic="true">
         <StatusDot tone={STATUS_TONES[status.state]} />
-        <span>{statusLabel}</span>
+        <span className="min-w-0 truncate">{statusLabel}</span>
       </div>
-      <div className="zoom-meeting-metrics">
-        <div className="zoom-meeting-metric">
-          <span className="zoom-meeting-metric__label">Meeting ID</span>
-          <span className="zoom-meeting-metric__value" title={meeting.id}>{meeting.id}</span>
-        </div>
-        <div className="zoom-meeting-metric">
-          <span className="zoom-meeting-metric__label">Scheduled duration</span>
-          <span className="zoom-meeting-metric__value">{meeting.durationMinutes} min</span>
-        </div>
+      <div className="flex min-w-0 items-start gap-4 px-1 @max-[180px]/zoom:flex-col @max-[180px]/zoom:gap-2">
+        <Metric label="Meeting ID" value={meeting.id} title={meeting.id} />
+        <Metric label="Scheduled duration" value={`${meeting.durationMinutes} min`} />
       </div>
-      <div className="zoom-meeting-schedule">{displayMeetingTime(meeting.startTime)}</div>
+      <div className="label-xs text-secondary">{displayMeetingTime(meeting.startTime)}</div>
     </div>
-    {canReturn && <div className="zoom-selected-actions">
-      <ReacstButton className="zoom-return-button" size="sm" variant="default" onClick={onReturn}>Return</ReacstButton>
+    {canReturn && <div className="mt-auto flex min-w-0 px-1">
+      <Button className="w-full justify-center" size="sm" variant="default" onClick={onReturn}>Return</Button>
     </div>}
   </section>;
+}
+
+function Metric({ label, value, title }: { label: string; value: string; title?: string }) {
+  return <div className="flex min-w-0 flex-1 flex-col gap-2">
+    <span className="label-xs truncate text-tertiary">{label}</span>
+    <span className="label-sm truncate font-semibold leading-[22px] tabular-nums text-primary" title={title}>{value}</span>
+  </div>;
 }
 
 export function ZoomDock({
@@ -159,7 +152,7 @@ export function ZoomDock({
   const [activeMeeting, setActiveMeeting] = useState<ZoomMeetingMetadata | null>(null);
   const requestId = useRef(0);
   const mounted = useRef(true);
-  const firstMeetingRow = useRef<HTMLButtonElement>(null);
+  const firstMeetingRow = useRef<HTMLDivElement>(null);
   const returnFocusPending = useRef(false);
   const outputActive = status.state === 'live' || status.state === 'connecting';
   const meetingChangesLocked = outputActive || selectionLocked;
@@ -237,7 +230,7 @@ export function ZoomDock({
   useEffect(() => {
     if (!returnFocusPending.current || visibleMeeting) return;
     returnFocusPending.current = false;
-    firstMeetingRow.current?.focus();
+    firstMeetingRow.current?.querySelector('button')?.focus();
   }, [meetings, visibleMeeting]);
   const elapsed = status.state === 'live' && streamingStartedAt !== null
     ? formatElapsed(Math.max(0, now - streamingStartedAt))
@@ -408,21 +401,21 @@ export function ZoomDock({
   const menuItems: MenuEntry[] = [{ id: 'zoom.settings', label: 'Settings', onSelect: openSettings }];
   if (canManageMeetings) menuItems.push({ id: 'zoom.new-meeting', label: 'New meeting', onSelect: openCreate });
 
-  return <Panel density="compact" className="dock zoom-dock" style={style}>
+  return <Panel density="compact" className="dock zoom-dock @container/zoom min-w-0 overflow-hidden" style={style}>
     {resizer}
     <DockHeader
       title="Zoom"
       icon={<ZoomBrandIcon />}
-      actions={account ? <ReacstButton.Icon variant="ghost" size="sm" label="Refresh meetings" disabled={loading || accountBusy || accountLoading} onClick={() => void refreshMeetings()}><RefreshCw /></ReacstButton.Icon> : undefined}
+      actions={account ? <Button.Icon variant="ghost" size="sm" label="Refresh meetings" disabled={loading || accountBusy || accountLoading} onClick={() => void refreshMeetings()}><RefreshCw /></Button.Icon> : undefined}
       menuItems={menuItems}
       onHide={onHide}
     />
 
-    <div className="zoom-dock-body" aria-busy={accountLoading || loading}>
-      {status.state === 'error' && <Banner className="zoom-output-error" tone="error" size="sm">{safeStatusMessage}</Banner>}
-      {accountError && account && <Banner tone="warning" size="sm" action={<ReacstButton size="xs" disabled={meetingChangesLocked || interactionBusy} onClick={() => void retryAccountCheck()}>Retry</ReacstButton>}>{accountError}</Banner>}
-      {meetingsError && <Banner tone="warning" size="sm" action={<ReacstButton size="xs" disabled={loading || accountBusy || accountLoading} onClick={() => void refreshMeetings()}>Retry</ReacstButton>}>Could not load meetings: {meetingsError}</Banner>}
-      {selectedMeetingIsStale && visibleMeeting?.id === settings.zoom.selectedMeetingId && <Banner tone="warning" size="sm" action={<ReacstButton size="xs" disabled={loading || accountBusy} onClick={() => void refreshMeetings()}>Refresh</ReacstButton>}>The selected meeting is unavailable. Return to choose another meeting or refresh the list.</Banner>}
+    <ScrollArea className="flex-1" viewportClassName={`${DOCK_BODY_VIEWPORT} [&>div]:max-w-full`}><div className="contents" aria-busy={accountLoading || loading}>
+      {status.state === 'error' && <Banner className="shrink-0" tone="error" size="sm">{safeStatusMessage}</Banner>}
+      {accountError && account && <Banner tone="warning" size="sm" action={<Button size="xs" disabled={meetingChangesLocked || interactionBusy} onClick={() => void retryAccountCheck()}>Retry</Button>}>{accountError}</Banner>}
+      {meetingsError && <Banner tone="warning" size="sm" action={<Button size="xs" disabled={loading || accountBusy || accountLoading} onClick={() => void refreshMeetings()}>Retry</Button>}>Could not load meetings: {meetingsError}</Banner>}
+      {selectedMeetingIsStale && visibleMeeting?.id === settings.zoom.selectedMeetingId && <Banner tone="warning" size="sm" action={<Button size="xs" disabled={loading || accountBusy} onClick={() => void refreshMeetings()}>Refresh</Button>}>The selected meeting is unavailable. Return to choose another meeting or refresh the list.</Banner>}
 
       {visibleMeeting ? <ZoomMeetingDetails
         meeting={visibleMeeting}
@@ -437,16 +430,16 @@ export function ZoomDock({
       />
         : accountLoading ? <ZoomNotice title="Loading meetings…" description="Fetching scheduled Zoom meetings." />
           : accountError && !account ? <ZoomNotice title="Could not check Zoom" description={accountError} tone="error">
-            <ReacstButton size="sm" onClick={() => void retryAccountCheck()}>Try again</ReacstButton>
+            <Button size="sm" onClick={() => void retryAccountCheck()}>Try again</Button>
           </ZoomNotice>
             : !account ? <ZoomNotice title="Connect Zoom" description="Connect your account to choose a scheduled meeting.">
-              <ReacstButton size="sm" variant="default" onClick={openSettings}>Connect Zoom</ReacstButton>
+              <Button size="sm" variant="default" onClick={openSettings}>Connect Zoom</Button>
             </ZoomNotice>
               : loading && meetings.length === 0 ? <ZoomNotice title="Loading meetings…" description="Fetching scheduled Zoom meetings." />
                 : meetings.length === 0 && !meetingsError ? <ZoomNotice title="No scheduled meetings" description="Create a meeting to use Zoom output.">
-                  <ReacstButton size="sm" variant="default" disabled={!canManageMeetings} onClick={openCreate}>New meeting</ReacstButton>
+                  <Button size="sm" variant="default" disabled={!canManageMeetings} onClick={openCreate}>New meeting</Button>
                 </ZoomNotice>
-                  : <div className="zoom-meeting-list" aria-label="Scheduled Zoom meetings">
+                  : <div className="flex min-w-0 flex-col gap-1" role="list" aria-label="Scheduled Zoom meetings">
                     {meetings.map((meeting, index) => <ZoomMeetingRow
                       key={meeting.id}
                       meeting={meeting}
@@ -461,7 +454,7 @@ export function ZoomDock({
                       }}
                     />)}
                   </div>}
-    </div>
+    </div></ScrollArea>
 
     <ZoomSettingsDialog open={settingsOpen} account={account} busy={accountBusy} readOnly={meetingChangesLocked} error={accountError} onConnect={() => void connectAccount()} onDisconnect={() => void disconnectAccount()} onClose={() => setSettingsOpen(false)} />
     <CreateZoomMeetingDialog open={createOpen} initialDraft={settings.zoom} busy={createBusy} error={createError} onClose={() => setCreateOpen(false)} onSubmit={(draft) => void createMeeting(draft)} />

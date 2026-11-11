@@ -31,7 +31,6 @@ describe('YouTubeStreamDetails', () => {
     const { rerender } = render(<YouTubeStreamDetails title="Selected broadcast" details={baseDetails} onChooseStream={onChooseStream} />);
 
     const titleButton = screen.getByRole('button', { name: 'Choose stream: Community stream' });
-    expect(titleButton).toHaveClass('youtube-stream-details-title');
     expect(titleButton).toHaveClass('youtube-stream-select-button');
     fireEvent.click(titleButton);
     expect(onChooseStream).toHaveBeenCalledOnce();

@@ -83,6 +83,7 @@ const api: DesktopAPI = {
   }),
   settings: vi.fn(async () => ({ enabled: false, roots: [], configPath: '', clientConfig: '' })),
   updateSettings: vi.fn(async () => ({ enabled: false, roots: [], configPath: '', clientConfig: '' })),
+  takeRecoveryNotice: vi.fn(async () => null),
 };
 let AppComponent: typeof import('../../../../apps/flux/renderer/App').App;
 
@@ -337,7 +338,7 @@ describe('Lumaflux photo selection', () => {
     fireEvent.keyDown(exposure, { key: 'ArrowRight' });
     await waitFor(() => expect(finishEdit).toBeTypeOf('function'));
 
-    const secondPhoto = screen.getByTitle('Two.jpg');
+    const secondPhoto = screen.getByRole('button', { name: 'Two.jpg' });
     act(() => secondPhoto.focus());
     fireEvent.click(secondPhoto);
     await waitFor(() => expect(appState.selection).toEqual(['two']));
@@ -488,7 +489,7 @@ describe('Lumaflux photo selection', () => {
     fireEvent.click(one);
     await waitFor(() => expect(appState.selection).toEqual(['one']));
     fireEvent.doubleClick(one);
-    const filmstripOne = await screen.findByTitle('One.jpg');
+    const filmstripOne = await screen.findByRole('button', { name: 'One.jpg' });
 
     fireEvent.keyDown(filmstripOne, { key: 'ArrowRight' });
     await waitFor(() => expect(appState.selection).toEqual(['two']));
@@ -669,13 +670,13 @@ describe('Lumaflux photo selection', () => {
     await waitFor(() => expect(appState.selection).toEqual(['three']));
     fireEvent.click(one, { ctrlKey: true });
     await waitFor(() => expect(appState.selection).toEqual(['one', 'three']));
-    expect(three.closest('.photo-tile')?.className).toContain('focused');
+    expect(three.closest('[data-photo-id]')).toHaveAttribute('data-active');
 
     fireEvent.click(two, { shiftKey: true });
     await waitFor(() => expect(appState.selection).toEqual(['one', 'two']));
-    expect(one.closest('.photo-tile')?.className).toContain('selected');
-    expect(two.closest('.photo-tile')?.className).toContain('selected');
-    expect(three.closest('.photo-tile')?.className).toContain('focused');
+    expect(one.closest('[data-photo-id]')?.querySelector('button[aria-pressed]')).toHaveAttribute('aria-pressed', 'true');
+    expect(two.closest('[data-photo-id]')?.querySelector('button[aria-pressed]')).toHaveAttribute('aria-pressed', 'true');
+    expect(three.closest('[data-photo-id]')).toHaveAttribute('data-active');
 
     fireEvent.keyDown(two, { key: 'f' });
     await waitFor(() =>
@@ -697,8 +698,76 @@ describe('Lumaflux photo selection', () => {
       ['remove_photos_from_library', { ids: ['one', 'two'] }],
     ]);
     await waitFor(() => expect(appState.photos.map((photo) => photo.id)).toEqual(['three']));
-    expect(three.closest('.photo-tile')?.className).toContain('focused');
+    expect(three.closest('[data-photo-id]')).toHaveAttribute('data-active');
     expect(command.mock.calls.some(([name]) => name === 'apply_edits')).toBe(false);
+  });
+
+  it('rates and favourites from the tile controls without selecting the tile', async () => {
+    appState = {
+      photos: [makePhoto('one', 'One'), makePhoto('two', 'Two')],
+      selection: [],
+      jobs: [],
+      activity: [],
+    };
+    renderApp();
+    await screen.findByRole('button', { name: 'Select One.jpg' });
+
+    const group = screen.getByRole('radiogroup', { name: 'Rating for One.jpg' });
+    fireEvent.click(within(group).getByRole('radio', { name: '4 stars' }));
+    await waitFor(() =>
+      expect(command).toHaveBeenCalledWith('update_photos_metadata', { ids: ['one'], rating: 4 }),
+    );
+    await waitFor(() => expect(appState.photos[0].rating).toBe(4));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Favorite One.jpg' }));
+    await waitFor(() =>
+      expect(command).toHaveBeenCalledWith('update_photos_metadata', { ids: ['one'], favorite: true }),
+    );
+    expect(await screen.findByRole('button', { name: 'Favorite One.jpg', pressed: true })).not.toBeNull();
+    expect(appState.selection).toEqual([]);
+  });
+
+  it('keeps arrow keys inside a rating group from navigating photos', async () => {
+    appState = {
+      photos: [makePhoto('one', 'One'), makePhoto('two', 'Two')],
+      selection: ['one'],
+      jobs: [],
+      activity: [],
+    };
+    renderApp();
+    await screen.findByRole('button', { name: 'Select One.jpg' });
+    const group = screen.getByRole('radiogroup', { name: 'Rating for One.jpg' });
+
+    fireEvent.keyDown(within(group).getByRole('radio', { name: '1 star' }), { key: 'ArrowRight' });
+    expect(appState.selection).toEqual(['one']);
+    expect(command.mock.calls.some(([name]) => name === 'set_selection')).toBe(false);
+  });
+
+  it('removes the focused photo with Delete from the grid', async () => {
+    appState = {
+      photos: [makePhoto('one', 'One'), makePhoto('two', 'Two')],
+      selection: [],
+      jobs: [],
+      activity: [],
+    };
+    renderApp();
+    const two = await screen.findByRole('button', { name: 'Select Two.jpg' });
+    fireEvent.keyDown(two, { key: 'Delete' });
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove from library' }));
+    await waitFor(() => expect(appState.photos.map((photo) => photo.id)).toEqual(['one']));
+  });
+
+  it('shows a dismissible status notice after the catalog was restored from backup', async () => {
+    vi.mocked(api.takeRecoveryNotice).mockResolvedValueOnce({ damagedPath: '/data/catalog.json.damaged-1' });
+    appState = { photos: [makePhoto('one', 'One')], selection: [], jobs: [], activity: [] };
+    renderApp();
+    const notice = (await screen.findByText(/Catalog restored from backup/)).closest('[role="status"]') as HTMLElement;
+    expect(notice).not.toBeNull();
+    expect(notice).toHaveTextContent('/data/catalog.json.damaged-1');
+    expect(screen.getByRole('button', { name: 'Select One.jpg' })).toBeEnabled();
+    fireEvent.click(within(notice).getByRole('button', { name: /dismiss/i }));
+    await waitFor(() => expect(screen.queryByText(/Catalog restored from backup/)).toBeNull());
   });
 
   it('handles Select All and Escape inside the focused photo collection', async () => {

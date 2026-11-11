@@ -9,7 +9,7 @@ vi.mock('../../../../../../apps/cast/renderer/contexts/use-project-content', () 
   useProjectContent: () => ({ slides: [], slideTagsById: new Map() }),
 }));
 
-vi.mock('../../../../../../apps/cast/renderer/components/layout/scroll-area', () => ({
+vi.mock('../../../../../../apps/cast/renderer/components/layout/use-scroll-active-item', () => ({
   useScrollAreaActiveItem: () => ({ current: null }),
 }));
 

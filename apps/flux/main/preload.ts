@@ -39,6 +39,7 @@ const api: DesktopAPI = {
   },
   settings: () => ipcRenderer.invoke(IPC_CHANNELS.agentSettings),
   updateSettings: (enabled, roots) => ipcRenderer.invoke(IPC_CHANNELS.updateAgentSettings, enabled, roots),
+  takeRecoveryNotice: () => ipcRenderer.invoke(IPC_CHANNELS.recoveryNotice),
 };
 
 contextBridge.exposeInMainWorld('lumaflux', api);

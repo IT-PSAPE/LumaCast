@@ -1,8 +1,7 @@
 import { LumaCastPanel } from '@renderer/components/layout/panel';
 import { StagePanel } from '../../features/canvas';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
-import { EmptyState, DropdownMenu, Panel } from '@lumacast/ui';
-import { ScrollArea } from '@renderer/components/layout/scroll-area';
+import { EmptyState, DropdownMenu, Panel, ScrollArea } from '@lumacast/ui';
 import { Plus } from 'lucide-react';
 import { OverlayEditorInspectorPanel } from './inspector-panel';
 import { OverlayEditorLayersPanel } from './layers-panel';
@@ -42,14 +41,9 @@ export function OverlayEditorScreenContent() {
                       <EmptyState.Description>Click the + button to create your first overlay.</EmptyState.Description>
                     </EmptyState.Root>
                   ) : (
-                    <ScrollArea.Root scrollPadding={8}>
-                      <ScrollArea.Viewport className="p-2">
+                    <ScrollArea className="size-full" viewportClassName="p-2 scroll-p-2">
                         <OverlayList />
-                      </ScrollArea.Viewport>
-                      <ScrollArea.Scrollbar>
-                        <ScrollArea.Thumb />
-                      </ScrollArea.Scrollbar>
-                    </ScrollArea.Root>
+                    </ScrollArea>
                   )}
                 </Panel.Body>
               </Panel>

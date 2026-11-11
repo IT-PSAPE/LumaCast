@@ -26,23 +26,76 @@ class FakeAudio implements AudioPort {
   listenerCount() { return [...this.listeners.values()].reduce((n, set) => n + set.size, 0); }
 }
 
+type Probe = { sound: Sound; signal: AbortSignal; resolve: (duration: number) => void; reject: (reason: Error) => void };
+
 function setup(options: { settings?: SoundPlaybackSettings; busy?: boolean } = {}) {
   const elements: FakeAudio[] = [];
+  const probes: Probe[] = [];
+  const probeDuration = vi.fn((probed: Sound, signal: AbortSignal) => new Promise<number>((resolve, reject) => { probes.push({ sound: probed, signal, resolve, reject }); }));
   const audioFactory = vi.fn((_: Sound) => { const element = new FakeAudio(); elements.push(element); return element; });
   const hook = renderHook(
     ({ settings, id }: { settings: SoundPlaybackSettings; id: string }) =>
-      useSoundPlayer({ sound: sound(id), settings, busy: options.busy ?? false, audioFactory }),
+      useSoundPlayer({ sound: sound(id), settings, busy: options.busy ?? false, audioFactory, probeDuration }),
     { initialProps: { settings: options.settings ?? defaults, id: "a" } },
   );
-  return { ...hook, elements, audioFactory };
+  return { ...hook, elements, audioFactory, probes, probeDuration };
 }
 
 describe("useSoundPlayer lazy element lifetime", () => {
-  it("creates no audio element until it is prepared or played", () => {
-    const { audioFactory, result } = setup();
+  it("creates no playback element until it is prepared or played, but probes the duration on mount", () => {
+    const { audioFactory, probeDuration, result } = setup();
     expect(audioFactory).not.toHaveBeenCalled();
-    expect(result.current.canPlay).toBe(true);
+    expect(probeDuration).toHaveBeenCalledTimes(1);
+    expect(result.current.canPlay).toBe(false);
     expect(result.current.duration).toBe(0);
+  });
+
+  it("shows the duration and enables playback from the probe alone, with no hover or focus", async () => {
+    const { audioFactory, probes, result } = setup();
+    await act(async () => probes[0]!.resolve(42));
+    expect(result.current.duration).toBe(42);
+    expect(result.current.canPlay).toBe(true);
+    expect(audioFactory).not.toHaveBeenCalled();
+  });
+
+  it("starts the playback element at the saved range start when the probe reports the duration", async () => {
+    const { probes, result } = setup({ settings: { ...defaults, startTime: 3, endTime: 6 } });
+    await act(async () => probes[0]!.resolve(10));
+    expect(result.current.current).toBe(3);
+    expect(result.current.error).toBe("");
+  });
+
+  it("reports a saved range outside the probed duration", async () => {
+    const { probes, result, rerender } = setup({ settings: { ...defaults, startTime: 20 } });
+    await act(async () => probes[0]!.resolve(10));
+    expect(result.current.error).toBe("The saved time range is outside this audio file.");
+    expect(result.current.canPlay).toBe(false);
+    rerender({ settings: { ...defaults, startTime: 2 }, id: "a" });
+    expect(result.current.error).toBe("");
+    expect(result.current.canPlay).toBe(true);
+  });
+
+  it("reports an unreadable file when the probe fails", async () => {
+    const { probes, result } = setup();
+    await act(async () => probes[0]!.reject(new Error("nope")));
+    expect(result.current.error).toBe("This audio file couldn’t be loaded.");
+    expect(result.current.canPlay).toBe(false);
+  });
+
+  it("aborts the probe on unmount and ignores a late result", async () => {
+    const { probes, result, unmount } = setup();
+    unmount();
+    expect(probes[0]!.signal.aborted).toBe(true);
+    await act(async () => probes[0]!.resolve(5));
+    expect(result.current.duration).toBe(0);
+  });
+
+  it("probes again when the sound id changes", () => {
+    const { probeDuration, probes, rerender } = setup();
+    rerender({ settings: defaults, id: "b" });
+    expect(probeDuration).toHaveBeenCalledTimes(2);
+    expect(probes[0]!.signal.aborted).toBe(true);
+    expect(probes[1]!.sound.id).toBe("b");
   });
 
   it("prepare creates exactly one element and exposes its duration", () => {

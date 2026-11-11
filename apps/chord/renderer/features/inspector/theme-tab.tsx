@@ -7,7 +7,7 @@ import {
   AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart,
   Italic, Underline, X,
 } from 'lucide-react';
-import { Banner, cn, Label, Panel, PlainButton, ReacstButton, Section, SegmentedControl, Select, Switch, ColorField, NumberField } from '@lumacast/ui';
+import { Banner, Label, Panel, PlainButton, Button, Section, SegmentedControl, Select, Switch, ColorField, NumberField, Tile } from '@lumacast/ui';
 import type { TextCaseTransform, TextHorizontalAlign, TextVerticalAlign } from '@lumacast/composition';
 import { THEME_PRESETS } from '../../../shared/theme-presets';
 import type { MediaFit, TextStyle, TransitionKind } from '../../../shared/project';
@@ -89,23 +89,12 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
         <Section.Body>
           <div className="grid grid-cols-3 gap-2">
             {THEME_PRESETS.map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => applyPreset(preset.id)}
-                className={cn(
-                  'flex cursor-pointer flex-col items-center gap-1 rounded-container border p-1.5 transition-colors',
-                  theme.presetId === preset.id ? 'border-brand bg-brand/10' : 'border-primary hover:bg-tertiary',
-                )}
-              >
-                <span
-                  className="flex h-7 w-full items-center justify-center rounded-control text-xs font-semibold"
-                  style={{ backgroundColor: preset.swatch.background, color: preset.swatch.text }}
-                >
-                  Aa
-                </span>
-                <span className="label-xs w-full truncate text-center text-secondary">{preset.label}</span>
-              </button>
+              <Tile key={preset.id} selected={theme.presetId === preset.id} aria-label={preset.label} onClick={() => applyPreset(preset.id)}>
+                <Tile.Media aspect="3 / 1" className="flex items-center justify-center label-xs font-semibold">
+                  <span className="flex size-full items-center justify-center" style={{ backgroundColor: preset.swatch.background, color: preset.swatch.text }}>Aa</span>
+                </Tile.Media>
+                <Tile.Caption className="text-center">{preset.label}</Tile.Caption>
+              </Tile>
             ))}
           </div>
         </Section.Body>
@@ -197,8 +186,8 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
             <NumberField value={theme.box.opacity} min={0} max={1} step={0.05} onValueChange={(value) => patchBox({ opacity: value })} label="Opacity" labelPlacement="hidden" />
           </Section.Row>
           <div className="flex gap-1.5">
-            <ReacstButton onClick={centerHorizontally}>Center horizontally</ReacstButton>
-            <ReacstButton onClick={lowerThird}>Lower third</ReacstButton>
+            <Button onClick={centerHorizontally}>Center horizontally</Button>
+            <Button onClick={lowerThird}>Lower third</Button>
           </div>
         </Section.Body>
       </Section>
@@ -272,12 +261,12 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
                 <span className="label-xs min-w-0 flex-1 truncate text-secondary">{background.media.name}</span>
                 <div className="flex shrink-0 gap-1">
                   <PlainButton onClick={onImportBackground}>Choose…</PlainButton>
-                  <ReacstButton.Icon
+                  <Button.Icon
                     label="Remove background"
                     onClick={() => setBackground({ kind: 'color', color: DEFAULT_CONTENT_BLACK }, null)}
                   >
                     <X size={14} />
-                  </ReacstButton.Icon>
+                  </Button.Icon>
                 </div>
               </div>
               {backgroundMissing ? (

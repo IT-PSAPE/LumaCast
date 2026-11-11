@@ -34,8 +34,8 @@ import type {
 // is architecturally unreachable for a family core must validate. It lives
 // here instead, in app/contracts/ — the neutral serialization-contract
 // boundary every zone may import (issue #149) — alongside the codecs that
-// already decode/validate other wire formats. See docs/ARCHITECTURE.md
-// ("Dependency Boundaries" / "Project Backup") for the recorded rationale.
+// already decode/validate other wire formats. See docs/architecture/cast.md
+// ("Project Backup (format v3)") for the recorded rationale.
 //
 // #219 item-model refactor: format version 3 at schema version 35 contains
 // presentations and lyrics only. No `libraries`, no `playlist_groups`, no

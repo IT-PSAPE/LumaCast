@@ -4,7 +4,7 @@ import { AppToolbar } from '../features/workbench';
 import { useCommandPalette } from '../contexts/command-palette-context';
 import { StatusBar } from './status-bar';
 import { WorkbenchScreenRouter } from '../workbench-screen-router';
-import { ReacstButton } from '@lumacast/ui';
+import { Button } from '@lumacast/ui';
 
 export function AppLayoutContent() {
   const { snapshot, isLoadingSnapshot, snapshotLoadError, retrySnapshotLoad } = useCast();
@@ -28,13 +28,13 @@ export function AppLayoutContent() {
                 This often points to a corrupted or incompatible local database on this machine.
               </div>
               <div>
-                <ReacstButton
+                <Button
                   variant="primary"
                   onClick={() => { void retrySnapshotLoad(); }}
                   className="text-sm"
                 >
                   Retry startup
-                </ReacstButton>
+                </Button>
               </div>
             </div>
           </div>

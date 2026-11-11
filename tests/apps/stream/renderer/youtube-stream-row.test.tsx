@@ -29,7 +29,7 @@ describe('YouTubeStreamRow', () => {
     const scheduledTime = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date);
     const scheduledDate = `${scheduledDay} · ${scheduledTime}`;
     expect(screen.getByText(scheduledDate)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Select Weekly show' }));
+    fireEvent.click(screen.getByRole('button', { name: /Weekly show/ }));
 
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect).toHaveBeenCalledWith(stream);
@@ -38,9 +38,10 @@ describe('YouTubeStreamRow', () => {
   it('exposes selection and disabled state through native button semantics', () => {
     const onSelect = vi.fn();
     render(<YouTubeStreamRow stream={makeBroadcast()} selected disabled onSelect={onSelect} />);
-    const row = screen.getByRole('button', { name: 'Select Weekly show, currently selected' });
+    const row = screen.getByRole('button', { name: /Weekly show/ });
 
-    expect(row).toHaveAttribute('data-selected', 'true');
+    expect(row).toHaveAttribute('aria-current', 'true');
+    expect(row.parentElement).toHaveAttribute('data-selected');
     expect(row).not.toHaveAttribute('aria-pressed');
     expect(row).toBeDisabled();
     const check = row.querySelector('.youtube-stream-row__check');

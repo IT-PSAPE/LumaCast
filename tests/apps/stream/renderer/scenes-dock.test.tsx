@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, within, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ScenesDock, type ScenesDockProps } from '../../../../apps/stream/renderer/docks/scenes-dock';
 import type { StreamScene } from '../../../../apps/stream/shared/desktop-api';
+import './support/get-animations';
 
 afterEach(cleanup);
 

@@ -2,12 +2,16 @@ import { describe, expect, it } from 'vitest';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
+  createNavigationPolicy,
   createSecureWebPreferences,
   describeUrlSchemeForLogging,
-  isApprovedExternalUrl,
   isTrustedRendererUrl,
   resolveDevServerOrigin,
-} from '../../../../apps/flux/main/navigation-policy';
+} from '@lumacast/desktop';
+
+// Flux adopts the shared @lumacast/desktop policy; its own window.ts builds the
+// empty-allow-list policy, so that is what these tests exercise.
+const { isApprovedExternalUrl } = createNavigationPolicy();
 
 const PACKAGED_RENDERER = path.resolve(
   path.sep,
@@ -139,5 +143,17 @@ describe('apps/flux createSecureWebPreferences', () => {
     expect(prefs.webSecurity).toBe(true);
     expect(prefs.allowRunningInsecureContent).toBe(false);
     expect(prefs.experimentalFeatures).toBe(false);
+  });
+});
+
+describe('apps/flux window wiring', () => {
+  it('uses the shared @lumacast/desktop policy and keeps no local copy', async () => {
+    const fs = await import('node:fs');
+    const main = path.resolve(__dirname, '../../../../apps/flux/main');
+    expect(fs.existsSync(path.join(main, 'navigation-policy.ts'))).toBe(false);
+    const window = fs.readFileSync(path.join(main, 'window.ts'), 'utf8');
+    expect(window).toContain("from '@lumacast/desktop'");
+    expect(window).toContain('createNavigationPolicy()');
+    expect(window).not.toContain('./navigation-policy');
   });
 });

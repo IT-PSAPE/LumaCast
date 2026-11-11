@@ -55,6 +55,7 @@ const ALL_APP_MENU_COMMAND_IDS: readonly AppMenuCommandId[] = [
   'playback.takeSlide',
   'playback.previousSlide',
   'playback.nextSlide',
+  'playback.clearAllLayers',
   'playback.toggleAudienceOutput',
   'playback.toggleStageOutput',
 ];

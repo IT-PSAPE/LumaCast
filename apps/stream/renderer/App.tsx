@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import { ReacstButton, TooltipProvider } from '@lumacast/ui';
+import { Button, TooltipProvider } from '@lumacast/ui';
 import { Clapperboard, ExternalLink, Radio, Settings } from 'lucide-react';
 import { CanvasComposition, RuntimeVideoBank } from './canvas-composition';
 import { resetSlidePlaybackStore } from './slideshow';
@@ -242,7 +242,7 @@ export function App() {
         <div className="fatal-mark"><Radio size={24} /></div>
         <h1 id="workspace-load-error">Stream could not start</h1>
         <p role="alert">{workspace.loadingError}</p>
-        <ReacstButton onClick={workspace.retryLoad}>Retry</ReacstButton>
+        <Button onClick={workspace.retryLoad}>Retry</Button>
       </section> : <section className="loading" aria-live="polite">
         <div className="brand-pulse"><Radio size={22} /></div><span>Starting Stream</span>
       </section>}
@@ -313,9 +313,9 @@ export function App() {
         <LiveIndicator streamStatus={streaming.streamStatus} streamDuration={streamDuration} reconnectCount={streaming.reconnectCount}
           recording={recording.recordingFinalizing ? 'finalizing' : recording.recordingStartedAt === null ? 'off' : recording.recordingPausedAt === null ? 'recording' : 'paused'}
           recordingDuration={duration} />
-        <ReacstButton variant="ghost" size="sm" pressed={project.studioMode} disabled={scenes.transition !== null} onClick={scenes.toggleStudioMode}><Clapperboard size={14} />Studio Mode</ReacstButton>
-        <ReacstButton.Icon variant="ghost" size="sm" label="Open program projector" tooltip="Open program projector" onClick={() => multiview.openProjector('program')}><ExternalLink /></ReacstButton.Icon>
-        <ReacstButton.Icon variant="ghost" size="sm" label="Open settings" tooltip="Settings" onClick={openSettings}><Settings /></ReacstButton.Icon>
+        <Button variant="ghost" size="sm" pressed={project.studioMode} disabled={scenes.transition !== null} onClick={scenes.toggleStudioMode}><Clapperboard size={14} />Studio Mode</Button>
+        <Button.Icon variant="ghost" size="sm" label="Open program projector" tooltip="Open program projector" onClick={() => multiview.openProjector('program')}><ExternalLink /></Button.Icon>
+        <Button.Icon variant="ghost" size="sm" label="Open settings" tooltip="Settings" onClick={openSettings}><Settings /></Button.Icon>
       </TitleBar>
 
       {settingsOpen && <SettingsDialogContainer

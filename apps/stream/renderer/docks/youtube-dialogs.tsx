@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { ClipboardPaste, Eye, EyeOff } from 'lucide-react';
-import { Banner, Modal, ReacstButton, Select, Textarea } from '@lumacast/ui';
+import { Banner, Field, Input, Modal, Button, Select, Textarea, TextField } from '@lumacast/ui';
 import type { StreamServiceSettings, YouTubeAccount, YouTubeBroadcastDraft, YouTubePrivacy } from '../../shared/desktop-api';
 import { getStreamService } from '../../shared/stream-services';
 
@@ -9,6 +9,12 @@ const PRIVACY_OPTIONS: ReadonlyArray<{ value: YouTubePrivacy; label: string }> =
   { value: 'unlisted', label: 'Unlisted' },
   { value: 'private', label: 'Private' },
 ];
+
+const DIALOG = 'flex min-w-0 flex-col gap-4 overflow-auto p-4';
+const DIALOG_FOOTER = 'flex items-center justify-end gap-2 border-t border-secondary pt-3';
+const DIALOG_NOTE = 'label-xs m-0 text-tertiary';
+const DIALOG_MODAL = 'w-[min(440px,95vw)] max-h-[min(620px,88vh)]';
+const DIALOG_HEADING = 'label-sm m-0 text-primary';
 
 export interface YouTubeSettingsDialogProps {
   open: boolean;
@@ -81,25 +87,25 @@ export function YouTubeSettingsDialog({ open, account, busy, readOnly = false, r
   }
 
   return (
-    <Modal open={open} onClose={close} title="YouTube settings">
-      <div className="youtube-dialog">
-        <section className="youtube-dialog-section" aria-labelledby="youtube-account-heading">
-          <h3 id="youtube-account-heading">YouTube account</h3>
-          <div className="youtube-dialog-account-row">
-            <div>
-              <strong>{account?.channelTitle ?? 'Not connected'}</strong>
-              {account && <span>Connected channel</span>}
+    <Modal open={open} onClose={close} title="YouTube settings" className={DIALOG_MODAL}>
+      <div className={DIALOG}>
+        <section className="flex min-w-0 flex-col gap-2" aria-labelledby="youtube-account-heading">
+          <h3 id="youtube-account-heading" className={DIALOG_HEADING}>YouTube account</h3>
+          <div className="flex min-w-0 items-center gap-2 rounded-control border border-secondary bg-secondary p-2">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <strong className="label-xs truncate text-primary">{account?.channelTitle ?? 'Not connected'}</strong>
+              {account && <span className="text-sm text-tertiary">Connected channel</span>}
             </div>
             {account
-              ? <ReacstButton variant="default" disabled={busy || readOnly} onClick={onDisconnect}>{busy ? 'Disconnecting…' : 'Disconnect'}</ReacstButton>
-              : <ReacstButton variant="default" disabled={busy || readOnly} onClick={onConnect}>{busy ? 'Connecting…' : 'Connect YouTube'}</ReacstButton>}
+              ? <Button variant="default" disabled={busy || readOnly} onClick={onDisconnect}>{busy ? 'Disconnecting…' : 'Disconnect'}</Button>
+              : <Button variant="default" disabled={busy || readOnly} onClick={onConnect}>{busy ? 'Connecting…' : 'Connect YouTube'}</Button>}
           </div>
           {error && <Banner tone="error" size="sm">{error}</Banner>}
         </section>
 
-        <section className="youtube-dialog-section" aria-labelledby="youtube-manual-heading">
-          <h3 id="youtube-manual-heading">Manual streaming</h3>
-          <p className="youtube-dialog-empty">Used when no YouTube account is connected.</p>
+        <section className="flex min-w-0 flex-col gap-2" aria-labelledby="youtube-manual-heading">
+          <h3 id="youtube-manual-heading" className={DIALOG_HEADING}>Manual streaming</h3>
+          <p className={DIALOG_NOTE}>Used when no YouTube account is connected.</p>
           <Select
             label="YouTube ingest server"
             size="sm"
@@ -108,35 +114,34 @@ export function YouTubeSettingsDialog({ open, account, busy, readOnly = false, r
             onValueChange={(serverId) => update({ serverId })}
             options={youtubePreset.servers.map((server) => ({ value: server.id, label: server.label }))}
           />
-          <label className="youtube-dialog-field">
-            <span>{youtubePreset.keyLabel}</span>
-            <div className="youtube-dialog-key-row">
-              <input
-                type={keyVisible ? 'text' : 'password'}
-                autoComplete="off"
-                autoCapitalize="off"
-                spellCheck={false}
-                maxLength={512}
-                disabled={readOnly}
-                value={settings.streamKey}
-                onChange={(event) => {
-                  setPasteFailed(false);
-                  update({ streamKey: event.target.value });
-                }}
-              />
-              <ReacstButton.Icon variant="ghost" size="sm" label="Show stream key" pressed={keyVisible} disabled={readOnly} tooltip={keyVisible ? 'Hide stream key' : 'Show stream key'} onClick={() => setKeyVisible((visible) => !visible)}>
+          <TextField
+            label={youtubePreset.keyLabel}
+            size="sm"
+            type={keyVisible ? 'text' : 'password'}
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            maxLength={512}
+            disabled={readOnly}
+            value={settings.streamKey}
+            onValueChange={(streamKey) => {
+              setPasteFailed(false);
+              update({ streamKey });
+            }}
+            trailing={<>
+              <Button.Icon variant="ghost" size="sm" label="Show stream key" pressed={keyVisible} disabled={readOnly} tooltip={keyVisible ? 'Hide stream key' : 'Show stream key'} onClick={() => setKeyVisible((visible) => !visible)}>
                 {keyVisible ? <EyeOff /> : <Eye />}
-              </ReacstButton.Icon>
-              <ReacstButton.Icon variant="ghost" size="sm" label="Paste stream key" disabled={readOnly} onClick={() => void pasteStreamKey()}>
+              </Button.Icon>
+              <Button.Icon variant="ghost" size="sm" label="Paste stream key" disabled={readOnly} onClick={() => void pasteStreamKey()}>
                 <ClipboardPaste />
-              </ReacstButton.Icon>
-            </div>
-            {pasteFailed && <Banner tone="error" size="sm">Clipboard access was denied.</Banner>}
-          </label>
+              </Button.Icon>
+            </>}
+          />
+          {pasteFailed && <Banner tone="error" size="sm">Clipboard access was denied.</Banner>}
         </section>
 
-        <div className="youtube-dialog-footer">
-          <ReacstButton variant="default" onClick={close}>Done</ReacstButton>
+        <div className={DIALOG_FOOTER}>
+          <Button variant="default" onClick={close}>Done</Button>
         </div>
       </div>
     </Modal>
@@ -169,7 +174,6 @@ export function CreateYouTubeStreamDialog({ open, initialDraft, busy, selectionL
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const formId = useId();
   const titleId = `${formId}-title`;
-  const titleErrorId = `${formId}-title-error`;
   const startTimeId = `${formId}-start-time`;
   const startTimeErrorId = `${formId}-start-time-error`;
   useEffect(() => {
@@ -196,47 +200,43 @@ export function CreateYouTubeStreamDialog({ open, initialDraft, busy, selectionL
   }
 
   return (
-    <Modal open={open} onClose={onClose} closeDisabled={busy} title="Create stream">
-      <div className="youtube-dialog">
-        <form className="youtube-dialog-form" noValidate onSubmit={submit}>
-          <div className="youtube-dialog-field">
-            <label htmlFor={titleId}>Title</label>
-            <input
-              id={titleId}
-              type="text"
-              maxLength={100}
-              required
-              disabled={busy || selectionLocked}
-              value={draft.title}
-              aria-invalid={showTitleError || undefined}
-              aria-describedby={showTitleError ? titleErrorId : undefined}
-              onBlur={() => setTouched((current) => ({ ...current, title: true }))}
-              onChange={(event) => update({ title: event.target.value })}
-            />
-            {showTitleError && <span id={titleErrorId} className="youtube-dialog-error" role="alert">Enter a title.</span>}
-          </div>
+    <Modal open={open} onClose={onClose} closeDisabled={busy} title="Create stream" className={DIALOG_MODAL}>
+      <div className={DIALOG}>
+        <form className="flex min-w-0 flex-col gap-4" noValidate onSubmit={submit}>
+          <TextField
+            id={titleId}
+            label="Title"
+            size="sm"
+            maxLength={100}
+            required
+            disabled={busy || selectionLocked}
+            value={draft.title}
+            error={showTitleError ? 'Enter a title.' : undefined}
+            onBlur={() => setTouched((current) => ({ ...current, title: true }))}
+            onValueChange={(title) => update({ title })}
+          />
           <Textarea label="Description" rows={3} maxLength={5000} disabled={busy || selectionLocked} commitOn="change" value={draft.description} onValueChange={(description) => update({ description })} />
           <Select label="Stream privacy" size="sm" disabled={busy || selectionLocked} value={draft.privacy} onValueChange={(privacy) => update({ privacy })} options={PRIVACY_OPTIONS} />
-          <div className="youtube-dialog-field">
-            <label htmlFor={startTimeId}>Start time</label>
-            <input
+          <Field label="Start time" htmlFor={startTimeId} error={showStartTimeError ? 'Choose a future start time.' : undefined} disabled={busy || selectionLocked}>
+            <Input
               id={startTimeId}
               type="datetime-local"
+              size="sm"
+              className="w-full"
               required
               disabled={busy || selectionLocked}
               value={toLocalDateTimeValue(draft.scheduledStartTime)}
-              aria-invalid={showStartTimeError || undefined}
+              invalid={showStartTimeError}
               aria-describedby={showStartTimeError ? startTimeErrorId : undefined}
               onBlur={() => setTouched((current) => ({ ...current, startTime: true }))}
               onChange={(event) => update({ scheduledStartTime: parseLocalDateTime(event.target.value) })}
             />
-            {showStartTimeError && <span id={startTimeErrorId} className="youtube-dialog-error" role="alert">Choose a future start time.</span>}
-          </div>
-          <p className="youtube-dialog-empty">The stream will be created and selected. It will not go live yet.</p>
+          </Field>
+          <p className={DIALOG_NOTE}>The stream will be created and selected. It will not go live yet.</p>
           {error && <Banner tone="error" size="sm">{error}</Banner>}
-          <div className="youtube-dialog-footer">
-            <ReacstButton variant="default" disabled={busy} onClick={onClose}>Cancel</ReacstButton>
-            <ReacstButton variant="success" type="submit" disabled={busy || selectionLocked}>{busy ? 'Creating…' : 'Create stream'}</ReacstButton>
+          <div className={DIALOG_FOOTER}>
+            <Button variant="default" disabled={busy} onClick={onClose}>Cancel</Button>
+            <Button variant="success" type="submit" disabled={busy || selectionLocked}>{busy ? 'Creating…' : 'Create stream'}</Button>
           </div>
         </form>
       </div>
@@ -253,12 +253,12 @@ export interface EndYouTubeStreamDialogProps {
 
 export function EndYouTubeStreamDialog({ open, busy = false, onCancel, onConfirm }: EndYouTubeStreamDialogProps) {
   return (
-    <Modal open={open} onClose={onCancel} closeDisabled={busy} title="End stream?">
-      <div className="youtube-dialog">
-        <p className="youtube-dialog-confirm-copy">This will stop your YouTube stream.</p>
-        <div className="youtube-dialog-footer">
-          <ReacstButton variant="default" disabled={busy} onClick={onCancel}>Keep streaming</ReacstButton>
-          <ReacstButton variant="danger" disabled={busy} onClick={onConfirm}>{busy ? 'Ending…' : 'End stream'}</ReacstButton>
+    <Modal open={open} onClose={onCancel} closeDisabled={busy} title="End stream?" className={DIALOG_MODAL}>
+      <div className={DIALOG}>
+        <p className="label-xs m-0 text-secondary">This will stop your YouTube stream.</p>
+        <div className={DIALOG_FOOTER}>
+          <Button variant="default" disabled={busy} onClick={onCancel}>Keep streaming</Button>
+          <Button variant="danger" disabled={busy} onClick={onConfirm}>{busy ? 'Ending…' : 'End stream'}</Button>
         </div>
       </div>
     </Modal>

@@ -4,6 +4,7 @@ import { useCast } from '../contexts/app-context';
 import { useSlides } from '../contexts/slide-context';
 import { useElements } from '../contexts/canvas/canvas-context';
 import { useDeckBrowser } from '../features/items';
+import { useClearAllOutput } from '../hooks/use-clear-all-output';
 import { useCommandPalette } from '../contexts/command-palette-context';
 import { useWorkbench } from '../contexts/workbench-context';
 
@@ -34,6 +35,7 @@ export function useKeyboardShortcuts(): void {
   const { state: { workbenchMode }, overlayStack } = useWorkbench();
   const isEditSlideBrowser = workbenchMode === 'item-editor' || workbenchMode === 'overlay-editor' || workbenchMode === 'theme-editor' || workbenchMode === 'stage-editor';
   const isShowMode = workbenchMode === 'show';
+  const clearAllOutput = useClearAllOutput();
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -100,6 +102,7 @@ export function useKeyboardShortcuts(): void {
           }
         },
         takeSlide: () => { takeSlide(); return true; },
+        clearAllLayers: () => { clearAllOutput(); return true; },
         deleteSelected: () => {
           if (isEditSlideBrowser && selectedElementId) { void deleteSelected().catch(() => undefined); return true; }
           if (currentSlide && (isEditSlideBrowser || isShowMode)) { void deleteSlide(currentSlide.id).catch(() => undefined); return true; }
@@ -154,5 +157,5 @@ export function useKeyboardShortcuts(): void {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isEditSlideBrowser, isShowMode, workbenchMode, overlayStack, slides.length, selectedElementId, effectiveElements, selectElements, currentSlide, activateSlide, takeSlide, goNext, goPrev, clearSelection, deleteSelected, deleteSlide, setSlideBrowserMode, setStatusText, nudgeSelection, copySelection, cutSelection, pasteSelection, duplicateSelection, groupSelection, ungroupSelection, undo, redo, globalUndoAction, globalRedoAction, openCommandPalette]);
+  }, [isEditSlideBrowser, isShowMode, workbenchMode, overlayStack, slides.length, selectedElementId, effectiveElements, selectElements, currentSlide, activateSlide, takeSlide, clearAllOutput, goNext, goPrev, clearSelection, deleteSelected, deleteSlide, setSlideBrowserMode, setStatusText, nudgeSelection, copySelection, cutSelection, pasteSelection, duplicateSelection, groupSelection, ungroupSelection, undo, redo, globalUndoAction, globalRedoAction, openCommandPalette]);
 }

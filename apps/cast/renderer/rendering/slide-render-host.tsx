@@ -212,7 +212,7 @@ export function SlideRenderHost() {
   // Subscribes the shared font-availability tracker so it is actively
   // observing document.fonts/loadingdone while this host is mounted; the
   // pipeline below awaits document.fonts.ready directly below, the same
-  // primitive that tracker is itself sourced from (docs/ARCHITECTURE.md).
+  // primitive that tracker is itself sourced from (docs/architecture/cast.md).
   useFontAvailabilityEpoch();
 
   const [active, setActive] = useState<ActiveJob | null>(null);

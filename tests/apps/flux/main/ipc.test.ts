@@ -8,6 +8,8 @@ import { denyAllPermissions } from '../../../../apps/flux/main/permissions';
 const TRUSTED = 'file:///app/renderer/index.html';
 const frame = (url: string) => ({ url });
 
+const taken: { damagedPath: string }[] = [];
+
 function setup() {
   const handlers = new Map<string, (event: never, ...args: unknown[]) => unknown>();
   const mainFrame = frame(TRUSTED);
@@ -23,6 +25,7 @@ function setup() {
     previews,
     dialogs: { chooseImport: async () => [], chooseDirectory: async () => null, chooseRelink: async () => null },
     agent: { state: () => ({}) as never, configure: async () => ({}) as never },
+    recovery: { take: () => (taken.splice(0, 1)[0] ?? null) },
   });
   const invoke = (channel: string, event: object, ...args: unknown[]) =>
     handlers.get(channel)!(event as never, ...args);
@@ -87,5 +90,20 @@ describe('permissions', () => {
     request({}, 'media', cb);
     expect(cb).toHaveBeenCalledWith(false);
     expect(check()).toBe(false);
+  });
+});
+
+describe('catalog recovery notice IPC', () => {
+  it('hands the restore notice to a trusted renderer exactly once', async () => {
+    const { invoke, good } = setup();
+    taken.push({ damagedPath: '/data/catalog.json.damaged-1' });
+    await expect(invoke('recovery-notice', good)).resolves.toEqual({ damagedPath: '/data/catalog.json.damaged-1' });
+    await expect(invoke('recovery-notice', good)).resolves.toBeNull();
+  });
+
+  it('is null when nothing was restored, and refuses untrusted senders', async () => {
+    const { invoke, good } = setup();
+    await expect(invoke('recovery-notice', good)).resolves.toBeNull();
+    await expect(invoke('recovery-notice', { sender: {}, senderFrame: null })).rejects.toThrow('Invalid IPC sender');
   });
 });

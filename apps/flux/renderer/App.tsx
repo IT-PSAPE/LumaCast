@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Banner, EmptyState, ReacstButton, Spinner, StatusBar } from "@lumacast/ui";
+import { useEffect, useState } from "react";
+import { Banner, EmptyState, Button, Spinner, StatusBar } from "@lumacast/ui";
 import type { DesktopAPI } from "../shared/desktop-api";
 import { AgentDialog, ExportDialog } from "./Dialogs";
 import { AppHeader } from "./workspace/AppHeader";
@@ -45,6 +45,21 @@ function Shell() {
   const exportIds = useUi((s) => s.exportIds);
   const agentOpen = useUi((s) => s.agentOpen);
   const busy = useUi((s) => s.pendingWork) > 0;
+  // Main restored the catalog from its backup at launch; keep what was lost
+  // visible after the native dialog is dismissed. Taken once; non-blocking.
+  const [restored, setRestored] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void api
+      .takeRecoveryNotice()
+      .then((notice) => {
+        if (live && notice) setRestored(notice.damagedPath);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const library = useLibraryView(state);
   const selection = useSelection({
@@ -64,16 +79,16 @@ function Shell() {
 
   const context: AppContextValue = { api, state, run, refresh, safe, busy, library, selection, editor, actions };
   const retry = (
-    <ReacstButton aria-label="Retry library" onClick={() => void refresh().catch(() => {})}>
+    <Button aria-label="Retry library" onClick={() => void refresh().catch(() => {})}>
       Retry
-    </ReacstButton>
+    </Button>
   );
   const showEditor = view === "editor" && library.photo && library.recipe;
 
   return (
     <AppContext.Provider value={context}>
       <div
-        className="app"
+        className="app flex h-screen min-h-0 min-w-0 flex-col overflow-hidden"
         onDragOver={(e) => {
           e.preventDefault();
           e.dataTransfer.dropEffect = "copy";
@@ -84,13 +99,21 @@ function Shell() {
         }}
       >
         <AppHeader />
-        <div className="workspace">
+        <div className="workspace flex min-h-0 flex-1">
           {view === "gallery" && <LibrarySidebar />}
-          <main className="main-area">
+          <main className="main-area relative flex min-h-0 min-w-0 flex-1 flex-col bg-primary">
             {status === "ready" && error ? (
               <div className="shrink-0 p-2">
-                <Banner tone="error" action={<ReacstButton variant="ghost" aria-label="Retry library" onClick={() => void refresh().catch(() => {})}>Retry</ReacstButton>}>
+                <Banner tone="error" action={<Button variant="ghost" aria-label="Retry library" onClick={() => void refresh().catch(() => {})}>Retry</Button>}>
                   {error}
+                </Banner>
+              </div>
+            ) : null}
+            {restored ? (
+              <div className="shrink-0 p-2">
+                <Banner tone="info" title="Catalog restored from backup" onDismiss={() => setRestored(null)}>
+                  Your photo catalog was damaged, so Flux restored the last backup. The most recent changes may be
+                  missing. The damaged file was kept at {restored}.
                 </Banner>
               </div>
             ) : null}

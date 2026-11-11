@@ -1,27 +1,27 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, net, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron';
+import {
+  createNavigationPolicy,
+  describeUrlSchemeForLogging,
+  isTrustedRendererUrl,
+  resolveDevServerOrigin,
+} from '@lumacast/desktop';
 import {
   resolveManagedMedia,
   type ManagedMediaFailure,
   type ManagedMediaUse,
 } from './media-capability';
 
-const DEV_ALLOWED_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
-
 /** The only remote entry the app may load, and only in an unpackaged build. */
 export function getDevServerUrl(): string | null {
-  if (app.isPackaged || !process.env.ELECTRON_RENDERER_URL) return null;
-  try {
-    const parsed = new URL(process.env.ELECTRON_RENDERER_URL);
-    if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
-      || hasUrlCredentials(parsed) || !DEV_ALLOWED_HOSTS.has(parsed.hostname)) return null;
-    return parsed.toString();
-  } catch {
-    return null;
-  }
+  const configured = process.env.ELECTRON_RENDERER_URL;
+  if (app.isPackaged || !configured) return null;
+  // Loopback, credential-free http(s) only; the shared resolver owns the rule.
+  if (resolveDevServerOrigin(configured) === null) return null;
+  return new URL(configured).toString();
 }
 
 type IpcEvent = IpcMainEvent | IpcMainInvokeEvent;
@@ -99,33 +99,12 @@ function parseSingleByteRange(rangeHeader: string, fileSize: number): { start: n
 // `/tmp/attacker/renderer/index.html`, which is a real local-file escape.
 const PACKAGED_RENDERER_INDEX_PATH = path.normalize(path.join(__dirname, '../renderer/index.html'));
 
-function matchesPackagedRendererPath(targetPath: string): boolean {
-  return path.normalize(targetPath) === PACKAGED_RENDERER_INDEX_PATH;
-}
-
-function hasUrlCredentials(parsed: URL): boolean {
-  return parsed.username !== '' || parsed.password !== '';
-}
-
 function isTrustedAppUrl(value: string): boolean {
-  if (!value) return false;
-
-  try {
-    const parsed = new URL(value);
-    if (hasUrlCredentials(parsed)) return false;
-    if (parsed.protocol === 'file:') {
-      return matchesPackagedRendererPath(fileURLToPath(parsed));
-    }
-
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-      const devServerUrl = getDevServerUrl();
-      return devServerUrl !== null && parsed.origin === new URL(devServerUrl).origin;
-    }
-  } catch {
-    return false;
-  }
-
-  return false;
+  const devServerUrl = getDevServerUrl();
+  return isTrustedRendererUrl(value, {
+    packagedRendererFile: PACKAGED_RENDERER_INDEX_PATH,
+    devServerOrigin: devServerUrl === null ? null : resolveDevServerOrigin(devServerUrl),
+  });
 }
 
 export function isTrustedWebContentsUrl(value: string): boolean {
@@ -139,37 +118,19 @@ export function isTrustedWebContentsUrl(value: string): boolean {
 // item), and record the change in docs/adr/0007-renderer-navigation-trust.md.
 // Never populate this list from renderer input, IPC payloads, or anything
 // else outside this source file.
-const APPROVED_EXTERNAL_ORIGINS: ReadonlySet<string> = new Set([
+const APPROVED_EXTERNAL_ORIGINS: readonly string[] = [
   // app/main/application-menu.ts Help menu "Learn more" item.
   'https://github.com',
-]);
+];
 
 // Matched by origin (scheme + host + port), not by full URL: approving an
 // origin approves shell.openExternal for any path/query under that origin,
 // not just the exact URL the app currently opens.
-export function isApprovedExternalUrl(value: string): boolean {
-  if (!value) return false;
+const navigationPolicy = createNavigationPolicy({ approvedExternalOrigins: APPROVED_EXTERNAL_ORIGINS });
+export const isApprovedExternalUrl = navigationPolicy.isApprovedExternalUrl;
 
-  try {
-    const parsed = new URL(value);
-    if (parsed.protocol !== 'https:') return false;
-    if (hasUrlCredentials(parsed)) return false;
-    return APPROVED_EXTERNAL_ORIGINS.has(parsed.origin);
-  } catch {
-    return false;
-  }
-}
-
-// Used only for denial logging: reports the URL's scheme (or 'unparseable')
-// without ever surfacing the rest of the URL, which for file: URLs can
-// contain absolute filesystem paths.
-export function describeUrlSchemeForLogging(value: string): string {
-  try {
-    return new URL(value).protocol;
-  } catch {
-    return 'unparseable';
-  }
-}
+// Denial logging reports only the URL's scheme (never a file: path).
+export { describeUrlSchemeForLogging };
 
 export function assertTrustedIpcSender(event: IpcEvent): void {
   const senderWindow = BrowserWindow.fromWebContents(event.sender);

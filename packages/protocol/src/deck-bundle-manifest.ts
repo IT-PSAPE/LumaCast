@@ -11,8 +11,8 @@ import type { ItemType, LyricBlankSlideMode, SlideBackground, SlideBackgroundSou
 // they round-trip through a file on disk, not through an IPC call's argument
 // or return type. `app/database/store.ts` produces/consumes this shape and
 // `app/core/deck-bundles.ts` type-depends on it directly, following the same
-// precedent #215 set for `ProjectBackup*` (see docs/ARCHITECTURE.md,
-// "Project Backup"): `app/contracts/` is the correct home because it is the
+// precedent #215 set for `ProjectBackup*` (see docs/architecture/cast.md,
+// "Project Backup (format v3)"): `app/contracts/` is the correct home because it is the
 // neutral runtime-decode boundary every zone may already import (issue
 // #149), and core-purity forbids `app/core` from importing `app/database`,
 // which rules out `app/database/dto/` for a family core must type-depend on.

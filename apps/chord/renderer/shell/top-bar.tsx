@@ -7,7 +7,7 @@ import {
   ChevronDown, ListMusic, Redo2, Save, SlidersHorizontal, Undo2,
 } from 'lucide-react';
 import {
-  cn, DropdownMenu, Modal, Popover, PointContextMenu, ReacstButton, Select, TextField, Toolbar,
+  DropdownMenu, Modal, Popover, PointContextMenu, Button, Select, TextField, Tile, Toolbar,
   usePointContextMenu, type MenuEntry,
 } from '@lumacast/ui';
 import type { CueFileFormat } from '../../shared/desktop-api';
@@ -48,22 +48,18 @@ function TitleControl() {
   }
 
   return (
-    <button
-      type="button"
-      onClick={() => setEditing(true)}
-      className="flex cursor-pointer items-center gap-1.5 rounded-control px-2 py-1 hover:bg-tertiary"
-    >
+    <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
       <span className="label-sm max-w-40 truncate text-primary">{title}</span>
       {dirty ? <span aria-label="Unsaved changes" className="size-1.5 shrink-0 rounded-full bg-brand" /> : null}
-    </button>
+    </Button>
   );
 }
 
 function SaveControl({ onSave }: { onSave: () => void }) {
   return (
-    <ReacstButton.Icon label="Save" onClick={onSave}>
+    <Button.Icon label="Save" onClick={onSave}>
       <Save size={16} />
-    </ReacstButton.Icon>
+    </Button.Icon>
   );
 }
 
@@ -80,9 +76,9 @@ function ImportMenu() {
     <DropdownMenu
       entries={IMPORT_ENTRIES}
       trigger={(
-        <button type="button" className="btn inline-flex items-center gap-1">
+        <Button>
           Import… <ChevronDown size={12} />
-        </button>
+        </Button>
       )}
     />
   );
@@ -134,19 +130,18 @@ function ProjectSettingsPopover() {
 
   return (
     <>
-      <button
+      <Button
         ref={setAnchor}
-        type="button"
-        aria-label="Project settings"
+        variant="ghost"
+        label="Project settings"
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="flex cursor-pointer items-center gap-1.5 rounded-control px-2 py-1.5 text-secondary hover:bg-tertiary"
       >
         <SlidersHorizontal size={14} />
-        <span className="label-xs">Project</span>
+        <span>Project</span>
         <ChevronDown size={12} />
-      </button>
+      </Button>
       <Popover
         anchor={anchor}
         open={open}
@@ -158,24 +153,12 @@ function ProjectSettingsPopover() {
         <CompositionFields />
         <div role="group" aria-label={`Theme preset, ${current?.label ?? 'Custom'}`} className="grid grid-cols-3 gap-2">
           {THEME_PRESETS.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              aria-pressed={presetId === preset.id}
-              onClick={() => applyPreset(preset.id)}
-              className={cn(
-                'flex cursor-pointer flex-col items-center gap-1 rounded-container border p-1.5 transition-colors',
-                presetId === preset.id ? 'border-brand bg-brand/10' : 'border-primary hover:bg-tertiary',
-              )}
-            >
-              <span
-                className="flex h-6 w-full items-center justify-center rounded-control text-[10px] font-semibold"
-                style={{ backgroundColor: preset.swatch.background, color: preset.swatch.text }}
-              >
-                Aa
-              </span>
-              <span className="label-xs w-full truncate text-center text-secondary">{preset.label}</span>
-            </button>
+            <Tile key={preset.id} selected={presetId === preset.id} aria-label={preset.label} onClick={() => applyPreset(preset.id)}>
+              <Tile.Media aspect="3 / 1" className="flex items-center justify-center label-xs font-semibold">
+                <span className="flex size-full items-center justify-center" style={{ backgroundColor: preset.swatch.background, color: preset.swatch.text }}>Aa</span>
+              </Tile.Media>
+              <Tile.Caption className="text-center">{preset.label}</Tile.Caption>
+            </Tile>
           ))}
         </div>
       </Popover>
@@ -191,12 +174,12 @@ function HistoryControls() {
 
   return (
     <>
-      <ReacstButton.Icon label="Undo" disabled={!canUndo} onClick={undo}>
+      <Button.Icon label="Undo" disabled={!canUndo} onClick={undo}>
         <Undo2 size={16} />
-      </ReacstButton.Icon>
-      <ReacstButton.Icon label="Redo" disabled={!canRedo} onClick={redo}>
+      </Button.Icon>
+      <Button.Icon label="Redo" disabled={!canRedo} onClick={redo}>
         <Redo2 size={16} />
-      </ReacstButton.Icon>
+      </Button.Icon>
     </>
   );
 }
@@ -218,18 +201,16 @@ function LyricsExportMenu() {
 
   return (
     <>
-      <button
-        type="button"
+      <Button
         aria-haspopup="menu"
         aria-expanded={menu.open}
-        className="btn inline-flex items-center gap-1"
         onClick={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
           menu.show({ clientX: rect.left, clientY: rect.bottom + 4, preventDefault() {} });
         }}
       >
         Lyrics <ChevronDown size={12} />
-      </button>
+      </Button>
       <PointContextMenu open={menu.open} position={menu.position} entries={entries} label="Export lyrics" onClose={menu.close} />
     </>
   );
@@ -244,7 +225,7 @@ function CueFormatChooserDialog() {
     <Modal open={open} onClose={closeCueFormatChooser} title="Export lyrics" size="sm">
       <div className="flex flex-col gap-2 p-4">
         {CUE_FILE_FORMATS.map((format) => (
-          <ReacstButton
+          <Button
             key={format.value}
             onClick={() => {
               void exportCueFile(format.value);
@@ -252,7 +233,7 @@ function CueFormatChooserDialog() {
             }}
           >
             <ListMusic size={14} /> {format.label}
-          </ReacstButton>
+          </Button>
         ))}
       </div>
     </Modal>
@@ -278,9 +259,9 @@ export function TopBar({ onSave }: { onSave: () => void }) {
         <ImportMenu />
         <ProjectSettingsPopover />
         <LyricsExportMenu />
-        <ReacstButton variant="primary" disabled={isEmpty} onClick={openExportDialog}>
+        <Button variant="primary" disabled={isEmpty} onClick={openExportDialog}>
           Export
-        </ReacstButton>
+        </Button>
       </Toolbar.End>
 
       <ExportDialog open={exportDialogOpen} onClose={closeExportDialog} />

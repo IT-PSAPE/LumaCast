@@ -22,7 +22,7 @@ export interface ShortcutEvent {
 }
 
 const TEXT_TARGET =
-  'input,textarea,select,[contenteditable=""],[contenteditable="true"],[role="slider"],[role="dialog"],[role="combobox"],[role="listbox"],[role="menu"]';
+  'input,textarea,select,[contenteditable=""],[contenteditable="true"],[role="slider"],[role="radiogroup"],[role="dialog"],[role="combobox"],[role="listbox"],[role="menu"]';
 
 /** True when typing, a slider, a menu or a dialog owns the keyboard. */
 export function isTypingTarget(target: EventTarget | null): boolean {

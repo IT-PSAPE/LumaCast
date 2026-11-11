@@ -1,12 +1,13 @@
-import { Check, Heart, Images, Plus, Star, Trash2 } from "lucide-react";
-import { cn, EmptyState, ReacstButton, Slider } from "@lumacast/ui";
+import { useRef } from "react";
+import { Check, Heart, Images, Plus, Trash2 } from "lucide-react";
+import { Button, cn, EmptyState, Rating, ScrollArea, Slider, Tile, Toggle } from "@lumacast/ui";
 import { useUi, useUiStore } from "../store/ui-store";
 import { useApp } from "./app-context";
 
 // Rating and favourite controls appear on hover, focus or selection. They stay
 // in the tab order and the accessibility tree; an applied value is always visible.
 const revealClasses =
-  "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 group-data-[revealed]:opacity-100";
+  "opacity-0 group-hover/tile:opacity-100 group-focus-within/tile:opacity-100 group-data-[selected]/tile:opacity-100";
 
 export function Gallery() {
   const ui = useUiStore();
@@ -14,6 +15,9 @@ export function Gallery() {
   const thumbSize = useUi((s) => s.thumbSize);
   const activeId = useUi((s) => s.activeId);
   const { photos, selected, selectedVisibleIds } = library;
+  // Tile reports a bare click; selection needs the modifier keys, so the
+  // wrapper records them in the capture phase, before the Tile button's click.
+  const modifiers = useRef({ shiftKey: false, metaKey: false, ctrlKey: false });
 
   if (!photos.length) {
     return (
@@ -29,102 +33,115 @@ export function Gallery() {
         </EmptyState.Description>
         {!state.photos.length && (
           <EmptyState.Action className="my-2">
-            <ReacstButton size="sm" variant="primary" disabled={busy} onClick={() => safe(() => actions.requestImport())}>
+            <Button size="sm" variant="primary" disabled={busy} onClick={() => safe(() => actions.requestImport())}>
               <Plus size={13} />
               Import photos
-            </ReacstButton>
+            </Button>
           </EmptyState.Action>
         )}
-        <span className="muted small">JPEG · PNG · WebP · TIFF · RAW</span>
+        <span className="text-tertiary label-xs">JPEG · PNG · WebP · TIFF · RAW</span>
       </EmptyState.Root>
     );
   }
 
   return (
     <>
-      <div
-        className="gallery"
-        onKeyDown={actions.onCollectionKeyDown}
-        style={{ gridTemplateColumns: `repeat(auto-fill,minmax(${thumbSize}px,1fr))` }}
-      >
-        {photos.map((p) => (
-          <div
-            key={p.id}
-            data-photo-id={p.id}
-            className={`photo-tile group ${selected.has(p.id) ? "selected" : ""} ${p.id === activeId ? "focused" : ""}`}
-            data-revealed={selected.has(p.id) || p.id === activeId ? "" : undefined}
-          >
-            <button
-              className="photo-image"
-              aria-label={`Select ${p.name}`}
-              aria-pressed={selected.has(p.id)}
-              onClick={(e) => selection.select(p.id, e)}
+      <ScrollArea className="flex-1" aria-label="Photos" viewportClassName="[&>div]:min-h-full">
+        <div
+          role="group"
+          aria-label="Photo grid"
+          className="grid content-start gap-3 p-3 max-[1200px]:gap-2"
+          onKeyDown={actions.onCollectionKeyDown}
+          style={{ gridTemplateColumns: `repeat(auto-fill,minmax(${thumbSize}px,1fr))` }}
+        >
+          {photos.map((p) => (
+            <div
+              key={p.id}
+              data-photo-id={p.id}
+              data-active={p.id === activeId ? "" : undefined}
+              className="photo-tile min-w-0"
+              onClickCapture={(e) => {
+                modifiers.current = { shiftKey: e.shiftKey, metaKey: e.metaKey, ctrlKey: e.ctrlKey };
+              }}
               onDoubleClick={(event) => {
                 if (event.shiftKey || event.metaKey || event.ctrlKey) return;
                 ui.set({ activeId: p.id, view: "editor" });
               }}
             >
-              <img src={api.assetUrl(p.id, p.revision)} alt={p.name} loading="lazy" />
-              {selected.has(p.id) && (
-                <span className="selection-check">
-                  <Check size={13} />
-                </span>
-              )}
-              {p.missing && <span className="missing-label">Original missing</span>}
-            </button>
-            <div className="tile-info">
-              <span title={`${p.name} · ${p.width} × ${p.height}`}>{p.name}</span>
-              <ReacstButton.Icon
-                size="xs"
-                variant="ghost"
-                aria-label={`Favorite ${p.name}`}
-                pressed={p.favorite}
-                disabled={busy}
-                className={cn(revealClasses, p.favorite ? "text-brand opacity-100" : "text-tertiary")}
-                onClick={() => safe(() => actions.updateMetadata([p], { favorite: !p.favorite }))}
+              <Tile
+                selected={selected.has(p.id)}
+                aria-label={`Select ${p.name}`}
+                className={p.id === activeId ? "ring-2 ring-brand" : undefined}
+                onClick={() => selection.select(p.id, modifiers.current)}
               >
-                <Heart size={14} fill={p.favorite ? "currentColor" : "none"} />
-              </ReacstButton.Icon>
-            </div>
-            <div className="tile-bottom">
-              <div className="flex gap-0.5">
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <ReacstButton.Icon
-                    key={n}
-                    size="xs"
-                    variant="ghost"
-                    aria-label={`Rate ${p.name} ${n}`}
-                    pressed={p.rating === n}
+                <Tile.Media aspect="1.4" className="bg-black">
+                  <img
+                    src={api.assetUrl(p.id, p.revision)}
+                    alt={p.name}
+                    loading="lazy"
+                    className="size-full object-contain p-2"
+                  />
+                  {p.missing && (
+                    <span className="absolute bottom-1 left-1 rounded-control bg-error/20 px-1.5 py-1 text-primary label-xs">
+                      Original missing
+                    </span>
+                  )}
+                </Tile.Media>
+                <Tile.Caption>
+                  <span title={`${p.name} · ${p.width} × ${p.height}`}>{p.name}</span>
+                </Tile.Caption>
+                {selected.has(p.id) && (
+                  <Tile.Overlay className="left-1.5 top-1.5 pointer-events-none">
+                    <span className="flex size-5 items-center justify-center rounded-control bg-brand text-black">
+                      <Check size={13} />
+                    </span>
+                  </Tile.Overlay>
+                )}
+                <Tile.Overlay className="right-1 top-1">
+                  <Toggle
+                    size="sm"
+                    aria-label={`Favorite ${p.name}`}
+                    pressed={p.favorite}
                     disabled={busy}
-                    className={cn(revealClasses, "text-brand", p.rating > 0 && "opacity-100")}
-                    onClick={() => safe(() => actions.updateMetadata([p], { rating: p.rating === n ? 0 : n }))}
+                    className={cn(revealClasses, p.favorite ? "text-brand opacity-100" : "text-tertiary")}
+                    onPressedChange={(favorite) => safe(() => actions.updateMetadata([p], { favorite }))}
                   >
-                    <Star size={11} fill={p.rating >= n ? "currentColor" : "none"} />
-                  </ReacstButton.Icon>
-                ))}
-              </div>
+                    <Heart size={14} fill={p.favorite ? "currentColor" : "none"} />
+                  </Toggle>
+                </Tile.Overlay>
+                <Tile.Overlay className="bottom-8 right-1">
+                  <Rating
+                    size="sm"
+                    label={`Rating for ${p.name}`}
+                    value={p.rating}
+                    disabled={busy}
+                    className={cn(revealClasses, p.rating > 0 && "opacity-100")}
+                    onValueChange={(rating) => safe(() => actions.updateMetadata([p], { rating }))}
+                  />
+                </Tile.Overlay>
+              </Tile>
             </div>
-          </div>
-        ))}
-      </div>
-      <div className="gallery-footer">
+          ))}
+        </div>
+      </ScrollArea>
+      <div className="flex h-8 shrink-0 items-center gap-1 border-t border-primary px-4 max-[1200px]:px-2">
         {library.selection.length > 0 && (
           <>
-            <ReacstButton size="sm" variant="ghost" onClick={selection.selectAllVisible}>
+            <Button size="sm" variant="ghost" onClick={selection.selectAllVisible}>
               Select all
-            </ReacstButton>
-            <ReacstButton size="sm" variant="ghost" onClick={() => selection.persistSelection([], null)}>
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => selection.persistSelection([], null)}>
               Clear selection
-            </ReacstButton>
+            </Button>
           </>
         )}
         {selectedVisibleIds.length > 0 && (
-          <ReacstButton size="sm" variant="ghost" disabled={busy} onClick={() => void actions.removePhotosFromLibrary()}>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void actions.removePhotosFromLibrary()}>
             <Trash2 size={13} />
             Remove from library
-          </ReacstButton>
+          </Button>
         )}
-        <span className="spacer" />
+        <span className="flex-1" />
         <Slider
           className="w-40"
           size="sm"

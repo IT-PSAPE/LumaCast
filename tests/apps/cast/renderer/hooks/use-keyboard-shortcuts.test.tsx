@@ -46,6 +46,7 @@ const fakes = vi.hoisted(() => {
       redo: vi.fn(),
     },
     deckBrowser: { setSlideBrowserMode: vi.fn() },
+    clearAllOutput: vi.fn(),
     workbench: {
       state: { workbenchMode: 'show' },
       overlayStack,
@@ -70,6 +71,9 @@ vi.mock('../../../../../apps/cast/renderer/contexts/command-palette-context', ()
 }));
 vi.mock('../../../../../apps/cast/renderer/contexts/workbench-context', () => ({
   useWorkbench: () => fakes.workbench,
+}));
+vi.mock('../../../../../apps/cast/renderer/hooks/use-clear-all-output', () => ({
+  useClearAllOutput: () => fakes.clearAllOutput,
 }));
 
 import { useKeyboardShortcuts } from '../../../../../apps/cast/renderer/application/use-keyboard-shortcuts';
@@ -249,6 +253,49 @@ describe('useKeyboardShortcuts — normal dispatch still claims', () => {
     expect(fakes.elements.copySelection).toHaveBeenCalledTimes(1);
     expect(event.defaultPrevented).toBe(true);
     expect(menuCommandClaimRegistry.consume('edit.copy')).toBe(true);
+  });
+});
+
+describe('useKeyboardShortcuts — clear all layers', () => {
+  it.each(['show', 'item-editor'])('clears all layers on Cmd/Ctrl+Shift+Backspace in %s and claims the menu command', (mode) => {
+    fakes.workbench.state.workbenchMode = mode;
+    renderHook(() => useKeyboardShortcuts());
+
+    const event = keyDown('Backspace', { metaKey: true, shiftKey: true });
+    dispatchOn(document.body, event);
+
+    expect(fakes.clearAllOutput).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(true);
+    expect(menuCommandClaimRegistry.consume('playback.clearAllLayers')).toBe(true);
+  });
+
+  it('does not clear on plain Backspace (delete) or Cmd+Backspace', () => {
+    renderHook(() => useKeyboardShortcuts());
+
+    dispatchOn(document.body, keyDown('Backspace'));
+    dispatchOn(document.body, keyDown('Backspace', { metaKey: true }));
+
+    expect(fakes.clearAllOutput).not.toHaveBeenCalled();
+  });
+
+  it('leaves the chord to a focused text field but claims the menu command', () => {
+    renderHook(() => useKeyboardShortcuts());
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+
+    dispatchOn(input, keyDown('Backspace', { ctrlKey: true, shiftKey: true }));
+
+    expect(fakes.clearAllOutput).not.toHaveBeenCalled();
+    expect(menuCommandClaimRegistry.consume('playback.clearAllLayers')).toBe(true);
+  });
+
+  it('is suppressed behind an open overlay', () => {
+    fakes.workbench.overlayStack.stack.push('dialog');
+    renderHook(() => useKeyboardShortcuts());
+
+    dispatchOn(document.body, keyDown('Backspace', { metaKey: true, shiftKey: true }));
+
+    expect(fakes.clearAllOutput).not.toHaveBeenCalled();
   });
 });
 

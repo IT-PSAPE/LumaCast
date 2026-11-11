@@ -80,11 +80,11 @@ describe('DeckBrowserToolbar — item-dependent actions', () => {
 
     // A disabled item ignores clicks without closing the menu (Base UI), so
     // both can be checked for disabled-state and inertness in one session.
-    expect(screen.getByText('Add slide').getAttribute('data-disabled')).toBe('');
-    expect(screen.getByText('Open lyric editor').getAttribute('data-disabled')).toBe('');
+    expect(screen.getByRole('menuitem', { name: 'Add slide' }).getAttribute('data-disabled')).toBe('');
+    expect(screen.getByRole('menuitem', { name: 'Open lyric editor' }).getAttribute('data-disabled')).toBe('');
 
-    fireEvent.click(screen.getByText('Add slide'));
-    fireEvent.click(screen.getByText('Open lyric editor'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add slide' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Open lyric editor' }));
     expect(mocks.createSlide).not.toHaveBeenCalled();
     expect(mocks.openLyricEditor).not.toHaveBeenCalled();
     expect(screen.queryByText('Blank slides')).toBeNull();
@@ -95,17 +95,17 @@ describe('DeckBrowserToolbar — item-dependent actions', () => {
     mocks.navigation.currentItemRef = { type: 'presentation', id: 'p1' };
     await openToolbarMenu();
 
-    expect(screen.getByText('Add slide').getAttribute('data-disabled')).toBeNull();
-    expect(screen.getByText('Open lyric editor').getAttribute('data-disabled')).toBe('');
+    expect(screen.getByRole('menuitem', { name: 'Add slide' }).getAttribute('data-disabled')).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Open lyric editor' }).getAttribute('data-disabled')).toBe('');
     expect(screen.queryByText('Blank slides')).toBeNull();
 
     // A real (non-disabled) item closes the menu on click, so the disabled
     // "Open lyric editor" is exercised in a freshly reopened menu.
-    fireEvent.click(screen.getByText('Add slide'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add slide' }));
     expect(mocks.createSlide).toHaveBeenCalledTimes(1);
 
     await reopenToolbarMenu();
-    fireEvent.click(screen.getByText('Open lyric editor'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Open lyric editor' }));
     expect(mocks.openLyricEditor).not.toHaveBeenCalled();
   });
 
@@ -114,10 +114,10 @@ describe('DeckBrowserToolbar — item-dependent actions', () => {
     mocks.navigation.currentItemRef = { type: 'lyric', id: 'l1' };
     await openToolbarMenu();
 
-    expect(screen.getByText('Add slide').getAttribute('data-disabled')).toBeNull();
-    expect(screen.getByText('Open lyric editor').getAttribute('data-disabled')).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Add slide' }).getAttribute('data-disabled')).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Open lyric editor' }).getAttribute('data-disabled')).toBeNull();
 
-    fireEvent.click(screen.getByText('Open lyric editor'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Open lyric editor' }));
     expect(mocks.openLyricEditor).toHaveBeenCalledTimes(1);
   });
 

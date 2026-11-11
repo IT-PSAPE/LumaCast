@@ -3,7 +3,7 @@
 // once the native title bar is hidden, so the button pops the same native
 // application menu (File/Edit/Timeline/View/Window/Help) under itself.
 import { Menu } from 'lucide-react';
-import { detectWindowChromePlatform, ReacstButton, WindowChrome } from '@lumacast/ui';
+import { detectWindowChromePlatform, Button, WindowChrome } from '@lumacast/ui';
 import { getApi } from '../api';
 
 export function TitleBar() {
@@ -13,7 +13,7 @@ export function TitleBar() {
     <WindowChrome platform={platform}>
       <WindowChrome.Start>
         {platform !== 'darwin' ? (
-          <ReacstButton.Icon
+          <Button.Icon
             label="Menu"
             onClick={(event) => {
               const rect = event.currentTarget.getBoundingClientRect();
@@ -21,7 +21,7 @@ export function TitleBar() {
             }}
           >
             <Menu size={16} />
-          </ReacstButton.Icon>
+          </Button.Icon>
         ) : null}
         <WindowChrome.Title>LumaChord</WindowChrome.Title>
       </WindowChrome.Start>

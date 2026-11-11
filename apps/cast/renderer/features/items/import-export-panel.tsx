@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ListMusic, Search } from 'lucide-react';
-import { ReacstButton, SegmentedControl, EmptyState, Tabs } from '@lumacast/ui';
-import { FieldIcon, FieldInput } from '@renderer/components/form/field';
+import { Button, SegmentedControl, EmptyState, Tabs, TextField } from '@lumacast/ui';
 import { BrokenReferenceReviewList } from './broken-reference-review-list';
 import { useDeckImportExport } from './use-deck-import-export';
 import { pluralize, type ItemRow, type PlaylistRow, type Row } from './import-export-shared';
@@ -93,17 +92,13 @@ export function ImportExportPanel() {
                 <SegmentedControl.Label value="lyric">Lyrics</SegmentedControl.Label>
               </SegmentedControl>
             </div>
-            <FieldInput
+            <TextField
               value={state.filterText}
-              onChange={actions.setFilterText}
+              onValueChange={actions.setFilterText}
               placeholder="Filter by name…"
-              ariaLabel="Filter by name"
-              wrapperClassName="h-8 px-2 focus-within:ring-1 focus-within:ring-brand"
-              iconClassName="ml-0 mr-2 size-auto"
-              inputClassName="pl-0 pr-0 placeholder:text-tertiary"
-            >
-              <FieldIcon><Search size={14} className="shrink-0 text-tertiary" /></FieldIcon>
-            </FieldInput>
+              aria-label="Filter by name"
+              icon={<Search size={14} className="shrink-0" />}
+            />
 
             <RowList
               rows={filteredRows}
@@ -138,10 +133,10 @@ export function ImportExportPanel() {
           <div className="flex items-center justify-between gap-3">
             <p className="text-xs text-tertiary">Inspect a .cst bundle before merging it into your workspace.</p>
             <div className="flex items-center gap-2">
-              <ReacstButton variant="ghost" onClick={actions.clearImportReview} disabled={!hasInspection && !state.importPath}>Clear</ReacstButton>
-              <ReacstButton onClick={() => void actions.chooseImportBundle()} disabled={state.importInFlight}>
+              <Button variant="ghost" onClick={actions.clearImportReview} disabled={!hasInspection && !state.importPath}>Clear</Button>
+              <Button onClick={() => void actions.chooseImportBundle()} disabled={state.importInFlight}>
                 {state.importInFlight && !hasInspection ? 'Loading…' : 'Choose bundle…'}
-              </ReacstButton>
+              </Button>
             </div>
           </div>
 
@@ -218,9 +213,9 @@ export function ImportExportPanel() {
               ) : null}
 
               <div className="flex justify-end">
-                <ReacstButton onClick={() => void actions.finalizeImport()} disabled={!canFinalizeImport}>
+                <Button onClick={() => void actions.finalizeImport()} disabled={!canFinalizeImport}>
                   {state.importInFlight && hasInspection ? 'Importing…' : `Import ${pluralize(inspection.itemCount, 'item', 'items')}`}
-                </ReacstButton>
+                </Button>
               </div>
             </div>
           )}

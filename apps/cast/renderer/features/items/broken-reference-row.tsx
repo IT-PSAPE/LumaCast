@@ -1,5 +1,5 @@
 import type { BrokenBundleReference, BundleBrokenReferenceAction } from '@lumacast/protocol';
-import { SegmentedControl, ReacstButton } from '@lumacast/ui';
+import { SegmentedControl, Button } from '@lumacast/ui';
 
 interface BrokenReferenceRowProps {
   reference: BrokenBundleReference;
@@ -46,9 +46,9 @@ export function BrokenReferenceRow({
         </SegmentedControl>
 
         {action === 'replace' ? (
-          <ReacstButton variant="ghost" onClick={handleChooseReplacement}>
+          <Button variant="ghost" onClick={handleChooseReplacement}>
             {replacementPath ? 'Change File' : 'Choose File'}
-          </ReacstButton>
+          </Button>
         ) : null}
       </div>
 

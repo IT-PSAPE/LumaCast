@@ -1,5 +1,5 @@
 import { ArrowDownToLine, FolderOpen, Heart, Images, Plus } from "lucide-react";
-import { ListRow, ReacstButton, Sidebar } from "@lumacast/ui";
+import { ListRow, Button, Sidebar } from "@lumacast/ui";
 import { FolderBrowser } from "../FolderBrowser";
 import { useUi, useUiStore } from "../store/ui-store";
 import { useApp } from "./app-context";
@@ -43,19 +43,19 @@ export function LibrarySidebar() {
             </ListRow>
           ))
         ) : (
-          <p className="muted small px-2">Imported folders appear here.</p>
+          <p className="px-2 text-tertiary label-xs">Imported folders appear here.</p>
         )}
       </Sidebar.Group>
       <FolderBrowser onImport={actions.importPaths} onError={(notice) => ui.set({ notice })} />
       <Sidebar.Footer className="flex flex-col gap-1">
-        <ReacstButton size="sm" fullWidth disabled={busy} onClick={() => safe(() => actions.requestImport())}>
+        <Button size="sm" fullWidth disabled={busy} onClick={() => safe(() => actions.requestImport())}>
           <Plus size={13} />
           Import photos
-        </ReacstButton>
-        <ReacstButton size="sm" fullWidth variant="ghost" disabled={busy} onClick={() => safe(() => actions.requestImport(true))}>
+        </Button>
+        <Button size="sm" fullWidth variant="ghost" disabled={busy} onClick={() => safe(() => actions.requestImport(true))}>
           <FolderOpen size={13} />
           Import folder
-        </ReacstButton>
+        </Button>
       </Sidebar.Footer>
     </Sidebar>
   );

@@ -9,6 +9,7 @@ import { GpuFrameQueue } from './gpu-frame-queue';
 import { readGpuFrameMetadata, type GpuFrameMetadata } from './gpu-texture-metadata';
 import { GpuFrameRefresh } from './gpu-frame-refresh';
 import { getDevServerUrl } from '../security';
+import { createNdiGpuWebPreferences } from '../web-preferences';
 
 interface Lease { texture: OffscreenSharedTexture; frame: GpuFrameMetadata; snapshot: NdiGpuSceneSnapshot; refreshId: number; release(): void }
 interface Output { window: BrowserWindow; refresh: GpuFrameRefresh; queue: GpuFrameQueue<Lease>; snapshot: NdiGpuSceneSnapshot; committed: NdiGpuSceneSnapshot | null; ready: boolean }
@@ -109,12 +110,7 @@ export class NdiGpuOutput {
     const window = new BrowserWindow({
       width: NDI_OUTPUT_WIDTH, height: NDI_OUTPUT_HEIGHT, show: false, transparent: true,
       useContentSize: true, frame: false, backgroundColor: '#00000000',
-      webPreferences: {
-        offscreen: { useSharedTexture: true },
-        preload: path.join(this.mainDirectory, '../preload/ndi-gpu-preload.js'),
-        sandbox: true, contextIsolation: true, nodeIntegration: false,
-        backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required',
-      },
+      webPreferences: createNdiGpuWebPreferences(path.join(this.mainDirectory, '../preload/ndi-gpu-preload.js')),
     });
     window.webContents.setZoomFactor(1);
     window.webContents.setFrameRate(30);

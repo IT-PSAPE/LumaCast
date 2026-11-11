@@ -1,4 +1,4 @@
-import { Banner, ReacstButton } from "@lumacast/ui";
+import { Banner, Button } from "@lumacast/ui";
 import type { ActionFailure } from "../hooks/use-cloud-actions";
 
 export function ActionErrors<Action>({ failures, onRetry, onDismiss, isBusy }: {
@@ -9,9 +9,9 @@ export function ActionErrors<Action>({ failures, onRetry, onDismiss, isBusy }: {
 }) {
   return failures.map((failure) => (
     <Banner key={failure.key} tone="error" onDismiss={() => onDismiss(failure)} action={
-      <ReacstButton variant="ghost" disabled={isBusy(failure)} onClick={() => onRetry(failure)}>
+      <Button variant="ghost" disabled={isBusy(failure)} onClick={() => onRetry(failure)}>
         Retry
-      </ReacstButton>
+      </Button>
     }>
       {failure.message}
     </Banner>

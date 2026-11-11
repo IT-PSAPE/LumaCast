@@ -200,13 +200,13 @@ describe('AudioTransportControls audio markers', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add marker (M)' }));
     await waitFor(() => expect(lastSavedSchedule().enabled).toBe(false));
 
-    fireEvent.click(screen.getByRole('switch', { name: 'Audio sync' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Sync' }));
     expect(await screen.findByRole('alert')).not.toBeNull();
     expect(lastSavedSchedule().enabled).toBe(false);
 
     fireEvent.click(screen.getByLabelText('Bind item'));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Song' }));
-    fireEvent.click(screen.getByRole('switch', { name: 'Audio sync' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Sync' }));
     await waitFor(() => expect(lastSavedSchedule().enabled).toBe(true));
     expect(lastSavedSchedule().markers).toHaveLength(1);
 
@@ -274,7 +274,7 @@ describe('AudioTransportControls audio markers', () => {
     await waitFor(() => expect(lastSavedSchedule().itemRef).toEqual({ type: 'presentation', id: 'deck-1' }));
     expect(lastSavedSchedule().markers.map((marker: any) => marker.slideId)).toEqual(['s3', 's4']);
 
-    fireEvent.click(screen.getByRole('switch', { name: 'Audio sync' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Sync' }));
     await waitFor(() => expect(lastSavedSchedule().enabled).toBe(true));
 
     fireEvent.click(screen.getByLabelText('Bind item'));

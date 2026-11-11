@@ -1,5 +1,5 @@
 import { useId, type Dispatch, type SetStateAction } from 'react';
-import { Banner, Modal, ReacstButton, TextField } from '@lumacast/ui';
+import { Banner, Modal, Button, TextField } from '@lumacast/ui';
 
 export type NameDialogMode = 'new' | 'duplicate' | 'rename' | 'delete';
 
@@ -37,10 +37,10 @@ export function NameDialog({ noun, mode, name, setName, nameMaxLength, deleteCop
       closeDisabled={working}
       initialFocus={deleting ? undefined : nameRef}
       footer={<>
-        <ReacstButton size="sm" disabled={working} onClick={onClose}>Cancel</ReacstButton>
+        <Button size="sm" disabled={working} onClick={onClose}>Cancel</Button>
         {deleting
-          ? <ReacstButton size="sm" variant="danger" disabled={working || deleteDisabled} onClick={onSubmit}>{working ? 'Deleting…' : `Delete ${noun}`}</ReacstButton>
-          : <ReacstButton size="sm" variant="primary" type="submit" form={formId} disabled={working}>{working ? 'Saving…' : 'Save'}</ReacstButton>}
+          ? <Button size="sm" variant="danger" disabled={working || deleteDisabled} onClick={onSubmit}>{working ? 'Deleting…' : `Delete ${noun}`}</Button>
+          : <Button size="sm" variant="primary" type="submit" form={formId} disabled={working}>{working ? 'Saving…' : 'Save'}</Button>}
       </>}
     >
       {deleting

@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { hexAlpha, hexToHsb, hsbToHex, withAlpha, type Hsb } from '../../../utils/color';
-import { Popover } from '@lumacast/ui';
+import { ColorSlider, Popover } from '@lumacast/ui';
 import { SaturationBrightnessArea } from './saturation-brightness-area';
-import { HueSlider } from './hue-slider';
-import { AlphaSlider } from './alpha-slider';
 import { ColorModeInputs } from './color-mode-inputs';
 import { HexInput } from './hex-input';
 
@@ -82,8 +80,8 @@ export function ColorPicker({ value, onChange, showAlpha = true }: ColorPickerPr
 
       <Popover anchor={triggerRef.current} open={isOpen} onClose={handleClose} placement="bottom" className="w-56 rounded-container border border-primary bg-primary p-2.5 shadow-lg">
         <SaturationBrightnessArea hsb={hsb} onChange={handleHsbChange} />
-        <HueSlider hue={hsb.h} onChange={(h) => handleHsbChange({ ...hsb, h })} />
-        {showAlpha ? <AlphaSlider hsb={hsb} alpha={alpha} onChange={handleAlphaChange} /> : null}
+        <ColorSlider channel="hue" label="Hue" value={hsb.h} onValueChange={(h) => handleHsbChange({ ...hsb, h })} className="mb-2" />
+        {showAlpha ? <ColorSlider channel="alpha" label="Alpha" color={previewHex} value={alpha / 100} onValueChange={(next) => handleAlphaChange(Math.round(next * 100))} className="mb-2" /> : null}
         <ColorModeInputs hsb={hsb} alpha={alpha} mode={mode} showAlpha={showAlpha} onHsbChange={handleHsbChange} onAlphaChange={handleAlphaChange} onModeChange={setMode} />
       </Popover>
     </div>

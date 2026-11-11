@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { HostArch, HostPlatform } from '@lumacast/suite';
 import { APP_IDENTITY } from './app-identity';
 import { createMainWindow } from './window';
+import { createRotatingLog, describeError, noopLog, type AppLog } from './app-log';
 import { installApplicationMenu } from './application-menu';
 import { registerIpc } from './ipc';
 import { SelfUpdater } from './self-updater';
@@ -68,6 +69,11 @@ if (!app.requestSingleInstanceLock()) {
   let selfUpdater: SelfUpdater | undefined;
   let backgroundUpdates: BackgroundUpdateMonitor | undefined;
   let tray: Tray | null = null;
+  // Rotating JSON-lines file in app.getPath('logs') (what "Open logs" shows);
+  // a no-op until the app is ready and the folder is known.
+  let log: AppLog = noopLog;
+  // Monitor only: observing does not change Electron's crash behaviour.
+  process.on('uncaughtExceptionMonitor', (error) => log.error('main.uncaught-exception', describeError(error)));
 
   function openMainWindow(): BrowserWindow {
     mainWindow = createMainWindow();
@@ -94,6 +100,9 @@ if (!app.requestSingleInstanceLock()) {
         applicationVersion: app.getVersion(),
       });
 
+      log = createRotatingLog({ directory: app.getPath('logs') });
+      log.info('main.start', { version: app.getVersion(), platform: PLATFORM, arch: ARCH, packaged: app.isPackaged });
+
       const userDataDir = app.getPath('userData');
       await mkdir(userDataDir, { recursive: true });
       const downloadsDir = path.join(userDataDir, 'downloads');
@@ -101,6 +110,7 @@ if (!app.requestSingleInstanceLock()) {
       // long-stale installers. Never blocks startup on failure.
       await sweepDownloads(downloadsDir).catch((error: unknown) => {
         console.error('[main] download sweep failed', error);
+        log.error('main.download-sweep-failed', describeError(error));
       });
 
       const settings = await SettingsStore.open(path.join(userDataDir, 'settings.json'));
@@ -146,6 +156,7 @@ if (!app.requestSingleInstanceLock()) {
         selfLocation: deriveSelfLocation(PLATFORM, process.execPath),
         selfUpdate: () => selfUpdater!.state(),
         downloadsDir,
+        log,
       });
       const initialOverview = await manager.initialize();
 
@@ -211,6 +222,7 @@ if (!app.requestSingleInstanceLock()) {
     })
     .catch((error: unknown) => {
       console.error('[main] app.whenReady failed', error);
+      log.error('main.start-failed', describeError(error));
       app.exit(1);
     });
 

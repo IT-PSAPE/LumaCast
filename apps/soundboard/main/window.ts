@@ -1,7 +1,13 @@
 import { type BrowserWindow } from 'electron';
 import path from 'node:path';
-import { createAppWindow, windowChromeOptions } from '@lumacast/desktop';
-import { createSecureWebPreferences, describeUrlSchemeForLogging, isTrustedRendererUrl, resolveDevServerOrigin } from './navigation-policy';
+import {
+  createAppWindow,
+  createSecureWebPreferences,
+  describeUrlSchemeForLogging,
+  isTrustedRendererUrl,
+  resolveDevServerOrigin,
+  windowChromeOptions,
+} from '@lumacast/desktop';
 
 const PRELOAD_PATH = path.join(__dirname, '../preload/preload.js');
 const RENDERER_INDEX_PATH = path.join(__dirname, '../renderer/index.html');

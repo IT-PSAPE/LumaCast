@@ -1,5 +1,5 @@
 import { Sparkles } from 'lucide-react';
-import { ReacstButton } from '@lumacast/ui';
+import { Button } from '@lumacast/ui';
 import { useAgentChat } from './agent-chat-context';
 
 // The status-bar entry point for the chat popup (`agent-chat-popup.tsx`).
@@ -9,10 +9,10 @@ export function AgentChatTrigger() {
   const { state, actions } = useAgentChat();
 
   return (
-    <ReacstButton variant="ghost" active={state.open} onClick={actions.toggle} className="px-1.5 py-0.5">
+    <Button variant="ghost" active={state.open} onClick={actions.toggle} className="px-1.5 py-0.5">
       <Sparkles size={13} />
       <span>Assistant</span>
       {state.hasActiveRun ? <span className="size-1.5 shrink-0 rounded-full bg-brand animate-pulse" aria-hidden="true" /> : null}
-    </ReacstButton>
+    </Button>
   );
 }

@@ -60,12 +60,6 @@ vi.mock('../../../../../../apps/cast/renderer/components/layout/panel', async ()
   return { LumaCastPanel: { Root: Wrapper } };
 });
 
-vi.mock('../../../../../../apps/cast/renderer/components/layout/scroll-area', async () => {
-  const React = await import('react');
-  const Wrapper = ({ children, ...props }: { children: React.ReactNode }) => React.createElement('div', props, children);
-  return { ScrollArea: { Root: Wrapper, Viewport: Wrapper, Scrollbar: Wrapper, Thumb: () => null } };
-});
-
 vi.mock('@lumacast/ui', async () => {
   const React = await import('react');
   const Wrapper = ({ children }: { children: React.ReactNode }) => React.createElement('div', null, children);
@@ -73,7 +67,8 @@ vi.mock('@lumacast/ui', async () => {
   const Icon = ({ children, ...props }: { children: React.ReactNode }) => React.createElement('button', props, children);
   return {
     Panel,
-    ReacstButton: { Icon },
+    ScrollArea: Wrapper,
+    Button: { Icon },
     useConfirm: () => mocks.confirm,
   };
 });

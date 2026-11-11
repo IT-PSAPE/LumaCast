@@ -55,7 +55,7 @@ vi.mock('../../../../../../apps/cast/renderer/components/display/thumbnail', asy
   };
 });
 
-vi.mock('@renderer/components/layout/scroll-area', () => ({
+vi.mock('@renderer/components/layout/use-scroll-active-item', () => ({
   useScrollAreaActiveItem: () => ({ current: null }),
 }));
 

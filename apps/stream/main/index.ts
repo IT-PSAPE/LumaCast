@@ -5,7 +5,7 @@ import { BrowserSourceManager } from './browser-sources';
 import { registerStreamIpc } from './ipc';
 import { IPC_CHANNELS } from './ipc-channels';
 import { MediaAssetStore, MEDIA_SCHEME, MEDIA_SCHEME_PRIVILEGES } from './media-assets';
-import { isTrustedRendererUrl, resolveDevServerOrigin } from './navigation-policy';
+import { isTrustedRendererUrl, resolveDevServerOrigin } from '@lumacast/desktop';
 import { ProjectStore } from './project-store';
 import { RecordingStore } from './recording-store';
 import { RecordingRemuxer } from './recording-remuxer';

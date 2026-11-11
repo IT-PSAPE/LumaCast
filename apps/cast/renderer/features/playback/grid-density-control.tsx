@@ -1,5 +1,5 @@
 import { useWorkbench } from '../../contexts/workbench-context';
-import { InspectorSlider } from '../../components/form/inspector-slider';
+import { Slider } from '@lumacast/ui';
 
 // Grid density control shown in the program header when in all-views mode.
 // The slider value IS the column count (1 = stacked, 2 = two columns).
@@ -16,13 +16,14 @@ export function GridDensityControl() {
 
   return (
     <span className="ml-auto w-32 shrink-0">
-      <InspectorSlider
+      <Slider
         value={programGridDensity}
         min={1}
         max={2}
-        onChange={handleDensityChange}
-        label="Columns"
-        ariaLabel="Grid columns"
+        onValueChange={handleDensityChange}
+        label="Grid columns"
+        labelPlacement="inline"
+        showValue
       />
     </span>
   );

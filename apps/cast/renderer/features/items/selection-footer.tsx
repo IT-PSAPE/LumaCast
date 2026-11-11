@@ -1,4 +1,4 @@
-import { ReacstButton } from '@lumacast/ui';
+import { Button } from '@lumacast/ui';
 
 export function SelectionFooter({
   selectedCount,
@@ -30,10 +30,10 @@ export function SelectionFooter({
         )}
       </div>
       <div className="flex items-center gap-2">
-        <ReacstButton variant="ghost" onClick={onClear} disabled={!hasSelection}>Clear</ReacstButton>
-        <ReacstButton onClick={onExport} disabled={!hasSelection || inFlight}>
+        <Button variant="ghost" onClick={onClear} disabled={!hasSelection}>Clear</Button>
+        <Button onClick={onExport} disabled={!hasSelection || inFlight}>
           {inFlight ? 'Exporting…' : `Export${hasSelection ? ` (${selectedCount})` : ''}`}
-        </ReacstButton>
+        </Button>
       </div>
     </div>
   );

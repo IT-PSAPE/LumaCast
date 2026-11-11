@@ -60,6 +60,7 @@ const fakes = vi.hoisted(() => ({
     lyrics: unknown[];
   },
   commandPalette: { open: vi.fn() },
+  clearAllOutput: vi.fn(),
   hasClipboard: false,
 }));
 
@@ -90,6 +91,9 @@ vi.mock('../../../../../apps/cast/renderer/contexts/command-palette-context', ()
 }));
 vi.mock('../../../../../apps/cast/renderer/features/items/deck-browser-context', () => ({
   useDeckBrowser: () => fakes.deckBrowser,
+}));
+vi.mock('../../../../../apps/cast/renderer/hooks/use-clear-all-output', () => ({
+  useClearAllOutput: () => fakes.clearAllOutput,
 }));
 
 import { useAppMenu } from '../../../../../apps/cast/renderer/application/use-app-menu';
@@ -155,6 +159,14 @@ afterEach(() => {
   Reflect.deleteProperty(document, 'execCommand');
   menuCommandClaimRegistry.reset();
   resetMenuCommandKeydownHistory();
+});
+
+describe('useAppMenu — playback.clearAllLayers', () => {
+  it('runs the shared clear-all output action from the Playback menu', async () => {
+    document.body.focus();
+    await fireMenu('playback.clearAllLayers');
+    expect(fakes.clearAllOutput).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('useAppMenu — menu state reports editable focus', () => {
@@ -323,8 +335,10 @@ describe('useAppMenu — modal overlay scope', () => {
     document.body.focus();
     await fireMenu('playback.takeSlide');
     await fireMenu('playback.nextSlide');
+    await fireMenu('playback.clearAllLayers');
     expect(fakes.slides.takeSlide).not.toHaveBeenCalled();
     expect(fakes.slides.goNext).not.toHaveBeenCalled();
+    expect(fakes.clearAllOutput).not.toHaveBeenCalled();
   });
 
   it('still runs text edits on a focused text field inside the modal', async () => {

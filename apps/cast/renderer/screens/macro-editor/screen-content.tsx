@@ -2,8 +2,7 @@ import { useEffect } from 'react';
 import { Plus } from 'lucide-react';
 import { LumaCastPanel } from '@renderer/components/layout/panel';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
-import { ScrollArea } from '@renderer/components/layout/scroll-area';
-import { EmptyState, DropdownMenu, useConfirm, Panel } from '@lumacast/ui';
+import { EmptyState, DropdownMenu, useConfirm, Panel, ScrollArea } from '@lumacast/ui';
 import { useInspector } from '../../features/inspector';
 import { useAutomation } from '../../features/automation';
 import { useMacroEditorScreen } from './screen-context';
@@ -80,8 +79,7 @@ export function MacroEditorScreenContent() {
                       <EmptyState.Description>Click the + button to create your first macro.</EmptyState.Description>
                     </EmptyState.Root>
                   ) : (
-                    <ScrollArea.Root scrollPadding={8}>
-                      <ScrollArea.Viewport className="p-2">
+                    <ScrollArea className="size-full" viewportClassName="p-2 scroll-p-2">
                         <MacroList
                           macros={macros}
                           currentMacroId={currentMacro?.id ?? null}
@@ -89,11 +87,7 @@ export function MacroEditorScreenContent() {
                           onDuplicate={(id) => { void duplicateMacro(id); }}
                           onDelete={(macro) => { void handleDelete(macro); }}
                         />
-                      </ScrollArea.Viewport>
-                      <ScrollArea.Scrollbar>
-                        <ScrollArea.Thumb />
-                      </ScrollArea.Scrollbar>
-                    </ScrollArea.Root>
+                    </ScrollArea>
                   )}
                 </Panel.Body>
               </Panel>

@@ -78,7 +78,7 @@ const lastClientSeenAt = new Map<string, number>();
 // (`electron.vite.config.ts`) and stays decoupled from the rest of
 // `app/main/agent`; the two copies must move in step, the same convention
 // `resolveLocalMediaSourcePath` uses across the persistence utility-process
-// boundary (see docs/ARCHITECTURE.md, Managed Media Capabilities).
+// boundary (see docs/architecture/cast.md, Managed Media Capabilities).
 // ---------------------------------------------------------------------------
 
 function hashToken(token: string): string {

@@ -7,7 +7,7 @@ import {
   ChevronDown, ChevronRight, CircleAlert, Copy, Eye, EyeOff, FileAudio, FileVideo, Globe, Headphones, Image as ImageIcon, Images,
   Layers, Layers2, Lock, LockOpen, Mic, Monitor, MoreHorizontal, Move, Grid2X2, PanelsTopLeft, Plus, Presentation, TriangleAlert, Type, Webcam, X,
 } from 'lucide-react';
-import { ContextMenu, DropdownMenu, EmptyState, Modal, PointContextMenu, Panel, ReacstButton, usePointContextMenu, type MenuEntry } from '@lumacast/ui';
+import { ContextMenu, DropdownMenu, EmptyState, Input, Modal, PointContextMenu, Panel, Button, ScrollArea, usePointContextMenu, type MenuEntry } from '@lumacast/ui';
 import { moveSelectedIds, moveSelectionToGap, useMultiSelectionKeyHandler, type SelectionModifiers } from '@lumacast/selection';
 import { sourceIcon, supportsSourceTransform } from '../source-ui';
 import { SourceProperties, type SourcePropertiesProps } from './source-properties';
@@ -551,14 +551,16 @@ export function SourcesDock({
           onKeyDown={(event) => handleRowKeyDown(event, source)}
           onPointerDown={(event) => handleRowPointerDown(event, source)}
         >
-          {isGroup ? <ReacstButton.Icon variant="ghost" size="xs" label={`${collapsed ? 'Expand' : 'Collapse'} ${source.name}`} aria-expanded={!collapsed} onClick={(event) => {
+          {isGroup ? <Button.Icon variant="ghost" size="xs" label={`${collapsed ? 'Expand' : 'Collapse'} ${source.name}`} aria-expanded={!collapsed} onClick={(event) => {
             event.stopPropagation();
             setCollapsedGroupIds((current) => collapsed ? current.filter((id) => id !== source.id) : [...current, source.id]);
-          }}>{collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}</ReacstButton.Icon> : null}
+          }}>{collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}</Button.Icon> : null}
           <span className={`source-type-icon ${source.kind}`}>{sourceIcon(source.kind, source.mediaKind)}</span>
           {renamingId === source.id
-            ? <input
-                className="source-rename-input"
+            ? <Input
+                size="sm"
+                className="flex-1 ring-1 ring-brand"
+                aria-label={`Rename source ${source.name}`}
                 autoFocus
                 value={renameValue}
                 onChange={(event) => setRenameValue(event.target.value)}
@@ -584,10 +586,10 @@ export function SourcesDock({
             {sourceStatus.state === 'warning' ? <TriangleAlert aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
           </span>}
           <span className="source-actions">
-            <ReacstButton.Icon variant="ghost" size="xs" label={`Visible ${source.name}`} tooltip={source.visible ? 'Hide source' : 'Show source'} pressed={source.visible} onClick={(event) => { event.stopPropagation(); onUpdateSource(source.id, (current) => ({ ...current, visible: !current.visible })); }}>
+            <Button.Icon variant="ghost" size="xs" label={`Visible ${source.name}`} tooltip={source.visible ? 'Hide source' : 'Show source'} pressed={source.visible} onClick={(event) => { event.stopPropagation(); onUpdateSource(source.id, (current) => ({ ...current, visible: !current.visible })); }}>
               {source.visible ? <Eye /> : <EyeOff />}
-            </ReacstButton.Icon>
-            <ReacstButton.Icon variant="ghost" size="xs" label={`Lock ${source.name}`} tooltip={source.locked ? 'Unlock source' : 'Lock source'} pressed={!!source.locked} onClick={(event) => { event.stopPropagation(); onToggleSourceLock(source.id); }}>{source.locked ? <Lock /> : <LockOpen />}</ReacstButton.Icon>
+            </Button.Icon>
+            <Button.Icon variant="ghost" size="xs" label={`Lock ${source.name}`} tooltip={source.locked ? 'Unlock source' : 'Lock source'} pressed={!!source.locked} onClick={(event) => { event.stopPropagation(); onToggleSourceLock(source.id); }}>{source.locked ? <Lock /> : <LockOpen />}</Button.Icon>
           </span>
         </div>
         {isGroup && !collapsed && <div className="source-children" role="group">{renderSourceRows(source.children ?? [], depth + 1, source.id)}</div>}
@@ -597,7 +599,7 @@ export function SourcesDock({
 
   const sourceActionsDropdown = (
     <DropdownMenu open={sourceActionsMenuOpen} onOpenChange={setSourceActionsMenuOpen} className="source-menu" side="top" align="end" sideOffset={6} label="Source actions"
-      trigger={<ReacstButton.Icon ref={sourceActionsTriggerRef} variant="ghost" size="sm" label="More source actions"><MoreHorizontal size={16} /></ReacstButton.Icon>}>
+      trigger={<Button.Icon ref={sourceActionsTriggerRef} variant="ghost" size="sm" label="More source actions"><MoreHorizontal size={16} /></Button.Icon>}>
       <ContextMenu.Item disabled={!selectedSource} onSelect={() => { if (selectedSource) showSourceProperties(selectedSource.id); }}>Properties</ContextMenu.Item>
       <ContextMenu.Item disabled={!selectedSource} onSelect={() => { if (selectedSource) showSourceFilters(selectedSource.id); }}>Filters</ContextMenu.Item>
       <ContextMenu.Separator />
@@ -620,7 +622,7 @@ export function SourcesDock({
   );
   const addSourceDropdown = (
     <DropdownMenu open={sourceMenuOpen} onOpenChange={setSourceMenuOpen} className="source-menu" align="end" sideOffset={6} label="Add source"
-      trigger={<ReacstButton.Icon ref={sourceMenuTriggerRef} variant="ghost" size="sm" label="Add source"><Plus size={16} /></ReacstButton.Icon>}>
+      trigger={<Button.Icon ref={sourceMenuTriggerRef} variant="ghost" size="sm" label="Add source"><Plus size={16} /></Button.Icon>}>
       <div className="menu-label">Capture</div>
       <ContextMenu.Item onSelect={() => addSourceMenu.onOpenCapturePicker('screen')}><Monitor size={15} />Display Capture</ContextMenu.Item>
       <ContextMenu.Item onSelect={() => addSourceMenu.onOpenCapturePicker('window')}><Grid2X2 size={15} />Window Capture</ContextMenu.Item>
@@ -656,7 +658,7 @@ export function SourcesDock({
         actions={addSourceDropdown}
         menuTrigger={sourceActionsDropdown}
       />
-      <div className="source-list" role="tree" aria-label="Sources" aria-multiselectable="true" onKeyDown={handleSelectionKeys}>
+      <ScrollArea className="flex-1"><div className="px-1.5 py-1" role="tree" aria-label="Sources" aria-multiselectable="true" onKeyDown={handleSelectionKeys}>
         {sources.length === 0 && (
           <EmptyState.Root>
             <EmptyState.Icon><Layers2 size={18} /></EmptyState.Icon>
@@ -665,7 +667,7 @@ export function SourcesDock({
           </EmptyState.Root>
         )}
         {renderSourceRows(sources)}
-      </div>
+      </div></ScrollArea>
       <PointContextMenu
         open={contextMenu.open}
         position={contextMenu.position}

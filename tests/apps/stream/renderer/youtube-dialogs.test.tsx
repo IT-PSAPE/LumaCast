@@ -146,7 +146,7 @@ describe('CreateYouTubeStreamDialog', () => {
       />,
     );
 
-    const title = screen.getByLabelText('Title');
+    const title = screen.getByLabelText(/^Title/);
     const startTime = screen.getByLabelText('Start time');
     expect(screen.queryByRole('alert')).toBeNull();
     expect(title).not.toHaveAttribute('aria-invalid', 'true');
@@ -185,7 +185,7 @@ describe('CreateYouTubeStreamDialog', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Create stream' }));
-    const title = screen.getByLabelText('Title');
+    const title = screen.getByLabelText(/^Title/);
     const startTime = screen.getByLabelText('Start time');
     expect(screen.getAllByRole('alert')).toHaveLength(2);
 
@@ -221,7 +221,7 @@ describe('CreateYouTubeStreamDialog', () => {
 
     expect(screen.getByRole('button', { name: 'Creating…' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
-    expect(screen.getByLabelText('Title')).toBeDisabled();
+    expect(screen.getByLabelText(/^Title/)).toBeDisabled();
     expect(screen.getByLabelText('Description')).toBeDisabled();
     expect(screen.getByRole('combobox', { name: 'Stream privacy' })).toBeDisabled();
     expect(screen.getByLabelText('Start time')).toBeDisabled();
@@ -250,7 +250,7 @@ describe('CreateYouTubeStreamDialog', () => {
       />,
     );
 
-    expect(screen.getByLabelText('Title')).toBeDisabled();
+    expect(screen.getByLabelText(/^Title/)).toBeDisabled();
     expect(screen.getByLabelText('Description')).toBeDisabled();
     expect(screen.getByRole('combobox', { name: 'Stream privacy' })).toBeDisabled();
     expect(screen.getByLabelText('Start time')).toBeDisabled();

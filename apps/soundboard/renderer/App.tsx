@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { AudioLines, CircleStop, Disc3, FolderPlus, Plus, RotateCcw, Volume2 } from "lucide-react";
 import {
-  Banner, ContextMenu, EmptyState, ListRow, Panel, ReacstButton as Button, Sidebar, StatusBar, StatusDot,
+  Banner, ContextMenu, EmptyState, Checkbox, ListRow, Panel, Button, Sidebar, StatusBar, StatusDot,
   TextField, Toaster, WindowChrome, useConfirm, useContextMenuTrigger, useToast,
 } from "@lumacast/ui";
 import { useMultiSelection, useMultiSelectionKeyHandler } from "@lumacast/selection";
@@ -9,7 +9,8 @@ import type { Sound, SoundBoard, SoundLibrary, SoundboardAPI, SoundShortcut } fr
 import type { LibraryRecovery } from "../shared/desktop-api";
 import { defaultPlaybackSettings, soundUrl } from "../shared/desktop-api";
 import { BoardControllerContext, useBoardController, type BoardController } from "./board-controller";
-import type { AudioFactory, SaveSoundSettings, TileControls } from "./sound-ports";
+import { browserDurationProbe } from "./duration-probe";
+import type { AudioFactory, DurationProbe, SaveSoundSettings, TileControls } from "./sound-ports";
 import { isEditableTarget, isTextEntryTarget } from "./sound-shortcuts";
 import { SoundTile } from "./sound-tile";
 
@@ -41,7 +42,7 @@ function waitForMutation(settled: Promise<void>, signal: AbortSignal): Promise<v
   });
 }
 
-export function App({ api = window.soundboard, audioFactory = browserAudio }: { api?: SoundboardAPI; audioFactory?: AudioFactory }) {
+export function App({ api = window.soundboard, audioFactory = browserAudio, probeDuration = browserDurationProbe }: { api?: SoundboardAPI; audioFactory?: AudioFactory; probeDuration?: DurationProbe }) {
   const [snapshot, setSnapshot] = useState<LibrarySnapshot | null>(null);
   const library = snapshot && snapshot.api === api ? snapshot.value : null;
   const [activeBoardId, setActiveBoardId] = useState<string | null>(null);
@@ -377,7 +378,7 @@ export function App({ api = window.soundboard, audioFactory = browserAudio }: { 
   }
 
   const controller: BoardController = {
-    state: { busy, renameValue, recordingShortcutId, selectedSoundIds: soundSelection.selectedIds, audioFactory },
+    state: { busy, renameValue, recordingShortcutId, selectedSoundIds: soundSelection.selectedIds, audioFactory, probeDuration },
     actions: {
       setRenameValue, rename: renameBoard, importSounds, removeSound: (item) => { void removeSounds(item.id); },
       updateSound, setRecordingShortcutId, registerTile, selectSound: handleSoundClick,
@@ -503,7 +504,7 @@ function SoundBoardRowBody({ board, busy, active, selected, onClick, onSelection
         if (selectionOnly) { event.preventDefault(); event.stopPropagation(); }
       }} aria-label={board.name}>
         <ListRow.Leading><Disc3 size={17} /></ListRow.Leading><ListRow.Label>{board.name}</ListRow.Label>
-        <ListRow.Actions><input data-board-selection="" type="checkbox" className="size-4 accent-brand focus-visible:outline-2 focus-visible:outline-brand" aria-label={`Select board ${board.name}`} checked={selected} disabled={busy} onChange={(event) => onSelectionToggle(board.id, event.currentTarget.checked)} /></ListRow.Actions>
+        <ListRow.Actions><span data-board-selection="" className="[&_label>span]:sr-only"><Checkbox label={`Select board ${board.name}`} checked={selected} disabled={busy} onCheckedChange={(checked) => onSelectionToggle(board.id, checked)} /></span></ListRow.Actions>
       </ListRow>
     <ContextMenu.Portal><ContextMenu.Menu aria-label={`Actions for ${board.name}`}>
       <ContextMenu.Item variant="destructive" onSelect={() => onRemove(board.id)}>{selected ? "Remove selected boards" : "Remove board"}</ContextMenu.Item>

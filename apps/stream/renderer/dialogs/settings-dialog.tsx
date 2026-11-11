@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type Dispatch, type KeyboardEvent as ReactKeyboardEvent, type SetStateAction } from 'react';
-import { Banner, Checkbox, Field, Modal, NumberField, ReacstButton, SegmentedControl, Select, Slider, Switch, Tabs, TextField, Textarea } from '@lumacast/ui';
+import { Banner, Checkbox, Field, Modal, NumberField, Button, SegmentedControl, Select, Slider, Switch, Tabs, TextField, Textarea } from '@lumacast/ui';
 import type { AudioOutputDeviceOption } from '../audio-output-devices';
 import { SCALED_OUTPUT_LIMITS } from '../output-scaling';
 import { flattenSourceNodes } from '../../shared/source-tree';
@@ -321,15 +321,15 @@ export function SettingsDialog({
       footer={confirmingDiscard ? (
         <div className="settings-dialog-footer">
           <span className="settings-discard-note label-xs text-tertiary">Discard unsaved changes?</span>
-          <ReacstButton size="sm" onClick={keepEditing}>Keep Editing</ReacstButton>
-          <ReacstButton size="sm" variant="danger" onClick={confirmDiscard}>Discard</ReacstButton>
+          <Button size="sm" onClick={keepEditing}>Keep Editing</Button>
+          <Button size="sm" variant="danger" onClick={confirmDiscard}>Discard</Button>
         </div>
       ) : (
         <>
           <div className="settings-dialog-footer">
-            <ReacstButton size="sm" onClick={requestClose}>Cancel</ReacstButton>
-            <ReacstButton size="sm" variant="tinted" disabled={!dirty || hasErrors} onClick={applyChanges}>Apply</ReacstButton>
-            <ReacstButton size="sm" variant="primary" disabled={hasErrors} onClick={handleOk}>OK</ReacstButton>
+            <Button size="sm" onClick={requestClose}>Cancel</Button>
+            <Button size="sm" variant="tinted" disabled={!dirty || hasErrors} onClick={applyChanges}>Apply</Button>
+            <Button size="sm" variant="primary" disabled={hasErrors} onClick={handleOk}>OK</Button>
           </div>
         </>
       )}
@@ -496,8 +496,8 @@ function OutputPage({
         onValueChange={() => {}}
         trailing={
           <>
-            <ReacstButton size="xs" variant="ghost" onClick={recording.onChooseDirectory}>Browse</ReacstButton>
-            <ReacstButton size="xs" variant="ghost" onClick={recording.onUseDefaultDirectory}>Default</ReacstButton>
+            <Button size="xs" variant="ghost" onClick={recording.onChooseDirectory}>Browse</Button>
+            <Button size="xs" variant="ghost" onClick={recording.onUseDefaultDirectory}>Default</Button>
           </>
         }
       />
@@ -593,8 +593,10 @@ function VideoPage({ output, errors, updateOutput }: { output: StreamOutputConfi
   );
 }
 
+// Hotkey fields are read-only capture surfaces: keys are recorded through onKeyDown, never typed.
+const noop = (): void => undefined;
+
 function HotkeysPage({ project, hotkeys }: { project: StreamProject; hotkeys: HotkeysDraftBundle }) {
-  // TextField has no key handler, so the capture inputs stay native inside Field.
   const globalRows: ReadonlyArray<{ action: keyof StreamGlobalHotkeys; label: string; ariaLabel: string }> = [
     { action: 'toggleStreaming', label: 'Toggle streaming', ariaLabel: 'Toggle streaming shortcut' },
     { action: 'toggleRecording', label: 'Toggle recording', ariaLabel: 'Toggle recording shortcut' },
@@ -605,24 +607,18 @@ function HotkeysPage({ project, hotkeys }: { project: StreamProject; hotkeys: Ho
     <div className="settings-page">
       <div className="popover-heading"><strong>Global Hotkeys</strong></div>
       {globalRows.map((row) => (
-        <Field key={row.action} label={row.label} htmlFor={`hotkey-${row.action}`}>
-          <input id={`hotkey-${row.action}`} className="settings-hotkey-input" aria-label={row.ariaLabel} readOnly value={hotkeys.hotkeyDraft?.[row.action] ?? project.hotkeys[row.action]} onKeyDown={(event) => hotkeys.onCaptureHotkey(row.action, event)} />
-        </Field>
+        <TextField key={row.action} size="sm" label={row.label} aria-label={row.ariaLabel} readOnly value={hotkeys.hotkeyDraft?.[row.action] ?? project.hotkeys[row.action]} onValueChange={noop} onKeyDown={(event) => hotkeys.onCaptureHotkey(row.action, event)} />
       ))}
       <div className="popover-heading video-heading"><strong>Scene Switches</strong></div>
       {project.scenes.map((scene) => (
-        <Field key={scene.id} label={scene.name} htmlFor={`hotkey-scene-${scene.id}`}>
-          <input id={`hotkey-scene-${scene.id}`} className="settings-hotkey-input" aria-label={`Switch to ${scene.name} shortcut`} readOnly value={hotkeys.sceneSwitchHotkeyDraft[scene.id] ?? ''} onKeyDown={(event) => hotkeys.onCaptureSceneSwitchHotkey(scene.id, event)} />
-        </Field>
+        <TextField key={scene.id} size="sm" label={scene.name} aria-label={`Switch to ${scene.name} shortcut`} readOnly value={hotkeys.sceneSwitchHotkeyDraft[scene.id] ?? ''} onValueChange={noop} onKeyDown={(event) => hotkeys.onCaptureSceneSwitchHotkey(scene.id, event)} />
       ))}
       <div className="popover-heading video-heading"><strong>Source Visibility</strong></div>
       {project.scenes.flatMap((scene) => flattenSourceNodes(scene.sources).map((source) => (
-        <Field key={source.id} label={`${scene.name} · ${source.name}`} htmlFor={`hotkey-source-${source.id}`}>
-          <input id={`hotkey-source-${source.id}`} className="settings-hotkey-input" aria-label={`Toggle visibility for ${source.name} in ${scene.name} shortcut`} readOnly value={hotkeys.sourceVisibilityHotkeyDraft[source.id] ?? ''} onKeyDown={(event) => hotkeys.onCaptureSourceVisibilityHotkey(source.id, event)} />
-        </Field>
+        <TextField key={source.id} size="sm" label={`${scene.name} · ${source.name}`} aria-label={`Toggle visibility for ${source.name} in ${scene.name} shortcut`} readOnly value={hotkeys.sourceVisibilityHotkeyDraft[source.id] ?? ''} onValueChange={noop} onKeyDown={(event) => hotkeys.onCaptureSourceVisibilityHotkey(source.id, event)} />
       )))}
       {hotkeys.hotkeyError && <Banner tone="error" size="sm">{hotkeys.hotkeyError}</Banner>}
-      <ReacstButton size="sm" variant="tinted" fullWidth disabled={hotkeys.hotkeysWorking || !hotkeys.hotkeyDraft} onClick={hotkeys.onApply}>{hotkeys.hotkeysWorking ? 'Applying…' : 'Apply Hotkeys'}</ReacstButton>
+      <Button size="sm" variant="tinted" fullWidth disabled={hotkeys.hotkeysWorking || !hotkeys.hotkeyDraft} onClick={hotkeys.onApply}>{hotkeys.hotkeysWorking ? 'Applying…' : 'Apply Hotkeys'}</Button>
     </div>
   );
 }
@@ -631,7 +627,7 @@ function AdvancedPage({ onRemuxRecording }: { onRemuxRecording?: () => void }) {
   return (
     <div className="settings-page">
       <div className="popover-heading"><strong>Recordings</strong></div>
-      <ReacstButton size="sm" variant="default" disabled={!onRemuxRecording} onClick={() => onRemuxRecording?.()}>Convert to MP4…</ReacstButton>
+      <Button size="sm" variant="default" disabled={!onRemuxRecording} onClick={() => onRemuxRecording?.()}>Convert to MP4…</Button>
       <p className="settings-supporting-copy">Repackages MKV or WebM without re-encoding. The original file stays intact.</p>
       <details className="filter-details settings-token-details">
         <summary>Filename tokens</summary>

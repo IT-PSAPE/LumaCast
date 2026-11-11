@@ -1574,6 +1574,7 @@ export const SHORTCUT_ACTION_TO_ACTION_ID: Readonly<Record<ShortcutActionId, Act
   activateSlide: 'slide.activate',
   groupSelection: 'element.group',
   ungroupSelection: 'element.ungroup',
+  clearAllLayers: 'layer.clearAll',
 };
 
 // `AppMenuCommandId` predates this registry too (same TODO). `edit.delete`
@@ -1609,6 +1610,7 @@ export const APP_MENU_COMMAND_TO_ACTION_ID: Readonly<Record<AppMenuCommandId, Ac
   'playback.takeSlide': 'slide.take',
   'playback.previousSlide': 'slide.previous',
   'playback.nextSlide': 'slide.next',
+  'playback.clearAllLayers': 'layer.clearAll',
   'playback.toggleAudienceOutput': 'output.setEnabled',
   'playback.toggleStageOutput': 'output.setEnabled',
 };

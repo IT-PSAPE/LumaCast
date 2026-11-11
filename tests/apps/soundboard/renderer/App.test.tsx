@@ -1,3 +1,4 @@
+import { cloneElement, type ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ConfirmProvider } from "@lumacast/ui";
@@ -5,7 +6,7 @@ import { App } from "../../../../apps/soundboard/renderer/App";
 import type { Sound, SoundLibrary, SoundboardAPI, SoundPlaybackSettings } from "../../../../apps/soundboard/shared/desktop-api";
 
 afterEach(() => {
-  hoverObserver?.disconnect();
+  warmObserver?.disconnect();
   cleanup();
   vi.restoreAllMocks();
   vi.useRealTimers();
@@ -35,26 +36,30 @@ function apiFor(initial: SoundLibrary) {
   } satisfies SoundboardAPI & { snapshot: () => SoundLibrary };
 }
 
-// Audio elements are created lazily (first play or when a tile is hovered or
-// focused). These tests are about playback behaviour, so tiles are "hovered"
-// as soon as they appear; the lazy contract itself is tested in use-sound-player.
-let hoverObserver: MutationObserver | null = null;
-function prepareTilesOnAppear() {
-  const prepare = () => {
-    for (const tile of document.querySelectorAll<HTMLElement>("[data-sound-id]:not([data-prepared])")) {
-      tile.setAttribute("data-prepared", "");
+// Durations come from a metadata probe (released after reading), so tiles show
+// their length and enable their range slider on first render with no hover or
+// focus. The playback element itself is created lazily; tests that inspect or
+// drive the element ("warm" tests) have tiles warmed as they appear, the way a
+// pointer entering the tile would. Tests that only care about the probe use
+// renderApp with `{ warm: false }`.
+const probeDuration = vi.fn(async () => 18);
+let warmObserver: MutationObserver | null = null;
+function warmTilesOnAppear() {
+  const warm = () => {
+    for (const tile of document.querySelectorAll<HTMLElement>("[data-sound-id]:not([data-warmed])")) {
+      tile.setAttribute("data-warmed", "");
       fireEvent.pointerEnter(tile);
     }
   };
-  hoverObserver?.disconnect();
-  hoverObserver = new MutationObserver(prepare);
-  hoverObserver.observe(document.body, { childList: true, subtree: true });
-  prepare();
+  warmObserver?.disconnect();
+  warmObserver = new MutationObserver(warm);
+  warmObserver.observe(document.body, { childList: true, subtree: true });
+  warm();
 }
 
-function renderApp(element: Parameters<typeof render>[0]) {
-  const view = render(<ConfirmProvider>{element}</ConfirmProvider>);
-  prepareTilesOnAppear();
+function renderApp(element: ReactElement<{ probeDuration?: unknown }>, options: { warm?: boolean; probe?: unknown } = {}) {
+  const view = render(<ConfirmProvider>{cloneElement(element, { probeDuration: options.probe ?? probeDuration })}</ConfirmProvider>);
+  if (options.warm !== false) warmTilesOnAppear();
   return view;
 }
 
@@ -1002,7 +1007,8 @@ describe("soundboard renderer", () => {
       elements.push(element);
       return element;
     };
-    renderApp(<App api={api} audioFactory={factory} />);
+    // The probe never answers, so only the element's own metadata can enable playback.
+    renderApp(<App api={api} audioFactory={factory} />, { probe: () => new Promise<number>(() => undefined) });
     await screen.findByText("Late metadata");
     expect(screen.getByRole("button", { name: "Play Late metadata" })).toBeDisabled();
     act(() => { elements[0]!.duration = 4; elements[0]!.dispatch("loadedmetadata"); });

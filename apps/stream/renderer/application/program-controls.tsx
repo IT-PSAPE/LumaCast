@@ -1,5 +1,5 @@
 import { Clapperboard } from 'lucide-react';
-import { NumberField, ReacstButton, Select, Toolbar } from '@lumacast/ui';
+import { ColorField, NumberField, Button, Select, Toolbar } from '@lumacast/ui';
 import { MediaControls } from '../media-controls';
 import { SlideControls } from '../slide-controls';
 import { navigateSlidePlayback } from '../slideshow';
@@ -51,13 +51,10 @@ export function ProgramControls({ studioMode, transition, media, slides }: Progr
             <Toolbar.Group label="Transition">
               <Select<SceneTransitionType> size="sm" className="w-28" label="Scene transition" labelPlacement="hidden" value={transition.type} onValueChange={transition.setType} options={transitionOptions} />
               {transition.type === 'FadeToColor' && (
-                <label className="flex items-center gap-1.5 rounded-control bg-tertiary px-2 py-1">
-                  <span>Color</span>
-                  <input aria-label="Transition color" type="color" className="h-[18px] w-[19px] cursor-pointer rounded-hairline border border-primary bg-transparent p-px [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:rounded-hairline [&::-webkit-color-swatch]:border-0" value={transition.color} onChange={(event) => transition.setColor(event.target.value)} />
-                </label>
+                <ColorField size="sm" className="w-28" label="Transition color" labelPlacement="hidden" allowAlpha={false} value={transition.color} onValueChange={transition.setColor} />
               )}
               <NumberField size="sm" className="w-24" label="Transition duration in milliseconds" labelPlacement="hidden" suffix="ms" commitOn="change" min={50} max={5000} step={50} value={transition.ms} onValueChange={transition.setMs} />
-              {studioMode && <ReacstButton variant="success" size="sm" aria-label="Transition scene" title="Transition scene" disabled={!transition.canTransition} onClick={() => transition.onTransition()}>Transition <Clapperboard size={13} /></ReacstButton>}
+              {studioMode && <Button variant="success" size="sm" aria-label="Transition scene" title="Transition scene" disabled={!transition.canTransition} onClick={() => transition.onTransition()}>Transition <Clapperboard size={13} /></Button>}
             </Toolbar.Group>
             <MediaControls sources={media.sources} programSourceIds={media.programSourceIds} previewSourceIds={media.previewSourceIds}
               elements={media.elements} playbackStates={media.playbackStates} resourceStatuses={media.resourceStatuses} onError={media.onError} />

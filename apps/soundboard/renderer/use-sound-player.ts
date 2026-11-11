@@ -1,20 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Sound, SoundPlaybackSettings } from "../shared/desktop-api";
-import type { AudioFactory, AudioPort } from "./sound-ports";
+import type { AudioFactory, AudioPort, DurationProbe } from "./sound-ports";
 
 const OUT_OF_RANGE = "The saved time range is outside this audio file.";
 
 // This owner is independent of library object identity, settings saves and UI
 // callbacks. Only a different sound ID or audio factory replaces its resource.
-// The audio element is created lazily: on first play, or when `prepare()` is
-// called (pointer enters or focuses the tile, which the range editor needs for
-// the duration). A library of many sounds therefore holds no media elements
-// until they are used, and each element is disposed when its tile unmounts.
-export function useSoundPlayer({ sound, settings, busy, audioFactory }: {
+// The duration comes from a short-lived metadata probe on mount (released as
+// soon as it reads), so the tile shows its length and enables its range editor
+// on first render. The playback element is created lazily: on first play, or
+// when `prepare()` is called (pointer enters or focuses the tile, a warm-up).
+// A library of many sounds therefore holds no media elements until they are
+// used, and each element is disposed when its tile unmounts.
+export function useSoundPlayer({ sound, settings, busy, audioFactory, probeDuration }: {
   sound: Sound;
   settings: SoundPlaybackSettings;
   busy: boolean;
   audioFactory: AudioFactory;
+  probeDuration: DurationProbe;
 }) {
   const soundRef = useRef(sound);
   soundRef.current = sound;
@@ -159,6 +162,20 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory }: {
   const prepare = useCallback(() => setActivated(true), []);
 
   useEffect(() => {
+    const controller = new AbortController();
+    void probeDuration(soundRef.current, controller.signal).then((length) => {
+      if (controller.signal.aborted || durationRef.current > 0) return;
+      durationRef.current = length;
+      setDuration(length);
+      if (!validPlayback(settingsRef.current, length)) { setError(length > 0 ? OUT_OF_RANGE : "Audio duration couldn’t be read."); return; }
+      if (!audio.current) setCurrent(settingsRef.current.startTime);
+    }, () => {
+      if (!controller.signal.aborted) setError("This audio file couldn’t be loaded.");
+    });
+    return () => controller.abort();
+  }, [probeDuration, sound.id, validPlayback]);
+
+  useEffect(() => {
     if (!activated) return;
     alive.current = true;
     const element = audioFactory(soundRef.current);
@@ -242,11 +259,10 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory }: {
 
   useEffect(() => {
     const element = audio.current;
-    if (!element) return;
-    element.loop = settings.loop && settings.startTime === 0 && settings.endTime === null;
+    if (element) element.loop = settings.loop && settings.startTime === 0 && settings.endTime === null;
     if (!validPlayback(settings, durationRef.current)) {
       clearBoundary();
-      if (!element.paused) {
+      if (element && !element.paused) {
         playRequest.current++;
         playIntent.current = false;
         element.pause();
@@ -254,6 +270,7 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory }: {
       return;
     }
     setError((message) => message === OUT_OF_RANGE ? "" : message);
+    if (!element) return;
     if (element.currentTime < settings.startTime || element.currentTime >= (settings.endTime ?? durationRef.current)) {
       element.currentTime = settings.startTime;
       setCurrent(settings.startTime);
@@ -275,5 +292,5 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory }: {
   const toggle = useCallback(() => toggleRequest.current(), []);
   const readPlayhead = () => audio.current?.currentTime ?? current;
 
-  return { playing, current, duration, error, canPlay: !activated || (duration > 0 && validPlayback(settings)), prepare, toggle, stop, seek: seekTo, readPlayhead };
+  return { playing, current, duration, error, canPlay: duration > 0 && validPlayback(settings), prepare, toggle, stop, seek: seekTo, readPlayhead };
 }

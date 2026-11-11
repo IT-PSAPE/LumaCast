@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { MediaAsset } from '@lumacast/composition';
-import { ScrollArea } from '@renderer/components/layout/scroll-area';
-import { ReacstButton, Modal } from '@lumacast/ui';
+import { Button, Modal, ScrollArea } from '@lumacast/ui';
 import { type MediaPickerAssetKind } from './media-picker-types';
 import { MediaPickerAssetTile } from './media-picker-asset-tile';
 import { UploadMediaDialog } from './upload-media-dialog';
@@ -88,13 +87,13 @@ export function MediaPickerDialog({ assets, kind, onConfirm, onClose, onImportAs
             {selectedIds.size > 0 ? `${selectedIds.size} selected` : `Select ${kind === 'image' ? 'images' : 'videos'} to add`}
           </span>
           <div className="flex gap-2">
-            <ReacstButton variant="ghost" onClick={() => setShowUploadDialog(true)}>
+            <Button variant="ghost" onClick={() => setShowUploadDialog(true)}>
               Upload
-            </ReacstButton>
-            <ReacstButton variant="ghost" onClick={onClose}>Cancel</ReacstButton>
-            <ReacstButton onClick={handleConfirm} disabled={selectedIds.size === 0}>
+            </Button>
+            <Button variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button onClick={handleConfirm} disabled={selectedIds.size === 0}>
               Add{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
-            </ReacstButton>
+            </Button>
           </div>
         </div>
       )}
@@ -102,8 +101,7 @@ export function MediaPickerDialog({ assets, kind, onConfirm, onClose, onImportAs
       {/* A single grid track gives the scroll area a definite height; a flex/block body
           sized by the dialog's max-height leaves `size-full` nothing to resolve against. */}
       <div data-ui-region="media-picker-dialog" className="min-h-0 flex-1 grid grid-rows-[minmax(0,1fr)] overflow-hidden">
-        <ScrollArea.Root scrollPadding={16}>
-          <ScrollArea.Viewport className="p-4">
+        <ScrollArea className="size-full" viewportClassName="p-4 scroll-p-4">
             {filteredAssets.length === 0 ? (
               <p className="m-0 text-center text-sm text-tertiary">
                 {kind === 'image' && 'No images in the project yet. Upload or import images to add an image element.'}
@@ -121,11 +119,7 @@ export function MediaPickerDialog({ assets, kind, onConfirm, onClose, onImportAs
                 ))}
               </div>
             )}
-          </ScrollArea.Viewport>
-          <ScrollArea.Scrollbar>
-            <ScrollArea.Thumb />
-          </ScrollArea.Scrollbar>
-        </ScrollArea.Root>
+        </ScrollArea>
       </div>
       {/* Inside the picker's popup, so Base UI treats the upload dialog as a
           nested dialog: the picker stays put behind it and keeps its focus

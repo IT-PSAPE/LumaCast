@@ -1,6 +1,6 @@
 import { createContext, use, type FormEvent, type KeyboardEvent } from "react";
 import type { Sound } from "../shared/desktop-api";
-import type { AudioFactory, RegisterTile, SaveSoundSettings } from "./sound-ports";
+import type { AudioFactory, DurationProbe, RegisterTile, SaveSoundSettings } from "./sound-ports";
 
 export type SelectionModifiers = { shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean };
 
@@ -16,6 +16,7 @@ export type BoardController = {
     recordingShortcutId: string | null;
     selectedSoundIds: ReadonlySet<string>;
     audioFactory: AudioFactory;
+    probeDuration: DurationProbe;
   };
   actions: {
     setRenameValue: (value: string | null) => void;

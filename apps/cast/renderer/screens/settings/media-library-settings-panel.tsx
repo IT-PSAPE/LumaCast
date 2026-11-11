@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ReacstButton, useConfirm } from '@lumacast/ui';
+import { Button, useConfirm } from '@lumacast/ui';
 
 export function MediaLibrarySettingsPanel() {
   const confirm = useConfirm();
@@ -33,9 +33,9 @@ export function MediaLibrarySettingsPanel() {
     <section className="flex flex-col gap-3 border-b border-primary pb-5 last:border-b-0 last:pb-0">
       <header className="flex items-center justify-between gap-3">
         <h2 className="text-sm font-semibold text-primary">Media library</h2>
-        <ReacstButton onClick={() => void handleReclaim()} disabled={inFlight}>
+        <Button onClick={() => void handleReclaim()} disabled={inFlight}>
           {inFlight ? 'Reclaiming…' : 'Reclaim unused media'}
-        </ReacstButton>
+        </Button>
       </header>
       {result ? <p className="text-xs text-secondary">{result}</p> : null}
     </section>

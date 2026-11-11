@@ -1,7 +1,8 @@
-import { memo, type KeyboardEvent, type MouseEvent } from "react";
+import { memo, useRef, type KeyboardEvent, type MouseEvent } from "react";
+import { ScrollArea, Tile } from "@lumacast/ui";
 import type { Photo } from "@lumacast/photo-model";
 
-type SelectEvent = Pick<MouseEvent<HTMLButtonElement>, "shiftKey" | "metaKey" | "ctrlKey">;
+type SelectEvent = Pick<MouseEvent<HTMLElement>, "shiftKey" | "metaKey" | "ctrlKey">;
 
 type PhotoFilmstripProps = {
   photos: Photo[];
@@ -19,6 +20,7 @@ type PhotoFilmstripRowProps = {
   active: boolean;
   selected: boolean;
   onSelect: PhotoFilmstripProps["onSelect"];
+  modifiers: { current: SelectEvent };
   assetUrl: PhotoFilmstripProps["assetUrl"];
 };
 
@@ -29,18 +31,22 @@ const PhotoFilmstripRow = memo(function PhotoFilmstripRow({
   active,
   selected,
   onSelect,
+  modifiers,
   assetUrl,
 }: PhotoFilmstripRowProps) {
   return (
-    <button
-      data-photo-id={id}
-      aria-pressed={selected}
-      title={name}
-      className={`${active ? "active" : ""} ${selected ? "selected" : ""}`.trim()}
-      onClick={(event) => onSelect(id, event)}
-    >
-      <img src={assetUrl(id, revision)} alt={name} loading="lazy" />
-    </button>
+    <div data-photo-id={id} data-active={active ? "" : undefined} title={name} className="w-[70px] shrink-0">
+      <Tile
+        selected={selected}
+        aria-label={name}
+        className={active ? "ring-2 ring-brand" : undefined}
+        onClick={() => onSelect(id, modifiers.current)}
+      >
+        <Tile.Media aspect="70 / 54" className="bg-black">
+          <img src={assetUrl(id, revision)} alt={name} loading="lazy" className="size-full object-contain p-1" />
+        </Tile.Media>
+      </Tile>
+    </div>
   );
 });
 
@@ -52,20 +58,34 @@ export const PhotoFilmstrip = memo(function PhotoFilmstrip({
   assetUrl,
   onKeyDown,
 }: PhotoFilmstripProps) {
+  // Tile reports a bare click; selection needs the modifier keys, so the
+  // strip records them in the capture phase, before the Tile button's click.
+  const modifiers = useRef<SelectEvent>({ shiftKey: false, metaKey: false, ctrlKey: false });
   return (
-    <div className="filmstrip" onKeyDown={onKeyDown}>
-      {photos.map((photo) => (
-        <PhotoFilmstripRow
-          key={photo.id}
-          id={photo.id}
-          name={photo.name}
-          revision={photo.revision}
-          active={photo.id === activeId}
-          selected={selected.has(photo.id)}
-          onSelect={onSelect}
-          assetUrl={assetUrl}
-        />
-      ))}
-    </div>
+    <ScrollArea orientation="horizontal" className="h-[72px] shrink-0 border-t border-primary">
+      <div
+        role="group"
+        aria-label="Filmstrip"
+        className="filmstrip flex h-[70px] items-center gap-1 p-2"
+        onKeyDown={onKeyDown}
+        onClickCapture={(e) => {
+          modifiers.current = { shiftKey: e.shiftKey, metaKey: e.metaKey, ctrlKey: e.ctrlKey };
+        }}
+      >
+        {photos.map((photo) => (
+          <PhotoFilmstripRow
+            key={photo.id}
+            id={photo.id}
+            name={photo.name}
+            revision={photo.revision}
+            active={photo.id === activeId}
+            selected={selected.has(photo.id)}
+            onSelect={onSelect}
+            modifiers={modifiers}
+            assetUrl={assetUrl}
+          />
+        ))}
+      </div>
+    </ScrollArea>
   );
 });

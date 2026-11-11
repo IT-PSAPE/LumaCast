@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { ReacstButton, StatusDot } from '@lumacast/ui';
+import { Button, StatusDot } from '@lumacast/ui';
 import { ExternalLink, MousePointer2 } from 'lucide-react';
 import { BrowserInteractionOverlay } from '../browser-interaction';
 import { CanvasComposition } from '../canvas-composition';
@@ -100,8 +100,8 @@ export function MonitorStage({
   const selectedSource = sources.selectedSource;
   const browserInteractionSourceId = selectedSource?.kind === 'browser' && activeSceneVisibleSourceIds.has(selectedSource.id)
     ? getSourceRuntimeId(selectedSource, { width: project.output.baseWidth, height: project.output.baseHeight }) : null;
-  const browserInteractionControl = browserInteractionSourceId && <ReacstButton.Icon ref={browserInteractionButtonRef} variant="ghost" size="xs"
-    label="Interact with browser" tooltip="Interact with browser · Esc to exit" pressed={browserInteract} onClick={() => setBrowserInteract((value) => !value)}><MousePointer2 /></ReacstButton.Icon>;
+  const browserInteractionControl = browserInteractionSourceId && <Button.Icon ref={browserInteractionButtonRef} variant="ghost" size="xs"
+    label="Interact with browser" tooltip="Interact with browser · Esc to exit" pressed={browserInteract} onClick={() => setBrowserInteract((value) => !value)}><MousePointer2 /></Button.Icon>;
   const exitBrowserInteraction = () => {
     setBrowserInteract(false);
     browserInteractionButtonRef.current?.focus();
@@ -127,7 +127,7 @@ export function MonitorStage({
       />
       <div ref={monitorStageRef} className={`monitor-stage ${project.studioMode ? 'studio' : ''}`}>
         {project.studioMode && <div key="preview-panel" className="stage-panel">
-          <div className="stage-label"><span>PREVIEW</span><b>{activeScene.name}</b>{browserInteractionControl}<ReacstButton.Icon variant="ghost" size="xs" label="Open preview projector" tooltip="Open preview projector" onClick={() => multiview.openProjector('preview')}><ExternalLink /></ReacstButton.Icon></div>
+          <div className="stage-label"><span>PREVIEW</span><b>{activeScene.name}</b>{browserInteractionControl}<Button.Icon variant="ghost" size="xs" label="Open preview projector" tooltip="Open preview projector" onClick={() => multiview.openProjector('preview')}><ExternalLink /></Button.Icon></div>
           <div className="stage-surface" style={previewSize} onPointerDown={(event) => sources.handleStagePointerDown(event, activeScene)} onPointerMove={sources.handleStagePointerMove} onPointerUp={sources.handleStagePointerUp} onPointerCancel={sources.handleStagePointerUp}>
             <CanvasComposition ref={previewCanvasRef} project={runtimeDraftProject} scene={runtimePreviewScene} videoElements={videoElements} imageElements={imageElements} />
             {stageSnapGuides}

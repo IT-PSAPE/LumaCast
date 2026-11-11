@@ -1,4 +1,4 @@
-import { ReacstButton, Modal } from '@lumacast/ui';
+import { Button, Modal } from '@lumacast/ui';
 import { LumaCastPanel } from '@renderer/components/layout/panel';
 import { ItemIcon } from '../../components/display/entity-icon';
 
@@ -41,12 +41,12 @@ export function CreateLyricDialog({ isBusy, isOpen, onClose, onCreateEditableLyr
           </div>
           <div className="pt-6">
             <div className="flex flex-wrap gap-2">
-              <ReacstButton variant="ghost" onClick={onCreateEmptyLyric} disabled={isBusy} className="px-3 py-2 text-sm">
+              <Button variant="ghost" onClick={onCreateEmptyLyric} disabled={isBusy} className="px-3 py-2 text-sm">
                 Empty
-              </ReacstButton>
-              <ReacstButton variant="take" onClick={onCreateEditableLyric} disabled={isBusy} className="px-3 py-2 text-sm">
+              </Button>
+              <Button variant="take" onClick={onCreateEditableLyric} disabled={isBusy} className="px-3 py-2 text-sm">
                 Edit
-              </ReacstButton>
+              </Button>
             </div>
           </div>
         </LumaCastPanel.Root>

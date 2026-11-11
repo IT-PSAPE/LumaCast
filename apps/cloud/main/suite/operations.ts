@@ -7,6 +7,7 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { unlink } from 'node:fs/promises';
 import path from 'node:path';
+import { describeError, noopLog, type AppLog } from '../app-log';
 import {
   compareVersions,
   isValidVersion,
@@ -85,6 +86,8 @@ export interface OperationQueueDeps {
   fetch?: typeof globalThis.fetch;
   now?: () => Date;
   idFactory?: () => string;
+  /** Operation lifecycle and failures are written here (the "Open logs" file). */
+  log?: AppLog;
 }
 
 export interface EnqueueInstallRequest {
@@ -236,6 +239,10 @@ export class OperationQueue extends EventEmitter {
     return this.order.map((id) => this.toSnapshot(this.records.get(id)!));
   }
 
+  private get log(): AppLog {
+    return this.deps.log ?? noopLog;
+  }
+
   private createRecord(params: { app: SuiteAppId; kind: OperationKind; version: string }): OperationRecord {
     const id = this.deps.idFactory ? this.deps.idFactory() : randomUUID();
     const startedAt = (this.deps.now ? this.deps.now() : new Date()).toISOString();
@@ -256,6 +263,7 @@ export class OperationQueue extends EventEmitter {
     };
     this.records.set(id, record);
     this.order.push(id);
+    this.log.info('operation.queued', { id, app: record.app, kind: record.kind, version: record.version });
     this.emitChange(record);
     return record;
   }
@@ -330,10 +338,11 @@ export class OperationQueue extends EventEmitter {
         scope: this.deps.settings.get().installScope,
         signal: controller.signal,
         onStage: (stage) => {
-          console.debug(`[operations] ${descriptor.productName} install: ${stage}`);
+          this.log.info('operation.stage', { id: record.id, app: record.app, stage });
         },
         onVerification: (verification) => {
           record.verification = verification;
+          this.log.info('operation.verification', { id: record.id, app: record.app, ...verification });
           this.emitChange(record);
         },
       });
@@ -387,6 +396,7 @@ export class OperationQueue extends EventEmitter {
 
   private setStatus(record: OperationRecord, status: OperationStatus): void {
     record.status = status;
+    this.log.info('operation.status', { id: record.id, app: record.app, kind: record.kind, status });
     this.emitChange(record);
   }
 
@@ -398,6 +408,7 @@ export class OperationQueue extends EventEmitter {
   private finish(record: OperationRecord, status: 'done' | 'cancelled'): void {
     record.status = status;
     record.finishedAt = (this.deps.now ? this.deps.now() : new Date()).toISOString();
+    this.log.info('operation.status', { id: record.id, app: record.app, kind: record.kind, version: record.version, status });
     this.emitChange(record);
     this.trimFinished();
   }
@@ -407,6 +418,14 @@ export class OperationQueue extends EventEmitter {
     record.error = error instanceof Error ? error.message : String(error);
     record.errorCode = errorCodeOf(error);
     record.finishedAt = (this.deps.now ? this.deps.now() : new Date()).toISOString();
+    this.log.error('operation.failed', {
+      id: record.id,
+      app: record.app,
+      kind: record.kind,
+      version: record.version,
+      errorCode: record.errorCode,
+      ...describeError(error),
+    });
     this.emitChange(record);
     this.trimFinished();
   }

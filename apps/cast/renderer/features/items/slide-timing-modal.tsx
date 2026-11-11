@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { GripVertical } from 'lucide-react';
 import type { ItemRef } from '@lumacast/composition';
 import type { PlaybackSchedule } from '@lumacast/automation';
-import { ReacstButton, useConfirm, Modal } from '@lumacast/ui';
+import { Button, useConfirm, Modal } from '@lumacast/ui';
 import { SortableList, useSortableItem, useSortableOrder, type SortableOrderCommit } from '../../components/layout/sortable-list';
 import { SceneFrame } from '../../components/display/scene-frame';
 import { LazySceneStage } from '../../components/display/lazy-scene-stage';
@@ -106,8 +106,8 @@ function TimingEditor({ itemRef, onClose }: { itemRef: ItemRef; onClose: () => v
       className="max-w-xl"
       footer={(
         <div className="flex w-full items-center justify-end gap-2">
-          <ReacstButton variant="ghost" disabled={saving} onClick={() => void close()}>Cancel</ReacstButton>
-          <ReacstButton variant="take" disabled={saving || items.length === 0} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</ReacstButton>
+          <Button variant="ghost" disabled={saving} onClick={() => void close()}>Cancel</Button>
+          <Button variant="take" disabled={saving || items.length === 0} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</Button>
         </div>
       )}
     >

@@ -83,7 +83,7 @@ function resolveDraw(
 // (and, via the same Group, the fill painted behind it) through an explicit
 // path instead. Paint-only (path construction calls only), memoized on the
 // geometry that determines it, per the canvas package's paint-only-sceneFunc
-// convention (see docs/ARCHITECTURE.md's rich-text note).
+// convention (see docs/architecture/workspace.md, rich text rendering).
 function roundedRectClipFunc(radius: number, width: number, height: number): (ctx: Context) => void {
   const r = Math.max(0, Math.min(radius, width / 2, height / 2));
   return (ctx) => {

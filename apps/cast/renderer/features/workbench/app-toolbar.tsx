@@ -4,7 +4,7 @@ import { useWorkbench } from '../../contexts/workbench-context';
 import type { WorkbenchMode } from '../../types/ui';
 import type { PaneId, SplitId } from '@renderer/components/layout/panel-split/workbench-panel-layout';
 import { usePanelRoute } from '@renderer/components/layout/panel-split/split-panel';
-import { ReacstButton, SegmentedControl, WindowChrome, cv } from '@lumacast/ui';
+import { Button, SegmentedControl, WindowChrome, cv } from '@lumacast/ui';
 import { useNdi } from '@renderer/contexts/app-context';
 import { InlineMenuBar } from './inline-menu-bar';
 import { OverflowViewMenu } from './overflow-view-menu';
@@ -89,7 +89,7 @@ export function AppToolbar({ onOpenCommandPalette }: { onOpenCommandPalette: () 
       </WindowChrome.Center>
 
       <WindowChrome.End>
-        <ReacstButton
+        <Button
           variant="ghost"
           onClick={toggleAudienceOutput}
           type="button"
@@ -98,8 +98,8 @@ export function AppToolbar({ onOpenCommandPalette }: { onOpenCommandPalette: () 
         >
           <span className={outputDotStyles({ active: outputState.audience })} aria-hidden="true" />
           <span className="text-primary">Audience</span>
-        </ReacstButton>
-        <ReacstButton
+        </Button>
+        <Button
           variant="ghost"
           onClick={toggleStageOutput}
           type="button"
@@ -108,13 +108,13 @@ export function AppToolbar({ onOpenCommandPalette }: { onOpenCommandPalette: () 
         >
           <span className={outputDotStyles({ active: outputState.stage })} aria-hidden="true" />
           <span className="text-primary">Stage</span>
-        </ReacstButton>
+        </Button>
 
         <PanelVisibilityControls mode={workbenchMode} />
 
-        <ReacstButton.Icon label="Settings" onClick={handleOpenSettings}>
+        <Button.Icon label="Settings" onClick={handleOpenSettings}>
           <Settings />
-        </ReacstButton.Icon>
+        </Button.Icon>
       </WindowChrome.End>
     </WindowChrome>
   );

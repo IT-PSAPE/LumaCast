@@ -36,6 +36,7 @@ export type AppMenuCommandId =
   | 'playback.takeSlide'
   | 'playback.previousSlide'
   | 'playback.nextSlide'
+  | 'playback.clearAllLayers'
   | 'playback.toggleAudienceOutput'
   | 'playback.toggleStageOutput';
 

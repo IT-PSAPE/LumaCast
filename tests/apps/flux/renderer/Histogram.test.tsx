@@ -27,7 +27,7 @@ it("uses themed ink for indicators without channel clipping", () => {
   renderHistogram(null);
   for (const label of ["Shadow clipping", "Highlight clipping"]) {
     const toggle = screen.getByRole("button", { name: label });
-    expect(toggle.style.color).toBe("var(--text-color-tertiary)");
+    expect(toggle.parentElement!.style.color).toBe("var(--text-color-tertiary)");
     expect(toggle).toHaveAttribute("aria-pressed", "false");
   }
 });
@@ -39,8 +39,8 @@ it("retains channel-specific clipping colours and toggles", () => {
   );
   const shadow = screen.getByRole("button", { name: "Shadow clipping" });
   const highlight = screen.getByRole("button", { name: "Highlight clipping" });
-  expect(shadow.style.color).toBe("rgb(0, 0, 210)");
-  expect(highlight.style.color).toBe("rgb(210, 0, 0)");
+  expect(shadow.parentElement!.style.color).toBe("rgb(0, 0, 210)");
+  expect(highlight.parentElement!.style.color).toBe("rgb(210, 0, 0)");
   fireEvent.click(shadow);
   expect(onClipping).toHaveBeenCalledWith("shadows");
   fireEvent.click(highlight);

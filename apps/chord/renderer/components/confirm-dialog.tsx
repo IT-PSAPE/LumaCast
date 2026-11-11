@@ -4,7 +4,7 @@
 // dismiss it. `ConfirmHost` (mounted once, in `App.tsx`) renders whichever
 // request is pending.
 import { create } from 'zustand';
-import { Modal, ReacstButton, type ButtonVariant } from '@lumacast/ui';
+import { Modal, Button, type ButtonVariant } from '@lumacast/ui';
 
 export interface ConfirmChoice {
   value: string;
@@ -71,9 +71,9 @@ export function ConfirmHost() {
       description={pending.message}
       size="sm"
       footer={pending.choices.map((choice) => (
-        <ReacstButton key={choice.value} variant={choice.variant ?? 'default'} onClick={() => settle(pending, choice.value)}>
+        <Button key={choice.value} variant={choice.variant ?? 'default'} onClick={() => settle(pending, choice.value)}>
           {choice.label}
-        </ReacstButton>
+        </Button>
       ))}
     />
   );

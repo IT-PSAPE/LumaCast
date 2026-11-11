@@ -1,14 +1,15 @@
 import { useCallback, useState } from 'react';
-import { retainDesktopAudioTracks } from '../../desktop-audio-capture';
 import { bindDesktopCaptureSource } from '../../desktop-capture-binding';
-import { captureTargetForOption } from '../../../shared/capture-target';
-import { captureAudioModeForSource, hasWindowCaptureAudioIntent, uniqueAudioApplicationForPath, WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE, type CaptureAudioMode } from '../../../shared/capture-audio';
+import { captureAudioModeForSource, uniqueAudioApplicationForPath, WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE, type CaptureAudioMode } from '../../../shared/capture-audio';
 import type { AudioApplicationOption, CaptureCursorMode, DesktopSourceOption, StreamSource } from '../../../shared/desktop-api';
 import { friendlyError } from '../../shared/friendly-error';
 import { getOriginSourceId, toRuntimeSource } from '../../source-runtime';
-import { createSource } from '../../shared/source-factory';
 import { desktopAudioCaptureModeForPlatform, supportsApplicationAudioCapture } from '../../../shared/platform-capabilities';
 import { CaptureOperationCancelled, isCaptureOperationCancelled } from './capture-support';
+import {
+  acquireDesktopStream, audioOnlyStream, buildDesktopCaptureSource, desktopAudioSelectionError, desktopBindingPatch,
+  desktopCaptureAudioFields, resolveDesktopAudioSelection, videoOnlyStream, type DesktopAudioSelection, type PickerKind,
+} from './desktop-capture-steps';
 import type { CaptureCore } from './capture-core';
 import type { NativeAudio } from './use-native-audio';
 import type { RuntimeLifecycle } from './use-runtime-lifecycle';
@@ -103,183 +104,6 @@ export function useDesktopCapturePicker(
     }
   };
 
-  const addDesktopCapture = async (option: DesktopSourceOption) => {
-    if (!project || working) return;
-    const generation = captureSessionGeneration.current;
-    const pickerKind = captureKind;
-    if (!pickerKind) return;
-    const reconnectSource = captureTargetSourceId ? findSourceByOrigin(captureTargetSourceId) : null;
-    const isWindowCapture = pickerKind === 'window' || (pickerKind === 'screen' && option.kind === 'window');
-    const unsupportedWindowAudioRequested = isWindowCapture
-      && (captureAudioMode !== 'off'
-        || (reconnectSource?.kind === 'window' && hasWindowCaptureAudioIntent(reconnectSource)));
-    const selectedAudioMode = pickerKind === 'audio' || isWindowCapture ? 'off' : captureAudioMode;
-    const selectedApplication = selectedAudioMode === 'application' ? selectedCaptureAudioApplication : null;
-    if (selectedAudioMode === 'system' && !supportsSystemAudio) {
-      setActionError('System audio capture is unavailable on this platform.');
-      return;
-    }
-    if (selectedAudioMode === 'application' && (!supportsApplicationAudio || !selectedApplication)) {
-      setActionError('Select an application before starting capture with application audio.');
-      return;
-    }
-    const reconnectKindMatches = pickerKind === 'audio'
-      ? reconnectSource?.kind === 'desktop-audio'
-      : reconnectSource?.kind === 'display' || reconnectSource?.kind === 'window';
-    if (reconnectSource && reconnectKindMatches && !isVisibleInDraft(reconnectSource)) {
-      const originId = getOriginSourceId(reconnectSource);
-      if (pickerKind === 'audio') {
-        updateSource(originId, (current) => getOriginSourceId(current) === originId
-          ? { ...current, captureId: option.id }
-          : current);
-      } else {
-        const reboundSource = bindDesktopCaptureSource(reconnectSource, option, captureCursorMode);
-        const configuredSource = {
-          ...reboundSource,
-          captureAudioEnabled: selectedAudioMode !== 'off',
-          captureAudioMode: selectedAudioMode === 'off' ? undefined : selectedAudioMode,
-          captureAudioApplicationPath: selectedAudioMode === 'application' ? selectedApplication?.path : undefined,
-        };
-        updateSource(originId, (current) => getOriginSourceId(current) === originId
-          ? {
-            ...current,
-            captureId: option.id,
-            captureBindingId: configuredSource.captureBindingId,
-            captureTarget: configuredSource.captureTarget,
-            cursorMode: configuredSource.cursorMode,
-            captureAudioEnabled: configuredSource.captureAudioEnabled,
-            captureAudioMode: configuredSource.captureAudioMode,
-            captureAudioApplicationPath: configuredSource.captureAudioApplicationPath,
-          }
-          : current);
-      }
-      if (unsupportedWindowAudioRequested && reconnectSource?.kind === 'window') {
-        const runtimeId = toRuntimeSource(reconnectSource).id;
-        setSourceStatus(runtimeId, { state: 'warning', message: WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE });
-        setActionError(WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE);
-      }
-      setCaptureOptions(null);
-      setCaptureKind(null);
-      setCaptureTargetSourceId(null);
-      setCaptureAudioMode('off');
-      setCaptureAudioApplications(null);
-      setSelectedCaptureAudioApplication(null);
-      return;
-    }
-    setWorking(true);
-    setActionError('');
-    let stream: MediaStream | null = null;
-    let audioUnavailable = unsupportedWindowAudioRequested;
-    let audioWarning = unsupportedWindowAudioRequested
-      ? `${WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE} Video capture is still active.`
-      : '';
-    try {
-      const displayLoopback = pickerKind === 'audio' || (selectedAudioMode === 'system' && api.platform === 'win32');
-      const captureAudio = pickerKind === 'audio' || displayLoopback;
-      // Start the media request in the picker click handler so Chromium keeps
-      // the user's gesture while main validates and grants the chosen source.
-      const mediaRequest = navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { ideal: pickerKind === 'audio' ? 1 : project.output.frameRate, max: pickerKind === 'audio' ? 1 : project.output.frameRate }, cursor: captureCursorMode } as MediaTrackConstraints,
-        audio: captureAudio,
-      });
-      void mediaRequest.catch(() => undefined);
-      await api.prepareDesktopCapture(option.id, captureAudio);
-      if (generation !== captureSessionGeneration.current) throw new CaptureOperationCancelled();
-      stream = await mediaRequest;
-      if (generation !== captureSessionGeneration.current) throw new CaptureOperationCancelled();
-      if (pickerKind !== 'audio' && !displayLoopback && stream.getAudioTracks().length > 0) {
-        const unexpectedAudioTracks = stream.getAudioTracks();
-        const videoTracks = stream.getVideoTracks();
-        unexpectedAudioTracks.forEach((track) => track.stop());
-        stream = new MediaStream(videoTracks);
-      }
-      let source: StreamSource;
-      if (pickerKind === 'audio') {
-        const audioTracks = retainDesktopAudioTracks(stream);
-        if (audioTracks.length === 0) throw new Error('The system did not provide a desktop audio track.');
-        stream = new MediaStream(audioTracks);
-        const reconnectSource = captureTargetSourceId
-          ? findSourceByOrigin(captureTargetSourceId, 'desktop-audio')
-          : null;
-        if (captureTargetSourceId && !reconnectSource) throw new Error('The desktop audio source is no longer available.');
-        source = reconnectSource
-          ? { ...reconnectSource, captureId: option.id }
-          : createSource('desktop-audio', project.output, 'Desktop Audio', { captureId: option.id });
-      } else if (captureTargetSourceId) {
-        const reconnectSource = findSourceByOrigin(captureTargetSourceId);
-        if (!reconnectSource) throw new Error('The capture source is no longer available.');
-        source = {
-          ...bindDesktopCaptureSource(reconnectSource, option, captureCursorMode),
-          captureAudioEnabled: selectedAudioMode !== 'off',
-          captureAudioMode: selectedAudioMode === 'off' ? undefined : selectedAudioMode,
-          captureAudioApplicationPath: selectedAudioMode === 'application' ? selectedApplication?.path : undefined,
-        };
-      } else {
-        const kind = option.kind === 'screen' ? 'display' : 'window';
-        source = createSource(kind, project.output, option.name, {
-          captureId: option.id,
-          captureTarget: captureTargetForOption(option),
-          cursorMode: captureCursorMode,
-          captureAudioEnabled: selectedAudioMode !== 'off',
-          captureAudioMode: selectedAudioMode === 'off' ? undefined : selectedAudioMode,
-          captureAudioApplicationPath: selectedAudioMode === 'application' ? selectedApplication?.path : undefined,
-        });
-      }
-      if (pickerKind !== 'audio') {
-        const liveVideoTracks = stream.getVideoTracks().filter((track) => track.readyState === 'live');
-        if (liveVideoTracks.length === 0) throw new Error('The selected capture did not provide a live video track.');
-        audioUnavailable ||= selectedAudioMode === 'system' && displayLoopback && stream.getAudioTracks().length === 0;
-        if (selectedAudioMode === 'application' || (selectedAudioMode === 'system' && api.platform === 'darwin')) {
-          try {
-            await startNativeAudioRuntime(source, selectedAudioMode, selectedApplication ?? undefined, stream);
-            stream = null;
-          } catch (error) {
-            if (isCaptureOperationCancelled(error)) throw error;
-            audioUnavailable = true;
-            audioWarning = `Capture audio could not be started: ${friendlyError(error)}. Video capture is still active.`;
-          }
-        }
-      }
-      if (stream) {
-        await attachRuntime(source, stream);
-        stream = null;
-      }
-      if (generation !== captureSessionGeneration.current) throw new CaptureOperationCancelled();
-      if (captureTargetSourceId) {
-        updateSource(getOriginSourceId(source), (current) => ({ ...current, captureId: option.id, ...(source.kind === 'display' || source.kind === 'window' ? {
-          captureBindingId: source.captureBindingId,
-          captureTarget: source.captureTarget,
-          cursorMode: source.cursorMode,
-          captureAudioEnabled: source.captureAudioEnabled,
-          captureAudioMode: source.captureAudioMode,
-          captureAudioApplicationPath: source.captureAudioApplicationPath,
-        } : {}) }));
-        if (source.kind === 'display' || source.kind === 'window') {
-          desktopRestoreAttempts.current.delete(toRuntimeSource(source).id);
-        }
-      } else {
-        addToActiveScene(source);
-      }
-      if (audioUnavailable) {
-        const runtimeId = toRuntimeSource(source).id;
-        const message = audioWarning || 'System audio was not provided. Video capture is still active.';
-        setSourceStatus(runtimeId, { state: 'warning', message });
-        setActionError(message);
-      }
-      setCaptureOptions(null);
-      setCaptureKind(null);
-      setCaptureTargetSourceId(null);
-      setCaptureAudioMode('off');
-      setCaptureAudioApplications(null);
-      setSelectedCaptureAudioApplication(null);
-    } catch (error) {
-      stream?.getTracks().forEach((track) => track.stop());
-      if (!isCaptureOperationCancelled(error)) setActionError(`Could not start capture: ${friendlyError(error)}`);
-    } finally {
-      setWorking(false);
-    }
-  };
-
   const resetPicker = () => {
     setCaptureOptions(null);
     setCaptureKind(null);
@@ -288,6 +112,127 @@ export function useDesktopCapturePicker(
     setCaptureAudioApplications(null);
     setCaptureAudioApplicationLoading(false);
     setSelectedCaptureAudioApplication(null);
+  };
+
+  /** Re-points a hidden (not on-screen) source at the chosen capture without starting a runtime. */
+  const rebindHiddenSource = (
+    reconnectSource: StreamSource,
+    option: DesktopSourceOption,
+    pickerKind: PickerKind,
+    selection: DesktopAudioSelection,
+    selectedApplication: AudioApplicationOption | null,
+  ) => {
+    const originId = getOriginSourceId(reconnectSource);
+    const patch = pickerKind === 'audio'
+      ? { captureId: option.id }
+      : desktopBindingPatch({
+        ...bindDesktopCaptureSource(reconnectSource, option, captureCursorMode),
+        ...desktopCaptureAudioFields(selection.selectedAudioMode, selectedApplication),
+      }, option.id);
+    updateSource(originId, (current) => getOriginSourceId(current) === originId ? { ...current, ...patch } : current);
+    if (selection.unsupportedWindowAudioRequested && reconnectSource.kind === 'window') {
+      setSourceStatus(toRuntimeSource(reconnectSource).id, { state: 'warning', message: WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE });
+      setActionError(WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE);
+    }
+  };
+
+  /** Starts native app/system audio for a freshly captured video stream; failure degrades to video-only with a warning. */
+  const startCaptureAudio = async (
+    source: StreamSource,
+    stream: MediaStream,
+    mode: CaptureAudioMode,
+    application: AudioApplicationOption | null,
+  ): Promise<{ stream: MediaStream | null; warning: string }> => {
+    if (mode !== 'application' && !(mode === 'system' && api.platform === 'darwin')) return { stream, warning: '' };
+    try {
+      await startNativeAudioRuntime(source, mode, application ?? undefined, stream);
+      return { stream: null, warning: '' };
+    } catch (error) {
+      if (isCaptureOperationCancelled(error)) throw error;
+      return { stream, warning: `Capture audio could not be started: ${friendlyError(error)}. Video capture is still active.` };
+    }
+  };
+
+  const addDesktopCapture = async (option: DesktopSourceOption) => {
+    if (!project || working) return;
+    const generation = captureSessionGeneration.current;
+    const pickerKind = captureKind;
+    if (!pickerKind) return;
+    const reconnectSource = captureTargetSourceId ? findSourceByOrigin(captureTargetSourceId) : null;
+    const selection = resolveDesktopAudioSelection(pickerKind, option.kind, captureAudioMode, reconnectSource);
+    const { selectedAudioMode, unsupportedWindowAudioRequested } = selection;
+    const selectedApplication = selectedAudioMode === 'application' ? selectedCaptureAudioApplication : null;
+    const audioError = desktopAudioSelectionError(selectedAudioMode, selectedApplication, { system: supportsSystemAudio, application: supportsApplicationAudio });
+    if (audioError) {
+      setActionError(audioError);
+      return;
+    }
+    const reconnectKindMatches = pickerKind === 'audio'
+      ? reconnectSource?.kind === 'desktop-audio'
+      : reconnectSource?.kind === 'display' || reconnectSource?.kind === 'window';
+    if (reconnectSource && reconnectKindMatches && !isVisibleInDraft(reconnectSource)) {
+      rebindHiddenSource(reconnectSource, option, pickerKind, selection, selectedApplication);
+      resetPicker();
+      return;
+    }
+    setWorking(true);
+    setActionError('');
+    let stream: MediaStream | null = null;
+    let audioWarning = unsupportedWindowAudioRequested
+      ? `${WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE} Video capture is still active.`
+      : '';
+    let audioUnavailable = unsupportedWindowAudioRequested;
+    try {
+      const displayLoopback = pickerKind === 'audio' || (selectedAudioMode === 'system' && api.platform === 'win32');
+      stream = await acquireDesktopStream({
+        option, pickerKind, captureAudio: displayLoopback, cursorMode: captureCursorMode,
+        frameRate: project.output.frameRate,
+        prepare: (sourceId, includeSystemAudio) => api.prepareDesktopCapture(sourceId, includeSystemAudio),
+        isCancelled: () => generation !== captureSessionGeneration.current,
+      });
+      if (pickerKind === 'audio') stream = audioOnlyStream(stream);
+      else if (!displayLoopback) stream = videoOnlyStream(stream);
+      const source = buildDesktopCaptureSource({
+        pickerKind, option, output: project.output, cursorMode: captureCursorMode,
+        audioMode: selectedAudioMode, application: selectedApplication,
+        isReconnect: captureTargetSourceId !== null,
+        reconnectSource: captureTargetSourceId
+          ? findSourceByOrigin(captureTargetSourceId, pickerKind === 'audio' ? 'desktop-audio' : undefined)
+          : null,
+      });
+      if (pickerKind !== 'audio') {
+        if (!stream.getVideoTracks().some((track) => track.readyState === 'live')) throw new Error('The selected capture did not provide a live video track.');
+        audioUnavailable ||= selectedAudioMode === 'system' && displayLoopback && stream.getAudioTracks().length === 0;
+        const audio = await startCaptureAudio(source, stream, selectedAudioMode, selectedApplication);
+        stream = audio.stream;
+        if (audio.warning) {
+          audioUnavailable = true;
+          audioWarning = audio.warning;
+        }
+      }
+      if (stream) {
+        await attachRuntime(source, stream);
+        stream = null;
+      }
+      if (generation !== captureSessionGeneration.current) throw new CaptureOperationCancelled();
+      if (captureTargetSourceId) {
+        updateSource(getOriginSourceId(source), (current) => ({ ...current, ...desktopBindingPatch(source, option.id) }));
+        if (source.kind === 'display' || source.kind === 'window') desktopRestoreAttempts.current.delete(toRuntimeSource(source).id);
+      } else {
+        addToActiveScene(source);
+      }
+      if (audioUnavailable) {
+        const message = audioWarning || 'System audio was not provided. Video capture is still active.';
+        setSourceStatus(toRuntimeSource(source).id, { state: 'warning', message });
+        setActionError(message);
+      }
+      resetPicker();
+    } catch (error) {
+      stream?.getTracks().forEach((track) => track.stop());
+      if (!isCaptureOperationCancelled(error)) setActionError(`Could not start capture: ${friendlyError(error)}`);
+    } finally {
+      setWorking(false);
+    }
   };
 
   return {

@@ -17,7 +17,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { ReacstButton, Slider } from '@lumacast/ui';
+import { Button, Slider } from '@lumacast/ui';
 import { nextCueStart, previousCueStart } from '../../../shared/cue-model';
 import { useChordStore } from '../../store';
 import { formatClock, formatTimecode } from '../../utils/format-time';
@@ -66,18 +66,18 @@ export function TransportBar() {
       className="group flex h-9 shrink-0 items-center gap-1 border-b border-secondary bg-primary px-2"
       data-ui-region="transport-bar"
     >
-      <ReacstButton.Icon label="Previous cue" onClick={goToPreviousCue}>
+      <Button.Icon label="Previous cue" onClick={goToPreviousCue}>
         <SkipBack />
-      </ReacstButton.Icon>
-      <ReacstButton.Icon label={playing ? 'Pause' : 'Play'} variant="take" active={playing} onClick={togglePlay}>
+      </Button.Icon>
+      <Button.Icon label={playing ? 'Pause' : 'Play'} variant="take" active={playing} onClick={togglePlay}>
         {playing ? <Pause /> : <Play />}
-      </ReacstButton.Icon>
-      <ReacstButton.Icon label="Next cue" onClick={goToNextCue}>
+      </Button.Icon>
+      <Button.Icon label="Next cue" onClick={goToNextCue}>
         <SkipForward />
-      </ReacstButton.Icon>
-      <ReacstButton.Icon label="Loop" active={loop} onClick={() => setLoop(!loop)}>
+      </Button.Icon>
+      <Button.Icon label="Loop" active={loop} onClick={() => setLoop(!loop)}>
         <Repeat />
-      </ReacstButton.Icon>
+      </Button.Icon>
 
       {/* Home/End and the arrow keys already do these four, so they surface
           only on hover or keyboard focus. They stay in the tab order (opacity,
@@ -87,43 +87,44 @@ export function TransportBar() {
         role="group"
         aria-label="Frame navigation"
       >
-        <ReacstButton.Icon label="Go to start" onClick={() => seek(0)}>
+        <Button.Icon label="Go to start" onClick={() => seek(0)}>
           <ChevronFirst />
-        </ReacstButton.Icon>
-        <ReacstButton.Icon label="Step back one frame" onClick={() => stepFrames(-1)}>
+        </Button.Icon>
+        <Button.Icon label="Step back one frame" onClick={() => stepFrames(-1)}>
           <StepBack />
-        </ReacstButton.Icon>
-        <ReacstButton.Icon label="Step forward one frame" onClick={() => stepFrames(1)}>
+        </Button.Icon>
+        <Button.Icon label="Step forward one frame" onClick={() => stepFrames(1)}>
           <StepForward />
-        </ReacstButton.Icon>
-        <ReacstButton.Icon label="Go to end" onClick={() => seek(totalMs)}>
+        </Button.Icon>
+        <Button.Icon label="Go to end" onClick={() => seek(totalMs)}>
           <ChevronLast />
-        </ReacstButton.Icon>
+        </Button.Icon>
       </div>
 
-      <button
-        type="button"
-        className="ml-1 shrink-0 rounded-control px-1.5 py-1 label-xs tabular-nums text-secondary hover:bg-tertiary hover:text-primary"
+      <Button
+        variant="ghost"
+        size="xs"
+        className="ml-1 shrink-0 tabular-nums"
         onClick={() => setShowFrames((current) => !current)}
         title="Toggle timecode / clock"
       >
         {currentLabel} / {totalLabel}
-      </button>
+      </Button>
 
-      <ReacstButton
+      <Button
         variant="ghost"
         active={tool === 'tap'}
         title="Tap tool — T, then M to mark"
         onClick={() => setTool(tool === 'tap' ? 'select' : 'tap')}
       >
         Tap
-      </ReacstButton>
+      </Button>
       {tool === 'tap' ? <span className="label-xs text-tertiary">Tap M to mark</span> : null}
 
       <div className="ml-auto flex shrink-0 items-center gap-1">
-        <ReacstButton.Icon label="Zoom out" onClick={() => zoomBy(1 / ZOOM_WHEEL_FACTOR)}>
+        <Button.Icon label="Zoom out" onClick={() => zoomBy(1 / ZOOM_WHEEL_FACTOR)}>
           <ZoomOut />
-        </ReacstButton.Icon>
+        </Button.Icon>
         <Slider
           label="Zoom"
           labelPlacement="hidden"
@@ -131,17 +132,18 @@ export function TransportBar() {
           min={ZOOM_MIN_PX_PER_SEC}
           max={ZOOM_MAX_PX_PER_SEC}
           value={Math.min(ZOOM_MAX_PX_PER_SEC, Math.max(ZOOM_MIN_PX_PER_SEC, zoom))}
+          valueText={`${Math.round(zoom)} pixels per second`}
           onValueChange={(value) => setTimelineView({ zoom: value })}
           className="w-24"
         />
-        <ReacstButton.Icon label="Zoom in" onClick={() => zoomBy(ZOOM_WHEEL_FACTOR)}>
+        <Button.Icon label="Zoom in" onClick={() => zoomBy(ZOOM_WHEEL_FACTOR)}>
           <ZoomIn />
-        </ReacstButton.Icon>
-        <ReacstButton variant="ghost" onClick={zoomToFit}>Fit</ReacstButton>
-        <ReacstButton onClick={() => addCue(timeMs)}>
+        </Button.Icon>
+        <Button variant="ghost" onClick={zoomToFit}>Fit</Button>
+        <Button onClick={() => addCue(timeMs)}>
           <Plus className="size-3.5" />
           Cue
-        </ReacstButton>
+        </Button>
       </div>
     </div>
   );

@@ -24,7 +24,7 @@ function apiMock(): DesktopAPI {
     chooseImport: vi.fn(async () => []), chooseDirectory: vi.fn(async () => null),
     chooseRelink: vi.fn(async () => null),
     onChange: vi.fn(() => vi.fn()), onMenuCommand: vi.fn(() => vi.fn()),
-    settings: vi.fn(async () => settings), updateSettings: vi.fn(async () => settings),
+    settings: vi.fn(async () => settings), updateSettings: vi.fn(async () => settings), takeRecoveryNotice: vi.fn(async () => null),
   };
 }
 

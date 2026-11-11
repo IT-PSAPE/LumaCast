@@ -245,6 +245,7 @@ describe('registerAccelerator threading', () => {
     'Take Slide',
     'Previous Slide',
     'Next Slide',
+    'Clear All Layers',
   ];
 
   it.each(['darwin', 'win32'])(

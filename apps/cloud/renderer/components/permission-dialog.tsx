@@ -1,4 +1,4 @@
-import { Modal, ReacstButton } from "@lumacast/ui";
+import { Modal, Button } from "@lumacast/ui";
 import type { SuiteAppDescriptor } from "@lumacast/suite";
 
 interface PermissionDialogProps {
@@ -33,12 +33,12 @@ export function PermissionDialog({
         ))}
       </ul>
       <div className="mt-6 flex justify-end gap-2">
-        <ReacstButton variant="ghost" onClick={onNotNow}>
+        <Button variant="ghost" onClick={onNotNow}>
           Not now
-        </ReacstButton>
-        <ReacstButton variant="tinted" disabled={busy} onClick={onAllow}>
+        </Button>
+        <Button variant="tinted" disabled={busy} onClick={onAllow}>
           {busy ? "Allowing…" : "Allow"}
-        </ReacstButton>
+        </Button>
       </div>
     </Modal>
   );

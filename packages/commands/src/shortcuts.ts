@@ -43,6 +43,7 @@ export type ShortcutActionId =
   | 'nudgeUp'
   | 'nudgeDown'
   | 'activateSlide'
+  | 'clearAllLayers'
   | 'groupSelection'
   | 'ungroupSelection';
 
@@ -218,6 +219,18 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     key: '1-9',
     modifiers: { meta: false, shift: false, alt: false },
     accelerator: { mac: '1-9', other: '1-9' },
+  },
+  {
+    // Black output: stops audio and clears every layer. A chord (never a bare
+    // key) so a stray keypress cannot blank a live show; Backspace alone is
+    // deleteSelected and exact-match modifiers keep the two apart.
+    id: 'clearAllLayers',
+    label: 'Clear all layers (black output)',
+    category: 'playback',
+    context: 'always',
+    key: 'Backspace',
+    modifiers: { meta: true, shift: true, alt: false },
+    accelerator: { mac: 'Cmd+Shift+Backspace', other: 'Ctrl+Shift+Backspace' },
   },
   {
     id: 'groupSelection',

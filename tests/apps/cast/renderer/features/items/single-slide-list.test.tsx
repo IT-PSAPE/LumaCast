@@ -22,7 +22,11 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@lumacast/ui', async () => {
   const actual = await vi.importActual<typeof import('@lumacast/ui')>('@lumacast/ui');
-  return { ...actual, useConfirm: () => mocks.confirm };
+  // The real ScrollArea needs layout; the virtualised list only needs its viewport element.
+  const ScrollArea = ({ children, viewportRef }: { children: React.ReactNode; viewportRef?: React.Ref<HTMLDivElement> }) => (
+    <div><div ref={viewportRef}>{children}</div></div>
+  );
+  return { ...actual, ScrollArea, useConfirm: () => mocks.confirm };
 });
 
 vi.mock('../../../../../../apps/cast/renderer/features/items/use-slide-list-view', () => ({
@@ -63,20 +67,6 @@ vi.mock('@tanstack/react-virtual', () => ({
     scrollToIndex: mocks.scrollToIndex,
   })),
 }));
-
-vi.mock('../../../../../../apps/cast/renderer/components/layout/scroll-area', async () => {
-  const React = await import('react');
-  return {
-    ScrollArea: {
-      Root: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-      Viewport: React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(({ children, ...props }, ref) => (
-        <div ref={ref} {...props}>{children}</div>
-      )),
-      Scrollbar: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-      Thumb: () => <div />,
-    },
-  };
-});
 
 vi.mock('../../../../../../apps/cast/renderer/features/items/sortable-slide-outline-row', () => ({
   SortableSlideOutlineRow: ({ row, isSelected, onRangeSelect, onSelect }: {

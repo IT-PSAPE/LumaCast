@@ -4,7 +4,7 @@
 // that's shell chrome, not any one feature's concern.
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { PanelResize, ReacstButton } from '@lumacast/ui';
+import { PanelResize, Button } from '@lumacast/ui';
 import { AudioElement } from '../features/playback';
 import { PreviewCanvas } from '../features/canvas';
 import { Timeline } from '../features/timeline';
@@ -52,24 +52,24 @@ export function Workspace({ onSave }: { onSave: () => void }) {
           <PreviewCanvas />
         </div>
         {inspectorCollapsed ? (
-          <ReacstButton.Icon
+          <Button.Icon
             label="Show inspector"
             onClick={() => setInspectorCollapsed(false)}
             className="my-2 mr-2 h-fit shrink-0 self-center"
           >
             <ChevronLeft size={16} />
-          </ReacstButton.Icon>
+          </Button.Icon>
         ) : (
           <>
             <PanelResize width={inspectorWidth} onChange={setInspectorWidth} side="right" />
             <div className="relative shrink-0 border-l border-primary" style={{ width: inspectorWidth }}>
-              <ReacstButton.Icon
+              <Button.Icon
                 label="Collapse inspector"
                 onClick={() => setInspectorCollapsed(true)}
                 className="absolute left-0 top-2 z-10 -translate-x-1/2"
               >
                 <ChevronRight size={16} />
-              </ReacstButton.Icon>
+              </Button.Icon>
               <Inspector onImportBackground={importBackground} onRelinkBackground={relinkBackground} />
             </div>
           </>

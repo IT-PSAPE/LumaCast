@@ -12,6 +12,9 @@ import type { AgentSettings, Recipe } from '@lumacast/photo-model';
 import type { AppCommand } from './app-command';
 import type { PhotoCommand } from './photo-command';
 
+/** What the renderer is told after the catalog was restored from its backup. */
+export type RecoveryNotice = { damagedPath: string };
+
 export interface DesktopAPI {
   /** `process.platform`, for platform-correct shortcut labels. */
   platform: string;
@@ -31,4 +34,6 @@ export interface DesktopAPI {
   onMenuCommand: (callback: (command: AppCommand) => void) => () => void;
   settings: () => Promise<AgentSettings>;
   updateSettings: (enabled: boolean, roots: string[]) => Promise<AgentSettings>;
+  /** Resolves the restore notice once (null thereafter, or if no restore happened). */
+  takeRecoveryNotice: () => Promise<RecoveryNotice | null>;
 }

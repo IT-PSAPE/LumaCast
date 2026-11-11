@@ -4,6 +4,7 @@ import path from 'node:path';
 import { applyTitleBarOverlay, windowChromeOptions } from '@lumacast/desktop';
 import { PERSISTENCE_EVENTS, type PersistenceProgress } from '@lumacast/protocol';
 import { createApplicationMenu } from './application-menu';
+import { createWorkbenchWebPreferences } from './web-preferences';
 import { disposeIpcHandlers, registerIpcHandlers } from './ipc';
 import { createRendererRecovery } from './renderer-recovery';
 import { createRecoveryStateStore } from './recovery-state';
@@ -185,15 +186,10 @@ function createRendererWindowOptions(width: number, height: number): BrowserWind
     // Hidden title bar on every platform; win32/linux render the menus inline
     // in the renderer (inline-menu-bar.tsx) since no native menu bar remains.
     ...windowChromeOptions(process.platform),
-    webPreferences: {
-      preload: path.join(__dirname, '../preload/preload.js'),
-      // The preload is one bundled file that needs only contextBridge,
-      // ipcRenderer, webUtils and process.platform (ADR-0007 amendment).
-      sandbox: true,
-      backgroundThrottling: false,
-      contextIsolation: true,
-      nodeIntegration: false,
-    },
+    // The preload is one bundled file that needs only contextBridge,
+    // ipcRenderer, webUtils and process.platform, so the sandbox stays on
+    // (ADR-0007 amendment).
+    webPreferences: createWorkbenchWebPreferences(path.join(__dirname, '../preload/preload.js')),
   };
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLatest } from '@renderer/hooks/use-latest';
 import { Settings } from 'lucide-react';
-import { ReacstButton, useConfirm, Modal } from '@lumacast/ui';
+import { Button, useConfirm, Modal } from '@lumacast/ui';
 import type { LyricBlankSlideMode } from '@lumacast/composition';
 import DocEditor, { type Block } from '../../components/form/doc-editor';
 import { useNavigation } from '../../contexts/navigation-context';
@@ -121,13 +121,13 @@ export function LyricEditorModal({ isOpen, onClose }: LyricEditorModalProps) {
           <div className="flex w-full items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               {prePreviewBlocks !== null && (
-                <ReacstButton variant="ghost" onClick={handleRevert} disabled={isSaving}>Revert</ReacstButton>
+                <Button variant="ghost" onClick={handleRevert} disabled={isSaving}>Revert</Button>
               )}
-              <ReacstButton variant="default" onClick={() => void handlePreview()} disabled={isSaving}>Preview</ReacstButton>
+              <Button variant="default" onClick={() => void handlePreview()} disabled={isSaving}>Preview</Button>
             </div>
             <div className="flex items-center gap-2">
-              <ReacstButton variant="ghost" onClick={() => void requestClose()} disabled={isSaving}>Cancel</ReacstButton>
-              <ReacstButton variant="take" onClick={handleSave} disabled={isSaving}>Save</ReacstButton>
+              <Button variant="ghost" onClick={() => void requestClose()} disabled={isSaving}>Cancel</Button>
+              <Button variant="take" onClick={handleSave} disabled={isSaving}>Save</Button>
             </div>
           </div>
         )}
@@ -137,9 +137,9 @@ export function LyricEditorModal({ isOpen, onClose }: LyricEditorModalProps) {
             <fieldset disabled={isSaving} className="max-w-56 flex-1">
               <LyricBlankSlidesField value={blankSlideMode} onChange={setBlankSlideMode} />
             </fieldset>
-            <ReacstButton.Icon label="Layout settings" variant="ghost" onClick={() => setIsConfigOpen(true)}>
+            <Button.Icon label="Layout settings" variant="ghost" onClick={() => setIsConfigOpen(true)}>
               <Settings />
-            </ReacstButton.Icon>
+            </Button.Icon>
           </div>
           <div className="min-h-0 flex-1">
             <DocEditor key={editorEpoch} initialBlocks={editorBlocks} onChange={handleChange} />

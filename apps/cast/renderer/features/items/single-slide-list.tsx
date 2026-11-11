@@ -3,8 +3,7 @@ import { useSlides } from '../../contexts/slide-context';
 import { useThumbnailScene } from '../../contexts/canvas/canvas-context';
 import { useOutlineView } from './use-slide-list-view';
 import { SortableList, useSortableOrder, VIRTUALIZED_SORTABLE_MEASURING } from '@renderer/components/layout/sortable-list';
-import { EmptyState } from '@lumacast/ui';
-import { ScrollArea } from '@renderer/components/layout/scroll-area';
+import { EmptyState, ScrollArea } from '@lumacast/ui';
 import { SlideOutlineRow } from './slide-list-row';
 import { SortableSlideOutlineRow } from './sortable-slide-outline-row';
 import { outlineRowId, useSlideReorderCommit } from './use-slide-reorder';
@@ -94,8 +93,8 @@ export function SingleSlideList({ integrations }: { integrations: SlideBrowserIn
   }
 
   return (
-    <ScrollArea.Root>
-      <ScrollArea.Viewport ref={viewportRef} className="p-2" onKeyDown={handleSelectionKeys}>
+    <ScrollArea className="size-full" viewportRef={viewportRef} viewportClassName="p-2">
+      <div className="contents" onKeyDown={handleSelectionKeys}>
         <SortableList.Root
           {...dnd}
           measuring={VIRTUALIZED_SORTABLE_MEASURING}
@@ -133,10 +132,7 @@ export function SingleSlideList({ integrations }: { integrations: SlideBrowserIn
             {rows.map(renderRow)}
           </VirtualizedList>
         </SortableList.Root>
-      </ScrollArea.Viewport>
-      <ScrollArea.Scrollbar>
-        <ScrollArea.Thumb />
-      </ScrollArea.Scrollbar>
-    </ScrollArea.Root>
+      </div>
+    </ScrollArea>
   );
 }

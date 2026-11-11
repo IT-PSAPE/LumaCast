@@ -4,8 +4,7 @@ import type { Id } from '@lumacast/kernel';
 import type { ItemRef, Slide, SlideElement } from '@lumacast/composition';
 import { createAudioSlideMarker, roundToMs, type AudioSlideMarker, type PlaybackSchedule } from '@lumacast/automation';
 import { formatCues, type CueFormat } from '@lumacast/markers';
-import { Switch } from '@base-ui/react/switch';
-import { ReacstButton, DropdownMenu } from '@lumacast/ui';
+import { Button, DropdownMenu, Switch } from '@lumacast/ui';
 import { FieldInput } from '@renderer/components/form/field';
 import { useAudio } from '../../contexts/playback/playback-context';
 import { usePlaybackSchedules } from '../../contexts/playback-schedules-context';
@@ -482,8 +481,7 @@ export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
           if (event.key === 'Enter') (event.target as HTMLInputElement).blur();
           if (event.key === 'Escape') setRaw(null);
         }}
-        wrapperClassName="w-20"
-        inputClassName="text-right"
+        className="w-20"
         ariaLabel={`Marker ${index + 1} time in seconds`}
       />
       <span className="shrink-0 text-[10px] tabular-nums text-tertiary">{formatPlaybackTime(seconds)}</span>
@@ -512,12 +510,12 @@ export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
           </span>
         )}
       </div>
-      <ReacstButton.Icon variant="ghost" label="Seek to marker" onClick={() => controller.seekToMarker(marker.timeMs)}>
+      <Button.Icon variant="ghost" label="Seek to marker" onClick={() => controller.seekToMarker(marker.timeMs)}>
         <LocateFixed />
-      </ReacstButton.Icon>
-      <ReacstButton.Icon variant="ghost" label="Remove marker" onClick={() => controller.removeMarker(marker.id)}>
+      </Button.Icon>
+      <Button.Icon variant="ghost" label="Remove marker" onClick={() => controller.removeMarker(marker.id)}>
         <Trash2 />
-      </ReacstButton.Icon>
+      </Button.Icon>
     </div>
   );
 }
@@ -561,21 +559,14 @@ export function AudioSyncEditor({ controller }: AudioSyncEditorProps) {
   return (
     <div data-ui-region="audio-sync-editor" className="flex shrink-0 items-center gap-2">
       {controller.syncSuspended ? (
-        <ReacstButton variant="ghost" onClick={controller.resumeSync}>Resume sync</ReacstButton>
+        <Button variant="ghost" onClick={controller.resumeSync}>Resume sync</Button>
       ) : null}
-      <Switch.Root
-        nativeButton
-        render={<button type="button" />}
-        aria-label="Audio sync"
+      <Switch
+        native
+        inlineLabel="Sync"
         checked={controller.enabled}
         onCheckedChange={(next) => controller.setEnabled(next)}
-        className="group flex h-7 items-center gap-1.5 text-xs text-secondary"
-      >
-        <span>Sync</span>
-        <span className="flex h-4 w-7 items-center rounded-full bg-tertiary px-0.5 group-data-checked:bg-brand">
-          <Switch.Thumb className="size-3 rounded-full bg-white transition-transform data-checked:translate-x-3" />
-        </span>
-      </Switch.Root>
+      />
       <DropdownMenu
         trigger={(
           <button type="button" aria-label="Bind item" className="flex h-7 w-44 min-w-0 shrink-0 items-center gap-1 rounded-control bg-tertiary px-2 text-xs text-primary">

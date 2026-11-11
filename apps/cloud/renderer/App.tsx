@@ -9,7 +9,7 @@ import {
   Banner,
   EmptyState,
   ListRow,
-  ReacstButton,
+  Button,
   Sidebar,
   Spinner,
   StatusBar,
@@ -114,7 +114,7 @@ export function App() {
               <EmptyState.Title>Could not load LumaCloud</EmptyState.Title>
               <EmptyState.Description>{error?.message}</EmptyState.Description>
               <EmptyState.Action>
-                <ReacstButton onClick={() => void retry()}>Retry</ReacstButton>
+                <Button onClick={() => void retry()}>Retry</Button>
               </EmptyState.Action>
             </EmptyState.Root>
           )}
@@ -172,7 +172,7 @@ export function App() {
             <Banner
               tone="error"
               className="mb-4"
-              action={<ReacstButton variant="ghost" onClick={() => void (error.source === "refresh" ? refresh() : retry())}>Retry</ReacstButton>}
+              action={<Button variant="ghost" onClick={() => void (error.source === "refresh" ? refresh() : retry())}>Retry</Button>}
             >
               {error.message}
             </Banner>

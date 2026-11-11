@@ -3,7 +3,7 @@ import path from 'node:path';
 import { LibraryStore } from './library-store';
 import { createMediaProtocolHandler, MEDIA_SCHEME, MEDIA_SCHEME_PRIVILEGES } from './media-scheme';
 import { audioDialogExtensions, registerSoundboardIpc } from './ipc';
-import { isTrustedRendererUrl, resolveDevServerOrigin } from './navigation-policy';
+import { isTrustedRendererUrl, resolveDevServerOrigin } from '@lumacast/desktop';
 import { denyAllPermissions } from './permissions';
 import { prepareUserDataDirectory } from './user-data';
 import { createMainWindow } from './window';

@@ -1,5 +1,5 @@
 import { pluralize } from './import-export-shared';
-import { ReacstButton } from '@lumacast/ui';
+import { Button } from '@lumacast/ui';
 
 export function WorkspaceCard({
   itemCount,
@@ -24,9 +24,9 @@ export function WorkspaceCard({
           {' · includes themes, overlays, page layouts, and referenced media.'}
         </div>
       </div>
-      <ReacstButton onClick={onExport} disabled={disabled}>
+      <Button onClick={onExport} disabled={disabled}>
         {inFlight ? 'Exporting…' : 'Export workspace'}
-      </ReacstButton>
+      </Button>
     </div>
   );
 }

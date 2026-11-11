@@ -194,7 +194,7 @@ try {
     .getByRole("button", { name: "Select color-study.png", exact: true })
     .waitFor();
   await pollPage(page, "imported thumbnails", () =>
-    Array.from(document.querySelectorAll(".photo-image img")).every(
+    Array.from(document.querySelectorAll(".photo-tile img")).every(
       (img) => img.complete && img.naturalWidth > 0,
     ),
   );
@@ -242,7 +242,8 @@ try {
     .getByRole("button", { name: "Favorite color-study.png", exact: true })
     .click();
   await page
-    .getByRole("button", { name: "Rate color-study.png 5", exact: true })
+    .getByRole("radiogroup", { name: "Rating for color-study.png", exact: true })
+    .getByRole("radio", { name: "5 stars", exact: true })
     .click();
   const minRating = page.getByRole("combobox", { name: "Minimum rating" });
   await minRating.click();
@@ -1131,7 +1132,7 @@ try {
   scaleResults.gallery = await page.evaluate(() => ({
     photoTiles: document.querySelectorAll(".photo-tile").length,
     domNodes: document.querySelectorAll("*").length,
-    loadedThumbnails: [...document.querySelectorAll(".photo-image img")].filter(
+    loadedThumbnails: [...document.querySelectorAll(".photo-tile img")].filter(
       (img) => img.complete && img.naturalWidth > 0,
     ).length,
     usedJsHeapBytes: performance.memory?.usedJSHeapSize ?? null,

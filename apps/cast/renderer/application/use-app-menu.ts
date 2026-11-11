@@ -18,6 +18,7 @@ import { useWorkbench } from '../contexts/workbench-context';
 import { hasClipboardContent } from '../contexts/element/use-element-history';
 import { useCommandPalette } from '../contexts/command-palette-context';
 import { useDeckBrowser } from '../features/items';
+import { useClearAllOutput } from '../hooks/use-clear-all-output';
 
 function hasEditableFocus(): boolean {
   return getMenuEditableTarget(document.activeElement as HTMLElement | null) !== null;
@@ -40,6 +41,7 @@ export function useAppMenu(): void {
   const deckBrowser = useDeckBrowser();
   const { presentations, lyrics } = useProjectContent();
   const { open: openCommandPalette } = useCommandPalette();
+  const clearAllOutput = useClearAllOutput();
 
   const overlayOpen = workbench.overlayStack.stack.length > 0;
   const isEditWorkbench = workbench.state.workbenchMode === 'item-editor'
@@ -308,6 +310,10 @@ export function useAppMenu(): void {
         if (outOfScope) return;
         slides.goNext();
         return;
+      case 'playback.clearAllLayers':
+        if (outOfScope) return;
+        clearAllOutput();
+        return;
       case 'playback.toggleAudienceOutput':
         if (outOfScope) return;
         ndi.actions.toggleAudienceOutput();
@@ -317,7 +323,7 @@ export function useAppMenu(): void {
         ndi.actions.toggleStageOutput();
         return;
     }
-  }, [cast, deckBrowser, elements, exportCurrentItem, exportWorkspace, isEditWorkbench, navigation, ndi.actions, openCommandPalette, overlayOpen, slides, workbench.actions]);
+  }, [cast, clearAllOutput, deckBrowser, elements, exportCurrentItem, exportWorkspace, isEditWorkbench, navigation, ndi.actions, openCommandPalette, overlayOpen, slides, workbench.actions]);
 
   // Records menu-chord keydowns so consumeLiveMenuClaim can tell a genuine
   // menu echo (milliseconds after its keydown) from a stale claim that must

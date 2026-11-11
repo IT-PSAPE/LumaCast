@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Badge, EmptyState, Modal, ReacstButton } from "@lumacast/ui";
+import { Badge, EmptyState, Modal, Button } from "@lumacast/ui";
 import type { AppRelease, SuiteAppDescriptor } from "@lumacast/suite";
 import type { CloudDesktopAPI } from "../../shared/desktop-api";
 import { versionActionLabel } from "../presentation";
@@ -81,16 +81,16 @@ export function VersionsDialog({
                   </span>
                 </div>
                 <div className="flex shrink-0 items-center gap-3">
-                  <button
-                    type="button"
-                    className="label-xs text-brand hover:underline"
+                  <Button
+                    variant="link"
+                    size="xs"
                     onClick={() => {
                       void api.openReleaseNotes(descriptor.id, release.version);
                     }}
                   >
                     Notes
-                  </button>
-                  <ReacstButton
+                  </Button>
+                  <Button
                     onClick={() => onSelectVersion(release.version)}
                   >
                     {versionActionLabel(
@@ -98,7 +98,7 @@ export function VersionsDialog({
                       installedVersion,
                       descriptor.versionScheme,
                     )}
-                  </ReacstButton>
+                  </Button>
                 </div>
               </li>
             );

@@ -11,6 +11,7 @@ export const IPC_CHANNELS = {
   chooseRelink: 'choose-relink',
   agentSettings: 'agent-settings',
   updateAgentSettings: 'update-agent-settings',
+  recoveryNotice: 'recovery-notice',
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];

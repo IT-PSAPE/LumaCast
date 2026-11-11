@@ -2,7 +2,7 @@ import { Workflow } from 'lucide-react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import type { Id } from '@lumacast/kernel';
 import { Thumbnail } from '@renderer/components/display/thumbnail';
-import { useScrollAreaActiveItem } from '@renderer/components/layout/scroll-area';
+import { useScrollAreaActiveItem } from '@renderer/components/layout/use-scroll-active-item';
 import { ContextMenu, useContextMenuTrigger } from '@lumacast/ui';
 import { useSortableItem } from '@renderer/components/layout/sortable-list';
 import type { useMultiSelection } from '@lumacast/selection';

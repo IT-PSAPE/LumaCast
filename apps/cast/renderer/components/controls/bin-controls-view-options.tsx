@@ -1,6 +1,5 @@
 import { Grid2x2, List } from 'lucide-react';
-import { InspectorSlider } from '../form/inspector-slider';
-import { Dropdown } from '../form/dropdown';
+import { DropdownMenu, Slider } from '@lumacast/ui';
 import { useBinControls } from './bin-controls-context';
 
 export function BinControlsViewOptions() {
@@ -12,26 +11,23 @@ export function BinControlsViewOptions() {
   // the resource drawer.
   return (
     <>
-      <Dropdown.Item onClick={() => actions.onViewModeChange('grid')}>
-        <Grid2x2 size={14} strokeWidth={1.5} /> Grid
-      </Dropdown.Item>
-      <Dropdown.Item onClick={() => actions.onViewModeChange('list')}>
-        <List size={14} strokeWidth={1.5} /> List
-      </Dropdown.Item>
+      <DropdownMenu.Item label="Grid" icon={<Grid2x2 size={14} strokeWidth={1.5} />} onSelect={() => actions.onViewModeChange('grid')} />
+      <DropdownMenu.Item label="List" icon={<List size={14} strokeWidth={1.5} />} onSelect={() => actions.onViewModeChange('list')} />
       {grid && (
         <>
-          <Dropdown.Separator />
-          <div className="px-1 py-1.5">
-            <InspectorSlider
+          <DropdownMenu.Separator />
+          <DropdownMenu.Row label="Grid size">
+            <Slider
               value={grid.value}
               min={grid.min}
               max={grid.max}
               step={grid.step}
-              onChange={grid.onChange}
+              onValueChange={grid.onChange}
               label="Size"
-              ariaLabel="Grid size"
+              labelPlacement="inline"
+              showValue
             />
-          </div>
+          </DropdownMenu.Row>
         </>
       )}
     </>

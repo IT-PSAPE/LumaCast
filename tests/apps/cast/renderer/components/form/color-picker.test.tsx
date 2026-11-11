@@ -35,23 +35,24 @@ describe('ColorPicker', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
   });
 
-  it('adjusts hue with the arrow keys via the Base UI slider', () => {
+  it('adjusts hue with the arrow keys via the ui ColorSlider', () => {
     const { onChange } = renderPicker({ value: '#FF0000' }); // hue 0
     const hueThumb = screen.getByRole('slider', { name: 'Hue' });
     expect(hueThumb.getAttribute('aria-valuenow')).toBe('0');
     fireEvent.keyDown(hueThumb, { key: 'ArrowRight' });
     expect(hueThumb.getAttribute('aria-valuenow')).toBe('1');
-    expect(hueThumb.getAttribute('aria-valuetext')).toBe('Hue 1 degrees');
+    expect(hueThumb.getAttribute('aria-valuetext')).toBe('1 degrees');
     expect(onChange).toHaveBeenCalled();
   });
 
-  it('adjusts alpha with the arrow keys via the Base UI slider', () => {
+  it('adjusts alpha with the arrow keys via the ui ColorSlider', () => {
     const { onChange } = renderPicker({ value: '#FF0000', showAlpha: true });
     const alphaThumb = screen.getByRole('slider', { name: 'Alpha' });
-    expect(alphaThumb.getAttribute('aria-valuenow')).toBe('100');
+    // ColorSlider's alpha channel is 0-1; the picker converts to percent.
+    expect(alphaThumb.getAttribute('aria-valuenow')).toBe('1');
     fireEvent.keyDown(alphaThumb, { key: 'ArrowLeft' });
-    expect(alphaThumb.getAttribute('aria-valuenow')).toBe('99');
-    expect(alphaThumb.getAttribute('aria-valuetext')).toBe('Alpha 99 percent');
+    expect(alphaThumb.getAttribute('aria-valuenow')).toBe('0.99');
+    expect(alphaThumb.getAttribute('aria-valuetext')).toBe('99 percent');
     expect(onChange).toHaveBeenCalled();
   });
 

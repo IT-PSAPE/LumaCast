@@ -6,7 +6,7 @@ import {
   AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart,
   Italic, RotateCcw, Trash2, Underline,
 } from 'lucide-react';
-import { ColorField, EmptyState, Label, NumberField, Panel, ReacstButton, Section, SegmentedControl, Select, Switch, Textarea } from '@lumacast/ui';
+import { ColorField, EmptyState, Label, NumberField, Panel, Button, Section, SegmentedControl, Select, Switch, Textarea } from '@lumacast/ui';
 import type { TextCaseTransform, TextHorizontalAlign, TextVerticalAlign } from '@lumacast/composition';
 import { resolveCueStyle } from '../../../shared/cue-model';
 import { DEFAULT_CONTENT_BLACK } from '../../../shared/project';
@@ -45,9 +45,9 @@ const CASE_OPTIONS: Array<{ value: TextCaseTransform; label: string }> = [
 
 function ResetButton({ onClick }: { onClick: () => void }) {
   return (
-    <ReacstButton.Icon label="Reset to theme" onClick={onClick} className="ml-auto">
+    <Button.Icon label="Reset to theme" onClick={onClick} className="ml-auto">
       <RotateCcw size={12} />
-    </ReacstButton.Icon>
+    </Button.Icon>
   );
 }
 
@@ -78,12 +78,12 @@ export function CueTab() {
           <Section.Body>
             <Label.xs className="text-secondary">{selected.length} cues selected</Label.xs>
             <div className="flex gap-1.5">
-              {anyLinked ? <ReacstButton onClick={() => selected.forEach((cue) => detachCue(cue.id))}>Detach</ReacstButton> : null}
-              {anyDetached ? <ReacstButton onClick={() => selected.forEach((cue) => relinkCue(cue.id))}>Relink</ReacstButton> : null}
+              {anyLinked ? <Button onClick={() => selected.forEach((cue) => detachCue(cue.id))}>Detach</Button> : null}
+              {anyDetached ? <Button onClick={() => selected.forEach((cue) => relinkCue(cue.id))}>Relink</Button> : null}
             </div>
-            <ReacstButton variant="danger" onClick={() => deleteCues(selected.map((cue) => cue.id))}>
+            <Button variant="danger" onClick={() => deleteCues(selected.map((cue) => cue.id))}>
               <Trash2 size={14} /> Delete {selected.length} cues
-            </ReacstButton>
+            </Button>
           </Section.Body>
         </Section>
       </Panel.Body>
@@ -269,9 +269,9 @@ function SingleCueEditor({ cue }: { cue: ChordCue }) {
 
       <Section density="compact" className="px-3 py-3">
         <Section.Body>
-          <ReacstButton variant="danger" onClick={() => deleteCues([cue.id])}>
+          <Button variant="danger" onClick={() => deleteCues([cue.id])}>
             <Trash2 size={14} /> Delete cue
-          </ReacstButton>
+          </Button>
         </Section.Body>
       </Section>
     </Panel.Body>

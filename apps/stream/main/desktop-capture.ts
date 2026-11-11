@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { CaptureKind, DesktopCaptureTarget, DesktopSourceOption } from '../shared/desktop-api';
 import { isValidDesktopCaptureTarget, resolveDesktopCaptureOption } from '../shared/capture-target';
-import { isTrustedRendererUrl, resolveDevServerOrigin } from './navigation-policy';
+import { isTrustedRendererUrl, resolveDevServerOrigin } from '@lumacast/desktop';
 
 export type DesktopCapturePrepareMode = 'display-media' | 'automatic-restore';
 

@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { ActionId, ActionRiskClass } from '@lumacast/commands';
 import { describeAgentPrincipal, type AgentPrincipal } from '@lumacast/protocol';
-import { Modal, ReacstButton, cn } from '@lumacast/ui';
+import { Modal, Button, cn } from '@lumacast/ui';
 
 export type AgentPermissionAnswer = 'allow-once' | 'always-allow' | 'deny';
 
@@ -159,18 +159,18 @@ export function AgentPermissionDialog() {
           ) : null}
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-primary px-4 py-3">
-          <ReacstButton variant="ghost" onClick={() => answer('deny')}>Deny</ReacstButton>
+          <Button variant="ghost" onClick={() => answer('deny')}>Deny</Button>
           {prompt.interlock ? null : (
-            <ReacstButton variant="default" onClick={() => answer('always-allow')}>
+            <Button variant="default" onClick={() => answer('always-allow')}>
               {`Always allow ${prompt.risk}`}
-            </ReacstButton>
+            </Button>
           )}
-          <ReacstButton
+          <Button
             variant={isSevere(prompt.risk) ? 'danger' : 'take'}
             onClick={() => answer('allow-once')}
           >
             Allow once
-          </ReacstButton>
+          </Button>
         </div>
       </div>
     </Modal>

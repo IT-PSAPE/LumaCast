@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Toggle } from "@lumacast/ui";
 import type { Recipe, Photo } from "@lumacast/photo-model";
 import type { HistogramData, PixelReadout } from "./histogram-data";
 const zones = [
@@ -71,38 +72,48 @@ export function Histogram({
   const active = hover === null ? null : zones[hover];
   return (
     <section
-      className="histogram-panel"
+      className="flex-none border-b border-primary px-2 pb-1 pt-1.5"
       aria-label="Histogram"
       title="RGB distribution of the rendered sRGB preview. Left: shadows. Right: highlights."
     >
-      <div className="histogram-heading">
-        <button
-          className="clipping-toggle"
-          aria-label="Shadow clipping"
-          aria-pressed={clipping.shadows}
+      <div className="flex h-5 items-center justify-between text-tertiary text-annotation">
+        <span
+          className="flex"
           style={{ color: color(data?.shadowChannels ?? 0) }}
-          onClick={() => onClipping("shadows")}
           onMouseEnter={() => onHover("shadows")}
           onMouseLeave={() => onHover(null)}
           onBlur={() => onHover(null)}
-          title={`${data?.shadows ?? 0} sampled pixels have a channel at 0. Hover to preview; click to keep on.`}
         >
-          ▲
-        </button>
+          <Toggle
+            size="sm"
+            className="text-[inherit] hover:text-[inherit] data-[pressed]:text-[inherit]"
+            aria-label="Shadow clipping"
+            pressed={clipping.shadows}
+            onPressedChange={() => onClipping("shadows")}
+            title={`${data?.shadows ?? 0} sampled pixels have a channel at 0. Hover to preview; click to keep on.`}
+          >
+            ▲
+          </Toggle>
+        </span>
         <span>Histogram</span>
-        <button
-          className="clipping-toggle"
-          aria-label="Highlight clipping"
-          aria-pressed={clipping.highlights}
+        <span
+          className="flex"
           style={{ color: color(data?.highlightChannels ?? 0) }}
-          onClick={() => onClipping("highlights")}
           onMouseEnter={() => onHover("highlights")}
           onMouseLeave={() => onHover(null)}
           onBlur={() => onHover(null)}
-          title={`${data?.highlights ?? 0} sampled pixels have a channel at 255. Hover to preview; click to keep on.`}
         >
-          ▲
-        </button>
+          <Toggle
+            size="sm"
+            className="text-[inherit] hover:text-[inherit] data-[pressed]:text-[inherit]"
+            aria-label="Highlight clipping"
+            pressed={clipping.highlights}
+            onPressedChange={() => onClipping("highlights")}
+            title={`${data?.highlights ?? 0} sampled pixels have a channel at 255. Hover to preview; click to keep on.`}
+          >
+            ▲
+          </Toggle>
+        </span>
       </div>
       <div
         className="histogram-plot"
@@ -141,7 +152,7 @@ export function Histogram({
           ))}
         </svg>
         {!data && (
-          <span className="histogram-empty">
+          <span className="pointer-events-none absolute inset-0 grid place-items-center text-tertiary text-annotation">
             {photo?.missing
               ? "Original missing"
               : photo
@@ -254,7 +265,7 @@ export function Histogram({
           />
         ))}
       </div>
-      <div className="histogram-readout" aria-live="off">
+      <div className="flex h-[22px] items-center justify-between text-tertiary tabular-nums text-annotation" aria-live="off">
         {active ? (
           <>
             <span>{active[1]}</span>
@@ -265,7 +276,7 @@ export function Histogram({
             </span>
           </>
         ) : sample ? (
-          <span className="rgb-readout">
+          <span className="flex gap-2">
             {["R", "G", "B"].map((c, i) => (
               <span key={c}>
                 {c} {((sample[i] / 255) * 100).toFixed(1)}%

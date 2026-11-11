@@ -35,7 +35,7 @@ function makeApi(overrides: Partial<SoundboardAPI> & { recovery?: LibraryRecover
 }
 
 const renderApp = (api: SoundboardAPI, elements: FakeAudio[] = []) => render(
-  <ConfirmProvider><App api={api} audioFactory={() => { const element = new FakeAudio(); elements.push(element); return element; }} /></ConfirmProvider>,
+  <ConfirmProvider><App api={api} probeDuration={async () => 10} audioFactory={() => { const element = new FakeAudio(); elements.push(element); return element; }} /></ConfirmProvider>,
 );
 
 describe("library recovery UI", () => {
@@ -102,5 +102,34 @@ describe("tile keyboard and status", () => {
   it("reports real library counts in the status bar", async () => {
     renderApp(makeApi());
     expect(await screen.findByText("1 board · 1 sound")).toBeInTheDocument();
+  });
+});
+
+describe("first-render duration without hover", () => {
+  it("shows the duration and enables the range slider and playback with no hover, focus or play, and creates no playback element", async () => {
+    const elements: FakeAudio[] = [];
+    const probeDuration = vi.fn(async () => 125);
+    render(<ConfirmProvider><App api={makeApi()} probeDuration={probeDuration} audioFactory={() => { const element = new FakeAudio(); elements.push(element); return element; }} /></ConfirmProvider>);
+    await screen.findByRole("group", { name: "Sound Door" });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Play Door" })).toBeEnabled());
+    expect(screen.getByRole("slider", { name: "Start of Door" })).toBeEnabled();
+    expect(screen.getByRole("slider", { name: "End of Door" })).toBeEnabled();
+    expect(screen.getByText("2:05")).toBeInTheDocument();
+    expect(probeDuration).toHaveBeenCalledTimes(1);
+    expect(elements).toHaveLength(0);
+  });
+
+  it("keeps playback disabled and shows the error when the file cannot be probed", async () => {
+    render(<ConfirmProvider><App api={makeApi()} probeDuration={async () => { throw new Error("nope"); }} audioFactory={() => new FakeAudio()} /></ConfirmProvider>);
+    expect(await screen.findByRole("alert")).toHaveTextContent("couldn’t be loaded");
+    expect(screen.getByRole("button", { name: "Play Door" })).toBeDisabled();
+    expect(screen.getByRole("slider", { name: "Start of Door" })).toBeDisabled();
+  });
+
+  it("names the selection checkboxes after their sound and board without showing the label", async () => {
+    render(<ConfirmProvider><App api={makeApi()} probeDuration={async () => 10} audioFactory={() => new FakeAudio()} /></ConfirmProvider>);
+    await screen.findByRole("group", { name: "Sound Door" });
+    expect(screen.getByRole("checkbox", { name: "Select sound Door" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Select board Cues" })).toBeInTheDocument();
   });
 });

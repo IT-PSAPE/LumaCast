@@ -24,6 +24,7 @@ describe('apps/flux IPC channel identity', () => {
       'choose-relink',
       'agent-settings',
       'update-agent-settings',
+      'recovery-notice',
     ]);
   });
 
@@ -45,6 +46,7 @@ describe('apps/flux IPC channel identity', () => {
       preview: IPC_CHANNELS.preview,
       settings: IPC_CHANNELS.agentSettings,
       updateSettings: IPC_CHANNELS.updateAgentSettings,
+      takeRecoveryNotice: IPC_CHANNELS.recoveryNotice,
     };
 
     for (const channel of Object.values(expected)) {

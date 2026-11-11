@@ -11,7 +11,7 @@ defined in the codebase:
 
 If either file changes, update this document in the same change.
 
-Twelve chords are declared on both surfaces. The renderer handler is the single
+Thirteen chords are declared on both surfaces. The renderer handler is the single
 dispatcher for those; the menu keeps the accelerator text and stays clickable.
 See ADR-0022 for how the duplicate menu command is suppressed, and add any new
 overlapping shortcut to `SHORTCUT_TO_MENU_COMMAND` in
@@ -70,6 +70,7 @@ their platform-default accelerators.
 | Take Slide | Enter | enabled only when a slide can be taken |
 | Previous Slide | Left Arrow | enabled only when a previous slide exists |
 | Next Slide | Right Arrow | enabled only when a next slide exists |
+| Clear All Layers (black output) | CmdOrCtrl+Shift+Backspace | always enabled; stops audio and clears every layer |
 | Audience Output (toggle) | — | |
 | Stage Output (toggle) | — | |
 
@@ -126,12 +127,19 @@ element selection.
 | Switch slide view (grid / list) | Alt+1–2 | Alt+1–2 | always |
 | Take selected slide | Enter / Space | Enter / Space | always |
 | Take slide by index | 1–9 | 1–9 | always |
+| Clear all layers (black output) | Cmd+Shift+Backspace | Ctrl+Shift+Backspace | always |
 | Delete selected element or slide | Delete / Backspace | Delete / Backspace | always |
 | Clear selection | Escape | Escape | editWithSelection |
 | Nudge right (editing) or next slide | Right Arrow | Right Arrow | always |
 | Nudge left (editing) or previous slide | Left Arrow | Left Arrow | always |
 | Nudge selection up (Shift = 10px) | Up Arrow | Up Arrow | editWithSelection |
 | Nudge selection down (Shift = 10px) | Down Arrow | Down Arrow | editWithSelection |
+
+Note: `clearAllLayers` runs the same action as the program panel's "Clear all
+layers" button (`useClearAllOutput`: stops audio, clears the content, media,
+video and overlay layers, and signals that no slide is live). It is a modified
+chord on purpose, so a stray keypress cannot blank a live output; plain
+Delete/Backspace remains `deleteSelected`.
 
 Note: `deleteSelected` fires in Show to delete the current slide and in
 edit modes to delete the selected element (else the current slide);

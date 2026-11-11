@@ -309,6 +309,12 @@ function buildPlaybackMenu(state: AppMenuState): SerializableMenuItem[] {
       enabled: state.canGoToNextSlide,
     }),
     { type: 'separator' },
+    commandDescriptor('playback.clearAllLayers', {
+      label: 'Clear All Layers',
+      accelerator: 'CmdOrCtrl+Shift+Backspace',
+      registerAccelerator: false,
+    }),
+    { type: 'separator' },
     commandDescriptor('playback.toggleAudienceOutput', {
       label: 'Audience Output',
       type: 'checkbox',

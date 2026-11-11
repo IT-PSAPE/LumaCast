@@ -7,7 +7,7 @@ import {
   PointContextMenu,
   Paragraph,
   Progress,
-  ReacstButton,
+  Button,
   usePointContextMenu,
   type MenuEntry,
   type StatusTone,
@@ -161,12 +161,11 @@ export function AppCard({
       <Panel.Header divided={false}>
         <Panel.HeaderTitle>{descriptor.productName}</Panel.HeaderTitle>
         <Panel.HeaderActions>
-          <button
-            type="button"
-            aria-label={`${selected ? "Deselect" : "Select"} ${descriptor.productName}`}
-            aria-pressed={selected}
+          <Button.Icon
+            label={`${selected ? "Deselect" : "Select"} ${descriptor.productName}`}
+            variant={selected ? "tinted" : "ghost"}
+            pressed={selected}
             disabled={selectionDisabled}
-            className={`shrink-0 rounded-control p-1.5 outline-hidden ${selected ? "text-brand" : "text-tertiary hover:bg-tertiary hover:text-primary"}`}
             onClick={(event) => {
               event.stopPropagation();
               const modifiers = selectionModifiers(event);
@@ -180,16 +179,15 @@ export function AppCard({
               onToggleSelect(modifiers);
             }}
           >
-            <Check size={16} aria-hidden="true" />
-          </button>
+            <Check aria-hidden="true" />
+          </Button.Icon>
           {!isSelf ? (
             <>
-              <button
-                type="button"
-                aria-label="More actions"
+              <Button.Icon
+                label="More actions"
+                variant="ghost"
                 aria-haspopup="menu"
                 disabled={actionPending}
-                className="shrink-0 rounded-control p-1.5 text-tertiary outline-hidden hover:bg-tertiary hover:text-primary"
                 onClick={(event) => {
                   event.stopPropagation();
                   if (event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -201,8 +199,8 @@ export function AppCard({
                   });
                 }}
               >
-                <MoreHorizontal size={16} />
-              </button>
+                <MoreHorizontal />
+              </Button.Icon>
               <PointContextMenu
                 open={menu.open}
                 position={menu.position}
@@ -238,7 +236,7 @@ export function AppCard({
                 {operationStatusLabel(activeOperation)}
               </span>
               {isCancellable(activeOperation) ? (
-                <ReacstButton
+                <Button
                   variant="ghost"
                   size="xs"
                   onClick={(event) => {
@@ -249,12 +247,12 @@ export function AppCard({
                   }}
                 >
                   Cancel
-                </ReacstButton>
+                </Button>
               ) : null}
             </div>
           </div>
         ) : (
-          <ReacstButton
+          <Button
             variant="tinted"
             fullWidth
             disabled={actionPending || primary.action === "none"}
@@ -265,7 +263,7 @@ export function AppCard({
             }}
           >
             {primary.label}
-          </ReacstButton>
+          </Button>
         )}
 
         {!activeOperation && outcome?.status === "failed" ? (
@@ -276,7 +274,7 @@ export function AppCard({
             onDismiss={onDismissOutcome}
             action={
               <span className="flex gap-1">
-                <ReacstButton
+                <Button
                   variant="ghost"
                   size="xs"
                   disabled={retryDisabled}
@@ -286,8 +284,8 @@ export function AppCard({
                   }}
                 >
                   Retry
-                </ReacstButton>
-                <ReacstButton
+                </Button>
+                <Button
                   variant="ghost"
                   size="xs"
                   onClick={(event) => {
@@ -296,7 +294,7 @@ export function AppCard({
                   }}
                 >
                   Open logs
-                </ReacstButton>
+                </Button>
               </span>
             }
           >

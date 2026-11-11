@@ -1,5 +1,6 @@
 import { BrowserWindow, type BrowserWindowConstructorOptions, type WebContents, type WebFrameMain } from 'electron';
 import { IPC_CHANNELS } from './ipc-channels';
+import { createPreloadlessWebPreferences } from './web-preferences';
 import type { BrowserSourceActivity, BrowserSourceInput } from '../shared/desktop-api';
 
 interface BrowserSourceSession {
@@ -203,14 +204,8 @@ export class BrowserSourceManager {
       useContentSize: true,
       backgroundColor: '#00000000',
       webPreferences: {
+        ...createPreloadlessWebPreferences(),
         offscreen: true,
-        sandbox: true,
-        contextIsolation: true,
-        nodeIntegration: false,
-        nodeIntegrationInWorker: false,
-        nodeIntegrationInSubFrames: false,
-        webSecurity: true,
-        allowRunningInsecureContent: false,
         partition: 'persist:stream-browser-sources',
       },
     });

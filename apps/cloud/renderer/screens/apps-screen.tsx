@@ -5,7 +5,7 @@ import {
   Banner,
   Checkbox,
   Modal,
-  ReacstButton,
+  Button,
   Title,
   Toolbar,
 } from "@lumacast/ui";
@@ -293,7 +293,7 @@ export function AppsScreen({
           </span>
         </Toolbar.Start>
         <Toolbar.End>
-          <ReacstButton
+          <Button
             variant="ghost"
             onClick={() => {
               void refresh();
@@ -301,7 +301,7 @@ export function AppsScreen({
           >
             <RefreshCw size={14} />
             Refresh
-          </ReacstButton>
+          </Button>
         </Toolbar.End>
       </Toolbar>
 
@@ -314,7 +314,7 @@ export function AppsScreen({
           </Toolbar.Start>
           <Toolbar.End>
             {installUpdateIds.length > 0 ? (
-              <ReacstButton
+              <Button
                 variant="tinted"
                 disabled={bulkRunning}
                 onClick={() =>
@@ -322,24 +322,24 @@ export function AppsScreen({
                 }
               >
                 Install or Update ({installUpdateIds.length})
-              </ReacstButton>
+              </Button>
             ) : null}
             {uninstallIds.length > 0 ? (
-              <ReacstButton
+              <Button
                 variant="danger"
                 disabled={bulkRunning}
                 onClick={() => requestBulkAction("uninstall", uninstallIds)}
               >
                 Uninstall ({uninstallIds.length})
-              </ReacstButton>
+              </Button>
             ) : null}
-            <ReacstButton
+            <Button
               variant="ghost"
               disabled={bulkRunning}
               onClick={selection.clearSelection}
             >
               Clear
-            </ReacstButton>
+            </Button>
           </Toolbar.End>
         </Toolbar>
       ) : null}
@@ -348,9 +348,9 @@ export function AppsScreen({
         <Banner
           tone="error"
           action={
-            <ReacstButton variant="ghost" onClick={() => setBulkError(null)}>
+            <Button variant="ghost" onClick={() => setBulkError(null)}>
               Dismiss
-            </ReacstButton>
+            </Button>
           }
         >
           {bulkError}
@@ -361,14 +361,14 @@ export function AppsScreen({
         <Banner
           tone="error"
           action={
-            <ReacstButton
+            <Button
               variant="danger"
               onClick={() => {
                 void refresh();
               }}
             >
               Retry
-            </ReacstButton>
+            </Button>
           }
         >
           {overview.catalog.error ?? "Could not check for updates."}
@@ -500,10 +500,10 @@ export function AppsScreen({
         footer={
           bulkReview ? (
             <>
-              <ReacstButton variant="ghost" onClick={() => setBulkReview(null)}>
+              <Button variant="ghost" onClick={() => setBulkReview(null)}>
                 Cancel
-              </ReacstButton>
-              <ReacstButton
+              </Button>
+              <Button
                 variant={bulkReview.kind === "uninstall" ? "danger" : "tinted"}
                 disabled={bulkRunning || bulkReview.ids.length === 0}
                 onClick={() => {
@@ -523,7 +523,7 @@ export function AppsScreen({
                     ? "Allow and Remove"
                     : "Allow and Continue"
                   : "Remove"}
-              </ReacstButton>
+              </Button>
             </>
           ) : undefined
         }

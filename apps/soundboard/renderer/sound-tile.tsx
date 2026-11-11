@@ -1,6 +1,6 @@
 import { createContext, use, useEffect, type KeyboardEvent, type ReactNode } from "react";
 import { AudioLines, CircleStop, Ellipsis, Pause, Play, Repeat } from "lucide-react";
-import { Banner, ContextMenu, DropdownMenu, RangeSlider, ReacstButton as Button, StatusDot, useContextMenuTrigger, type MenuEntry } from "@lumacast/ui";
+import { Banner, Checkbox, ContextMenu, DropdownMenu, RangeSlider, Button, StatusDot, useContextMenuTrigger, type MenuEntry } from "@lumacast/ui";
 import { defaultPlaybackSettings, type Sound, type SoundPlaybackSettings } from "../shared/desktop-api";
 import { useBoardController } from "./board-controller";
 import { isTextEntryTarget, shortcutLabel, useShortcutRecording } from "./sound-shortcuts";
@@ -34,11 +34,11 @@ function useSoundTile() {
 // Context exposes the product state/actions, without audio elements or refs.
 // Board-level state (busy, selection, handlers) is read from the board controller.
 function SoundTileProvider({ sound, index, children }: SoundTileProps & { children: ReactNode }) {
-  const { state: { busy, recordingShortcutId, audioFactory }, actions: { updateSound, setRecordingShortcutId, registerTile } } = useBoardController();
+  const { state: { busy, recordingShortcutId, audioFactory, probeDuration }, actions: { updateSound, setRecordingShortcutId, registerTile } } = useBoardController();
   const recording = recordingShortcutId === sound.id;
   const onRecordingChange = (isRecording: boolean) => setRecordingShortcutId(isRecording ? sound.id : null);
   const settings = sound.playback ?? defaultPlaybackSettings();
-  const player = useSoundPlayer({ sound, settings, busy, audioFactory });
+  const player = useSoundPlayer({ sound, settings, busy, audioFactory, probeDuration });
   const range = useSoundRange({ soundId: sound.id, settings, duration: player.duration, readPlayhead: player.readPlayhead, save: updateSound });
   useShortcutRecording({ soundId: sound.id, recording, onRecordingChange, save: updateSound });
   useEffect(() => {
@@ -154,7 +154,7 @@ function SoundTileHeader({ onRemove }: { onRemove: () => void }) {
     { id: "remove", label: selected ? "Remove selected sounds" : "Remove sound", danger: true, onSelect: onRemove, disabled: busy },
   ];
   return <div className="card-head">
-    <input data-sound-selection="" type="checkbox" className="size-4 shrink-0 accent-brand focus-visible:outline-2 focus-visible:outline-brand" aria-label={`Select sound ${sound.name}`} checked={selected} disabled={busy} onChange={(event) => toggleSoundSelection(sound.id, event.currentTarget.checked)} />
+    <span data-sound-selection="" className="shrink-0 [&_label>span]:sr-only"><Checkbox label={`Select sound ${sound.name}`} checked={selected} disabled={busy} onCheckedChange={(checked) => toggleSoundSelection(sound.id, checked)} /></span>
     <div className="sound-art"><AudioLines size={16} /></div>
     <div className="sound-copy"><h2 title={sound.name}>{sound.name}</h2><p>{recording
       ? <Button size="xs" variant="take" label={`Cancel shortcut recording for ${sound.name}`} onClick={() => actions.setRecording(false)}>Press a key · Esc</Button>

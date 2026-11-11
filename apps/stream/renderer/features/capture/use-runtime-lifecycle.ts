@@ -6,6 +6,7 @@ import type { StreamSource } from '../../../shared/desktop-api';
 import { friendlyError } from '../../shared/friendly-error';
 import { getOriginSourceId, toRuntimeSource } from '../../source-runtime';
 import { CaptureOperationCancelled, isCaptureOperationCancelled } from './capture-support';
+import { attachedRuntimeStatus, hasStreamEnded, isCameraAudioUpgrade, shouldDiscardIncomingStream, stripWindowStreamAudio } from './runtime-attach-steps';
 import type { CaptureCore } from './capture-core';
 import type { UseCaptureParams } from './use-capture';
 
@@ -16,6 +17,23 @@ import type { UseCaptureParams } from './use-capture';
 export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams) {
   const { setMediaPlaybackStates, setRuntimeRevision, mixer, ensureMixer, setMeterLevels, runtimes, runtimeSources, mediaElementConnectionOwners, applicationAudioInputs, applicationAudioSessions, noiseSuppressionFailures, captureSessionGeneration, programSourceIdsRef, retainedSourceIdsRef, hasRuntimeOwner, setSourceStatus, clearSourceStatus, desktopRestoreRef, committedAudioSettings, applyCommittedAudioSettings } = core;
   const { api, allSourcesRef, setActionError } = params;
+
+  /** Surfaces a missing noise-suppression worklet and unavailable gate/expander filters once the route's settings are applied. */
+  const reportRouteFilterIssues = useCallback((runtimeId: string, noiseSuppressionReady: boolean) => {
+    const currentSettings = committedAudioSettings(runtimeId);
+    if (!noiseSuppressionReady && currentSettings.audioFilters?.noiseSuppression) {
+      if (!noiseSuppressionFailures.current.has(runtimeId)) setActionError('Neural noise suppression could not be started for this audio source.');
+      noiseSuppressionFailures.current.add(runtimeId);
+    }
+  }, [committedAudioSettings, setActionError]);
+
+  const reportUnavailableFilters = useCallback((runtimeId: string, audioMixer: AudioMixerEngine) => {
+    const appliedSettings = committedAudioSettings(runtimeId);
+    if ((appliedSettings.audioFilters?.noiseGate || appliedSettings.audioFilters?.expander)
+      && audioMixer.setAudioFilters(runtimeId, appliedSettings.audioFilters) === false) {
+      setActionError('Audio filters are unavailable in this audio runtime.');
+    }
+  }, [committedAudioSettings, setActionError]);
 
   const connectMediaElement = useCallback(async (source: StreamSource, element: HTMLMediaElement) => {
     const generation = captureSessionGeneration.current;
@@ -49,21 +67,13 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
         throw new CaptureOperationCancelled();
       }
       if (!audioMixer.sourceIds().includes(runtimeId)) throw new Error('The audio route became unavailable while it was being connected.');
-      const currentSettings = committedAudioSettings(runtimeId);
-      if (!noiseSuppressionReady && currentSettings.audioFilters?.noiseSuppression) {
-        if (!noiseSuppressionFailures.current.has(runtimeId)) setActionError('Neural noise suppression could not be started for this audio source.');
-        noiseSuppressionFailures.current.add(runtimeId);
-      }
+      reportRouteFilterIssues(runtimeId, noiseSuppressionReady);
       await applyCommittedAudioSettings(runtimeId, isCurrentConnection);
       if (!isCurrentConnection()) {
         cleanUpOrphanedConnection(audioMixer);
         throw new CaptureOperationCancelled();
       }
-      const appliedSettings = committedAudioSettings(runtimeId);
-      if ((appliedSettings.audioFilters?.noiseGate || appliedSettings.audioFilters?.expander)
-        && audioMixer.setAudioFilters(runtimeId, appliedSettings.audioFilters) === false) {
-        setActionError('Audio filters are unavailable in this audio runtime.');
-      }
+      reportUnavailableFilters(runtimeId, audioMixer);
       await audioMixer.resume();
       if (!isCurrentConnection()) {
         cleanUpOrphanedConnection(audioMixer);
@@ -81,7 +91,7 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
       setActionError(`Media audio could not be added: ${friendlyError(error)}`);
       throw error;
     }
-  }, [applyCommittedAudioSettings, clearSourceStatus, committedAudioSettings, ensureMixer, hasRuntimeOwner, setActionError, setSourceStatus]);
+  }, [applyCommittedAudioSettings, clearSourceStatus, ensureMixer, hasRuntimeOwner, reportRouteFilterIssues, reportUnavailableFilters, setActionError, setSourceStatus]);
 
   const onMediaPlaybackState = useCallback((sourceId: string, element: HTMLMediaElement | null) => {
     setMediaPlaybackStates((current) => {
@@ -94,108 +104,63 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
     });
   }, []);
 
+  const releaseNativeApplicationAudio = useCallback((runtimeId: string) => {
+    const applicationAudioInput = applicationAudioInputs.current.get(runtimeId);
+    if (!applicationAudioInput) return;
+    applicationAudioInputs.current.delete(runtimeId);
+    applicationAudioSessions.current.delete(runtimeId);
+    applicationAudioInput.close();
+    void api.stopApplicationAudioCapture(runtimeId).catch(() => undefined);
+  }, [api]);
+
   const stopRuntimeRaw = useCallback((runtimeId: string, clearStatus = true, preserveNativeAudioInput = false) => {
     const stream = runtimes.current.get(runtimeId);
     // Remove ownership before stopping tracks so the resulting `ended` events
     // are not mistaken for an unexpected device disconnect.
     runtimes.current.delete(runtimeId);
     stream?.getTracks().forEach((track) => track.stop());
-    const applicationAudioInput = applicationAudioInputs.current.get(runtimeId);
-    if (applicationAudioInput && !preserveNativeAudioInput) {
-      applicationAudioInputs.current.delete(runtimeId);
-      applicationAudioSessions.current.delete(runtimeId);
-      applicationAudioInput.close();
-      void api.stopApplicationAudioCapture(runtimeId).catch(() => undefined);
-    }
+    if (!preserveNativeAudioInput) releaseNativeApplicationAudio(runtimeId);
     mixer.current?.remove(runtimeId);
     runtimeSources.current.delete(runtimeId);
     noiseSuppressionFailures.current.delete(runtimeId);
     setMeterLevels((current) => { const next = { ...current }; delete next[runtimeId]; return next; });
     if (clearStatus) clearSourceStatus(runtimeId);
     setRuntimeRevision((value) => value + 1);
-  }, [api, clearSourceStatus]);
+  }, [clearSourceStatus, releaseNativeApplicationAudio]);
 
-  const attachRuntime = useCallback(async (source: StreamSource, stream: MediaStream, preserveNativeAudioInput = false) => {
-    const generation = captureSessionGeneration.current;
-    const runtimeSource = toRuntimeSource(source);
+  /**
+   * Watches a runtime's tracks and, when the capture ends underneath it,
+   * releases it, reports the disconnect and (for display/window sources) asks
+   * the desktop restore flow to reacquire it.
+   */
+  const watchRuntimeEnd = useCallback((runtimeSource: ReturnType<typeof toRuntimeSource>, stream: MediaStream, generation: number, stopRuntimeNow: (runtimeId: string, clearStatus: boolean) => void) => {
     const runtimeId = runtimeSource.id;
-    const existing = runtimes.current.get(runtimeId);
-    let suppressedWindowAudio = false;
-    if (source.kind === 'window') {
-      const unexpectedAudioTracks = stream.getAudioTracks().filter((track) => track.readyState === 'live');
-      if (unexpectedAudioTracks.length > 0) {
-        const videoTracks = stream.getVideoTracks();
-        const overlapsExistingVideo = videoTracks.some((track) => existing?.getVideoTracks().includes(track));
-        unexpectedAudioTracks.forEach((track) => track.stop());
-        stream = new MediaStream(overlapsExistingVideo ? videoTracks.map((track) => track.clone()) : videoTracks);
-        suppressedWindowAudio = true;
-      }
-    }
-    runtimeSources.current.set(runtimeId, runtimeSource);
-    const existingWindowAudio = runtimeSource.kind === 'window' && (
-      (existing?.getAudioTracks().some((track) => track.readyState === 'live') ?? false)
-      || applicationAudioInputs.current.has(runtimeId)
-      || (mixer.current?.sourceIds().includes(runtimeId) ?? false)
-    );
-    suppressedWindowAudio ||= existingWindowAudio;
-    const cameraAudioUpgrade = runtimeSource.kind === 'camera'
-      && runtimeSource.captureAudioEnabled === true
-      && existing?.getVideoTracks().some((track) => track.readyState === 'live') === true
-      && !existing.getAudioTracks().some((track) => track.readyState === 'live')
-      && stream.getVideoTracks().some((track) => track.readyState === 'live')
-      && stream.getAudioTracks().some((track) => track.readyState === 'live');
-    if (!preserveNativeAudioInput && !cameraAudioUpgrade && !existingWindowAudio
-      && existing && existing !== stream && existing.getTracks().some((track) => track.readyState !== 'ended')) {
-      stream.getTracks().forEach((track) => track.stop());
-      if (suppressedWindowAudio) {
-        const message = `${WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE} Video capture is still active.`;
-        setSourceStatus(runtimeId, { state: 'warning', message });
-        setActionError(message);
-      } else {
-        setSourceStatus(runtimeId, { state: 'ready' });
-      }
-      return;
-    }
-    if (existing && existing !== stream) {
-      stopRuntimeRaw(runtimeId, false, preserveNativeAudioInput);
-      runtimeSources.current.set(runtimeId, runtimeSource);
-    }
-    setSourceStatus(runtimeId, { state: 'starting' });
-    runtimes.current.set(runtimeId, stream);
-    setRuntimeRevision((value) => value + 1);
+    const isDesktopCapture = runtimeSource.kind === 'display' || runtimeSource.kind === 'window';
     let removeVideoTrackListeners: () => void = () => {};
+    const isCurrent = () => generation === captureSessionGeneration.current && runtimes.current.get(runtimeId) === stream;
     const clearEndedRuntime = () => {
-      if (generation !== captureSessionGeneration.current
-        || runtimes.current.get(runtimeId) !== stream
-        || stream.getTracks().some((track) => track.readyState !== 'ended')) return false;
+      if (!isCurrent() || stream.getTracks().some((track) => track.readyState !== 'ended')) return false;
       removeVideoTrackListeners();
       runtimes.current.delete(runtimeId);
       mixer.current?.remove(runtimeId);
-      const applicationAudioInput = applicationAudioInputs.current.get(runtimeId);
-      if (applicationAudioInput) {
-        applicationAudioInputs.current.delete(runtimeId);
-        applicationAudioSessions.current.delete(runtimeId);
-        applicationAudioInput.close();
-        void api.stopApplicationAudioCapture(runtimeId).catch(() => undefined);
-      }
+      releaseNativeApplicationAudio(runtimeId);
       setMeterLevels((current) => { const next = { ...current }; delete next[runtimeId]; return next; });
       setSourceStatus(runtimeId, { state: 'unavailable', message: 'Capture ended.' });
       setActionError(`${runtimeSource.name} disconnected.`);
       setRuntimeRevision((value) => value + 1);
-      if (runtimeSource.kind === 'display' || runtimeSource.kind === 'window') desktopRestoreRef.current(runtimeSource);
+      if (isDesktopCapture) desktopRestoreRef.current(runtimeSource);
       return true;
     };
     const handleEnded = () => { clearEndedRuntime(); };
     const removeEndedListeners = listenForMediaStreamEnd(stream, handleEnded);
-    if (runtimeSource.kind === 'display' || runtimeSource.kind === 'window') {
+    if (isDesktopCapture) {
       const videoTracks = stream.getVideoTracks();
       const handleVideoEnded = () => {
-        if (generation !== captureSessionGeneration.current || runtimes.current.get(runtimeId) !== stream
-          || videoTracks.some((track) => track.readyState === 'live')
+        if (!isCurrent() || videoTracks.some((track) => track.readyState === 'live')
           || stream.getTracks().every((track) => track.readyState === 'ended')) return;
         removeEndedListeners();
         removeVideoTrackListeners();
-        stopRuntimeRaw(runtimeId, false);
+        stopRuntimeNow(runtimeId, false);
         setSourceStatus(runtimeId, { state: 'unavailable', message: 'Capture video ended.' });
         setActionError(`${runtimeSource.name} disconnected.`);
         desktopRestoreRef.current(runtimeSource);
@@ -205,77 +170,112 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
         for (const track of videoTracks) track.removeEventListener('ended', handleVideoEnded);
       };
     }
-    if (stream.getTracks().length > 0 && stream.getTracks().every((track) => track.readyState === 'ended')) {
-      handleEnded();
-      removeEndedListeners();
-      return;
-    }
-    if (stream.getAudioTracks().length > 0) {
-      try {
-        const audioMixer = ensureMixer();
-        const settingsAtCreation = committedAudioSettings(runtimeId);
-        const routeAlreadyExists = audioMixer.sourceIds().includes(runtimeId);
-        const routeSettings = routeAlreadyExists ? settingsAtCreation : { ...settingsAtCreation, programActive: false };
-        const noiseSuppressionReady = await audioMixer.add(runtimeId, stream, routeSettings);
-        if (runtimes.current.get(runtimeId) !== stream) {
-          removeEndedListeners();
-          return;
-        }
-        if (generation !== captureSessionGeneration.current) {
-          stopRuntimeRaw(runtimeId);
-          removeEndedListeners();
-          return;
-        }
-        if (stream.getTracks().every((track) => track.readyState === 'ended')) {
-          handleEnded();
-          removeEndedListeners();
-          return;
-        }
-        const currentSettings = committedAudioSettings(runtimeId);
-        if (!noiseSuppressionReady && currentSettings.audioFilters?.noiseSuppression) {
-          if (!noiseSuppressionFailures.current.has(runtimeId)) setActionError('Neural noise suppression could not be started for this audio source.');
-          noiseSuppressionFailures.current.add(runtimeId);
-        }
-        await applyCommittedAudioSettings(runtimeId);
-        const appliedSettings = committedAudioSettings(runtimeId);
-        if ((appliedSettings.audioFilters?.noiseGate || appliedSettings.audioFilters?.expander)
-          && audioMixer.setAudioFilters(runtimeId, appliedSettings.audioFilters) === false) {
-          setActionError('Audio filters are unavailable in this audio runtime.');
-        }
-        await audioMixer.resume();
-        if (generation !== captureSessionGeneration.current || runtimes.current.get(runtimeId) !== stream) {
-          removeEndedListeners();
-          return;
-        }
-        if (stream.getTracks().length > 0 && stream.getTracks().every((track) => track.readyState === 'ended')) {
-          if (runtimes.current.get(runtimeId) === stream) handleEnded();
-          audioMixer.remove(runtimeId);
-          removeEndedListeners();
-          return;
-        }
-        setMeterLevels((current) => ({ ...current, [runtimeId]: 0 }));
-      } catch (error) {
-        if (generation !== captureSessionGeneration.current || runtimes.current.get(runtimeId) !== stream) {
-          removeEndedListeners();
-          return;
-        }
-        setActionError(`Audio source could not be added: ${friendlyError(error)}`);
+    return { handleEnded, removeEndedListeners };
+  }, [releaseNativeApplicationAudio]);
+
+  /**
+   * Adds the stream's audio to the mixer and applies committed settings.
+   * Returns false when the attach was superseded, cancelled or the capture ended
+   * while the route was being built (the caller then stops without a status).
+   */
+  const routeStreamAudio = useCallback(async (
+    runtimeId: string,
+    stream: MediaStream,
+    generation: number,
+    end: { handleEnded: () => void; removeEndedListeners: () => void },
+  ): Promise<boolean> => {
+    const superseded = () => generation !== captureSessionGeneration.current || runtimes.current.get(runtimeId) !== stream;
+    try {
+      const audioMixer = ensureMixer();
+      const settingsAtCreation = committedAudioSettings(runtimeId);
+      const routeAlreadyExists = audioMixer.sourceIds().includes(runtimeId);
+      const routeSettings = routeAlreadyExists ? settingsAtCreation : { ...settingsAtCreation, programActive: false };
+      const noiseSuppressionReady = await audioMixer.add(runtimeId, stream, routeSettings);
+      if (runtimes.current.get(runtimeId) !== stream) {
+        end.removeEndedListeners();
+        return false;
       }
+      if (generation !== captureSessionGeneration.current) {
+        stopRuntimeRaw(runtimeId);
+        end.removeEndedListeners();
+        return false;
+      }
+      if (hasStreamEnded(stream)) {
+        end.handleEnded();
+        end.removeEndedListeners();
+        return false;
+      }
+      reportRouteFilterIssues(runtimeId, noiseSuppressionReady);
+      await applyCommittedAudioSettings(runtimeId);
+      reportUnavailableFilters(runtimeId, audioMixer);
+      await audioMixer.resume();
+      if (superseded()) {
+        end.removeEndedListeners();
+        return false;
+      }
+      if (hasStreamEnded(stream)) {
+        end.handleEnded();
+        audioMixer.remove(runtimeId);
+        end.removeEndedListeners();
+        return false;
+      }
+      setMeterLevels((current) => ({ ...current, [runtimeId]: 0 }));
+    } catch (error) {
+      if (superseded()) {
+        end.removeEndedListeners();
+        return false;
+      }
+      setActionError(`Audio source could not be added: ${friendlyError(error)}`);
     }
-    if (stream.getTracks().length > 0 && stream.getTracks().every((track) => track.readyState === 'ended')) {
-      if (runtimes.current.get(runtimeId) === stream) handleEnded();
-      mixer.current?.remove(runtimeId);
-      removeEndedListeners();
+    return true;
+  }, [applyCommittedAudioSettings, committedAudioSettings, ensureMixer, reportRouteFilterIssues, reportUnavailableFilters, setActionError, stopRuntimeRaw]);
+
+  const attachRuntime = useCallback(async (source: StreamSource, incoming: MediaStream, preserveNativeAudioInput = false) => {
+    const generation = captureSessionGeneration.current;
+    const runtimeSource = toRuntimeSource(source);
+    const runtimeId = runtimeSource.id;
+    const existing = runtimes.current.get(runtimeId);
+    const windowAudio = stripWindowStreamAudio(source, incoming, existing);
+    const stream = windowAudio.stream;
+    runtimeSources.current.set(runtimeId, runtimeSource);
+    const existingWindowAudio = runtimeSource.kind === 'window' && (
+      (existing?.getAudioTracks().some((track) => track.readyState === 'live') ?? false)
+      || applicationAudioInputs.current.has(runtimeId)
+      || (mixer.current?.sourceIds().includes(runtimeId) ?? false)
+    );
+    const suppressedWindowAudio = windowAudio.suppressed || existingWindowAudio;
+    const cameraAudioUpgrade = isCameraAudioUpgrade(runtimeSource, existing, stream);
+    if (shouldDiscardIncomingStream({ preserveNativeAudioInput, cameraAudioUpgrade, existingWindowAudio, existing, stream })) {
+      stream.getTracks().forEach((track) => track.stop());
+      const status = attachedRuntimeStatus(suppressedWindowAudio);
+      setSourceStatus(runtimeId, status);
+      if (status.state === 'warning') setActionError(status.message);
       return;
     }
-    if (suppressedWindowAudio) {
-      const message = `${WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE} Video capture is still active.`;
-      setSourceStatus(runtimeId, { state: 'warning', message });
-      setActionError(message);
-    } else {
-      setSourceStatus(runtimeId, { state: 'ready' });
+    if (existing && existing !== stream) {
+      stopRuntimeRaw(runtimeId, false, preserveNativeAudioInput);
+      runtimeSources.current.set(runtimeId, runtimeSource);
     }
-  }, [api, applyCommittedAudioSettings, committedAudioSettings, ensureMixer, setActionError, setSourceStatus, stopRuntimeRaw]);
+    setSourceStatus(runtimeId, { state: 'starting' });
+    runtimes.current.set(runtimeId, stream);
+    setRuntimeRevision((value) => value + 1);
+    const end = watchRuntimeEnd(runtimeSource, stream, generation, stopRuntimeRaw);
+    if (hasStreamEnded(stream)) {
+      end.handleEnded();
+      end.removeEndedListeners();
+      return;
+    }
+    if (stream.getAudioTracks().length > 0 && !await routeStreamAudio(runtimeId, stream, generation, end)) return;
+    if (hasStreamEnded(stream)) {
+      if (runtimes.current.get(runtimeId) === stream) end.handleEnded();
+      mixer.current?.remove(runtimeId);
+      end.removeEndedListeners();
+      return;
+    }
+    const status = attachedRuntimeStatus(suppressedWindowAudio);
+    setSourceStatus(runtimeId, status);
+    if (status.state === 'warning') setActionError(status.message);
+  }, [routeStreamAudio, setActionError, setSourceStatus, stopRuntimeRaw, watchRuntimeEnd]);
 
   const stripUnsupportedWindowAudio = useCallback(async (source: StreamSource) => {
     if (source.kind !== 'window') return false;

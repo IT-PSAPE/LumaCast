@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { FolderOpen, ChevronUp, FileImage } from "lucide-react";
-import { ListRow, ReacstButton } from "@lumacast/ui";
+import { ListRow, Button } from "@lumacast/ui";
 import type { FolderListing } from "../shared/photo-command";
 export function FolderBrowser({
   onImport,
@@ -40,25 +40,25 @@ export function FolderBrowser({
     });
   }
   return (
-    <div className="folder-explorer">
-      <ReacstButton size="sm" disabled={loading} onClick={() => void browse()}>
+    <div className="flex min-h-0 flex-col gap-1.5 p-2">
+      <Button size="sm" disabled={loading} onClick={() => void browse()}>
         <FolderOpen size={13} />
         Explore folders
-      </ReacstButton>
+      </Button>
       {listing && (
         <>
-          <div className="folder-path" title={listing.path}>
-            <ReacstButton.Icon
+          <div className="flex items-center gap-1 [&_span]:truncate [&_span]:text-annotation" title={listing.path}>
+            <Button.Icon
               size="sm"
               aria-label="Parent folder"
               disabled={listing.parent === listing.path || loading}
               onClick={() => void browse(listing.parent)}
             >
               <ChevronUp size={14} />
-            </ReacstButton.Icon>
+            </Button.Icon>
             <span>{listing.path}</span>
           </div>
-          <div className="directory-entries">
+          <div className="max-h-[35vh] overflow-auto">
             {listing.folders.map((f) => (
               <ListRow
                 as="button"
@@ -92,10 +92,10 @@ export function FolderBrowser({
               </ListRow>
             ))}
             {!listing.files.length && !listing.folders.length && (
-              <p className="muted">No supported photos or folders.</p>
+              <p className="text-tertiary">No supported photos or folders.</p>
             )}
           </div>
-          <ReacstButton
+          <Button
             size="sm"
             fullWidth
             disabled={loading}
@@ -104,7 +104,7 @@ export function FolderBrowser({
             }
           >
             Import this folder
-          </ReacstButton>
+          </Button>
         </>
       )}
     </div>

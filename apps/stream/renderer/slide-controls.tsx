@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
-import { ReacstButton, Toolbar } from '@lumacast/ui';
+import { Button, Toolbar } from '@lumacast/ui';
 import type { StreamSource } from '../shared/desktop-api';
 import {
   currentSourceSlideIndex, getSlidePlaybackRevision, isSlideSource, isSourceSlideAutoAdvancing,
@@ -29,9 +29,9 @@ export function SlideControls({ source, onNavigate, disabled = false }: SlideCon
   const index = currentSourceSlideIndex(source);
   const automatic = isSourceSlideAutoAdvancing(source);
   return <Toolbar.Group label="Slides" title={source.name}>
-    <ReacstButton.Icon variant="ghost" size="sm" label="Previous slide" disabled={disabled || index <= 0} onClick={() => onNavigate('previous')}><ChevronLeft /></ReacstButton.Icon>
-    <ReacstButton.Icon variant="ghost" size="sm" label="Next slide" disabled={disabled || index < 0 || index >= count - 1} onClick={() => onNavigate('next')}><ChevronRight /></ReacstButton.Icon>
-    <ReacstButton.Icon variant="ghost" size="sm" label="Reset slides" disabled={disabled || index < 0 || (index === 0 && !automatic)} onClick={() => onNavigate('reset')}><RotateCcw /></ReacstButton.Icon>
+    <Button.Icon variant="ghost" size="sm" label="Previous slide" disabled={disabled || index <= 0} onClick={() => onNavigate('previous')}><ChevronLeft /></Button.Icon>
+    <Button.Icon variant="ghost" size="sm" label="Next slide" disabled={disabled || index < 0 || index >= count - 1} onClick={() => onNavigate('next')}><ChevronRight /></Button.Icon>
+    <Button.Icon variant="ghost" size="sm" label="Reset slides" disabled={disabled || index < 0 || (index === 0 && !automatic)} onClick={() => onNavigate('reset')}><RotateCcw /></Button.Icon>
     <span className="min-w-10 text-center text-xs tabular-nums text-secondary" role="status" aria-live={automatic ? 'off' : 'polite'} aria-atomic="true" aria-label={`Slide ${index < 0 ? 0 : index + 1} of ${count}`}>{index < 0 ? 0 : index + 1} / {count}</span>
   </Toolbar.Group>;
 }

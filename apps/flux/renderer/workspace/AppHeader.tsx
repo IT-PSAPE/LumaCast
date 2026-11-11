@@ -1,5 +1,5 @@
 import { Bot, Download, Grid2X2, Image as ImageIcon, SlidersHorizontal } from "lucide-react";
-import { ReacstButton, SegmentedControl, WindowChrome } from "@lumacast/ui";
+import { Button, SegmentedControl, WindowChrome } from "@lumacast/ui";
 import { useUi, useUiStore } from "../store/ui-store";
 import { useApp } from "./app-context";
 
@@ -40,11 +40,11 @@ export function AppHeader() {
         </div>
       </WindowChrome.Center>
       <WindowChrome.End>
-        <ReacstButton size="sm" onClick={() => ui.set({ agentOpen: true })}>
+        <Button size="sm" onClick={() => ui.set({ agentOpen: true })}>
           <Bot size={13} />
           Agents
-        </ReacstButton>
-        <ReacstButton
+        </Button>
+        <Button
           size="sm"
           variant="primary"
           disabled={!selectionCount}
@@ -53,7 +53,7 @@ export function AppHeader() {
           <Download size={13} />
           Export
           {selectionCount > 0 ? ` (${selectionCount})` : ""}
-        </ReacstButton>
+        </Button>
       </WindowChrome.End>
     </WindowChrome>
   );

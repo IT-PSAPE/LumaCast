@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { Banner, Checkbox, Modal, NumberField, ReacstButton, Select, Slider, TextField } from '@lumacast/ui';
+import { Banner, Checkbox, Modal, NumberField, Button, Select, Slider, TextField } from '@lumacast/ui';
 import { StreamKeyField } from './stream-key-field';
 import { hardwareEncodingLabelForPlatform, type StreamPlatform } from '../../shared/platform-capabilities';
 import { getStreamService, STREAM_SERVICES, validateStreamServiceSettings, type StreamServiceId } from '../../shared/stream-services';
@@ -56,8 +56,8 @@ export function StreamDialog({ project, setProjectValue, platform, working, sett
       closeDisabled={working}
       footer={<>
         <span className="stream-footer-note">{project.output.width} × {project.output.height} · {project.output.frameRate} FPS</span>
-        <ReacstButton size="sm" disabled={working} onClick={onClose}>Cancel</ReacstButton>
-        <ReacstButton size="sm" variant="primary" type="submit" form={formId} disabled={working || validationMessage !== null}>{working ? 'Connecting…' : 'Start Streaming'}</ReacstButton>
+        <Button size="sm" disabled={working} onClick={onClose}>Cancel</Button>
+        <Button size="sm" variant="primary" type="submit" form={formId} disabled={working || validationMessage !== null}>{working ? 'Connecting…' : 'Start Streaming'}</Button>
       </>}
     >
         <form id={formId} onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>

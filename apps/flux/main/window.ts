@@ -1,14 +1,15 @@
 import { app, type BrowserWindow } from 'electron';
 import path from 'node:path';
-import { createAppWindow, windowChromeOptions } from '@lumacast/desktop';
-import { APP_IDENTITY } from './app-identity';
 import {
+  createAppWindow,
+  createNavigationPolicy,
   createSecureWebPreferences,
   describeUrlSchemeForLogging,
-  isApprovedExternalUrl,
   isTrustedRendererUrl,
   resolveDevServerOrigin,
-} from './navigation-policy';
+  windowChromeOptions,
+} from '@lumacast/desktop';
+import { APP_IDENTITY } from './app-identity';
 
 // The editor's own preferred geometry: the adjustments panel, the viewer, and
 // the filmstrip all have to fit side by side at once.
@@ -22,6 +23,9 @@ const WINDOW_MIN_HEIGHT = 700;
 // beside in out/.
 const PRELOAD_PATH = path.join(__dirname, '../preload/preload.js');
 export const RENDERER_INDEX_PATH = path.join(__dirname, '../renderer/index.html');
+
+// LumaFlux has no outbound links, so the external allow-list is empty.
+export const navigationPolicy = createNavigationPolicy();
 
 export function createMainWindow(): BrowserWindow {
   const devServerUrl = process.env.ELECTRON_RENDERER_URL;
@@ -41,7 +45,7 @@ export function createMainWindow(): BrowserWindow {
     rendererIndexPath: RENDERER_INDEX_PATH,
     devServerUrl,
     isTrustedUrl: (url) => isTrustedRendererUrl(url, { packagedRendererFile: RENDERER_INDEX_PATH, devServerOrigin }),
-    isApprovedExternalUrl,
+    isApprovedExternalUrl: navigationPolicy.isApprovedExternalUrl,
     describeUrlScheme: describeUrlSchemeForLogging,
   });
 }

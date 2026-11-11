@@ -58,7 +58,7 @@ it('renders sampled frames and uses the filmstrip as the scrubber', () => {
   expect(screen.getByText('0:20')).not.toBeNull();
 });
 
-it('steps the scrubber with the keyboard and disables it without a duration', () => {
+it('exposes a native range scrubber and disables it without a duration', () => {
   const onSeek = vi.fn();
   const { rerender } = render(
     <VideoFilmstripTrack
@@ -71,8 +71,10 @@ it('steps the scrubber with the keyboard and disables it without a duration', ()
       onScrubEnd={vi.fn()}
     />,
   );
-  const scrubber = screen.getByRole('slider', { name: 'Video scrubber' });
-  fireEvent.keyDown(scrubber, { key: 'ArrowRight' });
+  const scrubber = screen.getByRole('slider', { name: 'Video scrubber' }) as HTMLInputElement;
+  expect(scrubber.type).toBe('range');
+  expect([scrubber.min, scrubber.max, scrubber.step, scrubber.value]).toEqual(['0', '20', '0.01', '5']);
+  fireEvent.change(scrubber, { target: { value: '5.01' } });
   expect(onSeek).toHaveBeenCalledWith(5.01);
   expect(scrubber).not.toBeDisabled();
 

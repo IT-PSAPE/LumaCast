@@ -26,7 +26,7 @@ vi.mock('../../../../../../apps/cast/renderer/components/form/field', () => ({
 vi.mock('@lumacast/ui', async (importOriginal) => ({
   ...await importOriginal<typeof import('@lumacast/ui')>(),
   useConfirm: () => mocks.confirm,
-  ReacstButton: ({ children, onClick, disabled }: { children: React.ReactNode; onClick?: () => void; disabled?: boolean }) => (
+  Button: ({ children, onClick, disabled }: { children: React.ReactNode; onClick?: () => void; disabled?: boolean }) => (
     <button type="button" onClick={onClick} disabled={disabled}>{children}</button>
   ),
 }));

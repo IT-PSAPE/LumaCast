@@ -1,5 +1,5 @@
 import { Trash2 } from 'lucide-react';
-import { ReacstButton, Label, Select } from '@lumacast/ui';
+import { Button, Label, Select } from '@lumacast/ui';
 import { FieldInput } from '@renderer/components/form/field';
 import { Section } from '@renderer/components/layout/inspector-section';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
@@ -73,9 +73,9 @@ export function CueInspector({ row }: { row: MacroEditorCueRow }) {
         </Section.Body>
       </Section.Root>
       <div className="mt-auto p-2">
-        <ReacstButton variant="danger" onClick={handleDelete} className="w-full">
+        <Button variant="danger" onClick={handleDelete} className="w-full">
           <span className="inline-flex items-center gap-1.5"><Trash2 className="size-4" />Remove cue</span>
-        </ReacstButton>
+        </Button>
       </div>
     </div>
   );

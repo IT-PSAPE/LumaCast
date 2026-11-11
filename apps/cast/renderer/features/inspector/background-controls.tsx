@@ -3,7 +3,7 @@ import { Plus, Trash2 } from 'lucide-react';
 import type { MediaAsset, SlideBackground, SlideBackgroundFit, SlideGradient } from '@lumacast/composition';
 import { ColorPicker } from '@renderer/components/form/color-picker';
 import { FieldInput } from '@renderer/components/form/field';
-import { ReacstButton, Label, Select } from '@lumacast/ui';
+import { Button, Label, Select } from '@lumacast/ui';
 import { MediaPickerDialog, type MediaPickerAssetKind } from '@renderer/components/overlays/media-picker-dialog';
 import { useElements } from '@renderer/contexts/canvas/canvas-context';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
@@ -110,27 +110,27 @@ export function BackgroundControls({ title, background, onChange }: BackgroundCo
                   value={stop.position}
                   onChange={(value) => updateStop(index, { position: Math.min(100, Math.max(0, parseNumber(value, stop.position))) })}
                 />
-                <ReacstButton.Icon
+                <Button.Icon
                   label="Remove stop"
                   onClick={() => removeStop(index)}
                   disabled={background.gradient.stops.length <= 2}
                 >
                   <Trash2 size={14} />
-                </ReacstButton.Icon>
+                </Button.Icon>
               </Section.Row>
             ))}
-            <ReacstButton onClick={addStop}>
+            <Button onClick={addStop}>
               <Plus size={14} /> Add stop
-            </ReacstButton>
+            </Button>
           </>
         ) : null}
 
         {background?.type === 'image' || background?.type === 'video' ? (
           <>
             <Select value={background.fit} onValueChange={(value) => onChange({ ...background, fit: value as SlideBackgroundFit })} options={[{ value: 'cover' satisfies SlideBackgroundFit, label: 'Cover' }, { value: 'contain' satisfies SlideBackgroundFit, label: 'Contain' }, { value: 'fill' satisfies SlideBackgroundFit, label: 'Fill / Stretch' }]} className="w-full" />
-            <ReacstButton onClick={() => setPickerKind(background.type === 'image' ? 'image' : 'video')}>
+            <Button onClick={() => setPickerKind(background.type === 'image' ? 'image' : 'video')}>
               Replace {background.type}…
-            </ReacstButton>
+            </Button>
           </>
         ) : null}
       </Section.Body>

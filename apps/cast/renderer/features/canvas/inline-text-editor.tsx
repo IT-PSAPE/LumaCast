@@ -826,7 +826,7 @@ export function InlineTextEditor({ editingTextId, effectiveElements, sceneOffset
               ariaLabel="Font size"
               placeholder="Size"
               value={fontSizeDraft ?? fontSizeDisplay}
-              wrapperClassName="w-14"
+              className="w-14"
               onChange={(raw) => {
                 if (fontSizePendingRef.current === null) {
                   fontSizeStartRef.current = fontSizeDisplay;

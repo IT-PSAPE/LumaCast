@@ -11,6 +11,7 @@ import {
   type YouTubeLiveDetails,
 } from '../../../../apps/stream/shared/desktop-api';
 import { YouTubeDock } from '../../../../apps/stream/renderer/docks/youtube-dock';
+import './support/get-animations';
 
 afterEach(() => {
   cleanup();
@@ -277,7 +278,7 @@ describe('YouTubeDock', () => {
     expect(within(dialog).getByRole('button', { name: 'Connecting…' })).toBeDisabled();
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Done' }));
-    expect(screen.queryByRole('dialog', { name: 'YouTube settings' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'YouTube settings' })).not.toBeInTheDocument());
     expect(screen.queryByRole('button', { name: 'Go live' })).not.toBeInTheDocument();
     expect(api.connectYouTubeAccount).toHaveBeenCalledTimes(1);
 
@@ -308,7 +309,7 @@ describe('YouTubeDock', () => {
     const openWindowStart = Date.now();
     fireEvent.click(screen.getByRole('button', { name: 'New stream' }));
     const dialog = await screen.findByRole('dialog', { name: 'Create stream' });
-    fireEvent.change(within(dialog).getByLabelText('Title'), { target: { value: 'Fresh stream' } });
+    fireEvent.change(within(dialog).getByLabelText(/^Title/), { target: { value: 'Fresh stream' } });
 
     const startTime = within(dialog).getByLabelText('Start time');
     const displayedTimestamp = Date.parse((startTime as HTMLInputElement).value);

@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import type { Photo, Recipe } from "@lumacast/photo-model";
 import { usePreviewPipeline } from "./hooks/use-preview-pipeline";
-import { ReacstButton, Toolbar } from "@lumacast/ui";
+import { Button, Toolbar } from "@lumacast/ui";
 import {
   histogram,
   clippingPixels,
@@ -236,10 +236,10 @@ export function Viewer({
     setPan({ x: 0, y: 0 });
   }
   return (
-    <div className="viewer">
+    <div className="viewer flex min-h-0 flex-1 flex-col">
       <Toolbar size="sm" label="Viewer tools">
         <Toolbar.Group label="Edit history">
-          <ReacstButton.Icon
+          <Button.Icon
             size="sm"
             title={`Undo (${primaryShortcutLabel(window.lumaflux?.platform, "Z")})`}
             aria-label="Undo"
@@ -247,8 +247,8 @@ export function Viewer({
             onClick={() => onAction("undo")}
           >
             <Undo2 size={14} />
-          </ReacstButton.Icon>
-          <ReacstButton.Icon
+          </Button.Icon>
+          <Button.Icon
             size="sm"
             title={`Redo (${primaryShortcutLabel(window.lumaflux?.platform, "Z", true)})`}
             aria-label="Redo"
@@ -256,8 +256,8 @@ export function Viewer({
             onClick={() => onAction("redo")}
           >
             <Redo2 size={14} />
-          </ReacstButton.Icon>
-          <ReacstButton.Icon
+          </Button.Icon>
+          <Button.Icon
             size="sm"
             title="Reset edits"
             aria-label="Reset edits"
@@ -265,21 +265,21 @@ export function Viewer({
             onClick={() => onAction("reset_edits")}
           >
             <RefreshCcw size={14} />
-          </ReacstButton.Icon>
+          </Button.Icon>
         </Toolbar.Group>
-        <ReacstButton.Icon
+        <Button.Icon
           size="sm"
           aria-label="Previous photo"
           disabled={!canPrevious}
           onClick={previous}
         >
           <ChevronLeft size={14} />
-        </ReacstButton.Icon>
-        <ReacstButton.Icon size="sm" aria-label="Next photo" disabled={!canNext} onClick={next}>
+        </Button.Icon>
+        <Button.Icon size="sm" aria-label="Next photo" disabled={!canNext} onClick={next}>
           <ChevronRight size={14} />
-        </ReacstButton.Icon>
+        </Button.Icon>
         <Toolbar.Spacer />
-        <ReacstButton
+        <Button
           size="sm"
           pressed={compare}
           onClick={() => {
@@ -292,25 +292,25 @@ export function Viewer({
         >
           <Columns2 size={13} />
           Compare
-        </ReacstButton>
-        <ReacstButton.Icon
+        </Button>
+        <Button.Icon
           size="sm"
           aria-label="Zoom out"
           disabled={composition || compare}
           onClick={() => setZoom((z) => Math.max(0.25, z / 1.25))}
         >
           <ZoomOut size={14} />
-        </ReacstButton.Icon>
-        <span className="zoom-label">{Math.round(zoom * 100)}%</span>
-        <ReacstButton.Icon
+        </Button.Icon>
+        <span className="min-w-9 text-center text-tertiary tabular-nums text-annotation">{Math.round(zoom * 100)}%</span>
+        <Button.Icon
           size="sm"
           aria-label="Zoom in"
           disabled={composition || compare}
           onClick={() => setZoom((z) => Math.min(8, z * 1.25))}
         >
           <ZoomIn size={14} />
-        </ReacstButton.Icon>
-        <ReacstButton
+        </Button.Icon>
+        <Button
           size="sm"
           disabled={composition || compare}
           onClick={() => {
@@ -326,11 +326,11 @@ export function Viewer({
           }}
         >
           1:1
-        </ReacstButton>
-        <ReacstButton size="sm" onClick={fit}>
+        </Button>
+        <Button size="sm" onClick={fit}>
           <Maximize size={13} />
           Fit
-        </ReacstButton>
+        </Button>
       </Toolbar>
       <div
         className={`canvas ${composition && !compare ? "cropping" : ""} ${compare ? "comparing" : ""}`}
@@ -390,7 +390,7 @@ export function Viewer({
                   }
             }
           >
-            {compare && <div className="compare-label">Edited</div>}
+            {compare && <div className="text-secondary label-xs">Edited</div>}
             <img
               ref={img}
               src={currentSrc}
@@ -474,19 +474,19 @@ export function Viewer({
           photo.missing ? (
             <div role="alert" className="flex flex-col items-center gap-2 text-sm text-primary">
               <strong>Original missing</strong>
-              <span className="muted small">{photo.path}</span>
-              <ReacstButton size="sm" disabled={busy} onClick={() => onAction("relink")}>
+              <span className="text-tertiary label-xs">{photo.path}</span>
+              <Button size="sm" disabled={busy} onClick={() => onAction("relink")}>
                 Locate…
-              </ReacstButton>
+              </Button>
             </div>
           ) : (
-            <p className="muted">
+            <p className="text-tertiary">
               {loading ? "Rendering preview…" : "Preview unavailable."}
             </p>
           )
         )}
         {loading && currentSrc && (
-          <span className="canvas-status">Rendering…</span>
+          <span className="canvas-status pointer-events-none absolute bottom-3.5 right-3.5 rounded-control bg-secondary/90 px-2 py-1 text-secondary text-annotation">Rendering…</span>
         )}
         {currentFailure && (
           <div
@@ -499,16 +499,16 @@ export function Viewer({
                 ? "Preview update failed."
                 : "Couldn’t render this preview."}
             </span>
-            <ReacstButton
+            <Button
               size="sm"
               onClick={retryPreview}
             >
               Retry preview
-            </ReacstButton>
+            </Button>
             {!photo.missing && (
-              <ReacstButton size="sm" disabled={busy} onClick={() => onAction("relink")}>
+              <Button size="sm" disabled={busy} onClick={() => onAction("relink")}>
                 Relink original
-              </ReacstButton>
+              </Button>
             )}
           </div>
         )}

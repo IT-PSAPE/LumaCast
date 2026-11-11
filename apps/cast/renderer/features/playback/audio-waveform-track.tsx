@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-import { Slider } from '@base-ui/react/slider';
 import { Popover } from '@lumacast/ui';
 import { MarkerRow, type AudioSyncController } from './audio-sync-editor';
 import { useAudioWaveform } from './use-audio-waveform';
@@ -34,24 +33,24 @@ export function AudioWaveformTrack({ src, duration, currentTime, disabled, contr
           {path ? <path d={path} stroke="currentColor" strokeWidth="1.5" /> : <path d="M0 29H1200" stroke="currentColor" strokeOpacity="0.3" />}
         </svg>
         {waveform.status !== 'ready' && src ? <span className="pointer-events-none absolute bottom-1 left-2 text-[10px] text-tertiary">{waveform.status === 'loading' ? 'Loading waveform…' : 'Waveform unavailable'}</span> : null}
-        <Slider.Root
+        {/* Invisible full-bleed range input: native slider semantics (role, name,
+            arrows/Home/End/Page keys) with click-anywhere-to-seek over the waveform. */}
+        <input
+          type="range"
+          aria-label="Audio scrubber"
           value={Math.min(currentTime, duration)}
           min={0}
           max={duration > 0 ? duration : 0.01}
           step={0.01}
           disabled={disabled || duration <= 0}
-          onValueChange={(next) => onSeek(Array.isArray(next) ? next[0]! : next)}
-          className="absolute inset-0 h-full w-full"
-        >
-          <Slider.Control
-            onPointerDown={() => onScrubStart()}
-            onPointerUp={onScrubEnd}
-            onPointerCancel={onScrubEnd}
-            className="absolute inset-0 h-full w-full cursor-crosshair has-[input:focus-visible]:bg-white/20"
-          >
-            <Slider.Thumb aria-label="Audio scrubber" onBlur={onScrubEnd} className="outline-none" />
-          </Slider.Control>
-        </Slider.Root>
+          onChange={(event) => onSeek(event.currentTarget.valueAsNumber)}
+          onPointerDown={() => onScrubStart()}
+          onPointerUp={onScrubEnd}
+          onPointerCancel={onScrubEnd}
+          onBlur={onScrubEnd}
+          className="peer absolute inset-0 m-0 h-full w-full touch-none cursor-crosshair appearance-none bg-transparent opacity-0 disabled:cursor-not-allowed"
+        />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-white/0 peer-focus-visible:bg-white/20" />
         <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-white" style={{ left: `${progress}%` }} />
         {duration > 0 ? controller.markers.map((entry, index) => {
           const slideIndex = controller.boundSlides.findIndex((slide) => slide.id === entry.slideId);

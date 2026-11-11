@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef } from 'react';
+import { ScrollArea } from '@lumacast/ui';
 import { useNavigation } from '../../contexts/navigation-context';
 import { useSlides } from '../../contexts/slide-context';
 import { useThumbnailScene } from '../../contexts/canvas/canvas-context';
@@ -7,7 +8,6 @@ import { SortableList, VIRTUALIZED_SORTABLE_MEASURING } from '@renderer/componen
 import { getSlideVisualState } from '../../utils/slides';
 import { itemRefsEqual } from '../../utils/navigation-context-utils';
 import { VirtualizedThumbnailGrid } from '@renderer/components/layout/thumbnail-grid';
-import { ScrollArea } from '@renderer/components/layout/scroll-area';
 import { SlideGridTile } from './slide-grid-tile';
 import { SortableSlideGridTile } from './sortable-slide-grid-tile';
 import { useSlideReorder } from './use-slide-reorder';
@@ -76,8 +76,8 @@ export function SingleSlideGrid({ integrations }: { integrations: SlideBrowserIn
   ) : null;
 
   return (
-    <ScrollArea.Root scrollPadding={16}>
-      <ScrollArea.Viewport ref={viewportRef} className="p-2" onKeyDown={handleSelectionKeys}>
+    <ScrollArea className="size-full" viewportRef={viewportRef} viewportClassName="p-2 scroll-p-4">
+      <div className="contents" onKeyDown={handleSelectionKeys}>
         <SortableList.Root
           {...dnd}
           layout="grid"
@@ -142,10 +142,7 @@ export function SingleSlideGrid({ integrations }: { integrations: SlideBrowserIn
             })}
           </VirtualizedThumbnailGrid>
         </SortableList.Root>
-      </ScrollArea.Viewport>
-      <ScrollArea.Scrollbar>
-        <ScrollArea.Thumb />
-      </ScrollArea.Scrollbar>
-    </ScrollArea.Root>
+      </div>
+    </ScrollArea>
   );
 }

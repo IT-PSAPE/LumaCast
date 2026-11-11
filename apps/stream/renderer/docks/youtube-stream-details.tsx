@@ -1,5 +1,5 @@
 import { Radio } from 'lucide-react';
-import { Banner, ReacstButton, StatusDot, type BannerTone, type StatusTone } from '@lumacast/ui';
+import { Banner, Button, StatusDot, cn, type BannerTone, type StatusTone } from '@lumacast/ui';
 import type { YouTubeLiveDetails } from '../../shared/desktop-api';
 
 export interface YouTubeStreamDetailsProps {
@@ -59,37 +59,30 @@ export function YouTubeStreamDetails({ title, details, loading = false, outputSt
   const providerHealth = details && providerHealthFresh ? details.health : null;
   const providerHealthLabel = providerHealth ? getHealthLabel(providerHealth) : null;
   const notices = details?.notices ?? [];
-  const titleRowClass = `youtube-stream-details-title${onChooseStream ? ' youtube-stream-details-title--button youtube-stream-select-button' : ''}`;
-  const titleContent = <><Radio size={16} aria-hidden="true" /><span>{streamTitle || 'Stream details'}</span></>;
+  const titleContent = <><Radio size={16} className="shrink-0" aria-hidden="true" /><span className="min-w-0 truncate">{streamTitle || 'Stream details'}</span></>;
+  const titleClass = 'label-sm m-0 flex min-w-0 items-center gap-2 text-primary';
 
   return (
-    <section className={`youtube-stream-details${onReturn ? ' youtube-stream-details--returnable' : ''}`} aria-label="Current stream details" aria-busy={loading}>
+    <section className={cn('flex min-w-0 flex-col gap-5', onReturn && 'min-h-0 flex-1')} aria-label="Current stream details" aria-busy={loading}>
       {onChooseStream
-        ? <button type="button" className={titleRowClass} aria-label={streamTitle ? `Choose stream: ${streamTitle}` : 'Choose a stream'} onClick={onChooseStream}>{titleContent}</button>
-        : <div className={titleRowClass}>{titleContent}</div>}
-      {(outputState || providerHealth) && <div className="youtube-stream-statuses">
-        {outputState && outputStateLabel && <div className="youtube-health-row" role="status" aria-live="polite" aria-atomic="true" aria-label={`Output status: ${outputStateLabel}`}>
+        ? <Button variant="ghost" size="sm" className={cn(titleClass, 'youtube-stream-select-button w-full justify-start px-0 hover:text-brand')} aria-label={streamTitle ? `Choose stream: ${streamTitle}` : 'Choose a stream'} onClick={onChooseStream}>{titleContent}</Button>
+        : <div className={titleClass}>{titleContent}</div>}
+      {(outputState || providerHealth) && <div className="flex flex-col gap-2">
+        {outputState && outputStateLabel && <div className="flex min-w-0 items-center gap-2" role="status" aria-live="polite" aria-atomic="true" aria-label={`Output status: ${outputStateLabel}`}>
           <StatusDot tone={OUTPUT_STATE_TONES[outputState]} />
-          <span className="youtube-health-label">{outputStateLabel}</span>
+          <span className="label-xs min-w-0 truncate text-secondary">{outputStateLabel}</span>
         </div>}
-        {providerHealth && providerHealthLabel && <div className="youtube-health-row" role="status" aria-live="polite" aria-atomic="true" aria-label={`Provider health: ${providerHealthLabel}`}>
+        {providerHealth && providerHealthLabel && <div className="flex min-w-0 items-center gap-2" role="status" aria-live="polite" aria-atomic="true" aria-label={`Provider health: ${providerHealthLabel}`}>
           <StatusDot tone={HEALTH_TONES[providerHealth]} />
-          <span className="youtube-health-label">YouTube health: {providerHealthLabel}</span>
+          <span className="label-xs min-w-0 truncate text-secondary">YouTube health: {providerHealthLabel}</span>
         </div>}
       </div>}
-      <div className="youtube-stream-metrics-group">
-        <div className="youtube-stream-metrics">
-          <div className="youtube-stream-metric">
-            <span className="youtube-stream-metric__label">Current viewers</span>
-            <span className="youtube-stream-metric__value">{formatCount(details?.currentViewers)}</span>
-          </div>
-          <span className="youtube-stream-metrics__divider" aria-hidden="true" />
-          <div className="youtube-stream-metric">
-            <span className="youtube-stream-metric__label">Views</span>
-            <span className="youtube-stream-metric__value">{formatCount(details?.viewCount)}</span>
-          </div>
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex min-w-0 items-start gap-4 px-1">
+          <Metric label="Current viewers" value={formatCount(details?.currentViewers)} />
+          <Metric label="Views" value={formatCount(details?.viewCount)} />
         </div>
-        {metricsUnavailableMessage && <p className="youtube-stream-metrics-hint">{metricsUnavailableMessage}</p>}
+        {metricsUnavailableMessage && <p className="label-xs m-0 px-1 text-tertiary">{metricsUnavailableMessage}</p>}
       </div>
       {notices.map((notice, index) => {
         const severity = getNoticeSeverity(notice.severity);
@@ -97,7 +90,16 @@ export function YouTubeStreamDetails({ title, details, loading = false, outputSt
           <Banner tone={severity} size="sm" title={notice.title} key={`${notice.type}-${notice.title}-${index}`}>{notice.description}</Banner>
         );
       })}
-      {onReturn && <ReacstButton variant="default" className="youtube-stream-return" onClick={onReturn}>Return</ReacstButton>}
+      {onReturn && <Button variant="default" className="mt-auto w-full shrink-0" onClick={onReturn}>Return</Button>}
     </section>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-2">
+      <span className="label-xs truncate text-tertiary">{label}</span>
+      <span className="label-sm truncate font-semibold leading-[22px] tabular-nums text-primary">{value}</span>
+    </div>
   );
 }

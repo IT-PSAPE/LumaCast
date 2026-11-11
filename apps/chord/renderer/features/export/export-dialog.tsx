@@ -2,7 +2,7 @@
 // progress. Copy stays terse — the controls speak for themselves (see
 // AGENTS.md's UI Copy rules).
 import { useMemo, useState } from 'react';
-import { Checkbox, Modal, Progress, ReacstButton, SegmentedControl, Select } from '@lumacast/ui';
+import { Checkbox, Modal, Progress, Button, SegmentedControl, Select } from '@lumacast/ui';
 import {
   EXPORT_CONTAINERS,
   defaultExportSettings,
@@ -276,19 +276,19 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
               <span>{`${exportJob.status} · ${exportJob.percent}%`}</span>
               <span>{formatEta(exportJob.etaMs)}</span>
             </div>
-            <ReacstButton variant="danger" onClick={() => cancel()}>Cancel</ReacstButton>
+            <Button variant="danger" onClick={() => cancel()}>Cancel</Button>
           </div>
         ) : isDone ? (
           <div className="flex items-center gap-2">
-            <ReacstButton onClick={() => { const path = exportJob.outputPath; if (path) void window.lumachord?.revealPath(path); }}>
+            <Button onClick={() => { const path = exportJob.outputPath; if (path) void window.lumachord?.revealPath(path); }}>
               Show in Finder
-            </ReacstButton>
-            <ReacstButton variant="ghost" onClick={onClose}>Close</ReacstButton>
+            </Button>
+            <Button variant="ghost" onClick={onClose}>Close</Button>
           </div>
         ) : null}
 
         {showActions && !isDone ? (
-          <ReacstButton variant="take" onClick={() => { void handleExport(); }}>Export</ReacstButton>
+          <Button variant="take" onClick={() => { void handleExport(); }}>Export</Button>
         ) : null}
 
         {exportJob.status === 'failed' && exportJob.error ? (

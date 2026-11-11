@@ -30,6 +30,7 @@ import type {
 import type { PlatformAdapter } from '../platform/adapter';
 import { assertGranted } from './permissions';
 import { OperationQueue } from './operations';
+import { describeError, type AppLog } from '../app-log';
 
 const TERMINAL_OPERATION_STATUSES: ReadonlySet<OperationSnapshot['status']> = new Set([
   'done',
@@ -70,6 +71,7 @@ export interface SuiteManagerDeps {
   fetch?: typeof globalThis.fetch;
   now?: () => Date;
   idFactory?: () => string;
+  log?: AppLog;
 }
 
 export declare interface SuiteManager {
@@ -101,6 +103,7 @@ export class SuiteManager extends EventEmitter {
       fetch: this.deps.fetch,
       now: this.deps.now,
       idFactory: this.deps.idFactory,
+      log: this.deps.log,
     });
 
     this.operationQueue.on('change', (operation) => {
@@ -117,6 +120,7 @@ export class SuiteManager extends EventEmitter {
         void this.rescanInstalls()
           .catch((error) => {
             console.error('[suite-manager] rescan after operation failed', error);
+            this.deps.log?.error('rescan.failed', describeError(error));
           })
           .then(() => {
             this.emit('operation-change', operation);
@@ -134,6 +138,7 @@ export class SuiteManager extends EventEmitter {
       await this.rescanInstalls();
     } catch (error) {
       console.error('[suite-manager] initial install scan failed', error);
+      this.deps.log?.error('initial-scan.failed', describeError(error));
     }
     return this.overview();
   }

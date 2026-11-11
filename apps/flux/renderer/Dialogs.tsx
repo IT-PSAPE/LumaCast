@@ -6,7 +6,7 @@ import {
   Checkbox,
   Modal,
   NumberField,
-  ReacstButton,
+  Button,
   Select,
   TextField,
 } from "@lumacast/ui";
@@ -72,10 +72,10 @@ export function ExportDialog({
       className="w-[min(520px,95vw)]"
       footer={
         <>
-          <ReacstButton size="sm" disabled={busy} onClick={() => close(onClose)}>
+          <Button size="sm" disabled={busy} onClick={() => close(onClose)}>
             Cancel
-          </ReacstButton>
-          <ReacstButton
+          </Button>
+          <Button
             size="sm"
             variant="primary"
             disabled={!directory || !count || busy}
@@ -91,12 +91,12 @@ export function ExportDialog({
             })}
           >
             {busy ? "Starting…" : "Export photos"}
-          </ReacstButton>
+          </Button>
         </>
       }
     >
       <div className="flex min-h-0 flex-col gap-4 overflow-auto p-4">
-        <p className="muted">
+        <p className="text-tertiary">
           Create edited copies. Your originals stay untouched.
         </p>
         <div className="flex items-end gap-2">
@@ -108,7 +108,7 @@ export function ExportDialog({
             disabled={busy}
             onValueChange={setDirectory}
           />
-          <ReacstButton.Icon
+          <Button.Icon
             aria-label="Choose export folder"
             disabled={busy}
             onClick={() => void run(async () => {
@@ -117,7 +117,7 @@ export function ExportDialog({
             })}
           >
             <FolderOpen size={16} />
-          </ReacstButton.Icon>
+          </Button.Icon>
         </div>
         <div className="grid grid-cols-2 gap-4">
           <Select
@@ -162,12 +162,12 @@ export function ExportDialog({
             onValueChange={setSize}
           />
         )}
-        <p className="muted small">
+        <p className="text-tertiary label-xs">
           sRGB output · Location metadata removed · Existing filenames get a
           unique suffix
         </p>
         {error && (
-          <p role="alert" className="error">
+          <p role="alert" className="mt-2 text-error [overflow-wrap:anywhere]">
             {error}
           </p>
         )}
@@ -219,42 +219,42 @@ export function AgentDialog({
       className="w-[min(520px,95vw)]"
     >
       <div className="min-h-0 overflow-auto p-4">
-      <p className="muted">
+      <p className="text-tertiary">
         Connect MCP-compatible agents to your library. Edits appear here, with
         the same undo history as manual changes.
       </p>
       {settings && (
         <>
-          <div className="agent-switch">
+          <div className="mt-5 flex items-center justify-between border-y border-primary py-4">
             <div>
               <strong>Agent access is always on</strong>
-              <p className="muted small">
+              <p className="text-tertiary label-xs">
                 Starts automatically with Lumaflux. Only authenticated clients
                 on this computer.
               </p>
             </div>
           </div>
-          <h3>Allowed folders</h3>
-          <p className="muted small">
+          <h3 className="mb-2 mt-6 text-sm font-medium">Allowed folders</h3>
+          <p className="text-tertiary label-xs">
             Agents can import from and export to these folders. With no allowed
             folders, agents can still work with the imported library.
           </p>
-          <div className="root-list">
+          <div className="my-3 [&>div]:flex [&>div]:items-center [&>div]:gap-2 [&>div]:py-2 [&_span]:flex-1 [&_span]:text-secondary [&_span]:[overflow-wrap:anywhere]">
             {settings.roots.map((root) => (
               <div key={root}>
                 <span>{root}</span>
-                <ReacstButton.Icon
+                <Button.Icon
                   size="sm"
                   aria-label={`Remove ${root}`}
                   disabled={busy}
                   onClick={() => void run(() => save(settings.roots.filter((r) => r !== root)))}
                 >
                   <Trash2 size={14} />
-                </ReacstButton.Icon>
+                </Button.Icon>
               </div>
             ))}
           </div>
-          <ReacstButton
+          <Button
             size="sm"
             disabled={busy}
             onClick={() => void run(async () => {
@@ -265,14 +265,14 @@ export function AgentDialog({
           >
             <Plus size={13} />
             Add folder
-          </ReacstButton>
-          <h3>Client configuration</h3>
-          <p className="muted small">
+          </Button>
+          <h3 className="mb-2 mt-6 text-sm font-medium">Client configuration</h3>
+          <p className="text-tertiary label-xs">
             Requires Node.js. Keep Lumaflux running. Add this to your agent’s
             MCP configuration.
           </p>
-          <pre className="config">{settings.clientConfig}</pre>
-          <ReacstButton
+          <pre className="my-3 max-h-60 select-text overflow-auto rounded-container border border-primary bg-primary p-3 text-annotation">{settings.clientConfig}</pre>
+          <Button
             size="sm"
             onClick={async () => {
               try {
@@ -287,16 +287,16 @@ export function AgentDialog({
           >
             {copied ? <Check size={13} /> : <Copy size={13} />}Copy
             configuration
-          </ReacstButton>
+          </Button>
           {settings.endpoint && (
-            <p className="muted small">
+            <p className="text-tertiary label-xs">
               Connected endpoint: {settings.endpoint}
             </p>
           )}
         </>
       )}
       {error && (
-        <p role="alert" className="error">
+        <p role="alert" className="mt-2 text-error [overflow-wrap:anywhere]">
           {error}
         </p>
       )}

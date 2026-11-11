@@ -4,7 +4,7 @@ import type { ResourceDrawerViewMode } from '@renderer/types/ui';
 import { BinShell, type BinGridConfig } from '../../../../../../apps/cast/renderer/components/layout/bin-shell';
 import { WorkbenchProvider } from '@renderer/contexts/workbench-context';
 import { BinControlsProvider, BinControlsSearchField, BinControlsViewOptions, useBinControls } from '../../../../../../apps/cast/renderer/components/controls/bin-controls';
-import { Dropdown } from '../../../../../../apps/cast/renderer/components/form/dropdown';
+import { DropdownMenu } from '@lumacast/ui';
 
 interface RenderOptions {
   searchValue?: string;
@@ -33,13 +33,10 @@ function renderControls(options: RenderOptions = {}) {
         grid={grid}
       >
         <BinControlsSearchField placeholder={options.searchPlaceholder ?? 'Search…'} />
-        <Dropdown>
-          <Dropdown.Trigger aria-label="More actions">open</Dropdown.Trigger>
-          <Dropdown.Panel placement="bottom-end" className="min-w-64">
-            <Dropdown.Item onClick={() => {}}>Existing item</Dropdown.Item>
-            <BinControlsViewOptions />
-          </Dropdown.Panel>
-        </Dropdown>
+        <DropdownMenu align="end" className="min-w-64" trigger={<button type="button" aria-label="More actions">open</button>}>
+          <DropdownMenu.Item label="Existing item" onSelect={() => {}} />
+          <BinControlsViewOptions />
+        </DropdownMenu>
         <BinShell.Content data-ui-marker="bin-content">items</BinShell.Content>
       </BinControlsProvider>
     </WorkbenchProvider>,
@@ -59,12 +56,9 @@ function renderAudioControls() {
         grid={null}
       >
         <BinControlsSearchField placeholder="Search audio…" />
-        <Dropdown>
-          <Dropdown.Trigger aria-label="More actions">open</Dropdown.Trigger>
-          <Dropdown.Panel placement="bottom-end" className="min-w-64">
-            <BinControlsViewOptions />
-          </Dropdown.Panel>
-        </Dropdown>
+        <DropdownMenu align="end" className="min-w-64" trigger={<button type="button" aria-label="More actions">open</button>}>
+          <BinControlsViewOptions />
+        </DropdownMenu>
       </BinControlsProvider>
     </WorkbenchProvider>,
   );
@@ -128,20 +122,21 @@ describe('BinControls', () => {
   it('shows GridSize slider inside options menu when grid config is provided in grid mode', () => {
     renderControls();
     openMenu();
-    expect(screen.getByLabelText('Grid size')).not.toBeNull();
+    expect(screen.getByRole('group', { name: 'Grid size' })).not.toBeNull();
+    expect(screen.getByRole('slider', { name: 'Size' })).not.toBeNull();
   });
 
   it('omits GridSize slider when no grid config is provided, like the audio bin', () => {
     renderAudioControls();
     openMenu();
-    expect(screen.queryByLabelText('Grid size')).toBeNull();
+    expect(screen.queryByRole('slider', { name: 'Size' })).toBeNull();
     expect(screen.getByRole('menuitem', { name: 'Grid' })).not.toBeNull();
   });
 
   it('hides GridSize slider in list view mode', () => {
     renderControls({ viewMode: 'list' });
     openMenu();
-    expect(screen.queryByLabelText('Grid size')).toBeNull();
+    expect(screen.queryByRole('slider', { name: 'Size' })).toBeNull();
   });
 
   it('forwards the search placeholder to the Search input', () => {
@@ -165,7 +160,7 @@ describe('BinControls', () => {
   it('forwards grid slider changes to the grid onChange', () => {
     const { onGridSizeChange } = renderControls();
     openMenu();
-    fireEvent.change(screen.getByLabelText('Grid size'), { target: { value: '7' } });
+    fireEvent.change(screen.getByRole('slider', { name: 'Size' }), { target: { value: '7' } });
     expect(onGridSizeChange).toHaveBeenCalledWith(7);
   });
 

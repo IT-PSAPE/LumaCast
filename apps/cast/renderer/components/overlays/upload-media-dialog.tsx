@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent } from 'react';
 import { Film, Image as ImageIcon, Upload } from 'lucide-react';
-import { cn, ReacstButton, Modal } from '@lumacast/ui';
+import { cn, Button, Modal } from '@lumacast/ui';
 import { FileTrigger } from '../form/file-trigger';
 import { typeFromFile } from '../../utils/slides';
 import { type MediaPickerAssetKind } from './media-picker-types';
@@ -80,9 +80,9 @@ export function UploadMediaDialog({
             Imported assets will appear in this picker automatically.
           </span>
           <div className="flex gap-2">
-            <ReacstButton variant="ghost" onClick={onClose} disabled={isUploading}>
+            <Button variant="ghost" onClick={onClose} disabled={isUploading}>
               Close
-            </ReacstButton>
+            </Button>
           </div>
         </div>
       )}

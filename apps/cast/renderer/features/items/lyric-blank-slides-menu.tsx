@@ -1,7 +1,6 @@
 import { Check } from 'lucide-react';
 import type { Id } from '@lumacast/kernel';
 import type { LyricBlankSlideMode } from '@lumacast/composition';
-import { Dropdown } from '../../components/form/dropdown';
 import { ContextMenu, Select } from '@lumacast/ui';
 import { useCast } from '../../contexts/app-context';
 
@@ -19,25 +18,22 @@ export function LyricBlankSlidesField({ value, onChange }: {
   return <Select label="Blank slides" value={value} onValueChange={(mode) => onChange(mode as LyricBlankSlideMode)} options={BLANK_SLIDE_OPTIONS} />;
 }
 
-export function LyricBlankSlidesMenu({ mode, onChange, surface = 'context' }: {
+// Rows are ContextMenu parts, which render identically inside a context menu and a DropdownMenu.
+export function LyricBlankSlidesMenu({ mode, onChange }: {
   mode: LyricBlankSlideMode;
   onChange: (mode: LyricBlankSlideMode) => void;
-  surface?: 'context' | 'dropdown';
 }) {
-  const Submenu = surface === 'dropdown' ? Dropdown.Submenu : ContextMenu.Submenu;
   return (
-    <Submenu label="Blank slides">
+    <ContextMenu.Submenu label="Blank slides">
       {BLANK_SLIDE_OPTIONS.map((option) => {
         const label = <>
           <Check aria-hidden className={`size-3.5 shrink-0 ${mode === option.value ? '' : 'invisible'}`} />
           {option.label}
           {mode === option.value ? <>{' '}<span className="sr-only">Selected</span></> : null}
         </>;
-        return surface === 'dropdown'
-          ? <Dropdown.Item key={option.value} onClick={() => onChange(option.value)}>{label}</Dropdown.Item>
-          : <ContextMenu.Item key={option.value} onSelect={() => onChange(option.value)}>{label}</ContextMenu.Item>;
+        return <ContextMenu.Item key={option.value} onSelect={() => onChange(option.value)}>{label}</ContextMenu.Item>;
       })}
-    </Submenu>
+    </ContextMenu.Submenu>
   );
 }
 

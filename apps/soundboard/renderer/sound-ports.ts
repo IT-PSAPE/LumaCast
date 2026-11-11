@@ -9,3 +9,8 @@ export type RegisterTile = (id: string, controls: TileControls | null) => void;
 // canonical settings once the write slot is available.
 // Coalesced continuations preserve errors from earlier writes in the same edit.
 export type SaveSoundSettings = (soundId: string, intent: Partial<SoundPlaybackSettings>, options?: { preserveError?: boolean }) => Promise<"saved" | "failed" | "discarded">;
+
+// Reads an audio file's duration without keeping a media element alive: the
+// implementation must release whatever it opened before it settles. Rejects
+// when the file cannot be read or the signal aborts.
+export type DurationProbe = (sound: Sound, signal: AbortSignal) => Promise<number>;

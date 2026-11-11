@@ -4,8 +4,6 @@ import {
 } from '../../../utils/color';
 import { DropdownMenu } from '@lumacast/ui';
 import { ChevronDown } from 'lucide-react';
-import { Field } from '@base-ui/react/field';
-import { NumberField } from '@base-ui/react/number-field';
 import { MiniHexInput } from './mini-hex-input';
 import { SplitInput } from './split-input';
 import { SplitInputGroup } from './split-input-group';
@@ -58,10 +56,6 @@ export function ColorModeInputs({ hsb, alpha, mode, showAlpha, onHsbChange, onAl
     }
   }
 
-  function handleAlphaInput(value: number | null) {
-    if (value !== null) onAlphaChange(clampInt(value, 0, 100));
-  }
-
   return (
     <div className="flex items-stretch gap-px">
       <DropdownMenu
@@ -108,13 +102,10 @@ export function ColorModeInputs({ hsb, alpha, mode, showAlpha, onHsbChange, onAl
       ) : null}
 
       {showAlpha ? (
-        <Field.Root className="flex shrink-0 items-center rounded-r-control bg-tertiary">
-          <Field.Label className="sr-only">Alpha percent</Field.Label>
-          <NumberField.Root value={alpha} min={0} max={100} onValueChange={handleAlphaInput}>
-            <NumberField.Input className="w-8 min-w-0 bg-transparent py-1 text-center text-sm text-primary outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" />
-          </NumberField.Root>
+        <div className="flex shrink-0 items-center rounded-r-control bg-tertiary">
+          <SplitInput label="Alpha percent" value={alpha} min={0} max={100} onChange={onAlphaChange} className="w-8 min-w-0" />
           <span aria-hidden="true" className="pr-1 text-sm text-tertiary">%</span>
-        </Field.Root>
+        </div>
       ) : null}
     </div>
   );

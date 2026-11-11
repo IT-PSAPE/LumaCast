@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { ItemType, LyricBlankSlideMode, PlaylistRow } from '@lumacast/composition';
 import { getPlaylistEntryItemRef } from '@lumacast/composition';
-import { ReacstButton, Select, Modal } from '@lumacast/ui';
+import { Button, Select, Modal } from '@lumacast/ui';
 import { FieldInput } from '../../components/form/field';
 import { useCast } from '../../contexts/app-context';
 import { useProjectContent } from '../../contexts/use-project-content';
@@ -130,20 +130,20 @@ export function CreateItemDialog({ isOpen, type, onClose }: CreateItemDialogProp
       className="max-w-md"
       footer={(
         <div className="flex w-full items-center justify-between gap-2">
-          <ReacstButton variant="ghost" onClick={onClose} disabled={busy}>Close</ReacstButton>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>Close</Button>
           {type === 'lyric' ? (
             <div className="flex items-center gap-2">
-              <ReacstButton variant="take" onClick={() => handleCreate()} disabled={busy}>
+              <Button variant="take" onClick={() => handleCreate()} disabled={busy}>
                 {busy ? 'Saving…' : 'Save'}
-              </ReacstButton>
-              <ReacstButton variant="take" onClick={() => handleCreate({ thenOpenEditor: true })} disabled={busy}>
+              </Button>
+              <Button variant="take" onClick={() => handleCreate({ thenOpenEditor: true })} disabled={busy}>
                 {busy ? 'Saving…' : 'Save and edit'}
-              </ReacstButton>
+              </Button>
             </div>
           ) : (
-            <ReacstButton variant="take" onClick={() => handleCreate()} disabled={busy}>
+            <Button variant="take" onClick={() => handleCreate()} disabled={busy}>
               {busy ? 'Creating…' : 'New'}
-            </ReacstButton>
+            </Button>
           )}
         </div>
       )}
@@ -157,7 +157,6 @@ export function CreateItemDialog({ isOpen, type, onClose }: CreateItemDialogProp
           placeholder={placeholder}
           disabled={busy}
           inputRef={inputRef}
-          wrapperClassName="focus-within:ring-1 focus-within:ring-brand"
         />
         {compatibleThemes.length > 0 ? (
           <Select label="Theme" value={themeId} onValueChange={setThemeId} options={[{ value: "", label: 'No theme' }, ...compatibleThemes.map((theme) => ({ value: theme.id, label: theme.name }))]} />

@@ -131,6 +131,7 @@ describe('menuCommandForEvent — which native-menu command a keydown parallels'
     ['k', { metaKey: true }, 'view.openCommandPalette'],
     ['z', { metaKey: true }, 'edit.undo'],
     ['z', { metaKey: true, shiftKey: true }, 'edit.redo'],
+    ['Backspace', { metaKey: true, shiftKey: true }, 'playback.clearAllLayers'],
   ])('Cmd+%s maps to %s', (key, opts, expected) => {
     expect(menuCommandForEvent(press(String(key), opts as { shiftKey?: boolean }))).toBe(expected);
   });
@@ -150,6 +151,11 @@ describe('menuCommandForEvent — which native-menu command a keydown parallels'
     expect(menuCommandForEvent(press('c', { ctrlKey: true }))).toBe('edit.copy');
     expect(menuCommandForEvent(press('z', { ctrlKey: true }))).toBe('edit.undo');
     expect(menuCommandForEvent(press('z', { ctrlKey: true, shiftKey: true }))).toBe('edit.redo');
+  });
+
+  it('Cmd+Backspace without Shift is not the clear-all chord', () => {
+    expect(menuCommandForEvent(press('Backspace', { metaKey: true }))).toBeNull();
+    expect(menuCommandForEvent(press('Backspace', { metaKey: true, shiftKey: true, altKey: true }))).toBeNull();
   });
 
   it('letter-matching is case-insensitive', () => {

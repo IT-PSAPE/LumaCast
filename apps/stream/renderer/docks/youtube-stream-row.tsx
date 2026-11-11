@@ -1,5 +1,6 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { Check } from 'lucide-react';
+import { ListRow } from '@lumacast/ui';
 import type { YouTubeBroadcast } from '../../shared/desktop-api';
 
 export interface YouTubeStreamRowProps {
@@ -20,38 +21,28 @@ function formatScheduledStart(value: string): string {
 /** A selectable row for a scheduled YouTube broadcast. */
 export function YouTubeStreamRow({ stream, selected = false, disabled = false, onSelect }: YouTubeStreamRowProps) {
   const [failedThumbnail, setFailedThumbnail] = useState<string | null>(null);
-  const dateId = useId();
   const scheduledStart = formatScheduledStart(stream.scheduledStartTime);
   const thumbnailKey = JSON.stringify([stream.id, stream.thumbnailUrl]);
   const thumbnailAvailable = Boolean(stream.thumbnailUrl) && failedThumbnail !== thumbnailKey;
 
   return (
-    <button
-      type="button"
-      className="youtube-stream-row"
-      aria-label={`Select ${stream.title}${selected ? ', currently selected' : ''}`}
-      aria-describedby={dateId}
-      data-selected={selected ? 'true' : undefined}
-      disabled={disabled}
-      onClick={() => onSelect(stream)}
-    >
-      <span className="youtube-stream-row__thumbnail" aria-hidden="true">
-        {thumbnailAvailable && (
-          <img
-            key={stream.thumbnailUrl}
-            className="youtube-stream-row__thumbnail-image"
-            src={stream.thumbnailUrl}
-            alt=""
-            draggable={false}
-            onError={() => setFailedThumbnail(thumbnailKey)}
-          />
-        )}
-      </span>
-      <span className="youtube-stream-row__content">
-        <span className="youtube-stream-row__title">{stream.title}</span>
-        <span id={dateId} className="youtube-stream-row__date">{scheduledStart}</span>
-      </span>
-      {selected && <Check className="youtube-stream-row__check" size={14} aria-hidden="true" />}
-    </button>
+    <ListRow as="button" selected={selected} disabled={disabled} className="min-h-[49px]" onClick={() => onSelect(stream)}>
+      <ListRow.Leading>
+        <span className="youtube-stream-row__thumbnail grid h-[45px] w-20 shrink-0 place-items-center overflow-hidden rounded-hairline bg-tertiary" aria-hidden="true">
+          {thumbnailAvailable && (
+            <img
+              key={stream.thumbnailUrl}
+              className="size-full object-cover"
+              src={stream.thumbnailUrl}
+              alt=""
+              draggable={false}
+              onError={() => setFailedThumbnail(thumbnailKey)}
+            />
+          )}
+        </span>
+      </ListRow.Leading>
+      <ListRow.Label description={scheduledStart}>{stream.title}</ListRow.Label>
+      {selected && <ListRow.Meta><Check className="youtube-stream-row__check text-brand" size={14} aria-hidden="true" /></ListRow.Meta>}
+    </ListRow>
   );
 }

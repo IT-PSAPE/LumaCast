@@ -173,7 +173,7 @@ describe('trigger', () => {
     await waitFor(() => expect(document.querySelector('[data-popover-content="true"]')).toBeNull());
   });
 
-  // Regression: ReacstButton's base classes have no `flex`, and Tailwind's
+  // Regression: Button's base classes have no `flex`, and Tailwind's
   // preflight gives `svg` `display: block`, so the Sparkles icon forced a
   // line break and `gap-1.5` did nothing — the icon and label stacked.
   it('lays the icon and label out on one line', () => {
@@ -626,7 +626,7 @@ describe('model picker', () => {
     const picker = await screen.findByRole('button', { name: 'Model' });
     fireEvent.click(picker);
 
-    const item = (await screen.findByText('Model A')).closest('[data-dropdown-item]');
+    const item = (await screen.findByText('Model A')).closest('[role="menuitem"]');
     expect(item?.querySelector('title')?.textContent).toBe('OpenAI');
   });
 

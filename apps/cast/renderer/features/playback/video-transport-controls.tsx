@@ -1,7 +1,7 @@
 import { VolumeControl } from './volume-control';
 import { useRef, useState } from 'react';
 import { Pause, Play, Repeat, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react';
-import { ReacstButton } from '@lumacast/ui';
+import { Button } from '@lumacast/ui';
 import { useVideo } from '../../contexts/playback/playback-context';
 import { VideoFilmstripTrack } from './video-filmstrip-track';
 
@@ -43,27 +43,27 @@ export function VideoTransportControls() {
   return (
     <div className="flex flex-col gap-1.5 rounded-container bg-secondary/40 p-2 mt-2">
       <div className="flex min-w-0 items-center gap-1">
-        <ReacstButton.Icon variant="ghost" label="Previous video" disabled={!hasVideo} onClick={video.playPrevious}>
+        <Button.Icon variant="ghost" label="Previous video" disabled={!hasVideo} onClick={video.playPrevious}>
           <SkipBack />
-        </ReacstButton.Icon>
-        <ReacstButton.Icon variant="ghost" label={video.isPlaying ? 'Pause' : 'Play'} disabled={!hasVideo} onClick={video.togglePlayback}>
+        </Button.Icon>
+        <Button.Icon variant="ghost" label={video.isPlaying ? 'Pause' : 'Play'} disabled={!hasVideo} onClick={video.togglePlayback}>
           {video.isPlaying ? <Pause /> : <Play />}
-        </ReacstButton.Icon>
-        <ReacstButton.Icon variant="ghost" label={video.muted ? 'Unmute video' : 'Mute video'} disabled={!hasVideo} onClick={video.toggleMuted}>
+        </Button.Icon>
+        <Button.Icon variant="ghost" label={video.muted ? 'Unmute video' : 'Mute video'} disabled={!hasVideo} onClick={video.toggleMuted}>
           {video.muted ? <VolumeX /> : <Volume2 />}
-        </ReacstButton.Icon>
+        </Button.Icon>
         <VolumeControl kind="Video" volume={video.volume} disabled={!hasVideo} onChange={video.setVolume} />
-        <ReacstButton.Icon
+        <Button.Icon
           variant="ghost"
           active={video.loopEnabled}
           label={video.loopEnabled ? 'Loop on — click to stop at end' : 'Loop off — click to repeat'}
           onClick={video.toggleLoop}
         >
           <Repeat />
-        </ReacstButton.Icon>
-        <ReacstButton.Icon variant="ghost" label="Next video" disabled={!hasVideo} onClick={video.playNext}>
+        </Button.Icon>
+        <Button.Icon variant="ghost" label="Next video" disabled={!hasVideo} onClick={video.playNext}>
           <SkipForward />
-        </ReacstButton.Icon>
+        </Button.Icon>
         <span className={`min-w-0 flex-1 truncate pl-2 text-xs ${hasVideo ? 'text-secondary' : 'text-tertiary'}`}>
           {armed?.name ?? 'No video armed'}
         </span>

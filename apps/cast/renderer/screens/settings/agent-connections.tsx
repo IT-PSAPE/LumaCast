@@ -2,8 +2,8 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import { AGENT_PROVIDERS, agentProviderBaseUrl, inferModelVendor, prettifyModelId } from '@lumacast/protocol';
 import type { AgentConfig, AgentConfigUpdate, AgentCredentialStatus, AgentModelInfo, AgentProviderId } from '@lumacast/protocol';
-import { ReacstButton, Label, Select, TextField } from '@lumacast/ui';
-import { FieldInput, FieldSelect } from '@renderer/components/form/field';
+import { Button, Label, Select, TextField } from '@lumacast/ui';
+import { FieldInput } from '@renderer/components/form/field';
 import { ModelVendorLogo } from '../../features/agent';
 import { Section } from '@renderer/components/layout/inspector-section';
 
@@ -61,7 +61,7 @@ export function AgentConnections({ config, onConfig, statuses, onStatuses }: {
   const newProvider = addable.some((entry) => entry.id === draftProvider) ? draftProvider : addable[0]?.id;
   return <>
     <Section.Root>
-      <Section.Header><Label.xs>Connections</Label.xs><ReacstButton variant="ghost" disabled={addable.length === 0 || adding} onClick={() => { setDraftProvider(addable[0].id); setAdding(true); }}>Add connection</ReacstButton></Section.Header>
+      <Section.Header><Label.xs>Connections</Label.xs><Button variant="ghost" disabled={addable.length === 0 || adding} onClick={() => { setDraftProvider(addable[0].id); setAdding(true); }}>Add connection</Button></Section.Header>
       <Section.Body>
         {rows.map((provider) => <ConnectionRow key={provider} provider={provider} options={AGENT_PROVIDERS.filter((entry) => entry.id === provider)} config={config} credential={statuses.find((entry) => entry.provider === provider)} commit={commit} onStatuses={(next) => changed(provider, next)} />)}
         {(adding || rows.length === 0) && newProvider ? <ConnectionRow key={`new-${newProvider}`} provider={newProvider} options={addable} onProvider={setDraftProvider} config={config} commit={commit} onStatuses={(next) => changed(newProvider, next)} onCancel={rows.length > 0 ? () => setAdding(false) : undefined} /> : null}
@@ -120,8 +120,8 @@ function ConnectionRow({ provider, options, onProvider, config, credential, comm
       {editableUrl ? <TextField label="Base URL" value={url} onValueChange={setUrl} disabled={busy} placeholder={info.defaultBaseUrl ?? 'https://…/v1'} /> : <div className="min-h-8 truncate px-1 text-xs leading-8 text-tertiary" title={info.defaultBaseUrl ?? undefined}>{info.defaultBaseUrl ?? 'Default endpoint'}</div>}
       <div className="flex min-w-0 items-end gap-1">
         <div className="min-w-0 flex-1"><FieldInput label="API key" ariaLabel={`${info.label} API key`} type="text" value={key} onChange={setKey} disabled={busy} placeholder={credential?.hasKey ? `••••${credential.keyHint ?? ''}` : 'API key'} onKeyDown={(event) => { if (event.key === 'Enter' && (key.trim() || credential?.hasKey)) void save(); }} /></div>
-        {dirty || !credential?.hasKey ? <ReacstButton disabled={busy || (!key.trim() && !credential?.hasKey)} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</ReacstButton> : null}
-        {dirty || onCancel ? <ReacstButton variant="ghost" disabled={busy} onClick={() => { setKey(''); setUrl(savedUrl); setError(null); onCancel?.(); }}>Cancel</ReacstButton> : credential?.hasKey ? <ReacstButton variant="ghost" disabled={busy} onClick={() => void remove()}>Remove</ReacstButton> : null}
+        {dirty || !credential?.hasKey ? <Button disabled={busy || (!key.trim() && !credential?.hasKey)} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</Button> : null}
+        {dirty || onCancel ? <Button variant="ghost" disabled={busy} onClick={() => { setKey(''); setUrl(savedUrl); setError(null); onCancel?.(); }}>Cancel</Button> : credential?.hasKey ? <Button variant="ghost" disabled={busy} onClick={() => void remove()}>Remove</Button> : null}
       </div>
     </div>
     {error ? <p role="alert" className="text-sm text-error">{error}</p> : null}
@@ -167,18 +167,27 @@ function ProviderModels({ provider, label, config, commit, onToggle }: {
     } catch { if (request.current === generation) setValidation('Unknown'); }
   }
   return <div role="group" aria-label={`${label} models`} className="flex flex-col gap-2 border-b border-secondary pb-4 last:border-0 last:pb-0">
-    <div className="flex items-center justify-between gap-2"><span className="text-sm font-medium text-primary">{label}</span><ReacstButton variant="ghost" disabled={loading} onClick={() => setAttempt((value) => value + 1)}>{loading ? 'Loading…' : error ? 'Retry' : 'Refresh'}</ReacstButton></div>
-    <FieldSelect label={`${label} default model`} value={active ?? ''} onChange={(model) => { if (model) void commit({ provider, model }).catch((failure) => setError(message(failure))); }}>
-      <FieldSelect.Option value="">Choose model</FieldSelect.Option>
-      {choices.map((entry) => <FieldSelect.Option key={entry.id} value={entry.id}><span className="flex min-w-0 items-center gap-1.5"><ModelVendorLogo vendor={entry.vendor} className="size-4" /><span className="truncate">{entry.label}</span>{entry.isFree ? <span className="text-xs text-success">Free</span> : null}</span></FieldSelect.Option>)}
-    </FieldSelect>
-    <div className="flex items-center justify-between gap-2"><Label.xs>Composer models</Label.xs><span className="text-xs text-tertiary">{shortlist.length ? `${shortlist.length} selected` : 'All models'}</span>{shortlist.length > 0 ? <ReacstButton variant="ghost" onClick={() => void commit({ composerModels: { ...config.composerModels, [provider]: [] } }).catch((failure) => setError(message(failure)))}>Clear</ReacstButton> : null}</div>
+    <div className="flex items-center justify-between gap-2"><span className="text-sm font-medium text-primary">{label}</span><Button variant="ghost" disabled={loading} onClick={() => setAttempt((value) => value + 1)}>{loading ? 'Loading…' : error ? 'Retry' : 'Refresh'}</Button></div>
+    <Select
+      label={`${label} default model`}
+      value={active ?? ''}
+      onValueChange={(model) => { if (model) void commit({ provider, model }).catch((failure) => setError(message(failure))); }}
+      options={[
+        { value: '', label: 'Choose model' },
+        ...choices.map((entry) => ({
+          value: entry.id,
+          textValue: entry.label,
+          label: <span className="flex min-w-0 items-center gap-1.5"><ModelVendorLogo vendor={entry.vendor} className="size-4" /><span className="truncate">{entry.label}</span>{entry.isFree ? <span className="text-xs text-success">Free</span> : null}</span>,
+        })),
+      ]}
+    />
+    <div className="flex items-center justify-between gap-2"><Label.xs>Composer models</Label.xs><span className="text-xs text-tertiary">{shortlist.length ? `${shortlist.length} selected` : 'All models'}</span>{shortlist.length > 0 ? <Button variant="ghost" onClick={() => void commit({ composerModels: { ...config.composerModels, [provider]: [] } }).catch((failure) => setError(message(failure)))}>Clear</Button> : null}</div>
     <TextField value={filter} onValueChange={setFilter} placeholder="Filter models" label={`Filter ${label} models`} labelPlacement="hidden" className="w-full" />
     <div className="max-h-64 overflow-y-auto rounded-control border border-secondary">
       {filtered.map((entry) => <ComposerModelRow key={entry.id} model={entry} checked={shortlist.includes(entry.id)} onToggle={toggle} />)}
       {filtered.length === 0 ? <p className="px-2 py-1.5 text-sm text-tertiary">{filter ? 'No matches' : loading ? 'Loading…' : 'No models available.'}</p> : null}
     </div>
-    {active ? <div className="flex items-center gap-2"><ReacstButton variant="ghost" onClick={() => void validate()} disabled={validation === 'Checking…'}>Validate</ReacstButton>{validation ? <span className="text-xs text-secondary">{validation}</span> : null}</div> : null}
+    {active ? <div className="flex items-center gap-2"><Button variant="ghost" onClick={() => void validate()} disabled={validation === 'Checking…'}>Validate</Button>{validation ? <span className="text-xs text-secondary">{validation}</span> : null}</div> : null}
     {error ? <p role="alert" className="text-sm text-error">{error}</p> : null}
   </div>;
 }

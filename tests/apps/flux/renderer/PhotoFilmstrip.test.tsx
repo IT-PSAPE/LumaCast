@@ -61,11 +61,11 @@ describe("PhotoFilmstrip", () => {
     }
 
     const view = render(<Harness sample="initial" />);
-    const firstButton = view.container.querySelector<HTMLButtonElement>('[data-photo-id="photo-0"]')!;
+    const firstButton = view.container.querySelector<HTMLElement>('[data-photo-id="photo-0"]')!;
     const lastImage = view.container.querySelector<HTMLImageElement>('[data-photo-id="photo-999"] img')!;
     expect(assetUrl).toHaveBeenCalledTimes(1000);
-    expect(firstButton.className).toBe("active");
-    expect(view.container.querySelector('[data-photo-id="photo-1"]')).toHaveAttribute("aria-pressed", "true");
+    expect(firstButton).toHaveAttribute("data-active");
+    expect(view.container.querySelector('[data-photo-id="photo-1"] button')).toHaveAttribute("aria-pressed", "true");
 
     view.rerender(<Harness sample="new histogram sample" />);
     expect(view.container.querySelector('[data-photo-id="photo-0"]')).toBe(firstButton);
@@ -73,8 +73,9 @@ describe("PhotoFilmstrip", () => {
 
     view.rerender(<Harness sample="active photo changed" activeId="photo-1" />);
     expect(assetUrl).toHaveBeenCalledTimes(1002);
-    expect(view.container.querySelector('[data-photo-id="photo-0"]')?.className).toBe("");
-    expect(view.container.querySelector('[data-photo-id="photo-1"]')?.className).toBe("active selected");
+    expect(view.container.querySelector('[data-photo-id="photo-0"]')).not.toHaveAttribute("data-active");
+    expect(view.container.querySelector('[data-photo-id="photo-1"]')).toHaveAttribute("data-active");
+    expect(view.container.querySelector('[data-photo-id="photo-1"] button')).toHaveAttribute("aria-pressed", "true");
 
     const revisedPhotos = [...photos];
     revisedPhotos[999] = { ...photos[999], revision: 1 };
@@ -97,7 +98,7 @@ describe("PhotoFilmstrip", () => {
         onKeyDown={onKeyDown}
       />,
     );
-    const button = view.getByTitle("one.jpg");
+    const button = view.getByRole("button", { name: "one.jpg" });
 
     fireEvent.click(button, { shiftKey: true });
     fireEvent.keyDown(button, { key: "ArrowRight" });

@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { WorkbenchProvider } from '@renderer/contexts/workbench-context';
-import { FieldInput, FieldSelect } from '../../../../../../apps/cast/renderer/components/form/field';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { FieldInput } from '../../../../../../apps/cast/renderer/components/form/field';
 
 // A stateful harness for the number field: stepping is only meaningful across
 // more than one key press if the new value is fed back in as `value`, exactly
@@ -24,11 +23,7 @@ function ControlledNumberField(props: { initial: string; label?: string; min?: n
   );
 }
 
-afterEach(() => {
-  cleanup();
-  const overlay = document.getElementById('overlay-root');
-  if (overlay) overlay.replaceChildren();
-});
+afterEach(cleanup);
 
 describe('Field.Input (text)', () => {
   it('associates a visible label with the control (getByLabelText)', () => {
@@ -79,18 +74,17 @@ describe('Field.Input (number)', () => {
     expect(onChange).toHaveBeenLastCalledWith('5');
   });
 
-  it('clamps stepping at the given max and reports no further change', () => {
+  it('clamps stepping at the given max', () => {
     const onChange = vi.fn();
     render(<ControlledNumberField initial="59" label="Seconds" min={0} max={59} onChange={onChange} />);
     fireEvent.keyDown(screen.getByLabelText('Seconds'), { key: 'ArrowUp' });
-    // Already at max: NumberField reports no value change, so the raw-string
-    // contract stays silent too rather than re-announcing the same value.
-    expect(onChange).not.toHaveBeenCalled();
+    // Already at max: the stepped value is clamped back to the same text.
+    expect(onChange).toHaveBeenLastCalledWith('59');
     expect((screen.getByLabelText('Seconds') as HTMLInputElement).value).toBe('59');
   });
 
   // The inline text editor's font-size field (inline-text-editor.tsx) handles
-  // ArrowUp/ArrowDown/Enter itself and calls preventDefault(). Base UI's own
+  // ArrowUp/ArrowDown/Enter itself and calls preventDefault(). the design system's
   // NumberField keydown handler bails out as soon as it sees the event already
   // marked defaultPrevented, so it must never also apply its own step.
   it('lets a consumer-supplied onKeyDown fully own Arrow keys (e.g. the inline text editor)', () => {
@@ -106,133 +100,5 @@ describe('Field.Input (number)', () => {
     fireEvent.keyDown(screen.getByLabelText('Font size'), { key: 'ArrowUp' });
     expect(onCustomStep).toHaveBeenCalledWith('ArrowUp');
     expect(onChange).not.toHaveBeenCalled();
-  });
-});
-
-describe('Field.Select', () => {
-  const OPTIONS = [
-    { value: 'a', label: 'Alpha' },
-    { value: 'b', label: 'Beta' },
-    { value: 'c', label: 'Gamma' },
-  ];
-
-  function renderSelect(overrides: Partial<Parameters<typeof FieldSelect>[0]> = {}) {
-    const onChange = vi.fn();
-    const utils = render(
-      <WorkbenchProvider>
-        <FieldSelect label="Letter" value="a" onChange={onChange} options={OPTIONS} {...overrides} />
-      </WorkbenchProvider>,
-    );
-    return { ...utils, onChange };
-  }
-
-  it('exposes a combobox trigger associated with its label', () => {
-    renderSelect();
-    const trigger = screen.getByRole('combobox');
-    expect(trigger).toHaveAccessibleName('Letter');
-    expect(within(trigger).getByText('Alpha')).not.toBeNull();
-  });
-
-  it('renders explicitly composed option parts without an options array', () => {
-    render(
-      <WorkbenchProvider>
-        <FieldSelect label="Letter" value="b" onChange={vi.fn()}>
-          <FieldSelect.Option value="a">Alpha</FieldSelect.Option>
-          <FieldSelect.Option value="b">Beta</FieldSelect.Option>
-        </FieldSelect>
-      </WorkbenchProvider>,
-    );
-
-    expect(within(screen.getByRole('combobox')).getByText('Beta')).not.toBeNull();
-  });
-
-  it('renders the current rich label after options are replaced and the selection changes', () => {
-    const view = (value: string, text: string) => (
-      <WorkbenchProvider>
-        <FieldSelect label="Model" value={value} onChange={vi.fn()}>
-          <FieldSelect.Option value="a"><span><strong>{text}</strong><span> Free</span></span></FieldSelect.Option>
-          <FieldSelect.Option value="b"><span>Second model</span></FieldSelect.Option>
-        </FieldSelect>
-      </WorkbenchProvider>
-    );
-    const { rerender } = render(view('a', 'Original'));
-    expect(screen.getByRole('combobox')).toHaveTextContent('Original Free');
-    rerender(view('b', 'Updated'));
-    expect(screen.getByRole('combobox')).toHaveTextContent('Second model');
-    rerender(view('a', 'Updated'));
-    expect(screen.getByRole('combobox')).toHaveTextContent('Updated Free');
-    expect(screen.queryByText('Original')).toBeNull();
-  });
-
-  // Base UI settles the popup's floating position/focus asynchronously after
-  // it opens; a subsequent key press needs a tick for that to land, and by
-  // then it can have moved DOM focus off the trigger, so re-read
-  // `document.activeElement` rather than assuming it stayed put.
-  async function settle() {
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-  }
-
-  it('opens and selects a composed option while preserving child-before-dynamic order', async () => {
-    const onChange = vi.fn();
-    render(
-      <WorkbenchProvider>
-        <FieldSelect
-          label="Letter"
-          value="a"
-          onChange={onChange}
-          options={[{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }]}
-        >
-          <FieldSelect.Option value="">No letter</FieldSelect.Option>
-        </FieldSelect>
-      </WorkbenchProvider>,
-    );
-
-    const trigger = screen.getByRole('combobox');
-    fireEvent.click(trigger);
-    await settle();
-
-    const options = screen.getAllByRole('option');
-    expect(options.map((option) => option.textContent)).toEqual(['No letter', 'Alpha', 'Beta']);
-    options[0].focus();
-    fireEvent.keyDown(options[0], { key: 'Enter' });
-    await settle();
-    expect(onChange).toHaveBeenCalledWith('');
-  });
-
-  it('opens a listbox portaled into #overlay-root with data-popover-content, and selects by keyboard', async () => {
-    const { onChange } = renderSelect();
-    const trigger = screen.getByRole('combobox');
-    trigger.focus();
-    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
-    await settle();
-
-    const listbox = screen.getByRole('listbox');
-    const overlayRoot = document.getElementById('overlay-root');
-    expect(overlayRoot?.contains(listbox)).toBe(true);
-    expect(listbox.closest('[data-popover-content="true"]')).not.toBeNull();
-
-    const options = screen.getAllByRole('option');
-    expect(options.map((o) => o.textContent)).toEqual(['Alpha', 'Beta', 'Gamma']);
-    expect(options[0]).toHaveAttribute('data-highlighted');
-
-    fireEvent.keyDown(document.activeElement ?? trigger, { key: 'ArrowDown' });
-    await settle();
-    expect(options[1]).toHaveAttribute('data-highlighted');
-
-    fireEvent.keyDown(document.activeElement ?? trigger, { key: 'Enter' });
-    await settle();
-    expect(onChange).toHaveBeenCalledWith('b');
-    await settle(); // flush the popup's own close/focus-return effects
-  });
-
-  it('registers with the workbench overlay stack while open', async () => {
-    renderSelect();
-    const trigger = screen.getByRole('combobox');
-    trigger.focus();
-    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
-    await settle();
-    const positioner = screen.getByRole('listbox').closest('[style*="z-index"]');
-    expect(positioner).not.toBeNull();
-    await settle();
   });
 });

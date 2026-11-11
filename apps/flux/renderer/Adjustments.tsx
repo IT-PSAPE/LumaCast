@@ -20,7 +20,7 @@ import {
   Accordion,
   Checkbox,
   Panel,
-  ReacstButton,
+  Button,
   Select,
   Slider,
   Tabs,
@@ -190,7 +190,7 @@ export function Adjustments({
         <InfoPanel photo={photo} onAction={onAction} />
       </Tabs>
       <Panel.Footer className="gap-1 py-2">
-        <ReacstButton.Icon
+        <Button.Icon
           size="sm"
           aria-label="Copy"
           title="Copy adjustments"
@@ -199,8 +199,8 @@ export function Adjustments({
           onClick={() => onAction("copy")}
         >
           <Copy size={14} />
-        </ReacstButton.Icon>
-        <ReacstButton.Icon
+        </Button.Icon>
+        <Button.Icon
           size="sm"
           aria-label="Paste"
           title="Paste adjustments"
@@ -209,8 +209,8 @@ export function Adjustments({
           onClick={() => onAction("paste")}
         >
           <ClipboardPaste size={14} />
-        </ReacstButton.Icon>
-        <ReacstButton
+        </Button.Icon>
+        <Button
           size="sm"
           className="flex-1"
           disabled={off}
@@ -218,7 +218,7 @@ export function Adjustments({
         >
           <Layers size={13} />
           Apply to selected
-        </ReacstButton>
+        </Button>
       </Panel.Footer>
     </Panel>
   );
@@ -226,7 +226,7 @@ export function Adjustments({
 
 function PhotoSelectionHint({ photo }: Pick<AdjustmentsProps, "photo">) {
   return !photo ? (
-    <p className="muted small p-3">
+    <p className="p-3 text-tertiary label-xs">
       Select a photo to adjust light, color, and composition.
     </p>
   ) : null;
@@ -250,7 +250,7 @@ function LightSection({ photo, controls, onAction }: ToolPanelProps) {
     <Accordion.Item value="Light">
       <Accordion.Header
         actions={
-          <ReacstButton
+          <Button
             size="xs"
             variant="outline"
             aria-label="Auto light"
@@ -259,7 +259,7 @@ function LightSection({ photo, controls, onAction }: ToolPanelProps) {
             onClick={() => onAction("auto_adjust")}
           >
             Auto
-          </ReacstButton>
+          </Button>
         }
       >
         Light
@@ -287,7 +287,7 @@ function DetailSection({ controls }: Pick<ToolPanelProps, "controls">) {
     <Accordion.Item value="Detail">
       <Accordion.Header>Details</Accordion.Header>
       <Accordion.Panel>
-        <p className="muted panel-help">
+        <p className="pb-2 text-tertiary text-caption">
           Noise reduction preserves edges. Use 1:1 to judge fine detail.
         </p>
         <AdjustmentControls group="Detail" controls={controls} />
@@ -343,7 +343,7 @@ function CropCompositionSection({
       <Accordion.Header>Composition</Accordion.Header>
       <Accordion.Panel>
         <div className="flex gap-1.5 pb-2.5">
-          <ReacstButton.Icon
+          <Button.Icon
             size="sm"
             aria-label="Rotate left"
             title="Rotate left"
@@ -353,8 +353,8 @@ function CropCompositionSection({
             }
           >
             <RotateCcw size={16} />
-          </ReacstButton.Icon>
-          <ReacstButton.Icon
+          </Button.Icon>
+          <Button.Icon
             size="sm"
             aria-label="Rotate right"
             title="Rotate right"
@@ -364,8 +364,8 @@ function CropCompositionSection({
             }
           >
             <RotateCw size={16} />
-          </ReacstButton.Icon>
-          <ReacstButton.Icon
+          </Button.Icon>
+          <Button.Icon
             size="sm"
             aria-label="Flip horizontal"
             title="Flip horizontal"
@@ -373,8 +373,8 @@ function CropCompositionSection({
             onClick={() => onCommit({ flipX: !recipe?.flipX })}
           >
             <FlipHorizontal2 size={16} />
-          </ReacstButton.Icon>
-          <ReacstButton.Icon
+          </Button.Icon>
+          <Button.Icon
             size="sm"
             aria-label="Flip vertical"
             title="Flip vertical"
@@ -382,9 +382,9 @@ function CropCompositionSection({
             onClick={() => onCommit({ flipY: !recipe?.flipY })}
           >
             <FlipVertical2 size={16} />
-          </ReacstButton.Icon>
+          </Button.Icon>
         </div>
-        <div className="adjustment">
+        <div className="adjustment my-1">
           <Slider
             size="sm"
             label="Straighten"
@@ -427,17 +427,17 @@ function CropCompositionSection({
           checked={locked}
           onCheckedChange={onLocked}
         />
-        <p className="panel-help muted">
+        <p className="pb-2 text-tertiary text-caption">
           Drag crop edges or corners. Rotation keeps the frame inside your photo.
         </p>
-        <ReacstButton
+        <Button
           size="sm"
           fullWidth
           disabled={off || !recipe?.crop}
           onClick={() => onCommit({ crop: null })}
         >
           Reset crop
-        </ReacstButton>
+        </Button>
       </Accordion.Panel>
     </Accordion.Item>
   );
@@ -449,7 +449,7 @@ function LensCorrectionSection({ photo, controls, onAction }: ToolPanelProps) {
     <Accordion.Item value="Lens correction">
       <Accordion.Header
         actions={
-          <ReacstButton
+          <Button
             size="xs"
             variant="outline"
             aria-label="Auto lens correction"
@@ -458,14 +458,14 @@ function LensCorrectionSection({ photo, controls, onAction }: ToolPanelProps) {
             onClick={() => onAction("auto_lens_correction")}
           >
             Auto
-          </ReacstButton>
+          </Button>
         }
       >
         Lens correction
       </Accordion.Header>
       <Accordion.Panel>
         {recipe?.lensProfile ? (
-          <dl className="lens-meta">
+          <dl className="mb-2 grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1 text-annotation [&_dd]:m-0 [&_dd]:text-secondary [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-tertiary">
             <dt>Profile</dt>
             <dd>{recipe.lensProfile.name}</dd>
             <dt>Focal length</dt>
@@ -474,22 +474,26 @@ function LensCorrectionSection({ photo, controls, onAction }: ToolPanelProps) {
             <dd>{recipe.lensProfile.source}</dd>
           </dl>
         ) : (
-          <p className="lens-meta-empty muted">No matched profile</p>
+          <p className="mb-2 text-tertiary text-annotation">No matched profile</p>
         )}
         {recipe?.lensProfile && (
-          <ReacstButton
+          <Button
             size="sm"
             className="mb-2 ml-auto flex w-fit"
             disabled={disabled || readOnly}
             onClick={() => onCommit({ lensProfile: null })}
           >
             Remove profile
-          </ReacstButton>
+          </Button>
         )}
         <AdjustmentControls group="Lens correction" controls={controls} />
       </Accordion.Panel>
     </Accordion.Item>
   );
+}
+
+function formatted(key: AdjustmentKey, value: number): string {
+  return `${value > 0 ? "+" : ""}${key === "exposure" ? value.toFixed(2) : value}`;
 }
 
 function AdjustmentControls({
@@ -503,25 +507,26 @@ function AdjustmentControls({
   return adjustmentControls
     .filter((control) => control[5] === group)
     .map(([key, label, min, max, step]) => (
-      <div key={key} className="adjustment">
-        <div className="slider-label">
+      <div key={key} className="adjustment my-1">
+        <div className="flex items-center justify-between text-secondary label-xs">
           <span>{label}</span>
-          <button
-            className="value-reset"
+          <Button
+            size="xs"
+            variant="ghost"
+            className="min-w-10 justify-end tabular-nums"
             title={`Reset ${label}`}
+            aria-label={`Reset ${label}`}
             onClick={() => onCommit({ [key]: 0 })}
             disabled={disabled || readOnly}
           >
-            {(recipe?.[key] ?? 0) > 0 ? "+" : ""}
-            {key === "exposure"
-              ? (recipe?.[key] ?? 0).toFixed(2)
-              : (recipe?.[key] ?? 0)}
-          </button>
+            {formatted(key, recipe?.[key] ?? 0)}
+          </Button>
         </div>
         <Slider
           size="sm"
           label={label}
           labelPlacement="hidden"
+          valueText={formatted(key, recipe?.[key] ?? 0)}
           disabled={disabled}
           readOnly={readOnly}
           interactionKey={interactionKey}
@@ -562,7 +567,7 @@ function FileInformationSection({
     <Accordion.Item value="File information">
       <Accordion.Header>File information</Accordion.Header>
       <Accordion.Panel>
-        <dl className="metadata">
+        <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1 text-caption [&>div]:contents [&_dd]:m-0 [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-tertiary">
           <dt>Name</dt>
           <dd>{photo.name}</dd>
           <dt>Dimensions</dt>
@@ -582,9 +587,9 @@ function FileInformationSection({
             </div>
           ))}
         </dl>
-        <ReacstButton size="sm" fullWidth className="mt-2" onClick={() => onAction("relink")}>
+        <Button size="sm" fullWidth className="mt-2" onClick={() => onAction("relink")}>
           Relink original file
-        </ReacstButton>
+        </Button>
       </Accordion.Panel>
     </Accordion.Item>
   );

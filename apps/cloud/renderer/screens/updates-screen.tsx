@@ -1,4 +1,4 @@
-import { EmptyState, ListRow, ReacstButton, Title, Toolbar } from "@lumacast/ui";
+import { EmptyState, ListRow, Button, Title, Toolbar } from "@lumacast/ui";
 import { suiteApp, type SuiteAppId } from "@lumacast/suite";
 import type { CloudDesktopAPI, SuiteOverview } from "../../shared/desktop-api";
 import { PermissionDialog } from "../components/permission-dialog";
@@ -48,9 +48,9 @@ export function UpdatesScreen({ overview, api, actions }: UpdatesScreenProps) {
         </Toolbar.Start>
         <Toolbar.End>
           {total > 1 ? (
-            <ReacstButton variant="tinted" onClick={updateAll}>
+            <Button variant="tinted" onClick={updateAll}>
               Update all
-            </ReacstButton>
+            </Button>
           ) : null}
         </Toolbar.End>
       </Toolbar>
@@ -74,7 +74,7 @@ export function UpdatesScreen({ overview, api, actions }: UpdatesScreenProps) {
                 LumaCloud
               </ListRow.Label>
               <ListRow.Actions>
-                <ReacstButton
+                <Button
                   variant="tinted"
                   disabled={overview.selfUpdate.status === "downloading"}
                   onClick={() => {
@@ -84,7 +84,7 @@ export function UpdatesScreen({ overview, api, actions }: UpdatesScreenProps) {
                   {overview.selfUpdate.status === "ready"
                     ? "Restart to Update"
                     : "Update"}
-                </ReacstButton>
+                </Button>
               </ListRow.Actions>
             </ListRow>
           ) : null}
@@ -99,13 +99,13 @@ export function UpdatesScreen({ overview, api, actions }: UpdatesScreenProps) {
                   {descriptor.productName}
                 </ListRow.Label>
                 <ListRow.Actions>
-                  <ReacstButton
+                  <Button
                     variant="tinted"
                     disabled={!managed.ready || actions.busyApps.has(state.app)}
                     onClick={() => updateApp(state.app)}
                   >
                     Update
-                  </ReacstButton>
+                  </Button>
                 </ListRow.Actions>
               </ListRow>
             );

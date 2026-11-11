@@ -271,7 +271,7 @@ export function CommandPalette() {
   }
 
   return (
-    <Modal open={isOpen} onClose={close} title="Command palette" size="sm" className="w-[min(36rem,95vw)]">
+    <Modal open={isOpen} onClose={close} title="Command palette" hideHeader placement="top" size="sm" className="w-[min(36rem,95vw)]">
             <div className="flex items-center gap-2 border-b border-primary px-4 py-3">
               <Search size={16} className="text-secondary shrink-0" />
               <input

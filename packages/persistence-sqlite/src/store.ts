@@ -97,7 +97,8 @@ import type {
 } from '@lumacast/automation';
 // The ProjectBackup family lives in the neutral @lumacast/protocol boundary
 // (a serialization contract, not a persistence DTO) — see
-// docs/ARCHITECTURE.md for the recorded rationale.
+// docs/architecture/cast.md ("Project Backup (format v3)") for the recorded
+// rationale.
 import type {
   ProjectBackup,
 } from '@lumacast/protocol';

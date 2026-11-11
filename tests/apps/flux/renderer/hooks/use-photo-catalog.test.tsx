@@ -38,6 +38,7 @@ function fakeApi() {
     onMenuCommand: () => () => {},
     settings: async () => settings,
     updateSettings: async () => settings,
+    takeRecoveryNotice: async () => null,
   };
   return {
     api, command, unsubscribe,

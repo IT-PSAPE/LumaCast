@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react';
-import { ReacstButton, EmptyState } from '@lumacast/ui';
+import { Button, EmptyState } from '@lumacast/ui';
 import { useInspector } from '../../features/inspector';
 import { useMacroEditorScreen } from './screen-context';
 import { CanvasCueCard } from './canvas-cue-card';
@@ -48,7 +48,7 @@ export function MacroEditorCanvasPanel() {
             />
           ))
         )}
-        <ReacstButton
+        <Button
           variant="ghost"
           onClick={handleAddCue}
           className="mt-2 w-full justify-center border border-dashed border-secondary py-3"
@@ -57,7 +57,7 @@ export function MacroEditorCanvasPanel() {
             <Plus className="size-4" />
             Add cue
           </span>
-        </ReacstButton>
+        </Button>
       </div>
     </div>
   );

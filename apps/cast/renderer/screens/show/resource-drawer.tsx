@@ -1,7 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Ellipsis } from 'lucide-react';
 import type { ThemeOwnerType } from '@lumacast/composition';
-import { Dropdown } from '../../components/form/dropdown';
 import { FileTrigger } from '../../components/form/file-trigger';
 import { useThemeEditor } from '../../contexts/asset-editor/asset-editor-context';
 import { useElements } from '../../contexts/canvas/canvas-context';
@@ -24,7 +23,7 @@ import {
 import { useGridSize } from '../../hooks/use-grid-size';
 import { BinControlsProvider, BinControlsSearchField, BinControlsViewOptions, type BinGridConfig } from '@renderer/components/controls/bin-controls';
 import { detectMediaFileType } from '../../utils/slides';
-import { cn, Tabs } from '@lumacast/ui';
+import { Button, cn, ContextMenu, DropdownMenu, Tabs } from '@lumacast/ui';
 
 const STANDARD_SORT_OPTIONS = [
   { key: 'name', label: 'Name' },
@@ -255,16 +254,15 @@ function Toolbar() {
 
 function MoreActionsMenu({ onImportClick }: { onImportClick: () => void }) {
   return (
-    <Dropdown>
-      <Dropdown.Trigger aria-label="More actions" className="cursor-pointer rounded-control bg-transparent p-1 text-tertiary transition-colors hover:bg-tertiary hover:text-primary [&>svg]:size-4">
-        <Ellipsis />
-      </Dropdown.Trigger>
-      <Dropdown.Panel placement="bottom-end" className="min-w-64">
-        <MoreActionsMenuContent onImportClick={onImportClick} />
-        <Dropdown.Separator />
-        <BinControlsViewOptions />
-      </Dropdown.Panel>
-    </Dropdown>
+    <DropdownMenu
+      align="end"
+      className="min-w-64"
+      trigger={<Button.Icon label="More actions" variant="ghost" size="sm" className="*:size-4"><Ellipsis /></Button.Icon>}
+    >
+      <MoreActionsMenuContent onImportClick={onImportClick} />
+      <DropdownMenu.Separator />
+      <BinControlsViewOptions />
+    </DropdownMenu>
   );
 }
 
@@ -287,9 +285,9 @@ function DeckMenuItems() {
 
   return (
     <>
-      <Dropdown.Item onClick={() => openCreateItem('lyric')}>New lyric</Dropdown.Item>
-      <Dropdown.Item onClick={() => openCreateItem('presentation')}>New presentation</Dropdown.Item>
-      <Dropdown.Separator />
+      <DropdownMenu.Item label="New lyric" onSelect={() => openCreateItem('lyric')} />
+      <DropdownMenu.Item label="New presentation" onSelect={() => openCreateItem('presentation')} />
+      <DropdownMenu.Separator />
       <SortMenuItem sortKey="name" label="Name" sort={deckSort.sort} onChange={deckSort.setSort} />
       <SortMenuItem sortKey="created" label="Date created" sort={deckSort.sort} onChange={deckSort.setSort} />
       <SortMenuItem sortKey="modified" label="Date modified" sort={deckSort.sort} onChange={deckSort.setSort} />
@@ -302,8 +300,8 @@ function ImageMenuItems({ onImportClick }: { onImportClick: () => void }) {
   const mediaSort = useMediaBinSort();
   return (
     <>
-      <Dropdown.Item onClick={onImportClick}>Import images</Dropdown.Item>
-      <Dropdown.Separator />
+      <DropdownMenu.Item label="Import images" onSelect={onImportClick} />
+      <DropdownMenu.Separator />
       <SortMenuItems options={STANDARD_SORT_OPTIONS} sort={mediaSort.sort} onChange={mediaSort.setSort} />
     </>
   );
@@ -313,8 +311,8 @@ function VideoMenuItems({ onImportClick }: { onImportClick: () => void }) {
   const mediaSort = useMediaBinSort();
   return (
     <>
-      <Dropdown.Item onClick={onImportClick}>Import videos</Dropdown.Item>
-      <Dropdown.Separator />
+      <DropdownMenu.Item label="Import videos" onSelect={onImportClick} />
+      <DropdownMenu.Separator />
       <SortMenuItems options={STANDARD_SORT_OPTIONS} sort={mediaSort.sort} onChange={mediaSort.setSort} />
     </>
   );
@@ -324,8 +322,8 @@ function AudioMenuItems({ onImportClick }: { onImportClick: () => void }) {
   const audioSort = useAudioBinSort();
   return (
     <>
-      <Dropdown.Item onClick={onImportClick}>Import audio</Dropdown.Item>
-      <Dropdown.Separator />
+      <DropdownMenu.Item label="Import audio" onSelect={onImportClick} />
+      <DropdownMenu.Separator />
       <SortMenuItems options={STANDARD_SORT_OPTIONS} sort={audioSort.sort} onChange={audioSort.setSort} />
     </>
   );
@@ -343,9 +341,9 @@ function ThemesMenuItems() {
 
   return (
     <>
-      <Dropdown.Item onClick={() => handleCreateTheme('lyric')}>New lyric theme</Dropdown.Item>
-      <Dropdown.Item onClick={() => handleCreateTheme('presentation')}>New presentation theme</Dropdown.Item>
-      <Dropdown.Separator />
+      <DropdownMenu.Item label="New lyric theme" onSelect={() => handleCreateTheme('lyric')} />
+      <DropdownMenu.Item label="New presentation theme" onSelect={() => handleCreateTheme('presentation')} />
+      <DropdownMenu.Separator />
       <SortMenuItems options={STANDARD_SORT_OPTIONS} sort={themeSort.sort} onChange={themeSort.setSort} />
     </>
   );
@@ -461,11 +459,11 @@ function SortMenuItem<K extends string>({
   }
 
   return (
-    <Dropdown.Item onClick={handleClick}>
+    <ContextMenu.Item onSelect={handleClick}>
       <span className="flex-1">{label}</span>
       {active && sort.direction === 'asc' && <ArrowUp size={14} />}
       {active && sort.direction === 'desc' && <ArrowDown size={14} />}
-    </Dropdown.Item>
+    </ContextMenu.Item>
   );
 }
 

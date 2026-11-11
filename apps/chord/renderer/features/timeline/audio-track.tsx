@@ -2,6 +2,7 @@
 // there is none) and a canvas-drawn waveform for the currently visible time
 // range only.
 import { useEffect, useRef } from 'react';
+import { Button } from '@lumacast/ui';
 import { useChordStore } from '../../store';
 import { timelineEndMs } from '../../utils/timeline-end';
 import { useAudioWaveform } from './use-audio-waveform';
@@ -66,18 +67,18 @@ export function AudioTrack({ onImportAudio, onRelinkAudio }: { onImportAudio: ()
         {audio ? (
           <span className={audioMissing ? 'truncate paragraph-xs text-error' : 'truncate paragraph-xs text-tertiary'} title={audioName}>{audioName}</span>
         ) : (
-          <button type="button" onClick={onImportAudio} className="w-fit label-xs text-brand hover:underline">
+          <Button variant="link" size="xs" onClick={onImportAudio} className="w-fit">
             Import audio
-          </button>
+          </Button>
         )}
       </div>
       <div className="relative flex-1 overflow-hidden bg-secondary">
         {audio && audioMissing ? (
           <div role="alert" className="absolute inset-0 flex items-center justify-center gap-2 paragraph-xs text-error" data-ui-region="audio-missing">
             <span>Audio file missing</span>
-            <button type="button" onClick={onRelinkAudio ?? onImportAudio} className="label-xs text-brand hover:underline">
+            <Button variant="link" size="xs" onClick={onRelinkAudio ?? onImportAudio}>
               Relink…
-            </button>
+            </Button>
           </div>
         ) : audio ? (
           <canvas ref={canvasRef} className="absolute inset-0" />

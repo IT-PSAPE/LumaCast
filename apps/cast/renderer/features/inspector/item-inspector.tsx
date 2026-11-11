@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Unlink } from 'lucide-react';
 import { getItemTypeLabel } from '@lumacast/composition';
-import { ReacstButton, Label, Select, useConfirm } from '@lumacast/ui';
+import { Button, Label, Select, useConfirm } from '@lumacast/ui';
 import { FieldInput } from '../../components/form/field';
 import { useCast } from '../../contexts/app-context';
 import { useNavigation } from '../../contexts/navigation-context';
@@ -135,10 +135,10 @@ export function ItemInspector() {
                 <p className="m-0 text-sm text-secondary">{assignedTheme.name}</p>
               </div>
               <div className="flex gap-2">
-                <ReacstButton onClick={() => { void handleResetToTheme(); }} className="flex-1">Reset To Theme</ReacstButton>
-                <ReacstButton.Icon label="Remove theme" onClick={handleDetachTheme}>
+                <Button onClick={() => { void handleResetToTheme(); }} className="flex-1">Reset To Theme</Button>
+                <Button.Icon label="Remove theme" onClick={handleDetachTheme}>
                   <Unlink size={14} />
-                </ReacstButton.Icon>
+                </Button.Icon>
               </div>
             </>
           ) : hasThemeId ? (
@@ -148,9 +148,9 @@ export function ItemInspector() {
                 <div className="flex-1 min-w-0">
                   <Select value={NO_TEMPLATE_VALUE} onValueChange={handleApplyTheme} options={themeOptions} className="w-full" />
                 </div>
-                <ReacstButton.Icon label="Remove theme" onClick={handleDetachTheme}>
+                <Button.Icon label="Remove theme" onClick={handleDetachTheme}>
                   <Unlink size={14} />
-                </ReacstButton.Icon>
+                </Button.Icon>
               </div>
             </>
           ) : compatibleThemes.length === 0 ? (

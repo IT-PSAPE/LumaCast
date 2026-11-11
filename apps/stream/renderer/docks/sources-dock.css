@@ -57,22 +57,6 @@
   border-top: 0;
 }
 
-.source-rename-input {
-  min-width: 0;
-  flex: 1;
-  padding: var(--space-0-5) var(--space-1);
-  border: 1px solid var(--color-brand);
-  border-radius: var(--radius-control);
-  color: var(--text-color-primary);
-  background: var(--background-color-secondary);
-  font: inherit;
-  font-size: var(--text-label-xs);
-}
-
-.source-rename-input:focus-visible {
-  outline: none;
-}
-
 /* Package fields inside the properties panel: spacing between stacked controls
    (zero specificity so legacy `.device-property` etc. margins still win), a
    shared inline-label column so sliders and selects line up, and the volume

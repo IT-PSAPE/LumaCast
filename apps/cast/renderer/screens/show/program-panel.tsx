@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlignLeft, Ellipsis, Film, Image, Layers, Layers2, Pencil, Plus, Square, VolumeX, XCircle } from 'lucide-react';
-import { ReacstButton, Tabs } from '@lumacast/ui';
+import { Button, DropdownMenu, Tabs } from '@lumacast/ui';
 import { LumaCastPanel } from '@renderer/components/layout/panel';
-import { Dropdown } from '../../components/form/dropdown';
 import { IconGroup } from '@renderer/components/icon-group';
 import { useNavigation } from '../../contexts/navigation-context';
 import { useOverlayEditor, useStageEditor } from '../../contexts/asset-editor/asset-editor-context';
@@ -14,6 +13,7 @@ import { StageBinPanel } from '../../features/assets';
 import { MacroBinPanel } from '../../features/automation';
 import { useAutomation } from '../../features/automation';
 import { dispatchAutomationTriggerEvent } from '../../utils/automation-events';
+import { useClearAllOutput } from '../../hooks/use-clear-all-output';
 import { useGridSize } from '../../hooks/use-grid-size';
 import { BinControlsProvider, BinControlsSearchField, BinControlsViewOptions, type BinGridConfig } from '@renderer/components/controls/bin-controls';
 import { ProgramModeHeader } from '../../features/playback';
@@ -23,7 +23,7 @@ import { TimersPanel } from '../../features/playback';
 type BottomTab = 'overlays' | 'stage' | 'macros' | 'timers';
 
 export function ProgramPanel() {
-  const { clearLayer, clearAllLayers, mediaLayerAsset, videoLayerAsset, contentLayerVisible, activeOverlays, overlayMode, setOverlayMode } = usePresentationLayers();
+  const { clearLayer, mediaLayerAsset, videoLayerAsset, contentLayerVisible, activeOverlays, overlayMode, setOverlayMode } = usePresentationLayers();
   const { currentOutputItemRef } = useNavigation();
   const audio = useAudio();
   const { createOverlay } = useOverlayEditor();
@@ -86,11 +86,7 @@ export function ProgramPanel() {
   }
   function handleClearOverlay() { clearLayer('overlay'); }
   function handleClearAudio() { audio.clearAudio(); }
-  function handleClearAll() {
-    audio.clearAudio();
-    clearAllLayers();
-    dispatchAutomationTriggerEvent({ triggerType: 'slide.activate', sourceId: null });
-  }
+  const handleClearAll = useClearAllOutput();
 
   function handleOverlayModeToggle() {
     setOverlayMode(overlayMode === 'single' ? 'multiple' : 'single');
@@ -180,49 +176,48 @@ export function ProgramPanel() {
               </div>
               <div className="flex shrink-0 items-center gap-1">
                 <Tabs.Panel value="overlays" className="flex items-center gap-1">
-                  <ReacstButton.Icon
+                  <Button.Icon
                     label={overlayMode === 'single' ? 'Single overlay mode — click to allow multiple' : 'Multiple overlay mode — click for single'}
                     variant="ghost"
                     onClick={handleOverlayModeToggle}
                   >
                     {overlayMode === 'single' ? <Layers /> : <Layers2 />}
-                  </ReacstButton.Icon>
+                  </Button.Icon>
                   <span aria-hidden className="mx-1 h-5 w-px bg-secondary" />
-                  <ReacstButton.Icon label="Edit overlays" variant="ghost" onClick={handleEditOverlays}>
+                  <Button.Icon label="Edit overlays" variant="ghost" onClick={handleEditOverlays}>
                     <Pencil />
-                  </ReacstButton.Icon>
-                  <ReacstButton.Icon label="Add overlay" onClick={handleCreateOverlay}>
+                  </Button.Icon>
+                  <Button.Icon label="Add overlay" onClick={handleCreateOverlay}>
                     <Plus />
-                  </ReacstButton.Icon>
+                  </Button.Icon>
                 </Tabs.Panel>
                 <Tabs.Panel value="stage" className="flex items-center gap-1">
-                  <ReacstButton.Icon label="Edit stages" variant="ghost" onClick={handleEditStages}>
+                  <Button.Icon label="Edit stages" variant="ghost" onClick={handleEditStages}>
                     <Pencil />
-                  </ReacstButton.Icon>
-                  <ReacstButton.Icon label="Add stage" onClick={handleCreateStage}>
+                  </Button.Icon>
+                  <Button.Icon label="Add stage" onClick={handleCreateStage}>
                     <Plus />
-                  </ReacstButton.Icon>
+                  </Button.Icon>
                 </Tabs.Panel>
                 <Tabs.Panel value="macros" className="flex items-center gap-1">
-                  <ReacstButton.Icon label="Cancel active macros" variant="ghost" onClick={cancelActiveMacros}>
+                  <Button.Icon label="Cancel active macros" variant="ghost" onClick={cancelActiveMacros}>
                     <Square />
-                  </ReacstButton.Icon>
-                  <ReacstButton.Icon label="Edit macros" variant="ghost" onClick={handleEditMacros}>
+                  </Button.Icon>
+                  <Button.Icon label="Edit macros" variant="ghost" onClick={handleEditMacros}>
                     <Pencil />
-                  </ReacstButton.Icon>
-                  <ReacstButton.Icon label="Add macro" onClick={handleCreateMacro}>
+                  </Button.Icon>
+                  <Button.Icon label="Add macro" onClick={handleCreateMacro}>
                     <Plus />
-                  </ReacstButton.Icon>
+                  </Button.Icon>
                 </Tabs.Panel>
                 {bottomTab !== 'timers' && (
-                  <Dropdown>
-                    <Dropdown.Trigger aria-label="More actions" className="cursor-pointer rounded-control bg-transparent p-1 text-tertiary transition-colors hover:bg-tertiary hover:text-primary [&>svg]:size-4">
-                      <Ellipsis />
-                    </Dropdown.Trigger>
-                    <Dropdown.Panel placement="bottom-end" className="min-w-64">
-                      <BinControlsViewOptions />
-                    </Dropdown.Panel>
-                  </Dropdown>
+                  <DropdownMenu
+                    align="end"
+                    className="min-w-64"
+                    trigger={<Button.Icon label="More actions" variant="ghost" size="sm" className="*:size-4"><Ellipsis /></Button.Icon>}
+                  >
+                    <BinControlsViewOptions />
+                  </DropdownMenu>
                 )}
               </div>
             </div>

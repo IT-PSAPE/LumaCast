@@ -31,7 +31,7 @@ it('shows markers on the waveform and opens only the selected marker editor', ()
   expect(seek).toHaveBeenCalledWith(3.25);
 });
 
-it('steps the scrubber with the keyboard', () => {
+it('exposes the scrubber as a native range slider with 10ms steps and reports scrub start and end', () => {
   const controller: AudioSyncController = {
     assetId: 'a', enabled: false, itemRef: null, markers: [], error: null,
     syncSuspended: false, candidateItems: [], boundSlides: [], hasSavedSchedule: false,
@@ -40,11 +40,21 @@ it('steps the scrubber with the keyboard', () => {
   };
   const seek = vi.fn();
   render(<AudioWaveformTrack duration={10} currentTime={2} disabled={false} controller={controller} onSeek={seek} onScrubStart={vi.fn()} onScrubEnd={vi.fn()} />);
-  const scrubber = screen.getByRole('slider', { name: 'Audio scrubber' });
-  fireEvent.keyDown(scrubber, { key: 'ArrowRight' });
+  const scrubber = screen.getByRole('slider', { name: 'Audio scrubber' }) as HTMLInputElement;
+  // The browser steps a native range input with the arrow/Home/End/Page keys.
+  expect(scrubber.type).toBe('range');
+  expect([scrubber.min, scrubber.max, scrubber.step, scrubber.value]).toEqual(['0', '10', '0.01', '2']);
+  fireEvent.change(scrubber, { target: { value: '2.01' } });
   expect(seek).toHaveBeenCalledWith(2.01);
-  fireEvent.keyDown(scrubber, { key: 'Home' });
-  expect(seek).toHaveBeenCalledWith(0);
-  fireEvent.keyDown(scrubber, { key: 'End' });
-  expect(seek).toHaveBeenCalledWith(10);
+  const onScrubStart = vi.fn();
+  const onScrubEnd = vi.fn();
+  cleanup();
+  render(<AudioWaveformTrack duration={10} currentTime={2} disabled={false} controller={controller} onSeek={seek} onScrubStart={onScrubStart} onScrubEnd={onScrubEnd} />);
+  const again = screen.getByRole('slider', { name: 'Audio scrubber' });
+  fireEvent.pointerDown(again);
+  expect(onScrubStart).toHaveBeenCalledTimes(1);
+  fireEvent.pointerUp(again);
+  expect(onScrubEnd).toHaveBeenCalledTimes(1);
+  fireEvent.blur(again);
+  expect(onScrubEnd).toHaveBeenCalledTimes(2);
 });

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { SlideTag, SlideTagColorKey } from '@lumacast/composition';
-import { ReacstButton, cn, useConfirm, Modal } from '@lumacast/ui';
+import { Button, cn, useConfirm, Modal } from '@lumacast/ui';
 import { FieldInput } from '@renderer/components/form/field';
 import { useCast } from '@renderer/contexts/app-context';
 import { LABEL_COLOR_OPTIONS } from '@renderer/utils/label-colors';
@@ -90,10 +90,10 @@ export function SlideTagManagerProvider({ children }: { children: ReactNode }) {
           className="max-w-sm"
           footer={(
             <div className="flex w-full items-center justify-end gap-2">
-              <ReacstButton variant="ghost" disabled={busy} onClick={() => setEditor(null)}>Cancel</ReacstButton>
-              <ReacstButton variant="take" disabled={busy || !name.trim()} onClick={() => { void save(); }}>
+              <Button variant="ghost" disabled={busy} onClick={() => setEditor(null)}>Cancel</Button>
+              <Button variant="take" disabled={busy || !name.trim()} onClick={() => { void save(); }}>
                 {busy ? 'Saving…' : 'Save'}
-              </ReacstButton>
+              </Button>
             </div>
           )}
         >

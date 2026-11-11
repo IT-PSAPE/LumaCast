@@ -1,5 +1,5 @@
 import { Trash2 } from 'lucide-react';
-import { ReacstButton, Label, Select, TextField, Textarea } from '@lumacast/ui';
+import { Button, Label, Select, TextField, Textarea } from '@lumacast/ui';
 import { FieldInput } from '@renderer/components/form/field';
 import { Section } from '@renderer/components/layout/inspector-section';
 import { useAutomation } from '../../features/automation';
@@ -64,9 +64,9 @@ export function MacroInspector() {
             exists (#214), which a delete can race with a concurrent delete.
             mutatePatch has already reported the failure, so absorb the rethrow
             here. */}
-        <ReacstButton variant="danger" onClick={() => { void deleteCurrentMacro().catch(() => undefined); }} className="w-full">
+        <Button variant="danger" onClick={() => { void deleteCurrentMacro().catch(() => undefined); }} className="w-full">
           <span className="inline-flex items-center gap-1.5"><Trash2 className="size-4" />Delete macro</span>
-        </ReacstButton>
+        </Button>
       </div>
     </div>
   );

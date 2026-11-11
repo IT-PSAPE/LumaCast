@@ -31,6 +31,8 @@ export interface FluxIpcDeps {
     state(): AgentSettings;
     configure(roots: string[]): Promise<AgentSettings>;
   };
+  /** One-shot: the restored-from-backup notice, or null. */
+  recovery?: { take(): { damagedPath: string } | null };
   onPreviewFailure?: (id: string) => void;
 }
 
@@ -100,6 +102,7 @@ export function registerFluxIpc(deps: FluxIpcDeps): () => void {
   handle(IPC_CHANNELS.chooseImport, (folder = false) => deps.dialogs.chooseImport(z.boolean().parse(folder)));
   handle(IPC_CHANNELS.chooseDirectory, () => deps.dialogs.chooseDirectory());
   handle(IPC_CHANNELS.chooseRelink, () => deps.dialogs.chooseRelink());
+  handle(IPC_CHANNELS.recoveryNotice, () => deps.recovery?.take() ?? null);
   handle(IPC_CHANNELS.agentSettings, () => deps.agent.state());
   handle(IPC_CHANNELS.updateAgentSettings, (enabled, roots) => {
     // The IPC signature is retained for older clients; access is always

@@ -1,5 +1,5 @@
 import type { ClockFormat, TextBinding, TextBindingKind, TextElementPayload } from '@lumacast/composition';
-import { Label, EmptyState, ReacstButton, Select } from '@lumacast/ui';
+import { Label, EmptyState, Button, Select } from '@lumacast/ui';
 import { useElements } from '@renderer/contexts/canvas/canvas-context';
 import { useTimers } from '@renderer/contexts/timers/timers-context';
 import { Section } from '../../components/layout/inspector-section';
@@ -81,9 +81,9 @@ export function BindingInspector() {
                   {linkedReading?.text ?? '--:--'}
                 </span>
               )}
-              <ReacstButton variant="ghost" onClick={() => { void handleNewTimer(); }} className={hasLinkedTimer ? 'shrink-0' : 'w-full'}>
+              <Button variant="ghost" onClick={() => { void handleNewTimer(); }} className={hasLinkedTimer ? 'shrink-0' : 'w-full'}>
                 New timer
-              </ReacstButton>
+              </Button>
             </Section.Row>
           </Section.Body>
         </Section.Root>

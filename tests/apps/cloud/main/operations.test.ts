@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AppRelease, InstalledApp, UpdateMetadata } from '@lumacast/suite';
 import { OperationQueue, type OperationQueueDeps } from '../../../../apps/cloud/main/suite/operations';
+import type { AppLog } from '../../../../apps/cloud/main/app-log';
 import { PermissionError } from '../../../../apps/cloud/main/suite/permissions';
 import type { PlatformAdapter, InstallRequest, UninstallRequest } from '../../../../apps/cloud/main/platform/adapter';
 import type { OperationSnapshot, OperationStatus } from '../../../../apps/cloud/shared/desktop-api';
@@ -587,4 +588,95 @@ describe('apps/cloud OperationQueue trust and safety', () => {
       expect(await readdir(downloadsDir)).toEqual([]);
     },
   );
+});
+
+describe('apps/cloud OperationQueue logging', () => {
+  function recordingLog() {
+    const entries: Array<{ level: string; event: string; fields: Record<string, unknown> }> = [];
+    const log: AppLog = {
+      info: (event, fields = {}) => entries.push({ level: 'info', event, fields }),
+      warn: (event, fields = {}) => entries.push({ level: 'warn', event, fields }),
+      error: (event, fields = {}) => entries.push({ level: 'error', event, fields }),
+    };
+    return { entries, log };
+  }
+
+  it('logs queueing, every status transition and stage of a successful install', async () => {
+    const installable = buildInstallable('1.1.0', Buffer.from('ok'.repeat(32)));
+    const { entries, log } = recordingLog();
+    const queue = new OperationQueue(baseDeps({
+      catalog: fakeCatalog([installable]),
+      fetch: fakeFetch([installable]),
+      log,
+      adapter: fakeAdapter({
+        install: async (request) => {
+          request.onStage?.('swap');
+          return { app: request.app.id, version: '1.1.0', location: '/Applications/LumaCast.app', scope: 'user' };
+        },
+      }),
+    }));
+    const tracker = createTracker(queue);
+    const queued = await queue.enqueueInstall({ app: 'cast' });
+    await tracker.waitForTerminal(queued.id);
+
+    expect(entries.map((entry) => entry.event)).toEqual(expect.arrayContaining(['operation.queued', 'operation.status', 'operation.stage']));
+    const statuses = entries.filter((entry) => entry.event === 'operation.status').map((entry) => entry.fields.status);
+    expect(statuses).toEqual(['downloading', 'verifying', 'installing', 'done']);
+    expect(entries.find((entry) => entry.event === 'operation.stage')?.fields).toMatchObject({ id: queued.id, stage: 'swap' });
+    expect(entries.every((entry) => entry.level === 'info')).toBe(true);
+  });
+
+  it('logs a failure as an error with the code and message', async () => {
+    const installable = buildInstallable('1.0.0', Buffer.from('d'.repeat(64)));
+    const { entries, log } = recordingLog();
+    const queue = new OperationQueue(baseDeps({
+      catalog: fakeCatalog([installable]),
+      fetch: fakeFetch([installable]),
+      log,
+      adapter: fakeAdapter({ install: async () => { throw Object.assign(new Error('disk full'), { code: 'ENOSPC' }); } }),
+    }));
+    const tracker = createTracker(queue);
+    const queued = await queue.enqueueInstall({ app: 'cast' });
+    await tracker.waitForTerminal(queued.id);
+
+    const failure = entries.find((entry) => entry.event === 'operation.failed');
+    expect(failure?.level).toBe('error');
+    expect(failure?.fields).toMatchObject({ id: queued.id, app: 'cast', kind: 'install', version: '1.0.0', message: 'disk full', code: 'ENOSPC' });
+  });
+
+  it('logs the app-running refusal with its error code', async () => {
+    const installable = buildInstallable('1.0.0', Buffer.from('e'.repeat(64)));
+    const { entries, log } = recordingLog();
+    const queue = new OperationQueue(baseDeps({
+      catalog: fakeCatalog([installable]),
+      fetch: fakeFetch([installable]),
+      discover: async () => ({ app: 'cast', version: '0.9.0', location: '/Applications/LumaCast.app', scope: 'user' }),
+      adapter: fakeAdapter({ isRunning: async () => true }),
+      log,
+    }));
+    const tracker = createTracker(queue);
+    const queued = await queue.enqueueInstall({ app: 'cast' });
+    await tracker.waitForTerminal(queued.id);
+    expect(entries.find((entry) => entry.event === 'operation.failed')?.fields).toMatchObject({ errorCode: 'app-running' });
+  });
+
+  it('logs a cancelled operation as a status, not an error', async () => {
+    const installable = buildInstallable('1.0.0', Buffer.from('f'.repeat(64)));
+    const { entries, log } = recordingLog();
+    const queue = new OperationQueue(baseDeps({ catalog: fakeCatalog([installable]), fetch: fakeFetch([installable], { chunkDelayMs: 20 }), log }));
+    const tracker = createTracker(queue);
+    const queued = await queue.enqueueInstall({ app: 'cast' });
+    await tracker.waitFor((op) => op.id === queued.id && op.status === 'downloading');
+    await queue.cancel(queued.id);
+    expect(entries.some((entry) => entry.event === 'operation.failed')).toBe(false);
+    expect(entries.filter((entry) => entry.event === 'operation.status').at(-1)?.fields.status).toBe('cancelled');
+  });
+
+  it('works with no log configured', async () => {
+    const installable = buildInstallable('1.0.0', Buffer.from('g'.repeat(64)));
+    const queue = new OperationQueue(baseDeps({ catalog: fakeCatalog([installable]), fetch: fakeFetch([installable]) }));
+    const tracker = createTracker(queue);
+    const queued = await queue.enqueueInstall({ app: 'cast' });
+    expect((await tracker.waitForTerminal(queued.id)).status).toBe('done');
+  });
 });

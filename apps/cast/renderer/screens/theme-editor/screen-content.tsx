@@ -2,8 +2,7 @@ import { Plus } from 'lucide-react';
 import { LumaCastPanel } from '@renderer/components/layout/panel';
 import { StagePanel } from '../../features/canvas';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
-import { DropdownMenu, Panel } from '@lumacast/ui';
-import { ScrollArea } from '@renderer/components/layout/scroll-area';
+import { DropdownMenu, Panel, ScrollArea } from '@lumacast/ui';
 import { ThemeEditorInspectorPanel } from './inspector-panel';
 import { ThemeEditorLayersPanel } from './layers-panel';
 import { useThemeEditorScreen } from './screen-context';
@@ -38,8 +37,7 @@ export function ThemeEditorScreenContent() {
                   </Panel.HeaderActions>
                 </Panel.Header>
                 <Panel.Body className="flex flex-col items-start scrollbar-hidden">
-                  <ScrollArea.Root scrollPadding={8}>
-                    <ScrollArea.Viewport className="p-2">
+                  <ScrollArea className="size-full" viewportClassName="p-2 scroll-p-2">
                       <div className="flex flex-col gap-4">
                         {allEmpty ? (
                           <p className="px-1 text-xs text-tertiary">No themes yet.</p>
@@ -47,11 +45,7 @@ export function ThemeEditorScreenContent() {
                         <ThemeFamilySection themeType="lyric" />
                         <ThemeFamilySection themeType="presentation" />
                       </div>
-                    </ScrollArea.Viewport>
-                    <ScrollArea.Scrollbar>
-                      <ScrollArea.Thumb />
-                    </ScrollArea.Scrollbar>
-                  </ScrollArea.Root>
+                  </ScrollArea>
                 </Panel.Body>
               </Panel>
             </SplitPanel.Segment>

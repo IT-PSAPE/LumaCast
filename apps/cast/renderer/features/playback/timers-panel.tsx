@@ -2,12 +2,11 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ChevronRight, Copy, Ellipsis, Pause, Play, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { createId, type Id } from '@lumacast/kernel';
 import type { Timer, TimerFormat, TimerKind, TimerReading, TimerRunState, TimerThreshold } from '@lumacast/composition';
-import { Accordion, useAccordionItem } from '@renderer/components/display/accordion';
-import { EmptyState, ReacstButton, cn, ContextMenu, useContextMenuTrigger, Select, Checkbox, useConfirm } from '@lumacast/ui';
+import { Accordion, EmptyState, Button, cn, useAccordionItem, ContextMenu, DropdownMenu, useContextMenuTrigger, Select, Checkbox, useConfirm } from '@lumacast/ui';
 import { useBinControls } from '@renderer/components/controls/bin-controls';
 import { BinShell } from '@renderer/components/layout/bin-shell';
-import { Dropdown } from '@renderer/components/form/dropdown';
-import { FieldColor, FieldInput } from '@renderer/components/form/field';
+import { FieldInput } from '@renderer/components/form/field';
+import { ColorPicker } from '@renderer/components/form/color-picker';
 import { RenameField, type RenameFieldHandle } from '@renderer/components/form/rename-field';
 import { useTimers } from '@renderer/contexts/timers/timers-context';
 import { filterByText } from '../../utils/filter-by-text';
@@ -41,22 +40,17 @@ export function TimersPanel() {
   return (
     <BinShell>
       <div className="flex w-full shrink-0 items-center justify-end gap-1 border-b border-secondary px-1.5 py-1">
-        <Dropdown>
-          <Dropdown.Trigger aria-label="More timer actions" className="cursor-pointer rounded-control bg-transparent p-1 text-tertiary transition-colors hover:bg-tertiary hover:text-primary [&>svg]:size-4">
-            <Ellipsis />
-          </Dropdown.Trigger>
-          <Dropdown.Panel placement="bottom-end">
-            <Dropdown.Item onClick={resetAll}>
-              <RotateCcw size={14} strokeWidth={1.5} /> Reset all
-            </Dropdown.Item>
-            <Dropdown.Item onClick={pauseAll}>
-              <Pause size={14} strokeWidth={1.5} /> Pause all
-            </Dropdown.Item>
-          </Dropdown.Panel>
-        </Dropdown>
-        <ReacstButton.Icon label="Add timer" onClick={() => { void createTimer(); }}>
+        <DropdownMenu
+          align="end"
+          trigger={<Button.Icon label="More timer actions" variant="ghost" size="sm" className="*:size-4"><Ellipsis /></Button.Icon>}
+          entries={[
+            { id: 'reset-all', label: 'Reset all', icon: <RotateCcw size={14} strokeWidth={1.5} />, onSelect: resetAll },
+            { id: 'pause-all', label: 'Pause all', icon: <Pause size={14} strokeWidth={1.5} />, onSelect: pauseAll },
+          ]}
+        />
+        <Button.Icon label="Add timer" onClick={() => { void createTimer(); }}>
           <Plus />
-        </ReacstButton.Icon>
+        </Button.Icon>
       </div>
       <BinShell.Content className={timers.length === 0 ? undefined : 'px-0 py-0'}>
         {timers.length === 0 ? (
@@ -64,7 +58,7 @@ export function TimersPanel() {
             <EmptyState.Title>No timers yet.</EmptyState.Title>
           </EmptyState.Root>
         ) : (
-          <Accordion type="multiple" value={openIds} onValueChange={(value) => setOpenIds(value as string[])}>
+          <Accordion multiple value={openIds} onValueChange={setOpenIds}>
             {filtered.map((timer) => (
               <ContextMenu.Root key={timer.id}>
                 <TimerRow
@@ -116,12 +110,15 @@ function TimerRow({ timer, runStatus, reading, onToggle, onReset, onRename, onUp
           ref={triggerRef}
           className="flex items-center gap-1.5 px-1.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
-          <Accordion.Trigger
-            aria-label="Toggle timer settings"
-            className="w-auto shrink-0 rounded-control p-1 text-tertiary transition-colors hover:bg-tertiary hover:text-primary"
-          >
-            <DisclosureChevron />
-          </Accordion.Trigger>
+          <div className="shrink-0">
+            <Accordion.Trigger
+              aria-label="Toggle timer settings"
+              hideChevron
+              className="flex-none rounded-control p-1 text-tertiary transition-colors hover:bg-tertiary hover:text-primary"
+            >
+              <DisclosureChevron />
+            </Accordion.Trigger>
+          </div>
           <div className="min-w-0 flex-1" onClick={() => renameRef.current?.startEditing()}>
             <RenameField ref={renameRef} value={timer.name} onValueChange={onRename} className="label-xs" />
           </div>
@@ -136,19 +133,19 @@ function TimerRow({ timer, runStatus, reading, onToggle, onReset, onRename, onUp
           >
             {reading?.text ?? '--:--'}
           </span>
-          <ReacstButton.Icon
+          <Button.Icon
             label={runStatus === 'running' ? 'Pause' : 'Start'}
             variant={runStatus === 'running' ? 'default' : 'take'}
             disabled={isCountdownToTime}
             onClick={onToggle}
           >
             {runStatus === 'running' ? <Pause /> : <Play />}
-          </ReacstButton.Icon>
-          <ReacstButton.Icon label="Reset" variant="ghost" onClick={onReset}>
+          </Button.Icon>
+          <Button.Icon label="Reset" variant="ghost" onClick={onReset}>
             <RotateCcw />
-          </ReacstButton.Icon>
+          </Button.Icon>
         </div>
-        <Accordion.Content>
+        <Accordion.Content className="p-0">
           <TimerConfig timer={timer} onUpdate={onUpdate} />
         </Accordion.Content>
       </Accordion.Item>
@@ -169,8 +166,8 @@ function TimerRow({ timer, runStatus, reading, onToggle, onReset, onRename, onUp
 }
 
 function DisclosureChevron() {
-  const { isOpen } = useAccordionItem();
-  return <ChevronRight className={cn('size-4 transition-transform', isOpen && 'rotate-90')} />;
+  const { open } = useAccordionItem();
+  return <ChevronRight className={cn('size-4 transition-transform', open && 'rotate-90')} />;
 }
 
 // ─── Expanded config ─────────────────────────────────────
@@ -258,9 +255,9 @@ function TimerConfig({ timer, onUpdate }: { timer: Timer; onUpdate: (patch: Time
             onRemove={() => handleRemoveThreshold(threshold.id)}
           />
         ))}
-        <ReacstButton variant="ghost" className="self-start" onClick={handleAddThreshold}>
+        <Button variant="ghost" className="self-start" onClick={handleAddThreshold}>
           <span className="inline-flex items-center gap-1.5"><Plus className="size-3.5" />Add threshold</span>
-        </ReacstButton>
+        </Button>
       </div>
     </div>
   );
@@ -283,10 +280,10 @@ function ThresholdRow({ threshold, onCommitSeconds, onColorChange, onRemove }: {
         onBlur={draft.commit}
         onKeyDown={draft.handleKeyDown}
       />
-      <FieldColor value={threshold.color} onChange={onColorChange} />
-      <ReacstButton.Icon label="Remove threshold" variant="ghost" onClick={onRemove}>
+      <ColorPicker value={threshold.color} onChange={onColorChange} showAlpha={false} />
+      <Button.Icon label="Remove threshold" variant="ghost" onClick={onRemove}>
         <Trash2 />
-      </ReacstButton.Icon>
+      </Button.Icon>
     </div>
   );
 }

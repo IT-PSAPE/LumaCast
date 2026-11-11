@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { Banner, EmptyState, Panel, ReacstButton } from '@lumacast/ui';
+import { Banner, EmptyState, Panel, ScrollArea, Button } from '@lumacast/ui';
 import type {
   StreamAPI,
   StreamRuntimeStatus,
@@ -13,12 +13,11 @@ import type {
 } from '../../shared/desktop-api';
 import { getStreamService, validateStreamServiceSettings } from '../../shared/stream-services';
 import { providerErrorMessage } from '../shared/provider-error';
-import { DockHeader } from './dock-header';
+import { DOCK_BODY_VIEWPORT, DockHeader } from './dock-header';
 import { YouTubeSettingsDialog, CreateYouTubeStreamDialog } from './youtube-dialogs';
 import { YouTubeStreamDetails } from './youtube-stream-details';
 import { YouTubeStreamRow } from './youtube-stream-row';
 import youtubeIcon from '../assets/youtube/youtube-icon.svg';
-import './youtube-dock.css';
 
 const DETAILS_POLL_INTERVAL_MS = 30_000;
 const MANUAL_METRICS_UNAVAILABLE_MESSAGE = 'Viewer counts require a connected YouTube account and a selected stream.';
@@ -61,10 +60,10 @@ function StreamNotice({
 }) {
   if (tone === 'info') {
     return (
-      <EmptyState.Root className="youtube-panel-notice">
+      <EmptyState.Root className="min-h-0 min-w-0">
         <EmptyState.Title>{title}</EmptyState.Title>
         {description && <EmptyState.Description>{description}</EmptyState.Description>}
-        {children && <EmptyState.Action className="youtube-panel-notice__actions">{children}</EmptyState.Action>}
+        {children && <EmptyState.Action className="mt-0.5 flex-wrap justify-center">{children}</EmptyState.Action>}
       </EmptyState.Root>
     );
   }
@@ -339,9 +338,9 @@ export function YouTubeDock({
     body = (
       <>
         {hasStaleSelection && account && !selectionLocked && <Banner tone="warning" size="sm">Selected stream is unavailable.</Banner>}
-        {broadcastsError && account && <Banner tone="warning" size="sm" action={<ReacstButton size="xs" onClick={() => void refreshStreams()}>Retry</ReacstButton>}>Streams could not be refreshed: {broadcastsError}</Banner>}
+        {broadcastsError && account && <Banner tone="warning" size="sm" action={<Button size="xs" onClick={() => void refreshStreams()}>Retry</Button>}>Streams could not be refreshed: {broadcastsError}</Banner>}
         {detailsError && account && hasManagedSelection && (
-          <Banner tone="error" size="sm" action={<ReacstButton size="xs" onClick={() => setDetailsReload((current) => current + 1)}>Retry details</ReacstButton>}>Stream details could not be refreshed: {detailsError}</Banner>
+          <Banner tone="error" size="sm" action={<Button size="xs" onClick={() => setDetailsReload((current) => current + 1)}>Retry details</Button>}>Stream details could not be refreshed: {detailsError}</Banner>
         )}
         <YouTubeStreamDetails
           title={selectedTitle}
@@ -357,26 +356,26 @@ export function YouTubeDock({
   } else if (accountLoading || broadcastsLoading) {
     body = <StreamNotice title="Loading streams…" description="Fetching upcoming streams." />;
   } else if (broadcastsError && !account) {
-    body = <StreamNotice title="Could not check YouTube connection" description={broadcastsError} tone="error"><ReacstButton variant="default" onClick={() => void refreshStreams()}>Try again</ReacstButton></StreamNotice>;
+    body = <StreamNotice title="Could not check YouTube connection" description={broadcastsError} tone="error"><Button variant="default" onClick={() => void refreshStreams()}>Try again</Button></StreamNotice>;
   } else if (!account && !canUseManualOutput) {
     body = (
       <StreamNotice title="Not connected" description="Connect YouTube in Settings to manage streams.">
-        <ReacstButton variant="default" disabled={selectionLocked} onClick={openSettings}>Connect YouTube</ReacstButton>
+        <Button variant="default" disabled={selectionLocked} onClick={openSettings}>Connect YouTube</Button>
       </StreamNotice>
     );
   } else if (broadcastsError && scheduledBroadcasts.length === 0) {
-    body = <StreamNotice title="Could not load streams" description={broadcastsError} tone="error"><ReacstButton variant="default" onClick={() => void refreshStreams()}>Try again</ReacstButton></StreamNotice>;
+    body = <StreamNotice title="Could not load streams" description={broadcastsError} tone="error"><Button variant="default" onClick={() => void refreshStreams()}>Try again</Button></StreamNotice>;
   } else if (account && scheduledBroadcasts.length === 0) {
     body = (
       <StreamNotice title="No scheduled stream" description="Create a stream to use YouTube output.">
-        <ReacstButton variant="default" className="youtube-new-stream-button" disabled={selectionLocked} onClick={openCreate}>New stream</ReacstButton>
+        <Button variant="default" disabled={selectionLocked} onClick={openCreate}>New stream</Button>
       </StreamNotice>
     );
   } else {
     body = (
       <>
-        {broadcastsError && <Banner tone="warning" size="sm" action={<ReacstButton size="xs" onClick={() => void refreshStreams()}>Retry</ReacstButton>}>Streams could not be refreshed: {broadcastsError}</Banner>}
-        <div className="youtube-stream-list" role="list" aria-label="Scheduled YouTube streams">
+        {broadcastsError && <Banner tone="warning" size="sm" action={<Button size="xs" onClick={() => void refreshStreams()}>Retry</Button>}>Streams could not be refreshed: {broadcastsError}</Banner>}
+        <div className="flex min-w-0 flex-col gap-1" role="list" aria-label="Scheduled YouTube streams">
           {scheduledBroadcasts.map((broadcast) => (
             <div role="listitem" key={broadcast.id}>
               <YouTubeStreamRow stream={broadcast} disabled={selectionLocked} onSelect={selectBroadcast} />
@@ -392,17 +391,17 @@ export function YouTubeDock({
   }
 
   return (
-    <Panel density="compact" className="dock youtube-dock" style={style}>
+    <Panel density="compact" className="dock youtube-dock min-w-0 overflow-hidden" style={style}>
       {resizer}
       <DockHeader
         title="YouTube Live"
-        icon={<img className="youtube-dock-header__icon" src={youtubeIcon} alt="" width={24} height={24} draggable={false} />}
-        actions={account && <ReacstButton.Icon variant="ghost" size="sm" label="Refresh streams" disabled={refreshBusy} onClick={() => { void refreshStreams(); setDetailsReload((current) => current + 1); }}><RefreshCw /></ReacstButton.Icon>}
+        icon={<img src={youtubeIcon} alt="" width={24} height={24} draggable={false} />}
+        actions={account && <Button.Icon variant="ghost" size="sm" label="Refresh streams" disabled={refreshBusy} onClick={() => { void refreshStreams(); setDetailsReload((current) => current + 1); }}><RefreshCw /></Button.Icon>}
         menuItems={headerMenuItems}
         onHide={onHide}
       />
 
-      <div className="youtube-dock-body">{body}</div>
+      <ScrollArea className="flex-1" viewportClassName={DOCK_BODY_VIEWPORT}>{body}</ScrollArea>
 
       <YouTubeSettingsDialog
         open={settingsOpen}

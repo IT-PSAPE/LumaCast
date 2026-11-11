@@ -3,7 +3,7 @@ import { Thumbnail } from '../../components/display/thumbnail';
 import { SceneFrame } from '../../components/display/scene-frame';
 import { LazySceneStage } from '../../components/display/lazy-scene-stage';
 import { buildRenderScene } from '../../rendering/build-render-scene';
-import { useScrollAreaActiveItem } from '@renderer/components/layout/scroll-area';
+import { useScrollAreaActiveItem } from '@renderer/components/layout/use-scroll-active-item';
 import { ContextMenu, useContextMenuTrigger, useConfirm } from '@lumacast/ui';
 import { useSortableItem } from '@renderer/components/layout/sortable-list';
 import { useStageEditor } from '@renderer/contexts/asset-editor/asset-editor-context';

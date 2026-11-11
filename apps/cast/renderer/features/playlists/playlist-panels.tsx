@@ -5,10 +5,9 @@ import type { Playlist } from '@lumacast/composition';
 import { useNavigation } from '@renderer/contexts/navigation-context';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
 import { useCast } from '@renderer/contexts/app-context';
-import { Panel, ReacstButton, useConfirm } from '@lumacast/ui';
+import { Panel, Button, useConfirm, ScrollArea } from '@lumacast/ui';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
 import { LumaCastPanel } from '@renderer/components/layout/panel';
-import { ScrollArea } from '@renderer/components/layout/scroll-area';
 import { SortableList, useSortableOrder } from '@renderer/components/layout/sortable-list';
 import { commitSelectedReorder } from '@lumacast/selection';
 import type { SortableOrderCommit } from '@renderer/components/layout/sortable-list';
@@ -109,14 +108,14 @@ export function PlaylistPanels() {
             <Panel.Header>
               <Panel.HeaderTitle>Playlists</Panel.HeaderTitle>
               <Panel.HeaderActions>
-                <ReacstButton.Icon onClick={handleCreate} aria-label="New playlist" title="New playlist">
+                <Button.Icon onClick={handleCreate} aria-label="New playlist" title="New playlist">
                   <Plus />
-                </ReacstButton.Icon>
+                </Button.Icon>
               </Panel.HeaderActions>
             </Panel.Header>
             <Panel.Body>
-              <ScrollArea.Root>
-                <ScrollArea.Viewport role="list" aria-label="Playlists" data-shortcuts-scope="ignore" onKeyDown={handleSelectionKeys}>
+              <ScrollArea className="size-full">
+                <div className="contents" role="list" aria-label="Playlists" data-shortcuts-scope="ignore" onKeyDown={handleSelectionKeys}>
                   <SortableList.Root {...dnd}>
                     {playlists.map((playlist) => (
                       <PlaylistRow
@@ -133,11 +132,8 @@ export function PlaylistPanels() {
                       />
                     ))}
                   </SortableList.Root>
-                </ScrollArea.Viewport>
-                <ScrollArea.Scrollbar>
-                  <ScrollArea.Thumb />
-                </ScrollArea.Scrollbar>
-              </ScrollArea.Root>
+                </div>
+              </ScrollArea>
             </Panel.Body>
           </Panel>
         </SplitPanel.Segment>

@@ -1,4 +1,4 @@
-import { EmptyState, Panel, ReacstButton, Tabs } from '@lumacast/ui';
+import { EmptyState, Panel, Button, Tabs } from '@lumacast/ui';
 import { useInspector } from '../../features/inspector';
 import { useMacroEditorScreen } from './screen-context';
 import { MacroInspector } from './macro-inspector';
@@ -61,9 +61,9 @@ export function MacroEditorInspectorPanel() {
           {/* saveChanges → updateMacroFields/setMacroCues → updateMacro rejects when
               the macro no longer exists (#214); mutatePatch has already reported the
               failure (#221), so absorb the rethrow here. */}
-          <ReacstButton onClick={() => { void saveChanges().catch(() => undefined); }} disabled={isPushingChanges} className="w-full">
+          <Button onClick={() => { void saveChanges().catch(() => undefined); }} disabled={isPushingChanges} className="w-full">
             {isPushingChanges ? 'Pushing…' : 'Save Changes'}
-          </ReacstButton>
+          </Button>
         </Panel.Footer>
       )}
     </Panel>

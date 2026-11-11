@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
-import { ReacstButton, TextField } from '@lumacast/ui';
+import { Button, TextField } from '@lumacast/ui';
 
 export interface StreamKeyFieldProps {
   /** Service-specific field label, e.g. "Stream key". */
@@ -20,9 +20,9 @@ export function StreamKeyField({ label, value, onValueChange }: StreamKeyFieldPr
       value={value}
       onValueChange={onValueChange}
       trailing={
-        <ReacstButton.Icon size="xs" variant="ghost" label={visible ? 'Hide stream key' : 'Show stream key'} onClick={() => setVisible((current) => !current)}>
+        <Button.Icon size="xs" variant="ghost" label={visible ? 'Hide stream key' : 'Show stream key'} onClick={() => setVisible((current) => !current)}>
           {visible ? <EyeOff /> : <Eye />}
-        </ReacstButton.Icon>
+        </Button.Icon>
       }
     />
   );

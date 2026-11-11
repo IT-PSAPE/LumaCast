@@ -13,6 +13,7 @@ export function menuCommandForEvent(event: KeyboardEvent): AppMenuCommandId | nu
   const meta = event.metaKey || event.ctrlKey;
   if (meta && !event.altKey) {
     const key = event.key.toLowerCase();
+    if (event.shiftKey && key === 'backspace') return 'playback.clearAllLayers';
     if (key === 'z') return event.shiftKey ? 'edit.redo' : 'edit.undo';
     if (event.shiftKey) return null;
     if (key === 'c') return 'edit.copy';
@@ -53,6 +54,7 @@ export const SHORTCUT_TO_MENU_COMMAND: Readonly<
   takeSlide: 'playback.takeSlide',
   nudgeOrGoNext: 'playback.nextSlide',
   nudgeOrGoPrev: 'playback.previousSlide',
+  clearAllLayers: 'playback.clearAllLayers',
 } as const;
 
 // Worst-case observed delay between the renderer `keydown` and the
