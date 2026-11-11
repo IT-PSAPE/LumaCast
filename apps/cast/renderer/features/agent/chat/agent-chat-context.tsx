@@ -10,7 +10,7 @@
 // against a synthesized in-progress assistant message; `message_completed`
 // replaces it outright, so a dropped or reordered delta never leaves the
 // transcript stuck mid-stream.
-import { createContext, useContext, useEffect, useReducer, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import type { Id } from '@lumacast/kernel';
 import { createId, nowIso } from '@lumacast/kernel';
 import { agentProviderBaseUrl } from '@lumacast/protocol';
@@ -418,22 +418,35 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
 
   // Revalidate the active thread's effective model whenever the popup opens,
   // the selected thread (or its override) changes, or the config default does.
+  const configRef = useRef(state.config);
   useEffect(() => {
-    if (!state.open || !activeThread || !state.config) return;
-    const provider = activeThread.provider ?? state.config.provider;
-    const model = activeThread.model ?? state.config.model;
-    dispatch({ type: 'model-validated', threadId: activeThread.id, validation: 'unknown' });
+    configRef.current = state.config;
+  }, [state.config]);
+  const activeThreadId = activeThread?.id;
+  const activeThreadProvider = activeThread?.provider;
+  const activeThreadModel = activeThread?.model;
+  const configProvider = state.config?.provider;
+  const configModel = state.config?.model;
+  const configBaseUrl = state.config?.baseUrl;
+  const configProviderBaseUrls = state.config?.providerBaseUrls;
+  useEffect(() => {
+    // Config is read through a ref so only the fields below retrigger validation.
+    const config = configRef.current;
+    if (!state.open || !activeThreadId || !config) return;
+    const provider = activeThreadProvider ?? config.provider;
+    const model = activeThreadModel ?? config.model;
+    dispatch({ type: 'model-validated', threadId: activeThreadId, validation: 'unknown' });
     if (!provider || !model) return;
     let cancelled = false;
-    void window.castApi.agentValidateModel({ provider, model, baseUrl: agentProviderBaseUrl(state.config, provider) }).then((validation) => {
-      if (!cancelled) dispatch({ type: 'model-validated', threadId: activeThread.id, validation });
+    void window.castApi.agentValidateModel({ provider, model, baseUrl: agentProviderBaseUrl(config, provider) }).then((validation) => {
+      if (!cancelled) dispatch({ type: 'model-validated', threadId: activeThreadId, validation });
     }).catch(() => {
-      if (!cancelled) dispatch({ type: 'model-validated', threadId: activeThread.id, validation: 'unknown' });
+      if (!cancelled) dispatch({ type: 'model-validated', threadId: activeThreadId, validation: 'unknown' });
     });
     return () => {
       cancelled = true;
     };
-  }, [state.open, activeThread?.id, activeThread?.provider, activeThread?.model, state.config?.provider, state.config?.model, state.config?.baseUrl, state.config?.providerBaseUrls]);
+  }, [state.open, activeThreadId, activeThreadProvider, activeThreadModel, configProvider, configModel, configBaseUrl, configProviderBaseUrls]);
 
   const isRunning = (threadId: Id) => state.runs[threadId] !== undefined;
 

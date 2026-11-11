@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Banner, Field, Input, Modal, NumberField, Button, TextField } from '@lumacast/ui';
 import type { StreamServiceSettings, ZoomAccount } from '../../shared/desktop-api';
 
@@ -36,9 +36,12 @@ export function CreateZoomMeetingDialog({ open, initialDraft, busy, error, onClo
   const [draft, setDraft] = useState(() => ({ ...initialDraft }));
   const [attempted, setAttempted] = useState(false);
   const timeId = useId();
+  const initialDraftRef = useRef(initialDraft);
+  initialDraftRef.current = initialDraft;
   useEffect(() => {
     if (!open) return;
-    setDraft({ ...initialDraft, startTime: initialDraft.startTime && Date.parse(initialDraft.startTime) > Date.now() ? initialDraft.startTime : new Date(Date.now() + 10 * 60_000).toISOString() });
+    const initial = initialDraftRef.current;
+    setDraft({ ...initial, startTime: initial.startTime && Date.parse(initial.startTime) > Date.now() ? initial.startTime : new Date(Date.now() + 10 * 60_000).toISOString() });
     setAttempted(false);
   }, [open]);
   const topicValid = Boolean(draft.topic.trim());

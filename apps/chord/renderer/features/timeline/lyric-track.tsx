@@ -107,6 +107,13 @@ export function LyricTrack() {
     }
   }
 
+  // The focus-restore effect below reads the latest `focusCue` (it closes over
+  // render state) without re-running whenever that closure changes identity.
+  const focusCueRef = useRef(focusCue);
+  useLayoutEffect(() => {
+    focusCueRef.current = focusCue;
+  });
+
   useLayoutEffect(() => {
     const content = contentRef.current;
     if (!content) return;
@@ -131,7 +138,7 @@ export function LyricTrack() {
     const lostClip = lastFocusedClip.current && !lastFocusedClip.current.isConnected;
     if (ownsFocus.current && ((document.activeElement === content && tabStopId)
       || (lostClip && document.activeElement === document.body))) {
-      if (tabStopId) focusCue(tabStopId);
+      if (tabStopId) focusCueRef.current(tabStopId);
       else if (document.activeElement !== content) content.focus({ preventScroll: true });
     }
   }, [cues, selection, view, tabStopId, editFocus]);

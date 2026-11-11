@@ -42,9 +42,9 @@ async function launchApp(): Promise<{ app: ElectronApplication; page: Page }> {
 test('app starts and persists a playlist, item, and slide across a relaunch on the same user-data directory', async () => {
   test.setTimeout(120_000);
 
-  let createdPlaylistId: string | null = null;
-  let createdItemId: string | null = null;
-  let createdSlideId: string | null = null;
+  let createdPlaylistId: string | null;
+  let createdItemId: string | null;
+  let createdSlideId: string | null;
 
   const first = await launchApp();
   try {

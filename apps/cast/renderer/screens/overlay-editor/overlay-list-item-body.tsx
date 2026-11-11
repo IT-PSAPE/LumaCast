@@ -1,4 +1,4 @@
-import { useMemo, type MouseEvent as ReactMouseEvent } from 'react';
+import { useMemo, useRef, type MouseEvent as ReactMouseEvent } from 'react';
 import { LAYER_PREVIEW_SLIDE, overlayToLayerElements } from '@lumacast/composition';
 import { Thumbnail } from '../../components/display/thumbnail';
 import { SceneFrame } from '../../components/display/scene-frame';
@@ -27,10 +27,14 @@ export function OverlayListItemBody({
   const { duplicateOverlay, deleteOverlay, requestNameFocus } = useOverlayEditor();
   const confirm = useConfirm();
   const mediaProxyBySource = useMediaProxyMap();
+  // The scene depends only on background and elements; the latest overlay is read
+  // through a ref so unrelated row state (e.g. the name) does not rebuild it.
+  const overlayRef = useRef(overlay);
+  overlayRef.current = overlay;
   const scene = useMemo(
     () => buildRenderScene(
       { width: LAYER_PREVIEW_SLIDE.width, height: LAYER_PREVIEW_SLIDE.height, background: overlay.background ?? null },
-      overlayToLayerElements(overlay),
+      overlayToLayerElements({ ...overlayRef.current, elements: overlay.elements }),
       { proxyMediaBySource: mediaProxyBySource },
     ),
     [mediaProxyBySource, overlay.background, overlay.elements],

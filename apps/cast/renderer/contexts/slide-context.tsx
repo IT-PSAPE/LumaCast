@@ -108,6 +108,7 @@ export function SlideProvider({ children }: { children: ReactNode }) {
   const playlistSelection = useIndexedSelection();
   const drawerSelection = useIndexedSelection();
   const liveSelection = useIndexedSelection();
+  const updateLiveSelection = liveSelection.update;
 
   const slides = useMemo(() => slidesForItemRef(currentItemRef), [currentItemRef, slidesForItemRef]);
   const outputSlides = useMemo(() => slidesForItemRef(currentOutputItemRef), [currentOutputItemRef, slidesForItemRef]);
@@ -222,14 +223,14 @@ export function SlideProvider({ children }: { children: ReactNode }) {
     if (canDriveOutput && currentPlaylistEntryId) {
       dispatchAutomationLiveSlideEvent(slides[nextIndex]?.id ?? null);
       armedEntryId = currentPlaylistEntryId;
-      liveSelection.update(currentPlaylistEntryId, nextIndex);
+      updateLiveSelection(currentPlaylistEntryId, nextIndex);
       armOutputPlaylistEntry(currentPlaylistEntryId);
     } else if (isDetachedDeckBrowser) {
       dispatchAutomationLiveSlideEvent(slides[nextIndex]?.id ?? null);
       // Direct (rowless) item opened from the Deck bin: arm the output item
       // directly, mirroring activateScheduledSlide's rowless fallback below —
       // there is no playlist entry to arm instead.
-      liveSelection.update(itemRefKey(currentItemRef), nextIndex);
+      updateLiveSelection(itemRefKey(currentItemRef), nextIndex);
       armOutputItem(currentItemRef);
     } else {
       return;
@@ -264,9 +265,8 @@ export function SlideProvider({ children }: { children: ReactNode }) {
     isDetachedDeckBrowser,
     liveSlideIndex,
     setStatusText,
-    slides.length,
     slides,
-    liveSelection.update,
+    updateLiveSelection,
     updateVisibleSelectedSlideIndex,
   ]);
 
@@ -277,14 +277,14 @@ export function SlideProvider({ children }: { children: ReactNode }) {
     if (canDriveOutput && currentPlaylistEntryId) {
       dispatchAutomationLiveSlideEvent(slides[currentSlideIndex]?.id ?? null);
       armedEntryId = currentPlaylistEntryId;
-      liveSelection.update(currentPlaylistEntryId, currentSlideIndex);
+      updateLiveSelection(currentPlaylistEntryId, currentSlideIndex);
       armOutputPlaylistEntry(currentPlaylistEntryId);
     } else if (isDetachedDeckBrowser) {
       dispatchAutomationLiveSlideEvent(slides[currentSlideIndex]?.id ?? null);
       // Direct (rowless) item opened from the Deck bin: arm the output item
       // directly, mirroring activateScheduledSlide's rowless fallback below —
       // there is no playlist entry to arm instead.
-      liveSelection.update(itemRefKey(currentItemRef), currentSlideIndex);
+      updateLiveSelection(itemRefKey(currentItemRef), currentSlideIndex);
       armOutputItem(currentItemRef);
     } else {
       return;
@@ -321,9 +321,8 @@ export function SlideProvider({ children }: { children: ReactNode }) {
     isDetachedDeckBrowser,
     liveSlideIndex,
     setStatusText,
-    slides.length,
     slides,
-    liveSelection.update,
+    updateLiveSelection,
   ]);
 
   const armCurrentPlaylistSelection = useCallback(() => {
@@ -332,7 +331,7 @@ export function SlideProvider({ children }: { children: ReactNode }) {
     const nextIndex = resolveSlideIndex(currentPlaylistEntryId, playlistSelection.indices, contentSlides.length);
     dispatchAutomationLiveSlideEvent(contentSlides[nextIndex]?.id ?? null);
     if (contentSlides.length > 0) {
-      liveSelection.update(currentPlaylistEntryId, nextIndex);
+      updateLiveSelection(currentPlaylistEntryId, nextIndex);
       const activatedSlideId = contentSlides[nextIndex]?.id;
       if (activatedSlideId) {
         noteOutputTakeIntent({
@@ -361,7 +360,7 @@ export function SlideProvider({ children }: { children: ReactNode }) {
     liveSlideIndex,
     playlistSelection.indices,
     slidesForItemRef,
-    liveSelection.update,
+    updateLiveSelection,
   ]);
 
   // Shared by both the keyboard shortcut and the app-menu command so the two
@@ -491,13 +490,13 @@ export function SlideProvider({ children }: { children: ReactNode }) {
     dispatchAutomationLiveSlideEvent(slideId);
 
     if (foundRow) {
-      liveSelection.update(foundRow.id, slideIndex);
+      updateLiveSelection(foundRow.id, slideIndex);
       armOutputPlaylistEntry(foundRow.id);
     } else {
       // Direct item with no playlist row: the live index for a rowless
       // output is keyed on `itemRefKey(currentOutputItemRef)`, so update
       // that key directly before arming output.
-      liveSelection.update(itemRefKey(itemRef), slideIndex);
+      updateLiveSelection(itemRefKey(itemRef), slideIndex);
       armOutputItem(itemRef);
     }
 
@@ -523,7 +522,7 @@ export function SlideProvider({ children }: { children: ReactNode }) {
     currentOutputItemRef,
     currentOutputPlaylistEntryId,
     currentPlaylistRows,
-    liveSelection,
+    updateLiveSelection,
     liveSlideIndex,
     slidesForItemRef,
   ]);
@@ -539,14 +538,14 @@ export function SlideProvider({ children }: { children: ReactNode }) {
       ))
       : undefined;
     if (row) {
-      liveSelection.update(row.id, slideIndex);
+      updateLiveSelection(row.id, slideIndex);
       armOutputPlaylistEntry(row.id);
     } else {
-      liveSelection.update(itemRefKey(itemRef), slideIndex);
+      updateLiveSelection(itemRefKey(itemRef), slideIndex);
       armOutputItem(itemRef);
     }
     return true;
-  }, [armOutputItem, armOutputPlaylistEntry, currentPlaylistRows, liveSelection, slidesForItemRef]);
+  }, [armOutputItem, armOutputPlaylistEntry, currentPlaylistRows, updateLiveSelection, slidesForItemRef]);
 
   const value = useMemo<SlideContextValue>(() => ({
     slides,

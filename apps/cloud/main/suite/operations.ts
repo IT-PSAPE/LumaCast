@@ -147,12 +147,7 @@ const emptyProgress = (): OperationProgress => ({
   bytesPerSecond: null,
 });
 
-export declare interface OperationQueue {
-  on(event: 'change', listener: (operation: OperationSnapshot) => void): this;
-  off(event: 'change', listener: (operation: OperationSnapshot) => void): this;
-}
-
-export class OperationQueue extends EventEmitter {
+export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }> {
   private readonly records = new Map<string, OperationRecord>();
   private readonly order: string[] = [];
   private readonly pending: string[] = [];

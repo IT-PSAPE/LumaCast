@@ -165,7 +165,7 @@ export function createScheduleRuntime(
     const currentTimeMs = currentTimeSec * 1000;
     const marker = resolveAudioMarker(schedule.markers, currentTimeMs);
     const markerId = marker ? `${schedule.itemRef?.type}:${schedule.itemRef?.id}:${marker.id}:${marker.slideId}` : null;
-    let playing = false;
+    let playing: boolean;
     try {
       playing = audio.isPlaying();
     } catch {

@@ -719,8 +719,8 @@ function walkFiles(dir, root) {
 
 // Every app root in the tree: `apps/<name>`.
 function appRoots(rootDir) {
-  const roots = [];
   const appsDir = path.join(rootDir, 'apps');
+  const roots = [];
   if (fs.existsSync(appsDir)) {
     for (const ent of fs.readdirSync(appsDir, { withFileTypes: true })) {
       if (!ent.isDirectory() || IGNORED_SOURCE_DIRS.has(ent.name) || ent.name.startsWith('.')) continue;
@@ -744,7 +744,6 @@ export function check(options = {}) {
   // a relative rootDir cannot produce entries that no resolved import matches.
   const rootDir = path.resolve(options.rootDir ?? REPO_ROOT);
   const allowList = options.allowList ?? DEFAULT_ALLOW_LIST;
-  const appsDir = path.join(rootDir, 'apps');
   const packagesDir = path.join(rootDir, 'packages');
   const errors = [];
   const stats = { files: 0, edges: 0, exceptionsUsed: 0, apps: 0 };

@@ -21,6 +21,7 @@ export function ThemeFamilyList({
   const { state, actions } = useThemeEditorScreen();
   const { reorderTheme } = useThemeEditor();
   const selection = useMultiSelection(sourceThemes.map(themeId), `theme-editor:${themeType}`);
+  const selectItem = selection.select;
   const handleSelectionKeys = useMultiSelectionKeyHandler({
     selectedCount: selection.selectedIds.size,
     selectAll: selection.selectAll,
@@ -45,9 +46,9 @@ export function ThemeFamilyList({
       metaKey: event.metaKey,
       ctrlKey: event.ctrlKey,
     };
-    selection.select(id, modifiers);
+    selectItem(id, modifiers);
     if (!modifiers.shiftKey && !modifiers.metaKey && !modifiers.ctrlKey) actions.selectTheme(themeType, id);
-  }, [actions, selection.select, themeType]);
+  }, [actions, selectItem, themeType]);
 
   const handleContextMenu = useCallback((id: Id, event: ReactMouseEvent<HTMLElement>) => {
     const modifiers: SelectionModifiers = {
@@ -56,12 +57,12 @@ export function ThemeFamilyList({
       ctrlKey: event.ctrlKey,
     };
     if (modifiers.shiftKey || modifiers.metaKey || modifiers.ctrlKey) {
-      selection.select(id, modifiers);
+      selectItem(id, modifiers);
     } else if (!selection.selectedIds.has(id)) {
-      selection.select(id);
+      selectItem(id);
       actions.selectTheme(themeType, id);
     }
-  }, [actions, selection.select, selection.selectedIds, themeType]);
+  }, [actions, selectItem, selection.selectedIds, themeType]);
 
   return (
     <SortableList.Root {...dnd}>

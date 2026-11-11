@@ -240,7 +240,7 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory, probeDurat
     return () => {
       alive.current = false;
       wantsPlay.current = false;
-      playRequest.current++;
+      playRequest.current += 1; // a counter, not a DOM node
       clearBoundary();
       element.pause();
       element.currentTime = settingsRef.current.startTime;
@@ -258,6 +258,7 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory, probeDurat
   }, [activated, audioFactory, clearBoundary, handleBoundary, setPlaying, resetToSegmentStart, scheduleBoundary, sound.id, stop, validPlayback]);
 
   useEffect(() => {
+    const settings = settingsRef.current;
     const element = audio.current;
     if (element) element.loop = settings.loop && settings.startTime === 0 && settings.endTime === null;
     if (!validPlayback(settings, durationRef.current)) {

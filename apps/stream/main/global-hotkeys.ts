@@ -106,7 +106,7 @@ export class GlobalHotkeyManager {
     this.unregister();
     const installed: Record<string, string> = {};
     for (const [action, accelerator] of Object.entries(activeNext)) {
-      let didRegister = false;
+      let didRegister: boolean;
       try {
         didRegister = this.shortcuts.register(accelerator, () => {
           const contents = this.getContents();
@@ -138,7 +138,7 @@ export class GlobalHotkeyManager {
     for (const action of Object.keys(previous)) {
       const accelerator = previous[action];
       if (!accelerator) continue;
-      let didRegister = false;
+      let didRegister: boolean;
       try {
         didRegister = this.shortcuts.register(accelerator, () => {
           const contents = this.getContents();

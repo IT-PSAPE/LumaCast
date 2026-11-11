@@ -38,9 +38,10 @@ export function useEditorActions({ api, ui, run, refresh, library, selection }: 
   const relinkPending = useRef(false);
   const activeId = useUi((s) => s.activeId);
 
+  const photoGeometryKey = geometryKey(photo?.recipe);
   useEffect(() => {
     ui.set({ aspect: "free" });
-  }, [ui, activeId, geometryKey(photo?.recipe)]);
+  }, [ui, activeId, photoGeometryKey]);
   useEffect(() => {
     ui.set((s) =>
       s.draft && (s.draft.photoId !== s.activeId || s.draft.revision !== photo?.revision) ? { draft: null } : {},

@@ -60,10 +60,11 @@ export function SingleSlideList({ integrations }: { integrations: SlideBrowserIn
   const activeRowIndex = dnd.activeId ? rows.findIndex((row) => row.slide.id === dnd.activeId) : -1;
   const activeRow = activeRowIndex === -1 ? null : rows[activeRowIndex];
   const activeScene = activeRow ? getThumbnailScene(activeRow.slide.id, 'list') : null;
+  const dndKeyboardMoveToIndex = dnd.onKeyboardMoveToIndex;
   const onKeyboardMoveToIndex = useCallback((index: number) => {
     if (rows[index]?.slide.runtimeBlank) return;
-    dnd.onKeyboardMoveToIndex(index);
-  }, [dnd.onKeyboardMoveToIndex, rows]);
+    dndKeyboardMoveToIndex(index);
+  }, [dndKeyboardMoveToIndex, rows]);
 
   function renderRow(row: (typeof rows)[number]) {
     const scene = getThumbnailScene(row.slide.id, 'list');

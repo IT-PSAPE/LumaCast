@@ -169,6 +169,10 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
     if (mountedRef.current) refreshStreamingStartedAt();
   };
 
+  // Effects below must keep their lifetime (status listener, unmount cleanup) while always calling the newest closure.
+  const disposeZoomStreamingRef = useRef(disposeZoomStreaming);
+  disposeZoomStreamingRef.current = disposeZoomStreaming;
+
   const failZoomStreaming = (active: ActiveZoomStreaming, message: string) => {
     if (active.stopped) return;
     const safeMessage = providerErrorMessage('Zoom', message, 'Zoom output failed. Check the meeting and output settings, then try again.');
@@ -320,7 +324,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
     }
     if (visibleStatus.state === 'error') {
       if (visibleStatus.message) setActionError(visibleStatus.message);
-      if (outputId === 'zoom' && zoomStreaming.current) disposeZoomStreaming(zoomStreaming.current, false);
+      if (outputId === 'zoom' && zoomStreaming.current) disposeZoomStreamingRef.current(zoomStreaming.current, false);
       else {
         const active = streaming.current.get(outputId);
         if (active?.recorder.state === 'recording') active.recorder.stop();
@@ -329,20 +333,24 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
       const active = zoomStreaming.current;
       if (active) startZoomMediaRef.current(active);
     } else if (visibleStatus.state === 'stopped' && outputId === 'zoom' && zoomStreaming.current) {
-      disposeZoomStreaming(zoomStreaming.current, false);
+      disposeZoomStreamingRef.current(zoomStreaming.current, false);
     }
   }), [api, setActionError]);
 
   useEffect(() => {
     mountedRef.current = true;
+    // These collections are mutated in place and never reassigned.
+    const starting = startingOutputs.current;
+    const cancelledStarting = cancelledStartingOutputs.current;
+    const activeStreams = streaming.current;
     return () => {
       mountedRef.current = false;
-      for (const outputId of startingOutputs.current) cancelledStartingOutputs.current.add(outputId);
-      for (const active of streaming.current.values()) {
+      for (const outputId of starting) cancelledStarting.add(outputId);
+      for (const active of activeStreams.values()) {
         if (active.recorder.state === 'recording') active.recorder.stop();
         else void api.stopStreaming(active.id).catch(() => undefined);
       }
-      if (zoomStreaming.current) disposeZoomStreaming(zoomStreaming.current, true);
+      if (zoomStreaming.current) disposeZoomStreamingRef.current(zoomStreaming.current, true);
     };
   }, [api]);
 

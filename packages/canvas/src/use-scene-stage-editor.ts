@@ -81,6 +81,7 @@ export function useSceneStageEditor({ scene, editable, elements }: UseSceneStage
     selectedElementIdsRef, applyDraftPatch, flushDraftBuffer,
     elements: { commitElementUpdates, setDraftElements, setCanvasInteracting },
   });
+  const { handleTransform: handleMediaCropTransform, handleTransformEnd: handleMediaCropTransformEnd } = mediaCrop;
   const marquee = useSceneStageMarquee({
     editable,
     stageRef,
@@ -313,10 +314,10 @@ export function useSceneStageEditor({ scene, editable, elements }: UseSceneStage
     dragSessionRef.current = null;
     if (movedIds.length > 0) await commitSelectionFromNodes(movedIds);
     else setCanvasInteracting(false);
-  }, [commitSelectionFromNodes]);
+  }, [commitSelectionFromNodes, setCanvasInteracting]);
 
   const handleNodeTransform = useCallback(() => {
-    if (mediaCrop.handleTransform()) { setGuideLines([]); return; }
+    if (handleMediaCropTransform()) { setGuideLines([]); return; }
     setCanvasInteracting(true);
     let nextGuides: GuideLine[] = [];
     const activeAnchor = transformerRef.current?.getActiveAnchor() ?? null;
@@ -392,13 +393,13 @@ export function useSceneStageEditor({ scene, editable, elements }: UseSceneStage
       });
     }
     setGuideLines(nextGuides);
-  }, [applyDraftPatch, movableSelectionIds, scene.height, scene.width, setCanvasInteracting, mediaCrop.handleTransform]);
+  }, [applyDraftPatch, movableSelectionIds, scene.height, scene.width, setCanvasInteracting, handleMediaCropTransform]);
 
   const handleNodeTransformEnd = useCallback(async () => {
     setGuideLines([]);
-    if (await mediaCrop.handleTransformEnd()) return;
+    if (await handleMediaCropTransformEnd()) return;
     await commitSelectionFromNodes(movableSelectionIds);
-  }, [commitSelectionFromNodes, mediaCrop.handleTransformEnd, movableSelectionIds]);
+  }, [commitSelectionFromNodes, handleMediaCropTransformEnd, movableSelectionIds]);
 
   return {
     stageRef,

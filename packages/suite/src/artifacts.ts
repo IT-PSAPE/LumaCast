@@ -26,7 +26,6 @@ interface Candidate {
 export function isSafeArtifactName(name: string): boolean {
   if (name.length === 0 || name.length > 200) return false;
   if (name === '.' || name === '..' || name.includes('..')) return false;
-  // eslint-disable-next-line no-control-regex
   return !/[\\/:*?"<>|\u0000-\u001f]/.test(name);
 }
 

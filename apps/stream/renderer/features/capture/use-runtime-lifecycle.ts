@@ -25,7 +25,7 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
       if (!noiseSuppressionFailures.current.has(runtimeId)) setActionError('Neural noise suppression could not be started for this audio source.');
       noiseSuppressionFailures.current.add(runtimeId);
     }
-  }, [committedAudioSettings, setActionError]);
+  }, [committedAudioSettings, noiseSuppressionFailures, setActionError]);
 
   const reportUnavailableFilters = useCallback((runtimeId: string, audioMixer: AudioMixerEngine) => {
     const appliedSettings = committedAudioSettings(runtimeId);
@@ -91,7 +91,7 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
       setActionError(`Media audio could not be added: ${friendlyError(error)}`);
       throw error;
     }
-  }, [applyCommittedAudioSettings, clearSourceStatus, ensureMixer, hasRuntimeOwner, reportRouteFilterIssues, reportUnavailableFilters, setActionError, setSourceStatus]);
+  }, [applyCommittedAudioSettings, captureSessionGeneration, clearSourceStatus, committedAudioSettings, ensureMixer, hasRuntimeOwner, mediaElementConnectionOwners, reportRouteFilterIssues, reportUnavailableFilters, runtimeSources, setActionError, setMeterLevels, setSourceStatus]);
 
   const onMediaPlaybackState = useCallback((sourceId: string, element: HTMLMediaElement | null) => {
     setMediaPlaybackStates((current) => {
@@ -102,7 +102,7 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
       }
       return { ...current, [sourceId]: { paused: element.paused, ended: element.ended } };
     });
-  }, []);
+  }, [setMediaPlaybackStates]);
 
   const releaseNativeApplicationAudio = useCallback((runtimeId: string) => {
     const applicationAudioInput = applicationAudioInputs.current.get(runtimeId);
@@ -111,7 +111,7 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
     applicationAudioSessions.current.delete(runtimeId);
     applicationAudioInput.close();
     void api.stopApplicationAudioCapture(runtimeId).catch(() => undefined);
-  }, [api]);
+  }, [api, applicationAudioInputs, applicationAudioSessions]);
 
   const stopRuntimeRaw = useCallback((runtimeId: string, clearStatus = true, preserveNativeAudioInput = false) => {
     const stream = runtimes.current.get(runtimeId);
@@ -126,7 +126,7 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
     setMeterLevels((current) => { const next = { ...current }; delete next[runtimeId]; return next; });
     if (clearStatus) clearSourceStatus(runtimeId);
     setRuntimeRevision((value) => value + 1);
-  }, [clearSourceStatus, releaseNativeApplicationAudio]);
+  }, [clearSourceStatus, mixer, noiseSuppressionFailures, releaseNativeApplicationAudio, runtimeSources, runtimes, setMeterLevels, setRuntimeRevision]);
 
   /**
    * Watches a runtime's tracks and, when the capture ends underneath it,
@@ -171,7 +171,7 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
       };
     }
     return { handleEnded, removeEndedListeners };
-  }, [releaseNativeApplicationAudio]);
+  }, [captureSessionGeneration, desktopRestoreRef, mixer, releaseNativeApplicationAudio, runtimes, setActionError, setMeterLevels, setRuntimeRevision, setSourceStatus]);
 
   /**
    * Adds the stream's audio to the mixer and applies committed settings.
@@ -228,7 +228,7 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
       setActionError(`Audio source could not be added: ${friendlyError(error)}`);
     }
     return true;
-  }, [applyCommittedAudioSettings, committedAudioSettings, ensureMixer, reportRouteFilterIssues, reportUnavailableFilters, setActionError, stopRuntimeRaw]);
+  }, [applyCommittedAudioSettings, captureSessionGeneration, committedAudioSettings, ensureMixer, reportRouteFilterIssues, reportUnavailableFilters, runtimes, setActionError, setMeterLevels, stopRuntimeRaw]);
 
   const attachRuntime = useCallback(async (source: StreamSource, incoming: MediaStream, preserveNativeAudioInput = false) => {
     const generation = captureSessionGeneration.current;
@@ -275,7 +275,7 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
     const status = attachedRuntimeStatus(suppressedWindowAudio);
     setSourceStatus(runtimeId, status);
     if (status.state === 'warning') setActionError(status.message);
-  }, [routeStreamAudio, setActionError, setSourceStatus, stopRuntimeRaw, watchRuntimeEnd]);
+  }, [applicationAudioInputs, captureSessionGeneration, mixer, routeStreamAudio, runtimeSources, runtimes, setActionError, setRuntimeRevision, setSourceStatus, stopRuntimeRaw, watchRuntimeEnd]);
 
   const stripUnsupportedWindowAudio = useCallback(async (source: StreamSource) => {
     if (source.kind !== 'window') return false;
@@ -298,7 +298,7 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
     setSourceStatus(runtimeId, { state: 'warning', message });
     setActionError(message);
     return true;
-  }, [attachRuntime, setActionError, setSourceStatus, stopRuntimeRaw]);
+  }, [applicationAudioInputs, attachRuntime, mixer, runtimes, setActionError, setSourceStatus, stopRuntimeRaw]);
 
   const stopRuntime = useCallback((sourceId: string) => {
     const candidates = [...runtimes.current.keys()].filter((runtimeId) => {
@@ -314,7 +314,7 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
       if (programOwnedIds.has(runtimeId) || mergedOwnerIds.has(runtimeId)) continue;
       stopRuntimeRaw(runtimeId);
     }
-  }, [allSourcesRef, stopRuntimeRaw]);
+  }, [allSourcesRef, programSourceIdsRef, retainedSourceIdsRef, runtimeSources, runtimes, stopRuntimeRaw]);
 
   return { connectMediaElement, onMediaPlaybackState, stopRuntimeRaw, attachRuntime, stripUnsupportedWindowAudio, stopRuntime };
 }
@@ -334,7 +334,7 @@ export function useRuntimeOwnershipSync(
     const routeIds = new Set([...allSources.map((source) => source.id), ...(mixer.current?.sourceIds() ?? [])]);
     for (const source of allSources) runtimeSources.current.set(source.id, source);
     for (const runtimeId of routeIds) void applyCommittedAudioSettings(runtimeId);
-  }, [allSources, applyCommittedAudioSettings, programProject, programSourceIds, programSourceOriginIds]);
+  }, [allSources, applyCommittedAudioSettings, mixer, programProject, programSourceIds, programSourceOriginIds, runtimeSources]);
 
   useEffect(() => {
     const currentOwnerIds = new Set(allSources.map((source) => source.id));
@@ -352,5 +352,5 @@ export function useRuntimeOwnershipSync(
       if (runtimes.current.has(runtimeId) || mixer.current?.sourceIds().includes(runtimeId)) stopRuntimeRaw(runtimeId);
       previouslyOwnedRuntimeIds.current.delete(runtimeId);
     }
-  }, [allSources, params.retainedSourceIds, programProject, programSourceIds, releaseRuntimeOwnership, stopRuntimeRaw]);
+  }, [allSources, mixer, params.retainedSourceIds, previouslyOwnedRuntimeIds, programProject, programSourceIds, releaseRuntimeOwnership, runtimeSources, runtimes, stopRuntimeRaw]);
 }

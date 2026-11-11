@@ -372,8 +372,7 @@ describe('bounded application audio credits', () => {
     child.emit('exit', 0, null);
     vi.restoreAllMocks();
   });
-  it.each([{}, { type: 'consumed', sequence: 2 }, { type: 'consumed', sequence: NaN }, { type: 'failed' }])
-  ('invalid/failing controls never grant credit', async (data) => {
+  it.each([{}, { type: 'consumed', sequence: 2 }, { type: 'consumed', sequence: NaN }, { type: 'failed' }])('invalid/failing controls never grant credit', async (data) => {
     const { child, port, feed } = await setup();
     feed(Buffer.alloc(7680 * 6));
     port.emit('message', { data });

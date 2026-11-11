@@ -318,7 +318,7 @@ const parseJson = <T>(value: string): T => {
     return JSON.parse(value) as T;
   } catch (error) {
     console.error('[DB] Failed to parse JSON:', error, value.slice(0, 200));
-    throw new Error(`Corrupted JSON data in database: ${(error as Error).message}`);
+    throw new Error(`Corrupted JSON data in database: ${(error as Error).message}`, { cause: error });
   }
 };
 
@@ -2311,7 +2311,7 @@ export class CastRepository {
     const theme = themeType === 'overlay' ? null : this.getThemeRowById(table, themeId);
     let affectedItemIds: Id[] = [];
     let affectedSlideIds: Id[] = [];
-    let deletedElementIds: Id[] = [];
+    const deletedElementIds: Id[] = [];
     if (themeType !== 'overlay') {
       const itemTable = ITEM_TABLE_BY_TYPE[themeType];
       const ownerColumn = ITEM_OWNER_COLUMN_BY_TYPE[themeType];
@@ -7050,6 +7050,7 @@ export class CastRepository {
       if (rollbackError !== null) {
         throw new Error(
           `Project recovery promotion failed and the previous database could not be moved back; it is retained at ${retainedPath}: ${String(rollbackError)}`,
+          { cause: error },
         );
       }
       throw error;

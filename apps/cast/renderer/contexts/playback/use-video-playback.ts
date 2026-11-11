@@ -154,12 +154,12 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
     setVideoLayerAssetId(asset.id);
     setVideoRequestedPlay(true);
     setStatusText(`Video layer: ${asset.name}`);
-  }, [videoAssets, setStatusText]);
+  }, [videoAssets, setVideoLayerAssetId, setStatusText]);
 
   const clearVideo = useCallback(() => {
     setVideoLayerAssetId(null);
     setVideoRequestedPlay(false);
-  }, []);
+  }, [setVideoLayerAssetId]);
 
   const playVideo = useCallback(() => {
     if (!videoLayerAsset) return;
@@ -197,7 +197,7 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
     setVideoLayerAssetId(nextAsset.id);
     setVideoRequestedPlay(true);
     setStatusText(`Video layer: ${nextAsset.name}`);
-  }, [videoAssets, videoLayerAssetId, setStatusText]);
+  }, [videoAssets, videoLayerAssetId, setVideoLayerAssetId, setStatusText]);
 
   const playPreviousVideo = useCallback(() => { playAdjacentVideo(-1); }, [playAdjacentVideo]);
   const playNextVideo = useCallback(() => { playAdjacentVideo(1); }, [playAdjacentVideo]);

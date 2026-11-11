@@ -1626,7 +1626,7 @@ function migrateProvenanceRepair(db: SqliteDatabase): void {
       ownerThemeId = slide.t_theme_id;
     }
 
-    let newBackgroundSource: 'theme' | 'local' = 'local';
+    let newBackgroundSource: 'theme' | 'local';
 
     if (ownerId && ownerThemeId) {
       const theme = db

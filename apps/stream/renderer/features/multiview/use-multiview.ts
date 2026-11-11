@@ -61,12 +61,12 @@ export function useMultiview(params: UseMultiviewParams): UseMultiviewResult {
     closeProjectorWindow(projectorSessions.preview);
     closeProjectorWindow(projectorSessions.program);
     multiviewWindowRef.current?.close();
-  }, []);
+  }, [projectorSessions.preview, projectorSessions.program]);
 
   useEffect(() => {
     if (project?.studioMode) return;
     closeProjectorWindow(projectorSessions.preview);
-  }, [project?.studioMode]);
+  }, [project?.studioMode, projectorSessions.preview]);
 
   const openProjector = (kind: 'preview' | 'program') => {
     const canvas = kind === 'preview' ? previewCanvasRef.current : programCanvasRef.current;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { AudioMixerEngine } from '../../audio-mixer';
 import type { AudioOutputDeviceOption } from '../../audio-output-devices';
 import type { CaptureAudioMode } from '../../../shared/capture-audio';
@@ -163,6 +163,8 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
   });
 
   // --- effects -------------------------------------------------------------
+  // `useBrowserCapture` is called below the unmount cleanup; hold its reset in a ref so effect order is unchanged.
+  const resetBrowserCaptureRef = useRef<() => void>(() => undefined);
   useEffect(() => () => {
     captureSessionGeneration.current += 1;
     manualCaptureRevision.current += 1;
@@ -171,7 +173,7 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
     restoreBlockedProject.current = null;
     inputRestoreAttempts.current.clear();
     inputRestoreInFlight.current.clear();
-    resetBrowserCapture();
+    resetBrowserCaptureRef.current();
     mediaElementConnectionOwners.current.clear();
     for (const stream of runtimes.current.values()) stream.getTracks().forEach((track) => track.stop());
     runtimes.current.clear();
@@ -183,12 +185,14 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
     applicationAudioInputs.current.clear();
     applicationAudioSessions.current.clear();
     releaseMixer();
-  }, [api]);
+  }, [api, applicationAudioInputs, applicationAudioSessions, captureAudioApplicationRequest, captureSessionGeneration, desktopRestoreAttempts, inputRestoreAttempts, inputRestoreInFlight, manualCaptureRevision, mediaElementConnectionOwners, releaseMixer, restoreBlockedProject, runtimeSources, runtimes]);
 
   const { onBrowserElement, resetBrowserCapture } = useBrowserCapture({
     api, allSources, allSourcesRef, activeSourceIds, activeSourceIdsRef, imageElements, runtimes, runtimeRevision,
     captureSessionGeneration, attachRuntime, stopRuntimeRaw, setSourceStatus,
   });
+
+  resetBrowserCaptureRef.current = resetBrowserCapture;
 
   const browserSessions = useBrowserSessions({
     api,
@@ -206,6 +210,7 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
   useInputRestore(core, params, { attachRuntime, stopRuntimeRaw });
   useDesktopRestore(core, params, { attachRuntime, stopRuntimeRaw, stripUnsupportedWindowAudio, startNativeAudioRuntime, captureKind: picker.captureKind });
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `runtimes` is a mutable ref; `runtimeRevision` is the explicit invalidation signal for the snapshot.
   const runtimesSnapshot = useMemo(() => new Map(runtimes.current), [runtimeRevision]);
 
   const duplicateSceneRuntimePairs = useCallback(async (

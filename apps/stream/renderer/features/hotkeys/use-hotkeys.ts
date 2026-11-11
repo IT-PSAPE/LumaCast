@@ -79,13 +79,16 @@ export function useHotkeys(params: UseHotkeysParams): UseHotkeysResult {
   const sourceClipboardAvailableRef = useRef(sourceClipboardAvailable);
   sourceClipboardAvailableRef.current = sourceClipboardAvailable;
 
+  const projectHotkeys = project?.hotkeys;
+  const projectSceneSwitchHotkeys = project?.sceneSwitchHotkeys;
+  const projectSourceVisibilityHotkeys = project?.sourceVisibilityHotkeys;
   useEffect(() => {
-    if (!project) return;
-    setHotkeyDraft({ ...project.hotkeys });
-    setSceneSwitchHotkeyDraft({ ...project.sceneSwitchHotkeys });
-    setSourceVisibilityHotkeyDraft({ ...project.sourceVisibilityHotkeys });
-    void api.setGlobalHotkeys(project.hotkeys, project.sceneSwitchHotkeys, project.sourceVisibilityHotkeys).catch((error) => setActionError(`Global shortcuts could not be registered: ${friendlyError(error)}`));
-  }, [api, project?.hotkeys, project?.sceneSwitchHotkeys, project?.sourceVisibilityHotkeys, setActionError]);
+    if (!projectHotkeys || !projectSceneSwitchHotkeys || !projectSourceVisibilityHotkeys) return;
+    setHotkeyDraft({ ...projectHotkeys });
+    setSceneSwitchHotkeyDraft({ ...projectSceneSwitchHotkeys });
+    setSourceVisibilityHotkeyDraft({ ...projectSourceVisibilityHotkeys });
+    void api.setGlobalHotkeys(projectHotkeys, projectSceneSwitchHotkeys, projectSourceVisibilityHotkeys).catch((error) => setActionError(`Global shortcuts could not be registered: ${friendlyError(error)}`));
+  }, [api, projectHotkeys, projectSceneSwitchHotkeys, projectSourceVisibilityHotkeys, setActionError]);
 
   useEffect(() => api.onGlobalHotkey((action) => hotkeyDispatch.current?.(action)), [api]);
 

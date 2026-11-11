@@ -17,7 +17,7 @@ const board = (id: string, name: string, sounds: Sound[] = []) => ({ id, name, s
 const library = (...boards: SoundLibrary["boards"]): SoundLibrary => ({ version: 2, boards });
 
 function apiFor(initial: SoundLibrary) {
-  let value = initial;
+  const value = initial;
   const clone = () => structuredClone(value);
   // `satisfies`, not a return annotation: an annotation widens each vi.fn()
   // back to a plain function and loses `.mock`.

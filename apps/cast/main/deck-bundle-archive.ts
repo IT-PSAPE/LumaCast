@@ -160,7 +160,7 @@ export async function readDeckBundleArchive(filePath: string): Promise<BundleMan
   try {
     parsed = JSON.parse(data.toString('utf8'));
   } catch (error) {
-    throw new Error(`Invalid bundle manifest: ${(error as Error).message}`);
+    throw new Error(`Invalid bundle manifest: ${(error as Error).message}`, { cause: error });
   }
   return validateBundleManifest(parsed, archiveContext('readDeckBundleArchive'));
 }
@@ -185,7 +185,7 @@ export async function readProjectBackupArchive(filePath: string): Promise<Projec
   try {
     parsed = JSON.parse(data.toString('utf8'));
   } catch (error) {
-    throw new Error(`Invalid backup document: ${(error as Error).message}`);
+    throw new Error(`Invalid backup document: ${(error as Error).message}`, { cause: error });
   }
   return validateProjectBackup(parsed);
 }

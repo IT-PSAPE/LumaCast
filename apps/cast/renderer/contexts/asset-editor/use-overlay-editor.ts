@@ -62,7 +62,7 @@ export function useOverlayEditorValue({ persistedOverlays, workbenchMode, overla
     overlayStaged.setStagedItems((current) => [...(current ?? persistedOverlays), draft]);
     overlayStaged.setCurrentItemId(draft.id);
     setStatusText('Created overlay');
-  }, [overlayDefaults.autoClearDurationMs, overlayDefaults.animationKind, overlayDefaults.durationMs, persistedOverlays, setStatusText, overlayStaged]);
+  }, [overlayDefaults.autoClearDurationMs, overlayDefaults.animationKind, overlayDefaults.durationMs, overlays, persistedOverlays, setStatusText, overlayStaged]);
 
   const deleteCurrentOverlay = useCallback(async () => {
     if (!overlayStaged.currentItemId) return;

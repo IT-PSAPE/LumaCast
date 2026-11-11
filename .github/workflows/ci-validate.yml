@@ -1,7 +1,7 @@
 name: App CI
 
 # Read-only validation shared by all application workspaces. The `validate`
-# job is the full Linux pipeline (typecheck, architecture, unit, native, build,
+# job is the full Linux pipeline (typecheck, lint, architecture, unit, native, build,
 # end-to-end). `validate-platforms` repeats typecheck and unit tests on macOS and
 # Windows for the same app, so platform-gated tests (native helpers, path and
 # filesystem semantics) run instead of silently skipping on Linux. Publishing wraps

@@ -65,8 +65,8 @@ const timings = {};
 const screenshots = [];
 const evidence = { status: "running", timings, screenshots, stages: [] };
 let activePage = null;
-let compactOverflow = false;
-let compactDiagnostics = null;
+let compactOverflow;
+let compactDiagnostics;
 function persistEvidence() {
   writeFileSync(resultsPath, JSON.stringify(evidence, null, 2));
 }
@@ -86,7 +86,9 @@ async function captureFailure(page, error) {
   if (page) {
     try {
       await screenshot(page, "failure");
-    } catch {}
+    } catch {
+      // The failure screenshot is best effort; the evidence file records the error.
+    }
   }
   persistEvidence();
 }

@@ -38,7 +38,10 @@ export interface ActionFailure<Action> {
 }
 
 export function useActionFeedback<Action>(api: CloudDesktopAPI) {
+  // A new session (and cleared feedback) starts whenever the api changes, so the
+  // session is bound to the api that created it.
   const session = useMemo(() => ({
+    api,
     active: false,
     pending: new Map<string, object>(),
     failures: new Map<string, ActionFailure<Action>>(),
@@ -75,7 +78,7 @@ export function useActionFeedback<Action>(api: CloudDesktopAPI) {
       session.failures.delete(key);
       publish();
       try {
-        await work(api, isCurrent);
+        await work(session.api, isCurrent);
       } catch (error) {
         if (isCurrent()) {
           const detail = error instanceof Error && error.message ? error.message : "Try again.";

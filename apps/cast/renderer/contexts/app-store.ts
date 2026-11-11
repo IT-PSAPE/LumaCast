@@ -84,7 +84,7 @@ function resolveTheme(mode: ThemeMode, pref: 'light' | 'dark'): 'light' | 'dark'
 
 let mutateQueue: Promise<void> = Promise.resolve();
 let snapshotMirror: AppSnapshot | null = null;
-let undoStack: HistoryEntry[] = [];
+const undoStack: HistoryEntry[] = [];
 let redoStack: HistoryEntry[] = [];
 let operationDepth = 0;
 let snapshotInactivityWatchdog: { reset: () => void; dispose: () => void } | null = null;

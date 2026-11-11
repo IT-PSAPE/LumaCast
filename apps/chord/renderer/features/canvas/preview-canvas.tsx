@@ -84,12 +84,13 @@ function PreviewOverlayStage({ viewport, fit, editable, onClearSelection }: Prev
   const rectRef = useRef<Konva.Rect | null>(null);
   const transformerRef = useRef<Konva.Transformer | null>(null);
 
+  const editableCueId = editable?.cueId;
   useEffect(() => {
     const transformer = transformerRef.current;
     if (!transformer) return;
-    transformer.nodes(editable && rectRef.current ? [rectRef.current] : []);
+    transformer.nodes(editableCueId !== undefined && rectRef.current ? [rectRef.current] : []);
     transformer.getLayer()?.batchDraw();
-  }, [editable?.cueId]);
+  }, [editableCueId]);
 
   const handleStageMouseDown = useCallback((event: Konva.KonvaEventObject<MouseEvent>) => {
     const target = event.target;
@@ -178,9 +179,10 @@ export function PreviewCanvas({ showGuides = false }: PreviewCanvasProps) {
     [project, quantizedTimeMs, backgroundUrl],
   );
 
+  const { width: viewportWidth, height: viewportHeight } = viewport;
   const fit = useMemo(
-    () => computeStageFit({ width: scene.width, height: scene.height }, viewport),
-    [scene.width, scene.height, viewport.width, viewport.height],
+    () => computeStageFit({ width: scene.width, height: scene.height }, { width: viewportWidth, height: viewportHeight }),
+    [scene.width, scene.height, viewportWidth, viewportHeight],
   );
 
   useBackgroundVideoSync({

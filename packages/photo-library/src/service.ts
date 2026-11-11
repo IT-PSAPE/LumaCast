@@ -174,7 +174,9 @@ export class PhotoService extends EventEmitter {
   private get backupPath() {
     return `${this.catalogPath}.bak`;
   }
-  private async load(raw: any) {
+  private async load(parsed: unknown) {
+    if (typeof parsed !== "object" || parsed === null) throw new Error("Unsupported catalog version");
+    const raw = parsed as Record<string, unknown>;
     if (raw.version !== 1) throw new Error("Unsupported catalog version");
     const photos = z.array(photoSchema).parse(raw.photos);
     const photoIds = new Set<string>();

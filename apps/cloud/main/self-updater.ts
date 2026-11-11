@@ -13,12 +13,7 @@ export interface SelfUpdaterOptions {
   now?: () => Date;
 }
 
-export declare interface SelfUpdater {
-  on(event: 'change', listener: (state: SelfUpdateState) => void): this;
-  off(event: 'change', listener: (state: SelfUpdateState) => void): this;
-}
-
-export class SelfUpdater extends EventEmitter {
+export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
   private status: SelfUpdateStatus;
   private availableVersion: string | null = null;
   private percent: number | null = null;

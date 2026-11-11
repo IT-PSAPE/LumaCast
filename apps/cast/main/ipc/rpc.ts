@@ -14,7 +14,7 @@ export function safeHandle<Args extends unknown[], R>(
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error(`[IPC ${channel}]`, message);
-      throw new Error(message);
+      throw new Error(message, { cause: error });
     }
   });
 }

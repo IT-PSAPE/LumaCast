@@ -152,9 +152,10 @@ export interface ChordStageProps {
 export function ChordStage({ scene, viewport, backgroundFrame = null, stageRef }: ChordStageProps) {
   const fallbackStageRef = useRef<Konva.Stage | null>(null);
   const resolvedStageRef = stageRef ?? fallbackStageRef;
+  const { width: viewportWidth, height: viewportHeight } = viewport;
   const fit = useMemo(
-    () => computeStageFit({ width: scene.width, height: scene.height }, viewport),
-    [scene.width, scene.height, viewport.width, viewport.height],
+    () => computeStageFit({ width: scene.width, height: scene.height }, { width: viewportWidth, height: viewportHeight }),
+    [scene.width, scene.height, viewportWidth, viewportHeight],
   );
 
   return (

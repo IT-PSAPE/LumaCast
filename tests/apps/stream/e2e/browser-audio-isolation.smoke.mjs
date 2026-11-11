@@ -237,7 +237,7 @@ log('required-main');
   await captureAudio.waitFor({ state: 'visible' });
   if (!(await captureAudio.isChecked())) await captureAudio.click();
 
-  const captureMetadata = await waitFor(
+  await waitFor(
     'Browser Source GUM capture and PCM',
     () => page.evaluate(() => {
       const capture = window.__browserAudioIsolationCapture;

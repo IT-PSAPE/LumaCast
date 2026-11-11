@@ -5,7 +5,11 @@ import { sceneVideoSource, type NdiOutputName } from '@lumacast/protocol';
 import { claimNdiTakeCorrelation, consumeNdiTakeCorrelation, doesTakeCorrelationMatch, hasPendingNdiTakeCorrelation, type NdiTakeCorrelationClaim } from '../../utils/ndi-take-correlation';
 
 export function useNdiGpuScenePublisher(name: NdiOutputName, enabled: boolean, scene: RenderScene, binding: BindingValue, outputScopeKey: string | null) {
-  const revision = useMemo(() => ({ id: crypto.randomUUID(), changedAtMs: Date.now() }), [scene, binding, outputScopeKey, enabled]);
+  const revision = useMemo(() => {
+    // The inputs are read here only to declare them as triggers: any change mints a new revision.
+    void [scene, binding, outputScopeKey, enabled];
+    return { id: crypto.randomUUID(), changedAtMs: Date.now() };
+  }, [scene, binding, outputScopeKey, enabled]);
   const revisionId = revision.id;
   const pending = useRef(new Map<string, NdiTakeCorrelationClaim>());
   const current = useRef({ enabled, slideId: scene.slide.id, outputScopeKey });
@@ -46,5 +50,5 @@ export function useNdiGpuScenePublisher(name: NdiOutputName, enabled: boolean, s
     publish();
     const timer = setInterval(() => { if (src || hasPendingNdiTakeCorrelation(name, scene.slide.id, outputScopeKey)) publish(); }, 100);
     return () => clearInterval(timer);
-  }, [enabled, name, scene, binding, outputScopeKey, revision]);
+  }, [enabled, name, scene, binding, outputScopeKey, revision, revisionId]);
 }

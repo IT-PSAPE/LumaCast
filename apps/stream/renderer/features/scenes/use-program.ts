@@ -105,9 +105,11 @@ export function useProgram({ project, workspaceKey }: UseProgramParams): UseProg
   // Preview edit; workspace and mode changes still refresh the inherited metadata.
   const programProject = useMemo(() => project && programSnapshot
     ? programSnapshotToProject(project, programSnapshot)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- depending on `project` would rebuild the on-air graph on every Preview edit; only workspace/mode changes refresh the inherited metadata.
     : null, [workspaceKey, project?.studioMode, programSnapshot]);
   const outgoingProject = useMemo(() => project && outgoingSnapshot
     ? programSnapshotToProject(project, outgoingSnapshot)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- same as programProject: the outgoing transition graph must not rebuild on Preview edits.
     : null, [workspaceKey, project?.studioMode, outgoingSnapshot]);
 
   return {

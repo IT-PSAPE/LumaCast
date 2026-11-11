@@ -14,6 +14,7 @@ export function OverlayList() {
   const { state, actions } = useOverlayEditorScreen();
   const { reorderOverlay } = useOverlayEditor();
   const selection = useMultiSelection(state.overlays.map(overlayId), 'overlay-editor');
+  const selectItem = selection.select;
   const handleSelectionKeys = useMultiSelectionKeyHandler({
     selectedCount: selection.selectedIds.size,
     selectAll: selection.selectAll,
@@ -39,9 +40,9 @@ export function OverlayList() {
       metaKey: event.metaKey,
       ctrlKey: event.ctrlKey,
     };
-    selection.select(id, modifiers);
+    selectItem(id, modifiers);
     if (!modifiers.shiftKey && !modifiers.metaKey && !modifiers.ctrlKey) actions.selectOverlay(id);
-  }, [actions, selection.select]);
+  }, [actions, selectItem]);
 
   const handleContextMenu = useCallback((id: Id, event: ReactMouseEvent<HTMLElement>) => {
     const modifiers: SelectionModifiers = {
@@ -50,12 +51,12 @@ export function OverlayList() {
       ctrlKey: event.ctrlKey,
     };
     if (modifiers.shiftKey || modifiers.metaKey || modifiers.ctrlKey) {
-      selection.select(id, modifiers);
+      selectItem(id, modifiers);
     } else if (!selection.selectedIds.has(id)) {
-      selection.select(id);
+      selectItem(id);
       actions.selectOverlay(id);
     }
-  }, [actions, selection.select, selection.selectedIds]);
+  }, [actions, selectItem, selection.selectedIds]);
 
   return (
     <SortableList.Root {...dnd}>

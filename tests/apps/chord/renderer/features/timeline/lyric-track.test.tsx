@@ -399,8 +399,7 @@ describe('LyricTrack', () => {
     });
 
     it('activates the focused cue and hands focus to its inspector-owned text field', () => {
-      let store: TestChordStore;
-      store = setStore({ document: { project: project(), path: null }, selectFromInteraction: vi.fn((_, id) => { store.selection = [id]; return [id]; }) });
+      const store: TestChordStore = setStore({ document: { project: project(), path: null }, selectFromInteraction: vi.fn((_, id) => { store.selection = [id]; return [id]; }) });
       render(<><div data-ui-focus="cue-text" data-cue-id="b"><textarea aria-label="Inspector text target" /></div><LyricTrack /></>);
       const option = screen.getAllByRole('option')[1];
       option.focus();
@@ -411,8 +410,7 @@ describe('LyricTrack', () => {
     });
 
     it('cancels an edit focus request after a document session changes', () => {
-      let store: TestChordStore;
-      store = setStore({ document: { project: project(), path: null }, getDocumentSession: vi.fn().mockReturnValueOnce(0).mockReturnValue(1), selectFromInteraction: vi.fn((_, id) => { store.selection = [id]; return [id]; }) });
+      const store: TestChordStore = setStore({ document: { project: project(), path: null }, getDocumentSession: vi.fn().mockReturnValueOnce(0).mockReturnValue(1), selectFromInteraction: vi.fn((_, id) => { store.selection = [id]; return [id]; }) });
       render(<><div data-ui-focus="cue-text" data-cue-id="b"><textarea aria-label="Inspector text target" /></div><LyricTrack /></>);
       const option = screen.getAllByRole('option')[1];
       option.focus();
@@ -423,8 +421,7 @@ describe('LyricTrack', () => {
     it.each([
       ['a', 'b'], ['b', 'a'],
     ])('keeps focus when editor cue %s or selected cue %s no longer matches the request', (editorId, selectedId) => {
-      let store: TestChordStore;
-      store = setStore({ document: { project: project(), path: null }, selectFromInteraction: vi.fn(() => { store.selection = [selectedId]; return [selectedId]; }) });
+      const store: TestChordStore = setStore({ document: { project: project(), path: null }, selectFromInteraction: vi.fn(() => { store.selection = [selectedId]; return [selectedId]; }) });
       render(<><div data-ui-focus="cue-text" data-cue-id={editorId}><textarea aria-label="Inspector text target" /></div><LyricTrack /></>);
       const option = screen.getAllByRole('option')[1];
       option.focus();
@@ -433,8 +430,7 @@ describe('LyricTrack', () => {
     });
 
     it('does not override a newer focus intent during cue activation', () => {
-      let store: TestChordStore;
-      store = setStore({ document: { project: project(), path: null }, selectFromInteraction: vi.fn((_, id) => { store.selection = [id]; return [id]; }), setInspectorTab: vi.fn(() => screen.getByLabelText('Other editor').focus()) });
+      const store: TestChordStore = setStore({ document: { project: project(), path: null }, selectFromInteraction: vi.fn((_, id) => { store.selection = [id]; return [id]; }), setInspectorTab: vi.fn(() => screen.getByLabelText('Other editor').focus()) });
       render(<><input aria-label="Other editor" /><div data-ui-focus="cue-text" data-cue-id="b"><textarea aria-label="Inspector text target" /></div><LyricTrack /></>);
       screen.getAllByRole('option')[1].focus();
       fireEvent.keyDown(screen.getAllByRole('option')[1], { key: 'Enter' });

@@ -55,10 +55,11 @@ export function SingleSlideGrid({ integrations }: { integrations: SlideBrowserIn
     setCurrentSlideIndex,
   );
   const virtualizedGrid = useMemo(() => ({ columns: gridItemSize }), [gridItemSize]);
+  const dndKeyboardMoveToIndex = dnd.onKeyboardMoveToIndex;
   const onKeyboardMoveToIndex = useCallback((index: number) => {
     if (slides[index]?.runtimeBlank) return;
-    dnd.onKeyboardMoveToIndex(index);
-  }, [dnd.onKeyboardMoveToIndex, slides]);
+    dndKeyboardMoveToIndex(index);
+  }, [dndKeyboardMoveToIndex, slides]);
   const virtualizedKeyboard = useMemo(() => ({
     columns: gridItemSize,
     onMoveToIndex: onKeyboardMoveToIndex,

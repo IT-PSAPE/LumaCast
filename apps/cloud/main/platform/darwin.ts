@@ -266,6 +266,7 @@ async function swapIntoPlace(
           `Could not restore the previous ${bundleName}; it is preserved at ${backupPath}: ${
             error instanceof Error ? error.message : String(error)
           }`,
+          { cause: error },
         );
       }
     }

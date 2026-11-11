@@ -197,7 +197,7 @@ export function useDesktopRestore(
       if (desktopRestoreQueue.current === queuedLock) desktopRestoreQueue.current = Promise.resolve();
       if (runtimeId && stream) stopRuntimeRaw(runtimeId, false);
     }
-  }, [activeSourceIdsRef, allSourcesRef, api, attachRuntime, captureKind, clearSourceStatus, projectRef, setActionError, setSourceStatus, startNativeAudioRuntime, stopRuntimeRaw, updateSource]);
+  }, [activeSourceIdsRef, allSourcesRef, api, attachRuntime, captureKind, captureSessionGeneration, clearSourceStatus, desktopRestoreAttempts, desktopRestoreQueue, manualCaptureRevision, projectRef, runtimeOwnershipEpochs, runtimes, setActionError, setSourceStatus, startNativeAudioRuntime, stopRuntimeRaw, updateSource]);
 
   desktopRestoreRef.current = (source) => { void restoreDesktopCapture(source, 'track-ended'); };
 
@@ -227,5 +227,5 @@ export function useDesktopRestore(
       if (stream?.getVideoTracks().some((track) => track.readyState === 'live')) continue;
       void restoreDesktopCapture(source, 'startup');
     }
-  }, [activeSourceIdsRef, allSources, captureKind, desktopRestoreSignature, projectRef, restoreDesktopCapture, runtimeRevision]);
+  }, [activeSourceIdsRef, allSources, captureKind, desktopRestoreSignature, projectRef, restoreBlockedProject, restoreDesktopCapture, runtimeRevision, runtimes]);
 }

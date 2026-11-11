@@ -74,14 +74,7 @@ export interface SuiteManagerDeps {
   log?: AppLog;
 }
 
-export declare interface SuiteManager {
-  on(event: 'overview-change', listener: (overview: SuiteOverview) => void): this;
-  on(event: 'operation-change', listener: (operation: OperationSnapshot) => void): this;
-  off(event: 'overview-change', listener: (overview: SuiteOverview) => void): this;
-  off(event: 'operation-change', listener: (operation: OperationSnapshot) => void): this;
-}
-
-export class SuiteManager extends EventEmitter {
+export class SuiteManager extends EventEmitter<{ 'overview-change': [SuiteOverview]; 'operation-change': [OperationSnapshot] }> {
   private readonly operationQueue: OperationQueue;
   private appStates: AppState[] = [];
   private systemScopeWritableCache = false;

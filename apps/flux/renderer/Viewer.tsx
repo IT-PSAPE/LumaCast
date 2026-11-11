@@ -100,9 +100,12 @@ export function Viewer({
   } | null>(null);
   const cropRef = useRef(crop);
   cropRef.current = crop;
+  // Latest props read inside effects that must not re-run when these change identity.
+  const latest = useRef({ onCrop, onHistogram, onSample, recipeCrop: recipe.crop });
+  latest.current = { onCrop, onHistogram, onSample, recipeCrop: recipe.crop };
   const lastAspect = useRef(aspect);
   useEffect(() => {
-    setCrop(recipe.crop ?? fullCrop);
+    setCrop(latest.current.recipeCrop ?? fullCrop);
   }, [photo.id, recipe.crop?.x, recipe.crop?.y, recipe.crop?.width, recipe.crop?.height]);
   useEffect(() => {
     setZoom(1);
@@ -123,7 +126,7 @@ export function Viewer({
       height = Math.min(1, 1 / ratio);
     const box = { x: (1 - width) / 2, y: (1 - height) / 2, width, height };
     setCrop(box);
-    onCrop(box);
+    latest.current.onCrop(box);
   }, [aspect, composition]);
   const {
     src: currentSrc,
@@ -136,17 +139,17 @@ export function Viewer({
   useEffect(() => {
     rasterPhoto.current = "";
     setRaster(null);
-    onHistogram(photo.id, null);
-    onSample(null);
+    latest.current.onHistogram(photo.id, null);
+    latest.current.onSample(null);
   }, [photo.id, photo.path]);
   useEffect(() => {
     if (raster && rasterPhoto.current === photo.id)
-      onHistogram(
+      latest.current.onHistogram(
         photo.id,
         histogram(
           raster.data,
           raster.width,
-          composition && !compare ? crop : undefined,
+          composition && !compare ? cropRef.current : undefined,
         ),
       );
   }, [raster, crop.x, crop.y, crop.width, crop.height, composition, compare, photo.id]);

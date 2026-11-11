@@ -37,13 +37,11 @@ describe('trusted Electron GPU metadata boundary', () => {
   it.each([null, undefined, {}, { ...frame, codedSize: null }, { ...frame, visibleRect: null },
     { ...frame, widgetType: 'popup' }, { ...frame, pixelFormat: 'nv12' },
     { ...frame, codedSize: { width: 960, height: 540 } },
-    { ...frame, visibleRect: { x: 1, y: 0, width: 1920, height: 1080 } }])
-  ('rejects malformed, cropped and unsupported geometry without throwing', (info) => {
+    { ...frame, visibleRect: { x: 1, y: 0, width: 1920, height: 1080 } }])('rejects malformed, cropped and unsupported geometry without throwing', (info) => {
     expect(readGpuFrameMetadata(info, 'darwin')).toBeNull();
   });
 
-  it.each([null, {}, { ntHandle: Buffer.alloc(8) }, { ioSurface: Buffer.alloc(4) }, { ioSurface: new Uint8Array(8) }])
-  ('does not fall back to legacy capabilities when a modern handle is invalid', (handle) => {
+  it.each([null, {}, { ntHandle: Buffer.alloc(8) }, { ioSurface: Buffer.alloc(4) }, { ioSurface: new Uint8Array(8) }])('does not fall back to legacy capabilities when a modern handle is invalid', (handle) => {
     expect(readGpuFrameMetadata({ ...frame, handle, sharedTextureHandle: Buffer.alloc(8) }, 'darwin')).toBeNull();
   });
 
@@ -52,8 +50,7 @@ describe('trusted Electron GPU metadata boundary', () => {
   });
 
   it.each([{ fd: -1 }, { fd: 0.5 }, { stride: 0 }, { stride: 65537 }, { offset: -1 },
-    { offset: plane.size }, { size: Infinity }, { size: 128 * 1024 * 1024 + 1 }])
-  ('rejects invalid DMA-BUF plane bounds', (patch) => {
+    { offset: plane.size }, { size: Infinity }, { size: 128 * 1024 * 1024 + 1 }])('rejects invalid DMA-BUF plane bounds', (patch) => {
     expect(readGpuFrameMetadata({ ...frame, handle: { nativePixmap: { planes: [{ ...plane, ...patch }], modifier: '0' } } }, 'linux')).toBeNull();
   });
 

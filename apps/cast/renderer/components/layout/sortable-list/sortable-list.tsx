@@ -98,12 +98,18 @@ function Root({
   dragOverlay = null,
   children,
 }: SortableListRootProps) {
+  const virtualizedGridColumns = virtualizedGrid?.columns;
+  const virtualizedKeyboardColumns = virtualizedKeyboard?.columns;
+  const virtualizedKeyboardMoveToIndex = virtualizedKeyboard?.onMoveToIndex;
+  const virtualizedKeyboardScrollToIndex = virtualizedKeyboard?.scrollToIndex;
+  const itemCount = ids.length;
+  const activeIndex = activeId == null ? null : ids.indexOf(activeId);
   const strategy = useMemo<SortingStrategy>(() => {
-    if (layout === 'grid' && virtualizedGrid) {
-      return createVirtualizedGridSortingStrategy({ columns: virtualizedGrid.columns });
+    if (layout === 'grid' && virtualizedGridColumns !== undefined) {
+      return createVirtualizedGridSortingStrategy({ columns: virtualizedGridColumns });
     }
     return layout === 'grid' ? rectSortingStrategy : verticalListSortingStrategy;
-  }, [layout, virtualizedGrid?.columns]);
+  }, [layout, virtualizedGridColumns]);
   const keyboardTargetIndexRef = useRef<number | null>(null);
   const lastKeyboardTargetIndexRef = useRef<number | null>(null);
   const handleRootDragStart = useCallback((event: DragStartEvent) => {
@@ -121,28 +127,28 @@ function Root({
     onDragCancel();
   }, [onDragCancel]);
   const coordinateGetter = useMemo(() => {
-    if (!virtualizedKeyboard) return sortableKeyboardCoordinates;
+    if (!virtualizedKeyboardMoveToIndex || !virtualizedKeyboardScrollToIndex) return sortableKeyboardCoordinates;
     return createVirtualizedKeyboardCoordinateGetter({
-      fallbackIndex: activeId == null ? null : ids.indexOf(activeId),
-      itemCount: ids.length,
+      fallbackIndex: activeIndex,
+      itemCount,
       layout,
-      columns: virtualizedKeyboard.columns ?? virtualizedGrid?.columns ?? 1,
+      columns: virtualizedKeyboardColumns ?? virtualizedGridColumns ?? 1,
       getCurrentIndex: () => keyboardTargetIndexRef.current,
       setCurrentIndex: (index) => {
         keyboardTargetIndexRef.current = index;
         lastKeyboardTargetIndexRef.current = index;
       },
-      onMoveToIndex: virtualizedKeyboard.onMoveToIndex,
-      scrollToIndex: virtualizedKeyboard.scrollToIndex,
+      onMoveToIndex: virtualizedKeyboardMoveToIndex,
+      scrollToIndex: virtualizedKeyboardScrollToIndex,
     });
   }, [
-    activeId,
-    ids.length,
+    activeIndex,
+    itemCount,
     layout,
-    virtualizedGrid?.columns,
-    virtualizedKeyboard?.columns,
-    virtualizedKeyboard?.onMoveToIndex,
-    virtualizedKeyboard?.scrollToIndex,
+    virtualizedGridColumns,
+    virtualizedKeyboardColumns,
+    virtualizedKeyboardMoveToIndex,
+    virtualizedKeyboardScrollToIndex,
   ]);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: POINTER_ACTIVATION_DISTANCE } }),

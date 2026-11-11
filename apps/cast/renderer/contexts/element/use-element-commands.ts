@@ -35,20 +35,16 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
     return castMediaSrc(filePath);
   }
 
-  function replaceSourceElements(elements: SlideElement[]) {
-    if (!activeEditorSource.editable || !activeEditorSource.hasSource) return;
-    activeEditorSource.replaceElements(elements);
-  }
-
-  function addToSource(element: SlideElement) {
+  const addToSource = useCallback((element: SlideElement) => {
     pushHistorySnapshot();
-    replaceSourceElements([...activeEditorSource.elements, element]);
-  }
+    if (!activeEditorSource.editable || !activeEditorSource.hasSource) return;
+    activeEditorSource.replaceElements([...activeEditorSource.elements, element]);
+  }, [activeEditorSource, pushHistorySnapshot]);
 
-  function resolveSlideIdForDirectCreate(): Id | null {
+  const resolveSlideIdForDirectCreate = useCallback((): Id | null => {
     if (activeEditorSource.mode === 'item-editor') return activeEditorSource.meta.slideId;
     return null;
-  }
+  }, [activeEditorSource]);
 
   const createText = useCallback(async () => {
     if (activeEditorSource.mode === 'overlay-editor') {
@@ -113,7 +109,7 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
       payload: fallbackText.payload,
     }));
     setStatusText('Added text element');
-  }, [activeEditorSource, isLyricItem, mutatePatch, setStatusText, slideElementsBySlideId]);
+  }, [activeEditorSource, addToSource, isLyricItem, mutatePatch, resolveSlideIdForDirectCreate, setStatusText, slideElementsBySlideId]);
 
   const createShape = useCallback(async () => {
     if (activeEditorSource.mode === 'overlay-editor') {
@@ -161,7 +157,7 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
       payload: newShapePayload(),
     }));
     setStatusText('Added shape element');
-  }, [activeEditorSource, mutatePatch, setStatusText]);
+  }, [activeEditorSource, addToSource, mutatePatch, resolveSlideIdForDirectCreate, setStatusText]);
 
   const createFromMedia = useCallback(async (asset: MediaAsset, x: number, y: number) => {
     if (activeEditorSource.mode === 'overlay-editor') {
@@ -234,7 +230,7 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
     }
     await mutatePatch(() => window.castApi.createElement(input));
     setStatusText(`Added ${asset.type} element`);
-  }, [activeEditorSource, mutatePatch, setStatusText]);
+  }, [activeEditorSource, addToSource, mutatePatch, resolveSlideIdForDirectCreate, setStatusText]);
 
   const createOverlay = useCallback(async () => {
     await mutatePatch(() => window.castApi.createOverlay(getOverlayDefaults({

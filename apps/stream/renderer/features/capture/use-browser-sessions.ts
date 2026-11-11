@@ -331,10 +331,12 @@ export function useBrowserSessions({
   // the replay can reactivate the same coordinator without closing its pages.
   const lifetimeToken = useRef(0);
   useEffect(() => {
-    const token = ++lifetimeToken.current;
+    // The microtask must see the latest token (a replayed setup bumps it), so it reads the ref object itself.
+    const latestToken = lifetimeToken;
+    const token = ++latestToken.current;
     return () => {
       queueMicrotask(() => {
-        if (lifetimeToken.current === token) lifecycle.current?.dispose();
+        if (latestToken.current === token) lifecycle.current?.dispose();
       });
     };
   }, []);

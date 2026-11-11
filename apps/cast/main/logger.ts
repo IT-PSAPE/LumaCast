@@ -125,7 +125,7 @@ export function readLogSession(filePath: string, offset: number, limit: number):
   try {
     stat = fs.statSync(resolved);
   } catch (error) {
-    throw new Error(`Log file not found: ${(error as Error).message}`);
+    throw new Error(`Log file not found: ${(error as Error).message}`, { cause: error });
   }
 
   const totalBytes = stat.size;

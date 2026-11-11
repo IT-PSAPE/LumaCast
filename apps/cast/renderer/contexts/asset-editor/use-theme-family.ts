@@ -10,7 +10,7 @@ import { createId } from '../../utils/create-id';
 import { useStagedCollection } from '../../hooks/use-staged-collection';
 
 function generateDeterministicCopyName(baseName: string, existingNames: Set<string>): string {
-  let candidate = `${baseName} Copy`;
+  const candidate = `${baseName} Copy`;
   if (!existingNames.has(candidate.toLowerCase())) return candidate;
   let counter = 2;
   while (existingNames.has(`${baseName} Copy ${counter}`.toLowerCase())) {

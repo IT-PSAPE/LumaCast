@@ -19,7 +19,8 @@ The suite glossary is [CONTEXT.md](CONTEXT.md); decisions are indexed in [docs/a
 2. Install: `npx --yes npm@11.21.2 install`.
 3. Run an app: `npm run dev:cast` (or `dev:cloud`, `dev:flux`, `dev:chord`, `dev:soundboard`, `dev:stream`).
 4. Test: `npm test` runs the whole Vitest suite; for one app, `npx vitest run tests/apps/<app>`.
-5. Run CI locally before pushing: `npm run ci -- --app <app>` for one app, or `npm run ci:affected` for exactly what the gate would run for your diff.
+5. Lint: `npm run lint` (ESLint, zero warnings; `npm run lint:fix` applies safe fixes).
+6. Run CI locally before pushing: `npm run ci -- --app <app>` for one app, or `npm run ci:affected` for exactly what the gate would run for your diff.
 
 Each app is self-contained: it ships its own main process, renderer, and
 `package.json` (which owns its release version), and it shares only the

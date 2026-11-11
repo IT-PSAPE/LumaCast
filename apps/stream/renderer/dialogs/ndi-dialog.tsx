@@ -40,9 +40,12 @@ export function NdiDialog({ api, mode, onClose, onSelect, sending, starting, sto
       }
     }
   };
+  const discoverRef = useRef(discover);
+  discoverRef.current = discover;
   useEffect(() => {
-    if (mode === 'input') void discover();
-    return () => { generation.current++; discoveryPending.current = false; };
+    const generationCounter = generation;
+    if (mode === 'input') void discoverRef.current();
+    return () => { generationCounter.current++; discoveryPending.current = false; };
   }, [api, mode]);
   const size = output ? ndiOutputSize(output.width, output.height) : null;
   return <Modal open onClose={onClose} title={mode === 'input' ? 'Add NDI source' : 'NDI Program output'} size="sm">

@@ -121,7 +121,7 @@ describe('CastRepository theme background persistence (#105)', () => {
   it('creates a theme with a color background', () => {
     const background: SlideBackground = { type: 'color', color: '#ff0000' };
     const patch = repo.createTheme({ name: 'Color', themeType: 'presentation', background });
-    const theme = patch.upserts.presentationThemes?.[0]!;
+    const theme = patch.upserts.presentationThemes![0]!;
     expect(patch.upserts.presentationThemes?.[0]?.background).toEqual(background);
     expect(themeBackground(theme.id)).toEqual(background);
   });
@@ -132,7 +132,7 @@ describe('CastRepository theme background persistence (#105)', () => {
       gradient: { kind: 'linear', angle: 45, stops: [{ color: '#000000', position: 0 }, { color: '#ffffff', position: 100 }] },
     };
     const patch = repo.createTheme({ name: 'Linear', themeType: 'presentation', background });
-    const theme = patch.upserts.presentationThemes?.[0]!;
+    const theme = patch.upserts.presentationThemes![0]!;
     const persisted = themeBackground(theme.id);
     expect(persisted).toEqual(background);
     // Round-tripped through JSON — must be a distinct array, not the same reference.
@@ -145,14 +145,14 @@ describe('CastRepository theme background persistence (#105)', () => {
       gradient: { kind: 'radial', stops: [{ color: '#111111', position: 0 }, { color: '#222222', position: 50 }, { color: '#333333', position: 100 }] },
     };
     const patch = repo.createTheme({ name: 'Radial', themeType: 'presentation', background });
-    const theme = patch.upserts.presentationThemes?.[0]!;
+    const theme = patch.upserts.presentationThemes![0]!;
     expect(themeBackground(theme.id)).toEqual(background);
   });
 
   it('creates a theme with an image background, reusing a managed media id', () => {
     const background: SlideBackground = { type: 'image', mediaAssetId: 'media-1', src: 'file:///bg.png', fit: 'cover' };
     const patch = repo.createTheme({ name: 'Image', themeType: 'presentation', background });
-    const theme = patch.upserts.presentationThemes?.[0]!;
+    const theme = patch.upserts.presentationThemes![0]!;
     expect(themeBackground(theme.id)).toEqual(background);
     // No new media asset was materialized by persisting the background.
     expect(repo.getSnapshot().mediaAssets).toHaveLength(0);
@@ -161,7 +161,7 @@ describe('CastRepository theme background persistence (#105)', () => {
   it('creates a theme with a video background', () => {
     const background: SlideBackground = { type: 'video', mediaAssetId: 'media-2', src: 'file:///bg.mp4', fit: 'contain' };
     const patch = repo.createTheme({ name: 'Video', themeType: 'presentation', background });
-    const theme = patch.upserts.presentationThemes?.[0]!;
+    const theme = patch.upserts.presentationThemes![0]!;
     expect(themeBackground(theme.id)).toEqual(background);
   });
 
@@ -169,7 +169,7 @@ describe('CastRepository theme background persistence (#105)', () => {
     const background: SlideBackground = { type: 'color', color: '#abcdef' };
     const elements = [makeElement('e-1', 'Title'), makeElement('e-2', 'Subtitle', 2)];
     const patch = repo.createTheme({ name: 'Combined', themeType: 'presentation', background, elements });
-    const theme = patch.upserts.presentationThemes?.[0]!;
+    const theme = patch.upserts.presentationThemes![0]!;
     const snapshot = repo.getSnapshot();
     const persistedTheme = snapshot.presentationThemes.find((t) => t.id === theme.id);
     expect(persistedTheme?.background).toEqual(background);

@@ -99,7 +99,8 @@ export function useRangeSliderPointer(options: Options) {
     return current;
   }
 
-  useLayoutEffect(() => { cancel(); }, [options.disabled, options.min, options.max, options.step, options.gap, options.draggableRange, Boolean(options.onSeek), direction, cancel]);
+  const seekable = Boolean(options.onSeek);
+  useLayoutEffect(() => { cancel(); }, [options.disabled, options.min, options.max, options.step, options.gap, options.draggableRange, seekable, direction, cancel]);
   useLayoutEffect(() => { if (owner.current && !validGeometry(owner.current)) cancel(); });
   useEffect(() => () => {
     const current = release(false);

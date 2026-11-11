@@ -318,6 +318,7 @@ function BrowserInteractionRegion({
 
   useEffect(() => {
     regionRef.current?.focus();
+    const pressed = pressedKeys.current;
     return () => {
       const active = activePointer.current;
       if (active) {
@@ -330,7 +331,7 @@ function BrowserInteractionRegion({
         });
         activePointer.current = null;
       }
-      for (const [key, input] of pressedKeys.current) {
+      for (const [key, input] of pressed) {
         send(keyboardSourceId.current, {
           type: 'key',
           action: 'up',
@@ -338,7 +339,7 @@ function BrowserInteractionRegion({
           code: input.code,
           modifiers: input.modifiers,
         });
-        pressedKeys.current.delete(key);
+        pressed.delete(key);
       }
     };
   }, [source.id]);

@@ -92,9 +92,12 @@ export function LiveIndicator(state: LiveIndicatorState) {
   const previous = useRef<LiveIndicatorState | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const signature = `${streamPhase(state)}|${state.recording}|${dropped?.warning ?? false}`;
+  const stateRef = useRef(state);
+  stateRef.current = state;
   useEffect(() => {
-    const message = describeLiveTransition(previous.current, state);
-    previous.current = state;
+    const latest = stateRef.current;
+    const message = describeLiveTransition(previous.current, latest);
+    previous.current = latest;
     if (message) setAnnouncement(message);
   }, [signature]);
   return (

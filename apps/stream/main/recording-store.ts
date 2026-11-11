@@ -228,8 +228,8 @@ export class RecordingStore {
         }
       }
       const detail = error instanceof Error ? error.message : 'Recording could not be completed.';
-      if (recoveryNames.length > 0) throw new Error(`${detail} Recovery WebM files: ${recoveryNames.join(', ')}.`);
-      throw new Error(detail);
+      if (recoveryNames.length > 0) throw new Error(`${detail} Recovery WebM files: ${recoveryNames.join(', ')}.`, { cause: error });
+      throw new Error(detail, { cause: error });
     } finally {
       this.reservedFinalPaths.delete(this.finalPathKey(session.finalPath));
       this.sessions.delete(id);

@@ -75,7 +75,7 @@ export const parseJson = <T>(value: string): T => {
     return JSON.parse(value) as T;
   } catch (error) {
     console.error('[DB migrations] Failed to parse JSON:', error, value.slice(0, 200));
-    throw new Error(`Corrupted JSON data in database: ${(error as Error).message}`);
+    throw new Error(`Corrupted JSON data in database: ${(error as Error).message}`, { cause: error });
   }
 };
 

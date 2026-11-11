@@ -517,19 +517,24 @@ describe('a realistic nested object (snapshot-style toJsonSchema assertion)', ()
   });
 });
 
+// Reads a schema's inferred type through a value so the schema counts as used.
+function inferred<T>(_schema: Schema<T>): T {
+  return undefined as T;
+}
+
 describe('type inference', () => {
   it('infers a discriminated union as the member union', () => {
     const circle = s.object({ kind: s.literal('circle'), radius: s.number() });
     const square = s.object({ kind: s.literal('square'), side: s.number() });
     const shape = s.discriminatedUnion('kind', [circle, square] as const);
 
-    expectTypeOf<Infer<typeof shape>>().toEqualTypeOf<
+    expectTypeOf(inferred(shape)).toEqualTypeOf<
       { kind: 'circle'; radius: number } | { kind: 'square'; side: number }
     >();
   });
 
   it('infers a plain union as the member union', () => {
     const schema = s.union([s.string(), s.number()] as const);
-    expectTypeOf<Infer<typeof schema>>().toEqualTypeOf<string | number>();
+    expectTypeOf(inferred(schema)).toEqualTypeOf<string | number>();
   });
 });

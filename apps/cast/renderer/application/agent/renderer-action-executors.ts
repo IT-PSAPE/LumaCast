@@ -342,7 +342,7 @@ export async function executeRendererAction(
       try {
         return await renderSlideToImage(slideId, { width, height, format });
       } catch (error) {
-        throw new Error(describeSlideRenderError(error));
+        throw new Error(describeSlideRenderError(error), { cause: error });
       }
     }
     case 'slide.renderContactSheet': {
@@ -352,7 +352,7 @@ export async function executeRendererAction(
       try {
         return await renderContactSheet(slideIds, { columns, thumbnailWidth });
       } catch (error) {
-        throw new Error(describeSlideRenderError(error));
+        throw new Error(describeSlideRenderError(error), { cause: error });
       }
     }
 

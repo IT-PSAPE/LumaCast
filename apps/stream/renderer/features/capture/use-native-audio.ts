@@ -129,7 +129,7 @@ export function useNativeAudio(core: CaptureCore, params: UseCaptureParams, life
         throw error;
       }
     });
-  }, [api, attachRuntime, ensureMixer, setSourceStatus, stopRuntimeRaw, withNativeCaptureLock]);
+  }, [api, applicationAudioInputs, applicationAudioSessions, attachRuntime, audioConsumer, captureSessionGeneration, ensureMixer, nativeAudioStartupFailures, runtimeSources, runtimes, setSourceStatus, stopRuntimeRaw, withNativeCaptureLock]);
 
   const startApplicationAudioRuntime = useCallback(async (source: StreamSource, application: AudioApplicationOption) => {
     if (source.kind !== 'application-audio') throw new Error('Invalid application-audio source.');
@@ -179,9 +179,9 @@ export function useNativeAudio(core: CaptureCore, params: UseCaptureParams, life
     setSourceStatus(sourceId, { state: 'unavailable', message: frame.error });
 
     return false;
-  }, [api, attachRuntime, setActionError, setSourceStatus, stopRuntimeRaw]);
-  useLayoutEffect(() => { audioConsumer.current = consumeApplicationAudioFrame; }, [consumeApplicationAudioFrame]);
-  useEffect(() => api.onApplicationAudioFrame((sourceId, frame) => audioConsumer.current(sourceId, frame)), [api]);
+  }, [api, applicationAudioInputs, applicationAudioSessions, attachRuntime, captureSessionGeneration, mixer, nativeAudioStartupFailures, runtimeSources, runtimes, setActionError, setSourceStatus, stopRuntimeRaw]);
+  useLayoutEffect(() => { audioConsumer.current = consumeApplicationAudioFrame; }, [audioConsumer, consumeApplicationAudioFrame]);
+  useEffect(() => api.onApplicationAudioFrame((sourceId, frame) => audioConsumer.current(sourceId, frame)), [api, audioConsumer]);
 
   return { startNativeAudioRuntime, startApplicationAudioRuntime, startSystemAudioRuntime };
 }

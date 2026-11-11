@@ -784,7 +784,12 @@ describe('OpenRouter in-band errors', () => {
     const { adapter, instance } = newAdapter('openrouter');
     const controller = new AbortController();
     instance.chat.completions.create.mockReturnValue({
-      [Symbol.asyncIterator]: async function* () { controller.abort(); },
+      [Symbol.asyncIterator]: () => ({
+        next: async (): Promise<IteratorResult<never>> => {
+          controller.abort();
+          return { done: true, value: undefined };
+        },
+      }),
     });
     expect(await collect(adapter.chat(buildRequest({ signal: controller.signal })))).toEqual([
       { type: 'error', code: 'aborted', message: expect.any(String) },

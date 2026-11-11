@@ -54,7 +54,7 @@ export function useCaptureCore(params: UseCaptureParams) {
 
   const hasRuntimeOwner = useCallback((runtimeId: string) => allSourcesRef.current.some((source) => source.id === runtimeId)
     || programSourceIdsRef.current.has(runtimeId)
-    || retainedSourceIdsRef.current.has(runtimeId), []);
+    || retainedSourceIdsRef.current.has(runtimeId), [allSourcesRef]);
   const isVisibleInDraft = useCallback((source: StreamSource) => {
     const draft = projectRef.current;
     if (!draft) return false;
@@ -130,7 +130,7 @@ export function useCaptureCore(params: UseCaptureParams) {
       noiseSuppressionFailures.current.add(runtimeId);
       setActionError('Neural noise suppression could not be started for this audio source.');
     }
-  }, [committedAudioSettings, setActionError]);
+  }, [committedAudioSettings, mixer, setActionError]);
 
   const clearNoiseSuppressionPreference = useCallback((sourceId: string) => {
     const source = runtimeSources.current.get(sourceId) ?? allSourcesRef.current.find((candidate) => candidate.id === sourceId);

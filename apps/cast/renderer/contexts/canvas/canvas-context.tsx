@@ -154,16 +154,17 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
 
   const selection = useElementSelection({ effectiveElements });
 
+  const clearSelection = selection.clearSelection;
   useEffect(() => {
     if (!isOverlayEdit) return;
     const currentOverlay = activeEditorSource.meta.overlay;
     if (!currentOverlay) {
-      selection.clearSelection();
+      clearSelection();
       return;
     }
     if (isOverlaySelectionValid(currentOverlay, selection.primarySelectedElementId)) return;
-    selection.clearSelection();
-  }, [activeEditorSource, isOverlayEdit, selection.clearSelection, selection.primarySelectedElementId]);
+    clearSelection();
+  }, [activeEditorSource, isOverlayEdit, clearSelection, selection.primarySelectedElementId]);
 
   const saveElementUpdate = useCallback(async (input: ElementUpdateInput) => {
     if (activeEditorSource.editable && activeEditorSource.hasSource) {
@@ -234,7 +235,7 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
     setStatusText('Deleted selected object(s)');
     selection.selectElements(selection.selectedElementIds.filter((id) => protectedLyricTextIds.has(id)));
     setDraftElements({});
-  }, [activeEditorSource, currentItemRef, effectiveElements, history, isDeckEdit, isThemeEdit, mutatePatch, selection, setStatusText]);
+  }, [activeEditorSource, currentItemRef, effectiveElements, history, isDeckEdit, isThemeEdit, mutatePatch, selection, setDraftElements, setStatusText]);
 
   const toggleElementVisibility = useCallback(async (id: Id, visible: boolean) => {
     const target = effectiveElements.find((el) => el.id === id);
@@ -394,7 +395,7 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
       updates.push({ id: original.id, x: next.x, y: next.y });
     });
     await history.commitElementUpdates(updates, true);
-  }, [baseElements, currentItemRef, history, isDeckEdit, isThemeEdit, selection]);
+  }, [activeEditorSource, baseElements, currentItemRef, history, isDeckEdit, isThemeEdit, selection]);
 
   const { createText, createShape, createFromMedia, createOverlay, toggleOverlay, importMedia, deleteMedia, changeMediaSrc } = useElementCommands({
     activeEditorSource, currentItemRef, mutatePatch, setStatusText, pushHistorySnapshot: history.pushHistorySnapshot,
@@ -493,10 +494,15 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
   const isEditing = workbenchMode !== 'show';
   const [frozenProgramScene, setFrozenProgramScene] = useState<RenderScene | null>(null);
   const pendingCommitRef = useRef(false);
+  // Latest live scene, so the freeze effect below fires only on edit-mode flips.
+  const liveSceneRef = useRef(liveScene);
+  useEffect(() => {
+    liveSceneRef.current = liveScene;
+  }, [liveScene]);
 
   useEffect(() => {
     if (isEditing) {
-      setFrozenProgramScene(liveScene);
+      setFrozenProgramScene(liveSceneRef.current);
     } else {
       setFrozenProgramScene(null);
       pendingCommitRef.current = false;

@@ -147,10 +147,13 @@ export function useWorkspace(params: UseWorkspaceParams): UseWorkspaceResult {
     setUndoAvailable(false);
     setRedoAvailable(false);
     retryLoad();
+    // Cleanup bumps the live counters (not values captured at setup), so it goes through the ref objects.
+    const loadRequest = loadRequestRef;
+    const closeRequest = closeRequestRef;
     return () => {
       mountedRef.current = false;
-      ++loadRequestRef.current;
-      ++closeRequestRef.current;
+      ++loadRequest.current;
+      ++closeRequest.current;
       // Native close/quit awaits the explicit flush below. Ordinary React
       // teardown still submits the last revision to its original API session.
       autosave.onError = null;
@@ -185,9 +188,20 @@ export function useWorkspace(params: UseWorkspaceParams): UseWorkspaceResult {
     };
   }, [api, autosave, setActionError]);
 
+  const projectScenes = project?.scenes;
+  const projectActiveSceneId = project?.activeSceneId;
+  const projectLiveSceneId = project?.liveSceneId;
+  const projectSceneSwitchHotkeys = project?.sceneSwitchHotkeys;
+  const projectSourceVisibilityHotkeys = project?.sourceVisibilityHotkeys;
   useEffect(() => {
-    if (!project) return;
-    const snapshot = sceneEditorState(project);
+    if (!projectScenes || projectActiveSceneId === undefined || projectLiveSceneId === undefined || !projectSceneSwitchHotkeys || !projectSourceVisibilityHotkeys) return;
+    const snapshot = sceneEditorState({
+      scenes: projectScenes,
+      activeSceneId: projectActiveSceneId,
+      liveSceneId: projectLiveSceneId,
+      sceneSwitchHotkeys: projectSceneSwitchHotkeys,
+      sourceVisibilityHotkeys: projectSourceVisibilityHotkeys,
+    });
     const previous = sceneHistorySnapshotRef.current;
     sceneHistorySnapshotRef.current = snapshot;
     if (sceneHistoryResetPendingRef.current) sceneHistoryResetPendingRef.current = false;
@@ -196,7 +210,7 @@ export function useWorkspace(params: UseWorkspaceParams): UseWorkspaceResult {
     }
     setUndoAvailable(sceneHistoryRef.current?.canUndo ?? false);
     setRedoAvailable(sceneHistoryRef.current?.canRedo ?? false);
-  }, [project?.scenes, project?.activeSceneId, project?.liveSceneId, project?.sceneSwitchHotkeys, project?.sourceVisibilityHotkeys]);
+  }, [projectScenes, projectActiveSceneId, projectLiveSceneId, projectSceneSwitchHotkeys, projectSourceVisibilityHotkeys]);
 
   const setProjectValue = useCallback((update: (current: StreamProject) => StreamProject) => {
     const owner = ownerRef.current;

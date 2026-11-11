@@ -4,7 +4,7 @@
 // though there is only one call site today. One-use visual parts (message
 // rows, the tool-call card, the model picker) stay inline in this file rather
 // than becoming their own modules.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -242,7 +242,8 @@ function Transcript() {
   const { state, isRunning } = useAgentChat();
   const containerRef = useRef<HTMLDivElement>(null);
   const userScrolledRef = useRef(false);
-  const messages = state.activeThread?.messages ?? [];
+  const activeThreadMessages = state.activeThread?.messages;
+  const messages = useMemo(() => activeThreadMessages ?? [], [activeThreadMessages]);
   const activeThreadId = state.activeThread?.id ?? null;
   const isActiveRun = activeThreadId != null && isRunning(activeThreadId);
 
@@ -692,8 +693,9 @@ function ModelPicker() {
   }
   useEffect(() => {
     const specs = JSON.parse(signature) as { provider: AgentProviderId; key: string; baseUrl: string | null }[];
+    const pendingRequests = requests.current;
     for (const spec of specs) loadCatalog(spec.provider, spec.key, spec.baseUrl);
-    return () => { for (const spec of specs) requests.current.set(spec.key, (requests.current.get(spec.key) ?? 0) + 1); };
+    return () => { for (const spec of specs) pendingRequests.set(spec.key, (pendingRequests.get(spec.key) ?? 0) + 1); };
   }, [signature]);
   const selectedModel = provider && model ? catalogs[catalogKey(provider)]?.models.find((entry) => entry.id === model) ?? savedModel(model) : null;
   const label = selectedModel?.label ?? 'Model';

@@ -120,7 +120,8 @@ function countPlaylistRows(entries: AppSnapshot['playlistEntries'], playlistId: 
   return { rowCount, itemCount, separatorCount };
 }
 
-const noop = async (..._args: unknown[]): Promise<any> => undefined;
+// Typed `never` so the stub satisfies every API member it stands in for.
+const noop = async (..._args: unknown[]): Promise<never> => undefined as never;
 const noopVoid = (..._args: unknown[]): void => {};
 const noSubscription = (..._args: unknown[]): (() => void) => () => {};
 

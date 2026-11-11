@@ -84,7 +84,8 @@ export function useDeckImportExport(): { state: ImportExportSettingsState; actio
     ...lyrics.map((item) => ({ id: item.id, title: item.title, type: 'lyric' as const })),
   ], [presentations, lyrics]);
 
-  const playlists = snapshot?.playlists ?? [];
+  const snapshotPlaylists = snapshot?.playlists;
+  const playlists = useMemo(() => snapshotPlaylists ?? [], [snapshotPlaylists]);
 
   function buildExportOptions(playlistIds: Id[] = []): BundleExportOptions {
     return {

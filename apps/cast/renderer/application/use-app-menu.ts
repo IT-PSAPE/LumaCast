@@ -89,6 +89,7 @@ export function useAppMenu(): void {
     itemCount,
     hasElementSelection,
     isEditWorkbench,
+    isShowWorkbench,
     isEditableTargetFocused,
     navigation.currentItem,
     navigation.currentPlaylistId,

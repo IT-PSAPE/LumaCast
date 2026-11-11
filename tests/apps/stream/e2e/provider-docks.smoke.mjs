@@ -698,7 +698,7 @@ async function main() {
     await cancelYouTube.click();
     await expect(controlsDock.getByRole('button', { name: 'Cancel Zoom', exact: true })).toBeVisible();
     await cancelZoom.click();
-    await fixture((_, values) => {
+    await fixture(() => {
       globalThis.__providerDockFixture.releaseStart('youtube', false);
       globalThis.__providerDockFixture.releaseStart('zoom', false);
     }, {});

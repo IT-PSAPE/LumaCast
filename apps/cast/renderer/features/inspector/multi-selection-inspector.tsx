@@ -53,10 +53,12 @@ export function MultiSelectionInspector() {
   const [yDraft, setYDraft] = useState('');
   const [opacityDraft, setOpacityDraft] = useState('');
 
+  const originX = origin?.x;
+  const originY = origin?.y;
   useEffect(() => {
-    setXDraft(origin ? String(Math.round(origin.x)) : '');
-    setYDraft(origin ? String(Math.round(origin.y)) : '');
-  }, [origin?.x, origin?.y, selectionKey]);
+    setXDraft(originX !== undefined ? String(Math.round(originX)) : '');
+    setYDraft(originY !== undefined ? String(Math.round(originY)) : '');
+  }, [originX, originY, selectionKey]);
 
   useEffect(() => {
     setOpacityDraft(opacity === null ? '' : String(Math.round(opacity * 100)));

@@ -266,8 +266,8 @@ async function main() {
   const rendererErrors = [];
   let page;
   let failure = null;
-  let screenshotPaths = [];
-  let captured = {};
+  const screenshotPaths = [];
+  const captured = {};
 
   try {
     page = await app.firstWindow();

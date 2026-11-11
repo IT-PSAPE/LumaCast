@@ -15,7 +15,7 @@ async function waitForLogContent(
   timeoutMs = 2000,
 ): Promise<string> {
   const start = Date.now();
-  let content = '';
+  let content: string;
   for (;;) {
     try {
       content = fs.readFileSync(filePath, 'utf8');

@@ -70,7 +70,7 @@ function targetBootstrap(appData) {
   `;
 }
 
-function receiverBootstrap(appData, tracePath, targetTitle, green) {
+function receiverBootstrap(appData, tracePath, targetTitle) {
   return `
     const fs = require('node:fs');
     const { app, BrowserWindow, desktopCapturer, ipcMain, screen, session, systemPreferences } = require('electron');
@@ -182,7 +182,7 @@ function matching(pixel) {
   let receiverApp = null;
   try {
     await fs.writeFile(targetBootstrapPath, targetBootstrap(path.join(targetRoot, 'app-data')), 'utf8');
-    await fs.writeFile(receiverBootstrapPath, receiverBootstrap(path.join(receiverRoot, 'app-data'), tracePath, TARGET_TITLE, GREEN), 'utf8');
+    await fs.writeFile(receiverBootstrapPath, receiverBootstrap(path.join(receiverRoot, 'app-data'), tracePath, TARGET_TITLE), 'utf8');
     const launch = (bootstrap, port) => electron.launch({ executablePath: electronPath, args: [`--remote-debugging-port=${port}`, bootstrap], env: electronEnv(), timeout: 30000 });
     targetApp = await launch(targetBootstrapPath, targetPort);
     const targetPage = await targetApp.firstWindow();

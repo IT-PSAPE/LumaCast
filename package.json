@@ -48,6 +48,8 @@
     "test:ndi-native": "npm --prefix packages/ndi-native test",
     "test:ndi-gpu": "node tool/test-ndi-gpu-output.mjs",
     "test:ndi-transport": "node tool/test-ndi-frame-transport.mjs",
+    "lint": "eslint . --max-warnings=0",
+    "lint:fix": "eslint . --fix",
     "check:architecture": "node tool/check_electron_architecture.mjs",
     "test:architecture": "node tool/check_electron_architecture.mjs --test",
     "adr:index": "node tool/adr-index.mjs",
@@ -72,6 +74,7 @@
     "verify:mediabunny": "node tool/patch-mediabunny.mjs verify"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.58.2",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
@@ -80,10 +83,14 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@types/yazl": "^3.3.1",
+    "eslint": "^10.14.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.14.0",
     "js-yaml": "^4.3.2",
     "jsdom": "^28.1.0",
     "tsx": "^4.20.6",
     "typescript": "^5.8.2",
+    "typescript-eslint": "^8.72.2",
     "vite": "6.4.5",
     "vitest": "4.1.12"
   }

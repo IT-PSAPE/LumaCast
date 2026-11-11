@@ -1243,12 +1243,11 @@ async function main() {
 
   const rendererErrors = [];
   let page;
-  let stopButtonClicked = false;
+  let stopButtonClicked;
   let workspaceSnapshot = null;
-  let projectSnapshot = null;
   let rendererSnapshot = null;
   let mainSnapshot = null;
-  let runtimeVersions = null;
+  let runtimeVersions;
   let failure = null;
   try {
     page = await app.firstWindow();

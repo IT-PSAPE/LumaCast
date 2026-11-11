@@ -81,7 +81,7 @@ export class RecordingRemuxer {
     } catch (error) {
       await rm(temporaryPath, { force: true }).catch(() => undefined);
       if (error instanceof Error) throw error;
-      throw new Error('The recording could not be remuxed.');
+      throw new Error('The recording could not be remuxed.', { cause: error });
     }
   }
 

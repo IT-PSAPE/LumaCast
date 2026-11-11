@@ -54,7 +54,7 @@ export function useDesktopCapturePicker(
     } finally {
       if (request === captureAudioApplicationRequest.current) setCaptureAudioApplicationLoading(false);
     }
-  }, [api, setActionError]);
+  }, [api, captureAudioApplicationRequest, setActionError]);
 
   const onLoadCaptureAudioApplications = useCallback(() => {
     if (captureKind === 'window') return;

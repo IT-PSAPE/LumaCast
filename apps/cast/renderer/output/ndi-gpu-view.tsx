@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BindingProvider, SceneOutputStage, retainVideoSource, getLayerVideoElement, subscribeToVideoPool } from '@lumacast/canvas';
 import type { NdiGpuOutputApi, NdiGpuSceneSnapshot } from '@lumacast/protocol';
 
@@ -37,11 +37,18 @@ export function NdiGpuView() {
     return () => window.removeEventListener('resize', resize);
   }, []);
   const video = snapshot?.layerVideo;
+  const videoRef = useRef(video);
   useEffect(() => {
-    if (!video) return;
-    const handle = retainVideoSource(video.src, { autoplay: false, muted: true, loop: video.loop, playbackRate: video.playbackRate });
+    videoRef.current = video;
+  });
+  const videoSrc = video?.src;
+  useEffect(() => {
+    // Retention options are read from the latest snapshot but only a source change re-retains.
+    const current = videoRef.current;
+    if (!current) return;
+    const handle = retainVideoSource(current.src, { autoplay: false, muted: true, loop: current.loop, playbackRate: current.playbackRate });
     return () => handle.release();
-  }, [video?.src]);
+  }, [videoSrc]);
   useEffect(() => {
     if (!video) return;
     let element: HTMLVideoElement | null = null;

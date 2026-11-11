@@ -50,7 +50,7 @@ async function resolveDestination(selected: string): Promise<{ destination: stri
     // open('w') follows symlinks. Keep valid links by publishing to their initial
     // target; reject dangling links rather than replacing the link itself.
     try {
-      if ((await lstat(selected)).isSymbolicLink()) throw new Error('The export destination symlink has no existing target.');
+      if ((await lstat(selected)).isSymbolicLink()) throw new Error('The export destination symlink has no existing target.', { cause: error });
     } catch (entryError) {
       if (!hasCode(entryError, 'ENOENT')) throw entryError;
     }
@@ -255,7 +255,7 @@ export class ExportSinkRegistry {
     try {
       await this.cleanup(sink);
     } catch (cleanupError) {
-      throw new AggregateError([error, cleanupError], `Export failed: ${errorMessage(error)}. Temporary output cleanup also failed: ${errorMessage(cleanupError)}`);
+      throw new AggregateError([error, cleanupError], `Export failed: ${errorMessage(error)}. Temporary output cleanup also failed: ${errorMessage(cleanupError)}`, { cause: cleanupError });
     }
     throw error;
   }

@@ -197,7 +197,7 @@ export function SceneNodeMedia({ node, surface = 'show', onLoad }: SceneNodeMedi
     return () => {
       cancelAnimationFrame(frameId);
     };
-  }, [loadedMedia, onLoad]);
+  }, [loadedMedia, node.id, onLoad]);
 
   useEffect(() => {
     if (!displayedMedia || displayedMedia.kind !== 'video') return;

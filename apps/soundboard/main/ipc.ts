@@ -17,7 +17,7 @@ export function registerSoundboardIpc(store: LibraryStore, dialogs: IpcDialogs, 
     const contents = getContents();
     if (!contents || !isTrustedInvocation(event, contents, isTrustedUrl)) throw new Error('Untrusted renderer invocation.');
   };
-  const handlers: Array<[string, (_event: IpcMainInvokeEvent, ...args: any[]) => unknown]> = [
+  const handlers: Array<[string, (_event: IpcMainInvokeEvent, ...args: never[]) => unknown]> = [
     [IPC_CHANNELS.load, async (event) => {
       assertTrusted(event);
       return store.load();
@@ -62,7 +62,7 @@ export function registerSoundboardIpc(store: LibraryStore, dialogs: IpcDialogs, 
       return store.startFresh();
     }],
   ];
-  for (const [channel, handler] of handlers) ipcMain.handle(channel, handler);
+  for (const [channel, handler] of handlers) ipcMain.handle(channel, handler as (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown);
   return () => { for (const [channel] of handlers) ipcMain.removeHandler(channel); };
 }
 

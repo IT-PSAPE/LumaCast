@@ -599,7 +599,6 @@ async function main() {
       const stopButton = page.getByRole('button', { name: /^(Cancel|Stop) Output$/ });
       if (await stopButton.isVisible().catch(() => false)) {
         await stopButton.click({ timeout: 3000 }).catch(() => undefined);
-        stopButtonClicked = true;
         await page.waitForTimeout(1000).catch(() => undefined);
       }
     }

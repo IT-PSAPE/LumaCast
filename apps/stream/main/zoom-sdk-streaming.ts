@@ -153,7 +153,7 @@ export class ZoomSdkStreaming {
       return addon;
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'native module unavailable';
-      throw new Error(`Zoom Meeting SDK is not built or its runtime files are missing. Prepare the SDK for this platform, then restart LumaStream. (${reason})`);
+      throw new Error(`Zoom Meeting SDK is not built or its runtime files are missing. Prepare the SDK for this platform, then restart LumaStream. (${reason})`, { cause: error });
     }
   }
 

@@ -70,5 +70,5 @@ export function useInputRestore(core: CaptureCore, params: UseCaptureParams, lif
         }).catch(() => undefined);
       }).finally(() => inputRestoreInFlight.current.delete(inFlightKey));
     }
-  }, [activeSourceIdsRef, allSources, allSourcesRef, attachRuntime, clearSourceStatus, inputDeviceRevision, inputRestoreSignature, projectRef, reportCameraAudioFailure, setActionError, setSourceStatus, stopRuntimeRaw, runtimeOwnershipEpochs, runtimeRevision]);
+  }, [activeSourceIdsRef, allSources, allSourcesRef, attachRuntime, clearSourceStatus, inputDeviceRevision, inputRestoreSignature, projectRef, reportCameraAudioFailure, setActionError, setSourceStatus, stopRuntimeRaw, runtimeOwnershipEpochs, runtimeRevision, restoreBlockedProject, runtimes, captureSessionGeneration, inputRestoreAttempts, inputRestoreInFlight, setInputDeviceOptions]);
 }

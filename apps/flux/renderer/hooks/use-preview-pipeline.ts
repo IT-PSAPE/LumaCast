@@ -66,6 +66,9 @@ export function usePreviewPipeline({
   previewRef.current = preview;
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
+  // The request effect is keyed on `requestKey`, which already encodes every one of these inputs.
+  const requestInputs = useRef({ id: photo.id, sourceKey, renderRecipe, compare, full, context });
+  requestInputs.current = { id: photo.id, sourceKey, renderRecipe, compare, full, context };
 
   const queue = useRef<LatestPreview<Request, { before: string; after: string }> | null>(null);
   if (!queue.current)
@@ -91,11 +94,12 @@ export function usePreviewPipeline({
   }, [photo.id, composition]);
 
   useEffect(() => {
+    const { id: photoId, sourceKey, renderRecipe, compare, full, context } = requestInputs.current;
     const id = ++serial.current;
     setLoading(true);
     setFailure(null);
     void queue
-      .current!.request({ id: photo.id, source: sourceKey, recipe: renderRecipe, compare, full })
+      .current!.request({ id: photoId, source: sourceKey, recipe: renderRecipe, compare, full })
       .then(({ before, after }) => {
         // Show completed frames while dragging; coalesce waiting work, not visible feedback.
         // A different photo or viewing mode must never receive a stale frame.

@@ -443,7 +443,7 @@ describe('useSources shared selection behavior', () => {
     expect(cropped?.crop).toEqual({ top: 0, right: 10, bottom: 0, left: 0 });
     expect(cropped?.transform.width).toBeCloseTo(95);
     expect(cropped?.transform.x).toBeCloseTo(10);
-    expect(cropped?.transform.width! / (200 - (cropped?.crop?.left ?? 0) - (cropped?.crop?.right ?? 0))).toBeCloseTo(0.5);
+    expect(cropped!.transform.width / (200 - (cropped?.crop?.left ?? 0) - (cropped?.crop?.right ?? 0))).toBeCloseTo(0.5);
   });
 
   it('uses Command for crop on macOS and falls back to resize when intrinsic dimensions are unavailable', () => {

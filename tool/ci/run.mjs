@@ -22,6 +22,7 @@
 //   deps          ensure native packages (shared)
 //   runtime       provision and verify the app's pinned Electron
 //   typecheck     root tsc plus the app workspace tsconfig
+//   lint          ESLint over the whole repository, zero warnings (shared)
 //   architecture  boundary check and the checker's own fixtures (shared)
 //   unit          Vitest, scoped to the app's tests, its packages' tests, and
 //                 the shared tool tests
@@ -37,8 +38,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildDependencyGraph, decideApps, testPathsFor } from './affected-apps.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const STEPS = ['deps', 'runtime', 'typecheck', 'architecture', 'unit', 'native', 'build', 'e2e'];
-const SHARED_STEPS = new Set(['deps', 'architecture']);
+const STEPS = ['deps', 'runtime', 'typecheck', 'lint', 'architecture', 'unit', 'native', 'build', 'e2e'];
+const SHARED_STEPS = new Set(['deps', 'lint', 'architecture']);
 const IS_WINDOWS = process.platform === 'win32';
 const IN_ACTIONS = process.env.GITHUB_ACTIONS === 'true';
 const E2E_APPS = new Set(['cast', 'flux']);
@@ -183,6 +184,9 @@ function sharedPlan(options) {
   const plan = [];
   if (!options.skip.has('deps') && (!options.only || options.only.has('deps'))) {
     plan.push({ step: 'deps', label: 'ensure native packages', executable: 'npm', args: ['run', 'ensure:native-deps'] });
+  }
+  if (!options.skip.has('lint') && (!options.only || options.only.has('lint'))) {
+    plan.push({ step: 'lint', label: 'lint', executable: 'npm', args: ['run', 'lint'] });
   }
   if (!options.skip.has('architecture') && (!options.only || options.only.has('architecture'))) {
     plan.push({ step: 'architecture', label: 'architecture boundaries', executable: 'npm', args: ['run', 'check:architecture'] });

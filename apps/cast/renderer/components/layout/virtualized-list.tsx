@@ -40,7 +40,7 @@ export function VirtualizedList({
     }
     if (current) return;
 
-    let frameId = window.requestAnimationFrame(() => {
+    const frameId = window.requestAnimationFrame(() => {
       const next = getScrollElement();
       if (next !== scrollElement) setScrollElement(next);
     });

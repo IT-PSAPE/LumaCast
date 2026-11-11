@@ -126,7 +126,7 @@ async function prepareExplicitEngine(sourceExecutable) {
     try {
       assertSelfContainedMachO(execFileSync('otool', ['-L', resolved], execOptions));
     } catch (error) {
-      if (error?.code === 'ENOENT') throw new Error('otool is required to verify the macOS media engine; install the Xcode Command Line Tools.');
+      if (error?.code === 'ENOENT') throw new Error('otool is required to verify the macOS media engine; install the Xcode Command Line Tools.', { cause: error });
       throw error;
     }
   }

@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { Rect, Shape } from 'react-konva';
 import type { Context } from 'konva/lib/Context';
 import type { Shape as KonvaShape } from 'konva/lib/Shape';
@@ -443,8 +443,23 @@ export function SceneNodeText({ node, hideText = false }: SceneNodeTextProps) {
   // other binding (and an idle/thresholdless timer) keeps the element's own
   // authored fill.
   const timerThresholdFill = payload.binding?.kind === 'timer' ? bindingFill : null;
+  // The box style derives only from the formatting fields passed explicitly
+  // below (and listed in the deps); the rest of the payload is read through a
+  // ref so unrelated payload edits (text, geometry, ...) don't mint a new box
+  // and invalidate the layout memos.
+  const payloadRef = useRef(payload);
+  payloadRef.current = payload;
   const baseBox = useMemo<RichBoxStyle>(() => {
-    const resolved = boxStyleFromPayload(payload);
+    const resolved = boxStyleFromPayload({
+      ...payloadRef.current,
+      color: payload.color,
+      fontSize: payload.fontSize,
+      italic: payload.italic,
+      strikethrough: payload.strikethrough,
+      underline: payload.underline,
+      weight: payload.weight,
+      letterSpacing: payload.letterSpacing,
+    });
     resolved.fontFamily = fontFamily;
     if (timerThresholdFill) resolved.color = timerThresholdFill;
     return resolved;
@@ -462,16 +477,20 @@ export function SceneNodeText({ node, hideText = false }: SceneNodeTextProps) {
   const autoFitEnabled = payload.autoFit ?? false;
   const autoFitMaxFontSize = payload.autoFitMaxFontSize ?? payload.fontSize;
   const fontSize = useMemo(
-    () => (autoFitEnabled
-      ? computeAutoFitRichTextFontSize({
-          body,
-          box: baseBox,
-          width: element.width,
-          height: element.height,
-          lineHeight,
-          maxFontSize: autoFitMaxFontSize,
-        })
-      : payload.fontSize),
+    () => {
+      // Measurement reads global font state: `fontEpoch` re-fits once web fonts finish loading.
+      void fontEpoch;
+      return autoFitEnabled
+        ? computeAutoFitRichTextFontSize({
+            body,
+            box: baseBox,
+            width: element.width,
+            height: element.height,
+            lineHeight,
+            maxFontSize: autoFitMaxFontSize,
+          })
+        : payload.fontSize;
+    },
     [autoFitEnabled, autoFitMaxFontSize, body, baseBox, element.width, element.height, lineHeight, payload.fontSize, fontEpoch],
   );
 
@@ -486,7 +505,11 @@ export function SceneNodeText({ node, hideText = false }: SceneNodeTextProps) {
 
   const align = textAlign(payload.alignment ?? 'left');
   const preparedRichContent = useMemo(
-    () => prepareRichLayout({ body, box, width: element.width, lineHeight, align }),
+    () => {
+      // Measurement reads global font state: `fontEpoch` re-measures once web fonts finish loading.
+      void fontEpoch;
+      return prepareRichLayout({ body, box, width: element.width, lineHeight, align });
+    },
     [body, box, element.width, lineHeight, align, fontEpoch],
   );
   const textBleedPadding = textLineBleedPadding(preparedRichContent.maxFontSize, lineHeight);

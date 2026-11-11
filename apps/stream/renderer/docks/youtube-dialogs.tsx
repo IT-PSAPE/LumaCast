@@ -176,9 +176,11 @@ export function CreateYouTubeStreamDialog({ open, initialDraft, busy, selectionL
   const titleId = `${formId}-title`;
   const startTimeId = `${formId}-start-time`;
   const startTimeErrorId = `${formId}-start-time-error`;
+  const initialDraftRef = useRef(initialDraft);
+  initialDraftRef.current = initialDraft;
   useEffect(() => {
     if (!open) return;
-    setDraft({ ...initialDraft });
+    setDraft({ ...initialDraftRef.current });
     setTouched({ title: false, startTime: false });
     setSubmitAttempted(false);
   }, [open]);

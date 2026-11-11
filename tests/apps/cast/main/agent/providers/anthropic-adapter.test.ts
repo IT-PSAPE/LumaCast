@@ -58,9 +58,11 @@ function fakeStream(events: unknown[], finalMessage: unknown) {
 
 function fakeErrorStream(error: unknown) {
   return {
-    [Symbol.asyncIterator]: async function* () {
-      throw error;
-    },
+    [Symbol.asyncIterator]: () => ({
+      next: async (): Promise<IteratorResult<never>> => {
+        throw error;
+      },
+    }),
     finalMessage: async () => {
       throw error;
     },

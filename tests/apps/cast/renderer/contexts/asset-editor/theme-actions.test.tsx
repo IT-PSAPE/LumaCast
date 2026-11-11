@@ -135,7 +135,7 @@ function makeSnapshot(partial: Partial<AppSnapshot> = {}): AppSnapshot {
   };
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+ 
 function makeProjectContent(snapshot: AppSnapshot): any {
   const presentationsById = new Map(snapshot.presentations.map((p) => [p.id, p]));
   const lyricsById = new Map(snapshot.lyrics.map((l) => [l.id, l]));
@@ -201,7 +201,7 @@ function renderThemeHarness(initial: AppSnapshot): { current: ThemeEditorValue &
   return result as { current: ThemeEditorValue & ReturnType<typeof useDeckEditor> };
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+ 
 function setCastApi(overrides: Record<string, any>): void {
   (window as unknown as { castApi: Record<string, unknown> }).castApi = {
     createTheme: vi.fn(),

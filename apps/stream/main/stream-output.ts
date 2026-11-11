@@ -75,7 +75,7 @@ const RIST_QUERY_OPTIONS = new Set([
 ]);
 const QUERY_KEY_PATTERN = /^[a-z0-9_]{1,40}$/;
 // Values are conservative: no whitespace, quotes, shell or FFmpeg option separators.
-const QUERY_VALUE_PATTERN = /^[A-Za-z0-9._~:+\-]{0,512}$/;
+const QUERY_VALUE_PATTERN = /^[A-Za-z0-9._~:+-]{0,512}$/;
 
 function validateTransportQuery(url: URL): void {
   const allowed = url.protocol === 'srt:' ? SRT_QUERY_OPTIONS : RIST_QUERY_OPTIONS;

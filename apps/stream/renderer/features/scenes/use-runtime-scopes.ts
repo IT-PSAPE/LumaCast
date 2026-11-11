@@ -14,15 +14,20 @@ import type { UseProgramResult } from './use-program';
 export function useRuntimeScopes(project: StreamProject | null, program: UseProgramResult) {
   const liveScene = program.programScene;
   const activeScene = project?.scenes.find((scene) => scene.id === project.activeSceneId) ?? null;
+  const activeSceneId = activeScene?.id;
+  const liveSceneId = liveScene?.id;
+  const outgoingSceneId = program.outgoingScene?.id;
+  const studioMode = project?.studioMode;
+  const projectScenes = project?.scenes;
   const runtimeDraftProject = useMemo(() => project ? toRuntimeProject(project) : null, [project]);
   const runtimeProgramProject = useMemo(() => program.programProject ? toRuntimeProject(program.programProject) : null, [program.programProject]);
   const runtimeOutgoingProject = useMemo(() => program.outgoingProject ? toRuntimeProject(program.outgoingProject) : null, [program.outgoingProject]);
-  const draftOriginIds = useMemo(() => project && activeScene
-    ? getVisibleSourceIdsForScenes(project.scenes, [activeScene.id]) : new Set<string>(), [project, activeScene?.id]);
-  const programOriginIds = useMemo(() => program.programProject && liveScene
-    ? getVisibleSourceIdsForScenes(program.programProject.scenes, [liveScene.id]) : new Set<string>(), [program.programProject, liveScene?.id]);
-  const outgoingOriginIds = useMemo(() => program.outgoingProject && program.outgoingScene
-    ? getVisibleSourceIdsForScenes(program.outgoingProject.scenes, [program.outgoingScene.id]) : new Set<string>(), [program.outgoingProject, program.outgoingScene?.id]);
+  const draftOriginIds = useMemo(() => project && activeSceneId !== undefined
+    ? getVisibleSourceIdsForScenes(project.scenes, [activeSceneId]) : new Set<string>(), [project, activeSceneId]);
+  const programOriginIds = useMemo(() => program.programProject && liveSceneId !== undefined
+    ? getVisibleSourceIdsForScenes(program.programProject.scenes, [liveSceneId]) : new Set<string>(), [program.programProject, liveSceneId]);
+  const outgoingOriginIds = useMemo(() => program.outgoingProject && outgoingSceneId !== undefined
+    ? getVisibleSourceIdsForScenes(program.outgoingProject.scenes, [outgoingSceneId]) : new Set<string>(), [program.outgoingProject, outgoingSceneId]);
   const runtimeSources = useMemo(() => mergeRuntimeSources({
     draftScenes: runtimeDraftProject?.scenes ?? [], programScenes: runtimeProgramProject?.scenes ?? [], outgoingScenes: runtimeOutgoingProject?.scenes,
     draftSourceIds: draftOriginIds, programSourceIds: programOriginIds, outgoingSourceIds: outgoingOriginIds,
@@ -33,33 +38,33 @@ export function useRuntimeScopes(project: StreamProject | null, program: UseProg
     ...(runtimeProgramProject?.scenes.flatMap((scene) => flattenSourceNodes(scene.sources)) ?? []),
     ...(runtimeOutgoingProject?.scenes.flatMap((scene) => flattenSourceNodes(scene.sources)) ?? []),
   ].map((source) => source.id)), [editorRuntimeSources, runtimeProgramProject, runtimeOutgoingProject]);
-  const visibleDraftSourceIds = useMemo(() => project
-    ? getVisibleSourceIdsForScenes(project.scenes, project.scenes.map((scene) => scene.id))
-    : new Set<string>(), [project?.scenes]);
+  const visibleDraftSourceIds = useMemo(() => projectScenes
+    ? getVisibleSourceIdsForScenes(projectScenes, projectScenes.map((scene) => scene.id))
+    : new Set<string>(), [projectScenes]);
   const visibleEditorRuntimeSources = useMemo(() => editorRuntimeSources.filter((source) => visibleDraftSourceIds.has(getOriginSourceId(source))),
     [editorRuntimeSources, visibleDraftSourceIds]);
 
-  const programSourceIds = useMemo(() => runtimeProgramProject && liveScene
-    ? getVisibleSourceIdsForScenes(runtimeProgramProject.scenes, [liveScene.id]) : new Set<string>(), [runtimeProgramProject, liveScene?.id]);
-  const previewMediaSourceIds = useMemo(() => new Set(project?.studioMode
+  const programSourceIds = useMemo(() => runtimeProgramProject && liveSceneId !== undefined
+    ? getVisibleSourceIdsForScenes(runtimeProgramProject.scenes, [liveSceneId]) : new Set<string>(), [runtimeProgramProject, liveSceneId]);
+  const previewMediaSourceIds = useMemo(() => new Set(studioMode
     ? editorRuntimeSources.filter((source) => draftOriginIds.has(getOriginSourceId(source))).map((source) => source.id)
-    : []), [project?.studioMode, editorRuntimeSources, draftOriginIds]);
+    : []), [studioMode, editorRuntimeSources, draftOriginIds]);
   const retainedSourceIds = useMemo(() => {
     const ids = new Set(programSourceIds);
-    if (runtimeOutgoingProject && program.outgoingScene) {
-      for (const id of getVisibleSourceIdsForScenes(runtimeOutgoingProject.scenes, [program.outgoingScene.id])) ids.add(id);
+    if (runtimeOutgoingProject && outgoingSceneId !== undefined) {
+      for (const id of getVisibleSourceIdsForScenes(runtimeOutgoingProject.scenes, [outgoingSceneId])) ids.add(id);
     }
     return ids;
-  }, [programSourceIds, runtimeOutgoingProject, program.outgoingScene?.id]);
+  }, [programSourceIds, runtimeOutgoingProject, outgoingSceneId]);
   const slideshowPlaybackSources = useMemo(() => {
-    const visibleSources = (snapshot: typeof program.programProject, sceneId: string | undefined) => {
+    const visibleSources = (snapshot: UseProgramResult['programProject'], sceneId: string | undefined) => {
       if (!snapshot || !sceneId) return [];
       const ids = getVisibleSourceIdsForScenes(snapshot.scenes, [sceneId]);
       return snapshot.scenes.flatMap((scene) => flattenSourceNodes(scene.sources)).filter((source) => ids.has(source.id) && isSlideSource(source))
         .map((source) => toRuntimeSource(source));
     };
-    return [...visibleSources(program.outgoingProject, program.outgoingScene?.id), ...visibleSources(program.programProject, liveScene?.id)];
-  }, [program.programProject, program.outgoingProject, liveScene?.id, program.outgoingScene?.id]);
+    return [...visibleSources(program.outgoingProject, outgoingSceneId), ...visibleSources(program.programProject, liveSceneId)];
+  }, [program.programProject, program.outgoingProject, liveSceneId, outgoingSceneId]);
 
   return {
     activeScene, liveScene, runtimeDraftProject, runtimeProgramProject, runtimeOutgoingProject,

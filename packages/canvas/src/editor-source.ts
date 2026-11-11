@@ -79,7 +79,7 @@ export interface StageEditorSource extends EditorSourceBase<'stage-editor', {
 // field would make every branch's `mode === 'item-editor'` check
 // ambiguous). If WorkbenchMode ever grows a mode beyond these seven, this
 // literal set needs a matching update.
-export interface InactiveEditorSource extends EditorSourceBase<'show' | 'macro-editor' | 'settings', {}> {}
+export interface InactiveEditorSource extends EditorSourceBase<'show' | 'macro-editor' | 'settings', Record<never, never>> {}
 
 export type ActiveEditorSource =
   | ItemEditorSource

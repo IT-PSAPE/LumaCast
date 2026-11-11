@@ -78,7 +78,7 @@ describe('Stream source tree helpers', () => {
       ...source,
       transform: { ...source.transform, rotation: 90 },
     }))[0]!;
-    const nestedResult = rotated.children?.[0]!;
+    const nestedResult = rotated.children![0]!;
 
     expect(nestedResult.transform).toMatchObject({ x: 45, y: -45, width: 10, height: 20, rotation: 90 });
     expect(nestedResult.children?.[0]?.transform).toMatchObject({ x: 40, y: -40, width: 20, height: 10, rotation: 90 });

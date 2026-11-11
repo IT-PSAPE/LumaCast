@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MediaAsset } from '@lumacast/composition';
 import type { EnsureMediaDerivativeResult } from '@lumacast/protocol';
 import { useCast } from '../contexts/app-context';
@@ -23,7 +23,7 @@ type FallbackIntent =
 
 const pendingEnsureTasks = new Map<string, EnsureTask>();
 
-function assetAttemptKey(asset: MediaAsset): string {
+function assetAttemptKey(asset: Pick<MediaAsset, 'id' | 'src' | 'updatedAt'>): string {
   return `${asset.id}\0${asset.src}\0${asset.updatedAt}`;
 }
 
@@ -101,35 +101,33 @@ export function useMediaDerivative(asset: MediaAsset, visible: boolean): {
   const [localAsset, setLocalAsset] = useState(asset);
   const [fallbackDisplaySrc, setFallbackDisplaySrc] = useState<string | null>(null);
   const [fallbackIntent, setFallbackIntent] = useState<FallbackIntent | null>(null);
-  const attemptKey = useMemo(() => assetAttemptKey(asset), [asset.id, asset.src, asset.updatedAt]);
-  const stableAssetFields = [
-    asset.id,
-    asset.src,
-    asset.updatedAt,
-    asset.thumbnailSrc ?? '',
-    asset.name,
-    asset.width ?? -1,
-    asset.height ?? -1,
-    asset.duration ?? -1,
-    asset.codec ?? '',
-    asset.order,
-    asset.createdAt,
-  ] as const;
+  const assetRef = useRef(asset);
+  useEffect(() => {
+    assetRef.current = asset;
+  });
+  const { id: assetId, src: assetSrc, updatedAt: assetUpdatedAt } = asset;
+  const attemptKey = useMemo(() => assetAttemptKey({ id: assetId, src: assetSrc, updatedAt: assetUpdatedAt }), [assetId, assetSrc, assetUpdatedAt]);
+  const thumbnailSrc = asset.thumbnailSrc ?? '';
+  const assetWidth = asset.width ?? -1;
+  const assetHeight = asset.height ?? -1;
+  const assetDuration = asset.duration ?? -1;
+  const assetCodec = asset.codec ?? '';
   const { posterSrc } = useVideoPoster(
     visible && fallbackIntent !== null && asset.type === 'video' && !localAsset.thumbnailSrc ? asset.src : null,
     visible,
   );
 
   useEffect(() => {
-    setLocalAsset(asset);
+    const current = assetRef.current;
+    setLocalAsset(current);
     setFallbackDisplaySrc(null);
     setFallbackIntent(null);
-    setStatus(asset.thumbnailSrc ? 'ready' : 'idle');
-  }, stableAssetFields);
+    setStatus(current.thumbnailSrc ? 'ready' : 'idle');
+  }, [assetId, assetSrc, assetUpdatedAt, thumbnailSrc, asset.name, assetWidth, assetHeight, assetDuration, assetCodec, asset.order, asset.createdAt]);
 
   useEffect(() => {
     if (!visible) return;
-    const { promise, release } = acquireEnsureTask(asset, attemptKey);
+    const { promise, release } = acquireEnsureTask(assetRef.current, attemptKey);
     let cancelled = false;
     setStatus((current) => current === 'ready' ? current : 'generating');
 

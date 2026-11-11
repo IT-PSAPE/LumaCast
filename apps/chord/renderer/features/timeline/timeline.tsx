@@ -47,13 +47,19 @@ export function Timeline({ onImportAudio, onRelinkAudio }: TimelineProps) {
     return () => observer.disconnect();
   }, [setTimelineView]);
 
+  // Runs once per tick: re-deriving from the latest `view`/`durationMs` on
+  // every `timeMs` change (while playing) is the point, so they are read
+  // through a ref rather than being effect dependencies.
+  const latestRef = useRef({ view, durationMs, setTimelineView });
+  useEffect(() => {
+    latestRef.current = { view, durationMs, setTimelineView };
+  });
+
   useEffect(() => {
     if (!playing) return;
-    const nextScrollMs = clampScroll(autoScrollFollow(timeMs, view), durationMs, view);
-    if (nextScrollMs !== view.scrollMs) setTimelineView({ scrollMs: nextScrollMs });
-    // Runs once per tick: re-deriving from the latest `view`/`durationMs` on
-    // every `timeMs` change (while playing) is the point.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const { view: latestView, durationMs: latestDurationMs, setTimelineView: setView } = latestRef.current;
+    const nextScrollMs = clampScroll(autoScrollFollow(timeMs, latestView), latestDurationMs, latestView);
+    if (nextScrollMs !== latestView.scrollMs) setView({ scrollMs: nextScrollMs });
   }, [playing, timeMs]);
 
   function handleWheel(event: ReactWheelEvent<HTMLDivElement>) {

@@ -127,7 +127,7 @@ export function useThemeEditorValue({ persistedPresentationThemes, persistedLyri
     // The repository materializes the current appearance and removes the link atomically.
     await mutatePatch(() => window.castApi.detachThemeFromItem(itemRef));
     setStatusText('Detached theme from item');
-  }, [lyricsById, mutatePatch, presentationsById, resolveThemeIdForMutation, setStatusText]);
+  }, [lyricsById, mutatePatch, presentationsById, pushDeckChangesRef, resolveThemeIdForMutation, setStatusText]);
 
   const syncLinkedItems = useCallback(async (themeId: Id, itemType: ItemType) => {
     const resolvedId = await resolveThemeIdForMutation(themeId);

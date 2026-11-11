@@ -303,7 +303,6 @@ async function inspectPage(page) {
         return { width: canvas.width, height: canvas.height, pixel: Array.from(data).slice(0, 3) };
       } catch (error) { return { error: String(error) }; }
     };
-    const programPanel = document.querySelector('.program-panel');
     const videos = Array.from(document.querySelectorAll('video')).map((video) => {
       const stream = video.srcObject;
       const tracks = stream instanceof MediaStream ? stream.getVideoTracks().map((track) => ({
@@ -492,7 +491,7 @@ async function countRestorePrepares(tracePath) {
   const rendererErrors = [];
   let targetApp = null;
   let streamApp = null;
-  let targetPage = null;
+  let targetPage;
   let streamPage = null;
   let fixture = null;
   try {

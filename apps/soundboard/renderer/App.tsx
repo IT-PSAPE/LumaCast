@@ -118,8 +118,8 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
     setActionError("");
     setRecovery("none");
     void load();
-    return () => { lifetime.controller.abort(); loadRequest.current++; };
-  }, [load]);
+    return () => { lifetime.controller.abort(); loadRequest.current += 1; }; // a counter, not a DOM node
+  }, [api, load]);
   useEffect(() => () => {
     controls.current.forEach((control) => control.stop());
     controls.current.clear();

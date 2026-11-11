@@ -740,6 +740,8 @@ export function InlineTextEditor({ editingTextId, effectiveElements, sceneOffset
   const elementWidth = element?.width ?? 0;
   const elementHeight = element?.height ?? 0;
   const baseFontSize = useMemo(() => {
+    // Referencing `fontEpoch` keeps it a real dependency: it re-measures once system fonts finish loading.
+    void fontEpoch;
     if (!hasText) return 0;
     return autoFit
       ? computeAutoFitRichTextFontSize({
@@ -751,7 +753,6 @@ export function InlineTextEditor({ editingTextId, effectiveElements, sceneOffset
           maxFontSize: autoFitMaxFontSize,
         })
       : payloadFontSize;
-    // `fontEpoch` re-measures once system fonts finish loading.
   }, [hasText, autoFit, autoFitMaxFontSize, payloadFontSize, lineHeight, body, box, elementWidth, elementHeight, fontEpoch]);
   const maxFontSizeEm = useMemo(() => bodyMaxFontSizeEm(body, box), [body, box]);
 

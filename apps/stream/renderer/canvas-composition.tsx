@@ -225,13 +225,13 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
   }, [canvasRef]);
   const onTransitionEndRef = useRef(onTransitionEnd);
   onTransitionEndRef.current = onTransitionEnd;
+  const { baseWidth, baseHeight, width: outputWidth, height: outputHeight } = project.output;
   useEffect(() => {
     const canvas = localCanvas.current;
     if (!canvas || !renderEnabled) return;
     const context = canvas.getContext('2d', { alpha: false });
     if (!context) return;
     const scale = Math.max(0.1, Math.min(1, renderScale));
-    const { baseWidth, baseHeight, width: outputWidth, height: outputHeight } = project.output;
     const canvasViewport = fitCanvasToOutput(
       { width: baseWidth, height: baseHeight },
       { width: outputWidth, height: outputHeight },
@@ -246,7 +246,7 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
     let lastDrawAt = Number.NEGATIVE_INFINITY;
     let keyProcessor: ChromaKeyProcessor | null = null;
     const scenesById = new Map(project.scenes.map((item) => [item.id, item]));
-    const outgoingScenesById = new Map((outgoingProject ?? project).scenes.map((item) => [item.id, item]));
+    const outgoingScenesById = new Map((outgoingProject?.scenes ?? project.scenes).map((item) => [item.id, item]));
     const sceneCanvases = new Map<string, HTMLCanvasElement>();
     const keyRenderScale = scale * Math.min(1, canvasViewport.scale);
     try { keyProcessor = new ChromaKeyProcessor(baseWidth, baseHeight, keyRenderScale); } catch { /* Chroma key is unavailable when WebGL cannot initialize. */ }
@@ -269,7 +269,7 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
         context.restore();
       };
       const fromScene = transition
-        ? (outgoingScene?.id === transition.fromSceneId ? outgoingScene : (outgoingProject ?? project).scenes.find((item) => item.id === transition.fromSceneId))
+        ? (outgoingScene?.id === transition.fromSceneId ? outgoingScene : (outgoingProject?.scenes ?? project.scenes).find((item) => item.id === transition.fromSceneId))
         : null;
       const progress = transition ? Math.min(1, Math.max(0, (performance.now() - transition.startedAt) / transition.durationMs)) : 1;
       if (transition && fromScene && progress < 1) {
@@ -319,7 +319,7 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
       }
       sceneCanvases.clear();
     };
-  }, [project.output.baseWidth, project.output.baseHeight, project.output.width, project.output.height, project.scenes, scene, videoElements, imageElements, renderScale, maxFrameRate, renderEnabled, outgoingProject, outgoingScene, transition]);
+  }, [baseWidth, baseHeight, outputWidth, outputHeight, project.scenes, scene, videoElements, imageElements, renderScale, maxFrameRate, renderEnabled, outgoingProject, outgoingScene, transition]);
   return <canvas ref={setCanvas} className="composition-canvas" />;
 });
 
@@ -366,7 +366,7 @@ export function RuntimeVideoBank({ sources, runtimes, elements, mediaElements, i
   useEffect(() => {
     pruneMediaPlaybackPositions(mediaPlaybackPositions.current, graphSourceIds);
     forgetUnusedSlidePlaybacks(graphSourceIds);
-  }, [sourceList, referencedSourceIds]);
+  });
   return <div className="video-staging" aria-hidden="true">
     {sourceList.filter((source) => source.kind === 'image').map((source) => <StageImage key={source.id} sourceId={source.id} assetId={source.assetId} assetExtension={source.assetExtension} elements={images} onSourceStatus={onSourceStatus} />)}
     {sourceList.filter(isSlideSource).map((source) => <StageSlideshow key={source.id} source={source} elements={images} playbackSource={slideshowPlaybackVariants.get(source.id)} onSourceStatus={onSourceStatus} />)}
@@ -486,10 +486,15 @@ function StageSlideshow({ source, elements, playbackSource, onSourceStatus }: {
   }, [source, playbackSource]);
   useEffect(() => {
     if (slideshowImages.length === 0) onSourceStatus?.(source.id, { state: 'unavailable', message: source.kind === 'presentation' ? 'No presentation slides are configured.' : 'No slideshow images are configured.' });
-  }, [onSourceStatus, slideshowImages.length, source.id]);
-  useEffect(() => () => {
-    setSlidePlaybackActive(source, false);
-    releaseSlidePlaybackConfig(source, 'preview');
+  }, [onSourceStatus, slideshowImages.length, source.id, source.kind]);
+  const sourceRef = useRef(source);
+  sourceRef.current = source;
+  useEffect(() => {
+    const captured = sourceRef.current;
+    return () => {
+      setSlidePlaybackActive(captured, false);
+      releaseSlidePlaybackConfig(captured, 'preview');
+    };
   }, [source.id]);
   return <>
     {slideshowImages.map((slide) => {
@@ -530,6 +535,8 @@ function StageVideo({ source, stream, elements, mediaElements, mediaPlaybackPosi
   const restartPlaybackWhenActive = source.restartPlaybackWhenActive === true;
   const restartPlaybackWhenActiveRef = useRef(restartPlaybackWhenActive);
   restartPlaybackWhenActiveRef.current = restartPlaybackWhenActive;
+  const sourceRef = useRef(source);
+  sourceRef.current = source;
   const ref = useCallback((element: HTMLVideoElement | null) => {
     const previous = elementRef.current;
     elementRef.current = element;
@@ -552,9 +559,9 @@ function StageVideo({ source, stream, elements, mediaElements, mediaPlaybackPosi
       element.srcObject = null;
       element.src = mediaAssetUrl(source.assetId, source.assetExtension ?? 'mp4');
       element.muted = true;
-      const positionRestore = restoreMediaPlaybackPosition(mediaPlaybackPositions, source.id, element, source.restartPlaybackWhenActive !== true);
+      const positionRestore = restoreMediaPlaybackPosition(mediaPlaybackPositions, source.id, element, !restartPlaybackWhenActiveRef.current);
       manuallyPausedRef.current = positionRestore.snapshot?.paused === true;
-      if (positionRestore.snapshot?.ended && source.restartPlaybackWhenActive !== true) {
+      if (positionRestore.snapshot?.ended && !restartPlaybackWhenActiveRef.current) {
         element.dataset.runtimeMediaRestoringEnded = 'true';
         element.dataset.runtimeMediaEnded = 'true';
       } else {
@@ -581,12 +588,13 @@ function StageVideo({ source, stream, elements, mediaElements, mediaPlaybackPosi
   }, [source.id, source.kind, source.assetId, source.assetExtension, stream, mediaPlaybackPositions]);
   useEffect(() => {
     const element = elementRef.current;
-    if (!element || source.kind !== 'media' || !source.assetId) return;
+    const current = sourceRef.current;
+    if (!element || current.kind !== 'media' || !current.assetId) return;
     const generation = ++mediaRouteGeneration.current;
     // If only Program status changed, reuse the connected media element and
     // preserve currentTime. The media route is kept fail-closed while inactive.
     element.muted = true;
-    void Promise.resolve(onMediaElementRef.current(source, element, programActiveRef.current)).then(() => {
+    void Promise.resolve(onMediaElementRef.current(current, element, programActiveRef.current)).then(() => {
       if (elementRef.current === element && mediaRouteGeneration.current === generation) element.muted = false;
     }).catch(() => {
       if (elementRef.current === element && mediaRouteGeneration.current === generation) element.muted = true;
@@ -602,7 +610,7 @@ function StageVideo({ source, stream, elements, mediaElements, mediaPlaybackPosi
   }, [source.kind, source.assetId, source.loop]);
   useEffect(() => {
     const element = elementRef.current;
-    if (!element || source.kind !== 'media' || !source.assetId) return;
+    if (!element || source.kind !== 'media' || !sourceRef.current.assetId) return;
     const generation = ++mediaPlaybackGeneration.current;
     if (!isPlaybackActive) {
       setMediaPlaybackActive(element, false, restartPlaybackWhenActiveRef.current);
@@ -718,6 +726,8 @@ function StageAudio({ source, mediaElements, mediaPlaybackPositions, isPlaybackA
   const restartPlaybackWhenActive = source.restartPlaybackWhenActive === true;
   const restartPlaybackWhenActiveRef = useRef(restartPlaybackWhenActive);
   restartPlaybackWhenActiveRef.current = restartPlaybackWhenActive;
+  const sourceRef = useRef(source);
+  sourceRef.current = source;
   const ref = useCallback((element: HTMLAudioElement | null) => {
     const previous = elementRef.current;
     elementRef.current = element;
@@ -734,9 +744,9 @@ function StageAudio({ source, mediaElements, mediaPlaybackPositions, isPlaybackA
     element.crossOrigin = 'anonymous';
     element.src = mediaAssetUrl(source.assetId, source.assetExtension ?? 'mp3');
     element.muted = true;
-    const positionRestore = restoreMediaPlaybackPosition(mediaPlaybackPositions, source.id, element, source.restartPlaybackWhenActive !== true);
+    const positionRestore = restoreMediaPlaybackPosition(mediaPlaybackPositions, source.id, element, !restartPlaybackWhenActiveRef.current);
     manuallyPausedRef.current = positionRestore.snapshot?.paused === true;
-    if (positionRestore.snapshot?.ended && source.restartPlaybackWhenActive !== true) {
+    if (positionRestore.snapshot?.ended && !restartPlaybackWhenActiveRef.current) {
       element.dataset.runtimeMediaRestoringEnded = 'true';
       element.dataset.runtimeMediaEnded = 'true';
     } else {
@@ -758,10 +768,11 @@ function StageAudio({ source, mediaElements, mediaPlaybackPositions, isPlaybackA
   }, [source.id, source.assetId, source.assetExtension, mediaPlaybackPositions]);
   useEffect(() => {
     const element = elementRef.current;
-    if (!element || !source.assetId) return;
+    const current = sourceRef.current;
+    if (!element || !current.assetId) return;
     const generation = ++mediaRouteGeneration.current;
     element.muted = true;
-    void Promise.resolve(onMediaElementRef.current(source, element, programActiveRef.current)).then(() => {
+    void Promise.resolve(onMediaElementRef.current(current, element, programActiveRef.current)).then(() => {
       if (elementRef.current === element && mediaRouteGeneration.current === generation) element.muted = false;
     }).catch(() => {
       if (elementRef.current === element && mediaRouteGeneration.current === generation) element.muted = true;

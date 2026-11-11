@@ -33,6 +33,9 @@ interface PendingRequest {
 
 type ProgressListener = (progress: PersistenceProgress) => void;
 
+// The class declares only the transport; PERSISTENCE_METHODS are installed in the
+// constructor, and the merged interface below is what types them.
+// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging -- see comment above
 export class PersistenceServiceProxy {
   private readonly transport: PersistenceHostTransport;
   private readonly onFatal: ((error: Error) => void) | undefined;
@@ -286,6 +289,7 @@ export class PersistenceServiceProxy {
   }
 }
 
+// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging -- see the class declaration
 export interface PersistenceServiceProxy extends PersistenceServiceLike {}
 
 export type { PersistenceProgress, PersistenceServiceLike } from './persistence-protocol';

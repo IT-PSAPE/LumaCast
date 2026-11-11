@@ -23,6 +23,7 @@ export function MacroList({ macros, currentMacroId, onSelect, onDuplicate, onDel
   const confirm = useConfirm();
   const { actions: { reorderMacro, duplicateMacro, deleteMacro } } = useAutomation();
   const selection = useMultiSelection(macros.map(macroId), 'macro-editor');
+  const selectItem = selection.select;
   const handleSelectionKeys = useMultiSelectionKeyHandler({
     selectedCount: selection.selectedIds.size,
     selectAll: selection.selectAll,
@@ -48,9 +49,9 @@ export function MacroList({ macros, currentMacroId, onSelect, onDuplicate, onDel
       metaKey: event.metaKey,
       ctrlKey: event.ctrlKey,
     };
-    selection.select(id, modifiers);
+    selectItem(id, modifiers);
     if (!modifiers.shiftKey && !modifiers.metaKey && !modifiers.ctrlKey) onSelect(id);
-  }, [onSelect, selection.select]);
+  }, [onSelect, selectItem]);
 
   const handleContextMenu = useCallback((id: Id, event: ReactMouseEvent<HTMLElement>) => {
     const modifiers: SelectionModifiers = {
@@ -59,12 +60,12 @@ export function MacroList({ macros, currentMacroId, onSelect, onDuplicate, onDel
       ctrlKey: event.ctrlKey,
     };
     if (modifiers.shiftKey || modifiers.metaKey || modifiers.ctrlKey) {
-      selection.select(id, modifiers);
+      selectItem(id, modifiers);
     } else if (!selection.selectedIds.has(id)) {
-      selection.select(id);
+      selectItem(id);
       onSelect(id);
     }
-  }, [onSelect, selection.select, selection.selectedIds]);
+  }, [onSelect, selectItem, selection.selectedIds]);
 
   const handleDuplicateMany = useCallback(async (ids: Id[]) => {
     await runSelectionActions(ids, duplicateMacro);

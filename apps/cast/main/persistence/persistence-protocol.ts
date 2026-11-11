@@ -180,7 +180,7 @@ export function cloneForPersistenceTransport<T>(value: T, description: string): 
     return structuredClone(value);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new TypeError(`${description} is not structured clone-safe: ${detail}`);
+    throw new TypeError(`${description} is not structured clone-safe: ${detail}`, { cause: error });
   }
 }
 
