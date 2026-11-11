@@ -52,7 +52,7 @@ describe('ColorField', () => {
   it('commits a typed hex on blur, preserving alpha, and names the swatch', () => {
     const onValueChange = vi.fn();
     const { container } = render(<ColorField value="#112233cc" onValueChange={onValueChange} label="Fill" />);
-    expect(screen.getByRole('img', { name: 'Fill #112233cc' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Fill #112233cc' })).toBeTruthy();
     const input = screen.getByRole('textbox');
     fireEvent.change(input, { target: { value: '#445566' } });
     fireEvent.blur(input);

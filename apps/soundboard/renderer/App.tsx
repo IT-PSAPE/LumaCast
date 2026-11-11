@@ -504,7 +504,7 @@ function SoundBoardRowBody({ board, busy, active, selected, onClick, onSelection
         if (selectionOnly) { event.preventDefault(); event.stopPropagation(); }
       }} aria-label={board.name}>
         <ListRow.Leading><Disc3 size={17} /></ListRow.Leading><ListRow.Label>{board.name}</ListRow.Label>
-        <ListRow.Actions><span data-board-selection="" className="[&_label>span]:sr-only"><Checkbox label={`Select board ${board.name}`} checked={selected} disabled={busy} onCheckedChange={(checked) => onSelectionToggle(board.id, checked)} /></span></ListRow.Actions>
+        <ListRow.Actions><Checkbox label={`Select board ${board.name}`} hideLabel data-board-selection="" checked={selected} disabled={busy} onCheckedChange={(checked) => onSelectionToggle(board.id, checked)} /></ListRow.Actions>
       </ListRow>
     <ContextMenu.Portal><ContextMenu.Menu aria-label={`Actions for ${board.name}`}>
       <ContextMenu.Item variant="destructive" onSelect={() => onRemove(board.id)}>{selected ? "Remove selected boards" : "Remove board"}</ContextMenu.Item>

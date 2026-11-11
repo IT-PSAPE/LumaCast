@@ -76,8 +76,8 @@ export function SingleSlideGrid({ integrations }: { integrations: SlideBrowserIn
   ) : null;
 
   return (
-    <ScrollArea className="size-full" viewportRef={viewportRef} viewportClassName="p-2 scroll-p-4">
-      <div className="contents" onKeyDown={handleSelectionKeys}>
+    <ScrollArea className="size-full" viewportRef={viewportRef} viewportClassName="p-2 scroll-p-4" onViewportKeyDown={handleSelectionKeys}>
+      <>
         <SortableList.Root
           {...dnd}
           layout="grid"
@@ -142,7 +142,7 @@ export function SingleSlideGrid({ integrations }: { integrations: SlideBrowserIn
             })}
           </VirtualizedThumbnailGrid>
         </SortableList.Root>
-      </div>
+      </>
     </ScrollArea>
   );
 }

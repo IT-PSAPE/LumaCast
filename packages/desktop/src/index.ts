@@ -14,4 +14,4 @@ export {
   isTrustedRendererUrl,
   describeUrlSchemeForLogging,
 } from './navigation-policy';
-export type { SecureWebPreferences, RendererTrustOptions, NavigationPolicy, NavigationPolicyOptions } from './navigation-policy';
+export type { SecureWebPreferences, PreloadlessWebPreferences, RendererTrustOptions, NavigationPolicy, NavigationPolicyOptions } from './navigation-policy';

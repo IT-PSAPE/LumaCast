@@ -149,10 +149,11 @@ describe('sliders', () => {
 });
 
 describe('switch (audio sync pattern)', () => {
-  it('is a real button with role switch named by its inline label', () => {
+  it('is a real button with role switch named "Audio sync" while showing the short "Sync" label', () => {
     const onChange = vi.fn();
-    render(<Switch native inlineLabel="Sync" checked={false} onCheckedChange={onChange} />);
-    const toggle = screen.getByRole('switch', { name: 'Sync' });
+    render(<Switch native label="Audio sync" inlineLabel="Sync" checked={false} onCheckedChange={onChange} />);
+    const toggle = screen.getByRole('switch', { name: 'Audio sync' });
+    expect(screen.getByText('Sync')).toBeTruthy();
     expect(toggle.tagName).toBe('BUTTON');
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     fireEvent.click(toggle);

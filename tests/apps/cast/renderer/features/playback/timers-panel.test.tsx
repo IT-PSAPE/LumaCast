@@ -142,10 +142,10 @@ describe('TimersPanel rows', () => {
 
     // A timer named after its own kind ("Countdown") would match its Kind
     // select too once the settings panel is open. Scope the name lookup to
-    // each row's summary strip (the toggle sits in a shrink-0 wrapper inside
-    // it), which excludes the collapsible settings panel entirely.
+    // each row's summary strip (the toggle's heading sits directly inside it),
+    // which excludes the collapsible settings panel entirely.
     const rows = screen.getAllByRole('button', { name: 'Toggle timer settings' })
-      .map((toggle) => toggle.closest('div')!.parentElement as HTMLElement);
+      .map((toggle) => toggle.closest('div') as HTMLElement);
     expect(within(rows[0]).getByDisplayValue('Countdown')).not.toBeNull();
     expect(within(rows[1]).getByDisplayValue('Stopwatch')).not.toBeNull();
     expect(screen.getByText('04:59')).not.toBeNull();

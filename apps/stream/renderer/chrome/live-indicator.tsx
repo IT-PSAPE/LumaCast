@@ -102,9 +102,11 @@ export function LiveIndicator(state: LiveIndicatorState) {
       <span role="status" aria-live="polite" className="sr-only">{announcement}</span>
       <div className="flex items-center gap-2" aria-hidden="true">
         {stream.kind === 'live' && <Tally state="live" label={stream.label} />}
-        {dropped && <Badge variant="soft" tone={dropped.warning ? 'warning' : 'neutral'}>{dropped.label}</Badge>}
-        {stream.kind === 'reconnecting' && <Badge variant="solid" tone="warning" dot pulse>{stream.label}</Badge>}
-        {stream.kind === 'connecting' && <Badge variant="soft" tone="warning" dot>{stream.label}</Badge>}
+        {dropped && (dropped.warning
+          ? <Tally state="warning" label={dropped.label} />
+          : <Badge variant="soft" tone="neutral">{dropped.label}</Badge>)}
+        {stream.kind === 'reconnecting' && <Tally state="warning" pulse label={stream.label} />}
+        {stream.kind === 'connecting' && <Tally state="warning" label={stream.label} />}
         {failed && stream.kind === 'idle' && <Badge variant="solid" tone="error">STREAM FAILED</Badge>}
         {recording && (state.recording === 'recording'
           ? <Tally state="recording" label={recording} />

@@ -87,7 +87,7 @@ function renderDialog(type: ItemType, options: {
   return { createItem, openLyricEditor };
 }
 
-// FieldSelect is a Base UI Select: a combobox trigger that opens a listbox.
+// The ui Select is a Base UI select: a combobox trigger that opens a listbox.
 // jsdom commits a selection through the keyboard (ArrowDown to the option,
 // Enter), the same sequence tests/apps/cast/renderer/components/form/field.test.tsx uses.
 async function settle() {

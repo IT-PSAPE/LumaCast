@@ -9,11 +9,13 @@ import { Field, useFieldIds, type FieldLabelPlacement } from './field';
 // share the same metrics. `invalid` draws a persistent 1px `error` ring that
 // also replaces the brand ring while focused.
 const boxVariants = cv({
-  base: 'flex min-w-0 items-center gap-2 rounded-control bg-tertiary text-primary label-xs transition-colors',
+  base: 'flex min-w-0 items-center gap-2 rounded-control bg-tertiary text-primary transition-colors',
   variants: {
     size: {
-      sm: 'px-2',
-      md: 'px-3',
+      sm: 'label-xs px-2',
+      md: 'label-xs px-3',
+      // Roomier form box: 32px tall, 12px/1.25 text (the metrics inspector panels used before the UI-kit move).
+      lg: 'min-h-8 px-2 text-sm',
     },
     invalid: {
       true: 'ring-1 ring-error',
@@ -33,6 +35,7 @@ const inputVariants = cv({
     size: {
       sm: 'py-1',
       md: 'py-1.5',
+      lg: 'py-1',
     },
   },
   defaultVariants: { size: 'md' },
@@ -44,7 +47,8 @@ export interface TextFieldProps {
   /** `change` fires every keystroke; `blur` keeps a draft and fires on blur/Enter. */
   commitOn?: 'blur' | 'change';
   type?: 'text' | 'search' | 'password' | 'email' | 'url';
-  size?: 'sm' | 'md';
+  /** `lg`: 32px-tall box with 12px/1.25 text, for dense inspector forms that need the roomier control. */
+  size?: 'sm' | 'md' | 'lg';
   icon?: ReactNode;
   trailing?: ReactNode;
   placeholder?: string;

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { ProgramPanel } from '../../../../../../apps/cast/renderer/screens/show/program-panel';
 
 // Covers the program-panel composition refactor: the optional surface label
@@ -277,15 +277,15 @@ describe('ProgramPanel bottom tabs', () => {
     expect(queryByTestId('macro-bin')).toBeNull();
   });
 
-  it('switching tabs swaps the composed action row and bin content', () => {
+  it('switching tabs swaps the composed action row and bin content', async () => {
     const { getByRole, getByLabelText, getByTestId, queryByLabelText, queryByTestId } = render(<ProgramPanel />);
 
     fireEvent.click(getByRole('tab', { name: 'Stage' }));
     expect(getByLabelText('Add stage')).not.toBeNull();
     expect(getByLabelText('Edit stages')).not.toBeNull();
-    expect(queryByLabelText('Add overlay')).toBeNull();
+    await waitFor(() => expect(queryByLabelText('Add overlay')).toBeNull());
     expect(getByTestId('stage-bin')).not.toBeNull();
-    expect(queryByTestId('overlay-bin')).toBeNull();
+    await waitFor(() => expect(queryByTestId('overlay-bin')).toBeNull());
 
     fireEvent.click(getByRole('tab', { name: 'Macros' }));
     expect(getByLabelText('Add macro')).not.toBeNull();
@@ -293,20 +293,20 @@ describe('ProgramPanel bottom tabs', () => {
     expect(getByLabelText('Cancel active macros')).not.toBeNull();
     fireEvent.click(getByLabelText('Cancel active macros'));
     expect(mocks.automationActions.cancelActiveMacros).toHaveBeenCalledTimes(1);
-    expect(queryByLabelText('Add stage')).toBeNull();
+    await waitFor(() => expect(queryByLabelText('Add stage')).toBeNull());
     expect(getByTestId('macro-bin')).not.toBeNull();
-    expect(queryByTestId('stage-bin')).toBeNull();
+    await waitFor(() => expect(queryByTestId('stage-bin')).toBeNull());
 
     fireEvent.click(getByRole('tab', { name: 'Timers' }));
     expect(getByTestId('timers-bin')).not.toBeNull();
-    expect(queryByTestId('macro-bin')).toBeNull();
+    await waitFor(() => expect(queryByTestId('macro-bin')).toBeNull());
     // Timers is a flat list, not a card grid — the shared view-options dropdown
     // (Grid/List toggle) doesn't apply to it and is hidden on this tab.
-    expect(queryByLabelText('More actions')).toBeNull();
+    await waitFor(() => expect(queryByLabelText('More actions')).toBeNull());
 
     fireEvent.click(getByRole('tab', { name: 'Overlays' }));
     expect(getByLabelText('Add overlay')).not.toBeNull();
     expect(getByTestId('overlay-bin')).not.toBeNull();
-    expect(queryByTestId('macro-bin')).toBeNull();
+    await waitFor(() => expect(queryByTestId('macro-bin')).toBeNull());
   });
 });

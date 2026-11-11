@@ -21,6 +21,14 @@ describe('createSecureWebPreferences', () => {
       allowRunningInsecureContent: false, experimentalFeatures: false,
     });
   });
+
+  it('without a preload path returns the same posture with no preload key', () => {
+    const { preload: _preload, ...expected } = createSecureWebPreferences('/p.js');
+    const prefs = createSecureWebPreferences();
+    expect(prefs).toEqual(expected);
+    expect(prefs).not.toHaveProperty('preload');
+    expect(prefs).toMatchObject({ sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true });
+  });
 });
 
 describe('resolveDevServerOrigin', () => {

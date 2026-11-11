@@ -1,4 +1,4 @@
-import { memo, useRef, type KeyboardEvent, type MouseEvent } from "react";
+import { memo, type KeyboardEvent, type MouseEvent } from "react";
 import { ScrollArea, Tile } from "@lumacast/ui";
 import type { Photo } from "@lumacast/photo-model";
 
@@ -20,7 +20,6 @@ type PhotoFilmstripRowProps = {
   active: boolean;
   selected: boolean;
   onSelect: PhotoFilmstripProps["onSelect"];
-  modifiers: { current: SelectEvent };
   assetUrl: PhotoFilmstripProps["assetUrl"];
 };
 
@@ -31,7 +30,6 @@ const PhotoFilmstripRow = memo(function PhotoFilmstripRow({
   active,
   selected,
   onSelect,
-  modifiers,
   assetUrl,
 }: PhotoFilmstripRowProps) {
   return (
@@ -40,7 +38,7 @@ const PhotoFilmstripRow = memo(function PhotoFilmstripRow({
         selected={selected}
         aria-label={name}
         className={active ? "ring-2 ring-brand" : undefined}
-        onClick={() => onSelect(id, modifiers.current)}
+        onClick={(event) => onSelect(id, event)}
       >
         <Tile.Media aspect="70 / 54" className="bg-black">
           <img src={assetUrl(id, revision)} alt={name} loading="lazy" className="size-full object-contain p-1" />
@@ -58,9 +56,6 @@ export const PhotoFilmstrip = memo(function PhotoFilmstrip({
   assetUrl,
   onKeyDown,
 }: PhotoFilmstripProps) {
-  // Tile reports a bare click; selection needs the modifier keys, so the
-  // strip records them in the capture phase, before the Tile button's click.
-  const modifiers = useRef<SelectEvent>({ shiftKey: false, metaKey: false, ctrlKey: false });
   return (
     <ScrollArea orientation="horizontal" className="h-[72px] shrink-0 border-t border-primary">
       <div
@@ -68,9 +63,6 @@ export const PhotoFilmstrip = memo(function PhotoFilmstrip({
         aria-label="Filmstrip"
         className="filmstrip flex h-[70px] items-center gap-1 p-2"
         onKeyDown={onKeyDown}
-        onClickCapture={(e) => {
-          modifiers.current = { shiftKey: e.shiftKey, metaKey: e.metaKey, ctrlKey: e.ctrlKey };
-        }}
       >
         {photos.map((photo) => (
           <PhotoFilmstripRow
@@ -81,7 +73,6 @@ export const PhotoFilmstrip = memo(function PhotoFilmstrip({
             active={photo.id === activeId}
             selected={selected.has(photo.id)}
             onSelect={onSelect}
-            modifiers={modifiers}
             assetUrl={assetUrl}
           />
         ))}

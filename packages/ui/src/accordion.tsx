@@ -34,6 +34,8 @@ export interface AccordionHeaderProps {
 }
 export interface AccordionPanelProps {
   className?: string;
+  /** Keep the content mounted while collapsed (hidden), so uncommitted input inside it survives. Default false. */
+  keepMounted?: boolean;
   children: ReactNode;
 }
 
@@ -44,11 +46,15 @@ export interface AccordionTriggerProps {
   hideChevron?: boolean;
   /** Accessible name when the visible children are not text. */
   'aria-label'?: string;
+  /** Classes for the trigger button. */
   className?: string;
+  /** Classes for the heading that wraps the trigger (e.g. `flex-none` when the trigger must not stretch). */
+  headerClassName?: string;
   children: ReactNode;
 }
 export interface AccordionContentProps {
   className?: string;
+  keepMounted?: boolean;
   children: ReactNode;
 }
 export interface AccordionItemState {
@@ -174,10 +180,10 @@ function Chevron() {
  * (rename field, readout, buttons) as SIBLINGS of it, never children, so they
  * stay outside the button. `Accordion.Header` is this plus a standard row.
  */
-function Trigger({ icon, hideChevron = false, 'aria-label': ariaLabel, className, children }: AccordionTriggerProps) {
+function Trigger({ icon, hideChevron = false, 'aria-label': ariaLabel, className, headerClassName, children }: AccordionTriggerProps) {
   const { size } = useContext(StyleContext);
   return (
-    <BaseAccordion.Header className="m-0 flex min-w-0 flex-1">
+    <BaseAccordion.Header className={cn('m-0 flex min-w-0 flex-1', headerClassName)}>
       <BaseAccordion.Trigger aria-label={ariaLabel} className={cn(triggerStyles({ size }), className)}>
         {hideChevron ? null : <Chevron />}
         {icon ? <span className="inline-flex shrink-0 text-secondary">{icon}</span> : null}
@@ -199,10 +205,10 @@ function Header({ icon, actions, className, children }: AccordionHeaderProps) {
   );
 }
 
-function Panel({ className, children }: AccordionPanelProps) {
+function Panel({ className, keepMounted = false, children }: AccordionPanelProps) {
   const { size } = useContext(StyleContext);
   return (
-    <BaseAccordion.Panel className="h-(--accordion-panel-height) overflow-hidden transition-[height] duration-200 ease-out data-[ending-style]:h-0 data-[starting-style]:h-0 motion-reduce:transition-none">
+    <BaseAccordion.Panel keepMounted={keepMounted} className="h-(--accordion-panel-height) overflow-hidden transition-[height] duration-200 ease-out data-[ending-style]:h-0 data-[starting-style]:h-0 motion-reduce:transition-none">
       <div className={cn(panelContentStyles({ size }), className)}>{children}</div>
     </BaseAccordion.Panel>
   );

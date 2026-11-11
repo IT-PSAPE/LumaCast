@@ -16,18 +16,24 @@ const inputStyles = cv({
   defaultVariants: { size: 'md', invalid: false },
 });
 
+// `bare` drops every visual (background, padding, hover tint, focus ring, radius): the
+// caller supplies them all. It keeps the shared a11y wiring and disabled cursor.
+const bareStyles = 'min-w-0 bg-transparent text-primary placeholder:text-tertiary focus:outline-none disabled:cursor-not-allowed disabled:opacity-50';
+
 export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> {
   size?: 'sm' | 'md';
+  /** Unstyled variant for inline edits that bring their own box; no background, padding or focus ring. */
+  variant?: 'default' | 'bare';
   invalid?: boolean;
   ref?: Ref<HTMLInputElement>;
 }
 
-export function Input({ size, invalid, className, ref, ...rest }: InputProps) {
+export function Input({ size, invalid, variant = 'default', className, ref, ...rest }: InputProps) {
   return (
     <input
       ref={ref}
       aria-invalid={invalid ? true : undefined}
-      className={cn(inputStyles({ size, invalid: Boolean(invalid) }), className)}
+      className={cn(variant === 'bare' ? bareStyles : inputStyles({ size, invalid: Boolean(invalid) }), className)}
       {...rest}
     />
   );

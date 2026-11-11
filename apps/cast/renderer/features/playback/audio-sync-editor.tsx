@@ -563,6 +563,7 @@ export function AudioSyncEditor({ controller }: AudioSyncEditorProps) {
       ) : null}
       <Switch
         native
+        label="Audio sync"
         inlineLabel="Sync"
         checked={controller.enabled}
         onCheckedChange={(next) => controller.setEnabled(next)}

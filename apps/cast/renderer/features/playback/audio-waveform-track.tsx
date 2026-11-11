@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Popover } from '@lumacast/ui';
+import { Popover, Slider } from '@lumacast/ui';
 import { MarkerRow, type AudioSyncController } from './audio-sync-editor';
 import { useAudioWaveform } from './use-audio-waveform';
 import { formatPlaybackTime } from './format-playback-time';
@@ -33,24 +33,20 @@ export function AudioWaveformTrack({ src, duration, currentTime, disabled, contr
           {path ? <path d={path} stroke="currentColor" strokeWidth="1.5" /> : <path d="M0 29H1200" stroke="currentColor" strokeOpacity="0.3" />}
         </svg>
         {waveform.status !== 'ready' && src ? <span className="pointer-events-none absolute bottom-1 left-2 text-[10px] text-tertiary">{waveform.status === 'loading' ? 'Loading waveform…' : 'Waveform unavailable'}</span> : null}
-        {/* Invisible full-bleed range input: native slider semantics (role, name,
-            arrows/Home/End/Page keys) with click-anywhere-to-seek over the waveform. */}
-        <input
-          type="range"
-          aria-label="Audio scrubber"
+        {/* Invisible overlay Slider: slider semantics (role, name, arrows/Home/End/Page keys)
+            with click-anywhere-to-seek over the content; a faint wash marks keyboard focus. */}
+        <Slider
+          overlay
+          label="Audio scrubber"
           value={Math.min(currentTime, duration)}
           min={0}
           max={duration > 0 ? duration : 0.01}
           step={0.01}
           disabled={disabled || duration <= 0}
-          onChange={(event) => onSeek(event.currentTarget.valueAsNumber)}
-          onPointerDown={() => onScrubStart()}
-          onPointerUp={onScrubEnd}
-          onPointerCancel={onScrubEnd}
-          onBlur={onScrubEnd}
-          className="peer absolute inset-0 m-0 h-full w-full touch-none cursor-crosshair appearance-none bg-transparent opacity-0 disabled:cursor-not-allowed"
+          onValueChange={onSeek}
+          onScrubStart={onScrubStart}
+          onScrubEnd={onScrubEnd}
         />
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-white/0 peer-focus-visible:bg-white/20" />
         <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-white" style={{ left: `${progress}%` }} />
         {duration > 0 ? controller.markers.map((entry, index) => {
           const slideIndex = controller.boundSlides.findIndex((slide) => slide.id === entry.slideId);

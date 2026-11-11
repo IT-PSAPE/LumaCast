@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createDefaultStreamServiceSettings, type StreamAPI, type StreamRuntimeStatus, type StreamServiceSettings, type ZoomAccount, type ZoomMeeting } from '../../../../apps/stream/shared/desktop-api';
 import { ZoomDock } from '../../../../apps/stream/renderer/docks/zoom-dock';
-import './support/get-animations';
 
 afterEach(() => {
   cleanup();

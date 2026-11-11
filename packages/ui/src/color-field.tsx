@@ -3,22 +3,10 @@ import { cn } from './cn';
 import { Field, useFieldIds, type FieldLabelPlacement } from './field';
 import { Popover } from './popover';
 import { TextField } from './text-field';
+import { ColorPickerPanel } from './color-picker-panel';
+import { normalizeHex } from './color-hex';
 
-const HEX_RE = /^[0-9a-f]+$/;
-
-/**
- * Single source of truth for hex parsing. Accepts an optional leading `#`, 3-
- * or 6-digit RGB and (when `allowAlpha`) 8-digit RGBA, case-insensitively.
- * Returns canonical lowercase `#rrggbb` / `#rrggbbaa`, or null if unparseable.
- */
-export function normalizeHex(input: string, allowAlpha = true): string | null {
-  const digits = input.trim().replace(/^#/, '').toLowerCase();
-  if (!HEX_RE.test(digits)) return null;
-  if (digits.length === 3) return `#${digits[0]}${digits[0]}${digits[1]}${digits[1]}${digits[2]}${digits[2]}`;
-  if (digits.length === 6) return `#${digits}`;
-  if (digits.length === 8 && allowAlpha) return `#${digits}`;
-  return null;
-}
+export { normalizeHex };
 
 export interface ColorFieldProps {
   /** Hex, with or without alpha: `#RRGGBB` or `#RRGGBBAA`. */
@@ -28,9 +16,13 @@ export interface ColorFieldProps {
   allowAlpha?: boolean;
   /** Show the hex text input beside the swatch. Default true. */
   showInput?: boolean;
-  /** Content rendered in a popover when the swatch is clicked. */
-  picker?: ReactNode;
-  size?: 'sm' | 'md';
+  /**
+   * Popover opened from the swatch. Omitted: the built-in picker (saturation/brightness area,
+   * hue and alpha sliders, hex entry, and an eyedropper where the platform has one).
+   * A node replaces it; `false` makes the swatch a plain, non-interactive preview.
+   */
+  picker?: ReactNode | false;
+  size?: 'sm' | 'md' | 'lg';
   label?: string;
   labelPlacement?: FieldLabelPlacement;
   error?: string;
@@ -95,7 +87,11 @@ export function ColorField({
   );
   const name = `${label ?? 'Colour'} ${current}`;
 
-  const swatch = picker ? (
+  const pickerContent = picker === false ? null : picker ?? (
+    <ColorPickerPanel value={current} onValueChange={onValueChange} allowAlpha={allowAlpha} label={label ?? 'Colour'} />
+  );
+
+  const swatch = pickerContent ? (
     <button
       type="button"
       id={showInput ? undefined : ids.id}
@@ -116,9 +112,19 @@ export function ColorField({
     </span>
   );
 
-  const popover = picker ? (
+  const popover = pickerContent ? (
     <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} placement="bottom-start" className="rounded-container border border-primary bg-secondary p-2 shadow-lg">
-      {picker}
+      <div
+        onKeyDown={(event) => {
+          // Escape closes the picker and returns focus to the swatch that opened it.
+          if (event.key !== 'Escape') return;
+          event.stopPropagation();
+          setOpen(false);
+          anchor?.focus();
+        }}
+      >
+        {pickerContent}
+      </div>
     </Popover>
   ) : null;
 

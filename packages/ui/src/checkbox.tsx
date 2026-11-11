@@ -28,8 +28,14 @@ export interface CheckboxProps {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
   label?: string;
+  /** Visually hide `label` (it still names the checkbox). For compact selection boxes. */
+  hideLabel?: boolean;
+  /** Accessible name when there is no `label` text. */
+  'aria-label'?: string;
   disabled?: boolean;
   className?: string;
+  /** Pass-through `data-*` attributes, set on the box. */
+  [attr: `data-${string}`]: string | number | boolean | undefined;
 }
 
 // Wrapping the root in a native `<label>` gives the hidden input Base UI
@@ -39,7 +45,8 @@ export interface CheckboxProps {
 // text content automatically, so the visible `<span>{label}</span>` below is
 // already enough — an explicit `aria-label` here would double up with that
 // derived name (both get concatenated into the accessible name).
-export function Checkbox({ checked, onCheckedChange, label, disabled, className }: CheckboxProps) {
+export function Checkbox({ checked, onCheckedChange, label, hideLabel = false, 'aria-label': ariaLabel, disabled, className, ...rest }: CheckboxProps) {
+  const dataAttrs = Object.fromEntries(Object.entries(rest).filter(([key]) => key.startsWith('data-')));
   return (
     <label
       className={cn(
@@ -52,13 +59,15 @@ export function Checkbox({ checked, onCheckedChange, label, disabled, className 
         checked={checked}
         onCheckedChange={onCheckedChange}
         disabled={disabled}
+        aria-label={ariaLabel}
+        {...dataAttrs}
         className="flex size-4 shrink-0 items-center justify-center rounded-control border border-primary bg-tertiary text-transparent transition-colors data-[checked]:border-brand data-[checked]:bg-brand data-[checked]:text-white data-disabled:cursor-not-allowed"
       >
         <BaseCheckbox.Indicator keepMounted={false} className="flex items-center justify-center">
           <CheckIcon />
         </BaseCheckbox.Indicator>
       </BaseCheckbox.Root>
-      {label ? <span>{label}</span> : null}
+      {label ? <span className={hideLabel ? 'sr-only' : undefined}>{label}</span> : null}
     </label>
   );
 }

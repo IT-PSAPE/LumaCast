@@ -11,7 +11,6 @@ import {
   type YouTubeLiveDetails,
 } from '../../../../apps/stream/shared/desktop-api';
 import { YouTubeDock } from '../../../../apps/stream/renderer/docks/youtube-dock';
-import './support/get-animations';
 
 afterEach(() => {
   cleanup();

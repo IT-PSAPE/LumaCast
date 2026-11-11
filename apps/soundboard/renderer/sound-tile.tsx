@@ -154,7 +154,7 @@ function SoundTileHeader({ onRemove }: { onRemove: () => void }) {
     { id: "remove", label: selected ? "Remove selected sounds" : "Remove sound", danger: true, onSelect: onRemove, disabled: busy },
   ];
   return <div className="card-head">
-    <span data-sound-selection="" className="shrink-0 [&_label>span]:sr-only"><Checkbox label={`Select sound ${sound.name}`} checked={selected} disabled={busy} onCheckedChange={(checked) => toggleSoundSelection(sound.id, checked)} /></span>
+    <Checkbox label={`Select sound ${sound.name}`} hideLabel data-sound-selection="" className="shrink-0" checked={selected} disabled={busy} onCheckedChange={(checked) => toggleSoundSelection(sound.id, checked)} />
     <div className="sound-art"><AudioLines size={16} /></div>
     <div className="sound-copy"><h2 title={sound.name}>{sound.name}</h2><p>{recording
       ? <Button size="xs" variant="take" label={`Cancel shortcut recording for ${sound.name}`} onClick={() => actions.setRecording(false)}>Press a key · Esc</Button>

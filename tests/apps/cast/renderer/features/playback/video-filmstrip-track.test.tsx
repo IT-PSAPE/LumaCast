@@ -23,7 +23,10 @@ afterAll(() => {
   }
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 it('renders sampled frames and uses the filmstrip as the scrubber', () => {
   const onSeek = vi.fn();
@@ -47,13 +50,18 @@ it('renders sampled frames and uses the filmstrip as the scrubber', () => {
     expect(frame.className).toContain('object-contain');
     expect(frame.className).not.toContain('object-cover');
   }
-  const scrubber = screen.getByRole('slider', { name: 'Video scrubber' });
-  fireEvent.pointerDown(scrubber, { pointerId: 7 });
-  fireEvent.change(scrubber, { target: { value: '12.5' } });
-  fireEvent.pointerUp(scrubber, { pointerId: 7 });
+  // The overlay slider fills the strip: a press at the middle seeks to half the duration.
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+    x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 20, width: 100, height: 20, toJSON: () => ({}),
+  } as DOMRect);
+  const surface = view.container.querySelector('.cursor-crosshair') as HTMLElement;
+  fireEvent.pointerDown(surface, { pointerId: 7, isPrimary: true, button: 0, clientX: 50, clientY: 5 });
   expect(onScrubStart).toHaveBeenCalledTimes(1);
-  expect(onSeek).toHaveBeenCalledWith(12.5);
+  expect(onSeek).toHaveBeenLastCalledWith(10);
+  fireEvent.pointerUp(surface, { pointerId: 7, isPrimary: true, button: 0, clientX: 50, clientY: 5 });
   expect(onScrubEnd).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(screen.getByRole('slider', { name: 'Video scrubber' }), { key: 'ArrowRight' });
+  expect(onSeek).toHaveBeenLastCalledWith(5.01);
   expect(screen.getByText('0:05')).not.toBeNull();
   expect(screen.getByText('0:20')).not.toBeNull();
 });

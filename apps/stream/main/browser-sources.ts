@@ -1,6 +1,6 @@
 import { BrowserWindow, type BrowserWindowConstructorOptions, type WebContents, type WebFrameMain } from 'electron';
+import { createSecureWebPreferences } from '@lumacast/desktop';
 import { IPC_CHANNELS } from './ipc-channels';
-import { createPreloadlessWebPreferences } from './web-preferences';
 import type { BrowserSourceActivity, BrowserSourceInput } from '../shared/desktop-api';
 
 interface BrowserSourceSession {
@@ -204,7 +204,7 @@ export class BrowserSourceManager {
       useContentSize: true,
       backgroundColor: '#00000000',
       webPreferences: {
-        ...createPreloadlessWebPreferences(),
+        ...createSecureWebPreferences(),
         offscreen: true,
         partition: 'persist:stream-browser-sources',
       },

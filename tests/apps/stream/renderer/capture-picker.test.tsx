@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApplicationAudioPicker, CapturePicker } from '../../../../apps/stream/renderer/dialogs/pickers';
 import type { CaptureAudioMode } from '../../../../apps/stream/shared/capture-audio';
 import type { AudioApplicationOption, DesktopSourceOption } from '../../../../apps/stream/shared/desktop-api';
-import './support/get-animations';
 
 // The public capture entry also exports its runtime hook. These controls use
 // its pure device helpers and must not construct a Web Audio engine.

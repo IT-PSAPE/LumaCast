@@ -2,11 +2,10 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ChevronRight, Copy, Ellipsis, Pause, Play, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { createId, type Id } from '@lumacast/kernel';
 import type { Timer, TimerFormat, TimerKind, TimerReading, TimerRunState, TimerThreshold } from '@lumacast/composition';
-import { Accordion, EmptyState, Button, cn, useAccordionItem, ContextMenu, DropdownMenu, useContextMenuTrigger, Select, Checkbox, useConfirm } from '@lumacast/ui';
+import { Accordion, ColorField, EmptyState, Button, cn, useAccordionItem, ContextMenu, DropdownMenu, useContextMenuTrigger, Select, Checkbox, useConfirm } from '@lumacast/ui';
 import { useBinControls } from '@renderer/components/controls/bin-controls';
 import { BinShell } from '@renderer/components/layout/bin-shell';
 import { FieldInput } from '@renderer/components/form/field';
-import { ColorPicker } from '@renderer/components/form/color-picker';
 import { RenameField, type RenameFieldHandle } from '@renderer/components/form/rename-field';
 import { useTimers } from '@renderer/contexts/timers/timers-context';
 import { filterByText } from '../../utils/filter-by-text';
@@ -110,15 +109,14 @@ function TimerRow({ timer, runStatus, reading, onToggle, onReset, onRename, onUp
           ref={triggerRef}
           className="flex items-center gap-1.5 px-1.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
-          <div className="shrink-0">
-            <Accordion.Trigger
-              aria-label="Toggle timer settings"
-              hideChevron
-              className="flex-none rounded-control p-1 text-tertiary transition-colors hover:bg-tertiary hover:text-primary"
-            >
-              <DisclosureChevron />
-            </Accordion.Trigger>
-          </div>
+          <Accordion.Trigger
+            aria-label="Toggle timer settings"
+            hideChevron
+            headerClassName="flex-none"
+            className="flex-none rounded-control p-1 text-tertiary transition-colors hover:bg-tertiary hover:text-primary"
+          >
+            <DisclosureChevron />
+          </Accordion.Trigger>
           <div className="min-w-0 flex-1" onClick={() => renameRef.current?.startEditing()}>
             <RenameField ref={renameRef} value={timer.name} onValueChange={onRename} className="label-xs" />
           </div>
@@ -145,7 +143,7 @@ function TimerRow({ timer, runStatus, reading, onToggle, onReset, onRename, onUp
             <RotateCcw />
           </Button.Icon>
         </div>
-        <Accordion.Content className="p-0">
+        <Accordion.Content keepMounted className="p-0">
           <TimerConfig timer={timer} onUpdate={onUpdate} />
         </Accordion.Content>
       </Accordion.Item>
@@ -280,7 +278,7 @@ function ThresholdRow({ threshold, onCommitSeconds, onColorChange, onRemove }: {
         onBlur={draft.commit}
         onKeyDown={draft.handleKeyDown}
       />
-      <ColorPicker value={threshold.color} onChange={onColorChange} showAlpha={false} />
+      <ColorField value={threshold.color} onValueChange={onColorChange} allowAlpha={false} label="Threshold colour" labelPlacement="hidden" size="lg" className="w-28 shrink-0" />
       <Button.Icon label="Remove threshold" variant="ghost" onClick={onRemove}>
         <Trash2 />
       </Button.Icon>

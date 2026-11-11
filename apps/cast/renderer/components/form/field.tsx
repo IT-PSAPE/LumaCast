@@ -41,6 +41,8 @@ interface FieldInputProps {
 // text as typed, a `FieldIcon` child supplies the leading glyph) onto the design
 // system's TextField and raw-mode NumberField. Partial numeric text such as
 // "-" or "12." reaches `onChange` verbatim; stepping keys clamp to min/max.
+// `size="lg"` keeps the inspector density (32px box, 12px text) these forms had
+// before the move to the shared fields.
 function FieldInput({ children, disabled = false, type = 'text', value, onChange, onBlur, onKeyDown, placeholder, min, max, step, label, wide, inputRef, className, ariaLabel }: FieldInputProps) {
   const icon = extractFieldIcon(children);
   const rootClassName = cn(wide && 'col-span-full', className);
@@ -57,6 +59,7 @@ function FieldInput({ children, disabled = false, type = 'text', value, onChange
         step={step}
         icon={icon}
         label={label}
+        size="lg"
         aria-label={ariaLabel}
         placeholder={placeholder}
         disabled={disabled}
@@ -73,6 +76,7 @@ function FieldInput({ children, disabled = false, type = 'text', value, onChange
       value={String(value)}
       onValueChange={onChange}
       type={type}
+      size="lg"
       icon={icon}
       label={label}
       aria-label={ariaLabel}

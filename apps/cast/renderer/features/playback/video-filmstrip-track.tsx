@@ -1,3 +1,4 @@
+import { Slider } from '@lumacast/ui';
 import { formatPlaybackTime } from './format-playback-time';
 import { useVideoFilmstrip } from './use-video-filmstrip';
 
@@ -52,24 +53,20 @@ export function VideoFilmstripTrack({
             {filmstrip.status === 'loading' ? 'Loading preview…' : 'Preview unavailable'}
           </span>
         ) : null}
-        {/* Invisible full-bleed range input: native slider semantics (role, name,
-            arrows/Home/End/Page keys) with click-anywhere-to-seek over the waveform. */}
-        <input
-          type="range"
-          aria-label="Video scrubber"
-          value={safeTime}
+        {/* Invisible overlay Slider: slider semantics (role, name, arrows/Home/End/Page keys)
+            with click-anywhere-to-seek over the content; a faint wash marks keyboard focus. */}
+        <Slider
+          overlay
+          label="Video scrubber"
+          value={Math.min(safeTime, duration)}
           min={0}
           max={duration > 0 ? duration : 0.01}
           step={0.01}
           disabled={disabled || duration <= 0}
-          onChange={(event) => onSeek(event.currentTarget.valueAsNumber)}
-          onPointerDown={() => onScrubStart()}
-          onPointerUp={onScrubEnd}
-          onPointerCancel={onScrubEnd}
-          onBlur={onScrubEnd}
-          className="peer absolute inset-0 m-0 h-full w-full touch-none cursor-ew-resize appearance-none bg-transparent opacity-0 disabled:cursor-not-allowed"
+          onValueChange={onSeek}
+          onScrubStart={onScrubStart}
+          onScrubEnd={onScrubEnd}
         />
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-white/0 peer-focus-visible:bg-white/20" />
         <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-white shadow-sm" style={{ left: `${progress}%` }} />
       </div>
       <div className="mt-0.5 flex justify-between text-[10px] tabular-nums text-tertiary">

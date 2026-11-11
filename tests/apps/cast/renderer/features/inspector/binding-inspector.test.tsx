@@ -37,7 +37,7 @@ vi.mock('@renderer/contexts/timers/timers-context', () => ({
   }),
 }));
 
-// FieldSelect's real popup needs the workbench overlay stack (see
+// The ui Select's real popup needs the workbench overlay stack (see
 // shape-element-inspector.test.tsx / text-element-inspector.test.tsx for the
 // same substitution): stub it to a native <select> for plain fireEvent.change.
 vi.mock('@lumacast/ui', async (importOriginal) => {

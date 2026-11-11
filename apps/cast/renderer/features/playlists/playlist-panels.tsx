@@ -114,8 +114,14 @@ export function PlaylistPanels() {
               </Panel.HeaderActions>
             </Panel.Header>
             <Panel.Body>
-              <ScrollArea className="size-full">
-                <div className="contents" role="list" aria-label="Playlists" data-shortcuts-scope="ignore" onKeyDown={handleSelectionKeys}>
+              <ScrollArea
+                className="size-full"
+                aria-label="Playlists"
+                viewportRole="list"
+                viewportProps={{ 'data-shortcuts-scope': 'ignore' }}
+                onViewportKeyDown={handleSelectionKeys}
+              >
+                <>
                   <SortableList.Root {...dnd}>
                     {playlists.map((playlist) => (
                       <PlaylistRow
@@ -132,7 +138,7 @@ export function PlaylistPanels() {
                       />
                     ))}
                   </SortableList.Root>
-                </div>
+                </>
               </ScrollArea>
             </Panel.Body>
           </Panel>

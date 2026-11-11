@@ -1,4 +1,5 @@
 import { Slider as BaseSlider } from '@base-ui/react/slider';
+import { useRef } from 'react';
 import { cn } from './cn';
 import { cv } from './cv';
 import { Field, useFieldIds, type FieldLabelPlacement } from './field';
@@ -20,6 +21,17 @@ export interface SliderProps extends Omit<SliderInteractionOptions, 'largeStep' 
   title?: string;
   id?: string;
   className?: string;
+  /**
+   * Overlay-scrubber mode: no visible track, fill, thumb or Field chrome. The slider fills
+   * its (positioned) parent as an invisible, click-anywhere-to-seek surface drawn over custom
+   * content such as a waveform or filmstrip; the caller draws the playhead. `label` is required
+   * (it names the slider). Keyboard focus shows a faint wash over the whole surface.
+   */
+  overlay?: boolean;
+  /** Fires when a pointer gesture begins (e.g. pause playback while scrubbing). */
+  onScrubStart?: () => void;
+  /** Fires once when that gesture ends, is cancelled, or the slider loses focus mid-gesture. */
+  onScrubEnd?: () => void;
 }
 
 const trackStyles = cv({
@@ -73,12 +85,60 @@ export function Slider({
   title,
   id,
   className,
+  overlay = false,
+  onScrubStart,
+  onScrubEnd,
 }: SliderProps) {
   const ids = useFieldIds(id);
+  const scrubbing = useRef(false);
   const interaction = useSliderInteraction({
     value, min, max, step, orientation, disabled, readOnly, interactionKey,
     onValueChange, onCommit, onCancel, largeStep: Math.max(step, (max - min) / 10),
   });
+  const endScrub = () => {
+    if (!scrubbing.current) return;
+    scrubbing.current = false;
+    onScrubEnd?.();
+  };
+  const base = interaction.controlProps;
+  const controlProps: typeof base = {
+    ...base,
+    onPointerDown(event) {
+      if (event.button === 0 && event.isPrimary && !disabled && !readOnly && !scrubbing.current) {
+        scrubbing.current = true;
+        onScrubStart?.();
+      }
+      base.onPointerDown?.(event);
+    },
+    onPointerUp(event) { base.onPointerUp?.(event); endScrub(); },
+    onPointerCancel(event) { base.onPointerCancel?.(event); endScrub(); },
+    onLostPointerCapture(event) { base.onLostPointerCapture?.(event); endScrub(); },
+    onBlurCapture(event) { base.onBlurCapture?.(event); endScrub(); },
+  };
+
+  if (overlay) {
+    return (
+      <BaseSlider.Root className={cn('absolute inset-0 data-disabled:opacity-100', className)} {...interaction.rootProps}>
+        <BaseSlider.Control
+          ref={interaction.measurementRef}
+          className={cn(
+            'absolute inset-0 cursor-crosshair touch-none data-disabled:cursor-not-allowed',
+            interaction.focusClassName ? 'has-[input:focus-visible]:bg-white/20' : undefined,
+          )}
+          {...controlProps}
+        >
+          <BaseSlider.Thumb
+            id={ids.id}
+            aria-label={label}
+            aria-valuetext={valueText}
+            className="size-0 opacity-0 outline-none"
+            {...interaction.thumbProps}
+          />
+        </BaseSlider.Control>
+      </BaseSlider.Root>
+    );
+  }
+
   const vertical = orientation === 'vertical';
   const range = max - min || 1;
   const toPercent = (v: number) => Math.min(100, Math.max(0, ((v - min) / range) * 100));
@@ -103,7 +163,7 @@ export function Slider({
             'flex touch-none items-center justify-center data-disabled:cursor-not-allowed',
             vertical ? 'h-full min-h-12 w-5' : 'h-5 w-full',
           )}
-          {...interaction.controlProps}
+          {...controlProps}
         >
           <BaseSlider.Track ref={interaction.measurementRef} className={trackStyles({ orientation, size })}>
             <div className={fillStyles({ tone })} style={fillPosition} />

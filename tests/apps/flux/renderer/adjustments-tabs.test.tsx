@@ -1,6 +1,6 @@
 import { useState, type ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { neutralRecipe, type Photo } from "@lumacast/photo-model";
 import { Adjustments } from "../../../../apps/flux/renderer/Adjustments";
 
@@ -78,7 +78,7 @@ function chooseTab(name: string) {
 }
 
 describe("photo inspector tools", () => {
-  it("associates each tab with its own tools and unmounts inactive controls", () => {
+  it("associates each tab with its own tools and unmounts inactive controls", async () => {
     const { onTab, onAction } = renderInspector();
     const adjustments = screen.getByRole("tabpanel", { name: "Adjustments" });
     expect(within(adjustments).getByRole("slider", { name: "Exposure" })).toBeTruthy();
@@ -89,14 +89,14 @@ describe("photo inspector tools", () => {
     expect(screen.getByRole("tab", { name: "Composition" })).toHaveAttribute("aria-controls", composition.id);
     expect(within(composition).getByRole("slider", { name: "Straighten" })).toBeTruthy();
     expect(within(composition).getByRole("slider", { name: "Distortion" })).toBeTruthy();
-    expect(screen.queryByRole("slider", { name: "Exposure", hidden: true })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("slider", { name: "Exposure", hidden: true })).toBeNull());
     expect(screen.queryByRole("slider", { name: "Temperature", hidden: true })).toBeNull();
 
     const info = chooseTab("Info");
     expect(within(info).getByText("studio.jpg")).toBeTruthy();
     expect(within(info).getByText("6000 × 4000")).toBeTruthy();
     expect(within(info).getByText("Studio camera")).toBeTruthy();
-    expect(screen.queryByRole("slider", { name: "Straighten", hidden: true })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("slider", { name: "Straighten", hidden: true })).toBeNull());
     expect(screen.queryByRole("slider", { name: "Distortion", hidden: true })).toBeNull();
     fireEvent.click(within(info).getByRole("button", { name: "Relink original file" }));
     expect(onAction).toHaveBeenCalledWith("relink");
@@ -104,7 +104,7 @@ describe("photo inspector tools", () => {
     expect(onTab).toHaveBeenNthCalledWith(2, "Info");
   });
 
-  it("restores the established disclosure defaults when revisiting a tab", () => {
+  it("restores the established disclosure defaults when revisiting a tab", async () => {
     renderInspector();
     expect(screen.getByRole("button", { name: "Light" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("button", { name: "Color" })).toHaveAttribute("aria-expanded", "true");
@@ -120,6 +120,9 @@ describe("photo inspector tools", () => {
     expect(
       within(composition).getByRole("button", { name: "Lens correction" }),
     ).toHaveAttribute("aria-expanded", "true");
+    // Base UI unmounts the previous panel once its (zero-length) exit animation settles;
+    // revisiting before that would reuse the old instance and its collapsed state.
+    await waitFor(() => expect(screen.queryByRole("slider", { name: "Sharpening", hidden: true })).toBeNull());
     chooseTab("Adjustments");
     expect(screen.getByRole("button", { name: "Light" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("button", { name: "Color" })).toHaveAttribute("aria-expanded", "true");

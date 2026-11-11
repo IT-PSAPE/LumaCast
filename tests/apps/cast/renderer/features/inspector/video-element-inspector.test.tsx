@@ -14,7 +14,7 @@ vi.mock('@renderer/contexts/canvas/canvas-context', () => ({
   useElements: () => mocks.elements,
 }));
 
-// See shape-element-inspector.test.tsx: FieldSelect alone needs the workbench
+// See shape-element-inspector.test.tsx: the ui Select alone needs the workbench
 // overlay stack, so only it is swapped for a native <select>.
 vi.mock('@lumacast/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@lumacast/ui')>();

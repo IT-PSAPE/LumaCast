@@ -1,4 +1,4 @@
-import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
+import { Children, isValidElement, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import { cn } from './cn';
 import { cv } from './cv';
 
@@ -16,7 +16,8 @@ import { cv } from './cv';
 export interface TileProps {
   selected?: boolean;
   disabled?: boolean;
-  onClick?: () => void;
+  /** Receives the click event, e.g. to read modifier keys for range/multi selection. */
+  onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
   /** Accessible name of the card. Defaults to the visible Caption text. */
   'aria-label'?: string;
   className?: string;

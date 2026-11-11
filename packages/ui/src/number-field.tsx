@@ -10,15 +10,19 @@ import { Field, useFieldIds, type FieldLabelPlacement } from './field';
 
 // Box metrics match Select's trigger: sm = px-2 py-1, md = px-3 py-1.5, label-xs.
 const boxVariants = cv({
-  base: 'flex min-w-0 items-center gap-1.5 rounded-control bg-tertiary text-primary label-xs transition-colors focus-within:ring-1 focus-within:ring-brand',
+  base: 'flex min-w-0 items-center gap-1.5 rounded-control bg-tertiary text-primary transition-colors focus-within:ring-1 focus-within:ring-brand',
   variants: {
     size: {
-      sm: 'px-2 py-1',
-      md: 'px-3 py-1.5',
+      sm: 'label-xs px-2 py-1',
+      md: 'label-xs px-3 py-1.5',
+      // Roomier form box: 32px tall, 12px/1.25 text (the metrics inspector panels used before the UI-kit move).
+      lg: 'min-h-8 px-2 py-1 text-sm',
     },
   },
   defaultVariants: { size: 'md' },
 });
+
+const inputText = { sm: 'label-xs', md: 'label-xs', lg: 'text-sm' } as const;
 
 function clamp(value: number, min?: number, max?: number): number {
   let next = value;
@@ -52,7 +56,8 @@ interface NumberFieldBaseProps {
   /** Unit shown inside the field, e.g. `px`, `kb/s`. */
   suffix?: string;
   icon?: ReactNode;
-  size?: 'sm' | 'md';
+  /** `lg`: 32px-tall box with 12px/1.25 text, for dense inspector forms that need the roomier control. */
+  size?: 'sm' | 'md' | 'lg';
   label?: string;
   labelPlacement?: FieldLabelPlacement;
   error?: string;
@@ -179,7 +184,7 @@ function RawNumberField({
           onChange={(event) => { onChange(event.target.value); }}
           onBlur={onBlur}
           onKeyDown={handleKeyDown}
-          className="label-xs w-full min-w-0 flex-1 bg-transparent text-primary outline-none disabled:cursor-not-allowed"
+          className={cn(inputText[size], 'w-full min-w-0 flex-1 bg-transparent text-primary outline-none disabled:cursor-not-allowed')}
         />
         {suffix ? <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">{suffix}</span> : null}
       </div>
@@ -314,7 +319,7 @@ function CommittedNumberField({
           onChange={(event) => handleChange(event.target.value)}
           onBlur={handleBlur}
           onKeyDown={handleKeyDown}
-          className="label-xs w-full min-w-0 flex-1 bg-transparent text-primary outline-none disabled:cursor-not-allowed"
+          className={cn(inputText[size], 'w-full min-w-0 flex-1 bg-transparent text-primary outline-none disabled:cursor-not-allowed')}
         />
         {suffix ? <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">{suffix}</span> : null}
       </div>

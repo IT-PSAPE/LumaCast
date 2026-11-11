@@ -93,8 +93,8 @@ export function SingleSlideList({ integrations }: { integrations: SlideBrowserIn
   }
 
   return (
-    <ScrollArea className="size-full" viewportRef={viewportRef} viewportClassName="p-2">
-      <div className="contents" onKeyDown={handleSelectionKeys}>
+    <ScrollArea className="size-full" viewportRef={viewportRef} viewportClassName="p-2" onViewportKeyDown={handleSelectionKeys}>
+      <>
         <SortableList.Root
           {...dnd}
           measuring={VIRTUALIZED_SORTABLE_MEASURING}
@@ -132,7 +132,7 @@ export function SingleSlideList({ integrations }: { integrations: SlideBrowserIn
             {rows.map(renderRow)}
           </VirtualizedList>
         </SortableList.Root>
-      </div>
+      </>
     </ScrollArea>
   );
 }

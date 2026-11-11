@@ -67,7 +67,10 @@ vi.mock('@lumacast/ui', async () => {
   const Icon = ({ children, ...props }: { children: React.ReactNode }) => React.createElement('button', props, children);
   return {
     Panel,
-    ScrollArea: Wrapper,
+    // Stand-in that keeps the viewport passthrough (role, label, data attributes, key handler).
+    ScrollArea: ({ children, viewportRole, 'aria-label': label, viewportProps, onViewportKeyDown }: {
+      children: React.ReactNode; viewportRole?: string; 'aria-label'?: string; viewportProps?: Record<string, string>; onViewportKeyDown?: React.KeyboardEventHandler;
+    }) => React.createElement('div', { role: viewportRole, 'aria-label': label, ...viewportProps, onKeyDown: onViewportKeyDown }, children),
     Button: { Icon },
     useConfirm: () => mocks.confirm,
   };

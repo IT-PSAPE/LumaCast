@@ -1,5 +1,4 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SlideElement, TextElementPayload } from '@lumacast/composition';
 
@@ -20,24 +19,6 @@ vi.mock('@renderer/contexts/canvas/canvas-context', () => ({
 vi.mock('@renderer/components/form/color-picker', () => ({
   ColorPicker: () => null,
 }));
-
-// See shape-element-inspector.test.tsx: FieldSelect alone needs the workbench
-// overlay stack (used here for the case-transform select), so only it is
-// swapped for a native <select>.
-vi.mock('@renderer/components/form/field', async () => {
-  const actual = await vi.importActual<typeof import('@renderer/components/form/field')>('@renderer/components/form/field');
-  function FieldSelectStub({ value, onChange, children }: { value: string; onChange: (value: string) => void; children?: ReactNode }) {
-    return (
-      <select value={value} onChange={(event) => onChange(event.target.value)}>
-        {children}
-      </select>
-    );
-  }
-  function FieldSelectOptionStub({ value, children }: { value: string; children?: ReactNode }) {
-    return <option value={value}>{children}</option>;
-  }
-  return { ...actual, FieldSelect: Object.assign(FieldSelectStub, { Option: FieldSelectOptionStub }) };
-});
 
 import { TextElementInspector } from '@renderer/features/inspector/text-element-inspector';
 

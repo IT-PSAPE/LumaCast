@@ -23,8 +23,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@lumacast/ui', async () => {
   const actual = await vi.importActual<typeof import('@lumacast/ui')>('@lumacast/ui');
   // The real ScrollArea needs layout; the virtualised list only needs its viewport element.
-  const ScrollArea = ({ children, viewportRef }: { children: React.ReactNode; viewportRef?: React.Ref<HTMLDivElement> }) => (
-    <div><div ref={viewportRef}>{children}</div></div>
+  const ScrollArea = ({ children, viewportRef, onViewportKeyDown }: { children: React.ReactNode; viewportRef?: React.Ref<HTMLDivElement>; onViewportKeyDown?: React.KeyboardEventHandler<HTMLDivElement> }) => (
+    <div><div ref={viewportRef} onKeyDown={onViewportKeyDown}>{children}</div></div>
   );
   return { ...actual, ScrollArea, useConfirm: () => mocks.confirm };
 });

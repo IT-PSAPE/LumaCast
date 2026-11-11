@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SettingsDialog, type SettingsDialogProps } from '../../../../apps/stream/renderer/dialogs/settings-dialog';
 import {
   createDefaultProject,
@@ -97,7 +97,7 @@ describe('SettingsDialog', () => {
     expect(screen.getByRole('tab', { name: 'Video' })).toBeEnabled();
   });
 
-  it('renders every settings page in the left nav and switches the visible page content', () => {
+  it('renders every settings page in the left nav and switches the visible page content', async () => {
     renderDialog();
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
     for (const label of ['General', 'Stream', 'Output', 'Audio', 'Video', 'Hotkeys', 'Advanced']) {
@@ -107,7 +107,7 @@ describe('SettingsDialog', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'Video' }));
     expect(screen.getByLabelText('Base (Canvas) width')).toBeInTheDocument();
-    expect(screen.queryByRole('combobox', { name: 'Replay buffer duration' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Replay buffer duration' })).not.toBeInTheDocument());
   });
 
   it('disables Apply until the draft is dirty, and enables it after an edit', () => {

@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react';
+import type { HTMLAttributes, KeyboardEvent, ReactNode, Ref } from 'react';
 import { ScrollArea as BaseScrollArea } from '@base-ui/react/scroll-area';
 import { cn } from './cn';
 
@@ -19,6 +19,12 @@ export interface ScrollAreaProps {
   viewportClassName?: string;
   /** Viewport ref, for scroll-position control (virtualisation, scroll-into-view). */
   viewportRef?: Ref<HTMLDivElement>;
+  /** Overrides the viewport role (e.g. `list`). Defaults to `region` when `aria-label` is set. */
+  viewportRole?: string;
+  /** Key handling on the viewport (it is focusable, so arrow-key scrolling and custom shortcuts land here). */
+  onViewportKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
+  /** Extra attributes for the viewport: `data-*`, `aria-*`, `tabIndex`. `className`, `role` and `ref` have dedicated props. */
+  viewportProps?: Omit<HTMLAttributes<HTMLDivElement>, 'className' | 'role' | 'onKeyDown' | 'children'> & { [attr: `data-${string}`]: string | number | boolean | undefined };
   children: ReactNode;
 }
 
@@ -31,6 +37,9 @@ export function ScrollArea({
   className,
   viewportClassName,
   viewportRef,
+  viewportRole,
+  onViewportKeyDown,
+  viewportProps,
   children,
 }: ScrollAreaProps) {
   const vertical = orientation !== 'horizontal';
@@ -38,9 +47,11 @@ export function ScrollArea({
   return (
     <BaseScrollArea.Root className={cn('relative min-h-0 min-w-0 overflow-hidden', className)}>
       <BaseScrollArea.Viewport
+        {...viewportProps}
         ref={viewportRef}
-        role={ariaLabel ? 'region' : undefined}
+        role={viewportRole ?? (ariaLabel ? 'region' : undefined)}
         aria-label={ariaLabel}
+        onKeyDown={onViewportKeyDown}
         className={cn('size-full overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary', viewportClassName)}
       >
         <BaseScrollArea.Content>{children}</BaseScrollArea.Content>

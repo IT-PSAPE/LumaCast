@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type Ref } from 'react';
 import { cv } from './cv';
 import { Field, useFieldIds, type FieldLabelPlacement } from './field';
 
@@ -46,6 +46,10 @@ export interface TextareaProps {
   autoComplete?: string;
   spellCheck?: boolean;
   autoCapitalize?: string;
+  /** Runs after the field's own focus handling. */
+  onFocus?: (event: FocusEvent<HTMLTextAreaElement>) => void;
+  /** Runs after the field's own blur handling (including a deferred commit). */
+  onBlur?: (event: FocusEvent<HTMLTextAreaElement>) => void;
 }
 
 export function Textarea({
@@ -71,6 +75,8 @@ export function Textarea({
   autoComplete,
   spellCheck,
   autoCapitalize,
+  onFocus,
+  onBlur,
 }: TextareaProps) {
   const ids = useFieldIds(id, { error, hint });
   const [draft, setDraft] = useState(value);
@@ -144,17 +150,17 @@ export function Textarea({
           if (deferred) setDraft(event.target.value);
           else onValueChange(event.target.value);
         }}
-        onFocus={() => {
+        onFocus={(event) => {
           focused.current = true;
+          onFocus?.(event);
         }}
-        onBlur={() => {
+        onBlur={(event) => {
           focused.current = false;
-          if (!deferred) return;
-          if (reverting.current) {
-            reverting.current = false;
-            return;
+          if (deferred) {
+            if (reverting.current) reverting.current = false;
+            else if (draft !== value) onValueChange(draft);
           }
-          if (draft !== value) onValueChange(draft);
+          onBlur?.(event);
         }}
         onKeyDown={handleKeyDown}
       />

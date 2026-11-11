@@ -11,7 +11,6 @@ import {
   resolveDevServerOrigin,
   windowChromeOptions,
 } from '@lumacast/desktop';
-import { createPreloadlessWebPreferences } from './web-preferences';
 
 // The only in-app window the renderer may open is the projector/multiview
 // popup, created from an inherited-origin blank document.
@@ -68,7 +67,7 @@ export function createMainWindow(): BrowserWindow {
         show: true,
         backgroundColor: '#000000',
         icon: path.join(app.getAppPath(), 'resources', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
-        webPreferences: createPreloadlessWebPreferences(),
+        webPreferences: createSecureWebPreferences(),
       },
     };
   });

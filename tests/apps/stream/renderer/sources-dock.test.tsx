@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { Modal, OverlayStackProvider } from '@lumacast/ui';
 import { SourcesDock, type SourcesDockProps } from '../../../../apps/stream/renderer/docks/sources-dock';
 import type { StreamSource } from '../../../../apps/stream/shared/desktop-api';
-import './support/get-animations';
 
 // The real SourceProperties panel needs ~20 required props unrelated to this
 // dock's own behavior (project, runtimes, media elements, ...). Stand in with

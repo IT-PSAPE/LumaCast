@@ -34,9 +34,13 @@ export interface SecureWebPreferences {
   experimentalFeatures: boolean;
 }
 
-export function createSecureWebPreferences(preloadPath: string): SecureWebPreferences {
-  return {
-    preload: preloadPath,
+/** The same posture for windows that run no preload script (popups, offscreen sources): no `preload` key at all. */
+export type PreloadlessWebPreferences = Omit<SecureWebPreferences, 'preload'>;
+
+export function createSecureWebPreferences(preloadPath: string): SecureWebPreferences;
+export function createSecureWebPreferences(): PreloadlessWebPreferences;
+export function createSecureWebPreferences(preloadPath?: string): SecureWebPreferences | PreloadlessWebPreferences {
+  const posture: PreloadlessWebPreferences = {
     sandbox: true,
     contextIsolation: true,
     nodeIntegration: false,
@@ -46,6 +50,7 @@ export function createSecureWebPreferences(preloadPath: string): SecureWebPrefer
     allowRunningInsecureContent: false,
     experimentalFeatures: false,
   };
+  return preloadPath === undefined ? posture : { preload: preloadPath, ...posture };
 }
 
 function hasUrlCredentials(parsed: URL): boolean {

@@ -22,10 +22,10 @@ vi.mock('@renderer/contexts/canvas/canvas-context', () => ({
   useRenderScenes: () => ({ editScene: { width: 1920, height: 1080 } }),
 }));
 
-// FieldSelect's real implementation is a Base UI portal-based listbox that
-// needs the workbench overlay stack; every other Field primitive this
-// inspector uses (FieldInput, FieldIcon, FieldCheckbox) is self-contained, so
-// only FieldSelect is swapped for a native <select> here — the goal is
+// The ui Select is a Base UI portal-based listbox that needs the workbench
+// overlay stack; every other Field primitive this inspector uses (FieldInput,
+// FieldIcon, FieldCheckbox) is self-contained, so only Select is swapped for a
+// native <select> here — the goal is
 // testing this inspector's wiring, not re-testing the Field kit itself.
 vi.mock('@lumacast/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@lumacast/ui')>();

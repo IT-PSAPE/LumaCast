@@ -44,6 +44,16 @@ describe('dropped frames', () => {
     render(<LiveIndicator {...live} streamStatus={{ state: 'live', droppedFrames: 90 }} />);
     expect(screen.getByText('90 dropped')).toBeInTheDocument();
   });
+  it('draws reconnecting and a warning-level dropped count as amber warning tallies, and a calm count as neutral', () => {
+    const view = render(<LiveIndicator {...reconnecting} />);
+    const chip = screen.getByText(/RECONNECTING/);
+    expect(chip.className).toContain('text-warning');
+    expect(chip.querySelector('[class*="animate"]')).not.toBeNull();
+    view.rerender(<LiveIndicator {...live} streamStatus={{ state: 'live', droppedFrames: DROPPED_FRAMES_WARNING_THRESHOLD + 5 }} />);
+    expect(screen.getByText(/dropped/).className).toContain('text-warning');
+    view.rerender(<LiveIndicator {...live} streamStatus={{ state: 'live', droppedFrames: 2 }} />);
+    expect(screen.getByText(/dropped/).className).not.toContain('text-warning');
+  });
 });
 
 describe('describeLiveTransition', () => {

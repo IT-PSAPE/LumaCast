@@ -1,4 +1,3 @@
-import { useRef } from "react";
 import { Check, Heart, Images, Plus, Trash2 } from "lucide-react";
 import { Button, cn, EmptyState, Rating, ScrollArea, Slider, Tile, Toggle } from "@lumacast/ui";
 import { useUi, useUiStore } from "../store/ui-store";
@@ -15,9 +14,6 @@ export function Gallery() {
   const thumbSize = useUi((s) => s.thumbSize);
   const activeId = useUi((s) => s.activeId);
   const { photos, selected, selectedVisibleIds } = library;
-  // Tile reports a bare click; selection needs the modifier keys, so the
-  // wrapper records them in the capture phase, before the Tile button's click.
-  const modifiers = useRef({ shiftKey: false, metaKey: false, ctrlKey: false });
 
   if (!photos.length) {
     return (
@@ -60,9 +56,6 @@ export function Gallery() {
               data-photo-id={p.id}
               data-active={p.id === activeId ? "" : undefined}
               className="photo-tile min-w-0"
-              onClickCapture={(e) => {
-                modifiers.current = { shiftKey: e.shiftKey, metaKey: e.metaKey, ctrlKey: e.ctrlKey };
-              }}
               onDoubleClick={(event) => {
                 if (event.shiftKey || event.metaKey || event.ctrlKey) return;
                 ui.set({ activeId: p.id, view: "editor" });
@@ -72,7 +65,7 @@ export function Gallery() {
                 selected={selected.has(p.id)}
                 aria-label={`Select ${p.name}`}
                 className={p.id === activeId ? "ring-2 ring-brand" : undefined}
-                onClick={() => selection.select(p.id, modifiers.current)}
+                onClick={(event) => selection.select(p.id, event)}
               >
                 <Tile.Media aspect="1.4" className="bg-black">
                   <img

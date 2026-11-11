@@ -1,4 +1,4 @@
-import { Children, createContext, isValidElement, useContext, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode } from 'react';
+import { Children, createContext, isValidElement, useContext, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type Ref } from 'react';
 import { cn } from './cn';
 import { cv } from './cv';
 
@@ -26,6 +26,10 @@ export interface ListRowProps {
   href?: string;
   onClick?: (event: MouseEvent<HTMLElement>) => void;
   'aria-label'?: string;
+  /** Id(s) of the element(s) describing the row, set on the clickable surface. */
+  'aria-describedby'?: string;
+  /** Ref to the clickable surface element (the button / link / role=button div). */
+  surfaceRef?: Ref<HTMLElement>;
   className?: string;
   children: ReactNode;
 }
@@ -93,7 +97,7 @@ function Actions(_props: ListRowPartProps): ReactElement | null {
   return null;
 }
 
-function Root({ selected = false, disabled = false, density = 'comfortable', actions: actionsMode = 'hover', as = 'div', href, onClick, 'aria-label': ariaLabel, className, children }: ListRowProps) {
+function Root({ selected = false, disabled = false, density = 'comfortable', actions: actionsMode = 'hover', as = 'div', href, onClick, 'aria-label': ariaLabel, 'aria-describedby': describedBy, surfaceRef, className, children }: ListRowProps) {
   const surface: ReactNode[] = [];
   let actions: ReactNode = null;
   let actionsClassName: string | undefined;
@@ -107,7 +111,7 @@ function Root({ selected = false, disabled = false, density = 'comfortable', act
   }
 
   const surfaceClass = surfaceStyles({ density, interactive: Boolean(onClick) || as !== 'div', disabled });
-  const common = { 'aria-label': ariaLabel, 'aria-current': selected ? ('true' as const) : undefined, className: surfaceClass };
+  const common = { ref: surfaceRef as Ref<never>, 'aria-label': ariaLabel, 'aria-describedby': describedBy, 'aria-current': selected ? ('true' as const) : undefined, className: surfaceClass };
 
   let surfaceEl: ReactElement;
   if (as === 'button') {
