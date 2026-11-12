@@ -14,6 +14,9 @@ export {
   metadataPatchSchema,
   MAX_PHOTO_BATCH_SIZE,
   neutralRecipe,
+  geometryFields,
+  geometryKey,
+  geometryChanged,
   type Recipe,
   type MetadataPatch,
   type AdjustmentKey,
@@ -24,6 +27,8 @@ export {
   type ExportJob,
   type Activity,
   type AppState,
+  type AppDelta,
+  type RemovedBatch,
   type AgentSettings,
   type RenderOptions,
 } from './model.js';

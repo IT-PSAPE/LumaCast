@@ -8,6 +8,7 @@ import {
 } from '@lumacast/protocol';
 import type { AppSnapshot, NdiDiagnostics, NdiOutputConfig, NdiOutputConfigMap, NdiOutputName, NdiOutputState, PersistenceProgress } from '@lumacast/protocol';
 import type { ThemeMode } from '../types/ui';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 // ─── Types ──────────────────────────────────────────────────────────
 
@@ -25,6 +26,8 @@ interface AppStoreState {
   isRunningOperation: boolean;
   operationText: string | null;
   statusText: string;
+  /** Bumped on every explicit status message so an identical repeat (Clear, Clear) is announced again. */
+  statusSeq: number;
   statusTextSource: 'default' | 'media-derivatives' | 'persistence';
   canUndo: boolean;
   canRedo: boolean;
@@ -221,6 +224,7 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
   isRunningOperation: false,
   operationText: null,
   statusText: 'Ready',
+  statusSeq: 0,
   statusTextSource: 'default',
   canUndo: false,
   canRedo: false,
@@ -328,9 +332,9 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
           ? applyPatch(current, target.undoPatch)
           : target.snapshot;
         if (target.kind === 'patch') {
-          await window.castApi.applySnapshotPatch(target.undoPatch);
+          await castApi.applySnapshotPatch(target.undoPatch);
         } else {
-          await window.castApi.restoreFromSnapshot(nextSnapshot);
+          await castApi.restoreFromSnapshot(nextSnapshot);
         }
         redoStack.push(
           target.kind === 'patch'
@@ -365,9 +369,9 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
           ? applyPatch(current, target.redoPatch)
           : target.snapshot;
         if (target.kind === 'patch') {
-          await window.castApi.applySnapshotPatch(target.redoPatch);
+          await castApi.applySnapshotPatch(target.redoPatch);
         } else {
-          await window.castApi.restoreFromSnapshot(nextSnapshot);
+          await castApi.restoreFromSnapshot(nextSnapshot);
         }
         undoStack.push(
           target.kind === 'patch'
@@ -402,7 +406,7 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
     }
   },
 
-  setStatusText: (text) => set({ statusText: text, statusTextSource: 'default' }),
+  setStatusText: (text) => set((state) => ({ statusText: text, statusSeq: state.statusSeq + 1, statusTextSource: 'default' })),
 
   setMediaDerivativeStatusText: (text) => {
     const state = get();
@@ -444,7 +448,7 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
     snapshotInactivityWatchdog = watchdog;
     try {
       const loaded = await Promise.race<AppSnapshot>([
-        window.castApi.getSnapshot(),
+        castApi.getSnapshot(),
         inactivity,
       ]);
       await enqueueStoreWork(async () => {
@@ -489,7 +493,7 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
 
   setNdiOutputEnabled: async (name, enabled) => {
     try {
-      const next = await window.castApi.setNdiOutputEnabled(name, enabled);
+      const next = await castApi.setNdiOutputEnabled(name, enabled);
       set({ ndiOutputState: next });
     } catch (error) {
       console.error('[AppStore] Failed to update output state:', error);
@@ -499,7 +503,7 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
   },
 
   updateNdiOutputConfig: (name, config) => {
-    void window.castApi
+    void castApi
       .updateNdiOutputConfig(name, config)
       .then((next) => set({ ndiOutputConfigs: next }))
       .catch((error) => {

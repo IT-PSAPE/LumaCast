@@ -1,12 +1,12 @@
 import { useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { resolveSelection, type SelectionModifiers } from '@lumacast/selection';
-import { hitTestSource } from '../../canvas-composition';
-import { canvasPointFromOutputPoint, fitCanvasToOutput } from '../../output-scaling';
-import { canTransformSource, resizeSourceFromPointer, snapResizePointerDelta, snapSourceTranslation, sourceBounds, sourceBoundsForSelection, sourceContainsPoint, sourceCropFromPointer, sourceResizeHandlePosition, type SourceSnapTolerance } from '../../source-transform';
+import { hitTestSource } from '../../canvas/hit-test';
+import { canvasPointFromOutputPoint, fitCanvasToOutput } from '../../canvas/output-scaling';
+import { canTransformSource, resizeSourceFromPointer, snapResizePointerDelta, snapSourceTranslation, sourceBounds, sourceBoundsForSelection, sourceContainsPoint, sourceCropFromPointer, sourceResizeHandlePosition, type SourceSnapTolerance } from '../../source/source-transform';
 import { flattenSourceNodes, mapSourceTreeById } from '../../../shared/source-tree';
 import { type StreamScene } from '../../../shared/desktop-api';
 import { DEFAULT_SOURCE_CROP } from '../../shared/source-factory';
-import { canResizeSourceTree, isSourceTransformableInTree, sourceCanvasSelectionOrder, sourceRowOrder, translateSourceSelection } from '../../source-selection';
+import { canResizeSourceTree, isSourceTransformableInTree, sourceCanvasSelectionOrder, sourceRowOrder, translateSourceSelection } from '../../source/source-selection';
 import { SNAP_TOLERANCE_CSS_PX, SourceCanvasDrag, sourceIdsAffectedBySelection, selectedMovableTransforms, snapTargetsForScene, cropDimensionsForSource } from './source-stage-geometry';
 import type { UseSourcesParams } from './types';
 import type { SourceSelection } from './use-source-selection';

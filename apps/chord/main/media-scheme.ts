@@ -23,6 +23,9 @@ export const MEDIA_SCHEME_PRIVILEGES = {
   standard: true,
   secure: true,
   supportFetchAPI: true,
+  // The renderer is a different origin (http://localhost in dev, file:// when
+  // packaged), so waveform analysis and export `fetch` these URLs cross-origin.
+  corsEnabled: true,
   stream: true,
   bypassCSP: false,
 } as const;
@@ -107,6 +110,12 @@ export function parseMediaUrl(url: string): string | null {
     return null;
   }
 }
+
+/** CORS headers for every response: only admitted paths are ever served, and only inside this app. */
+const CORS_HEADERS = {
+  'access-control-allow-origin': '*',
+  'access-control-expose-headers': 'content-range, accept-ranges, content-length',
+} as const;
 
 export interface ByteRange {
   start: number;
@@ -228,19 +237,19 @@ export function createMediaProtocolHandler(
 ): (request: ProtocolRequest) => Promise<Response> {
   return async (request: ProtocolRequest): Promise<Response> => {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
-      return new Response(null, { status: 405 });
+      return new Response(null, { status: 405, headers: CORS_HEADERS });
     }
 
     const filePath = parseMediaUrl(request.url);
     if (!filePath || !admissions.isAdmitted(filePath)) {
-      return new Response(null, { status: 403 });
+      return new Response(null, { status: 403, headers: CORS_HEADERS });
     }
 
     let stats;
     try {
       stats = await stat(filePath);
     } catch {
-      return new Response(null, { status: 404 });
+      return new Response(null, { status: 404, headers: CORS_HEADERS });
     }
 
     const contentType = contentTypeForPath(filePath);
@@ -251,12 +260,13 @@ export function createMediaProtocolHandler(
       if (!range) {
         return new Response(null, {
           status: 416,
-          headers: { 'content-range': `bytes */${stats.size}` },
+          headers: { ...CORS_HEADERS, 'content-range': `bytes */${stats.size}` },
         });
       }
 
       const { start, end } = range;
       const headers = {
+        ...CORS_HEADERS,
         'content-type': contentType,
         'accept-ranges': 'bytes',
         'content-length': String(end - start + 1),
@@ -272,6 +282,7 @@ export function createMediaProtocolHandler(
     }
 
     const headers = {
+      ...CORS_HEADERS,
       'content-type': contentType,
       'accept-ranges': 'bytes',
       'content-length': String(stats.size),

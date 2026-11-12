@@ -64,6 +64,17 @@ export function SeparatorRowBody({
     onSelectionClick?.(row.id, event);
   }
 
+  // The sortable activator's key handler runs first (Space/Enter lift the row for
+  // keyboard reordering and mark the event handled); otherwise Enter or Space
+  // selects, like a click.
+  function handleKeyDown(event: React.KeyboardEvent<HTMLElement>) {
+    dragHandleProps?.onKeyDown?.(event);
+    if (overlay || event.defaultPrevented || event.target !== event.currentTarget) return;
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    onSelectionClick?.(row.id, event as unknown as React.MouseEvent<HTMLElement>);
+  }
+
   async function handleDelete() {
     const ok = await confirm({
       title: `Delete "${row.label}"?`,
@@ -83,6 +94,9 @@ export function SeparatorRowBody({
         <div
           {...triggerHandlers}
           {...dragHandleProps}
+          role="button"
+          tabIndex={dragHandleProps?.tabIndex ?? 0}
+          onKeyDown={handleKeyDown}
           ref={triggerRef}
           className={`${dragging
             ? 'flex h-7 shrink-0 cursor-grabbing items-center gap-1 rounded-control px-2 shadow-lg'

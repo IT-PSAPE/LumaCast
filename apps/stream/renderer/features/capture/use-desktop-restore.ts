@@ -1,10 +1,10 @@
 import { useCallback, useEffect } from 'react';
-import { bindDesktopCaptureSource } from '../../desktop-capture-binding';
+import { bindDesktopCaptureSource } from './desktop-capture-binding';
 import { captureAudioModeForSource, hasWindowCaptureAudioIntent, uniqueAudioApplicationForPath, WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE } from '../../../shared/capture-audio';
 import { flattenSourceNodes } from '../../../shared/source-tree';
 import type { AudioApplicationOption } from '../../../shared/desktop-api';
 import { friendlyError } from '../../shared/friendly-error';
-import { getOriginSourceId, getSourceRuntimeId, preserveDesktopCaptureRuntime, type RuntimeSource } from '../../source-runtime';
+import { getOriginSourceId, getSourceRuntimeId, preserveDesktopCaptureRuntime, type RuntimeSource } from '../../source/source-runtime';
 import { supportsApplicationAudioCapture } from '../../../shared/platform-capabilities';
 import { CaptureOperationCancelled, desktopRestoreConstraints, hasLiveVideoTrack, isCaptureOperationCancelled, type DesktopRestoreReason } from './capture-support';
 import type { CaptureCore } from './capture-core';

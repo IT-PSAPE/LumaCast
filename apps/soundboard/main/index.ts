@@ -5,11 +5,15 @@ import { createMediaProtocolHandler, MEDIA_SCHEME, MEDIA_SCHEME_PRIVILEGES } fro
 import { audioDialogExtensions, registerSoundboardIpc } from './ipc';
 import { isTrustedRendererUrl, resolveDevServerOrigin } from '@lumacast/desktop';
 import { denyAllPermissions } from './permissions';
-import { prepareUserDataDirectory } from './user-data';
+import { DATA_DIR_ENV, prepareUserDataDirectory, resolveDataDirectory } from './user-data';
 import { createMainWindow } from './window';
 
 protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: MEDIA_SCHEME_PRIVILEGES }]);
-const dataDir = path.join(app.getPath('appData'), 'LumaSoundboard');
+const dataDir = resolveDataDirectory({
+  appData: app.getPath('appData'),
+  envOverride: process.env[DATA_DIR_ENV],
+  switchOverride: app.commandLine.getSwitchValue('user-data-dir'),
+});
 app.setName('LumaSoundboard');
 try {
   prepareUserDataDirectory(dataDir, (name, value) => app.setPath(name, value));

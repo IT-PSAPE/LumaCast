@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { useEffect } from 'react';
 import { Thumbnail } from '../../../../../../apps/cast/renderer/components/display/thumbnail';
 
@@ -181,5 +181,56 @@ describe('Thumbnail overlays', () => {
     );
 
     expect(mounts).toEqual(['first', 'second']);
+  });
+});
+
+describe('Thumbnail keyboard operation', () => {
+  it('is a focusable button when it opens or selects on click, and Enter/Space activate it', () => {
+    const onClick = vi.fn();
+    const { getByTestId } = render(
+      <Thumbnail.Tile data-testid="tile" onClick={onClick}>
+        <Thumbnail.Body>body</Thumbnail.Body>
+      </Thumbnail.Tile>,
+    );
+    const tile = getByTestId('tile');
+    expect(tile.getAttribute('role')).toBe('button');
+    expect(tile.getAttribute('tabindex')).toBe('0');
+    fireEvent.keyDown(tile, { key: 'Enter' });
+    fireEvent.keyDown(tile, { key: ' ', shiftKey: true });
+    fireEvent.keyDown(tile, { key: 'a' });
+    expect(onClick).toHaveBeenCalledTimes(2);
+    expect(onClick.mock.calls[1][0].shiftKey).toBe(true);
+  });
+
+  it('is not a tab stop or button without a click handler', () => {
+    const { getByTestId } = render(
+      <Thumbnail.Tile data-testid="tile"><Thumbnail.Body>body</Thumbnail.Body></Thumbnail.Tile>,
+    );
+    const tile = getByTestId('tile');
+    expect(tile.getAttribute('role')).toBeNull();
+    expect(tile.getAttribute('tabindex')).toBeNull();
+  });
+
+  it('ignores keys typed in a nested field and keys the caller already handled', () => {
+    const onClick = vi.fn();
+    const { getByTestId, getByLabelText } = render(
+      <Thumbnail.Tile data-testid="tile" onClick={onClick} onKeyDown={(event) => { if (event.key === ' ') event.preventDefault(); }}>
+        <Thumbnail.Body><input aria-label="inner" /></Thumbnail.Body>
+      </Thumbnail.Tile>,
+    );
+    fireEvent.keyDown(getByLabelText('inner'), { key: 'Enter' });
+    fireEvent.keyDown(getByTestId('tile'), { key: ' ' });
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it('keeps a caller-supplied role and tabIndex (sortable tiles spread dnd-kit attributes)', () => {
+    const { getByTestId } = render(
+      <Thumbnail.Row data-testid="row" role="option" tabIndex={-1} onClick={() => undefined}>
+        <Thumbnail.Body>body</Thumbnail.Body>
+      </Thumbnail.Row>,
+    );
+    const row = getByTestId('row');
+    expect(row.getAttribute('role')).toBe('option');
+    expect(row.getAttribute('tabindex')).toBe('-1');
   });
 });

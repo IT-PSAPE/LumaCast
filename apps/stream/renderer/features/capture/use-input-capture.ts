@@ -1,7 +1,7 @@
 import { useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { StreamProject, StreamSource } from '../../../shared/desktop-api';
 import { friendlyError } from '../../shared/friendly-error';
-import { getOriginSourceId, toRuntimeSource } from '../../source-runtime';
+import { getOriginSourceId, toRuntimeSource } from '../../source/source-runtime';
 import { createSource } from '../../shared/source-factory';
 import {
   audioInputCaptureConstraints,

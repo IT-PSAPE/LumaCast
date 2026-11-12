@@ -66,7 +66,7 @@ export function ThemeFamilyList({
 
   return (
     <SortableList.Root {...dnd}>
-      <div className="grid min-w-0 grid-cols-1 content-start gap-1" role="grid" aria-label={themeType} data-shortcuts-scope="ignore" onKeyDown={handleSelectionKeys}>
+      <div className="grid min-w-0 grid-cols-1 content-start gap-1" role="grid" tabIndex={-1} aria-label={themeType} data-shortcuts-scope="ignore" onKeyDown={handleSelectionKeys}>
         {themes.map((theme) => (
           <ThemeListItem
             key={theme.id}

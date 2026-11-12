@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AudioMixerEngine } from '../../audio-mixer';
-import { audioOutputDeviceOptions, type AudioOutputDeviceOption } from '../../audio-output-devices';
+import { AudioMixerEngine } from '../../audio/audio-mixer';
+import { audioOutputDeviceOptions, type AudioOutputDeviceOption } from '../../audio/audio-output-devices';
 import { createDefaultStreamAudioSettings, type StreamAPI, type StreamAudioSettings } from '../../../shared/desktop-api';
 import { friendlyError } from '../../shared/friendly-error';
 import { monitoringDeviceError } from './helpers';

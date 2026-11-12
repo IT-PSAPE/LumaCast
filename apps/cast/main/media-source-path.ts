@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 // implements the same library-reference additions (the `MEDIA_LIBRARY_*`/
 // `*MediaLibrary*` exports and the library branch in
 // `resolveLocalMediaSourcePath`). That package runs in an Electron
-// `utilityProcess` and cannot import `app/main`, so the two stay hand-synced
+// `utilityProcess` and cannot import `apps/cast/main`, so the two stay hand-synced
 // — if you change one, change the other.
 
 /**
@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
  * character it accepts is hex or `[a-z0-9]`, neither of which can spell a
  * separator, an escape, or a traversal segment. That makes escaping the
  * library directory impossible *by pattern*, the same reasoning
- * `MANAGED_MEDIA_ID_PATTERN` in `app/main/media-capability.ts` uses for
+ * `MANAGED_MEDIA_ID_PATTERN` in `apps/cast/main/media-capability.ts` uses for
  * managed ids: there is no path parsing to fool, because a valid reference
  * never contains a path.
  */

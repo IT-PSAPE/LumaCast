@@ -1,5 +1,5 @@
-import { parsePlaylistItemReference } from '@lumacast/composition';
-import type { ItemType, ItemRef, ThemeOwnerType, Lyric, SlideKind, SlideBackground, SlideBackgroundSource, SlideElement, GroupElementPayload, ImageElementPayload, VideoElementPayload, MediaAssetType } from '@lumacast/composition';
+import { asTypedSlideElement, parsePlaylistItemReference } from '@lumacast/composition';
+import type { ItemType, ItemRef, ThemeOwnerType, Lyric, SlideKind, SlideBackground, SlideBackgroundSource, SlideElement, MediaAssetType } from '@lumacast/composition';
 import { decodeOverlayAnimationJson, decodeSlideBackgroundJson } from '@lumacast/protocol';
 import type { ItemDetail, ItemGetInput, ItemListInput, ItemSummary, MediaAssetListInput, MediaAssetSummary, OverlaySummary as OverlayProjectionSummary, PlaylistDetail, PlaylistGetInput, PlaylistRowDetail, PlaylistSummary, ProjectOverview, ProjectOverviewCounts, SearchContentInput, SearchResult, SlideBackgroundSummary, SlideDetail, SlideElementDetail, SlideGetInput, StageSummary, ThemeListInput, ThemeSummary } from '@lumacast/protocol';
 import type { Id } from '@lumacast/kernel';
@@ -123,26 +123,27 @@ function toSlideElementDetail(element: SlideElement, srcToAssetId: Map<string, I
     updatedAt: element.updatedAt,
   };
 
-  if (element.type === 'image' || element.type === 'video') {
-    const { src, ...rest } = element.payload as ImageElementPayload | VideoElementPayload;
-    return {
-      ...base,
-      type: element.type,
-      payload: { ...rest, assetId: srcToAssetId.get(src) ?? null },
-    } as unknown as SlideElementDetail;
+  const typed = asTypedSlideElement(element);
+  switch (typed.type) {
+    case 'image': {
+      const { src, ...rest } = typed.payload;
+      return { ...base, type: 'image', payload: { ...rest, assetId: srcToAssetId.get(src) ?? null } };
+    }
+    case 'video': {
+      const { src, ...rest } = typed.payload;
+      return { ...base, type: 'video', payload: { ...rest, assetId: srcToAssetId.get(src) ?? null } };
+    }
+    case 'group':
+      return {
+        ...base,
+        type: 'group',
+        payload: { ...typed.payload, children: typed.payload.children.map((child) => toSlideElementDetail(child, srcToAssetId)) },
+      };
+    case 'text':
+      return { ...base, type: 'text', payload: typed.payload };
+    case 'shape':
+      return { ...base, type: 'shape', payload: typed.payload };
   }
-  if (element.type === 'group') {
-    const groupPayload = element.payload as GroupElementPayload;
-    return {
-      ...base,
-      type: 'group',
-      payload: {
-        ...groupPayload,
-        children: groupPayload.children.map((child) => toSlideElementDetail(child, srcToAssetId)),
-      },
-    } as unknown as SlideElementDetail;
-  }
-  return { ...base, type: element.type, payload: element.payload } as unknown as SlideElementDetail;
 }
 
 const SEARCH_SNIPPET_RADIUS = 40;

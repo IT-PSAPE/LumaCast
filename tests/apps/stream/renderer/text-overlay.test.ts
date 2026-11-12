@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createDefaultTextStyle, type StreamSource } from '../../../../apps/stream/shared/desktop-api';
-import { drawTextSource, wrapTextToWidth } from '../../../../apps/stream/renderer/text-overlay';
+import { drawTextSource, wrapTextToWidth } from '../../../../apps/stream/renderer/canvas/text-overlay';
 
 describe('Stream text source layout', () => {
   it('wraps long words and keeps explicit blank lines', () => {

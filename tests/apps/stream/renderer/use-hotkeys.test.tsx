@@ -133,6 +133,19 @@ describe('useHotkeys keyboard canvas editing', () => {
     expect(actions.undoSceneEdit).toHaveBeenCalledOnce();
   });
 
+  it.each(['separator', 'slider', 'tab'])('leaves the arrow keys to a focused %s widget instead of nudging the source', (role) => {
+    const { actions } = setup();
+    const widget = document.createElement('div');
+    widget.setAttribute('role', role);
+    widget.tabIndex = 0;
+    document.body.append(widget);
+    pressShortcut(widget, 'ArrowUp', {});
+    pressShortcut(widget, 'ArrowLeft', { altKey: true });
+    widget.remove();
+    expect(actions.nudgeSelectedSources).not.toHaveBeenCalled();
+    expect(actions.resizeSelectedSources).not.toHaveBeenCalled();
+  });
+
   it('does not move the source while typing in an input', () => {
     const { actions } = setup();
     const input = document.createElement('input');

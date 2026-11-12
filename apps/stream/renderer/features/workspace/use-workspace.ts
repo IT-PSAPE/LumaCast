@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import { sceneEditorState, SceneHistory, type SceneEditorState } from '../../scene-history';
+import { sceneEditorState, SceneHistory, type SceneEditorState } from './scene-history';
 import { flattenSourceNodes } from '../../../shared/source-tree';
 import type {
   SceneCollectionSummary, StreamAPI, StreamProfileSummary, StreamProject, StreamSource, StreamWorkspace,

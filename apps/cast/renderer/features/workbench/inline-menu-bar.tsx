@@ -1,9 +1,10 @@
 import { useEffect, useState, type MouseEventHandler } from 'react';
 import type { InlineWindowMenuItem } from '@lumacast/protocol';
 import { cn } from '@lumacast/ui';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 // Windows and Linux hide the native menu bar with the custom title bar, so menus render inline there.
-const needsInlineMenu = window.castApi?.platform === 'win32' || window.castApi?.platform === 'linux';
+const needsInlineMenu = castApi?.platform === 'win32' || castApi?.platform === 'linux';
 const WINDOW_MENU_POPUP_OFFSET = 2;
 
 // Menu buttons for the inline menu bar (Windows and Linux). Rendered inside WindowChrome.Start
@@ -16,7 +17,7 @@ export function InlineMenuBar() {
     if (!needsInlineMenu) return;
     let cancelled = false;
 
-    void window.castApi.getInlineWindowMenuItems().then((nextItems) => {
+    void castApi.getInlineWindowMenuItems().then((nextItems) => {
       if (cancelled) return;
       setItems(nextItems);
     }).catch((error) => {
@@ -35,7 +36,7 @@ export function InlineMenuBar() {
 
     setActiveMenuId(item.id);
     try {
-      await window.castApi.popupInlineWindowMenu(item.id, {
+      await castApi.popupInlineWindowMenu(item.id, {
         x: rect.left,
         y: rect.bottom + WINDOW_MENU_POPUP_OFFSET,
       });

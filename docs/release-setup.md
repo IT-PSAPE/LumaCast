@@ -183,6 +183,57 @@ electron-builder writes the signing certificate's common name into the feed
 config as `publisherName`, and `electron-updater` rejects an update signed by
 anyone else.
 
+## Signed release manifest (pinned key)
+
+Cloud can prove a release is yours, without code-signing certificates, with an
+Ed25519 key you hold ([ADR-0138](adr/0138-signed-release-manifest-and-pinned-trust-key.md)).
+Every version release then carries two extra assets:
+
+- `suite-manifest.json`: schema, app id, version, tag, `keyId`, and every asset's
+  name, size and SHA-512 (base64), plus the digest of each `latest*.yml`.
+- `suite-manifest.json.sig`: the base64 Ed25519 signature of the exact manifest
+  bytes.
+
+CI signs in the release job (`node tool/release/sign-manifest.mjs`) from the
+secret `SUITE_MANIFEST_SIGNING_KEY` (PKCS8 PEM). Without the secret the step
+warns and the release publishes without a manifest, matching the other signing
+steps.
+
+### Owner setup (two commands)
+
+```bash
+# 1. Create the keypair. The private key goes where you choose (outside the
+#    repository, or an ignored *.pem path); the script prints the public entry.
+node tool/release/generate-manifest-key.mjs ~/keys/lumacast-suite-manifest.pem
+
+# 2. Store the private key as the repository secret.
+gh secret set SUITE_MANIFEST_SIGNING_KEY < ~/keys/lumacast-suite-manifest.pem
+```
+
+Then paste the printed line (`{ id: '...', publicKey: '...' },`) into
+`TRUSTED_MANIFEST_KEYS` in `apps/cloud/main/trust-keys.ts`. Back the private key
+up offline; it never goes in the repository (`*.pem` and `*.key` are ignored).
+
+### Turning enforcement on
+
+While `TRUSTED_MANIFEST_KEYS` is empty, Cloud behaves as before. Once it lists a
+key, Cloud requires a valid manifest for every install, update and downgrade of
+every app, and for its own update, and fails closed with "Release signature
+missing or invalid". So, in this order:
+
+1. Set the secret (above) and release every managed app once, so each has a
+   signed manifest. Check a release carries `suite-manifest.json` and
+   `suite-manifest.json.sig`.
+2. Release Cloud itself signed, then ship the Cloud build that embeds the key.
+   Older releases without a manifest stop installing from that build.
+
+### Key rotation
+
+Add the new entry to `TRUSTED_MANIFEST_KEYS` beside the old one and ship Cloud.
+Replace the secret with the new private key so new releases are signed with it
+(the `keyId` in each manifest picks the matching entry). Remove the old entry
+only when no release you still want installable was signed with it.
+
 ## Cutting a release
 
 Bump the calling app's manifest without creating a local tag:

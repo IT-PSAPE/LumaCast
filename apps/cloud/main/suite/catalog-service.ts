@@ -5,6 +5,7 @@
 // serves the whole suite. The raw list is cached to disk so the UI has
 // something to render before the first fetch completes, and keeps showing it
 // if a later fetch fails (offline, rate-limited, GitHub down).
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
@@ -218,6 +219,29 @@ export class CatalogService {
     if (!response.ok) {
       throw new Error(`Failed to download ${fileName}: ${response.status} ${response.statusText}`);
     }
-    return parseUpdateMetadata(await response.text());
+    // Read as bytes so a signed manifest can vouch for the file's exact
+    // digest (ADR-0137), then decode for parsing.
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const metadata = parseUpdateMetadata(new TextDecoder().decode(bytes));
+    return { ...metadata, sourceSha512: createHash('sha512').update(bytes).digest('base64') };
+  }
+
+  /**
+   * Downloads one asset of `release` (a manifest or signature), bounded by
+   * `maxBytes`; null when the release does not carry it.
+   */
+  async fetchReleaseAsset(release: AppRelease, name: string, maxBytes: number): Promise<Uint8Array | null> {
+    const asset = release.assets.find((candidate) => candidate.name === name);
+    if (!asset) return null;
+    if (asset.size > maxBytes) throw new Error(`Release asset ${name} is larger than ${maxBytes} bytes`);
+    const response = await fetchAllowlisted(this.fetchFn, asset.browser_download_url, {
+      headers: requestHeaders(this.userAgent, 'application/octet-stream'),
+    });
+    if (!response.ok) {
+      throw new Error(`Failed to download ${name}: ${response.status} ${response.statusText}`);
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > maxBytes) throw new Error(`Release asset ${name} is larger than ${maxBytes} bytes`);
+    return bytes;
   }
 }

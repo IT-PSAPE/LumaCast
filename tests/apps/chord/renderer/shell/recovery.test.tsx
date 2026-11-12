@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Toaster } from '@lumacast/ui';
 import { RecoveryBanner } from '../../../../../apps/chord/renderer/shell/recovery-banner';
 import { createDocumentNavigation } from '../../../../../apps/chord/renderer/shell/document-navigation';
 import { createChordStore } from '../../../../../apps/chord/renderer/store/create-store';
@@ -22,7 +23,7 @@ describe('RecoveryBanner', () => {
       listRecovery: vi.fn(async () => entries),
       clearRecovery: vi.fn(async () => {}),
     };
-    render(<RecoveryBanner navigation={{ restoreRecovery }} />);
+    render(<><RecoveryBanner navigation={{ restoreRecovery }} /><Toaster /></>);
     return { restoreRecovery, clear: vi.mocked(api.current.clearRecovery) };
   }
 
@@ -50,6 +51,19 @@ describe('RecoveryBanner', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
     await waitFor(() => expect(restoreRecovery).toHaveBeenCalled());
     expect(screen.getByRole('button', { name: 'Restore' })).toBeInTheDocument();
+  });
+
+  it('says so when the saved copies cannot be listed instead of staying silent', async () => {
+    api.current = { ...createMockApi(), listRecovery: vi.fn(async () => { throw new Error('disk'); }) };
+    render(<><RecoveryBanner navigation={{ restoreRecovery: vi.fn(async () => true) }} /><Toaster /></>);
+    expect(await screen.findByText(/Couldn't check for unsaved changes/)).toBeInTheDocument();
+  });
+
+  it('says so when a discarded copy could not be deleted', async () => {
+    const { clear } = mount([entry('a', 'First')]);
+    clear.mockRejectedValueOnce(new Error('locked'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    expect(await screen.findByText(/Couldn't discard the saved copy/)).toBeInTheDocument();
   });
 
   it('Discard deletes that snapshot for good and removes the offer', async () => {

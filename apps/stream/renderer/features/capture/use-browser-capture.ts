@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import type { StreamAPI, StreamSource } from '../../../shared/desktop-api';
 import { friendlyError } from '../../shared/friendly-error';
-import type { RuntimeSource } from '../../source-runtime';
+import type { RuntimeSource } from '../../source/source-runtime';
 import { applyBrowserFrame, browserAudioCaptureConstraints } from './helpers';
 import type { SourceStatus } from './use-capture';
 

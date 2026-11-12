@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { RecoveryDialog } from '../../../../apps/stream/renderer/dialogs/recovery-dialog';
 
 afterEach(cleanup);
@@ -27,5 +27,35 @@ describe('RecoveryDialog', () => {
     expect(screen.getByText(/permanently deletes/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Decide later' }));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('treats Escape as Decide later even when focus is on the page body', () => {
+    const onClose = vi.fn();
+    render(<RecoveryDialog files={files} onRecover={vi.fn()} onDiscard={vi.fn()} onClose={onClose} />);
+    (document.activeElement as HTMLElement | null)?.blur();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('hands focus to the Record control once the dialog goes away', async () => {
+    const record = document.createElement('button');
+    record.dataset.control = 'record';
+    document.body.append(record);
+    const view = render(<RecoveryDialog files={files} onRecover={vi.fn()} onDiscard={vi.fn()} onClose={vi.fn()} />);
+    view.unmount();
+    await act(async () => { await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)))); });
+    expect(document.activeElement).toBe(record);
+    record.remove();
+  });
+
+  it('keeps focus inside the dialog when handling a file removes the focused button', () => {
+    const view = render(<RecoveryDialog files={files} onRecover={vi.fn()} onDiscard={vi.fn()} onClose={vi.fn()} />);
+    const first = screen.getAllByRole('button', { name: /^Recover/ })[0]!;
+    first.focus();
+    first.blur();
+    view.rerender(<RecoveryDialog files={files.slice(1)} onRecover={vi.fn()} onDiscard={vi.fn()} onClose={vi.fn()} />);
+    expect(document.activeElement).not.toBe(document.body);
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
   });
 });

@@ -68,3 +68,16 @@ photo records and a windowed gallery and filmstrip: see ADR 0134 and
 `apps/flux/README.md`. The agent endpoint is opt-in (`settings.json` `enabled`).
 `mcp/tools.ts` registers tools and resources; `mcp/server.ts` is the HTTP
 transport.
+
+`packages/photo-library` is split by concern: `service.ts` is the domain
+(`PhotoService`: import, edit, history, metadata, removal, restore),
+`catalog-files.ts` the persistence and recovery of the snapshot, journal,
+backup and selection files, `catalog-schema.ts` the zod schemas for them,
+`journal-delta.ts` the patch encoding of journal lines, `removed-trash.ts` the
+persisted removals, `change-log.ts` the version log behind `get_app_delta`, and
+`import-scan.ts` the folder walk. Geometry fields (the recipe fields that clear
+a crop) are defined once in `photo-model` (`geometryFields`, `geometryKey`).
+The render pool fails a job that runs past 120 s and replaces its worker
+(`jobTimeoutMs`). Removals persist and list under Recently removed, the
+renderer reads catalog changes as deltas, and the interface is dark-only: ADRs
+0140 and 0141.

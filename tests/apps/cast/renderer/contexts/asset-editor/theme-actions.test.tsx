@@ -493,8 +493,8 @@ describe('call-site boundary — no UI module reimplements or bypasses the prove
   }
 
   it.each([
-    'window.castApi.detachThemeFromItem',
-    'window.castApi.syncThemeToLinkedItems',
+    'castApi.detachThemeFromItem',
+    'castApi.syncThemeToLinkedItems',
   ])('keeps direct %s calls confined to the authoritative command', (callSite) => {
     const rendererRoot = path.resolve(__dirname, '../../../../../../apps/cast/renderer');
     const authoritative = path.resolve(rendererRoot, 'contexts/asset-editor/use-theme-editor.ts');
@@ -504,7 +504,7 @@ describe('call-site boundary — no UI module reimplements or bypasses the prove
 
     for (const file of files) {
       const source = fs.readFileSync(file, 'utf8');
-      const occurrences = (source.match(new RegExp(callSite.replace(/\./g, '\\.'), 'g')) ?? []).length;
+      const occurrences = (source.match(new RegExp(`\\b${callSite.replace(/\./g, '\\.')}`, 'g')) ?? []).length;
       const resolved = path.resolve(file);
       if (resolved === authoritative) {
         expect(occurrences).toBe(1);

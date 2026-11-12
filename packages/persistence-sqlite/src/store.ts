@@ -28,6 +28,7 @@ import { projectionsInternals } from './repositories/projections';
 import { seedInternals } from './repositories/seed';
 import { slideTagsInternals } from './repositories/slide-tags';
 import { slidesInternals } from './repositories/slides';
+import { slideReadsInternals } from './repositories/slide-reads';
 import { snapshotInternals } from './repositories/snapshot';
 import { themesInternals } from './repositories/themes';
 import { timersInternals } from './repositories/timers';
@@ -119,6 +120,7 @@ Object.assign(
   seedInternals,
   slideTagsInternals,
   slidesInternals,
+  slideReadsInternals,
   snapshotInternals,
   themesInternals,
   timersInternals,

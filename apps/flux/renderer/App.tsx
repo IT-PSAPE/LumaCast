@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Banner, EmptyState, Button, Spinner, StatusBar, Toaster } from "@lumacast/ui";
+import { Banner, EmptyState, Button, Spinner, StatusBar, Toaster, useToast } from "@lumacast/ui";
 import type { DesktopAPI } from "../shared/desktop-api";
 import { AgentDialog, ExportDialog } from "./Dialogs";
+import { RecentlyRemovedDialog } from "./RecentlyRemovedDialog";
 import { AppHeader } from "./workspace/AppHeader";
 import { EditorInspector, EditorWorkspace } from "./workspace/EditorWorkspace";
 import { ExportsView } from "./workspace/ExportsView";
@@ -16,8 +17,13 @@ import { useLibraryView } from "./workspace/use-library-view";
 import { useSelection } from "./workspace/use-selection";
 import { createSafe } from "./workspace/work";
 import { usePhotoCatalog } from "./hooks/use-photo-catalog";
+import { useRemovedBatches } from "./hooks/use-removed-batches";
 import { primaryShortcutLabel } from "./shortcuts";
 import { createUiStore, UiStoreContext, useUi, useUiStore } from "./store/ui-store";
+
+const NOTICE_TOAST_ID = "flux-notice";
+// Notices are transient: they dismiss themselves (errors stay a little longer) and replace each other in place.
+const NOTICE_DURATION_MS = { info: 5_000, success: 5_000, warning: 10_000, error: 12_000 } as const;
 
 declare global {
   interface Window {
@@ -42,6 +48,9 @@ function Shell() {
   const view = useUi((s) => s.view);
   const section = useUi((s) => s.section);
   const notice = useUi((s) => s.notice);
+  const noticeTone = useUi((s) => s.noticeTone);
+  const removedOpen = useUi((s) => s.removedOpen);
+  const { toast } = useToast();
   const exportIds = useUi((s) => s.exportIds);
   const agentOpen = useUi((s) => s.agentOpen);
   const busy = useUi((s) => s.pendingWork) > 0;
@@ -62,6 +71,13 @@ function Shell() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!notice) return;
+    toast({ id: NOTICE_TOAST_ID, description: notice, tone: noticeTone, duration: NOTICE_DURATION_MS[noticeTone] });
+    ui.set({ notice: "", noticeTone: "info" });
+  }, [notice, noticeTone, toast, ui]);
+  const removed = useRemovedBatches(api, status === "ready", state.activity[0]?.id);
+
   const library = useLibraryView(state);
   const selection = useSelection({
     api,
@@ -78,7 +94,7 @@ function Shell() {
   const editor = useEditorActions({ api, ui, run, refresh, library, selection });
   useAppCommands({ api, ui, safe, busy, library, selection, editor, libraryActions: actions });
 
-  const context: AppContextValue = { api, state, run, refresh, safe, busy, library, selection, editor, actions };
+  const context: AppContextValue = { api, state, run, refresh, safe, busy, library, selection, editor, actions, removed };
   const retry = (
     <Button aria-label="Retry library" onClick={() => void refresh().catch(() => {})}>
       Retry
@@ -156,13 +172,6 @@ function Shell() {
             </StatusBar.Item>
           </StatusBar.End>
         </StatusBar>
-        {notice && (
-          <div className="pointer-events-none fixed bottom-10 left-[230px] z-20 w-[min(650px,60vw)] [&_button]:pointer-events-auto">
-            <Banner onDismiss={() => ui.set({ notice: "" })}>
-              <p className="max-h-44 overflow-auto whitespace-pre-wrap">{notice}</p>
-            </Banner>
-          </div>
-        )}
         <ExportDialog
           open={exportIds !== null}
           onClose={() => ui.set({ exportIds: null })}
@@ -173,7 +182,19 @@ function Shell() {
             ui.set({ section: "jobs", view: "gallery" });
           }}
         />
-        <Toaster position="bottom-center" />
+        <RecentlyRemovedDialog
+          open={removedOpen}
+          batches={removed}
+          busy={busy}
+          now={Date.now()}
+          onClose={() => ui.set({ removedOpen: false })}
+          onRestore={(batch) => {
+            ui.set({ removedOpen: false });
+            void safe(() => actions.restorePhotos(batch.photoIds));
+          }}
+        />
+        {/* Lifted above the selection bar (Library) or the filmstrip (Edit) so a toast never covers them. */}
+        <Toaster position="bottom-center" className={view === "editor" ? "bottom-[7.5rem]" : "bottom-[5rem]"} />
         <AgentDialog open={agentOpen} onClose={() => ui.set({ agentOpen: false })} api={api} />
       </div>
     </AppContext.Provider>

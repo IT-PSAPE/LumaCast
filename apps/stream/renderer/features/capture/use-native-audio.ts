@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect } from 'react';
 import { WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE, type CaptureAudioMode } from '../../../shared/capture-audio';
 import type { AudioApplicationOption, StreamSource } from '../../../shared/desktop-api';
 import { friendlyError } from '../../shared/friendly-error';
-import { toRuntimeSource } from '../../source-runtime';
+import { toRuntimeSource } from '../../source/source-runtime';
 import { CaptureOperationCancelled, hasLiveVideoTrack, isCaptureOperationCancelled } from './capture-support';
 import { combineCaptureStreams } from './helpers';
 import type { CaptureCore } from './capture-core';

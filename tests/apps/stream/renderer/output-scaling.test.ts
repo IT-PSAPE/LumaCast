@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canvasPointFromOutputPoint, clampScaledOutputSize, fitCanvasToOutput, outputRectFromCanvasRect } from '../../../../apps/stream/renderer/output-scaling';
+import { canvasPointFromOutputPoint, clampScaledOutputSize, fitCanvasToOutput, outputRectFromCanvasRect } from '../../../../apps/stream/renderer/canvas/output-scaling';
 
 describe('base canvas to scaled output mapping', () => {
   it('scales same-aspect canvases to the full output', () => {

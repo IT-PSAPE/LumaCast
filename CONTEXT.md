@@ -31,7 +31,7 @@ The permanent `<app>-feed` release. It holds updater metadata only; its installe
 immutable version release.
 
 **ADR**:
-An architecture decision record in `docs/adr/`. Numbers are unique and the directory README indexes them.
+An architecture decision record in `docs/adr/`. Numbers are unique across apps, every record states a status, and the directory README indexes them grouped by app.
 
 ## Cast
 

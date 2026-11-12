@@ -34,6 +34,7 @@ import type { PlatformAdapter } from '../platform/adapter';
 import { assertInside, assertPlainFileName } from '../platform/safety';
 import { assertManaged } from './permissions';
 import { downloadArtifact } from './download';
+import type { ReleaseTrust } from './release-trust';
 
 /** The last 50 finished operations are kept; older ones are dropped. */
 const MAX_FINISHED_OPERATIONS = 50;
@@ -84,6 +85,11 @@ export interface OperationQueueDeps {
   arch: HostArch;
   downloadsDir: string;
   fetch?: typeof globalThis.fetch;
+  /**
+   * The signed-manifest gate (ADR-0137). Absent or `required: false`: releases
+   * install on the `latest*.yml` hash alone, as before a trusted key exists.
+   */
+  trust?: ReleaseTrust;
   now?: () => Date;
   idFactory?: () => string;
   /** Operation lifecycle and failures are written here (the "Open logs" file). */
@@ -299,13 +305,22 @@ export class OperationQueue extends EventEmitter<{ change: [OperationSnapshot] }
     try {
       await this.assertNotRunning(descriptor);
       const metadata = await this.deps.catalog.metadataFor(release, this.deps.platform);
-      const artifact = selectInstallArtifact({
+      const selected = selectInstallArtifact({
         app: descriptor,
         release,
         metadata,
         platform: this.deps.platform,
         arch: this.deps.arch,
       });
+      // With a trusted key embedded, only the signed manifest decides which
+      // bytes are accepted; a missing or invalid signature fails closed here,
+      // before anything is downloaded.
+      const artifact = this.deps.trust
+        ? await this.deps.trust.authorizeArtifact({ release, artifact: selected, metadata, platform: this.deps.platform })
+        : selected;
+      if (this.deps.trust?.required) {
+        this.log.info('operation.manifest-verified', { id: record.id, app: record.app, version: record.version, artifact: artifact.name });
+      }
       // The name comes from release data: one plain segment, confined to
       // this app's download directory, or the release is treated as tampered.
       const appDownloadsDir = path.join(this.deps.downloadsDir, descriptor.id);

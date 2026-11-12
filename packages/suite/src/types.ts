@@ -93,6 +93,11 @@ export interface UpdateMetadata {
   path: string;
   sha512: string;
   releaseDate: string | null;
+  /**
+   * base64 SHA-512 of the metadata file's own bytes, set by the fetcher (not
+   * parsed from YAML) so a signed manifest can vouch for the file itself.
+   */
+  sourceSha512?: string;
 }
 
 export type InstallerKind = 'mac-zip' | 'mac-dmg' | 'win-nsis' | 'linux-appimage' | 'linux-deb';

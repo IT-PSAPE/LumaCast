@@ -57,6 +57,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function decodeBundleAsset(asset: unknown): BundleAsset {
+  if (!isRecord(asset) || typeof asset.id !== 'string' || !ASSET_ID_PATTERN.test(asset.id)
+    || typeof asset.name !== 'string' || !asset.name.trim() || asset.name.length > 120
+    || (asset.kind !== 'image' && asset.kind !== 'video' && asset.kind !== 'audio')
+    || typeof asset.extension !== 'string'
+    || typeof asset.size !== 'number' || !Number.isSafeInteger(asset.size) || asset.size <= 0 || asset.size > MAX_BUNDLE_ENTRY_BYTES
+    || typeof asset.sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(asset.sha256)) {
+    throw new Error('The collection archive contains an invalid media manifest entry.');
+  }
+  return { id: asset.id, name: asset.name, kind: asset.kind, extension: asset.extension, size: asset.size, sha256: asset.sha256 };
+}
+
 function safeFileStem(name: string): string {
   return name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').replace(/[. ]+$/g, '').slice(0, 100) || 'Scene Collection';
 }
@@ -243,14 +255,6 @@ export class CollectionBundleStore {
       const assetMap = new Map<string, string>();
       const seenAssetIds = new Set<string>();
       for (const asset of manifest.assets) {
-        if (!isRecord(asset) || typeof asset.id !== 'string' || !ASSET_ID_PATTERN.test(asset.id)
-          || typeof asset.name !== 'string' || !asset.name.trim() || asset.name.length > 120
-          || (asset.kind !== 'image' && asset.kind !== 'video' && asset.kind !== 'audio')
-          || typeof asset.extension !== 'string'
-          || !Number.isSafeInteger(asset.size) || asset.size <= 0 || asset.size > MAX_BUNDLE_ENTRY_BYTES
-          || typeof asset.sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(asset.sha256)) {
-          throw new Error('The collection archive contains an invalid media manifest entry.');
-        }
         const expected = referenced.get(asset.id);
         const archivePath = `assets/${asset.id}.${asset.extension}`;
         const staged = entries.get(archivePath);
@@ -290,7 +294,13 @@ export class CollectionBundleStore {
       || typeof value.name !== 'string' || !Array.isArray(value.assets) || value.assets.length + 1 > MAX_BUNDLE_ENTRIES) {
       throw new Error('This file is not a supported LumaStream scene collection.');
     }
-    return value as unknown as SceneCollectionBundle;
+    return {
+      format: BUNDLE_FORMAT,
+      version: BUNDLE_VERSION,
+      name: value.name,
+      project: value.project,
+      assets: value.assets.map(decodeBundleAsset),
+    };
   }
 
   private async stageArchive(filePath: string, stageDirectory: string): Promise<{ manifestBytes: Buffer; entries: Map<string, StagedEntry> }> {

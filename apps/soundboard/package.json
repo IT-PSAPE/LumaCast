@@ -12,6 +12,7 @@
     "build": "electron-vite build",
     "preview": "node script/dev.mjs preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "e2e:ci": "electron-vite build && node ../../tests/apps/soundboard/e2e/soundboard-e2e.mjs",
     "pack": "electron-vite build && electron-builder --dir",
     "dist": "electron-vite build && electron-builder",
     "dist:win": "electron-vite build && electron-builder --win",
@@ -19,7 +20,6 @@
     "dist:linux": "electron-vite build && electron-builder --linux"
   },
   "dependencies": {
-    "@base-ui/react": "^1.8.0",
     "@lumacast/desktop": "file:../../packages/desktop",
     "@lumacast/kernel": "file:../../packages/kernel",
     "@lumacast/selection": "file:../../packages/selection",

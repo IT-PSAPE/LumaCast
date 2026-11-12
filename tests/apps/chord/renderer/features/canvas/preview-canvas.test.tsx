@@ -104,7 +104,7 @@ describe('PreviewCanvas selection editing', () => {
   it('describes the canvas to assistive technology by the cue showing', () => {
     mocks.state.selection = [];
     render(<PreviewCanvas />);
-    expect(screen.getByRole('img', { name: 'Lyric preview: cue 1 at 01:05:00, "Hello world"' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Lyric preview: cue 1 at 1:05.000, "Hello world"' })).toBeInTheDocument();
   });
 
   it('says so when no cue is showing', () => {

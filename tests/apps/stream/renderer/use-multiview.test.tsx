@@ -14,8 +14,8 @@ const multiviewWindowMocks = vi.hoisted(() => ({
   openMultiviewWindow: vi.fn(),
 }));
 
-vi.mock('../../../../apps/stream/renderer/projector-window', () => projectorWindowMocks);
-vi.mock('../../../../apps/stream/renderer/multiview-window', () => multiviewWindowMocks);
+vi.mock('../../../../apps/stream/renderer/popout/projector-window', () => projectorWindowMocks);
+vi.mock('../../../../apps/stream/renderer/popout/multiview-window', () => multiviewWindowMocks);
 
 function makeProject(frameRate: number, studioMode = true): StreamProject {
   return {

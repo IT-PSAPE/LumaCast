@@ -15,6 +15,7 @@ import {
   resolveCurrentPlaylistRowId,
   resolvePinnedLyricItemRef,
 } from '../utils/navigation-context-utils';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 // #219 item-model refactor decision D9: no libraries, no `PlaylistTree`
 // hierarchy — a playlist's rows come straight off the flat snapshot
@@ -205,7 +206,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
 
   const createPlaylist = useCallback(async () => {
     const previousIds = new Set(snapshot?.playlists.map((playlist) => playlist.id) ?? []);
-    const next = await mutatePatch(() => window.castApi.createPlaylist('New Playlist'));
+    const next = await mutatePatch(() => castApi.createPlaylist('New Playlist'));
     setStatusText('Created playlist');
     const createdId = findCreatedId(previousIds, next.playlists.map((playlist) => playlist.id));
     if (createdId) {
@@ -236,7 +237,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
           }
         }
 
-        const result = await window.castApi.createItem({
+        const result = await castApi.createItem({
           type: input.type,
           title: trimmedName,
           themeId: resolvedThemeId,
@@ -272,7 +273,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   const createSeparator = useCallback(async () => {
     if (!currentPlaylistId) return;
     const previousIds = new Set(currentPlaylistRows.filter((row) => row.kind === 'separator').map((row) => row.id));
-    const next = await mutatePatch(() => window.castApi.createSeparator(currentPlaylistId, 'New Separator'));
+    const next = await mutatePatch(() => castApi.createSeparator(currentPlaylistId, 'New Separator'));
     setStatusText('Created separator');
     const nextIds = next.playlistEntries
       .filter((row) => row.playlistId === currentPlaylistId && row.kind === 'separator')
@@ -282,12 +283,12 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   }, [currentPlaylistId, currentPlaylistRows, mutatePatch, setStatusText]);
 
   const renameSeparator = useCallback(async (id: Id, label: string) => {
-    await mutatePatch(() => window.castApi.renameSeparator(id, label));
+    await mutatePatch(() => castApi.renameSeparator(id, label));
     setStatusText(`Renamed separator: ${label}`);
   }, [mutatePatch, setStatusText]);
 
   const setSeparatorColor = useCallback(async (id: Id, colorKey: string | null) => {
-    await mutatePatch(() => window.castApi.setSeparatorColor(id, colorKey));
+    await mutatePatch(() => castApi.setSeparatorColor(id, colorKey));
     setStatusText('Updated separator color');
   }, [mutatePatch, setStatusText]);
 
@@ -295,7 +296,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     const previousIds = new Set(
       snapshot?.playlistEntries.filter((row) => row.playlistId === playlistId).map((row) => row.id) ?? [],
     );
-    const next = await mutatePatch(() => window.castApi.addItemToPlaylist(playlistId, itemRef, position));
+    const next = await mutatePatch(() => castApi.addItemToPlaylist(playlistId, itemRef, position));
     const nextIds = next.playlistEntries.filter((row) => row.playlistId === playlistId).map((row) => row.id);
     const createdId = findCreatedId(previousIds, nextIds);
     setStatusText('Added item to playlist');
@@ -308,48 +309,48 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   }, [currentPlaylistId, mutatePatch, setStatusText, snapshot]);
 
   const renamePlaylist = useCallback(async (id: Id, name: string) => {
-    await mutatePatch(() => window.castApi.renamePlaylist(id, name));
+    await mutatePatch(() => castApi.renamePlaylist(id, name));
     setStatusText(`Renamed playlist: ${name}`);
   }, [mutatePatch, setStatusText]);
 
   const reorderPlaylist = useCallback(async (playlistId: Id, newOrder: number) => {
-    await mutatePatch(() => window.castApi.setPlaylistOrder(playlistId, newOrder));
+    await mutatePatch(() => castApi.setPlaylistOrder(playlistId, newOrder));
     setStatusText('Reordered playlist');
   }, [mutatePatch, setStatusText]);
 
   const movePlaylistRow = useCallback(async (rowId: Id, newOrder: number) => {
-    await mutatePatch(() => window.castApi.movePlaylistRow(rowId, newOrder));
+    await mutatePatch(() => castApi.movePlaylistRow(rowId, newOrder));
     setStatusText('Moved item');
   }, [mutatePatch, setStatusText]);
 
   const removePlaylistRow = useCallback(async (rowId: Id) => {
-    await mutatePatch(() => window.castApi.removePlaylistRow(rowId));
+    await mutatePatch(() => castApi.removePlaylistRow(rowId));
     setStatusText('Removed item from playlist');
   }, [mutatePatch, setStatusText]);
 
   const renameItem = useCallback(async (itemRef: ItemRef, title: string) => {
     if (itemRef.type === 'presentation') {
-      await mutatePatch(() => window.castApi.renamePresentation(itemRef.id, title));
+      await mutatePatch(() => castApi.renamePresentation(itemRef.id, title));
     } else {
-      await mutatePatch(() => window.castApi.renameLyric(itemRef.id, title));
+      await mutatePatch(() => castApi.renameLyric(itemRef.id, title));
     }
     setStatusText(`Renamed item: ${title}`);
   }, [mutatePatch, setStatusText]);
 
   const deleteItem = useCallback(async (itemRef: ItemRef) => {
     if (itemRef.type === 'presentation') {
-      await mutatePatch(() => window.castApi.deletePresentation(itemRef.id));
+      await mutatePatch(() => castApi.deletePresentation(itemRef.id));
     } else {
-      await mutatePatch(() => window.castApi.deleteLyric(itemRef.id));
+      await mutatePatch(() => castApi.deleteLyric(itemRef.id));
     }
     setStatusText('Deleted item');
   }, [mutatePatch, setStatusText]);
 
   const moveItem = useCallback(async (itemRef: ItemRef, direction: 'up' | 'down') => {
     if (itemRef.type === 'presentation') {
-      await mutatePatch(() => window.castApi.movePresentation(itemRef.id, direction));
+      await mutatePatch(() => castApi.movePresentation(itemRef.id, direction));
     } else {
-      await mutatePatch(() => window.castApi.moveLyric(itemRef.id, direction));
+      await mutatePatch(() => castApi.moveLyric(itemRef.id, direction));
     }
     setStatusText(direction === 'up' ? 'Moved item up' : 'Moved item down');
   }, [mutatePatch, setStatusText]);

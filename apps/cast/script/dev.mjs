@@ -13,7 +13,9 @@ const electronPath = require('electron');
 const vitePackage = require.resolve('electron-vite/package.json');
 const environment = { ...process.env, ELECTRON_EXEC_PATH: electronPath };
 delete environment.ELECTRON_RUN_AS_NODE;
-const child = spawn(process.execPath, [path.join(path.dirname(vitePackage), 'bin/electron-vite.js'), mode], {
+// Anything after the mode is forwarded to Electron (e.g. --user-data-dir, --remote-debugging-port).
+const appArgs = process.argv.slice(3);
+const child = spawn(process.execPath, [path.join(path.dirname(vitePackage), 'bin/electron-vite.js'), mode, ...(appArgs.length ? ['--', ...appArgs] : [])], {
   cwd: appDir, stdio: 'inherit', env: environment,
 });
 child.on('error', (error) => { process.stderr.write(`${error.message}\n`); process.exitCode = 1; });

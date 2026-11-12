@@ -34,7 +34,7 @@ describe('ShellStatusBar', () => {
     render(<ShellStatusBar />);
     expect(screen.queryByText('2 cues')).not.toBeInTheDocument();
     expect(screen.getByText('1 selected')).toBeInTheDocument();
-    expect(screen.getByText('Length 0:10.0')).toBeInTheDocument();
+    expect(screen.getByText('Length 0:10.000')).toBeInTheDocument();
   });
 
   it('shows export progress instead of Ready while exporting', () => {

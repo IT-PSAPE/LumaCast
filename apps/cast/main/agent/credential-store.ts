@@ -42,7 +42,7 @@ export type AgentSafeStorage = Pick<Electron.SafeStorage, 'isEncryptionAvailable
  * rather than a place native keychain behavior gets re-implemented.
  *
  * Every key that is set or successfully read is also handed to
- * `registerSecretForRedaction` (`app/main/redaction.ts`) so it never shows
+ * `registerSecretForRedaction` (`apps/cast/main/redaction.ts`) so it never shows
  * up verbatim in logs.
  *
  * Decryption is lazy: nothing is decrypted at construction or by `status()`,

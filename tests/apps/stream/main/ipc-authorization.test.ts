@@ -68,3 +68,66 @@ describe('Stream IPC sender authorization', () => {
     }
   });
 });
+
+describe('Stream IPC argument validation at the handler table', () => {
+  function registerWithSpies() {
+    const frame = { url: 'app://trusted' };
+    const contents = { mainFrame: frame, id: 1 };
+    const spies = {
+      projectStore: { save: vi.fn(async () => undefined) },
+      recordings: { open: vi.fn(async () => ({ id: 'r', name: 'n' })) },
+      streamOutput: { start: vi.fn(() => 'stream-id') },
+      streamSettings: { save: vi.fn(async (value: unknown) => value) },
+      youtubeLive: { startBroadcast: vi.fn(async () => 'yt') },
+      zoomStreaming: { start: vi.fn(async () => 'zm') },
+    };
+    const dependencies = { ...spies, getContents: () => contents, isTrustedUrl: (url: string) => url === 'app://trusted' };
+    (registerStreamIpc as unknown as (dependencies: unknown) => () => void)(dependencies);
+    const handlers = new Map((electron.ipcMain.handle.mock.calls as Array<[string, Handler]>));
+    const invoke = (channel: string, ...args: unknown[]) => Promise.resolve().then(() => handlers.get(channel)!({ sender: contents, senderFrame: frame } as unknown as IpcMainInvokeEvent, ...args));
+    return { spies, invoke };
+  }
+
+  const streamOutput = {
+    width: 1920, height: 1080, frameRate: 30, videoBitrateKbps: 6000, audioBitrateKbps: 160,
+    rateControl: 'cbr', encoder: 'libopenh264', encoderQuality: 60, hardwareEncoding: false, keyframeIntervalSeconds: 2,
+  };
+  const recordingOutput = {
+    container: 'mkv', frameRate: 30, videoBitrateKbps: 8000, audioBitrateKbps: 160, audioTracks: [1],
+    rateControl: 'cbr', encoder: 'libopenh264', encoderQuality: 60, hardwareEncoding: false, keyframeIntervalSeconds: 2,
+  };
+
+  it.each([null, 'x', [], { ...streamOutput, encoder: '; rm -rf /' }, { ...streamOutput, width: 'wide' }])('rejects malformed stream output settings before ffmpeg argument building (%j)', async (bad) => {
+    const { spies, invoke } = registerWithSpies();
+    await expect(invoke(IPC_CHANNELS.startStreaming, 'rtmps://live.example/app/key', bad)).rejects.toThrow(/streaming output settings/);
+    await expect(invoke(IPC_CHANNELS.startYouTubeStreaming, 'broadcast', bad)).rejects.toThrow(/streaming output settings/);
+    await expect(invoke(IPC_CHANNELS.startZoomStreaming, '123', bad)).rejects.toThrow(/streaming output settings/);
+    expect(spies.streamOutput.start).not.toHaveBeenCalled();
+    expect(spies.youtubeLive.startBroadcast).not.toHaveBeenCalled();
+    expect(spies.zoomStreaming.start).not.toHaveBeenCalled();
+  });
+
+  it('passes validated stream settings (own fields only) to the output', async () => {
+    const { spies, invoke } = registerWithSpies();
+    await invoke(IPC_CHANNELS.startStreaming, 'rtmps://live.example/app/key', { ...streamOutput, injected: '-f lavfi' });
+    expect(spies.streamOutput.start).toHaveBeenCalledWith('rtmps://live.example/app/key', streamOutput, undefined);
+  });
+
+  it.each([undefined, 7, { ...recordingOutput, container: 'avi' }, { ...recordingOutput, audioTracks: [9] }])('rejects malformed recording settings (%j)', async (bad) => {
+    const { spies, invoke } = registerWithSpies();
+    await expect(invoke(IPC_CHANNELS.openRecording, bad)).rejects.toThrow(/Recording output settings/);
+    expect(spies.recordings.open).not.toHaveBeenCalled();
+    await invoke(IPC_CHANNELS.openRecording, recordingOutput);
+    expect(spies.recordings.open).toHaveBeenCalledWith(recordingOutput);
+  });
+
+  it('rejects malformed stream service settings and project payloads before they reach the stores', async () => {
+    const { spies, invoke } = registerWithSpies();
+    await expect(invoke(IPC_CHANNELS.saveStreamServiceSettings, { service: 'youtube' })).rejects.toThrow(/service settings are invalid/);
+    await expect(invoke(IPC_CHANNELS.saveStreamServiceSettings, 'nope')).rejects.toThrow(/service settings are invalid/);
+    expect(spies.streamSettings.save).not.toHaveBeenCalled();
+    await expect(invoke(IPC_CHANNELS.saveProject, 'collection', 'profile', { version: 1 })).rejects.toThrow(/project data is invalid/);
+    await expect(invoke(IPC_CHANNELS.saveProject, 'collection', 'profile', null)).rejects.toThrow(/project data is invalid/);
+    expect(spies.projectStore.save).not.toHaveBeenCalled();
+  });
+});

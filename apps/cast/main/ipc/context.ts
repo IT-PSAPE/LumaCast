@@ -15,6 +15,8 @@ export interface IpcOptions {
   createNdiAudioTransport?: (name: NdiOutputName) => MessagePortMain | null;
   /** Shared with the window recovery wiring in `index.ts`; created internally when omitted. */
   recoveryState?: RecoveryStateStore;
+  /** Blacks out NDI outputs; a renderer-initiated reload awaits it first, like the crash path. */
+  blackoutNdi?: () => void | Promise<void>;
   pathGrants?: PathGrantRegistry;
 }
 

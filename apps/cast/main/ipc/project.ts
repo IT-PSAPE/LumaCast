@@ -123,10 +123,10 @@ export function createProjectHandlers(ctx: IpcContext) {
       mediaDerivatives.scheduleBatch(snapshot.mediaAssets.map((asset) => asset.id));
       return snapshot;
     },
-    // Reuses the existing full project-backup validator (app/core/deck-bundles,
+    // Reuses the existing full project-backup validator (`packages/protocol/src/deck-bundles.ts`,
     // issue #145/#146) instead of re-implementing per-table validation here —
     // that would mirror internal domain shapes wholesale, which issue #150's
-    // fixed decisions rule out. `app/database/store.ts`'s own
+    // fixed decisions rule out. `packages/persistence-sqlite/src/store.ts`'s own
     // `restoreProjectBackup` also validates before mutating (it never touches
     // the live database before that check passes), but that validation lives
     // in the repository, not main; running it here too satisfies "validation

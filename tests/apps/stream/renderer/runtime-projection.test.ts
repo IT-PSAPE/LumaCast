@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { StreamSource } from '../../../../apps/stream/shared/desktop-api';
-import { getSourceRuntimeId } from '../../../../apps/stream/renderer/source-runtime';
-import { projectRuntimeMap, projectRuntimeRecord } from '../../../../apps/stream/renderer/runtime-projection';
+import { getSourceRuntimeId } from '../../../../apps/stream/renderer/source/source-runtime';
+import { projectRuntimeMap, projectRuntimeRecord } from '../../../../apps/stream/renderer/canvas/runtime-projection';
 
 const source = { id: 'image', kind: 'slideshow', slideshowImages: [{ assetId: 'slide', assetExtension: 'png', name: 'Slide' }] } as StreamSource;
 describe('runtime editor projection', () => {

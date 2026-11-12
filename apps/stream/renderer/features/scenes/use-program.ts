@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { StreamProject, StreamScene } from '../../../shared/desktop-api';
 import {
   createProgramSnapshot, programConfigurationMatches, programSnapshotToProject, type ProgramSnapshot,
-} from '../../program-state';
+} from './program-state';
 
 interface ProgramState {
   workspaceKey: string | null;

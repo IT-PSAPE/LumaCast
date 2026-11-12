@@ -4,6 +4,7 @@ import type { ItemType, Playlist } from '@lumacast/composition';
 import type { BundleBrokenReferenceAction, BundleBrokenReferenceDecision, BundleExportOptions, BundleInspection } from '@lumacast/protocol';
 import { useCast } from '../../contexts/app-context';
 import { useProjectContent } from '../../contexts/use-project-content';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 // #219 item-model refactor decision D4/D9: there is no library tier any more
 // to flatten — playlists are already a flat snapshot field. The unified
@@ -189,9 +190,9 @@ export function useDeckImportExport(): { state: ImportExportSettingsState; actio
     setExportInFlight(true);
     updateMessage(null);
     try {
-      const filePath = await window.castApi.chooseBundleExportPath(suggestedName);
+      const filePath = await castApi.chooseBundleExportPath(suggestedName);
       if (!filePath) return;
-      const result = await window.castApi.exportBundle(itemIds, filePath, options);
+      const result = await castApi.exportBundle(itemIds, filePath, options);
       const summary: string[] = [];
       summary.push(`${result.itemCount} item${result.itemCount === 1 ? '' : 's'}`);
       if (hasPlaylists) summary.push(`${playlistIds.length} playlist${playlistIds.length === 1 ? '' : 's'}`);
@@ -232,7 +233,7 @@ export function useDeckImportExport(): { state: ImportExportSettingsState; actio
   }
 
   async function inspectBundle(filePath: string) {
-    const nextInspection = await window.castApi.inspectImportBundle(filePath);
+    const nextInspection = await castApi.inspectImportBundle(filePath);
     setImportPath(filePath);
     setInspection(nextInspection);
     setDecisionMap(new Map());
@@ -244,7 +245,7 @@ export function useDeckImportExport(): { state: ImportExportSettingsState; actio
     setImportInFlight(true);
     updateMessage(null);
     try {
-      const filePath = await window.castApi.chooseBundleImportPath();
+      const filePath = await castApi.chooseBundleImportPath();
       if (!filePath) return;
       await inspectBundle(filePath);
     } catch (error) {
@@ -274,7 +275,7 @@ export function useDeckImportExport(): { state: ImportExportSettingsState; actio
   }
 
   async function handleChooseReplacementPath(source: string) {
-    const filePath = await window.castApi.chooseImportReplacementMediaPath();
+    const filePath = await castApi.chooseImportReplacementMediaPath();
     if (!filePath) return;
     setDecisionMap((current) => {
       const next = new Map(current);
@@ -303,7 +304,7 @@ export function useDeckImportExport(): { state: ImportExportSettingsState; actio
     setImportInFlight(true);
     updateMessage(null);
     try {
-      await mutate(() => window.castApi.finalizeImportBundle(importPath, buildFinalizeDecisions()));
+      await mutate(() => castApi.finalizeImportBundle(importPath, buildFinalizeDecisions()));
       updateMessage(`Imported ${inspection.itemCount} item${inspection.itemCount === 1 ? '' : 's'}.`);
       setInspection(null);
       setImportPath(null);

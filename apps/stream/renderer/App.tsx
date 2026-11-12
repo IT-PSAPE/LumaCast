@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { Button, TooltipProvider } from '@lumacast/ui';
 import { Clapperboard, ExternalLink, Radio, Settings } from 'lucide-react';
-import { CanvasComposition, RuntimeVideoBank } from './canvas-composition';
-import { resetSlidePlaybackStore } from './slideshow';
-import { resolveSlideControlSource, slideControlSources } from './slide-control-sources';
+import { CanvasComposition } from './canvas/canvas-composition';
+import { RuntimeVideoBank } from './canvas/runtime-video-bank';
+import { resetSlidePlaybackStore } from './source/slideshow';
+import { resolveSlideControlSource, slideControlSources } from './source/slide-control-sources';
 import { TitleBar } from './chrome/title-bar';
 import { LiveIndicator } from './chrome/live-indicator';
 import { OperatorAnnouncer } from './chrome/operator-announcer';
@@ -19,15 +20,15 @@ import { useProviderOperations } from './application/use-provider-operations';
 import { WorkbenchDocks } from './application/workbench-docks';
 import { WorkbenchProvider, type WorkbenchContextValue } from './application/workbench-context';
 import { useRuntimeScopes } from './features/scenes';
-import { supportsAudioOutputSelection } from './monitor-device-routing';
-import { multiviewTileCapacityFor } from './multiview-window';
+import { supportsAudioOutputSelection } from './audio/monitor-device-routing';
+import { multiviewTileCapacityFor } from './popout/multiview-window';
 import { ActionNotifications } from './action-notifications';
-import { getSourceRuntimeId } from './source-runtime';
-import type { SourceStatus } from './source-availability';
-import { formatElapsed } from './format-elapsed';
-import { recordingElapsedTime } from './recording-controls';
+import { getSourceRuntimeId } from './source/source-runtime';
+import type { SourceStatus } from './source/source-availability';
+import { formatElapsed } from './shared/format-elapsed';
+import { recordingElapsedTime } from './output/recording-controls';
 import { getVisibleSourceIdsForScenes } from '../shared/scene-reference-graph';
-import { workbenchRowsTemplate } from './workbench-layout';
+import { workbenchRowsTemplate } from './layout/workbench-layout';
 import {
   isVideoEncoderAvailableOnPlatform, supportsDisplayCaptureSystemAudio, systemVideoEncoderForPlatform,
 } from '../shared/platform-capabilities';

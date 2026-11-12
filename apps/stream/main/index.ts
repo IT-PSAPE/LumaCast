@@ -22,6 +22,7 @@ import { ZoomSdkStreaming } from './zoom-sdk-streaming';
 import { allowsSpeakerSelection } from './audio-output-permissions';
 import { applyApplicationMenu } from './application-menu';
 import { createMainWindow } from './window';
+import { resolveDataDirectory } from './data-directory';
 import { applicationAudioHelperFilename, toStreamPlatform } from '../shared/platform-capabilities';
 import { registerNdiIpc } from './ndi-bridge';
 import { PresentationImporter } from './presentation-import';
@@ -32,7 +33,7 @@ import { killActiveRecordingFinalizers } from './recording-finalizer';
 
 protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: MEDIA_SCHEME_PRIVILEGES }]);
 app.setName('LumaStream');
-const dataDirectory = path.join(app.getPath('appData'), 'LumaStream');
+const dataDirectory = resolveDataDirectory({ appData: app.getPath('appData'), env: process.env, argv: process.argv });
 app.setPath('userData', path.join(dataDirectory, 'user-data'));
 
 let mainWindow: BrowserWindow | null = null;

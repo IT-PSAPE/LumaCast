@@ -47,6 +47,7 @@ import {
   executeRendererAction,
   type RendererActionContexts,
 } from './renderer-action-executors';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 type QueueItem =
   | { kind: 'action'; request: AgentActionRequest }
@@ -116,7 +117,7 @@ async function invokeMainAction(actionId: MainActionId, params: Record<string, u
   const method = resolved ? resolved.method : binding.method;
   const args = resolved ? resolved.args : buildArgs(binding, params);
 
-  return invokeRpc(window.castApi, method, args);
+  return invokeRpc(castApi, method, args);
 }
 
 // ─── Hook ───────────────────────────────────────────────────────────
@@ -194,7 +195,7 @@ export function useAgentActionDispatcher(): void {
   const respond = useCallback(async (response: AgentActionResponse) => {
     cancelledRef.current.delete(response.requestId);
     try {
-      await window.castApi.agentRespondAction(response);
+      await castApi.agentRespondAction(response);
     } catch (error) {
       // A failed response is main's problem (its request times out); it must
       // never stop the queue from draining the rest.
@@ -322,7 +323,7 @@ export function useAgentActionDispatcher(): void {
     const cancelled = cancelledRef.current;
     const openBatches = openBatchesRef.current;
 
-    const unsubscribeRequest = window.castApi.onAgentActionRequest((request) => {
+    const unsubscribeRequest = castApi.onAgentActionRequest((request) => {
       if (cancelled.has(request.requestId)) {
         cancelled.delete(request.requestId);
         void respond({ requestId: request.requestId, outcome: 'cancelled' });
@@ -332,12 +333,12 @@ export function useAgentActionDispatcher(): void {
       void drain();
     });
 
-    const unsubscribeBatch = window.castApi.onAgentBatch((event) => {
+    const unsubscribeBatch = castApi.onAgentBatch((event) => {
       queue.push({ kind: 'batch', event });
       void drain();
     });
 
-    const unsubscribeCancelled = window.castApi.onAgentActionCancelled(({ requestId }) => {
+    const unsubscribeCancelled = castApi.onAgentActionCancelled(({ requestId }) => {
       cancelled.add(requestId);
       const index = queue.findIndex((item) => item.kind === 'action' && item.request.requestId === requestId);
       if (index === -1) return;

@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AppRelease, InstalledApp, UpdateMetadata } from '@lumacast/suite';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AppRelease, InstallArtifact, InstalledApp, UpdateMetadata } from '@lumacast/suite';
+import { ReleaseSignatureError } from '../../../../apps/cloud/main/suite/manifest-verify';
+import type { ReleaseTrust } from '../../../../apps/cloud/main/suite/release-trust';
 import { OperationQueue, type OperationQueueDeps } from '../../../../apps/cloud/main/suite/operations';
 import type { AppLog } from '../../../../apps/cloud/main/app-log';
 import { PermissionError } from '../../../../apps/cloud/main/suite/permissions';
@@ -678,5 +680,65 @@ describe('apps/cloud OperationQueue logging', () => {
     const tracker = createTracker(queue);
     const queued = await queue.enqueueInstall({ app: 'cast' });
     expect((await tracker.waitForTerminal(queued.id)).status).toBe('done');
+  });
+});
+
+describe('apps/cloud OperationQueue signed-manifest gate (ADR-0137)', () => {
+  const payload = Buffer.from('signed-installer-bytes'.repeat(8));
+
+  function trustFor(behaviour: 'valid' | 'missing') {
+    const authorize = vi.fn(async ({ artifact }: { artifact: InstallArtifact }) => {
+      if (behaviour === 'missing') throw new ReleaseSignatureError('cast-v1.1.0 has no signed manifest');
+      return artifact;
+    });
+    return { required: true, verifiedManifest: vi.fn(), authorizeArtifact: authorize } as unknown as ReleaseTrust & { authorizeArtifact: typeof authorize };
+  }
+
+  it('downloads and installs when the manifest gate authorizes the artifact', async () => {
+    const installable = buildInstallable('1.1.0', payload);
+    const trust = trustFor('valid');
+    const queue = new OperationQueue(baseDeps({ catalog: fakeCatalog([installable]), fetch: fakeFetch([installable]), trust }));
+    const tracker = createTracker(queue);
+    const queued = await queue.enqueueInstall({ app: 'cast' });
+    const finished = await tracker.waitForTerminal(queued.id);
+    expect(finished.status).toBe('done');
+    expect(trust.authorizeArtifact).toHaveBeenCalledOnce();
+  });
+
+  it('fails closed with a "signature" cause, before any download or install, when the signature is missing or invalid', async () => {
+    const installable = buildInstallable('1.1.0', payload);
+    let fetched = 0;
+    let installed = 0;
+    const queue = new OperationQueue(
+      baseDeps({
+        catalog: fakeCatalog([installable]),
+        fetch: (async () => { fetched += 1; throw new Error('must not download'); }) as typeof globalThis.fetch,
+        adapter: fakeAdapter({ install: async () => { installed += 1; throw new Error('must not install'); } }),
+        trust: trustFor('missing'),
+      }),
+    );
+    const tracker = createTracker(queue);
+    const queued = await queue.enqueueInstall({ app: 'cast' });
+    const finished = await tracker.waitForTerminal(queued.id);
+    expect(finished.status).toBe('failed');
+    expect(finished.errorCode).toBe('signature');
+    expect(finished.error).toMatch(/Release signature missing or invalid/);
+    expect(fetched).toBe(0);
+    expect(installed).toBe(0);
+  });
+
+  it('downloads the bytes the signed manifest records, not what latest*.yml claims', async () => {
+    const installable = buildInstallable('1.1.0', payload);
+    const trust = {
+      required: true,
+      verifiedManifest: vi.fn(),
+      authorizeArtifact: vi.fn(async ({ artifact }: { artifact: InstallArtifact }) => ({ ...artifact, sha512: 'x'.repeat(86) + '==' })),
+    } as unknown as ReleaseTrust;
+    const queue = new OperationQueue(baseDeps({ catalog: fakeCatalog([installable]), fetch: fakeFetch([installable]), trust }));
+    const tracker = createTracker(queue);
+    const queued = await queue.enqueueInstall({ app: 'cast' });
+    const finished = await tracker.waitForTerminal(queued.id);
+    expect(finished.status).toBe('failed');
+    expect(finished.error).toMatch(/Checksum mismatch/);
   });
 });

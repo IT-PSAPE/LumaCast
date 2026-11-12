@@ -27,7 +27,7 @@ import type { ActionToolDefinition } from '@lumacast/protocol';
 
 /**
  * The MCP host (ADR-0039): a utility process, forked by `McpService`
- * (`app/main/mcp/mcp-service-proxy.ts`), that speaks MCP Streamable HTTP on a
+ * (`apps/cast/main/mcp/mcp-service-proxy.ts`), that speaks MCP Streamable HTTP on a
  * loopback-only `http.Server` at `/mcp`. It is a protocol translator only —
  * it never touches the repository, the filesystem, or the agent config file.
  * Every tool call and resource read a connected client makes is forwarded to
@@ -73,10 +73,10 @@ const lastClientSeenAt = new Map<string, number>();
 
 // ---------------------------------------------------------------------------
 // Token verification — deliberately re-implemented rather than imported from
-// `app/main/agent/permission-policy.ts` (same sha256-hex algorithm as
+// `apps/cast/main/agent/permission-policy.ts` (same sha256-hex algorithm as
 // `hashMcpToken`/`verifyMcpToken` there). The host is bundled standalone
 // (`electron.vite.config.ts`) and stays decoupled from the rest of
-// `app/main/agent`; the two copies must move in step, the same convention
+// `apps/cast/main/agent`; the two copies must move in step, the same convention
 // `resolveLocalMediaSourcePath` uses across the persistence utility-process
 // boundary (see docs/architecture/cast.md, Managed Media Capabilities).
 // ---------------------------------------------------------------------------

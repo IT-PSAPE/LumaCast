@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   BOTTOM_PANEL_MIN_HEIGHT, clampBottomPanelHeight, DEFAULT_DOCK_WEIGHTS, DEFAULT_HIDDEN_DOCKS, DEFAULT_WORKBENCH_LAYOUT,
   DOCK_LABELS, DOCK_MIN_WIDTHS, DOCK_ORDER, dockColumnsMinWidth, dockColumnsTemplate, dockGridColumn, dockWeightsFromWidths, isDefaultWorkbenchLayout, MONITOR_MIN_HEIGHT,
-  moveDock, parseWorkbenchLayout, reorderDockOnDrop, resetWorkbenchLayout, resizeDockWidths, serializeWorkbenchLayout, toggleDockVisibility,
+  moveDock, moveDockByStep, parseWorkbenchLayout, reorderDockOnDrop, resetWorkbenchLayout, resizeDockWidths, serializeWorkbenchLayout, toggleDockVisibility,
   visibleDocks, workbenchRowsTemplate, type DockId, type WorkbenchLayout,
-} from '../../../../apps/stream/renderer/workbench-layout';
+} from '../../../../apps/stream/renderer/layout/workbench-layout';
 
 const defaultLayout = (): WorkbenchLayout => resetWorkbenchLayout();
 const minWidthsFor = (ids: readonly DockId[]): number[] => ids.map((id) => DOCK_MIN_WIDTHS[id]);
@@ -219,8 +219,8 @@ describe('workbench row template', () => {
   });
 
   it('renders an explicit fallback row when the panel height is unset but the visible count is non-default', () => {
-    expect(workbenchRowsTemplate(null, 3)).toBe(`minmax(${MONITOR_MIN_HEIGHT}px, 1fr) 210px`);
-    expect(workbenchRowsTemplate(null, 5)).toBe(`minmax(${MONITOR_MIN_HEIGHT}px, 1fr) 210px`);
+    expect(workbenchRowsTemplate(null, 3)).toBe(`minmax(${MONITOR_MIN_HEIGHT}px, 1fr) 238px`);
+    expect(workbenchRowsTemplate(null, 5)).toBe(`minmax(${MONITOR_MIN_HEIGHT}px, 1fr) 238px`);
   });
 
   it('collapses the bottom row to 0px when no docks are visible, regardless of height', () => {
@@ -387,5 +387,26 @@ describe('workbench layout persistence', () => {
     expect(parseWorkbenchLayout('{}').dockOrder).toEqual([...DOCK_ORDER]);
     expect(parseWorkbenchLayout('{"dockOrder":"scenes"}').dockOrder).toEqual([...DOCK_ORDER]);
     expect(parseWorkbenchLayout('{"dockOrder":[]}').dockOrder).toEqual([...DOCK_ORDER]);
+  });
+});
+
+describe('moveDockByStep (keyboard dock reorder)', () => {
+  it('swaps a dock with its visible neighbour and skips hidden docks', () => {
+    const layout = defaultLayout();
+    const visible = visibleDocks(layout);
+    const moved = moveDockByStep(layout, visible[1]!, -1);
+    expect(visibleDocks(moved)[0]).toBe(visible[1]);
+    expect(visibleDocks(moved)[1]).toBe(visible[0]);
+    // Hidden docks (youtube, zoom by default) keep a place in the full order.
+    expect(moved.dockOrder).toHaveLength(layout.dockOrder.length);
+    const right = moveDockByStep(layout, visible[0]!, 1);
+    expect(visibleDocks(right)[1]).toBe(visible[0]);
+  });
+  it('returns the same layout at either end and for hidden docks', () => {
+    const layout = defaultLayout();
+    const visible = visibleDocks(layout);
+    expect(moveDockByStep(layout, visible[0]!, -1)).toBe(layout);
+    expect(moveDockByStep(layout, visible[visible.length - 1]!, 1)).toBe(layout);
+    expect(moveDockByStep(layout, 'youtube', 1)).toBe(layout);
   });
 });

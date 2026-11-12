@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { audioOutputDeviceOptions } from '../../../../apps/stream/renderer/audio-output-devices';
+import { audioOutputDeviceOptions } from '../../../../apps/stream/renderer/audio/audio-output-devices';
 
 describe('audio output device list', () => {
   it('lists named audio outputs and omits the implicit system default device', () => {

@@ -58,6 +58,8 @@ export function SortableLayerRow({
     <div ref={containerRef} style={containerStyle} className="group">
       <div
         {...handleProps}
+        role="button"
+        tabIndex={typeof handleProps.tabIndex === 'number' ? handleProps.tabIndex : 0}
         aria-pressed={isSelected}
         onClick={(event) => { if (!isEditing) onSelect(element, event); }}
         onKeyDown={(event) => {

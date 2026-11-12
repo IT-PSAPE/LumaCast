@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   canTransformSource, fitSourceToCanvas, resizeSourceFromPointer, snapResizePointerDelta, snapSourceTranslation,
   sourceBounds, sourceContainsPoint, sourceCropFromPointer,
-} from '../../../../apps/stream/renderer/source-transform';
-import { rotatePointAroundSource } from '../../../../apps/stream/renderer/source-transform';
+} from '../../../../apps/stream/renderer/source/source-transform';
+import { rotatePointAroundSource } from '../../../../apps/stream/renderer/source/source-transform';
 
 describe('fitSourceToCanvas', () => {
   it('contains a wide source and centers it without changing its aspect ratio', () => {

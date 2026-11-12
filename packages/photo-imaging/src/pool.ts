@@ -21,14 +21,21 @@ export type PoolOptions = {
   /** First respawn delay; doubles per recent crash, capped at `maxBackoffMs`. */
   backoffMs?: number;
   maxBackoffMs?: number;
+  /**
+   * A job running longer than this is failed on its own and its worker is
+   * terminated and replaced, so a render hung inside sharp or libraw cannot pin
+   * a slot forever. Default 120 s (the RAW decode ceiling). `0` disables.
+   */
+  jobTimeoutMs?: number;
 };
 const DEFAULT_MAX_CRASHES = 5;
 const DEFAULT_CRASH_WINDOW_MS = 30_000;
 const DEFAULT_BACKOFF_MS = 100;
 const DEFAULT_MAX_BACKOFF_MS = 5_000;
+const DEFAULT_JOB_TIMEOUT_MS = 120_000;
 /** A job survives one worker crash; a second means the job itself is the cause. */
 const MAX_JOB_ATTEMPTS = 2;
-type Slot = { worker: PoolWorker; job?: Job; failed: boolean };
+type Slot = { worker: PoolWorker; job?: Job; failed: boolean; timer?: ReturnType<typeof setTimeout> };
 const SOURCE_WORKER_EXTENSIONS = new Set([".ts", ".mts", ".cts"]);
 // The compiled worker and its TypeScript source, beside the module that loads it.
 const COMPILED_WORKER = "./worker.js";
@@ -65,6 +72,7 @@ export class RenderPool {
   private readonly crashWindowMs: number;
   private readonly backoffMs: number;
   private readonly maxBackoffMs: number;
+  private readonly jobTimeoutMs: number;
   private crashTimes: number[] = [];
   private respawnTimers = new Set<ReturnType<typeof setTimeout>>();
   constructor(
@@ -79,6 +87,7 @@ export class RenderPool {
     this.crashWindowMs = options.crashWindowMs ?? DEFAULT_CRASH_WINDOW_MS;
     this.backoffMs = options.backoffMs ?? DEFAULT_BACKOFF_MS;
     this.maxBackoffMs = options.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS;
+    this.jobTimeoutMs = options.jobTimeoutMs ?? DEFAULT_JOB_TIMEOUT_MS;
     // Resolved up front so a misconfigured build fails at construction with an
     // actionable message instead of at the first render, one opaque worker
     // exit at a time.
@@ -108,6 +117,7 @@ export class RenderPool {
       "message",
       (msg: { buf?: Uint8Array; error?: string; type?: string }) => {
         if (msg.type === "ready") return;
+        this.clearTimer(slot);
         const job = slot.job;
         slot.job = undefined;
         if (job) {
@@ -125,6 +135,7 @@ export class RenderPool {
     const fail = (error: Error) => {
       if (slot.failed) return;
       slot.failed = true;
+      this.clearTimer(slot);
       this.slots = this.slots.filter((s) => s !== slot);
       void worker.terminate?.();
       const job = slot.job;
@@ -145,6 +156,29 @@ export class RenderPool {
     worker.on("exit", (code) => {
       if (!this.closed) fail(new Error(`Image worker stopped (${code})`));
     });
+  }
+  private clearTimer(slot: Slot) {
+    if (slot.timer) clearTimeout(slot.timer);
+    slot.timer = undefined;
+  }
+  /**
+   * The slot's job ran past the timeout: fail that job alone (it is not retried,
+   * a render that hangs once will hang again), kill the worker and replace it.
+   * The rest of the queue runs on the replacement.
+   */
+  private timeOut(slot: Slot) {
+    slot.timer = undefined;
+    if (slot.failed || this.closed) return;
+    slot.failed = true;
+    this.slots = this.slots.filter((s) => s !== slot);
+    void slot.worker.terminate?.();
+    const job = slot.job;
+    slot.job = undefined;
+    job?.reject(
+      new Error(`Image render timed out after ${Math.round(this.jobTimeoutMs / 1000)} s`),
+    );
+    this.spawn();
+    this.drain();
   }
   private scheduleRespawn(error: Error) {
     const now = Date.now();
@@ -180,6 +214,10 @@ export class RenderPool {
     for (const slot of this.slots) {
       if (!slot.job && this.queue.length) {
         slot.job = this.queue.shift()!;
+        if (this.jobTimeoutMs > 0) {
+          slot.timer = setTimeout(() => this.timeOut(slot), this.jobTimeoutMs);
+          slot.timer.unref?.();
+        }
         try {
           slot.worker.postMessage({
             id: "render",
@@ -188,6 +226,7 @@ export class RenderPool {
             options: slot.job.options,
           });
         } catch (e) {
+          this.clearTimer(slot);
           slot.job.reject(e as Error);
           slot.job = undefined;
         }
@@ -235,7 +274,10 @@ export class RenderPool {
     const error = new Error("Image workers closed");
     for (const job of this.queue) job.reject(error);
     this.queue = [];
-    for (const slot of this.slots) slot.job?.reject(error);
+    for (const slot of this.slots) {
+      this.clearTimer(slot);
+      slot.job?.reject(error);
+    }
     await Promise.all(this.slots.map((s) => s.worker.terminate()));
     this.slots = [];
   }

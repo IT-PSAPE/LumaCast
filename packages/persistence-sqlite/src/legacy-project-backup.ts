@@ -121,7 +121,7 @@ export function migrateLegacyProjectBackup(legacy: ProjectBackupV1): ProjectBack
 
     const insertAll = db.transaction(() => {
       for (const tableName of V1_TABLE_INSERT_ORDER) {
-        insertLegacyRows(db!, tableName, legacy.tables[tableName] as unknown as Record<string, unknown>[]);
+        insertLegacyRows(db!, tableName, legacy.tables[tableName].map((row) => ({ ...row })));
       }
     });
     insertAll();

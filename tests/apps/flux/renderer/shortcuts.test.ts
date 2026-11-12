@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  isTextEntryTarget,
+  isTypingTarget,
   primaryShortcutLabel,
   resolveShortcut,
   type ShortcutEvent,
@@ -78,13 +80,12 @@ describe("resolveShortcut", () => {
     expect(resolveShortcut(press("3", { repeat: true }), "gallery")).toBeNull();
   });
 
-  it("does not fire while a text field, select, slider or dialog has focus", () => {
+  it("does not fire while a text field, select, combobox or dialog has focus", () => {
     const targets = [
       focused("input", { type: "search" }),
       focused("input"),
       focused("textarea"),
       focused("select"),
-      focused("div", { role: "slider" }),
       focused("div", { role: "combobox" }),
       focused("div", { contenteditable: "true" }),
     ];
@@ -98,6 +99,32 @@ describe("resolveShortcut", () => {
       }
       expect(resolveShortcut(press("a", { metaKey: true, target }), "gallery")).toBeNull();
     }
+  });
+
+  it("leaves a focused slider its arrows, Home/End and modified keys but still routes bare letters and digits", () => {
+    const slider = focused("div", { role: "slider" });
+    // A native range input (the adjustment sliders) behaves the same as role="slider".
+    const range = focused("input", { type: "range" });
+    expect(resolveShortcut(press("g", { target: range }), "editor")).toBe("library");
+    expect(resolveShortcut(press("ArrowRight", { target: range }), "editor")).toBeNull();
+    expect(resolveShortcut(press("g", { target: focused("input", { type: "checkbox" }) }), "gallery")).toBe("library");
+    expect(resolveShortcut(press("g", { target: focused("input", { type: "number" }) }), "gallery")).toBeNull();
+    for (const key of ["ArrowRight", "ArrowLeft", "Escape", "Home", "End", "PageUp"]) {
+      expect(resolveShortcut(press(key, { target: slider }), "editor")).toBeNull();
+    }
+    expect(resolveShortcut(press("a", { metaKey: true, target: slider }), "gallery")).toBeNull();
+    expect(resolveShortcut(press("g", { target: slider }), "editor")).toBe("library");
+    expect(resolveShortcut(press("e", { target: slider }), "gallery")).toBe("edit");
+    expect(resolveShortcut(press("f", { target: slider }), "gallery")).toBe("favorite");
+    expect(resolveShortcut(press("3", { target: slider }), "gallery")).toBe("rate-3");
+  });
+
+  it("classifies only real text entry as text entry, so undo works from a focused slider", () => {
+    expect(isTextEntryTarget(focused("input"))).toBe(true);
+    expect(isTextEntryTarget(focused("div", { contenteditable: "true" }))).toBe(true);
+    expect(isTextEntryTarget(focused("div", { role: "slider" }))).toBe(false);
+    expect(isTextEntryTarget(focused("input", { type: "range" }))).toBe(false);
+    expect(isTypingTarget(focused("div", { role: "slider" }))).toBe(true);
   });
 
   it("still fires from a focused button", () => {

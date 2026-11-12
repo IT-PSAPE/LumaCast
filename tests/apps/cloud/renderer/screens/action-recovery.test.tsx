@@ -55,7 +55,7 @@ describe("Cloud action recovery", () => {
     const api = createMockApi(); await api.grant("cast");
     const uninstall = vi.spyOn(api, "uninstall").mockRejectedValueOnce(new Error("access denied")).mockResolvedValue(operation("cast"));
     render(<Harness api={api} />);
-    fireEvent.click(within(await screen.findByRole("group", { name: "LumaCast" })).getByRole("button", { name: "More actions" }));
+    fireEvent.click(within(await screen.findByRole("group", { name: "LumaCast" })).getByRole("button", { name: "More actions for LumaCast" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Uninstall…" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Also delete its data" }));
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
@@ -235,7 +235,7 @@ describe("Cloud action recovery", () => {
     expect(within(cast).queryByRole("progressbar")).not.toBeInTheDocument();
     expect(listeners.size).toBe(1);
     expect(within(cast).getByRole("button", { name: "Update" })).not.toBeDisabled();
-    expect(within(cast).getByRole("button", { name: "More actions" })).not.toBeDisabled();
+    expect(within(cast).getByRole("button", { name: "More actions for LumaCast" })).not.toBeDisabled();
   });
 });
 

@@ -2,6 +2,7 @@ import type { Id } from '@lumacast/kernel';
 import type { SlideBackground } from '@lumacast/composition';
 import { useCast } from '@renderer/contexts/app-context';
 import { BackgroundControls } from './background-controls';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 // Background editor for theme/overlay/stage. Their background lives on the
 // backing slide row (`<ownerId>:slide`); persisting it via updateSlideBackground
@@ -20,7 +21,7 @@ export function EntityBackgroundInspector({ ownerId, background, onChange }: { o
         if (onChange) {
           onChange(next);
         } else {
-          void mutatePatch(() => window.castApi.updateSlideBackground({ slideId: `${ownerId}:slide`, background: next }));
+          void mutatePatch(() => castApi.updateSlideBackground({ slideId: `${ownerId}:slide`, background: next }));
         }
       }}
     />

@@ -1,7 +1,7 @@
 import { createContext, useContext, type MouseEvent as ReactMouseEvent } from 'react';
 import type { StreamAPI, StreamProject, StreamScene, StreamSource } from '../../shared/desktop-api';
 import type { StreamPlatform } from '../../shared/platform-capabilities';
-import type { RuntimeProject } from '../source-runtime';
+import type { RuntimeProject } from '../source/source-runtime';
 import type { UseCaptureResult } from '../features/capture';
 import type { UseSourcesResult } from '../features/sources';
 import type { useWorkspace } from '../features/workspace';
@@ -13,7 +13,7 @@ import type { useStreaming } from '../features/streaming';
 import type { useReplayBuffer } from '../features/replay-buffer';
 import type { UseWorkbenchLayoutResult } from '../features/workbench';
 import type { useNdi } from './use-ndi';
-import type { SourceStatus } from '../source-availability';
+import type { SourceStatus } from '../source/source-availability';
 
 export interface WorkbenchDockFeatures {
   workspace: ReturnType<typeof useWorkspace>;

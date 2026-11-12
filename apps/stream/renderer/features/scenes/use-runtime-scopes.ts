@@ -2,8 +2,8 @@ import { useMemo } from 'react';
 import { flattenSourceNodes } from '../../../shared/source-tree';
 import { getVisibleSourceIdsForScenes } from '../../../shared/scene-reference-graph';
 import type { StreamProject } from '../../../shared/desktop-api';
-import { isSlideSource } from '../../slideshow';
-import { getOriginSourceId, mergeRuntimeSources, toRuntimeProject, toRuntimeSource } from '../../source-runtime';
+import { isSlideSource } from '../../source/slideshow';
+import { getOriginSourceId, mergeRuntimeSources, toRuntimeProject, toRuntimeSource } from '../../source/source-runtime';
 import type { UseProgramResult } from './use-program';
 
 /**

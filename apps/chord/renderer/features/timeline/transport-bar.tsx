@@ -44,7 +44,7 @@ export function TransportBar() {
   const zoomToFit = useChordStore((state) => state.zoomToFit);
   const addCue = useChordStore((state) => state.addCue);
 
-  const [showFrames, setShowFrames] = useState(true);
+  const [showFrames, setShowFrames] = useState(false);
 
   const cues = project.cues;
   const fps = project.composition.fps;

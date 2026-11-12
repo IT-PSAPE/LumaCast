@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { listenForMediaStreamEnd } from '../../../../apps/stream/renderer/media-stream-ended';
+import { listenForMediaStreamEnd } from '../../../../apps/stream/renderer/features/capture/media-stream-ended';
 
 class FakeTrack extends EventTarget {
   readyState: MediaStreamTrackState = 'live';

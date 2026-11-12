@@ -130,6 +130,35 @@ describe('SqliteDatabase.transaction', () => {
     expect(count(db)).toBe(1);
   });
 
+  it('rejects async callbacks at the type level', () => {
+    const db = withTable();
+    // @ts-expect-error a Promise-returning callback would COMMIT before its work ran
+    const asyncCallback = db.transaction(async () => db.exec('INSERT INTO t VALUES (1)'));
+    expect(() => asyncCallback()).toThrow(/must be synchronous/);
+    expect(count(db)).toBe(0);
+  });
+
+  it('throws and rolls back when a callback returns a thenable', () => {
+    const db = withTable();
+    const asyncCallback = db.transaction((async () => {
+      db.exec('INSERT INTO t VALUES (1)');
+    }) as () => void);
+    expect(() => asyncCallback()).toThrow(/must be synchronous/);
+    expect(count(db)).toBe(0);
+    db.transaction(() => db.exec('INSERT INTO t VALUES (2)'))();
+    expect(count(db)).toBe(1);
+  });
+
+  it('rolls a nested thenable back to its savepoint only', () => {
+    const db = withTable();
+    const inner = db.transaction((() => ({ then: () => undefined })) as () => void);
+    db.transaction(() => {
+      db.exec('INSERT INTO t VALUES (1)');
+      expect(() => inner()).toThrow(/must be synchronous/);
+    })();
+    expect(count(db)).toBe(1);
+  });
+
   it('does not mask the original error when ROLLBACK itself fails', () => {
     const db = withTable();
     const raw = (db as unknown as { database: { exec: (sql: string) => void } }).database;

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MULTIVIEW_COLOR_FALLBACKS, readMultiviewColors, resolveCssColor } from '../../../../apps/stream/renderer/chrome-colors';
+import { MULTIVIEW_COLOR_FALLBACKS, readMultiviewColors, resolveCssColor } from '../../../../apps/stream/renderer/shared/chrome-colors';
 
 afterEach(() => vi.restoreAllMocks());
 

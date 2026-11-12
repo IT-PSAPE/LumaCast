@@ -1,6 +1,6 @@
 import { type Dispatch, type RefObject, type SetStateAction, type PointerEvent as ReactPointerEvent } from 'react';
 import { type SelectionModifiers } from '@lumacast/selection';
-import { type SourceSnapGuide } from '../../source-transform';
+import { type SourceSnapGuide } from '../../source/source-transform';
 import { type AudioFilters, type AudioMonitoring, type AudioTrack, type ChromaKeyFilter, type MediaKind, type SourceCrop, type SourceFilters, type StreamProject, type StreamScene, type StreamSource, type StreamTextStyle } from '../../../shared/desktop-api';
 import { StreamAPI } from '../../../shared/desktop-api';
 

@@ -4,6 +4,7 @@
 // safe to depend on), a Map-backed fake PlatformFs, a scripted ExecFn that
 // records every call, and per-host PlatformEnv builders. Not itself a test
 // file (vitest only picks up tests/**/*.test.ts).
+import { createHash } from 'node:crypto';
 import nodePath from 'node:path';
 import type { SuiteAppDescriptor } from '@lumacast/suite';
 import type {
@@ -12,6 +13,11 @@ import type {
   PlatformEnv,
   PlatformFs,
 } from '../../../../../apps/cloud/main/platform/adapter';
+
+/** base64 SHA-512 of a string, as the fake fs reports it for a file with that content. */
+export function sha512Of(content: string): string {
+  return createHash('sha512').update(content).digest('base64');
+}
 
 export const CAST_APP: SuiteAppDescriptor = {
   id: 'cast',
@@ -238,6 +244,11 @@ export function createFakeFs(initial?: {
     trash: async (path) => {
       removeAll(path);
       state.trashed.push(path);
+    },
+    sha512Base64: async (path) => {
+      const content = state.files.get(path);
+      if (content === undefined) throw new Error(`ENOENT: no such file ${path}`);
+      return sha512Of(content);
     },
   };
 

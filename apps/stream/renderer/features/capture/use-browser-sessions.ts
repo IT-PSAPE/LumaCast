@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { BrowserSourceActivity, StreamAPI } from '../../../shared/desktop-api';
 import { friendlyError } from '../../shared/friendly-error';
-import type { RuntimeSource } from '../../source-runtime';
+import type { RuntimeSource } from '../../source/source-runtime';
 
 export interface BrowserSessionStatus {
   state: 'starting' | 'ready' | 'unavailable';

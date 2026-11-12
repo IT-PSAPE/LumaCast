@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import { pauseRecordingChannels, resumeRecordingChannels, stopRecordingChannels } from '../../recording-controls';
+import { pauseRecordingChannels, resumeRecordingChannels, stopRecordingChannels } from '../../output/recording-controls';
 import { validateRecordingFilenameFormat } from '../../../shared/recording-filename';
-import type { AudioMixerEngine } from '../../audio-mixer';
+import type { AudioMixerEngine } from '../../audio/audio-mixer';
 import type { RecordingTrackId, RecoveryFile, StreamAPI, StreamProject, StreamRecordingPreferences } from '../../../shared/desktop-api';
 import { createDefaultStreamRecordingPreferences } from '../../../shared/desktop-api';
 import { friendlyError } from '../../shared/friendly-error';

@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
 import { ResizeHandle } from '@lumacast/ui';
 import {
-  clampBottomPanelHeight, DEFAULT_WORKBENCH_LAYOUT, DOCK_LABELS, DOCK_MIN_WIDTHS, isDefaultWorkbenchLayout,
-  parseWorkbenchLayout, reorderDockOnDrop, resetWorkbenchLayout, resizeDockWidths, serializeWorkbenchLayout,
+  BOTTOM_PANEL_MIN_HEIGHT, clampBottomPanelHeight, DEFAULT_WORKBENCH_LAYOUT, DOCK_LABELS, DOCK_MIN_WIDTHS, isDefaultWorkbenchLayout,
+  moveDockByStep, parseWorkbenchLayout, reorderDockOnDrop, resetWorkbenchLayout, resizeDockWidths, serializeWorkbenchLayout,
   toggleDockVisibility, visibleDocks, WORKBENCH_LAYOUT_STORAGE_KEY, dockWeightsFromWidths,
   type DockId, type WorkbenchLayout,
-} from '../../workbench-layout';
+} from '../../layout/workbench-layout';
+import { announce } from '../../shared/announcer';
 
 const DOCK_SELECTORS: Record<DockId, string> = {
   scenes: '.scenes-dock',
@@ -23,6 +24,12 @@ export interface UseWorkbenchLayoutResult {
   dockDrag: { id: DockId; before: DockId | 'end'; left: number; top: number; height: number } | null;
   visibleDockIds: DockId[];
   toggleDock: (id: DockId) => void;
+  /** Keyboard equivalent of dragging a dock title: swaps the dock with its visible neighbour and announces the result. */
+  moveDock: (id: DockId, direction: -1 | 1) => void;
+  /** Keyboard resize of the bottom panel: Arrow Up/Down (Shift = 10x), Enter resets. */
+  handlePanelResizeKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
+  /** Current bottom panel height in pixels, when measurable, for the separator's aria-valuenow. */
+  bottomPanelHeight: number | null;
   resetUi: () => void;
   resizerForDock: (id: DockId) => ReactNode | undefined;
   startPanelResize: (event: ReactPointerEvent<HTMLDivElement>) => void;
@@ -49,7 +56,7 @@ export function useWorkbenchLayout(): UseWorkbenchLayoutResult {
   const [workbenchResizing, setWorkbenchResizing] = useState<'columns' | 'rows' | null>(null);
   const workbenchDragRef = useRef<{ startY: number; height: number; workbenchHeight: number } | null>(null);
   // Dock widths measured when a column gesture starts; every move recomputes from this snapshot.
-  const columnDragRef = useRef<{ boundary: number; widths: number[] } | null>(null);
+  const columnDragRef = useRef<{ boundary: number; widths: number[]; source: 'pointer' | 'keyboard' } | null>(null);
   // Two quick drags that end near the same spot also fire dblclick; only a click pair without movement resets a dimension.
   const workbenchDragMovedRef = useRef(false);
   // Dragging a dock's title row to reorder it. `before` is authoritative (read on pointerup/Escape);
@@ -84,8 +91,8 @@ export function useWorkbenchLayout(): UseWorkbenchLayoutResult {
   const measureDockWidths = () => visibleDocks(workbenchLayout)
     .map((id) => workbenchRef.current?.querySelector<HTMLElement>(DOCK_SELECTORS[id])?.getBoundingClientRect().width ?? 0);
 
-  const startDockResize = (boundary: number) => {
-    columnDragRef.current = { boundary, widths: measureDockWidths() };
+  const startDockResize = (boundary: number, source: 'pointer' | 'keyboard') => {
+    columnDragRef.current = { boundary, widths: measureDockWidths(), source };
     workbenchDragMovedRef.current = false;
     setWorkbenchResizing('columns');
   };
@@ -97,6 +104,11 @@ export function useWorkbenchLayout(): UseWorkbenchLayoutResult {
     const ids = visibleDocks(workbenchLayout);
     const widths = resizeDockWidths(drag.widths, drag.boundary, delta, ids.map((id) => DOCK_MIN_WIDTHS[id]));
     setWorkbenchLayout((current) => ({ ...current, dockWeights: dockWeightsFromWidths(ids, widths, current.dockWeights) }));
+    if (drag.source === 'keyboard') {
+      const left = ids[drag.boundary];
+      const right = ids[drag.boundary + 1];
+      if (left && right) announce(`${DOCK_LABELS[left]} dock ${Math.round(widths[drag.boundary] ?? 0)} pixels wide, ${DOCK_LABELS[right]} dock ${Math.round(widths[drag.boundary + 1] ?? 0)} pixels wide`);
+    }
   };
 
   const endDockResize = () => {
@@ -130,6 +142,26 @@ export function useWorkbenchLayout(): UseWorkbenchLayoutResult {
     setWorkbenchResizing(null);
   };
 
+  const handlePanelResizeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      setWorkbenchLayout((current) => ({ ...current, bottomPanelHeight: null }));
+      announce('Bottom panel height reset');
+      return;
+    }
+    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+    event.preventDefault();
+    const workbenchHeight = workbenchRef.current?.getBoundingClientRect().height ?? 0;
+    const firstVisibleDock = visibleDocks(workbenchLayout)[0];
+    const measured = firstVisibleDock ? (workbenchRef.current?.querySelector<HTMLElement>(DOCK_SELECTORS[firstVisibleDock])?.getBoundingClientRect().height ?? 0) : 0;
+    const current = workbenchLayout.bottomPanelHeight ?? measured;
+    const step = event.shiftKey ? 100 : 10;
+    // ArrowUp grows the bottom panel (the separator moves up), mirroring a drag upward.
+    const bottomPanelHeight = clampBottomPanelHeight(current + (event.key === 'ArrowUp' ? step : -step), workbenchHeight);
+    setWorkbenchLayout((layout) => ({ ...layout, bottomPanelHeight }));
+    announce(`Bottom panel ${bottomPanelHeight} pixels tall${bottomPanelHeight <= BOTTOM_PANEL_MIN_HEIGHT ? ', minimum' : ''}`);
+  };
+
   const resetWorkbenchDimension = (dimension: 'dockWeights' | 'bottomPanelHeight') => {
     if (workbenchDragMovedRef.current) return;
     setWorkbenchLayout((current) => ({ ...current, [dimension]: null }));
@@ -141,13 +173,23 @@ export function useWorkbenchLayout(): UseWorkbenchLayoutResult {
     label={`Resize ${label}`}
     title="Drag to resize · double-click to reset"
     className="absolute right-0.5 top-0 h-full"
-    onResizeStart={() => startDockResize(boundary)}
+    onResizeStart={(source) => startDockResize(boundary, source)}
     onResizeMove={moveDockResize}
     onResizeEnd={endDockResize}
     onReset={() => resetWorkbenchDimension('dockWeights')}
   />;
 
   const toggleDock = (id: DockId) => setWorkbenchLayout((current) => toggleDockVisibility(current, id));
+  const moveDock = (id: DockId, direction: -1 | 1) => {
+    const next = moveDockByStep(workbenchLayout, id, direction);
+    if (next === workbenchLayout) {
+      announce(`${DOCK_LABELS[id]} dock is already ${direction === -1 ? 'first' : 'last'}`);
+      return;
+    }
+    setWorkbenchLayout(next);
+    const visible = visibleDocks(next);
+    announce(`${DOCK_LABELS[id]} dock moved ${direction === -1 ? 'left' : 'right'}, position ${visible.indexOf(id) + 1} of ${visible.length}`);
+  };
   const resetUi = () => setWorkbenchLayout(resetWorkbenchLayout());
 
   const resizerForDock = (id: DockId): ReactNode | undefined => {
@@ -228,7 +270,7 @@ export function useWorkbenchLayout(): UseWorkbenchLayoutResult {
 
   return {
     workbenchRef, workbenchLayout, workbenchResizing, dockDrag, visibleDockIds: visibleDocks(workbenchLayout),
-    toggleDock, resetUi, resizerForDock,
+    toggleDock, moveDock, handlePanelResizeKeyDown, bottomPanelHeight: workbenchLayout.bottomPanelHeight, resetUi, resizerForDock,
     startPanelResize, moveWorkbenchResize, endWorkbenchResize, resetWorkbenchDimension,
     handleWorkbenchTitlePointerDown, handleWorkbenchTitlePointerMove, endDockDrag, dockDragOpacity,
   };

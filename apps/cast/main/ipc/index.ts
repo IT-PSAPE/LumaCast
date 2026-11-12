@@ -118,7 +118,15 @@ export const registerIpcHandlers = (
     showSaveDialogForEvent, showOpenDialogForEvent,
   };
   registerNdiChannels(ctx);
-  registerRendererBridgeChannels({ pathGrants, recoveryState: options.recoveryState ?? createRecoveryStateStore() });
+  registerRendererBridgeChannels({
+    pathGrants,
+    recoveryState: options.recoveryState ?? createRecoveryStateStore(),
+    blackoutNdi: options.blackoutNdi,
+    reloadRenderer: () => {
+      const window = getMainWindow();
+      if (window && !window.isDestroyed()) window.webContents.reload();
+    },
+  });
 
   mediaDerivatives.onProgress((progress) => {
     const window = getMainWindow();
@@ -129,7 +137,7 @@ export const registerIpcHandlers = (
     );
   });
   // `registerIpcHandlers` is never handed a process-wide "is the app
-  // quitting" flag (app/main/index.ts's `isShuttingDown` is local to that
+  // quitting" flag (apps/cast/main/index.ts's `isShuttingDown` is local to that
   // module) — the main window being gone is an equally good signal that the
   // background adoption pass below should stop: there is no renderer left to
   // report progress to, and no reason to keep copying bytes past that point.

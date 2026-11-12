@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { acceleratorFromKeyEvent, classifyHotkeyCapture, type HotkeyCaptureKeyEvent } from '../../../../apps/stream/renderer/hotkey-capture';
+import { acceleratorFromKeyEvent, classifyHotkeyCapture, type HotkeyCaptureKeyEvent } from '../../../../apps/stream/renderer/features/hotkeys/hotkey-capture';
 
 function keyEvent(key: string, modifiers: Partial<Omit<HotkeyCaptureKeyEvent, 'key' | 'repeat'>> = {}): HotkeyCaptureKeyEvent {
   return { key, repeat: false, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...modifiers };

@@ -187,7 +187,7 @@ class ScriptedWorker {
   }
 }
 
-function fakePool(options: { maxCrashes?: number } = {}) {
+function fakePool(options: { maxCrashes?: number; jobTimeoutMs?: number } = {}) {
   const workers: ScriptedWorker[] = [];
   const pool = new RenderPool(2, 'worker.js', {
     createWorker: () => {
@@ -261,6 +261,46 @@ describe('RenderPool crash recovery', () => {
     const errors = await Promise.all([first, second, third]);
     expect(errors.every((e) => e instanceof Error)).toBe(true);
     await expect(pool.render('d', neutralRecipe())).rejects.toThrow(/Restart/);
+    await pool.close();
+  });
+});
+
+describe('RenderPool job timeout', () => {
+  it('fails only the hung job, terminates its worker and keeps serving the backlog on a replacement', async () => {
+    const { pool, workers } = fakePool({ jobTimeoutMs: 40 });
+    const hung = pool.render('hung', neutralRecipe()).catch((e: Error) => e);
+    const healthy = pool.render('healthy', neutralRecipe());
+    const queued = pool.render('queued', neutralRecipe());
+    expect(workers[0]!.posted.map((p) => p.filePath)).toEqual(['hung']);
+    workers[1]!.reply([2]);
+    await expect(healthy).resolves.toBeDefined();
+    // Worker 0 never answers: after the timeout its job fails (not retried) and a fresh worker is spawned.
+    const error = await hung;
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(/timed out/);
+    expect(workers[0]!.terminated).toBe(true);
+    expect(workers).toHaveLength(3);
+    // The queued job moved to a live worker (worker 1 took it right after `healthy`).
+    expect([...workers[1]!.posted, ...workers[2]!.posted].map((p) => p.filePath)).toContain('queued');
+    for (const worker of [workers[1]!, workers[2]!]) if (worker.posted.some((p) => p.filePath === 'queued')) worker.reply([3]);
+    await expect(queued).resolves.toBeDefined();
+    await pool.close();
+  });
+
+  it('does not time out jobs that finish in time, and a late exit of the killed worker is ignored', async () => {
+    const { pool, workers } = fakePool({ jobTimeoutMs: 60 });
+    const quick = pool.render('quick', neutralRecipe());
+    workers[0]!.reply([1]);
+    await expect(quick).resolves.toBeDefined();
+    await settled(90);
+    expect(workers).toHaveLength(2);
+    const slow = pool.render('slow', neutralRecipe()).catch((e: Error) => e);
+    await slow;
+    // The terminated worker reports its exit afterwards: no second replacement, no retry.
+    const before = workers.length;
+    workers[0]!.emit('exit', 1);
+    await settled();
+    expect(workers).toHaveLength(before);
     await pool.close();
   });
 });

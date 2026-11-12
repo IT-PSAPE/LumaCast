@@ -1,10 +1,11 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { subscribeToAnnouncements } from '../../../../apps/stream/renderer/shared/announcer';
 import { useWorkbenchLayout, type UseWorkbenchLayoutResult } from '../../../../apps/stream/renderer/features/workbench/use-workbench-layout';
 import {
   BOTTOM_PANEL_MIN_HEIGHT, DEFAULT_WORKBENCH_LAYOUT, DOCK_MIN_WIDTHS, DOCK_ORDER,
   serializeWorkbenchLayout, WORKBENCH_LAYOUT_STORAGE_KEY,
-} from '../../../../apps/stream/renderer/workbench-layout';
+} from '../../../../apps/stream/renderer/layout/workbench-layout';
 
 afterEach(() => {
   cleanup();
@@ -171,5 +172,41 @@ describe('useWorkbenchLayout dock reordering in a scrolled dock row', () => {
     act(() => result.current.endDockDrag());
     expect(result.current.workbenchLayout.dockOrder).toEqual(['sources', 'mixer', 'youtube', 'controls', 'zoom', 'scenes']);
     unmount();
+  });
+});
+
+describe('useWorkbenchLayout keyboard operation', () => {
+  const key = (name: string, shiftKey = false) => ({ key: name, shiftKey, preventDefault: vi.fn() }) as unknown as Parameters<UseWorkbenchLayoutResult['handlePanelResizeKeyDown']>[0];
+
+  it('resizes the bottom panel with Up/Down (Shift = 100px), clamps, announces and resets with Enter', () => {
+    const { result } = setup(300);
+    const messages: string[] = [];
+    const stop = subscribeToAnnouncements((message) => messages.push(message));
+    act(() => result.current.handlePanelResizeKeyDown(key('ArrowUp')));
+    expect(result.current.workbenchLayout.bottomPanelHeight).toBe(310);
+    act(() => result.current.handlePanelResizeKeyDown(key('ArrowDown', true)));
+    expect(result.current.workbenchLayout.bottomPanelHeight).toBe(210);
+    for (let index = 0; index < 5; index += 1) act(() => result.current.handlePanelResizeKeyDown(key('ArrowDown', true)));
+    expect(result.current.workbenchLayout.bottomPanelHeight).toBe(BOTTOM_PANEL_MIN_HEIGHT);
+    expect(messages.at(-1)).toMatch(/minimum/);
+    act(() => result.current.handlePanelResizeKeyDown(key('Enter')));
+    expect(result.current.workbenchLayout.bottomPanelHeight).toBeNull();
+    expect(messages.at(-1)).toBe('Bottom panel height reset');
+    const ignored = key('a');
+    act(() => result.current.handlePanelResizeKeyDown(ignored));
+    expect(ignored.preventDefault).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('moves a dock one step and announces its new position, or says it is already at the end', () => {
+    const { result } = setup();
+    const messages: string[] = [];
+    const stop = subscribeToAnnouncements((message) => messages.push(message));
+    act(() => result.current.moveDock('sources', -1));
+    expect(result.current.visibleDockIds[0]).toBe('sources');
+    expect(messages.at(-1)).toBe('Sources dock moved left, position 1 of 4');
+    act(() => result.current.moveDock('sources', -1));
+    expect(messages.at(-1)).toBe('Sources dock is already first');
+    stop();
   });
 });

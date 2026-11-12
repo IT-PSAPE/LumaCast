@@ -165,7 +165,9 @@ function Root({ children }: { children: ReactNode }) {
           <footer
             data-ui-region="resource-drawer"
             className={cn(
-              'grid h-full min-h-0 grid-rows-[auto_1fr] overflow-hidden border-t bg-primary',
+              // minmax(0,1fr): an implicit `auto` column would grow to the widest child's
+              // min-content and push the header search/menu past the pane (clipped at 900px).
+              'grid h-full min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr] overflow-hidden border-t bg-primary',
               isDragOver ? 'border-t-focus' : 'border-t-primary',
             )}
             onDragOver={handleDragOver}
@@ -189,16 +191,17 @@ function Header() {
 
   return (
     <div className="flex h-8 items-center gap-1.5 border-b border-primary px-1">
-      {/* w-auto shrink-0 overrides Tabs.List's own `w-full`, which would
-          otherwise act as a flex basis of 100% and starve the search field. */}
-      <Tabs.List aria-label="Resource tabs" className="w-auto shrink-0 gap-0.5 min-w-0 overflow-x-auto [&>*]:shrink-0">
+      {/* w-auto overrides Tabs.List's own `w-full`, which would otherwise act as a
+          flex basis of 100% and starve the search field. The list shrinks and
+          scrolls when the pane is narrow, so the search and More menu stay visible. */}
+      <Tabs.List aria-label="Resource tabs" className="w-auto shrink gap-0.5 min-w-0 overflow-x-auto scrollbar-hidden [&>*]:shrink-0">
         <Tabs.Tab value="deck">Deck</Tabs.Tab>
         <Tabs.Tab value="themes">Themes</Tabs.Tab>
         <Tabs.Tab value="image">Images</Tabs.Tab>
         <Tabs.Tab value="video">Videos</Tabs.Tab>
         <Tabs.Tab value="audio">Audio</Tabs.Tab>
       </Tabs.List>
-      <div className="ml-auto min-w-0 w-full max-w-xs">
+      <div className="ml-auto min-w-28 w-full max-w-xs">
         <DrawerSearchField tab={state.drawerTab} />
       </div>
       <Toolbar />

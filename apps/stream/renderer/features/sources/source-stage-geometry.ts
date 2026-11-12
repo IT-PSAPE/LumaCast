@@ -1,8 +1,8 @@
-import { sourceBounds, type SourceBounds, type SourceSnapGuide, type SourceSnapTargets } from '../../source-transform';
-import { currentSourceSlideIndex, slideshowImageElementKey, sourceSlideImages } from '../../slideshow';
+import { sourceBounds, type SourceBounds, type SourceSnapGuide, type SourceSnapTargets } from '../../source/source-transform';
+import { currentSourceSlideIndex, slideshowImageElementKey, sourceSlideImages } from '../../source/slideshow';
 import { flattenSourceNodes } from '../../../shared/source-tree';
 import { type SourceCrop, type StreamScene, type StreamSource } from '../../../shared/desktop-api';
-import { selectedSourceRoots, sourceCanvasSelectionOrder } from '../../source-selection';
+import { selectedSourceRoots, sourceCanvasSelectionOrder } from '../../source/source-selection';
 
 export const SNAP_TOLERANCE_CSS_PX = 6;
 

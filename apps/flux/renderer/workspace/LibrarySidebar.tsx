@@ -1,8 +1,9 @@
-import { ArrowDownToLine, FolderOpen, Heart, Images, Plus } from "lucide-react";
+import { ArrowDownToLine, FolderOpen, Heart, History, Images, Plus } from "lucide-react";
 import { ListRow, Button, Sidebar } from "@lumacast/ui";
 import { FolderBrowser } from "../FolderBrowser";
 import { useUi, useUiStore } from "../store/ui-store";
 import { useApp } from "./app-context";
+import { notify } from "./work";
 
 const SECTIONS = [
   ["all", Images, "All photos"],
@@ -12,7 +13,7 @@ const SECTIONS = [
 
 export function LibrarySidebar() {
   const ui = useUiStore();
-  const { library, actions, safe, busy } = useApp();
+  const { library, actions, safe, busy, removed } = useApp();
   const section = useUi((s) => s.section);
   const leftWidth = useUi((s) => s.leftWidth);
   const choose = (next: string) => ui.set({ section: next, view: "gallery" });
@@ -28,6 +29,12 @@ export function LibrarySidebar() {
               <ListRow.Label>{label}</ListRow.Label>
             </ListRow>
           ))}
+          <ListRow as="button" density="compact" onClick={() => ui.set({ removedOpen: true })}>
+            <ListRow.Leading>
+              <History size={13} />
+            </ListRow.Leading>
+            <ListRow.Label>Recently removed{removed.length ? ` (${removed.length})` : ""}</ListRow.Label>
+          </ListRow>
         </Sidebar.Nav>
       </Sidebar.Group>
       <Sidebar.Group label="Folders">
@@ -46,7 +53,7 @@ export function LibrarySidebar() {
           <p className="px-2 text-tertiary label-xs">Imported folders appear here.</p>
         )}
       </Sidebar.Group>
-      <FolderBrowser onImport={actions.importPaths} onError={(notice) => ui.set({ notice })} />
+      <FolderBrowser onImport={actions.importPaths} onError={(message) => notify(ui, message, "error")} />
       <Sidebar.Footer className="flex flex-col gap-1">
         <Button size="sm" fullWidth disabled={busy} onClick={() => safe(() => actions.requestImport())}>
           <Plus size={13} />

@@ -30,6 +30,7 @@ import type {
 import type { PlatformAdapter } from '../platform/adapter';
 import { assertGranted } from './permissions';
 import { OperationQueue } from './operations';
+import type { ReleaseTrust } from './release-trust';
 import { describeError, type AppLog } from '../app-log';
 
 const TERMINAL_OPERATION_STATUSES: ReadonlySet<OperationSnapshot['status']> = new Set([
@@ -68,6 +69,8 @@ export interface SuiteManagerDeps {
   selfLocation: string;
   selfUpdate: () => SelfUpdateState;
   downloadsDir: string;
+  /** The signed-manifest gate; see OperationQueueDeps.trust. */
+  trust?: ReleaseTrust;
   fetch?: typeof globalThis.fetch;
   now?: () => Date;
   idFactory?: () => string;
@@ -94,6 +97,7 @@ export class SuiteManager extends EventEmitter<{ 'overview-change': [SuiteOvervi
       arch: this.deps.arch,
       downloadsDir: this.deps.downloadsDir,
       fetch: this.deps.fetch,
+      trust: this.deps.trust,
       now: this.deps.now,
       idFactory: this.deps.idFactory,
       log: this.deps.log,

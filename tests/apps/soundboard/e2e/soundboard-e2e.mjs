@@ -1,0 +1,127 @@
+// LumaSoundboard end-to-end smoke, runnable headless (`npm run e2e:ci` in apps/soundboard; on Linux CI
+// run under a virtual display). It launches the built app against a scratch library
+// (LUMASOUNDBOARD_DATA_DIR) and drives the real UI: create a board, import a generated WAV through
+// the real main-process import path (the native file chooser is stubbed to return the fixture),
+// play it through the lumasoundboard:// media protocol, remove it, undo with the keyboard, then
+// relaunch to prove the import survived and a removal can be restored from "Recently removed".
+import assert from 'node:assert/strict';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { _electron } from '@playwright/test';
+import { resolveAppElectron } from '../../../../tool/app-electron.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const root = path.resolve(here, '../../../..');
+const appDir = path.join(root, 'apps/soundboard');
+const undoKey = process.platform === 'darwin' ? 'Meta+Z' : 'Control+Z';
+
+/** One second of 440 Hz, 8 kHz mono 16-bit PCM. */
+export function toneWav() {
+  const rate = 8000;
+  const samples = rate;
+  const data = Buffer.alloc(samples * 2);
+  for (let index = 0; index < samples; index += 1) data.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * index) / rate) * 12000), index * 2);
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0); header.writeUInt32LE(36 + data.length, 4); header.write('WAVEfmt ', 8);
+  header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(rate, 24); header.writeUInt32LE(rate * 2, 28); header.writeUInt16LE(2, 32); header.writeUInt16LE(16, 34);
+  header.write('data', 36); header.writeUInt32LE(data.length, 40);
+  return Buffer.concat([header, data]);
+}
+
+async function launch(profile, fixture, runtime) {
+  const env = { ...process.env, LUMASOUNDBOARD_DATA_DIR: profile };
+  delete env.ELECTRON_RUN_AS_NODE;
+  delete env.ELECTRON_RENDERER_URL;
+  const args = [appDir];
+  // GitHub-hosted Linux runners cannot use the Chromium setuid sandbox.
+  if (process.env.GITHUB_ACTIONS === 'true' && process.platform === 'linux') args.push('--no-sandbox');
+  const app = await _electron.launch({ executablePath: runtime.binaryPath, args, env });
+  await app.evaluate(({ dialog }, file) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+  }, fixture);
+  const page = await app.firstWindow();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
+  return { app, page, errors };
+}
+
+async function run() {
+  const runtime = resolveAppElectron('soundboard');
+  const profile = await mkdtemp(path.join(tmpdir(), 'soundboard-e2e-'));
+  const fixture = path.join(profile, 'tone.wav');
+  await writeFile(fixture, toneWav());
+  const library = path.join(profile, 'library');
+  let session;
+  try {
+    // Launch 1: create, import, play, remove, undo.
+    session = await launch(library, fixture, runtime);
+    let { page } = session;
+    await page.getByText('Your soundboard begins here').waitFor({ timeout: 60_000 });
+    await page.getByRole('textbox', { name: 'Board name', exact: true }).fill('Effects');
+    await page.getByRole('button', { name: 'Create board' }).first().click();
+    await page.getByRole('button', { name: 'Add sounds' }).first().click();
+    const tile = page.getByRole('group', { name: 'Sound tone' });
+    await tile.waitFor({ timeout: 15_000 });
+
+    await page.getByRole('button', { name: 'Play tone' }).click();
+    await page.getByRole('button', { name: 'Pause tone' }).waitFor({ timeout: 15_000 });
+    // The page CSP has no connect-src for the scheme, so request the range from the main process session.
+    const soundId = await tile.getAttribute('data-sound-id');
+    const media = await session.app.evaluate(async ({ session: electronSession }, id) => {
+      const response = await electronSession.defaultSession.fetch(`lumasoundboard://audio/${id}`, { headers: { Range: 'bytes=0-3' } });
+      return { status: response.status, head: await response.text() };
+    }, soundId);
+    assert.equal(media.status, 206, 'media protocol did not serve a byte range');
+    assert.equal(media.head, 'RIFF', 'media protocol served the wrong bytes');
+    await page.getByRole('button', { name: 'Stop tone' }).click();
+
+    await page.getByRole('button', { name: 'More actions for tone' }).click();
+    await page.getByRole('menuitem', { name: 'Remove sound' }).click();
+    const confirm = page.getByRole('alertdialog');
+    await confirm.getByText(/kept for 30 days/).waitFor();
+    await confirm.getByRole('button', { name: 'Remove' }).click();
+    await tile.waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'Recently removed (1)' }).waitFor();
+    await page.locator('body').press(undoKey);
+    await tile.waitFor({ timeout: 15_000 });
+    assert.deepEqual(session.errors, [], 'the page logged errors');
+    await session.app.close();
+
+    // Launch 2: the import survived; remove it, then relaunch and restore it from Recently removed.
+    session = await launch(library, fixture, runtime);
+    page = session.page;
+    await page.getByRole('group', { name: 'Sound tone' }).waitFor({ timeout: 60_000 });
+    await page.getByRole('button', { name: 'More actions for tone' }).click();
+    await page.getByRole('menuitem', { name: 'Remove sound' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
+    await page.getByRole('group', { name: 'Sound tone' }).waitFor({ state: 'detached' });
+    await session.app.close();
+
+    session = await launch(library, fixture, runtime);
+    page = session.page;
+    await page.getByRole('button', { name: 'Recently removed (1)' }).click({ timeout: 60_000 });
+    await page.getByRole('button', { name: 'Restore tone' }).click();
+    await page.getByRole('group', { name: 'Sound tone' }).waitFor({ timeout: 15_000 });
+    assert.deepEqual(session.errors, [], 'the page logged errors after relaunch');
+    await session.app.close();
+    session = undefined;
+
+    const audio = await readdir(path.join(library, 'audio'));
+    assert.equal(audio.length, 1, 'expected exactly one managed audio file');
+    console.log(JSON.stringify({ ok: true, electron: runtime.version, audio }));
+  } finally {
+    try { await session?.app.close(); }
+    finally { await rm(profile, { recursive: true, force: true }); }
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  run().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

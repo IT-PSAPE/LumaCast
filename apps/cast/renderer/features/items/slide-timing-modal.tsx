@@ -29,12 +29,12 @@ function TimingRow({ step, index, disabled, onChange }: {
         </SceneFrame> : <div className="aspect-video rounded-control bg-tertiary" />}
       </div>
       <span className="min-w-0 flex-1 text-sm">Slide {index + 1}</span>
-      <label className="flex items-center gap-2 text-sm text-secondary">
+      <div className="flex items-center gap-2 text-sm text-secondary">
         <Input type="number" size="sm" min="0.001" step="0.001" aria-label={`Slide ${index + 1} duration in seconds`} value={step.seconds}
           disabled={disabled} onChange={event => onChange(step.slideId, event.target.value)}
           className="w-24 text-right tabular-nums" />
-        <span>s</span>
-      </label>
+        <span aria-hidden="true">s</span>
+      </div>
     </div>
   );
 }

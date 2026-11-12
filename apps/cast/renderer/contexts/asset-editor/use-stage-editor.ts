@@ -7,6 +7,7 @@ import { useStagedCollection } from '../../hooks/use-staged-collection';
 import { useWorkbench } from '../workbench-context';
 
 import type { MutatePatch, SetStatusText, StageEditorValue } from './asset-editor-types';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 export function useStageEditorValue({ persistedStages, workbenchMode, mutatePatch, setStatusText }: {
   persistedStages: Stage[];
@@ -67,7 +68,7 @@ export function useStageEditorValue({ persistedStages, workbenchMode, mutatePatc
 
   const reorderStageAction = useCallback(async (stageId: Id, newOrder: number) => {
     stageStaged.setStagedItems((current) => (current ? moveStagedItem(current, stageId, newOrder) : current));
-    await mutatePatch(() => window.castApi.setStageOrder(stageId, newOrder));
+    await mutatePatch(() => castApi.setStageOrder(stageId, newOrder));
     setStatusText('Reordered stage');
   }, [mutatePatch, setStatusText, stageStaged]);
 
@@ -132,13 +133,13 @@ export function useStageEditorValue({ persistedStages, workbenchMode, mutatePatc
 
       for (const stage of persistedStages) {
         if (stagedById.has(stage.id)) continue;
-        const next = await mutatePatch(() => window.castApi.deleteStage(stage.id));
+        const next = await mutatePatch(() => castApi.deleteStage(stage.id));
         knownStages = next.stages;
       }
       for (const stage of stagedStages) {
         if (persistedById.has(stage.id)) continue;
         const previousIds = new Set(knownStages.map((item) => item.id));
-        const next = await mutatePatch(() => window.castApi.createStage({
+        const next = await mutatePatch(() => castApi.createStage({
           name: stage.name,
           width: stage.width,
           height: stage.height,
@@ -152,7 +153,7 @@ export function useStageEditorValue({ persistedStages, workbenchMode, mutatePatc
         if (!persistedById.has(stage.id)) continue;
         const persisted = persistedById.get(stage.id);
         if (!persisted || stageSignature(stage) === stageSignature(persisted)) continue;
-        const next = await mutatePatch(() => window.castApi.updateStage({
+        const next = await mutatePatch(() => castApi.updateStage({
           id: stage.id,
           name: stage.name,
           width: stage.width,

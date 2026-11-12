@@ -16,7 +16,7 @@ import { useTimelineShortcuts } from '../../../../../../apps/chord/renderer/feat
 function Harness() {
   useTimelineShortcuts();
   return (
-    <div>
+    <div data-ui-region="workspace">
       <input aria-label="Lyric" />
       <textarea aria-label="Notes" />
       <button type="button">Plain</button>
@@ -139,6 +139,63 @@ describe('useTimelineShortcuts: cue shortcuts', () => {
     fireEvent.keyDown(window, { key: '[' });
     fireEvent.keyDown(window, { key: ']' });
     expect(testStore.trimCue).not.toHaveBeenCalled();
+  });
+});
+
+describe('useTimelineShortcuts: overlays and focus outside the workspace', () => {
+  function withOverlay(role: string, extra: Record<string, string> = {}) {
+    const overlay = document.createElement('div');
+    overlay.setAttribute('role', role);
+    for (const [name, value] of Object.entries(extra)) overlay.setAttribute(name, value);
+    const button = document.createElement('button');
+    button.textContent = 'Save';
+    overlay.append(button);
+    document.body.append(overlay);
+    return { overlay, button };
+  }
+
+  it.each(['dialog', 'alertdialog', 'menu'])('ignores every shortcut while a %s is open', (role) => {
+    const { overlay, button } = withOverlay(role);
+    render(<Harness />);
+    for (const init of [
+      { key: 'Backspace' }, { key: 'Delete' }, { key: 'a', metaKey: true }, { key: 'z', metaKey: true },
+      { key: 'm' }, { key: 's' }, { key: 'l' }, { key: 't' }, { key: ' ' }, { key: 'ArrowRight' }, { key: 'Home' },
+    ]) {
+      fireEvent.keyDown(button, init);
+      fireEvent.keyDown(window, init);
+    }
+    expect(testStore.deleteCues).not.toHaveBeenCalled();
+    expect(testStore.select).not.toHaveBeenCalled();
+    expect(testStore.undo).not.toHaveBeenCalled();
+    expect(testStore.addCue).not.toHaveBeenCalled();
+    expect(testStore.splitCueAt).not.toHaveBeenCalled();
+    expect(testStore.togglePlay).not.toHaveBeenCalled();
+    expect(testStore.stepFrames).not.toHaveBeenCalled();
+    overlay.remove();
+  });
+
+  it('does not delete the selected cues behind an open confirm dialog', () => {
+    const { overlay, button } = withOverlay('alertdialog', { 'aria-modal': 'true' });
+    render(<Harness />);
+    const proceeded = fireEvent.keyDown(button, { key: 'Backspace' });
+    expect(proceeded).toBe(true);
+    expect(testStore.deleteCues).not.toHaveBeenCalled();
+    overlay.remove();
+    fireEvent.keyDown(window, { key: 'Backspace' });
+    expect(testStore.deleteCues).toHaveBeenCalledOnce();
+  });
+
+  it('ignores keys from focus outside the workspace but keeps them for the workspace and an unfocused window', () => {
+    const { getByRole, getByTestId } = render(<>
+      <Harness />
+      <button type="button" data-testid="outside">Outside</button>
+    </>);
+    fireEvent.keyDown(getByTestId('outside'), { key: 'ArrowRight' });
+    expect(testStore.stepFrames).not.toHaveBeenCalled();
+    fireEvent.keyDown(getByRole('button', { name: 'Plain' }), { key: 'ArrowRight' });
+    expect(testStore.stepFrames).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(document.body, { key: 'ArrowRight' });
+    expect(testStore.stepFrames).toHaveBeenCalledTimes(2);
   });
 });
 

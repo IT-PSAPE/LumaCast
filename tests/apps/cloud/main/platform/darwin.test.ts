@@ -254,7 +254,8 @@ describe('darwin platform adapter', () => {
       const script = osascriptCall!.args[1];
       expect(script).toContain('with administrator privileges');
       expect(script).toContain("rm -rf '/Applications/LumaCast.app'");
-      expect(script).toContain("ditto '");
+      expect(script).toContain("/bin/cp '");
+      expect(script).toContain('/usr/bin/shasum -a 512');
     });
 
     it('falls back to a ditto copy when rename fails across volumes (EXDEV)', async () => {
@@ -270,9 +271,9 @@ describe('darwin platform adapter', () => {
             rig.fs.failRenameFrom.add(stagingAppPath);
           }
           if (call.file === 'ditto' && call.args.length === 2) {
-            // The fallback copy call: ditto <staged> <target>.
-            rig.fs.files.set('/Users/test/Applications/LumaCast.app/Contents/Info.plist', CAST_PLIST);
-            rig.fs.dirs.add('/Users/test/Applications/LumaCast.app');
+            // The fallback copy call: ditto <staged> <incoming sibling>, renamed into place afterwards.
+            rig.fs.files.set(`${call.args[1]}/Contents/Info.plist`, CAST_PLIST);
+            rig.fs.dirs.add(String(call.args[1]));
           }
           return OK;
         },
@@ -282,7 +283,8 @@ describe('darwin platform adapter', () => {
       expect(installed.location).toBe('/Users/test/Applications/LumaCast.app');
       expect(rig.fs.removed).toContain(stagingAppPath);
       const copyCall = rig.calls.find((call) => call.file === 'ditto' && call.args.length === 2);
-      expect(copyCall?.args).toEqual([stagingAppPath, '/Users/test/Applications/LumaCast.app']);
+      expect(copyCall?.args).toEqual([stagingAppPath, expect.stringMatching(/^\/Users\/test\/Applications\/\.LumaCast\.app\.incoming-[0-9a-f]{8}$/)]);
+      expect(rig.fs.renamed.at(-1)?.to).toBe('/Users/test/Applications/LumaCast.app');
     });
 
     it('refuses to install LumaCloud onto itself', async () => {

@@ -14,6 +14,7 @@ import { useNavigation } from './navigation-context';
 import { useAudio } from './playback/playback-context';
 import { useSlides } from './slide-context';
 import { useProjectContent } from './use-project-content';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 // ─── Types ──────────────────────────────────────────────────────────
 
@@ -114,11 +115,11 @@ export function PlaybackSchedulesProvider({ children }: { children: ReactNode })
   // ── Persistence (storage worker owns the tables) ──
 
   const saveSchedule = useCallback(async (schedule: PlaybackSchedule) => {
-    await mutatePatch(() => window.castApi.savePlaybackSchedule(schedule));
+    await mutatePatch(() => castApi.savePlaybackSchedule(schedule));
   }, [mutatePatch]);
 
   const deleteSchedule = useCallback(async (id: Id) => {
-    await mutatePatch(() => window.castApi.deletePlaybackSchedule(id));
+    await mutatePatch(() => castApi.deletePlaybackSchedule(id));
   }, [mutatePatch]);
 
   // ── Active schedule selection ──

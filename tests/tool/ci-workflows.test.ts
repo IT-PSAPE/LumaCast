@@ -157,7 +157,7 @@ describe('CI workspace coverage and release isolation', () => {
         }
       }
     }
-    expect(nodeJobs).toBe(9);
+    expect(nodeJobs).toBe(10); // +1: the release job checks out tool/release to sign the manifest (ADR-0137)
     expect(installs).toBe(6);
   });
 
@@ -251,11 +251,11 @@ describe('CI workspace coverage and release isolation', () => {
     expect(fs.existsSync(output)).toBe(false);
   });
 
-  it('validates every selected app on macOS and Windows with typecheck and unit tests', () => {
+  it('validates every selected app on macOS and Windows with typecheck, unit tests, build and launch smoke', () => {
     const job = validation.jobs['validate-platforms'];
     expect(job.strategy?.matrix?.include?.map((entry) => entry.platform)).toEqual(['macos', 'windows']);
     const run = job.steps!.find((step) => step.name?.startsWith('Validate '))!.run!;
-    expect(run).toBe('node tool/ci/run.mjs --app ${{ inputs.app }} --only deps,typecheck,unit');
+    expect(run).toBe('node tool/ci/run.mjs --app ${{ inputs.app }} --e2e --only deps,runtime,typecheck,unit,build,launch');
     expect(job.steps!.some((step) => step.run === 'npm run ci:install')).toBe(true);
   });
 

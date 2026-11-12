@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { moveSceneBy, moveSceneTo, reorderOnDrop, reorderSelectionOnDrop } from '../../../../apps/stream/renderer/scene-order';
+import { moveSceneBy, moveSceneTo, reorderOnDrop, reorderSelectionOnDrop } from '../../../../apps/stream/renderer/scene/scene-order';
 
 const ids = ['a', 'b', 'c', 'd'];
 

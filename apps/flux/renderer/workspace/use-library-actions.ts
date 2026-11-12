@@ -4,13 +4,24 @@ import type { Photo } from "@lumacast/photo-model";
 import { useConfirm, useToast } from "@lumacast/ui";
 import type { DesktopAPI } from "../../shared/desktop-api";
 import type { PhotoCommand } from "../../shared/photo-command";
-import { isTypingTarget } from "../shortcuts";
+import { isTypingTarget, primaryShortcutLabel } from "../shortcuts";
 import type { UiStore } from "../store/ui-store";
-import { beginWork, endWork, type Safe } from "./work";
+import { beginWork, endWork, notify, reportError, type Safe } from "./work";
 import type { LibraryView } from "./use-library-view";
 import type { useSelection } from "./use-selection";
 
 const REMOVAL_TOAST_ID = "flux-library-removal";
+/** How many library actions Undo can walk back through in a session. */
+const MAX_LIBRARY_UNDO = 50;
+
+/** One undoable library action (removal, rating, favourite), newest last. */
+interface LibraryUndoEntry {
+  undo: () => Promise<void>;
+  /** For a removal: the photos it took out, so restoring them by any route retires the entry. */
+  removalIds?: string[];
+}
+
+type MetadataPatch = { rating?: number; favorite?: boolean };
 
 interface Options {
   api: DesktopAPI;
@@ -28,6 +39,12 @@ export function useLibraryActions({ api, ui, safe, run, library, selection, name
   const { toast, dismiss } = useToast();
   const importPending = useRef(false);
   const metadataPending = useRef(false);
+  // Library Undo (Cmd/Ctrl+Z in the Library view) walks back remove / rating / favourite, newest first.
+  // Edits keep their own per-photo history in the catalog; this stack never duplicates it.
+  const undoStack = useRef<LibraryUndoEntry[]>([]);
+  const pushUndo = (entry: LibraryUndoEntry) => {
+    undoStack.current = [...undoStack.current, entry].slice(-MAX_LIBRARY_UNDO);
+  };
 
   const performImport = async (getPaths: () => Promise<string[]>) => {
     if (importPending.current) return;
@@ -44,13 +61,15 @@ export function useLibraryActions({ api, ui, safe, run, library, selection, name
       }, 250);
       const result = await run("import_photos", { paths });
       if (result.imported.length) {
-        ui.set({ activeId: result.imported[0] });
-        await selection.persistSelection(result.imported, result.imported[0] ?? null);
-        ui.set({ section: "all", query: "", minRating: 0 });
+        // Importing leaves the selection alone (selecting everything just imported would make the
+        // next Delete or rating key act on all of it); it shows the new photos and focuses the first.
+        ui.set({ activeId: result.imported[0], focusPhotoId: result.imported[0], section: "all", query: "", minRating: 0 });
       }
-      ui.set({
-        notice: `${result.imported.length} photo(s) imported.${result.errors.length ? " " + result.errors.map((e) => `${e.path.split("/").pop()}: ${e.message}`).join("\n") : ""}`,
-      });
+      notify(
+        ui,
+        `${result.imported.length} photo(s) imported.${result.errors.length ? " " + result.errors.map((e) => `${e.path.split("/").pop()}: ${e.message}`).join("\n") : ""}`,
+        result.errors.length ? "warning" : "success",
+      );
     } finally {
       clearInterval(poll);
       poll = undefined;
@@ -62,38 +81,72 @@ export function useLibraryActions({ api, ui, safe, run, library, selection, name
   const importPaths = (paths: string[]) => performImport(async () => paths);
   const requestImport = (folder = false) => performImport(() => api.chooseImport(folder));
 
-  const updateMetadata = async (targets: Photo[], patch: { rating?: number; favorite?: boolean }) => {
+  const updateMetadata = async (targets: Photo[], patch: MetadataPatch, options: { record?: boolean } = {}) => {
     if (!targets.length || metadataPending.current) return;
     metadataPending.current = true;
     beginWork(ui);
     try {
+      const before = targets.map((p) => ({ id: p.id, rating: p.rating, favorite: p.favorite }));
       await run("update_photos_metadata", { ids: targets.map((p) => p.id), ...patch });
+      const changed = before.filter((p) => ("rating" in patch && p.rating !== patch.rating) || ("favorite" in patch && p.favorite !== patch.favorite));
+      if (options.record !== false && changed.length) {
+        pushUndo({
+          undo: async () => {
+            // Photos that shared an earlier value are restored together, one command per distinct value.
+            const groups = new Map<string, { ids: string[]; patch: MetadataPatch }>();
+            for (const p of changed) {
+              const restore: MetadataPatch = {};
+              if ("rating" in patch) restore.rating = p.rating;
+              if ("favorite" in patch) restore.favorite = p.favorite;
+              const group = groups.get(JSON.stringify(restore)) ?? { ids: [], patch: restore };
+              group.ids.push(p.id);
+              groups.set(JSON.stringify(restore), group);
+            }
+            for (const group of groups.values()) await run("update_photos_metadata", { ids: group.ids, ...group.patch });
+          },
+        });
+      }
     } finally {
       metadataPending.current = false;
       endWork(ui);
     }
   };
 
-  /** Removal keeps the photos' edits in the service for the session; this toast restores them. */
+  /** Puts removed photos (with their edits) back; the same path serves Undo, the toast and Recently removed. */
+  const restorePhotos = async (ids: string[]) => {
+    dismiss(REMOVAL_TOAST_ID);
+    undoStack.current = undoStack.current.filter((entry) => !entry.removalIds?.some((id) => ids.includes(id)));
+    const restored = await run("restore_photos_to_library", { ids });
+    ui.set({ section: "all", query: "", minRating: 0, activeId: restored[0], focusPhotoId: restored[0] });
+    await selection.persistSelection(restored, restored[0] ?? null);
+  };
+
+  /** Removal keeps the photos' edits in the catalog for 30 days; the toast and Cmd/Ctrl+Z restore them. */
   const offerUndo = (ids: string[]) => {
     toast({
       id: REMOVAL_TOAST_ID,
       title: `${ids.length} photo${ids.length === 1 ? "" : "s"} removed from the library`,
-      description: "Original files were not deleted.",
+      description: `Original files were not deleted. Undo with ${primaryShortcutLabel(api.platform, "Z")}.`,
       tone: "info",
       duration: 15_000,
-      action: {
-        label: "Undo",
-        onClick: () => {
-          dismiss(REMOVAL_TOAST_ID);
-          void safe(async () => {
-            const restored = await run("restore_photos_to_library", { ids });
-            ui.set({ section: "all", query: "", minRating: 0, activeId: restored[0] });
-            await selection.persistSelection(restored, restored[0] ?? null);
-          });
-        },
-      },
+      action: { label: "Undo", onClick: () => void safe(() => restorePhotos(ids)) },
     });
+  };
+
+  /** Undoes the most recent library action. Resolves false when there is nothing to undo. */
+  const undoLibraryAction = async (): Promise<boolean> => {
+    const entry = undoStack.current.at(-1);
+    if (!entry) return false;
+    undoStack.current = undoStack.current.slice(0, -1);
+    beginWork(ui);
+    try {
+      await entry.undo();
+    } catch (error) {
+      reportError(ui, error);
+    } finally {
+      endWork(ui);
+    }
+    return true;
   };
 
   const removePhotosFromLibrary = async (requestedIds?: string[]) => {
@@ -110,7 +163,7 @@ export function useLibraryActions({ api, ui, safe, run, library, selection, name
         ids.length === 1
           ? `Remove "${names.get(ids[0]!) ?? "photo"}" from the library?`
           : `Remove ${ids.length} photos from the library?`,
-      description: "This removes the photos and their saved edits from Flux. Original files on disk are not deleted. You can undo it right after.",
+      description: `This removes the photos and their saved edits from Flux. Original files on disk are not deleted. Undo with ${primaryShortcutLabel(api.platform, "Z")}, or restore them from Recently removed for 30 days.`,
       confirmLabel: "Remove from library",
       tone: "danger",
     });
@@ -119,6 +172,7 @@ export function useLibraryActions({ api, ui, safe, run, library, selection, name
     beginWork(ui);
     try {
       await run("remove_photos_from_library", { ids });
+      pushUndo({ undo: () => restorePhotos(ids), removalIds: ids });
       selection.forget(removed);
       const { activeId, view } = ui.get();
       if (activeId && removed.has(activeId)) {
@@ -127,7 +181,7 @@ export function useLibraryActions({ api, ui, safe, run, library, selection, name
       }
       offerUndo(ids);
     } catch (error) {
-      ui.set({ notice: (error as Error).message });
+      reportError(ui, error);
     } finally {
       endWork(ui);
     }
@@ -171,6 +225,16 @@ export function useLibraryActions({ api, ui, safe, run, library, selection, name
   keyDown.current = handleCollectionKeyDown;
   const onCollectionKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>) => keyDown.current(event), []);
 
-  return { importPaths, requestImport, updateMetadata, removePhotosFromLibrary, onCollectionKeyDown, safe };
+  return {
+    importPaths,
+    requestImport,
+    updateMetadata,
+    removePhotosFromLibrary,
+    restorePhotos,
+    undoLibraryAction,
+    canUndoLibrary: () => undoStack.current.length > 0,
+    onCollectionKeyDown,
+    safe,
+  };
 }
 export type LibraryActions = ReturnType<typeof useLibraryActions>;

@@ -6,10 +6,10 @@ import type {
   PlatformAdapterDeps,
   PlatformEnv,
 } from '../../../../../apps/cloud/main/platform/adapter';
-import { createDarwinPlatformAdapter } from '../../../../../apps/cloud/main/platform/darwin';
+import { createDarwinPlatformAdapter, elevatedSwapScript } from '../../../../../apps/cloud/main/platform/darwin';
 import { SignatureRefusedError } from '../../../../../apps/cloud/main/platform/signature';
 import type { ArtifactVerification } from '../../../../../apps/cloud/shared/desktop-api';
-import { CAST_APP, createFakeFs, createScriptedExec, darwinEnv, OK, type ScriptedExecCall } from './fixtures';
+import { CAST_APP, sha512Of, createFakeFs, createScriptedExec, darwinEnv, OK, type ScriptedExecCall } from './fixtures';
 import { createFakeRecords } from './records-fixture';
 
 const plist = (version: string) =>
@@ -275,14 +275,44 @@ describe('darwin replace rollback', () => {
       return r.calls.find((c) => c.file === 'osascript')!.args[1]!.replace(/\\"/g, '"');
     }
 
-    it('copies the staged bundle into a root-owned scratch dir BEFORE any check or swap', async () => {
+    it('copies the verified ARTIFACT into a root-owned scratch dir, re-hashes it, and extracts as root BEFORE any check or swap', async () => {
       const script = await elevatedScript(signed);
-      const copyAt = script.indexOf("/usr/bin/ditto '");
+      const mktemp = script.indexOf('mktemp');
+      const cp = script.indexOf("/bin/cp '/Users/test/Library/Application Support/lumacloud/downloads/");
+      const hash = script.indexOf('/usr/bin/shasum -a 512 "$S"/artifact');
+      const extract = script.indexOf('/usr/bin/ditto -x -k "$S"/artifact "$S"/x');
       expect(script).toContain("/usr/bin/mktemp -d '/private/var/root/lumacloud.");
-      expect(copyAt).toBeGreaterThan(script.indexOf('mktemp'));
-      expect(script.indexOf('codesign --verify --deep --strict "$S"')).toBeGreaterThan(copyAt);
-      expect(script.indexOf('spctl --assess')).toBeGreaterThan(copyAt);
-      expect(script.indexOf('mv ')).toBeGreaterThan(script.indexOf('spctl --assess'));
+      expect(cp).toBeGreaterThan(mktemp);
+      expect(hash).toBeGreaterThan(cp);
+      expect(extract).toBeGreaterThan(hash);
+      expect(script.indexOf('codesign --verify --deep --strict "$S"')).toBeGreaterThan(extract);
+      expect(script.indexOf('spctl --assess')).toBeGreaterThan(extract);
+      expect(script.indexOf("mv '/Applications")).toBeGreaterThan(script.indexOf('spctl --assess'));
+    });
+
+    it('pins an unsigned artifact by its SHA-512 (hex of the verified digest), never by the staged bundle', async () => {
+      const script = await elevatedScript();
+      const hex = Buffer.from(request().artifact.sha512, 'base64').toString('hex');
+      expect(script).toContain(`= '${hex}' ] || exit 1`);
+      expect(script).not.toContain('staging-');
+      expect(script).not.toContain('codesign');
+    });
+
+    it('extracts a dmg as root too: attaches the root-owned copy read-only and detaches on every exit', () => {
+      const script = elevatedSwapScript({
+        artifactPath: '/Users/test/dl/LumaCast.dmg',
+        artifactKind: 'mac-dmg',
+        sha512: sha512Of('dmg'),
+        targetPath: '/Applications/LumaCast.app',
+        backupPath: '/Applications/.LumaCast.app.backup-abcd1234',
+        bundleName: 'LumaCast.app',
+        bundleId: 'com.lumacast.app',
+        verification: { trust: 'unverified', signer: null, message: 'Unverified publisher' },
+      });
+      expect(script).toContain('hdiutil attach -nobrowse -readonly -mountpoint "$S"/mnt "$S"/artifact');
+      expect(script).toContain(`trap '/usr/bin/hdiutil detach "$S"/mnt`);
+      expect(script.indexOf('shasum')).toBeLessThan(script.indexOf('hdiutil attach'));
+      if (process.platform !== 'win32') expect(spawnSync('/bin/sh', ['-n', '-c', script], { encoding: 'utf8' }).status).toBe(0);
     });
 
     it('checks the team identifier on the copy and installs from the copy, not the staging dir', async () => {

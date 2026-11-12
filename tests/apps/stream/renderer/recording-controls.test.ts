@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { pauseRecordingChannels, recordingElapsedTime, resumeRecordingChannels, stopRecordingChannels } from '../../../../apps/stream/renderer/recording-controls';
+import { pauseRecordingChannels, recordingElapsedTime, resumeRecordingChannels, stopRecordingChannels } from '../../../../apps/stream/renderer/output/recording-controls';
 
 type RecordingState = MediaRecorder['state'];
 

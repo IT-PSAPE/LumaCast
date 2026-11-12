@@ -9,7 +9,6 @@ export const RULER_HEIGHT_PX = 28;
 
 export function TimeRuler() {
   const view = useChordStore((state) => state.timeline);
-  const fps = useChordStore((state) => state.document.project.composition.fps);
   const playing = useChordStore((state) => state.playback.playing);
   const seek = useChordStore((state) => state.seek);
   const play = useChordStore((state) => state.play);
@@ -19,7 +18,7 @@ export function TimeRuler() {
   const wasPlayingRef = useRef(false);
   const [scrubbing, setScrubbing] = useState(false);
 
-  const { major, minor } = rulerTicks(view, fps);
+  const { major, minor } = rulerTicks(view);
 
   function msAtClientX(clientX: number): number {
     const bounds = contentRef.current?.getBoundingClientRect();

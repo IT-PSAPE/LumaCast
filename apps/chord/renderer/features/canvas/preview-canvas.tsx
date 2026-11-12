@@ -12,7 +12,7 @@ import { frameDurationMs } from '../../../shared/cue-model';
 import type { TextBox } from '../../../shared/project';
 import { buildFrameScene } from '../../rendering/build-frame-scene';
 import { ChordStage, computeStageFit, type StageFit } from '../../rendering/chord-stage';
-import { formatTimecode } from '../../utils/format-time';
+import { formatClock } from '../../utils/format-time';
 import { useBackgroundVideoSync } from './use-background-video-sync';
 
 const PREVIEW_SLIDE_ID = 'chord-preview';
@@ -208,9 +208,9 @@ export function PreviewCanvas({ showGuides = false }: PreviewCanvasProps) {
     const index = scene.cue ? project.cues.findIndex((cue) => cue.id === scene.cue?.cueId) : -1;
     const cue = project.cues[index];
     return cue
-      ? `Lyric preview: cue ${index + 1} at ${formatTimecode(cue.startMs, project.composition.fps)}, "${cue.text || 'empty cue'}"`
+      ? `Lyric preview: cue ${index + 1} at ${formatClock(cue.startMs)}, "${cue.text || 'empty cue'}"`
       : 'Lyric preview: no lyric showing at this time';
-  }, [scene.cue, project.cues, project.composition.fps]);
+  }, [scene.cue, project.cues]);
 
   return (
     <div ref={containerRef} role="img" aria-label={description} className="relative h-full w-full overflow-hidden">

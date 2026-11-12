@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import type { AppState } from "@lumacast/photo-model";
+import type { AppState, RemovedBatch } from "@lumacast/photo-model";
 import type { DesktopAPI } from "../../shared/desktop-api";
 import type { PhotoCommand } from "../../shared/photo-command";
 import type { Safe } from "./work";
@@ -19,6 +19,8 @@ export interface AppContextValue {
   selection: ReturnType<typeof useSelection>;
   editor: EditorActions;
   actions: LibraryActions;
+  /** Removals that can still be restored, newest first. */
+  removed: readonly RemovedBatch[];
 }
 
 export const AppContext = createContext<AppContextValue | null>(null);

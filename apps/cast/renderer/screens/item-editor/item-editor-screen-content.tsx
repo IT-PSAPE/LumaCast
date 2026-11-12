@@ -1,3 +1,4 @@
+import { PanelErrorBoundary } from '@renderer/components/feedback/panel-error-boundary';
 import { SlideTimingModal } from '../../features/items';
 import { useCallback, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
@@ -81,7 +82,9 @@ export function ItemEditorScreenContent() {
       <SplitPanel.Segment id="edit-center" fill defaultSize={840} minSize={360}>
         <SplitPanel.Panel splitId="edit-center" orientation="vertical" className="h-full">
           <SplitPanel.Segment id="edit-middle" fill defaultSize={620} minSize={240}>
-            <StagePanel />
+            <PanelErrorBoundary region="Canvas">
+              <StagePanel />
+            </PanelErrorBoundary>
           </SplitPanel.Segment>
           <SplitPanel.Segment id="edit-bottom" defaultSize={220} minSize={120} collapsible>
             <section data-ui-region="slide-notes-panel" className="relative h-full min-h-0 overflow-hidden border-t border-primary bg-secondary">
@@ -110,7 +113,9 @@ export function ItemEditorScreenContent() {
 
       {/* RIGHT PANEL: INSPECTOR PANEL*/}
       <SplitPanel.Segment id="edit-right" defaultSize={320} minSize={140} collapsible>
-        <ItemEditorInspectorPanel />
+        <PanelErrorBoundary region="Inspector">
+          <ItemEditorInspectorPanel />
+        </PanelErrorBoundary>
       </SplitPanel.Segment>
       <SlideTimingModal isOpen={timingOpen} onClose={() => setTimingOpen(false)} />
     </SplitPanel.Panel>

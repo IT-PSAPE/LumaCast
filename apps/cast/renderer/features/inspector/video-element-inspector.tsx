@@ -115,7 +115,11 @@ export function VideoElementInspector() {
               onLoadedData={(event) => {
                 event.currentTarget.playbackRate = payload.playbackRate ?? 1;
               }}
-            />
+            >
+              {/* Operator-supplied media has no caption file; the empty track
+                  declares that explicitly rather than leaving it undeclared. */}
+              <track kind="captions" label="No captions available" />
+            </video>
           </div>
         </Section.Body>
       </Section.Root>

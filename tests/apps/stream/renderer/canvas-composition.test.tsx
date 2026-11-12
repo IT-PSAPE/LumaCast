@@ -1,9 +1,10 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CanvasComposition, hitTestSource } from '../../../../apps/stream/renderer/canvas-composition';
+import { CanvasComposition } from '../../../../apps/stream/renderer/canvas/canvas-composition';
+import { hitTestSource } from '../../../../apps/stream/renderer/canvas/hit-test';
 import { createDefaultProject, type SourceKind, type StreamScene } from '../../../../apps/stream/shared/desktop-api';
-import { getSourceRuntimeId } from '../../../../apps/stream/renderer/source-runtime';
-import { navigateSlidePlayback, resetSlidePlaybackStore, seedSlidePlaybackFromProgram } from '../../../../apps/stream/renderer/slideshow';
+import { getSourceRuntimeId } from '../../../../apps/stream/renderer/source/source-runtime';
+import { navigateSlidePlayback, resetSlidePlaybackStore, seedSlidePlaybackFromProgram } from '../../../../apps/stream/renderer/source/slideshow';
 
 // Only the drawing calls the composition makes; cast to CanvasRenderingContext2D at the getContext mock boundary.
 interface FakeContext {

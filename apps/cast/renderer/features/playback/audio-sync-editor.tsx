@@ -11,6 +11,7 @@ import { usePlaybackSchedules } from '../../contexts/playback-schedules-context'
 import { useProjectContent } from '../../contexts/use-project-content';
 import { formatPlaybackTime } from './format-playback-time';
 import { buildTimedCues } from './audio-sync-export';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 const EXPORT_CUE_FORMATS: readonly { format: CueFormat; label: string }[] = [
   { format: 'csv', label: 'CSV' },
@@ -543,7 +544,7 @@ export function AudioSyncEditor({ controller }: AudioSyncEditorProps) {
         slidesById.set(slide.id, { elements: liveSlideElementsBySlideId.get(slide.id) ?? [] });
       }
       const text = formatCues(buildTimedCues(controller.markers, slidesById), format);
-      await window.castApi.exportTextFile({
+      await castApi.exportTextFile({
         suggestedName: exportSuggestedName(controller),
         extension: format,
         filterName: format.toUpperCase(),

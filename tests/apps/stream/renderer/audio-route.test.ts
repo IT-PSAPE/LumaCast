@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { audioRouteOutputGains, connectAudioInput, gainFromDecibels, replaceAudioInputConnection } from '../../../../apps/stream/renderer/audio-route';
+import { audioRouteOutputGains, connectAudioInput, gainFromDecibels, replaceAudioInputConnection } from '../../../../apps/stream/renderer/audio/audio-route';
 
 function audioNode() {
   return {

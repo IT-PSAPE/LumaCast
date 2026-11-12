@@ -1,8 +1,8 @@
 import { useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { AudioLines, MoreHorizontal, Settings2, Volume2, VolumeX } from 'lucide-react';
 import { Badge, EmptyState, Meter, PointContextMenu, Panel, Button, Slider, usePointContextMenu, type MenuEntry } from '@lumacast/ui';
-import { sourceIcon } from '../source-ui';
-import { METER_FLOOR_DB, METER_ZONES, linearToDb, updatePeakHold, type MeterZoneTone, type PeakHoldState } from '../audio-meter-model';
+import { sourceIcon } from '../source/source-ui';
+import { METER_FLOOR_DB, METER_ZONES, linearToDb, updatePeakHold, type MeterZoneTone, type PeakHoldState } from '../audio/audio-meter-model';
 import { AdvancedAudioDialog } from '../dialogs/advanced-audio-dialog';
 import { buildMixerMenu, parseMixerLayout, MIXER_LAYOUT_STORAGE_KEY, type MixerLayout } from './mixer-menu';
 import { DockHeader } from './dock-header';
@@ -188,7 +188,6 @@ export function MixerDock({
 
   return (
     <Panel density="compact" className="dock mixer-dock" style={style}>
-      {resizer}
       <DockHeader
         title="Audio Mixer"
         icon={<AudioLines />}
@@ -311,6 +310,7 @@ export function MixerDock({
           openerRef={titleMenuButtonRef}
         />
       )}
+      {resizer}
     </Panel>
   );
 }

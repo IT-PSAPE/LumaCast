@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { JSDOM } from 'jsdom';
-import { closeProjectorWindow, createProjectorWindowSession, openCanvasProjector, type ProjectorWindowSession } from '../../../../apps/stream/renderer/projector-window';
+import { closeProjectorWindow, createProjectorWindowSession, openCanvasProjector, type ProjectorWindowSession } from '../../../../apps/stream/renderer/popout/projector-window';
 import type { ProjectorKind } from '../../../../apps/stream/shared/projector';
 
 function createPopup() {

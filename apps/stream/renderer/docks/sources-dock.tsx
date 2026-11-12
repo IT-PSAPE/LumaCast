@@ -1,93 +1,24 @@
 import {
-  useEffect, useRef, useState,
+  useRef, useState,
   type CSSProperties, type Dispatch, type JSX, type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction,
+  type MouseEvent as ReactMouseEvent, type ReactNode, type SetStateAction,
 } from 'react';
 import {
-  ChevronDown, ChevronRight, CircleAlert, Copy, Eye, EyeOff, FileAudio, FileVideo, Globe, Headphones, Image as ImageIcon, Images,
-  Layers, Layers2, Lock, LockOpen, Mic, Monitor, MoreHorizontal, Move, Grid2X2, PanelsTopLeft, Plus, Presentation, TriangleAlert, Type, Webcam, X,
+  ChevronDown, ChevronRight, CircleAlert, Eye, EyeOff, Layers, Layers2, Lock, LockOpen, TriangleAlert,
 } from 'lucide-react';
-import { ContextMenu, DropdownMenu, EmptyState, Input, Modal, PointContextMenu, Panel, Button, ScrollArea, usePointContextMenu, type MenuEntry } from '@lumacast/ui';
-import { moveSelectedIds, moveSelectionToGap, useMultiSelectionKeyHandler, type SelectionModifiers } from '@lumacast/selection';
-import { sourceIcon, supportsSourceTransform } from '../source-ui';
+import { EmptyState, Input, Modal, PointContextMenu, Panel, Button, ScrollArea, usePointContextMenu, type MenuEntry } from '@lumacast/ui';
+import { moveSelectedIds, useMultiSelectionKeyHandler, type SelectionModifiers } from '@lumacast/selection';
+import { sourceIcon } from '../source/source-ui';
 import { SourceProperties, type SourcePropertiesProps } from './source-properties';
-import { fallbackSourceMoveSteps, reorderSourceSiblingsOnDrop } from '../source-order';
 import { DockHeader } from './dock-header';
-import { primaryShortcutLabel, type DesktopAudioCaptureMode, type StreamPlatform } from '../../shared/platform-capabilities';
-import type { MediaKind, StreamScene, StreamSource } from '../../shared/desktop-api';
-import { sourceAvailabilityDescription, type SourceStatus } from '../source-availability';
+import { AddSourceMenu, SourceActionsMenu } from './sources-dock-menus';
+import { buildSourceMenuEntries, clampSourceName, isInteractiveTarget, locateSource, visibleSourceIds, type AddSourceMenuActions, type SourceActions } from './sources-dock-model';
+import { useSourceDrag } from './use-source-drag';
+import { focusAndSelectOnMount } from '../shared/focus';
+import { type StreamPlatform } from '../../shared/platform-capabilities';
+import type { StreamSource } from '../../shared/desktop-api';
+import { sourceAvailabilityDescription, type SourceStatus } from '../source/source-availability';
 import './sources-dock.css';
-
-const RENAME_MIN_LENGTH = 1;
-const RENAME_MAX_LENGTH = 120;
-
-// Pointer movement (px) a row must travel before a press becomes a drag
-// rather than a click (matches scenes-dock.tsx).
-const DRAG_THRESHOLD = 4;
-
-interface SourceLocation {
-  source: StreamSource;
-  siblings: StreamSource[];
-  index: number;
-  /** The containing group's id, or `null` for a top-level (scene-root) source. */
-  parentId: string | null;
-}
-
-/** Finds a source anywhere in the tree (including inside groups), with its siblings, index and parent id. */
-function locateSource(nodes: StreamSource[], id: string, parentId: string | null = null): SourceLocation | null {
-  const index = nodes.findIndex((node) => node.id === id);
-  if (index >= 0) return { source: nodes[index]!, siblings: nodes, index, parentId };
-  for (const node of nodes) {
-    if (node.kind === 'group') {
-      const found = locateSource(node.children ?? [], id, node.id);
-      if (found) return found;
-    }
-  }
-  return null;
-}
-
-/** True when the event originated on a button or input inside the row, which should not start a drag/open the panel. */
-function isInteractiveTarget(target: EventTarget | null): boolean {
-  return !!(target as HTMLElement | null)?.closest?.('button, input');
-}
-
-interface SourceDragState {
-  id: string;
-  startX: number;
-  startY: number;
-  active: boolean;
-  /** The dragged row's parent id — drops are only valid among these same siblings. */
-  parentId: string | null;
-  /** The dragged row's sibling ids in storage order (back-to-front). */
-  storageIds: string[];
-  /** The same siblings in display order (top-to-bottom, front-most first). */
-  displayIds: string[];
-  movingIds: string[];
-}
-
-interface SourceDropIndicator {
-  parentId: string | null;
-  /** Display-order index (0..siblings.length) where the drop-indicator line sits. */
-  displayIndex: number;
-}
-
-/** Row ids in the exact top-to-bottom order they render in, respecting collapsed groups. */
-function visibleSourceIds(nodes: StreamSource[], collapsedGroupIds: string[]): string[] {
-  const ids: string[] = [];
-  for (const source of [...nodes].reverse()) {
-    ids.push(source.id);
-    if (source.kind === 'group' && !collapsedGroupIds.includes(source.id)) {
-      ids.push(...visibleSourceIds(source.children ?? [], collapsedGroupIds));
-    }
-  }
-  return ids;
-}
-
-function clampSourceName(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (trimmed.length < RENAME_MIN_LENGTH || trimmed.length > RENAME_MAX_LENGTH) return null;
-  return trimmed;
-}
 
 export interface SourcesDockProps {
   style?: CSSProperties;
@@ -134,39 +65,9 @@ export interface SourcesDockProps {
   sourceActionsMenuOpen: boolean;
   setSourceActionsMenuOpen: Dispatch<SetStateAction<boolean>>;
 
-  sourceActions: {
-    sourceClipboardAvailable: boolean;
-    working: boolean;
-    canGroupSelectedSources: boolean;
-    onCopySource: (sourceId?: string) => void;
-    onPasteSource: () => void;
-    onGroupSources: () => void;
-    onUngroupSource: (sourceId?: string) => void;
-    onFitSource: (source: StreamSource) => void;
-    onCenterSource: (source: StreamSource) => void;
-    onStretchSource: (source: StreamSource) => void;
-    onResetTransform: (source: StreamSource) => void;
-    onRemoveSelectedSource: () => void;
-  };
+  sourceActions: SourceActions;
 
-  addSourceMenu: {
-    onAddNdi?: () => void;
-    desktopAudioMode: DesktopAudioCaptureMode;
-    applicationAudioSupported: boolean;
-    onOpenCapturePicker: (kind: 'screen' | 'window' | 'audio', targetSourceId?: string) => void;
-    onAddSystemAudioCapture: (targetSourceId?: string) => void;
-    onOpenApplicationAudioPicker: (targetSourceId?: string) => void;
-    onAddCamera: () => void;
-    onAddMicrophone: () => void;
-    onAddMedia: (kind: MediaKind) => void;
-    onAddSlideshow: () => void;
-    onAddPresentation: () => void;
-    onOpenBrowserDialog: () => void;
-    onAddText: () => void;
-    onAddColor: () => void;
-    referenceableScenes: StreamScene[];
-    onAddSceneReference: (scene: StreamScene) => void;
-  };
+  addSourceMenu: AddSourceMenuActions;
 
   properties: Omit<SourcePropertiesProps, 'source'>;
 }
@@ -207,21 +108,12 @@ export function SourcesDock({
   const [renameValue, setRenameValue] = useState('');
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [contextSourceId, setContextSourceId] = useState<string | null>(null);
-  const [dragId, setDragId] = useState<string | null>(null);
-  const [dropIndicator, setDropIndicator] = useState<SourceDropIndicator | null>(null);
   const [propertiesOpenForId, setPropertiesOpenForId] = useState<string | null>(null);
   const [lastSelectedSourceId, setLastSelectedSourceId] = useState<string | null>(selectedSource?.id ?? null);
   const contextMenu = usePointContextMenu();
   const rowRefs = useRef(new Map<string, HTMLDivElement>());
+  const { dragId, dropIndicator, didDragRef, handleRowPointerDown, cancelDrag } = useSourceDrag({ sources, selectedSourceIds, renamingId, rowRefs, onMoveSource, onReorderSources });
   const skipRenameBlurRef = useRef(false);
-  const dragStateRef = useRef<SourceDragState | null>(null);
-  const didDragRef = useRef(false);
-  // Read by the window `pointerup` listener below, which is attached once per
-  // `sources`/`onReorderSources`/`onMoveSource` change (not per drag frame) and
-  // so can't close over a fresh `dropIndicator` from render (mirrors
-  // scenes-dock.tsx's `dropIndexRef`).
-  const dropIndicatorRef = useRef(dropIndicator);
-  dropIndicatorRef.current = dropIndicator;
 
   const shortcutPlatform: StreamPlatform = platform ?? 'win32';
   const orderedVisibleIds = visibleSourceIds(sources, collapsedGroupIds);
@@ -289,12 +181,9 @@ export function SourcesDock({
 
   const handleRowKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>, source: StreamSource) => {
     if (renamingId) return;
-    if (event.key === 'Escape' && dragStateRef.current) {
+    if (event.key === 'Escape' && cancelDrag()) {
       event.preventDefault();
       event.stopPropagation();
-      dragStateRef.current = null;
-      setDragId(null);
-      setDropIndicator(null);
       return;
     }
     if (event.key === 'F2') {
@@ -343,180 +232,12 @@ export function SourcesDock({
     }
   };
 
-  const handleRowPointerDown = (event: ReactPointerEvent<HTMLDivElement>, source: StreamSource) => {
-    if (event.button !== 0 || renamingId || isInteractiveTarget(event.target)) return;
-    const location = locateSource(sources, source.id);
-    if (!location) return;
-    const storageIds = location.siblings.map((sibling) => sibling.id);
-    dragStateRef.current = {
-      id: source.id,
-      startX: event.clientX,
-      startY: event.clientY,
-      active: false,
-      parentId: location.parentId,
-      storageIds,
-      displayIds: [...storageIds].reverse(),
-      movingIds: selectedSourceIds.includes(source.id)
-        ? selectedSourceIds.filter((id) => storageIds.includes(id))
-        : [source.id],
-    };
-  };
-
   const handleRowDoubleClick = (event: ReactMouseEvent<HTMLDivElement>, source: StreamSource) => {
     if (renamingId || isInteractiveTarget(event.target) || event.shiftKey || event.metaKey || event.ctrlKey) return;
     showSourceProperties(source.id);
   };
 
-  // Pointer-drag reordering, mirroring scenes-dock.tsx's drag implementation.
-  // A drop is only valid among the dragged row's own siblings (same parent
-  // group, or both top-level) — dragging across parents shows no indicator
-  // and drops nowhere, per the dock's tree-reordering scope.
-  useEffect(() => {
-    function computeDisplayIndex(displayIds: string[], clientY: number): number {
-      for (let index = 0; index < displayIds.length; index += 1) {
-        const row = rowRefs.current.get(displayIds[index]!);
-        if (!row) continue;
-        const rect = row.getBoundingClientRect();
-        if (clientY < rect.top + rect.height / 2) return index;
-      }
-      return displayIds.length;
-    }
-
-    function nearestRowId(clientY: number): string | null {
-      let bestId: string | null = null;
-      let bestDistance = Number.POSITIVE_INFINITY;
-      for (const [id, row] of rowRefs.current) {
-        const rect = row.getBoundingClientRect();
-        const distance = Math.abs(clientY - (rect.top + rect.height / 2));
-        if (distance < bestDistance) {
-          bestDistance = distance;
-          bestId = id;
-        }
-      }
-      return bestId;
-    }
-
-    function handlePointerMove(event: PointerEvent) {
-      const state = dragStateRef.current;
-      if (!state) return;
-      if (!state.active) {
-        const distance = Math.hypot(event.clientX - state.startX, event.clientY - state.startY);
-        if (distance < DRAG_THRESHOLD) return;
-        state.active = true;
-        didDragRef.current = true;
-        setDragId(state.id);
-      }
-      const nearestId = nearestRowId(event.clientY);
-      const nearestParentId = nearestId ? (locateSource(sources, nearestId)?.parentId ?? null) : null;
-      if (nearestId === null || nearestParentId !== state.parentId) {
-        setDropIndicator(null);
-        return;
-      }
-      setDropIndicator({ parentId: state.parentId, displayIndex: computeDisplayIndex(state.displayIds, event.clientY) });
-    }
-
-    function handlePointerUp() {
-      const state = dragStateRef.current;
-      if (state?.active) {
-        const indicator = dropIndicatorRef.current;
-        if (indicator && indicator.parentId === state.parentId) {
-          let nextStorageIds: string[];
-          if (state.movingIds.length > 1) {
-            nextStorageIds = [...moveSelectionToGap(state.displayIds, new Set(state.movingIds), indicator.displayIndex)].reverse();
-          } else {
-            nextStorageIds = reorderSourceSiblingsOnDrop(state.storageIds, state.id, indicator.displayIndex);
-          }
-          if (nextStorageIds.join('|') !== state.storageIds.join('|')) {
-            if (onReorderSources) {
-              onReorderSources(state.parentId, nextStorageIds);
-            } else {
-              const steps = fallbackSourceMoveSteps(state.storageIds, nextStorageIds, state.id);
-              if (steps) for (let i = 0; i < steps.steps; i += 1) onMoveSource(state.id, steps.direction);
-            }
-          }
-        }
-        setDropIndicator(null);
-        // A click synthesized right after this pointerup (mouseup landing back
-        // on the dragged row) must not also select it — swallow just that one.
-        setTimeout(() => { didDragRef.current = false; }, 0);
-      }
-      dragStateRef.current = null;
-      setDragId(null);
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape' && dragStateRef.current) {
-        dragStateRef.current = null;
-        setDragId(null);
-        setDropIndicator(null);
-      }
-    }
-
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', handlePointerUp);
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', handlePointerUp);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [sources, onReorderSources, onMoveSource]);
-
-  const buildSourceMenuEntries = ({ source, siblings, index }: SourceLocation): MenuEntry[] => {
-    const transformDisabled = !supportsSourceTransform(source) || !!source.locked;
-    const atTop = index === siblings.length - 1;
-    const atBottom = index === 0;
-    const moveToTop = () => {
-      if (onMoveSourceTo) { onMoveSourceTo(source.id, 'top'); return; }
-      for (let i = index; i < siblings.length - 1; i += 1) onMoveSource(source.id, 1);
-    };
-    const moveToBottom = () => {
-      if (onMoveSourceTo) { onMoveSourceTo(source.id, 'bottom'); return; }
-      for (let i = index; i > 0; i -= 1) onMoveSource(source.id, -1);
-    };
-    return [
-      { id: 'rename', label: 'Rename', shortcut: 'F2', onSelect: () => beginRename(source) },
-      { id: 'remove', label: 'Remove', shortcut: 'Delete', danger: true, onSelect: sourceActions.onRemoveSelectedSource },
-      { separator: true },
-      { id: 'properties', label: 'Properties', onSelect: () => showSourceProperties(source.id) },
-      { id: 'filters', label: 'Filters', onSelect: () => showSourceFilters(source.id) },
-      { separator: true },
-      {
-        id: 'order',
-        label: 'Order',
-        children: [
-          { id: 'order.up', label: 'Move Up', disabled: atTop, onSelect: () => onMoveSource(source.id, 1) },
-          { id: 'order.down', label: 'Move Down', disabled: atBottom, onSelect: () => onMoveSource(source.id, -1) },
-          { separator: true },
-          { id: 'order.top', label: 'Move to Top', disabled: atTop, onSelect: moveToTop },
-          { id: 'order.bottom', label: 'Move to Bottom', disabled: atBottom, onSelect: moveToBottom },
-        ],
-      },
-      {
-        id: 'transform',
-        label: 'Transform',
-        disabled: transformDisabled,
-        children: [
-          { id: 'transform.fit', label: 'Fit to Screen', shortcut: primaryShortcutLabel(shortcutPlatform, 'F'), onSelect: () => sourceActions.onFitSource(source) },
-          { id: 'transform.stretch', label: 'Stretch to Screen', shortcut: primaryShortcutLabel(shortcutPlatform, 'S'), onSelect: () => sourceActions.onStretchSource(source) },
-          { id: 'transform.center', label: 'Center to Screen', shortcut: primaryShortcutLabel(shortcutPlatform, 'D'), onSelect: () => sourceActions.onCenterSource(source) },
-          { id: 'transform.reset', label: 'Reset Transform', shortcut: primaryShortcutLabel(shortcutPlatform, 'R'), onSelect: () => sourceActions.onResetTransform(source) },
-        ],
-      },
-      { separator: true },
-      { id: 'copy', label: 'Copy', shortcut: primaryShortcutLabel(shortcutPlatform, 'C'), onSelect: () => sourceActions.onCopySource(source.id) },
-      { id: 'paste', label: 'Paste', shortcut: primaryShortcutLabel(shortcutPlatform, 'V'), disabled: !sourceActions.sourceClipboardAvailable || sourceActions.working, onSelect: sourceActions.onPasteSource },
-      { separator: true },
-      source.kind === 'group'
-        ? { id: 'ungroup', label: 'Ungroup', onSelect: () => sourceActions.onUngroupSource(source.id) }
-        : { id: 'group', label: 'Group Selected', disabled: !sourceActions.canGroupSelectedSources, onSelect: sourceActions.onGroupSources },
-      { separator: true },
-      { id: 'lock', label: source.locked ? 'Unlock' : 'Lock', checked: !!source.locked, onSelect: () => onToggleSourceLock(source.id) },
-      { id: 'visibility', label: source.visible ? 'Hide' : 'Show', checked: source.visible, onSelect: () => onUpdateSource(source.id, (current) => ({ ...current, visible: !current.visible })) },
-    ];
-  };
-
-  const sourceMenuEntries: MenuEntry[] = contextLocation ? buildSourceMenuEntries(contextLocation) : [];
+  const sourceMenuEntries: MenuEntry[] = contextLocation ? buildSourceMenuEntries(contextLocation, { shortcutPlatform, sourceActions, onMoveSource, onMoveSourceTo, onToggleSourceLock, onUpdateSource, beginRename, showSourceProperties, showSourceFilters }) : [];
 
   const renderSourceRows = (rows: StreamSource[], depth = 0, parentId: string | null = null): JSX.Element[] => {
     const displayIds = [...rows].reverse().map((node) => node.id);
@@ -538,7 +259,7 @@ export function SourcesDock({
           aria-selected={selectedSourceIds.includes(source.id)}
           aria-level={depth + 1}
           aria-expanded={isGroup ? !collapsed : undefined}
-          aria-description={statusDescription ?? undefined}
+          aria-describedby={statusDescription ? `source-status-${source.id}` : undefined}
           style={{ paddingLeft: `${6 + depth * 14}px` }}
           tabIndex={source.id === currentFocusId ? 0 : -1}
           onClick={(event) => {
@@ -561,7 +282,7 @@ export function SourcesDock({
                 size="sm"
                 className="flex-1 ring-1 ring-brand"
                 aria-label={`Rename source ${source.name}`}
-                autoFocus
+                ref={focusAndSelectOnMount}
                 value={renameValue}
                 onChange={(event) => setRenameValue(event.target.value)}
                 onClick={(event) => event.stopPropagation()}
@@ -575,16 +296,19 @@ export function SourcesDock({
                   commitRename(source);
                 }}
               />
-            : <span className="source-label" onDoubleClick={(event) => { event.stopPropagation(); beginRename(source); }}>{source.name}</span>}
+            : <span className="source-label" title={source.name} onDoubleClick={(event) => { event.stopPropagation(); beginRename(source); }}>{source.name}</span>}
           {meterLevels[source.id] !== undefined && <span className="source-level-mini"><i style={{ width: `${Math.round((meterLevels[source.id] ?? 0) * 100)}%` }} /></span>}
-          {statusDescription && sourceStatus && (sourceStatus.state === 'warning' || sourceStatus.state === 'unavailable') && <span
-            className={`source-availability source-availability--${sourceStatus.state}`}
-            role="img"
-            aria-label={statusDescription}
-            title={statusDescription}
-          >
-            {sourceStatus.state === 'warning' ? <TriangleAlert aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
-          </span>}
+          {statusDescription && sourceStatus && (sourceStatus.state === 'warning' || sourceStatus.state === 'unavailable')
+            ? <span
+              id={`source-status-${source.id}`}
+              className={`source-availability source-availability--${sourceStatus.state}`}
+              role="img"
+              aria-label={statusDescription}
+              title={statusDescription}
+            >
+              {sourceStatus.state === 'warning' ? <TriangleAlert aria-hidden="true" /> : <CircleAlert aria-hidden="true" />}
+            </span>
+            : statusDescription ? <span id={`source-status-${source.id}`} className="sr-only">{statusDescription}</span> : null}
           <span className="source-actions">
             <Button.Icon variant="ghost" size="xs" label={`Visible ${source.name}`} tooltip={source.visible ? 'Hide source' : 'Show source'} pressed={source.visible} onClick={(event) => { event.stopPropagation(); onUpdateSource(source.id, (current) => ({ ...current, visible: !current.visible })); }}>
               {source.visible ? <Eye /> : <EyeOff />}
@@ -597,68 +321,19 @@ export function SourcesDock({
     });
   };
 
-  const sourceActionsDropdown = (
-    <DropdownMenu open={sourceActionsMenuOpen} onOpenChange={setSourceActionsMenuOpen} className="source-menu" side="top" align="end" sideOffset={6} label="Source actions"
-      trigger={<Button.Icon ref={sourceActionsTriggerRef} variant="ghost" size="sm" label="More source actions"><MoreHorizontal size={16} /></Button.Icon>}>
-      <ContextMenu.Item disabled={!selectedSource} onSelect={() => { if (selectedSource) showSourceProperties(selectedSource.id); }}>Properties</ContextMenu.Item>
-      <ContextMenu.Item disabled={!selectedSource} onSelect={() => { if (selectedSource) showSourceFilters(selectedSource.id); }}>Filters</ContextMenu.Item>
-      <ContextMenu.Separator />
-      <ContextMenu.Item disabled={!selectedSource} onSelect={() => sourceActions.onCopySource()}><Copy size={14} />Copy Source</ContextMenu.Item>
-      <ContextMenu.Item disabled={!sourceActions.sourceClipboardAvailable || sourceActions.working} onSelect={sourceActions.onPasteSource}><Plus size={14} />Paste Source</ContextMenu.Item>
-      <ContextMenu.Separator />
-      {selectedSource?.kind === 'group'
-        ? <ContextMenu.Item onSelect={() => sourceActions.onUngroupSource()}><Layers2 size={14} />Ungroup</ContextMenu.Item>
-        : <ContextMenu.Item disabled={!sourceActions.canGroupSelectedSources} onSelect={sourceActions.onGroupSources}><Layers2 size={14} />Group Sources</ContextMenu.Item>}
-      <ContextMenu.Separator />
-      <ContextMenu.Item disabled={!selectedSource || selectedSource.locked || !supportsSourceTransform(selectedSource)} onSelect={() => selectedSource && sourceActions.onFitSource(selectedSource)}><Move size={14} />Fit to Canvas</ContextMenu.Item>
-      <ContextMenu.Item disabled={!selectedSource || selectedSource.locked || !supportsSourceTransform(selectedSource)} onSelect={() => selectedSource && sourceActions.onCenterSource(selectedSource)}><Move size={14} />Center</ContextMenu.Item>
-      <ContextMenu.Item disabled={!selectedSource || selectedSource.locked || !supportsSourceTransform(selectedSource)} onSelect={() => selectedSource && sourceActions.onStretchSource(selectedSource)}><Move size={14} />Stretch to Canvas</ContextMenu.Item>
-      <ContextMenu.Item disabled={!selectedSource || selectedSource.locked || !supportsSourceTransform(selectedSource)} onSelect={() => selectedSource && sourceActions.onResetTransform(selectedSource)}><Move size={14} />Reset Transform</ContextMenu.Item>
-      <ContextMenu.Separator />
-      <ContextMenu.Item disabled={!selectedSource} onSelect={sourceActions.onRemoveSelectedSource}><X size={14} />Delete Source</ContextMenu.Item>
-      <ContextMenu.Separator />
-      <ContextMenu.Item onSelect={onHide}>Hide Sources</ContextMenu.Item>
-    </DropdownMenu>
-  );
-  const addSourceDropdown = (
-    <DropdownMenu open={sourceMenuOpen} onOpenChange={setSourceMenuOpen} className="source-menu" align="end" sideOffset={6} label="Add source"
-      trigger={<Button.Icon ref={sourceMenuTriggerRef} variant="ghost" size="sm" label="Add source"><Plus size={16} /></Button.Icon>}>
-      <div className="menu-label">Capture</div>
-      <ContextMenu.Item onSelect={() => addSourceMenu.onOpenCapturePicker('screen')}><Monitor size={15} />Display Capture</ContextMenu.Item>
-      <ContextMenu.Item onSelect={() => addSourceMenu.onOpenCapturePicker('window')}><Grid2X2 size={15} />Window Capture</ContextMenu.Item>
-      {addSourceMenu.desktopAudioMode !== 'unavailable' && <ContextMenu.Item onSelect={() => addSourceMenu.desktopAudioMode === 'system-tap' ? addSourceMenu.onAddSystemAudioCapture() : addSourceMenu.onOpenCapturePicker('audio')}><Headphones size={15} />Audio Output Capture</ContextMenu.Item>}
-      {addSourceMenu.applicationAudioSupported && <ContextMenu.Item onSelect={() => addSourceMenu.onOpenApplicationAudioPicker()}><Headphones size={15} />Application Audio Capture</ContextMenu.Item>}
-      <ContextMenu.Item onSelect={addSourceMenu.onAddCamera}><Webcam size={15} />Video Capture Device</ContextMenu.Item>
-      <ContextMenu.Item onSelect={addSourceMenu.onAddMicrophone}><Mic size={15} />Audio Input Capture</ContextMenu.Item>
-      {addSourceMenu.onAddNdi && <ContextMenu.Item onSelect={addSourceMenu.onAddNdi}><Globe size={15} />NDI Source</ContextMenu.Item>}
-      <div className="menu-label menu-label-separator">Media</div>
-      <ContextMenu.Item onSelect={() => addSourceMenu.onAddMedia('image')}><ImageIcon size={15} />Image</ContextMenu.Item>
-      <ContextMenu.Item onSelect={addSourceMenu.onAddSlideshow}><Images size={15} />Image Slideshow</ContextMenu.Item>
-      <ContextMenu.Item onSelect={addSourceMenu.onAddPresentation}><Presentation size={15} />Presentation</ContextMenu.Item>
-      <ContextMenu.Item onSelect={() => addSourceMenu.onAddMedia('video')}><FileVideo size={15} />Media Source</ContextMenu.Item>
-      <ContextMenu.Item onSelect={() => addSourceMenu.onAddMedia('audio')}><FileAudio size={15} />Audio File</ContextMenu.Item>
-      <ContextMenu.Item onSelect={addSourceMenu.onOpenBrowserDialog}><Globe size={15} />Browser Source</ContextMenu.Item>
-      <div className="menu-label menu-label-separator">Graphics</div>
-      <ContextMenu.Item onSelect={addSourceMenu.onAddText}><Type size={15} />Text</ContextMenu.Item>
-      <ContextMenu.Item onSelect={addSourceMenu.onAddColor}><Layers2 size={15} />Color Source</ContextMenu.Item>
-      {addSourceMenu.referenceableScenes.length > 0 && <>
-        <div className="menu-label menu-label-separator">Composition</div>
-        {addSourceMenu.referenceableScenes.map((scene) => <ContextMenu.Item key={scene.id} onSelect={() => addSourceMenu.onAddSceneReference(scene)}><PanelsTopLeft size={15} />{scene.name}</ContextMenu.Item>)}
-      </>}
-    </DropdownMenu>
-  );
-
   return (
     <Panel density="compact" className="dock sources-dock" style={style}>
-      {resizer}
       <DockHeader
         title="Sources"
         icon={<Layers />}
         onHide={onHide}
-        actions={addSourceDropdown}
-        menuTrigger={sourceActionsDropdown}
+        actions={<AddSourceMenu open={sourceMenuOpen} onOpenChange={setSourceMenuOpen} triggerRef={sourceMenuTriggerRef} menu={addSourceMenu} />}
+        menuTrigger={<SourceActionsMenu open={sourceActionsMenuOpen} onOpenChange={setSourceActionsMenuOpen} triggerRef={sourceActionsTriggerRef} selectedSource={selectedSource} actions={sourceActions} onHide={onHide}
+          onProperties={showSourceProperties} onFilters={showSourceFilters} />}
       />
-      <ScrollArea className="flex-1"><div className="px-1.5 py-1" role="tree" aria-label="Sources" aria-multiselectable="true" onKeyDown={handleSelectionKeys}>
+      <ScrollArea className="flex-1">
+      {/* eslint-disable-next-line jsx-a11y/interactive-supports-focus -- roving tabindex: the focusable treeitem rows own focus; this handler only handles Select All / Clear keys bubbling from them */}
+      <div className="dock-list-root px-1.5 py-1" role="tree" aria-label="Sources" aria-multiselectable="true" onKeyDown={handleSelectionKeys}>
         {sources.length === 0 && (
           <EmptyState.Root>
             <EmptyState.Icon><Layers2 size={18} /></EmptyState.Icon>
@@ -683,6 +358,7 @@ export function SourcesDock({
       >
         <SourceProperties source={selectedSource} {...properties} />
       </Modal>}
+      {resizer}
     </Panel>
   );
 }

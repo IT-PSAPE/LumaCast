@@ -1,5 +1,6 @@
 // The two store operations every slice shares: media URL resolution and the
-// single `updateProject` funnel. `updateProject` clones the project, runs the
+// single `updateProject` funnel. `updateProject` copies the project's top-level
+// fields (mutators must only reassign them, never edit nested values), runs the
 // mutator, normalises cues, bumps `updatedAt`, shares unchanged subtrees with
 // the previous revision (see ./structural-share.ts) and records one undo step
 // (unless a transaction is open, in which case the whole run collapses into
@@ -83,7 +84,10 @@ export function createStoreCore(api: ChordDesktopAPI, get: StoreGet, set: StoreS
   const updateProject: UpdateProject = (label, mutate, knownMedia) => {
     const state = get();
     const previous = state.document.project;
-    const draft = structuredClone(previous);
+    // Shallow copy: mutators only reassign top-level fields (never edit nested
+    // values in place), so every untouched subtree keeps its identity and an
+    // edit costs O(top-level fields) rather than O(project).
+    const draft: ChordProject = { ...previous };
     mutate(draft);
     draft.cues = normalizeCues(draft.cues);
     draft.updatedAt = nowIso();

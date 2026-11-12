@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
+  AUDIO_EXTENSIONS,
   defaultPlaybackSettings,
   type LibraryRecovery,
+  type RemovedItem,
   type Sound,
   type SoundBoard,
   type SoundLibrary,
@@ -11,11 +13,11 @@ import {
   type SoundShortcut,
 } from '../shared/desktop-api';
 
-export const AUDIO_EXTENSIONS = ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'opus'] as const;
-const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export { AUDIO_EXTENSIONS };
+export const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const KEY_CODES = /^(?:Key[A-Z]|Digit[0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Numpad[0-9]|Space|Enter|Escape|Tab|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Arrow(?:Up|Down|Left|Right)|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Backquote|Comma|Period|Slash|Numpad(?:Add|Subtract|Multiply|Divide|Decimal|Enter|Equal|ParenLeft|ParenRight)|Intl(?:Backslash|Ro|Yen)|ContextMenu|PrintScreen|ScrollLock|Pause)$/;
 
-function validName(value: unknown): value is string {
+export function validName(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 100;
 }
 
@@ -31,7 +33,7 @@ function validShortcut(value: unknown): value is SoundShortcut {
     typeof value.shift === 'boolean' && typeof value.meta === 'boolean';
 }
 
-function parsePlayback(value: unknown): SoundPlaybackSettings {
+export function parsePlayback(value: unknown): SoundPlaybackSettings {
   if (!isRecord(value) || Object.keys(value).length !== 4 || Object.keys(value).some((key) => !['startTime', 'endTime', 'loop', 'shortcut'].includes(key)) ||
       typeof value.startTime !== 'number' || !Number.isFinite(value.startTime) || value.startTime < 0 ||
       !(value.endTime === null || (typeof value.endTime === 'number' && Number.isFinite(value.endTime) && value.endTime > value.startTime)) ||
@@ -96,7 +98,22 @@ async function writeAtomically(filePath: string, content: string): Promise<void>
 }
 
 export const TRASH_RETENTION_DAYS = 30;
-const UNDO_STACK_LIMIT = 20;
+
+function parseManifest(value: unknown, trashEntry: string): Removal {
+  if (!isRecord(value) || value.version !== 1 || typeof value.removedAt !== 'number' || !Number.isFinite(value.removedAt)) throw new Error('Invalid removal record.');
+  const removedAt = value.removedAt;
+  if (!Number.isInteger(value.index) || (value.index as number) < 0) throw new Error('Invalid removal record.');
+  const index = value.index as number;
+  if (value.kind === 'board') {
+    const [board] = parseLibrary({ version: 2, boards: [value.board] }).library.boards;
+    return { kind: 'board', index, board: board!, trashEntry, removedAt };
+  }
+  if (value.kind === 'sound' && typeof value.boardId === 'string' && ID_PATTERN.test(value.boardId) && validName(value.boardName)) {
+    const [board] = parseLibrary({ version: 2, boards: [{ id: value.boardId, name: value.boardName, sounds: [value.sound] }] }).library.boards;
+    return { kind: 'sound', boardId: value.boardId, boardName: board!.name, index, sound: board!.sounds[0]!, trashEntry, removedAt };
+  }
+  throw new Error('Invalid removal record.');
+}
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The library file could not be read and no usable backup exists. Recoverable through `startFresh()`. */
@@ -112,8 +129,11 @@ export interface LibraryStoreOptions {
 }
 
 type Removal =
-  | { kind: 'sound'; boardId: string; index: number; sound: Sound; trashEntry: string }
-  | { kind: 'board'; index: number; board: SoundBoard; trashEntry: string };
+  | { kind: 'sound'; boardId: string; boardName: string; index: number; sound: Sound; trashEntry: string; removedAt: number }
+  | { kind: 'board'; index: number; board: SoundBoard; trashEntry: string; removedAt: number };
+
+/** Written into each trash entry so a removal can be restored after a restart. */
+const MANIFEST_NAME = 'removal.json';
 
 export class LibraryStore {
   private mutationQueue: Promise<unknown> = Promise.resolve();
@@ -122,7 +142,12 @@ export class LibraryStore {
   private soundIndex: { source: SoundLibrary; files: ReadonlyMap<string, string> } | null = null;
   private recovery: LibraryRecovery = 'none';
   private maintenanceDone = false;
-  private readonly removals: Removal[] = [];
+  /** Removals still in the trash, oldest first. Rebuilt from the trash manifests at launch. */
+  private removals: Removal[] = [];
+  /** Exact text of library.json as last read or written here, so a save never re-reads the file to back it up. */
+  private persisted: string | null = null;
+  /** Text currently held by library.json.bak (null = unknown), so an unchanged backup is not rewritten. */
+  private backedUp: string | null = null;
   private readonly now: () => number;
   private readonly moveFile: (from: string, to: string) => Promise<unknown>;
   private readonly retentionMs: number;
@@ -155,7 +180,7 @@ export class LibraryStore {
           const restored = await this.readBackup();
           if (restored) return this.finishRecovery(restored.library);
           const empty: SoundLibrary = { version: 2, boards: [] };
-          await writeAtomically(this.libraryPath, JSON.stringify(empty, null, 2));
+          await this.writeLibrary(empty);
           return this.afterLoad(empty);
         }
         let parsed: { library: SoundLibrary; migrated: boolean };
@@ -164,10 +189,8 @@ export class LibraryStore {
         } catch (cause) {
           return this.recoverFromBackup(cause);
         }
-        if (parsed.migrated) {
-          await this.backupCurrent();
-          await writeAtomically(this.libraryPath, JSON.stringify(parsed.library, null, 2));
-        }
+        this.persisted = serialized;
+        if (parsed.migrated) await this.save(parsed.library);
         return this.afterLoad(parsed.library);
       })();
       this.initialized = pending;
@@ -198,7 +221,7 @@ export class LibraryStore {
   }
 
   private async finishRecovery(library: SoundLibrary): Promise<SoundLibrary> {
-    await writeAtomically(this.libraryPath, JSON.stringify(library, null, 2));
+    await this.writeLibrary(library);
     this.recovery = 'restored';
     return this.afterLoad(library);
   }
@@ -209,6 +232,7 @@ export class LibraryStore {
     this.maintenanceDone = true;
     try {
       await this.purgeTrash();
+      await this.loadRemovals();
       const referenced = new Set(library.boards.flatMap((board) => board.sounds.map((sound) => sound.fileName)));
       const orphans = (await readdir(this.audioDirectory)).filter((name) => !referenced.has(name));
       if (orphans.length > 0) await this.moveToTrash(orphans);
@@ -234,14 +258,48 @@ export class LibraryStore {
   }
 
   /** Moves managed audio into a timestamped trash entry. Never throws: leftovers are collected on the next launch. */
-  private async moveToTrash(fileNames: string[]): Promise<string> {
-    const entry = `${this.now()}-${randomUUID()}`;
+  private async moveToTrash(fileNames: string[]): Promise<{ entry: string; removedAt: number }> {
+    const removedAt = this.now();
+    const entry = `${removedAt}-${randomUUID()}`;
     const entryPath = path.join(this.trashDirectory, entry);
     await mkdir(entryPath, { recursive: true });
     await Promise.all(fileNames.map((fileName) => this.moveFile(path.join(this.audioDirectory, fileName), path.join(entryPath, fileName)).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== 'ENOENT') console.warn('[soundboard] could not move managed audio to the trash', error);
     })));
-    return entry;
+    return { entry, removedAt };
+  }
+
+  /** Records a removal in memory and beside its trashed audio, so it survives a restart. */
+  private async recordRemoval(removal: Removal): Promise<void> {
+    this.removals.push(removal);
+    const { trashEntry, removedAt, ...rest } = removal;
+    try {
+      await writeAtomically(path.join(this.trashDirectory, trashEntry, MANIFEST_NAME), JSON.stringify({ version: 1, removedAt, ...rest }));
+    } catch (error) {
+      console.warn('[soundboard] could not record the removal; it can only be undone this session', error);
+    }
+  }
+
+  /** Rebuilds the restorable removals from the trash manifests. Unreadable or invalid entries are ignored. */
+  private async loadRemovals(): Promise<void> {
+    let entries: string[];
+    try {
+      entries = await readdir(this.trashDirectory);
+    } catch {
+      return;
+    }
+    const found: Removal[] = [];
+    for (const entry of entries) {
+      if (this.removals.some((removal) => removal.trashEntry === entry)) continue;
+      try {
+        const removal = parseManifest(JSON.parse(await readFile(path.join(this.trashDirectory, entry, MANIFEST_NAME), 'utf8')) as unknown, entry);
+        const missing = (removal.kind === 'board' ? removal.board.sounds : [removal.sound]).some((sound) => !sound.fileName);
+        if (!missing) found.push(removal);
+      } catch {
+        // No manifest (orphan collection) or not a valid one: not restorable from the UI.
+      }
+    }
+    this.removals = [...this.removals, ...found].sort((a, b) => a.removedAt - b.removedAt);
   }
 
   private async restoreFromTrash(entry: string, fileNames: string[]): Promise<void> {
@@ -257,21 +315,8 @@ export class LibraryStore {
     }
   }
 
-  private async backupCurrent(): Promise<void> {
-    let current: string;
-    try {
-      current = await readFile(this.libraryPath, 'utf8');
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[soundboard] could not read the library for backup', error);
-      return;
-    }
-    try {
-      parseLibrary(JSON.parse(current) as unknown);
-      await writeAtomically(this.backupPath, current);
-    } catch (error) {
-      // A current file that is itself invalid must not replace the last good backup.
-      console.warn('[soundboard] skipped library backup', error);
-    }
+  async hasBoard(boardId: string): Promise<boolean> {
+    return (await this.loadOnce()).boards.some((board) => board.id === boardId);
   }
 
   async load(): Promise<SoundLibrary> {
@@ -309,20 +354,46 @@ export class LibraryStore {
     return result;
   }
 
+  /** Writes library.json and remembers its text; never writes the backup. */
+  private async writeLibrary(library: SoundLibrary): Promise<void> {
+    const next = JSON.stringify(library, null, 2);
+    await writeAtomically(this.libraryPath, next);
+    this.persisted = next;
+  }
+
+  /**
+   * Saves the library. The previous library (known valid: this store read or wrote it) becomes the
+   * backup, written only when it differs from the backup already on disk. An unchanged library writes nothing.
+   */
   private async save(library: SoundLibrary): Promise<void> {
-    await this.backupCurrent();
-    await writeAtomically(this.libraryPath, JSON.stringify(library, null, 2));
+    const next = JSON.stringify(library, null, 2);
+    if (next === this.persisted) return;
+    if (this.persisted !== null && this.persisted !== this.backedUp) {
+      try {
+        await writeAtomically(this.backupPath, this.persisted);
+        this.backedUp = this.persisted;
+      } catch (error) {
+        console.warn('[soundboard] could not write the library backup', error);
+      }
+    }
+    await writeAtomically(this.libraryPath, next);
+    this.persisted = next;
   }
 
-  private recordRemoval(removal: Removal): void {
-    this.removals.push(removal);
-    if (this.removals.length > UNDO_STACK_LIMIT) this.removals.shift();
+  /** Removals still in the trash, newest first, for the "Recently removed" list. */
+  async listRemoved(): Promise<RemovedItem[]> {
+    await this.loadOnce();
+    await this.mutationQueue;
+    return [...this.removals].reverse().map((removal) => removal.kind === 'board'
+      ? { id: removal.trashEntry, kind: 'board', name: removal.board.name, soundCount: removal.board.sounds.length, removedAt: removal.removedAt }
+      : { id: removal.trashEntry, kind: 'sound', name: removal.sound.name, boardName: removal.boardName, removedAt: removal.removedAt });
   }
 
-  /** Restores the most recent removal of this session (last in, first out). */
-  undoRemoval(): Promise<SoundLibrary> {
+  /** Restores the most recent removal (last in, first out), or the one with this id. */
+  undoRemoval(entry?: string): Promise<SoundLibrary> {
     return this.mutate(async (library) => {
-      const removal = this.removals.pop();
+      const position = entry === undefined ? this.removals.length - 1 : this.removals.findIndex((item) => item.trashEntry === entry);
+      const removal = position < 0 ? undefined : this.removals.splice(position, 1)[0];
       if (!removal) throw new Error('There is nothing to restore.');
       try {
         if (removal.kind === 'board') {
@@ -341,9 +412,10 @@ export class LibraryStore {
         }
         await this.save(library);
       } catch (error) {
-        this.removals.push(removal);
+        this.removals.splice(position, 0, removal);
         throw error;
       }
+      await rm(path.join(this.trashDirectory, removal.trashEntry), { recursive: true, force: true }).catch(() => undefined);
       return structuredClone(library);
     });
   }
@@ -360,7 +432,8 @@ export class LibraryStore {
         await rename(file, `${file}${suffix}`).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; });
       }
       const empty: SoundLibrary = { version: 2, boards: [] };
-      await writeAtomically(this.libraryPath, JSON.stringify(empty, null, 2));
+      await this.writeLibrary(empty);
+      this.backedUp = null;
       this.maintenanceDone = true;
       this.recovery = 'none';
       this.initialized = Promise.resolve(empty);
@@ -397,8 +470,8 @@ export class LibraryStore {
       if (index < 0) throw new Error('Board was not found.');
       const [removed] = library.boards.splice(index, 1);
       await this.save(library);
-      const trashEntry = await this.moveToTrash(removed.sounds.map((sound) => sound.fileName));
-      this.recordRemoval({ kind: 'board', index, board: removed, trashEntry });
+      const { entry, removedAt } = await this.moveToTrash(removed.sounds.map((sound) => sound.fileName));
+      await this.recordRemoval({ kind: 'board', index, board: removed, trashEntry: entry, removedAt });
       return structuredClone(library);
     });
   }
@@ -443,8 +516,8 @@ export class LibraryStore {
       if (index < 0) throw new Error('Sound was not found.');
       const [removed] = board.sounds.splice(index, 1);
       await this.save(library);
-      const trashEntry = await this.moveToTrash([removed.fileName]);
-      this.recordRemoval({ kind: 'sound', boardId, index, sound: removed, trashEntry });
+      const { entry, removedAt } = await this.moveToTrash([removed.fileName]);
+      await this.recordRemoval({ kind: 'sound', boardId, boardName: board.name, index, sound: removed, trashEntry: entry, removedAt });
       return structuredClone(library);
     });
   }

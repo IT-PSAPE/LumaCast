@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronRight, Copy, Ellipsis, Pause, Play, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { createId, type Id } from '@lumacast/kernel';
 import type { Timer, TimerFormat, TimerKind, TimerReading, TimerRunState, TimerThreshold } from '@lumacast/composition';
@@ -117,8 +117,8 @@ function TimerRow({ timer, runStatus, reading, onToggle, onReset, onRename, onUp
           >
             <DisclosureChevron />
           </Accordion.Trigger>
-          <div className="min-w-0 flex-1" onClick={() => renameRef.current?.startEditing()}>
-            <RenameField ref={renameRef} value={timer.name} onValueChange={onRename} className="label-xs" />
+          <div className="min-w-0 flex-1">
+            <RenameField ref={renameRef} value={timer.name} onValueChange={onRename} label="Timer name" className="label-xs" />
           </div>
           <span
             className={cn(
@@ -175,6 +175,7 @@ const DEFAULT_THRESHOLD_COLOR = '#facc15';
 // ─── Expanded config ─────────────────────────────────────
 
 function TimerConfig({ timer, onUpdate }: { timer: Timer; onUpdate: (patch: TimerPatch) => void }) {
+  const targetTimeId = useId();
   const durationDraft = useDurationDraft(timer.durationSeconds, (next) => onUpdate({ durationSeconds: next }));
   const elapsedStartDraft = useDurationDraft(timer.elapsedStartSeconds, (next) => onUpdate({ elapsedStartSeconds: next }));
   const elapsedEndDraft = useOptionalDurationDraft(timer.elapsedEndSeconds, (next) => onUpdate({ elapsedEndSeconds: next }));
@@ -211,9 +212,10 @@ function TimerConfig({ timer, onUpdate }: { timer: Timer; onUpdate: (patch: Time
       )}
 
       {timer.kind === 'countdown-to-time' && (
-        <label className="flex min-w-0 flex-col gap-0.5 text-sm text-secondary">
+        <label htmlFor={targetTimeId} className="flex min-w-0 flex-col gap-0.5 text-sm text-secondary">
           <span className="truncate">Target time</span>
           <Input
+            id={targetTimeId}
             type="time"
             step={1}
             value={timer.targetTime ?? ''}

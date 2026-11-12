@@ -4,10 +4,10 @@ import type { DesktopAudioCaptureMode, StreamPlatform } from '../../shared/platf
 import type { StreamProject, StreamScene, StreamSource } from '../../shared/desktop-api';
 import { DEFAULT_CHROMA_KEY, DEFAULT_SOURCE_CROP, DEFAULT_SOURCE_FILTERS } from '../shared/source-factory';
 import { createDefaultTextStyle } from '../../shared/desktop-api';
-import { getSourceRuntimeId, toRuntimeSource } from '../source-runtime';
-import { projectRuntimeRecord } from '../runtime-projection';
-import { mergeSourceStatuses, type SourceStatus } from '../source-availability';
-import { dockGridColumn } from '../workbench-layout';
+import { getSourceRuntimeId, toRuntimeSource } from '../source/source-runtime';
+import { projectRuntimeRecord } from '../canvas/runtime-projection';
+import { mergeSourceStatuses, type SourceStatus } from '../source/source-availability';
+import { dockGridColumn } from '../layout/workbench-layout';
 import type { UseCaptureResult } from '../features/capture';
 import type { UseSourcesResult } from '../features/sources';
 import type { useNdi } from './use-ndi';

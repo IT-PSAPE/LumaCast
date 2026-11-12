@@ -1,7 +1,7 @@
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 // tool/check_electron_architecture.mjs is a plain checked-in script with no
 // declaration file, so this test imports its `check` export as `any` and
@@ -43,8 +43,15 @@ const check = uncheckedCheck as (options?: ArchitectureCheckOptions) => Architec
 // checker's cycle/one-direction detection works with synthetic fixture trees.
 
 describe('canvas feature no longer cycles with playback or inspector (real tree)', () => {
+  // The whole-repository check walks every source file, so run it once for the
+  // file instead of once per case (five cases made this suite slow enough to
+  // time out under load).
+  let result: ArchitectureCheckResult;
+  beforeAll(() => {
+    result = check({});
+  }, 120_000);
+
   it('reports no feature-cycle violation between canvas and playback', () => {
-    const result = check({});
     const cycle = result.violations.find(
       (v) =>
         v.rule === 'feature-cycle' &&
@@ -55,7 +62,6 @@ describe('canvas feature no longer cycles with playback or inspector (real tree)
   });
 
   it('reports no feature-cycle violation between canvas and inspector', () => {
-    const result = check({});
     const cycle = result.violations.find(
       (v) =>
         v.rule === 'feature-cycle' &&
@@ -66,7 +72,6 @@ describe('canvas feature no longer cycles with playback or inspector (real tree)
   });
 
   it('reports no canvas -> playback cross-feature import at all', () => {
-    const result = check({});
     const outbound = result.violations.find(
       (v) =>
         v.rule === 'feature-isolation' &&
@@ -78,7 +83,6 @@ describe('canvas feature no longer cycles with playback or inspector (real tree)
   });
 
   it('reports no canvas -> inspector cross-feature import at all', () => {
-    const result = check({});
     const outbound = result.violations.find(
       (v) =>
         v.rule === 'feature-isolation' &&
@@ -90,7 +94,6 @@ describe('canvas feature no longer cycles with playback or inspector (real tree)
   });
 
   it('keeps playback and inspector independent of the canvas feature', () => {
-    const result = check({});
     const playbackToCanvas = result.violations.some(
       (v) =>
         v.rule === 'feature-isolation' &&

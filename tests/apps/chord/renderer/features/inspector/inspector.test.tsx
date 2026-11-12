@@ -156,4 +156,30 @@ describe('Inspector tabs and background relink', () => {
     render(<Inspector onImportBackground={() => {}} />);
     expect(screen.queryByText('Background file missing')).toBeNull();
   });
+
+  it('shows visible Start and End labels for the cue timing fields', () => {
+    const project = createTestStore().document.project;
+    testStore = createTestStore({
+      inspectorTab: 'cue',
+      selection: ['a'],
+      document: { project: { ...project, cues: [{ id: 'a', startMs: 0, endMs: null, text: 'Hello', override: null }] }, path: null },
+    });
+    render(<Inspector onImportBackground={() => {}} />);
+    expect(screen.getAllByText('Start').some((node) => !node.classList.contains('sr-only'))).toBe(true);
+    expect(screen.getAllByText('End').some((node) => !node.classList.contains('sr-only'))).toBe(true);
+  });
+
+  it('Escape in the cue text returns focus to the cue clip', () => {
+    const project = createTestStore().document.project;
+    testStore = createTestStore({
+      inspectorTab: 'cue',
+      selection: ['a'],
+      document: { project: { ...project, cues: [{ id: 'a', startMs: 0, endMs: null, text: 'Hello', override: null }] }, path: null },
+    });
+    render(<><div role="option" aria-selected="true" tabIndex={0} data-cue-id="a">Hello</div><Inspector onImportBackground={() => {}} /></>);
+    const field = screen.getByLabelText('Cue text');
+    field.focus();
+    fireEvent.keyDown(field, { key: 'Escape' });
+    expect(screen.getByRole('option')).toHaveFocus();
+  });
 });

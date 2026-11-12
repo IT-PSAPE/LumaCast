@@ -11,9 +11,10 @@
 import { cueEndMs, frameDurationMs, trimCue as trimCuePure } from '../../../shared/cue-model';
 import type { ChordCue } from '../../../shared/project';
 import { useChordStore } from '../../store';
-import { formatTimecode } from '../../utils/format-time';
+import { formatClock } from '../../utils/format-time';
 import { timelineEndMs } from '../../utils/timeline-end';
 import { announceTimeline } from './announcer';
+import { reportTrimClamp, trimClampReason } from './trim-feedback';
 import { snapCandidates } from './timeline-math';
 
 export type KeyboardCueEdit = 'move' | 'trim-start' | 'trim-end';
@@ -79,14 +80,13 @@ function moveSelection(direction: Direction): void {
   state.moveCues(ids, delta);
   const after = useChordStore.getState().document.project.cues;
   const moved = ids.some((id, i) => after.find((cue) => cue.id === id)?.startMs !== before[i]);
-  const fps = composition.fps;
   if (!moved || !first) {
     announceTimeline(direction < 0 ? 'Cannot move earlier' : 'Cannot move later');
     return;
   }
   const newStart = after.find((cue) => cue.id === first.id)?.startMs ?? first.startMs;
   const subject = ids.length > 1 ? `${ids.length} cues` : `cue ${cueNumber(after, first.id)}`;
-  announceTimeline(`Moved ${subject} to ${formatTimecode(newStart, fps)}${snapped ? ', snapped' : ''}`);
+  announceTimeline(`Moved ${subject} to ${formatClock(newStart)}${snapped ? ', snapped' : ''}`);
 }
 
 function trimSelection(edge: 'start' | 'end', direction: Direction): void {
@@ -102,6 +102,7 @@ function trimSelection(edge: 'start' | 'end', direction: Direction): void {
   state.beginTransaction(ids.length > 1 ? `Trim ${ids.length} cues` : 'Trim cue');
   let snapped = false;
   let changed = false;
+  let refusal: string | null = null;
   try {
     for (const id of ids) {
       const current = useChordStore.getState().document.project.cues;
@@ -116,7 +117,10 @@ function trimSelection(edge: 'start' | 'end', direction: Direction): void {
       // can clamp it, and a no-op must not leave an empty undo step.
       const trimmed = trimCuePure(current, id, edge, Math.max(0, stop.time), composition.fps);
       const edgeAfter = edge === 'start' ? trimmed[index]!.startMs : cueEndMs(trimmed, index, horizon);
-      if (Math.abs(edgeAfter - from) < 1e-6) continue;
+      if (Math.abs(edgeAfter - from) < 1e-6) {
+        refusal ??= trimClampReason(current, id, edge, Math.max(0, stop.time), composition.fps);
+        continue;
+      }
       changed = true;
       state.trimCue(id, edge, Math.max(0, stop.time));
     }
@@ -125,7 +129,8 @@ function trimSelection(edge: 'start' | 'end', direction: Direction): void {
   }
 
   if (!changed) {
-    announceTimeline(`Cannot trim the ${edge} ${direction < 0 ? 'earlier' : 'later'}`);
+    if (refusal) reportTrimClamp(refusal);
+    else announceTimeline(`Cannot trim the ${edge} ${direction < 0 ? 'earlier' : 'later'}`);
     return;
   }
   const after = useChordStore.getState().document.project.cues;
@@ -134,7 +139,7 @@ function trimSelection(edge: 'start' | 'end', direction: Direction): void {
   if (!cue) return;
   const now = edge === 'start' ? cue.startMs : cueEndMs(after, index, horizon);
   const subject = ids.length > 1 ? `${ids.length} cues` : `cue ${index + 1}`;
-  announceTimeline(`Trimmed ${edge} of ${subject} to ${formatTimecode(now, composition.fps)}${snapped ? ', snapped' : ''}`);
+  announceTimeline(`Trimmed ${edge} of ${subject} to ${formatClock(now)}${snapped ? ', snapped' : ''}`);
 }
 
 /** Runs one keyboard edit against the current selection and announces the result. */

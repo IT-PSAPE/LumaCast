@@ -1,5 +1,6 @@
 import type { Id } from '@lumacast/kernel';
 import type { MediaAsset, SlideElementPayload, SlideElementType } from '@lumacast/composition';
+import { OUTPUT_FRAME_HEIGHT, OUTPUT_FRAME_WIDTH } from '@lumacast/composition';
 import { createId } from '../../utils/create-id';
 
 export function newTextPayload(text: string, fontSize: number, alignment: CanvasTextAlign | 'justify', weight: string) {
@@ -193,4 +194,31 @@ export function newOverlayElement(
     createdAt: timestamp,
     updatedAt: timestamp,
   };
+}
+
+interface PlacedBox { x: number; y: number }
+
+/**
+ * Cascade a new element away from existing ones: starting at the default
+ * top-left, step diagonally until no existing element shares that corner, so
+ * repeated "Add text" never stacks new elements exactly on top of each other.
+ * The result always stays inside the output frame.
+ */
+export function cascadePlacement(
+  existing: readonly PlacedBox[],
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  step = 48,
+): { x: number; y: number } {
+  const maxX = Math.max(0, OUTPUT_FRAME_WIDTH - width);
+  const maxY = Math.max(0, OUTPUT_FRAME_HEIGHT - height);
+  const occupied = (cx: number, cy: number) => existing.some((box) => Math.abs(box.x - cx) < 1 && Math.abs(box.y - cy) < 1);
+  for (let i = 0; i < 64; i += 1) {
+    const cx = Math.min(maxX, Math.max(0, x + ((i * step) % (maxX + 1))));
+    const cy = maxY > 0 ? (y + i * step) % (maxY + 1) : y;
+    if (!occupied(cx, cy)) return { x: cx, y: cy };
+  }
+  return { x, y };
 }

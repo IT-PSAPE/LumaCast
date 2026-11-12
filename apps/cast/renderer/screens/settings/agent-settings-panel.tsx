@@ -15,6 +15,7 @@ import { Button, SegmentedControl, Label, Select, Checkbox, TextField, useConfir
 import { FieldTextarea } from '@renderer/components/form/field';
 import { AgentConnections } from './agent-connections';
 import { Section } from '@renderer/components/layout/inspector-section';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 const RISK_CLASS_LABELS: Record<ActionRiskClass, string> = {
   read: 'Read',
@@ -66,9 +67,9 @@ export function AgentSettingsPanel() {
     async function load() {
       try {
         const [nextConfig, statuses, status] = await Promise.all([
-          window.castApi.agentGetConfig(),
-          window.castApi.agentGetCredentialStatus(),
-          window.castApi.agentGetMcpStatus(),
+          castApi.agentGetConfig(),
+          castApi.agentGetCredentialStatus(),
+          castApi.agentGetMcpStatus(),
         ]);
         if (cancelled) return;
         setConfig(nextConfig);
@@ -83,7 +84,7 @@ export function AgentSettingsPanel() {
     return () => { cancelled = true; };
   }, []);
 
-  useEffect(() => window.castApi.onAgentMcpStatus(setMcpStatus), []);
+  useEffect(() => castApi.onAgentMcpStatus(setMcpStatus), []);
 
   if (!config) {
     return (
@@ -102,14 +103,14 @@ export function AgentSettingsPanel() {
     if (!config || instructionsDraft === config.instructions) return;
     setConfig({ ...config, instructions: instructionsDraft });
     setInstructionsError(null);
-    window.castApi.agentUpdateConfig({ instructions: instructionsDraft }).catch((error) => setInstructionsError(errorMessage(error)));
+    castApi.agentUpdateConfig({ instructions: instructionsDraft }).catch((error) => setInstructionsError(errorMessage(error)));
   }
 
   function commitInApp(matrix: AgentPermissionMatrix, showSafetyInterlock: boolean) {
     if (!config) return;
     setConfig({ ...config, inApp: { matrix, showSafetyInterlock } });
     setPermissionsError(null);
-    window.castApi.agentUpdateConfig({ inApp: { matrix, showSafetyInterlock } }).catch((error) => setPermissionsError(errorMessage(error)));
+    castApi.agentUpdateConfig({ inApp: { matrix, showSafetyInterlock } }).catch((error) => setPermissionsError(errorMessage(error)));
   }
 
   function handleTierChange(value: string) {
@@ -139,7 +140,7 @@ export function AgentSettingsPanel() {
   async function handleAddFolder() {
     setFilesError(null);
     try {
-      const next = await window.castApi.agentGrantFilesystemRoot();
+      const next = await castApi.agentGrantFilesystemRoot();
       if (next) setConfig(next);
     } catch (error) {
       setFilesError(errorMessage(error));
@@ -149,7 +150,7 @@ export function AgentSettingsPanel() {
   async function handleRemoveFolder(path: string) {
     setFilesError(null);
     try {
-      await window.castApi.agentRevokeFilesystemRoot({ path });
+      await castApi.agentRevokeFilesystemRoot({ path });
       setConfig((prev) => prev ? { ...prev, filesystem: { allowedRoots: prev.filesystem.allowedRoots.filter((root) => root !== path) } } : prev);
     } catch (error) {
       setFilesError(errorMessage(error));
@@ -158,7 +159,7 @@ export function AgentSettingsPanel() {
 
   async function refreshMcpStatus() {
     try {
-      const status = await window.castApi.agentGetMcpStatus();
+      const status = await castApi.agentGetMcpStatus();
       setMcpStatus(status);
     } catch (error) {
       setMcpError(errorMessage(error));
@@ -168,14 +169,14 @@ export function AgentSettingsPanel() {
   function handleMcpEnabledChange(checked: boolean) {
     setMcpStatus((prev) => prev ? { ...prev, enabled: checked } : prev);
     setMcpError(null);
-    window.castApi.agentSetMcpEnabled({ enabled: checked }).then(setMcpStatus).catch((error) => setMcpError(errorMessage(error)));
+    castApi.agentSetMcpEnabled({ enabled: checked }).then(setMcpStatus).catch((error) => setMcpError(errorMessage(error)));
   }
 
   function handleClientTierChange(client: AgentMcpClient, value: string) {
     if (value === CUSTOM_TIER) return;
     const permissions = { matrix: matrixForTier(value as AgentPermissionTier), showSafetyInterlock: client.permissions.showSafetyInterlock };
     setMcpError(null);
-    window.castApi.agentUpdateMcpClientPermissions({ clientId: client.id, permissions })
+    castApi.agentUpdateMcpClientPermissions({ clientId: client.id, permissions })
       .then(setMcpStatus)
       .catch((error) => setMcpError(errorMessage(error)));
   }
@@ -190,7 +191,7 @@ export function AgentSettingsPanel() {
     if (!confirmed) return;
     setMcpError(null);
     try {
-      const status = await window.castApi.agentRevokeMcpClient({ clientId: client.id });
+      const status = await castApi.agentRevokeMcpClient({ clientId: client.id });
       setMcpStatus(status);
     } catch (error) {
       setMcpError(errorMessage(error));
@@ -203,7 +204,7 @@ export function AgentSettingsPanel() {
     setMcpError(null);
     setCreatingClient(true);
     try {
-      const result = await window.castApi.agentCreateMcpClient({ name, tier: newClientTier });
+      const result = await castApi.agentCreateMcpClient({ name, tier: newClientTier });
       setRevealedClient({ token: result.token, configSnippet: result.configSnippet });
       setAddingClient(false);
       setNewClientName('');
@@ -216,18 +217,18 @@ export function AgentSettingsPanel() {
   }
 
   function handleCopyToken() {
-    if (revealedClient) void window.castApi.writeClipboardText(revealedClient.token);
+    if (revealedClient) void castApi.writeClipboardText(revealedClient.token);
   }
 
   function handleCopyConfig() {
-    if (revealedClient) void window.castApi.writeClipboardText(revealedClient.configSnippet);
+    if (revealedClient) void castApi.writeClipboardText(revealedClient.configSnippet);
   }
 
   function handleCopyMcpSetup() {
     if (!config) return;
     const endpoint = mcpStatus?.endpoint ?? `http://127.0.0.1:${config.mcp.port ?? 'PORT'}/mcp`;
     const token = revealedClient?.token ?? '<token>';
-    void window.castApi.writeClipboardText(buildMcpSetupInstructions({ endpoint, token }));
+    void castApi.writeClipboardText(buildMcpSetupInstructions({ endpoint, token }));
   }
 
   return (

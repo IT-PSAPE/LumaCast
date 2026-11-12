@@ -5,6 +5,7 @@
 export const RECOVERY_CHANNELS = {
   reportLiveState: 'cast:recovery:report-live-state',
   takeRecoveryInfo: 'cast:recovery:take-info',
+  reloadRenderer: 'cast:recovery:reload-renderer',
 } as const;
 
 export const PATH_GRANT_CHANNELS = {

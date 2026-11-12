@@ -1,5 +1,5 @@
 import { useState, type Dispatch, type SetStateAction } from 'react';
-import { currentSourceSlideIndex } from '../../slideshow';
+import { currentSourceSlideIndex } from '../../source/slideshow';
 import { canReferenceScene } from '../../../shared/scene-reference-graph';
 import { type MediaKind, type StreamScene, type StreamSource } from '../../../shared/desktop-api';
 import { friendlyError } from '../../shared/friendly-error';

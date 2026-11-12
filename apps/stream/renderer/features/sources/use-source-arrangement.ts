@@ -1,13 +1,19 @@
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { duplicateSource } from '../../source-clipboard';
-import { removeSourceVisibilityHotkeys } from '../../scene-hotkeys';
+import { duplicateSource } from './source-clipboard';
+import { removeSourceVisibilityHotkeys } from '../../scene/scene-hotkeys';
 import { computeGroupBoundingTransform, findSourceSiblingSelection, flattenSourceLeaves, flattenSourceNodes, groupSourceSiblings, moveSourceTreeNode, removeSourceTreeById, reorderSourceTreeSiblings, ungroupSourceNode } from '../../../shared/source-tree';
 import { type StreamSource } from '../../../shared/desktop-api';
 import { friendlyError } from '../../shared/friendly-error';
+import { announce } from '../../shared/announcer';
 import { createSource } from '../../shared/source-factory';
-import { selectedSourceRoots, resizeSourceSelection, translateSourceSelection } from '../../source-selection';
+import { selectedSourceRoots, resizeSourceSelection, translateSourceSelection } from '../../source/source-selection';
 import type { UseSourcesParams } from './types';
 import type { SourceSelection } from './use-source-selection';
+
+function selectionSummary(verb: string, name: string, count: number, dx: number, dy: number, a: number, b: number, labelA: string, labelB: string): string {
+  if (count > 1) return `${verb} ${count} sources by ${dx}, ${dy}`;
+  return `${verb} ${name}: ${labelA} ${Math.round(a)}, ${labelB} ${Math.round(b)}`;
+}
 
 /** Structural edits on the active scene: remove, nudge/resize, clipboard, z-order, reorder and grouping. */
 export function useSourceArrangement(
@@ -54,6 +60,8 @@ export function useSourceArrangement(
       });
       return changed ? { ...current, scenes } : current;
     });
+    if (selectedSource?.locked) announce(`${selectedSource.name} is locked`);
+    else if (selectedSource) announce(selectionSummary('Moved', selectedSource.name, selectedSourceIds.length, dx, dy, selectedSource.transform.x + dx, selectedSource.transform.y + dy, 'X', 'Y'));
   };
 
   const resizeSelectedSources = (dw: number, dh: number) => {
@@ -69,6 +77,8 @@ export function useSourceArrangement(
       });
       return changed ? { ...current, scenes } : current;
     });
+    if (selectedSource?.locked) announce(`${selectedSource.name} is locked`);
+    else if (selectedSource) announce(selectionSummary('Resized', selectedSource.name, selectedSourceIds.length, dw, dh, selectedSource.transform.width + dw, selectedSource.transform.height + dh, 'width', 'height'));
   };
 
   const copySelectedSource = (sourceId?: string) => {

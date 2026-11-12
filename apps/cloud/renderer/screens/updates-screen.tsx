@@ -17,9 +17,11 @@ interface UpdatesScreenProps {
   overview: SuiteOverview;
   api: CloudDesktopAPI;
   actions: ManagedActionOwner;
+  /** False while the machine has no connection: updating is disabled with a reason. */
+  online?: boolean;
 }
 
-export function UpdatesScreen({ overview, api, actions }: UpdatesScreenProps) {
+export function UpdatesScreen({ overview, api, actions, online = true }: UpdatesScreenProps) {
   const managed = useManagedActions(api, overview, actions);
 
   const updatable = overview.apps.filter(
@@ -35,6 +37,7 @@ export function UpdatesScreen({ overview, api, actions }: UpdatesScreenProps) {
   }
 
   function updateAll(): void {
+    if (!online) return;
     updatable.forEach((state) => managed.request({ kind: "install", app: state.app }, true));
     if (cloudListed && overview.selfUpdate.status === "available")
       void api.installSelfUpdate();
@@ -48,7 +51,7 @@ export function UpdatesScreen({ overview, api, actions }: UpdatesScreenProps) {
         </Toolbar.Start>
         <Toolbar.End>
           {total > 1 ? (
-            <Button variant="tinted" onClick={updateAll}>
+            <Button variant="tinted" disabled={!online} onClick={updateAll}>
               Update all
             </Button>
           ) : null}
@@ -56,12 +59,19 @@ export function UpdatesScreen({ overview, api, actions }: UpdatesScreenProps) {
       </Toolbar>
       <ActionErrors failures={managed.failures} onRetry={managed.retry} onDismiss={managed.dismiss} isBusy={(failure) => actions.busyApps.has(failure.action.action.app)} />
 
+      {!online && total > 0 ? (
+        <p className="paragraph-xs text-tertiary">Offline. Reconnect to install updates.</p>
+      ) : null}
+
       {total === 0 ? (
         <EmptyState.Root>
           <EmptyState.Title>Everything is up to date</EmptyState.Title>
           <EmptyState.Description>
             Last checked{" "}
             {formatRelativeTime(overview.catalog.fetchedAt, Date.now())}
+            {overview.selfUpdate.status === "unavailable"
+              ? ". LumaCloud itself is not checked in a development build."
+              : ""}
           </EmptyState.Description>
         </EmptyState.Root>
       ) : (
@@ -76,7 +86,7 @@ export function UpdatesScreen({ overview, api, actions }: UpdatesScreenProps) {
               <ListRow.Actions>
                 <Button
                   variant="tinted"
-                  disabled={overview.selfUpdate.status === "downloading"}
+                  disabled={!online || overview.selfUpdate.status === "downloading"}
                   onClick={() => {
                     void api.installSelfUpdate();
                   }}
@@ -101,7 +111,7 @@ export function UpdatesScreen({ overview, api, actions }: UpdatesScreenProps) {
                 <ListRow.Actions>
                   <Button
                     variant="tinted"
-                    disabled={!managed.ready || actions.busyApps.has(state.app)}
+                    disabled={!online || !managed.ready || actions.busyApps.has(state.app)}
                     onClick={() => updateApp(state.app)}
                   >
                     Update

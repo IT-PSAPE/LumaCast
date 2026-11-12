@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { fallbackSourceMoveSteps, reorderSourceSiblingsOnDrop } from '../../../../apps/stream/renderer/source-order';
+import { fallbackSourceMoveSteps, reorderSourceSiblingsOnDrop } from '../../../../apps/stream/renderer/source/source-order';
 
 // Storage order (back-to-front): ['a', 'b', 'c']. Display order (top-to-bottom,
 // front-most first), as rendered by sources-dock.tsx, is the reverse: ['c', 'b', 'a'].

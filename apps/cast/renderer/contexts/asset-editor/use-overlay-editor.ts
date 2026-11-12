@@ -9,6 +9,7 @@ import { useStagedCollection } from '../../hooks/use-staged-collection';
 import { useWorkbench } from '../workbench-context';
 
 import type { MutatePatch, SetStatusText, OverlayEditorValue } from './asset-editor-types';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 export function useOverlayEditorValue({ persistedOverlays, workbenchMode, overlayDefaults, mutatePatch, setStatusText }: {
   persistedOverlays: Overlay[];
@@ -86,7 +87,7 @@ export function useOverlayEditorValue({ persistedOverlays, workbenchMode, overla
 
   const reorderOverlayAction = useCallback(async (overlayId: Id, newOrder: number) => {
     overlayStaged.setStagedItems((current) => (current ? moveStagedItem(current, overlayId, newOrder) : current));
-    await mutatePatch(() => window.castApi.setOverlayOrder(overlayId, newOrder));
+    await mutatePatch(() => castApi.setOverlayOrder(overlayId, newOrder));
     setStatusText('Reordered overlay');
   }, [mutatePatch, overlayStaged, setStatusText]);
 
@@ -130,13 +131,13 @@ export function useOverlayEditorValue({ persistedOverlays, workbenchMode, overla
 
         for (const overlay of persistedOverlays) {
           if (stagedById.has(overlay.id)) continue;
-          const next = await mutatePatch(() => window.castApi.deleteOverlay(overlay.id));
+          const next = await mutatePatch(() => castApi.deleteOverlay(overlay.id));
           knownOverlays = next.overlays;
         }
         for (const overlay of stagedOverlays) {
           if (persistedById.has(overlay.id)) continue;
           const previousIds = new Set(knownOverlays.map((item) => item.id));
-          const next = await mutatePatch(() => window.castApi.createOverlay(toOverlayCreateInput(overlay)));
+          const next = await mutatePatch(() => castApi.createOverlay(toOverlayCreateInput(overlay)));
           knownOverlays = next.overlays;
           const createdOverlay = knownOverlays.find((item) => !previousIds.has(item.id)) ?? null;
           if (createdOverlay && resolvedCurrentOverlayId === overlay.id) resolvedCurrentOverlayId = createdOverlay.id;
@@ -145,7 +146,7 @@ export function useOverlayEditorValue({ persistedOverlays, workbenchMode, overla
           if (!persistedById.has(overlay.id)) continue;
           const persisted = persistedById.get(overlay.id);
           if (!persisted || overlaySignature(overlay) === overlaySignature(persisted)) continue;
-          const next = await mutatePatch(() => window.castApi.updateOverlay({
+          const next = await mutatePatch(() => castApi.updateOverlay({
             id: overlay.id,
             name: overlay.name,
             elements: cloneElements(overlay.elements),

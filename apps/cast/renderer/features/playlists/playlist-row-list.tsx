@@ -210,7 +210,10 @@ export function PlaylistRowList({
           : <PlaylistItemRow row={activeRow} onDragOver={() => undefined} onDrop={() => undefined} overlay />
       ) : null}
     >
+      {/* Delegation surface: selection keys and drag/drop bubble up from the rows,
+          which are the focusable, named controls. */}
       <div
+        role="presentation"
         data-testid="playlist-row-drop-surface"
         data-shortcuts-scope="ignore"
         className="h-full min-h-0 w-full"

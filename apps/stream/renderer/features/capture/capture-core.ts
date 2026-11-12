@@ -3,7 +3,7 @@ import { useCallback, useRef, useState } from 'react';
 import { flattenSourceNodes } from '../../../shared/source-tree';
 import type { StreamProject, StreamSource } from '../../../shared/desktop-api';
 import { friendlyError } from '../../shared/friendly-error';
-import { getOriginSourceId, getSourceRuntimeId, type RuntimeSource } from '../../source-runtime';
+import { getOriginSourceId, getSourceRuntimeId, type RuntimeSource } from '../../source/source-runtime';
 import { DEFAULT_AUDIO_FILTERS } from '../../shared/source-factory';
 import { getVisibleSourceIdsForScenes } from '../../../shared/scene-reference-graph';
 import { useAudioMixer } from './use-audio-mixer';

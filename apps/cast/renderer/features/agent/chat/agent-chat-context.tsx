@@ -1,7 +1,7 @@
 // The in-app agent chat: thread list, active thread, and the streamed
 // run state applied from `onAgentThreadEvent` (ADR-0038). This context owns
 // every mutation the popup (`agent-chat-popup.tsx`) and its trigger
-// (`agent-chat-trigger.tsx`) need, so neither has to touch `window.castApi`
+// (`agent-chat-trigger.tsx`) need, so neither has to touch `castApi`
 // directly or reconcile streamed events itself.
 //
 // A run always emits `message_completed` (the authoritative final message)
@@ -24,6 +24,7 @@ import type {
   AgentThread,
   AgentThreadSummary,
 } from '@lumacast/protocol';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 export type ToolCallPart = Extract<AgentMessagePart, { type: 'tool_call' }>;
 
@@ -358,12 +359,12 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
   // messages, if any.
   useEffect(() => {
     let cancelled = false;
-    void window.castApi.agentListThreads().then((threads) => {
+    void castApi.agentListThreads().then((threads) => {
       if (!cancelled) dispatch({ type: 'threads-loaded', threads });
     });
     const restoredId = restoredThreadId;
     if (restoredId) {
-      void window.castApi.agentGetThread({ id: restoredId }).then((thread) => {
+      void castApi.agentGetThread({ id: restoredId }).then((thread) => {
         if (cancelled) return;
         if (thread) dispatch({ type: 'thread-loaded', thread });
         else dispatch({ type: 'thread-missing', id: restoredId });
@@ -376,7 +377,7 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
 
   // Subscribe once to the streamed run feed; unsubscribe on unmount.
   useEffect(() => {
-    const unsubscribe = window.castApi.onAgentThreadEvent((event) => {
+    const unsubscribe = castApi.onAgentThreadEvent((event) => {
       switch (event.type) {
         case 'run_started':
           dispatch({ type: 'run-started', threadId: event.threadId, runId: event.runId, assistantMessageId: event.assistantMessageId });
@@ -397,7 +398,7 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
           dispatch({ type: 'run-finished', threadId: event.threadId });
           // Refreshes title (first-message derivation), message count, and
           // ordering — all decided on the main side, not replayed here.
-          void window.castApi.agentListThreads().then((threads) => dispatch({ type: 'threads-loaded', threads }));
+          void castApi.agentListThreads().then((threads) => dispatch({ type: 'threads-loaded', threads }));
           break;
         default:
           break;
@@ -410,8 +411,8 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
   // made in Settings while it was closed is reflected immediately.
   useEffect(() => {
     if (!state.open) return;
-    void window.castApi.agentGetConfig().then((config) => dispatch({ type: 'config-loaded', config }));
-    void window.castApi.agentGetCredentialStatus().then((statuses) => dispatch({ type: 'credentials-loaded', statuses }));
+    void castApi.agentGetConfig().then((config) => dispatch({ type: 'config-loaded', config }));
+    void castApi.agentGetCredentialStatus().then((statuses) => dispatch({ type: 'credentials-loaded', statuses }));
   }, [state.open]);
 
   const activeThread = state.threadId ? state.threadsById[state.threadId] ?? null : null;
@@ -438,7 +439,7 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'model-validated', threadId: activeThreadId, validation: 'unknown' });
     if (!provider || !model) return;
     let cancelled = false;
-    void window.castApi.agentValidateModel({ provider, model, baseUrl: agentProviderBaseUrl(config, provider) }).then((validation) => {
+    void castApi.agentValidateModel({ provider, model, baseUrl: agentProviderBaseUrl(config, provider) }).then((validation) => {
       if (!cancelled) dispatch({ type: 'model-validated', threadId: activeThreadId, validation });
     }).catch(() => {
       if (!cancelled) dispatch({ type: 'model-validated', threadId: activeThreadId, validation: 'unknown' });
@@ -456,40 +457,40 @@ export function AgentChatProvider({ children }: { children: ReactNode }) {
     toggle: () => dispatch({ type: 'set-open', open: !state.open }),
     setView: (view) => dispatch({ type: 'set-view', view }),
     async createThread() {
-      const thread = await window.castApi.agentCreateThread({ provider: null, model: null });
+      const thread = await castApi.agentCreateThread({ provider: null, model: null });
       dispatch({ type: 'thread-created', thread });
     },
     async selectThread(id) {
       dispatch({ type: 'select-thread', threadId: id });
-      const thread = await window.castApi.agentGetThread({ id });
+      const thread = await castApi.agentGetThread({ id });
       if (thread) dispatch({ type: 'thread-loaded', thread });
     },
     async renameThread(id, title) {
-      const summary = await window.castApi.agentRenameThread({ id, title });
+      const summary = await castApi.agentRenameThread({ id, title });
       dispatch({ type: 'thread-summary-updated', summary });
     },
     async deleteThread(id) {
-      await window.castApi.agentDeleteThread({ id });
+      await castApi.agentDeleteThread({ id });
       dispatch({ type: 'thread-deleted', id });
     },
     async setThreadModel(id, provider, model) {
-      const summary = await window.castApi.agentSetThreadModel({ id, provider, model });
+      const summary = await castApi.agentSetThreadModel({ id, provider, model });
       dispatch({ type: 'thread-summary-updated', summary });
     },
     async send(text) {
       let threadId = state.threadId;
       if (!threadId) {
-        const thread = await window.castApi.agentCreateThread({ provider: null, model: null });
+        const thread = await castApi.agentCreateThread({ provider: null, model: null });
         dispatch({ type: 'thread-created', thread });
         threadId = thread.id;
       }
       const message: AgentMessage = { id: createId(), role: 'user', parts: [{ type: 'text', text }], createdAt: nowIso(), usage: null };
       dispatch({ type: 'message-appended', threadId, message });
-      await window.castApi.agentSendMessage({ threadId, text });
+      await castApi.agentSendMessage({ threadId, text });
     },
     async stop() {
       if (!state.threadId) return;
-      await window.castApi.agentStopGeneration({ id: state.threadId });
+      await castApi.agentStopGeneration({ id: state.threadId });
     },
   };
 

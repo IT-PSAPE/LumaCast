@@ -16,10 +16,12 @@
 // `path.win32` is used explicitly throughout (never the bare `path` module)
 // so this file's path logic is identical whether tests run it on macOS/Linux
 // CI or a real Windows host.
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { InstalledApp, SuiteAppDescriptor } from '@lumacast/suite';
 import type { InstallScope } from '../../shared/desktop-api';
 import type {
+  ExecResult,
   InstallRequest,
   PlatformAdapter,
   PlatformAdapterDeps,
@@ -305,17 +307,40 @@ async function install(
     throw new Error(`win32 adapter expects artifact kind "win-nsis", got "${artifact.kind}"`);
   }
 
-  // Authenticode is checked before the installer is ever executed: an
-  // installer with an invalid signature, or (once Cloud itself is signed) one
-  // from a different publisher, never runs.
-  request.onStage?.('verifying');
-  const verification = await trust.verify(artifactPath, signal);
-  request.onVerification?.(verification);
+  // The installer that runs must be the bytes that were verified. The download
+  // sits in a folder other same-user programs can write, so it is copied into
+  // a private staging directory (ACL'd to the current user, swept on startup),
+  // re-hashed THERE against the verified digest, signature-checked THERE, and
+  // executed from THERE; the downloads folder copy is never executed.
+  const privateDir = path.win32.join(deps.env.downloadsDir, `staging-${app.id}-${randomUUID().slice(0, 8)}`);
+  assertInside(deps.env.downloadsDir, privateDir, 'win32');
+  let result: ExecResult;
+  try {
+    await deps.fs.mkdir(privateDir);
+    if (deps.env.userName) {
+      // Best effort: the re-hash below is what the safety rests on.
+      await deps.exec('icacls', [privateDir, '/inheritance:r', '/grant:r', `${deps.env.userName}:(OI)(CI)F`]).catch(() => undefined);
+    }
+    const privateInstaller = path.win32.join(privateDir, path.win32.basename(artifactPath));
+    request.onStage?.('verifying');
+    await deps.fs.copyFile(artifactPath, privateInstaller);
+    if ((await deps.fs.sha512Base64(privateInstaller)) !== artifact.sha512) {
+      throw new Error(`${path.win32.basename(artifactPath)} changed after it was verified; refusing to run it`);
+    }
 
-  // NSIS here is always oneClick + perMachine:false: there is no per-machine
-  // build to target, so `request.scope` is ignored — the installer always
-  // lands in the current user's per-user Programs location.
-  const result = await deps.exec(artifactPath, ['/S'], { timeoutMs: 10 * 60 * 1000, signal });
+    // Authenticode is checked before the installer is ever executed: an
+    // installer with an invalid signature, or (once Cloud itself is signed) one
+    // from a different publisher, never runs.
+    const verification = await trust.verify(privateInstaller, signal);
+    request.onVerification?.(verification);
+
+    // NSIS here is always oneClick + perMachine:false: there is no per-machine
+    // build to target, so `request.scope` is ignored — the installer always
+    // lands in the current user's per-user Programs location.
+    result = await deps.exec(privateInstaller, ['/S'], { timeoutMs: 10 * 60 * 1000, signal });
+  } finally {
+    await deps.fs.remove(privateDir).catch(() => undefined);
+  }
   if (result.code !== 0) {
     throw new Error(`Installer exited ${result.code}: ${result.stderr}`);
   }

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { retainDesktopAudioTracks } from '../../../../apps/stream/renderer/desktop-audio-capture';
+import { retainDesktopAudioTracks } from '../../../../apps/stream/renderer/features/capture/desktop-audio-capture';
 
 describe('desktop audio capture tracks', () => {
   it('stops captured video immediately and retains audio for the mixer', () => {

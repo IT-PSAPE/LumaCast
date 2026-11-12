@@ -3,6 +3,7 @@ import { useElements } from '../../../contexts/canvas/canvas-context';
 import { useCast } from '../../../contexts/app-context';
 import { castMediaSrc } from '../../../utils/slides';
 import { useConfirm } from '@lumacast/ui';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 export function useMediaContextActions(asset: MediaAsset) {
   const { deleteMedia } = useElements();
@@ -14,12 +15,12 @@ export function useMediaContextActions(asset: MediaAsset) {
   // mutatePatch has already reported the failure (#221), so the rethrow
   // is absorbed at the call site.
   async function handleReplaceSource() {
-    const filePath = await window.castApi.chooseImportReplacementMediaPath();
+    const filePath = await castApi.chooseImportReplacementMediaPath();
     if (!filePath) return;
     // Import capability, not a renderable URL: main persists it and returns the
     // managed media id the bin actually renders (issue #159).
     const nextSrc = castMediaSrc(filePath);
-    await mutatePatch(() => window.castApi.updateMediaAssetSrc(asset.id, nextSrc));
+    await mutatePatch(() => castApi.updateMediaAssetSrc(asset.id, nextSrc));
     setStatusText(`Replaced source for ${asset.name}`);
   }
 

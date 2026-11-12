@@ -48,6 +48,7 @@ export interface AppMenuActions {
   openPreviewProjector(): void;
   openProgramProjector(): void;
   toggleDock(id: string): void;
+  moveDock(id: string, direction: -1 | 1): void;
   resetUi(): void;
   activateCollection(id: string): void;
   newCollection(): void;
@@ -168,6 +169,14 @@ function buildDocksMenu(context: AppMenuContext): MenubarMenu {
       onSelect: () => actions.toggleDock(dock.id),
     })),
     { separator: true },
+    {
+      id: 'docks.move',
+      label: 'Move Dock',
+      children: context.docks.filter((dock) => dock.visible).flatMap((dock, index, visible): MenuEntry[] => [
+        { id: `docks.move.${dock.id}.left`, label: `Move ${dock.label} Left`, disabled: index === 0, onSelect: () => actions.moveDock(dock.id, -1) },
+        { id: `docks.move.${dock.id}.right`, label: `Move ${dock.label} Right`, disabled: index === visible.length - 1, onSelect: () => actions.moveDock(dock.id, 1) },
+      ]),
+    },
     { id: 'docks.reset', label: 'Reset Docks', onSelect: actions.resetUi },
   ];
   return { id: 'docks', label: 'Docks', entries };

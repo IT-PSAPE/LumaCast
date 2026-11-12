@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { restoreMediaPlaybackPosition, setMediaPlaybackActive, shouldShowMediaFrame } from '../../../../apps/stream/renderer/media-playback';
+import { restoreMediaPlaybackPosition, setMediaPlaybackActive, shouldShowMediaFrame } from '../../../../apps/stream/renderer/source/media-playback';
 
 function mediaElement(overrides: Partial<Pick<HTMLMediaElement, 'currentTime' | 'ended'>> = {}) {
   return {

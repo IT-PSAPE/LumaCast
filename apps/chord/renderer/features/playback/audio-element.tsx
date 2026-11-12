@@ -44,6 +44,10 @@ export function AudioElement() {
   useAudioMissingReport(audioElement);
 
   return (
+    // The element is the hidden, aria-hidden playback engine: it is never
+    // shown, so there is nothing for a caption track to caption. The lyrics
+    // are the visible text of the audio, rendered by the preview canvas.
+    // eslint-disable-next-line jsx-a11y/media-has-caption
     <audio
       ref={setAudioElement}
       src={audioUrl ?? undefined}

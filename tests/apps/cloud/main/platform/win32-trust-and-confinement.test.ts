@@ -3,7 +3,7 @@ import type { ExecResult, InstallRequest, PlatformAdapterDeps, PlatformEnv } fro
 import { createWin32PlatformAdapter } from '../../../../../apps/cloud/main/platform/win32';
 import { SignatureRefusedError } from '../../../../../apps/cloud/main/platform/signature';
 import type { ArtifactVerification } from '../../../../../apps/cloud/shared/desktop-api';
-import { CAST_APP, createFakeFs, createScriptedExec, win32Env, OK, type ScriptedExecCall } from './fixtures';
+import { CAST_APP, sha512Of, createFakeFs, createScriptedExec, win32Env, OK, type ScriptedExecCall } from './fixtures';
 
 const PROGRAMS = 'C:\\Users\\test\\AppData\\Local\\Programs';
 const LOCATION = `${PROGRAMS}\\LumaCast`;
@@ -19,7 +19,7 @@ const sig = (status: string, subject?: string): ExecResult => ({
 function rig(
   respond: (call: ScriptedExecCall) => ExecResult | undefined,
   env: Partial<PlatformEnv> = {},
-  files: Record<string, string> = { [`${LOCATION}\\LumaCast.exe`]: 'exe' },
+  files: Record<string, string> = { [`${LOCATION}\\LumaCast.exe`]: 'exe', [INSTALLER]: 'installer' },
 ) {
   const fakeFs = createFakeFs({ files, dirs: [LOCATION] });
   const scripted = createScriptedExec((call) => respond(call) ?? OK);
@@ -27,10 +27,12 @@ function rig(
   return { adapter: createWin32PlatformAdapter(deps), calls: scripted.calls, fs: fakeFs.state };
 }
 
-const installerRan = (calls: ScriptedExecCall[]) => calls.some((call) => call.file === INSTALLER);
+// The installer runs from a private staging copy, never from the downloads path.
+const isStagedInstaller = (call: ScriptedExecCall) => /\\staging-cast-[0-9a-f]{8}\\LumaCast-2\.0\.0-x64-win\.exe$/.test(call.file);
+const installerRan = (calls: ScriptedExecCall[]) => calls.some(isStagedInstaller);
 const request = (overrides: Partial<InstallRequest> = {}): InstallRequest => ({
   app: CAST_APP,
-  artifact: { kind: 'win-nsis', name: 'LumaCast-2.0.0-x64-win.exe', url: 'https://x', sha512: 'x', size: 1 },
+  artifact: { kind: 'win-nsis', name: 'LumaCast-2.0.0-x64-win.exe', url: 'https://x', sha512: sha512Of('installer'), size: 1 },
   artifactPath: INSTALLER,
   scope: 'user',
   ...overrides,
@@ -43,10 +45,10 @@ describe('win32 Authenticode policy', () => {
     const r = rig((call) => (isAuthenticode(call) ? sig('NotSigned') : undefined));
     await r.adapter.install(request());
     const checkIndex = r.calls.findIndex(isAuthenticode);
-    const runIndex = r.calls.findIndex((call) => call.file === INSTALLER);
+    const runIndex = r.calls.findIndex(isStagedInstaller);
     expect(checkIndex).toBeGreaterThanOrEqual(0);
     expect(runIndex).toBeGreaterThan(checkIndex);
-    expect(String(r.calls[checkIndex]!.args.at(-1))).toContain(`-LiteralPath '${INSTALLER}'`);
+    expect(String(r.calls[checkIndex]!.args.at(-1))).toMatch(/-LiteralPath '.*\\staging-cast-[0-9a-f]{8}\\LumaCast-2\.0\.0-x64-win\.exe'/);
   });
 
   it('reports an unsigned installer as an unverified publisher and still runs it (Cloud unsigned)', async () => {
@@ -116,9 +118,39 @@ describe('win32 Authenticode policy', () => {
   });
 
   it('escapes a single quote in the file path', async () => {
-    const r = rig((call) => (isAuthenticode(call) ? sig('NotSigned') : undefined));
-    await r.adapter.install(request({ artifactPath: "C:\\Users\\o'brien\\LumaCast.exe" }));
-    expect(String(r.calls.find(isAuthenticode)!.args.at(-1))).toContain("-LiteralPath 'C:\\Users\\o''brien\\LumaCast.exe'");
+    const downloadsDir = "C:\\Users\\o'brien\\downloads";
+    const r = rig((call) => (isAuthenticode(call) ? sig('NotSigned') : undefined), { downloadsDir });
+    await r.adapter.install(request());
+    expect(String(r.calls.find(isAuthenticode)!.args.at(-1))).toContain("-LiteralPath 'C:\\Users\\o''brien\\downloads\\staging-cast-");
+  });
+});
+
+describe('win32 installer TOCTOU', () => {
+  const unsigned = (call: ScriptedExecCall) => (isAuthenticode(call) ? sig('NotSigned') : undefined);
+
+  it('copies the download into a private staging dir, re-hashes the copy, and runs only the copy', async () => {
+    const r = rig(unsigned, { userName: 'test' });
+    await r.adapter.install(request());
+    expect(r.fs.copied).toHaveLength(1);
+    expect(r.fs.copied[0]!.from).toBe(INSTALLER);
+    expect(r.fs.copied[0]!.to).toMatch(/\\downloads\\staging-cast-[0-9a-f]{8}\\LumaCast-2\.0\.0-x64-win\.exe$/);
+    expect(r.calls.some((call) => call.file === INSTALLER)).toBe(false);
+    const acl = r.calls.find((call) => call.file === 'icacls');
+    expect(acl?.args).toEqual([expect.stringMatching(/staging-cast-/), '/inheritance:r', '/grant:r', 'test:(OI)(CI)F']);
+    expect(r.fs.removed.some((path) => /staging-cast-[0-9a-f]{8}$/.test(path))).toBe(true);
+  });
+
+  it('refuses to run an installer whose bytes changed after the download was verified', async () => {
+    const r = rig(unsigned, {}, { [`${LOCATION}\\LumaCast.exe`]: 'exe', [INSTALLER]: 'tampered' });
+    await expect(r.adapter.install(request())).rejects.toThrow(/changed after it was verified/);
+    expect(installerRan(r.calls)).toBe(false);
+    expect(r.calls.some(isAuthenticode)).toBe(false);
+  });
+
+  it('removes the private copy even when the installer fails', async () => {
+    const r = rig((call) => (isStagedInstaller(call) ? { code: 1, stdout: '', stderr: 'boom' } : unsigned(call)));
+    await expect(r.adapter.install(request())).rejects.toThrow(/boom/);
+    expect(r.fs.removed.some((path) => /staging-cast-[0-9a-f]{8}$/.test(path))).toBe(true);
   });
 });
 

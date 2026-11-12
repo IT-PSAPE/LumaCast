@@ -56,11 +56,11 @@ Playback and editing shortcuts are handled by the timeline (`renderer/features/t
 | Delete, Backspace | Delete the selected cue(s) |
 | Cmd/Ctrl+A | Select all cues |
 | Cmd/Ctrl+=, -, 0 | Zoom in, out, fit |
-| **Alt+Left, Right** | **Move the selected cue(s) one frame** |
-| **Alt+Shift+Left, Right** | **Trim the selected cue's end one frame** |
-| **Ctrl+Alt+Left, Right** | **Trim the selected cue's start one frame** |
+| Alt+Left, Right | Move the selected cue(s) one frame |
+| Alt+Shift+Left, Right | Trim the selected cue's end one frame |
+| Ctrl+Alt+Left, Right | Trim the selected cue's start one frame |
 
-The Alt keys edit cues without dragging. They stop on any snap point they would pass (another cue's start or end, the playhead, zero), so an imported time that is off the frame grid is never stepped over, and clamp like a drag does (no earlier than zero, no past a neighbour). Each press is one undo step, and the result ("Moved cue 3 to 00:12:05, snapped") is announced in a polite live region. On the lyric track, arrows alone move focus between cues, Space toggles selection and Enter edits the text.
+The Alt keys edit cues without dragging. They stop on any snap point they would pass (another cue's start or end, the playhead, zero), so an imported time that is off the frame grid is never stepped over, and clamp like a drag does (no earlier than zero, no past a neighbour), saying why when they stop ("Can't extend past next cue"). Each press is one undo step, and the result ("Moved cue 3 to 0:12.083, snapped") is announced in a polite live region. On the lyric track, arrows alone move focus between cues, Space toggles selection, Enter shows the cue in the inspector without leaving the track, F2 edits its text and Escape in the text returns to the cue. Times are shown as `M:SS.mmm` everywhere. These shortcuts are ignored while a dialog, menu or popover is open, and while focus is outside the editing workspace.
 
 The preview canvas carries a text alternative naming the cue on screen and its start time.
 

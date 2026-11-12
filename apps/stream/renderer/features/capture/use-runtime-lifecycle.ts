@@ -1,10 +1,10 @@
 import { useCallback, useEffect } from 'react';
-import { AudioMixerEngine } from '../../audio-mixer';
+import { AudioMixerEngine } from '../../audio/audio-mixer';
 import { WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE } from '../../../shared/capture-audio';
-import { listenForMediaStreamEnd } from '../../media-stream-ended';
+import { listenForMediaStreamEnd } from './media-stream-ended';
 import type { StreamSource } from '../../../shared/desktop-api';
 import { friendlyError } from '../../shared/friendly-error';
-import { getOriginSourceId, toRuntimeSource } from '../../source-runtime';
+import { getOriginSourceId, toRuntimeSource } from '../../source/source-runtime';
 import { CaptureOperationCancelled, isCaptureOperationCancelled } from './capture-support';
 import { attachedRuntimeStatus, hasStreamEnded, isCameraAudioUpgrade, shouldDiscardIncomingStream, stripWindowStreamAudio } from './runtime-attach-steps';
 import type { CaptureCore } from './capture-core';

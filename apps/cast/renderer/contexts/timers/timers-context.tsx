@@ -28,6 +28,7 @@ import {
 import type { TimerCreateInput } from '@lumacast/protocol';
 import { useCast } from '../app-context';
 import { useProjectContent } from '../use-project-content';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 const READING_TICK_MS = 250;
 
@@ -126,7 +127,7 @@ export function TimersProvider({ children }: { children: ReactNode }) {
   const createTimerRow = useCallback(async (input: TimerCreateInput): Promise<Timer | null> => {
     let created: Timer | null = null;
     await mutatePatch(async () => {
-      const patch = await window.castApi.createTimer(input);
+      const patch = await castApi.createTimer(input);
       created = patch.upserts.timers?.[0] ?? null;
       return patch;
     });
@@ -143,11 +144,11 @@ export function TimersProvider({ children }: { children: ReactNode }) {
   ), [createTimerRow]);
 
   const updateTimer = useCallback(async (id: Id, patch: Partial<Omit<Timer, 'id' | 'createdAt' | 'updatedAt'>>) => {
-    await mutatePatch(() => window.castApi.updateTimer({ id, ...patch }));
+    await mutatePatch(() => castApi.updateTimer({ id, ...patch }));
   }, [mutatePatch]);
 
   const deleteTimer = useCallback(async (id: Id) => {
-    await mutatePatch(() => window.castApi.deleteTimer(id));
+    await mutatePatch(() => castApi.deleteTimer(id));
   }, [mutatePatch]);
 
   const duplicateTimer = useCallback(async (id: Id) => {

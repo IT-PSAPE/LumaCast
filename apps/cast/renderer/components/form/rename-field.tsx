@@ -6,6 +6,8 @@ type RenameFieldProps = {
     onValueChange: (next: string) => void
     enabled?: boolean
     className?: string
+    /** Accessible name of the input shown while renaming. */
+    label?: string
 }
 
 export type RenameFieldHandle = {
@@ -14,12 +16,15 @@ export type RenameFieldHandle = {
 }
 
 export const RenameField = forwardRef<RenameFieldHandle, RenameFieldProps>(function RenameField(
-    { value, onValueChange, enabled = true, className },
+    { value, onValueChange, enabled = true, className, label = 'Name' },
     forwardedRef,
 ) {
     const [isEditing, setIsEditing] = useState(false)
     const [draft, setDraft] = useState(value)
     const inputRef = useRef<HTMLInputElement | null>(null)
+    // Set once the edit is committed or cancelled, so the blur that fires while the
+    // input unmounts cannot commit a draft that was just discarded.
+    const settledRef = useRef(false)
 
     useImperativeHandle(forwardedRef, () => ({
         startEditing: () => {
@@ -27,7 +32,7 @@ export const RenameField = forwardRef<RenameFieldHandle, RenameFieldProps>(funct
             setDraft(value)
             setIsEditing(true)
         },
-        stopEditing: () => setIsEditing(false),
+        stopEditing: () => { settledRef.current = true; setIsEditing(false) },
     }), [enabled, value])
 
     useEffect(() => {
@@ -36,6 +41,7 @@ export const RenameField = forwardRef<RenameFieldHandle, RenameFieldProps>(funct
 
     useEffect(() => {
         if (!isEditing) return
+        settledRef.current = false
         const el = inputRef.current
         if (!el) return
         el.focus()
@@ -43,6 +49,8 @@ export const RenameField = forwardRef<RenameFieldHandle, RenameFieldProps>(funct
     }, [isEditing])
 
     const commit = (): void => {
+        if (settledRef.current) return
+        settledRef.current = true
         const next = draft.trim()
         if (next && next !== value) {
             onValueChange(next)
@@ -53,29 +61,24 @@ export const RenameField = forwardRef<RenameFieldHandle, RenameFieldProps>(funct
     }
 
     const cancel = (): void => {
+        settledRef.current = true
         setDraft(value)
         setIsEditing(false)
     }
 
     const handleClick = (event: MouseEvent<HTMLInputElement>): void => {
         // While editing, clicks belong to the input (cursor placement, selection).
-        // While read-only, let the click bubble so the parent's onClick can run —
-        // double-click still enters edit mode through onDoubleClick below.
-        if (isEditing) event.stopPropagation()
+        event.stopPropagation()
     }
 
-    const handleDoubleClick = (event: MouseEvent<HTMLInputElement>): void => {
-        if (!enabled || isEditing) return
+    const handleDisplayDoubleClick = (event: MouseEvent<HTMLSpanElement>): void => {
+        // Double-click is a pointer shortcut into the explicit rename mode; the
+        // keyboard path is the item's Rename command (renameRef.startEditing()).
+        if (!enabled) return
         event.stopPropagation()
         event.preventDefault()
+        setDraft(value)
         setIsEditing(true)
-    }
-
-    const handleMouseDown = (event: MouseEvent<HTMLInputElement>): void => {
-        // While read-only, swallow the mousedown so the input never gains focus from a click.
-        // Otherwise the caret blinks for the duration of a single-click → navigate flow,
-        // which is visually distracting and was a contributor to the perceived "shift".
-        if (!isEditing) event.preventDefault()
     }
 
     const handlePointerDown = (event: PointerEvent<HTMLInputElement>): void => {
@@ -83,14 +86,14 @@ export const RenameField = forwardRef<RenameFieldHandle, RenameFieldProps>(funct
         // editing, the pointer belongs to the text field — otherwise dragging
         // across the text to select it would start a reorder. dnd-kit listens
         // on pointerdown, so the mousedown handler above does not cover this.
-        if (isEditing) event.stopPropagation()
+        event.stopPropagation()
     }
 
     const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
         // Space and Enter are dnd-kit's keyboard drag activators, and they
         // reach the row by bubbling out of this input. While editing they are
         // text input (and Enter is a commit), never a lift.
-        if (isEditing && (event.key === " " || event.key === "Enter")) event.stopPropagation()
+        if (event.key === " " || event.key === "Enter") event.stopPropagation()
         if (event.key === "Enter") {
             event.preventDefault()
             commit()
@@ -100,24 +103,35 @@ export const RenameField = forwardRef<RenameFieldHandle, RenameFieldProps>(funct
         }
     }
 
+    // Resting state is plain text, not a read-only input: a row that is itself the
+    // interactive element must not contain another one. The input exists only
+    // while renaming (an explicit mode), and is named.
+    if (!isEditing) {
+        return (
+            <span
+                data-rename-field="display"
+                title={value}
+                className={cn("block w-full min-w-0 truncate text-left", enabled ? "cursor-pointer" : "cursor-default", className)}
+                onDoubleClick={handleDisplayDoubleClick}
+            >
+                {value}
+            </span>
+        )
+    }
+
     return (
-        // No `type` prop: the app's Playwright e2e suite locates this input via
-        // `input:not([type])` (see tests/apps/cast/e2e/theme-regression.spec.ts) because a
-        // renamed value lives only in the live DOM `.value` property. Base UI's
-        // <Input> renders a bare <input> and never adds a default `type`, so that
-        // selector keeps working unchanged.
+        // No `type` prop: Base UI's <Input> renders a bare <input>, and the
+        // e2e suite scopes rename edits through `input:not([type])`.
         <Input
             ref={inputRef}
-            className={cn( "m-0 w-full min-w-0 appearance-none truncate rounded-none border-0 bg-transparent p-0 outline-none hover:bg-transparent focus:outline-none focus:ring-0", isEditing ? "cursor-text" : "cursor-pointer", className)}
-            readOnly={!isEditing || !enabled}
-            tabIndex={isEditing ? 0 : -1}
-            value={isEditing ? draft : value}
+            aria-label={label}
+            data-rename-field="input"
+            className={cn( "m-0 w-full min-w-0 appearance-none truncate rounded-none border-0 bg-transparent p-0 outline-none hover:bg-transparent focus:outline-none ring-1 ring-brand cursor-text", className)}
+            value={draft}
             onBlur={commit}
             onChange={(event) => setDraft(event.target.value)}
             onClick={handleClick}
-            onDoubleClick={handleDoubleClick}
             onKeyDown={handleKeyDown}
-            onMouseDown={handleMouseDown}
             onPointerDown={handlePointerDown}
         />
     )

@@ -1,3 +1,4 @@
+import type { KeyboardEvent } from "react";
 import { Check, Circle, MoreHorizontal } from "lucide-react";
 import type { SelectionModifiers } from "@lumacast/selection";
 import {
@@ -30,6 +31,7 @@ import {
   primaryAction,
   revealLabel,
   statusLabel,
+  unavailableReason,
   type PrimaryActionKind,
 } from "../presentation";
 
@@ -48,9 +50,15 @@ interface AppCardProps {
   selfUpdate?: SelfUpdateState;
   activeOperation?: OperationSnapshot;
   platform: HostPlatform;
+  /** False in a development build, where LumaCloud's own location is the Electron binary, not an install. */
+  packaged: boolean;
+  /** No connection: Install and Update are disabled and say why. */
+  offline?: boolean;
   selected: boolean;
   selectionDisabled?: boolean;
   actionPending?: boolean;
+  /** Collection shortcuts (select all, clear, delete) for keys pressed anywhere inside the card. */
+  onCollectionKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
   onSelect: (modifiers: SelectionModifiers) => void;
   onToggleSelect: (modifiers: SelectionModifiers) => void;
   onPrimaryAction: (action: PrimaryActionKind) => void;
@@ -75,9 +83,12 @@ export function AppCard({
   selfUpdate,
   activeOperation,
   platform,
+  packaged,
+  offline = false,
   selected,
   selectionDisabled = false,
   actionPending = false,
+  onCollectionKeyDown,
   onSelect,
   onToggleSelect,
   onPrimaryAction,
@@ -99,6 +110,13 @@ export function AppCard({
     selfUpdate,
   );
   const menu = usePointContextMenu();
+  const blockedByOffline = offline && (primary.action === "install" || primary.action === "update");
+  const blockedReason = blockedByOffline
+    ? "Offline. Reconnect to install or update."
+    : primary.action === "none" && !activeOperation
+      ? unavailableReason(state, platform, selfUpdate)
+      : null;
+  const reasonId = `${descriptor.id}-card-reason`;
   const menuEntries: MenuEntry[] = [
     { id: "versions", label: "Other versions…", onSelect: onOtherVersions },
     ...(state.installed
@@ -139,6 +157,7 @@ export function AppCard({
       role="group"
       aria-label={`${descriptor.productName}${selected ? ", selected" : ""}`}
       tabIndex={0}
+      data-app={descriptor.id}
       data-selected={selected ? "true" : undefined}
       className={`cursor-pointer ${selected ? "ring-2 ring-brand ring-inset" : ""} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand`}
       onClick={(event) => {
@@ -151,6 +170,8 @@ export function AppCard({
         onSelect(selectionModifiers(event));
       }}
       onKeyDown={(event) => {
+        onCollectionKeyDown?.(event);
+        if (event.defaultPrevented) return;
         if (selectionDisabled) return;
         if (event.target !== event.currentTarget) return;
         if (event.key !== "Enter" && event.key !== " ") return;
@@ -185,7 +206,7 @@ export function AppCard({
           {!isSelf ? (
             <>
               <Button.Icon
-                label="More actions"
+                label={`More actions for ${descriptor.productName}`}
                 variant="ghost"
                 aria-haspopup="menu"
                 disabled={actionPending}
@@ -206,7 +227,7 @@ export function AppCard({
                 open={menu.open}
                 position={menu.position}
                 entries={menuEntries}
-                label="More actions"
+                label={`More actions for ${descriptor.productName}`}
                 onClose={menu.close}
               />
             </>
@@ -218,12 +239,15 @@ export function AppCard({
           {descriptor.summary}
         </Paragraph.xs>
 
-        <Badge tone={STATUS_TONE[state.status]}>{statusLabel(state)}</Badge>
+        {/* The tone lives in the dot; the words stay primary so the chip keeps AA contrast on its tint. */}
+        <Badge tone={STATUS_TONE[state.status]} dot className="text-primary">
+          {statusLabel(state)}
+        </Badge>
 
         {state.installed ? (
-          <Paragraph.xs className="truncate text-tertiary">
-            {state.installed.location}
-          </Paragraph.xs>
+          <p className="paragraph-xs truncate text-tertiary" title={isSelf && !packaged ? undefined : state.installed.location}>
+            {isSelf && !packaged ? "Development build" : state.installed.location}
+          </p>
         ) : null}
 
         {activeOperation ? (
@@ -253,27 +277,35 @@ export function AppCard({
             </div>
           </div>
         ) : (
-          <Button
-            // Install/Update are the card's call to action (solid); an inert
-            // button ("Not available") is an outline so a disabled state can
-            // never be mistaken for a quiet enabled one.
-            variant={
-              primary.action === "install" || primary.action === "update"
-                ? "primary"
-                : primary.action === "none"
-                  ? "outline"
-                  : "tinted"
-            }
-            fullWidth
-            disabled={actionPending || primary.action === "none"}
-            onClick={(event) => {
-              event.stopPropagation();
-              if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-              onPrimaryAction(primary.action);
-            }}
-          >
-            {primary.label}
-          </Button>
+          <>
+            <Button
+              // Install/Update are the card's call to action (solid); an inert
+              // button ("Not available") is an outline so a disabled state can
+              // never be mistaken for a quiet enabled one.
+              variant={
+                primary.action === "install" || primary.action === "update"
+                  ? "primary"
+                  : primary.action === "none"
+                    ? "outline"
+                    : "tinted"
+              }
+              fullWidth
+              aria-describedby={blockedReason ? reasonId : undefined}
+              disabled={actionPending || primary.action === "none" || blockedByOffline}
+              onClick={(event) => {
+                event.stopPropagation();
+                if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+                onPrimaryAction(primary.action);
+              }}
+            >
+              {primary.label}
+            </Button>
+            {blockedReason ? (
+              <p id={reasonId} className="paragraph-xs text-tertiary">
+                {blockedReason}
+              </p>
+            ) : null}
+          </>
         )}
 
         {!activeOperation && outcome?.status === "failed" ? (

@@ -1,3 +1,4 @@
+import { PanelErrorBoundary } from '@renderer/components/feedback/panel-error-boundary';
 import { LumaCastPanel } from '@renderer/components/layout/panel';
 import { StagePanel } from '../../features/canvas';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
@@ -60,10 +61,14 @@ export function StageEditorScreenContent() {
         </LumaCastPanel.Root>
       </SplitPanel.Segment>
       <SplitPanel.Segment id="editor-center" fill defaultSize={840} minSize={360}>
-        <StagePanel />
+        <PanelErrorBoundary region="Canvas">
+          <StagePanel />
+        </PanelErrorBoundary>
       </SplitPanel.Segment>
       <SplitPanel.Segment id="editor-right" defaultSize={320} minSize={140} collapsible>
-        <StageEditorInspectorPanel />
+        <PanelErrorBoundary region="Inspector">
+          <StageEditorInspectorPanel />
+        </PanelErrorBoundary>
       </SplitPanel.Segment>
     </SplitPanel.Panel>
   );

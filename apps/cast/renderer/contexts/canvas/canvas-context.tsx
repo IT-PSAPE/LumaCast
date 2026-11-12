@@ -16,6 +16,7 @@ import { useCanvasScenes } from './use-canvas-scenes';
 import { useElementDrafts } from './use-element-drafts';
 import { useElementOperations } from './use-element-operations';
 import type { ElementContextValue } from '../../types/element-context.types';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 // Public surface of the canvas context. The implementation is split across
 // `element-contexts` (element data / selection / actions), `scene-contexts`
@@ -67,7 +68,7 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
       activeEditorSource.replaceElements(applyElementUpdates(activeEditorSource.elements, [input]));
       return;
     }
-    await mutatePatch(() => window.castApi.updateElement(input));
+    await mutatePatch(() => castApi.updateElement(input));
   }, [activeEditorSource, mutatePatch]);
 
   const saveElementUpdates = useCallback(async (updates: ElementUpdateInput[]) => {
@@ -77,8 +78,8 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
       return;
     }
     await mutatePatch(() => {
-      if (updates.length === 1) return window.castApi.updateElement(updates[0]);
-      return window.castApi.updateElementsBatch(updates);
+      if (updates.length === 1) return castApi.updateElement(updates[0]);
+      return castApi.updateElementsBatch(updates);
     });
   }, [activeEditorSource, mutatePatch]);
 
@@ -118,6 +119,7 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
 
   const commands = useElementCommands({
     activeEditorSource, currentItemRef, mutatePatch, setStatusText, pushHistorySnapshot: history.pushHistorySnapshot,
+    selectElements: selection.selectElements,
   });
 
   const data = useMemo<ElementDataValue>(() => ({

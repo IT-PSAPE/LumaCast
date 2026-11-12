@@ -4,6 +4,14 @@ import type { AppSnapshot, NdiDiagnostics, NdiOutputConfig, NdiOutputConfigMap, 
 import type { SnapshotPatch } from '@lumacast/protocol';
 import type { ThemeMode } from '../types/ui';
 import { useAppStore, useShallow } from './app-store';
+import { castApi } from '@renderer/runtime/cast-gateway';
+import {
+  deriveNdiOutputStatus,
+  isSenderLive,
+  ndiOutputStatusFromKey,
+  ndiOutputStatusKey,
+  type NdiOutputStatus,
+} from '../utils/ndi-output-status';
 
 // ─── Types ──────────────────────────────────────────────────────────
 
@@ -44,6 +52,7 @@ interface StatusBarStateSlice {
   isRunningOperation: boolean;
   operationText: string | null;
   statusText: string;
+  statusSeq: number;
 }
 
 interface NdiLiveStateSlice {
@@ -88,18 +97,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const lastSenderNamesRef = useRef<{ audience: string | null; stage: string | null }>({ audience: null, stage: null });
   const lastErrorRef = useRef<string | null>(null);
   useEffect(() => {
-    void window.castApi.getNdiDiagnostics().then(setNdiDiagnostics).catch((error) => {
+    void castApi.getNdiDiagnostics().then(setNdiDiagnostics).catch((error) => {
       console.error('[AppProvider] Failed to get NDI diagnostics:', error);
     });
-    void window.castApi.getNdiOutputConfigs().then(setNdiOutputConfigsState).catch((error) => {
+    void castApi.getNdiOutputConfigs().then(setNdiOutputConfigsState).catch((error) => {
       console.error('[AppProvider] Failed to get output config:', error);
     });
-    void window.castApi.getNdiOutputState().then(setNdiOutputStateValue).catch((error) => {
+    void castApi.getNdiOutputState().then(setNdiOutputStateValue).catch((error) => {
       console.error('[AppProvider] Failed to get output state:', error);
     });
 
-    const unsubscribeOutput = window.castApi.onNdiOutputStateChanged(setNdiOutputStateValue);
-    const unsubscribeDiagnostics = window.castApi.onNdiDiagnosticsChanged((diagnostics) => {
+    const unsubscribeOutput = castApi.onNdiOutputStateChanged(setNdiOutputStateValue);
+    const unsubscribeDiagnostics = castApi.onNdiDiagnosticsChanged((diagnostics) => {
       // Synthesize sender lifecycle events by diffing current diagnostics
       // against the previous snapshot — keeps the timeline in sync with
       // the main process without needing dedicated IPC events.
@@ -124,7 +133,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       lastErrorRef.current = diagnostics.lastError;
       setNdiDiagnostics(diagnostics);
     });
-    const unsubscribeDerivativeProgress = window.castApi.onMediaDerivativeProgress((progress) => {
+    const unsubscribeDerivativeProgress = castApi.onMediaDerivativeProgress((progress) => {
       if (progress.patch) {
         void applyPatchLocally(progress.patch).catch((error) => {
           console.error('[AppProvider] Failed to apply media derivative patch:', error);
@@ -137,7 +146,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // media task is running), and the slot already has exactly the wanted
     // behavior — subordinate to an explicit operation or persistence
     // messaging, and reset to "Ready" once its own statusText goes null.
-    const unsubscribeLibraryProgress = window.castApi.onMediaLibraryProgress((progress) => {
+    const unsubscribeLibraryProgress = castApi.onMediaLibraryProgress((progress) => {
       if (progress.patch) {
         // Applying the patch is what keeps the renderer's snapshot in step
         // with the rows main just repointed to their library copy — without
@@ -148,7 +157,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       setMediaDerivativeStatusText(progress.statusText);
     });
-    const unsubscribePersistenceProgress = window.castApi.onPersistenceProgress(handlePersistenceProgress);
+    const unsubscribePersistenceProgress = castApi.onPersistenceProgress(handlePersistenceProgress);
     return () => {
       unsubscribeOutput();
       unsubscribeDiagnostics();
@@ -234,6 +243,7 @@ export function useStatusBarState(): StatusBarStateSlice {
       isRunningOperation: s.isRunningOperation,
       operationText: s.operationText,
       statusText: s.statusText,
+      statusSeq: s.statusSeq,
     })),
   );
 }
@@ -251,8 +261,16 @@ export function useNdiLiveState(): NdiLiveStateSlice {
   );
 }
 
-function isSenderLive(sender: NdiDiagnostics['senders']['audience'] | null): boolean {
-  if (!sender) return false;
-  if (sender.connectionCount === 0) return false;
-  return sender.performance.framesSent > 0;
+/**
+ * The single reading of each NDI output (off / ready / live / unavailable),
+ * shared by the toolbar toggles, the status bar and the menu. Selects by string
+ * key so per-frame diagnostics updates do not re-render subscribers.
+ */
+export function useNdiOutputStatus(): Record<NdiOutputName, NdiOutputStatus> {
+  const audienceKey = useAppStore((s) => ndiOutputStatusKey(deriveNdiOutputStatus('audience', s.ndiOutputState, s.ndiDiagnostics)));
+  const stageKey = useAppStore((s) => ndiOutputStatusKey(deriveNdiOutputStatus('stage', s.ndiOutputState, s.ndiDiagnostics)));
+  return useMemo(
+    () => ({ audience: ndiOutputStatusFromKey(audienceKey), stage: ndiOutputStatusFromKey(stageKey) }),
+    [audienceKey, stageKey],
+  );
 }

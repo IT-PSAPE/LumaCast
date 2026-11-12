@@ -12,7 +12,7 @@ import { DesktopCaptureController } from './desktop-capture';
 import { BrowserSourceManager } from './browser-sources';
 import { applyApplicationMenu, validateSerializedMenu } from './application-menu';
 import { IPC_CHANNELS } from './ipc-channels';
-import { MAX_SOURCE_ID_LENGTH, requireBoolean, requireId, requireOneOf } from './ipc-validation';
+import { decodeRecordingOutputSettings, decodeStreamOutputSettings, decodeStreamServiceSettingsPayload, MAX_SOURCE_ID_LENGTH, requireBoolean, requireId, requireOneOf, requireProjectPayload } from './ipc-validation';
 import { MediaAssetStore } from './media-assets';
 import type { PresentationImporter } from './presentation-import';
 import { ProjectStore } from './project-store';
@@ -142,7 +142,7 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
 
     // Project, collections and profiles
     [IPC_CHANNELS.loadProject, () => projectStore.load()],
-    [IPC_CHANNELS.saveProject, (_, collection: string, profile: string, project: StreamProject) => projectStore.save(collectionId(collection), profileId(profile), project)],
+    [IPC_CHANNELS.saveProject, (_, collection: string, profile: string, project: StreamProject) => projectStore.save(collectionId(collection), profileId(profile), requireProjectPayload(project))],
     [IPC_CHANNELS.createCollection, (_, name: string, duplicateCurrent: boolean) => projectStore.create(name, requireBoolean(duplicateCurrent, 'Invalid collection operation.'))],
     [IPC_CHANNELS.activateCollection, (_, id: string) => projectStore.activate(collectionId(id))],
     [IPC_CHANNELS.renameCollection, (_, id: string, name: string) => projectStore.rename(collectionId(id), name)],
@@ -188,7 +188,7 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
     [IPC_CHANNELS.loadAudioSettings, () => audioSettings.load()],
     [IPC_CHANNELS.saveAudioSettings, (_, settings: StreamAudioSettings) => audioSettings.save(settings)],
     [IPC_CHANNELS.loadStreamServiceSettings, () => streamSettings.load()],
-    [IPC_CHANNELS.saveStreamServiceSettings, (_, settings: StreamServiceSettings) => streamSettings.save(settings)],
+    [IPC_CHANNELS.saveStreamServiceSettings, (_, settings: StreamServiceSettings) => streamSettings.save(decodeStreamServiceSettingsPayload(settings))],
     [IPC_CHANNELS.loadRecordingPreferences, () => recordingPreferences.load()],
     [IPC_CHANNELS.saveRecordingFilenameFormat, (_, filenameFormat: string) => recordingPreferences.update({ filenameFormat })],
     [IPC_CHANNELS.chooseRecordingDirectory, async (contents) => {
@@ -237,13 +237,13 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
 
     // Recording
     [IPC_CHANNELS.remuxRecording, () => recordingRemuxer.remux()],
-    [IPC_CHANNELS.openRecording, (_, settings: RecordingOutputSettings) => recordings.open(settings)],
+    [IPC_CHANNELS.openRecording, (_, settings: RecordingOutputSettings) => recordings.open(decodeRecordingOutputSettings(settings))],
     [IPC_CHANNELS.writeRecordingChunk, (_, id: string, track: number, bytes: ArrayBuffer) => recordings.write(recordingId(id), track, bytes)],
     [IPC_CHANNELS.closeRecording, (_, id: string) => recordings.close(recordingId(id))],
     [IPC_CHANNELS.abortRecording, (_, id: string) => recordings.abort(recordingId(id))],
 
     // Streaming and providers
-    [IPC_CHANNELS.startStreaming, (_, destination: string, settings: StreamOutputSettings, outputId?: string) => streamOutput.start(destination, settings, outputId)],
+    [IPC_CHANNELS.startStreaming, (_, destination: string, settings: StreamOutputSettings, outputId?: string) => streamOutput.start(destination, decodeStreamOutputSettings(settings), outputId)],
     [IPC_CHANNELS.writeStreamingChunk, (_, id: string, bytes: ArrayBuffer) => streamOutput.write(streamId(id), bytes)],
     [IPC_CHANNELS.stopStreaming, (_, id: string) => youtubeLive.stopStreaming(streamId(id))],
     [IPC_CHANNELS.getYouTubeAccount, () => youtubeLive.getAccount()],
@@ -252,13 +252,13 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
     [IPC_CHANNELS.listYouTubeBroadcasts, () => youtubeLive.listBroadcasts()],
     [IPC_CHANNELS.getYouTubeLiveDetails, (_, broadcastIdValue: unknown) => youtubeLive.getLiveDetails(broadcastIdValue)],
     [IPC_CHANNELS.createYouTubeBroadcast, (_, draft: YouTubeBroadcastDraft) => youtubeLive.createBroadcast(draft)],
-    [IPC_CHANNELS.startYouTubeStreaming, (_, broadcastId: string, settings: StreamOutputSettings) => youtubeLive.startBroadcast(broadcastId, settings)],
+    [IPC_CHANNELS.startYouTubeStreaming, (_, broadcastId: string, settings: StreamOutputSettings) => youtubeLive.startBroadcast(broadcastId, decodeStreamOutputSettings(settings))],
     [IPC_CHANNELS.getZoomAccount, () => zoomLive.getAccount()],
     [IPC_CHANNELS.connectZoomAccount, () => zoomLive.connect()],
     [IPC_CHANNELS.disconnectZoomAccount, () => zoomLive.disconnect()],
     [IPC_CHANNELS.listZoomMeetings, () => zoomLive.listMeetings()],
     [IPC_CHANNELS.createZoomMeeting, (_, draft: ZoomMeetingDraft) => zoomLive.createMeeting(draft)],
-    [IPC_CHANNELS.startZoomStreaming, (_, meetingId: string, settings: StreamOutputSettings) => zoomStreaming.start(requireId(meetingId, 'Invalid Zoom meeting.', 16), settings)],
+    [IPC_CHANNELS.startZoomStreaming, (_, meetingId: string, settings: StreamOutputSettings) => zoomStreaming.start(requireId(meetingId, 'Invalid Zoom meeting.', 16), decodeStreamOutputSettings(settings))],
     [IPC_CHANNELS.stopZoomStreaming, (_, id: string) => { zoomStreaming.stop(requireId(id, 'Invalid Zoom streaming session.')); }],
 
     // Browser sources

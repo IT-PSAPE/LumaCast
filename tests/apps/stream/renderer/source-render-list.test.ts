@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StreamSource } from '../../../../apps/stream/shared/desktop-api';
-import { getRenderableSources } from '../../../../apps/stream/renderer/source-render-list';
+import { getRenderableSources } from '../../../../apps/stream/renderer/canvas/source-render-list';
 
 function source(id: string, kind: StreamSource['kind'] = 'image', overrides: Partial<StreamSource> = {}): StreamSource {
   return {

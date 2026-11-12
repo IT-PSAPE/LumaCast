@@ -15,10 +15,30 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT';
 }
 
+const OVERLAY_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"], [aria-modal="true"]';
+
+/** The editing surface; its root carries this region marker (see `Workspace`). */
+export const WORKSPACE_REGION = 'workspace';
+
+/**
+ * Whether a global shortcut may act on the document. It must not while a
+ * modal, dialog, menu or popover is open (the keys belong to that overlay and
+ * the document behind it must not change) or while focus sits in chrome
+ * outside the workspace, such as a portaled popup. Nothing focused (`body`)
+ * keeps the transport keys alive.
+ */
+export function shortcutsAllowed(target: EventTarget | null): boolean {
+  if (document.querySelector(OVERLAY_SELECTOR) !== null) return false;
+  const owner = target instanceof Element ? target : document.activeElement;
+  if (!(owner instanceof Element) || owner === document.body || owner === document.documentElement) return true;
+  return owner.closest(`[data-ui-region="${WORKSPACE_REGION}"]`) !== null;
+}
+
 export function useTimelineShortcuts(): void {
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return;
+      if (!shortcutsAllowed(event.target)) return;
       const state = useChordStore.getState();
       const meta = event.metaKey || event.ctrlKey;
       // Bare-key commands (Space, M, S, L, T, brackets) must not fire for Ctrl/Cmd/Alt chords.

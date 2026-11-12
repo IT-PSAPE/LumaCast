@@ -4,13 +4,14 @@
 // when neither well-known location has the bundle.
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import type { InstalledApp, SuiteAppDescriptor } from '@lumacast/suite';
+import { SUITE_APP_IDS, suiteApp, type InstalledApp, type SuiteAppDescriptor, type SuiteAppId } from '@lumacast/suite';
 import type { ArtifactVerification, InstallScope } from '../../shared/desktop-api';
 import type {
   InstallRequest,
   PlatformAdapter,
   PlatformAdapterDeps,
   PlatformEnv,
+  RecoveryAction,
   UninstallRequest,
 } from './adapter';
 import { RECORD_SCOPES } from './adapter';
@@ -217,11 +218,18 @@ function randomSuffix(): string {
 const ELEVATED_SCRATCH_ROOT = '/private/var/root';
 
 /**
- * The privileged shell script for a system-scope install. Every check runs on
- * a root-owned copy, never on the user-writable staging bundle.
+ * The privileged shell script for a system-scope install. Nothing the user can
+ * write is trusted past the privilege boundary: the verified ARTIFACT (zip or
+ * dmg) is copied into a root-owned directory, its SHA-512 is re-checked there,
+ * and the bundle is extracted as root from that copy. Every identity check then
+ * runs on the root-extracted bundle, so an unsigned artifact is pinned by its
+ * hash rather than by an attacker-controlled bundle id.
  */
 export function elevatedSwapScript(options: {
-  stagedAppPath: string;
+  artifactPath: string;
+  artifactKind: 'mac-zip' | 'mac-dmg';
+  /** base64 SHA-512 of the artifact, as the signed manifest / latest*.yml records it. */
+  sha512: string;
   targetPath: string;
   backupPath: string;
   bundleName: string;
@@ -229,7 +237,8 @@ export function elevatedSwapScript(options: {
   verification: ArtifactVerification;
 }): string {
   const q = shellQuote;
-  const { stagedAppPath, targetPath, backupPath, bundleName, bundleId, verification } = options;
+  const { artifactPath, artifactKind, sha512, targetPath, backupPath, bundleName, bundleId, verification } = options;
+  const sha512Hex = Buffer.from(sha512, 'base64').toString('hex');
   const copy = `"$S"/${q(bundleName)}`;
   const plistId = (bundle: string): string =>
     `[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' ${bundle}/Contents/Info.plist)" = ${q(bundleId)} ]`;
@@ -243,10 +252,29 @@ export function elevatedSwapScript(options: {
     }
     return checks;
   };
+  const extract =
+    artifactKind === 'mac-zip'
+      ? [
+          `/usr/bin/ditto -x -k "$S"/artifact "$S"/x || exit 1`,
+          `for A in "$S"/x/*.app; do break; done`,
+          `[ -d "$A" ] || exit 1`,
+          `/bin/mv "$A" ${copy} || exit 1`,
+        ]
+      : [
+          `/bin/mkdir "$S"/mnt || exit 1`,
+          `/usr/bin/hdiutil attach -nobrowse -readonly -mountpoint "$S"/mnt "$S"/artifact || exit 1`,
+          `for A in "$S"/mnt/*.app; do break; done`,
+          `[ -d "$A" ] && /usr/bin/ditto "$A" ${copy} || exit 1`,
+          `/usr/bin/hdiutil detach "$S"/mnt || exit 1`,
+        ];
   const lines = [
     `S=$(/usr/bin/mktemp -d ${q(`${ELEVATED_SCRATCH_ROOT}/lumacloud.XXXXXXXX`)}) || exit 1`,
-    `trap 'rm -rf "$S"' EXIT`,
-    `/usr/bin/ditto ${q(stagedAppPath)} ${copy} || exit 1`,
+    artifactKind === 'mac-dmg'
+      ? `trap '/usr/bin/hdiutil detach "$S"/mnt >/dev/null 2>&1; rm -rf "$S"' EXIT`
+      : `trap 'rm -rf "$S"' EXIT`,
+    `/bin/cp ${q(artifactPath)} "$S"/artifact || exit 1`,
+    `[ "$(/usr/bin/shasum -a 512 "$S"/artifact | /usr/bin/cut -d' ' -f1)" = ${q(sha512Hex)} ] || exit 1`,
+    ...extract,
     ...identityChecks(copy).map((check) => `${check} || exit 1`),
     ...(verification.signer ? [`/usr/sbin/spctl --assess --type execute ${copy} || exit 1`] : []),
     `if [ -e ${q(targetPath)} ]; then mv ${q(targetPath)} ${q(backupPath)} || exit 1; fi`,
@@ -272,31 +300,52 @@ interface Swap {
  */
 async function swapIntoPlace(
   deps: PlatformAdapterDeps,
-  stagedAppPath: string,
+  app: SuiteAppDescriptor,
+  source: { stagedAppPath: string; artifactPath: string; artifactKind: 'mac-zip' | 'mac-dmg'; sha512: string },
   targetDir: string,
   targetPath: string,
   bundleName: string,
   expected: { bundleId: string; verification: ArtifactVerification },
   signal?: AbortSignal,
 ): Promise<Swap> {
-  const backupPath = path.posix.join(targetDir, `.${bundleName}.backup-${randomSuffix()}`);
+  const suffix = randomSuffix();
+  const backupPath = path.posix.join(targetDir, `.${bundleName}.backup-${suffix}`);
+  const incomingPath = path.posix.join(targetDir, `.${bundleName}.incoming-${suffix}`);
   assertInside(targetDir, backupPath);
+  assertInside(targetDir, incomingPath);
 
   if (!(await deps.fs.writable(targetDir))) {
     // Elevated: one script does the whole job as root, because everything
     // checked in the user-writable staging dir can be swapped before root
     // reads it (the admin prompt alone gives a same-user process ample time).
-    // The script copies the bundle into a root-owned 0700 directory, re-runs
-    // the identity checks on THAT copy, swaps it in, verifies the installed
-    // bundle, and restores the previous bundle on any failure — all before it
-    // returns, since nothing can be rolled back once the prompt is gone. A
-    // non-zero exit means the previous bundle is back in place.
-    await runElevated(deps, elevatedSwapScript({ stagedAppPath, targetPath, backupPath, bundleName, ...expected }), signal);
+    // The script copies the verified ARTIFACT into a root-owned 0700 directory,
+    // re-hashes it, extracts as root, re-runs the identity checks on THAT
+    // extraction, swaps it in, verifies the installed bundle, and restores the
+    // previous bundle on any failure — all before it returns, since nothing
+    // can be rolled back once the prompt is gone. A non-zero exit means the
+    // previous bundle is back in place.
+    await runElevated(
+      deps,
+      elevatedSwapScript({
+        artifactPath: source.artifactPath,
+        artifactKind: source.artifactKind,
+        sha512: source.sha512,
+        targetPath,
+        backupPath,
+        bundleName,
+        ...expected,
+      }),
+      signal,
+    );
     return { commit: async () => undefined, rollback: async () => undefined };
   }
 
   const hadPrevious = await deps.fs.exists(targetPath);
+  const journalId = randomUUID();
   if (hadPrevious) {
+    // Written BEFORE the old bundle moves: if Cloud dies from here to the
+    // commit, the next launch completes or rolls back from this entry.
+    await deps.journal?.begin({ id: journalId, app: app.id, targetPath, backupPath, startedAt: new Date().toISOString() });
     await deps.fs.rename(targetPath, backupPath);
   }
 
@@ -313,20 +362,28 @@ async function swapIntoPlace(
           { cause: error },
         );
       }
+      await deps.journal?.end(journalId);
     }
   };
 
   try {
     try {
-      await deps.fs.rename(stagedAppPath, targetPath);
+      await deps.fs.rename(source.stagedAppPath, targetPath);
     } catch {
-      // Cross-volume rename (EXDEV — staging on a different filesystem
-      // than the target) can't move; copy, then drop the staging copy.
-      const copyResult = await deps.exec('ditto', [stagedAppPath, targetPath], { signal });
-      if (copyResult.code !== 0) {
-        throw new Error(`ditto place failed (${copyResult.code}): ${copyResult.stderr}`);
+      // Cross-volume rename (EXDEV — staging on a different filesystem than
+      // the target) can't move; copy into a sibling directory and rename that
+      // into place, so the target is only ever absent or complete (recovery
+      // relies on it), then drop the staging copy.
+      try {
+        const copyResult = await deps.exec('ditto', [source.stagedAppPath, incomingPath], { signal });
+        if (copyResult.code !== 0) {
+          throw new Error(`ditto place failed (${copyResult.code}): ${copyResult.stderr}`);
+        }
+        await deps.fs.rename(incomingPath, targetPath);
+      } finally {
+        await deps.fs.remove(incomingPath).catch(() => undefined);
       }
-      await deps.fs.remove(stagedAppPath);
+      await deps.fs.remove(source.stagedAppPath);
     }
   } catch (error) {
     await restore();
@@ -335,7 +392,10 @@ async function swapIntoPlace(
 
   return {
     commit: async () => {
-      if (hadPrevious) await deps.fs.remove(backupPath).catch(() => undefined);
+      if (hadPrevious) {
+        await deps.fs.remove(backupPath).catch(() => undefined);
+        await deps.journal?.end(journalId);
+      }
     },
     rollback: restore,
   };
@@ -348,6 +408,7 @@ async function install(
 ): Promise<InstalledApp> {
   const { app, artifact, artifactPath, scope, signal, onStage } = request;
   assertNotSelf(app);
+  if (artifact.kind !== 'mac-zip' && artifact.kind !== 'mac-dmg') failUnsupportedArtifact(artifact.kind);
 
   const locations = installLocations(deps.env);
   const targetDir = locations[scope];
@@ -360,9 +421,7 @@ async function install(
     const stagedAppPath: string =
       artifact.kind === 'mac-zip'
         ? await extractZip(deps, artifactPath, stagingDir, signal)
-        : artifact.kind === 'mac-dmg'
-          ? await extractDmg(deps, artifactPath, stagingDir, signal)
-          : failUnsupportedArtifact(artifact.kind);
+        : await extractDmg(deps, artifactPath, stagingDir, signal);
 
     assertInside(stagingDir, stagedAppPath);
 
@@ -386,7 +445,8 @@ async function install(
 
     const swap = await swapIntoPlace(
       deps,
-      stagedAppPath,
+      app,
+      { stagedAppPath, artifactPath, artifactKind: artifact.kind, sha512: artifact.sha512 },
       targetDir,
       targetPath,
       bundleName,
@@ -483,6 +543,99 @@ async function launch(deps: PlatformAdapterDeps, app: SuiteAppDescriptor, instal
   }
 }
 
+const BACKUP_NAME = /^\.(.+\.app)\.(backup|incoming)-[0-9a-f]{8}$/;
+
+/**
+ * Finishes or undoes one interrupted replacement. The swap keeps one
+ * invariant (the target is only ever absent or a complete bundle), so:
+ * target absent -> put the backup back; target a valid bundle -> the new app
+ * was already in place, drop the backup; anything else is left for a human.
+ */
+async function resolveOrphanBackup(
+  deps: PlatformAdapterDeps,
+  app: SuiteAppDescriptor,
+  targetPath: string,
+  backupPath: string,
+): Promise<RecoveryAction | null> {
+  const scope = scopeForPath(deps.env, targetPath);
+  const targetDir = path.posix.dirname(targetPath);
+  const confined =
+    scope !== null &&
+    path.posix.basename(targetPath) === app.mac.bundleName &&
+    path.posix.dirname(backupPath) === targetDir &&
+    BACKUP_NAME.test(path.posix.basename(backupPath));
+  if (!confined) {
+    return { app: app.id, path: backupPath, outcome: 'needs-attention', detail: 'The recovery record points outside the install locations and was ignored.' };
+  }
+  if (!(await deps.fs.exists(backupPath))) return null;
+  if (!(await deps.fs.writable(targetDir))) {
+    return { app: app.id, path: backupPath, outcome: 'needs-attention', detail: 'The folder needs administrator rights; the backup was left in place.' };
+  }
+  if (!(await deps.fs.exists(targetPath))) {
+    await deps.fs.rename(backupPath, targetPath);
+    return { app: app.id, path: targetPath, outcome: 'restored' };
+  }
+  if (await readBundleAt(deps, app, targetPath, scope)) {
+    await deps.fs.remove(backupPath);
+    return { app: app.id, path: targetPath, outcome: 'completed' };
+  }
+  return { app: app.id, path: backupPath, outcome: 'needs-attention', detail: 'The installed bundle is not the expected app; the backup was left in place.' };
+}
+
+async function recover(deps: PlatformAdapterDeps): Promise<RecoveryAction[]> {
+  const actions: RecoveryAction[] = [];
+  const handled = new Set<string>();
+  const note = (action: RecoveryAction | null): void => {
+    if (action) actions.push(action);
+  };
+
+  for (const entry of deps.journal?.pending() ?? []) {
+    handled.add(entry.backupPath);
+    try {
+      const action = await resolveOrphanBackup(deps, suiteApp(entry.app), entry.targetPath, entry.backupPath);
+      note(action);
+      // A needs-attention entry stays journaled so the next launch retries it.
+      if (action?.outcome !== 'needs-attention') await deps.journal?.end(entry.id);
+    } catch (error) {
+      note({ app: entry.app, path: entry.backupPath, outcome: 'needs-attention', detail: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  // Backups the journal never heard of (a crash before it existed, or a lost
+  // journal): same rules, found by name in the two install roots.
+  const locations = installLocations(deps.env);
+  for (const dir of [locations.user, locations.system]) {
+    let names: string[];
+    try {
+      names = await deps.fs.readDir(dir);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      const match = BACKUP_NAME.exec(name);
+      if (!match) continue;
+      const id = SUITE_APP_IDS.find((candidate: SuiteAppId) => suiteApp(candidate).mac.bundleName === match[1]);
+      if (!id) continue;
+      const backupPath = path.posix.join(dir, name);
+      if (handled.has(backupPath)) continue;
+      try {
+        if (match[2] === 'incoming') {
+          // A half-copied cross-volume placement: never a complete app.
+          if (await deps.fs.writable(dir)) {
+            await deps.fs.remove(backupPath);
+            note({ app: id, path: backupPath, outcome: 'removed-orphan' });
+          }
+          continue;
+        }
+        note(await resolveOrphanBackup(deps, suiteApp(id), path.posix.join(dir, match[1]!), backupPath));
+      } catch (error) {
+        note({ app: id, path: backupPath, outcome: 'needs-attention', detail: error instanceof Error ? error.message : String(error) });
+      }
+    }
+  }
+  return actions;
+}
+
 export function createDarwinPlatformAdapter(deps: PlatformAdapterDeps): PlatformAdapter {
   const trust = createSignatureTrust({
     inspect: (target, signal) => inspectMacBundle(deps.exec, target, { gatekeeper: true, signal }),
@@ -499,6 +652,7 @@ export function createDarwinPlatformAdapter(deps: PlatformAdapterDeps): Platform
     isRunning: (_app, installedApp) => isRunning(deps, installedApp),
     launch: (app, installedApp) => launch(deps, app, installedApp),
     revealPath: (installedApp) => installedApp.location,
+    recover: () => recover(deps),
   };
 }
 

@@ -62,7 +62,7 @@ interface SelfUpdateEntry {
 }
 
 const SELF_UPDATE_STATUS: Record<SelfUpdateStatus, SelfUpdateEntry> = {
-  unavailable: { label: "Unavailable in this build" },
+  unavailable: { label: "Development build" },
   idle: { label: "Up to date" },
   checking: { label: "Checking for updates…", busy: true },
   "up-to-date": { label: "Up to date" },
@@ -184,10 +184,11 @@ export function App() {
               api={api}
               refresh={refresh}
               actions={actions}
+              online={online}
             />
           ) : null}
           {screen === "updates" ? (
-            <UpdatesScreen overview={overview} api={api} actions={actions} />
+            <UpdatesScreen overview={overview} api={api} actions={actions} online={online} />
           ) : null}
           {screen === "activity" ? (
             operationsLoading && operations.length === 0 ? (

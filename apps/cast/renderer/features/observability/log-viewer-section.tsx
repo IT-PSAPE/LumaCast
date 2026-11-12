@@ -4,6 +4,7 @@ import type { LogReadResult, LogSessionSummary } from '@lumacast/protocol';
 import { SectionShell } from './section-shell';
 import { formatBytes, lineColor } from './observability-format';
 import { Button, SegmentedControl } from '@lumacast/ui';
+import { castApi, guarded } from '@renderer/runtime/cast-gateway';
 
 type LogLevelFilter = 'all' | 'INFO' | 'WARN' | 'ERROR';
 
@@ -22,7 +23,7 @@ export function LogViewerSection() {
 
   const refreshSessions = useCallback(async () => {
     try {
-      const next = await window.castApi.obsListLogSessions();
+      const next = await castApi.obsListLogSessions();
       setSessions(next);
       if (!selected && next.length > 0) {
         const current = next.find((session) => session.isCurrent) ?? next[0];
@@ -46,7 +47,7 @@ export function LogViewerSection() {
     async function loadInitial() {
       setLoading(true);
       try {
-        const result: LogReadResult = await window.castApi.obsReadLogSession(selected!, -1, 2000);
+        const result: LogReadResult = await castApi.obsReadLogSession(selected!, -1, 2000);
         if (cancelled) return;
         setLines(result.lines);
         setTailOffset(result.nextOffset);
@@ -61,7 +62,7 @@ export function LogViewerSection() {
     if (session?.isCurrent) {
       intervalId = window.setInterval(async () => {
         try {
-          const result = await window.castApi.obsReadLogSession(selected!, tailOffsetRef.current, 1000);
+          const result = await castApi.obsReadLogSession(selected!, tailOffsetRef.current, 1000);
           if (cancelled) return;
           if (result.lines.length > 0) {
             setLines((prev) => prev.concat(result.lines).slice(-5000));
@@ -100,11 +101,11 @@ export function LogViewerSection() {
   }
 
   function handleCopyPath() {
-    if (selected) void window.castApi.writeClipboardText(selected);
+    if (selected) void guarded('Copy log path', () => castApi.writeClipboardText(selected));
   }
 
   function handleOpenFolder() {
-    void window.castApi.obsOpenLogFolder();
+    void guarded('Open log folder', () => castApi.obsOpenLogFolder());
   }
 
   return (

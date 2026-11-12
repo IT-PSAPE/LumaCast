@@ -30,3 +30,7 @@ apps/flux/output/
 /.playwright-cli/
 /output/
 coverage/
+
+# Release-manifest signing keys must never be committed (ADR-0137)
+*.pem
+*.key

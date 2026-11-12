@@ -81,6 +81,7 @@ export function useAppCommands({
     toggleMultiviewWindow: multiview.toggleMultiviewWindow,
     openProjector: multiview.openProjector,
     toggleDock: workbench.toggleDock,
+    moveDock: workbench.moveDock,
     resetUi: workbench.resetUi,
     activateCollection: workspace.activateCollection,
     openCollectionDialog: workspace.openCollectionDialog,

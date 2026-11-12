@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Modal, Button, Select, TextField } from '@lumacast/ui';
 import type { AudioTrack, StreamProject } from '../../shared/desktop-api';
 import type { NdiSource, StreamNdiAPI } from '../../shared/ndi';
-import { ndiOutputFrameRate, ndiOutputSize } from '../ndi-media';
+import { ndiOutputFrameRate, ndiOutputSize } from '../output/ndi-media';
 
 export function NdiDialog({ api, mode, onClose, onSelect, sending, starting, stopping = false, onStart, onStop, output }: {
   api?: StreamNdiAPI;

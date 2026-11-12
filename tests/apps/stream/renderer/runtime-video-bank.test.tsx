@@ -1,8 +1,8 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RuntimeVideoBank } from '../../../../apps/stream/renderer/canvas-composition';
-import { toRuntimeSource } from '../../../../apps/stream/renderer/source-runtime';
-import { currentSourceSlideIndex, isSourceSlideAutoAdvancing, navigateSlidePlayback, resetSlidePlaybackStore } from '../../../../apps/stream/renderer/slideshow';
+import { RuntimeVideoBank } from '../../../../apps/stream/renderer/canvas/runtime-video-bank';
+import { toRuntimeSource } from '../../../../apps/stream/renderer/source/source-runtime';
+import { currentSourceSlideIndex, isSourceSlideAutoAdvancing, navigateSlidePlayback, resetSlidePlaybackStore } from '../../../../apps/stream/renderer/source/slideshow';
 import type { StreamSource } from '../../../../apps/stream/shared/desktop-api';
 
 function mediaSource(id = 'clip', assetId = 'asset-a'): StreamSource {

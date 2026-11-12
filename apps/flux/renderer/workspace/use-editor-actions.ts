@@ -1,9 +1,9 @@
 import { useEffect, useRef } from "react";
-import { adjustmentControls, type Recipe } from "@lumacast/photo-model";
+import { adjustmentControls, geometryKey, type Recipe } from "@lumacast/photo-model";
 import type { DesktopAPI } from "../../shared/desktop-api";
 import type { PhotoCommand } from "../../shared/photo-command";
 import { useUi, type UiStore } from "../store/ui-store";
-import { beginWork, endWork } from "./work";
+import { beginWork, endWork, notify, reportError } from "./work";
 import type { LibraryView } from "./use-library-view";
 import type { useSelection } from "./use-selection";
 
@@ -14,22 +14,6 @@ interface Options {
   refresh: () => Promise<unknown>;
   library: LibraryView;
   selection: ReturnType<typeof useSelection>;
-}
-
-/** Stable identity of the recipe fields that invalidate a crop aspect lock. */
-function geometryKey(recipe: Recipe | undefined): string {
-  if (!recipe) return "";
-  const lens = recipe.lensProfile;
-  return [
-    recipe.rotation,
-    recipe.straighten,
-    recipe.flipX,
-    recipe.flipY,
-    lens ? `${lens.id}@${lens.revision}` : "",
-    recipe.lensDistortion,
-    recipe.lensRed,
-    recipe.lensBlue,
-  ].join("|");
 }
 
 /** The editing workflow: draft recipe, commits, auto/relink/copy/paste/sync/history actions, navigation. */
@@ -57,7 +41,7 @@ export function useEditorActions({ api, ui, run, refresh, library, selection }: 
     try {
       await run("apply_edits", { id: photoId, expectedRevision: revision, patch });
     } catch (e) {
-      ui.set({ notice: (e as Error).message });
+      reportError(ui, e);
       await refresh().catch(() => {});
     } finally {
       clearDraft(photoId);
@@ -80,12 +64,13 @@ export function useEditorActions({ api, ui, run, refresh, library, selection }: 
       beginWork(ui);
       try {
         const result = await run(name, { id: photo.id, expectedRevision: photo.revision });
-        ui.set({
-          notice: [
+        notify(
+          ui,
+          [
             "message" in result ? result.message : "Auto light adjustments applied. Review the result with Compare.",
             ...result.warnings,
           ].join(" "),
-        });
+        );
       } finally {
         clearDraft(photo.id);
         endWork(ui);
@@ -109,10 +94,8 @@ export function useEditorActions({ api, ui, run, refresh, library, selection }: 
       adjustmentControls.filter((c) => c[5] !== "Lens correction").map(([key]) => [key, photo.recipe[key]]),
     );
     if (name === "copy") {
-      ui.set({
-        clipboard: colors,
-        notice: "Adjustments copied. Crop, rotation, and lens correction stay with each photo.",
-      });
+      ui.set({ clipboard: colors });
+      notify(ui, "Adjustments copied. Crop, rotation, and lens correction stay with each photo.");
       return;
     }
     if (name === "paste") {
@@ -123,7 +106,7 @@ export function useEditorActions({ api, ui, run, refresh, library, selection }: 
     if (name === "sync") {
       const ids = ui.get().selection.filter((id) => id !== photo.id);
       if (!ids.length) {
-        ui.set({ notice: "Select more than one photo to apply these adjustments." });
+        notify(ui, "Select more than one photo to apply these adjustments.", "warning");
         return;
       }
       beginWork(ui);
@@ -131,7 +114,7 @@ export function useEditorActions({ api, ui, run, refresh, library, selection }: 
         await run("apply_batch_edits", {
           edits: ids.map((id) => ({ id, expectedRevision: photosById.get(id)!.revision, patch: colors })),
         });
-        ui.set({ notice: `Adjustments applied to ${ids.length} photo(s).` });
+        notify(ui, `Adjustments applied to ${ids.length} photo(s).`, "success");
       } finally {
         endWork(ui);
       }

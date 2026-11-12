@@ -1,7 +1,7 @@
 import type { CaptureCursorMode, StreamProject, StreamSource } from '../../../shared/desktop-api';
 import { DEFAULT_AUDIO_FILTERS } from '../../shared/source-factory';
 import { flattenSourceNodes } from '../../../shared/source-tree';
-import { getOriginSourceId } from '../../source-runtime';
+import { getOriginSourceId } from '../../source/source-runtime';
 
 export interface SourceStatus {
   state: 'starting' | 'ready' | 'warning' | 'unavailable';

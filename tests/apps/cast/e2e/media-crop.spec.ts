@@ -184,15 +184,17 @@ test(`modifier handles crop images and ${videoFit} videos without scaling, prese
     await selectImage();
     await expect.poll(async () => (await paintedColors(page)).red).toBeGreaterThan(100);
     const beforeCrop = await paintedColors(page);
-    await dragHandle(page, resized, 'left', resized.width / 2, 0);
+    // Chromium delivers whole-pixel mouse coordinates, so drive whole pixels and
+    // compare against the scene delta those pixels actually represent.
+    const cropDrag = await dragHandle(page, resized, 'left', resized.width / 2, 0, true, true);
     await saveChanges();
     const imageAfter = await read(imageId);
     const crop = (imageAfter.payload as ImageElementPayload).crop!;
     expect(crop.x).toBeCloseTo(0.5, 2);
     expect(crop.width).toBeCloseTo(0.5, 2);
     expect(crop.height).toBeCloseTo(1, 2);
-    expect(imageAfter.x).toBeCloseTo(resized.x + resized.width / 2, 0);
-    expect(imageAfter.width).toBeCloseTo(resized.width / 2, 0);
+    expect(imageAfter.x).toBeCloseTo(resized.x + cropDrag.dx, 0);
+    expect(imageAfter.width).toBeCloseTo(resized.width - cropDrag.dx, 0);
     expect(imageAfter.height).toBeCloseTo(resized.height, 0);
     await expect.poll(async () => (await paintedColors(page)).red).toBe(0);
     const afterCrop = await paintedColors(page);

@@ -2,7 +2,7 @@
 // controls in the centre, export on the right. Every sub-control here is
 // single-use, so each stays a local function in this one file rather than
 // being split into separate wrapper-component files.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ChevronDown, ListMusic, Redo2, Save, SlidersHorizontal, Undo2,
 } from 'lucide-react';
@@ -25,14 +25,19 @@ function TitleControl() {
   const dirty = useChordStore((s) => s.dirty);
   const setTitle = useChordStore((s) => s.setTitle);
   const [editing, setEditing] = useState(false);
+  const fieldRef = useRef<HTMLDivElement | null>(null);
+
+  // Entering edit mode is the user's own action, so focus follows it.
+  useEffect(() => {
+    if (editing) fieldRef.current?.querySelector('input')?.focus();
+  }, [editing]);
 
   if (editing) {
     // Blur bubbles: the field commits (or reverts on Escape) first, then this
     // leaves edit mode.
     return (
-      <div className="w-40" onBlur={() => setEditing(false)}>
+      <div ref={fieldRef} className="w-40" onBlur={() => setEditing(false)}>
         <TextField
-          autoFocus
           size="sm"
           value={title}
           label="Project title"

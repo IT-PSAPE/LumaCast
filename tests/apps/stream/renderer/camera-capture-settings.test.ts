@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cameraCaptureConstraints } from '../../../../apps/stream/renderer/camera-capture-settings';
+import { cameraCaptureConstraints } from '../../../../apps/stream/renderer/features/capture/camera-capture-settings';
 
 describe('camera capture settings', () => {
   it('uses the device default unless a resolution or frame rate is selected', () => {

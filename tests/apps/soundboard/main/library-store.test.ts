@@ -233,12 +233,11 @@ describe('soundboard library store', () => {
       const { root, store } = await setup();
       await store.createBoard('First');
       await store.createBoard('Second');
-      const good = await readFile(backup(root), 'utf8');
       await writeFile(manifest(root), '{broken');
-      // The cached library is valid; the next save must keep the older good backup.
-      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      // The store backs up its own last-written (valid) text, never the broken file on disk.
       await store.createBoard('Third');
-      expect(await readFile(backup(root), 'utf8')).toBe(good);
+      const savedBackup = JSON.parse(await readFile(backup(root), 'utf8')) as { boards: unknown[] };
+      expect(savedBackup.boards).toHaveLength(2);
     });
 
     it('reports a damaged library with no usable backup and leaves the file in place', async () => {
@@ -413,5 +412,84 @@ describe('soundboard library store', () => {
     expect(await store.soundFileName(sound.id)).toBeUndefined();
     await store.undoRemoval();
     expect(await store.soundFileName(sound.id)).toBe(sound.fileName);
+  });
+});
+
+describe('soundboard persisted removals and save IO', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  async function withSound(options: ConstructorParameters<typeof LibraryStore>[1] = {}) {
+    const { root } = await setup();
+    const store = new LibraryStore(root, options);
+    const board = (await store.createBoard('Effects')).boards[0]!;
+    const source = path.join(root, 'door.wav');
+    await writeFile(source, 'audio');
+    const sound = (await store.importSounds(board.id, [source])).boards[0]!.sounds[0]!;
+    return { root, store, board, sound };
+  }
+
+  it('lists removals newest first and restores a chosen one after a restart', async () => {
+    const { root, store, board, sound } = await withSound();
+    const source = path.join(root, 'two.wav');
+    await writeFile(source, 'two');
+    const second = (await store.importSounds(board.id, [source])).boards[0]!.sounds[1]!;
+    await store.removeSound(board.id, sound.id);
+    await store.removeSound(board.id, second.id);
+
+    const reopened = new LibraryStore(root);
+    const listed = await reopened.listRemoved();
+    expect(listed.map((item) => item.name)).toEqual(['two', 'door']);
+    expect(listed[0]).toMatchObject({ kind: 'sound', boardName: 'Effects' });
+    const restored = await reopened.undoRemoval(listed[1]!.id);
+    expect(restored.boards[0]!.sounds.map((item) => item.id)).toEqual([sound.id]);
+    expect((await reopened.listRemoved()).map((item) => item.name)).toEqual(['two']);
+    // Restoring clears the trash entry, so a third launch no longer lists it.
+    expect((await new LibraryStore(root).listRemoved()).map((item) => item.name)).toEqual(['two']);
+  });
+
+  it('restores a removed board with its sounds after a restart', async () => {
+    const { root, store, board, sound } = await withSound();
+    await store.removeBoard(board.id);
+    const reopened = new LibraryStore(root);
+    const [item] = await reopened.listRemoved();
+    expect(item).toMatchObject({ kind: 'board', name: 'Effects', soundCount: 1 });
+    const restored = await reopened.undoRemoval(item!.id);
+    expect(restored.boards[0]!.sounds.map((entry) => entry.id)).toEqual([sound.id]);
+    expect((await lstat(path.join(root, 'audio', sound.fileName))).isFile()).toBe(true);
+  });
+
+  it('ignores trash entries without a valid manifest and expired entries', async () => {
+    let clock = Date.UTC(2026, 0, 1);
+    const { root, store, board, sound } = await withSound({ now: () => clock });
+    await store.removeSound(board.id, sound.id);
+    const [entry] = await readdir(path.join(root, 'trash'));
+    await writeFile(path.join(root, 'trash', entry!, 'removal.json'), '{"version":1,"kind":"sound"}');
+    expect(await new LibraryStore(root, { now: () => clock }).listRemoved()).toEqual([]);
+    await mkdir(path.join(root, 'trash', `${clock}-orphan`), { recursive: true });
+    expect(await new LibraryStore(root, { now: () => clock }).listRemoved()).toEqual([]);
+    clock += 31 * DAY;
+    await new LibraryStore(root, { now: () => clock }).load();
+    expect(await readdir(path.join(root, 'trash'))).toEqual([]);
+  });
+
+  it('rejects restoring an unknown removal id', async () => {
+    const { store } = await withSound();
+    await expect(store.undoRemoval('1-unknown')).rejects.toThrow(/nothing to restore/);
+  });
+
+  it('saves from memory (never re-reading library.json) and writes the backup only when content changed', async () => {
+    const { root, store, board } = await withSound();
+    const before = await readFile(path.join(root, 'library.json.bak'), 'utf8');
+    await store.renameBoard(board.id, 'Renamed');
+    const backupAfter = await readFile(path.join(root, 'library.json.bak'), 'utf8');
+    expect(backupAfter).not.toBe(before);
+    expect(JSON.parse(backupAfter).boards[0].name).toBe('Effects');
+
+    // A no-op save (same name) writes neither file.
+    const mtime = (await lstat(path.join(root, 'library.json'))).mtimeMs;
+    const backupMtime = (await lstat(path.join(root, 'library.json.bak'))).mtimeMs;
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    await store.renameBoard(board.id, 'Renamed');
+    expect((await lstat(path.join(root, 'library.json'))).mtimeMs).toBe(mtime);
+    expect((await lstat(path.join(root, 'library.json.bak'))).mtimeMs).toBe(backupMtime);
   });
 });

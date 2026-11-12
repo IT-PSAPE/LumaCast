@@ -115,6 +115,16 @@ TypeScript file in the export map does not publish it.
 | `@lumacast/photo-library` | The photo library service layer: store, import/export managers, preview cache, and the command surface Flux drives. Main/Node only. |
 | `@lumacast/ndi-native` | The native NDI sender/receiver bridge (native addon), governed by the engine-session rule above rather than the headless-source rules below. |
 
+Every package has a README with its purpose, public API, invariants, and
+dependents (`packages/<name>/README.md`); the persistence README also carries
+the migration-authoring rules. Large modules are split by domain behind a
+stable public entry so the package API does not change: `protocol` keeps
+`codecs.ts`, `action-schemas.ts`, and `deck-bundles.ts` as the entry points over
+`codecs-*.ts`, `action-schemas-*.ts`, and `project-backup-*.ts`; `commands`
+assembles `ACTION_METADATA` from per-domain `action-metadata-*.ts` tables under
+the `ActionId` union in `action-ids.ts`; `persistence-sqlite` composes slide
+reads (`slide-reads.ts`) and writes (`slides.ts`) as separate method groups.
+
 Rich text rendering inside `@lumacast/canvas` keeps Konva `sceneFunc`s paint-only.
 `SceneNodeText` precomputes wrapped lines, per-piece advances, and baseline
 metrics in React memos, then invalidates that prepared layout on content,

@@ -64,7 +64,7 @@ describe('soundboard sound lifecycle', () => {
     expect(JSON.parse(await readFile(path.join(root, 'library.json'), 'utf8')).boards[0].sounds).toHaveLength(1);
   });
 
-  it('a removal that is not undone stays removed after relaunch', async () => {
+  it('a removal that is not undone stays removed after relaunch until restored from Recently removed', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'soundboard-smoke-'));
     roots.push(root);
     const source = path.join(root, 'door.wav');
@@ -77,7 +77,12 @@ describe('soundboard sound lifecycle', () => {
     const second = await launch(root);
     expect((await second.store.load()).boards[0]!.sounds).toEqual([]);
     expect((await second.play(sound.id)).status).toBe(404);
-    // Session-only undo: a fresh launch has nothing to undo.
-    await expect(second.store.undoRemoval()).rejects.toThrow();
+    // The removal is persisted with its trashed audio, so a fresh launch can still restore it.
+    const [item] = await second.store.listRemoved();
+    expect(item).toMatchObject({ kind: 'sound', name: 'door', boardName: 'Effects' });
+    const restored = await second.store.undoRemoval(item!.id);
+    expect(restored.boards[0]!.sounds.map((entry) => entry.id)).toEqual([sound.id]);
+    expect((await second.play(sound.id)).status).toBe(200);
+    expect(await second.store.listRemoved()).toEqual([]);
   });
 });

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Reac
 import { RefreshCw } from 'lucide-react';
 import { Banner, EmptyState, ListRow, Panel, Button, ScrollArea, StatusDot, type MenuEntry, type StatusTone } from '@lumacast/ui';
 import type { StreamAPI, StreamRuntimeStatus, StreamServiceSettings, ZoomAccount, ZoomMeeting } from '../../shared/desktop-api';
-import { formatElapsed } from '../format-elapsed';
+import { formatElapsed } from '../shared/format-elapsed';
 import { providerErrorMessage } from '../shared/provider-error';
 import { CreateZoomMeetingDialog, ZoomSettingsDialog } from './zoom-dialogs';
 import { DOCK_BODY_VIEWPORT, DockHeader } from './dock-header';
@@ -402,7 +402,6 @@ export function ZoomDock({
   if (canManageMeetings) menuItems.push({ id: 'zoom.new-meeting', label: 'New meeting', onSelect: openCreate });
 
   return <Panel density="compact" className="dock zoom-dock @container/zoom min-w-0 overflow-hidden" style={style}>
-    {resizer}
     <DockHeader
       title="Zoom"
       icon={<ZoomBrandIcon />}
@@ -458,5 +457,6 @@ export function ZoomDock({
 
     <ZoomSettingsDialog open={settingsOpen} account={account} busy={accountBusy} readOnly={meetingChangesLocked} error={accountError} onConnect={() => void connectAccount()} onDisconnect={() => void disconnectAccount()} onClose={() => setSettingsOpen(false)} />
     <CreateZoomMeetingDialog open={createOpen} initialDraft={settings.zoom} busy={createBusy} error={createError} onClose={() => setCreateOpen(false)} onSubmit={(draft) => void createMeeting(draft)} />
+    {resizer}
   </Panel>;
 }

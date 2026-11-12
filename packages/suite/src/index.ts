@@ -26,3 +26,14 @@ export {
 } from './catalog';
 export { selectInstallArtifact, isSafeArtifactName } from './artifacts';
 export { deriveAppState } from './state';
+export {
+  MANIFEST_FILE_NAME,
+  MANIFEST_SCHEMA,
+  MANIFEST_MAX_BYTES,
+  MANIFEST_SIGNATURE_FILE_NAME,
+  MANIFEST_SIGNATURE_MAX_BYTES,
+  parseReleaseManifest,
+  manifestAsset,
+  type ManifestAsset,
+  type ReleaseManifest,
+} from './manifest';

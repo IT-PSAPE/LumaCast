@@ -126,6 +126,15 @@ describe('local runtime prerequisites', () => {
     expect(e2eCommandFor('stream')).toMatchObject({ args: ['run', 'e2e:ci', '--workspace', 'apps/stream'] });
     expect(e2eCommandFor('chord')).toMatchObject({ args: ['run', 'e2e:ci', '--workspace', 'apps/chord'] });
   });
+  it('wires an end-to-end step for every app that declares an e2e script, so a new script is never left out of CI', () => {
+    for (const app of fs.readdirSync(path.join(ROOT, 'apps'))) {
+      const manifestPath = path.join(ROOT, 'apps', app, 'package.json');
+      if (!fs.existsSync(manifestPath)) continue;
+      const scripts = (JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {};
+      const declares = app === 'cast' || 'e2e:ci' in scripts || (app === 'flux' && 'e2e' in scripts);
+      expect(e2eCommandFor(app) !== null, `${app}: e2e wiring should follow its declared scripts`).toBe(declares);
+    }
+  });
   it('plans a launch smoke for every app under --e2e only, after the build, with the runtime provisioned first', () => {
     const apps: DependencyGraph = { ...graph, apps: ['cloud'], appPackages: new Map([['cloud', new Set()]]) };
     expect(planFor('cloud', apps, parseArgs(['--app', 'cloud'])).some((entry) => entry.step === 'launch')).toBe(false);

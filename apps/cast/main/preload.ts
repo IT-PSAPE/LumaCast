@@ -400,6 +400,7 @@ const api = {
 const recoveryApi = {
   reportLiveState: (state: LiveRecoveryState | null) => ipcRenderer.send(RECOVERY_CHANNELS.reportLiveState, state),
   takeRecoveryInfo: () => ipcRenderer.invoke(RECOVERY_CHANNELS.takeRecoveryInfo) as Promise<RecoveryInfo>,
+  reloadRenderer: () => ipcRenderer.send(RECOVERY_CHANNELS.reloadRenderer),
 };
 
 contextBridge.exposeInMainWorld('castApi', { ...api, ...recoveryApi });

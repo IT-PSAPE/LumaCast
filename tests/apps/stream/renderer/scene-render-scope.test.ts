@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getRenderedSourceIds } from '../../../../apps/stream/renderer/scene-render-scope';
+import { getRenderedSourceIds } from '../../../../apps/stream/renderer/canvas/scene-render-scope';
 import type { StreamScene } from '../../../../apps/stream/shared/desktop-api';
 
 function scene(id: string, sources: Array<{ id: string; visible?: boolean }>): StreamScene {

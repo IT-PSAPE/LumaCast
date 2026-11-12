@@ -1,4 +1,5 @@
 import type {
+  AppDelta,
   AppState,
   AutoToneSuggestion,
   EditRequest,
@@ -8,6 +9,7 @@ import type {
   MetadataPatch,
   Photo,
   PhotoAnalysis,
+  RemovedBatch,
 } from '@lumacast/photo-model';
 
 export interface FolderListing {
@@ -44,6 +46,10 @@ export interface PhotoCommandMap {
   suggest_adjustments: Contract<PhotoId & { referenceId?: string }, ToneResult>;
   auto_adjust: Contract<RevisionInput & { referenceId?: string }, ToneResult>;
   get_app_state: Contract<undefined, AppState>;
+  /** What changed since a version from an earlier delta (omit for the full state); keeps command refreshes O(changes). */
+  get_app_delta: Contract<{ since?: number }, AppDelta>;
+  /** Removals that can still be restored, newest first. */
+  list_removed_photos: Contract<undefined, RemovedBatch[]>;
   get_photo: Contract<PhotoId, Photo>;
   get_selection: Contract<undefined, string[]>;
   import_photos: Contract<{ paths: string[] }, {
@@ -54,7 +60,7 @@ export interface PhotoCommandMap {
   import_progress: Contract<undefined, { done: number; total: number } | null>;
   set_selection: Contract<{ ids: string[] }, void>;
   remove_photos_from_library: Contract<{ ids: string[] }, string[]>;
-  /** Undo of `remove_photos_from_library`; only removals from this session can be restored. */
+  /** Undo of `remove_photos_from_library`; removals stay restorable for 30 days, across restarts. */
   restore_photos_to_library: Contract<{ ids: string[] }, string[]>;
   update_metadata: Contract<PhotoId & MetadataPatch, void>;
   update_photos_metadata: Contract<{ ids: string[] } & MetadataPatch, string[]>;

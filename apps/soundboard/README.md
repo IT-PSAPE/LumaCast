@@ -7,20 +7,21 @@ Desktop soundboard: named boards of audio tiles with trim range, loop and per-so
 Run from `apps/soundboard` (Node from `.nvmrc`):
 
 - `npm run dev` / `npm run build` / `npm run typecheck`
+- `npm run e2e:ci` (builds, then drives the real app headless: create board, import a generated WAV, play it, remove, undo with the keyboard, relaunch and restore from Recently removed; needs a display, `xvfb-run` on Linux)
 - `npm run dist:win|dist:mac|dist:linux`
 - Tests (from the repo root): `npx vitest run tests/apps/soundboard`
 
 ## Data
 
-Stored in `<appData>/LumaSoundboard/`:
+Stored in `<appData>/LumaSoundboard/` (override with `LUMASOUNDBOARD_DATA_DIR` or the standard `--user-data-dir=<path>` switch to run an isolated library):
 
 | Path | Purpose |
 | --- | --- |
 | `library.json` | The library, schema version 2 |
-| `library.json.bak` | Rolling backup: the previous good library, written before every save |
+| `library.json.bak` | Rolling backup: the previous good library, written when a save changes the library |
 | `library.json.damaged-<timestamp>` | A damaged file set aside during recovery (never deleted) |
 | `audio/<soundId>.<ext>` | Managed copies of imported audio (mp3, wav, ogg, flac, m4a, aac, opus) |
-| `trash/<removedAtMs>-<uuid>/` | Removed audio, kept 30 days |
+| `trash/<removedAtMs>-<uuid>/` | Removed audio plus `removal.json` (what was removed and where it was), kept 30 days |
 
 ### library.json (v2)
 
@@ -40,8 +41,12 @@ Version 1 (no `playback`) is migrated on load. Names are 1-100 characters; `file
 
 ### Removal, undo and trash
 
-- Removing a sound or board moves its audio to `trash/` and shows an Undo toast; undo is available for the session (most recent removal first).
+- Removing a sound or board moves its audio to `trash/` with a `removal.json` record and shows an Undo toast; Cmd/Ctrl+Z undoes the latest removal. Entries stay restorable for 30 days, including after a restart, from the sidebar's **Recently removed** list.
 - On each launch, trash entries older than 30 days are purged, and audio not referenced by the library is moved to the trash.
+
+## Importing
+
+**Add sounds** opens the file chooser; audio files (mp3, wav, ogg, flac, m4a, aac, opus) can also be dropped anywhere on the window while a board is open (a dashed overlay shows the drop target). Dropped paths are resolved in the preload and validated again in main.
 
 ## Security
 

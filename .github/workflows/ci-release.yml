@@ -328,6 +328,26 @@ jobs:
           pattern: release-${{ needs.detect.outputs.app }}-*
           merge-multiple: true
 
+      - name: Checkout release tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: .nvmrc
+
+      # Signs suite-manifest.json (every asset's name, size and SHA-512 plus the
+      # latest*.yml digests) with the pinned Ed25519 key so LumaCloud can prove
+      # a release is the owner's (ADR-0137). Warning-only by owner decision: with
+      # no SUITE_MANIFEST_SIGNING_KEY secret the release publishes without a
+      # manifest. The key is only ever read from the environment, never echoed.
+      - name: Sign release manifest
+        shell: bash
+        env:
+          SUITE_MANIFEST_SIGNING_KEY: ${{ secrets.SUITE_MANIFEST_SIGNING_KEY }}
+          VERSION: ${{ needs.detect.outputs.version }}
+        run: node tool/release/sign-manifest.mjs --app "$APP" --version "$VERSION" --tag "$TAG" --dir artifacts
+
       - name: Publish immutable version release
         shell: bash
         env:

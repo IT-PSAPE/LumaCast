@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MIN_KEYBOARD_RESIZE_SIZE, resizeSourceSelection } from '../../../../apps/stream/renderer/source-selection';
+import { MIN_KEYBOARD_RESIZE_SIZE, resizeSourceSelection } from '../../../../apps/stream/renderer/source/source-selection';
 import type { StreamSource } from '../../../../apps/stream/shared/desktop-api';
 
 function image(id: string, overrides: Partial<StreamSource> = {}): StreamSource {

@@ -6,7 +6,7 @@ import { APPLICATION_AUDIO_PACKET_BYTES, APPLICATION_AUDIO_WINDOW_PACKETS } from
 
 function processor() {
   let Constructor: any;
-  vm.runInNewContext(readFileSync('apps/stream/renderer/application-audio-input-processor.js', 'utf8'), {
+  vm.runInNewContext(readFileSync('apps/stream/renderer/audio/application-audio-input-processor.js', 'utf8'), {
     ArrayBuffer, Float32Array, sampleRate: 48000,
     AudioWorkletProcessor: class { port = { onmessage: null, sent: [] as unknown[], postMessage(data: unknown) { this.sent.push(data); }, close() {} }; },
     registerProcessor: (_name: string, value: any) => { Constructor = value; },

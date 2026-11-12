@@ -16,6 +16,8 @@ function makeHarness(boards: SoundLibrary = library) {
   const contents = { mainFrame: frame } as WebContents;
   const store = {
     load: vi.fn().mockResolvedValue(boards),
+    hasBoard: vi.fn(async (id: string) => boards.boards.some((board) => board.id === id)),
+    listRemoved: vi.fn().mockResolvedValue([]),
     createBoard: vi.fn().mockResolvedValue(boards),
     renameBoard: vi.fn().mockResolvedValue(boards),
     removeBoard: vi.fn().mockResolvedValue(boards),
@@ -109,5 +111,43 @@ describe('soundboard IPC trust boundary', () => {
     valid.dialogs.chooseAudioFiles.mockResolvedValueOnce(['/audio/click.wav', '/audio/chime.mp3']);
     await valid.handlers.get(IPC_CHANNELS.importSounds)!(valid.event, BOARD_ID);
     expect(valid.store.importSounds).toHaveBeenCalledWith(BOARD_ID, ['/audio/click.wav', '/audio/chime.mp3']);
+  });
+
+  it('validates every renderer argument before the store sees it', async () => {
+    const { store, handlers, event } = makeHarness();
+    const call = (channel: string, ...args: unknown[]) => handlers.get(channel)!(event, ...args);
+    await expect(call(IPC_CHANNELS.createBoard, 42)).rejects.toThrow(/1 to 100/);
+    await expect(call(IPC_CHANNELS.createBoard, '  ')).rejects.toThrow(/1 to 100/);
+    await expect(call(IPC_CHANNELS.renameBoard, '../etc', 'x')).rejects.toThrow(/Board ID is invalid/);
+    await expect(call(IPC_CHANNELS.removeBoard, undefined)).rejects.toThrow(/Board ID is invalid/);
+    await expect(call(IPC_CHANNELS.removeSound, BOARD_ID, 'nope')).rejects.toThrow(/Sound ID is invalid/);
+    await expect(call(IPC_CHANNELS.updateSound, BOARD_ID, SOUND_ID, { startTime: -1 })).rejects.toThrow(/playback/);
+    await expect(call(IPC_CHANNELS.importSounds, 'x')).rejects.toThrow(/Board ID is invalid/);
+    await expect(call(IPC_CHANNELS.restoreRemoved, '../../escape')).rejects.toThrow(/Removed item ID is invalid/);
+    for (const mock of [store.createBoard, store.renameBoard, store.removeBoard, store.removeSound, store.updateSound, store.importSounds, store.undoRemoval]) {
+      expect(mock).not.toHaveBeenCalled();
+    }
+  });
+
+  it('imports dropped files only as absolute path strings, in bounded numbers', async () => {
+    const { store, handlers, event } = makeHarness();
+    const drop = handlers.get(IPC_CHANNELS.importDroppedSounds)!;
+    await expect(drop(event, BOARD_ID, [])).rejects.toThrow(/Drop between/);
+    await expect(drop(event, BOARD_ID, new Array(201).fill('/a.wav'))).rejects.toThrow(/Drop between/);
+    await expect(drop(event, BOARD_ID, [''])).rejects.toThrow(/not a file on disk/);
+    await expect(drop(event, BOARD_ID, ['relative.wav'])).rejects.toThrow(/not a file on disk/);
+    await expect(drop(event, BOARD_ID, [{ path: '/a.wav' }])).rejects.toThrow(/not a file on disk/);
+    expect(store.importSounds).not.toHaveBeenCalled();
+    await drop(event, BOARD_ID, ['/audio/click.wav']);
+    expect(store.importSounds).toHaveBeenCalledWith(BOARD_ID, ['/audio/click.wav']);
+  });
+
+  it('lists and restores recently removed items by trash entry id', async () => {
+    const { store, handlers, event } = makeHarness();
+    await handlers.get(IPC_CHANNELS.listRemoved)!(event);
+    expect(store.listRemoved).toHaveBeenCalledOnce();
+    const entry = '1700000000000-26a00123-1234-4234-8234-123456789012';
+    await handlers.get(IPC_CHANNELS.restoreRemoved)!(event, entry);
+    expect(store.undoRemoval).toHaveBeenCalledWith(entry);
   });
 });

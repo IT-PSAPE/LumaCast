@@ -1,11 +1,11 @@
-import { runMediaPlaybackCommand, type MediaPlaybackCommand } from '../../media-playback';
-import { fitSourceToCanvas } from '../../source-transform';
-import { currentSourceSlideIndex, slideshowImageElementKey, sourceSlideImages } from '../../slideshow';
+import { runMediaPlaybackCommand, type MediaPlaybackCommand } from '../../source/media-playback';
+import { fitSourceToCanvas } from '../../source/source-transform';
+import { currentSourceSlideIndex, slideshowImageElementKey, sourceSlideImages } from '../../source/slideshow';
 import { flattenSourceNodes, mapSourceTreeById } from '../../../shared/source-tree';
 import { normalizeSourceRotation } from '../../../shared/source-geometry';
 import { AUDIO_TRACKS, type AudioFilters, type AudioMonitoring, type AudioTrack, type ChromaKeyFilter, type SourceCrop, type SourceFilters, type StreamSource, type StreamTextStyle, createDefaultTextStyle } from '../../../shared/desktop-api';
 import { friendlyError } from '../../shared/friendly-error';
-import { getOriginSourceId, toRuntimeSource } from '../../source-runtime';
+import { getOriginSourceId, toRuntimeSource } from '../../source/source-runtime';
 import { DEFAULT_AUDIO_FILTERS, DEFAULT_CHROMA_KEY, DEFAULT_SOURCE_CROP, DEFAULT_SOURCE_FILTERS, defaultTransform } from '../../shared/source-factory';
 import type { UseSourcesParams } from './types';
 

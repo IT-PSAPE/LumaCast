@@ -60,7 +60,7 @@ export function StageList() {
 
   return (
     <SortableList.Root {...dnd}>
-      <div className="grid min-w-0 grid-cols-1 content-start gap-1" role="grid" aria-label="Stages" data-shortcuts-scope="ignore" onKeyDown={handleSelectionKeys}>
+      <div className="grid min-w-0 grid-cols-1 content-start gap-1" role="grid" tabIndex={-1} aria-label="Stages" data-shortcuts-scope="ignore" onKeyDown={handleSelectionKeys}>
         {stages.map((stage) => (
           <StageListItem
             key={stage.id}

@@ -1,0 +1,49 @@
+import { readdir, realpath, stat } from "node:fs/promises";
+import path from "node:path";
+import { MAX_PHOTO_BATCH_SIZE, imageExtensions } from "@lumacast/photo-model";
+
+const extensions = new Set(imageExtensions.map((ext) => `.${ext}`));
+
+export type ImportError = { path: string; message: string };
+
+/**
+ * Resolves what the user chose into image files: folders are walked (symlinks
+ * skipped), each real path is visited once, and an explicitly chosen file of an
+ * unsupported type is reported rather than ignored.
+ */
+export async function collectImportCandidates(
+  inputs: string[],
+): Promise<{ candidates: string[]; errors: ImportError[] }> {
+  const candidates: string[] = [];
+  const visited = new Set<string>();
+  const errors: ImportError[] = [];
+  const walk = async (input: string, explicit = false): Promise<void> => {
+    try {
+      const canonical = await realpath(input);
+      if (visited.has(canonical)) return;
+      visited.add(canonical);
+      const info = await stat(canonical);
+      if (info.isDirectory()) {
+        for (const item of await readdir(canonical, { withFileTypes: true })) {
+          if (item.isSymbolicLink()) continue;
+          await walk(path.join(canonical, item.name));
+        }
+      } else if (extensions.has(path.extname(canonical).toLowerCase())) {
+        if (candidates.length >= MAX_PHOTO_BATCH_SIZE)
+          throw new Error(
+            `Import limit: choose at most ${MAX_PHOTO_BATCH_SIZE.toLocaleString("en-US")} photos at a time`,
+          );
+        candidates.push(canonical);
+      } else if (explicit)
+        errors.push({
+          path: input,
+          message:
+            "Unsupported format. Choose JPEG, PNG, WebP, single-page TIFF or camera RAW.",
+        });
+    } catch (e) {
+      errors.push({ path: input, message: (e as Error).message });
+    }
+  };
+  for (const input of inputs) await walk(input, true);
+  return { candidates, errors };
+}

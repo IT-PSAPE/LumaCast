@@ -8,6 +8,8 @@ import { useProjectContent } from '../use-project-content';
 import { useWorkbench } from '../workbench-context';
 import type { ActiveEditorSource } from '@lumacast/canvas';
 import {
+  cascadePlacement,
+  type TextElementOverrides,
   createTextElement,
   newOverlayElement,
   newShapePayload,
@@ -15,6 +17,7 @@ import {
   newSlideShapeElement,
   nextOverlayZIndex,
 } from './element-factory';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 interface CommandsParams {
   activeEditorSource: ActiveEditorSource;
@@ -22,15 +25,23 @@ interface CommandsParams {
   mutatePatch: (action: () => Promise<SnapshotPatch>) => Promise<unknown>;
   setStatusText: (text: string) => void;
   pushHistorySnapshot: () => void;
+  /** Selects the given elements so a freshly added element shows handles and inspector values. */
+  selectElements: (ids: Id[]) => void;
 }
 
-export function useElementCommands({ activeEditorSource, currentItemRef, mutatePatch, setStatusText, pushHistorySnapshot }: CommandsParams) {
+function cascadeOverrides(existing: readonly { x: number; y: number }[]): TextElementOverrides {
+  const base = createTextElement('', {});
+  const spot = cascadePlacement(existing, base.x, base.y, base.width, base.height);
+  return { x: spot.x, y: spot.y };
+}
+
+export function useElementCommands({ activeEditorSource, currentItemRef, mutatePatch, setStatusText, pushHistorySnapshot, selectElements }: CommandsParams) {
   const { state: { overlayDefaults } } = useWorkbench();
   const isLyricItem = currentItemRef?.type === 'lyric';
   const { slideElementsBySlideId } = useProjectContent();
 
   function resolvePersistentMediaSource(file: File): string | null {
-    const filePath = window.castApi.getPathForFile(file);
+    const filePath = castApi.getPathForFile(file);
     if (!filePath) return null;
     return castMediaSrc(filePath);
   }
@@ -39,7 +50,15 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
     pushHistorySnapshot();
     if (!activeEditorSource.editable || !activeEditorSource.hasSource) return;
     activeEditorSource.replaceElements([...activeEditorSource.elements, element]);
-  }, [activeEditorSource, pushHistorySnapshot]);
+    selectElements([element.id]);
+  }, [activeEditorSource, pushHistorySnapshot, selectElements]);
+
+  // New text lands at the default spot unless an element already sits there.
+  const placeText = useCallback((containerId: Id, overrides: TextElementOverrides = {}) => {
+    const base = createTextElement(containerId, overrides);
+    const spot = cascadePlacement(activeEditorSource.elements, base.x, base.y, base.width, base.height);
+    return createTextElement(containerId, { ...overrides, x: spot.x, y: spot.y });
+  }, [activeEditorSource.elements]);
 
   const resolveSlideIdForDirectCreate = useCallback((): Id | null => {
     if (activeEditorSource.mode === 'item-editor') return activeEditorSource.meta.slideId;
@@ -50,7 +69,7 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
     if (activeEditorSource.mode === 'overlay-editor') {
       const currentOverlay = activeEditorSource.meta.overlay;
       if (!currentOverlay) return;
-      addToSource(createTextElement(currentOverlay.id, {
+      addToSource(placeText(currentOverlay.id, {
         text: 'New Overlay Text',
         zIndex: nextOverlayZIndex(currentOverlay.elements, 20),
       }));
@@ -65,7 +84,7 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
         setStatusText('Lyric themes only support the existing lyric text element.');
         return;
       }
-      addToSource(createTextElement(currentTheme.id));
+      addToSource(placeText(currentTheme.id));
       setStatusText('Added theme text');
       return;
     }
@@ -73,7 +92,7 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
     if (activeEditorSource.mode === 'stage-editor') {
       const currentStage = activeEditorSource.meta.stage;
       if (!currentStage) return;
-      addToSource(createTextElement(currentStage.id));
+      addToSource(placeText(currentStage.id));
       setStatusText('Added stage text');
       return;
     }
@@ -91,13 +110,13 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
     }
 
     if (activeEditorSource.mode === 'item-editor') {
-      addToSource(createTextElement(currentSlideId));
+      addToSource(placeText(currentSlideId));
       setStatusText('Added text element');
       return;
     }
 
-    const fallbackText = createTextElement(currentSlideId);
-    await mutatePatch(() => window.castApi.createElement({
+    const fallbackText = createTextElement(currentSlideId, cascadeOverrides(slideElementsBySlideId.get(currentSlideId) ?? []));
+    await mutatePatch(() => castApi.createElement({
       slideId: currentSlideId,
       type: 'text',
       x: fallbackText.x,
@@ -109,7 +128,7 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
       payload: fallbackText.payload,
     }));
     setStatusText('Added text element');
-  }, [activeEditorSource, addToSource, isLyricItem, mutatePatch, resolveSlideIdForDirectCreate, setStatusText, slideElementsBySlideId]);
+  }, [activeEditorSource, addToSource, isLyricItem, mutatePatch, placeText, resolveSlideIdForDirectCreate, setStatusText, slideElementsBySlideId]);
 
   const createShape = useCallback(async () => {
     if (activeEditorSource.mode === 'overlay-editor') {
@@ -145,7 +164,7 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
       return;
     }
 
-    await mutatePatch(() => window.castApi.createElement({
+    await mutatePatch(() => castApi.createElement({
       slideId: currentSlideId,
       type: 'shape',
       x: 260,
@@ -228,12 +247,12 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
         payload: audioText.payload,
       };
     }
-    await mutatePatch(() => window.castApi.createElement(input));
+    await mutatePatch(() => castApi.createElement(input));
     setStatusText(`Added ${asset.type} element`);
   }, [activeEditorSource, addToSource, mutatePatch, resolveSlideIdForDirectCreate, setStatusText]);
 
   const createOverlay = useCallback(async () => {
-    await mutatePatch(() => window.castApi.createOverlay(getOverlayDefaults({
+    await mutatePatch(() => castApi.createOverlay(getOverlayDefaults({
       animationKind: overlayDefaults.animationKind,
       durationMs: overlayDefaults.durationMs,
       autoClearDurationMs: overlayDefaults.autoClearDurationMs,
@@ -242,7 +261,7 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
   }, [mutatePatch, overlayDefaults.autoClearDurationMs, overlayDefaults.animationKind, overlayDefaults.durationMs, setStatusText]);
 
   const toggleOverlay = useCallback(async (overlayId: Id, enabled: boolean) => {
-    await mutatePatch(() => window.castApi.setOverlayEnabled(overlayId, enabled));
+    await mutatePatch(() => castApi.setOverlayEnabled(overlayId, enabled));
     setStatusText(enabled ? 'Overlay enabled' : 'Overlay disabled');
   }, [mutatePatch, setStatusText]);
 
@@ -258,7 +277,7 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
         continue;
       }
       try {
-        await mutatePatch(() => window.castApi.createMediaAsset({
+        await mutatePatch(() => castApi.createMediaAsset({
           name: file.name,
           type: typeFromFile(file),
           src,
@@ -292,7 +311,7 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
   }, [mutatePatch, setStatusText]);
 
   const deleteMedia = useCallback(async (id: Id) => {
-    await mutatePatch(() => window.castApi.deleteMediaAsset(id));
+    await mutatePatch(() => castApi.deleteMediaAsset(id));
     setStatusText('Media removed');
   }, [mutatePatch, setStatusText]);
 
@@ -303,7 +322,7 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
       return;
     }
     try {
-      await mutatePatch(() => window.castApi.updateMediaAssetSrc(id, src));
+      await mutatePatch(() => castApi.updateMediaAssetSrc(id, src));
     } catch (error) {
       console.error('[changeMediaSrc] Failed to replace media source:', error);
       setStatusText('Media source not updated. The selected file could not be copied into the media library.');

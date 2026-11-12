@@ -43,6 +43,11 @@ function validConfig(overrides: Partial<AgentConfig> = {}): AgentConfig {
   return { ...createDefaultAgentConfig(), ...overrides };
 }
 
+/** A fresh config as untyped data, for tests that corrupt or delete fields before decoding. */
+function rawConfig(): Record<string, unknown> {
+  return { ...validConfig() };
+}
+
 describe('AGENT_PROVIDERS / AGENT_PROVIDER_IDS', () => {
   it('has one info entry per provider id, in the same order', () => {
     expect(AGENT_PROVIDERS.map((provider) => provider.id)).toEqual(AGENT_PROVIDER_IDS);
@@ -307,7 +312,7 @@ describe('decodeAgentConfig', () => {
   });
 
   it('rejects a permission matrix missing a risk class', () => {
-    const config = validConfig() as unknown as Record<string, unknown>;
+    const config = rawConfig();
     const inApp = config.inApp as Record<string, unknown>;
     const matrix = inApp.matrix as Record<string, unknown>;
     Reflect.deleteProperty(matrix, 'filesystem');
@@ -316,12 +321,12 @@ describe('decodeAgentConfig', () => {
 
   it('rejects a non-boolean showSafetyInterlock', () => {
     const config = validConfig();
-    (config.inApp as unknown as Record<string, unknown>).showSafetyInterlock = 'yes';
+    Object.assign(config.inApp, { showSafetyInterlock: 'yes' });
     expect(() => decodeAgentConfig(config, CONTEXT)).toThrow();
   });
 
   it('rejects mcp.clients that is not an array', () => {
-    const config = validConfig() as unknown as Record<string, unknown>;
+    const config = rawConfig();
     (config.mcp as Record<string, unknown>).clients = 'nope';
     expect(() => decodeAgentConfig(config, CONTEXT)).toThrow();
   });
@@ -358,7 +363,7 @@ describe('decodeAgentConfig', () => {
   });
 
   it('fills the default mcp.port when a stored config file predates the field', () => {
-    const config = validConfig() as unknown as Record<string, unknown>;
+    const config = rawConfig();
     Reflect.deleteProperty(config.mcp as Record<string, unknown>, 'port');
     expect(decodeAgentConfig(config, CONTEXT)).toEqual(validConfig());
   });
@@ -384,7 +389,7 @@ describe('decodeAgentConfig', () => {
   });
 
   it('fills the default filesystem config when a stored config file predates the field', () => {
-    const config = validConfig() as unknown as Record<string, unknown>;
+    const config = rawConfig();
     Reflect.deleteProperty(config, 'filesystem');
     expect(decodeAgentConfig(config, CONTEXT)).toEqual(validConfig());
   });
@@ -400,19 +405,19 @@ describe('decodeAgentConfig', () => {
   });
 
   it('rejects an unknown field inside filesystem', () => {
-    const config = validConfig() as unknown as Record<string, unknown>;
+    const config = rawConfig();
     config.filesystem = { allowedRoots: [], extra: true };
     expect(() => decodeAgentConfig(config, CONTEXT)).toThrow();
   });
 
   it('rejects a non-object filesystem value', () => {
-    const config = validConfig() as unknown as Record<string, unknown>;
+    const config = rawConfig();
     config.filesystem = 'nope';
     expect(() => decodeAgentConfig(config, CONTEXT)).toThrow();
   });
 
   it('fills the default composerModels when a stored config file predates the field', () => {
-    const config = validConfig() as unknown as Record<string, unknown>;
+    const config = rawConfig();
     Reflect.deleteProperty(config, 'composerModels');
     expect(decodeAgentConfig(config, CONTEXT)).toEqual(validConfig());
   });
@@ -423,25 +428,25 @@ describe('decodeAgentConfig', () => {
   });
 
   it('rejects a composerModels entry that is not an array', () => {
-    const config = validConfig() as unknown as Record<string, unknown>;
+    const config = rawConfig();
     config.composerModels = { openrouter: 'not-an-array' };
     expect(() => decodeAgentConfig(config, CONTEXT)).toThrow();
   });
 
   it('rejects a composerModels entry whose ids are not strings', () => {
-    const config = validConfig() as unknown as Record<string, unknown>;
+    const config = rawConfig();
     config.composerModels = { openrouter: [42] };
     expect(() => decodeAgentConfig(config, CONTEXT)).toThrow();
   });
 
   it('rejects an unknown provider key in composerModels', () => {
-    const config = validConfig() as unknown as Record<string, unknown>;
+    const config = rawConfig();
     config.composerModels = { 'not-a-provider': ['a/b'] };
     expect(() => decodeAgentConfig(config, CONTEXT)).toThrow();
   });
 
   it('rejects a non-object composerModels value', () => {
-    const config = validConfig() as unknown as Record<string, unknown>;
+    const config = rawConfig();
     config.composerModels = 'nope';
     expect(() => decodeAgentConfig(config, CONTEXT)).toThrow();
   });

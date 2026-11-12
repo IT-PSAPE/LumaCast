@@ -1,7 +1,7 @@
 import type { SqliteDatabase } from '../sqlite';
 import type { Migration } from './types';
 import { toCastMediaSource } from '../media-source-utils';
-import type { SlideBackground, SlideElement } from '@lumacast/composition';
+import type { GroupElementPayload, SlideBackground, SlideElement } from '@lumacast/composition';
 import {
   COLLECTION_TABLE_BY_BIN,
   DEFAULT_H,
@@ -2646,6 +2646,11 @@ function deriveBackfillOverrideKeys(
   return [...keys].sort();
 }
 
+/** A group element's children; empty for any other element type. */
+function groupChildrenOf(element: SlideElement): SlideElement[] {
+  return element.type === 'group' ? ((element.payload as GroupElementPayload).children ?? []) : [];
+}
+
 function backfillGroupChildrenOverrides(themeChildById: Map<string, SlideElement>, rowChildren: SlideElement[]): { children: SlideElement[]; changed: boolean } {
   let changed = false;
   const children = rowChildren.map((child) => {
@@ -2653,10 +2658,10 @@ function backfillGroupChildrenOverrides(themeChildById: Map<string, SlideElement
     const themeChild = sourceId ? themeChildById.get(sourceId) : undefined;
     if (!themeChild || themeChild.type !== child.type) return child;
     const keys = deriveBackfillOverrideKeys(
-      themeChild as unknown as Record<string, unknown>,
-      themeChild.payload as unknown as Record<string, unknown>,
-      child as unknown as Record<string, unknown>,
-      child.payload as unknown as Record<string, unknown>,
+      { ...themeChild },
+      { ...themeChild.payload },
+      { ...child },
+      { ...child.payload },
     );
     let nextChild: SlideElement = child;
     const previousKeys = Array.isArray((child as { themeOverrideKeys?: unknown }).themeOverrideKeys)
@@ -2670,10 +2675,10 @@ function backfillGroupChildrenOverrides(themeChildById: Map<string, SlideElement
     }
     if (child.type === 'group') {
       const themeGrandchildren = new Map<string, SlideElement>();
-      for (const grandchild of ((themeChild.payload as unknown as { children?: SlideElement[] }).children ?? [])) {
+      for (const grandchild of groupChildrenOf(themeChild)) {
         themeGrandchildren.set(grandchild.id, grandchild);
       }
-      const restamped = backfillGroupChildrenOverrides(themeGrandchildren, ((nextChild.payload as unknown as { children?: SlideElement[] }).children ?? []) as SlideElement[]);
+      const restamped = backfillGroupChildrenOverrides(themeGrandchildren, groupChildrenOf(nextChild));
       if (restamped.changed) {
         nextChild = { ...nextChild, payload: { ...(nextChild.payload as object), children: restamped.children } as SlideElement['payload'] };
         changed = true;

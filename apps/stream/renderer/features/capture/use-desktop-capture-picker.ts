@@ -1,9 +1,9 @@
 import { useCallback, useState } from 'react';
-import { bindDesktopCaptureSource } from '../../desktop-capture-binding';
+import { bindDesktopCaptureSource } from './desktop-capture-binding';
 import { captureAudioModeForSource, uniqueAudioApplicationForPath, WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE, type CaptureAudioMode } from '../../../shared/capture-audio';
 import type { AudioApplicationOption, CaptureCursorMode, DesktopSourceOption, StreamSource } from '../../../shared/desktop-api';
 import { friendlyError } from '../../shared/friendly-error';
-import { getOriginSourceId, toRuntimeSource } from '../../source-runtime';
+import { getOriginSourceId, toRuntimeSource } from '../../source/source-runtime';
 import { desktopAudioCaptureModeForPlatform, supportsApplicationAudioCapture } from '../../../shared/platform-capabilities';
 import { CaptureOperationCancelled, isCaptureOperationCancelled } from './capture-support';
 import {

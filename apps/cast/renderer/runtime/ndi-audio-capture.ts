@@ -16,6 +16,7 @@ import {
   isNdiAudioTransportPortAnnouncement,
   type NdiOutputName,
 } from '@lumacast/protocol';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 const TARGET_SAMPLE_RATE = 48000;
 const FRAME_SAMPLES = 1024; // ~21 ms at 48 kHz
@@ -257,7 +258,7 @@ function scheduleTransportRetry(name: NdiOutputName): void {
 function requestAudioTransport(name: NdiOutputName): void {
   if (!enabledOutputs.has(name) || readyTransportOutputs.has(name) || requestedTransportOutputs.has(name)) return;
   requestedTransportOutputs.add(name);
-  window.castApi.requestNdiAudioTransport(name);
+  castApi.requestNdiAudioTransport(name);
   scheduleTransportRetry(name);
 }
 
@@ -396,7 +397,7 @@ async function ensureContext(): Promise<AudioCaptureContext | null> {
       const samples = new Float32Array(data.samples);
       for (const name of data.names) {
         if (!enabledOutputs.has(name) || readyTransportOutputs.has(name)) continue;
-        window.castApi.sendNdiAudio(
+        castApi.sendNdiAudio(
           name,
           samples,
           data.sampleRate,

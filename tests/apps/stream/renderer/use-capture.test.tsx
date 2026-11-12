@@ -2,8 +2,8 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useCapture, type ApplicationAudioInput, type UseCaptureParams } from '../../../../apps/stream/renderer/features/capture/use-capture';
 import { createDefaultProject, type DesktopSourceOption, type StreamAPI, type StreamProject, type StreamSource } from '../../../../apps/stream/shared/desktop-api';
-import { toRuntimeProject } from '../../../../apps/stream/renderer/source-runtime';
-import type { RuntimeSource } from '../../../../apps/stream/renderer/source-runtime';
+import { toRuntimeProject } from '../../../../apps/stream/renderer/source/source-runtime';
+import type { RuntimeSource } from '../../../../apps/stream/renderer/source/source-runtime';
 import { DEFAULT_AUDIO_FILTERS } from '../../../../apps/stream/renderer/shared/source-factory';
 
 const mixerMock = vi.hoisted(() => {
@@ -32,7 +32,7 @@ const mixerMock = vi.hoisted(() => {
   return { instances, FakeAudioMixerEngine };
 });
 
-vi.mock('../../../../apps/stream/renderer/audio-mixer', () => ({
+vi.mock('../../../../apps/stream/renderer/audio/audio-mixer', () => ({
   AudioMixerEngine: mixerMock.FakeAudioMixerEngine,
 }));
 

@@ -12,6 +12,7 @@ import type {
   InstallArtifact,
   InstalledApp,
   SuiteAppDescriptor,
+  SuiteAppId,
 } from '@lumacast/suite';
 import type { ArtifactVerification, InstallScope } from '../../shared/desktop-api';
 
@@ -41,6 +42,8 @@ export interface PlatformFs {
   writable: (path: string) => Promise<boolean>;
   /** Moves a path to the OS trash (`shell.trashItem`). */
   trash: (path: string) => Promise<void>;
+  /** Streaming SHA-512 of a file, base64 (never buffers the whole file). */
+  sha512Base64: (path: string) => Promise<string>;
 }
 
 export interface PlatformEnv {
@@ -57,6 +60,8 @@ export interface PlatformEnv {
   appDataDir: string;
   /** Cloud's own temp/download directory. */
   downloadsDir: string;
+  /** The signed-in OS user (Windows: used to restrict private staging directories to that user). */
+  userName?: string;
 }
 
 export interface InstallRequest {
@@ -82,6 +87,34 @@ export interface UninstallRequest {
   signal?: AbortSignal;
 }
 
+/**
+ * A replacement in flight, written BEFORE the old bundle is moved aside and
+ * cleared once the swap is committed or rolled back. If Cloud dies in between,
+ * the entry is what lets the next launch finish or undo the replace.
+ */
+export interface ReplaceJournalEntry {
+  id: string;
+  app: SuiteAppId;
+  targetPath: string;
+  backupPath: string;
+  startedAt: string;
+}
+
+export interface ReplaceJournal {
+  begin: (entry: ReplaceJournalEntry) => Promise<void>;
+  end: (id: string) => Promise<void>;
+  pending: () => ReplaceJournalEntry[];
+}
+
+/** What startup recovery did about one interrupted replacement. */
+export interface RecoveryAction {
+  app: SuiteAppId;
+  path: string;
+  /** `restored`: the previous app was put back. `completed`: the new app was already in place, the backup was dropped. */
+  outcome: 'restored' | 'completed' | 'removed-orphan' | 'needs-attention';
+  detail?: string;
+}
+
 export interface PlatformAdapter {
   readonly platform: HostPlatform;
   /** Absolute install directory per scope. */
@@ -97,6 +130,12 @@ export interface PlatformAdapter {
   launch: (app: SuiteAppDescriptor, installed: InstalledApp) => Promise<void>;
   /** The path to reveal in the file manager for an installed app. */
   revealPath: (installed: InstalledApp) => string;
+  /**
+   * Startup recovery for an install that was interrupted (crash, power loss)
+   * while replacing an app: completes or rolls back from the journal and sweeps
+   * orphaned backups. Run once before any operation is accepted.
+   */
+  recover?: () => Promise<RecoveryAction[]>;
 }
 
 /**
@@ -116,6 +155,8 @@ export interface PlatformAdapterDeps {
   env: PlatformEnv;
   /** Optional so adapters stay usable (and testable) without persistence. */
   records?: InstallRecords;
+  /** Optional so adapters stay usable (and testable) without persistence. */
+  journal?: ReplaceJournal;
   exec: ExecFn;
   fs: PlatformFs;
   /**

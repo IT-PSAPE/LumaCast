@@ -1,8 +1,13 @@
-import type { UiStore } from "../store/ui-store";
+import type { NoticeTone, UiStore } from "../store/ui-store";
+
+/** Shows a transient notice (a toast that dismisses itself). */
+export function notify(ui: UiStore, text: string, tone: NoticeTone = "info") {
+  ui.set({ notice: text, noticeTone: tone });
+}
 
 /** Reports an error as the app notice. */
 export function reportError(ui: UiStore, error: unknown) {
-  ui.set({ notice: error instanceof Error ? error.message : String(error) });
+  notify(ui, error instanceof Error ? error.message : String(error), "error");
 }
 
 /** Runs `fn`, surfacing any failure as the notice instead of an unhandled rejection. */

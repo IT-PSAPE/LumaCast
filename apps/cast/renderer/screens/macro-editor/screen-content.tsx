@@ -1,3 +1,4 @@
+import { PanelErrorBoundary } from '@renderer/components/feedback/panel-error-boundary';
 import { useEffect } from 'react';
 import { Plus } from 'lucide-react';
 import { LumaCastPanel } from '@renderer/components/layout/panel';
@@ -104,10 +105,14 @@ export function MacroEditorScreenContent() {
         </LumaCastPanel.Root>
       </SplitPanel.Segment>
       <SplitPanel.Segment id="editor-center" fill defaultSize={840} minSize={360}>
-        <MacroEditorCanvasPanel />
+        <PanelErrorBoundary region="Canvas">
+          <MacroEditorCanvasPanel />
+        </PanelErrorBoundary>
       </SplitPanel.Segment>
       <SplitPanel.Segment id="editor-right" defaultSize={320} minSize={140} collapsible>
-        <MacroEditorInspectorPanel />
+        <PanelErrorBoundary region="Inspector">
+          <MacroEditorInspectorPanel />
+        </PanelErrorBoundary>
       </SplitPanel.Segment>
     </SplitPanel.Panel>
   );

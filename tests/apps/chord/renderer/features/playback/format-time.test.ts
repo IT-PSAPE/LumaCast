@@ -30,20 +30,20 @@ describe('formatTimecode', () => {
 });
 
 describe('formatClock', () => {
-  it('formats M:SS.t at zero', () => {
-    expect(formatClock(0)).toBe('0:00.0');
+  it('formats M:SS.mmm at zero', () => {
+    expect(formatClock(0)).toBe('0:00.000');
   });
 
-  it('includes one decimal of a second', () => {
-    expect(formatClock(1500)).toBe('0:01.5');
+  it('includes milliseconds', () => {
+    expect(formatClock(1500)).toBe('0:01.500');
   });
 
   it('rolls seconds into minutes without padding the minute', () => {
-    expect(formatClock(61_000)).toBe('1:01.0');
-    expect(formatClock(600_000)).toBe('10:00.0');
+    expect(formatClock(61_000)).toBe('1:01.000');
+    expect(formatClock(600_000)).toBe('10:00.000');
   });
 
   it('clamps negative input to zero', () => {
-    expect(formatClock(-1000)).toBe('0:00.0');
+    expect(formatClock(-1000)).toBe('0:00.000');
   });
 });

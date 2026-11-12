@@ -2,6 +2,7 @@ import { forwardRef, useImperativeHandle, useState, useRef, useCallback, useEffe
 import type { ReactNode } from 'react'
 import { Button, Input, cn } from '@lumacast/ui'
 import { SortableBlock } from './doc-sortable-block'
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 const uid = () => Math.random().toString(36).slice(2, 9)
 
@@ -608,7 +609,7 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
                 .join('\n\n')
             // Cut deletes only after the clipboard write lands — a failed
             // write must not destroy the selected blocks.
-            void window.castApi.writeClipboardText(text)
+            void castApi.writeClipboardText(text)
                 .then(() => { if (keyLower === 'x') deleteSelectedBlocks() })
                 .catch((error) => { console.error('[DocEditor] clipboard failed', error) })
             return
@@ -762,8 +763,12 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
     // ── Render ──────────────────────────────────────────────────────
 
     return (
+        // Delegation container, not a widget: it receives key and pointer events
+        // bubbling from the blocks (each a real textarea/contenteditable) for
+        // editor-wide shortcuts and marquee selection, so it carries no role.
         <div
             ref={rootRef}
+            role="presentation"
             tabIndex={-1}
             onKeyDown={handleRootKeyDown}
             onPointerDown={handlePointerDown}

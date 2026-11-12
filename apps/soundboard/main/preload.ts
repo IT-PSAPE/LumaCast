@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { SoundboardAPI } from '../shared/desktop-api';
 import { IPC_CHANNELS } from './ipc-channels';
 
@@ -8,6 +8,9 @@ const api: SoundboardAPI = {
   renameBoard: (boardId, name) => ipcRenderer.invoke(IPC_CHANNELS.renameBoard, boardId, name),
   removeBoard: (boardId) => ipcRenderer.invoke(IPC_CHANNELS.removeBoard, boardId),
   importSounds: (boardId) => ipcRenderer.invoke(IPC_CHANNELS.importSounds, boardId),
+  importDroppedSounds: (boardId, files) => ipcRenderer.invoke(IPC_CHANNELS.importDroppedSounds, boardId, files.map((file) => webUtils.getPathForFile(file))),
+  listRemoved: () => ipcRenderer.invoke(IPC_CHANNELS.listRemoved),
+  restoreRemoved: (id) => ipcRenderer.invoke(IPC_CHANNELS.restoreRemoved, id),
   removeSound: (boardId, soundId) => ipcRenderer.invoke(IPC_CHANNELS.removeSound, boardId, soundId),
   updateSound: (boardId, soundId, settings) => ipcRenderer.invoke(IPC_CHANNELS.updateSound, boardId, soundId, settings),
   undoRemoval: () => ipcRenderer.invoke(IPC_CHANNELS.undoRemoval),

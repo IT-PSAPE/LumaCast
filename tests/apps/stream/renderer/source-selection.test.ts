@@ -5,7 +5,7 @@ import {
   selectedSourceRoots,
   translateSourceSelection,
   visibleSelectedSourceRoots,
-} from '../../../../apps/stream/renderer/source-selection';
+} from '../../../../apps/stream/renderer/source/source-selection';
 import type { StreamSource } from '../../../../apps/stream/shared/desktop-api';
 
 function source(id: string, x: number, overrides: Partial<StreamSource> = {}): StreamSource {

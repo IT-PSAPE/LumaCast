@@ -9,6 +9,7 @@ import type { useCast } from '../app-context';
 import type { useElementHistory } from '../element/use-element-history';
 import type { DraftElementMap } from './use-element-drafts';
 import { getProtectedLyricTextSelectionIds, getUnlockedSelectedElementIds } from './canvas-helpers';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 interface UseElementOperationsInput {
   activeEditorSource: ActiveEditorSource;
@@ -63,7 +64,7 @@ export function useElementOperations({
     if (hasEditableSource) {
       activeEditorSource.replaceElements(activeEditorSource.elements.filter((el) => !targetIds.includes(el.id)));
     } else {
-      await mutatePatch(() => targetIds.length === 1 ? window.castApi.deleteElement(targetIds[0]) : window.castApi.deleteElementsBatch(targetIds));
+      await mutatePatch(() => targetIds.length === 1 ? castApi.deleteElement(targetIds[0]) : castApi.deleteElementsBatch(targetIds));
     }
     setStatusText('Deleted selected object(s)');
     selection.selectElements(selection.selectedElementIds.filter((id) => protectedLyricTextIds.has(id)));
@@ -153,8 +154,8 @@ export function useElementOperations({
     if (hasEditableSource) {
       activeEditorSource.replaceElements(nextElements);
     } else {
-      await mutatePatch(() => window.castApi.deleteElementsBatch([...groupableIds]));
-      await mutatePatch(() => window.castApi.createElementsBatch([toCreateInput(groupElement)]));
+      await mutatePatch(() => castApi.deleteElementsBatch([...groupableIds]));
+      await mutatePatch(() => castApi.createElementsBatch([toCreateInput(groupElement)]));
     }
     selection.selectElements([groupElement.id]);
     setStatusText(`Grouped ${groupable.length} object(s)`);
@@ -173,9 +174,9 @@ export function useElementOperations({
     if (hasEditableSource) {
       activeEditorSource.replaceElements(nextElements);
     } else {
-      await mutatePatch(() => window.castApi.deleteElementsBatch([group.id]));
+      await mutatePatch(() => castApi.deleteElementsBatch([group.id]));
       const creates = children.map(toCreateInput);
-      await mutatePatch(() => window.castApi.createElementsBatch(creates));
+      await mutatePatch(() => castApi.createElementsBatch(creates));
     }
     const ids = children.map((child) => child.id);
     selection.selectElements(ids);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aggregateOutputStatuses } from '../../../../apps/stream/renderer/features/streaming/use-streaming';
+import { aggregateOutputStatuses } from '../../../../apps/stream/renderer/features/streaming/output-status';
 
 describe('aggregateOutputStatuses', () => {
   it('prefers live, then connecting, then error, else stopped', () => {

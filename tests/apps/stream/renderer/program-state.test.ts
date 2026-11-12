@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createProgramSnapshot, programConfigurationMatches, programSnapshotToProject } from '../../../../apps/stream/renderer/program-state';
+import { createProgramSnapshot, programConfigurationMatches, programSnapshotToProject } from '../../../../apps/stream/renderer/features/scenes/program-state';
 import type { StreamProject, StreamSource } from '../../../../apps/stream/shared/desktop-api';
 
 function source(id: string, overrides: Partial<StreamSource> = {}): StreamSource {

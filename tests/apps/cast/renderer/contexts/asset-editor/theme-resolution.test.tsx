@@ -550,7 +550,7 @@ describe('applyThemeToItem call-site boundary', () => {
 
     for (const file of files) {
       const source = fs.readFileSync(file, 'utf8');
-      const occurrences = (source.match(/window\.castApi\.applyThemeToItem/g) ?? []).length;
+      const occurrences = (source.match(/\bcastApi\.applyThemeToItem/g) ?? []).length;
       const resolved = path.resolve(file);
       if (resolved === authoritative) {
         expect(occurrences).toBe(1);

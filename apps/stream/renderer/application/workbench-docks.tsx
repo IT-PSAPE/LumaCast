@@ -1,8 +1,8 @@
 import { captureAudioModeForSource } from '../../shared/capture-audio';
 import { getVisibleSourceIdsForScenes } from '../../shared/scene-reference-graph';
 import { desktopAudioCaptureModeForPlatform, supportsApplicationAudioCapture } from '../../shared/platform-capabilities';
-import { dockColumnsMinWidth, dockColumnsTemplate, dockGridColumn } from '../workbench-layout';
-import { formatElapsed } from '../format-elapsed';
+import { dockColumnsMinWidth, dockColumnsTemplate, dockGridColumn } from '../layout/workbench-layout';
+import { formatElapsed } from '../shared/format-elapsed';
 import { getStreamService } from '../../shared/stream-services';
 import { friendlyError } from '../shared/friendly-error';
 import { ScenesDock } from '../docks/scenes-dock';

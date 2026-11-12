@@ -361,7 +361,7 @@ Run the architecture rule fixtures:
 npm run test:architecture
 ```
 
-After adding or editing an ADR, regenerate the index (CI fails when it is stale):
+Every ADR states its status (`Status: Accepted`, or a `## Status` section; also Superseded, Proposed, Rejected, Deprecated, Draft, Implemented). After adding or editing an ADR, regenerate the index, which groups records by app (CI fails when it is stale or a record has no status):
 
 ```bash
 npm run adr:index
@@ -393,7 +393,7 @@ If the addon is missing or the runtime library cannot be found, the app falls ba
 
 ## CI and releases
 
-- One entry point, [.github/workflows/ci.yml](.github/workflows/ci.yml), runs on every pull request and push to `main`. Its `detect` job also checks the ADR index and warns when the tracked prebuilt NDI addon is older than its native sources, and works out which apps the change affects ([tool/ci/affected-apps.mjs](tool/ci/affected-apps.mjs): the app's own tree, any package it imports directly or transitively, or shared tooling). Cast, Cloud, Flux, and Chord call [.github/workflows/ci-release.yml](.github/workflows/ci-release.yml); Stream and Soundboard call the read-only [.github/workflows/ci-validate.yml](.github/workflows/ci-validate.yml), which also supplies validation for the release pipeline. Besides the full Linux validation, each selected app's typecheck and unit tests also run on macOS and Windows so platform-gated tests do not silently skip. A documentation-only change runs no app pipeline. A manual run takes an `apps` input: `all`, `affected`, or a list such as `cast,flux`.
+- One entry point, [.github/workflows/ci.yml](.github/workflows/ci.yml), runs on every pull request and push to `main`. Its `detect` job also checks the ADR index and warns when the tracked prebuilt NDI addon is older than its native sources, and works out which apps the change affects ([tool/ci/affected-apps.mjs](tool/ci/affected-apps.mjs): the app's own tree, any package it imports directly or transitively, or shared tooling). Cast, Cloud, Flux, and Chord call [.github/workflows/ci-release.yml](.github/workflows/ci-release.yml); Stream and Soundboard call the read-only [.github/workflows/ci-validate.yml](.github/workflows/ci-validate.yml), which also supplies validation for the release pipeline. Besides the full Linux validation (which also runs each app's `e2e:ci` script under xvfb when it has one), each selected app's typecheck, unit tests, build, and launch smoke also run on macOS and Windows, so platform-gated tests do not silently skip and platform build or startup failures surface before release. A documentation-only change runs no app pipeline. A manual run takes an `apps` input: `all`, `affected`, or a list such as `cast,flux`.
 - CI is reproducible locally. `npm run ci -- --app cast` runs exactly the validation steps CI runs for Cast (add `--e2e` for the launch smoke and end-to-end suites); `npm run ci:affected` runs the apps the gate would select for your diff against `origin/main`; `npm run ci:apps -- --base origin/main` only prints the selection. Use the Node version in `.nvmrc` (`nvm use`) to match CI. Only packaging and the macOS/Windows legs need the hosted runners.
 - Releases are stable only; there is no prerelease workflow.
 - Release signing is warning-only by owner decision: when Apple or Windows signing secrets are absent the build is unsigned, CI warns, and the release notes flag the unsigned platforms.

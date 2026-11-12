@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import type { Id } from '@lumacast/kernel';
 import { useCast } from '../../contexts/app-context';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 // #219 item-model refactor decision D4/D5: libraries, playlist groups, and
 // the unified deck-item dispatch this hook used to carry all die with their
@@ -13,12 +14,12 @@ export function usePlaylistPanelManagement() {
   const { mutatePatch, setStatusText } = useCast();
 
   const deletePlaylist = useCallback(async (id: Id) => {
-    await mutatePatch(() => window.castApi.deletePlaylist(id));
+    await mutatePatch(() => castApi.deletePlaylist(id));
     setStatusText('Deleted playlist');
   }, [mutatePatch, setStatusText]);
 
   const movePlaylist = useCallback(async (id: Id, direction: 'up' | 'down') => {
-    await mutatePatch(() => window.castApi.movePlaylist(id, direction));
+    await mutatePatch(() => castApi.movePlaylist(id, direction));
     setStatusText(direction === 'up' ? 'Moved playlist up' : 'Moved playlist down');
   }, [mutatePatch, setStatusText]);
 

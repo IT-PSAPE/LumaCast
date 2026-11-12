@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { removeSourceVisibilityHotkeys } from '../../../../apps/stream/renderer/scene-hotkeys';
+import { removeSourceVisibilityHotkeys } from '../../../../apps/stream/renderer/scene/scene-hotkeys';
 
 describe('Stream source visibility hotkeys', () => {
   it('removes bindings for deleted sources and preserves the other bindings', () => {

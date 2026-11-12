@@ -18,12 +18,13 @@ import {
 } from '../../../../apps/chord/main/media-scheme';
 
 describe('apps/chord media-scheme privileges', () => {
-  it('registers a secure, standard, streaming scheme that does not bypass CSP', () => {
+  it('registers a secure, standard, CORS-enabled, streaming scheme that does not bypass CSP', () => {
     expect(MEDIA_SCHEME).toBe('lumachord');
     expect(MEDIA_SCHEME_PRIVILEGES).toEqual({
       standard: true,
       secure: true,
       supportFetchAPI: true,
+      corsEnabled: true,
       stream: true,
       bypassCSP: false,
     });
@@ -252,6 +253,18 @@ describe('apps/chord createMediaProtocolHandler', () => {
     expect(response.headers.get('content-type')).toBe('video/mp4');
     expect(response.headers.get('accept-ranges')).toBe('bytes');
     expect(response.headers.get('content-length')).toBe('10');
+  });
+
+  it('answers the renderer origin cross-origin and exposes the range headers it needs', async () => {
+    const handler = createMediaProtocolHandler(admissions);
+    for (const response of [
+      await handler(request()),
+      await handler(request({ headers: new Headers({ Range: 'bytes=2-4' }) })),
+      await handler(request({ method: 'POST' })),
+    ]) {
+      expect(response.headers.get('access-control-allow-origin')).toBe('*');
+      expect(response.headers.get('access-control-expose-headers')).toContain('content-range');
+    }
   });
 
   it('denies a well-formed URL for a path that was never admitted', async () => {

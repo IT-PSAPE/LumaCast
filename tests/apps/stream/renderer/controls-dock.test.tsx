@@ -64,8 +64,9 @@ describe('ControlsDock', () => {
   it.each([false, true])('keeps NDI output in the action list with its active state (%s)', (ndiSending) => {
     const props = renderDock({ ndiSending });
     const ndi = screen.getByRole('button', { name: ndiSending ? 'NDI output · Active' : 'NDI output' });
-    const actions = screen.getByRole('button', { name: 'Start Streaming' }).parentElement!;
-    expect(ndi.parentElement).toBe(actions);
+    const actions = ndi.parentElement!;
+    // Start Streaming and Record sit in their own focus-handoff slots inside the same action list.
+    expect(screen.getByRole('button', { name: 'Start Streaming' }).closest('.control-rows')).toBe(actions);
     expect([...actions.children].map((action) => action.textContent)).toEqual([
       'Start Streaming', 'Record', ndiSending ? 'NDI output · Active' : 'NDI output', 'Start Replay Buffer', 'Save Replay',
     ]);

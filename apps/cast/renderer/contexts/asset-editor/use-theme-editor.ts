@@ -7,6 +7,7 @@ import { useProjectContent, type ThemeDraftOverride, type ThemeDraftProjection }
 import { useWorkbench } from '../workbench-context';
 
 import type { MutatePatch, SetStatusText, ThemeApplyTarget, ThemeEditorValue } from './asset-editor-types';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 const THEME_OWNER_TYPES: readonly ThemeOwnerType[] = ['presentation', 'lyric', 'overlay'];
 
@@ -94,11 +95,11 @@ export function useThemeEditorValue({ persistedPresentationThemes, persistedLyri
     const run = (async () => {
       const resolvedThemeId = await resolveThemeIdForMutation(themeId);
       if (target.type === 'item') {
-        await mutatePatch(() => window.castApi.applyThemeToItem(resolvedThemeId, target.itemRef));
+        await mutatePatch(() => castApi.applyThemeToItem(resolvedThemeId, target.itemRef));
         setStatusText('Applied theme to item');
         return;
       }
-      await mutatePatch(() => window.castApi.applyThemeToOverlay(resolvedThemeId, target.overlayId));
+      await mutatePatch(() => castApi.applyThemeToOverlay(resolvedThemeId, target.overlayId));
       setStatusText('Applied theme to overlay');
     })();
     applyPromiseRef.current.set(applyKey, run);
@@ -125,7 +126,7 @@ export function useThemeEditorValue({ persistedPresentationThemes, persistedLyri
     if (item?.themeId) await resolveThemeIdForMutation(item.themeId);
     await pushDeckChangesRef.current();
     // The repository materializes the current appearance and removes the link atomically.
-    await mutatePatch(() => window.castApi.detachThemeFromItem(itemRef));
+    await mutatePatch(() => castApi.detachThemeFromItem(itemRef));
     setStatusText('Detached theme from item');
   }, [lyricsById, mutatePatch, presentationsById, pushDeckChangesRef, resolveThemeIdForMutation, setStatusText]);
 
@@ -134,7 +135,7 @@ export function useThemeEditorValue({ persistedPresentationThemes, persistedLyri
     if (!resolvedId) {
       throw new Error('Failed to resolve theme before sync. Theme persistence may have failed.');
     }
-    await mutatePatch(() => window.castApi.syncThemeToLinkedItems(resolvedId, itemType));
+    await mutatePatch(() => castApi.syncThemeToLinkedItems(resolvedId, itemType));
     setStatusText('Synced linked items to theme');
   }, [resolveThemeIdForMutation, mutatePatch, setStatusText]);
 

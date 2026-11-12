@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { useAppMenu, type UseAppMenuParams } from '../../../../apps/stream/renderer/features/chrome/use-app-menu';
 import { buildAppMenus, collectMenuActions } from '../../../../apps/stream/renderer/shared/app-menu';
-import { resetWorkbenchLayout } from '../../../../apps/stream/renderer/workbench-layout';
+import { resetWorkbenchLayout } from '../../../../apps/stream/renderer/layout/workbench-layout';
 
 describe('Stream menu quit authority', () => {
   it('dispatches File Quit through the supplied main-owned quit port, including before project load', () => {

@@ -1,17 +1,20 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Button, StatusDot } from '@lumacast/ui';
 import { ExternalLink, MousePointer2 } from 'lucide-react';
-import { BrowserInteractionOverlay } from '../browser-interaction';
-import { CanvasComposition } from '../canvas-composition';
+import { BrowserInteractionOverlay } from '../canvas/browser-interaction';
+import { CanvasComposition } from '../canvas/canvas-composition';
 import { friendlyError } from '../shared/friendly-error';
-import { fitPreviewSize } from '../preview-layout';
-import { outputRectFromCanvasRect } from '../output-scaling';
-import { getSourceRuntimeId, type RuntimeProject, type RuntimeSource } from '../source-runtime';
+import { fitPreviewSize } from '../canvas/preview-layout';
+import { BOTTOM_PANEL_MIN_HEIGHT } from '../layout/workbench-layout';
+import { outputRectFromCanvasRect } from '../canvas/output-scaling';
+import { getSourceRuntimeId, type RuntimeProject, type RuntimeSource } from '../source/source-runtime';
 import { getVisibleSourceIdsForScenes } from '../../shared/scene-reference-graph';
-import { canResizeSourceTree, isSourceTransformableInTree, visibleSelectedSourceRoots } from '../source-selection';
+import { canResizeSourceTree, isSourceTransformableInTree, visibleSelectedSourceRoots } from '../source/source-selection';
 import { ProgramControls, type ProgramControlsProps } from './program-controls';
 import { SelectionFrames } from './selection-frames';
 import { useWorkbenchContext } from './workbench-context';
+
+const STAGE_LABEL = (monitor: string, sceneName: string) => `${monitor} canvas, ${sceneName}. Arrow keys move the selected source, Alt plus Arrow keys resize it, Shift for 10 pixel steps.`;
 
 /** Largest-first fit of the monitor stage: padding and label height are constants of its CSS. */
 export function monitorPreviewAvailableSize(stage: { clientWidth: number; clientHeight: number }, studioMode: boolean) {
@@ -113,22 +116,11 @@ export function MonitorStage({
 
   return (
     <section className="monitor-dock">
-      <div
-        className="workbench-panel-resizer"
-        role="separator"
-        aria-orientation="horizontal"
-        aria-label="Resize bottom panel"
-        title="Drag to resize · double-click to reset"
-        onPointerDown={workbench.startPanelResize}
-        onPointerMove={workbench.moveWorkbenchResize}
-        onPointerUp={workbench.endWorkbenchResize}
-        onPointerCancel={workbench.endWorkbenchResize}
-        onDoubleClick={() => workbench.resetWorkbenchDimension('bottomPanelHeight')}
-      />
       <div ref={monitorStageRef} className={`monitor-stage ${project.studioMode ? 'studio' : ''}`}>
         {project.studioMode && <div key="preview-panel" className="stage-panel">
           <div className="stage-label"><span>PREVIEW</span><b>{activeScene.name}</b>{browserInteractionControl}<Button.Icon variant="ghost" size="xs" label="Open preview projector" tooltip="Open preview projector" onClick={() => multiview.openProjector('preview')}><ExternalLink /></Button.Icon></div>
-          <div className="stage-surface" style={previewSize} onPointerDown={(event) => sources.handleStagePointerDown(event, activeScene)} onPointerMove={sources.handleStagePointerMove} onPointerUp={sources.handleStagePointerUp} onPointerCancel={sources.handleStagePointerUp}>
+          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- role=application canvas: pointer direct manipulation plus the global Arrow / Alt+Arrow nudge and resize keys */}
+          <div className="stage-surface" role="application" tabIndex={0} aria-label={STAGE_LABEL('Preview', activeScene.name)} style={previewSize} onPointerDown={(event) => sources.handleStagePointerDown(event, activeScene)} onPointerMove={sources.handleStagePointerMove} onPointerUp={sources.handleStagePointerUp} onPointerCancel={sources.handleStagePointerUp}>
             <CanvasComposition ref={previewCanvasRef} project={runtimeDraftProject} scene={runtimePreviewScene} videoElements={videoElements} imageElements={imageElements} />
             {stageSnapGuides}
             {interactionOverlay(runtimePreviewScene)}
@@ -137,7 +129,8 @@ export function MonitorStage({
         </div>}
         <div key="program-panel" className="stage-panel program-panel">
           <div className="stage-label"><span><StatusDot tone="error" />PROGRAM</span><b>{liveScene.name}</b>{!project.studioMode && browserInteractionControl}</div>
-          <div className="stage-surface" style={programPreviewSize} onPointerDown={!project.studioMode ? (event) => sources.handleStagePointerDown(event, liveScene) : undefined} onPointerMove={!project.studioMode ? sources.handleStagePointerMove : undefined} onPointerUp={!project.studioMode ? sources.handleStagePointerUp : undefined} onPointerCancel={!project.studioMode ? sources.handleStagePointerUp : undefined}>
+          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- role=application canvas: pointer direct manipulation plus the global Arrow / Alt+Arrow nudge and resize keys */}
+          <div className="stage-surface" role="application" tabIndex={0} aria-label={STAGE_LABEL('Program', liveScene.name)} style={programPreviewSize} onPointerDown={!project.studioMode ? (event) => sources.handleStagePointerDown(event, liveScene) : undefined} onPointerMove={!project.studioMode ? sources.handleStagePointerMove : undefined} onPointerUp={!project.studioMode ? sources.handleStagePointerUp : undefined} onPointerCancel={!project.studioMode ? sources.handleStagePointerUp : undefined}>
             <CanvasComposition ref={programCanvasRef} project={runtimeProgramProject} scene={runtimeProgramScene} outgoingProject={runtimeOutgoingProject ?? undefined} outgoingScene={runtimeOutgoingScene} videoElements={videoElements} imageElements={imageElements} transition={scenes.transition} onTransitionEnd={scenes.finishTransition} />
             {!project.studioMode && stageSnapGuides}
             {!project.studioMode && interactionOverlay(runtimeProgramScene)}
@@ -155,6 +148,25 @@ export function MonitorStage({
         media={{ sources: runtimeSources, programSourceIds, previewSourceIds: previewMediaSourceIds, elements: mediaElements,
           playbackStates: capture.mediaPlaybackStates, resourceStatuses, onError: setActionError }}
         slides={slides}
+      />
+      {/* Last in DOM order (visually it sits on the panel's bottom edge). A focusable separator is a widget per the WAI-ARIA window splitter pattern. */}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
+      <div
+        className="workbench-panel-resizer"
+        role="separator"
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focusable window splitter
+        tabIndex={0}
+        aria-orientation="horizontal"
+        aria-label="Resize bottom panel"
+        aria-valuemin={BOTTOM_PANEL_MIN_HEIGHT}
+        aria-valuenow={workbench.bottomPanelHeight ?? undefined}
+        title="Drag or use Up and Down arrows to resize · double-click or Enter to reset"
+        onPointerDown={workbench.startPanelResize}
+        onPointerMove={workbench.moveWorkbenchResize}
+        onPointerUp={workbench.endWorkbenchResize}
+        onPointerCancel={workbench.endWorkbenchResize}
+        onKeyDown={workbench.handlePanelResizeKeyDown}
+        onDoubleClick={() => workbench.resetWorkbenchDimension('bottomPanelHeight')}
       />
     </section>
   );

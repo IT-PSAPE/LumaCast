@@ -2,6 +2,7 @@ import nodeCrypto, { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { SqliteDatabase } from './sqlite';
 import { CastRepository } from './store';
 import type { RepositoryOptions } from './store';
 
@@ -22,8 +23,16 @@ export interface TestRepositoryHandle {
   cleanup: (target?: string) => void;
 }
 
+/**
+ * The repository's connection, for tests that assert on SQL or inject faults.
+ * `db` is private on purpose; this is the one place tests are allowed past it.
+ */
+export function repositoryDatabase(repository: CastRepository): SqliteDatabase {
+  return (repository as unknown as { db: SqliteDatabase }).db;
+}
+
 function closeRepository(repository: CastRepository): void {
-  (repository as unknown as { db: { close(): void } }).db.close();
+  repositoryDatabase(repository).close();
 }
 
 function isSafeCleanupTarget(target: string): boolean {

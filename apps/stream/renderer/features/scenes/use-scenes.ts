@@ -1,6 +1,6 @@
 import { useState, type Dispatch, type SetStateAction } from 'react';
-import { createSceneTransition, type SceneTransition, type SceneTransitionType } from '../../scene-transition';
-import { removeSourceVisibilityHotkeys } from '../../scene-hotkeys';
+import { createSceneTransition, type SceneTransition, type SceneTransitionType } from '../../canvas/scene-transition';
+import { removeSourceVisibilityHotkeys } from '../../scene/scene-hotkeys';
 import { flattenSourceLeaves, flattenSourceNodes, removeSceneReferenceSources } from '../../../shared/source-tree';
 import type { StreamProject, StreamScene } from '../../../shared/desktop-api';
 import type { SceneRuntimeLease, SceneRuntimePort } from '../../shared/scene-runtime-port';

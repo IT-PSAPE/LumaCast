@@ -21,7 +21,7 @@ export function safeHandle<Args extends unknown[], R>(
 
 // Registration is keyed by the canonical operation map (issue #152).
 // `RpcChannelName` is every non-frame `IPC` key — the same set `RpcOperations`
-// covers (`RpcOperationsMatchIpcChannels` in app/core/ipc.ts already proves
+// covers (`RpcOperationsMatchIpcChannels` in `packages/protocol/src/ipc.ts` already proves
 // those are identical) — and `RpcHandlerMap` requires exactly one property per
 // name, typed against that operation's own input/output tuple via
 // `RpcOperations`. Building `rpcHandlers` below as an object literal assigned

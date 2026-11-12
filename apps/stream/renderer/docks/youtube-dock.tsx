@@ -392,7 +392,6 @@ export function YouTubeDock({
 
   return (
     <Panel density="compact" className="dock youtube-dock min-w-0 overflow-hidden" style={style}>
-      {resizer}
       <DockHeader
         title="YouTube Live"
         icon={<img src={youtubeIcon} alt="" width={24} height={24} draggable={false} />}
@@ -425,6 +424,7 @@ export function YouTubeDock({
         onClose={() => setCreateOpen(false)}
         onSubmit={(draft) => { void createStream(draft); }}
       />
+      {resizer}
     </Panel>
   );
 }

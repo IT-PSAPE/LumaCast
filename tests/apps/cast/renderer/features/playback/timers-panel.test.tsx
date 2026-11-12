@@ -146,8 +146,8 @@ describe('TimersPanel rows', () => {
     // which excludes the collapsible settings panel entirely.
     const rows = screen.getAllByRole('button', { name: 'Toggle timer settings' })
       .map((toggle) => toggle.closest('div') as HTMLElement);
-    expect(within(rows[0]).getByDisplayValue('Countdown')).not.toBeNull();
-    expect(within(rows[1]).getByDisplayValue('Stopwatch')).not.toBeNull();
+    expect(within(rows[0]).getByText('Countdown')).not.toBeNull();
+    expect(within(rows[1]).getByText('Stopwatch')).not.toBeNull();
     expect(screen.getByText('04:59')).not.toBeNull();
     expect(screen.getByText('00:12')).not.toBeNull();
   });
@@ -228,8 +228,8 @@ describe('TimersPanel rename', () => {
     mocks.timers = [makeTimer({ id: 't1', name: 'Old name' })];
     render(<TimersPanel />);
 
-    const input = screen.getByDisplayValue('Old name');
-    fireEvent.click(input);
+    fireEvent.doubleClick(screen.getByText('Old name'));
+    const input = screen.getByLabelText('Timer name');
     fireEvent.change(input, { target: { value: 'New name' } });
     fireEvent.blur(input);
 

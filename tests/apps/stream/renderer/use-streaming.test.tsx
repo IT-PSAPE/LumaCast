@@ -8,7 +8,7 @@ import {
   type StreamRuntimeStatus,
   type StreamServiceSettings,
 } from '../../../../apps/stream/shared/desktop-api';
-import type { AudioMixerEngine } from '../../../../apps/stream/renderer/audio-mixer';
+import type { AudioMixerEngine } from '../../../../apps/stream/renderer/audio/audio-mixer';
 import { useStreaming } from '../../../../apps/stream/renderer/features/streaming/use-streaming';
 
 const zoomPortMocks = vi.hoisted(() => ({

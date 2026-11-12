@@ -40,6 +40,7 @@ vi.mock('../../../../../../apps/cast/renderer/contexts/app-context', () => ({
     state: { outputState: {} },
     actions: { toggleAudienceOutput: vi.fn(), toggleStageOutput: vi.fn() },
   }),
+  useNdiOutputStatus: () => ({ audience: { kind: 'off' }, stage: { kind: 'off' } }),
 }));
 
 vi.mock('../../../../../../apps/cast/renderer/contexts/command-palette-context', () => ({

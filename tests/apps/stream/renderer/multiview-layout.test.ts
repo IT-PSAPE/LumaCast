@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeMultiviewLayout, hitTestMultiview, type MultiviewTile } from '../../../../apps/stream/renderer/multiview-layout';
+import { computeMultiviewLayout, hitTestMultiview, type MultiviewTile } from '../../../../apps/stream/renderer/popout/multiview-layout';
 
 const WIDTH = 1280;
 const HEIGHT = 720;

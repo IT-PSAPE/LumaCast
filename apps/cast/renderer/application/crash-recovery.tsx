@@ -3,14 +3,14 @@ import { Button } from '@lumacast/ui';
 import { useCast } from '../contexts/app-context';
 import { useNavigationActions, useNavigationState } from '../contexts/navigation-context';
 import { useSlides } from '../contexts/slide-context';
-import type { LiveRecoveryState, RecoveryInfo } from '../types/recovery';
+import { castApi, type LiveRecoveryState, type RecoveryInfo } from '@renderer/runtime/cast-gateway';
 
 // The main process hands recovery info out once per renderer boot. React
 // StrictMode runs effects twice in development, so the one-shot request is
 // memoised for the lifetime of this renderer.
 let recoveryInfoRequest: Promise<RecoveryInfo> | null = null;
 export function requestRecoveryInfo(): Promise<RecoveryInfo> {
-  recoveryInfoRequest ??= window.castApi.takeRecoveryInfo?.() ?? Promise.resolve({ recovered: false, liveState: null });
+  recoveryInfoRequest ??= castApi.takeRecoveryInfo?.() ?? Promise.resolve({ recovered: false, liveState: null });
   return recoveryInfoRequest;
 }
 export function resetRecoveryInfoRequestForTests(): void {
@@ -72,13 +72,13 @@ export function CrashRecoveryBridge() {
   useEffect(() => {
     if (phase !== 'idle') return;
     if (liveItemType && liveItemId && liveSlideId) {
-      window.castApi.reportLiveState?.({
+      castApi.reportLiveState?.({
         itemRef: { type: liveItemType, id: liveItemId },
         playlistEntryId: currentOutputPlaylistEntryId,
         slideId: liveSlideId,
       });
     } else {
-      window.castApi.reportLiveState?.(null);
+      castApi.reportLiveState?.(null);
     }
   }, [phase, liveItemType, liveItemId, liveSlideId, currentOutputPlaylistEntryId]);
 

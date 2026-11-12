@@ -72,6 +72,28 @@ function renderInspector(overrides: Partial<AdjustmentProps> = {}) {
   return props;
 }
 
+// Resolving a slider by `getByRole("slider", { name })` computes the accessible name of every
+// slider through jsdom's computed styles (about 1.6 s each here), which put the slowest tests over
+// the 5 s limit under load. Reading the labelling attributes directly is exact for these controls
+// and takes microseconds; the role query itself stays (it is cheap without `name`).
+function nameOf(element: HTMLElement) {
+  const label = element.getAttribute("aria-label");
+  if (label) return label;
+  return (element.getAttribute("aria-labelledby") ?? "")
+    .split(" ")
+    .map((id) => document.getElementById(id)?.textContent ?? "")
+    .join(" ")
+    .trim();
+}
+function slidersNamed(name: string, scope: HTMLElement = document.body) {
+  return within(scope).queryAllByRole("slider", { hidden: true }).filter((element) => nameOf(element) === name);
+}
+function sliderNamed(name: string, scope: HTMLElement = document.body) {
+  const [only, ...rest] = slidersNamed(name, scope);
+  if (!only || rest.length) throw new Error(`Expected exactly one slider named "${name}", found ${slidersNamed(name, scope).length}`);
+  return only;
+}
+
 function chooseTab(name: string) {
   fireEvent.click(screen.getByRole("tab", { name }));
   return screen.getByRole("tabpanel", { name });
@@ -81,23 +103,23 @@ describe("photo inspector tools", () => {
   it("associates each tab with its own tools and unmounts inactive controls", async () => {
     const { onTab, onAction } = renderInspector();
     const adjustments = screen.getByRole("tabpanel", { name: "Adjustments" });
-    expect(within(adjustments).getByRole("slider", { name: "Exposure" })).toBeTruthy();
-    expect(within(adjustments).getByRole("slider", { name: "Temperature" })).toBeTruthy();
+    expect(sliderNamed("Exposure", adjustments)).toBeTruthy();
+    expect(sliderNamed("Temperature", adjustments)).toBeTruthy();
     expect(within(adjustments).queryByRole("button", { name: "Rotate left" })).toBeNull();
 
     const composition = chooseTab("Composition");
     expect(screen.getByRole("tab", { name: "Composition" })).toHaveAttribute("aria-controls", composition.id);
-    expect(within(composition).getByRole("slider", { name: "Straighten" })).toBeTruthy();
-    expect(within(composition).getByRole("slider", { name: "Distortion" })).toBeTruthy();
-    await waitFor(() => expect(screen.queryByRole("slider", { name: "Exposure", hidden: true })).toBeNull());
-    expect(screen.queryByRole("slider", { name: "Temperature", hidden: true })).toBeNull();
+    expect(sliderNamed("Straighten", composition)).toBeTruthy();
+    expect(sliderNamed("Distortion", composition)).toBeTruthy();
+    await waitFor(() => expect(slidersNamed("Exposure")[0] ?? null).toBeNull());
+    expect(slidersNamed("Temperature")[0] ?? null).toBeNull();
 
     const info = chooseTab("Info");
     expect(within(info).getByText("studio.jpg")).toBeTruthy();
     expect(within(info).getByText("6000 × 4000")).toBeTruthy();
     expect(within(info).getByText("Studio camera")).toBeTruthy();
-    await waitFor(() => expect(screen.queryByRole("slider", { name: "Straighten", hidden: true })).toBeNull());
-    expect(screen.queryByRole("slider", { name: "Distortion", hidden: true })).toBeNull();
+    await waitFor(() => expect(slidersNamed("Straighten")[0] ?? null).toBeNull());
+    expect(slidersNamed("Distortion")[0] ?? null).toBeNull();
     fireEvent.click(within(info).getByRole("button", { name: "Relink original file" }));
     expect(onAction).toHaveBeenCalledWith("relink");
     expect(onTab).toHaveBeenNthCalledWith(1, "Composition");
@@ -111,7 +133,7 @@ describe("photo inspector tools", () => {
     expect(screen.getByRole("button", { name: "Details" })).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(screen.getByRole("button", { name: "Light" }));
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
-    expect(screen.getByRole("slider", { name: "Sharpening" })).toBeTruthy();
+    expect(sliderNamed("Sharpening")).toBeTruthy();
 
     const composition = chooseTab("Composition");
     expect(
@@ -122,7 +144,7 @@ describe("photo inspector tools", () => {
     ).toHaveAttribute("aria-expanded", "true");
     // Base UI unmounts the previous panel once its (zero-length) exit animation settles;
     // revisiting before that would reuse the old instance and its collapsed state.
-    await waitFor(() => expect(screen.queryByRole("slider", { name: "Sharpening", hidden: true })).toBeNull());
+    await waitFor(() => expect(slidersNamed("Sharpening")[0] ?? null).toBeNull());
     chooseTab("Adjustments");
     expect(screen.getByRole("button", { name: "Light" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("button", { name: "Color" })).toHaveAttribute("aria-expanded", "true");
@@ -131,7 +153,7 @@ describe("photo inspector tools", () => {
 
   it("preserves photo ownership for keyboard adjustment commits and direct resets", () => {
     const { onDraft, onCommit } = renderInspector();
-    const exposure = screen.getByRole("slider", { name: "Exposure" });
+    const exposure = sliderNamed("Exposure");
     fireEvent.keyDown(exposure, { key: "ArrowRight" });
     fireEvent.keyUp(exposure, { key: "ArrowRight" });
     expect(onDraft).toHaveBeenCalledWith(expect.objectContaining({ exposure: 0.05 }), "photo-1", 7);

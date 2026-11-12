@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { AppState } from "@lumacast/photo-model";
+import type { AppDelta, AppState } from "@lumacast/photo-model";
 import type { DesktopAPI } from "../../shared/desktop-api";
 import type { PhotoCommand } from "../../shared/photo-command";
 
@@ -31,6 +31,29 @@ function initialCatalog(api: DesktopAPI): CatalogState {
   };
 }
 
+/**
+ * Folds what changed since the held version into the held state. Unchanged
+ * photos keep their identity, so memoised rows are not re-rendered by a
+ * command that touched one photo.
+ */
+export function applyDelta(previous: AppState | null, delta: AppDelta): AppState {
+  if (delta.full) return delta.full;
+  if (!previous) throw new Error("The catalog sent changes without a base state.");
+  const changed = new Map(delta.upserts.map((photo) => [photo.id, photo]));
+  let photos = previous.photos;
+  if (delta.order) {
+    const known = new Map(previous.photos.map((photo) => [photo.id, photo]));
+    for (const [id, photo] of changed) known.set(id, photo);
+    photos = delta.order.flatMap((id) => {
+      const photo = known.get(id);
+      return photo ? [photo] : [];
+    });
+  } else if (changed.size) {
+    photos = previous.photos.map((photo) => changed.get(photo.id) ?? photo);
+  }
+  return { photos, selection: delta.selection, activity: delta.activity, jobs: delta.jobs };
+}
+
 function inactiveSession(): Error {
   return new Error("The photo catalog session is no longer active.");
 }
@@ -47,6 +70,8 @@ export function usePhotoCatalog(api: DesktopAPI) {
     let requestSequence = 0;
     let localCommands = 0;
     let snapshot: AppState | null = null;
+    /** Catalog version of `snapshot`; commands ask only for what changed after it. */
+    let version: number | undefined;
     const update = (change: (previous: CatalogState) => CatalogState) => {
       if (active) setCatalog((previous) =>
         active && previous.session === session ? change(previous) : previous,
@@ -62,10 +87,12 @@ export function usePhotoCatalog(api: DesktopAPI) {
         error: null,
       }));
       try {
-        const next = await api.command("get_app_state");
+        const delta = await api.command("get_app_delta", version === undefined ? {} : { since: version });
         if (!active) throw inactiveSession();
         if (request !== requestSequence) throw new Error("A newer catalog refresh superseded this response.");
+        const next = applyDelta(snapshot, delta);
         snapshot = next;
+        version = delta.version;
         update((previous) => ({ ...previous, state: next, status: "ready", error: null }));
         return next;
       } catch (error) {

@@ -11,6 +11,7 @@ import { slideTextDetails, sortSlides } from '../../utils/slides';
 import { buildLyricTextElement, normalizeLyricText } from './lyric-text-utils';
 import { groupBlocksForSlides } from './lyric-slide-grouping';
 import { loadMeasureFont, type LyricLayoutConfig } from './lyric-layout-config';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 function findTextElement(elements: SlideElement[]): SlideElement | null {
   return elements.find((element) => element.type === 'text' && 'text' in element.payload) ?? null;
@@ -77,7 +78,7 @@ export function useLyricEditorSave({ isOpen, onClose, config }: UseLyricEditorSa
             planWrites(block.id, block.content, slideElementsBySlideId.get(block.id) ?? []);
             continue;
           }
-          const snapshot = await mutatePatch(() => window.castApi.createSlide({ lyricId }));
+          const snapshot = await mutatePatch(() => castApi.createSlide({ lyricId }));
           workingOrderIds = sortSlides(snapshot.slides.filter((slide) => slide.lyricId === lyricId))
             .map((slide) => slide.id);
           const freshCandidates = sortSlides(snapshot.slides.filter((slide) =>
@@ -104,19 +105,19 @@ export function useLyricEditorSave({ isOpen, onClose, config }: UseLyricEditorSa
         const removedSlideIds = currentOrderIds.filter((id) => !finalSlideIds.has(id));
 
         if (elementUpdates.length > 0) {
-          await mutatePatch(() => window.castApi.updateElementsBatch(elementUpdates));
+          await mutatePatch(() => castApi.updateElementsBatch(elementUpdates));
         }
         if (elementCreates.length > 0) {
-          await mutatePatch(() => window.castApi.createElementsBatch(elementCreates));
+          await mutatePatch(() => castApi.createElementsBatch(elementCreates));
         }
         for (const slideId of removedSlideIds) {
-          const snapshot = await mutatePatch(() => window.castApi.deleteSlide(slideId));
+          const snapshot = await mutatePatch(() => castApi.deleteSlide(slideId));
           workingOrderIds = sortSlides(snapshot.slides.filter((slide) => slide.lyricId === lyricId))
             .map((slide) => slide.id);
         }
         for (const [index, slideId] of resolvedSlideIds.entries()) {
           if (workingOrderIds[index] === slideId) continue;
-          await mutatePatch(() => window.castApi.setSlideOrder({ slideId, newOrder: index }));
+          await mutatePatch(() => castApi.setSlideOrder({ slideId, newOrder: index }));
           const currentIndex = workingOrderIds.indexOf(slideId);
           if (currentIndex >= 0) workingOrderIds.splice(currentIndex, 1);
           workingOrderIds.splice(index, 0, slideId);
@@ -125,7 +126,7 @@ export function useLyricEditorSave({ isOpen, onClose, config }: UseLyricEditorSa
         const currentBlankSlideMode = 'blankSlideMode' in currentItem ? currentItem.blankSlideMode ?? 'none' : 'none';
         const nextBlankSlideMode = options?.blankSlideMode;
         if (nextBlankSlideMode !== undefined && nextBlankSlideMode !== currentBlankSlideMode) {
-          await mutatePatch(() => window.castApi.setLyricBlankSlides({ lyricId, mode: nextBlankSlideMode }));
+          await mutatePatch(() => castApi.setLyricBlankSlides({ lyricId, mode: nextBlankSlideMode }));
         }
 
         setStatusText('Saved lyrics');

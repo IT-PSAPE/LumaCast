@@ -5,6 +5,7 @@ import { useCast } from '@renderer/contexts/app-context';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
 import { LABEL_COLOR_OPTIONS } from '@renderer/utils/label-colors';
 import { useSlideTagManager } from './slide-tag-manager';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 export function SlideTagMenu({ slideIds }: { slideIds: Id[] }) {
   const { mutatePatch, setStatusText } = useCast();
@@ -12,7 +13,7 @@ export function SlideTagMenu({ slideIds }: { slideIds: Id[] }) {
   const manager = useSlideTagManager();
 
   async function assign(tagId: Id | null) {
-    await mutatePatch(() => window.castApi.assignSlideTags({ slideIds, tagId }));
+    await mutatePatch(() => castApi.assignSlideTags({ slideIds, tagId }));
     setStatusText(tagId ? `Tagged ${slideIds.length === 1 ? 'slide' : `${slideIds.length} slides`}` : 'Cleared slide tag');
   }
 

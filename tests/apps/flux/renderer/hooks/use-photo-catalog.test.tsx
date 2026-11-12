@@ -1,10 +1,10 @@
 import { StrictMode } from 'react';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AppState } from '@lumacast/photo-model';
+import type { AppDelta, AppState, Photo } from '@lumacast/photo-model';
 import type { DesktopAPI } from '../../../../../apps/flux/shared/desktop-api';
 import type { PhotoCommand } from '../../../../../apps/flux/shared/photo-command';
-import { usePhotoCatalog } from '../../../../../apps/flux/renderer/hooks/use-photo-catalog';
+import { applyDelta, usePhotoCatalog } from '../../../../../apps/flux/renderer/hooks/use-photo-catalog';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -13,8 +13,13 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-function snapshot(...selection: string[]): AppState {
-  return { photos: [], selection, jobs: [], activity: [] };
+// The catalog is read through `get_app_delta`. A snapshot is its own full delta, so a
+// resolved read hands the hook this very object as state and identity checks still hold.
+function snapshot(...selection: string[]): AppState & AppDelta {
+  const state: AppState = { photos: [], selection, jobs: [], activity: [] };
+  const full: AppState & AppDelta = { ...state, version: 1, full: state, upserts: [], removed: [], order: null };
+  Object.assign(full, { full });
+  return full;
 }
 
 function fakeApi() {
@@ -43,7 +48,7 @@ function fakeApi() {
   return {
     api, command, unsubscribe,
     change: () => { for (const listener of listeners) listener(); },
-    readCount: () => command.mock.calls.filter(([name]) => name === 'get_app_state').length,
+    readCount: () => command.mock.calls.filter(([name]) => name === 'get_app_delta').length,
   };
 }
 
@@ -259,5 +264,56 @@ describe('usePhotoCatalog', () => {
     });
     expect(result.current.status).toBe('ready');
     expect(result.current.error).toBe('Follow-up read failure');
+  });
+});
+
+describe('applyDelta and incremental refresh', () => {
+  const photo = (id: string, rating = 0) => ({ id, rating }) as unknown as Photo;
+  const base = (): AppState => ({ photos: [photo('a'), photo('b'), photo('c')], selection: [], jobs: [], activity: [] });
+  const delta = (over: Partial<AppDelta>): AppDelta => ({
+    version: 2, full: null, upserts: [], removed: [], order: null, selection: ['a'], jobs: [], activity: [], ...over,
+  });
+
+  it('replaces only the changed photos and keeps every other photo object', () => {
+    const previous = base();
+    const next = applyDelta(previous, delta({ upserts: [photo('b', 4)] }));
+    expect(next.photos.map((p) => p.id)).toEqual(['a', 'b', 'c']);
+    expect(next.photos[1]).toMatchObject({ rating: 4 });
+    expect(next.photos[0]).toBe(previous.photos[0]);
+    expect(next.photos[2]).toBe(previous.photos[2]);
+    expect(next.selection).toEqual(['a']);
+  });
+
+  it('keeps the photo array itself when no photo changed', () => {
+    const previous = base();
+    expect(applyDelta(previous, delta({})).photos).toBe(previous.photos);
+  });
+
+  it('follows the catalog order when photos were added or removed', () => {
+    const previous = base();
+    const next = applyDelta(previous, delta({ order: ['c', 'd', 'a'], removed: ['b'], upserts: [photo('d')] }));
+    expect(next.photos.map((p) => p.id)).toEqual(['c', 'd', 'a']);
+    expect(next.photos[0]).toBe(previous.photos[2]);
+  });
+
+  it('takes a full state as is, and refuses changes with no base', () => {
+    const full = base();
+    expect(applyDelta(null, delta({ full }))).toBe(full);
+    expect(() => applyDelta(null, delta({}))).toThrow(/without a base/);
+  });
+
+  it('asks for everything first and only for changes after that', async () => {
+    const fake = fakeApi();
+    const first = snapshot('x');
+    first.version = 41;
+    fake.command.mockResolvedValueOnce(first);
+    const { result } = renderHook(() => usePhotoCatalog(fake.api));
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+    expect(fake.command.mock.calls[0]).toEqual(['get_app_delta', {}]);
+    fake.command.mockResolvedValueOnce(delta({ version: 42, selection: ['y'] }));
+    await act(async () => { await result.current.refresh(); });
+    expect(fake.command.mock.calls.at(-1)).toEqual(['get_app_delta', { since: 41 }]);
+    expect(result.current.state.selection).toEqual(['y']);
+    expect(result.current.state.photos).toBe(first.photos);
   });
 });

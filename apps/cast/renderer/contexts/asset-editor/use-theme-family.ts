@@ -8,6 +8,7 @@ import type { WorkbenchMode } from '../../types/ui';
 import { cloneElements, moveStagedItem } from '../../utils/staged-editor-utils';
 import { createId } from '../../utils/create-id';
 import { useStagedCollection } from '../../hooks/use-staged-collection';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 function generateDeterministicCopyName(baseName: string, existingNames: Set<string>): string {
   const candidate = `${baseName} Copy`;
@@ -183,7 +184,7 @@ export function useThemeFamily(
     // Keep an open staged buffer in step with the write so the visible list
     // (staged ?? persisted) does not flip back when the patch lands.
     staged.setStagedItems((current) => (current ? moveStagedItem(current, themeId, newOrder) : current));
-    await mutatePatch(() => window.castApi.setThemeOrder(themeId, themeType, newOrder));
+    await mutatePatch(() => castApi.setThemeOrder(themeId, themeType, newOrder));
     setStatusText('Reordered theme');
   }, [mutatePatch, setStatusText, staged, themeType]);
 
@@ -213,13 +214,13 @@ export function useThemeFamily(
 
         for (const theme of persistedThemes) {
           if (stagedById.has(theme.id)) continue;
-          const next = await mutatePatch(() => window.castApi.deleteTheme(theme.id, themeType));
+          const next = await mutatePatch(() => castApi.deleteTheme(theme.id, themeType));
           knownThemes = pickThemeArray(next, themeType);
         }
         for (const theme of stagedThemes) {
           if (persistedById.has(theme.id)) continue;
           const previousIds = new Set(knownThemes.map((item) => item.id));
-          const next = await mutatePatch(() => window.castApi.createTheme({
+          const next = await mutatePatch(() => castApi.createTheme({
             name: theme.name, themeType, width: theme.width, height: theme.height,
             background: theme.background,
             elements: cloneElements(theme.elements),
@@ -235,7 +236,7 @@ export function useThemeFamily(
           if (!persistedById.has(theme.id)) continue;
           const persisted = persistedById.get(theme.id);
           if (!persisted || themeSignature(theme) === themeSignature(persisted)) continue;
-          const next = await mutatePatch(() => window.castApi.updateTheme({
+          const next = await mutatePatch(() => castApi.updateTheme({
             id: theme.id, themeType, name: theme.name, width: theme.width, height: theme.height,
             background: theme.background,
             elements: cloneElements(theme.elements),

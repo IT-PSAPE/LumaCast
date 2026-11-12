@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, memo, use, useEffect, type KeyboardEvent, type ReactNode } from "react";
 import { AudioLines, CircleStop, Ellipsis, Pause, Play, Repeat } from "lucide-react";
 import { Banner, Checkbox, ContextMenu, DropdownMenu, RangeSlider, Button, StatusDot, useContextMenuTrigger, type MenuEntry } from "@lumacast/ui";
 import { defaultPlaybackSettings, type Sound, type SoundPlaybackSettings } from "../shared/desktop-api";
@@ -64,7 +64,7 @@ function SoundTileProvider({ sound, index, children }: SoundTileProps & { childr
   return <SoundTileContext value={value}>{children}</SoundTileContext>;
 }
 
-export function SoundTile({ sound, index }: SoundTileProps) {
+export const SoundTile = memo(function SoundTile({ sound, index }: SoundTileProps) {
   const { state: { selectedSoundIds }, actions: { removeSound } } = useBoardController();
   const selected = selectedSoundIds.has(sound.id);
   const remove = () => removeSound(sound);
@@ -81,7 +81,7 @@ export function SoundTile({ sound, index }: SoundTileProps) {
       </ContextMenu.Menu></ContextMenu.Portal>
     </SoundTileProvider>
   </ContextMenu.Root>;
-}
+});
 
 const hasSelectionModifier = (event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => event.shiftKey || event.metaKey || event.ctrlKey;
 const modifiersOf = (event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => ({ shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey });
@@ -106,6 +106,10 @@ function SoundTileFrame({ onRemove, children }: { onRemove: () => void; children
     }
   };
 
+  // The card is the keyboard target for transport keys (Space/Enter/Escape, I/O, arrows) and the focus
+  // anchor restored after a removal or undo, so it is deliberately focusable and key-handling. Its
+  // controls are real buttons, so nothing is mouse-only; role="group" keeps the nested controls exposed.
+  /* eslint-disable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */
   return <article
     {...triggerHandlers} ref={triggerRef} role="group" tabIndex={0} data-sound-id={sound.id}
     data-multi-selected={selected ? "true" : undefined} data-playing={playing ? "true" : undefined}
@@ -133,6 +137,7 @@ function SoundTileFrame({ onRemove, children }: { onRemove: () => void; children
   >
     {children}
   </article>;
+  /* eslint-enable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */
 }
 
 const reveal = "opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100";
@@ -158,8 +163,8 @@ function SoundTileHeader({ onRemove }: { onRemove: () => void }) {
     <div className="sound-art"><AudioLines size={16} /></div>
     <div className="sound-copy"><h2 title={sound.name}>{sound.name}</h2><p>{recording
       ? <Button size="xs" variant="take" label={`Cancel shortcut recording for ${sound.name}`} onClick={() => actions.setRecording(false)}>Press a key · Esc</Button>
-      : <>{playing && <><span className="font-semibold text-brand"><StatusDot tone="success" /> Playing</span> · </>}{audioType(sound.fileName)}{shortcutText && <> · <kbd>{shortcutText}</kbd></>}</>}</p></div>
-    <DropdownMenu align="end" entries={menuEntries} trigger={<Button.Icon label={`More actions for ${sound.name}`} variant="ghost" size="sm" className={`${reveal} aria-expanded:opacity-100`}><Ellipsis /></Button.Icon>} />
+      : <>{playing && <StatusDot tone="success" />} {audioType(sound.fileName)}{shortcutText && <> · <kbd>{shortcutText}</kbd></>}</>}<span role="status" className="sr-only">{playing ? "Playing" : ""}</span></p></div>
+    <DropdownMenu align="end" entries={menuEntries} trigger={<Button.Icon label={`More actions for ${sound.name}`} variant="ghost" size="sm"><Ellipsis /></Button.Icon>} />
   </div>;
 }
 
@@ -212,5 +217,5 @@ function formatTimestamp(seconds: number) {
 
 function audioType(fileName: string) {
   const extension = fileName.match(/\.([a-z0-9]{2,5})$/i)?.[1]?.toUpperCase();
-  return extension && ["MP3", "WAV", "FLAC", "AAC", "OGG", "OPUS", "M4A", "AIFF", "WMA"].includes(extension) ? `${extension} AUDIO` : "AUDIO FILE";
+  return extension && ["MP3", "WAV", "FLAC", "AAC", "OGG", "OPUS", "M4A"].includes(extension) ? `${extension} AUDIO` : "AUDIO FILE";
 }

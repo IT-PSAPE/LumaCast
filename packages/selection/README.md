@@ -11,3 +11,5 @@ Shared, domain-agnostic selection primitives for collection and editor surfaces.
 `moveSelectedIds` accepts a destination row index; `moveSelectionToGap` accepts a gap in the original list, from zero through the list length. Both preserve selected members' relative order. `commitSelectedReorder` persists the resulting block order through per-item APIs.
 
 `runSelectionActions` sequences mutations in caller order and returns `{ ok: false, failedId, remainingIds, error }` at the first rejection; `remainingIds` includes the failed ID. Callers can report `error` through their normal UI path.
+
+Depends on nothing; React is used only by `use-multi-selection.ts`. Used by `@lumacast/canvas` and by the Cast, Chord, Cloud, Flux, Soundboard and Stream renderers. Tests: `tests/packages/selection/`.

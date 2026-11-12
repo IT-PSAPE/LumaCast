@@ -17,6 +17,8 @@ import {
   primaryAction,
   revealLabel,
   statusLabel,
+  platformName,
+  unavailableReason,
   versionActionLabel,
 } from '../../../../apps/cloud/renderer/presentation';
 
@@ -357,7 +359,7 @@ describe('failure and verification copy', () => {
 
   it('gives targeted advice only for known causes', () => {
     expect(failureAdvice({ ...base, errorCode: 'app-running' })).toBe('Quit the app, then retry.');
-    expect(failureAdvice({ ...base, errorCode: 'signature' })).toMatch(/signature was refused/);
+    expect(failureAdvice({ ...base, errorCode: 'signature' })).toMatch(/could not be verified as published by LumaCast/);
     expect(failureAdvice({ ...base, errorCode: 'untrusted-url' })).toMatch(/does not download from/);
     expect(failureAdvice(base)).toBeNull();
   });
@@ -393,5 +395,31 @@ describe('failure and verification copy', () => {
     expect(say('done')).toBe('LumaCast install finished.');
     expect(say('cancelled')).toBe('LumaCast install cancelled.');
     expect(say('failed')).toBe('LumaCast install failed. boom');
+  });
+});
+
+describe('unavailableReason', () => {
+  const unreleased = () => makeAppState({ app: 'stream', status: 'not-installed', installed: null, latest: null, releases: [] });
+
+  it('names the platform when nothing is published yet', () => {
+    expect(unavailableReason(unreleased(), 'darwin')).toBe('Not released for macOS yet.');
+    expect(unavailableReason(unreleased(), 'win32')).toBe('Not released for Windows yet.');
+    expect(unavailableReason(unreleased(), 'linux')).toBe('Not released for Linux yet.');
+  });
+
+  it('has no reason for an installable or installed app', () => {
+    expect(unavailableReason(makeAppState({ status: 'not-installed' }), 'darwin')).toBeNull();
+    expect(unavailableReason(makeAppState({ status: 'up-to-date' }), 'darwin')).toBeNull();
+  });
+
+  it("explains LumaCloud's own inert button only in a development build", () => {
+    const cloud = makeAppState({ app: 'cloud', status: 'unknown' });
+    const base: SelfUpdateState = { status: 'unavailable', availableVersion: null, percent: null, error: null, checkedAt: null };
+    expect(unavailableReason(cloud, 'darwin', base)).toMatch(/Development build/);
+    expect(unavailableReason(cloud, 'darwin', { ...base, status: 'up-to-date' })).toBeNull();
+  });
+
+  it('platformName reads as people say it', () => {
+    expect(platformName('darwin')).toBe('macOS');
   });
 });

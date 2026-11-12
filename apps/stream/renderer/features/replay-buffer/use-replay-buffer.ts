@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import type { AudioMixerEngine } from '../../audio-mixer';
+import type { AudioMixerEngine } from '../../audio/audio-mixer';
 import type { AudioTrack, RecordingTrackId, StreamAPI, StreamProject } from '../../../shared/desktop-api';
 import { friendlyError } from '../../shared/friendly-error';
 

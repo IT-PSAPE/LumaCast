@@ -1,9 +1,14 @@
 {
   // Root typecheck: Cast sources plus every package, the test tree, and the
   // checked-in TS tooling. @renderer here is Cast-only (for Cast sources and
-  // Cast tests). Cloud/Flux renderers are excluded here and checked via their
-  // own app tsconfigs (`npm run typecheck --workspaces`), so a foreign alias
-  // never silently typechecks them. TS "paths" replaces base paths wholesale,
+  // Cast tests). The Chord, Cloud and Flux renderers are excluded here and the
+  // other apps' sources are only partly included (Stream's main and renderer,
+  // for one, are not): each app is checked through its own tsconfig, so a
+  // foreign alias never silently typechecks them. `npm run typecheck` runs this
+  // project and then every workspace's `typecheck` script, which together cover
+  // the whole repository; running bare `tsc --noEmit` covers only what is
+  // listed below. tests/tool/typecheck-coverage.test.ts keeps every app's own
+  // tsconfig including all of its source directories. TS "paths" replaces base paths wholesale,
   // so the full @lumacast/* table is repeated with the Cast @renderer/*.
   "extends": "./tsconfig.base.json",
   "compilerOptions": {

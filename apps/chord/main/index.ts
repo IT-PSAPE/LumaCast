@@ -19,6 +19,7 @@ import { ExportSinkRegistry } from './export-sink';
 import {
   DocumentDirtyTracker,
   createIpcHandlers,
+  ProjectPathGrants,
   registerIpc,
   sendMenuCommand,
   sendOpenProjectRequest,
@@ -86,6 +87,7 @@ if (!app.requestSingleInstanceLock()) {
 
   const currentSinks = () => windows.sinks;
   const dirtyTracker = new DocumentDirtyTracker();
+  const openGrants = new ProjectPathGrants();
   const recentStore = new RecentProjectsStore(path.join(userData.dir, 'recent-projects.json'));
   const recoveryStore = new RecoveryStore(path.join(userData.dir, 'recovery'));
 
@@ -166,6 +168,7 @@ if (!app.requestSingleInstanceLock()) {
       write: (targetPath, project) => writeProjectFile(targetPath, project),
     },
     recovery: recoveryStore,
+    openGrants,
     recentProjects: {
       list: () => recentStore.list(),
       push: async (entry) => {
@@ -194,7 +197,12 @@ if (!app.requestSingleInstanceLock()) {
 
   const ipcHandlers = createIpcHandlers(ipcDeps);
 
-  const openDocumentPath = (filePath: string) => windows.openDocumentPath(filePath);
+  // OS-originated and menu-recent paths are the ones the renderer may ask
+  // `openProject` to read back; everything else must come from a dialog.
+  const openDocumentPath = (filePath: string) => {
+    openGrants.grant(filePath);
+    return windows.openDocumentPath(filePath);
+  };
 
   // Must be registered before app.whenReady(): macOS can deliver open-file
   // for a double-clicked project before the app has finished launching.

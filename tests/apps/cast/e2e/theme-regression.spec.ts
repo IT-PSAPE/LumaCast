@@ -68,14 +68,14 @@ const LYRIC_TITLE = 'Regression Lyric';
 //          duplication (step 5) must NOT pick it up.
 // C4     = step 7's edit, inherited live by every linked item after save.
 // C5     = step 8's edit to the *duplicate* theme, proving independence.
-const COLOR_C0 = '101010FF';
-const COLOR_D0 = '202020FF';
-const COLOR_C1 = 'FF3366FF';
-const COLOR_C2 = '33CC88FF';
-const COLOR_D2 = '8844FFFF';
-const COLOR_C3 = 'AA00FFFF';
-const COLOR_C4 = 'FFD700FF';
-const COLOR_C5 = '00CCFFFF';
+const COLOR_C0 = '101010ff';
+const COLOR_D0 = '202020ff';
+const COLOR_C1 = 'ff3366ff';
+const COLOR_C2 = '33cc88ff';
+const COLOR_D2 = '8844ffff';
+const COLOR_C3 = 'aa00ffff';
+const COLOR_C4 = 'ffd700ff';
+const COLOR_C5 = '00ccffff';
 
 let userDataDir = '';
 
@@ -121,29 +121,19 @@ function drawerMoreActions(page: Page) {
 }
 
 // Bin tiles/rows (theme bin, deck bin) render their name through a
-// `RenameField`, which is a controlled `<input readOnly>` — its current text
-// lives only in the live DOM `.value` property, not in an HTML attribute or
-// text node, so `getByText`/`[value=...]` cannot find it. `inputValue()` reads
-// the live property; clicking the (read-only) input bubbles a real click up
-// to the tile's own click/context-menu handler exactly like a user clicking
-// the tile's caption would.
+// `RenameField`, which rests as plain text (an input exists only while a rename
+// is in progress), so a normal exact-text locator finds the tile. Clicking the
+// text bubbles a real click up to the tile's own click/context-menu handler,
+// exactly like a user clicking the tile's caption.
 async function clickTileByRenameValue(
   page: Page,
   scopeSelector: string,
   value: string,
   options: { button?: 'left' | 'right' } = {},
 ) {
-  const inputs = page.locator(`${scopeSelector} input:not([type])`);
-  const count = await inputs.count();
-  for (let i = 0; i < count; i += 1) {
-    const candidate = inputs.nth(i);
-    const current = await candidate.inputValue().catch(() => null);
-    if (current === value) {
-      await candidate.click({ button: options.button ?? 'left' });
-      return;
-    }
-  }
-  throw new Error(`No tile with name "${value}" found within ${scopeSelector}`);
+  const field = page.locator(`${scopeSelector} [data-rename-field="display"]`).filter({ hasText: new RegExp(`^${value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) });
+  if ((await field.count()) === 0) throw new Error(`No tile with name "${value}" found within ${scopeSelector}`);
+  await field.first().click({ button: options.button ?? 'left' });
 }
 
 // The Theme Editor screen's own left-hand theme list renders its caption as a
@@ -155,7 +145,7 @@ async function clickThemeInEditorList(page: Page, name: string, options: { butto
 // The theme background color hex field (only present once a theme's
 // background kind is "Solid color" and a theme is selected in the inspector).
 function backgroundHexInput(page: Page) {
-  return page.locator('input[maxlength="8"]');
+  return page.locator(INSPECTOR_PANEL_REGION).locator('input[maxlength="9"]').first();
 }
 
 function backgroundKindSelect(page: Page) {
@@ -191,7 +181,8 @@ function elementsForSlide(snapshot: AppSnapshot, slideId: string): SlideElement[
 }
 
 function colorOf(background: SlideBackground | null | undefined): string | null {
-  return background?.type === 'color' ? background.color : null;
+  // The color field normalizes typed hex to lowercase; compare case-insensitively.
+  return background?.type === 'color' ? background.color.toLowerCase() : null;
 }
 
 function resolvedPresentationSlideColor(snapshot: AppSnapshot, presentationId: string, slide: Slide): string | null {

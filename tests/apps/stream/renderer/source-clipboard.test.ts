@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { StreamSource } from '../../../../apps/stream/shared/desktop-api';
-import { duplicateSource } from '../../../../apps/stream/renderer/source-clipboard';
+import { duplicateSource } from '../../../../apps/stream/renderer/features/sources/source-clipboard';
 
 describe('LumaStream source clipboard', () => {
   it('copies source settings and media references into a new editable source', () => {

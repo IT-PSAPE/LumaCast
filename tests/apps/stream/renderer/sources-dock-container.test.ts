@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { createDefaultProject, type StreamSource } from '../../../../apps/stream/shared/desktop-api';
 import { createSourcesDockProps } from '../../../../apps/stream/renderer/application/sources-dock';
 import type { UseSourcesResult } from '../../../../apps/stream/renderer/features/sources';
-import { getSourceRuntimeId, toRuntimeSource } from '../../../../apps/stream/renderer/source-runtime';
-import { DEFAULT_WORKBENCH_LAYOUT } from '../../../../apps/stream/renderer/workbench-layout';
+import { getSourceRuntimeId, toRuntimeSource } from '../../../../apps/stream/renderer/source/source-runtime';
+import { DEFAULT_WORKBENCH_LAYOUT } from '../../../../apps/stream/renderer/layout/workbench-layout';
 
 vi.mock('../../../../apps/stream/renderer/docks/source-properties', () => ({ SourceProperties: () => null }));
 

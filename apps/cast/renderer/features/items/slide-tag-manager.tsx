@@ -4,6 +4,7 @@ import { Button, cn, useConfirm, Modal } from '@lumacast/ui';
 import { FieldInput } from '@renderer/components/form/field';
 import { useCast } from '@renderer/contexts/app-context';
 import { LABEL_COLOR_OPTIONS } from '@renderer/utils/label-colors';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 interface EditorState {
   mode: 'create' | 'rename';
@@ -43,12 +44,12 @@ export function SlideTagManagerProvider({ children }: { children: ReactNode }) {
     setBusy(true);
     try {
       if (editor.mode === 'create') {
-        await mutatePatch(() => window.castApi.createSlideTag({ name: trimmedName, colorKey }));
+        await mutatePatch(() => castApi.createSlideTag({ name: trimmedName, colorKey }));
         setStatusText('Created slide tag');
       } else {
         const tag = editor.tag;
         if (!tag) return;
-        await mutatePatch(() => window.castApi.updateSlideTag({ id: tag.id, name: trimmedName }));
+        await mutatePatch(() => castApi.updateSlideTag({ id: tag.id, name: trimmedName }));
         setStatusText('Renamed slide tag');
       }
       setEditor(null);
@@ -61,7 +62,7 @@ export function SlideTagManagerProvider({ children }: { children: ReactNode }) {
     openCreate: () => setEditor({ mode: 'create', tag: null }),
     openRename: (tag) => setEditor({ mode: 'rename', tag }),
     recolor: async (tag, nextColorKey) => {
-      await mutatePatch(() => window.castApi.updateSlideTag({ id: tag.id, colorKey: nextColorKey }));
+      await mutatePatch(() => castApi.updateSlideTag({ id: tag.id, colorKey: nextColorKey }));
       setStatusText('Updated slide tag color');
     },
     remove: async (tag) => {
@@ -72,7 +73,7 @@ export function SlideTagManagerProvider({ children }: { children: ReactNode }) {
         tone: 'danger',
       });
       if (!ok) return;
-      await mutatePatch(() => window.castApi.deleteSlideTag(tag.id));
+      await mutatePatch(() => castApi.deleteSlideTag(tag.id));
       setStatusText('Deleted slide tag');
     },
   }), [confirm, mutatePatch, setStatusText]);

@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { StreamNdiAPI } from '../../shared/ndi';
 import type { AudioTrack, StreamProject, StreamSource } from '../../shared/desktop-api';
 import type { UseCaptureResult } from '../features/capture';
-import { ndiAudioChannels, ndiOutputFrameRate, ndiOutputSize, ndiVideoRgba } from '../ndi-media';
-import ndiOutputProcessorUrl from '../ndi-output-processor.js?url';
+import { ndiAudioChannels, ndiOutputFrameRate, ndiOutputSize, ndiVideoRgba } from '../output/ndi-media';
+import ndiOutputProcessorUrl from '../audio/ndi-output-processor.js?url';
 
 type ReceiveSession = { cancelled: boolean; id?: string; creation?: Promise<string>; stopTask?: Promise<void>; close: () => Promise<void> };
 type SendSession = { cancelled: boolean; id?: string; creation?: Promise<string>; stopTask?: Promise<void>; timer?: ReturnType<typeof setTimeout>; context?: AudioContext; node?: AudioWorkletNode; input?: MediaStreamAudioSourceNode };

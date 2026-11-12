@@ -33,9 +33,9 @@ interface CacheEntry {
 /**
  * Persists agent chat threads at `<userData>/agent/threads/<threadId>.json`,
  * one JSON file per thread holding the full `AgentThread` (metadata plus
- * messages). Lives in `app/main` (not `@lumacast/protocol` or another
+ * messages). Lives in `apps/cast/main` (not `@lumacast/protocol` or another
  * headless package) for the same reason `AgentConfigStore`
- * (`app/main/agent/agent-config-store.ts`) does: it touches Node's `fs`
+ * (`apps/cast/main/agent/agent-config-store.ts`) does: it touches Node's `fs`
  * directly. Writes are atomic (tmp file + rename), matching that store's
  * idiom.
  *

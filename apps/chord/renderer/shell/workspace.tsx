@@ -9,6 +9,7 @@ import { AudioElement } from '../features/playback';
 import { PreviewCanvas } from '../features/canvas';
 import { Timeline } from '../features/timeline';
 import { Inspector } from '../features/inspector';
+import { ErrorBoundary } from '../components/error-boundary';
 import { importAudio, importBackground, importDroppedFiles, relinkAudio, relinkBackground } from './media-import';
 import { TopBar } from './top-bar';
 
@@ -45,11 +46,11 @@ export function Workspace({ onSave }: { onSave: () => void }) {
   }, []);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <TopBar onSave={onSave} />
+    <div className="flex min-h-0 flex-1 flex-col" data-ui-region="workspace">
+      <ErrorBoundary region="Toolbar"><TopBar onSave={onSave} /></ErrorBoundary>
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 bg-primary">
-          <PreviewCanvas />
+          <ErrorBoundary region="Preview"><PreviewCanvas /></ErrorBoundary>
         </div>
         {inspectorCollapsed ? (
           <Button.Icon
@@ -70,12 +71,16 @@ export function Workspace({ onSave }: { onSave: () => void }) {
               >
                 <ChevronRight size={16} />
               </Button.Icon>
-              <Inspector onImportBackground={importBackground} onRelinkBackground={relinkBackground} />
+              <ErrorBoundary region="Inspector">
+                <Inspector onImportBackground={importBackground} onRelinkBackground={relinkBackground} />
+              </ErrorBoundary>
             </div>
           </>
         )}
       </div>
-      <Timeline onImportAudio={importAudio} onRelinkAudio={relinkAudio} />
+      <ErrorBoundary region="Timeline">
+        <Timeline onImportAudio={importAudio} onRelinkAudio={relinkAudio} />
+      </ErrorBoundary>
       <AudioElement />
     </div>
   );

@@ -1,9 +1,31 @@
 import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
-import { LibraryStore, AUDIO_EXTENSIONS } from './library-store';
+import path from 'node:path';
+import { LibraryStore, AUDIO_EXTENSIONS, ID_PATTERN, parsePlayback, validName } from './library-store';
 import { IPC_CHANNELS } from './ipc-channels';
 
 export interface IpcDialogs {
   chooseAudioFiles(): Promise<string[] | null>;
+}
+
+const MAX_DROPPED_FILES = 200;
+
+// Renderer arguments are untrusted: each handler parses its own before the store sees them.
+function idArg(value: unknown, what: string): string {
+  if (typeof value !== 'string' || !ID_PATTERN.test(value)) throw new Error(`${what} ID is invalid.`);
+  return value;
+}
+
+function nameArg(value: unknown): string {
+  if (!validName(value)) throw new Error('Board name must contain 1 to 100 characters.');
+  return value;
+}
+
+function pathsArg(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_DROPPED_FILES) throw new Error(`Drop between 1 and ${MAX_DROPPED_FILES} audio files.`);
+  return value.map((item) => {
+    if (typeof item !== 'string' || !path.isAbsolute(item)) throw new Error('A dropped item is not a file on disk.');
+    return item;
+  });
 }
 
 export function isTrustedInvocation(event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>, contents: WebContents, isTrustedUrl: (url: string) => boolean): boolean {
@@ -17,37 +39,50 @@ export function registerSoundboardIpc(store: LibraryStore, dialogs: IpcDialogs, 
     const contents = getContents();
     if (!contents || !isTrustedInvocation(event, contents, isTrustedUrl)) throw new Error('Untrusted renderer invocation.');
   };
-  const handlers: Array<[string, (_event: IpcMainInvokeEvent, ...args: never[]) => unknown]> = [
+  const handlers: Array<[string, (_event: IpcMainInvokeEvent, ...args: unknown[]) => unknown]> = [
     [IPC_CHANNELS.load, async (event) => {
       assertTrusted(event);
       return store.load();
     }],
     [IPC_CHANNELS.createBoard, async (event, name) => {
       assertTrusted(event);
-      return store.createBoard(name);
+      return store.createBoard(nameArg(name));
     }],
     [IPC_CHANNELS.renameBoard, async (event, boardId, name) => {
       assertTrusted(event);
-      return store.renameBoard(boardId, name);
+      return store.renameBoard(idArg(boardId, 'Board'), nameArg(name));
     }],
     [IPC_CHANNELS.removeBoard, async (event, boardId) => {
       assertTrusted(event);
-      return store.removeBoard(boardId);
+      return store.removeBoard(idArg(boardId, 'Board'));
     }],
     [IPC_CHANNELS.importSounds, async (event, boardId) => {
       assertTrusted(event);
-      const library = await store.load();
-      if (!library.boards.some((board) => board.id === boardId)) throw new Error('Board was not found.');
+      const board = idArg(boardId, 'Board');
+      if (!await store.hasBoard(board)) throw new Error('Board was not found.');
       const paths = await dialogs.chooseAudioFiles();
-      return paths === null || paths.length === 0 ? library : store.importSounds(boardId, paths);
+      return paths === null || paths.length === 0 ? store.load() : store.importSounds(board, paths);
+    }],
+    [IPC_CHANNELS.importDroppedSounds, async (event, boardId, paths) => {
+      assertTrusted(event);
+      return store.importSounds(idArg(boardId, 'Board'), pathsArg(paths));
+    }],
+    [IPC_CHANNELS.listRemoved, async (event) => {
+      assertTrusted(event);
+      return store.listRemoved();
+    }],
+    [IPC_CHANNELS.restoreRemoved, async (event, id) => {
+      assertTrusted(event);
+      if (typeof id !== 'string' || !/^\d+-[0-9a-f-]{36}$/i.test(id)) throw new Error('Removed item ID is invalid.');
+      return store.undoRemoval(id);
     }],
     [IPC_CHANNELS.removeSound, async (event, boardId, soundId) => {
       assertTrusted(event);
-      return store.removeSound(boardId, soundId);
+      return store.removeSound(idArg(boardId, 'Board'), idArg(soundId, 'Sound'));
     }],
     [IPC_CHANNELS.updateSound, async (event, boardId, soundId, settings) => {
       assertTrusted(event);
-      return store.updateSound(boardId, soundId, settings);
+      return store.updateSound(idArg(boardId, 'Board'), idArg(soundId, 'Sound'), parsePlayback(settings));
     }],
     [IPC_CHANNELS.undoRemoval, async (event) => {
       assertTrusted(event);
@@ -62,7 +97,7 @@ export function registerSoundboardIpc(store: LibraryStore, dialogs: IpcDialogs, 
       return store.startFresh();
     }],
   ];
-  for (const [channel, handler] of handlers) ipcMain.handle(channel, handler as (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown);
+  for (const [channel, handler] of handlers) ipcMain.handle(channel, handler);
   return () => { for (const [channel] of handlers) ipcMain.removeHandler(channel); };
 }
 

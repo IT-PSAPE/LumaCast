@@ -1,4 +1,5 @@
 import { menuCommandClaimRegistry, menuCommandForEvent, type AppMenuCommandId } from '@lumacast/commands';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 // Owned-scope helpers for native-menu Edit commands. A focused editable field
 // owns cut/copy/paste/delete/undo/redo: the browser (or the clipboard
@@ -138,7 +139,7 @@ export async function pasteClipboardTextIntoEditable(target: HTMLElement): Promi
   const range = !insertion && selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : null;
   let text: string;
   try {
-    text = await window.castApi.readClipboardText();
+    text = await castApi.readClipboardText();
   } catch {
     return;
   }

@@ -1,5 +1,5 @@
 import { Layers2, LayoutTemplate, ListMusic, Monitor, Search, Workflow } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { getItemTypeLabel } from '@lumacast/composition';
 import type { ItemRef, ItemType, MediaAsset, Overlay, Stage } from '@lumacast/composition';
 import { ItemIcon, MediaAssetIcon } from '@renderer/components/display/entity-icon';
@@ -79,6 +79,7 @@ export function CommandPalette() {
   const audio = useAudio();
   const { state: { macros }, actions: { runMacro } } = useAutomation();
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const listId = useId();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
 
@@ -254,8 +255,18 @@ export function CommandPalette() {
     if (activeIndex >= results.length) setActiveIndex(0);
   }, [results, activeIndex]);
 
+  // Keep the active option in view when arrowing through a long list.
+  useEffect(() => {
+    if (!isOpen) return;
+    document.getElementById(`${listId}-option-${activeIndex}`)?.scrollIntoView?.({ block: 'nearest' });
+  }, [isOpen, activeIndex, listId]);
+
   function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
-    if (event.key === 'ArrowDown') {
+    if (event.key === 'Tab') {
+      // Focus stays in the search field: results are chosen with the arrow keys,
+      // so Tab must not walk out of the palette into the workbench behind it.
+      event.preventDefault();
+    } else if (event.key === 'ArrowDown') {
       event.preventDefault();
       setActiveIndex((prev) => (results.length === 0 ? 0 : (prev + 1) % results.length));
     } else if (event.key === 'ArrowUp') {
@@ -272,10 +283,16 @@ export function CommandPalette() {
 
   return (
     <Modal open={isOpen} onClose={close} title="Command palette" hideHeader placement="top" size="sm" className="w-[min(36rem,95vw)]">
-            <div className="flex items-center gap-2 border-b border-primary px-4 py-3">
+            <div className="flex items-center gap-2 border-b border-primary px-4 py-3 focus-within:ring-2 focus-within:ring-inset focus-within:ring-brand">
               <Search size={16} className="text-secondary shrink-0" />
               <input
                 ref={inputRef}
+                role="combobox"
+                aria-label="Search commands"
+                aria-expanded={results.length > 0}
+                aria-controls={`${listId}-listbox`}
+                aria-autocomplete="list"
+                aria-activedescendant={results.length > 0 ? `${listId}-option-${activeIndex}` : undefined}
                 value={query}
                 onChange={(event) => { setQuery(event.target.value); setActiveIndex(0); }}
                 onKeyDown={handleKeyDown}
@@ -291,21 +308,23 @@ export function CommandPalette() {
                   {snapshot ? 'No matches' : 'Loading…'}
                 </div>
               ) : (
-                <div role="listbox" className="flex flex-col">
+                <div role="listbox" id={`${listId}-listbox`} aria-label="Results" className="flex flex-col">
                   {sectionedResults.map(({ kind, title, items }) => (
-                    <section key={kind} className="flex flex-col">
+                    <div key={kind} role="group" aria-label={title} className="flex flex-col">
                       <h3 className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-tertiary">
                         {title}
                       </h3>
-                      <ul className="flex flex-col">
+                      <ul role="presentation" className="flex flex-col">
                         {items.map((item) => {
                           const flatIndex = results.indexOf(item);
                           const isActive = flatIndex === activeIndex;
                           return (
-                            <li key={item.id}>
+                            <li key={item.id} role="presentation">
                               <button
                                 type="button"
                                 role="option"
+                                id={`${listId}-option-${flatIndex}`}
+                                tabIndex={-1}
                                 aria-selected={isActive}
                                 onMouseEnter={() => setActiveIndex(flatIndex)}
                                 onClick={() => { item.onSelect(); close(); }}
@@ -324,7 +343,7 @@ export function CommandPalette() {
                           );
                         })}
                       </ul>
-                    </section>
+                    </div>
                   ))}
                 </div>
               )}

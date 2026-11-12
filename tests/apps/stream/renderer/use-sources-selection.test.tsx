@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { useRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { useSources, type UseSourcesParams } from '../../../../apps/stream/renderer/features/sources/use-sources';
-import { slideshowImageElementKey } from '../../../../apps/stream/renderer/slideshow';
+import { slideshowImageElementKey } from '../../../../apps/stream/renderer/source/slideshow';
 import { flattenSourceNodes } from '../../../../apps/stream/shared/source-tree';
 import { createDefaultProject, type StreamAPI, type StreamProject, type StreamSource } from '../../../../apps/stream/shared/desktop-api';
 
@@ -550,5 +550,30 @@ describe('useSources shared selection behavior', () => {
     expect(stopRuntime.mock.calls.map(([id]) => id).sort()).toEqual(['child', 'sibling']);
     expect(setterCalls.count).toBe(1);
     expect(result.current.sources.selectedSourceIds).toEqual([]);
+  });
+});
+
+describe('useSources keyboard nudge and resize announcements', () => {
+  it('announces the new position and size, a multi-selection summary, and locked sources', async () => {
+    const { subscribeToAnnouncements } = await import('../../../../apps/stream/renderer/shared/announcer');
+    const messages: string[] = [];
+    const stop = subscribeToAnnouncements((message) => messages.push(message));
+    const { result } = setup([makeSource('logo', 10, { name: 'Logo' }), makeSource('lock', 40, { name: 'Frame', locked: true }), makeSource('extra', 70, { name: 'Extra' })]);
+
+    act(() => result.current.sources.selectSource('logo'));
+    act(() => result.current.sources.nudgeSelectedSources(5, 0));
+    expect(messages.at(-1)).toBe('Moved Logo: X 15, Y 10');
+    act(() => result.current.sources.resizeSelectedSources(10, -5));
+    expect(messages.at(-1)).toBe('Resized Logo: width 30, height 15');
+
+    act(() => result.current.sources.selectSource('lock'));
+    act(() => result.current.sources.nudgeSelectedSources(1, 0));
+    expect(messages.at(-1)).toBe('Frame is locked');
+
+    act(() => result.current.sources.selectSourceRow({ type: 'click' }, 'logo'));
+    act(() => result.current.sources.selectSourceRow({ type: 'click', ctrlKey: true }, 'extra'));
+    act(() => result.current.sources.nudgeSelectedSources(0, 2));
+    expect(messages.at(-1)).toBe('Moved 2 sources by 0, 2');
+    stop();
   });
 });

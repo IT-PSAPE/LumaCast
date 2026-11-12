@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { aggregateSceneAudioLevel, SceneThumbnail } from '../../../../apps/stream/renderer/docks/scene-thumbnail';
 import type { StreamProject, StreamScene, StreamSource } from '../../../../apps/stream/shared/desktop-api';
 
-vi.mock('../../../../apps/stream/renderer/canvas-composition', () => ({
+vi.mock('../../../../apps/stream/renderer/canvas/canvas-composition', () => ({
   CanvasComposition: () => <span data-testid="composition-mounted" />,
 }));
 

@@ -3,6 +3,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
 import { build as viteBuild, type Plugin } from 'vite';
+import { devCspPlugin } from './script/dev-csp';
 
 // Every path in this config is app-local: sources live in apps/cast/main and
 // apps/cast/renderer, builds land in apps/cast/out, and this config runs with
@@ -162,6 +163,6 @@ export default defineConfig({
         ...Object.entries(workspaceAlias()).map(([find, replacement]) => ({ find, replacement })),
       ],
     },
-    plugins: [tailwindcss(), react()]
+    plugins: [tailwindcss(), react(), devCspPlugin()]
   }
 });

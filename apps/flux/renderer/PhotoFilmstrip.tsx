@@ -28,6 +28,7 @@ type PhotoFilmstripRowProps = {
   selected: boolean;
   onSelect: PhotoFilmstripProps["onSelect"];
   assetUrl: PhotoFilmstripProps["assetUrl"];
+  onKeyDown: PhotoFilmstripProps["onKeyDown"];
 };
 
 const PhotoFilmstripRow = memo(function PhotoFilmstripRow({
@@ -39,9 +40,11 @@ const PhotoFilmstripRow = memo(function PhotoFilmstripRow({
   selected,
   onSelect,
   assetUrl,
+  onKeyDown,
 }: PhotoFilmstripRowProps) {
   return (
-    <div data-photo-id={id} data-active={active ? "" : undefined} title={name} className="w-[70px] shrink-0">
+    // role="presentation": key delegation for the tile button inside, which is the keyboard control.
+    <div role="presentation" data-photo-id={id} data-active={active ? "" : undefined} title={name} className="w-[70px] shrink-0" onKeyDown={onKeyDown}>
       <Tile
         selected={selected}
         aria-label={name}
@@ -94,7 +97,6 @@ export const PhotoFilmstrip = memo(function PhotoFilmstrip({
         role="group"
         aria-label="Filmstrip"
         className="filmstrip flex h-[70px] items-center gap-1 p-2"
-        onKeyDown={onKeyDown}
       >
         {visible.padStart > 0 && <div aria-hidden="true" className="shrink-0" style={{ width: visible.padStart - ITEM_GAP }} />}
         {rendered.map((photo) => (
@@ -108,6 +110,7 @@ export const PhotoFilmstrip = memo(function PhotoFilmstrip({
             selected={selected.has(photo.id)}
             onSelect={onSelect}
             assetUrl={assetUrl}
+            onKeyDown={onKeyDown}
           />
         ))}
         {visible.padEnd > 0 && <div aria-hidden="true" className="shrink-0" style={{ width: visible.padEnd - ITEM_GAP }} />}

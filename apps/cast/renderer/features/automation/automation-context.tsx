@@ -25,6 +25,7 @@ import { useProjectContent } from '@renderer/contexts/use-project-content';
 import { useSlides } from '@renderer/contexts/slide-context';
 import { usePlaybackCommands } from '@renderer/contexts/playback/playback-context';
 import { AUTOMATION_LIVE_SLIDE_EVENT, AUTOMATION_TRIGGER_EVENT, type AutomationLiveSlideEventDetail, type AutomationTriggerEventDetail } from '@renderer/utils/automation-events';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 // The runtime's ports are structurally-typed (issue #219 W8): the runtime
 // declares its own minimal port interfaces so the package never imports
@@ -165,7 +166,7 @@ export function AutomationProvider({ children, observability }: {
     const promise = (async () => {
       try {
         const previousIds = new Set(cuesRef.current.map((cue) => cue.id));
-        const nextSnapshot = await mutatePatch(() => window.castApi.createCue({ kind: input.kind, payload: input.payload, failurePolicy }));
+        const nextSnapshot = await mutatePatch(() => castApi.createCue({ kind: input.kind, payload: input.payload, failurePolicy }));
         const created = nextSnapshot.cues.find((cue) => !previousIds.has(cue.id));
         if (!created) throw new Error('Cue creation succeeded but no new cue appeared in the snapshot');
         return created;
@@ -179,7 +180,7 @@ export function AutomationProvider({ children, observability }: {
 
   const createMacro = useCallback(async () => {
     const previousIds = new Set(macros.map((macro) => macro.id));
-    const nextSnapshot = await runOperation('Creating macro...', () => mutatePatch(() => window.castApi.createMacro({
+    const nextSnapshot = await runOperation('Creating macro...', () => mutatePatch(() => castApi.createMacro({
       name: 'Untitled macro',
       description: '',
       cues: [],
@@ -199,15 +200,15 @@ export function AutomationProvider({ children, observability }: {
     loopEnabled?: boolean;
     loopCount?: number | null;
   }) => {
-    await mutatePatch(() => window.castApi.updateMacro({ id, ...fields }));
+    await mutatePatch(() => castApi.updateMacro({ id, ...fields }));
   }, [mutatePatch]);
 
   const reorderMacro = useCallback(async (id: Id, newOrder: number) => {
-    await mutatePatch(() => window.castApi.setMacroOrder(id, newOrder));
+    await mutatePatch(() => castApi.setMacroOrder(id, newOrder));
   }, [mutatePatch]);
 
   const deleteMacro = useCallback(async (id: Id) => {
-    await mutatePatch(() => window.castApi.deleteMacro(id));
+    await mutatePatch(() => castApi.deleteMacro(id));
     setCurrentMacroId((current) => (current === id ? null : current));
   }, [mutatePatch]);
 
@@ -215,7 +216,7 @@ export function AutomationProvider({ children, observability }: {
     const source = macrosById.get(id);
     if (!source) return null;
     const previousIds = new Set(macros.map((macro) => macro.id));
-    const nextSnapshot = await mutatePatch(() => window.castApi.createMacro({
+    const nextSnapshot = await mutatePatch(() => castApi.createMacro({
       name: `${source.name} copy`,
       description: source.description,
       scopeLevel: source.scopeLevel,
@@ -231,7 +232,7 @@ export function AutomationProvider({ children, observability }: {
   }, [macros, macrosById, mutatePatch, setStatusText]);
 
   const setMacroCues = useCallback(async (macroId: Id, nextCues: Array<{ id?: Id; cueId: Id; orderIndex: number; delayBeforeMs?: number; delayAfterMs?: number }>) => {
-    await mutatePatch(() => window.castApi.updateMacro({ id: macroId, cues: nextCues }));
+    await mutatePatch(() => castApi.updateMacro({ id: macroId, cues: nextCues }));
   }, [mutatePatch]);
 
   const createBinding = useCallback(async (input: { triggerType: TriggerType; sourceId: Id | null; targetType: TriggerBindingTargetType; targetId: Id }) => {
@@ -242,14 +243,14 @@ export function AutomationProvider({ children, observability }: {
       && binding.targetId === input.targetId
     ));
     if (duplicate) return;
-    await mutatePatch(() => window.castApi.createTriggerBinding(input));
+    await mutatePatch(() => castApi.createTriggerBinding(input));
     const label = input.targetType === 'macro' ? macrosById.get(input.targetId)?.name : 'Cue';
     setStatusText(`Attached ${input.targetType}: ${label ?? 'Item'}`);
   }, [triggerBindings, macrosById, mutatePatch, setStatusText]);
 
   const deleteBinding = useCallback(async (bindingId: Id) => {
     const binding = triggerBindings.find((entry) => entry.id === bindingId);
-    await mutatePatch(() => window.castApi.deleteTriggerBinding(bindingId));
+    await mutatePatch(() => castApi.deleteTriggerBinding(bindingId));
     if (binding) {
       const label = binding.targetType === 'macro' ? macrosById.get(binding.targetId)?.name : 'Cue';
       setStatusText(`Removed ${binding.targetType}: ${label ?? 'Item'}`);

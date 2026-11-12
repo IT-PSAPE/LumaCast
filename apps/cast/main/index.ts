@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, protocol, shell, type BrowserWindowConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, protocol, session, shell, type BrowserWindowConstructorOptions } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { applyTitleBarOverlay, windowChromeOptions } from '@lumacast/desktop';
@@ -6,6 +6,7 @@ import { PERSISTENCE_EVENTS, type PersistenceProgress } from '@lumacast/protocol
 import { createApplicationMenu } from './application-menu';
 import { createWorkbenchWebPreferences } from './web-preferences';
 import { disposeIpcHandlers, registerIpcHandlers } from './ipc';
+import { installPermissionPolicy } from './permissions';
 import { createRendererRecovery } from './renderer-recovery';
 import { createRecoveryStateStore } from './recovery-state';
 import { initializeLogger, getLogFilePath } from './logger';
@@ -76,6 +77,12 @@ let persistenceShutdownPromise: Promise<void> | null = null;
 let persistenceShutdownComplete = false;
 let isShuttingDown = false;
 const recoveryState = createRecoveryStateStore();
+/** Bounded NDI blackout shared by crash recovery and renderer-initiated reloads. */
+function blackoutNdiOutputs(): Promise<void> | undefined {
+  return ndiService
+    ? Promise.race([resetGpuOutput(), new Promise<void>((resolve) => setTimeout(resolve, NDI_BLACKOUT_TIMEOUT_MS).unref())])
+    : undefined;
+}
 function resetGpuOutput(): Promise<void> {
   if (ndiGpuResetPromise) return ndiGpuResetPromise;
   const output = ndiGpuOutput;
@@ -250,9 +257,7 @@ function createMainWindow(): void {
   // (Reload / Quit) if it fails again inside the loop window.
   const recovery = createRendererRecovery({
     now: () => Date.now(),
-    blackoutNdi: () => (ndiService
-      ? Promise.race([resetGpuOutput(), new Promise<void>((resolve) => setTimeout(resolve, NDI_BLACKOUT_TIMEOUT_MS).unref())])
-      : undefined),
+    blackoutNdi: blackoutNdiOutputs,
     reload: () => {
       recoveryState.markRecovered();
       if (!window.isDestroyed()) window.webContents.reload();
@@ -337,6 +342,13 @@ app.whenReady().then(() => {
     app.setAppUserModelId(APP_ID);
   }
 
+  // Deny every Chromium permission except local-fonts for the app's own pages.
+  installPermissionPolicy(
+    session.defaultSession,
+    isTrustedWebContentsUrl,
+    (permission) => console.warn('[permissions] denied renderer permission', { permission }),
+  );
+
   // Managed media only (issue #159): the URL carries an opaque capability id
   // that `resolveTrustedCastMediaRequest` resolves through the main-owned
   // registry. Denials log the reason code alone — never the URL, which for the
@@ -415,6 +427,7 @@ app.whenReady().then(() => {
         onPersistenceProgress: reportPersistenceProgress,
         getLatestPersistenceProgress: () => latestPersistenceProgress,
         recoveryState,
+        blackoutNdi: blackoutNdiOutputs,
         publishNdiGpuScene: (snapshot) => ndiGpuOutput?.publish(snapshot),
         createNdiFrameTransport: (name) => (
           ndiService instanceof NdiServiceProxy

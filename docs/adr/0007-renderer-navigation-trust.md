@@ -212,3 +212,11 @@ future or injected code, exercising the same deny-by-default posture as
 - Sandboxing remains disabled; this is a known, explicitly recorded gap, not
   an oversight, and the prerequisites above are the concrete next steps
   before it can be revisited.
+
+## Amendment: approved external origins
+
+`https://ndi.video` was added to the approved external origins (alongside
+`https://github.com`) for Cast's "Get NDI Tools" action, shown when an NDI output
+is switched on but the NDI runtime cannot be loaded. The renderer opens it with
+`window.open`; the window-open handler denies window creation and hands the URL
+to the OS browser.

@@ -35,6 +35,19 @@ describe('describeOperatorChange', () => {
   });
 });
 
+describe('OperatorAnnouncer shared channel', () => {
+  it('speaks keyboard-driven announcements and repeats an identical message', async () => {
+    const { act } = await import('@testing-library/react');
+    const { announce } = await import('../../../../apps/stream/renderer/shared/announcer');
+    render(<OperatorAnnouncer project={createDefaultProject('win32')} />);
+    act(() => announce('Moved Logo: X 10, Y 20'));
+    expect(screen.getByRole('status').textContent).toBe('Moved Logo: X 10, Y 20');
+    act(() => announce('Moved Logo: X 10, Y 20'));
+    expect(screen.getByRole('status').textContent).toContain('Moved Logo: X 10, Y 20');
+    expect(screen.getByRole('status').textContent).not.toBe('Moved Logo: X 10, Y 20');
+  });
+});
+
 describe('OperatorAnnouncer', () => {
   it('speaks added sources through a polite status region', () => {
     const project: StreamProject = createDefaultProject('win32');

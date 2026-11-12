@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ndiAudioChannels, ndiOutputFrameRate, ndiOutputSize, ndiVideoRgba } from '../../../../apps/stream/renderer/ndi-media';
+import { ndiAudioChannels, ndiOutputFrameRate, ndiOutputSize, ndiVideoRgba } from '../../../../apps/stream/renderer/output/ndi-media';
 
 describe('NDI media conversion', () => {
   it('converts BGRA rows to RGBA without treating padded bytes as pixels', () => {

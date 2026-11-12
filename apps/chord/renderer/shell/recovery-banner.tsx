@@ -3,11 +3,15 @@
 // discarded for good. Restoring goes through document navigation, so a
 // document the user has already started editing is protected first.
 import { useEffect, useState } from 'react';
-import { Banner, PlainButton } from '@lumacast/ui';
+import { Banner, PlainButton, useToast } from '@lumacast/ui';
 import type { RecoveryEntry } from '../../shared/desktop-api';
 import { getApi } from '../api';
 import { formatRecoveryTime } from '../utils/format-time';
 import type { DocumentNavigationCommands } from './document-navigation';
+
+// useToast exposes the shared imperative toast API without using React state.
+// eslint-disable-next-line react-hooks/rules-of-hooks
+const { toast } = useToast();
 
 export function RecoveryBanner({ navigation }: { navigation: Pick<DocumentNavigationCommands, 'restoreRecovery'> }) {
   const [entries, setEntries] = useState<RecoveryEntry[]>([]);
@@ -16,7 +20,9 @@ export function RecoveryBanner({ navigation }: { navigation: Pick<DocumentNaviga
     let cancelled = false;
     getApi().listRecovery().then((found) => {
       if (!cancelled) setEntries(found);
-    }).catch(() => {});
+    }).catch(() => {
+      if (!cancelled) toast({ description: "Couldn't check for unsaved changes from an earlier session.", tone: 'warning' });
+    });
     return () => { cancelled = true; };
   }, []);
 
@@ -36,7 +42,7 @@ export function RecoveryBanner({ navigation }: { navigation: Pick<DocumentNaviga
             <PlainButton onClick={() => { void navigation.restoreRecovery(entry.id).then((restored) => { if (restored) remove(); }); }}>
               Restore
             </PlainButton>
-            <PlainButton onClick={() => { void getApi().clearRecovery(entry.id).catch(() => {}); remove(); }}>
+            <PlainButton onClick={() => { void getApi().clearRecovery(entry.id).catch(() => toast({ description: "Couldn't discard the saved copy. It may be offered again next launch.", tone: 'warning' })); remove(); }}>
               Discard
             </PlainButton>
           </span>

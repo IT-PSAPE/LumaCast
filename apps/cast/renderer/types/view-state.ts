@@ -9,7 +9,7 @@ import type { ItemRef } from '@lumacast/composition';
 //
 // Note: `SlideBrowserMode` here (which item a slide browser view is showing)
 // is a different concept from the same-named type in
-// `app/renderer/types/ui.ts` (grid vs. list display mode) — kept in a
+// `apps/cast/renderer/types/ui.ts` (grid vs. list display mode) — kept in a
 // separate module specifically to avoid that name collision.
 
 export interface PlaybackState {

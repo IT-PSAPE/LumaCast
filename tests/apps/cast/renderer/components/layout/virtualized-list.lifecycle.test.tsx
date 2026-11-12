@@ -189,8 +189,8 @@ describe('VirtualizedList live scroll root', () => {
 
     render(<Harness />);
 
-    const renameInput = screen.getByDisplayValue('Row 1');
-    fireEvent.doubleClick(renameInput);
+    fireEvent.doubleClick(screen.getByText('Row 1'));
+    const renameInput = screen.getByLabelText('Name');
     fireEvent.change(renameInput, { target: { value: 'Row 1 draft' } });
 
     const viewport = renameInput.closest('[data-viewport="true"]');

@@ -1,12 +1,12 @@
 import { Clapperboard } from 'lucide-react';
 import { ColorField, NumberField, Button, Select, Toolbar } from '@lumacast/ui';
-import { MediaControls } from '../media-controls';
-import { SlideControls } from '../slide-controls';
-import { navigateSlidePlayback } from '../slideshow';
+import { MediaControls } from '../source/media-controls';
+import { SlideControls } from '../source/slide-controls';
+import { navigateSlidePlayback } from '../source/slideshow';
 import type { StreamSource } from '../../shared/desktop-api';
-import { getSourceRuntimeId, type RuntimeSource } from '../source-runtime';
-import type { SourceStatus } from '../source-availability';
-import type { SceneTransitionType } from '../scene-transition';
+import { getSourceRuntimeId, type RuntimeSource } from '../source/source-runtime';
+import type { SourceStatus } from '../source/source-availability';
+import type { SceneTransitionType } from '../canvas/scene-transition';
 
 export const transitionOptions: { value: SceneTransitionType; label: string }[] = [
   { value: 'Fade', label: 'Fade' },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createSceneTransition } from '../../../../apps/stream/renderer/scene-transition';
+import { createSceneTransition } from '../../../../apps/stream/renderer/canvas/scene-transition';
 
 describe('createSceneTransition', () => {
   it('does not create an animated transition for a cut', () => {

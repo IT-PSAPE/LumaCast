@@ -57,7 +57,7 @@ describe('keyboard cue move', () => {
     load([cue('a', 1000, 2000), cue('b', 5000)], ['a']);
     runKeyboardEdit('move', 1);
     expect(at('a').startMs).toBeCloseTo(1000 + FRAME, 5);
-    expect(message()).toBe('Moved cue 1 to 00:01:00');
+    expect(message()).toBe('Moved cue 1 to 0:01.033');
   });
 
   it('moves a multi-selection together as one undo step', () => {
@@ -117,7 +117,7 @@ describe('keyboard cue trim', () => {
     load([cue('a', 1000, 2000), cue('b', 5000)], ['a']);
     runKeyboardEdit('trim-end', 1);
     expect(at('a').endMs).toBeCloseTo(2033.33, 1);
-    expect(message()).toMatch(/^Trimmed end of cue 1 to 00:02:00/);
+    expect(message()).toMatch(/^Trimmed end of cue 1 to 0:02.033/);
     runKeyboardEdit('trim-end', -1);
     runKeyboardEdit('trim-end', -1);
     expect(at('a').endMs).toBeLessThan(2000);
@@ -143,7 +143,7 @@ describe('keyboard cue trim', () => {
     runKeyboardEdit('trim-end', 1);
     expect(useChordStore.getState()._undoStack.length).toBe(before);
     expect(at('a').endMs).toBeNull();
-    expect(message()).toBe('Cannot trim the end later');
+    expect(message()).toBe("Can't extend past next cue");
   });
 
   it('is a single undo step per press', () => {

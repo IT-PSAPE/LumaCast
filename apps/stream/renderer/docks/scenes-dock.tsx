@@ -7,8 +7,9 @@ import {
 import { Clapperboard, Layers2, Plus, Trash2 } from 'lucide-react';
 import { Input, Modal, PointContextMenu, Panel, Button, ScrollArea, Tally, cn, usePointContextMenu, type MenuEntry, type PointContextMenuTrigger } from '@lumacast/ui';
 import { moveSelectedIds, useMultiSelection, useMultiSelectionKeyHandler, type SelectionModifiers } from '@lumacast/selection';
-import { reorderSelectionOnDrop } from '../scene-order';
+import { reorderSelectionOnDrop } from '../scene/scene-order';
 import { DockHeader } from './dock-header';
+import { focusAndSelectOnMount } from '../shared/focus';
 import type { StreamPlatform } from '../../shared/platform-capabilities';
 import type { StreamScene } from '../../shared/desktop-api';
 
@@ -414,7 +415,6 @@ export function ScenesDock({
 
   return (
     <Panel density="compact" className="dock scenes-dock" style={style}>
-      {resizer}
       <DockHeader
         title="Scenes"
         icon={<Clapperboard />}
@@ -427,7 +427,9 @@ export function ScenesDock({
           }}><Trash2 /></Button.Icon>}
         </>}
       />
-      <ScrollArea className="flex-1"><div className="px-1.5 py-2" role="group" aria-label="Scenes" onKeyDown={handleSelectionKeys}>
+      <ScrollArea className="flex-1">
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- delegated key handler: only reacts to Select All / Clear keys bubbling from the focusable scene rows inside */}
+      <div className="dock-list-root px-1.5 py-2" role="group" aria-label="Scenes" onKeyDown={handleSelectionKeys}>
         {scenes.map((scene, index) => {
           const isActive = scene.id === activeSceneId;
           const isMultiSelected = selection.selectedIds.has(scene.id);
@@ -475,7 +477,7 @@ export function ScenesDock({
                     className="flex-1 ring-1 ring-brand"
                     aria-label={`Rename scene ${scene.name}`}
                     value={renameDraft}
-                    autoFocus
+                    ref={focusAndSelectOnMount}
                     onChange={(event) => setRenameDraft(event.target.value)}
                     onClick={(event) => event.stopPropagation()}
                     onKeyDown={(event) => {
@@ -485,7 +487,7 @@ export function ScenesDock({
                     }}
                     onBlur={() => commitRename(scene)}
                   />
-                ) : <span className="label-xs min-w-0 truncate">{scene.name}</span>}
+                ) : <span className="label-xs min-w-0 truncate" title={scene.name}>{scene.name}</span>}
                 <span className="flex min-w-0 flex-wrap items-center gap-1">
                   {isPreview && <span id={`scene-preview-status-${scene.id}`} className="inline-flex"><Tally state="preview" label="PREVIEW" size="sm" /></span>}
                   {isLive && <span id={`scene-live-status-${scene.id}`} className="inline-flex"><Tally state="live" label="LIVE" size="sm" /></span>}
@@ -517,6 +519,7 @@ export function ScenesDock({
           {pendingDeleteIds?.length === scenes.length - 1 ? ' One scene will remain in the collection.' : ''}
         </div>
       </Modal>
+      {resizer}
     </Panel>
   );
 }

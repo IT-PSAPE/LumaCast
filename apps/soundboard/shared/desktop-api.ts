@@ -1,3 +1,5 @@
+export const AUDIO_EXTENSIONS = ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'opus'] as const;
+
 export interface SoundShortcut {
   code: string;
   ctrl: boolean;
@@ -38,16 +40,34 @@ export interface SoundLibrary {
 /** Outcome of opening library.json: restored from the rolling backup, or unreadable with no backup. */
 export type LibraryRecovery = 'none' | 'restored' | 'damaged';
 
+/** A removal still in the trash (kept 30 days), restorable even after a restart. */
+export interface RemovedItem {
+  id: string;
+  kind: 'sound' | 'board';
+  name: string;
+  /** Sounds: the board the sound was removed from. */
+  boardName?: string;
+  /** Boards: how many sounds went with it. */
+  soundCount?: number;
+  removedAt: number;
+}
+
 export interface SoundboardAPI {
   load(): Promise<SoundLibrary>;
   createBoard(name: string): Promise<SoundLibrary>;
   renameBoard(boardId: string, name: string): Promise<SoundLibrary>;
   removeBoard(boardId: string): Promise<SoundLibrary>;
   importSounds(boardId: string): Promise<SoundLibrary>;
+  /** Imports audio files dropped onto the window. Unsupported files are rejected as a whole. */
+  importDroppedSounds(boardId: string, files: readonly File[]): Promise<SoundLibrary>;
   removeSound(boardId: string, soundId: string): Promise<SoundLibrary>;
   updateSound(boardId: string, soundId: string, settings: SoundPlaybackSettings): Promise<SoundLibrary>;
-  /** Restores the most recent sound or board removal of this session. */
+  /** Restores the most recent sound or board removal. */
   undoRemoval(): Promise<SoundLibrary>;
+  /** Removals still in the trash, newest first. */
+  listRemoved(): Promise<RemovedItem[]>;
+  /** Restores one entry of listRemoved(). */
+  restoreRemoved(id: string): Promise<SoundLibrary>;
   recoveryState(): Promise<LibraryRecovery>;
   /** Only valid while the library is damaged; the damaged file is kept beside the new library. */
   startFresh(): Promise<SoundLibrary>;

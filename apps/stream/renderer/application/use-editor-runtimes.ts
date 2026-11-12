@@ -1,6 +1,6 @@
 import { useRef, type RefObject } from 'react';
 import type { UseCaptureResult } from '../features/capture';
-import { projectRuntimeMap, projectRuntimeRecord } from '../runtime-projection';
+import { projectRuntimeMap, projectRuntimeRecord } from '../canvas/runtime-projection';
 import type { StreamSource } from '../../shared/desktop-api';
 
 /**

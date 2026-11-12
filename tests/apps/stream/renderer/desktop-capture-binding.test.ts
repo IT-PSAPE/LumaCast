@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DesktopSourceOption, StreamSource } from '../../../../apps/stream/shared/desktop-api';
-import { bindDesktopCaptureSource } from '../../../../apps/stream/renderer/desktop-capture-binding';
-import { getSourceRuntimeId, preserveDesktopCaptureRuntime } from '../../../../apps/stream/renderer/source-runtime';
+import { bindDesktopCaptureSource } from '../../../../apps/stream/renderer/features/capture/desktop-capture-binding';
+import { getSourceRuntimeId, preserveDesktopCaptureRuntime } from '../../../../apps/stream/renderer/source/source-runtime';
 
 const option: DesktopSourceOption = { id: 'window:replacement', name: 'Replacement window', kind: 'window', thumbnail: '' };
 

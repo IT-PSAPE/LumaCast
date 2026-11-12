@@ -7,6 +7,7 @@ import { Viewer } from "../Viewer";
 import type { HistogramData, PixelReadout } from "../histogram-data";
 import { useUi, useUiStore } from "../store/ui-store";
 import { useApp } from "./app-context";
+import { notify } from "./work";
 
 /** Viewer and filmstrip: the main-area content of the editor view. */
 export function EditorWorkspace() {
@@ -51,7 +52,7 @@ export function EditorWorkspace() {
         recipe={recipe}
         preview={api.preview}
         onCrop={(crop: Recipe["crop"], photoId, revision) => void editor.commit({ crop }, revision, photoId)}
-        onError={(notice) => ui.set({ notice })}
+        onError={(message) => notify(ui, message, "error")}
       />
       <PhotoFilmstrip
         photos={photos}

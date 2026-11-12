@@ -9,17 +9,21 @@ function isItem(entry: MenuEntry): entry is MenuItem {
   return 'id' in entry;
 }
 
-function findItem(entries: MenuEntry[], id: string): MenuItem {
+function searchItem(entries: MenuEntry[], id: string): MenuItem | undefined {
   for (const entry of entries) {
     if (isItem(entry)) {
       if (entry.id === id) return entry;
-      if (entry.children) {
-        const found = findItem(entry.children, id);
-        if (found) return found;
-      }
+      const found = entry.children ? searchItem(entry.children, id) : undefined;
+      if (found) return found;
     }
   }
-  throw new Error(`menu item not found: ${id}`);
+  return undefined;
+}
+
+function findItem(entries: MenuEntry[], id: string): MenuItem {
+  const found = searchItem(entries, id);
+  if (!found) throw new Error(`menu item not found: ${id}`);
+  return found;
 }
 
 function findMenu(menus: MenubarMenu[], id: string): MenubarMenu {
@@ -50,6 +54,7 @@ function makeActions(): AppMenuActions {
     openPreviewProjector: vi.fn(),
     openProgramProjector: vi.fn(),
     toggleDock: vi.fn(),
+    moveDock: vi.fn(),
     resetUi: vi.fn(),
     activateCollection: vi.fn(),
     newCollection: vi.fn(),
@@ -222,6 +227,24 @@ describe('buildAppMenus', () => {
 
       youtube.onSelect?.();
       expect(context.actions.toggleDock).toHaveBeenCalledWith('youtube');
+    });
+
+    it('offers keyboard-reachable Move Left and Move Right items for each visible dock', () => {
+      const context = makeContext({
+        docks: [
+          { id: 'scenes', label: 'Scenes', visible: true },
+          { id: 'sources', label: 'Sources', visible: true },
+          { id: 'youtube', label: 'YouTube Live', visible: false },
+        ],
+      });
+      const docks = findMenu(buildAppMenus(context), 'docks');
+      expect(findItem(docks.entries, 'docks.move.scenes.left').disabled).toBe(true);
+      expect(findItem(docks.entries, 'docks.move.sources.right').disabled).toBe(true);
+      const right = findItem(docks.entries, 'docks.move.scenes.right');
+      expect(right.disabled).toBe(false);
+      right.onSelect?.();
+      expect(context.actions.moveDock).toHaveBeenCalledWith('scenes', 1);
+      expect(searchItem(docks.entries, 'docks.move.youtube.left')).toBeUndefined();
     });
 
     it('resets via the shared resetUi action', () => {

@@ -7,8 +7,11 @@ type LibrarySnapshot = { api: SoundboardAPI | undefined; value: SoundLibrary };
 type MutationLifetime = { api: SoundboardAPI | undefined; controller: AbortController };
 type MutateOptions = { after?: (next: SoundLibrary) => void; preserveError?: boolean };
 
+// Electron wraps a main-process rejection as "Error invoking remote method '<channel>': Error: <message>".
+const IPC_PREFIX = /^Error invoking remote method '[^']*': (?:Error: )?/;
+
 export function friendlyError(error: unknown) {
-  return error instanceof Error && error.message ? error.message : "Something went wrong. Please try again.";
+  return error instanceof Error && error.message ? error.message.replace(IPC_PREFIX, "") : "Something went wrong. Please try again.";
 }
 
 function waitForMutation(settled: Promise<void>, signal: AbortSignal): Promise<void> {

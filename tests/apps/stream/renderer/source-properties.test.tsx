@@ -5,7 +5,7 @@ import type { StreamProject, StreamSource } from '../../../../apps/stream/shared
 
 // The public capture entry also exports its runtime hook. These controls use
 // its pure device helpers and must not construct a Web Audio engine.
-vi.mock('../../../../apps/stream/renderer/audio-mixer', () => ({
+vi.mock('../../../../apps/stream/renderer/audio/audio-mixer', () => ({
   AudioMixerEngine: vi.fn(() => { throw new Error('Source properties must not construct an audio engine'); }),
 }));
 

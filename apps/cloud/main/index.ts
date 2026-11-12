@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, Notification, shell, type Tray } from 'electron';
 import { mkdir } from 'node:fs/promises';
+import { userInfo } from 'node:os';
 import path from 'node:path';
 import type { HostArch, HostPlatform } from '@lumacast/suite';
 import { APP_IDENTITY } from './app-identity';
@@ -18,8 +19,11 @@ import { createQuitGuard, describeBusyOperations } from './quit-guard';
 import { sweepDownloads } from './suite/download-sweep';
 import { CatalogService } from './suite/catalog-service';
 import { InstallRecordStore } from './suite/install-records';
+import { ReplaceJournalStore } from './suite/replace-journal';
 import { SettingsStore } from './suite/settings-store';
 import { SuiteManager } from './suite/suite-manager';
+import { createReleaseTrust, createSelfUpdateTrust } from './suite/release-trust';
+import { TRUSTED_MANIFEST_KEYS } from './trust-keys';
 
 function narrowPlatform(value: NodeJS.Platform): HostPlatform {
   if (value === 'darwin' || value === 'win32' || value === 'linux') return value;
@@ -125,6 +129,7 @@ if (!app.requestSingleInstanceLock()) {
         platform: PLATFORM,
         arch: ARCH,
         homeDir: app.getPath('home'),
+        userName: userInfo().username,
         appDataDir: app.getPath('appData'),
         downloadsDir,
         // The code signature lives on the .app bundle (macOS) or the exe
@@ -138,12 +143,37 @@ if (!app.requestSingleInstanceLock()) {
               : undefined,
       };
       const records = await InstallRecordStore.open(path.join(userDataDir, 'installs.json'));
+      const journal = await ReplaceJournalStore.open(path.join(userDataDir, 'replace-journal.json'));
       const adapter = createPlatformAdapter({
         ...createNodePlatformDeps(env, (p) => shell.trashItem(p)),
         records,
+        journal,
       });
+      // Nothing is running yet: finish or undo any replacement that a crash or
+      // power loss interrupted, before the first discovery scan reads the disk.
+      for (const action of (await adapter.recover?.().catch((error: unknown) => {
+        log.error('main.recovery-failed', describeError(error));
+        return [];
+      })) ?? []) {
+        log.info('main.recovery', { app: action.app, path: action.path, outcome: action.outcome, detail: action.detail ?? null });
+      }
 
-      selfUpdater = new SelfUpdater();
+      // The signed-manifest gate (ADR-0137): inactive until a trusted key is
+      // embedded in trust-keys.ts, then mandatory for every install, update and
+      // Cloud's own update.
+      const releaseTrust = createReleaseTrust({
+        keys: TRUSTED_MANIFEST_KEYS,
+        fetchAsset: (release, name, maxBytes) => catalog.fetchReleaseAsset(release, name, maxBytes),
+      });
+      selfUpdater = new SelfUpdater({
+        trust: createSelfUpdateTrust({
+          trust: releaseTrust,
+          releaseFor: async (version) => {
+            const find = () => catalog.releasesFor('cloud')?.find((release) => release.version === version);
+            return find() ?? (await catalog.refresh().then(find));
+          },
+        }),
+      });
 
       manager = new SuiteManager({
         settings,
@@ -156,6 +186,7 @@ if (!app.requestSingleInstanceLock()) {
         selfLocation: deriveSelfLocation(PLATFORM, process.execPath),
         selfUpdate: () => selfUpdater!.state(),
         downloadsDir,
+        trust: releaseTrust,
         log,
       });
       const initialOverview = await manager.initialize();

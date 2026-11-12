@@ -130,19 +130,34 @@ function SingleCueEditor({ cue }: { cue: ChordCue }) {
       <Section density="compact" className="px-3 py-3">
         <Section.Body>
           {/* Focus events bubble: one undo step spans a whole editing session. */}
-          <div data-ui-focus="cue-text" data-cue-id={cue.id} onFocus={() => beginTransaction('Edit text')} onBlur={() => endTransaction()}>
+          <div
+            data-ui-focus="cue-text"
+            data-cue-id={cue.id}
+            onFocus={() => beginTransaction('Edit text')}
+            onBlur={() => endTransaction()}
+          >
             <Textarea
               value={cue.text}
               label="Cue text"
               labelPlacement="hidden"
               rows={2}
               autoResize
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape' || event.defaultPrevented) return;
+                // Escape leaves the text field for the cue it edits, so the
+                // keyboard flow (F2 to edit, Escape to return) is a loop.
+                const clip = document.querySelector<HTMLElement>(`[role="option"][data-cue-id="${CSS.escape(cue.id)}"]`);
+                if (!clip) return;
+                event.preventDefault();
+                event.stopPropagation();
+                clip.focus();
+              }}
               onValueChange={(value) => setCueText(cue.id, value)}
             />
           </div>
           <Section.Row columns={2}>
-            <TimecodeInput ms={cue.startMs} ariaLabel="Start" onCommit={(value) => value !== null && updateCue(cue.id, { startMs: value })} />
-            <TimecodeInput ms={cue.endMs} allowAuto ariaLabel="End" onCommit={(value) => updateCue(cue.id, { endMs: value })} />
+            <TimecodeInput ms={cue.startMs} ariaLabel="Start" showLabel onCommit={(value) => value !== null && updateCue(cue.id, { startMs: value })} />
+            <TimecodeInput ms={cue.endMs} allowAuto ariaLabel="End" showLabel onCommit={(value) => updateCue(cue.id, { endMs: value })} />
           </Section.Row>
           <div className="flex items-center justify-between gap-2 pt-1">
             <Label.xs className="text-tertiary">Detach from theme</Label.xs>

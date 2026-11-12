@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Id } from '@lumacast/kernel';
 import type { SlideElement } from '@lumacast/composition';
-import { createTestRepository } from '../../../../packages/persistence-sqlite/src/test-support';
+import { createTestRepository, repositoryDatabase } from '../../../../packages/persistence-sqlite/src/test-support';
 import type { CastRepository } from '../../../../packages/persistence-sqlite/src/store';
 
 function collectSqlExecutions(repo: CastRepository) {
-  const db = (repo as unknown as { db: { prepare: (sql: string) => { all: (...args: unknown[]) => unknown; get: (...args: unknown[]) => unknown; run: (...args: unknown[]) => unknown } } }).db;
+  const db = repositoryDatabase(repo);
   const originalPrepare = db.prepare.bind(db);
   const executions = new Map<string, number>();
   let totalExecutions = 0;
@@ -51,7 +51,7 @@ function countSqlExecutionsMatching(executions: ReadonlyMap<string, number>, pat
 }
 
 function failOnPrepare(target: CastRepository, match: string, occurrence = 1): () => void {
-  const db = (target as unknown as { db: { prepare: (sql: string) => unknown } }).db;
+  const db = repositoryDatabase(target);
   const original = db.prepare.bind(db);
   let seen = 0;
   const spy = vi.spyOn(db, 'prepare').mockImplementation((sql: string) => {
@@ -156,9 +156,7 @@ describe('Issue #240 repository regressions', () => {
 
       const patch = repo.deleteCue(cueId);
       const snapshot = repo.getSnapshot();
-      const foreignKeyViolations = (repo as unknown as {
-        db: { prepare: (sql: string) => { all: () => unknown[] } };
-      }).db.prepare('PRAGMA foreign_key_check').all();
+      const foreignKeyViolations = repositoryDatabase(repo).prepare('PRAGMA foreign_key_check').all();
 
       expect(patch.deletes.cues).toEqual([cueId]);
       expect(patch.deletes.triggerBindings).toEqual([bindingId]);

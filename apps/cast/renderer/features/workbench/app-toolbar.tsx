@@ -5,19 +5,26 @@ import type { WorkbenchMode } from '../../types/ui';
 import type { PaneId, SplitId } from '@renderer/components/layout/panel-split/workbench-panel-layout';
 import { usePanelRoute } from '@renderer/components/layout/panel-split/split-panel';
 import { Button, SegmentedControl, WindowChrome, cv } from '@lumacast/ui';
-import { useNdi } from '@renderer/contexts/app-context';
+import type { NdiOutputName } from '@lumacast/protocol';
+import { useNdi, useNdiOutputStatus } from '@renderer/contexts/app-context';
+import { ndiOutputStatusLabel, type NdiOutputStatus } from '@renderer/utils/ndi-output-status';
 import { InlineMenuBar } from './inline-menu-bar';
 import { OverflowViewMenu } from './overflow-view-menu';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
-const isMac = window.castApi?.platform === 'darwin';
-const isLinux = window.castApi?.platform === 'linux';
+const isMac = castApi?.platform === 'darwin';
+const isLinux = castApi?.platform === 'linux';
 
+// One reading of each output (shared with the status bar): live = red on-air,
+// ready = green, unavailable = amber, off = quiet.
 const outputDotStyles = cv({
   base: 'inline-block h-2 w-2 rounded-full transition-colors',
   variants: {
-    active: {
-      true: ['bg-error'],
-      false: ['bg-tertiary'],
+    status: {
+      live: ['bg-error'],
+      ready: ['bg-success'],
+      unavailable: ['bg-warning'],
+      off: ['bg-tertiary'],
     },
   },
 });
@@ -25,12 +32,34 @@ const outputDotStyles = cv({
 const outputBorderStyles = cv({
   base: 'flex items-center gap-1.5 rounded-control border bg-tertiary px-2 py-1 text-sm cursor-pointer transition-colors hover:border-text-muted',
   variants: {
-    active: {
-      true: ['border-error/40'],
-      false: [],
+    status: {
+      live: ['border-error/40'],
+      ready: ['border-success/40'],
+      unavailable: ['border-warning/40'],
+      off: [],
     },
   },
 });
+
+function OutputToggle({ name, label, status, onToggle }: { name: NdiOutputName; label: string; status: NdiOutputStatus; onToggle: () => void }) {
+  const text = ndiOutputStatusLabel(label, status);
+  return (
+    <Button
+      variant="ghost"
+      onClick={onToggle}
+      type="button"
+      className={outputBorderStyles({ status: status.kind })}
+      aria-pressed={status.kind !== 'off'}
+      title={status.kind === 'unavailable' && status.message ? `${text}: ${status.message}` : text}
+      data-output={name}
+      data-output-status={status.kind}
+    >
+      <span className={outputDotStyles({ status: status.kind })} aria-hidden="true" />
+      <span className="text-primary">{label}</span>
+      <span className="sr-only">{`, ${status.kind === 'off' ? 'off' : status.kind}`}</span>
+    </Button>
+  );
+}
 
 interface PanelToggleProps {
   id: 'left' | 'right' | 'bottom';
@@ -42,7 +71,8 @@ interface PanelToggleProps {
 
 export function AppToolbar({ onOpenCommandPalette }: { onOpenCommandPalette: () => void }) {
   const { state: { workbenchMode }, actions: { setWorkbenchMode } } = useWorkbench();
-  const { state: { outputState }, actions: { toggleAudienceOutput, toggleStageOutput } } = useNdi();
+  const { actions: { toggleAudienceOutput, toggleStageOutput } } = useNdi();
+  const outputStatus = useNdiOutputStatus();
 
   function handleWorkbenchModeChange(nextValue: string | string[]) {
     if (Array.isArray(nextValue)) return;
@@ -89,26 +119,8 @@ export function AppToolbar({ onOpenCommandPalette }: { onOpenCommandPalette: () 
       </WindowChrome.Center>
 
       <WindowChrome.End>
-        <Button
-          variant="ghost"
-          onClick={toggleAudienceOutput}
-          type="button"
-          className={outputBorderStyles({ active: outputState.audience })}
-          aria-pressed={outputState.audience}
-        >
-          <span className={outputDotStyles({ active: outputState.audience })} aria-hidden="true" />
-          <span className="text-primary">Audience</span>
-        </Button>
-        <Button
-          variant="ghost"
-          onClick={toggleStageOutput}
-          type="button"
-          className={outputBorderStyles({ active: outputState.stage })}
-          aria-pressed={outputState.stage}
-        >
-          <span className={outputDotStyles({ active: outputState.stage })} aria-hidden="true" />
-          <span className="text-primary">Stage</span>
-        </Button>
+        <OutputToggle name="audience" label="Audience" status={outputStatus.audience} onToggle={toggleAudienceOutput} />
+        <OutputToggle name="stage" label="Stage" status={outputStatus.stage} onToggle={toggleStageOutput} />
 
         <PanelVisibilityControls mode={workbenchMode} />
 

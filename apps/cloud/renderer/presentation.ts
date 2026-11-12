@@ -76,6 +76,34 @@ export function statusLabel(state: AppState): string {
   }
 }
 
+const PLATFORM_NAMES: Record<HostPlatform, string> = { darwin: "macOS", win32: "Windows", linux: "Linux" };
+
+/** The OS name as a person says it. */
+export function platformName(platform: HostPlatform): string {
+  return PLATFORM_NAMES[platform] ?? platform;
+}
+
+/**
+ * Why an inert primary button is inert, or null when it is not. Says what is
+ * true (nothing published for this OS yet; the app is a development build)
+ * instead of leaving a dead "Not available" button unexplained.
+ */
+export function unavailableReason(
+  state: AppState,
+  platform: HostPlatform,
+  selfUpdate?: SelfUpdateState,
+): string | null {
+  if (state.app === "cloud") {
+    return selfUpdate?.status === "unavailable"
+      ? "Development build: LumaCloud updates itself only when installed."
+      : null;
+  }
+  if (state.status === "not-installed" && !state.latest) {
+    return `Not released for ${platformName(platform)} yet.`;
+  }
+  return null;
+}
+
 /** The newest, still-active (non-terminal) operation queued for `app`, if any. */
 export function activeOperationFor(
   app: SuiteAppId,
@@ -271,7 +299,7 @@ export function failureAdvice(operation: OperationSnapshot): string | null {
     case "app-running":
       return "Quit the app, then retry.";
     case "signature":
-      return "The download was not installed because its code signature was refused.";
+      return "The release could not be verified as published by LumaCast, so nothing was installed.";
     case "untrusted-url":
       return "The release points somewhere LumaCloud does not download from.";
     default:

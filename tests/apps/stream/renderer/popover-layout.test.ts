@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getPopoverIntrinsicHeight, placePopover } from '../../../../apps/stream/renderer/popover-layout';
+import { getPopoverIntrinsicHeight, placePopover } from '../../../../apps/stream/renderer/layout/popover-layout';
 
 describe('placePopover', () => {
   it('keeps a popover below its anchor when it fits', () => {

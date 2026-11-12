@@ -4,9 +4,9 @@ import { useCaptureCore } from '../../../../apps/stream/renderer/features/captur
 import type { UseCaptureParams } from '../../../../apps/stream/renderer/features/capture/use-capture';
 import { useDesktopCapturePicker } from '../../../../apps/stream/renderer/features/capture/use-desktop-capture-picker';
 import { createDefaultProject, type StreamAPI, type StreamProject, type StreamSource } from '../../../../apps/stream/shared/desktop-api';
-import { toRuntimeProject } from '../../../../apps/stream/renderer/source-runtime';
+import { toRuntimeProject } from '../../../../apps/stream/renderer/source/source-runtime';
 
-vi.mock('../../../../apps/stream/renderer/audio-mixer', () => ({
+vi.mock('../../../../apps/stream/renderer/audio/audio-mixer', () => ({
   AudioMixerEngine: class {
     sourceIds = vi.fn(() => []);
     close = vi.fn(async () => undefined);

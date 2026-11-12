@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -51,6 +52,7 @@ function textResponse(body: string): Response {
     headers: { get: () => null },
     json: async () => JSON.parse(body),
     text: async () => body,
+    arrayBuffer: async () => new TextEncoder().encode(body).buffer,
   } as unknown as Response;
 }
 
@@ -146,6 +148,23 @@ describe('apps/cloud CatalogService', () => {
     // The cache loaded before the failed refresh is untouched.
     expect(failing.fetchedAt).toBe(fetchedAtBeforeFailure);
     expect(failing.releasesFor('cast')?.map((r) => r.version)).toEqual(['1.2.0', '1.1.0']);
+  });
+
+  it('metadataFor records the SHA-512 of the metadata file bytes for the signed manifest to vouch for', async () => {
+    const yaml = 'version: 1.2.0\nfiles:\n  - url: a\n    sha512: ' + 'A'.repeat(86) + '==\n    size: 1\npath: a\nsha512: ' + 'A'.repeat(86) + '==\n';
+    const catalog = new CatalogService({ cachePath, userAgent: 'LumaCloud/test', fetch: (async () => textResponse(yaml)) as typeof globalThis.fetch });
+    const release = { app: 'cast' as const, version: '1.2.0', tag: 'cast-v1.2.0', legacy: false, publishedAt: null, notesUrl: RELEASE_1_2_0.html_url, assets: RELEASE_1_2_0.assets };
+    const metadata = await catalog.metadataFor(release, 'darwin');
+    expect(metadata.sourceSha512).toBe(createHash('sha512').update(yaml).digest('base64'));
+  });
+
+  it('fetchReleaseAsset returns an asset the release carries, null for one it does not, and refuses an oversized one', async () => {
+    const asset = { name: 'suite-manifest.json', browser_download_url: 'https://github.com/IT-PSAPE/LumaCast/releases/download/cast-v1.2.0/suite-manifest.json', size: 5 };
+    const catalog = new CatalogService({ cachePath, userAgent: 'LumaCloud/test', fetch: (async () => textResponse('hello')) as typeof globalThis.fetch });
+    const release = { app: 'cast' as const, version: '1.2.0', tag: 'cast-v1.2.0', legacy: false, publishedAt: null, notesUrl: RELEASE_1_2_0.html_url, assets: [asset] };
+    expect(new TextDecoder().decode((await catalog.fetchReleaseAsset(release, 'suite-manifest.json', 100))!)).toBe('hello');
+    expect(await catalog.fetchReleaseAsset(release, 'suite-manifest.json.sig', 100)).toBeNull();
+    await expect(catalog.fetchReleaseAsset(release, 'suite-manifest.json', 4)).rejects.toThrow(/larger than/);
   });
 
   it('metadataFor downloads and parses the release update-metadata asset', async () => {

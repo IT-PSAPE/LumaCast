@@ -5,7 +5,7 @@ import {
   dbToFraction,
   linearToDb,
   updatePeakHold,
-} from '../../../../apps/stream/renderer/audio-meter-model';
+} from '../../../../apps/stream/renderer/audio/audio-meter-model';
 
 describe('linearToDb', () => {
   it('maps a level of 0 to the meter floor', () => {

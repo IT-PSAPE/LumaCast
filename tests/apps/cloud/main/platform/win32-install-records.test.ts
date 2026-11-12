@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ExecResult, InstallRequest, PlatformAdapterDeps } from '../../../../../apps/cloud/main/platform/adapter';
 import { createWin32PlatformAdapter } from '../../../../../apps/cloud/main/platform/win32';
-import { AUTHENTICODE_NOT_SIGNED, CAST_APP, createFakeFs, isAuthenticodeCall, createScriptedExec, win32Env, type ScriptedExecCall } from './fixtures';
+import { AUTHENTICODE_NOT_SIGNED, CAST_APP, sha512Of, createFakeFs, isAuthenticodeCall, createScriptedExec, win32Env, type ScriptedExecCall } from './fixtures';
 import { createFakeRecords } from './records-fixture';
 
 const PROGRAMS = 'C:\\Users\\test\\AppData\\Local\\Programs';
@@ -146,7 +146,7 @@ describe('win32 install records', () => {
   it('install records the resolved location and version, replacing any older record', async () => {
     const request: InstallRequest = {
       app: CAST_APP,
-      artifact: { kind: 'win-nsis', name: 'x.exe', url: 'https://x', sha512: 'x', size: 1 },
+      artifact: { kind: 'win-nsis', name: 'x.exe', url: 'https://x', sha512: sha512Of('installer'), size: 1 },
       artifactPath: 'C:\\dl\\x.exe',
       scope: 'user',
     };
@@ -154,7 +154,7 @@ describe('win32 install records', () => {
     const r = rig({
       records,
       dirs: [USER_DIR],
-      files: { [`${USER_DIR}\\LumaCast.exe`]: 'bin' },
+      files: { [`${USER_DIR}\\LumaCast.exe`]: 'bin', 'C:\\dl\\x.exe': 'installer' },
       exec: (call) =>
         isAuthenticodeCall(call)
           ? AUTHENTICODE_NOT_SIGNED

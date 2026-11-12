@@ -60,7 +60,7 @@ export function OverlayList() {
 
   return (
     <SortableList.Root {...dnd}>
-      <div className="grid min-w-0 grid-cols-1 content-start gap-1" role="grid" aria-label="Library overlays" data-shortcuts-scope="ignore" onKeyDown={handleSelectionKeys}>
+      <div className="grid min-w-0 grid-cols-1 content-start gap-1" role="grid" tabIndex={-1} aria-label="Library overlays" data-shortcuts-scope="ignore" onKeyDown={handleSelectionKeys}>
         {overlays.map((overlay) => (
           <OverlayListItem
             key={overlay.id}

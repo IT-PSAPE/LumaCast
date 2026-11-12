@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { JSDOM } from 'jsdom';
-import { openMultiviewWindow, type MultiviewWindowControl, type MultiviewWindowSource } from '../../../../apps/stream/renderer/multiview-window';
-import { computeMultiviewLayout } from '../../../../apps/stream/renderer/multiview-layout';
+import { openMultiviewWindow, type MultiviewWindowControl, type MultiviewWindowSource } from '../../../../apps/stream/renderer/popout/multiview-window';
+import { computeMultiviewLayout } from '../../../../apps/stream/renderer/popout/multiview-layout';
 import { PROJECTOR_WINDOW_NAMES } from '../../../../apps/stream/shared/projector';
 
 function createPopup() {

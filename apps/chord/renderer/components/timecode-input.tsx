@@ -1,17 +1,10 @@
-// A MM:SS.mmm timecode field for cue start/end. When `allowAuto` is set (the
+// A M:SS.mmm timecode field for cue start/end. When `allowAuto` is set (the
 // cue end, which may hold until the next cue starts), typing "Auto" or
 // clearing the field commits `null`. Draft/commit/Escape handling is the
 // package `TextField`'s (`commitOn="blur"`); this adds only timecode parsing.
 import { useState } from 'react';
 import { TextField } from '@lumacast/ui';
-
-function formatTimecode(ms: number): string {
-  const totalMs = Math.max(0, Math.round(ms));
-  const minutes = Math.floor(totalMs / 60_000);
-  const seconds = Math.floor((totalMs % 60_000) / 1000);
-  const millis = totalMs % 1000;
-  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(millis).padStart(3, '0')}`;
-}
+import { formatClock } from '../utils/format-time';
 
 const TIMECODE_RE = /^(\d{1,3}):([0-5]?\d)(?:[.,](\d{1,3}))?$/;
 
@@ -30,10 +23,12 @@ export interface TimecodeInputProps {
   onCommit: (ms: number | null) => void;
   allowAuto?: boolean;
   ariaLabel?: string;
+  /** Show the label above the field instead of hiding it from sighted users. */
+  showLabel?: boolean;
   disabled?: boolean;
 }
 
-export function TimecodeInput({ ms, onCommit, allowAuto, ariaLabel, disabled }: TimecodeInputProps) {
+export function TimecodeInput({ ms, onCommit, allowAuto, ariaLabel, showLabel, disabled }: TimecodeInputProps) {
   // Bumped after every commit so the field remounts and shows the canonical
   // text (or the last valid value after an unparseable entry).
   const [revision, setRevision] = useState(0);
@@ -52,13 +47,13 @@ export function TimecodeInput({ ms, onCommit, allowAuto, ariaLabel, disabled }: 
   return (
     <TextField
       key={revision}
-      value={ms === null ? 'Auto' : formatTimecode(ms)}
+      value={ms === null ? 'Auto' : formatClock(ms)}
       onValueChange={commit}
       commitOn="blur"
       label={ariaLabel}
-      labelPlacement="hidden"
+      labelPlacement={showLabel ? 'top' : 'hidden'}
       disabled={disabled}
-      placeholder={allowAuto ? 'Auto' : '00:00.000'}
+      placeholder={allowAuto ? 'Auto' : '0:00.000'}
       className="font-mono"
     />
   );

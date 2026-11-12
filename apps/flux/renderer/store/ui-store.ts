@@ -4,6 +4,7 @@ import type { PhotoDraft } from "../photo-draft";
 import type { HistogramData, PixelReadout } from "../histogram-data";
 
 export type View = "gallery" | "editor";
+export type NoticeTone = "info" | "success" | "warning" | "error";
 export type ClipKind = "shadows" | "highlights";
 
 /** Renderer session state that is not catalog data. */
@@ -29,12 +30,17 @@ export interface UiState {
   leftWidth: number;
   rightWidth: number;
   notice: string;
+  /** How the notice is shown (toast tone); reset to info once shown. */
+  noticeTone: NoticeTone;
   /** In-flight commands; the UI is "busy" while this is above zero. */
   pendingWork: number;
   /** Files inspected so far by a running import (null when none). */
   importProgress: { done: number; total: number } | null;
   exportIds: string[] | null;
   agentOpen: boolean;
+  removedOpen: boolean;
+  /** A photo the gallery should scroll to and focus once (consumed by the grid). */
+  focusPhotoId: string | null;
 }
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
@@ -69,10 +75,13 @@ export function createUiStore(overrides: Partial<UiState> = {}) {
     leftWidth: readWidth("leftPanelWidth", 220, 180),
     rightWidth: readWidth("rightPanelWidth", 280, 240),
     notice: "",
+    noticeTone: "info",
     pendingWork: 0,
     importProgress: null,
     exportIds: null,
     agentOpen: false,
+    removedOpen: false,
+    focusPhotoId: null,
     ...overrides,
   };
   const listeners = new Set<() => void>();

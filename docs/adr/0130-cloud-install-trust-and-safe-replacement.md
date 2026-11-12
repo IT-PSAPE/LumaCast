@@ -3,7 +3,9 @@
 ## Status
 
 Accepted. Strengthens the integrity and identity constraints of ADR-0044 and
-extends ADR-0116's tray/quit behaviour.
+extends ADR-0116's tray/quit behaviour. The publisher-authenticity gap, the
+elevated-install and Windows check-then-use gaps, and crash recovery noted below
+are addressed by ADR-0138.
 
 ## Date
 
@@ -64,15 +66,18 @@ brick every install today.
   root-owned `0700` directory (`/private/var/root/lumacloud.*`), re-runs the
   bundle-id, `codesign`, team-identifier and `spctl` checks on that copy,
   installs from the copy, re-verifies the installed bundle and restores the
-  backup on any failure before returning. An unsigned artifact has no signature
-  to re-check, so only its bundle id is re-checked on the root-owned copy.
+  backup on any failure before returning. (Superseded by ADR-0138: the script now copies the verified artifact itself,
+  re-hashes it and extracts as root, so an unsigned artifact is pinned by its
+  SHA-512 rather than by its bundle id.)
   Linux deb: a single `pkexec /bin/sh -c` script (values as positional
   arguments) copies the `.deb` into a root-owned temp dir, re-verifies SHA-512
   and the `Package` name on the copy, and runs `dpkg -i` on the copy only; the
   user-writable download is never read after the privilege boundary. Linux AppImage stages beside the target and
   renames into place, removing older versions only after the new one is
-  confirmed. Windows relies on the NSIS installer's own atomicity; an
-  in-place NSIS install cannot be backed up by Cloud.
+  confirmed. Windows relies on the NSIS installer's own atomicity, running a private
+  re-hashed copy (ADR-0138); an in-place NSIS install cannot be backed up by
+  Cloud. A crash mid-replace on macOS user scope is recovered at the next launch
+  from the replace journal (ADR-0138).
 - **Running apps.** Replace and uninstall refuse to touch a running app and
   report "Quit it, then retry" with a Retry action.
 - **Uninstall confinement.** macOS: the bundle must sit under an install root

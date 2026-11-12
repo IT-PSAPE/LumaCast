@@ -7,12 +7,21 @@ const mocks = vi.hoisted(() => ({
     stage: false,
   },
   setNdiAudioEnabledOutputs: vi.fn(),
+  diagnostics: null as unknown,
+  setOutputEnabled: vi.fn(),
+  toast: vi.fn(),
+}));
+
+vi.mock('@lumacast/ui', () => ({
+  useToast: () => ({ toast: mocks.toast }),
 }));
 
 vi.mock('../../../../../../apps/cast/renderer/contexts/app-context', () => ({
   useNdi: () => ({
     state: { outputState: mocks.outputState },
+    actions: { setOutputEnabled: mocks.setOutputEnabled },
   }),
+  useNdiDiagnostics: () => mocks.diagnostics,
 }));
 
 vi.mock('../../../../../../apps/cast/renderer/runtime/ndi-audio-capture', () => ({
@@ -29,6 +38,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.outputState.audience = false;
   mocks.outputState.stage = false;
+  mocks.diagnostics = null;
 });
 
 afterEach(() => {
@@ -64,5 +74,41 @@ describe('NdiOutputsGate', () => {
     view.unmount();
 
     expect(Array.from(mocks.setNdiAudioEnabledOutputs.mock.calls.at(-1)?.[0] as Set<string>)).toEqual([]);
+  });
+
+  describe('runtime failure guard', () => {
+    const diag = (over: Record<string, unknown>) => ({ runtimeLoaded: true, lastError: null, senders: {}, ...over });
+
+    it('switches an output back off and shows the install error when the runtime is missing', async () => {
+      mocks.diagnostics = diag({});
+      mocks.outputState.audience = true;
+      const view = render(<NdiOutputsGate />);
+      expect(mocks.setOutputEnabled).not.toHaveBeenCalled();
+
+      mocks.diagnostics = diag({ runtimeLoaded: false, lastError: 'Unable to load NDI runtime. Tried: x' });
+      view.rerender(<NdiOutputsGate />);
+
+      await waitFor(() => expect(mocks.setOutputEnabled).toHaveBeenCalledWith('audience', false));
+      const toast = mocks.toast.mock.calls[0][0];
+      expect(toast.title).toBe('NDI runtime not found');
+      expect(toast.tone).toBe('error');
+      expect(toast.action.label).toBe('Get NDI Tools');
+    });
+
+    it('ignores a failure snapshot that predates the toggle', () => {
+      mocks.diagnostics = diag({ runtimeLoaded: false, lastError: 'stale' });
+      mocks.outputState.audience = true;
+      render(<NdiOutputsGate />);
+      expect(mocks.setOutputEnabled).not.toHaveBeenCalled();
+      expect(mocks.toast).not.toHaveBeenCalled();
+    });
+
+    it('does nothing for an output that is off, whatever diagnostics say', () => {
+      mocks.diagnostics = diag({ runtimeLoaded: false, lastError: 'x' });
+      const view = render(<NdiOutputsGate />);
+      mocks.diagnostics = diag({ runtimeLoaded: false, lastError: 'y' });
+      view.rerender(<NdiOutputsGate />);
+      expect(mocks.setOutputEnabled).not.toHaveBeenCalled();
+    });
   });
 });

@@ -3,7 +3,7 @@ import { Layers2 } from 'lucide-react';
 import { Meter, type MeterZone } from '@lumacast/ui';
 import type { StreamProject, StreamScene } from '../../shared/desktop-api';
 import { getVisibleSourceIdsForScenes } from '../../shared/scene-reference-graph';
-import { CanvasComposition } from '../canvas-composition';
+import { CanvasComposition } from '../canvas/canvas-composition';
 import './scene-thumbnail.css';
 
 const SCENE_AUDIO_ZONES: MeterZone[] = [

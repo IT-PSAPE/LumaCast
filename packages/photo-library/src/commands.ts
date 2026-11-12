@@ -170,6 +170,15 @@ export class Commands {
       }
       case "get_app_state":
         return this.service.state();
+      case "get_app_delta":
+        return this.service.delta(
+          z
+            .object({ since: z.number().int().optional() })
+            .strict()
+            .parse(args ?? {}).since,
+        );
+      case "list_removed_photos":
+        return this.service.removedBatches();
       case "get_photo":
         return this.service.photo(z.object({ id }).parse(args).id);
       case "get_selection":

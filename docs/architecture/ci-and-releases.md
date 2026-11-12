@@ -21,11 +21,17 @@ permissions or release secrets. Per-app concurrency keeps unrelated apps
 independent, and the validation logic is not duplicated.
 
 Validation also fans out by platform. The `validate` job runs the full Linux
-pipeline; `validate-platforms` repeats `deps`, typecheck, and the app's scoped
-unit tests on `macos-14` and `windows-latest` for each selected app, so tests
-gated on `process.platform` (native helpers, path semantics) execute instead of
-skipping. Build, architecture, launch smoke, and end-to-end stay Linux-only, and
-the result still flows through the single `CI result` status. The `launch` step
+pipeline; `validate-platforms` runs `deps`, the provisioned Electron runtime,
+typecheck, the app's scoped unit tests, the build, and the launch smoke on
+`macos-14` and `windows-latest` for each selected app, so tests gated on
+`process.platform` (native helpers, path semantics) execute instead of skipping
+and a platform-specific build or startup failure shows up in the pull request
+instead of at release time. Lint, architecture, the Cast native-addon tests, and
+the end-to-end suites stay Linux-only (they need xvfb or are platform-neutral),
+and the result still flows through the single `CI result` status. The Linux
+end-to-end step runs under xvfb for Cast (Playwright), Flux, and every app that
+declares an `e2e:ci` script in its own `package.json` (`tool/ci/run.mjs`
+discovers it, so adding a script needs no workflow change). The `launch` step
 (`tool/ci/launch-smoke.mjs`) runs for every app: it starts the built app with
 the app's own Electron and a throwaway profile, then asserts the process is
 alive, a first window appears, its renderer paints, and no renderer crashes in
@@ -36,6 +42,9 @@ under `xvfb-run`; the validate job installs Xvfb for every app.
 Every job sets `timeout-minutes`, and third-party actions are pinned by commit
 SHA with the tag in a comment. The gate's `detect` job also checks the ADR index
 and warns when the tracked prebuilt NDI addon predates its native sources.
+Every ADR must state a recognised status (Accepted, Superseded, Proposed,
+Rejected, Deprecated, Draft or Implemented): `tool/adr-index.mjs` rejects a
+record without one, and groups the generated index by app.
 
 Release signing is warning-only by owner decision: absent Apple or Windows
 secrets produce an annotated warning and unsigned artifacts, and the release

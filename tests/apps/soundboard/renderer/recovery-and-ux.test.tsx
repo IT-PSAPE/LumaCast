@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ConfirmProvider } from "@lumacast/ui";
 import { App } from "../../../../apps/soundboard/renderer/App";
-import type { LibraryRecovery, Sound, SoundLibrary, SoundboardAPI } from "../../../../apps/soundboard/shared/desktop-api";
+import type { RemovedItem, LibraryRecovery, Sound, SoundLibrary, SoundboardAPI } from "../../../../apps/soundboard/shared/desktop-api";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -28,6 +28,9 @@ function makeApi(overrides: Partial<SoundboardAPI> & { recovery?: LibraryRecover
     createBoard: vi.fn(), renameBoard: vi.fn(), removeBoard: vi.fn(), importSounds: vi.fn(), updateSound: vi.fn(),
     removeSound: vi.fn(async () => withBoard()),
     undoRemoval: vi.fn(async () => structuredClone(library)),
+    listRemoved: vi.fn(async () => [] as RemovedItem[]),
+    restoreRemoved: vi.fn(),
+    importDroppedSounds: vi.fn(),
     recoveryState: vi.fn(async () => recovery),
     startFresh: vi.fn(async () => ({ version: 2 as const, boards: [] })),
     ...rest,
@@ -72,6 +75,109 @@ describe("undoable removal", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
     await waitFor(() => expect(api.undoRemoval).toHaveBeenCalledOnce());
     expect(await screen.findByRole("group", { name: "Sound Door" })).toBeInTheDocument();
+  });
+});
+
+const removedDoor: RemovedItem = { id: "1700000000000-26a00123-1234-4234-8234-123456789012", kind: "sound", name: "Door", boardName: "Cues", removedAt: Date.now() - 2 * 60 * 60 * 1000 };
+
+async function removeDoor() {
+  await screen.findByRole("group", { name: "Sound Door" });
+  fireEvent.click(screen.getByRole("button", { name: "More actions for Door" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Remove sound" }));
+  return within(await screen.findByRole("alertdialog"));
+}
+
+describe("removal copy, shortcut and Recently removed", () => {
+  it("tells the user what is deleted and that Undo is available before removing", async () => {
+    renderApp(makeApi());
+    const dialog = await removeDoor();
+    expect(dialog.getByText(/removed from “Cues”.*trim range and shortcut.*kept for 30 days.*undo with (⌘Z|Ctrl\+Z).*Recently removed/)).toBeInTheDocument();
+  });
+
+  it("undoes the latest removal with the platform undo shortcut", async () => {
+    const api = makeApi({ listRemoved: vi.fn(async () => [removedDoor]) });
+    renderApp(api);
+    fireEvent.click((await removeDoor()).getByRole("button", { name: "Remove" }));
+    await screen.findByRole("button", { name: "Undo" });
+    await waitFor(() => expect(api.listRemoved).toHaveBeenCalledTimes(2));
+    fireEvent.keyDown(window, { code: "KeyZ", key: "z", ctrlKey: true });
+    await waitFor(() => expect(api.undoRemoval).toHaveBeenCalledOnce());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Undo" })).toBeNull());
+  });
+
+  it("restores an earlier session's latest removal with the shortcut, but not while typing or with nothing to restore", async () => {
+    const api = makeApi({ listRemoved: vi.fn(async () => [removedDoor]) });
+    renderApp(api);
+    await screen.findByRole("button", { name: "Recently removed (1)" });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "New board name" }), { code: "KeyZ", key: "z", ctrlKey: true });
+    expect(api.undoRemoval).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { code: "KeyZ", key: "z", ctrlKey: true });
+    await waitFor(() => expect(api.undoRemoval).toHaveBeenCalledOnce());
+
+    const empty = makeApi();
+    cleanup();
+    renderApp(empty);
+    await screen.findByRole("button", { name: "Recently removed (0)" });
+    fireEvent.keyDown(window, { code: "KeyZ", key: "z", ctrlKey: true });
+    expect(empty.undoRemoval).not.toHaveBeenCalled();
+  });
+
+  it("restores a removal from an earlier session through Recently removed", async () => {
+    const api = makeApi({ listRemoved: vi.fn(async () => [removedDoor]), restoreRemoved: vi.fn(async () => withBoard(sound("s1", "Door"))) });
+    renderApp(api);
+    await screen.findByRole("group", { name: "Sound Door" });
+    fireEvent.click(await screen.findByRole("button", { name: "Recently removed (1)" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Recently removed" }));
+    expect(dialog.getByText(/Sound from “Cues” · 2 h ago/)).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole("button", { name: "Restore Door" }));
+    await waitFor(() => expect(api.restoreRemoved).toHaveBeenCalledWith(removedDoor.id));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Recently removed" })).toBeNull());
+  });
+
+  it("shows an empty state when nothing is recoverable", async () => {
+    renderApp(makeApi());
+    await screen.findByRole("group", { name: "Sound Door" });
+    fireEvent.click(screen.getByRole("button", { name: "Recently removed (0)" }));
+    expect(await screen.findByText("Nothing to restore")).toBeInTheDocument();
+  });
+});
+
+describe("card actions and file drop", () => {
+  it("keeps the More button visible without hover or focus", async () => {
+    renderApp(makeApi());
+    const more = await screen.findByRole("button", { name: "More actions for Door" });
+    expect(more.className).not.toMatch(/opacity-0/);
+  });
+
+  const dropOnWindow = (files: File[]) => {
+    const event = new Event("drop", { cancelable: true }) as Event & { dataTransfer: unknown };
+    event.dataTransfer = { types: ["Files"], files, dropEffect: "none" };
+    act(() => { window.dispatchEvent(event); });
+    return event;
+  };
+
+  it("shows a drop affordance and imports dropped audio files, ignoring other files", async () => {
+    const api = makeApi({ importDroppedSounds: vi.fn(async () => withBoard(sound("s1", "Door"), sound("s2", "Click"))) });
+    renderApp(api);
+    await screen.findByRole("group", { name: "Sound Door" });
+    const enter = new Event("dragenter", { cancelable: true }) as Event & { dataTransfer: unknown };
+    enter.dataTransfer = { types: ["Files"], files: [] };
+    act(() => { window.dispatchEvent(enter); });
+    expect(await screen.findByText(/Drop audio files to add them to “Cues”/)).toBeInTheDocument();
+    const wav = new File(["x"], "click.WAV");
+    const event = dropOnWindow([wav, new File(["x"], "notes.txt")]);
+    expect(event.defaultPrevented).toBe(true);
+    await waitFor(() => expect(api.importDroppedSounds).toHaveBeenCalledWith("b1", [wav]));
+    await waitFor(() => expect(screen.queryByText(/Drop audio files to add them/)).toBeNull());
+  });
+
+  it("explains a drop with no supported audio instead of importing", async () => {
+    const api = makeApi();
+    renderApp(api);
+    await screen.findByRole("group", { name: "Sound Door" });
+    dropOnWindow([new File(["x"], "notes.txt")]);
+    expect(await screen.findByText(/Drop audio files \(mp3, wav/)).toBeInTheDocument();
+    expect(api.importDroppedSounds).not.toHaveBeenCalled();
   });
 });
 

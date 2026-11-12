@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ExecResult, InstallRequest, PlatformAdapterDeps, UninstallRequest } from '../../../../../apps/cloud/main/platform/adapter';
 import { createWin32PlatformAdapter } from '../../../../../apps/cloud/main/platform/win32';
 import {
+  sha512Of,
   AUTHENTICODE_NOT_SIGNED,
   CAST_APP,
   CLOUD_APP,
@@ -313,18 +314,24 @@ describe('win32 platform adapter', () => {
     function baseRequest(overrides: Partial<InstallRequest> = {}): InstallRequest {
       return {
         app: CAST_APP,
-        artifact: { kind: 'win-nsis', name: 'LumaCast-1.2.3-x64-win.exe', url: 'https://x', sha512: 'x', size: 1 },
+        artifact: { kind: 'win-nsis', name: 'LumaCast-1.2.3-x64-win.exe', url: 'https://x', sha512: sha512Of('installer'), size: 1 },
         artifactPath: 'C:\\Users\\test\\AppData\\Roaming\\lumacloud\\downloads\\LumaCast-1.2.3-x64-win.exe',
         scope: 'user',
         ...overrides,
       };
     }
 
+    // The installer runs from a private staging copy, never the downloads path.
+    const runsInstaller = (call: ScriptedExecCall) =>
+      call.file.endsWith('\\LumaCast-1.2.3-x64-win.exe') && call.file !== baseRequest().artifactPath;
+    const withInstaller = { [baseRequest().artifactPath]: 'installer' };
+
     it('runs the installer silently with /S, then discovers the result', async () => {
       const rig = createRig({
+        files: withInstaller,
         exec: (call) => {
           if (isAuthenticodeCall(call)) return AUTHENTICODE_NOT_SIGNED;
-          if (call.file === baseRequest().artifactPath) {
+          if (runsInstaller(call)) {
             return { code: 0, stdout: '', stderr: '' };
           }
           if (call.args[1]?.startsWith('HKCU')) {
@@ -348,17 +355,19 @@ describe('win32 platform adapter', () => {
         location: 'C:\\Users\\test\\AppData\\Local\\Programs\\LumaCast',
         scope: 'user',
       });
-      const installerCall = rig.calls.find((call) => call.file === baseRequest().artifactPath);
+      const installerCall = rig.calls.find(runsInstaller);
+      expect(installerCall?.file).toMatch(/\\staging-cast-[0-9a-f]{8}\\LumaCast-1\.2\.3-x64-win\.exe$/);
       expect(installerCall?.args).toEqual(['/S']);
       expect(installerCall?.options?.timeoutMs).toBe(10 * 60 * 1000);
     });
 
     it('throws when the installer exits non-zero', async () => {
       const rig = createRig({
+        files: withInstaller,
         exec: (call) =>
           isAuthenticodeCall(call)
             ? AUTHENTICODE_NOT_SIGNED
-            : call.file === baseRequest().artifactPath
+            : runsInstaller(call)
               ? { code: 1, stdout: '', stderr: 'install failed' }
               : emptyReg(),
       });
@@ -379,7 +388,7 @@ describe('win32 platform adapter', () => {
     });
 
     it('throws when the app cannot be found after a successful install', async () => {
-      const rig = createRig({ exec: (call) => (isAuthenticodeCall(call) ? AUTHENTICODE_NOT_SIGNED : emptyReg()) });
+      const rig = createRig({ files: withInstaller, exec: (call) => (isAuthenticodeCall(call) ? AUTHENTICODE_NOT_SIGNED : emptyReg()) });
       const adapter = createWin32PlatformAdapter(rig.deps);
       await expect(adapter.install(baseRequest())).rejects.toThrow(/not found afterward/);
     });

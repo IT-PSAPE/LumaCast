@@ -9,6 +9,7 @@ import { useProjectContent } from '../use-project-content';
 import { useWorkbench } from '../workbench-context';
 
 import type { MutatePatch, SetStatusText, DeckEditorValue } from './asset-editor-types';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 export function useDeckEditorValue({ workbenchMode, slideElementsBySlideId, projectSlides, presentationsById, lyricsById, themeForItem, pushDeckChangesRef, mutatePatch, setStatusText }: {
   workbenchMode: ReturnType<typeof useWorkbench>['state']['workbenchMode'];
@@ -104,20 +105,20 @@ export function useDeckEditorValue({ workbenchMode, slideElementsBySlideId, proj
           const staged = stagedSlides[slideId] ?? [];
           const diff = buildSnapshotDiff(persisted, staged);
           if (diff.deletes.length > 0) {
-            await mutatePatch(() => window.castApi.deleteElementsBatch(diff.deletes));
+            await mutatePatch(() => castApi.deleteElementsBatch(diff.deletes));
           }
           if (diff.updates.length > 0) {
             await mutatePatch(() =>
               diff.updates.length === 1
-                ? window.castApi.updateElement(diff.updates[0])
-                : window.castApi.updateElementsBatch(diff.updates),
+                ? castApi.updateElement(diff.updates[0])
+                : castApi.updateElementsBatch(diff.updates),
             );
           }
           if (diff.creates.length > 0) {
             await mutatePatch(() =>
               diff.creates.length === 1
-                ? window.castApi.createElement(diff.creates[0])
-                : window.castApi.createElementsBatch(diff.creates),
+                ? castApi.createElement(diff.creates[0])
+                : castApi.createElementsBatch(diff.creates),
             );
           }
         }

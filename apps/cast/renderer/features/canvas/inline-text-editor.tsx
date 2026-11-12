@@ -347,6 +347,9 @@ export function InlineTextEditor({ editingTextId, effectiveElements, sceneOffset
       <div
         ref={frameRef}
         data-testid="inline-text-editor-frame"
+        // Pointer-focus management only (see handleFrameMouseDown); the editable
+        // child below is the semantic textbox.
+        role="presentation"
         className="absolute z-10 flex flex-col"
         onMouseDown={handleFrameMouseDown}
         style={{
@@ -371,6 +374,7 @@ export function InlineTextEditor({ editingTextId, effectiveElements, sceneOffset
           suppressContentEditableWarning
           spellCheck={false}
           role="textbox"
+          tabIndex={0}
           aria-label="Slide text"
           aria-multiline="true"
           onInput={handleInput}

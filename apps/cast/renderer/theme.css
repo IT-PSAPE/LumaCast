@@ -11,3 +11,24 @@
 @source "./**/*.{ts,tsx,html}";
 @source "../../../packages/ui/src/**/*.{ts,tsx}";
 @source "../../../packages/canvas/src/**/*.{ts,tsx}";
+
+/* Inline rich-text editor (features/canvas/inline-text-editor.tsx). Static so the
+ * CSP can forbid inline <style> elements; `--rt-selection-color` is set by
+ * ensureEditorStyle() from the shared canvas constant. */
+.rt-editor [data-marker] {
+  padding-left: var(--rt-marker-w);
+}
+.rt-editor [data-marker]::before {
+  content: attr(data-marker);
+  display: inline-block;
+  width: var(--rt-marker-w);
+  margin-left: calc(-1 * var(--rt-marker-w));
+  white-space: pre;
+}
+.rt-editor::selection,
+.rt-editor ::selection {
+  background: var(--rt-selection-color, rgba(77, 163, 255, 0.35));
+}
+.rt-editor::highlight(rt-editor-selection) {
+  background: var(--rt-selection-color, rgba(77, 163, 255, 0.35));
+}

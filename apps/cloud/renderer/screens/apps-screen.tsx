@@ -106,6 +106,8 @@ interface AppsScreenProps {
   api: CloudDesktopAPI;
   refresh: () => Promise<void>;
   actions: ManagedActionOwner;
+  /** False while the machine has no connection: installs and updates are disabled with a reason. */
+  online?: boolean;
 }
 
 export function AppsScreen({
@@ -114,6 +116,7 @@ export function AppsScreen({
   api,
   refresh,
   actions,
+  online = true,
 }: AppsScreenProps) {
   const [versionsApp, setVersionsApp] = useState<SuiteAppId | null>(null);
   const [uninstallApp, setUninstallApp] = useState<SuiteAppId | null>(null);
@@ -122,6 +125,7 @@ export function AppsScreen({
   const [bulkRunning, setBulkRunning] = useState(false);
   const [bulkError, setBulkError] = useState<string | null>(null);
   const bulkRunningRef = useRef(false);
+  const gridRef = useRef<HTMLDivElement>(null);
   const managed = useManagedActions(api, overview, actions, () => bulkRunningRef.current);
   const recovery = useOperationRecovery(api, actions);
   const [dismissedOutcomes, setDismissedOutcomes] = useState<ReadonlySet<string>>(new Set());
@@ -159,7 +163,18 @@ export function AppsScreen({
     : null;
 
   function runInstall(app: SuiteAppId, version?: string): void {
+    if (!online) return;
     managed.request({ kind: "install", app, version });
+  }
+
+  /**
+   * Clearing removes the selection bar, which would drop focus to the page.
+   * Focus goes to the first card that was selected, where the user was working.
+   */
+  function clearSelectionKeepingFocus(): void {
+    const first = selectedAppIds[0];
+    selection.clearSelection();
+    if (first) gridRef.current?.querySelector<HTMLElement>(`[data-app="${first}"]`)?.focus();
   }
 
   function retainSelection(ids: SuiteAppId[]): void {
@@ -258,7 +273,7 @@ export function AppsScreen({
   }
 
   function handleCollectionKeyDown(
-    event: ReactKeyboardEvent<HTMLDivElement>,
+    event: ReactKeyboardEvent<HTMLElement>,
   ): void {
     if (bulkRunning) return;
     handleSelectionKeys(event);
@@ -305,45 +320,6 @@ export function AppsScreen({
         </Toolbar.End>
       </Toolbar>
 
-      {selectedAppIds.length > 0 ? (
-        <Toolbar label="Selected apps" size="sm" className="px-0">
-          <Toolbar.Start>
-            <span className="label-xs text-secondary">
-              {selectedAppIds.length} selected
-            </span>
-          </Toolbar.Start>
-          <Toolbar.End>
-            {installUpdateIds.length > 0 ? (
-              <Button
-                variant="tinted"
-                disabled={bulkRunning}
-                onClick={() =>
-                  requestBulkAction("install-update", installUpdateIds)
-                }
-              >
-                Install or Update ({installUpdateIds.length})
-              </Button>
-            ) : null}
-            {uninstallIds.length > 0 ? (
-              <Button
-                variant="danger"
-                disabled={bulkRunning}
-                onClick={() => requestBulkAction("uninstall", uninstallIds)}
-              >
-                Uninstall ({uninstallIds.length})
-              </Button>
-            ) : null}
-            <Button
-              variant="ghost"
-              disabled={bulkRunning}
-              onClick={selection.clearSelection}
-            >
-              Clear
-            </Button>
-          </Toolbar.End>
-        </Toolbar>
-      ) : null}
-
       {bulkError ? (
         <Banner
           tone="error"
@@ -376,8 +352,10 @@ export function AppsScreen({
       ) : null}
 
       <div
+        ref={gridRef}
+        role="group"
+        aria-label="Apps"
         className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3"
-        onKeyDown={handleCollectionKeyDown}
       >
         {overview.apps.map((state) => {
           const descriptor = suiteApp(state.app);
@@ -395,8 +373,11 @@ export function AppsScreen({
               selfUpdate={isSelf ? overview.selfUpdate : undefined}
               activeOperation={activeOperation}
               platform={overview.host.platform}
+              packaged={overview.host.packaged}
+              offline={!online}
               selected={selection.selectedIds.has(state.app)}
               selectionDisabled={bulkRunning}
+              onCollectionKeyDown={handleCollectionKeyDown}
               actionPending={!managed.ready || bulkRunning || actions.busyApps.has(state.app)}
               onSelect={(modifiers) => selection.select(state.app, modifiers)}
               onToggleSelect={(modifiers) => {
@@ -455,10 +436,56 @@ export function AppsScreen({
         })}
       </div>
 
+      {selectedAppIds.length > 0 ? (
+        // After the grid and sticky, so selecting never moves a card.
+        <div className="sticky bottom-0 z-10 -mx-2 rounded-control bg-secondary shadow-popover">
+          <Toolbar label="Selected apps" size="sm" className="px-3">
+          <Toolbar.Start>
+            <span className="label-xs text-secondary">
+              {selectedAppIds.length} selected
+            </span>
+            {!online && installUpdateIds.length > 0 ? (
+              <span className="label-xs text-tertiary">Offline: reconnect to install or update.</span>
+            ) : null}
+          </Toolbar.Start>
+          <Toolbar.End>
+            {installUpdateIds.length > 0 ? (
+              <Button
+                variant="tinted"
+                disabled={bulkRunning || !online}
+                onClick={() =>
+                  requestBulkAction("install-update", installUpdateIds)
+                }
+              >
+                Install or Update ({installUpdateIds.length})
+              </Button>
+            ) : null}
+            {uninstallIds.length > 0 ? (
+              <Button
+                variant="danger"
+                disabled={bulkRunning}
+                onClick={() => requestBulkAction("uninstall", uninstallIds)}
+              >
+                Uninstall ({uninstallIds.length})
+              </Button>
+            ) : null}
+            <Button
+              variant="ghost"
+              disabled={bulkRunning}
+              onClick={clearSelectionKeepingFocus}
+            >
+              Clear
+            </Button>
+          </Toolbar.End>
+        </Toolbar>
+        </div>
+      ) : null}
+
       <VersionsDialog
         open={versionsApp !== null}
         descriptor={versionsApp ? suiteApp(versionsApp) : null}
         installedVersion={versionsState?.installed?.version ?? null}
+        offline={!online}
         api={api}
         onClose={() => setVersionsApp(null)}
         onSelectVersion={(version) => {

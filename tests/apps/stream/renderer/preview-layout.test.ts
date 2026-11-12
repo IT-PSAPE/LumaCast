@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fitPreviewSize } from '../../../../apps/stream/renderer/preview-layout';
+import { fitPreviewSize } from '../../../../apps/stream/renderer/canvas/preview-layout';
 
 describe('fitPreviewSize', () => {
   it('fits a 16:9 output to the available height when the work area is wide', () => {

@@ -98,6 +98,26 @@ export interface IpcClock {
   createId(): string;
 }
 
+/**
+ * Project paths that main itself surfaced to the user: an OS open-file or
+ * "open with" request, the recent-projects list, an application-menu recent
+ * entry. A renderer-supplied `openProject(path)` is honoured only for these (or
+ * a path already opened or saved this session), so a compromised renderer
+ * cannot turn `openProject` into an oracle that reads any project-shaped file
+ * and grants itself write authority over it.
+ */
+export class ProjectPathGrants {
+  private readonly granted = new Set<string>();
+
+  grant(path: string): void {
+    this.granted.add(path);
+  }
+
+  has(path: string): boolean {
+    return this.granted.has(path);
+  }
+}
+
 /** Mirrored document state for native affordances. Closing consults the live
  *  renderer document and does not trust this asynchronously reported state. */
 export class DocumentDirtyTracker {
@@ -124,6 +144,8 @@ export interface IpcDeps {
   projectStore: IpcProjectStore;
   recovery: IpcRecovery;
   recentProjects: IpcRecentProjects;
+  /** Paths main has offered to open; see `ProjectPathGrants`. */
+  openGrants: Pick<ProjectPathGrants, 'grant' | 'has'>;
   admissions: IpcMediaAdmissions;
   exportSinks: IpcExportSinks;
   clock: IpcClock;
@@ -227,6 +249,9 @@ export function createIpcHandlers(deps: IpcDeps): IpcHandlerMap {
 
     [IPC_CHANNELS.openProject]: async (pathArg?: unknown): Promise<OpenedDocument | null> => {
       const requestedPath = pathArg === undefined ? undefined : pathSchema.parse(pathArg);
+      if (requestedPath !== undefined && !approvedProjectPaths.has(requestedPath) && !deps.openGrants.has(requestedPath)) {
+        throw new Error(`Refusing to open a path that was not chosen in a dialog, offered by the OS, or listed as recent: ${requestedPath}`);
+      }
       const path = requestedPath ?? (await deps.dialogs.showOpenProjectDialog());
       if (!path) return null;
 
@@ -238,7 +263,12 @@ export function createIpcHandlers(deps: IpcDeps): IpcHandlerMap {
     },
 
     [IPC_CHANNELS.writeRecovery]: async (documentArg: unknown): Promise<void> => {
-      await deps.recovery.write(parseProjectDocumentArg(documentArg));
+      const document = parseProjectDocumentArg(documentArg);
+      // A recovery record may only remember a save path main already approved
+      // (opened or chosen in a dialog this session); readRecovery trusts the
+      // stored path, so an unapproved one must never be written.
+      const path = document.path !== null && approvedProjectPaths.has(document.path) ? document.path : null;
+      await deps.recovery.write({ ...document, path });
     },
 
     [IPC_CHANNELS.clearRecovery]: async (idArg: unknown): Promise<void> => {
@@ -278,7 +308,11 @@ export function createIpcHandlers(deps: IpcDeps): IpcHandlerMap {
       return path;
     },
 
-    [IPC_CHANNELS.recentProjects]: async (): Promise<RecentProject[]> => deps.recentProjects.list(),
+    [IPC_CHANNELS.recentProjects]: async (): Promise<RecentProject[]> => {
+      const recent = await deps.recentProjects.list();
+      for (const entry of recent) deps.openGrants.grant(entry.path);
+      return recent;
+    },
 
     [IPC_CHANNELS.setDocumentState]: async (stateArg: unknown): Promise<void> => {
       const state = documentStateSchema.parse(stateArg);

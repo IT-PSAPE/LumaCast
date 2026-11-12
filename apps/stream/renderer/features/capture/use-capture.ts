@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import { AudioMixerEngine } from '../../audio-mixer';
-import type { AudioOutputDeviceOption } from '../../audio-output-devices';
+import { AudioMixerEngine } from '../../audio/audio-mixer';
+import type { AudioOutputDeviceOption } from '../../audio/audio-output-devices';
 import type { CaptureAudioMode } from '../../../shared/capture-audio';
 import type { AudioApplicationOption, CaptureCursorMode, DesktopSourceOption, StreamAPI, StreamAudioSettings, StreamProject, StreamScene, StreamSource } from '../../../shared/desktop-api';
 import type { SceneRuntimeLease, SceneRuntimePair, SceneRuntimePort } from '../../shared/scene-runtime-port';
-import { getSourceRuntimeId, type RuntimeSource } from '../../source-runtime';
+import { getSourceRuntimeId, type RuntimeSource } from '../../source/source-runtime';
 import { useBrowserSessions } from './use-browser-sessions';
 import { useBrowserCapture } from './use-browser-capture';
 import { useInputCapture } from './use-input-capture';
@@ -134,6 +134,12 @@ export interface UseCaptureResult {
  * audio output device selection, and audio level meters. Mirrors the exact
  * effects/timings of the former inline App.tsx implementation.
  */
+/** Copies the mutable runtime map; `revision` is only the memoization key that says when a copy is due. */
+function snapshotRuntimes(runtimes: Map<string, MediaStream>, revision: number): Map<string, MediaStream> {
+  void revision;
+  return new Map(runtimes);
+}
+
 export function useCapture(params: UseCaptureParams): UseCaptureResult {
   const { api, project, allSources, allSourcesRef, programSourceIds, activeSourceIds, activeSourceIdsRef, setActionError, working, setWorking, imageElements, closeSourceMenu, addToActiveScene, updateSource } = params;
 
@@ -210,8 +216,8 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
   useInputRestore(core, params, { attachRuntime, stopRuntimeRaw });
   useDesktopRestore(core, params, { attachRuntime, stopRuntimeRaw, stripUnsupportedWindowAudio, startNativeAudioRuntime, captureKind: picker.captureKind });
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- `runtimes` is a mutable ref; `runtimeRevision` is the explicit invalidation signal for the snapshot.
-  const runtimesSnapshot = useMemo(() => new Map(runtimes.current), [runtimeRevision]);
+  // `runtimes` is a mutable ref; `runtimeRevision` is the explicit invalidation signal for the snapshot.
+  const runtimesSnapshot = useMemo(() => snapshotRuntimes(runtimes.current, runtimeRevision), [runtimes, runtimeRevision]);
 
   const duplicateSceneRuntimePairs = useCallback(async (
     pairs: readonly SceneRuntimePair[],

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { AgentModelInfo, AgentProviderId } from '@lumacast/protocol';
 import { AGENT_PROVIDERS, agentProviderBaseUrl, inferModelVendor, prettifyModelId } from '@lumacast/protocol';
 import { useAgentChat } from './agent-chat-context';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 export interface ModelCatalog {
   models: AgentModelInfo[];
@@ -30,7 +31,7 @@ export function useModelCatalogs() {
     const request = (requests.current.get(key) ?? 0) + 1;
     requests.current.set(key, request);
     setCatalogs((current) => ({ ...current, [key]: { models: current[key]?.models ?? [], loading: true, error: null } }));
-    void window.castApi.agentListModels({ provider: id, baseUrl, ...(refresh ? { refresh: true } : {}) }).then((models) => {
+    void castApi.agentListModels({ provider: id, baseUrl, ...(refresh ? { refresh: true } : {}) }).then((models) => {
       if (requests.current.get(key) === request) setCatalogs((current) => ({ ...current, [key]: { models, loading: false, error: null } }));
     }).catch((error) => {
       if (requests.current.get(key) === request) setCatalogs((current) => ({ ...current, [key]: { models: current[key]?.models ?? [], loading: false, error: error instanceof Error ? error.message : String(error) } }));

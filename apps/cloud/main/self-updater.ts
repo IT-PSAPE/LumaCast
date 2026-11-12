@@ -8,9 +8,20 @@ import { EventEmitter } from 'node:events';
 import { app } from 'electron';
 import { autoUpdater, type ProgressInfo, type UpdateInfo } from 'electron-updater';
 import type { SelfUpdateState, SelfUpdateStatus } from '../shared/desktop-api';
+import type { SelfUpdateTrust } from './suite/release-trust';
 
 export interface SelfUpdaterOptions {
   now?: () => Date;
+  /**
+   * The signed-manifest gate (ADR-0137). With a trusted key embedded, an update
+   * is offered, downloaded and installed only if the feed's files match the
+   * release's signed manifest; otherwise it fails closed.
+   */
+  trust?: SelfUpdateTrust;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
@@ -22,11 +33,16 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
   private initialized = false;
   private installPromise: Promise<void> | null = null;
   private startupCheckScheduled = false;
+  private verifiedVersion: string | null = null;
+  private downloadedFile: string | null = null;
+  private verification: Promise<void> = Promise.resolve();
   private readonly now: () => Date;
+  private readonly trust: SelfUpdateTrust | undefined;
 
   constructor(options: SelfUpdaterOptions = {}) {
     super();
     this.now = options.now ?? (() => new Date());
+    this.trust = options.trust;
     this.status = app.isPackaged ? 'idle' : 'unavailable';
   }
 
@@ -41,7 +57,22 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
       this.apply({ status: 'checking', error: null });
     });
     autoUpdater.on('update-available', (info: UpdateInfo) => {
-      this.apply({ status: 'available', availableVersion: info.version, percent: null, error: null });
+      if (!this.trust?.required) {
+        this.apply({ status: 'available', availableVersion: info.version, percent: null, error: null });
+        return;
+      }
+      // Hold the 'checking' state until the signed manifest vouches for the files.
+      this.verifiedVersion = null;
+      const trust = this.trust;
+      this.verification = trust
+        .verifyAvailable(info.version, info.files)
+        .then(() => {
+          this.verifiedVersion = info.version;
+          this.apply({ status: 'available', availableVersion: info.version, percent: null, error: null });
+        })
+        .catch((error: unknown) => {
+          this.apply({ status: 'error', availableVersion: null, percent: null, error: messageOf(error) });
+        });
     });
     autoUpdater.on('update-not-available', () => {
       this.apply({ status: 'up-to-date', availableVersion: null, percent: null, error: null });
@@ -49,8 +80,16 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
     autoUpdater.on('download-progress', (progress: ProgressInfo) => {
       this.apply({ status: 'downloading', percent: progress.percent });
     });
-    autoUpdater.on('update-downloaded', (info: UpdateInfo) => {
-      this.apply({ status: 'ready', availableVersion: info.version, percent: 100, error: null });
+    autoUpdater.on('update-downloaded', (info: UpdateInfo & { downloadedFile?: string }) => {
+      this.downloadedFile = info.downloadedFile ?? null;
+      if (!this.trust?.required) {
+        this.apply({ status: 'ready', availableVersion: info.version, percent: 100, error: null });
+        return;
+      }
+      this.verification = this.verifyDownloadedFile(info.version).then(
+        () => this.apply({ status: 'ready', availableVersion: info.version, percent: 100, error: null }),
+        (error: unknown) => this.apply({ status: 'error', percent: null, error: messageOf(error) }),
+      );
     });
     autoUpdater.on('error', (error: Error) => {
       this.apply({ status: 'error', error: error.message });
@@ -77,20 +116,33 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
     try {
       await autoUpdater.checkForUpdates();
     } catch (error) {
-      this.apply({ status: 'error', error: error instanceof Error ? error.message : String(error) });
+      this.apply({ status: 'error', error: messageOf(error) });
     }
+    await this.verification;
     return this.state();
   }
 
   async download(): Promise<void> {
     if (!app.isPackaged) return;
     this.initialize();
+    if (this.trust?.required && this.verifiedVersion === null) {
+      await this.verification;
+      if (this.verifiedVersion === null) throw new Error(this.error ?? 'Release signature missing or invalid: the update was not verified');
+    }
     try {
       await autoUpdater.downloadUpdate();
+      await this.verification;
     } catch (error) {
-      this.apply({ status: 'error', error: error instanceof Error ? error.message : String(error) });
+      this.apply({ status: 'error', error: messageOf(error) });
       throw error;
     }
+  }
+
+  /** The downloaded installer must still match the signed manifest. */
+  private async verifyDownloadedFile(version: string): Promise<void> {
+    if (!this.trust?.required) return;
+    if (!this.downloadedFile) throw new Error('Release signature missing or invalid: the downloaded update could not be located');
+    await this.trust.verifyDownloaded(version, this.downloadedFile);
   }
 
   /**
@@ -120,8 +172,18 @@ export class SelfUpdater extends EventEmitter<{ change: [SelfUpdateState] }> {
     if (this.status === 'available') {
       await this.download();
     }
+    await this.verification;
     if (this.status !== 'ready') {
       throw new Error(this.error ?? 'No Cloud update is ready to install');
+    }
+    if (this.trust?.required && this.availableVersion) {
+      // The installer sits in a user-writable cache; check it again at the last moment.
+      try {
+        await this.verifyDownloadedFile(this.availableVersion);
+      } catch (error) {
+        this.apply({ status: 'error', percent: null, error: messageOf(error) });
+        throw error;
+      }
     }
     autoUpdater.quitAndInstall();
   }

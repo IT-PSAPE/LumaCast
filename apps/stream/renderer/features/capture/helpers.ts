@@ -1,4 +1,4 @@
-import { cameraCaptureConstraints } from '../../camera-capture-settings';
+import { cameraCaptureConstraints } from './camera-capture-settings';
 import type { StreamSource } from '../../../shared/desktop-api';
 
 export type InputCaptureKind = 'camera' | 'microphone';

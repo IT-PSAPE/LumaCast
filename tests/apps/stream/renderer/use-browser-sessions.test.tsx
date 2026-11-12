@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { toRuntimeSource, type RuntimeSource } from '../../../../apps/stream/renderer/source-runtime';
+import { toRuntimeSource, type RuntimeSource } from '../../../../apps/stream/renderer/source/source-runtime';
 import { useBrowserSessions } from '../../../../apps/stream/renderer/features/capture/use-browser-sessions';
 import type { StreamAPI, StreamSource } from '../../../../apps/stream/shared/desktop-api';
 

@@ -2,7 +2,7 @@
 // function is never invoked and cannot send IPC or mutate a photo catalog.
 import { expectTypeOf } from 'vitest';
 import type { z } from 'zod';
-import type { AppState, Photo, ExportJob } from '@lumacast/photo-model';
+import type { AppDelta, AppState, Photo, ExportJob, RemovedBatch } from '@lumacast/photo-model';
 import type { PhotoService, ExportManager, exportSchema } from '@lumacast/photo-library';
 import type { analyzePhoto, suggestAutoTone, matchLensProfile } from '@lumacast/photo-imaging';
 import type { DesktopAPI } from '../../../../apps/flux/shared/desktop-api';
@@ -11,6 +11,9 @@ import type { FolderListing, PhotoCommandMap, PhotoCommandResult } from '../../.
 export function assertPhotoCommandContract(command: DesktopAPI['command'], readOrImport: 'get_photo' | 'import_photos') {
   expectTypeOf(command('get_app_state')).toEqualTypeOf<Promise<AppState>>();
   expectTypeOf(command('get_selection')).toEqualTypeOf<Promise<string[]>>();
+  expectTypeOf(command('get_app_delta', { since: 3 })).toEqualTypeOf<Promise<AppDelta>>();
+  expectTypeOf(command('get_app_delta', {})).toEqualTypeOf<Promise<AppDelta>>();
+  expectTypeOf(command('list_removed_photos')).toEqualTypeOf<Promise<RemovedBatch[]>>();
   expectTypeOf(command('get_photo', { id: 'one' })).toEqualTypeOf<Promise<Photo>>();
   expectTypeOf(command('browse_folder', { path: '/photos' })).toEqualTypeOf<Promise<FolderListing>>();
   expectTypeOf(command('import_photos', { paths: ['/photos/one.jpg'] })).toEqualTypeOf<Promise<{
@@ -28,6 +31,8 @@ export function assertPhotoCommandContract(command: DesktopAPI['command'], readO
 
   // @ts-expect-error unknown command names cannot cross the renderer bridge
   command('erase_originals');
+  // @ts-expect-error a version is a number
+  command('get_app_delta', { since: 'one' });
   // @ts-expect-error get_photo requires its argument
   command('get_photo');
   // @ts-expect-error state reads have no argument payload
@@ -55,6 +60,8 @@ export function assertPhotoCommandContract(command: DesktopAPI['command'], readO
 // The shared declarations must agree with real service/imaging outputs. These
 // checks catch changes to a return shape without copying handler implementations.
 expectTypeOf<PhotoCommandResult<'get_app_state'>>().toEqualTypeOf<ReturnType<PhotoService['state']>>();
+expectTypeOf<PhotoCommandResult<'get_app_delta'>>().toEqualTypeOf<ReturnType<PhotoService['delta']>>();
+expectTypeOf<PhotoCommandResult<'list_removed_photos'>>().toEqualTypeOf<ReturnType<PhotoService['removedBatches']>>();
 expectTypeOf<PhotoCommandResult<'get_photo'>>().toEqualTypeOf<ReturnType<PhotoService['photo']>>();
 expectTypeOf<PhotoCommandResult<'import_photos'>>().toEqualTypeOf<Awaited<ReturnType<PhotoService['importPaths']>>>();
 expectTypeOf<PhotoCommandResult<'apply_edits'>>().toEqualTypeOf<Awaited<ReturnType<PhotoService['edit']>>>();

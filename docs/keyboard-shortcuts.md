@@ -178,6 +178,30 @@ keys are consumed by the overlay; the app-wide handlers above still apply when
 focus is anywhere else in an edit mode. The layers panel is the other keyboard
 path to selecting elements, including reordering.
 
+## Workbench keyboard operation
+
+- **Panel and dock resize.** Every split handle is a focusable separator (Tab to it,
+  then Arrow keys resize the adjacent panes, Shift makes the step 10 times larger,
+  Home/End jump to the minimum or maximum, Enter resets). Handles have a visible
+  focus ring.
+- **Slide, item, overlay, stage and media tiles.** A tile that opens or selects on
+  click is focusable and takes Enter or Space with the same Shift/Ctrl/Cmd
+  modifiers as a click. Sortable tiles and rows keep dnd-kit's keyboard reorder:
+  Space/Enter lift the row, Arrow keys move it, Space/Enter drop, Escape cancels.
+- **Renaming.** Names are plain text until you start renaming: double-click the
+  name, or choose Rename from the item's context menu. While renaming, Enter
+  commits, Escape cancels, and Space/Enter never start a drag.
+- **Command palette (Cmd/Ctrl+K).** Focus stays in the search field; Arrow keys
+  move the active result (announced via `aria-activedescendant`), Enter runs it,
+  Escape closes, and Tab does not leave the palette.
+- **Announcements.** Take, Clear and layer changes write the status bar's polite
+  live region, including a repeat of the same message (for example Clear twice).
+  Output state (Audience/Stage off, ready, live, unavailable) is announced when it
+  changes.
+- **Panel errors.** If a region (canvas, inspector, library, playback panel, chat)
+  hits an error it shows "This panel hit an error" with a "Reload panel" button;
+  live output is not affected.
+
 ## Audio markers and focused editing
 
 `M` records a marker at the exact audio playhead while focus is inside the audio bin or transport. It works while playing or paused. Editable fields, open overlays, modifier chords, and key repeat do not record markers.

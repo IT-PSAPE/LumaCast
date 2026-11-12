@@ -5,9 +5,9 @@ import { TimecodeInput } from '../../../../../apps/chord/renderer/components/tim
 afterEach(cleanup);
 
 describe('TimecodeInput', () => {
-  it('formats milliseconds as MM:SS.mmm', () => {
+  it('formats milliseconds as M:SS.mmm', () => {
     render(<TimecodeInput ms={65_250} onCommit={vi.fn()} ariaLabel="Start" />);
-    expect(screen.getByLabelText('Start')).toHaveValue('01:05.250');
+    expect(screen.getByLabelText('Start')).toHaveValue('1:05.250');
   });
 
   it('shows "Auto" when ms is null and allowAuto is set', () => {
@@ -41,7 +41,7 @@ describe('TimecodeInput', () => {
     fireEvent.blur(input);
     expect(onCommit).not.toHaveBeenCalled();
     // The field remounts after a commit attempt, so re-query the live element.
-    expect(screen.getByLabelText('Start')).toHaveValue('00:01.000');
+    expect(screen.getByLabelText('Start')).toHaveValue('0:01.000');
   });
 
   it('commits on Enter (which blurs the field)', () => {

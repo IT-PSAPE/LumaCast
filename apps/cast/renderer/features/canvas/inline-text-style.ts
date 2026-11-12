@@ -21,29 +21,17 @@ import { SELECTION_ACCENT_HIGHLIGHT } from '@lumacast/canvas';
 // downward (top) — which is exactly what the canvas draws once the edit is
 // committed, so nothing shifts on enter or exit.
 
-const EDITOR_STYLE_ID = 'rich-text-editor-style';
 export const SELECTION_HIGHLIGHT = 'rt-editor-selection';
-const SELECTION_COLOR = SELECTION_ACCENT_HIGHLIGHT;
 
+/**
+ * The editor's static rules (`.rt-editor` marker columns and selection paint)
+ * live in theme.css so the page CSP needs no inline `<style>` element. Only the
+ * shared selection colour is injected, through the CSSOM (not blocked by CSP),
+ * so it stays defined once in `@lumacast/canvas`.
+ */
 export function ensureEditorStyle(): void {
-  if (typeof document === 'undefined' || document.getElementById(EDITOR_STYLE_ID)) return;
-  const style = document.createElement('style');
-  style.id = EDITOR_STYLE_ID;
-  style.textContent = [
-    // A list block reserves the marker column the canvas measures for it
-    // (`--rt-marker-w`, in em of the block font, set per block by bodyToHtml)
-    // and hangs the marker into it, so the text starts where the canvas
-    // starts it and wrapped lines indent by the same amount.
-    '.rt-editor [data-marker]{padding-left:var(--rt-marker-w);}',
-    '.rt-editor [data-marker]::before{content:attr(data-marker);display:inline-block;width:var(--rt-marker-w);margin-left:calc(-1 * var(--rt-marker-w));white-space:pre;}',
-    `.rt-editor::selection{background:${SELECTION_COLOR};}`,
-    `.rt-editor ::selection{background:${SELECTION_COLOR};}`,
-    // The same colour, painted through the CSS Custom Highlight API over the
-    // tracked model range while focus is in a toolbar field (focusing a native
-    // <input> discards the document selection). See the highlight effect.
-    `.rt-editor::highlight(${SELECTION_HIGHLIGHT}){background:${SELECTION_COLOR};}`,
-  ].join('');
-  document.head.appendChild(style);
+  if (typeof document === 'undefined') return;
+  document.documentElement.style.setProperty('--rt-selection-color', SELECTION_ACCENT_HIGHLIGHT);
 }
 
 export function initialBodyFor(payload: TextElementPayload | null): RichBody {

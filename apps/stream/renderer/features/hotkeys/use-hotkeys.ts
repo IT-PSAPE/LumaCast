@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { classifyHotkeyCapture } from '../../hotkey-capture';
+import { classifyHotkeyCapture } from './hotkey-capture';
 import type {
   StreamAPI, StreamGlobalHotkeys, StreamHotkeyAction, StreamProject, StreamSource,
 } from '../../../shared/desktop-api';
-import { isSourceTransformableInTree } from '../../source-selection';
+import { isSourceTransformableInTree } from '../../source/source-selection';
 import { friendlyError } from '../../shared/friendly-error';
 import { defaultTransform } from '../../shared/source-factory';
 
@@ -220,6 +220,8 @@ export function useHotkeys(params: UseHotkeysParams): UseHotkeysResult {
       // A menu, menubar, or another dialog is open and should own keyboard
       // input (e.g. arrow-key navigation, Delete inside a text field) instead
       // of this global shortcut handler racing it.
+      // Widgets that own the arrow keys (window splitters, sliders, tabs) must not also nudge the selected source.
+      if (event.target instanceof Element && event.target.closest('[role="separator"], [role="slider"], [role="tab"], [role="spinbutton"]')) return;
       const active = document.activeElement;
       if (active instanceof Element && active.closest('[role="menu"], [role="menubar"], [role="menuitem"], [role="menuitemcheckbox"], [role="dialog"]')) return;
       if (document.querySelector('[data-popup-open], [role="menu"]:not([hidden])')) return;

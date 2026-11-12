@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { SlideElement } from '@lumacast/composition';
@@ -47,6 +47,7 @@ export function ElementKeyboardLayer({
   elements, selectedIds, sceneOffsetX, sceneOffsetY, sceneScale,
   selectElements, clearSelection, nudge, commitUpdates, deleteSelected,
 }: ElementKeyboardLayerProps) {
+  const helpId = useId();
   const optionRefs = useRef(new Map<Id, HTMLDivElement>());
   const [focusedId, setFocusedId] = useState<Id | null>(null);
   const [message, setMessage] = useState('');
@@ -138,11 +139,14 @@ export function ElementKeyboardLayer({
 
   return (
     <>
+      <span id={helpId} className="sr-only">
+        Page Up and Page Down move between elements. Arrow keys move the selection, Alt plus arrows resize it, Shift makes the step 10 pixels, Delete removes it and Escape clears the selection.
+      </span>
       <div
         role="listbox"
         aria-label="Slide elements"
         aria-multiselectable="true"
-        aria-description="Page Up and Page Down move between elements. Arrow keys move the selection, Alt plus arrows resize it, Shift makes the step 10 pixels, Delete removes it and Escape clears the selection."
+        aria-describedby={helpId}
         className="pointer-events-none absolute inset-0"
       >
         {elements.map((element, index) => (

@@ -6,13 +6,13 @@ import type { AgentConfig, AgentMcpStatus } from '@lumacast/protocol';
  * Only the *transport* lives behind this interface: binding a loopback port,
  * accepting `mcp-remote` connections, authenticating bearer tokens. Client
  * records (create, revoke, re-permission) are config, not transport, and are
- * handled in `app/main/ipc.ts` against `AgentConfigStore` — so a user can add
+ * handled in `apps/cast/main/ipc/agent.ts` against `AgentConfigStore` — so a user can add
  * and remove clients with the server switched off, and turning the server on
  * never has to reconcile two sources of truth.
  *
  * `NoopMcpService` below is the default binding, so every `agent:*Mcp*` RPC
  * answers correctly before the host itself exists (it lands separately).
- * `setAgentMcpService` in `app/main/ipc.ts` swaps in the real one.
+ * `setAgentMcpService` in `apps/cast/main/ipc/agent-state.ts` swaps in the real one.
  */
 export interface AgentMcpServiceLike {
   start(): Promise<void>;

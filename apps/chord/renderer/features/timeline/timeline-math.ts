@@ -5,7 +5,7 @@
 import { cueEndMs } from '../../../shared/cue-model';
 import type { ChordCue } from '../../../shared/project';
 import type { TimelineView } from '../../store/types';
-import { formatClock, formatTimecode } from '../../utils/format-time';
+import { formatClock } from '../../utils/format-time';
 
 /** Width, in px, reserved for each track's header column (matches the `w-32` header in every track row). */
 export const TRACK_HEADER_WIDTH_PX = 128;
@@ -44,11 +44,10 @@ export interface RulerTickSet {
 }
 
 /**
- * Major ticks at least `MIN_MAJOR_TICK_PX` apart (labelled with frames below
- * one second, clock time at or above it), plus evenly-spaced minor ticks
+ * Major ticks at least `MIN_MAJOR_TICK_PX` apart (labelled in clock time), plus evenly-spaced minor ticks
  * between them. Only ticks inside the view's visible range are returned.
  */
-export function rulerTicks(view: TimelineView, fps: number): RulerTickSet {
+export function rulerTicks(view: TimelineView): RulerTickSet {
   const step = chooseTickStepMs(view.zoom);
   const minorStep = step / MINOR_TICKS_PER_MAJOR;
   const { startMs, endMs } = visibleRange(view);
@@ -56,7 +55,7 @@ export function rulerTicks(view: TimelineView, fps: number): RulerTickSet {
   const major: Array<{ ms: number; label: string }> = [];
   for (let ms = Math.floor(startMs / step) * step; ms <= endMs; ms += step) {
     if (ms < 0 || ms < startMs) continue;
-    major.push({ ms, label: step < 1000 ? formatTimecode(ms, fps) : formatClock(ms) });
+    major.push({ ms, label: formatClock(ms) });
   }
 
   const minor: number[] = [];

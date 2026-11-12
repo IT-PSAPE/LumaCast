@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE } from '../../../shared/capture-audio';
 import type { AudioApplicationOption, StreamSource } from '../../../shared/desktop-api';
 import { friendlyError } from '../../shared/friendly-error';
-import { getOriginSourceId, toRuntimeSource } from '../../source-runtime';
+import { getOriginSourceId, toRuntimeSource } from '../../source/source-runtime';
 import { createSource } from '../../shared/source-factory';
 import { CaptureOperationCancelled, isCaptureOperationCancelled } from './capture-support';
 import type { CaptureCore } from './capture-core';

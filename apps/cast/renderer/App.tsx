@@ -27,6 +27,8 @@ import { ErrorBoundary } from './components/feedback/error-boundary';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
 import { AppLayoutContent } from './shell/app-layout-content';
 import { ConfirmProvider } from '@lumacast/ui';
+import { PanelErrorBoundary } from './components/feedback/panel-error-boundary';
+import { CastGatewayToasts } from './application/gateway-toasts';
 
 const observabilityPort: ObservabilityPort = { record: recordObsEvent };
 
@@ -92,7 +94,10 @@ export function App() {
                                         <CommandPalette />
                                         <FileDropNavigationGuard />
                                         <SlideRenderHost />
-                                        <AgentChatPopup.Root />
+                                        <PanelErrorBoundary region="Chat">
+                                          <AgentChatPopup.Root />
+                                        </PanelErrorBoundary>
+                                        <CastGatewayToasts />
                                       </CommandPaletteProvider>
                                     </CanvasProvider>
                                   </CreateItemProvider>

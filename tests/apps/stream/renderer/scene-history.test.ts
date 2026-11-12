@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { createDefaultProject } from '../../../../apps/stream/shared/desktop-api';
-import { sceneEditorState, SceneHistory } from '../../../../apps/stream/renderer/scene-history';
+import { sceneEditorState, SceneHistory } from '../../../../apps/stream/renderer/features/workspace/scene-history';
 
 describe('LumaStream scene editing history', () => {
   it('undoes and redoes scene changes while discarding redo after a new edit', () => {

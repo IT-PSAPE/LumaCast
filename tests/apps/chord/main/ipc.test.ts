@@ -12,6 +12,7 @@ import {
   admitProjectMedia,
   createIpcHandlers,
   MAX_CUE_FILE_BYTES,
+  ProjectPathGrants,
   type IpcDeps,
 } from '../../../../apps/chord/main/ipc';
 import { IPC_CHANNELS } from '../../../../apps/chord/main/ipc-channels';
@@ -36,6 +37,12 @@ function fakeAdmittedFile(filePath: string, kind: ImportKind): ImportedFile {
 }
 
 type DepsOverrides = { [K in keyof IpcDeps]?: Partial<IpcDeps[K]> };
+
+function offeredPaths(...paths: string[]): ProjectPathGrants {
+  const grants = new ProjectPathGrants();
+  for (const path of paths) grants.grant(path);
+  return grants;
+}
 
 function makeDeps(overrides: DepsOverrides = {}): IpcDeps {
   return {
@@ -72,6 +79,8 @@ function makeDeps(overrides: DepsOverrides = {}): IpcDeps {
       read: vi.fn(async () => null),
       ...overrides.recovery,
     },
+    // '/tmp/song.lumachord' stands in for a path the OS asked main to open.
+    openGrants: overrides.openGrants as ProjectPathGrants ?? offeredPaths('/tmp/song.lumachord'),
     recentProjects: {
       list: vi.fn(async () => []),
       push: vi.fn(async (entry: RecentProject) => [entry]),
@@ -169,6 +178,38 @@ describe('apps/chord createIpcHandlers: newProject / openProject', () => {
     const deps = makeDeps();
     const handlers = createIpcHandlers(deps);
     await expect(handlers[IPC_CHANNELS.openProject](42)).rejects.toThrow();
+  });
+
+  it('refuses a renderer-supplied path that main never offered, without reading it', async () => {
+    const deps = makeDeps();
+    const handlers = createIpcHandlers(deps);
+
+    await expect(handlers[IPC_CHANNELS.openProject]('/Users/x/secret.lumachord')).rejects.toThrow(/not chosen in a dialog/);
+
+    expect(deps.projectStore.read).not.toHaveBeenCalled();
+    expect(deps.recentProjects.push).not.toHaveBeenCalled();
+    // ...and it earned no write authority either.
+    await expect(
+      handlers[IPC_CHANNELS.saveProject]({ project: project(), path: '/Users/x/secret.lumachord' }),
+    ).rejects.toThrow(/not opened or chosen/);
+  });
+
+  it('opens a path main listed as recent', async () => {
+    const recent = [{ path: '/Users/x/recent.lumachord', title: 'Recent', openedAt: '2026-01-01T00:00:00.000Z' }];
+    const deps = makeDeps({ recentProjects: { list: vi.fn(async () => recent) } });
+    const handlers = createIpcHandlers(deps);
+
+    await expect(handlers[IPC_CHANNELS.openProject]('/Users/x/recent.lumachord')).rejects.toThrow();
+    await handlers[IPC_CHANNELS.recentProjects]();
+    await expect(handlers[IPC_CHANNELS.openProject]('/Users/x/recent.lumachord')).resolves.not.toBeNull();
+  });
+
+  it('reopens a path already opened or chosen this session', async () => {
+    const deps = makeDeps({ dialogs: { showOpenProjectDialog: vi.fn(async () => '/Users/x/picked.lumachord') } });
+    const handlers = createIpcHandlers(deps);
+
+    await handlers[IPC_CHANNELS.openProject]();
+    await expect(handlers[IPC_CHANNELS.openProject]('/Users/x/picked.lumachord')).resolves.not.toBeNull();
   });
 });
 
@@ -592,6 +633,27 @@ describe('apps/chord createIpcHandlers: crash recovery', () => {
     await handlers[IPC_CHANNELS.writeRecovery]({ project: p, path: null });
 
     expect(deps.recovery.write).toHaveBeenCalledWith({ project: p, path: null });
+  });
+
+  it('drops a recovery path main never approved, so readRecovery cannot hand out write authority for it', async () => {
+    const deps = makeDeps();
+    const handlers = createIpcHandlers(deps);
+    const p = project();
+
+    await handlers[IPC_CHANNELS.writeRecovery]({ project: p, path: '/Users/x/victim.lumachord' });
+
+    expect(deps.recovery.write).toHaveBeenCalledWith({ project: p, path: null });
+  });
+
+  it('keeps a recovery path that was opened or chosen this session', async () => {
+    const deps = makeDeps();
+    const handlers = createIpcHandlers(deps);
+    const p = project();
+    await handlers[IPC_CHANNELS.openProject]('/tmp/song.lumachord');
+
+    await handlers[IPC_CHANNELS.writeRecovery]({ project: p, path: '/tmp/song.lumachord' });
+
+    expect(deps.recovery.write).toHaveBeenCalledWith({ project: p, path: '/tmp/song.lumachord' });
   });
 
   it('rejects a recovery write whose project is not a valid project', async () => {

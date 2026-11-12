@@ -120,6 +120,13 @@ function renderDock(overrides: Partial<SourcesDockProps> = {}, interactiveMenus 
   return { ...props, rerender };
 }
 
+/** The row's accessible description: the text of the element its aria-describedby points at. */
+function descriptionOf(row: HTMLElement): string | null {
+  const id = row.getAttribute('aria-describedby');
+  const element = id ? document.getElementById(id) : null;
+  return element ? (element.getAttribute('aria-label') ?? element.textContent) : null;
+}
+
 function rowFor(name: string): HTMLElement {
   return screen.getByText(name).closest('.source-row') as HTMLElement;
 }
@@ -174,7 +181,7 @@ describe('SourcesDock', () => {
     expect(screen.getByRole('img', { name: 'Room mic: Unavailable — Device disconnected' })).toBe(status);
     expect(status).toHaveAttribute('title', 'Room mic: Unavailable — Device disconnected');
     expect(status?.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
-    expect(rowFor('Room mic')).toHaveAttribute('aria-description', 'Room mic: Unavailable — Device disconnected');
+    expect(descriptionOf(rowFor('Room mic'))).toBe('Room mic: Unavailable — Device disconnected');
   });
 
   it('reserves status icons for warnings and errors while retaining accessible startup status', () => {
@@ -186,7 +193,7 @@ describe('SourcesDock', () => {
     });
 
     expect(rowFor('Display Capture').querySelector('.source-availability')).toBeNull();
-    expect(rowFor('Display Capture')).toHaveAttribute('aria-description', 'Display Capture: Starting');
+    expect(descriptionOf(rowFor('Display Capture'))).toBe('Display Capture: Starting');
     expect(rowFor('Webcam').querySelector('.source-availability')).toBeNull();
   });
 
@@ -206,12 +213,12 @@ describe('SourcesDock', () => {
 
     rerender({ sourceStatuses: { 'src-1': { state: 'starting' } } });
     expect(rowFor('Display Capture').querySelector('.source-availability')).toBeNull();
-    expect(rowFor('Display Capture')).toHaveAttribute('aria-description', 'Display Capture: Starting');
+    expect(descriptionOf(rowFor('Display Capture'))).toBe('Display Capture: Starting');
     expect(screen.queryByTitle(/Display disconnected/)).toBeNull();
 
     rerender({ sourceStatuses: { 'src-1': { state: 'ready' } } });
     expect(rowFor('Display Capture').querySelector('.source-availability')).toBeNull();
-    expect(rowFor('Display Capture')).not.toHaveAttribute('aria-description');
+    expect(descriptionOf(rowFor('Display Capture'))).toBeNull();
   });
 
   it('right-click opens the menu and selects the row', async () => {

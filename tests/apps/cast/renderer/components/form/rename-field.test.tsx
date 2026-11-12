@@ -5,81 +5,98 @@ import { RenameField, type RenameFieldHandle } from '../../../../../../apps/cast
 
 afterEach(cleanup);
 
+function startRename(text = 'Deck 1') {
+  fireEvent.doubleClick(screen.getByText(text));
+  return screen.getByRole('textbox') as HTMLInputElement;
+}
+
 describe('RenameField', () => {
-  it('renders a bare input with no type attribute (the e2e suite locates it via input:not([type]))', () => {
-    render(<RenameField value="Deck 1" onValueChange={vi.fn()} />);
-    const input = screen.getByDisplayValue('Deck 1');
-    expect(input.tagName).toBe('INPUT');
+  it('rests as plain text with no interactive child, so a row containing it is not nested-interactive', () => {
+    const { container } = render(<RenameField value="Deck 1" onValueChange={vi.fn()} />);
+    expect(screen.getByText('Deck 1').tagName).toBe('SPAN');
+    expect(container.querySelector('input,button,textarea,select,a')).toBeNull();
+  });
+
+  it('double-click enters an explicit rename mode with a named input and no type attribute', () => {
+    render(<RenameField value="Deck 1" onValueChange={vi.fn()} label="Rename playlist" />);
+    const input = startRename();
+    expect(input.getAttribute('aria-label')).toBe('Rename playlist');
     expect(input.hasAttribute('type')).toBe(false);
+    expect(input.value).toBe('Deck 1');
+    expect(document.activeElement).toBe(input);
   });
 
-  it('starts read-only, and double-click enters editing', () => {
-    render(<RenameField value="Deck 1" onValueChange={vi.fn()} />);
-    const input = screen.getByDisplayValue('Deck 1') as HTMLInputElement;
-    expect(input.readOnly).toBe(true);
-    fireEvent.doubleClick(input);
-    expect(input.readOnly).toBe(false);
+  it('lets a plain click bubble to the parent row while resting', () => {
+    const onRowClick = vi.fn();
+    render(<div onClick={onRowClick}><RenameField value="Deck 1" onValueChange={vi.fn()} /></div>);
+    fireEvent.click(screen.getByText('Deck 1'));
+    expect(onRowClick).toHaveBeenCalledTimes(1);
   });
 
-  it('commits a changed draft on Enter', () => {
+  it('commits a changed draft on Enter and returns to plain text', () => {
     const onValueChange = vi.fn();
     render(<RenameField value="Deck 1" onValueChange={onValueChange} />);
-    const input = screen.getByDisplayValue('Deck 1') as HTMLInputElement;
-    fireEvent.doubleClick(input);
+    const input = startRename();
     fireEvent.change(input, { target: { value: 'Deck 2' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(onValueChange).toHaveBeenCalledWith('Deck 2');
-    expect(input.readOnly).toBe(true);
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 
   it('commits a changed draft on blur', () => {
     const onValueChange = vi.fn();
     render(<RenameField value="Deck 1" onValueChange={onValueChange} />);
-    const input = screen.getByDisplayValue('Deck 1') as HTMLInputElement;
-    fireEvent.doubleClick(input);
+    const input = startRename();
     fireEvent.change(input, { target: { value: 'Deck 2' } });
     fireEvent.blur(input);
     expect(onValueChange).toHaveBeenCalledWith('Deck 2');
   });
 
-  it('discards the draft on Escape without committing', () => {
+  it('discards the draft on Escape without committing, even if blur follows', () => {
     const onValueChange = vi.fn();
     render(<RenameField value="Deck 1" onValueChange={onValueChange} />);
-    const input = screen.getByDisplayValue('Deck 1') as HTMLInputElement;
-    fireEvent.doubleClick(input);
+    const input = startRename();
     fireEvent.change(input, { target: { value: 'Deck 2' } });
     fireEvent.keyDown(input, { key: 'Escape' });
+    fireEvent.blur(input);
     expect(onValueChange).not.toHaveBeenCalled();
-    expect(input.value).toBe('Deck 1');
-    expect(input.readOnly).toBe(true);
+    expect(screen.getByText('Deck 1')).toBeTruthy();
   });
 
   it('never commits an unchanged or blank draft', () => {
     const onValueChange = vi.fn();
     render(<RenameField value="Deck 1" onValueChange={onValueChange} />);
-    const input = screen.getByDisplayValue('Deck 1') as HTMLInputElement;
-    fireEvent.doubleClick(input);
+    const input = startRename();
     fireEvent.change(input, { target: { value: '   ' } });
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(onValueChange).not.toHaveBeenCalled();
-    expect(input.value).toBe('Deck 1');
+    expect(screen.getByText('Deck 1')).toBeTruthy();
+  });
+
+  it('keeps Space and Enter from reaching a drag-activating row while renaming', () => {
+    const onRowKeyDown = vi.fn();
+    render(<div onKeyDown={onRowKeyDown}><RenameField value="Deck 1" onValueChange={vi.fn()} /></div>);
+    const input = startRename();
+    fireEvent.keyDown(input, { key: ' ' });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onRowKeyDown).not.toHaveBeenCalled();
   });
 
   it('exposes startEditing/stopEditing through the imperative handle', () => {
     const ref = createRef<RenameFieldHandle>();
     render(<RenameField ref={ref} value="Deck 1" onValueChange={vi.fn()} />);
-    const input = screen.getByDisplayValue('Deck 1') as HTMLInputElement;
-    expect(input.readOnly).toBe(true);
+    expect(screen.queryByRole('textbox')).toBeNull();
     act(() => ref.current?.startEditing());
-    expect(input.readOnly).toBe(false);
+    expect(screen.getByRole('textbox')).toBeTruthy();
     act(() => ref.current?.stopEditing());
-    expect(input.readOnly).toBe(true);
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 
   it('does not enter editing when disabled via enabled=false', () => {
-    render(<RenameField value="Deck 1" onValueChange={vi.fn()} enabled={false} />);
-    const input = screen.getByDisplayValue('Deck 1') as HTMLInputElement;
-    fireEvent.doubleClick(input);
-    expect(input.readOnly).toBe(true);
+    const ref = createRef<RenameFieldHandle>();
+    render(<RenameField ref={ref} value="Deck 1" onValueChange={vi.fn()} enabled={false} />);
+    fireEvent.doubleClick(screen.getByText('Deck 1'));
+    act(() => ref.current?.startEditing());
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 });

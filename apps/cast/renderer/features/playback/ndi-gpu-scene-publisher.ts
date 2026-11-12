@@ -3,6 +3,7 @@ import { getLayerVideoElement } from '@lumacast/canvas';
 import { LAYER_VIDEO_NODE_ID, type BindingValue, type RenderScene } from '@lumacast/composition';
 import { sceneVideoSource, type NdiOutputName } from '@lumacast/protocol';
 import { claimNdiTakeCorrelation, consumeNdiTakeCorrelation, doesTakeCorrelationMatch, hasPendingNdiTakeCorrelation, type NdiTakeCorrelationClaim } from '../../utils/ndi-take-correlation';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 export function useNdiGpuScenePublisher(name: NdiOutputName, enabled: boolean, scene: RenderScene, binding: BindingValue, outputScopeKey: string | null) {
   const revision = useMemo(() => {
@@ -14,7 +15,7 @@ export function useNdiGpuScenePublisher(name: NdiOutputName, enabled: boolean, s
   const pending = useRef(new Map<string, NdiTakeCorrelationClaim>());
   const current = useRef({ enabled, slideId: scene.slide.id, outputScopeKey });
   current.current = { enabled, slideId: scene.slide.id, outputScopeKey };
-  useEffect(() => window.castApi.onNdiFrameReleased((release) => {
+  useEffect(() => castApi.onNdiFrameReleased((release) => {
     if (release.name !== name || !release.accepted || !release.attemptId) return;
     const separator = release.attemptId.lastIndexOf(':');
     if (separator < 0) return;
@@ -36,7 +37,7 @@ export function useNdiGpuScenePublisher(name: NdiOutputName, enabled: boolean, s
         pending.current.set(revisionId, claim);
         while (pending.current.size > 64) pending.current.delete(pending.current.keys().next().value!);
       }
-      window.castApi.publishNdiGpuScene({ name, revisionId, scene, binding,
+      castApi.publishNdiGpuScene({ name, revisionId, scene, binding,
         // Publish the source before its first decoded frame so the output
         // window can retain and load its own muted copy immediately.
         layerVideo: src ? { src, currentTime: video?.currentTime ?? 0, playing: Boolean(video && !video.paused && !video.ended),

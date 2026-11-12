@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergeSourceStatuses } from '../../../../apps/stream/renderer/source-availability';
+import { mergeSourceStatuses } from '../../../../apps/stream/renderer/source/source-availability';
 import type { StreamSource } from '../../../../apps/stream/shared/desktop-api';
 
 function source(id: string, kind: StreamSource['kind']): StreamSource {

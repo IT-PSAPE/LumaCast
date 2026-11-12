@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 const COVER_ART_CACHE_LIMIT = 64;
 
@@ -35,7 +36,7 @@ function loadCoverArt(src: string): Promise<string | null> {
   const pending = pendingCoverArtLoads.get(src);
   if (pending) return pending;
 
-  const request = window.castApi.getAudioCoverArt(src).finally(() => {
+  const request = castApi.getAudioCoverArt(src).finally(() => {
     pendingCoverArtLoads.delete(src);
   });
   pendingCoverArtLoads.set(src, request);

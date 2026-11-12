@@ -3,6 +3,7 @@ import type { MediaAsset } from '@lumacast/composition';
 import type { EnsureMediaDerivativeResult } from '@lumacast/protocol';
 import { useCast } from '../contexts/app-context';
 import { useVideoPoster } from './use-video-poster';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 export type MediaDerivativeUiStatus = 'idle' | 'generating' | 'uploading' | 'ready' | 'missing' | 'error';
 
@@ -44,7 +45,7 @@ function patchAsset(result: EnsureMediaDerivativeResult, assetId: string): Media
 function acquireEnsureTask(asset: MediaAsset, key: string): { promise: Promise<EnsureCacheEntry>; release: () => void } {
   let task = pendingEnsureTasks.get(key);
   if (!task) {
-    const promise = window.castApi.ensureMediaDerivative(asset.id)
+    const promise = castApi.ensureMediaDerivative(asset.id)
       .then((result) => ({ result, patchedAsset: patchAsset(result, asset.id) }))
       .finally(() => {
         const current = pendingEnsureTasks.get(key);
@@ -192,7 +193,7 @@ export function useMediaDerivative(asset: MediaAsset, visible: boolean): {
           setStatus('error');
           return;
         }
-        const result = await window.castApi.uploadMediaDerivativeFallback(
+        const result = await castApi.uploadMediaDerivativeFallback(
           asset.id,
           fallbackIntent.generationToken,
           fallbackIntent.sourceFingerprint,
@@ -227,7 +228,7 @@ export function useMediaDerivative(asset: MediaAsset, visible: boolean): {
         cancelled = true;
       };
     }
-    void window.castApi.uploadMediaDerivativeFallback(
+    void castApi.uploadMediaDerivativeFallback(
       asset.id,
       fallbackIntent.generationToken,
       fallbackIntent.sourceFingerprint,

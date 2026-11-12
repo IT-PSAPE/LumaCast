@@ -90,8 +90,8 @@ function parseSingleByteRange(rangeHeader: string, fileSize: number): { start: n
 }
 
 // The packaged renderer is always loaded from this process's own build
-// output (see loadRendererView in app/main/index.ts, which resolves the same
-// way from its own __dirname). Bundling packs every app/main module into one
+// output (see loadRendererView in apps/cast/main/index.ts, which resolves the same
+// way from its own __dirname). Bundling packs every apps/cast/main module into one
 // out/main/index.js, so __dirname here is identical to index.ts's at
 // runtime. Comparing for exact equality (rather than a path suffix) is
 // required: a suffix check like `endsWith('/renderer/index.html')` would
@@ -119,8 +119,11 @@ export function isTrustedWebContentsUrl(value: string): boolean {
 // Never populate this list from renderer input, IPC payloads, or anything
 // else outside this source file.
 const APPROVED_EXTERNAL_ORIGINS: readonly string[] = [
-  // app/main/application-menu.ts Help menu "Learn more" item.
+  // apps/cast/main/application-menu.ts Help menu "Learn more" item.
   'https://github.com',
+  // Renderer "Get NDI Tools" action shown when the NDI runtime cannot be loaded
+  // (features/playback/ndi-outputs-gate.tsx).
+  'https://ndi.video',
 ];
 
 // Matched by origin (scheme + host + port), not by full URL: approving an

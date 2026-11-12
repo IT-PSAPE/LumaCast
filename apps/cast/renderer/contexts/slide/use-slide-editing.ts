@@ -7,6 +7,7 @@ import { useNavigation } from '../navigation-context';
 import { itemRefKey } from '../use-project-content';
 import { findCreatedSlideIndex } from './slide-helpers';
 import type { SlideSelectionState } from './use-slide-selection';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 /** Slide CRUD / ordering / notes / background commands for the browsed item. */
 export function useSlideEditing(sel: SlideSelectionState) {
@@ -18,7 +19,7 @@ export function useSlideEditing(sel: SlideSelectionState) {
     if (!currentItemRef) return;
     await runOperation('Creating slide...', async () => {
       const previousSlideIds = new Set(slides.map((slide) => slide.id));
-      const nextSnapshot = await mutatePatch(() => window.castApi.createSlide({
+      const nextSnapshot = await mutatePatch(() => castApi.createSlide({
         presentationId: currentItemRef.type === 'presentation' ? currentItemRef.id : null,
         lyricId: currentItemRef.type === 'lyric' ? currentItemRef.id : null,
       }));
@@ -36,7 +37,7 @@ export function useSlideEditing(sel: SlideSelectionState) {
     if (slides.find((slide) => slide.id === slideId)?.runtimeBlank) return;
     if (!selectionKey) return;
     const deletedIndex = slides.findIndex((slide) => slide.id === slideId);
-    await mutatePatch(() => window.castApi.deleteSlide(slideId));
+    await mutatePatch(() => castApi.deleteSlide(slideId));
     if (deletedIndex >= 0 && slides.length > 1) {
       const nextIndex = clamp(deletedIndex >= slides.length - 1 ? deletedIndex - 1 : deletedIndex, 0, slides.length - 2);
       updateVisibleSelectedSlideIndex(selectionKey, nextIndex);
@@ -47,7 +48,7 @@ export function useSlideEditing(sel: SlideSelectionState) {
   const duplicateSlide = useCallback(async (slideId: Id) => {
     const sourceIndex = slides.findIndex((slide) => slide.id === slideId);
     if (sourceIndex < 0 || slides[sourceIndex]?.runtimeBlank) return;
-    await mutatePatch(() => window.castApi.duplicateSlide(slideId));
+    await mutatePatch(() => castApi.duplicateSlide(slideId));
     if (selectionKey) updateVisibleSelectedSlideIndex(selectionKey, sourceIndex + 1);
     setStatusText('Duplicated slide');
   }, [mutatePatch, selectionKey, setStatusText, slides, updateVisibleSelectedSlideIndex]);
@@ -58,7 +59,7 @@ export function useSlideEditing(sel: SlideSelectionState) {
     if (sourceIndex < 0) return;
     const newOrder = direction === 'up' ? sourceIndex - 1 : sourceIndex + 1;
     if (newOrder < 0 || newOrder >= storedSlides.length) return;
-    await mutatePatch(() => window.castApi.setSlideOrder({ slideId, newOrder }));
+    await mutatePatch(() => castApi.setSlideOrder({ slideId, newOrder }));
     if (selectionKey) updateVisibleSelectedSlideIndex(selectionKey, newOrder + (slides[0]?.runtimeBlank === 'start' ? 1 : 0));
     setStatusText(direction === 'up' ? 'Moved slide up' : 'Moved slide down');
   }, [mutatePatch, selectionKey, setStatusText, slides, updateVisibleSelectedSlideIndex]);
@@ -71,27 +72,27 @@ export function useSlideEditing(sel: SlideSelectionState) {
     const storedNewOrder = newOrder - prefix;
     if (sourceIndex === storedNewOrder) return;
     if (storedNewOrder < 0 || storedNewOrder >= storedSlides.length) return;
-    await mutatePatch(() => window.castApi.setSlideOrder({ slideId, newOrder: storedNewOrder }));
+    await mutatePatch(() => castApi.setSlideOrder({ slideId, newOrder: storedNewOrder }));
     if (selectionKey) updateVisibleSelectedSlideIndex(selectionKey, newOrder);
     setStatusText('Reordered slide');
   }, [mutatePatch, selectionKey, setStatusText, slides, updateVisibleSelectedSlideIndex]);
 
   const updateCurrentSlideNotes = useCallback(async (notes: string) => {
     if (!currentSlide || currentSlide.runtimeBlank) return;
-    await mutatePatch(() => window.castApi.updateSlideNotes({ slideId: currentSlide.id, notes }));
+    await mutatePatch(() => castApi.updateSlideNotes({ slideId: currentSlide.id, notes }));
     setStatusText('Saved slide notes');
   }, [currentSlide, mutatePatch, setStatusText]);
 
   const updateCurrentSlideBackground = useCallback(async (background: SlideBackground | null) => {
     if (!currentSlide || currentSlide.runtimeBlank) return;
-    await mutatePatch(() => window.castApi.updateSlideBackground({ slideId: currentSlide.id, background }));
+    await mutatePatch(() => castApi.updateSlideBackground({ slideId: currentSlide.id, background }));
     setStatusText('Updated slide background');
   }, [currentSlide, mutatePatch, setStatusText]);
 
   const setLyricBlankSlides = useCallback(async (mode: LyricBlankSlideMode) => {
     if (currentItemRef?.type !== 'lyric') return;
     await runOperation('Updating blank slides...', async () => {
-      await mutatePatch(() => window.castApi.setLyricBlankSlides({ lyricId: currentItemRef.id, mode }));
+      await mutatePatch(() => castApi.setLyricBlankSlides({ lyricId: currentItemRef.id, mode }));
       setStatusText('Updated blank slides');
     });
   }, [currentItemRef, mutatePatch, runOperation, setStatusText]);

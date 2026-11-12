@@ -1,9 +1,9 @@
 import { useRef, useState, type Dispatch, type SetStateAction, type MutableRefObject } from 'react';
 import { resolveSelection } from '@lumacast/selection';
-import { type SourceSnapGuide } from '../../source-transform';
+import { type SourceSnapGuide } from '../../source/source-transform';
 import { canGroupSourceSiblings, flattenSourceNodes } from '../../../shared/source-tree';
 import { type StreamScene, type StreamSource } from '../../../shared/desktop-api';
-import { sourceRowOrder } from '../../source-selection';
+import { sourceRowOrder } from '../../source/source-selection';
 import { sameSnapGuides } from './source-stage-geometry';
 import type { SourceSelectionEvent } from './types';
 

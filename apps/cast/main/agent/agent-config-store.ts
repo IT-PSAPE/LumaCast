@@ -12,7 +12,7 @@ function agentConfigContext(operation: string): CodecContext {
 /**
  * Persists the LLM agent's provider/model selection, custom instructions,
  * and permission grants to `<userData>/agent-config.json`. Lives in
- * `app/main` (not `@lumacast/protocol` or another headless package) because
+ * `apps/cast/main` (not `@lumacast/protocol` or another headless package) because
  * it touches Node's `fs` directly — the same split `NdiConfigStore`
  * (`packages/engine/src/ndi-config-store.ts`) uses for its own persisted
  * preferences file.

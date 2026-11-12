@@ -67,9 +67,9 @@ export function Gallery() {
   const focusTile = useCallback(
     (id: string) => {
       const index = photos.findIndex((p) => p.id === id);
-      if (index < 0 || !viewport) return;
+      if (index < 0) return;
       pendingFocus.current = id;
-      if (windowed.rowHeight > 0) {
+      if (viewport && windowed.rowHeight > 0) {
         const top = geometry.padding + Math.floor(index / windowed.cols) * windowed.rowHeight;
         const bottom = top + windowed.tileHeight;
         if (top < viewport.scrollTop) viewport.scrollTop = top - geometry.padding;
@@ -84,6 +84,13 @@ export function Gallery() {
     // Only a change of the active photo moves focus.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId]);
+  // A request from outside the grid (an import, a restore) to show and focus one photo, once it is listed.
+  const focusPhotoId = useUi((s) => s.focusPhotoId);
+  useEffect(() => {
+    if (!focusPhotoId || !photos.some((p) => p.id === focusPhotoId)) return;
+    focusTile(focusPhotoId);
+    ui.set({ focusPhotoId: null });
+  }, [focusPhotoId, photos, focusTile, ui]);
   useEffect(() => {
     const id = pendingFocus.current;
     if (!id) return;
@@ -171,7 +178,6 @@ export function Gallery() {
           role="group"
           aria-label="Photo grid"
           className="grid content-start gap-3 p-3 max-[1200px]:gap-2"
-          onKeyDown={onGridKeyDown}
           onFocus={onGridFocus}
           onBlur={onGridBlur}
           style={{
@@ -189,6 +195,10 @@ export function Gallery() {
               data-photo-id={p.id}
               data-active={p.id === activeId ? "" : undefined}
               className="photo-tile min-w-0"
+              // role="presentation": delegation only. The tile button inside is the keyboard control
+              // (arrows, Enter opens the editor); double-click is its pointer shortcut.
+              role="presentation"
+              onKeyDown={onGridKeyDown}
               onDoubleClick={(event) => {
                 if (event.shiftKey || event.metaKey || event.ctrlKey) return;
                 ui.set({ activeId: p.id, view: "editor" });

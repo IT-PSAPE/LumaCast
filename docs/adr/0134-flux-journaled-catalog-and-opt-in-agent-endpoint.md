@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. Amended by ADR-0141 (removals persist across restarts; journal lines record patches).
 
 ## Context
 
@@ -34,9 +34,9 @@ again (about 190 ms). The agent (MCP) endpoint also started on every launch.
   recoverable. A damaged `catalog.json` still restores the `.bak`, and sets the
   damaged file and its journal aside.
 - Removing photos from the library keeps the removed records (with recipes and
-  history) in memory for the session (last 20 removals). `restoreToLibrary`
-  puts them back at their former positions; the renderer offers it as a 15 s
-  Undo toast. A restart forgets them, as originals on disk are never touched.
+  history) for undo. `restoreToLibrary` puts them back at their former
+  positions; the renderer offers it as a 15 s Undo toast. (ADR-0141: they are
+  now kept 30 days across restarts and listed under Recently removed.)
 - The agent endpoint is opt-in. `settings.json` carries `enabled`; it is false
   by default and for settings saved before the toggle existed, so an upgrade
   does not silently keep an endpoint open. Turning it off closes the endpoint

@@ -117,8 +117,11 @@ async function main() {
     await shot(page, 'idle');
 
     const dock = page.locator('.controls-dock');
-    await dock.getByRole('button', { name: 'Record', exact: true }).click();
+    // Keyboard path: the focused Record button is replaced by Pause, and focus must follow it (not drop to BODY).
+    await dock.getByRole('button', { name: 'Record', exact: true }).focus();
+    await page.keyboard.press('Enter');
     await expect(dock.getByLabel('Recording duration')).toBeVisible({ timeout: 20000 });
+    await expect(dock.getByRole('button', { name: 'Pause recording' })).toBeFocused();
     await expect(page.getByText(/^REC \d\d:\d\d:\d\d/).first()).toBeVisible();
     await page.waitForTimeout(2500);
     await shot(page, 'recording');
@@ -149,7 +152,8 @@ async function main() {
     await dock.getByRole('button', { name: 'Resume recording' }).click();
     await expect(label).toHaveText('Recording');
     await page.waitForTimeout(1500);
-    await dock.getByRole('button', { name: 'Stop recording' }).click();
+    await dock.getByRole('button', { name: 'Stop recording' }).focus();
+    await page.keyboard.press('Enter');
 
     await expect.poll(async () => (await fs.readdir(recordingsDirectory)).filter((name) => name.endsWith('.webm') && !name.startsWith('.')).length, { timeout: 30000 }).toBe(1);
     const [name] = (await fs.readdir(recordingsDirectory)).filter((entry) => entry.endsWith('.webm') && !entry.startsWith('.'));
@@ -158,6 +162,7 @@ async function main() {
     assert.equal(bytes.readUInt32BE(0), 0x1a45dfa3, 'Recording starts with the WebM (EBML) header');
     assert.deepEqual((await fs.readdir(recordingsDirectory)).filter((entry) => entry.startsWith('.lumastream')), [], 'No temporary or recovery files are left behind');
     await expect(dock.getByRole('button', { name: 'Record', exact: true })).toBeVisible();
+    await expect(dock.getByRole('button', { name: 'Record', exact: true })).toBeFocused({ timeout: 15000 });
     await shot(page, 'stopped');
     assert.deepEqual(rendererErrors, [], 'The renderer reported no uncaught errors');
   } catch (error) {

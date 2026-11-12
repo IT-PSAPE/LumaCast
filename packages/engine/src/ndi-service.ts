@@ -41,6 +41,9 @@ const DEFAULT_BLACKOUT_TOTAL_BUDGET_MS = 750;
 
 const FAST_BLACKOUT_TOTAL_BUDGET_MS = 250;
 
+// Cell `Atomics.wait` parks on to sleep without spinning (never notified).
+const SLEEP_CELL = new Int32Array(new SharedArrayBuffer(4));
+
 const BLACKOUT_AUDIO_SAMPLE_RATE = 48000;
 
 const BLACKOUT_AUDIO_CHANNELS = 2;
@@ -445,69 +448,100 @@ export class NdiService {
   // Sends a brief black-video + silent-audio burst to one or all senders so
   // receivers get a clean visual cutoff before signal loss, then destroys
   // the sender(s). Bounded by `totalBudgetMs` so a stuck native call cannot
-  // hang process exit. Safe to call multiple times.
+  // hang process exit. Safe to call multiple times. Synchronous on purpose:
+  // shutdown paths cannot rely on timers firing, so the gaps between frames
+  // are slept through `sleepSync` (no CPU spin). Callers that can await use
+  // `flushBlackoutAndDestroyAsync`, which yields to the event loop instead.
   flushBlackoutAndDestroy(target?: NdiOutputName, opts?: BlackoutOptions): void {
+    const plan = this.beginBlackout(target, opts);
+    if (!plan) return;
+    for (const name of plan.targets) {
+      const sender = this.senders.get(name);
+      if (!sender) continue;
+      const frames = this.blackoutFramesFor(sender);
+      for (let i = 0; i < plan.frameCount; i++) {
+        if (performance.now() - plan.startedAt > plan.totalBudgetMs) break;
+        if (!this.sendBlackoutFrame(sender, frames)) break;
+        if (i < plan.frameCount - 1 && plan.intervalMs > 0) this.sleepSync(plan.intervalMs);
+      }
+    }
+    this.finishBlackout(plan);
+  }
+
+  // Same burst as `flushBlackoutAndDestroy`, but the gaps between frames are
+  // timers, so the main-process event loop keeps running while receivers fade.
+  // Resolves once the senders are destroyed (or the budget is spent).
+  async flushBlackoutAndDestroyAsync(target?: NdiOutputName, opts?: BlackoutOptions): Promise<void> {
+    const plan = this.beginBlackout(target, opts);
+    if (!plan) return;
+    for (const name of plan.targets) {
+      const sender = this.senders.get(name);
+      if (!sender) continue;
+      const frames = this.blackoutFramesFor(sender);
+      for (let i = 0; i < plan.frameCount; i++) {
+        if (performance.now() - plan.startedAt > plan.totalBudgetMs) break;
+        if (this.destroyed) return;
+        if (!this.sendBlackoutFrame(sender, frames)) break;
+        if (i < plan.frameCount - 1 && plan.intervalMs > 0) await new Promise<void>((resolve) => setTimeout(resolve, plan.intervalMs));
+      }
+    }
     if (this.destroyed) return;
+    this.finishBlackout(plan);
+  }
+
+  private beginBlackout(target: NdiOutputName | undefined, opts: BlackoutOptions | undefined) {
+    if (this.destroyed) return null;
     const targets = target ? [target] : NDI_OUTPUT_ORDER.filter((name) => this.senders.has(name));
-    if (targets.length === 0) return;
-
-    const frameCount = opts?.frameCount ?? DEFAULT_BLACKOUT_FRAME_COUNT;
-    const intervalMs = opts?.intervalMs ?? DEFAULT_BLACKOUT_INTERVAL_MS;
-    const totalBudgetMs = opts?.totalBudgetMs ?? DEFAULT_BLACKOUT_TOTAL_BUDGET_MS;
-    const destroyAfter = opts?.destroy ?? true;
-
+    if (targets.length === 0) return null;
     // Stop heartbeat first — otherwise the timer would resurrect the
     // pre-blackout frame on the next tick.
     this.stopHeartbeat();
+    return {
+      targets,
+      frameCount: opts?.frameCount ?? DEFAULT_BLACKOUT_FRAME_COUNT,
+      intervalMs: opts?.intervalMs ?? DEFAULT_BLACKOUT_INTERVAL_MS,
+      totalBudgetMs: opts?.totalBudgetMs ?? DEFAULT_BLACKOUT_TOTAL_BUDGET_MS,
+      destroyAfter: opts?.destroy ?? true,
+      startedAt: performance.now(),
+    };
+  }
 
-    const startedAt = performance.now();
-    for (const name of targets) {
-      const sender = this.senders.get(name);
-      if (!sender) continue;
+  private blackoutFramesFor(sender: SenderState) {
+    return { video: this.getOrCreateBlackoutVideoFrame(!sender.diagnostics.withAlpha), audio: this.getOrCreateBlackoutAudioFrame() };
+  }
 
-      const opaqueBlack = !sender.diagnostics.withAlpha;
-      const videoFrame = this.getOrCreateBlackoutVideoFrame(opaqueBlack);
-      const audioFrame = this.getOrCreateBlackoutAudioFrame();
-
-      for (let i = 0; i < frameCount; i++) {
-        if (performance.now() - startedAt > totalBudgetMs) break;
-        try {
-          this.module?.sendRgbaFrame(sender.diagnostics.senderName, videoFrame, sender.diagnostics.width, sender.diagnostics.height);
-          sender.diagnostics.performance.blackoutFramesSent += 1;
-          sender.diagnostics.performance.framesSent += 1;
-        } catch (error) {
-          // Native binding gone — abort the burst for this sender.
-          console.error('[NdiService] Blackout video send failed:', error);
-          break;
-        }
-        const sendAudio = this.module?.sendAudioFrame;
-        if (sendAudio) {
-          try {
-            sendAudio(
-              sender.diagnostics.senderName,
-              audioFrame,
-              BLACKOUT_AUDIO_SAMPLE_RATE,
-              BLACKOUT_AUDIO_CHANNELS,
-              BLACKOUT_AUDIO_SAMPLES_PER_CHANNEL,
-            );
-            sender.diagnostics.audio.audioSilenceFramesSent += 1;
-            sender.diagnostics.audio.audioFramesSent += 1;
-          } catch (error) {
-            console.error('[NdiService] Blackout audio send failed:', error);
-          }
-        }
-
-        if (i < frameCount - 1 && intervalMs > 0) {
-          this.busyWait(intervalMs);
-        }
+  // Returns false when the native binding is gone and the burst for this sender must stop.
+  private sendBlackoutFrame(sender: SenderState, frames: { video: Uint8Array; audio: Float32Array }): boolean {
+    try {
+      this.module?.sendRgbaFrame(sender.diagnostics.senderName, frames.video, sender.diagnostics.width, sender.diagnostics.height);
+      sender.diagnostics.performance.blackoutFramesSent += 1;
+      sender.diagnostics.performance.framesSent += 1;
+    } catch (error) {
+      console.error('[NdiService] Blackout video send failed:', error);
+      return false;
+    }
+    const sendAudio = this.module?.sendAudioFrame;
+    if (sendAudio) {
+      try {
+        sendAudio(
+          sender.diagnostics.senderName,
+          frames.audio,
+          BLACKOUT_AUDIO_SAMPLE_RATE,
+          BLACKOUT_AUDIO_CHANNELS,
+          BLACKOUT_AUDIO_SAMPLES_PER_CHANNEL,
+        );
+        sender.diagnostics.audio.audioSilenceFramesSent += 1;
+        sender.diagnostics.audio.audioFramesSent += 1;
+      } catch (error) {
+        console.error('[NdiService] Blackout audio send failed:', error);
       }
     }
+    return true;
+  }
 
-    if (destroyAfter) {
-      for (const name of targets) {
-        this.destroySenderForOutput(name);
-      }
-    }
+  private finishBlackout(plan: { targets: NdiOutputName[]; destroyAfter: boolean }): void {
+    if (!plan.destroyAfter) return;
+    for (const name of plan.targets) this.destroySenderForOutput(name);
   }
 
   destroy(): void {
@@ -939,14 +973,18 @@ export class NdiService {
     return this.blackoutAudioFrame;
   }
 
-  private busyWait(ms: number): void {
-    // Synchronous wait — required because shutdown handlers run on a path
-    // where async work isn't guaranteed to complete (process.exit fires on
-    // the next tick). A 33 ms spin every blackout frame is acceptable: the
-    // app is going down anyway and the budget caps total time.
-    const target = performance.now() + ms;
-    while (performance.now() < target) {
-      // Intentional empty loop — see comment above.
+  // Synchronous sleep for the shutdown path, where timers are not guaranteed
+  // to fire (process.exit follows). `Atomics.wait` parks the thread without
+  // spinning a core; the blackout budget caps total time. Falls back to a
+  // timed spin only where the runtime forbids blocking waits.
+  private sleepSync(ms: number): void {
+    try {
+      Atomics.wait(SLEEP_CELL, 0, 0, ms);
+    } catch {
+      const target = performance.now() + ms;
+      while (performance.now() < target) {
+        // Fallback spin: only reached where Atomics.wait is disallowed.
+      }
     }
   }
 }

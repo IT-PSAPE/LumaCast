@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { LyricTrack } from '../../../../../../apps/chord/renderer/features/timeline/lyric-track';
 import { useTimelineShortcuts } from '../../../../../../apps/chord/renderer/features/timeline/use-timeline-shortcuts';
 import { createTestProject, createTestStore, type TestChordStore } from '../../test-store';
+import { useTimelineAnnouncement } from '../../../../../../apps/chord/renderer/features/timeline/announcer';
 import type { ChordCue } from '../../../../../../apps/chord/shared/project';
 
 // `useChordStore` is replaced with a lookup against this mutable box, so each
@@ -239,6 +240,28 @@ describe('LyricTrack', () => {
     expect(store.setInspectorTab).toHaveBeenCalledWith('cue');
   });
 
+  it('says why an edge drag stopped at the neighbouring cue, once per clamp', () => {
+    const a = cue({ id: 'a', startMs: 0, endMs: 1000, text: 'First' });
+    const b = cue({ id: 'b', startMs: 1500, endMs: 2500, text: 'Second' });
+    const store = setStore({
+      document: { project: createTestProject({ cues: [a, b] }), path: null },
+      timeline: { zoom: 100, scrollMs: 0, viewportWidth: 800 },
+    });
+    useTimelineAnnouncement.setState({ message: '', count: 0 });
+
+    render(<LyricTrack />);
+    const clip = screen.getByText('First').closest('div[style]') as HTMLElement;
+    const endHandle = clip.lastElementChild as HTMLElement;
+    fireEvent.pointerDown(endHandle, { pointerId: 1, clientX: 100 });
+    fireEvent.pointerMove(endHandle, { pointerId: 1, clientX: 300 });
+    fireEvent.pointerMove(endHandle, { pointerId: 1, clientX: 320 });
+    fireEvent.pointerUp(endHandle, { pointerId: 1, clientX: 320 });
+
+    expect(store.trimCue).toHaveBeenCalledTimes(2);
+    expect(useTimelineAnnouncement.getState().message).toBe("Can't extend past next cue");
+    expect(useTimelineAnnouncement.getState().count).toBe(1);
+  });
+
   it('clicking empty track space clears the selection and seeks there', () => {
     const store = setStore({
       document: { project: createTestProject({ cues: [] }), path: null },
@@ -268,13 +291,13 @@ describe('LyricTrack', () => {
       const options = screen.getAllByRole('option');
       expect(options.filter((option) => option.tabIndex === 0)).toEqual([options[1]]);
       expect(options[1]).toHaveAttribute('aria-selected', 'true');
-      expect(options[0]).toHaveAccessibleName('Cue 1, 00:00:00: First');
-      expect(options[2]).toHaveAccessibleName('Cue 3, 00:30:00: First');
+      expect(options[0]).toHaveAccessibleName('Cue 1, 0:00.000: First');
+      expect(options[2]).toHaveAccessibleName('Cue 3, 0:30.000: First');
     });
 
     it('navigates focus locally without selecting, seeking or stepping transport', () => {
       const store = setStore({ document: { project: project(), path: null } });
-      function TrackWithShortcuts() { useTimelineShortcuts(); return <LyricTrack />; }
+      function TrackWithShortcuts() { useTimelineShortcuts(); return <div data-ui-region="workspace"><LyricTrack /></div>; }
       render(<TrackWithShortcuts />);
       const options = screen.getAllByRole('option');
       options[0].focus();
@@ -295,7 +318,7 @@ describe('LyricTrack', () => {
 
     it('lets Alt+Arrow bubble to the cue edit shortcuts instead of moving focus', () => {
       const store = setStore({ document: { project: project(), path: null }, selection: ['a'] });
-      function TrackWithShortcuts() { useTimelineShortcuts(); return <LyricTrack />; }
+      function TrackWithShortcuts() { useTimelineShortcuts(); return <div data-ui-region="workspace"><LyricTrack /></div>; }
       render(<TrackWithShortcuts />);
       const options = screen.getAllByRole('option');
       options[0].focus();
@@ -316,7 +339,7 @@ describe('LyricTrack', () => {
 
     it('leaves Escape and Tab to the transport and normal focus routing', () => {
       const store = setStore({ document: { project: project(), path: null }, selection: ['a'] });
-      function TrackWithShortcuts() { useTimelineShortcuts(); return <LyricTrack />; }
+      function TrackWithShortcuts() { useTimelineShortcuts(); return <div data-ui-region="workspace"><LyricTrack /></div>; }
       render(<TrackWithShortcuts />);
       const option = screen.getAllByRole('option')[0];
       option.focus();
@@ -330,7 +353,7 @@ describe('LyricTrack', () => {
       {}, { shiftKey: true }, { ctrlKey: true }, { metaKey: true },
     ])('selects through the controlled resolver with Space modifiers %o', (modifiers) => {
       const store = setStore({ document: { project: project(), path: null } });
-      function TrackWithShortcuts() { useTimelineShortcuts(); return <LyricTrack />; }
+      function TrackWithShortcuts() { useTimelineShortcuts(); return <div data-ui-region="workspace"><LyricTrack /></div>; }
       render(<TrackWithShortcuts />);
       const option = screen.getAllByRole('option')[1];
       option.focus();
@@ -419,12 +442,23 @@ describe('LyricTrack', () => {
       expect(store.setInspectorTab).not.toHaveBeenCalled();
     });
 
-    it('activates the focused cue and hands focus to its inspector-owned text field', () => {
+    it('Enter selects the cue and shows the inspector but keeps focus on the cue', () => {
       const store: TestChordStore = setStore({ document: { project: project(), path: null }, selectFromInteraction: vi.fn((_, id) => { store.selection = [id]; return [id]; }) });
       render(<><div data-ui-focus="cue-text" data-cue-id="b"><textarea aria-label="Inspector text target" /></div><LyricTrack /></>);
       const option = screen.getAllByRole('option')[1];
       option.focus();
       fireEvent.keyDown(option, { key: 'Enter' });
+      expect(store.selectFromInteraction).toHaveBeenCalledExactlyOnceWith(['a', 'b', 'c'], 'b');
+      expect(store.setInspectorTab).toHaveBeenCalledWith('cue');
+      expect(option).toHaveFocus();
+    });
+
+    it('F2 hands focus to the inspector-owned text field of the focused cue', () => {
+      const store: TestChordStore = setStore({ document: { project: project(), path: null }, selectFromInteraction: vi.fn((_, id) => { store.selection = [id]; return [id]; }) });
+      render(<><div data-ui-focus="cue-text" data-cue-id="b"><textarea aria-label="Inspector text target" /></div><LyricTrack /></>);
+      const option = screen.getAllByRole('option')[1];
+      option.focus();
+      fireEvent.keyDown(option, { key: 'F2' });
       expect(store.selectFromInteraction).toHaveBeenCalledExactlyOnceWith(['a', 'b', 'c'], 'b');
       expect(store.setInspectorTab).toHaveBeenCalledWith('cue');
       expect(screen.getByLabelText('Inspector text target')).toHaveFocus();
@@ -435,7 +469,7 @@ describe('LyricTrack', () => {
       render(<><div data-ui-focus="cue-text" data-cue-id="b"><textarea aria-label="Inspector text target" /></div><LyricTrack /></>);
       const option = screen.getAllByRole('option')[1];
       option.focus();
-      fireEvent.keyDown(option, { key: 'Enter' });
+      fireEvent.keyDown(option, { key: 'F2' });
       expect(option).toHaveFocus();
     });
 
@@ -446,7 +480,7 @@ describe('LyricTrack', () => {
       render(<><div data-ui-focus="cue-text" data-cue-id={editorId}><textarea aria-label="Inspector text target" /></div><LyricTrack /></>);
       const option = screen.getAllByRole('option')[1];
       option.focus();
-      fireEvent.keyDown(option, { key: 'Enter' });
+      fireEvent.keyDown(option, { key: 'F2' });
       expect(option).toHaveFocus();
     });
 
@@ -454,7 +488,7 @@ describe('LyricTrack', () => {
       const store: TestChordStore = setStore({ document: { project: project(), path: null }, selectFromInteraction: vi.fn((_, id) => { store.selection = [id]; return [id]; }), setInspectorTab: vi.fn(() => screen.getByLabelText('Other editor').focus()) });
       render(<><input aria-label="Other editor" /><div data-ui-focus="cue-text" data-cue-id="b"><textarea aria-label="Inspector text target" /></div><LyricTrack /></>);
       screen.getAllByRole('option')[1].focus();
-      fireEvent.keyDown(screen.getAllByRole('option')[1], { key: 'Enter' });
+      fireEvent.keyDown(screen.getAllByRole('option')[1], { key: 'F2' });
       expect(screen.getByLabelText('Other editor')).toHaveFocus();
     });
   });

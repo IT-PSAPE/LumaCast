@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import type { Photo } from "@lumacast/photo-model";
 import type { AppCommand } from "../../shared/app-command";
 import type { DesktopAPI } from "../../shared/desktop-api";
-import { isTypingTarget, resolveShortcut } from "../shortcuts";
+import { isTextEntryTarget, resolveShortcut } from "../shortcuts";
 import { useUi, type UiStore } from "../store/ui-store";
 import type { Safe } from "./work";
 import type { LibraryView } from "./use-library-view";
@@ -39,8 +39,12 @@ export function useAppCommands(options: Options) {
     };
     if (command === "select-all") selection.selectAllVisible();
     else if (command === "undo" || command === "redo") {
-      if (isTypingTarget(document.activeElement)) document.execCommand(command);
-      else if (!busy) void safe(() => editor.action(command));
+      if (isTextEntryTarget(document.activeElement)) document.execCommand(command);
+      else if (busy) return;
+      // In the Library, Undo walks back removals, ratings and favourites first; with none left, and
+      // always in the editor, it undoes the active photo's last edit.
+      else if (command === "undo" && ui.get().view === "gallery" && libraryActions.canUndoLibrary()) void libraryActions.undoLibraryAction();
+      else void safe(() => editor.action(command));
     } else if (command === "next") editor.navigate(1);
     else if (command === "previous") editor.navigate(-1);
     else if (command === "toggle-clipping")

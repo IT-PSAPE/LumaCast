@@ -2,9 +2,14 @@ name: App CI
 
 # Read-only validation shared by all application workspaces. The `validate`
 # job is the full Linux pipeline (typecheck, lint, architecture, unit, native, build,
-# Electron launch smoke, end-to-end). `validate-platforms` repeats typecheck and unit tests on macOS and
-# Windows for the same app, so platform-gated tests (native helpers, path and
-# filesystem semantics) run instead of silently skipping on Linux. Publishing wraps
+# Electron launch smoke, end-to-end). The Linux end-to-end step runs under xvfb
+# and covers Cast (Playwright), Flux, and every app that declares an `e2e:ci`
+# script (tool/ci/run.mjs picks them up, so no change is needed here when an app
+# adds one). `validate-platforms` repeats typecheck and unit tests on macOS and
+# Windows for the same app, then builds it and launches the built app once
+# (tool/ci/launch-smoke.mjs), so platform-gated tests (native helpers, path and
+# filesystem semantics) run and platform build or launch failures surface here
+# instead of at release time. Publishing wraps
 # this workflow separately in ci-release.yml and owns its write permissions.
 on:
   workflow_call:
@@ -99,8 +104,9 @@ jobs:
 
   # Platform legs run only for the apps the caller selected (the gate already
   # filters by affected app) and only the steps whose results depend on the OS:
-  # typecheck and the app's scoped unit tests. Build, architecture and
-  # end-to-end stay Linux-only, and packaging is covered by the release jobs.
+  # typecheck, the app's scoped unit tests, the build, and the built-app launch
+  # smoke. Architecture, lint, native-addon tests and end-to-end suites stay
+  # Linux-only, and packaging is covered by the release jobs.
   validate-platforms:
     name: ${{ inputs.app }} validate ${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
@@ -136,4 +142,4 @@ jobs:
         run: npm run ci:install
 
       - name: Validate ${{ inputs.app }} on ${{ matrix.platform }}
-        run: node tool/ci/run.mjs --app ${{ inputs.app }} --only deps,typecheck,unit
+        run: node tool/ci/run.mjs --app ${{ inputs.app }} --e2e --only deps,runtime,typecheck,unit,build,launch

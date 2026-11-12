@@ -1,4 +1,4 @@
-import { Children, isValidElement, type CSSProperties, type HTMLAttributes, type MouseEventHandler, type ReactElement, type ReactNode, type Ref } from 'react';
+import { Children, isValidElement, type CSSProperties, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type MouseEventHandler, type ReactElement, type ReactNode, type Ref } from 'react';
 import { cn, cv } from '@lumacast/ui';
 
 const thumbnailStyles = cv({
@@ -73,16 +73,46 @@ function Overlay(_props: ThumbnailOverlayProps) {
   return null;
 }
 
-function Row({ children, className, onClick, onDoubleClick, selected = false, variant = 'default', ref, ...rest }: ThumbnailRootProps) {
+/**
+ * A clickable tile is keyboard-operable: it is focusable, exposes the button
+ * role, and Enter or Space activates it (the same handler as a click, so
+ * Shift/Ctrl/Cmd range and toggle selection work from the keyboard too). A
+ * caller that supplies its own role, tabIndex or key handling (the sortable
+ * tiles spread dnd-kit's, whose Space/Enter lifts the tile) keeps it: those win,
+ * and a key event the caller already handled (`defaultPrevented`) is not
+ * activated again. Keys typed inside a nested field never activate the tile.
+ */
+function activationProps(
+  { onClick, role, tabIndex, onKeyDown }: Pick<ThumbnailRootProps, 'onClick' | 'role' | 'tabIndex' | 'onKeyDown'>,
+) {
+  const activatable = onClick !== undefined;
+  return {
+    role: role ?? (activatable ? 'button' : undefined),
+    tabIndex: tabIndex ?? (activatable ? 0 : undefined),
+    onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
+      onKeyDown?.(event);
+      if (!activatable || event.defaultPrevented || event.target !== event.currentTarget) return;
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      onClick(event as unknown as MouseEvent<HTMLDivElement>);
+    },
+  };
+}
+
+function Row({ children, className, onClick, onDoubleClick, selected = false, variant = 'default', ref, role, tabIndex, onKeyDown, ...rest }: ThumbnailRootProps) {
   const slots = collectThumbnailSlots(children);
+  const activation = activationProps({ onClick, role, tabIndex, onKeyDown });
 
   return (
     <div
       ref={ref}
       {...rest}
+      role={activation.role}
+      tabIndex={activation.tabIndex}
+      onKeyDown={activation.onKeyDown}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
-      className={cn(thumbnailStyles({ selected, variant }), 'flex', className)}
+      className={cn(thumbnailStyles({ selected, variant }), 'flex focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand', className)}
     >
       <div className={cn('relative min-w-0 max-w-3xs flex-1 overflow-hidden border-r border-primary bg-tertiary', slots.preview?.props.className)}>
         {slots.preview?.props.children ?? null}
@@ -98,8 +128,9 @@ function Row({ children, className, onClick, onDoubleClick, selected = false, va
   );
 }
 
-function Tile({ children, className, onClick, onDoubleClick, selected = false, variant = 'default', aspectRatio, ref, style, ...rest }: ThumbnailRootProps) {
+function Tile({ children, className, onClick, onDoubleClick, selected = false, variant = 'default', aspectRatio, ref, style, role, tabIndex, onKeyDown, ...rest }: ThumbnailRootProps) {
   const slots = collectThumbnailSlots(children);
+  const activation = activationProps({ onClick, role, tabIndex, onKeyDown });
   const bodyStyle = aspectRatio
     ? { ...style, '--thumbnail-aspect-ratio': String(aspectRatio) } as CSSProperties
     : style;
@@ -108,9 +139,12 @@ function Tile({ children, className, onClick, onDoubleClick, selected = false, v
     <div
       ref={ref}
       {...rest}
+      role={activation.role}
+      tabIndex={activation.tabIndex}
+      onKeyDown={activation.onKeyDown}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
-      className={cn(thumbnailStyles({ selected, variant }), className)}
+      className={cn(thumbnailStyles({ selected, variant }), 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand', className)}
     >
       <div
         className={cn(

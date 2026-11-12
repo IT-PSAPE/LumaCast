@@ -1,0 +1,288 @@
+import { useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import type { AudioMixerEngine } from '../../audio/audio-mixer';
+import zoomAudioProcessorUrl from '../../audio/zoom-audio-processor.js?url';
+import type { StreamAPI, StreamOutputSettings, StreamProject, StreamRuntimeStatus } from '../../../shared/desktop-api';
+import { friendlyError } from '../../shared/friendly-error';
+import { providerErrorMessage } from '../../shared/provider-error';
+import { discardZoomMediaPort, postZoomMediaMessage, waitForZoomMediaPort } from './zoom-media-port';
+import { convertZoomRgbToI420 } from './zoom-video-frame';
+
+export interface ActiveZoomStreaming {
+  id: string;
+  port: MessagePort;
+  canvas: HTMLCanvasElement;
+  audioTrack: MediaStreamTrack;
+  mixer: AudioMixerEngine;
+  settings: StreamOutputSettings;
+  startedAt: number;
+  started: boolean;
+  stopped: boolean;
+  framePending: boolean;
+  animationFrame: number | null;
+  audioSource: MediaStreamAudioSourceNode | null;
+  audioNode: AudioWorkletNode | null;
+  videoFrameBuffer: Uint8Array | null;
+}
+
+interface ZoomVideoFrameLike {
+  format: string | null;
+  allocationSize(options: { format: 'RGBA' | 'BGRA' | 'RGBX' | 'BGRX' }): number;
+  copyTo(destination: Uint8Array, options: { format: 'RGBA' | 'BGRA' | 'RGBX' | 'BGRX' }): Promise<Array<{ offset: number; stride: number }>>;
+  close(): void;
+}
+
+interface ZoomVideoFrameConstructor {
+  new(source: CanvasImageSource, init: { timestamp: number }): ZoomVideoFrameLike;
+}
+
+/** Bookkeeping `useStreaming` owns and every output pipeline (WebM streams, Zoom) reads and updates. */
+export interface OutputTracking {
+  api: StreamAPI;
+  mountedRef: RefObject<boolean>;
+  startingOutputs: RefObject<Set<string>>;
+  cancelledStartingOutputs: RefObject<Set<string>>;
+  outputsEverLive: RefObject<Set<string>>;
+  outputStatusRef: RefObject<Record<string, StreamRuntimeStatus>>;
+  setOutputStatuses: Dispatch<SetStateAction<Record<string, StreamRuntimeStatus>>>;
+  setReconnectCounts: Dispatch<SetStateAction<Record<string, number>>>;
+  refreshStreamingStartedAt: () => void;
+  setActionError: (message: string) => void;
+  /** The active Zoom session, shared so `refreshStreamingStartedAt` can see it. */
+  zoomStreaming: RefObject<ActiveZoomStreaming | null>;
+}
+
+export interface ZoomOutputParams {
+  project: StreamProject | null;
+  programCanvasRef: RefObject<HTMLCanvasElement | null>;
+  ensureMixer: () => AudioMixerEngine;
+  setStreamDialogOpen: (open: boolean) => void;
+}
+
+/** The Zoom output pipeline: canvas frames and mixer audio over a MessagePort to the main-process Zoom SDK session. */
+export function useZoomOutput(tracking: OutputTracking, params: ZoomOutputParams) {
+  const { api, mountedRef, startingOutputs, cancelledStartingOutputs, outputsEverLive, outputStatusRef, setOutputStatuses, setReconnectCounts, refreshStreamingStartedAt, setActionError, zoomStreaming } = tracking;
+  const { project, programCanvasRef, ensureMixer, setStreamDialogOpen } = params;
+  const startZoomMediaRef = useRef<(active: ActiveZoomStreaming) => void>(() => undefined);
+
+  const disposeZoomStreaming = (active: ActiveZoomStreaming, stopMainSession: boolean) => {
+    if (active.stopped) return;
+    active.stopped = true;
+    if (zoomStreaming.current === active) zoomStreaming.current = null;
+    if (active.animationFrame !== null) cancelAnimationFrame(active.animationFrame);
+    active.animationFrame = null;
+    active.port.onmessage = null;
+    active.port.close();
+    active.audioNode?.port.close();
+    active.audioNode?.disconnect();
+    active.audioSource?.disconnect();
+    active.audioTrack.stop();
+    if (stopMainSession) void api.stopZoomStreaming(active.id).catch(() => undefined);
+    if (mountedRef.current) refreshStreamingStartedAt();
+  };
+
+  // Effects below must keep their lifetime (status listener, unmount cleanup) while always calling the newest closure.
+  const disposeZoomStreamingRef = useRef(disposeZoomStreaming);
+  disposeZoomStreamingRef.current = disposeZoomStreaming;
+
+  const failZoomStreaming = (active: ActiveZoomStreaming, message: string) => {
+    if (active.stopped) return;
+    const safeMessage = providerErrorMessage('Zoom', message, 'Zoom output failed. Check the meeting and output settings, then try again.');
+    const failed = { state: 'error' as const, outputId: 'zoom', message: safeMessage };
+    outputStatusRef.current.zoom = failed;
+    setOutputStatuses((previous) => ({ ...previous, zoom: failed }));
+    setActionError(`Zoom output failed: ${safeMessage}`);
+    disposeZoomStreaming(active, true);
+  };
+
+  const scheduleZoomVideoFrame = (active: ActiveZoomStreaming) => {
+    if (!active.started || active.stopped || active.framePending || active.animationFrame !== null) return;
+    active.animationFrame = requestAnimationFrame(() => {
+      active.animationFrame = null;
+      void (async () => {
+        const canvas = active.canvas;
+        const Frame = (globalThis as typeof globalThis & { VideoFrame?: ZoomVideoFrameConstructor }).VideoFrame;
+        if (!Frame) throw new Error('This version of Chromium does not provide WebCodecs video frames for Zoom streaming.');
+        if (canvas.width !== active.settings.width || canvas.height !== active.settings.height) {
+          throw new Error('The program canvas size must match the Zoom output size.');
+        }
+        const frame = new Frame(canvas, { timestamp: Math.round(performance.now() * 1000) });
+        try {
+          const format = frame.format;
+          if (format !== 'RGBA' && format !== 'BGRA' && format !== 'RGBX' && format !== 'BGRX') {
+            throw new Error('Zoom video frames must use RGBA, BGRA, RGBX, or BGRX pixels.');
+          }
+          const packedSize = frame.allocationSize({ format });
+          const packed = active.videoFrameBuffer?.byteLength === packedSize
+            ? active.videoFrameBuffer
+            : new Uint8Array(packedSize);
+          const layout = await frame.copyTo(packed, { format });
+          if (active.stopped) return;
+          active.videoFrameBuffer = packed;
+          const width = active.settings.width;
+          const height = active.settings.height;
+          const compact = convertZoomRgbToI420(packed, width, height, format, layout);
+          if (active.stopped) return;
+          active.framePending = true;
+          postZoomMediaMessage(active.port, { type: 'video', data: compact.buffer, width, height });
+        } finally { frame.close(); }
+      })().catch((error) => failZoomStreaming(active, `Zoom video output failed: ${friendlyError(error)}`));
+    });
+  };
+
+  const startZoomMedia = async (active: ActiveZoomStreaming) => {
+    if (active.started || active.stopped) return;
+    try {
+      await active.mixer.context.audioWorklet.addModule(zoomAudioProcessorUrl);
+      if (active.stopped || zoomStreaming.current !== active) return;
+      const audioStream = new MediaStream([active.audioTrack]);
+      const source = active.mixer.context.createMediaStreamSource(audioStream);
+      const audioNode = new AudioWorkletNode(active.mixer.context, 'lumastream-zoom-pcm16', {
+        numberOfInputs: 1,
+        numberOfOutputs: 0,
+        channelCount: 2,
+        channelCountMode: 'explicit',
+        channelInterpretation: 'speakers',
+      });
+      active.audioSource = source;
+      active.audioNode = audioNode;
+      audioNode.port.onmessage = (event: MessageEvent) => {
+        if (active.stopped || !event.data || event.data.type !== 'audio' || !(event.data.data instanceof ArrayBuffer)) return;
+        postZoomMediaMessage(active.port, event.data);
+      };
+      active.port.onmessage = (event: MessageEvent) => {
+        if (event.data?.type !== 'ack') return;
+        if (event.data.media === 'video') {
+          active.framePending = false;
+          scheduleZoomVideoFrame(active);
+        } else if (event.data.media === 'audio') {
+          audioNode.port.postMessage({ type: 'ack' });
+        }
+      };
+      active.port.start();
+      source.connect(audioNode);
+      active.started = true;
+      active.startedAt = Date.now();
+      refreshStreamingStartedAt();
+      scheduleZoomVideoFrame(active);
+    } catch (error) {
+      failZoomStreaming(active, `Zoom media could not start: ${friendlyError(error)}`);
+    }
+  };
+  startZoomMediaRef.current = (active) => { void startZoomMedia(active); };
+
+  const startZoomStreaming = async (meetingId: string, settings: StreamOutputSettings) => {
+    const outputId = 'zoom';
+    if (!project || zoomStreaming.current || startingOutputs.current.has(outputId)) return;
+    const canvas = programCanvasRef.current;
+    if (!canvas) { setActionError('Program output is not ready.'); return; }
+    startingOutputs.current.add(outputId);
+    cancelledStartingOutputs.current.delete(outputId);
+    outputsEverLive.current.delete(outputId);
+    setReconnectCounts((counts) => {
+      if (!(outputId in counts)) return counts;
+      const next = { ...counts };
+      delete next[outputId];
+      return next;
+    });
+    setActionError('');
+    const connecting = { state: 'connecting' as const, outputId, message: 'Connecting to Zoom.' };
+    outputStatusRef.current[outputId] = connecting;
+    setOutputStatuses((previous) => ({ ...previous, [outputId]: connecting }));
+    let audioTrack: MediaStreamTrack | null = null;
+    let mediaPort: MessagePort | null = null;
+    let id: string | null = null;
+    try {
+      const mixer = ensureMixer();
+      await mixer.resume();
+      if (cancelledStartingOutputs.current.has(outputId)) return;
+      const sourceTrack = mixer.destinationFor(project.output.streamAudioTrack).stream.getAudioTracks()[0];
+      if (!sourceTrack) throw new Error('The selected Zoom audio track is not available.');
+      audioTrack = sourceTrack.clone();
+      id = await api.startZoomStreaming(meetingId, settings);
+      const latestStatus = outputStatusRef.current[outputId];
+      if (cancelledStartingOutputs.current.has(outputId) || latestStatus?.state === 'error' || latestStatus?.state === 'stopped') {
+        discardZoomMediaPort(id);
+        await api.stopZoomStreaming(id).catch(() => undefined);
+        audioTrack.stop();
+        audioTrack = null;
+        if (cancelledStartingOutputs.current.has(outputId) && mountedRef.current) {
+          const stopped = { state: 'stopped' as const, outputId };
+          outputStatusRef.current[outputId] = stopped;
+          setOutputStatuses((previous) => ({ ...previous, [outputId]: stopped }));
+        }
+        return;
+      }
+      mediaPort = await waitForZoomMediaPort(id);
+      if (cancelledStartingOutputs.current.has(outputId)) {
+        mediaPort.close();
+        mediaPort = null;
+        await api.stopZoomStreaming(id).catch(() => undefined);
+        audioTrack.stop();
+        audioTrack = null;
+        if (mountedRef.current) {
+          const stopped = { state: 'stopped' as const, outputId };
+          outputStatusRef.current[outputId] = stopped;
+          setOutputStatuses((previous) => ({ ...previous, [outputId]: stopped }));
+        }
+        return;
+      }
+      const active: ActiveZoomStreaming = {
+        id,
+        port: mediaPort,
+        canvas,
+        audioTrack,
+        mixer,
+        settings: { ...settings },
+        startedAt: Date.now(),
+        started: false,
+        stopped: false,
+        framePending: false,
+        animationFrame: null,
+        audioSource: null,
+        audioNode: null,
+        videoFrameBuffer: null,
+      };
+      zoomStreaming.current = active;
+      mediaPort = null;
+      audioTrack = null;
+      const currentStatus = outputStatusRef.current[outputId];
+      if (currentStatus?.state === 'live') startZoomMediaRef.current(active);
+      setStreamDialogOpen(false);
+    } catch (error) {
+      if (id) discardZoomMediaPort(id);
+      mediaPort?.close();
+      audioTrack?.stop();
+      if (id) await api.stopZoomStreaming(id).catch(() => undefined);
+      if (cancelledStartingOutputs.current.has(outputId)) {
+        if (mountedRef.current) {
+          const stopped = { state: 'stopped' as const, outputId };
+          outputStatusRef.current[outputId] = stopped;
+          setOutputStatuses((previous) => ({ ...previous, [outputId]: stopped }));
+        }
+        return;
+      }
+      const failureMessage = providerErrorMessage('Zoom', error, 'Zoom output could not start. Check the meeting and output settings, then try again.');
+      const failed = { state: 'error' as const, outputId, message: failureMessage };
+      outputStatusRef.current[outputId] = failed;
+      if (mountedRef.current) {
+        setOutputStatuses((previous) => ({ ...previous, [outputId]: failed }));
+        setActionError(`Could not start Zoom output: ${failureMessage}`);
+      }
+    } finally {
+      startingOutputs.current.delete(outputId);
+      cancelledStartingOutputs.current.delete(outputId);
+    }
+  };
+
+  /** Stable handles for effects that must outlive a render but always call the newest closure. */
+  const actions = useRef({
+    disposeActive: (_stopMainSession: boolean) => undefined as void,
+    startActiveMedia: () => undefined as void,
+  });
+  actions.current = {
+    disposeActive: (stopMainSession) => { if (zoomStreaming.current) disposeZoomStreaming(zoomStreaming.current, stopMainSession); },
+    startActiveMedia: () => { if (zoomStreaming.current) startZoomMediaRef.current(zoomStreaming.current); },
+  };
+
+  return { disposeZoomStreaming, actions, startZoomStreaming };
+}

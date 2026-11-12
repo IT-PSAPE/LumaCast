@@ -60,7 +60,7 @@ describe('SeparatorRow', () => {
   it('renders as a drag overlay, outside the ContextMenu.Root its sortable twin provides', () => {
     render(<SeparatorRow row={row} onDragOver={() => undefined} onDrop={() => undefined} overlay />);
 
-    expect(screen.getByDisplayValue('Act One')).toBeTruthy();
+    expect(screen.getByText('Act One')).toBeTruthy();
     // The overlay is a floating copy: no menu travels with it.
     expect(screen.queryByRole('menuitem')).toBeNull();
   });
@@ -68,7 +68,7 @@ describe('SeparatorRow', () => {
   it('opens its context menu when rendered as a live row', () => {
     render(<SeparatorRow row={row} onDragOver={() => undefined} onDrop={() => undefined} />);
 
-    fireEvent.contextMenu(screen.getByDisplayValue('Act One'));
+    fireEvent.contextMenu(screen.getByText('Act One'));
 
     expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeTruthy();
     expect(screen.getByRole('menuitem', { name: 'Move up' }).getAttribute('data-disabled')).toBe('');
@@ -88,9 +88,9 @@ describe('SeparatorRow', () => {
       />,
     );
 
-    fireEvent.contextMenu(screen.getByDisplayValue('Act One'));
+    fireEvent.contextMenu(screen.getByText('Act One'));
 
     expect(screen.getByRole('menuitem', { name: 'Remove 2 rows from playlist' })).toBeTruthy();
-    expect(screen.getByDisplayValue('Act One').closest('.ring-2')).toBeTruthy();
+    expect(screen.getByText('Act One').closest('.ring-2')).toBeTruthy();
   });
 });

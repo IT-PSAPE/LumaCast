@@ -1,5 +1,5 @@
-import { retainDesktopAudioTracks } from '../../desktop-audio-capture';
-import { bindDesktopCaptureSource } from '../../desktop-capture-binding';
+import { retainDesktopAudioTracks } from './desktop-audio-capture';
+import { bindDesktopCaptureSource } from './desktop-capture-binding';
 import { captureTargetForOption } from '../../../shared/capture-target';
 import { hasWindowCaptureAudioIntent, type CaptureAudioMode } from '../../../shared/capture-audio';
 import type { AudioApplicationOption, CaptureCursorMode, DesktopSourceOption, StreamProject, StreamSource } from '../../../shared/desktop-api';

@@ -8,6 +8,8 @@ interface VersionsDialogProps {
   open: boolean;
   descriptor: SuiteAppDescriptor | null;
   installedVersion: string | null;
+  /** No connection: installing is disabled and the dialog says why. */
+  offline?: boolean;
   api: CloudDesktopAPI;
   onClose: () => void;
   onSelectVersion: (version: string) => void;
@@ -17,6 +19,7 @@ export function VersionsDialog({
   open,
   descriptor,
   installedVersion,
+  offline = false,
   api,
   onClose,
   onSelectVersion,
@@ -55,6 +58,10 @@ export function VersionsDialog({
           <EmptyState.Title>No releases available</EmptyState.Title>
         </EmptyState.Root>
       ) : (
+        <>
+        {offline ? (
+          <p className="paragraph-xs mb-2 text-tertiary">Offline. Reconnect to install or change versions.</p>
+        ) : null}
         <ul className="flex flex-col gap-1">
           {releases.map((release, index) => {
             const isInstalled = release.version === installedVersion;
@@ -91,6 +98,7 @@ export function VersionsDialog({
                     Notes
                   </Button>
                   <Button
+                    disabled={offline}
                     onClick={() => onSelectVersion(release.version)}
                   >
                     {versionActionLabel(
@@ -104,6 +112,7 @@ export function VersionsDialog({
             );
           })}
         </ul>
+        </>
       )}
     </Modal>
   );

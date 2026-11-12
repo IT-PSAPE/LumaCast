@@ -1,6 +1,6 @@
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import { closeProjectorWindow, createProjectorWindowSession, openCanvasProjector } from '../../projector-window';
-import { multiviewTileCapacityFor, openMultiviewWindow, type MultiviewWindowControl } from '../../multiview-window';
+import { closeProjectorWindow, createProjectorWindowSession, openCanvasProjector } from '../../popout/projector-window';
+import { multiviewTileCapacityFor, openMultiviewWindow, type MultiviewWindowControl } from '../../popout/multiview-window';
 import type { StreamProject } from '../../../shared/desktop-api';
 import { friendlyError } from '../../shared/friendly-error';
 

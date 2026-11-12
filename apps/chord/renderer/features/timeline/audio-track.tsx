@@ -83,7 +83,18 @@ export function AudioTrack({ onImportAudio, onRelinkAudio }: { onImportAudio: ()
             </Button>
           </div>
         ) : audio ? (
-          <canvas ref={canvasRef} className="absolute inset-0" />
+          <>
+            <canvas ref={canvasRef} className="absolute inset-0" />
+            {waveform.status === 'ready' ? null : (
+              <div
+                role="status"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center paragraph-xs text-tertiary"
+                data-ui-region="waveform-status"
+              >
+                {waveform.status === 'unavailable' ? 'Waveform unavailable' : 'Reading waveform…'}
+              </div>
+            )}
+          </>
         ) : (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center paragraph-xs text-tertiary">
             Drop an audio file here

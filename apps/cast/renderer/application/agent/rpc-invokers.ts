@@ -1,4 +1,4 @@
-// The typed bridge between canonical action bindings and `window.castApi`.
+// The typed bridge between canonical action bindings and `castApi`.
 //
 // `ACTION_RPC_BINDINGS` names an RPC method as data (a string), and some of
 // those names are chosen at runtime (`binding.resolve`). Looking a method up

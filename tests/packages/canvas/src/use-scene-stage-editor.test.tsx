@@ -2,6 +2,13 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSceneStageEditor } from '../../../../packages/canvas/src/use-scene-stage-editor';
 
+/** The `updates` argument of the first `commitElementUpdates` call, typed for assertions. */
+function firstCommittedUpdates(commit: { mock: { calls: unknown[][] } }): Array<Record<string, unknown>> {
+  const [updates] = commit.mock.calls[0] ?? [];
+  return updates as Array<Record<string, unknown>>;
+}
+
+
 const mocks = vi.hoisted(() => {
   const applyDraftPatch = vi.fn();
   const flushDraftBuffer = vi.fn();
@@ -488,7 +495,7 @@ describe('useSceneStageEditor text editing geometry', () => {
       await hook.result.current.commitTextEdit(lines(5));
     });
     expect(commitElementUpdates).toHaveBeenCalledTimes(1);
-    const [updates] = commitElementUpdates.mock.calls[0] as unknown as [Array<Record<string, unknown>>];
+    const updates = firstCommittedUpdates(commitElementUpdates);
     expect(updates).toHaveLength(1);
     expect(updates[0]).toEqual(expect.objectContaining({ id: 'text-1', y: 60, height: 200 }));
     expect((updates[0].payload as { text: string }).text).toBe('line 1\nline 2\nline 3\nline 4\nline 5');
@@ -500,7 +507,7 @@ describe('useSceneStageEditor text editing geometry', () => {
     await act(async () => {
       await hook.result.current.commitTextEdit(lines(2));
     });
-    const [updates] = commitElementUpdates.mock.calls[0] as unknown as [Array<Record<string, unknown>>];
+    const updates = firstCommittedUpdates(commitElementUpdates);
     expect(updates[0]).not.toHaveProperty('y');
     expect(updates[0]).not.toHaveProperty('height');
   });
@@ -520,14 +527,14 @@ describe('useSceneStageEditor text editing geometry', () => {
     await act(async () => {
       await top.hook.result.current.commitTextEdit(lines(5));
     });
-    expect((top.commitElementUpdates.mock.calls[0] as unknown as [Array<Record<string, unknown>>])[0][0]).toEqual(expect.objectContaining({ y: 100, height: 200 }));
+    expect(firstCommittedUpdates(top.commitElementUpdates)[0]).toEqual(expect.objectContaining({ y: 100, height: 200 }));
     cleanup();
 
     const bottom = setup(createTextElement({}, { verticalAlign: 'bottom' }));
     await act(async () => {
       await bottom.hook.result.current.commitTextEdit(lines(5));
     });
-    expect((bottom.commitElementUpdates.mock.calls[0] as unknown as [Array<Record<string, unknown>>])[0][0]).toEqual(expect.objectContaining({ y: 20, height: 200 }));
+    expect(firstCommittedUpdates(bottom.commitElementUpdates)[0]).toEqual(expect.objectContaining({ y: 20, height: 200 }));
   });
 
   it('leaves the geometry of an auto-fit box alone', async () => {
@@ -539,7 +546,7 @@ describe('useSceneStageEditor text editing geometry', () => {
     await act(async () => {
       await hook.result.current.commitTextEdit(lines(9));
     });
-    const [updates] = commitElementUpdates.mock.calls[0] as unknown as [Array<Record<string, unknown>>];
+    const updates = firstCommittedUpdates(commitElementUpdates);
     expect(updates[0]).not.toHaveProperty('height');
   });
 });
@@ -689,7 +696,7 @@ describe('useSceneStageEditor group transform', () => {
     });
 
     expect(commitElementUpdates).toHaveBeenCalledTimes(1);
-    const [updates] = commitElementUpdates.mock.calls[0] as unknown as [Array<Record<string, unknown>>];
+    const updates = firstCommittedUpdates(commitElementUpdates);
     expect(updates).toHaveLength(1);
     expect(updates[0]).toEqual(expect.objectContaining({
       id: 'group-1', x: 100, y: 100, width: 400, height: 150, rotation: 0,

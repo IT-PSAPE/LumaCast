@@ -5,8 +5,8 @@ import {
   BrowserInteractionOverlay,
   browserSourceInputPoint,
   browserSourceOverlayRect,
-} from '../../../../apps/stream/renderer/browser-interaction';
-import { rotatePointAroundSource } from '../../../../apps/stream/renderer/source-transform';
+} from '../../../../apps/stream/renderer/canvas/browser-interaction';
+import { rotatePointAroundSource } from '../../../../apps/stream/renderer/source/source-transform';
 import type { BrowserSourceInput, StreamScene, StreamSource } from '../../../../apps/stream/shared/desktop-api';
 
 function browserSource(id: string, transform: StreamSource['transform'] = { x: 0, y: 0, width: 1280, height: 720 }): StreamSource {
@@ -103,7 +103,7 @@ describe('BrowserInteractionOverlay', () => {
     </div>);
     const stage = getByTestId('stage');
     stageRect(stage);
-    const region = getByRole('group', { name: 'Interact with Browser' });
+    const region = getByRole('application', { name: 'Interact with Browser' });
     capturePointer(region);
 
     fireEvent.pointerMove(region, { pointerId: 1, pointerType: 'mouse', clientX: 500, clientY: 350, buttons: 0 });
@@ -135,7 +135,7 @@ describe('BrowserInteractionOverlay', () => {
       />
     </div>);
     stageRect(getByTestId('stage'));
-    const region = getByRole('group', { name: 'Interact with Browser' });
+    const region = getByRole('application', { name: 'Interact with Browser' });
     const wheelEvent = new WheelEvent('wheel', {
       bubbles: true,
       cancelable: true,
@@ -169,7 +169,7 @@ describe('BrowserInteractionOverlay', () => {
       />
     </div>);
     stageRect(getByTestId('stage'));
-    const region = getByRole('group', { name: 'Interact with Browser' });
+    const region = getByRole('application', { name: 'Interact with Browser' });
     capturePointer(region);
 
     fireEvent.pointerDown(region, { pointerId: 4, pointerType: 'mouse', button: 0, detail: 1, clientX: 500, clientY: 350, buttons: 1 });
@@ -197,7 +197,7 @@ describe('BrowserInteractionOverlay', () => {
       />
     </div>);
     stageRect(getByTestId('stage'));
-    const region = getByRole('group', { name: 'Interact with Browser' });
+    const region = getByRole('application', { name: 'Interact with Browser' });
     capturePointer(region);
 
     fireEvent.pointerDown(region, { pointerId: 2, pointerType: 'mouse', button: 0, clientX: 500, clientY: 350, buttons: 1 });

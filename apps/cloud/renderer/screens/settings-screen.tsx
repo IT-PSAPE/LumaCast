@@ -56,22 +56,18 @@ export function SettingsScreen({ overview, api }: SettingsScreenProps) {
         </p>
       </section>
 
-      <section className="flex items-center justify-between gap-4">
-        <Title.h6>Check for updates on launch</Title.h6>
+      <section className="flex flex-col gap-3">
+        <Title.h6>Updates</Title.h6>
         <Switch
-          label="Check for updates on launch"
+          inlineLabel="Check for updates on launch"
           checked={settings.checkOnLaunch}
           disabled={busy}
           onCheckedChange={(checked) => {
             run({ kind: "settings", patch: { checkOnLaunch: checked } });
           }}
         />
-      </section>
-
-      <section className="flex items-center justify-between gap-4">
-        <Title.h6>Check for updates in background</Title.h6>
         <Switch
-          label="Check for updates in background"
+          inlineLabel="Check for updates in background"
           checked={settings.checkInBackground}
           disabled={busy}
           onCheckedChange={(checked) => {

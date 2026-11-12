@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ConfirmProvider } from "@lumacast/ui";
 import { App } from "../../../../apps/soundboard/renderer/App";
-import type { Sound, SoundBoard, SoundLibrary, SoundboardAPI } from "../../../../apps/soundboard/shared/desktop-api";
+import type { RemovedItem, Sound, SoundBoard, SoundLibrary, SoundboardAPI } from "../../../../apps/soundboard/shared/desktop-api";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -34,6 +34,9 @@ function statefulApi(initial: SoundBoard[]) {
       else boards[last.boardIndex]!.sounds.splice(last.soundIndex, 0, last.sound!);
       return snapshot();
     }),
+    listRemoved: vi.fn(async () => [] as RemovedItem[]),
+    restoreRemoved: vi.fn(),
+    importDroppedSounds: vi.fn(),
     recoveryState: vi.fn(async () => "none" as const),
     startFresh: vi.fn(),
   } satisfies SoundboardAPI;

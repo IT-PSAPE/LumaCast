@@ -10,6 +10,8 @@ named scene-collection persistence, media imports, and recording-file writes.
 The renderer uses a typed `window.streamApi` bridge and renders scene layers
 into a canvas for preview, program output, and recording.
 
+The renderer root holds `App.tsx`, `main.tsx` and the shell folders (`application`, `chrome`, `dialogs`, `docks`); everything else is grouped by domain: `canvas/` (composition, stage media, hit testing), `audio/` (mixer, routing and worklet processors), `source/` and `scene/` (pure source and scene models), `layout/` (workbench geometry), `popout/` (multiview and projector windows), `output/`, `shared/`, plus `features/*` hooks behind index entry points. Settings objects arriving over IPC (recording output, stream output, stream service, project) are decoded by `main/ipc-validation.ts` in the handler table before they reach stores or FFmpeg argument building.
+
 NDI discovery, receive, and Program output use the optional `@lumacast/ndi-native`
 bridge through a dedicated Electron utility process (ADR-0119). Trusted-renderer
 IPC validates bounded frames and opaque session IDs; native failures reject

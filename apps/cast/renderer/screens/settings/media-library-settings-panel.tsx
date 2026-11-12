@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Button, useConfirm } from '@lumacast/ui';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 export function MediaLibrarySettingsPanel() {
   const confirm = useConfirm();
@@ -17,7 +18,7 @@ export function MediaLibrarySettingsPanel() {
 
     setInFlight(true);
     try {
-      const { removedFiles, freedBytes } = await window.castApi.reclaimMediaLibrary();
+      const { removedFiles, freedBytes } = await castApi.reclaimMediaLibrary();
       setResult(removedFiles === 0
         ? 'Nothing to reclaim'
         : `Removed ${removedFiles} file${removedFiles === 1 ? '' : 's'}, freed ${formatBytes(freedBytes)}`);

@@ -16,7 +16,7 @@ export function LibraryToolbar() {
     <Toolbar size="sm" label="Library" variant="bordered" className="max-[1200px]:gap-1.5">
       <Toolbar.Start>
         <div>
-          <h1 className="max-w-[350px] truncate text-xs font-medium">
+          <h1 className="max-w-[350px] truncate text-xs font-medium max-[1000px]:max-w-[160px]">
             {section === "all" ? "All photos" : section === "favorites" ? "Favorites" : section.split(/[\\/]/).pop()}
           </h1>
           <span className="text-tertiary label-xs">
@@ -25,7 +25,8 @@ export function LibraryToolbar() {
           </span>
         </div>
       </Toolbar.Start>
-      <Toolbar.End>
+      {/* The controls keep their width and the title yields (it truncates): equal flex shares clipped the search field in narrow windows. */}
+      <Toolbar.End className="flex-none">
         <TextField
           className="w-40 max-[1200px]:w-28"
           size="sm"

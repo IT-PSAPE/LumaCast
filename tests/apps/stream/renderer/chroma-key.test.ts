@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ChromaKeyProcessor } from '../../../../apps/stream/renderer/chroma-key';
+import { ChromaKeyProcessor } from '../../../../apps/stream/renderer/canvas/chroma-key';
 
 describe('ChromaKeyProcessor rotation', () => {
   it('sends the source angle to the shader in radians', () => {

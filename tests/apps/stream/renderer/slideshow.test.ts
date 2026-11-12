@@ -7,8 +7,8 @@ import {
   seedSlidePlaybackFromProgram, setSlideshowActive, setSlidePlaybackActive, setSourceSlideshowAutoAdvance,
   slideshowImageElementKey, slideshowSlideIndex, sourceSlideImages, slidePlaybackKey,
   subscribeSlidePlayback, syncSlidePlaybackConfig,
-} from '../../../../apps/stream/renderer/slideshow';
-import { getSourceRuntimeId } from '../../../../apps/stream/renderer/source-runtime';
+} from '../../../../apps/stream/renderer/source/slideshow';
+import { getSourceRuntimeId } from '../../../../apps/stream/renderer/source/source-runtime';
 import type { StreamSource } from '../../../../apps/stream/shared/desktop-api';
 
 const createdSources: StreamSource[] = [];

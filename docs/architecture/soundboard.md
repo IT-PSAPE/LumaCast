@@ -43,3 +43,12 @@ The renderer reuses `@lumacast/ui` controls and its public shared theme, bundled
 by the app's Tailwind/Vite pipeline. This app has
 its own build and packaging commands; suite catalog, updater feeds, and hosted
 release publishing remain limited to the existing managed products.
+
+Removals persist (ADR-0141): the store writes a `removal.json` beside each trashed
+entry, rebuilds the restorable list from those records at launch, and exposes
+`listRemoved` / `restoreRemoved` next to `undoRemoval`. `save()` keeps the last
+written library text in memory, so it never re-reads or re-parses the file and
+writes the backup only when the library changed. IPC handlers parse every
+renderer argument (ids, names, playback settings, dropped paths) before calling
+the store. The data directory honours `LUMASOUNDBOARD_DATA_DIR` and
+`--user-data-dir`; `npm run e2e:ci` drives the built app headless.

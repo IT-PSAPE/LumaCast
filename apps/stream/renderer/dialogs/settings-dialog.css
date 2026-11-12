@@ -10,7 +10,8 @@
 
 .modal:has(.settings-dialog-root) {
   width: min(900px, 92vw);
-  max-height: min(620px, 88vh);
+  /* Fixed (not max) height so the dialog does not jump when switching between short and long pages. */
+  height: min(620px, 88vh);
 }
 
 .settings-dialog-root {

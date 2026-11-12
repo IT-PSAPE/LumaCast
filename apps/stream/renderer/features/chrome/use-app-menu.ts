@@ -1,6 +1,6 @@
 import type { AppMenuContext } from '../../shared/app-menu';
-import type { DockId, WorkbenchLayout } from '../../workbench-layout';
-import { DOCK_LABELS, visibleDocks } from '../../workbench-layout';
+import type { DockId, WorkbenchLayout } from '../../layout/workbench-layout';
+import { DOCK_LABELS, visibleDocks } from '../../layout/workbench-layout';
 import type { SceneCollectionSummary, StreamProject, StreamProfileSummary, StreamSource } from '../../../shared/desktop-api';
 import type { StreamPlatform } from '../../../shared/platform-capabilities';
 
@@ -38,6 +38,7 @@ export interface UseAppMenuParams {
   toggleMultiviewWindow: () => void;
   openProjector: (kind: 'preview' | 'program') => void;
   toggleDock: (id: DockId) => void;
+  moveDock: (id: DockId, direction: -1 | 1) => void;
   resetUi: () => void;
   activateCollection: (id: string) => Promise<void>;
   openCollectionDialog: (kind: 'new' | 'duplicate' | 'rename' | 'delete') => void;
@@ -62,7 +63,7 @@ export function useAppMenu(params: UseAppMenuParams): AppMenuContext {
     openSettings, onQuit, importCollectionFromFile, exportActiveCollection, showRecordingsFolder, remuxRecording,
     undoSceneEdit, redoSceneEdit, copySelectedSource, pasteSource, removeSelectedSource,
     fitSource, stretchSource, centerSource, resetSourceTransform, toggleStudioMode, toggleMultiviewWindow, openProjector,
-    toggleDock, resetUi, activateCollection, openCollectionDialog, activateProfile, openProfileDialog,
+    toggleDock, moveDock, resetUi, activateCollection, openCollectionDialog, activateProfile, openProfileDialog,
     importProfileFromFile, exportActiveProfile, setAboutDialogOpen, setShortcutsDialogOpen,
   } = params;
 
@@ -102,6 +103,7 @@ export function useAppMenu(params: UseAppMenuParams): AppMenuContext {
       openPreviewProjector: () => openProjector('preview'),
       openProgramProjector: () => openProjector('program'),
       toggleDock: (id) => toggleDock(id as DockId),
+      moveDock: (id, direction) => moveDock(id as DockId, direction),
       resetUi,
       activateCollection: (id) => void activateCollection(id),
       newCollection: () => openCollectionDialog('new'),

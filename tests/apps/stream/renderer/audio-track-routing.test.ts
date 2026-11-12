@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { audioTrackGainValues } from '../../../../apps/stream/renderer/audio-track-routing';
+import { audioTrackGainValues } from '../../../../apps/stream/renderer/audio/audio-track-routing';
 
 describe('Stream audio track routing', () => {
   it('enables only the selected output buses', () => {

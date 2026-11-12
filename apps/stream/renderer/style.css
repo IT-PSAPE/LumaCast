@@ -23,7 +23,7 @@ button:disabled { cursor: default; opacity: .43; }
 
 .adaptive-popover { z-index: 45; overflow-y: auto; }
 
-.workbench { min-width: 0; min-height: 0; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(280px, 1fr) 210px; overflow: hidden; background: var(--background-color-secondary); }
+.workbench { min-width: 0; min-height: 0; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(280px, 1fr) 238px; overflow: hidden; background: var(--background-color-secondary); }
 .dock { min-width: 0; min-height: 0; position: relative; display: flex; flex-direction: column; overflow: hidden; border-right: 1px solid var(--border-color-secondary); border-bottom: 1px solid var(--border-color-secondary); background: var(--background-color-primary); }
 .workbench-panel-resizer { position: absolute; z-index: 5; left: 0; right: 0; bottom: 0; height: 6px; touch-action: none; cursor: row-resize; }
 .workbench-panel-resizer::after { content: ''; position: absolute; inset: 0; border-radius: var(--radius-hairline); background: transparent; transition: background .12s; }
@@ -45,13 +45,14 @@ button:disabled { cursor: default; opacity: .43; }
 
 
 
-.monitor-stage { flex: 1; min-height: 0; display: grid; place-items: center; padding: var(--space-3) var(--space-4) var(--space-2); }
-.monitor-stage.studio { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; gap: var(--space-3); padding-inline: var(--space-3); }
+.monitor-stage { flex: 1; min-height: 0; display: grid; place-items: start center; padding: var(--space-3) var(--space-4) var(--space-2); }
+.monitor-stage.studio { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--space-3); padding-inline: var(--space-3); }
 .stage-panel { min-width: 0; width: 100%; display: flex; flex-direction: column; gap: var(--space-1-5); }
-.stage-label { min-height: 14px; display: flex; align-items: center; gap: var(--space-2); color: var(--text-color-tertiary); font: 500 var(--text-sm)/1.4 var(--font-family-sans); letter-spacing: 0; }
+.stage-label { height: 14px; min-height: 14px; display: flex; align-items: center; gap: var(--space-2); color: var(--text-color-tertiary); font: 500 var(--text-sm)/1.4 var(--font-family-sans); letter-spacing: 0; }
 .stage-label > span { display: flex; align-items: center; gap: var(--space-1); }
 .stage-label b { margin-left: auto; overflow: hidden; color: var(--text-color-secondary); font-size: var(--text-sm); font-weight: 500; letter-spacing: 0; text-overflow: ellipsis; white-space: nowrap; }
 .stage-panel:first-child .stage-label > span { color: var(--text-color-secondary); }
+.stage-surface:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
 .stage-surface { position: relative; align-self: center; flex: 0 0 auto; overflow: hidden; aspect-ratio: auto; background: var(--color-black); touch-action: none; }
 .composition-canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
 .video-staging { position: fixed; z-index: -1; width: 1px; height: 1px; left: -10px; top: -10px; overflow: hidden; opacity: 0; pointer-events: none; }
@@ -147,7 +148,7 @@ button:disabled { cursor: default; opacity: .43; }
 .fatal { text-align: center; }.fatal h1 { margin: var(--space-1) 0 0; color: var(--text-color-primary); font-size: 18px; }.fatal p { max-width: 460px; color: var(--text-color-secondary); font-size: var(--text-label-xs); }
 
 @media (max-width: 1280px) {
-  .workbench { grid-template-rows: minmax(270px, 1fr) 205px; }
+  .workbench { grid-template-rows: minmax(270px, 1fr) 238px; }
   .monitor-stage { padding-inline: var(--space-2); }
 
 }
@@ -156,3 +157,12 @@ button:disabled { cursor: default; opacity: .43; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Resize handles (dock columns and the bottom panel) are focusable window splitters: show a real ring. */
+.workbench [role='separator']:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 1px; }
+.workbench-panel-resizer:focus-visible::after { background: var(--color-brand); }
+
+/* The ScrollArea content wrapper is display:table, which grows to the widest nowrap row and makes the list scroll
+ * sideways when a long name or the eye/lock buttons take focus. A zero intrinsic width with min-width:100% pins the
+ * list to the viewport so labels ellipsize instead. */
+.dock-list-root { width: 0; min-width: 100%; }

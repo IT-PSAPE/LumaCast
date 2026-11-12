@@ -6,6 +6,7 @@ import { Button, Label, Select, TextField } from '@lumacast/ui';
 import { FieldInput } from '@renderer/components/form/field';
 import { ModelVendorLogo } from '../../features/agent';
 import { Section } from '@renderer/components/layout/inspector-section';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 type Commit = (patch: AgentConfigUpdate) => Promise<void>;
@@ -30,10 +31,10 @@ export function AgentConnections({ config, onConfig, statuses, onStatuses }: {
     const version = ++revision.current;
     const pending = queue.current.catch(() => {}).then(async () => {
       try {
-        const saved = await window.castApi.agentUpdateConfig(patch);
+        const saved = await castApi.agentUpdateConfig(patch);
         if (revision.current === version) { current.current = saved; onConfig(saved); }
       } catch (error) {
-        const saved = await window.castApi.agentGetConfig();
+        const saved = await castApi.agentGetConfig();
         if (revision.current === version) { current.current = saved; onConfig(saved); }
         throw error;
       }
@@ -104,13 +105,13 @@ function ConnectionRow({ provider, options, onProvider, config, credential, comm
     setError(null);
     try {
       if (editableUrl && url.trim() !== savedUrl) await commit({ providerBaseUrls: { [provider]: url.trim() || null } });
-      if (apiKey) onStatuses(await window.castApi.agentSetCredential({ provider, apiKey }));
+      if (apiKey) onStatuses(await castApi.agentSetCredential({ provider, apiKey }));
     } catch (failure) { setError(message(failure)); }
     finally { setBusy(false); }
   }
   async function remove() {
     setBusy(true); setError(null);
-    try { onStatuses(await window.castApi.agentDeleteCredential({ provider })); }
+    try { onStatuses(await castApi.agentDeleteCredential({ provider })); }
     catch (failure) { setError(message(failure)); }
     finally { setBusy(false); }
   }
@@ -145,7 +146,7 @@ function ProviderModels({ provider, label, config, commit, onToggle }: {
   useEffect(() => {
     let cancelled = false;
     setLoading(true); setError(null);
-    void window.castApi.agentListModels({ provider, baseUrl, ...(attempt > 0 ? { refresh: true } : {}) }).then((list) => {
+    void castApi.agentListModels({ provider, baseUrl, ...(attempt > 0 ? { refresh: true } : {}) }).then((list) => {
       if (!cancelled) setModels(list);
     }).catch((failure) => { if (!cancelled) setError(message(failure)); }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
@@ -162,7 +163,7 @@ function ProviderModels({ provider, label, config, commit, onToggle }: {
     const generation = ++request.current;
     setValidation('Checking…');
     try {
-      const result = await window.castApi.agentValidateModel({ provider, model: active, baseUrl });
+      const result = await castApi.agentValidateModel({ provider, model: active, baseUrl });
       if (request.current === generation) setValidation(result === 'valid' ? 'Valid' : result === 'not-found' ? 'Not found' : 'Unknown');
     } catch { if (request.current === generation) setValidation('Unknown'); }
   }

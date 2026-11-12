@@ -11,6 +11,7 @@ import type { PlaylistsApi, PlaylistsInternals } from './playlists';
 import type { ProjectionsApi, ProjectionsInternals } from './projections';
 import type { SeedInternals } from './seed';
 import type { SlideTagsApi, SlideTagsInternals } from './slide-tags';
+import type { SlideReadsInternals } from './slide-reads';
 import type { SlidesApi, SlidesInternals } from './slides';
 import type { SnapshotApi, SnapshotInternals } from './snapshot';
 import type { ThemesApi, ThemesInternals } from './themes';
@@ -53,6 +54,7 @@ export type RepositoryInternals =
   & ThemesInternals
   & ItemsInternals
   & SlidesInternals
+  & SlideReadsInternals
   & MediaInternals
   & SlideTagsInternals
   & TimersInternals

@@ -147,6 +147,32 @@ export type AppState = {
   jobs: ExportJob[];
   activity: Activity[];
 };
+/**
+ * What changed since a catalog `version`, so a client holding that version can
+ * update its photos without re-reading the catalog. `full` carries the whole
+ * state when the client has none or its version is no longer covered.
+ */
+export type AppDelta = {
+  version: number;
+  full: AppState | null;
+  /** Photos added or changed since `since` (latest values). */
+  upserts: Photo[];
+  removed: string[];
+  /** The full catalog order, present only when photos were added, removed or reordered. */
+  order: string[] | null;
+  selection: string[];
+  jobs: ExportJob[];
+  activity: Activity[];
+};
+/** A removal that can still be undone, newest batch first in listings. */
+export type RemovedBatch = {
+  id: string;
+  /** ISO time of the removal. */
+  removedAt: string;
+  photoIds: string[];
+  /** Names of the first few photos, for display. */
+  names: string[];
+};
 export type AgentSettings = {
   enabled: boolean;
   roots: string[];
@@ -161,3 +187,28 @@ export type RenderOptions = {
   format?: "jpeg" | "png" | "webp";
   quality?: number;
 };
+
+/** The recipe fields that change the image geometry; changing one invalidates the crop. */
+export const geometryFields = [
+  "rotation",
+  "straighten",
+  "flipX",
+  "flipY",
+  "lensProfile",
+  "lensDistortion",
+  "lensRed",
+  "lensBlue",
+] as const satisfies readonly (keyof Recipe)[];
+
+/** Stable identity of the geometry fields; equal keys mean equal geometry. */
+export function geometryKey(recipe: Recipe | undefined): string {
+  if (!recipe) return "";
+  return geometryFields.map((field) => JSON.stringify(recipe[field])).join("|");
+}
+
+/** Whether applying `patch` to `recipe` changes any geometry field. */
+export function geometryChanged(patch: Partial<Recipe>, recipe: Recipe): boolean {
+  return geometryFields.some(
+    (field) => field in patch && JSON.stringify(patch[field]) !== JSON.stringify(recipe[field]),
+  );
+}

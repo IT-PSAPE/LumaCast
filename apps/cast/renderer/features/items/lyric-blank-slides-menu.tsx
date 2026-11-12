@@ -3,6 +3,7 @@ import type { Id } from '@lumacast/kernel';
 import type { LyricBlankSlideMode } from '@lumacast/composition';
 import { ContextMenu, Select } from '@lumacast/ui';
 import { useCast } from '../../contexts/app-context';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 const BLANK_SLIDE_OPTIONS: Array<{ value: LyricBlankSlideMode; label: string }> = [
   { value: 'none', label: 'None' },
@@ -45,7 +46,7 @@ export function LyricItemBlankSlidesMenu({ lyricId }: { lyricId: Id }) {
   async function updateMode(nextMode: LyricBlankSlideMode) {
     try {
       await runOperation('Updating blank slides...', async () => {
-        await mutatePatch(() => window.castApi.setLyricBlankSlides({ lyricId, mode: nextMode }));
+        await mutatePatch(() => castApi.setLyricBlankSlides({ lyricId, mode: nextMode }));
         setStatusText('Updated blank slides');
       });
     } catch (error) {

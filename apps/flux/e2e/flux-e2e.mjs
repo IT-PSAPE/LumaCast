@@ -149,18 +149,24 @@ try {
   timings.startupMs = Math.round(performance.now() - startupStarted);
   stage("empty catalog ready", { startupMs: timings.startupMs });
   const initialAgent = await page.evaluate(() => window.lumaflux.settings());
-  assert.equal(initialAgent.enabled, true);
+  // ADR 0134: the agent endpoint is opt-in and off on a fresh profile.
+  assert.equal(initialAgent.enabled, false);
   assert.deepEqual(initialAgent.roots, []);
-  assert.ok(initialAgent.endpoint);
+  assert.equal(initialAgent.endpoint, undefined);
+  const enabledAgent = await page.evaluate(() =>
+    window.lumaflux.updateSettings(true, []),
+  );
+  assert.equal(enabledAgent.enabled, true);
+  assert.ok(enabledAgent.endpoint);
   assert.equal(
-    (await fetch(initialAgent.endpoint, { method: "POST" })).status,
+    (await fetch(enabledAgent.endpoint, { method: "POST" })).status,
     401,
   );
-  const stillEnabled = await page.evaluate(() =>
+  const disabledAgent = await page.evaluate(() =>
     window.lumaflux.updateSettings(false, []),
   );
-  assert.equal(stillEnabled.enabled, true);
-  assert.ok(stillEnabled.endpoint);
+  assert.equal(disabledAgent.enabled, false);
+  assert.equal(disabledAgent.endpoint, undefined);
   await screenshot(page, "empty");
   await app.evaluate(({ dialog }) => {
     dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
@@ -296,7 +302,7 @@ try {
   );
   assert.equal(await page.getByText("File information", { exact: true }).count(), 0);
   await page.locator('.histogram-plot path[data-channel="red"]').waitFor();
-  const histBox = await page.locator(".histogram-panel").boundingBox();
+  const histBox = await page.getByRole("region", { name: "Histogram", exact: true }).boundingBox();
   const tabsBox = await page.getByRole("tablist").boundingBox();
   assert.ok(histBox.y + histBox.height <= tabsBox.y + 1);
   const graphBefore = await page
@@ -365,7 +371,7 @@ try {
     imageBox.x + imageBox.width / 2,
     imageBox.y + imageBox.height / 2,
   );
-  await page.locator(".rgb-readout").waitFor();
+  await page.getByText(/^R \d+(\.\d)?%$/).waitFor();
   await screenshot(page, "histogram");
   const right = await page.locator(".inspector-shell").boundingBox();
   await page.getByRole("separator", { name: "Resize right panel" }).focus();
@@ -511,6 +517,12 @@ try {
     const img = document.querySelector(".image-wrap img");
     return !!img?.complete && img.naturalWidth > 0 && !document.querySelector(".canvas-status");
   });
+  // A lens-profile notice toast can sit over the image corner (it pauses its
+  // auto-dismiss while hovered); dismiss it so the crop handle receives the pointer.
+  for (const dismiss of await page.getByRole("button", { name: "Dismiss", exact: true }).all()) {
+    await dismiss.click();
+  }
+  await pollPage(page, "notices dismissed", () => !document.querySelector('[aria-label="Notifications"] [role="status"]'));
   const image = await page.locator(".image-wrap img").boundingBox();
   assert.ok(image && image.width > 0);
   await page.mouse.move(image.x + image.width, image.y + image.height);
@@ -783,6 +795,9 @@ try {
     window.innerWidth >= 1400 && window.innerHeight >= 900,
   );
   await page.getByRole("button", { name: "Agents", exact: true }).click();
+  // Opt in through the dialog switch; the folder controls appear once enabled.
+  await page.getByRole("switch", { name: "Allow agent access" }).click();
+  await page.getByRole("button", { name: "Add folder", exact: true }).waitFor();
   await app.evaluate(({ dialog }, folder) => {
     dialog.showOpenDialog = async () => ({
       canceled: false,
@@ -790,7 +805,7 @@ try {
     });
   }, temp);
   await page.getByRole("button", { name: "Add folder", exact: true }).click();
-  await page.getByText("Agent access is always on", { exact: true }).waitFor();
+  await page.getByText("Allowed folders", { exact: true }).waitFor();
   const connection = JSON.parse(
     await readFile(path.join(temp, "data", "mcp-connection.json"), "utf8"),
   );
@@ -1004,8 +1019,9 @@ try {
     .getByRole("button", { name: "Select color-study.png", exact: true })
     .waitFor();
   const restoredAgent = await page.evaluate(() => window.lumaflux.settings());
-  assert.equal(restoredAgent.enabled, true);
-  assert.ok(restoredAgent.endpoint);
+  // A saved `enabled: false` stays off after relaunch (opt-in, ADR 0134).
+  assert.equal(restoredAgent.enabled, false);
+  assert.equal(restoredAgent.endpoint, undefined);
   // Saved roots are canonicalized: macOS /var aliases /private/var, and
   // Windows runners can expose a short (8.3) path through tmpdir().
   assert.deepEqual(restoredAgent.roots, [await realpath(temp)]);
@@ -1029,7 +1045,7 @@ try {
   await reopened.evaluate(({ dialog }) => {
     dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
   });
-  await page.getByRole("button", { name: "Relink original", exact: true }).click();
+  await page.getByRole("button", { name: "Locate…", exact: true }).click();
   const afterCancelledRelink = await page.evaluate(() => window.lumaflux.command("get_app_state"));
   assert.equal(
     afterCancelledRelink.photos.find((p) => p.name === "color-study.png").missing,
@@ -1043,7 +1059,7 @@ try {
     });
   }, relocated);
   await page
-    .getByRole("button", { name: "Relink original", exact: true })
+    .getByRole("button", { name: "Locate…", exact: true })
     .click();
   await pollPage(page, "relinked original appears in catalog", async () => {
     const s = await window.lumaflux.command("get_app_state");
@@ -1124,8 +1140,8 @@ try {
   );
   await pollPage(
     page,
-    "1000 rendered photo tiles",
-    () => document.querySelectorAll(".photo-tile").length === 1000,
+    "windowed photo tiles rendered (a bounded subset of 1000)",
+    () => { const n = document.querySelectorAll(".photo-tile").length; return n > 1 && n < 1000; },
     undefined,
     60000,
   );
@@ -1139,6 +1155,8 @@ try {
     ).length,
     usedJsHeapBytes: performance.memory?.usedJSHeapSize ?? null,
   }));
+  // The grid is windowed: the DOM holds a bounded slice, never all 1000 tiles.
+  assert.ok(scaleResults.gallery.photoTiles > 0 && scaleResults.gallery.photoTiles < 1000);
   stage("1000-photo catalog rendered", {
     importAndGalleryMs: scaleResults.importAndGalleryMs,
     ...scaleResults.gallery,
@@ -1159,8 +1177,8 @@ try {
   await search.fill("");
   await pollPage(
     page,
-    "all 1000 photos restored after search",
-    () => document.querySelectorAll(".photo-tile").length === 1000,
+    "all 1000 photos restored after search (windowed)",
+    () => { const n = document.querySelectorAll(".photo-tile").length; return n > 1 && n < 1000; },
     undefined,
     20000,
   );
@@ -1267,8 +1285,8 @@ try {
   await page.getByRole("button", { name: "Library", exact: true }).click();
   await pollPage(
     page,
-    "large library restored after edit sync",
-    () => document.querySelectorAll(".photo-tile").length === 1000,
+    "large library restored after edit sync (windowed)",
+    () => { const n = document.querySelectorAll(".photo-tile").length; return n > 1 && n < 1000; },
     undefined,
     30000,
   );

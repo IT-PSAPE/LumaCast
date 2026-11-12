@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { cn, Label } from '@lumacast/ui'
 import { parseLyricImportText } from '@renderer/utils/parse-lyric-import-text'
 import type { Block } from './doc-editor'
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 export type SortableBlockProps = {
     index: number
@@ -59,7 +60,7 @@ export function SortableBlock({ index, block, isSelected, rowRef, contentRef, ac
             e.preventDefault()
             e.stopPropagation()
             const { selectionStart, selectionEnd, value } = e.currentTarget
-            void window.castApi.readClipboardText().then((text) => {
+            void castApi.readClipboardText().then((text) => {
                 if (text.length === 0) return
                 const normalized = normalizePastedNewlines(text)
                 if (!normalized.includes('\n')) {

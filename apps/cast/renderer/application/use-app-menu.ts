@@ -19,6 +19,7 @@ import { hasClipboardContent } from '../contexts/element/use-element-history';
 import { useCommandPalette } from '../contexts/command-palette-context';
 import { useDeckBrowser } from '../features/items';
 import { useClearAllOutput } from '../hooks/use-clear-all-output';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 function hasEditableFocus(): boolean {
   return getMenuEditableTarget(document.activeElement as HTMLElement | null) !== null;
@@ -115,23 +116,23 @@ export function useAppMenu(): void {
   }, []);
 
   useEffect(() => {
-    void window.castApi.updateAppMenuState(menuState);
+    void castApi.updateAppMenuState(menuState);
   }, [menuState]);
 
   const exportCurrentItem = useCallback(async () => {
     if (!navigation.currentItemRef || !navigation.currentItem) return;
-    const filePath = await window.castApi.chooseBundleExportPath(navigation.currentItem.title);
+    const filePath = await castApi.chooseBundleExportPath(navigation.currentItem.title);
     if (!filePath) return;
-    const result = await window.castApi.exportBundle([navigation.currentItemRef.id], filePath);
+    const result = await castApi.exportBundle([navigation.currentItemRef.id], filePath);
     cast.setStatusText(`Exported ${result.itemCount} item${result.itemCount === 1 ? '' : 's'}.`);
   }, [cast, navigation.currentItem, navigation.currentItemRef]);
 
   const exportWorkspace = useCallback(async () => {
     if (itemCount === 0) return;
-    const filePath = await window.castApi.chooseBundleExportPath('cast-workspace');
+    const filePath = await castApi.chooseBundleExportPath('cast-workspace');
     if (!filePath) return;
     const allItemIds = [...presentations, ...lyrics].map((item) => item.id);
-    const result = await window.castApi.exportBundle(
+    const result = await castApi.exportBundle(
       allItemIds,
       filePath,
       { includeAllThemes: true, includeOverlays: true, includeStages: true },
@@ -336,7 +337,7 @@ export function useAppMenu(): void {
   }, []);
 
   useEffect(() => {
-    return window.castApi.onAppMenuCommand((commandId) => {
+    return castApi.onAppMenuCommand((commandId) => {
       void handleMenuCommand(commandId);
     });
   }, [handleMenuCommand]);

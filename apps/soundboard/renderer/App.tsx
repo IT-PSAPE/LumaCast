@@ -1,17 +1,19 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { AudioLines, CircleStop, Disc3, FolderPlus, Plus, RotateCcw, Volume2 } from "lucide-react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { AudioLines, CircleStop, Disc3, FolderPlus, History, Plus, RotateCcw, Volume2 } from "lucide-react";
 import {
   Banner, ContextMenu, EmptyState, Checkbox, ListRow, Panel, Button, Sidebar, StatusBar, StatusDot,
   TextField, Toaster, WindowChrome, useConfirm, useContextMenuTrigger, useToast,
 } from "@lumacast/ui";
 import { useMultiSelection, useMultiSelectionKeyHandler } from "@lumacast/selection";
-import type { Sound, SoundBoard, SoundboardAPI, SoundShortcut } from "../shared/desktop-api";
-import { soundUrl } from "../shared/desktop-api";
+import type { RemovedItem, Sound, SoundBoard, SoundboardAPI, SoundShortcut } from "../shared/desktop-api";
+import { AUDIO_EXTENSIONS, soundUrl } from "../shared/desktop-api";
 import { BoardControllerContext, useBoardController, type BoardController } from "./board-controller";
 import { browserDurationProbe } from "./duration-probe";
 import type { AudioFactory, DurationProbe, TileControls } from "./sound-ports";
 import { isEditableTarget, isTextEntryTarget } from "./sound-shortcuts";
+import { RecentlyRemoved } from "./recently-removed";
 import { SoundTile } from "./sound-tile";
+import { useFileDrop } from "./use-file-drop";
 import { useFocusRequest } from "./use-focus-request";
 import { useLibrarySession } from "./use-library-session";
 
@@ -26,6 +28,8 @@ function matchesShortcut(event: KeyboardEvent, shortcut: SoundShortcut | null | 
 }
 
 const UNDO_TOAST_ID = "soundboard-undo";
+const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+const undoKeyLabel = isMac ? "⌘Z" : "Ctrl+Z";
 
 // Where focus goes after items leave a list: the item now in their place, else the one before.
 function successorOf<T extends { id: string }>(items: readonly T[], removedIds: ReadonlySet<string>): T | undefined {
@@ -44,6 +48,10 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
     library, activeBoardId, activeBoardIdRef, selectBoard, loading, loadError, busy, actionError, setActionError,
     recovery, setRecovery, load, mutate, beginBatch, updateSound, startFresh, currentLibrary,
   } = useLibrarySession(api, () => { setRenameValue(null); setNewBoardName(""); setRecordingShortcutId(null); });
+  const [removed, setRemoved] = useState<RemovedItem[]>([]);
+  const [removedOpen, setRemovedOpen] = useState(false);
+  // How many removals the latest Undo toast covers; Mod+Z undoes the same batch.
+  const lastBatch = useRef(0);
   const confirm = useConfirm();
   const { toast, dismiss } = useToast();
   const requestFocus = useFocusRequest();
@@ -102,9 +110,14 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
     if (!soundSelection.selectedIds.has(soundId)) soundSelection.select(soundId);
   };
 
+  const refreshRemoved = useCallback(() => {
+    void api?.listRemoved().then(setRemoved, () => undefined);
+  }, [api]);
+
   // Removals move audio to the app trash; the toast undoes the most recent removals of this batch.
   const offerUndo = (title: string, count: number) => {
     if (count === 0) return;
+    lastBatch.current = count;
     toast({
       id: UNDO_TOAST_ID, title, tone: "info", duration: 15_000,
       action: { label: "Undo", onClick: () => { dismiss(UNDO_TOAST_ID); void undoRemovals(count); } },
@@ -113,6 +126,7 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
 
   const undoRemovals = async (count: number) => {
     if (!api) return;
+    lastBatch.current = 0;
     for (let restored = 0; restored < count; restored += 1) {
       const known = new Set(currentLibrary()?.boards.flatMap((board) => [board.id, ...board.sounds.map((sound) => sound.id)]));
       const ok = await mutate(() => api.undoRemoval(), { after: (next) => {
@@ -133,7 +147,7 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
     if (!stillLive) return;
     const confirmed = await confirm({
       title: targets.length === 1 ? `Remove “${targets[0]!.name}”?` : `Remove ${targets.length} boards?`,
-      description: targets.length === 1 ? "This also removes the sounds stored in this board." : "This also removes the sounds stored in these boards.",
+      description: `${targets.length === 1 ? "This also removes the sounds stored in this board." : "This also removes the sounds stored in these boards."} They are kept for 30 days: undo with ${undoKeyLabel} or restore from Recently removed.`,
       confirmLabel: "Remove",
       tone: "danger",
     });
@@ -159,6 +173,7 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
     if (!stillLive) return;
     const confirmed = await confirm({
       title: targets.length === 1 ? `Remove “${targets[0]!.name}”?` : `Remove ${targets.length} sounds?`,
+      description: `${targets.length === 1 ? "This sound is" : "These sounds are"} removed from “${activeBoard.name}”, along with ${targets.length === 1 ? "its" : "their"} trim range and shortcut. The audio is kept for 30 days: undo with ${undoKeyLabel} or restore from Recently removed.`,
       confirmLabel: "Remove",
       tone: "danger",
     });
@@ -208,6 +223,30 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [activeBoard, recordingShortcutId]);
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== "KeyZ" || event.shiftKey || event.altKey || !(isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return;
+      if (event.repeat || event.isComposing || isEditableTarget(event.target) || busy || removed.length === 0) return;
+      // A dialog (confirm, Recently removed) owns the keyboard while it is open.
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      event.preventDefault();
+      dismiss(UNDO_TOAST_ID);
+      void undoRemovals(Math.min(lastBatch.current || 1, removed.length));
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
+  const restoreRemoved = (item: RemovedItem) => {
+    if (!api) return;
+    const known = new Set(currentLibrary()?.boards.map((board) => board.id));
+    void mutate(() => api.restoreRemoved(item.id), { after: (next) => {
+      setRemovedOpen(false);
+      const created = next.boards.find((board) => !known.has(board.id));
+      if (created) selectBoard(created.id);
+    } });
+  };
+
   const createBoard = () => {
     const name = newBoardName.trim();
     if (!name || busy) return;
@@ -241,6 +280,52 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
     void mutate(() => api.importSounds(activeBoard.id));
   };
 
+  const importDropped = (files: File[]) => {
+    if (!api || !activeBoard || busy) return;
+    const supported = files.filter((file) => (AUDIO_EXTENSIONS as readonly string[]).includes(file.name.split(".").pop()?.toLowerCase() ?? ""));
+    if (supported.length === 0) {
+      setActionError(`Drop audio files (${AUDIO_EXTENSIONS.join(", ")}).`);
+      return;
+    }
+    void mutate(() => api.importDroppedSounds(activeBoard.id, supported));
+  };
+  const dropping = useFileDrop(Boolean(activeBoard) && !busy, importDropped);
+
+  // The controller identity changes only with the state tiles actually read, so typing in the
+  // new-board field or any other App state does not re-render every tile. Actions are stable
+  // wrappers around the latest closures.
+  const liveActions = useRef<BoardController["actions"] | null>(null);
+  liveActions.current = {
+    setRenameValue, rename: renameBoard, importSounds, removeSound: (item) => { void removeSounds(item.id); },
+    updateSound, setRecordingShortcutId, registerTile, selectSound: handleSoundClick,
+    toggleSoundSelection: handleSoundSelectionToggle, targetSoundForMenu: handleSoundContextMenuTarget,
+    onCollectionKeyDown: onSoundCollectionKeyDown,
+  };
+  const controller = useMemo<BoardController>(() => {
+    const latest = (): BoardController["actions"] => {
+      if (!liveActions.current) throw new Error("Board actions are not ready.");
+      return liveActions.current;
+    };
+    return {
+      state: { busy, renameValue, recordingShortcutId, selectedSoundIds: soundSelection.selectedIds, audioFactory, probeDuration },
+      actions: {
+        setRenameValue, setRecordingShortcutId, registerTile,
+        rename: (event) => latest().rename(event),
+        importSounds: () => latest().importSounds(),
+        removeSound: (item) => latest().removeSound(item),
+        updateSound: (soundId, intent, options) => latest().updateSound(soundId, intent, options),
+        selectSound: (id, modifiers) => latest().selectSound(id, modifiers),
+        toggleSoundSelection: (id, checked) => latest().toggleSoundSelection(id, checked),
+        targetSoundForMenu: (id) => latest().targetSoundForMenu(id),
+        onCollectionKeyDown: (event) => latest().onCollectionKeyDown(event),
+      },
+    };
+  }, [busy, renameValue, recordingShortcutId, soundSelection.selectedIds, audioFactory, probeDuration, setRenameValue, setRecordingShortcutId, registerTile]);
+  const boardCount = library?.boards.length ?? 0;
+  const soundCount = library?.boards.reduce((total, item) => total + item.sounds.length, 0) ?? 0;
+  const libraryReady = library !== null;
+  useEffect(() => { if (libraryReady) refreshRemoved(); }, [libraryReady, boardCount, soundCount, refreshRemoved]);
+
   const stopAll = () => activeBoard?.sounds.forEach((sound) => controls.current.get(sound.id)?.stop());
 
   // The window has no native title bar, so the chrome (the only drag region)
@@ -268,17 +353,6 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
     );
   }
 
-  const controller: BoardController = {
-    state: { busy, renameValue, recordingShortcutId, selectedSoundIds: soundSelection.selectedIds, audioFactory, probeDuration },
-    actions: {
-      setRenameValue, rename: renameBoard, importSounds, removeSound: (item) => { void removeSounds(item.id); },
-      updateSound, setRecordingShortcutId, registerTile, selectSound: handleSoundClick,
-      toggleSoundSelection: handleSoundSelectionToggle, targetSoundForMenu: handleSoundContextMenuTarget,
-      onCollectionKeyDown: onSoundCollectionKeyDown,
-    },
-  };
-  const soundCount = library?.boards.reduce((total, item) => total + item.sounds.length, 0) ?? 0;
-  const boardCount = library?.boards.length ?? 0;
   const createBoardForm = (className: string, fieldClassName: string, placeholder: string, label: string) => (
     <form className={className} data-empty-create="" onSubmit={(event) => { event.preventDefault(); createBoard(); }}>
       <TextField label={label} labelPlacement="hidden" value={newBoardName} onValueChange={setNewBoardName} placeholder={placeholder} maxLength={48} disabled={busy} className={fieldClassName} />
@@ -310,6 +384,11 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
               />
             </form>
           </Sidebar.Group>
+          <Sidebar.Footer>
+            <Button variant="ghost" size="md" label={`Recently removed (${removed.length})`} className="w-full justify-start" onClick={() => setRemovedOpen(true)}>
+              <History size={16} /><span>Recently removed</span>{removed.length > 0 && <span className="ml-auto text-tertiary">{removed.length}</span>}
+            </Button>
+          </Sidebar.Footer>
         </Sidebar>
 
         <Panel className="min-w-0">
@@ -356,6 +435,12 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
           </StatusBar.Item>
         </StatusBar.Start>
       </StatusBar>
+      <RecentlyRemoved open={removedOpen} items={removed} busy={busy} now={Date.now()} onClose={() => setRemovedOpen(false)} onRestore={restoreRemoved} />
+      {dropping && activeBoard && (
+        <div aria-hidden="true" className="pointer-events-none fixed inset-3 z-50 grid place-items-center rounded-surface border-2 border-dashed border-brand bg-primary/85">
+          <p className="flex items-center gap-2 text-base font-semibold text-primary"><Plus size={20} className="text-brand" />Drop audio files to add them to “{activeBoard.name}”</p>
+        </div>
+      )}
       <Toaster position="bottom-center" />
     </div>
   );
@@ -375,7 +460,9 @@ function SoundBoardRow(props: SoundBoardRowProps) {
 function SoundBoardRowBody({ board, busy, active, selected, onClick, onSelectionToggle, onContextMenuTarget, onRemove }: SoundBoardRowProps) {
   const { ref, ...triggerHandlers } = useContextMenuTrigger();
   const selectionModifiers = (event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => ({ shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey });
-  return <div {...triggerHandlers} ref={ref} data-board-id={board.id} data-multi-selected={selected ? "true" : undefined} onContextMenuCapture={() => onContextMenuTarget(board.id)} onTouchStartCapture={() => onContextMenuTarget(board.id)} onClickCapture={(event) => {
+  // role="presentation": this wrapper only delegates modifier-click and context-menu-key handling for the
+  // controls inside it (the row button and its checkbox), which are the keyboard-operable elements.
+  return <div {...triggerHandlers} role="presentation" ref={ref} data-board-id={board.id} data-multi-selected={selected ? "true" : undefined} onContextMenuCapture={() => onContextMenuTarget(board.id)} onTouchStartCapture={() => onContextMenuTarget(board.id)} onClickCapture={(event) => {
     if (!(event.target instanceof Element) || !event.target.closest("[data-board-selection]")) return;
     if (!event.shiftKey && !event.metaKey && !event.ctrlKey) return;
     onClick(board.id, selectionModifiers(event));
@@ -403,7 +490,7 @@ function SoundBoardRowBody({ board, busy, active, selected, onClick, onSelection
   </div>;
 }
 
-function BoardContent({ board }: { board: SoundBoard }) {
+const BoardContent = memo(function BoardContent({ board }: { board: SoundBoard }) {
   const { state: { busy, renameValue }, actions: { setRenameValue, rename, importSounds, onCollectionKeyDown } } = useBoardController();
   const unchanged = !renameValue?.trim() || renameValue.trim() === board.name;
   return <>
@@ -417,13 +504,14 @@ function BoardContent({ board }: { board: SoundBoard }) {
       <EmptyState.Root className="min-h-[375px] rounded-surface border border-dashed border-primary">
         <EmptyState.Icon><Volume2 size={22} /></EmptyState.Icon>
         <EmptyState.Title>No sounds in this board</EmptyState.Title>
-        <EmptyState.Description>Add audio files to start building your collection.</EmptyState.Description>
+        <EmptyState.Description>Add audio files, or drop them here, to start building your collection.</EmptyState.Description>
         <EmptyState.Action><Button variant="primary" size="xl" label="Add sounds" data-empty-add="" onClick={importSounds} disabled={busy}><Plus size={16} /> Add sounds</Button></EmptyState.Action>
       </EmptyState.Root>
     ) : (
-      <div className="sound-grid" data-shortcuts-scope="ignore" onKeyDown={onCollectionKeyDown}>
+      // role="presentation": key delegation only (Delete, select-all) for the focusable tiles inside; the tiles carry the semantics.
+      <div className="sound-grid" role="presentation" data-shortcuts-scope="ignore" onKeyDown={onCollectionKeyDown}>
         {board.sounds.map((sound, index) => <SoundTile key={sound.id} sound={sound} index={index} />)}
       </div>
     )}
   </>;
-}
+});

@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { useProgram } from '../../../../apps/stream/renderer/features/scenes/use-program';
-import { currentSourceSlideIndex, navigateSlidePlayback, resetSlidePlaybackStore, seedSlidePlaybackFromProgram, setSlidePlaybackActive } from '../../../../apps/stream/renderer/slideshow';
+import { currentSourceSlideIndex, navigateSlidePlayback, resetSlidePlaybackStore, seedSlidePlaybackFromProgram, setSlidePlaybackActive } from '../../../../apps/stream/renderer/source/slideshow';
 import type { StreamProject, StreamSource } from '../../../../apps/stream/shared/desktop-api';
 
 function mediaSource(id: string, volume = 1): StreamSource {

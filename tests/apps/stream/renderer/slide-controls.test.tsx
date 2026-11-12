@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Toolbar } from '@lumacast/ui';
-import { SlideControls } from '../../../../apps/stream/renderer/slide-controls';
-import { resolveSlideControlSource, slideControlSources } from '../../../../apps/stream/renderer/slide-control-sources';
-import { getSourceRuntimeId } from '../../../../apps/stream/renderer/source-runtime';
-import { navigateSlidePlayback, resetSlidePlaybackStore, setSlidePlaybackActive } from '../../../../apps/stream/renderer/slideshow';
+import { SlideControls } from '../../../../apps/stream/renderer/source/slide-controls';
+import { resolveSlideControlSource, slideControlSources } from '../../../../apps/stream/renderer/source/slide-control-sources';
+import { getSourceRuntimeId } from '../../../../apps/stream/renderer/source/source-runtime';
+import { navigateSlidePlayback, resetSlidePlaybackStore, setSlidePlaybackActive } from '../../../../apps/stream/renderer/source/slideshow';
 import { createDefaultProject, type StreamProject, type StreamSource } from '../../../../apps/stream/shared/desktop-api';
 
 beforeEach(() => resetSlidePlaybackStore());

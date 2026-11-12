@@ -1,13 +1,15 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConfirmProvider, OverlayStackProvider } from '@lumacast/ui';
-import { neutralRecipe, type AppState, type Photo } from '@lumacast/photo-model';
+import { neutralRecipe, type AppState, type Photo, type RemovedBatch } from '@lumacast/photo-model';
 import type { DesktopAPI } from '../../../../apps/flux/shared/desktop-api';
 import type { AppCommand } from '../../../../apps/flux/shared/app-command';
 import type { PhotoCommandMap, PhotoCommandResult } from '../../../../apps/flux/shared/photo-command';
 
 let appState: AppState;
 let removedPhotos: Photo[] = [];
+let deltaVersion = 0;
+let removedBatchesOverride: RemovedBatch[] = [];
 let getAppStateOverride: (() => Promise<AppState>) | undefined;
 let onChangeListener: (() => void) | undefined;
 let menuCommandListener: ((command: AppCommand) => void) | undefined;
@@ -16,11 +18,12 @@ let updatePhotosMetadataOverride: ((args: PhotoCommandMap['update_photos_metadat
 let importPhotosOverride: ((args: PhotoCommandMap['import_photos']['args']) => Promise<PhotoCommandResult<'import_photos'>>) | undefined;
 let setSelectionOverride: ((args: PhotoCommandMap['set_selection']['args']) => Promise<void>) | undefined;
 const command = vi.fn(async (name: string, args?: any) => {
-  if (name === 'get_app_state') {
-    return getAppStateOverride
-      ? getAppStateOverride()
-      : structuredClone(appState);
+  if (name === 'get_app_delta') {
+    // The renderer reads the catalog as a delta; this fake always answers with the full state.
+    const state = getAppStateOverride ? await getAppStateOverride() : structuredClone(appState);
+    return { ...state, version: ++deltaVersion, full: state, upserts: [], removed: [], order: null };
   }
+  if (name === 'list_removed_photos') return removedBatchesOverride;
   if (name === 'set_selection') {
     if (setSelectionOverride) return setSelectionOverride(args);
     appState.selection = [...args.ids];
@@ -132,6 +135,7 @@ afterEach(() => {
   setSelectionOverride = undefined;
   onChangeListener = undefined;
   menuCommandListener = undefined;
+  removedBatchesOverride = [];
   vi.mocked(api.chooseImport).mockClear();
 });
 
@@ -261,7 +265,7 @@ describe('Lumaflux photo selection', () => {
     };
     renderApp();
     await screen.findByRole('button', { name: 'Select Alpha.jpg' });
-    const reads = () => command.mock.calls.filter(([name]) => name === 'get_app_state').length;
+    const reads = () => command.mock.calls.filter(([name]) => name === 'get_app_delta').length;
     const before = reads();
     // Main does not echo UI-sourced selection changes.
     setSelectionOverride = async ({ ids }) => { appState.selection = [...ids]; };
@@ -371,12 +375,12 @@ describe('Lumaflux photo selection', () => {
     };
     renderApp();
     const one = await screen.findByRole('button', { name: 'Select One.jpg' });
-    expect(command.mock.calls.filter(([name]) => name === 'get_app_state')).toHaveLength(1);
+    expect(command.mock.calls.filter(([name]) => name === 'get_app_delta')).toHaveLength(1);
 
     fireEvent.click(one);
     await waitFor(() => expect(appState.selection).toEqual(['one']));
     await waitFor(() =>
-      expect(command.mock.calls.filter(([name]) => name === 'get_app_state')).toHaveLength(2),
+      expect(command.mock.calls.filter(([name]) => name === 'get_app_delta')).toHaveLength(2),
     );
   });
 
@@ -858,5 +862,118 @@ describe('Lumaflux photo selection', () => {
 
     fireEvent.keyDown(screen.getByRole('button', { name: 'Select Two.jpg' }), { key: 'Enter' });
     await waitFor(() => expect(screen.getByRole('group', { name: 'Filmstrip' })).toBeTruthy());
+  });
+
+  describe('library undo, notices and recently removed', () => {
+    const menu = (command: AppCommand) => act(() => menuCommandListener?.(command));
+
+    it('undoes a removal with the Undo shortcut and says so in the confirmation', async () => {
+      appState = { photos: [makePhoto('one', 'One'), makePhoto('two', 'Two')], selection: ['one'], jobs: [], activity: [] };
+      renderApp();
+      await screen.findByRole('button', { name: 'Select One.jpg' });
+      fireEvent.click(screen.getByRole('button', { name: 'Remove from library' }));
+      const dialog = await screen.findByRole('alertdialog');
+      expect(within(dialog).getByText(/Undo with ⌘Z, or restore them from Recently removed for 30 days/)).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Remove from library' }));
+      await waitFor(() => expect(appState.photos.map((photo) => photo.id)).toEqual(['two']));
+      expect(await screen.findByText(/Undo with ⌘Z/)).toBeInTheDocument();
+      menu('undo');
+      await waitFor(() => expect(command).toHaveBeenCalledWith('restore_photos_to_library', { ids: ['one'] }));
+      await waitFor(() => expect(appState.photos.map((photo) => photo.id).sort()).toEqual(['one', 'two']));
+      // The toast offer is gone once the removal is undone.
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
+    });
+
+    it('undoes rating and favourite changes newest first, then falls back to edit history', async () => {
+      const one = makePhoto('one', 'One');
+      one.rating = 2;
+      appState = { photos: [one, makePhoto('two', 'Two')], selection: ['one'], jobs: [], activity: [] };
+      renderApp();
+      fireEvent.click(await screen.findByRole('button', { name: 'Select One.jpg' }));
+      menu('rate-4');
+      await waitFor(() => expect(appState.photos[0]!.rating).toBe(4));
+      menu('favorite');
+      await waitFor(() => expect(appState.photos[0]!.favorite).toBe(true));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Favorite One.jpg' })).toHaveAttribute('aria-pressed', 'true'));
+
+      menu('undo');
+      await waitFor(() => expect(appState.photos[0]!.favorite).toBe(false));
+      expect(appState.photos[0]!.rating).toBe(4);
+      menu('undo');
+      await waitFor(() => expect(appState.photos[0]!.rating).toBe(2));
+      expect(command).toHaveBeenCalledWith('update_photos_metadata', { ids: ['one'], rating: 2 });
+
+      // Nothing left on the library stack: Undo is the active photo's edit history again.
+      command.mockClear();
+      menu('undo');
+      await waitFor(() => expect(command.mock.calls.some(([name]) => name === 'undo')).toBe(true));
+    });
+
+    it('shows import results as a self-dismissing toast that leaves selection alone and focuses the first new photo', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const existing = makePhoto('existing', 'Existing');
+        appState = { photos: [existing], selection: ['existing'], jobs: [], activity: [] };
+        vi.mocked(api.chooseImport).mockResolvedValueOnce(['/photos/Zed.jpg']);
+        importPhotosOverride = async () => {
+          appState.photos.push(makePhoto('zed', 'Zed'));
+          return { imported: ['zed'], errors: [] };
+        };
+        renderApp();
+        await screen.findByRole('button', { name: 'Select Existing.jpg' });
+        fireEvent.click(screen.getByRole('button', { name: 'Import photos' }));
+        const toastText = await screen.findByText('1 photo(s) imported.');
+        const region = toastText.closest('section[aria-label="Notifications"]');
+        expect(region).not.toBeNull();
+        // The old fixed banner is gone: the notice lives only in the toast region.
+        expect(document.querySelectorAll('.pointer-events-none.fixed.bottom-10')).toHaveLength(0);
+        // Selection is untouched; the new photo is active and focused.
+        expect(command.mock.calls.filter(([name]) => name === 'set_selection')).toHaveLength(0);
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Select Zed.jpg' })).toHaveFocus());
+        expect(appState.selection).toEqual(['existing']);
+
+        act(() => { vi.advanceTimersByTime(5_500); });
+        await waitFor(() => expect(screen.queryByText('1 photo(s) imported.')).toBeNull());
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps tab order equal to visual order: header, sidebar, library toolbar, then the grid', async () => {
+      appState = { photos: [makePhoto('one', 'One')], selection: [], jobs: [], activity: [] };
+      renderApp();
+      await screen.findByRole('button', { name: 'Select One.jpg' });
+      const header = screen.getByRole('button', { name: 'Agents' });
+      const sidebar = screen.getByRole('navigation', { name: 'Library' });
+      const search = screen.getByRole('searchbox', { name: 'Search photos' });
+      const grid = screen.getByRole('group', { name: 'Photo grid' });
+      const before = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(before(header, sidebar)).toBe(true);
+      expect(before(sidebar, search)).toBe(true);
+      expect(before(search, grid)).toBe(true);
+    });
+
+    it('lifts the toast region above the selection bar in the Library', async () => {
+      appState = { photos: [makePhoto('one', 'One')], selection: ['one'], jobs: [], activity: [] };
+      renderApp();
+      await screen.findByRole('button', { name: 'Select One.jpg' });
+      const region = document.querySelector('section[aria-label="Notifications"]')!;
+      expect(region.className).toContain('bottom-[5rem]');
+      expect(region.className).not.toMatch(/(^| )bottom-4( |$)/);
+    });
+
+    it('lists removals that survived a restart under Recently removed and restores one', async () => {
+      appState = { photos: [makePhoto('two', 'Two')], selection: [], jobs: [], activity: [] };
+      removedBatchesOverride = [
+        { id: 'batch-1', removedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(), photoIds: ['one', 'gone'], names: ['One.jpg', 'Gone.jpg'] },
+      ];
+      renderApp();
+      fireEvent.click(await screen.findByRole('button', { name: 'Recently removed (1)' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Recently removed' });
+      expect(within(dialog).getByText(/One\.jpg, Gone\.jpg · 2 days ago/)).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: /Restore 2 photos/ }));
+      await waitFor(() => expect(command).toHaveBeenCalledWith('restore_photos_to_library', { ids: ['one', 'gone'] }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Recently removed' })).toBeNull());
+    });
   });
 });

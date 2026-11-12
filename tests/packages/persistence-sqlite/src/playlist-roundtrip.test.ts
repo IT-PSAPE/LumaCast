@@ -6,12 +6,18 @@ import type { Id } from '@lumacast/kernel';
 import type { ItemType, PlaylistItemEntry, PlaylistRow } from '@lumacast/composition';
 import type { BundleManifest } from '@lumacast/protocol';
 import { CastRepository } from '../../../../packages/persistence-sqlite/src/store';
+import { repositoryDatabase } from '../../../../packages/persistence-sqlite/src/test-support';
 
 let repo: CastRepository;
 let tmpDir: string;
 
+/** A manifest that has not passed the bundle codec (here a legacy v1 shape), typed as the import input. */
+function untrustedManifest(value: unknown): BundleManifest {
+  return value as BundleManifest;
+}
+
 function closeRepo(target: CastRepository): void {
-  (target as unknown as { db: { close(): void } }).db.close();
+  repositoryDatabase(target).close();
 }
 
 function makeRepo(dir: string): CastRepository {
@@ -273,11 +279,11 @@ describe('playlist item reference round trips', () => {
       ],
     };
 
-    const inspection = repo.inspectImportBundle(legacyManifest as unknown as BundleManifest);
+    const inspection = repo.inspectImportBundle(untrustedManifest(legacyManifest));
     expect(inspection.itemCount).toBe(1);
     expect(inspection.playlists[0]).toMatchObject({ name: 'Service', separatorCount: 1, entryCount: 1 });
 
-    const after = repo.finalizeImportBundle(legacyManifest as unknown as BundleManifest, []);
+    const after = repo.finalizeImportBundle(untrustedManifest(legacyManifest), []);
     const importedPresentation = after.presentations.find((presentation) => presentation.title === 'Deck')!;
     expect(importedPresentation).toBeTruthy();
     expect(after.presentations.some((presentation) => presentation.title === 'Legacy Talk')).toBe(false);
@@ -293,7 +299,7 @@ describe('playlist item reference round trips', () => {
 
   it('rejects an unsupported (non-legacy) bundle version explicitly, without a partial import', () => {
     const manifest = buildMinimalManifest();
-    (manifest as unknown as { version: number }).version = 4;
+    Object.assign(manifest, { version: 4 });
 
     expect(() => repo.inspectImportBundle(manifest)).toThrow(/future bundle version 4/);
     expect(() => repo.finalizeImportBundle(manifest, [])).toThrow(/future bundle version 4/);
@@ -376,7 +382,7 @@ describe('playlist item reference round trips', () => {
     expect(separators).toHaveLength(2);
     // Separator rows carry no reference/owner fields at all in the domain type.
     for (const separator of separators) {
-      expect((separator as unknown as { reference?: unknown }).reference).toBeUndefined();
+      expect('reference' in separator).toBe(false);
     }
   });
 });

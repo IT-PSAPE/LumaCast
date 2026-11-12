@@ -120,6 +120,23 @@ export default defineConfig([
     },
   },
 
+  // Cast renderer: the main-process bridge is reached only through the gateway
+  // (apps/cast/renderer/runtime/cast-gateway.ts), which owns error reporting and
+  // optimistic-update policy. env.d.ts only declares the Window member type.
+  {
+    files: ['apps/cast/renderer/**/*.{ts,tsx}'],
+    ignores: ['apps/cast/renderer/runtime/cast-gateway.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "MemberExpression[property.name='castApi'][object.name=/^(window|globalThis|self)$/]",
+          message: "Import { castApi } from '@renderer/runtime/cast-gateway' instead of reading window.castApi directly.",
+        },
+      ],
+    },
+  },
+
   // Audio worklet processors run in AudioWorkletGlobalScope.
   {
     files: ['apps/*/renderer/**/*-processor.js'],
@@ -175,187 +192,4 @@ export default defineConfig([
   // the files below still carry violations (baseline: scratchpad/review/wave6-lint-baseline.md).
   // Each app agent fixes its app's violations and DELETES that app's entry here; remove the
   // whole block when the last entry is gone. Only the new rules are off, and only per listed file.
-  // cast
-  {
-    files: [
-      'apps/cast/renderer/components/display/thumbnail.tsx',
-    ],
-    rules: {
-      'jsx-a11y/click-events-have-key-events': 'off',
-      'jsx-a11y/no-static-element-interactions': 'off',
-    },
-  },
-  {
-    files: [
-      'apps/cast/renderer/components/form/doc-editor.tsx',
-      'apps/cast/renderer/features/canvas/inline-text-toolbar.tsx',
-      'apps/cast/renderer/features/playlists/playlist-row-list.tsx',
-      'apps/cast/renderer/screens/shared/element-layers-panel.tsx',
-      'apps/cast/renderer/screens/shared/sortable-layer-row.tsx',
-    ],
-    rules: {
-      'jsx-a11y/no-static-element-interactions': 'off',
-    },
-  },
-  {
-    files: [
-      'apps/cast/renderer/features/canvas/element-keyboard-layer.tsx',
-    ],
-    rules: {
-      'jsx-a11y/role-supports-aria-props': 'off',
-    },
-  },
-  {
-    files: [
-      'apps/cast/renderer/features/canvas/inline-text-editor.tsx',
-    ],
-    rules: {
-      'jsx-a11y/interactive-supports-focus': 'off',
-      'jsx-a11y/no-static-element-interactions': 'off',
-    },
-  },
-  {
-    files: [
-      'apps/cast/renderer/features/inspector/video-element-inspector.tsx',
-    ],
-    rules: {
-      'jsx-a11y/media-has-caption': 'off',
-    },
-  },
-  {
-    files: [
-      'apps/cast/renderer/features/items/slide-timing-modal.tsx',
-    ],
-    rules: {
-      'jsx-a11y/label-has-associated-control': 'off',
-    },
-  },
-  {
-    files: [
-      'apps/cast/renderer/features/playback/timers-panel.tsx',
-    ],
-    rules: {
-      'jsx-a11y/click-events-have-key-events': 'off',
-      'jsx-a11y/label-has-associated-control': 'off',
-      'jsx-a11y/no-static-element-interactions': 'off',
-    },
-  },
-  {
-    files: [
-      'apps/cast/renderer/features/playlists/separator-row-body.tsx',
-    ],
-    rules: {
-      'jsx-a11y/click-events-have-key-events': 'off',
-    },
-  },
-  {
-    files: [
-      'apps/cast/renderer/screens/macro-editor/macro-list.tsx',
-      'apps/cast/renderer/screens/overlay-editor/overlay-list.tsx',
-      'apps/cast/renderer/screens/stage-editor/stage-list.tsx',
-      'apps/cast/renderer/screens/theme-editor/theme-family-list.tsx',
-    ],
-    rules: {
-      'jsx-a11y/interactive-supports-focus': 'off',
-    },
-  },
-  // stream
-  {
-    files: [
-      'apps/stream/renderer/browser-interaction.tsx',
-    ],
-    rules: {
-      'jsx-a11y/no-noninteractive-element-interactions': 'off',
-      'jsx-a11y/no-noninteractive-tabindex': 'off',
-    },
-  },
-  {
-    files: [
-      'apps/stream/renderer/canvas-composition.tsx',
-    ],
-    rules: {
-      'jsx-a11y/media-has-caption': 'off',
-    },
-  },
-  {
-    files: [
-      'apps/stream/renderer/chrome/title-bar.tsx',
-    ],
-    rules: {
-      'no-restricted-imports': 'off',
-    },
-  },
-  {
-    files: [
-      'apps/stream/renderer/docks/scenes-dock.tsx',
-    ],
-    rules: {
-      'jsx-a11y/no-autofocus': 'off',
-      'jsx-a11y/no-noninteractive-element-interactions': 'off',
-    },
-  },
-  {
-    files: [
-      'apps/stream/renderer/docks/sources-dock.tsx',
-    ],
-    rules: {
-      'jsx-a11y/interactive-supports-focus': 'off',
-      'jsx-a11y/no-autofocus': 'off',
-      'jsx-a11y/role-supports-aria-props': 'off',
-    },
-  },
-  // chord
-  {
-    files: [
-      'apps/chord/renderer/features/playback/audio-element.tsx',
-    ],
-    rules: {
-      'jsx-a11y/media-has-caption': 'off',
-    },
-  },
-  {
-    files: [
-      'apps/chord/renderer/shell/top-bar.tsx',
-    ],
-    rules: {
-      'jsx-a11y/no-autofocus': 'off',
-    },
-  },
-  // flux
-  {
-    files: [
-      'apps/flux/renderer/PhotoFilmstrip.tsx',
-      'apps/flux/renderer/workspace/Gallery.tsx',
-    ],
-    rules: {
-      'jsx-a11y/no-noninteractive-element-interactions': 'off',
-    },
-  },
-  // soundboard
-  {
-    files: [
-      'apps/soundboard/renderer/App.tsx',
-    ],
-    rules: {
-      'jsx-a11y/no-static-element-interactions': 'off',
-    },
-  },
-  {
-    files: [
-      'apps/soundboard/renderer/sound-tile.tsx',
-    ],
-    rules: {
-      'jsx-a11y/no-noninteractive-element-interactions': 'off',
-      'jsx-a11y/no-noninteractive-tabindex': 'off',
-    },
-  },
-  // cloud
-  {
-    files: [
-      'apps/cloud/renderer/screens/apps-screen.tsx',
-    ],
-    rules: {
-      'jsx-a11y/no-static-element-interactions': 'off',
-    },
-  },
 ]);

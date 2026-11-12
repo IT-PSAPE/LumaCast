@@ -491,3 +491,62 @@ describe('NdiService diagnostics cloning', () => {
     service.destroy();
   });
 });
+
+describe('NdiService blackout burst', () => {
+  it('sends the burst and destroys the sender without spinning the CPU between frames', () => {
+    const sendRgbaFrame = vi.fn();
+    const service = createService({ sendRgbaFrame });
+    service.setOutputEnabled('audience', true);
+    sendRgbaFrame.mockClear();
+    const spin = vi.spyOn(performance, 'now');
+
+    service.flushBlackoutAndDestroy('audience', { frameCount: 3, intervalMs: 2, totalBudgetMs: 500 });
+
+    expect(sendRgbaFrame).toHaveBeenCalledTimes(3);
+    // Frame timing reads: the budget check per frame plus the start stamp, never a per-millisecond poll.
+    expect(spin.mock.calls.length).toBeLessThan(20);
+    expect(service.getDiagnostics().senders.audience).toBeNull();
+    spin.mockRestore();
+    service.destroy();
+  });
+
+  it('flushes asynchronously with timers instead of blocking the event loop', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      const sendRgbaFrame = vi.fn();
+      const service = createService({ sendRgbaFrame });
+      service.setOutputEnabled('audience', true);
+      sendRgbaFrame.mockClear();
+
+      const done = service.flushBlackoutAndDestroyAsync('audience', { frameCount: 3, intervalMs: 5, totalBudgetMs: 5_000 });
+      expect(sendRgbaFrame).toHaveBeenCalledTimes(1);
+      expect(service.getDiagnostics().senders.audience).not.toBeNull();
+      await vi.advanceTimersByTimeAsync(10);
+      await done;
+
+      expect(sendRgbaFrame).toHaveBeenCalledTimes(3);
+      expect(service.getDiagnostics().senders.audience).toBeNull();
+      service.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stops the async burst and skips destruction when the service is destroyed mid-flush', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      const sendRgbaFrame = vi.fn();
+      const service = createService({ sendRgbaFrame });
+      service.setOutputEnabled('audience', true);
+      sendRgbaFrame.mockClear();
+      const done = service.flushBlackoutAndDestroyAsync('audience', { frameCount: 10, intervalMs: 5, totalBudgetMs: 5_000 });
+      service.destroy();
+      const sentAtDestroy = sendRgbaFrame.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(100);
+      await done;
+      expect(sendRgbaFrame).toHaveBeenCalledTimes(sentAtDestroy);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

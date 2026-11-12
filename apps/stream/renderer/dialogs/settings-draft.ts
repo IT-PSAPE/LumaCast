@@ -11,7 +11,7 @@ import {
 } from '../../shared/desktop-api';
 import { isVideoEncoderAvailableOnPlatform, type StreamPlatform } from '../../shared/platform-capabilities';
 import { validateRecordingFilenameFormat } from '../../shared/recording-filename';
-import { SCALED_OUTPUT_LIMITS } from '../output-scaling';
+import { SCALED_OUTPUT_LIMITS } from '../canvas/output-scaling';
 
 export type SettingsPage = 'general' | 'stream' | 'output' | 'audio' | 'video' | 'hotkeys' | 'advanced';
 

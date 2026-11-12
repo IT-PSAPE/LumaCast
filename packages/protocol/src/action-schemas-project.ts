@@ -1,0 +1,316 @@
+// Search, bundle, project backup, NDI output, clipboard and log parameter schemas.
+
+import type { SlideElementType, SlideBackgroundSource, SlideKind } from '@lumacast/composition';
+import { s } from './schema';
+import type { Schema } from './schema';
+import type { SearchContentInput, BundleExportOptions } from './rpc-inputs';
+import type { NdiOutputName, NdiOutputConfig } from './ndi-observability';
+import type { BundleBrokenReferenceDecision, BundleBrokenReferenceAction } from './rpc-results';
+import type { ProjectBackup, ProjectBackupTables, ProjectBackupItemRow, ProjectBackupSlideRow, ProjectBackupSlideElementRow, ProjectBackupPlaylistRow, ProjectBackupPlaylistEntryRow, ProjectBackupMediaAssetRow, ProjectBackupOverlayRow, ProjectBackupThemeRow, ProjectBackupStageRow, ProjectBackupSlideTagRow, ProjectBackupTimerRow, ProjectBackupCueRow, ProjectBackupMacroRow, ProjectBackupMacroStepRow, ProjectBackupTriggerBindingRow, ProjectBackupPlaybackScheduleRow } from './project-backup';
+import { idSchema } from './action-schemas-common';
+import { TIMER_FORMAT_VALUES, TIMER_KIND_VALUES, elementLayerSchema } from './action-schemas-elements';
+import { cueFailurePolicySchema, cueKindSchema, onScopeExitSchema, scopeLevelSchema, slideTagColorKeySchema, triggerBindingTargetTypeSchema, triggerTypeSchema } from './action-schemas-automation';
+
+
+// ---------------------------------------------------------------------------
+// Project / bundles
+// ---------------------------------------------------------------------------
+
+export const searchContentSchema = s.object({
+  query: s.string(),
+  limit: s.optional(s.number({ min: 0 }).describe('Defaults to 50')),
+}) satisfies Schema<SearchContentInput>;
+
+const bundleExportOptionsSchema = s.object({
+  includeAllThemes: s.optional(s.boolean()),
+  includeOverlays: s.optional(s.boolean()),
+  includeStages: s.optional(s.boolean()),
+  playlistIds: s.optional(s.array(idSchema).describe('Restrict export to these playlists; omit to export every playlist')),
+}) satisfies Schema<BundleExportOptions>;
+
+export const projectExportBundleSchema = s.object({
+  itemIds: s.array(idSchema),
+  filePath: s.string().describe('Absolute filesystem path to write the bundle file to'),
+  options: s.optional(bundleExportOptionsSchema),
+});
+
+export const projectInspectBundleSchema = s.object({
+  filePath: s.string().describe('Absolute filesystem path of a bundle file'),
+});
+
+const BUNDLE_BROKEN_REFERENCE_ACTION_VALUES = ['replace', 'remove', 'leave'] as const satisfies readonly BundleBrokenReferenceAction[];
+
+const bundleBrokenReferenceDecisionSchema = s.object({
+  source: s.string().describe('The broken media source string, exactly as reported by project.inspectBundle'),
+  action: s.enum(BUNDLE_BROKEN_REFERENCE_ACTION_VALUES),
+  replacementPath: s.optional(s.string().describe('Absolute filesystem path to substitute; required when action is "replace"')),
+}) satisfies Schema<BundleBrokenReferenceDecision>;
+
+export const projectImportBundleSchema = s.object({
+  filePath: s.string().describe('Absolute filesystem path of a bundle previously inspected via project.inspectBundle'),
+  decisions: s.array(bundleBrokenReferenceDecisionSchema),
+});
+
+// --- project.restoreBackup: the full ProjectBackup envelope --------------
+
+function backupTimestampProps() {
+  return { created_at: s.string(), updated_at: s.string() };
+}
+
+const projectBackupItemRowSchema = s.object({
+  id: idSchema,
+  title: s.string(),
+  theme_id: s.nullable(idSchema),
+  order_index: s.number(),
+  blank_slide_mode: s.optional(s.enum(['none', 'start', 'end', 'both'] as const)),
+  ...backupTimestampProps(),
+}) satisfies Schema<ProjectBackupItemRow>;
+
+const SLIDE_KIND_VALUES = [
+  'presentation',
+  'lyric',
+  'presentationTheme',
+  'lyricTheme',
+  'overlayTheme',
+  'overlay',
+  'stage',
+] as const satisfies readonly SlideKind[];
+
+const BACKGROUND_SOURCE_VALUES = ['theme', 'local'] as const satisfies readonly SlideBackgroundSource[];
+
+const projectBackupSlideRowSchema = s.object({
+  id: idSchema,
+  presentation_id: s.nullable(idSchema),
+  lyric_id: s.nullable(idSchema),
+  presentation_theme_id: s.nullable(idSchema),
+  lyric_theme_id: s.nullable(idSchema),
+  overlay_theme_id: s.nullable(idSchema),
+  overlay_id: s.nullable(idSchema),
+  stage_id: s.nullable(idSchema),
+  tag_id: s.nullable(idSchema),
+  kind: s.enum(SLIDE_KIND_VALUES),
+  width: s.number(),
+  height: s.number(),
+  notes: s.string(),
+  background_json: s.nullable(s.string()),
+  background_source: s.nullable(s.enum(BACKGROUND_SOURCE_VALUES)),
+  order_index: s.number(),
+  ...backupTimestampProps(),
+}) satisfies Schema<ProjectBackupSlideRow>;
+
+const SLIDE_ELEMENT_TYPE_VALUES = ['text', 'image', 'video', 'shape', 'group'] as const satisfies readonly SlideElementType[];
+
+const projectBackupSlideElementRowSchema = s.object({
+  id: idSchema,
+  slide_id: idSchema,
+  type: s.enum(SLIDE_ELEMENT_TYPE_VALUES),
+  x: s.number(),
+  y: s.number(),
+  width: s.number(),
+  height: s.number(),
+  rotation: s.number(),
+  opacity: s.number(),
+  z_index: s.number(),
+  layer: elementLayerSchema,
+  payload_json: s.string(),
+  source_theme_element_id: s.nullable(idSchema),
+  theme_override_keys_json: s.nullable(s.string()),
+  ...backupTimestampProps(),
+}) satisfies Schema<ProjectBackupSlideElementRow>;
+
+const projectBackupPlaylistRowSchema = s.object({
+  id: idSchema,
+  name: s.string(),
+  order_index: s.number(),
+  ...backupTimestampProps(),
+}) satisfies Schema<ProjectBackupPlaylistRow>;
+
+const PLAYLIST_ENTRY_KIND_VALUES = ['item', 'separator'] as const;
+
+const projectBackupPlaylistEntryRowSchema = s.object({
+  id: idSchema,
+  playlist_id: idSchema,
+  kind: s.enum(PLAYLIST_ENTRY_KIND_VALUES),
+  presentation_id: s.nullable(idSchema),
+  lyric_id: s.nullable(idSchema),
+  label: s.nullable(s.string()),
+  color_key: s.nullable(s.string()),
+  order_index: s.number(),
+  ...backupTimestampProps(),
+}) satisfies Schema<ProjectBackupPlaylistEntryRow>;
+
+const projectBackupMediaAssetRowSchema = s.object({
+  id: idSchema,
+  name: s.string(),
+  src: s.string(),
+  width: s.nullable(s.number()),
+  height: s.nullable(s.number()),
+  duration: s.nullable(s.number()),
+  codec: s.nullable(s.string()),
+  order_index: s.number(),
+  ...backupTimestampProps(),
+}) satisfies Schema<ProjectBackupMediaAssetRow>;
+
+const projectBackupOverlayRowSchema = s.object({
+  id: idSchema,
+  name: s.string(),
+  enabled: s.number().describe('0 or 1'),
+  animation_json: s.string(),
+  order_index: s.number(),
+  ...backupTimestampProps(),
+}) satisfies Schema<ProjectBackupOverlayRow>;
+
+const projectBackupThemeRowSchema = s.object({
+  id: idSchema,
+  name: s.string(),
+  width: s.number(),
+  height: s.number(),
+  order_index: s.number(),
+  ...backupTimestampProps(),
+}) satisfies Schema<ProjectBackupThemeRow>;
+
+const projectBackupStageRowSchema = s.object({
+  id: idSchema,
+  name: s.string(),
+  width: s.number(),
+  height: s.number(),
+  order_index: s.number(),
+  ...backupTimestampProps(),
+}) satisfies Schema<ProjectBackupStageRow>;
+
+const projectBackupSlideTagRowSchema = s.object({
+  id: idSchema,
+  name: s.string(),
+  color_key: slideTagColorKeySchema,
+  order_index: s.number(),
+  ...backupTimestampProps(),
+}) satisfies Schema<ProjectBackupSlideTagRow>;
+
+const projectBackupTimerRowSchema = s.object({
+  id: idSchema,
+  name: s.string(),
+  kind: s.enum(TIMER_KIND_VALUES),
+  duration_seconds: s.number(),
+  target_time: s.nullable(s.string()),
+  elapsed_start_seconds: s.number(),
+  elapsed_end_seconds: s.nullable(s.number()),
+  allow_overrun: s.number().describe('0 or 1'),
+  format: s.enum(TIMER_FORMAT_VALUES),
+  thresholds_json: s.string(),
+  order_index: s.number(),
+  ...backupTimestampProps(),
+}) satisfies Schema<ProjectBackupTimerRow>;
+
+const projectBackupCueRowSchema = s.object({
+  id: idSchema,
+  kind: cueKindSchema,
+  payload_json: s.string(),
+  failure_policy: cueFailurePolicySchema,
+  ...backupTimestampProps(),
+}) satisfies Schema<ProjectBackupCueRow>;
+
+const projectBackupMacroRowSchema = s.object({
+  id: idSchema,
+  name: s.string(),
+  description: s.string(),
+  scope_level: scopeLevelSchema,
+  on_scope_exit: onScopeExitSchema,
+  loop_enabled: s.number().describe('0 or 1'),
+  loop_count: s.nullable(s.number()),
+  order_index: s.number(),
+  ...backupTimestampProps(),
+}) satisfies Schema<ProjectBackupMacroRow>;
+
+const projectBackupMacroStepRowSchema = s.object({
+  id: idSchema,
+  action_id: idSchema,
+  kind: cueKindSchema,
+  payload_json: s.string(),
+  failure_policy: cueFailurePolicySchema,
+  cue_id: s.nullable(idSchema),
+  order_index: s.number(),
+  delay_before_ms: s.number(),
+  delay_after_ms: s.number(),
+  ...backupTimestampProps(),
+}) satisfies Schema<ProjectBackupMacroStepRow>;
+
+const projectBackupTriggerBindingRowSchema = s.object({
+  id: idSchema,
+  trigger_type: triggerTypeSchema,
+  source_id: s.nullable(idSchema),
+  target_type: triggerBindingTargetTypeSchema,
+  target_id: idSchema,
+  config_json: s.string(),
+  enabled: s.number().describe('0 or 1'),
+  ...backupTimestampProps(),
+}) satisfies Schema<ProjectBackupTriggerBindingRow>;
+
+const projectBackupPlaybackScheduleRowSchema = s.object({
+  id: idSchema,
+  item_ref_json: s.nullable(s.string()),
+  enabled: s.number().describe('0 or 1'),
+  kind: s.enum(['slide-timing', 'audio-sync'] as const),
+  steps_json: s.nullable(s.string()),
+  audio_asset_id: s.nullable(idSchema),
+  markers_json: s.nullable(s.string()),
+  ...backupTimestampProps(),
+}) satisfies Schema<ProjectBackupPlaybackScheduleRow>;
+
+const projectBackupTablesSchema = s.object({
+  presentations: s.array(projectBackupItemRowSchema),
+  lyrics: s.array(projectBackupItemRowSchema),
+  slides: s.array(projectBackupSlideRowSchema),
+  slide_elements: s.array(projectBackupSlideElementRowSchema),
+  slide_tags: s.array(projectBackupSlideTagRowSchema),
+  timers: s.array(projectBackupTimerRowSchema),
+  playlists: s.array(projectBackupPlaylistRowSchema),
+  playlist_entries: s.array(projectBackupPlaylistEntryRowSchema),
+  image_assets: s.array(projectBackupMediaAssetRowSchema),
+  video_assets: s.array(projectBackupMediaAssetRowSchema),
+  audio_assets: s.array(projectBackupMediaAssetRowSchema),
+  overlays: s.array(projectBackupOverlayRowSchema),
+  presentation_themes: s.array(projectBackupThemeRowSchema),
+  lyric_themes: s.array(projectBackupThemeRowSchema),
+  overlay_themes: s.array(projectBackupThemeRowSchema),
+  stages: s.array(projectBackupStageRowSchema),
+  cues: s.array(projectBackupCueRowSchema),
+  actions: s.array(projectBackupMacroRowSchema),
+  action_steps: s.array(projectBackupMacroStepRowSchema),
+  trigger_bindings: s.array(projectBackupTriggerBindingRowSchema),
+  playback_schedules: s.array(projectBackupPlaybackScheduleRowSchema),
+}) satisfies Schema<ProjectBackupTables>;
+
+export const projectRestoreBackupSchema = s.object({
+  format: s.literal('cast-project-backup'),
+  version: s.literal(3),
+  schemaVersion: s.number().describe('The database PRAGMA user_version this backup was exported at'),
+  tables: projectBackupTablesSchema,
+}) satisfies Schema<ProjectBackup>;
+
+// ---------------------------------------------------------------------------
+// Output / NDI
+// ---------------------------------------------------------------------------
+
+const NDI_OUTPUT_NAME_VALUES = ['audience', 'stage'] as const satisfies readonly NdiOutputName[];
+const ndiOutputNameSchema = s.enum(NDI_OUTPUT_NAME_VALUES);
+
+export const outputSetEnabledSchema = s.object({ name: ndiOutputNameSchema, enabled: s.boolean() });
+
+const ndiOutputConfigPatchSchema = s.object({
+  senderName: s.optional(s.string()),
+  withAlpha: s.optional(s.boolean()),
+}) satisfies Schema<Partial<NdiOutputConfig>>;
+
+export const outputUpdateConfigSchema = s.object({ name: ndiOutputNameSchema, config: ndiOutputConfigPatchSchema });
+
+// ---------------------------------------------------------------------------
+// System: clipboard / logs
+// ---------------------------------------------------------------------------
+
+export const clipboardWriteSchema = s.object({ text: s.string() });
+
+export const logsReadSessionSchema = s.object({
+  filePath: s.string().describe('Session log file path, from logs.listSessions'),
+  offset: s.number().describe('Byte offset to start reading from; 0 for the beginning'),
+  limit: s.number().describe('Maximum number of lines to read'),
+});

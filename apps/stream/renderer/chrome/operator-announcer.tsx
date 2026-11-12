@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { StreamProject } from '../../shared/desktop-api';
+import { subscribeToAnnouncements } from '../shared/announcer';
 import { flattenSourceNodes } from '../../shared/source-tree';
 
 export interface OperatorSnapshot {
@@ -72,5 +73,14 @@ export function OperatorAnnouncer({ project }: { project: StreamProject }) {
     previous.current = latest.current;
     if (message) setAnnouncement(message);
   }, [signature]);
+  // Keyboard-driven changes (nudges, dock moves) announce through the shared channel. A trailing
+  // zero-width space on alternate messages lets an identical message be announced again.
+  useEffect(() => {
+    let toggle = false;
+    return subscribeToAnnouncements((message) => {
+      toggle = !toggle;
+      setAnnouncement(toggle ? message : `${message}\u200b`);
+    });
+  }, []);
   return <span role="status" aria-live="polite" className="sr-only">{announcement}</span>;
 }

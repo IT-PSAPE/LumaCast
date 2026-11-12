@@ -288,7 +288,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
         ) : null}
 
         {showActions && !isDone ? (
-          <Button variant="take" onClick={() => { void handleExport(); }}>Export</Button>
+          <Button variant="primary" onClick={() => { void handleExport(); }}>Export</Button>
         ) : null}
 
         {exportJob.status === 'failed' && exportJob.error ? (

@@ -1,3 +1,4 @@
+import { PanelErrorBoundary } from '@renderer/components/feedback/panel-error-boundary';
 import { Plus } from 'lucide-react';
 import { LumaCastPanel } from '@renderer/components/layout/panel';
 import { StagePanel } from '../../features/canvas';
@@ -61,10 +62,14 @@ export function ThemeEditorScreenContent() {
         </LumaCastPanel.Root>
       </SplitPanel.Segment>
       <SplitPanel.Segment id="editor-center" fill defaultSize={840} minSize={360}>
-        <StagePanel />
+        <PanelErrorBoundary region="Canvas">
+          <StagePanel />
+        </PanelErrorBoundary>
       </SplitPanel.Segment>
       <SplitPanel.Segment id="editor-right" defaultSize={320} minSize={140} collapsible>
-        <ThemeEditorInspectorPanel />
+        <PanelErrorBoundary region="Inspector">
+          <ThemeEditorInspectorPanel />
+        </PanelErrorBoundary>
       </SplitPanel.Segment>
     </SplitPanel.Panel>
   );

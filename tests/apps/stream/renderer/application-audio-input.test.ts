@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApplicationAudioInputTransport } from '../../../../apps/stream/renderer/application-audio-input';
+import { ApplicationAudioInputTransport } from '../../../../apps/stream/renderer/audio/application-audio-input';
 
 function setup() {
   const node = Object.assign(new EventTarget(), { port: { onmessage: null as any, onmessageerror: null as any, start: vi.fn(), close: vi.fn(), postMessage: vi.fn() } });

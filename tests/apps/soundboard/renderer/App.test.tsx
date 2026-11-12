@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ConfirmProvider } from "@lumacast/ui";
 import { App } from "../../../../apps/soundboard/renderer/App";
-import type { Sound, SoundLibrary, SoundboardAPI, SoundPlaybackSettings } from "../../../../apps/soundboard/shared/desktop-api";
+import type { RemovedItem, Sound, SoundLibrary, SoundboardAPI, SoundPlaybackSettings } from "../../../../apps/soundboard/shared/desktop-api";
 
 afterEach(() => {
   warmObserver?.disconnect();
@@ -31,6 +31,9 @@ function apiFor(initial: SoundLibrary) {
     removeSound: vi.fn(async (boardId, soundId) => { const item = value.boards.find((candidate) => candidate.id === boardId); if (item) item.sounds = item.sounds.filter((itemSound) => itemSound.id !== soundId); return clone(); }),
     updateSound: vi.fn(async (boardId: string, soundId: string, playback: SoundPlaybackSettings) => { const item = value.boards.find((candidate) => candidate.id === boardId)?.sounds.find((candidate) => candidate.id === soundId); if (item) item.playback = structuredClone(playback); return clone(); }),
     undoRemoval: vi.fn(async () => clone()),
+    listRemoved: vi.fn(async () => [] as RemovedItem[]),
+    restoreRemoved: vi.fn(),
+    importDroppedSounds: vi.fn(),
     recoveryState: vi.fn(async () => "none" as const),
     startFresh: vi.fn(async () => clone()),
   } satisfies SoundboardAPI & { snapshot: () => SoundLibrary };

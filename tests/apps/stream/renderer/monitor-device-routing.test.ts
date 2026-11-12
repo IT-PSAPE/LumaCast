@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { routeMonitorToDevice, supportsAudioOutputSelection } from '../../../../apps/stream/renderer/monitor-device-routing';
+import { routeMonitorToDevice, supportsAudioOutputSelection } from '../../../../apps/stream/renderer/audio/monitor-device-routing';
 
 describe('monitor output device routing', () => {
   it('routes only through the AudioContext sink selection API', async () => {

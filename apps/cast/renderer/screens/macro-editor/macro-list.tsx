@@ -84,7 +84,7 @@ export function MacroList({ macros, currentMacroId, onSelect, onDuplicate, onDel
 
   return (
     <SortableList.Root {...dnd}>
-      <div className="grid min-w-0 grid-cols-1 content-start gap-1" role="grid" aria-label="Macros" data-shortcuts-scope="ignore" onKeyDown={handleSelectionKeys}>
+      <div className="grid min-w-0 grid-cols-1 content-start gap-1" role="grid" tabIndex={-1} aria-label="Macros" data-shortcuts-scope="ignore" onKeyDown={handleSelectionKeys}>
         {orderedMacros.map((macro) => (
           <MacroListItem
             key={macro.id}

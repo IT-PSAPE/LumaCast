@@ -66,6 +66,8 @@ export function ElementLayersPanel({ emptyMessage }: { emptyMessage: string }) {
   return (
     <SortableList.Root {...dnd}>
       <div
+        // Key delegation only (select all, clear); the rows are the controls.
+        role="presentation"
         data-ui-region="object-list-panel"
         className="flex w-full flex-col gap-1.5"
         onKeyDown={(event) => {

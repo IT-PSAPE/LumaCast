@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { AppState } from '@lumacast/photo-model';
+import type { AppDelta, AppState } from '@lumacast/photo-model';
 import type { DesktopAPI } from '../../../../../apps/flux/shared/desktop-api';
 import type { PhotoCommand } from '../../../../../apps/flux/shared/photo-command';
 
@@ -22,8 +22,13 @@ vi.mock('react', async (importOriginal) => {
 });
 import { usePhotoCatalog } from '../../../../../apps/flux/renderer/hooks/use-photo-catalog';
 
-function snapshot(...selection: string[]): AppState {
-  return { photos: [], selection, jobs: [], activity: [] };
+// The catalog is read through `get_app_delta`. A snapshot is its own full delta, so a
+// resolved read hands the hook this very object as state and identity checks still hold.
+function snapshot(...selection: string[]): AppState & AppDelta {
+  const state: AppState = { photos: [], selection, jobs: [], activity: [] };
+  const full: AppState & AppDelta = { ...state, version: 1, full: state, upserts: [], removed: [], order: null };
+  Object.assign(full, { full });
+  return full;
 }
 
 function fakeApi(state: AppState) {

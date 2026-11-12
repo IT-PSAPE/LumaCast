@@ -6,6 +6,7 @@ import type { SnapshotPatch } from '@lumacast/protocol';
 import { createId } from '../../utils/create-id';
 import { buildSnapshotDiff } from './element-history-utils';
 import { cloneElements, payloadSignature } from '../../utils/element-context-utils';
+import { castApi } from '@renderer/runtime/cast-gateway';
 
 const HISTORY_LIMIT = 100;
 type DraftPatchMap = Record<Id, Partial<SlideElement>>;
@@ -155,9 +156,9 @@ export function useElementHistory({
     if (diff.creates.length === 0 && diff.updates.length === 0 && diff.deletes.length === 0) return;
     // Each batch returns a patch; mutatePatch applies it and queues the
     // next call so the snapshotRef stays correct for subsequent operations.
-    if (diff.deletes.length > 0) await mutatePatch(() => window.castApi.deleteElementsBatch(diff.deletes));
-    if (diff.updates.length > 0) await mutatePatch(() => window.castApi.updateElementsBatch(diff.updates));
-    if (diff.creates.length > 0) await mutatePatch(() => window.castApi.createElementsBatch(diff.creates));
+    if (diff.deletes.length > 0) await mutatePatch(() => castApi.deleteElementsBatch(diff.deletes));
+    if (diff.updates.length > 0) await mutatePatch(() => castApi.updateElementsBatch(diff.updates));
+    if (diff.creates.length > 0) await mutatePatch(() => castApi.createElementsBatch(diff.creates));
     setDraftElements({});
     setCanvasInteracting(false);
   }, [baseElements, mutatePatch, replaceElements, setCanvasInteracting, setDraftElements]);
@@ -212,7 +213,7 @@ export function useElementHistory({
         updatedAt: timestamp,
       }))]);
     } else {
-      await mutatePatch(() => window.castApi.createElementsBatch(creates));
+      await mutatePatch(() => castApi.createElementsBatch(creates));
     }
     return creates.map((input) => input.id!);
   }, [activeEditorEntityId, baseElements, hasActiveEditorSource, mutatePatch, pushHistorySnapshot, replaceElements]);

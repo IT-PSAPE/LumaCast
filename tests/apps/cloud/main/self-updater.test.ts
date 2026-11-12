@@ -158,3 +158,77 @@ describe('apps/cloud SelfUpdater install', () => {
     expect(updater.autoUpdater.quitAndInstall).not.toHaveBeenCalled();
   });
 });
+
+describe('apps/cloud SelfUpdater signed-manifest gate (ADR-0137)', () => {
+  const trust = (overrides: Partial<import('../../../../apps/cloud/main/suite/release-trust').SelfUpdateTrust> = {}) => ({
+    required: true,
+    verifyAvailable: vi.fn(async () => undefined),
+    verifyDownloaded: vi.fn(async () => undefined),
+    ...overrides,
+  });
+  const offered = { version: '0.2.0', files: [{ url: 'LumaCloud-0.2.0-x64-win.exe', sha512: 'abc', size: 3 }] };
+
+  it('offers an update only after the feed files are vouched for by the signed manifest', async () => {
+    const gate = trust();
+    const self = new SelfUpdater({ trust: gate });
+    await self.check();
+    updater.autoUpdater.emit('update-available', offered);
+    expect(self.state().status).toBe('checking');
+    await self.check();
+    expect(gate.verifyAvailable).toHaveBeenCalledWith('0.2.0', offered.files);
+    expect(self.state()).toMatchObject({ status: 'available', availableVersion: '0.2.0' });
+  });
+
+  it('fails closed: an unsigned or mismatched update is never offered or downloaded', async () => {
+    const gate = trust({ verifyAvailable: vi.fn(async () => { throw new Error('Release signature missing or invalid: cloud-v0.2.0 has no signed manifest'); }) });
+    const self = new SelfUpdater({ trust: gate });
+    await self.check();
+    updater.autoUpdater.emit('update-available', offered);
+    await self.check();
+    expect(self.state().status).toBe('error');
+    expect(self.state().error).toMatch(/Release signature missing or invalid/);
+    await expect(self.installAndRestart()).rejects.toThrow();
+    expect(updater.autoUpdater.downloadUpdate).not.toHaveBeenCalled();
+    expect(updater.autoUpdater.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it('checks the downloaded file before it is ready, and again right before quitting into it', async () => {
+    const gate = trust();
+    const self = new SelfUpdater({ trust: gate });
+    await self.check();
+    updater.autoUpdater.emit('update-available', offered);
+    await self.check();
+    updater.autoUpdater.downloadUpdate.mockImplementation(async () => {
+      updater.autoUpdater.emit('update-downloaded', { version: '0.2.0', downloadedFile: '/cache/LumaCloud-0.2.0-x64-win.exe' });
+      return 'x';
+    });
+    await self.installAndRestart();
+    expect(gate.verifyDownloaded).toHaveBeenCalledTimes(2);
+    expect(gate.verifyDownloaded).toHaveBeenCalledWith('0.2.0', '/cache/LumaCloud-0.2.0-x64-win.exe');
+    expect(updater.autoUpdater.quitAndInstall).toHaveBeenCalledOnce();
+  });
+
+  it('does not quit into a downloaded file that no longer matches the signed manifest', async () => {
+    const verifyDownloaded = vi.fn(async () => undefined)
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('Release signature missing or invalid: x does not match the signed manifest'));
+    const self = new SelfUpdater({ trust: trust({ verifyDownloaded }) });
+    await self.check();
+    updater.autoUpdater.emit('update-available', offered);
+    await self.check();
+    updater.autoUpdater.downloadUpdate.mockImplementation(async () => {
+      updater.autoUpdater.emit('update-downloaded', { version: '0.2.0', downloadedFile: '/cache/x.exe' });
+      return 'x';
+    });
+    await expect(self.installAndRestart()).rejects.toThrow(/does not match the signed manifest/);
+    expect(updater.autoUpdater.quitAndInstall).not.toHaveBeenCalled();
+    expect(self.state().status).toBe('error');
+  });
+
+  it('behaves as before when no key is embedded (gate not required)', async () => {
+    const gate = trust({ required: false });
+    const self = new SelfUpdater({ trust: gate });
+    await makeAvailable(self);
+    expect(gate.verifyAvailable).not.toHaveBeenCalled();
+  });
+});

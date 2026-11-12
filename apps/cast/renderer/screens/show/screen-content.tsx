@@ -1,3 +1,4 @@
+import { PanelErrorBoundary } from '@renderer/components/feedback/panel-error-boundary';
 import { ResourceDrawer } from './resource-drawer';
 import { ProgramPanel } from './program-panel';
 import { DeckBrowserToolbar } from '../../features/items';
@@ -12,26 +13,34 @@ export function ShowScreenContent() {
   return (
     <SplitPanel.Panel splitId="show-main" orientation="horizontal" className="h-full">
       <SplitPanel.Segment id="show-left" defaultSize={300} minSize={140} collapsible>
-        <PlaylistPanels />
+        <PanelErrorBoundary region="Library">
+          <PlaylistPanels />
+        </PanelErrorBoundary>
       </SplitPanel.Segment>
       <SplitPanel.Segment id="show-center" fill defaultSize={840} minSize={360}>
         <SplitPanel.Panel splitId="show-center" orientation="vertical" className="h-full">
           <SplitPanel.Segment id="show-middle" fill defaultSize={600} minSize={360} className="flex flex-col">
-            <DeckBrowserToolbar items={browser.items} showPlaylistTabs={browser.showPlaylistTabs} />
-            <div className="min-h-0 flex-1">
-              <ShowBrowserContent variant={browser.contentVariant} />
-            </div>
+            <PanelErrorBoundary region="Slide browser">
+              <DeckBrowserToolbar items={browser.items} showPlaylistTabs={browser.showPlaylistTabs} />
+              <div className="min-h-0 flex-1">
+                <ShowBrowserContent variant={browser.contentVariant} />
+              </div>
+            </PanelErrorBoundary>
           </SplitPanel.Segment>
           <SplitPanel.Segment id="show-bottom" defaultSize={260} minSize={96} collapsible>
-            <ResourceDrawer.Root>
-              <ResourceDrawer.Header />
-              <ResourceDrawer.Body />
-            </ResourceDrawer.Root>
+            <PanelErrorBoundary region="Resources">
+              <ResourceDrawer.Root>
+                <ResourceDrawer.Header />
+                <ResourceDrawer.Body />
+              </ResourceDrawer.Root>
+            </PanelErrorBoundary>
           </SplitPanel.Segment>
         </SplitPanel.Panel>
       </SplitPanel.Segment>
       <SplitPanel.Segment id="show-right" defaultSize={320} minSize={140} maxSize={360} collapsible>
-        <ProgramPanel />
+        <PanelErrorBoundary region="Playback">
+          <ProgramPanel />
+        </PanelErrorBoundary>
       </SplitPanel.Segment>
     </SplitPanel.Panel>
   );

@@ -181,3 +181,27 @@ export interface SlideElement extends SlideElementBase {
    */
   themeOverrideKeys?: string[] | null;
 }
+
+/**
+ * A `SlideElement` whose `type` discriminates its `payload`. `SlideElement`
+ * keeps the two fields independent (persisted rows and wire values are only
+ * validated field by field); this view lets exhaustive `switch`es narrow the
+ * payload without per-site casts.
+ */
+export type TypedSlideElement = Omit<SlideElement, 'type' | 'payload'> &
+  (
+    | { type: 'text'; payload: TextElementPayload }
+    | { type: 'image'; payload: ImageElementPayload }
+    | { type: 'video'; payload: VideoElementPayload }
+    | { type: 'shape'; payload: ShapeElementPayload }
+    | { type: 'group'; payload: GroupElementPayload }
+  );
+
+/**
+ * Views a validated `SlideElement` as its discriminated form. The type/payload
+ * pairing is an invariant of every persisted and decoded element (the codecs
+ * check the payload against `type`), so this is a re-typing, not a conversion.
+ */
+export function asTypedSlideElement(element: SlideElement): TypedSlideElement {
+  return element as TypedSlideElement;
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sceneSourceBufferSize } from '../../../../apps/stream/renderer/scene-source-buffer';
+import { sceneSourceBufferSize } from '../../../../apps/stream/renderer/canvas/scene-source-buffer';
 
 describe('sceneSourceBufferSize', () => {
   it('matches the final rendered scale for ordinary scene bounds', () => {

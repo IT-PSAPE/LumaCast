@@ -15,18 +15,24 @@ import type { ProjectBackup, ProjectBackupTables } from '@lumacast/protocol';
 import { LATEST_SCHEMA_VERSION, runMigrations } from '../../../../packages/persistence-sqlite/src/migrations';
 import { CastRepository, type ProjectRecoveryHooks } from '../../../../packages/persistence-sqlite/src/store';
 import { SqliteDatabase } from '../../../../packages/persistence-sqlite/src/sqlite';
+import { repositoryDatabase } from '../../../../packages/persistence-sqlite/src/test-support';
 import { insertProjectBackupRows } from '../../../../packages/persistence-sqlite/src/project-backup-restore';
 import { buildProjectBackupTables } from '../../../../packages/persistence-sqlite/src/project-backup-io';
 
 let repo: CastRepository;
 let tmpDir: string;
 
+/** A document that has not passed the backup codec, typed as the restore input so tests can feed it malformed data. */
+function untrustedBackup(value: unknown): ProjectBackup {
+  return value as ProjectBackup;
+}
+
 function rawDb(target: CastRepository): SqliteDatabase {
-  return (target as unknown as { db: SqliteDatabase }).db;
+  return repositoryDatabase(target);
 }
 
 function closeRepo(target: CastRepository): void {
-  (target as unknown as { db: { close(): void } }).db.close();
+  rawDb(target).close();
 }
 
 function makeRepo(dir: string): CastRepository {
@@ -275,12 +281,12 @@ function buildLegacyProjectBackupV2(current: ProjectBackup): ProjectBackup {
     { id: 'schedule-talk-theme-slide', item_ref_json: JSON.stringify({ type: 'lyric', id: 'lyric-1' }), enabled: 1, kind: 'audio-sync', steps_json: null, audio_asset_id: 'audio-1', markers_json: JSON.stringify([{ id: 'marker-1', timeMs: 0, slideId: 'legacy-talk-theme:slide' }]), created_at: T0, updated_at: T0 },
   ];
 
-  return {
+  return untrustedBackup({
     format: PROJECT_BACKUP_FORMAT,
     version: 2,
     schemaVersion: 32,
     tables,
-  } as unknown as ProjectBackup;
+  });
 }
 
 beforeEach(() => {
@@ -488,18 +494,18 @@ describe('project recovery restore (#146, backup v3)', () => {
     it('rejects a document the #145 codec itself rejects (unsupported format)', () => {
       const backup = repo.exportProjectBackup();
       expectUntouchedActive(() =>
-        repo.restoreProjectBackup({ ...backup, format: 'cast-deck-bundle' } as unknown as ProjectBackup),
+        repo.restoreProjectBackup(untrustedBackup({ ...backup, format: 'cast-deck-bundle' })),
       );
     });
 
     it('rejects a v1/schema-22 backup with the explicit "older app version" message, before any database work', () => {
       const before = repo.getSnapshot();
-      const legacyBackup = {
+      const legacyBackup = untrustedBackup({
         format: PROJECT_BACKUP_FORMAT,
         version: 1,
         schemaVersion: 22,
         tables: {},
-      } as unknown as ProjectBackup;
+      });
 
       expect(() => repo.restoreProjectBackup(legacyBackup)).toThrow(/older app version/);
       expect(repo.getSnapshot()).toEqual(before);
@@ -510,7 +516,7 @@ describe('project recovery restore (#146, backup v3)', () => {
     it('rejects an unsupported document schema version before any database work', () => {
       const backup = repo.exportProjectBackup();
       expectUntouchedActive(() =>
-        repo.restoreProjectBackup({ ...backup, schemaVersion: 23 } as unknown as ProjectBackup),
+        repo.restoreProjectBackup(untrustedBackup({ ...backup, schemaVersion: 23 })),
       );
     });
 
@@ -705,7 +711,7 @@ const LEGACY_T0 = '2025-01-01T00:00:00.000Z';
 
 function buildLegacyProjectBackupV1(): ProjectBackup {
   const row = (overrides: Record<string, unknown> = {}) => ({ created_at: LEGACY_T0, updated_at: LEGACY_T0, ...overrides });
-  return {
+  return untrustedBackup({
     format: PROJECT_BACKUP_FORMAT,
     version: 1,
     schemaVersion: 22,
@@ -755,7 +761,7 @@ function buildLegacyProjectBackupV1(): ProjectBackup {
       action_steps: [],
       trigger_bindings: [],
     },
-  } as unknown as ProjectBackup;
+  });
 }
 
 describe('legacy (v1) project backup import (#219 item-model refactor, wave K)', () => {
@@ -818,7 +824,7 @@ describe('legacy (v1) project backup import (#219 item-model refactor, wave K)',
 
   it('rejects a v1 document with an unsupported legacy schema version, naming it as an older app version', () => {
     const legacy = buildLegacyProjectBackupV1();
-    const wrongSchemaVersion = { ...legacy, schemaVersion: 21 } as unknown as ProjectBackup;
+    const wrongSchemaVersion = untrustedBackup({ ...legacy, schemaVersion: 21 });
 
     expect(() => legacyRepo.restoreProjectBackup(wrongSchemaVersion)).toThrow(ProjectBackupValidationError);
     expect(() => legacyRepo.restoreProjectBackup(wrongSchemaVersion)).toThrow(/older app version/);
@@ -827,10 +833,11 @@ describe('legacy (v1) project backup import (#219 item-model refactor, wave K)',
 
   it('rejects a v1 document missing a required legacy table, without a partial import', () => {
     const legacy = buildLegacyProjectBackupV1();
-    const missingTable = { ...legacy, tables: { ...legacy.tables } } as unknown as { tables: Record<string, unknown> };
-    delete missingTable.tables.libraries;
+    const tablesWithoutLibraries: Record<string, unknown> = { ...legacy.tables };
+    delete tablesWithoutLibraries.libraries;
+    const missingTable = untrustedBackup({ ...legacy, tables: tablesWithoutLibraries });
 
-    expect(() => legacyRepo.restoreProjectBackup(missingTable as unknown as ProjectBackup)).toThrow(/older app version/);
+    expect(() => legacyRepo.restoreProjectBackup(missingTable)).toThrow(/older app version/);
     expect(legacyRepo.getSnapshot().presentations).toHaveLength(0);
   });
 });

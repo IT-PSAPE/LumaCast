@@ -34,6 +34,8 @@ export function InlineTextToolbar({ toolbarRef, left, top, rangeStyle, box, font
   return (
     <div
       ref={toolbarRef}
+      role="toolbar"
+      aria-label="Text formatting toolbar"
       className="absolute z-20 flex items-center gap-1.5 rounded-surface border border-primary bg-primary px-1.5 py-1 shadow-lg"
       style={{ left, top }}
       onMouseDown={(event) => event.preventDefault()}
@@ -58,7 +60,7 @@ export function InlineTextToolbar({ toolbarRef, left, top, rangeStyle, box, font
       {/* The wrapper stops the toolbar's `onMouseDown preventDefault` (which
           protects the editor selection for the buttons) from firing on the
           field itself, so the input can still receive focus. */}
-      <div onMouseDown={(event) => event.stopPropagation()}>
+      <div role="presentation" onMouseDown={(event) => event.stopPropagation()}>
         <FieldInput
           type="number"
           min={1}
