@@ -19,7 +19,10 @@
   ],
   "overrides": {
     "@electron/rebuild": "4.2.0",
-    "vite": "$vite"
+    "vite": "$vite",
+    "eslint-plugin-jsx-a11y": {
+      "eslint": "$eslint"
+    }
   },
   "scripts": {
     "postinstall": "node tool/patch-mediabunny.mjs apply",
@@ -44,6 +47,8 @@
     "typecheck": "tsc --noEmit && npm run typecheck --workspaces --if-present",
     "pretest": "npm run ensure:native-deps",
     "test": "vitest run && npm run test:ndi-native && npm run test:ndi-transport && npm run test:ndi-gpu",
+    "pretest:coverage": "npm run ensure:native-deps",
+    "test:coverage": "vitest run --coverage && node tool/ci/coverage-report.mjs",
     "test:watch": "vitest --watch",
     "test:ndi-native": "npm --prefix packages/ndi-native test",
     "test:ndi-gpu": "node tool/test-ndi-gpu-output.mjs",
@@ -86,7 +91,9 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@types/yazl": "^3.3.1",
+    "@vitest/coverage-v8": "^4.1.12",
     "eslint": "^10.14.0",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.14.0",
     "js-yaml": "^4.3.2",

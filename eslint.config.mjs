@@ -1,9 +1,11 @@
 // Repo-wide lint. Scope is deliberately small: ESLint recommended,
 // typescript-eslint recommended (syntactic, not type-checked, so the whole repo
 // lints in seconds), and the two React Hooks correctness rules. Formatting and
-// stylistic rules are not enforced. `npm run lint` is gated in CI (tool/ci/run.mjs).
+// stylistic rules are not enforced. React code also gets the jsx-a11y recommended rules,
+// and Base UI is importable only inside packages/ui (apps consume @lumacast/ui). `npm run lint` is gated in CI (tool/ci/run.mjs).
 import js from '@eslint/js';
 import { defineConfig, globalIgnores } from 'eslint/config';
+import jsxA11y from 'eslint-plugin-jsx-a11y';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
@@ -94,6 +96,30 @@ export default defineConfig([
     },
   },
 
+  // Accessibility and design-system boundary for every React surface.
+  {
+    files: ['apps/*/renderer/**/*.{ts,tsx}', 'packages/ui/**/*.{ts,tsx}', 'packages/canvas/**/*.{ts,tsx}'],
+    ...jsxA11y.flatConfigs.recommended,
+    rules: { ...jsxA11y.flatConfigs.recommended.rules },
+  },
+  {
+    files: ['apps/**/*.{ts,tsx}', 'packages/**/*.{ts,tsx}', 'tool/**/*.{ts,tsx}'],
+    ignores: ['packages/ui/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@base-ui/*', '@base-ui-components/*'],
+              message: 'Base UI primitives are wrapped in packages/ui. Import the component from @lumacast/ui instead.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+
   // Audio worklet processors run in AudioWorkletGlobalScope.
   {
     files: ['apps/*/renderer/**/*-processor.js'],
@@ -143,5 +169,193 @@ export default defineConfig([
     // partial Electron/IPC doubles are deliberately loosely typed, and typing
     // every double precisely would add noise without catching defects.
     rules: { '@typescript-eslint/no-explicit-any': 'off' },
+  },
+
+  // TEMPORARY (wave 6a): the jsx-a11y and @base-ui restrictions above are errors everywhere, but
+  // the files below still carry violations (baseline: scratchpad/review/wave6-lint-baseline.md).
+  // Each app agent fixes its app's violations and DELETES that app's entry here; remove the
+  // whole block when the last entry is gone. Only the new rules are off, and only per listed file.
+  // cast
+  {
+    files: [
+      'apps/cast/renderer/components/display/thumbnail.tsx',
+    ],
+    rules: {
+      'jsx-a11y/click-events-have-key-events': 'off',
+      'jsx-a11y/no-static-element-interactions': 'off',
+    },
+  },
+  {
+    files: [
+      'apps/cast/renderer/components/form/doc-editor.tsx',
+      'apps/cast/renderer/features/canvas/inline-text-toolbar.tsx',
+      'apps/cast/renderer/features/playlists/playlist-row-list.tsx',
+      'apps/cast/renderer/screens/shared/element-layers-panel.tsx',
+      'apps/cast/renderer/screens/shared/sortable-layer-row.tsx',
+    ],
+    rules: {
+      'jsx-a11y/no-static-element-interactions': 'off',
+    },
+  },
+  {
+    files: [
+      'apps/cast/renderer/features/canvas/element-keyboard-layer.tsx',
+    ],
+    rules: {
+      'jsx-a11y/role-supports-aria-props': 'off',
+    },
+  },
+  {
+    files: [
+      'apps/cast/renderer/features/canvas/inline-text-editor.tsx',
+    ],
+    rules: {
+      'jsx-a11y/interactive-supports-focus': 'off',
+      'jsx-a11y/no-static-element-interactions': 'off',
+    },
+  },
+  {
+    files: [
+      'apps/cast/renderer/features/inspector/video-element-inspector.tsx',
+    ],
+    rules: {
+      'jsx-a11y/media-has-caption': 'off',
+    },
+  },
+  {
+    files: [
+      'apps/cast/renderer/features/items/slide-timing-modal.tsx',
+    ],
+    rules: {
+      'jsx-a11y/label-has-associated-control': 'off',
+    },
+  },
+  {
+    files: [
+      'apps/cast/renderer/features/playback/timers-panel.tsx',
+    ],
+    rules: {
+      'jsx-a11y/click-events-have-key-events': 'off',
+      'jsx-a11y/label-has-associated-control': 'off',
+      'jsx-a11y/no-static-element-interactions': 'off',
+    },
+  },
+  {
+    files: [
+      'apps/cast/renderer/features/playlists/separator-row-body.tsx',
+    ],
+    rules: {
+      'jsx-a11y/click-events-have-key-events': 'off',
+    },
+  },
+  {
+    files: [
+      'apps/cast/renderer/screens/macro-editor/macro-list.tsx',
+      'apps/cast/renderer/screens/overlay-editor/overlay-list.tsx',
+      'apps/cast/renderer/screens/stage-editor/stage-list.tsx',
+      'apps/cast/renderer/screens/theme-editor/theme-family-list.tsx',
+    ],
+    rules: {
+      'jsx-a11y/interactive-supports-focus': 'off',
+    },
+  },
+  // stream
+  {
+    files: [
+      'apps/stream/renderer/browser-interaction.tsx',
+    ],
+    rules: {
+      'jsx-a11y/no-noninteractive-element-interactions': 'off',
+      'jsx-a11y/no-noninteractive-tabindex': 'off',
+    },
+  },
+  {
+    files: [
+      'apps/stream/renderer/canvas-composition.tsx',
+    ],
+    rules: {
+      'jsx-a11y/media-has-caption': 'off',
+    },
+  },
+  {
+    files: [
+      'apps/stream/renderer/chrome/title-bar.tsx',
+    ],
+    rules: {
+      'no-restricted-imports': 'off',
+    },
+  },
+  {
+    files: [
+      'apps/stream/renderer/docks/scenes-dock.tsx',
+    ],
+    rules: {
+      'jsx-a11y/no-autofocus': 'off',
+      'jsx-a11y/no-noninteractive-element-interactions': 'off',
+    },
+  },
+  {
+    files: [
+      'apps/stream/renderer/docks/sources-dock.tsx',
+    ],
+    rules: {
+      'jsx-a11y/interactive-supports-focus': 'off',
+      'jsx-a11y/no-autofocus': 'off',
+      'jsx-a11y/role-supports-aria-props': 'off',
+    },
+  },
+  // chord
+  {
+    files: [
+      'apps/chord/renderer/features/playback/audio-element.tsx',
+    ],
+    rules: {
+      'jsx-a11y/media-has-caption': 'off',
+    },
+  },
+  {
+    files: [
+      'apps/chord/renderer/shell/top-bar.tsx',
+    ],
+    rules: {
+      'jsx-a11y/no-autofocus': 'off',
+    },
+  },
+  // flux
+  {
+    files: [
+      'apps/flux/renderer/PhotoFilmstrip.tsx',
+      'apps/flux/renderer/workspace/Gallery.tsx',
+    ],
+    rules: {
+      'jsx-a11y/no-noninteractive-element-interactions': 'off',
+    },
+  },
+  // soundboard
+  {
+    files: [
+      'apps/soundboard/renderer/App.tsx',
+    ],
+    rules: {
+      'jsx-a11y/no-static-element-interactions': 'off',
+    },
+  },
+  {
+    files: [
+      'apps/soundboard/renderer/sound-tile.tsx',
+    ],
+    rules: {
+      'jsx-a11y/no-noninteractive-element-interactions': 'off',
+      'jsx-a11y/no-noninteractive-tabindex': 'off',
+    },
+  },
+  // cloud
+  {
+    files: [
+      'apps/cloud/renderer/screens/apps-screen.tsx',
+    ],
+    rules: {
+      'jsx-a11y/no-static-element-interactions': 'off',
+    },
   },
 ]);

@@ -153,6 +153,7 @@ export function TextField({
           placeholder={placeholder}
           disabled={disabled}
           readOnly={readOnly}
+          // eslint-disable-next-line jsx-a11y/no-autofocus -- autoFocus is an explicit opt-in prop of TextField, off by default
           autoFocus={autoFocus}
           maxLength={maxLength}
           aria-label={ariaLabel ?? (labelPlacement === 'hidden' ? label : undefined)}

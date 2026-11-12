@@ -157,8 +157,8 @@ describe('CI workspace coverage and release isolation', () => {
         }
       }
     }
-    expect(nodeJobs).toBe(8);
-    expect(installs).toBe(5);
+    expect(nodeJobs).toBe(9);
+    expect(installs).toBe(6);
   });
 
   it('prepares the selected app runtime before sandbox and native/build consumers', () => {

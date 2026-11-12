@@ -4,6 +4,7 @@ export interface RunOptions {
   all: boolean;
   affected: boolean;
   e2e: boolean;
+  coverage: boolean;
   skip: Set<string>;
   only: Set<string> | null;
   head: string;

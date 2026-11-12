@@ -13,7 +13,10 @@
 //                                                   (default base: origin/main)
 //   node tool/ci/run.mjs --list-steps
 //
-// Options: --e2e runs the steps that need a display (xvfb-run on Linux): the
+// Options: --coverage replaces every app's scoped unit step with one whole-suite
+// Vitest run under v8 coverage (`npm run test:coverage`): per-area thresholds are
+// only meaningful over the whole suite, so coverage is never scoped to an app;
+// --e2e runs the steps that need a display (xvfb-run on Linux): the
 // Electron launch smoke for every app and each app's end-to-end suite (Cast:
 // Playwright Chromium against the built renderer; Flux: `npm run e2e`; any other
 // app that declares an `e2e:ci` script, today Stream and Chord);
@@ -28,7 +31,10 @@
 //   architecture  boundary check, the checker's own fixtures, ADR index, repo-root
 //                 and tsconfig-path guards (shared)
 //   unit          Vitest, scoped to the app's tests, its packages' tests, and
-//                 the shared tool tests
+//                 the shared tool tests (skipped under --coverage)
+//   coverage      with --coverage (or --only coverage): the whole suite under v8
+//                 coverage, per-area and repo-wide thresholds, summary in coverage/
+//                 (shared, runs once)
 //   native        Cast only: the NDI native addon and frame-transport tests
 //   build         electron-vite build for the app
 //   launch        with --e2e, every app: launch the built Electron app with a
@@ -44,8 +50,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildDependencyGraph, decideApps, testPathsFor } from './affected-apps.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const STEPS = ['deps', 'runtime', 'typecheck', 'lint', 'architecture', 'unit', 'native', 'build', 'launch', 'e2e'];
-const SHARED_STEPS = new Set(['deps', 'lint', 'architecture']);
+const STEPS = ['deps', 'runtime', 'typecheck', 'lint', 'architecture', 'coverage', 'unit', 'native', 'build', 'launch', 'e2e'];
+const SHARED_STEPS = new Set(['deps', 'lint', 'architecture', 'coverage']);
 const IS_WINDOWS = process.platform === 'win32';
 const IN_ACTIONS = process.env.GITHUB_ACTIONS === 'true';
 
@@ -71,7 +77,7 @@ function e2eCommandFor(app, rootDir = ROOT) {
 }
 
 function parseArgs(argv) {
-  const options = { apps: [], all: false, affected: false, e2e: false, skip: new Set(), only: null, head: 'HEAD' };
+  const options = { apps: [], all: false, affected: false, e2e: false, coverage: false, skip: new Set(), only: null, head: 'HEAD' };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     const next = () => {
@@ -86,6 +92,7 @@ function parseArgs(argv) {
     else if (arg === '--base') options.base = next();
     else if (arg === '--head') options.head = next();
     else if (arg === '--e2e') options.e2e = true;
+    else if (arg === '--coverage') options.coverage = true;
     else if (arg === '--skip') for (const step of steps(next())) options.skip.add(step);
     else if (arg === '--only') options.only = new Set(steps(next()));
     else if (arg === '--list-steps') options.listSteps = true;
@@ -154,10 +161,16 @@ function run(label, executable, args, env = {}) {
   return { ok: result.status === 0, seconds, status: result.status };
 }
 
+function coverageEnabled(options) {
+  return !options.skip.has('coverage') && (options.coverage || Boolean(options.only?.has('coverage')));
+}
+
 function stepEnabled(step, options, app) {
   if (options.skip.has(step)) return false;
   if (options.only && !options.only.has(step)) return false;
   if (step === 'native' && app !== 'cast') return false;
+  if (step === 'unit' && coverageEnabled(options)) return false;
+  if (step === 'coverage') return false;
   if (step === 'launch' && !options.e2e) return false;
   if (step === 'e2e' && (!options.e2e || !e2eCommandFor(app))) return false;
   return true;
@@ -219,6 +232,9 @@ function sharedPlan(options) {
     plan.push({ step: 'architecture', label: 'ADR index is current', executable: 'npm', args: ['run', 'check:adr'] });
     plan.push({ step: 'architecture', label: 'repository root holds no source files', executable: 'npm', args: ['run', 'check:repo-root'] });
     plan.push({ step: 'architecture', label: '@lumacast path tables are in sync', executable: 'npm', args: ['run', 'check:paths'] });
+  }
+  if (coverageEnabled(options)) {
+    plan.push({ step: 'coverage', label: 'whole-suite unit tests with coverage', executable: 'npm', args: ['run', 'test:coverage'] });
   }
   return plan;
 }

@@ -25,6 +25,7 @@ export function PanelResize({ width, onChange, side, min = PANEL_RESIZE_MIN, max
   const clamp = (next: number) => Math.max(min, Math.min(max, next));
   const start = useRef<{ x: number; width: number } | null>(null);
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- a focusable separator is a widget per WAI-ARIA window splitter
     <div
       className="panel-resizer"
       role="separator"
@@ -33,6 +34,7 @@ export function PanelResize({ width, onChange, side, min = PANEL_RESIZE_MIN, max
       aria-valuemin={min}
       aria-valuemax={max}
       aria-valuenow={width}
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a focusable separator is a widget per WAI-ARIA window splitter
       tabIndex={0}
       onPointerDown={(e) => {
         start.current = { x: e.clientX, width };

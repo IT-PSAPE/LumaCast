@@ -18,7 +18,7 @@ The suite glossary is [CONTEXT.md](CONTEXT.md); decisions are indexed in [docs/a
 1. Use the pinned toolchain: `nvm use` (Node from `.nvmrc`).
 2. Install: `npx --yes npm@11.21.2 install`.
 3. Run an app: `npm run dev:cast` (or `dev:cloud`, `dev:flux`, `dev:chord`, `dev:soundboard`, `dev:stream`).
-4. Test: `npm test` runs the whole Vitest suite; for one app, `npx vitest run tests/apps/<app>`.
+4. Test: `npm test` runs the whole Vitest suite; for one app, `npx vitest run tests/apps/<app>`. `npm run test:coverage` runs the whole suite under v8 coverage, prints a per-area table, and fails below the thresholds in `vitest.config.ts` (reports in `coverage/`, open `coverage/index.html`).
 5. Lint: `npm run lint` (ESLint, zero warnings; `npm run lint:fix` applies safe fixes).
 6. Run CI locally before pushing: `npm run ci -- --app <app>` for one app, or `npm run ci:affected` for exactly what the gate would run for your diff.
 

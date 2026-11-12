@@ -74,10 +74,29 @@ notes name the unsigned platforms. Signing never fails a release.
   trust-boundary code (`apps/*/main`, `packages/desktop|protocol|persistence-sqlite|engine`,
   `tool`), which keeps the whole run near 45 seconds. `apps/flux/main` is
   excluded until its five findings are fixed (tracked by the TODO in
-  `eslint.config.mjs`).
-- **Coverage.** There is no coverage reporting yet: it needs a Vitest coverage
-  provider (`@vitest/coverage-v8`), which is not installed, and adding a
-  dependency is an open owner decision.
+  `eslint.config.mjs`). React code (`apps/*/renderer`, `packages/ui`,
+  `packages/canvas`) also gets the `eslint-plugin-jsx-a11y` recommended rules, and
+  importing `@base-ui/*` is an error outside `packages/ui` (apps use
+  `@lumacast/ui`). `package.json` overrides the plugin's ESLint peer range to the
+  installed ESLint 10, which the plugin has not yet declared.
+- **Coverage.** `npm run test:coverage` runs the whole Vitest suite with the v8
+  provider (`@vitest/coverage-v8`) and writes `coverage/` (gitignored):
+  `text-summary`, `json-summary` and an HTML report. Measured source is
+  `apps/*/{main,renderer,preload,shared}` and `packages/*/src`; untested files
+  count against their area. `tool/ci/coverage-report.mjs` prints one row per
+  `apps/<name>` and `packages/<name>` area. Thresholds are a ratchet: each area's
+  lines, statements, functions and branches sit three points below its value on
+  2026-11-12 (per-area globs in `vitest.config.ts`), and the repo-wide floor is
+  `COVERAGE_FLOOR` in `tool/ci/coverage-report.mjs` (Vitest does not apply a
+  global threshold to files an area glob already covers). A regression fails the
+  run; when an area improves, raise its numbers, never lower them. Thresholds only
+  make sense over the whole suite, so coverage is never scoped to an app: the
+  `coverage` job in `ci.yml` runs `node tool/ci/run.mjs --all --only coverage`
+  whenever any app is selected, is part of the `CI result` summary, and uploads
+  `coverage-summary.json` as the `coverage-summary` artifact. Locally,
+  `npm run ci -- --app <app> --coverage` swaps that app's scoped unit step for the
+  same whole-suite run. Coverage runs raise the Vitest timeout to 30 seconds
+  because v8 instrumentation slows the real-tree architecture scans.
 
 - **Trigger.** Pull requests stop after validation. Publishing remains limited
   to Cast, Cloud, Flux, and Chord, independently of which apps validate. The

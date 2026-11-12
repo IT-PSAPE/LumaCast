@@ -174,8 +174,10 @@ export function ResizeHandle({
 
   const scalar = value !== undefined;
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- a focusable separator is a widget per WAI-ARIA window splitter
     <div
       role="separator"
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a focusable separator is a widget per WAI-ARIA window splitter
       tabIndex={0}
       aria-label={label}
       title={title}

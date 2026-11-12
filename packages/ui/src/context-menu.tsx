@@ -336,6 +336,7 @@ function Trigger({
   }, [clearLongPress]);
 
   return (
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the trigger wraps arbitrary content; it only adds context-menu and long-press gestures
     <div
       {...props}
       ref={meta.triggerRef}

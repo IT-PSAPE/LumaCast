@@ -29,3 +29,4 @@ apps/flux/output/
 .playwright-mcp/
 /.playwright-cli/
 /output/
+coverage/

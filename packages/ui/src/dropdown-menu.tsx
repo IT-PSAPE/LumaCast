@@ -145,6 +145,7 @@ const KEYS_LEFT_TO_MENU = new Set(['Escape', 'Tab']);
 /** Hosts an arbitrary control (slider, input) in the menu without it fighting the menu's keyboard navigation. */
 function Row({ label, className, children }: DropdownMenuRowProps) {
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- keydown handler only stops menu type-ahead from stealing keys typed into the hosted control
     <div
       role="group"
       aria-label={label}

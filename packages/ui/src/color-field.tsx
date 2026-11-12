@@ -114,6 +114,7 @@ export function ColorField({
 
   const popover = pickerContent ? (
     <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} placement="bottom-start" className="rounded-container border border-primary bg-secondary p-2 shadow-lg">
+      {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- listens for Escape bubbling from the picker content; not itself a control */}
       <div
         onKeyDown={(event) => {
           // Escape closes the picker and returns focus to the swatch that opened it.
