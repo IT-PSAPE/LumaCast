@@ -32,12 +32,10 @@ export function createAgentHandlers(ctx: IpcContext) {
   const agentCredentialStore = new AgentCredentialStore(userData, safeStorage);
   const agentThreadStore = new AgentThreadStore(userData);
   const agentGrants = new SessionGrants();
-  // Reading every stored key once at startup registers it with the log
-  // redactor (`AgentCredentialStore.getKey` does that on every read), so a
-  // key cannot reach a log line before its first use.
-  for (const status of agentCredentialStore.status()) {
-    if (status.hasKey) agentCredentialStore.getKey(status.provider);
-  }
+  // Stored keys are deliberately NOT decrypted here: on macOS that blocks the
+  // main process on a Keychain prompt before the window can appear. Each key is
+  // decrypted (and registered with the log redactor) on first use via
+  // `AgentCredentialStore.getKey`, which is the only way a key enters memory.
   const agentPathAuthorizer = new PathAuthorizer(() => agentConfigStore.load().filesystem.allowedRoots);
   const runtime = new AgentRuntime({
     configStore: agentConfigStore,

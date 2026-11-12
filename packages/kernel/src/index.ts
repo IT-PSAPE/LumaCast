@@ -1,11 +1,11 @@
-// Public entry point for @lumacast/kernel (issue #219). Kernel is the base of
-// the package graph: everything may depend on it, and it depends on nothing
-// — no Electron, React, or app/ code. It is deliberately minimal but not a
-// placeholder: Id, createId and nowIso have no home in the eight-package map
-// because they are used by libraries, macros, cues and collections, entities
-// with nothing to do with the visual document, so putting them anywhere else
-// would force every future package to depend on "the visual document
-// package" just to generate an id.
+// Public entry point for @lumacast/kernel. Kernel is the base of the package
+// graph: every other package may depend on it, and it depends on nothing — no
+// Electron, React, or app code. It holds the primitives that have no better
+// home: Id/createId/nowIso, used by libraries, macros, cues and every other
+// entity with nothing to do with the visual document (so they cannot live in
+// composition without forcing each new package to depend on it just to mint
+// an id), and the window-chrome constants shared by main and renderer
+// processes. See docs/architecture for the full package map.
 export type { Id } from './id';
 export { createId } from './id';
 export { nowIso } from './time';

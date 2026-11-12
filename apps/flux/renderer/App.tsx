@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Banner, EmptyState, Button, Spinner, StatusBar } from "@lumacast/ui";
+import { Banner, EmptyState, Button, Spinner, StatusBar, Toaster } from "@lumacast/ui";
 import type { DesktopAPI } from "../shared/desktop-api";
 import { AgentDialog, ExportDialog } from "./Dialogs";
 import { AppHeader } from "./workspace/AppHeader";
@@ -45,6 +45,7 @@ function Shell() {
   const exportIds = useUi((s) => s.exportIds);
   const agentOpen = useUi((s) => s.agentOpen);
   const busy = useUi((s) => s.pendingWork) > 0;
+  const importProgress = useUi((s) => s.importProgress);
   // Main restored the catalog from its backup at launch; keep what was lost
   // visible after the native dialog is dismissed. Taken once; non-blocking.
   const [restored, setRestored] = useState<string | null>(null);
@@ -142,7 +143,9 @@ function Shell() {
         <StatusBar label="Flux status">
           <StatusBar.Start>
             <StatusBar.Item busy={busy} live>
-              {busy ? "Working…" : status === "ready" ? "Ready" : status === "error" ? "Library unavailable" : "Opening library…"}
+              {importProgress
+                ? `Importing ${Math.min(importProgress.done + 1, importProgress.total)} of ${importProgress.total}…`
+                : busy ? "Working…" : status === "ready" ? "Ready" : status === "error" ? "Library unavailable" : "Opening library…"}
             </StatusBar.Item>
           </StatusBar.Start>
           <StatusBar.End>
@@ -170,6 +173,7 @@ function Shell() {
             ui.set({ section: "jobs", view: "gallery" });
           }}
         />
+        <Toaster position="bottom-center" />
         <AgentDialog open={agentOpen} onClose={() => ui.set({ agentOpen: false })} api={api} />
       </div>
     </AppContext.Provider>

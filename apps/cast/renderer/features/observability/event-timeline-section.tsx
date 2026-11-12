@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useMetricsStore, useShallow, type ObsEventCategory } from './metrics-store';
 import { SectionShell } from './section-shell';
 import { EventRow } from './event-row';
-import { SegmentedControl } from '@lumacast/ui';
+import { Button, SegmentedControl } from '@lumacast/ui';
 
 export function EventTimelineSection() {
   const { events, clearEvents, mirrorEventsToConsole, setMirrorEventsToConsole } = useMetricsStore(
@@ -24,13 +24,14 @@ export function EventTimelineSection() {
       subtitle="Recent in-app events, newest first. Cleared on app restart; enable log mirroring to persist them."
       headerExtra={(
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            className={`rounded-control border px-2 py-0.5 text-xs ${mirrorEventsToConsole ? 'border-success/60 text-success' : 'border-secondary text-secondary hover:bg-tertiary/40'}`}
+          <Button
+            variant={mirrorEventsToConsole ? 'success' : 'outline'}
+            size="xs"
+            pressed={mirrorEventsToConsole}
             onClick={() => setMirrorEventsToConsole(!mirrorEventsToConsole)}
           >
             {mirrorEventsToConsole ? 'Mirror to logs: on' : 'Mirror to logs: off'}
-          </button>
+          </Button>
           <SegmentedControl
             value={filter}
             onValueChange={(next) => { if (typeof next === 'string' && next) setFilter(next as typeof filter); }}
@@ -45,13 +46,7 @@ export function EventTimelineSection() {
             <SegmentedControl.Label value={'system' satisfies ObsEventCategory}>System</SegmentedControl.Label>
             <SegmentedControl.Label value={'error' satisfies ObsEventCategory}>Errors</SegmentedControl.Label>
           </SegmentedControl>
-          <button
-            type="button"
-            className="rounded-control border border-secondary px-2 py-0.5 text-xs text-secondary hover:bg-tertiary/40"
-            onClick={clearEvents}
-          >
-            Clear
-          </button>
+          <Button variant="outline" size="xs" onClick={clearEvents}>Clear</Button>
         </div>
       )}
     >

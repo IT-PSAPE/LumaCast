@@ -80,6 +80,7 @@ export function createTestStore(overrides: Partial<TestChordStore> = {}): TestCh
     inspectorTab: 'cue',
     media: { audioUrl: null, backgroundUrl: null },
     mediaMissing: { audio: false, background: false },
+    mediaFailures: { audio: null, background: null },
     canUndo: false,
     canRedo: false,
     exportJob: { status: 'idle', percent: 0, etaMs: null, outputPath: null, error: null },

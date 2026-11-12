@@ -24,7 +24,9 @@ export interface LiveIndicatorState {
  * Reconnecting outranks everything: it is the one state an operator must
  * never miss. Red means on air, per the suite tally contract.
  */
-export function liveIndicatorModel(state: LiveIndicatorState): { stream: LiveIndicatorModel; recording: string | null; dropped: { label: string; warning: boolean } | null } {
+export const DATA_LOSS_LABEL = 'Some video was lost while reconnecting';
+
+export function liveIndicatorModel(state: LiveIndicatorState): { stream: LiveIndicatorModel; recording: string | null; dropped: { label: string; warning: boolean } | null; dataLoss: boolean } {
   const { streamStatus: status } = state;
   let stream: LiveIndicatorModel = { kind: 'idle' };
   if (status.state === 'connecting' && status.reconnectAttempt !== undefined) {
@@ -43,7 +45,7 @@ export function liveIndicatorModel(state: LiveIndicatorState): { stream: LiveInd
   const dropped = droppedFrames > 0
     ? { label: `${droppedFrames} dropped`, warning: droppedFrames >= DROPPED_FRAMES_WARNING_THRESHOLD }
     : null;
-  return { stream, recording, dropped };
+  return { stream, recording, dropped, dataLoss: stream.kind !== 'idle' && status.dataLoss === true };
 }
 
 function streamPhase(state: LiveIndicatorState): string {
@@ -67,6 +69,7 @@ export function describeLiveTransition(prev: LiveIndicatorState | null, next: Li
     else if (after === 'error') parts.push(`Stream failed${next.streamStatus.message ? `: ${next.streamStatus.message}` : ''}`);
     else if (after === 'stopped' && before !== 'error') parts.push('Stream stopped');
   }
+  if (!(prev?.streamStatus.dataLoss === true && streamPhase(prev) !== 'stopped') && after !== 'stopped' && after !== 'error' && next.streamStatus.dataLoss === true) parts.push(DATA_LOSS_LABEL);
   const warnBefore = (prev?.streamStatus.droppedFrames ?? 0) >= DROPPED_FRAMES_WARNING_THRESHOLD;
   const warnAfter = after === 'live' && (next.streamStatus.droppedFrames ?? 0) >= DROPPED_FRAMES_WARNING_THRESHOLD;
   if (!warnBefore && warnAfter) parts.push('Encoder is dropping frames');
@@ -87,11 +90,11 @@ export function describeLiveTransition(prev: LiveIndicatorState | null, next: Li
  * polite live region announces only state changes.
  */
 export function LiveIndicator(state: LiveIndicatorState) {
-  const { stream, recording, dropped } = liveIndicatorModel(state);
+  const { stream, recording, dropped, dataLoss } = liveIndicatorModel(state);
   const failed = state.streamStatus.state === 'error';
   const previous = useRef<LiveIndicatorState | null>(null);
   const [announcement, setAnnouncement] = useState('');
-  const signature = `${streamPhase(state)}|${state.recording}|${dropped?.warning ?? false}`;
+  const signature = `${streamPhase(state)}|${state.recording}|${dropped?.warning ?? false}|${dataLoss}`;
   const stateRef = useRef(state);
   stateRef.current = state;
   useEffect(() => {
@@ -105,6 +108,7 @@ export function LiveIndicator(state: LiveIndicatorState) {
       <span role="status" aria-live="polite" className="sr-only">{announcement}</span>
       <div className="flex items-center gap-2" aria-hidden="true">
         {stream.kind === 'live' && <Tally state="live" label={stream.label} />}
+        {dataLoss && <Tally state="warning" label="VIDEO LOST" />}
         {dropped && (dropped.warning
           ? <Tally state="warning" label={dropped.label} />
           : <Badge variant="soft" tone="neutral">{dropped.label}</Badge>)}
@@ -113,7 +117,9 @@ export function LiveIndicator(state: LiveIndicatorState) {
         {failed && stream.kind === 'idle' && <Badge variant="solid" tone="error">STREAM FAILED</Badge>}
         {recording && (state.recording === 'recording'
           ? <Tally state="recording" label={recording} />
-          : <Badge variant="soft" tone="error" dot>{recording}</Badge>)}
+          : state.recording === 'paused'
+            ? <Tally state="warning" label={recording} />
+            : <Badge variant="soft" tone="error" dot>{recording}</Badge>)}
         {stream.kind === 'idle' && !failed && !recording && <Tally state="idle" label="OFF AIR" />}
       </div>
     </div>

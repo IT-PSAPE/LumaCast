@@ -147,6 +147,37 @@ edit modes to delete the selected element (else the current slide);
 exact dispatch conditions.
 
 
+## Canvas keyboard editing
+
+The slide canvas is drawn with Konva, which assistive technology cannot see, so
+the editable stage renders a transparent overlay (`ElementKeyboardLayer`,
+`apps/cast/renderer/features/canvas/element-keyboard-layer.tsx`): a labelled
+multiselectable `listbox` named "Slide elements" with one `option` per element,
+placed exactly over the element's bounds. Each option is named by kind and first
+words (for example "Text element: Welcome to the service", "Shape element",
+"Image element: Logo (locked)"). It has one tab stop (roving tabindex); a visible
+focus ring follows the focused element and selection follows focus, so the canvas
+transformer always shows what is focused. A polite live region announces every
+selection change and every keyboard move or resize.
+
+| Key (focus on a slide element) | Action |
+| --- | --- |
+| Tab / Shift+Tab | Enter or leave the element list |
+| Page Down / Page Up | Focus and select the next / previous element |
+| Home / End | Focus and select the first / last element |
+| Enter / Space | Select the focused element |
+| Shift+Space, Ctrl/Cmd+Space | Add or remove it from a multi-selection |
+| Arrow keys | Move the selection 1px (Shift: 10px); locked elements do not move |
+| Alt+Arrow keys | Resize the selection 1px (Shift: 10px), minimum 16px; locked elements do not resize |
+| Delete / Backspace | Delete the selection (undo with Cmd/Ctrl+Z) |
+| Escape | Clear the selection |
+
+If focus is on an element that is not selected, the first Arrow or Delete press
+selects it instead of acting, so a keystroke never edits a stale selection. These
+keys are consumed by the overlay; the app-wide handlers above still apply when
+focus is anywhere else in an edit mode. The layers panel is the other keyboard
+path to selecting elements, including reordering.
+
 ## Audio markers and focused editing
 
 `M` records a marker at the exact audio playhead while focus is inside the audio bin or transport. It works while playing or paused. Editable fields, open overlays, modifier chords, and key repeat do not record markers.

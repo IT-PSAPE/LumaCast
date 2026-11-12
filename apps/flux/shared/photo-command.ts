@@ -50,8 +50,12 @@ export interface PhotoCommandMap {
     imported: string[];
     errors: { path: string; message: string }[];
   }>;
+  /** Files inspected so far by a running import, or null when none is running. */
+  import_progress: Contract<undefined, { done: number; total: number } | null>;
   set_selection: Contract<{ ids: string[] }, void>;
   remove_photos_from_library: Contract<{ ids: string[] }, string[]>;
+  /** Undo of `remove_photos_from_library`; only removals from this session can be restored. */
+  restore_photos_to_library: Contract<{ ids: string[] }, string[]>;
   update_metadata: Contract<PhotoId & MetadataPatch, void>;
   update_photos_metadata: Contract<{ ids: string[] } & MetadataPatch, string[]>;
   apply_edits: Contract<EditRequest, RevisionResult[]>;

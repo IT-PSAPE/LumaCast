@@ -12,6 +12,7 @@ import { frameDurationMs } from '../../../shared/cue-model';
 import type { TextBox } from '../../../shared/project';
 import { buildFrameScene } from '../../rendering/build-frame-scene';
 import { ChordStage, computeStageFit, type StageFit } from '../../rendering/chord-stage';
+import { formatTimecode } from '../../utils/format-time';
 import { useBackgroundVideoSync } from './use-background-video-sync';
 
 const PREVIEW_SLIDE_ID = 'chord-preview';
@@ -201,8 +202,18 @@ export function PreviewCanvas({ showGuides = false }: PreviewCanvasProps) {
     };
   }, [scene.cue, selection]);
 
+  // Text alternative for the Konva canvas. It names the cue showing and where
+  // it starts, not the playhead, so it stays stable while the same cue plays.
+  const description = useMemo(() => {
+    const index = scene.cue ? project.cues.findIndex((cue) => cue.id === scene.cue?.cueId) : -1;
+    const cue = project.cues[index];
+    return cue
+      ? `Lyric preview: cue ${index + 1} at ${formatTimecode(cue.startMs, project.composition.fps)}, "${cue.text || 'empty cue'}"`
+      : 'Lyric preview: no lyric showing at this time';
+  }, [scene.cue, project.cues, project.composition.fps]);
+
   return (
-    <div ref={containerRef} className="relative h-full w-full overflow-hidden">
+    <div ref={containerRef} role="img" aria-label={description} className="relative h-full w-full overflow-hidden">
       <ChordStage scene={scene} viewport={viewport} />
       {showGuides ? (
         <div

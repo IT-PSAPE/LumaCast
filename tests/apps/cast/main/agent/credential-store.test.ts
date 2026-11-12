@@ -102,4 +102,55 @@ describe('AgentCredentialStore', () => {
     store.getKey('anthropic');
     expect(registerSecretForRedaction).toHaveBeenCalledWith('sk-ant-redact-me-0001');
   });
+
+  it('never decrypts at construction or in status(), so launch cannot block on a Keychain prompt', () => {
+    const seed = new AgentCredentialStore(userDataPath, fakeSafeStorage());
+    seed.setKey('anthropic', 'sk-ant-lazy-0001');
+
+    const safeStorage = fakeSafeStorage();
+    const fresh = new AgentCredentialStore(userDataPath, safeStorage);
+    const status = fresh.status().find((entry) => entry.provider === 'anthropic');
+
+    expect(status).toEqual({ provider: 'anthropic', hasKey: true, keyHint: '0001' });
+    expect(safeStorage.decryptString).not.toHaveBeenCalled();
+    expect(registerSecretForRedaction).not.toHaveBeenCalledWith('sk-ant-lazy-0001', expect.anything());
+  });
+
+  it('keeps the persisted hint across a decrypt, without decrypting again for status()', () => {
+    const seed = new AgentCredentialStore(userDataPath, fakeSafeStorage());
+    seed.setKey('anthropic', 'sk-ant-lazy-0001');
+
+    const safeStorage = fakeSafeStorage();
+    const fresh = new AgentCredentialStore(userDataPath, safeStorage);
+    expect(fresh.getKey('anthropic')).toBe('sk-ant-lazy-0001');
+    expect(safeStorage.decryptString).toHaveBeenCalledTimes(1);
+    expect(fresh.status().find((entry) => entry.provider === 'anthropic')?.keyHint).toBe('0001');
+    expect(safeStorage.decryptString).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes the hint beside the encrypted key and never the key itself in plaintext', () => {
+    new AgentCredentialStore(userDataPath, fakeSafeStorage()).setKey('openai', 'sk-plain-9876');
+    const raw = fs.readFileSync(path.join(userDataPath, 'agent-credentials.json'), 'utf-8');
+    expect(JSON.parse(raw).hints).toEqual({ openai: '9876' });
+    expect(raw).not.toContain('sk-plain-9876');
+  });
+
+  it('removes the hint with the key', () => {
+    const store = new AgentCredentialStore(userDataPath, fakeSafeStorage());
+    store.setKey('openai', 'sk-plain-9876');
+    store.deleteKey('openai');
+    expect(JSON.parse(fs.readFileSync(path.join(userDataPath, 'agent-credentials.json'), 'utf-8')).hints).toEqual({});
+    expect(store.status().find((entry) => entry.provider === 'openai')).toEqual({ provider: 'openai', hasKey: false, keyHint: null });
+  });
+
+  it('shows no hint for a legacy file without hints until the key is first used, then backfills it', () => {
+    fs.writeFileSync(
+      path.join(userDataPath, 'agent-credentials.json'),
+      JSON.stringify({ version: 1, keys: { anthropic: Buffer.from('enc:sk-legacy-4321').toString('base64') } }),
+    );
+    const store = new AgentCredentialStore(userDataPath, fakeSafeStorage());
+    expect(store.status().find((entry) => entry.provider === 'anthropic')?.keyHint).toBeNull();
+    store.getKey('anthropic');
+    expect(new AgentCredentialStore(userDataPath, fakeSafeStorage()).status().find((entry) => entry.provider === 'anthropic')?.keyHint).toBe('4321');
+  });
 });

@@ -10,7 +10,15 @@
 // from every other hop, so a redirect or a hostile catalog entry cannot
 // carry it elsewhere.
 
+import { SUITE_REPOSITORY } from '@lumacast/suite';
+
 export const API_HOST = 'api.github.com';
+const WEB_HOST = 'github.com';
+
+/** `/repos/<owner>/<repo>/` — the only API path prefix Cloud calls. */
+export const API_REPO_PREFIX = `/repos/${SUITE_REPOSITORY.owner}/${SUITE_REPOSITORY.repo}/`;
+/** `/<owner>/<repo>/releases/` — release pages and asset downloads. */
+export const WEB_RELEASES_PREFIX = `/${SUITE_REPOSITORY.owner}/${SUITE_REPOSITORY.repo}/releases/`;
 
 export const ALLOWED_HOSTS: ReadonlySet<string> = new Set([
   API_HOST,
@@ -54,10 +62,38 @@ export function isAllowedUrl(raw: string): boolean {
   }
 }
 
-/** Throws unless `raw` is an https URL on the API host (pagination targets). */
+/**
+ * Throws unless `raw` is an https URL on the API host under the suite
+ * repository's `/repos/<owner>/<repo>/` path (pagination targets).
+ */
 export function assertApiUrl(raw: string): URL {
   const url = assertAllowedUrl(raw);
   if (url.hostname.toLowerCase() !== API_HOST) throw new UntrustedUrlError(raw, 'not the API host');
+  if (!hasPathPrefix(url, API_REPO_PREFIX)) throw new UntrustedUrlError(raw, 'not the suite repository');
+  return url;
+}
+
+function hasPathPrefix(url: URL, prefix: string): boolean {
+  // URL has already resolved dot segments; also reject encoded traversal.
+  return url.pathname.startsWith(prefix) && !/%2e|%2f|%5c/i.test(url.pathname);
+}
+
+/**
+ * Host-allowed AND pinned to the suite repository. A request's first URL
+ * (catalog API, release page, asset download — including URLs read from a
+ * cached catalog) must pass this; only redirect hops, which GitHub chooses,
+ * are checked by host alone. A URL on the CDN hosts is never a valid start.
+ */
+export function assertSuiteRepositoryUrl(raw: string): URL {
+  const url = assertAllowedUrl(raw);
+  const host = url.hostname.toLowerCase();
+  if (host === API_HOST) {
+    if (!hasPathPrefix(url, API_REPO_PREFIX)) throw new UntrustedUrlError(raw, 'not the suite repository');
+  } else if (host === WEB_HOST) {
+    if (!hasPathPrefix(url, WEB_RELEASES_PREFIX)) throw new UntrustedUrlError(raw, 'not the suite repository');
+  } else {
+    throw new UntrustedUrlError(raw, 'not a suite repository URL');
+  }
   return url;
 }
 
@@ -91,7 +127,8 @@ function authorizationOf(headers: HeadersInit | undefined): string | undefined {
 }
 
 /**
- * `fetch` that only ever contacts allowed hosts. Redirects are followed by
+ * `fetch` that only ever contacts allowed hosts. The first URL must be pinned
+ * to the suite repository. Redirects are followed by
  * hand so each hop is validated; `Authorization` survives only on
  * `api.github.com` hops.
  */
@@ -102,7 +139,7 @@ export async function fetchAllowlisted(
 ): Promise<Response> {
   const authorization = authorizationOf(init.headers);
   const baseHeaders = withoutAuthorization(init.headers);
-  let current = assertAllowedUrl(rawUrl);
+  let current = assertSuiteRepositoryUrl(rawUrl);
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
     const headers = { ...baseHeaders };

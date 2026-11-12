@@ -6,6 +6,8 @@ import { resetSlidePlaybackStore } from './slideshow';
 import { resolveSlideControlSource, slideControlSources } from './slide-control-sources';
 import { TitleBar } from './chrome/title-bar';
 import { LiveIndicator } from './chrome/live-indicator';
+import { OperatorAnnouncer } from './chrome/operator-announcer';
+import { RecoveryDialog } from './dialogs/recovery-dialog';
 import { AppStatusBar } from './application/app-status-bar';
 import { AppDialogs } from './application/app-dialogs';
 import { MonitorStage } from './application/monitor-stage';
@@ -309,6 +311,7 @@ export function App() {
           renderScale={0.2}
         />)}
       </div>}
+      <OperatorAnnouncer project={project} />
       <TitleBar platform={platform} menuMode={platform === 'darwin' ? 'native' : 'hamburger'} title="LumaStream" menus={appMenus}>
         <LiveIndicator streamStatus={streaming.streamStatus} streamDuration={streamDuration} reconnectCount={streaming.reconnectCount}
           recording={recording.recordingFinalizing ? 'finalizing' : recording.recordingStartedAt === null ? 'off' : recording.recordingPausedAt === null ? 'recording' : 'paused'}
@@ -351,8 +354,11 @@ export function App() {
       </section>
 
       <AppStatusBar output={project.output} working={working} streamStatus={streaming.streamStatus} streamDuration={streamDuration}
-        reconnectCount={streaming.reconnectCount} runtimeStats={runtimeStats.runtimeStats}
+        reconnectCount={streaming.reconnectCount} runtimeStats={runtimeStats.runtimeStats} streamHealth={streaming.streamHealth}
         recording={{ startedAt: recording.recordingStartedAt, pausedAt: recording.recordingPausedAt, finalizing: recording.recordingFinalizing, duration }} />
+
+      {recording.recoveryFiles.length > 0 && <RecoveryDialog files={recording.recoveryFiles}
+        onRecover={(name) => void recording.recoverRecordingFile(name)} onDiscard={(name) => void recording.discardRecoveryFile(name)} onClose={recording.dismissRecoveryFiles} />}
 
       <AppDialogs
         ndiDialog={ndiDialog} setNdiDialog={setNdiDialog}

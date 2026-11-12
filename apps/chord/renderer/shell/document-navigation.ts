@@ -4,17 +4,21 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { StoreApi } from 'zustand';
 import { useToast } from '@lumacast/ui';
 import type { ChordDesktopAPI } from '../../shared/desktop-api';
+import { createAutosave, type Autosave } from './autosave';
 import type { ChordProject } from '../../shared/project';
 import { getApi } from '../api';
 import { confirmChoice } from '../components/confirm-dialog';
 import { useChordStore } from '../store';
-import type { ChordStore } from '../store/types';
+import type { ChordStore, LoadableDocument } from '../store/types';
+import type { ChordStoreImpl } from '../store';
 
 interface NavigationDeps {
   api: ChordDesktopAPI;
-  store: Pick<StoreApi<ChordStore>, 'getState' | 'subscribe'>;
+  store: Pick<StoreApi<ChordStore & Partial<Pick<ChordStoreImpl, 'restoreDocument'>>>, 'getState' | 'subscribe'>;
   confirm: typeof confirmChoice;
   reportError: (message: string) => void;
+  /** Crash-recovery autosave: closing without saving must delete the snapshot. */
+  autosave?: Pick<Autosave, 'discard' | 'rearm'>;
 }
 
 interface Revision { session: number; project: ChordProject }
@@ -25,9 +29,11 @@ export interface DocumentNavigationCommands {
   openDocument(path?: string): Promise<boolean>;
   saveDocument(saveAs?: boolean): Promise<boolean>;
   closeDocument(): Promise<boolean>;
+  /** Loads an autosaved snapshot as an unsaved document, protecting the current one first. */
+  restoreRecovery(projectId: string): Promise<boolean>;
 }
 
-export function createDocumentNavigation({ api, store, confirm, reportError }: NavigationDeps) {
+export function createDocumentNavigation({ api, store, confirm, reportError, autosave }: NavigationDeps) {
   let disposed = false;
   let active: Action | null = null;
   let pending: Promise<boolean> | null = null;
@@ -99,13 +105,15 @@ export function createDocumentNavigation({ api, store, confirm, reportError }: N
     return result;
   }
 
-  function replace(acquire: () => ReturnType<ChordDesktopAPI['openProject']>) {
+  function replace(acquire: () => Promise<LoadableDocument | null>, restore = false) {
     return run('replace', async (action) => {
       const candidate = await acquire();
       if (!candidate || !current(action)) return false;
       const approval = await protect(action);
       if (!approval || !current(action) || !matches(approval)) return false;
-      store.getState().loadDocument(candidate);
+      const state = store.getState();
+      if (restore && state.restoreDocument) state.restoreDocument(candidate);
+      else state.loadDocument(candidate);
       return true;
     });
   }
@@ -113,6 +121,7 @@ export function createDocumentNavigation({ api, store, confirm, reportError }: N
   const commands: DocumentNavigationCommands = {
     newDocument: () => replace(() => api.newProject()),
     openDocument: (path) => replace(() => api.openProject(path)),
+    restoreRecovery: (projectId) => replace(() => api.readRecovery(projectId), true),
     saveDocument: (saveAs) => run('save', async (action) => {
       await store.getState().saveDocument(saveAs);
       return current(action) && !store.getState().dirty;
@@ -151,6 +160,9 @@ export function createDocumentNavigation({ api, store, confirm, reportError }: N
             }
           }
           closeApproval = source;
+          // Closing with the changes discarded (or saved) must not leave a
+          // snapshot that would be offered back as "unsaved work" next launch.
+          await autosave?.discard();
           try {
             const closed = await api.requestWindowClose(true);
             if (closed) return true;
@@ -159,6 +171,7 @@ export function createDocumentNavigation({ api, store, confirm, reportError }: N
               return false;
             }
           } finally { closeApproval = null; }
+          autosave?.rearm();
           // A newer revision vetoed the replay after export cleanup. Protect
           // that revision before asking main to close again.
         }
@@ -192,12 +205,14 @@ export function useDocumentNavigation(): DocumentNavigationCommands {
   const { toast } = useToast();
   useEffect(() => {
     // useToast exposes the shared imperative API without React state.
-    const navigation = createDocumentNavigation({ api: getApi(), store: useChordStore, confirm: confirmChoice,
+    const autosave = createAutosave({ api: getApi(), store: useChordStore });
+    const navigation = createDocumentNavigation({ api: getApi(), store: useChordStore, confirm: confirmChoice, autosave,
       reportError: (message) => toast({ description: message, tone: 'error' }) });
     owner.current = navigation;
     window.addEventListener('beforeunload', navigation.beforeUnload);
     return () => {
       owner.current = null;
+      autosave.dispose();
       const pending = navigation.dispose();
       const remove = () => window.removeEventListener('beforeunload', navigation.beforeUnload);
       // An in-flight close still needs its stale-owner veto until main has
@@ -210,5 +225,6 @@ export function useDocumentNavigation(): DocumentNavigationCommands {
     openDocument: (path?: string) => owner.current?.openDocument(path) ?? Promise.resolve(false),
     saveDocument: (saveAs?: boolean) => owner.current?.saveDocument(saveAs) ?? Promise.resolve(false),
     closeDocument: () => owner.current?.closeDocument() ?? Promise.resolve(false),
+    restoreRecovery: (projectId: string) => owner.current?.restoreRecovery(projectId) ?? Promise.resolve(false),
   }), []);
 }

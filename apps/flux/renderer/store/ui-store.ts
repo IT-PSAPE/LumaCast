@@ -31,6 +31,8 @@ export interface UiState {
   notice: string;
   /** In-flight commands; the UI is "busy" while this is above zero. */
   pendingWork: number;
+  /** Files inspected so far by a running import (null when none). */
+  importProgress: { done: number; total: number } | null;
   exportIds: string[] | null;
   agentOpen: boolean;
 }
@@ -68,6 +70,7 @@ export function createUiStore(overrides: Partial<UiState> = {}) {
     rightWidth: readWidth("rightPanelWidth", 280, 240),
     notice: "",
     pendingWork: 0,
+    importProgress: null,
     exportIds: null,
     agentOpen: false,
     ...overrides,

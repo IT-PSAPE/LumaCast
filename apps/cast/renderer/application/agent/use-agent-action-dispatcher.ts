@@ -40,6 +40,7 @@ import { useAutomation } from '../../features/automation';
 import { useCommandPalette } from '../../contexts/command-palette-context';
 import { useLyricEditor } from '../../features/items';
 import { requestAgentPermission, denyAllAgentPermissionPrompts } from '../../features/agent';
+import { invokeRpc } from './rpc-invokers';
 import { resolveAssetIdReferences } from './asset-id-resolution';
 import {
   InvalidActionParamsError,
@@ -107,8 +108,6 @@ function buildArgs(binding: ActionRpcBinding, params: Record<string, unknown>): 
   return args;
 }
 
-type CastApiMethod = (...args: unknown[]) => Promise<unknown>;
-
 async function invokeMainAction(actionId: MainActionId, params: Record<string, unknown>): Promise<unknown> {
   const binding = ACTION_RPC_BINDINGS[actionId];
   if (!binding.method) throw new Error('Not implemented');
@@ -117,10 +116,7 @@ async function invokeMainAction(actionId: MainActionId, params: Record<string, u
   const method = resolved ? resolved.method : binding.method;
   const args = resolved ? resolved.args : buildArgs(binding, params);
 
-  const api = window.castApi as unknown as Record<string, CastApiMethod | undefined>;
-  const call = api[method];
-  if (typeof call !== 'function') throw new Error(`castApi.${method} is unavailable`);
-  return call(...args);
+  return invokeRpc(window.castApi, method, args);
 }
 
 // ─── Hook ───────────────────────────────────────────────────────────

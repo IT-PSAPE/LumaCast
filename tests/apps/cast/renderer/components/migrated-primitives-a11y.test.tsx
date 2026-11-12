@@ -1,10 +1,8 @@
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { Accordion, Button, ContextMenu, DropdownMenu, Slider, Switch } from '@lumacast/ui';
+import { Accordion, Button, ColorField, ContextMenu, DropdownMenu, Slider, Switch } from '@lumacast/ui';
 import { FieldIcon, FieldInput } from '../../../../../apps/cast/renderer/components/form/field';
-import { ColorPicker } from '../../../../../apps/cast/renderer/components/form/color-picker';
-import { SplitInput } from '../../../../../apps/cast/renderer/components/form/color-picker/split-input';
 import { VolumeControl } from '../../../../../apps/cast/renderer/features/playback/volume-control';
 
 // Role/name contracts for the controls cast composes from @lumacast/ui, written
@@ -129,22 +127,21 @@ describe('sliders', () => {
     fireEvent.change(screen.getByRole('slider', { name: 'Video volume' }), { target: { value: '60' } });
     expect(onChange).toHaveBeenCalledWith(0.6);
   });
+});
 
-  it('color picker hue and alpha sliders are named with spoken values', () => {
-    render(<ColorPicker value="#ff0000" onChange={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Open color picker' }));
-    expect(screen.getByRole('slider', { name: 'Hue' }).getAttribute('aria-valuetext')).toBe('0 degrees');
-    expect(screen.getByRole('slider', { name: 'Alpha' }).getAttribute('aria-valuetext')).toBe('100 percent');
-  });
-
-  it('color channel inputs are named spinbuttons that clamp typed values', () => {
-    const onChange = vi.fn();
-    render(<SplitInput label="Red" value={10} min={0} max={255} onChange={onChange} />);
-    const input = screen.getByRole('spinbutton', { name: 'Red' });
-    fireEvent.change(input, { target: { value: '999' } });
-    expect(onChange).toHaveBeenLastCalledWith(255);
-    fireEvent.keyDown(input, { key: 'ArrowUp' });
-    expect(onChange).toHaveBeenLastCalledWith(11);
+describe('ColorField (replaces the local colour picker)', () => {
+  it('names the swatch and picker sliders, and reports edits as hex', () => {
+    const onValueChange = vi.fn();
+    render(<ColorField label="Fill color" labelPlacement="hidden" value="#ff0000" onValueChange={onValueChange} />);
+    const swatch = screen.getByRole('button', { name: 'Fill color #ff0000' });
+    expect(swatch.getAttribute('aria-haspopup')).toBe('dialog');
+    fireEvent.click(swatch);
+    expect(swatch.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('slider', { name: /Hue/ })).toBeTruthy();
+    const hex = screen.getByRole('textbox', { name: 'Fill color' });
+    fireEvent.change(hex, { target: { value: '#00ff00' } });
+    fireEvent.blur(hex);
+    expect(onValueChange).toHaveBeenLastCalledWith('#00ff00');
   });
 });
 

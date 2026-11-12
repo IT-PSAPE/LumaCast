@@ -233,6 +233,16 @@ describe('Button alias and theme tokens', () => {
   });
 });
 
+describe('reduced motion', () => {
+  it('theme.css stops chrome animation and transitions under prefers-reduced-motion', async () => {
+    const fs = await import('node:fs');
+    const css = fs.readFileSync('packages/ui/src/theme.css', 'utf8');
+    const block = /@media \(prefers-reduced-motion: reduce\)\s*{([\s\S]*?)\n}/.exec(css)?.[1] ?? '';
+    expect(block).toMatch(/animation-duration:\s*0\.01ms\s*!important/);
+    expect(block).toMatch(/transition-duration:\s*0\.01ms\s*!important/);
+  });
+});
+
 describe('Accordion composable API', () => {
   it('Trigger/Content render a custom header row with siblings outside the button', () => {
     const onRename = vi.fn();

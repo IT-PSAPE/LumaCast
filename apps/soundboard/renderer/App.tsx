@@ -5,17 +5,15 @@ import {
   TextField, Toaster, WindowChrome, useConfirm, useContextMenuTrigger, useToast,
 } from "@lumacast/ui";
 import { useMultiSelection, useMultiSelectionKeyHandler } from "@lumacast/selection";
-import type { Sound, SoundBoard, SoundLibrary, SoundboardAPI, SoundShortcut } from "../shared/desktop-api";
-import type { LibraryRecovery } from "../shared/desktop-api";
-import { defaultPlaybackSettings, soundUrl } from "../shared/desktop-api";
+import type { Sound, SoundBoard, SoundboardAPI, SoundShortcut } from "../shared/desktop-api";
+import { soundUrl } from "../shared/desktop-api";
 import { BoardControllerContext, useBoardController, type BoardController } from "./board-controller";
 import { browserDurationProbe } from "./duration-probe";
-import type { AudioFactory, DurationProbe, SaveSoundSettings, TileControls } from "./sound-ports";
+import type { AudioFactory, DurationProbe, TileControls } from "./sound-ports";
 import { isEditableTarget, isTextEntryTarget } from "./sound-shortcuts";
 import { SoundTile } from "./sound-tile";
-
-type LibrarySnapshot = { api: SoundboardAPI | undefined; value: SoundLibrary };
-type MutationLifetime = { api: SoundboardAPI | undefined; controller: AbortController };
+import { useFocusRequest } from "./use-focus-request";
+import { useLibrarySession } from "./use-library-session";
 
 const browserAudio: AudioFactory = (sound) => {
   const audio = new Audio(soundUrl(sound.id));
@@ -29,53 +27,31 @@ function matchesShortcut(event: KeyboardEvent, shortcut: SoundShortcut | null | 
 
 const UNDO_TOAST_ID = "soundboard-undo";
 
-function friendlyError(error: unknown) {
-  return error instanceof Error && error.message ? error.message : "Something went wrong. Please try again.";
+// Where focus goes after items leave a list: the item now in their place, else the one before.
+function successorOf<T extends { id: string }>(items: readonly T[], removedIds: ReadonlySet<string>): T | undefined {
+  const remaining = items.filter((item) => !removedIds.has(item.id));
+  return remaining[Math.min(items.findIndex((item) => removedIds.has(item.id)), remaining.length - 1)];
 }
 
-function waitForMutation(settled: Promise<void>, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const finish = () => { signal.removeEventListener("abort", finish); resolve(); };
-    signal.addEventListener("abort", finish, { once: true });
-    void settled.then(finish);
-    if (signal.aborted) finish();
-  });
-}
+const soundTileSelector = (id: string) => `[data-sound-id="${id}"]`;
+const boardRowSelector = (id: string) => `[data-board-id="${id}"] button`;
 
 export function App({ api = window.soundboard, audioFactory = browserAudio, probeDuration = browserDurationProbe }: { api?: SoundboardAPI; audioFactory?: AudioFactory; probeDuration?: DurationProbe }) {
-  const [snapshot, setSnapshot] = useState<LibrarySnapshot | null>(null);
-  const library = snapshot && snapshot.api === api ? snapshot.value : null;
-  const [activeBoardId, setActiveBoardId] = useState<string | null>(null);
-  const [loadState, setLoadState] = useState({ api, loading: true, error: "" });
-  const loading = loadState.api !== api || loadState.loading;
-  const loadError = loadState.api === api ? loadState.error : "";
-  const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState("");
   const [newBoardName, setNewBoardName] = useState("");
   const [renameValue, setRenameValue] = useState<string | null>(null);
   const [recordingShortcutId, setRecordingShortcutId] = useState<string | null>(null);
-  const [recovery, setRecovery] = useState<LibraryRecovery>("none");
+  const {
+    library, activeBoardId, activeBoardIdRef, selectBoard, loading, loadError, busy, actionError, setActionError,
+    recovery, setRecovery, load, mutate, beginBatch, updateSound, startFresh, currentLibrary,
+  } = useLibrarySession(api, () => { setRenameValue(null); setNewBoardName(""); setRecordingShortcutId(null); });
   const confirm = useConfirm();
   const { toast, dismiss } = useToast();
+  const requestFocus = useFocusRequest();
   const controls = useRef(new Map<string, TileControls>());
-  const busyRef = useRef(false);
-  const libraryRef = useRef<LibrarySnapshot | null>(null);
-  const mutationSettled = useRef<Promise<void> | null>(null);
-  const mutationLifetime = useRef<MutationLifetime | null>(null);
-  const loadRequest = useRef(0);
-  const activeBoardIdRef = useRef<string | null>(null);
-  activeBoardIdRef.current = activeBoardId;
   const registerTile = useCallback((id: string, control: TileControls | null) => {
     if (control) controls.current.set(id, control);
     else controls.current.delete(id);
   }, []);
-
-  const applyLibrary = useCallback((next: SoundLibrary) => {
-    const nextSnapshot = { api, value: next };
-    libraryRef.current = nextSnapshot;
-    setSnapshot(nextSnapshot);
-    setActiveBoardId((current) => next.boards.some((board) => board.id === current) ? current : next.boards[0]?.id ?? null);
-  }, [api]);
 
   const stopBoardSounds = useCallback((boardId: string | null) => {
     if (!boardId) return;
@@ -84,75 +60,10 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
     });
   }, [library]);
 
-  const load = useCallback(async () => {
-    const request = ++loadRequest.current;
-    setLoadState({ api, loading: true, error: "" });
-    let loadError = "";
-    try {
-      if (!api) throw new Error("LumaSoundboard's desktop bridge is missing. Open the LumaSoundboard app window; this page cannot run in a browser tab or an outdated instance.");
-      const next = await api.load();
-      if (request !== loadRequest.current) return;
-      applyLibrary(next);
-      setRecovery(await api.recoveryState().catch(() => "none" as const));
-    } catch (error) {
-      loadError = friendlyError(error);
-      if (api) setRecovery(await api.recoveryState().catch(() => "none" as const));
-    } finally {
-      if (request === loadRequest.current) setLoadState({ api, loading: false, error: loadError });
-    }
-  }, [api, applyLibrary]);
-
-  useEffect(() => {
-    const lifetime = { api, controller: new AbortController() };
-    mutationLifetime.current = lifetime;
-    libraryRef.current = null;
-    setSnapshot(null);
-    mutationSettled.current = null;
-    busyRef.current = false;
-    activeBoardIdRef.current = null;
-    setBusy(false);
-    setActiveBoardId(null);
-    setRenameValue(null);
-    setNewBoardName("");
-    setRecordingShortcutId(null);
-    setActionError("");
-    setRecovery("none");
-    void load();
-    return () => { lifetime.controller.abort(); loadRequest.current += 1; }; // a counter, not a DOM node
-  }, [api, load]);
   useEffect(() => () => {
     controls.current.forEach((control) => control.stop());
     controls.current.clear();
   }, []);
-
-  const mutate = async (operation: () => Promise<SoundLibrary>, options: { after?: (next: SoundLibrary) => void; preserveError?: boolean } = {}): Promise<boolean> => {
-    if (busyRef.current) return false;
-    const lifetime = mutationLifetime.current;
-    if (!lifetime || lifetime.api !== api || lifetime.controller.signal.aborted) return false;
-    let release!: () => void;
-    const settled = new Promise<void>((resolve) => { release = resolve; });
-    mutationSettled.current = settled;
-    busyRef.current = true;
-    setBusy(true);
-    if (!options.preserveError) setActionError("");
-    try {
-      const next = await operation();
-      if (lifetime.controller.signal.aborted) return false;
-      applyLibrary(next);
-      options.after?.(next);
-      return true;
-    } catch (error) {
-      if (!lifetime.controller.signal.aborted) setActionError(friendlyError(error));
-      return false;
-    } finally {
-      if (mutationSettled.current === settled) {
-        mutationSettled.current = null;
-        busyRef.current = false;
-        if (!lifetime.controller.signal.aborted) setBusy(false);
-      }
-      release();
-    }
-  };
 
   const activeBoard = library?.boards.find((board) => board.id === activeBoardId) ?? null;
   const boardSelection = useMultiSelection(library?.boards.map((board) => board.id) ?? [], "soundboard:boards");
@@ -203,63 +114,63 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
   const undoRemovals = async (count: number) => {
     if (!api) return;
     for (let restored = 0; restored < count; restored += 1) {
-      if (!await mutate(() => api.undoRemoval())) break;
+      const known = new Set(currentLibrary()?.boards.flatMap((board) => [board.id, ...board.sounds.map((sound) => sound.id)]));
+      const ok = await mutate(() => api.undoRemoval(), { after: (next) => {
+        const board = next.boards.find((item) => !known.has(item.id));
+        const sound = board ? undefined : next.boards.flatMap((item) => item.sounds).find((item) => !known.has(item.id));
+        if (board) requestFocus(boardRowSelector(board.id));
+        else if (sound) requestFocus(soundTileSelector(sound.id));
+      } });
+      if (!ok) break;
     }
   };
 
-  const startFresh = () => {
-    if (!api) return;
-    void (async () => {
-      try {
-        applyLibrary(await api.startFresh());
-        setRecovery("none");
-        setLoadState({ api, loading: false, error: "" });
-      } catch (error) {
-        setLoadState({ api, loading: false, error: friendlyError(error) });
-      }
-    })();
-  };
-
   const removeBoards = async (clickedId: string) => {
-    const lifetime = mutationLifetime.current;
     const ids = boardSelection.actionIds(clickedId);
-    const targets = ids.map((id) => library?.boards.find((board) => board.id === id)).filter((board): board is SoundBoard => Boolean(board));
-    if (targets.length === 0 || busyRef.current || !lifetime || lifetime.api !== api || lifetime.controller.signal.aborted) return;
+    const boards = library?.boards ?? [];
+    const targets = ids.map((id) => boards.find((board) => board.id === id)).filter((board): board is SoundBoard => Boolean(board));
+    const stillLive = targets.length === 0 ? null : beginBatch();
+    if (!stillLive) return;
     const confirmed = await confirm({
       title: targets.length === 1 ? `Remove “${targets[0]!.name}”?` : `Remove ${targets.length} boards?`,
       description: targets.length === 1 ? "This also removes the sounds stored in this board." : "This also removes the sounds stored in these boards.",
       confirmLabel: "Remove",
       tone: "danger",
     });
-    if (!confirmed || mutationLifetime.current !== lifetime || lifetime.controller.signal.aborted) return;
+    if (!confirmed || !stillLive()) return;
     let removed = 0;
     for (const board of targets) {
       board.sounds.forEach((sound) => controls.current.get(sound.id)?.stop());
       if (!await mutate(() => api.removeBoard(board.id))) break;
       removed += 1;
     }
+    const next = successorOf(boards, new Set(targets.slice(0, removed).map((board) => board.id)));
+    if (removed > 0) requestFocus(next ? boardRowSelector(next.id) : "[data-empty-create] input");
     offerUndo(removed === 1 ? `Removed “${targets[0]!.name}”` : `Removed ${removed} boards`, removed);
   };
 
   const removeSounds = async (clickedId: string) => {
-    const lifetime = mutationLifetime.current;
     const boardId = activeBoard?.id;
     if (!boardId) return;
+    const sounds = activeBoard.sounds;
     const ids = soundSelection.actionIds(clickedId);
-    const targets = ids.map((id) => activeBoard.sounds.find((sound) => sound.id === id)).filter((sound): sound is Sound => Boolean(sound));
-    if (targets.length === 0 || busyRef.current || !lifetime || lifetime.api !== api || lifetime.controller.signal.aborted) return;
+    const targets = ids.map((id) => sounds.find((sound) => sound.id === id)).filter((sound): sound is Sound => Boolean(sound));
+    const stillLive = targets.length === 0 ? null : beginBatch();
+    if (!stillLive) return;
     const confirmed = await confirm({
       title: targets.length === 1 ? `Remove “${targets[0]!.name}”?` : `Remove ${targets.length} sounds?`,
       confirmLabel: "Remove",
       tone: "danger",
     });
-    if (!confirmed || mutationLifetime.current !== lifetime || lifetime.controller.signal.aborted) return;
+    if (!confirmed || !stillLive()) return;
     let removed = 0;
     for (const sound of targets) {
       controls.current.get(sound.id)?.stop();
       if (!await mutate(() => api.removeSound(boardId, sound.id))) break;
       removed += 1;
     }
+    const next = successorOf(sounds, new Set(targets.slice(0, removed).map((sound) => sound.id)));
+    if (removed > 0) requestFocus(next ? soundTileSelector(next.id) : "[data-empty-add]");
     offerUndo(removed === 1 ? `Removed “${targets[0]!.name}”` : `Removed ${removed} sounds`, removed);
   };
 
@@ -283,25 +194,6 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
     void removeSounds(target.dataset.soundId);
   };
 
-  const updateSound: SaveSoundSettings = async (soundId, intent, options) => {
-    const boardId = activeBoard?.id;
-    const lifetime = mutationLifetime.current;
-    if (!boardId || !lifetime || lifetime.api !== api || lifetime.controller.signal.aborted) return "discarded";
-    if (!options?.preserveError) setActionError("");
-    while (mutationSettled.current) {
-      await waitForMutation(mutationSettled.current, lifetime.controller.signal);
-      if (lifetime.controller.signal.aborted) return "discarded";
-    }
-    if (activeBoardIdRef.current !== boardId) return "discarded";
-    const current = libraryRef.current;
-    if (current?.api !== api) return "discarded";
-    const sound = current?.value.boards.find((board) => board.id === boardId)?.sounds.find((item) => item.id === soundId);
-    if (!sound) return "discarded";
-    const settings = { ...(sound.playback ?? defaultPlaybackSettings()), ...intent };
-    const saved = await mutate(() => api.updateSound(boardId, soundId, settings), { preserveError: true });
-    return lifetime.controller.signal.aborted ? "discarded" : saved ? "saved" : "failed";
-  };
-
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (recordingShortcutId || event.repeat || event.isComposing || isEditableTarget(event.target) || !document.hasFocus()) return;
@@ -322,7 +214,7 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
     const before = new Set(library?.boards.map((board) => board.id) ?? []);
     void mutate(() => api.createBoard(name), { after: (next) => {
       const created = next.boards.find((board) => !before.has(board.id));
-      if (created) setActiveBoardId(created.id);
+      if (created) selectBoard(created.id);
       setNewBoardName("");
       setRenameValue(null);
     } });
@@ -338,8 +230,7 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
   const switchBoard = (boardId: string) => {
     if (busy || boardId === activeBoardIdRef.current) return;
     stopBoardSounds(activeBoardIdRef.current);
-    activeBoardIdRef.current = boardId;
-    setActiveBoardId(boardId);
+    selectBoard(boardId);
     setRenameValue(null);
     setRecordingShortcutId(null);
     setActionError("");
@@ -369,7 +260,7 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
             <p className="mb-5 text-xs leading-relaxed text-secondary">{loadError}</p>
             <div className="flex flex-wrap items-center justify-center gap-2">
               <Button variant="primary" size="xl" label="Try again" onClick={() => void load()}><RotateCcw size={16} /> Try again</Button>
-              {damaged && <Button size="xl" label="Start fresh (keeps a copy of the damaged file)" onClick={startFresh}>Start fresh (keeps a copy of the damaged file)</Button>}
+              {damaged && <Button size="xl" label="Start fresh (keeps a copy of the damaged file)" onClick={() => void startFresh()}>Start fresh (keeps a copy of the damaged file)</Button>}
             </div>
           </div>
         </main>
@@ -389,7 +280,7 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
   const soundCount = library?.boards.reduce((total, item) => total + item.sounds.length, 0) ?? 0;
   const boardCount = library?.boards.length ?? 0;
   const createBoardForm = (className: string, fieldClassName: string, placeholder: string, label: string) => (
-    <form className={className} onSubmit={(event) => { event.preventDefault(); createBoard(); }}>
+    <form className={className} data-empty-create="" onSubmit={(event) => { event.preventDefault(); createBoard(); }}>
       <TextField label={label} labelPlacement="hidden" value={newBoardName} onValueChange={setNewBoardName} placeholder={placeholder} maxLength={48} disabled={busy} className={fieldClassName} />
       <Button variant="primary" size="xl" label="Create board" type="submit" disabled={busy || !newBoardName.trim()}><FolderPlus size={16} /> Create board</Button>
     </form>
@@ -527,7 +418,7 @@ function BoardContent({ board }: { board: SoundBoard }) {
         <EmptyState.Icon><Volume2 size={22} /></EmptyState.Icon>
         <EmptyState.Title>No sounds in this board</EmptyState.Title>
         <EmptyState.Description>Add audio files to start building your collection.</EmptyState.Description>
-        <EmptyState.Action><Button variant="primary" size="xl" label="Add sounds" onClick={importSounds} disabled={busy}><Plus size={16} /> Add sounds</Button></EmptyState.Action>
+        <EmptyState.Action><Button variant="primary" size="xl" label="Add sounds" data-empty-add="" onClick={importSounds} disabled={busy}><Plus size={16} /> Add sounds</Button></EmptyState.Action>
       </EmptyState.Root>
     ) : (
       <div className="sound-grid" data-shortcuts-scope="ignore" onKeyDown={onCollectionKeyDown}>

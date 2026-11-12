@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   isManagedIdentity,
@@ -8,6 +10,7 @@ import {
   SUITE_APP_IDS,
   SUITE_APPS,
   SUITE_ORGANIZATION,
+  SUITE_REPOSITORY,
 } from '../../../../packages/suite/src/registry';
 
 describe('SUITE_ORGANIZATION', () => {
@@ -205,5 +208,19 @@ describe('isManagedIdentity', () => {
   it('rejects unrelated bundle ids', () => {
     expect(isManagedIdentity('com.apple.finder')).toBe(false);
     expect(isManagedIdentity('')).toBe(false);
+  });
+});
+
+describe('SUITE_REPOSITORY', () => {
+  it('matches the root package.json repository and every Cloud/app manifest that declares one', () => {
+    const root = path.resolve(__dirname, '../../../..');
+    for (const manifest of ['package.json', 'apps/cloud/package.json']) {
+      const pkg = JSON.parse(readFileSync(path.join(root, manifest), 'utf8')) as { repository?: { url?: string } };
+      expect(pkg.repository?.url).toContain(`github.com/${SUITE_REPOSITORY.owner}/${SUITE_REPOSITORY.repo}`);
+    }
+  });
+
+  it('is frozen', () => {
+    expect(Object.isFrozen(SUITE_REPOSITORY)).toBe(true);
   });
 });

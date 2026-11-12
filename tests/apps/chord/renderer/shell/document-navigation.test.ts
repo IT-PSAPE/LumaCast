@@ -3,7 +3,7 @@ import { createChordStore } from '../../../../../apps/chord/renderer/store/creat
 import { createMockApi } from '../../../../../apps/chord/renderer/mock-api';
 import { createDocumentNavigation } from '../../../../../apps/chord/renderer/shell/document-navigation';
 import { createEmptyProject } from '../../../../../apps/chord/shared/project-schema';
-import type { ChordDesktopAPI } from '../../../../../apps/chord/shared/desktop-api';
+import type { ChordDesktopAPI, OpenedDocument } from '../../../../../apps/chord/shared/desktop-api';
 import type { confirmChoice } from '../../../../../apps/chord/renderer/components/confirm-dialog';
 import { WindowLifetime } from '../../../../../apps/chord/main/window-lifetime';
 
@@ -15,8 +15,9 @@ function deferred<T>() {
 }
 const flush = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 const documentFor = (id = 'target') => ({ project: createEmptyProject('2026-11-08T00:00:00Z', id), path: `/synthetic/${id}.lumachord` });
+const openedFor = (id = 'target'): OpenedDocument => ({ ...documentFor(id), mediaFailures: [] });
 function setup(overrides: Partial<ChordDesktopAPI> = {}) {
-  const api = { ...createMockApi(), newProject: vi.fn(async () => documentFor()), openProject: vi.fn(async () => documentFor()),
+  const api = { ...createMockApi(), newProject: vi.fn(async () => openedFor()), openProject: vi.fn(async () => openedFor()),
     requestWindowClose: vi.fn(async () => true), ...overrides };
   const store = createChordStore(api);
   store.getState().loadDocument(documentFor('source'));
@@ -72,13 +73,13 @@ describe('Chord protected document navigation with the actual store', () => {
   });
 
   it('prompts a clean project edited while the picker is pending', async () => {
-    const picked = deferred<ReturnType<typeof documentFor>>();
+    const picked = deferred<OpenedDocument>();
     const { navigation, store, confirm } = setup({ openProject: () => picked.promise });
     store.getState().loadDocument(documentFor('clean'));
     const result = navigation.openDocument();
     await flush();
     store.getState().setTitle('Edit during picker');
-    picked.resolve(documentFor());
+    picked.resolve(openedFor());
     expect(await result).toBe(false);
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(store.getState().document.project.title).toBe('Edit during picker');
@@ -120,7 +121,7 @@ describe('Chord protected document navigation with the actual store', () => {
   });
 
   it('rejects competing navigation and save before opening another picker/dialog', async () => {
-    const picked = deferred<ReturnType<typeof documentFor>>();
+    const picked = deferred<OpenedDocument>();
     const saveProject = vi.fn(async () => null);
     const { navigation, api } = setup({ openProject: () => picked.promise, saveProject });
     const first = navigation.openDocument();
@@ -128,19 +129,19 @@ describe('Chord protected document navigation with the actual store', () => {
     expect(await navigation.saveDocument()).toBe(false);
     expect(api.newProject).not.toHaveBeenCalled();
     expect(saveProject).not.toHaveBeenCalled();
-    picked.resolve(documentFor());
+    picked.resolve(openedFor());
     await first;
   });
 
   it.each(['read', 'prompt', 'save'] as const)('same-ID replacement invalidates an old %s action and suppresses stale errors', async (phase) => {
-    const read = deferred<ReturnType<typeof documentFor>>();
+    const read = deferred<OpenedDocument>();
     const choice = deferred<string>();
     const saved = deferred<string | null>();
     const { navigation, store, confirm, reportError } = setup({ openProject: () => read.promise, saveProject: () => saved.promise });
     confirm.mockReturnValue(choice.promise);
     const result = navigation.openDocument();
     await flush();
-    if (phase !== 'read') { read.resolve(documentFor()); await flush(); }
+    if (phase !== 'read') { read.resolve(openedFor()); await flush(); }
     if (phase === 'save') { choice.resolve('save'); await flush(); }
     const replacement = documentFor('source');
     store.getState().loadDocument(replacement);

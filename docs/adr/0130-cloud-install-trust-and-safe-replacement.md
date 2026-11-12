@@ -27,9 +27,13 @@ brick every install today.
 - **Network allowlist.** Only https on `api.github.com`, `github.com`,
   `objects.githubusercontent.com`, and `release-assets.githubusercontent.com`.
   Redirects are followed by hand and each hop checked. `Authorization` is sent
-  to `api.github.com` only and stripped from every other hop. Pagination links
-  must be on the API host. A catalog (fetched or cached) with any URL off the
-  list is rejected whole as tampered. Update metadata must be for the release's
+  to `api.github.com` only and stripped from every other hop. Every request's
+  first URL, every pagination link, and every URL inside a fetched or cached
+  catalog is also pinned to the suite repository (`SUITE_REPOSITORY` in
+  `@lumacast/suite`): `/repos/IT-PSAPE/LumaCast/` on the API host and
+  `/IT-PSAPE/LumaCast/releases/` on `github.com`. Only redirect hops, which
+  GitHub chooses, are checked by host alone. A catalog with any URL off the
+  list or in another repository is rejected whole as tampered. Update metadata must be for the release's
   own version, and artifact names must be one plain path segment, confined to
   Cloud's per-app download directory.
 - **OS signature verification, enforced when Cloud is signed.** The trust
@@ -42,6 +46,11 @@ brick every install today.
   - Cloud validly signed: the artifact must be validly signed by the same team
     or publisher, otherwise it is refused (fail closed, including when the
     check cannot run).
+  - Either side uninspectable (`unsupported`: the signing tool is missing,
+    errors or times out) is refused, never read as "unsigned". Cloud's own
+    inspection is retried on the next install rather than remembered when it
+    failed. Linux does not use this policy; its artifacts are always
+    `unverified`.
   - Cloud unsigned (today): a signature that is present but invalid is always
     refused; a valid foreign signature is `signed`; no signature is
     `unverified` and still installs, shown as "Unverified publisher".
@@ -51,7 +60,16 @@ brick every install today.
 - **Rollback-safe replacement (macOS).** Stage, move the old bundle aside in
   the same directory (atomic), move the new one in, confirm it, then delete
   the backup; any failure restores the backup. The elevated path does the same
-  inside one privileged script. Linux AppImage stages beside the target and
+  inside one privileged script that first copies the staged bundle into a
+  root-owned `0700` directory (`/private/var/root/lumacloud.*`), re-runs the
+  bundle-id, `codesign`, team-identifier and `spctl` checks on that copy,
+  installs from the copy, re-verifies the installed bundle and restores the
+  backup on any failure before returning. An unsigned artifact has no signature
+  to re-check, so only its bundle id is re-checked on the root-owned copy.
+  Linux deb: a single `pkexec /bin/sh -c` script (values as positional
+  arguments) copies the `.deb` into a root-owned temp dir, re-verifies SHA-512
+  and the `Package` name on the copy, and runs `dpkg -i` on the copy only; the
+  user-writable download is never read after the privilege boundary. Linux AppImage stages beside the target and
   renames into place, removing older versions only after the new one is
   confirmed. Windows relies on the NSIS installer's own atomicity; an
   in-place NSIS install cannot be backed up by Cloud.
@@ -80,5 +98,19 @@ The moment Cloud itself ships signed, every managed install becomes
 signature-gated with no further code change; releases must then be signed
 with the same Apple team / Windows publisher or Cloud will refuse them.
 A Developer ID signed build that is not notarized is refused by `spctl`.
-Windows replacement has no Cloud-side rollback. Elevated macOS replacement can
-restore on a failed copy but not after the privileged script has returned.
+Windows replacement has no Cloud-side rollback. Elevated macOS replacement
+restores on any failed copy or failed verification inside the script; it cannot
+undo anything after the script has returned.
+
+### Decisions recorded with the wave-5 hardening
+
+- **No quarantine attribute.** Cloud does not set `com.apple.quarantine` on
+  downloaded macOS artifacts. Cloud itself runs `codesign` + `spctl` and the
+  team match before anything is placed, which is stricter than the first-launch
+  Gatekeeper prompt; quarantining would make a legitimately unsigned
+  (`unverified`) app fail to launch with an unrelated Gatekeeper dialog.
+- **Self-update publisher pin.** electron-builder writes the signing
+  certificate's common name into `app-update.yml` as `publisherName` when the
+  Windows build is signed, and `electron-updater` then verifies the downloaded
+  update against it; no static value is configured because it comes from the
+  certificate. macOS self-update verifies the code signature through Squirrel.

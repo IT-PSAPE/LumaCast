@@ -502,3 +502,21 @@ policy admits only inherited-origin blank documents; other renderer popups
 remain denied. Projectors reuse existing canvas and capture sources rather
 than opening another display, camera, or browser-source session (ADR-0086,
 ADR-0111).
+
+## Pipeline health, data loss, and recovery (ADR-0133)
+
+The streaming encode path runs in the renderer (`MediaRecorder`, one IPC write
+per chunk). `ChunkHealthMonitor` (`renderer/features/streaming/chunk-health.ts`)
+measures chunk spacing, jitter, IPC queue depth, and stalls per output; the
+status bar warns when a stall (3 s without a chunk) or backpressure (3 queued
+writes) occurs and the LIVE item's tooltip carries the figures. If a reconnect
+outage overflows the 64 MB recovery buffer, `StreamOutput` discards the backlog,
+logs it, and flags every later status with `dataLoss`; the title bar and the
+Controls dock keep a warning until the output stops. Recordings that fail to
+finalize leave hidden `.lumastream-recovery-*.webm` files; on launch a dialog
+lists them with Recover and Discard (`main/recovery-files.ts`).
+
+`npm run e2e:ci --workspace apps/stream` runs the headless recording smoke
+(`tests/apps/stream/e2e/ci-recording.smoke.mjs`); it needs a display, so use
+xvfb on Linux CI.
+

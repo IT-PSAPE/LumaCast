@@ -138,6 +138,18 @@ describe('Inspector tabs and background relink', () => {
     expect(relink).toHaveBeenCalledTimes(1);
   });
 
+  it('says why the background could not be used', () => {
+    const base = createTestStore();
+    testStore = createTestStore({
+      inspectorTab: 'theme',
+      document: { project: { ...base.document.project, background: bg }, path: null },
+      mediaMissing: { audio: false, background: true },
+      mediaFailures: { audio: null, background: { path: '/clips/bg.mp4', reason: 'not-found' } },
+    });
+    render(<Inspector onImportBackground={() => {}} />);
+    expect(screen.getByText('Background file not found at /clips/bg.mp4')).toBeInTheDocument();
+  });
+
   it('hides the banner when the background resolves', () => {
     const base = createTestStore();
     testStore = createTestStore({ inspectorTab: 'theme', document: { project: { ...base.document.project, background: bg }, path: null } });

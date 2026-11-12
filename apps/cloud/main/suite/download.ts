@@ -9,7 +9,7 @@ import { mkdir, rename, stat, unlink } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import type { OperationProgress } from '../../shared/desktop-api';
-import { assertAllowedUrl, fetchAllowlisted } from './github-allowlist';
+import { assertSuiteRepositoryUrl, fetchAllowlisted } from './github-allowlist';
 
 export class ChecksumMismatchError extends Error {
   constructor(
@@ -116,7 +116,7 @@ function openBody(body: unknown) {
 export async function downloadArtifact(options: DownloadArtifactOptions): Promise<void> {
   const { url, destination, expectedSha512, expectedSize, signal } = options;
   const fetchFn = options.fetch ?? globalThis.fetch;
-  assertAllowedUrl(url);
+  assertSuiteRepositoryUrl(url);
 
   // Reuse a prior, verified download outright — no request, no .part file.
   const existing = await statOrNull(destination);

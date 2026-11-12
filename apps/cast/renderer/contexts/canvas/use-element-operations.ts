@@ -1,0 +1,222 @@
+import { useCallback } from 'react';
+import type { Id } from '@lumacast/kernel';
+import type { AlignEdge, AlignTarget, DistributeAxis, RichBody, SlideElement, TextElementPayload } from '@lumacast/composition';
+import type { ElementCreateInput, ElementUpdateInput } from '@lumacast/protocol';
+import { alignElements, applyVisualPayload, distributeElements, groupElements, readVisualPayload, richBodyToText, ungroupElement } from '@lumacast/composition';
+import type { ActiveEditorSource } from '@lumacast/canvas';
+import { createId } from '../../utils/create-id';
+import type { useCast } from '../app-context';
+import type { useElementHistory } from '../element/use-element-history';
+import type { DraftElementMap } from './use-element-drafts';
+import { getProtectedLyricTextSelectionIds, getUnlockedSelectedElementIds } from './canvas-helpers';
+
+interface UseElementOperationsInput {
+  activeEditorSource: ActiveEditorSource;
+  isLyricsPresentation: boolean;
+  baseElements: SlideElement[];
+  effectiveElements: SlideElement[];
+  selection: {
+    selectedElementIds: Id[];
+    primarySelectedElementId: Id | null;
+    selectElements: (ids: Id[]) => void;
+  };
+  history: ReturnType<typeof useElementHistory>;
+  setElementPayloadDraft: React.Dispatch<React.SetStateAction<SlideElement['payload'] | null>>;
+  setDraftElements: React.Dispatch<React.SetStateAction<DraftElementMap>>;
+  saveElementUpdate: (input: ElementUpdateInput) => Promise<void>;
+  mutatePatch: ReturnType<typeof useCast>['mutatePatch'];
+  setStatusText: (text: string) => void;
+}
+
+function toCreateInput(element: SlideElement): ElementCreateInput {
+  return {
+    id: element.id, slideId: element.slideId, type: element.type,
+    x: element.x, y: element.y, width: element.width, height: element.height,
+    rotation: element.rotation, opacity: element.opacity, zIndex: element.zIndex,
+    layer: element.layer, payload: element.payload,
+  };
+}
+
+/**
+ * Selection-driven element mutations (delete, visibility, lock, rename, rich
+ * text, reorder, group/ungroup, align/distribute, cut). Each is a plain
+ * closure over the latest element data; the provider publishes them through
+ * the stable actions context.
+ */
+export function useElementOperations({
+  activeEditorSource, isLyricsPresentation, baseElements, effectiveElements,
+  selection, history, setElementPayloadDraft, setDraftElements, saveElementUpdate, mutatePatch, setStatusText,
+}: UseElementOperationsInput) {
+  const hasEditableSource = activeEditorSource.editable && activeEditorSource.hasSource;
+  const primarySelectedElementId = selection.primarySelectedElementId;
+
+  const deleteSelected = useCallback(async () => {
+    const protectedLyricTextIds = new Set(getProtectedLyricTextSelectionIds(effectiveElements, selection.selectedElementIds, isLyricsPresentation));
+    const targetIds = getUnlockedSelectedElementIds(effectiveElements, selection.selectedElementIds)
+      .filter((id) => !protectedLyricTextIds.has(id));
+    if (targetIds.length === 0 && protectedLyricTextIds.size > 0) {
+      setStatusText('Lyrics always keep one text layer. Hide it instead of deleting it.');
+      return;
+    }
+    if (targetIds.length === 0) return;
+    history.pushHistorySnapshot();
+    if (hasEditableSource) {
+      activeEditorSource.replaceElements(activeEditorSource.elements.filter((el) => !targetIds.includes(el.id)));
+    } else {
+      await mutatePatch(() => targetIds.length === 1 ? window.castApi.deleteElement(targetIds[0]) : window.castApi.deleteElementsBatch(targetIds));
+    }
+    setStatusText('Deleted selected object(s)');
+    selection.selectElements(selection.selectedElementIds.filter((id) => protectedLyricTextIds.has(id)));
+    setDraftElements({});
+  }, [activeEditorSource, effectiveElements, hasEditableSource, history, isLyricsPresentation, mutatePatch, selection, setDraftElements, setStatusText]);
+
+  const writeVisualState = useCallback(async (id: Id, patch: { visible: boolean } | { locked: boolean }) => {
+    const target = effectiveElements.find((el) => el.id === id);
+    if (!target) return;
+    const nextVisualState = { ...readVisualPayload(target.type, target.payload), ...patch };
+    const nextPayload = applyVisualPayload(target.type, target.payload, nextVisualState);
+    await saveElementUpdate({ id, payload: nextPayload });
+    if (primarySelectedElementId === id) setElementPayloadDraft(nextPayload);
+  }, [effectiveElements, primarySelectedElementId, saveElementUpdate, setElementPayloadDraft]);
+
+  const toggleElementVisibility = useCallback(async (id: Id, visible: boolean) => {
+    if (!effectiveElements.some((el) => el.id === id)) return;
+    await writeVisualState(id, { visible });
+    setStatusText(visible ? 'Object shown' : 'Object hidden');
+  }, [effectiveElements, setStatusText, writeVisualState]);
+
+  const toggleElementLock = useCallback(async (id: Id, locked: boolean) => {
+    await writeVisualState(id, { locked });
+  }, [writeVisualState]);
+
+  const renameElement = useCallback(async (id: Id, name: string) => {
+    const target = effectiveElements.find((el) => el.id === id);
+    if (!target) return;
+    const trimmed = name.trim();
+    const nextPayload = { ...target.payload, name: trimmed.length > 0 ? trimmed : undefined };
+    await saveElementUpdate({ id, payload: nextPayload });
+    if (primarySelectedElementId === id) setElementPayloadDraft(nextPayload);
+  }, [effectiveElements, primarySelectedElementId, saveElementUpdate, setElementPayloadDraft]);
+
+  // The agent-facing `element.setRichText` action's write path: always
+  // authors a rich body (unlike the inline editor's write-on-first-rich-edit
+  // optimization in `use-scene-stage-editor.ts`, which keeps a plain payload
+  // until the user actually applies an override). `text` stays the
+  // newline-joined plain-text projection alongside `richBody` per
+  // `TextElementPayload`'s own contract.
+  const setElementRichText = useCallback(async (id: Id, body: RichBody) => {
+    const target = baseElements.find((el) => el.id === id);
+    if (!target || target.type !== 'text') return;
+    const payload = target.payload as TextElementPayload;
+    const nextPayload: TextElementPayload = { ...payload, format: 'rich', richBody: body, text: richBodyToText(body) };
+    await history.commitElementUpdates([{ id, payload: nextPayload }], true);
+    if (primarySelectedElementId === id) setElementPayloadDraft(nextPayload);
+  }, [baseElements, history, primarySelectedElementId, setElementPayloadDraft]);
+
+  // Reorders the entire stack from the given back→front id list. Stacking is
+  // sorted by `layer` then `zIndex`, so we flatten every element onto a single
+  // layer and write an explicit sequential zIndex — this lets the user place
+  // any element anywhere, free of the background/media/content tiers.
+  const reorderElements = useCallback(async (idsBackToFront: Id[]) => {
+    const updates: ElementUpdateInput[] = [];
+    idsBackToFront.forEach((id, index) => {
+      const target = effectiveElements.find((el) => el.id === id);
+      if (!target) return;
+      if (target.zIndex === index && target.layer === 'content') return;
+      updates.push({ id, zIndex: index, layer: 'content' });
+    });
+    if (updates.length === 0) return;
+    await history.commitElementUpdates(updates, true);
+  }, [effectiveElements, history]);
+
+  const getEditableTargets = useCallback((elementIds: Id[] | undefined) => {
+    const targetIds = elementIds ?? selection.selectedElementIds;
+    const protectedLyricTextIds = new Set(getProtectedLyricTextSelectionIds(baseElements, targetIds, isLyricsPresentation));
+    return baseElements.filter((el) => targetIds.includes(el.id) && !el.payload.locked && !protectedLyricTextIds.has(el.id));
+  }, [baseElements, isLyricsPresentation, selection.selectedElementIds]);
+
+  // Group/ungroup change which top-level rows exist (create+delete), so they
+  // follow the same one-history-entry shape as paste/duplicate
+  // (`insertClonedElements` in use-element-history.ts): push one snapshot,
+  // then commit the whole change either through the staged editor's atomic
+  // `replaceElements` or as a delete-then-create IPC sequence.
+  const groupSelection = useCallback(async (elementIds?: Id[], name?: string): Promise<Id | null> => {
+    const groupable = getEditableTargets(elementIds);
+    if (groupable.length < 2) return null;
+    const groupableIds = new Set(groupable.map((el) => el.id));
+    const remaining = baseElements.filter((el) => !groupableIds.has(el.id));
+    const zIndex = baseElements.reduce((max, el) => Math.max(max, el.zIndex), -1) + 1;
+    const groupElement = groupElements(groupable, { id: createId(), name, zIndex });
+    const nextElements = [...remaining, groupElement];
+
+    history.pushHistorySnapshot();
+    if (hasEditableSource) {
+      activeEditorSource.replaceElements(nextElements);
+    } else {
+      await mutatePatch(() => window.castApi.deleteElementsBatch([...groupableIds]));
+      await mutatePatch(() => window.castApi.createElementsBatch([toCreateInput(groupElement)]));
+    }
+    selection.selectElements([groupElement.id]);
+    setStatusText(`Grouped ${groupable.length} object(s)`);
+    return groupElement.id;
+  }, [activeEditorSource, baseElements, getEditableTargets, hasEditableSource, history, mutatePatch, selection, setStatusText]);
+
+  const ungroupSelection = useCallback(async (groupId?: Id): Promise<Id[]> => {
+    const targetId = groupId ?? primarySelectedElementId;
+    const group = targetId ? baseElements.find((el) => el.id === targetId) : null;
+    if (!group || group.type !== 'group' || group.payload.locked) return [];
+    const children = ungroupElement(group);
+    if (children.length === 0) return [];
+    const nextElements = [...baseElements.filter((el) => el.id !== group.id), ...children];
+
+    history.pushHistorySnapshot();
+    if (hasEditableSource) {
+      activeEditorSource.replaceElements(nextElements);
+    } else {
+      await mutatePatch(() => window.castApi.deleteElementsBatch([group.id]));
+      const creates = children.map(toCreateInput);
+      await mutatePatch(() => window.castApi.createElementsBatch(creates));
+    }
+    const ids = children.map((child) => child.id);
+    selection.selectElements(ids);
+    setStatusText(`Ungrouped ${ids.length} object(s)`);
+    return ids;
+  }, [activeEditorSource, baseElements, hasEditableSource, history, mutatePatch, primarySelectedElementId, selection, setStatusText]);
+
+  const alignSelection = useCallback(async (edge: AlignEdge, target: AlignTarget, elementIds?: Id[]) => {
+    const targets = getEditableTargets(elementIds);
+    if (targets.length === 0 || (targets.length < 2 && target === 'selection')) return;
+    const slide = { width: activeEditorSource.frame?.width || 1920, height: activeEditorSource.frame?.height || 1080 };
+    const aligned = alignElements(targets, edge, target, slide);
+    const updates: ElementUpdateInput[] = [];
+    targets.forEach((original, index) => {
+      const next = aligned[index];
+      if (next.x === original.x && next.y === original.y) return;
+      updates.push({ id: original.id, x: next.x, y: next.y });
+    });
+    await history.commitElementUpdates(updates, true);
+  }, [activeEditorSource.frame, getEditableTargets, history]);
+
+  const distributeSelection = useCallback(async (axis: DistributeAxis, elementIds?: Id[]) => {
+    const targets = getEditableTargets(elementIds);
+    if (targets.length < 3) return;
+    const distributed = distributeElements(targets, axis);
+    const updates: ElementUpdateInput[] = [];
+    targets.forEach((original, index) => {
+      const next = distributed[index];
+      if (next.x === original.x && next.y === original.y) return;
+      updates.push({ id: original.id, x: next.x, y: next.y });
+    });
+    await history.commitElementUpdates(updates, true);
+  }, [getEditableTargets, history]);
+
+  const cutSelection = useCallback(async () => {
+    history.copySelection();
+    await deleteSelected();
+  }, [deleteSelected, history]);
+
+  return {
+    deleteSelected, toggleElementVisibility, toggleElementLock, renameElement, setElementRichText,
+    reorderElements, groupSelection, ungroupSelection, alignSelection, distributeSelection, cutSelection,
+  };
+}

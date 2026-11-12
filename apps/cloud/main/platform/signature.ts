@@ -2,13 +2,18 @@
 // release's latest*.yml proves the download matches what that same release
 // published; it says nothing about who published it. The OS signature does.
 //
-// Policy (see docs/adr/0125): the trust anchor is LumaCloud's own signature.
+// Policy (see docs/adr/0130): the trust anchor is LumaCloud's own signature.
 //  - Cloud is validly signed  -> enforce: an artifact must be validly signed
 //    by the same team (macOS) / publisher (Windows), else it is refused.
 //  - Cloud is unsigned        -> never run an artifact whose signature is
 //    present but INVALID; a valid foreign signature is reported as `signed`;
 //    an unsigned artifact is reported `unverified` and may still install.
-//  - Linux has no OS signing for AppImage/deb -> always `unverified`.
+//  - Fail closed: if either side cannot be inspected (`unsupported`: the
+//    signing tool is missing, timed out, or errored) the artifact is refused.
+//    An unreadable self-signature must never degrade enforcement to
+//    "unverified, installs anyway".
+//  - Linux has no OS signing for AppImage/deb and does not use this module;
+//    its artifacts are always reported `unverified` by the Linux adapter.
 //
 // Every process runs through the injected `ExecFn` (argv arrays, no shell),
 // so this is unit-testable with a scripted exec.
@@ -149,6 +154,14 @@ export function evaluateTrust(
   if (artifact.state === 'invalid') {
     throw new SignatureRefusedError(`Refusing to install: ${artifact.detail}`);
   }
+  if (artifact.state === 'unsupported') {
+    throw new SignatureRefusedError(`Refusing to install: the download's signature could not be checked. ${artifact.detail}`);
+  }
+  if (self.state === 'unsupported') {
+    throw new SignatureRefusedError(
+      `Refusing to install: LumaCloud could not check its own signature, so it cannot judge the download. ${self.detail}`,
+    );
+  }
 
   if (self.state === 'valid') {
     if (artifact.state === 'valid' && sameSigner(artifact.signer, self.signer)) {
@@ -194,7 +207,19 @@ export function createSignatureTrust(options: {
     if (!options.selfTarget) {
       return Promise.resolve({ state: 'unsigned', signer: null, detail: 'LumaCloud is not a packaged build.' });
     }
-    selfPromise ??= (options.inspectSelf ?? options.inspect)(options.selfTarget);
+    if (!selfPromise) {
+      const pending = Promise.resolve()
+        .then(() => (options.inspectSelf ?? options.inspect)(options.selfTarget as string))
+        .catch((error: unknown) =>
+          unsupported(`Could not inspect LumaCloud: ${error instanceof Error ? error.message : String(error)}`),
+        );
+      selfPromise = pending;
+      // A failed inspection is not remembered: the next install tries again
+      // (it still refuses meanwhile).
+      void pending.then((result) => {
+        if (result.state === 'unsupported' && selfPromise === pending) selfPromise = null;
+      });
+    }
     return selfPromise;
   };
   return {

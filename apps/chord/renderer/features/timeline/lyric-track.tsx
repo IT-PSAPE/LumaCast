@@ -13,9 +13,12 @@ import { useChordStore } from '../../store';
 import { timelineEndMs } from '../../utils/timeline-end';
 import { formatTimecode } from '../../utils/format-time';
 import { msToPx, pxToMs, snapCandidates } from './timeline-math';
+import { TimelineLiveRegion } from './timeline-live-region';
 
 export const LYRIC_TRACK_HEIGHT_PX = 56;
 
+const KEYBOARD_HINT_ID = 'lyric-track-keyboard-hint';
+const KEYBOARD_HINT = 'Alt+Left or Right moves the selected cue one frame. Alt+Shift+Left or Right trims its end. Ctrl+Alt+Left or Right trims its start.';
 const SNAP_TOLERANCE_PX = 8;
 const MARQUEE_THRESHOLD_PX = 3;
 const EDGE_HANDLE_WIDTH_PX = 6;
@@ -147,8 +150,10 @@ export function LyricTrack() {
     const index = cueIds.indexOf(cue.id);
     let nextIndex: number;
     switch (event.key) {
-      case 'ArrowLeft': nextIndex = Math.max(0, index - 1); break;
-      case 'ArrowRight': nextIndex = Math.min(cues.length - 1, index + 1); break;
+      // Alt-modified arrows edit the cue (see ./keyboard-edit.ts); they bubble
+      // to the timeline's shortcut handler instead of moving focus.
+      case 'ArrowLeft': if (event.altKey) return; nextIndex = Math.max(0, index - 1); break;
+      case 'ArrowRight': if (event.altKey) return; nextIndex = Math.min(cues.length - 1, index + 1); break;
       case 'Home': nextIndex = 0; break;
       case 'End': nextIndex = cues.length - 1; break;
       case ' ':
@@ -330,7 +335,9 @@ export function LyricTrack() {
   return (
     <div className="flex border-b border-secondary" style={{ height: LYRIC_TRACK_HEIGHT_PX }} data-ui-region="lyric-track">
       <div className="flex w-32 shrink-0 flex-col justify-center gap-0.5 border-r border-secondary bg-primary px-2">
-        <span className="label-xs text-secondary">Lyrics</span>
+        <span className="label-xs text-secondary" title={KEYBOARD_HINT}>Lyrics</span>
+        <TimelineLiveRegion />
+        <span id={KEYBOARD_HINT_ID} className="sr-only">{KEYBOARD_HINT}</span>
       </div>
       <div
         ref={contentRef}
@@ -339,6 +346,8 @@ export function LyricTrack() {
         aria-label="Lyric cues"
         aria-orientation="horizontal"
         aria-multiselectable="true"
+        aria-describedby={KEYBOARD_HINT_ID}
+        aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight Alt+Shift+ArrowLeft Alt+Shift+ArrowRight Control+Alt+ArrowLeft Control+Alt+ArrowRight"
         tabIndex={cues.length === 0 ? 0 : -1}
         onFocusCapture={() => { ownsFocus.current = true; }}
         onBlurCapture={(event) => {

@@ -3,7 +3,7 @@ import { useLatest } from '@renderer/hooks/use-latest';
 import type { LogReadResult, LogSessionSummary } from '@lumacast/protocol';
 import { SectionShell } from './section-shell';
 import { formatBytes, lineColor } from './observability-format';
-import { SegmentedControl } from '@lumacast/ui';
+import { Button, SegmentedControl } from '@lumacast/ui';
 
 type LogLevelFilter = 'all' | 'INFO' | 'WARN' | 'ERROR';
 
@@ -113,15 +113,9 @@ export function LogViewerSection() {
       subtitle="Session log files written by the main process. The current session live-tails."
       headerExtra={(
         <div className="flex items-center gap-2">
-          <button type="button" className="rounded-control border border-secondary px-2 py-0.5 text-xs text-secondary hover:bg-tertiary/40" onClick={() => void refreshSessions()}>
-            Refresh
-          </button>
-          <button type="button" className="rounded-control border border-secondary px-2 py-0.5 text-xs text-secondary hover:bg-tertiary/40" onClick={handleOpenFolder}>
-            Open folder
-          </button>
-          <button type="button" className="rounded-control border border-secondary px-2 py-0.5 text-xs text-secondary hover:bg-tertiary/40 disabled:opacity-40" onClick={handleCopyPath} disabled={!selected}>
-            Copy path
-          </button>
+          <Button variant="outline" size="xs" onClick={() => void refreshSessions()}>Refresh</Button>
+          <Button variant="outline" size="xs" onClick={handleOpenFolder}>Open folder</Button>
+          <Button variant="outline" size="xs" onClick={handleCopyPath} disabled={!selected}>Copy path</Button>
         </div>
       )}
     >

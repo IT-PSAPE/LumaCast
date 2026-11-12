@@ -62,27 +62,29 @@ describe("PhotoFilmstrip", () => {
 
     const view = render(<Harness sample="initial" />);
     const firstButton = view.container.querySelector<HTMLElement>('[data-photo-id="photo-0"]')!;
-    const lastImage = view.container.querySelector<HTMLImageElement>('[data-photo-id="photo-999"] img')!;
-    expect(assetUrl).toHaveBeenCalledTimes(1000);
+    const lastImage = view.container.querySelector<HTMLImageElement>('[data-photo-id="photo-100"] img')!;
+    // 1,000 photos, unmeasured viewport: only the first window is mounted.
+    expect(assetUrl).toHaveBeenCalledTimes(120);
+    expect(view.container.querySelector('[data-photo-id="photo-500"]')).toBeNull();
     expect(firstButton).toHaveAttribute("data-active");
     expect(view.container.querySelector('[data-photo-id="photo-1"] button')).toHaveAttribute("aria-pressed", "true");
 
     view.rerender(<Harness sample="new histogram sample" />);
     expect(view.container.querySelector('[data-photo-id="photo-0"]')).toBe(firstButton);
-    expect(assetUrl).toHaveBeenCalledTimes(1000);
+    expect(assetUrl).toHaveBeenCalledTimes(120);
 
     view.rerender(<Harness sample="active photo changed" activeId="photo-1" />);
-    expect(assetUrl).toHaveBeenCalledTimes(1002);
+    expect(assetUrl).toHaveBeenCalledTimes(122);
     expect(view.container.querySelector('[data-photo-id="photo-0"]')).not.toHaveAttribute("data-active");
     expect(view.container.querySelector('[data-photo-id="photo-1"]')).toHaveAttribute("data-active");
     expect(view.container.querySelector('[data-photo-id="photo-1"] button')).toHaveAttribute("aria-pressed", "true");
 
     const revisedPhotos = [...photos];
-    revisedPhotos[999] = { ...photos[999], revision: 1 };
+    revisedPhotos[100] = { ...photos[100], revision: 1 };
     view.rerender(<Harness sample="revision changed" activeId="photo-1" photos={revisedPhotos} />);
-    expect(assetUrl).toHaveBeenCalledTimes(1003);
-    expect(view.container.querySelector('[data-photo-id="photo-999"] img')).toBe(lastImage);
-    expect(lastImage.src).toBe("lumaflux://asset/photo-999?revision=1");
+    expect(assetUrl).toHaveBeenCalledTimes(123);
+    expect(view.container.querySelector('[data-photo-id="photo-100"] img')).toBe(lastImage);
+    expect(lastImage.src).toBe("lumaflux://asset/photo-100?revision=1");
   });
 
   it("preserves photo selection and collection keyboard events", () => {

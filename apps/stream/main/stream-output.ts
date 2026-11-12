@@ -37,6 +37,8 @@ interface StreamingSession {
   webmHeader: Buffer | null;
   recoveryChunks: Buffer[];
   recoveryBytes: number;
+  /** Sticky: set once the recovery buffer overflowed and video was discarded during an outage. */
+  dataLost: boolean;
   retryCount: number;
   retryTimer: NodeJS.Timeout | null;
   startupTimer: NodeJS.Timeout | null;
@@ -155,12 +157,12 @@ export class StreamOutput {
     const session: StreamingSession = {
       id: randomUUID(), outputId, statusMode, destination, settings, child, closed, close, stopping: false, stopTask: null, failure: null, progressBuffer: '', bitrateKbps: 0, droppedFrames: 0, droppedFramesBase: 0,
       externallyLive: false,
-      webmHeader: null, recoveryChunks: [], recoveryBytes: 0, retryCount: 0, retryTimer: null, startupTimer: null, reconnecting: false,
+      webmHeader: null, recoveryChunks: [], recoveryBytes: 0, dataLost: false, retryCount: 0, retryTimer: null, startupTimer: null, reconnecting: false,
     };
     this.active.set(session.id, session);
     session.startupTimer = setTimeout(() => this.failStartup(session), this.retryOptions.startupTimeoutMs);
     session.startupTimer.unref?.();
-    this.sendStatus({ state: 'connecting' }, session.outputId);
+    this.sendStatus({ state: 'connecting' }, session.outputId, session);
     this.watchProcess(session, child);
     return session.id;
   }
@@ -242,8 +244,8 @@ export class StreamOutput {
       await Promise.race([session.closed, new Promise<void>((resolve) => setTimeout(resolve, 2000))]);
     }
     this.active.delete(session.id);
-    if (session.failure) this.sendStatus({ state: 'error', message: session.failure.message }, session.outputId);
-    else this.sendStatus({ state: 'stopped' }, session.outputId);
+    if (session.failure) this.sendStatus({ state: 'error', message: session.failure.message }, session.outputId, session);
+    else this.sendStatus({ state: 'stopped' }, session.outputId, session);
   }
 
   reportStatus(id: string, status: StreamRuntimeStatus): void {
@@ -254,7 +256,7 @@ export class StreamOutput {
     }
     if (status.state === 'live') session.externallyLive = true;
     const withBitrate = status.state === 'live' ? { ...status, bitrateKbps: session.bitrateKbps, droppedFrames: totalDroppedFrames(session) } : status;
-    this.sendStatus(withBitrate, session.outputId);
+    this.sendStatus(withBitrate, session.outputId, session);
   }
 
   async stopAll(): Promise<void> {
@@ -299,7 +301,7 @@ export class StreamOutput {
       if (sawProgress) {
         this.clearStartupTimer(session);
         if (session.statusMode === 'transport' || session.externallyLive) {
-          this.sendStatus({ state: 'live', bitrateKbps: session.bitrateKbps, droppedFrames: totalDroppedFrames(session) }, session.outputId);
+          this.sendStatus({ state: 'live', bitrateKbps: session.bitrateKbps, droppedFrames: totalDroppedFrames(session) }, session.outputId, session);
         }
       }
     });
@@ -334,7 +336,7 @@ export class StreamOutput {
       reconnectAttempt: session.retryCount,
       nextRetryMs: delay,
       message: `Connection lost. Reconnecting (attempt ${session.retryCount}).`,
-    }, session.outputId);
+    }, session.outputId, session);
     session.retryTimer = setTimeout(() => {
       session.retryTimer = null;
       if (!this.isActive(session) || session.stopping || session.failure) return;
@@ -377,13 +379,28 @@ export class StreamOutput {
   private bufferForRecovery(session: StreamingSession, bytes: Buffer): void {
     if (session.recoveryBytes + bytes.byteLength > this.retryOptions.maxRecoveryBufferBytes) {
       // Keep retrying through a long outage: discard the stale backlog (the
-      // header is replayed separately) rather than ending the broadcast.
+      // header is replayed separately) rather than ending the broadcast. The
+      // loss is surfaced to the operator (sticky `dataLoss` status) and logged.
+      const discardedBytes = session.recoveryBytes + bytes.byteLength;
       session.recoveryChunks = [];
       session.recoveryBytes = 0;
+      this.markDataLoss(session, discardedBytes);
       if (bytes.byteLength > this.retryOptions.maxRecoveryBufferBytes) return;
     }
     session.recoveryChunks.push(Buffer.from(bytes));
     session.recoveryBytes += bytes.byteLength;
+  }
+
+  private markDataLoss(session: StreamingSession, discardedBytes: number): void {
+    const firstLoss = !session.dataLost;
+    session.dataLost = true;
+    console.warn(`[StreamOutput] Recovery buffer full on output "${session.outputId}"; discarded ${discardedBytes} bytes of video while reconnecting.`);
+    if (!firstLoss) return;
+    this.sendStatus({
+      state: 'connecting',
+      ...(session.retryCount > 0 ? { reconnectAttempt: session.retryCount } : {}),
+      message: 'Some video was lost while reconnecting.',
+    }, session.outputId, session);
   }
 
   private failSession(session: StreamingSession, error: Error): void {
@@ -392,7 +409,7 @@ export class StreamOutput {
     this.clearStartupTimer(session);
     if (session.retryTimer) clearTimeout(session.retryTimer);
     session.retryTimer = null;
-    this.sendStatus({ state: 'error', message: error.message }, session.outputId);
+    this.sendStatus({ state: 'error', message: error.message }, session.outputId, session);
     if (this.isProcessAlive(session.child)) session.child.kill();
     session.close();
   }
@@ -440,8 +457,9 @@ export class StreamOutput {
     return this.active.get(session.id) === session;
   }
 
-  private sendStatus(status: StreamRuntimeStatus, outputId: string): void {
+  private sendStatus(status: StreamRuntimeStatus, outputId: string, session?: StreamingSession): void {
     const contents = this.getContents();
-    if (contents && !contents.isDestroyed()) contents.send('stream:output-status', { ...status, outputId });
+    const dataLoss = session?.dataLost && status.state !== 'stopped' ? { dataLoss: true } : {};
+    if (contents && !contents.isDestroyed()) contents.send('stream:output-status', { ...status, ...dataLoss, outputId });
   }
 }

@@ -7,6 +7,7 @@ import { nextCueStart, previousCueStart } from '../../../shared/cue-model';
 import { useChordStore } from '../../store';
 import { timelineEndMs } from '../../utils/timeline-end';
 import { deleteSelectedCues, duplicateSelectedCue, trimSelectedCueToPlayhead } from './cue-commands';
+import { keyboardEditFor, runKeyboardEdit } from './keyboard-edit';
 
 export function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -44,10 +45,20 @@ export function useTimelineShortcuts(): void {
           state.seek(timelineEndMs(state.document.project));
           return;
         case 'ArrowLeft':
+          if (event.altKey) {
+            const edit = keyboardEditFor(event);
+            if (edit) { event.preventDefault(); runKeyboardEdit(edit, -1); }
+            return;
+          }
           event.preventDefault();
           state.stepFrames(event.shiftKey ? -fps : -1);
           return;
         case 'ArrowRight':
+          if (event.altKey) {
+            const edit = keyboardEditFor(event);
+            if (edit) { event.preventDefault(); runKeyboardEdit(edit, 1); }
+            return;
+          }
           event.preventDefault();
           state.stepFrames(event.shiftKey ? fps : 1);
           return;

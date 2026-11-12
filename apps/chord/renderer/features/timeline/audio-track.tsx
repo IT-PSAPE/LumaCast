@@ -4,6 +4,7 @@
 import { useEffect, useRef } from 'react';
 import { Button } from '@lumacast/ui';
 import { useChordStore } from '../../store';
+import { describeMediaFailure } from '../../utils/media-failure';
 import { timelineEndMs } from '../../utils/timeline-end';
 import { useAudioWaveform } from './use-audio-waveform';
 import { msToPx } from './timeline-math';
@@ -16,6 +17,7 @@ export function AudioTrack({ onImportAudio, onRelinkAudio }: { onImportAudio: ()
   const audio = audioName !== undefined;
   const audioUrl = useChordStore((state) => state.media.audioUrl);
   const audioMissing = useChordStore((state) => state.mediaMissing.audio);
+  const audioFailure = useChordStore((state) => state.mediaFailures.audio);
   const scrollMs = useChordStore((state) => state.timeline.scrollMs);
   const zoom = useChordStore((state) => state.timeline.zoom);
   const viewportWidth = useChordStore((state) => state.timeline.viewportWidth);
@@ -74,8 +76,8 @@ export function AudioTrack({ onImportAudio, onRelinkAudio }: { onImportAudio: ()
       </div>
       <div className="relative flex-1 overflow-hidden bg-secondary">
         {audio && audioMissing ? (
-          <div role="alert" className="absolute inset-0 flex items-center justify-center gap-2 paragraph-xs text-error" data-ui-region="audio-missing">
-            <span>Audio file missing</span>
+          <div role="alert" className="absolute inset-0 flex items-center justify-center gap-2 px-2 paragraph-xs text-error" data-ui-region="audio-missing">
+            <span className="min-w-0 truncate" title={describeMediaFailure('Audio', audioFailure)}>{describeMediaFailure('Audio', audioFailure)}</span>
             <Button variant="link" size="xs" onClick={onRelinkAudio ?? onImportAudio}>
               Relink…
             </Button>

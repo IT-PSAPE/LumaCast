@@ -1,12 +1,8 @@
 // The mediabunny-facing export encoder. build-frame-scene.ts / chord-stage.tsx
-// are the single source of truth for what a frame looks like; everything
-// mediabunny-specific (containers, codecs, samples, streaming) stays local to
-// this file. Pure planning helpers (frame counts, codec selection, ETA) live
+// are the single source of truth for what a frame looks like (mounted off-DOM
+// by ./frame-renderer.ts); everything mediabunny-specific (containers,
+// codecs, samples, streaming) stays local to this file. Pure planning helpers (frame counts, codec selection, ETA) live
 // in export-plan.ts and are what this file's decisions are tested against.
-import { createElement } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { flushSync } from 'react-dom';
-import type Konva from 'konva';
 import {
   ALL_FORMATS,
   AudioBufferSink,
@@ -35,8 +31,8 @@ import { registerAacEncoder } from '@mediabunny/aac-encoder';
 import { registerMp3Encoder } from '@mediabunny/mp3-encoder';
 import type { ChordProject } from '../../../shared/project';
 import { estimateBitrate, type ExportAudioCodec, type ExportContainer, type ExportSettings, type ExportVideoCodec } from '../../../shared/export-presets';
-import { buildFrameScene, resolveTimelineEndMs } from '../../rendering/build-frame-scene';
-import { ChordStage } from '../../rendering/chord-stage';
+import { resolveTimelineEndMs } from '../../rendering/build-frame-scene';
+import { mountFrameRenderer, type FrameRenderer } from './frame-renderer';
 import { prepareBackgroundFrameSource, type BackgroundFrameSource } from './background-frame-source';
 import {
   audioCodecsForContainer,
@@ -85,7 +81,6 @@ export interface RunExportInput {
   allowMissingBackground?: boolean;
 }
 
-const EXPORT_SLIDE_ID = 'chord-export';
 const TIMING_WINDOW = 30;
 const SOURCE_CACHE_BYTES = 8 * 1024 * 1024;
 
@@ -93,56 +88,6 @@ function mediaInput(url: string): Input {
   return new Input({ formats: ALL_FORMATS, source: new UrlSource(url, {
     maxCacheSize: SOURCE_CACHE_BYTES, getRetryDelay: () => null,
   }) });
-}
-
-// ── Off-DOM frame renderer ──────────────────────────────────────────────
-// Mounts ChordStage into a detached, hidden container via createRoot, and
-// exposes a synchronous `renderAt` that flushes a render and hands back the
-// layer's live canvas element for the encoder to read from.
-
-interface FrameRenderer {
-  renderAt(timeMs: number, backgroundFrame: CanvasImageSource | null): HTMLCanvasElement;
-  dispose(): void;
-}
-
-function mountFrameRenderer(project: ChordProject, backgroundUrl: string | null, width: number, height: number): FrameRenderer {
-  const container = document.createElement('div');
-  container.style.cssText = `position:fixed;left:-100000px;top:0;width:${width}px;height:${height}px;pointer-events:none;`;
-  document.body.appendChild(container);
-  let root: Root;
-  try { root = createRoot(container); }
-  catch (error) { container.remove(); throw error; }
-  const stageRef: { current: Konva.Stage | null } = { current: null };
-  let pinnedPixelRatio = false;
-
-  function renderAt(timeMs: number, backgroundFrame: CanvasImageSource | null): HTMLCanvasElement {
-    const scene = buildFrameScene(project, timeMs, { slideId: EXPORT_SLIDE_ID, backgroundUrl });
-    flushSync(() => {
-      root.render(createElement(ChordStage, { scene, viewport: { width, height }, backgroundFrame, stageRef }));
-    });
-    const stage = stageRef.current;
-    if (!stage) throw new Error('Export render surface failed to mount.');
-    const layer = stage.getLayers()[0];
-    if (!pinnedPixelRatio) {
-      // Match the encoder's requested pixel dimensions exactly regardless of
-      // the OS's device pixel ratio; otherwise a Retina host would encode a
-      // frame at 2x (or 3x) the configured export resolution.
-      const canvas = layer.getCanvas();
-      if (canvas.getPixelRatio() !== 1) canvas.setPixelRatio(1);
-      pinnedPixelRatio = true;
-    }
-    // CanvasSource snapshots immediately; a deferred batchDraw can encode the
-    // preceding frame (or a blank first frame) rather than this timestamp.
-    layer.draw();
-    return layer.getNativeCanvasElement();
-  }
-
-  function dispose(): void {
-    try { root.unmount(); }
-    finally { container.remove(); }
-  }
-
-  return { renderAt, dispose };
 }
 
 // ── Codec selection: mediabunny capability probing over export-plan's pure picks ──

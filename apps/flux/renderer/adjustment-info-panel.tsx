@@ -1,0 +1,57 @@
+import { type Photo } from "@lumacast/photo-model";
+import { Accordion, Button, Tabs } from "@lumacast/ui";
+import type { AdjustmentsProps, ToolPanelProps } from "./adjustment-types";
+import { PhotoSelectionHint } from "./adjustment-light-panels";
+
+export function InfoPanel({
+  photo,
+  onAction,
+}: Pick<ToolPanelProps, "photo" | "onAction">) {
+  return (
+    <Tabs.Panel value="Info" className="overflow-auto">
+      <PhotoSelectionHint photo={photo} />
+      <Accordion variant="bordered" size="sm" defaultValue={["File information"]}>
+        {photo && <FileInformationSection photo={photo} onAction={onAction} />}
+      </Accordion>
+    </Tabs.Panel>
+  );
+}
+
+function FileInformationSection({
+  photo,
+  onAction,
+}: {
+  photo: Photo;
+  onAction: AdjustmentsProps["onAction"];
+}) {
+  return (
+    <Accordion.Item value="File information">
+      <Accordion.Header>File information</Accordion.Header>
+      <Accordion.Panel>
+        <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1 text-caption [&>div]:contents [&_dd]:m-0 [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-tertiary">
+          <dt>Name</dt>
+          <dd>{photo.name}</dd>
+          <dt>Dimensions</dt>
+          <dd>
+            {photo.width} × {photo.height}
+          </dd>
+          <dt>Format</dt>
+          <dd>{photo.format.toUpperCase()}</dd>
+          <dt>Size</dt>
+          <dd>{(photo.size / 1024 / 1024).toFixed(1)} MB</dd>
+          <dt>Folder</dt>
+          <dd>{photo.folder}</dd>
+          {Object.entries(photo.metadata ?? {}).map(([key, value]) => (
+            <div key={key}>
+              <dt>{key}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <Button size="sm" fullWidth className="mt-2" onClick={() => onAction("relink")}>
+          Relink original file
+        </Button>
+      </Accordion.Panel>
+    </Accordion.Item>
+  );
+}

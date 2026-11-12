@@ -25,21 +25,7 @@ export interface StartExportOptions {
   allowMissingBackground?: boolean;
 }
 
-interface ExportOperation {
-  controller: AbortController;
-  documentSession: number;
-  sealed: boolean;
-}
-
-let activeOperation: ExportOperation | null = null;
-
-function hasCurrentOperation(): boolean {
-  return activeOperation?.documentSession === useChordStore.getState().getDocumentSession();
-}
-
-function cancelController(controller: AbortController | null): void {
-  if (controller && activeOperation?.controller === controller && !activeOperation.sealed) controller.abort();
-}
+const operations = () => useChordStore.getState().exportOperations;
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Export failed.';
@@ -55,15 +41,13 @@ export async function startExport(
   controller: AbortController,
   options: StartExportOptions = {},
 ): Promise<void> {
-  if (hasCurrentOperation()) return;
-  activeOperation?.controller.abort();
-  const { document, media, getDocumentSession } = useChordStore.getState();
+  const registry = operations();
+  const operation = registry.begin(controller);
+  if (!operation) return;
+  const { document, media } = useChordStore.getState();
   const exportSettings = { ...settings };
-  const operation: ExportOperation = { controller, documentSession: getDocumentSession(), sealed: false };
-  activeOperation = operation;
   const api = window.lumachord;
-  const ownsJob = () => activeOperation === operation
-    && useChordStore.getState().getDocumentSession() === operation.documentSession;
+  const ownsJob = () => registry.owns(operation);
   const canContinue = () => ownsJob() && !controller.signal.aborted;
   const updateJob = (patch: Partial<ExportJobState>) => {
     if (ownsJob()) useChordStore.getState().setExportJob(patch);
@@ -80,13 +64,6 @@ export async function startExport(
   };
   const onAbort = () => { void cleanupSink(); };
   controller.signal.addEventListener('abort', onAbort);
-  let unsubscribe = () => {};
-  unsubscribe = useChordStore.subscribe(() => {
-    if (useChordStore.getState().getDocumentSession() === operation.documentSession) return;
-    if (activeOperation === operation) activeOperation = null;
-    unsubscribe();
-    controller.abort();
-  });
 
   updateJob({ status: 'preparing', percent: 0, etaMs: null, outputPath: null, error: null });
   try {
@@ -114,7 +91,7 @@ export async function startExport(
 
     // Main accepts the first terminal request. Once Close is admitted, a later
     // cancellation cannot undo publication or truthfully report "cancelled".
-    operation.sealed = true;
+    registry.seal(operation);
     await api.exportClose(sinkId);
     closed = true;
     updateJob({ status: 'done', percent: 100, etaMs: 0, outputPath: path });
@@ -122,7 +99,6 @@ export async function startExport(
     failed = operation.sealed || !controller.signal.aborted;
     failure = error;
   } finally {
-    unsubscribe();
     controller.signal.removeEventListener('abort', onAbort);
     // After a failed Close, Abort is only a cleanup retry; Close is never retried.
     await cleanupSink(operation.sealed && failed);
@@ -132,7 +108,7 @@ export async function startExport(
     } else if (controller.signal.aborted && !operation.sealed) {
       updateJob({ status: 'cancelled', percent: 0, etaMs: null });
     }
-    if (activeOperation === operation) activeOperation = null;
+    registry.release(operation);
   }
 }
 
@@ -154,11 +130,11 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
 
 export function useExport(): UseExportResult {
   const controllerRef = useRef<AbortController | null>(null);
-  useEffect(() => () => cancelController(controllerRef.current), []);
+  useEffect(() => () => operations().cancel(controllerRef.current), []);
 
   const start = useCallback(async (settings: ExportSettings, options?: StartExportOptions): Promise<void> => {
     // A rejected admission must not replace the controller of the running job.
-    if (hasCurrentOperation()) return;
+    if (operations().hasCurrent()) return;
     const controller = new AbortController();
     controllerRef.current = controller;
     try {
@@ -169,7 +145,7 @@ export function useExport(): UseExportResult {
   }, []);
 
   const cancel = useCallback((): void => {
-    cancelController(controllerRef.current);
+    operations().cancel(controllerRef.current);
   }, []);
 
   return { start, cancel };

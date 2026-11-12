@@ -30,7 +30,7 @@ function Harness() {
 }
 beforeEach(() => {
   command = null; open = null;
-  const target = { project: createEmptyProject('2026-11-08T00:00:00Z', 'target'), path: '/synthetic/target.lumachord' };
+  const target = { project: createEmptyProject('2026-11-08T00:00:00Z', 'target'), path: '/synthetic/target.lumachord', mediaFailures: [] };
   api = { ...createMockApi(), newProject: vi.fn(async () => target), openProject: vi.fn(async () => target),
     saveProject: vi.fn(async () => '/synthetic/saved.lumachord'), requestWindowClose: vi.fn(async () => false),
     onMenuCommand: vi.fn((callback) => { command = callback; return () => { command = null; }; }),

@@ -11,6 +11,7 @@ import {
   access,
   unlink,
   copyFile,
+  open as openFile,
 } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
@@ -72,12 +73,76 @@ const photoSchema = z.object({
   history: z.array(recipeSchema),
   future: z.array(recipeSchema),
 });
-type Catalog = {
-  version: 1;
-  photos: Photo[];
-  selection: string[];
-  activity: AppState["activity"];
-};
+/**
+ * Persistence is a snapshot (`catalog.json`) plus an append-only journal
+ * (`catalog.journal`). A mutation appends one line holding only the photos it
+ * changed; the snapshot is rewritten ("checkpoint") when the journal grows
+ * past a bound, when idle, and on close. Each snapshot carries an epoch and
+ * only journal lines of that epoch are replayed, so a crash between writing a
+ * snapshot and discarding the journal can never double-apply edits.
+ */
+const journalEntrySchema = z.object({
+  e: z.string(),
+  a: activitySchema,
+  up: z.array(photoSchema),
+  rm: z.array(idSchema),
+  /** Restored photos' former catalog positions (Undo of a removal). */
+  at: z.record(idSchema, z.number().int().nonnegative()).optional(),
+});
+type JournalEntry = z.infer<typeof journalEntrySchema>;
+/** Checkpoint when the journal holds this many entries or bytes. */
+const CHECKPOINT_ENTRIES = 200;
+const CHECKPOINT_BYTES = 8 * 1024 * 1024;
+/** Checkpoint this long after the last mutation so catalog.json stays current. */
+const CHECKPOINT_IDLE_MS = 30_000;
+/** Removed photos stay restorable (Undo) for this many removals per session. */
+const MAX_TRASHED_BATCHES = 20;
+
+type RemovedBatch = { entries: { photo: Photo; index: number }[] };
+
+/** A mutation's private view: committed photos are never mutated in place. */
+class Draft {
+  readonly changed = new Map<string, Photo | null>();
+  readonly slots = new Map<string, number>();
+  private readonly owned = new Set<string>();
+  constructor(private readonly base: ReadonlyMap<string, Photo>) {}
+  get(id: string): Photo | undefined {
+    return this.changed.has(id)
+      ? (this.changed.get(id) ?? undefined)
+      : this.base.get(id);
+  }
+  /** A mutable private copy of a committed photo. */
+  edit(id: string): Photo | undefined {
+    const current = this.get(id);
+    if (!current || this.owned.has(id)) return current;
+    const copy: Photo = {
+      ...current,
+      history: [...current.history],
+      future: [...current.future],
+      ...(current.metadata ? { metadata: { ...current.metadata } } : {}),
+    };
+    this.owned.add(id);
+    this.changed.set(id, copy);
+    return copy;
+  }
+  add(photo: Photo) {
+    this.owned.add(photo.id);
+    this.changed.set(photo.id, photo);
+  }
+  remove(id: string) {
+    this.owned.delete(id);
+    this.changed.set(id, null);
+  }
+  paths(except?: string): Set<string> {
+    const out = new Set<string>();
+    for (const [id, photo] of this.base)
+      if (id !== except && this.changed.get(id) !== null)
+        out.add((this.changed.get(id) ?? photo).path);
+    for (const [id, photo] of this.changed)
+      if (photo && id !== except && !this.base.has(id)) out.add(photo.path);
+    return out;
+  }
+}
 /** Selection is session state: written lazily to its own small file. */
 const SELECTION_SAVE_DELAY_MS = 500;
 export type ChangeEvent =
@@ -97,18 +162,38 @@ export class CatalogDamagedError extends Error {
   }
 }
 
+/** Moves the given photos to their recorded catalog positions. */
+function reinsert(
+  photos: Map<string, Photo>,
+  slots: ReadonlyMap<string, number>,
+): Map<string, Photo> {
+  const all = [...photos.values()];
+  const moved = all
+    .filter((p) => slots.has(p.id))
+    .sort((a, b) => slots.get(a.id)! - slots.get(b.id)!);
+  const rest = all.filter((p) => !slots.has(p.id));
+  for (const photo of moved)
+    rest.splice(Math.min(slots.get(photo.id)!, rest.length), 0, photo);
+  return new Map(rest.map((p) => [p.id, p]));
+}
+
 export class PhotoService extends EventEmitter {
   private recoveredFrom: string | undefined;
+  private restoreKind: "damaged" | "missing" | undefined;
   private selection: string[] = [];
   private selectionTimer: ReturnType<typeof setTimeout> | undefined;
   private selectionDirty = false;
   private selectionWrite: Promise<void> = Promise.resolve();
-  private data: Catalog = {
-    version: 1,
-    photos: [],
-    selection: [],
-    activity: [],
-  };
+  /** Committed photos in catalog order; entries are frozen and replaced, never mutated. */
+  private photos = new Map<string, Photo>();
+  private activity: AppState["activity"] = [];
+  private epoch: string = randomUUID();
+  private journalEntries = 0;
+  private journalBytes = 0;
+  private journalDirty = false;
+  private checkpointTimer: ReturnType<typeof setTimeout> | undefined;
+  private trash: RemovedBatch[] = [];
+  private importing: { done: number; total: number } | null = null;
   private tail: Promise<unknown> = Promise.resolve();
   readonly jobs: ExportJob[] = [];
   private constructor(readonly catalogPath: string) {
@@ -120,18 +205,55 @@ export class PhotoService extends EventEmitter {
       `${path.basename(this.catalogPath, ".json")}.selection.json`,
     );
   }
+  get journalPath() {
+    return `${this.catalogPath}.journal`;
+  }
   static async open(catalogPath: string) {
     const s = new PhotoService(catalogPath);
     await mkdir(path.dirname(catalogPath), { recursive: true });
     let raw: unknown;
     try {
       raw = JSON.parse(await readFile(catalogPath, "utf8"));
-      await s.load(raw);
+      s.adopt(raw);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return s;
+      if ((e as NodeJS.ErrnoException).code === "ENOENT")
+        return s.restoreMissing();
       return s.recover(e as Error);
     }
+    const replayed = await s.replayJournal();
+    await s.finishLoad();
+    // A snapshot without an epoch (older catalogs) or a replayed/torn journal
+    // is folded into a fresh snapshot before the first mutation.
+    if (replayed || !(raw as { epoch?: unknown }).epoch)
+      await s.checkpointNow();
     return s;
+  }
+  /**
+   * No catalog.json. A first launch has nothing to restore; if a backup
+   * exists, the catalog was deleted or lost, so restore the backup.
+   */
+  /** First launch: write an empty snapshot so the journal always has a base. */
+  private async startEmpty(): Promise<PhotoService> {
+    await this.checkpointNow();
+    return this;
+  }
+  private async restoreMissing(): Promise<PhotoService> {
+    let backup: unknown;
+    try {
+      backup = JSON.parse(await readFile(this.backupPath, "utf8"));
+    } catch {
+      return this.startEmpty();
+    }
+    try {
+      this.adopt(backup);
+    } catch {
+      return this.startEmpty();
+    }
+    await this.finishLoad();
+    await this.checkpointNow();
+    this.recoveredFrom = this.backupPath;
+    this.restoreKind = "missing";
+    return this;
   }
   /**
    * The catalog could not be read. Restores the last backup when it is valid
@@ -140,30 +262,39 @@ export class PhotoService extends EventEmitter {
    */
   private async recover(cause: Error): Promise<PhotoService> {
     try {
-      await this.load(JSON.parse(await readFile(this.backupPath, "utf8")));
+      this.adopt(JSON.parse(await readFile(this.backupPath, "utf8")));
     } catch {
       throw new CatalogDamagedError(
         `Cannot load catalog: ${cause.message}`,
         this.catalogPath,
       );
     }
+    await this.finishLoad();
     const damagedPath = `${this.catalogPath}.damaged-${stamp()}`;
     await rename(this.catalogPath, damagedPath);
-    await writeFile(
-      this.catalogPath,
-      JSON.stringify({ ...this.data, selection: this.selection }),
-      { mode: 0o600 },
-    );
+    // The journal belonged to the damaged snapshot; set it aside with it.
+    await rename(
+      this.journalPath,
+      `${this.journalPath}.damaged-${stamp()}`,
+    ).catch(() => {});
+    await this.writeSnapshot(false);
     this.recoveredFrom = damagedPath;
+    this.restoreKind = "damaged";
     return this;
   }
   /** Sets the damaged catalog and its backup aside, then opens an empty catalog. */
   static async startFresh(catalogPath: string) {
     const suffix = `.damaged-${stamp()}`;
-    for (const file of [catalogPath, `${catalogPath}.bak`]) {
-      await rename(file, `${file}${suffix}`).catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== "ENOENT") throw error;
-      });
+    for (const file of [
+      catalogPath,
+      `${catalogPath}.bak`,
+      `${catalogPath}.journal`,
+    ]) {
+      await rename(file, `${file}${suffix}`).catch(
+        (error: NodeJS.ErrnoException) => {
+          if (error.code !== "ENOENT") throw error;
+        },
+      );
     }
     return PhotoService.open(catalogPath);
   }
@@ -171,21 +302,40 @@ export class PhotoService extends EventEmitter {
   get restoredFrom(): string | undefined {
     return this.recoveredFrom;
   }
+  /** Whether the restored catalog was damaged (set aside) or missing (backup used). */
+  get restoredBecause(): "damaged" | "missing" | undefined {
+    return this.restoreKind;
+  }
   private get backupPath() {
     return `${this.catalogPath}.bak`;
   }
-  private async load(parsed: unknown) {
-    if (typeof parsed !== "object" || parsed === null) throw new Error("Unsupported catalog version");
+  /** Validates a snapshot and adopts it as the in-memory catalog. */
+  private adopt(parsed: unknown) {
+    if (typeof parsed !== "object" || parsed === null)
+      throw new Error("Unsupported catalog version");
     const raw = parsed as Record<string, unknown>;
     if (raw.version !== 1) throw new Error("Unsupported catalog version");
     const photos = z.array(photoSchema).parse(raw.photos);
-    const photoIds = new Set<string>();
+    const byId = new Map<string, Photo>();
     for (const photo of photos) {
-      if (photoIds.has(photo.id))
+      if (byId.has(photo.id))
         throw new Error(`Duplicate photo ID: ${photo.id}`);
-      photoIds.add(photo.id);
+      byId.set(photo.id, Object.freeze(photo));
     }
-    const selection = z.array(idSchema).parse(raw.selection ?? []);
+    this.selectionFromSnapshot = z.array(idSchema).parse(raw.selection ?? []);
+    this.activity = z
+      .array(activitySchema)
+      .max(200)
+      .parse(raw.activity ?? []);
+    this.photos = byId;
+    this.epoch =
+      typeof raw.epoch === "string" && raw.epoch ? raw.epoch : randomUUID();
+    this.journalEntries = 0;
+    this.journalBytes = 0;
+  }
+  private selectionFromSnapshot: string[] = [];
+  /** Applies the selection file and checks which originals still exist. */
+  private async finishLoad() {
     // The selection file, when present, is newer than the catalog copy.
     const saved = await readFile(this.selectionPath, "utf8").then(
       (text) => {
@@ -197,34 +347,94 @@ export class PhotoService extends EventEmitter {
       },
       () => undefined,
     );
-    this.selection = [...new Set(saved ?? selection)].filter((id) =>
-      photoIds.has(id),
+    this.selection = [...new Set(saved ?? this.selectionFromSnapshot)].filter(
+      (id) => this.photos.has(id),
     );
-    this.data = {
-      version: 1,
-      photos,
-      selection: this.selection,
-      activity: z.array(activitySchema).max(200).parse(raw.activity ?? []),
-    };
-    await Promise.all(
-      this.data.photos.map(async (p) => {
-        p.missing = !(await access(p.path).then(
+    const checked = await Promise.all(
+      [...this.photos.values()].map(async (p) => ({
+        id: p.id,
+        missing: !(await access(p.path).then(
           () => true,
           () => false,
-        ));
-      }),
+        )),
+      })),
     );
+    for (const { id, missing } of checked) {
+      const photo = this.photos.get(id)!;
+      if (Boolean(photo.missing) !== missing)
+        this.photos.set(id, Object.freeze({ ...photo, missing }));
+    }
+  }
+  /** Replays journal lines of the snapshot's epoch; stops at the first torn or invalid line. */
+  private async replayJournal(): Promise<number> {
+    let text: string;
+    try {
+      text = await readFile(this.journalPath, "utf8");
+    } catch {
+      return 0;
+    }
+    let applied = 0;
+    for (const line of text.split("\n")) {
+      if (!line) continue;
+      let entry: JournalEntry;
+      try {
+        entry = journalEntrySchema.parse(JSON.parse(line));
+      } catch {
+        break;
+      }
+      if (entry.e !== this.epoch) continue;
+      for (const id of entry.rm) this.photos.delete(id);
+      for (const photo of entry.up)
+        this.photos.set(photo.id, Object.freeze(photo));
+      if (entry.at)
+        this.photos = reinsert(this.photos, new Map(Object.entries(entry.at)));
+      this.activity = [entry.a, ...this.activity].slice(0, 200);
+      applied++;
+    }
+    return applied;
   }
   async idle() {
     await this.tail;
     await this.flushSelection();
   }
+  /** Drains the queue and folds the journal into catalog.json; call before quitting. */
+  async close() {
+    await this.idle();
+    this.clearCheckpointTimer();
+    if (this.journalDirty || this.journalEntries) await this.checkpoint();
+    await this.flushSelection();
+  }
+  /** Writes catalog.json now (queued behind in-flight mutations). */
+  checkpoint(): Promise<void> {
+    const run = this.tail.then(() => this.checkpointNow());
+    this.tail = run.catch(() => {});
+    return run;
+  }
+  private clearCheckpointTimer() {
+    if (this.checkpointTimer) clearTimeout(this.checkpointTimer);
+    this.checkpointTimer = undefined;
+  }
+  private scheduleCheckpoint() {
+    if (this.checkpointTimer) return;
+    this.checkpointTimer = setTimeout(() => {
+      this.checkpointTimer = undefined;
+      void this.checkpoint().catch((error) =>
+        console.error("Catalog checkpoint failed:", (error as Error).message),
+      );
+    }, CHECKPOINT_IDLE_MS);
+    this.checkpointTimer.unref?.();
+  }
+  /**
+   * Photos are shared with the caller and frozen: committed records are only
+   * ever replaced, so reading the state costs O(photos) pointer copies.
+   */
   state(): AppState {
-    return structuredClone({
-      ...this.data,
-      selection: this.selection,
-      jobs: this.jobs,
-    });
+    return {
+      photos: [...this.photos.values()],
+      selection: [...this.selection],
+      activity: [...this.activity],
+      jobs: structuredClone(this.jobs),
+    };
   }
   /**
    * Re-checks whether originals still exist (all photos, or the given ids).
@@ -233,7 +443,9 @@ export class PhotoService extends EventEmitter {
    */
   async refreshMissing(ids?: string[]): Promise<string[]> {
     const wanted = ids ? new Set(ids) : undefined;
-    const targets = this.data.photos.filter((p) => !wanted || wanted.has(p.id));
+    const targets = [...this.photos.values()].filter(
+      (p) => !wanted || wanted.has(p.id),
+    );
     const checked = await Promise.all(
       targets.map(async (p) => ({
         id: p.id,
@@ -246,11 +458,14 @@ export class PhotoService extends EventEmitter {
     );
     const changed: string[] = [];
     for (const result of checked) {
-      const live = this.data.photos.find((p) => p.id === result.id);
+      const live = this.photos.get(result.id);
       // A relink that landed during the check wins over a stale answer.
       if (!live || live.path !== result.path) continue;
       if (Boolean(live.missing) !== result.missing) {
-        live.missing = result.missing;
+        this.photos.set(
+          live.id,
+          Object.freeze({ ...live, missing: result.missing }),
+        );
         changed.push(live.id);
       }
     }
@@ -280,7 +495,10 @@ export class PhotoService extends EventEmitter {
         await rename(temp, this.selectionPath);
       } catch (error) {
         // Selection is convenience state; losing it must never fail a command.
-        console.error("Selection could not be saved:", (error as Error).message);
+        console.error(
+          "Selection could not be saved:",
+          (error as Error).message,
+        );
       } finally {
         await unlink(temp).catch(() => {});
       }
@@ -288,49 +506,143 @@ export class PhotoService extends EventEmitter {
     await this.selectionWrite;
   }
   photo(id: string): Photo {
-    const p = this.data.photos.find((p) => p.id === id);
+    const p = this.photos.get(id);
     if (!p) throw new Error(`NOT_FOUND: Photo ${id}`);
     return structuredClone(p);
   }
   photoIds(): string[] {
-    return this.data.photos.map((photo) => photo.id);
+    return [...this.photos.keys()];
   }
   private mutate<T>(
     action: string,
     source: string,
-    fn: (next: Catalog) => T | Promise<T>,
+    fn: (draft: Draft) => T | Promise<T>,
+    afterCommit?: (result: T) => void,
   ): Promise<T> {
     const run = this.tail.then(async () => {
-      const next = structuredClone(this.data);
-      const result = await fn(next);
-      // Selection moves outside the mutation queue; carry the latest value
-      // through and drop ids this mutation removed.
-      const remaining = new Set(next.photos.map((photo) => photo.id));
-      next.selection = this.selection.filter((id) => remaining.has(id));
-      next.activity.unshift({
+      const draft = new Draft(this.photos);
+      const result = await fn(draft);
+      const entry = {
         id: randomUUID(),
         time: new Date().toISOString(),
         source,
         action,
-      });
-      next.activity = next.activity.slice(0, 200);
-      const temp = `${this.catalogPath}.${randomUUID()}.tmp`;
-      try {
-        await writeFile(temp, JSON.stringify(next), { mode: 0o600 });
-        // The catalog being replaced loaded or saved cleanly, so it is a good
-        // restore point. A backup failure must not fail the edit.
-        await copyFile(this.catalogPath, this.backupPath).catch(() => {});
-        await rename(temp, this.catalogPath);
-      } finally {
-        await unlink(temp).catch(() => {});
+      };
+      const up: Photo[] = [];
+      const rm: string[] = [];
+      for (const [id, photo] of draft.changed) {
+        if (photo) up.push(photo);
+        else if (this.photos.has(id)) rm.push(id);
       }
-      this.data = next;
-      this.selection = next.selection;
+      const at = draft.slots.size ? Object.fromEntries(draft.slots) : undefined;
+      await this.appendJournal({
+        e: this.epoch,
+        a: entry,
+        up,
+        rm,
+        ...(at ? { at } : {}),
+      });
+      // Durable: commit to memory. Committed photos are frozen and replaced.
+      const removedEntries: RemovedBatch["entries"] = [];
+      if (rm.length) {
+        const order = [...this.photos.keys()];
+        for (const id of rm)
+          removedEntries.push({
+            photo: this.photos.get(id)!,
+            index: order.indexOf(id),
+          });
+      }
+      for (const id of rm) this.photos.delete(id);
+      for (const photo of up) this.photos.set(photo.id, Object.freeze(photo));
+      if (at) this.photos = reinsert(this.photos, draft.slots);
+      if (removedEntries.length) {
+        this.trash.push({ entries: removedEntries });
+        this.trash = this.trash.slice(-MAX_TRASHED_BATCHES);
+      }
+      this.activity = [entry, ...this.activity].slice(0, 200);
+      if (rm.length)
+        this.selection = this.selection.filter((id) => this.photos.has(id));
+      afterCommit?.(result);
+      // Selection is persisted lazily on its own; a mutation is a natural
+      // point to make sure the latest value is durable with it.
+      if (rm.length) this.selectionDirty = true;
+      if (this.selectionDirty) await this.flushSelection();
       this.emit("change");
       return result;
     });
-    this.tail = run.catch(() => {});
+    this.tail = run
+      .then(
+        () =>
+          this.journalEntries >= CHECKPOINT_ENTRIES ||
+          this.journalBytes >= CHECKPOINT_BYTES
+            ? this.checkpointNow()
+            : this.scheduleCheckpoint(),
+        () => {},
+      )
+      .catch((error) =>
+        console.error("Catalog checkpoint failed:", (error as Error).message),
+      );
     return run;
+  }
+  /** Appends one durable line. A failed append forces a fresh snapshot before the next edit. */
+  private async appendJournal(entry: JournalEntry) {
+    if (this.journalDirty) await this.checkpointNow();
+    const line = `${JSON.stringify(entry)}\n`;
+    try {
+      const handle = await openFile(this.journalPath, "a", 0o600);
+      try {
+        await handle.appendFile(line);
+        await handle.datasync();
+      } finally {
+        await handle.close();
+      }
+    } catch (error) {
+      this.journalDirty = true;
+      throw error;
+    }
+    this.journalEntries++;
+    this.journalBytes += line.length;
+  }
+  private async checkpointNow() {
+    this.clearCheckpointTimer();
+    await this.writeSnapshot(true);
+  }
+  /**
+   * Atomically replaces catalog.json with the in-memory catalog under a new
+   * epoch, then discards the journal. The previous snapshot becomes .bak.
+   */
+  private async writeSnapshot(keepBackup: boolean) {
+    const epoch = randomUUID();
+    const temp = `${this.catalogPath}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(
+        temp,
+        JSON.stringify({
+          version: 1,
+          epoch,
+          photos: [...this.photos.values()],
+          selection: this.selection,
+          activity: this.activity,
+        }),
+        { mode: 0o600 },
+      );
+      // The catalog being replaced loaded or saved cleanly, so it is a good
+      // restore point. A backup failure must not fail the save.
+      if (keepBackup)
+        await copyFile(this.catalogPath, this.backupPath).catch(() => {});
+      await rename(temp, this.catalogPath);
+    } finally {
+      await unlink(temp).catch(() => {});
+    }
+    this.epoch = epoch;
+    this.journalEntries = 0;
+    this.journalBytes = 0;
+    this.journalDirty = false;
+    await unlink(this.journalPath).catch(() => {});
+  }
+  /** Files inspected so far by an import in progress (inspection dominates import time). */
+  importProgress(): { done: number; total: number } | null {
+    return this.importing && { ...this.importing };
   }
   async importPaths(inputs: string[], source = "UI") {
     z.array(z.string().min(1)).min(1).max(500).parse(inputs);
@@ -368,35 +680,45 @@ export class PhotoService extends EventEmitter {
     };
     for (const input of inputs) await walk(input, true);
     const inspected: Photo[] = [];
-    for (const file of candidates) {
-      if (this.data.photos.some((p) => p.path === file)) continue;
-      try {
-        const info = await inspectImage(file);
-        const fileStat = await stat(file);
-        inspected.push({
-          ...info,
-          id: randomUUID(),
-          path: file,
-          name: path.basename(file),
-          folder: path.dirname(file),
-          importedAt: new Date().toISOString(),
-          modifiedAt: fileStat.mtime.toISOString(),
-          rating: 0,
-          favorite: false,
-          recipe: neutralRecipe(),
-          revision: 0,
-          history: [],
-          future: [],
-        });
-      } catch (e) {
-        errors.push({ path: file, message: (e as Error).message });
+    const known = new Set([...this.photos.values()].map((p) => p.path));
+    const pending = candidates.filter((file) => !known.has(file));
+    let done = 0;
+    this.importing = { done, total: pending.length };
+    try {
+      for (const file of pending) {
+        try {
+          const info = await inspectImage(file);
+          const fileStat = await stat(file);
+          inspected.push({
+            ...info,
+            id: randomUUID(),
+            path: file,
+            name: path.basename(file),
+            folder: path.dirname(file),
+            importedAt: new Date().toISOString(),
+            modifiedAt: fileStat.mtime.toISOString(),
+            rating: 0,
+            favorite: false,
+            recipe: neutralRecipe(),
+            revision: 0,
+            history: [],
+            future: [],
+          });
+        } catch (e) {
+          errors.push({ path: file, message: (e as Error).message });
+        }
+        this.importing = {
+          done: ++done,
+          total: pending.length,
+        };
       }
+    } finally {
+      this.importing = null;
     }
-    return this.mutate("Import photos", source, (next) => {
-      const imported = inspected.filter(
-        (p) => !next.photos.some((old) => old.path === p.path),
-      );
-      next.photos.push(...imported);
+    return this.mutate("Import photos", source, (draft) => {
+      const paths = draft.paths();
+      const imported = inspected.filter((p) => !paths.has(p.path));
+      for (const photo of imported) draft.add(photo);
       return { imported: imported.map((p) => p.id), errors };
     });
   }
@@ -404,10 +726,9 @@ export class PhotoService extends EventEmitter {
     const edits = editSchema.parse(requests);
     if (new Set(edits.map((e) => e.id)).size !== edits.length)
       throw new Error("INVALID_ARGUMENT: Duplicate photo IDs");
-    return this.mutate(`Edit ${edits.length} photo(s)`, source, (next) => {
-      const photosById = new Map(next.photos.map((photo) => [photo.id, photo]));
+    return this.mutate(`Edit ${edits.length} photo(s)`, source, (draft) => {
       const targets = edits.map((e) => {
-        const p = photosById.get(e.id);
+        const p = draft.get(e.id);
         if (!p) throw new Error(`NOT_FOUND: Photo ${e.id}`);
         if (p.revision !== e.expectedRevision)
           throw new Error(
@@ -435,7 +756,8 @@ export class PhotoService extends EventEmitter {
         });
         return { p, recipe };
       });
-      return targets.map(({ p, recipe }) => {
+      return targets.map(({ p: committed, recipe }) => {
+        const p = draft.edit(committed.id)!;
         p.history.push(p.recipe);
         p.history = p.history.slice(-100);
         p.future = [];
@@ -453,8 +775,8 @@ export class PhotoService extends EventEmitter {
   ) {
     z.number().int().nonnegative().parse(expectedRevision);
     z.enum(["undo", "redo"]).parse(direction);
-    return this.mutate(direction, source, (next) => {
-      const p = next.photos.find((p) => p.id === id);
+    return this.mutate(direction, source, (draft) => {
+      const p = draft.edit(id);
       if (!p) throw new Error("NOT_FOUND: Photo");
       if (p.revision !== expectedRevision)
         throw new Error("CONFLICT: Reload the photo before changing history");
@@ -480,12 +802,11 @@ export class PhotoService extends EventEmitter {
     if (new Set(requested).size !== requested.length)
       throw new Error("INVALID_ARGUMENT: Duplicate photo IDs");
     const valid = metadataPatchSchema.parse(patch);
-    return this.mutate("Update photo metadata", source, (next) => {
-      const photosById = new Map(next.photos.map((photo) => [photo.id, photo]));
-      const missing = requested.find((photoId) => !photosById.has(photoId));
+    return this.mutate("Update photo metadata", source, (draft) => {
+      const missing = requested.find((photoId) => !draft.get(photoId));
       if (missing) throw new Error(`NOT_FOUND: Photo ${missing}`);
       for (const photoId of requested)
-        Object.assign(photosById.get(photoId)!, valid);
+        Object.assign(draft.edit(photoId)!, valid);
       return requested;
     });
   }
@@ -496,8 +817,7 @@ export class PhotoService extends EventEmitter {
    */
   async select(ids: string[], source = "UI") {
     z.array(idSchema).max(MAX_PHOTO_BATCH_SIZE).parse(ids);
-    const availableIds = new Set(this.data.photos.map((photo) => photo.id));
-    if (ids.some((id) => !availableIds.has(id)))
+    if (ids.some((id) => !this.photos.has(id)))
       throw new Error("NOT_FOUND: Selection contains missing photo");
     this.selection = [...new Set(ids)];
     this.scheduleSelectionSave();
@@ -510,18 +830,60 @@ export class PhotoService extends EventEmitter {
     return this.mutate(
       `Remove ${requested.length} photo(s) from library`,
       source,
-      (next) => {
-        const available = new Set(next.photos.map((photo) => photo.id));
-        const missing = requested.filter((id) => !available.has(id));
-        if (missing.length) {
-          throw new Error(`NOT_FOUND: Photo ${missing[0]}`);
-        }
-        const removed = new Set(requested);
-        next.photos = next.photos.filter((photo) => !removed.has(photo.id));
-        next.selection = next.selection.filter((id) => !removed.has(id));
+      (draft) => {
+        const missing = requested.find((id) => !draft.get(id));
+        if (missing) throw new Error(`NOT_FOUND: Photo ${missing}`);
+        for (const id of requested) draft.remove(id);
         return requested;
       },
     );
+  }
+  /**
+   * Undo for `removeFromLibrary`: puts the photos (with their recipes and
+   * history) back at their old positions. Removals stay restorable for the
+   * rest of the session (the most recent few batches).
+   */
+  async restoreToLibrary(ids: string[], source = "UI") {
+    const requested = new Set(
+      z.array(idSchema).min(1).max(MAX_PHOTO_BATCH_SIZE).parse(ids),
+    );
+    return this.mutate(
+      `Restore ${requested.size} photo(s) to library`,
+      source,
+      (draft) => {
+        const found = new Map<string, { photo: Photo; index: number }>();
+        for (const batch of this.trash)
+          for (const e of batch.entries)
+            if (requested.has(e.photo.id)) found.set(e.photo.id, e);
+        const lost = [...requested].find((id) => !found.has(id));
+        if (lost)
+          throw new Error(`NOT_FOUND: Photo ${lost} can no longer be restored`);
+        const taken = draft.paths();
+        for (const { photo } of found.values()) {
+          if (taken.has(photo.path))
+            throw new Error(
+              `ALREADY_IMPORTED: ${photo.name} was imported again`,
+            );
+          if (draft.get(photo.id))
+            throw new Error(`ALREADY_RESTORED: ${photo.name}`);
+        }
+        for (const { photo, index } of found.values()) {
+          draft.add(photo);
+          draft.slots.set(photo.id, index);
+        }
+        return [...requested];
+      },
+      (restored) => this.afterRestore(restored),
+    );
+  }
+  /** Takes restored photos out of the trash. */
+  private afterRestore(ids: string[]) {
+    const restored = new Set(ids);
+    this.trash = this.trash
+      .map((batch) => ({
+        entries: batch.entries.filter((e) => !restored.has(e.photo.id)),
+      }))
+      .filter((batch) => batch.entries.length);
   }
   photosByIds(ids: string[]): Photo[] {
     const requested = z
@@ -529,11 +891,8 @@ export class PhotoService extends EventEmitter {
       .min(1)
       .max(MAX_PHOTO_BATCH_SIZE)
       .parse(ids);
-    const photosById = new Map(
-      this.data.photos.map((photo) => [photo.id, photo]),
-    );
     return requested.map((id) => {
-      const photo = photosById.get(id);
+      const photo = this.photos.get(id);
       if (!photo) throw new Error(`NOT_FOUND: Photo ${id}`);
       return structuredClone(photo);
     });
@@ -542,10 +901,10 @@ export class PhotoService extends EventEmitter {
     const canonical = await realpath(newPath);
     const info = await inspectImage(canonical);
     const fileStat = await stat(canonical);
-    return this.mutate("Relink original", "UI", (next) => {
-      const p = next.photos.find((p) => p.id === id);
+    return this.mutate("Relink original", "UI", (draft) => {
+      const p = draft.edit(id);
       if (!p) throw new Error("NOT_FOUND: Photo");
-      if (next.photos.some((q) => q.id !== id && q.path === canonical))
+      if (draft.paths(id).has(canonical))
         throw new Error(
           "ALREADY_IMPORTED: That original belongs to another photo",
         );

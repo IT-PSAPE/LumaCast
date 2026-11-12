@@ -1,7 +1,7 @@
 import { LumaCastPanel } from '@renderer/components/layout/panel';
 import { StagePanel } from '../../features/canvas';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
-import { EmptyState, DropdownMenu, Panel, ScrollArea } from '@lumacast/ui';
+import { Button, EmptyState, DropdownMenu, Panel, ScrollArea } from '@lumacast/ui';
 import { Plus } from 'lucide-react';
 import { OverlayEditorInspectorPanel } from './inspector-panel';
 import { OverlayEditorLayersPanel } from './layers-panel';
@@ -24,9 +24,7 @@ export function OverlayEditorScreenContent() {
                     <DropdownMenu
                       align="end"
                       trigger={(
-                        <button type="button" aria-label="Add" className="cursor-pointer rounded-control bg-tertiary p-1 text-primary transition-colors hover:text-primary [&>svg]:size-4">
-                          <Plus />
-                        </button>
+                        <Button.Icon variant="default" size="sm" label="Add"><Plus /></Button.Icon>
                       )}
                       entries={[
                         { id: 'new-overlay', label: 'New overlay', onSelect: () => { void actions.createOverlay(); } },

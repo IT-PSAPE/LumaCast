@@ -2,7 +2,7 @@ import { Plus } from 'lucide-react';
 import { LumaCastPanel } from '@renderer/components/layout/panel';
 import { StagePanel } from '../../features/canvas';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
-import { DropdownMenu, Panel, ScrollArea } from '@lumacast/ui';
+import { Button, DropdownMenu, Panel, ScrollArea } from '@lumacast/ui';
 import { ThemeEditorInspectorPanel } from './inspector-panel';
 import { ThemeEditorLayersPanel } from './layers-panel';
 import { useThemeEditorScreen } from './screen-context';
@@ -25,9 +25,7 @@ export function ThemeEditorScreenContent() {
                     <DropdownMenu
                       align="end"
                       trigger={(
-                        <button type="button" aria-label="Add" className="cursor-pointer rounded-control bg-tertiary p-1 text-primary transition-colors hover:text-primary [&>svg]:size-4">
-                          <Plus />
-                        </button>
+                        <Button.Icon variant="default" size="sm" label="Add"><Plus /></Button.Icon>
                       )}
                       entries={[
                         { id: 'new-lyric-theme', label: 'New lyric theme', onSelect: () => actions.createTheme('lyric') },

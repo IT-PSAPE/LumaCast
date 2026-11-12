@@ -255,6 +255,36 @@ describe('apps/cloud CatalogService', () => {
       expect(catalog.releasesFor('cast')).toBeNull();
     });
 
+    it('treats a cache pointing at another repository on github.com as tampering', async () => {
+      const foreign = {
+        ...RELEASE_1_2_0,
+        assets: [
+          {
+            name: 'LumaCast-1.2.0-arm64-mac.zip',
+            browser_download_url: 'https://github.com/attacker/LumaCast/releases/download/cast-v1.2.0/LumaCast-1.2.0-arm64-mac.zip',
+            size: 1,
+          },
+        ],
+      };
+      await writeFile(cachePath, JSON.stringify({ fetchedAt: '2026-01-01T00:00:00.000Z', releases: [foreign] }));
+      const catalog = new CatalogService({ cachePath, userAgent: 'LumaCloud/test' });
+      await catalog.load();
+      expect(catalog.status).toBe('idle');
+      expect(catalog.releasesFor('cast')).toBeNull();
+    });
+
+    it('rejects a fetched catalog whose asset URL is in another repository', async () => {
+      const foreign = {
+        ...RELEASE_1_2_0,
+        html_url: 'https://github.com/attacker/LumaCast/releases/tag/cast-v1.2.0',
+      };
+      const fetchFn = (async () => jsonResponse([foreign])) as unknown as typeof globalThis.fetch;
+      const catalog = new CatalogService({ cachePath, userAgent: 'LumaCloud/test', fetch: fetchFn });
+      await catalog.refresh();
+      expect(catalog.status).toBe('error');
+      expect(catalog.error).toMatch(/suite repository/);
+    });
+
     it('treats a cache with an unknown host as tampering and ignores it whole', async () => {
       const tampered = {
         fetchedAt: '2026-01-01T00:00:00.000Z',

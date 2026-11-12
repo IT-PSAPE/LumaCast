@@ -1,0 +1,48 @@
+import { useEffect, useRef, useState } from 'react';
+import type { AgentModelInfo, AgentProviderId } from '@lumacast/protocol';
+import { AGENT_PROVIDERS, agentProviderBaseUrl, inferModelVendor, prettifyModelId } from '@lumacast/protocol';
+import { useAgentChat } from './agent-chat-context';
+
+export interface ModelCatalog {
+  models: AgentModelInfo[];
+  loading: boolean;
+  error: string | null;
+}
+
+export function savedModel(id: string): AgentModelInfo {
+  return { id, label: prettifyModelId(id), vendor: inferModelVendor(id), isFree: id.endsWith(':free'), supportsTools: true, contextWindow: null, maxOutputTokens: null };
+}
+
+// Loads the model catalog of every provider that has a credential, keyed by
+// provider + base URL + key hint so a changed key or endpoint refetches.
+// Stale responses (superseded request, or unmount) are dropped via a per-key
+// request counter.
+export function useModelCatalogs() {
+  const { state } = useAgentChat();
+  const [catalogs, setCatalogs] = useState<Record<string, ModelCatalog>>({});
+  const requests = useRef(new Map<string, number>());
+  const connections = AGENT_PROVIDERS.filter((info) => state.credentialStatuses.some((status) => status.provider === info.id && status.hasKey));
+  const baseUrlFor = (id: AgentProviderId) => (state.config ? agentProviderBaseUrl(state.config, id) : null);
+  const catalogKey = (id: AgentProviderId) => JSON.stringify([id, baseUrlFor(id), state.credentialStatuses.find((status) => status.provider === id)?.keyHint]);
+  const signature = JSON.stringify(connections.map((connection) => ({ provider: connection.id, key: catalogKey(connection.id), baseUrl: baseUrlFor(connection.id) })));
+
+  function loadCatalog(id: AgentProviderId, key: string, baseUrl: string | null, refresh = false) {
+    const request = (requests.current.get(key) ?? 0) + 1;
+    requests.current.set(key, request);
+    setCatalogs((current) => ({ ...current, [key]: { models: current[key]?.models ?? [], loading: true, error: null } }));
+    void window.castApi.agentListModels({ provider: id, baseUrl, ...(refresh ? { refresh: true } : {}) }).then((models) => {
+      if (requests.current.get(key) === request) setCatalogs((current) => ({ ...current, [key]: { models, loading: false, error: null } }));
+    }).catch((error) => {
+      if (requests.current.get(key) === request) setCatalogs((current) => ({ ...current, [key]: { models: current[key]?.models ?? [], loading: false, error: error instanceof Error ? error.message : String(error) } }));
+    });
+  }
+
+  useEffect(() => {
+    const specs = JSON.parse(signature) as { provider: AgentProviderId; key: string; baseUrl: string | null }[];
+    const pendingRequests = requests.current;
+    for (const spec of specs) loadCatalog(spec.provider, spec.key, spec.baseUrl);
+    return () => { for (const spec of specs) pendingRequests.set(spec.key, (pendingRequests.get(spec.key) ?? 0) + 1); };
+  }, [signature]);
+
+  return { catalogs, connections, catalogKey, baseUrlFor, loadCatalog };
+}

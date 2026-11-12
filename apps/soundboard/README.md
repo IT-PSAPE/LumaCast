@@ -1,6 +1,6 @@
 # LumaSoundboard
 
-Desktop soundboard: named boards of audio tiles with trim range, loop and per-sound global shortcuts.
+Desktop soundboard: named boards of audio tiles with trim range, loop and per-sound keyboard shortcuts. Shortcuts work only while the LumaSoundboard window is focused; the app registers no system-wide (global) shortcuts.
 
 ## Commands
 

@@ -9,6 +9,11 @@
 // the export file sink.
 import type { ProjectDocument, ChordProject, RecentProject } from './project';
 
+/** An opened (or recovered) project plus the media main could not admit. */
+export interface OpenedDocument extends ProjectDocument {
+  mediaFailures: MediaFailure[];
+}
+
 export type ImportKind = 'audio' | 'image' | 'video' | 'cues';
 
 /** A file main has admitted: only admitted paths resolve on the media scheme. */
@@ -19,6 +24,27 @@ export interface ImportedFile {
   /** `lumachord://file/<encoded path>`; null for cue files (read as text). */
   url: string | null;
   sizeBytes: number;
+}
+
+/** Why a project's media file could not be admitted when the project opened. */
+export type MediaFailureReason = 'not-found' | 'unsupported' | 'too-large' | 'unreadable';
+
+/** One referenced media file main could not admit; the project still opens with it flagged missing. */
+export interface MediaFailure {
+  channel: 'audio' | 'background';
+  path: string;
+  reason: MediaFailureReason;
+}
+
+/** An unsaved document a previous run left behind (crash, power loss). */
+export interface RecoveryEntry {
+  /** The recovered project's id. */
+  id: string;
+  title: string;
+  /** Where the project was saved, or null when it never was. */
+  path: string | null;
+  /** ISO time of the last autosave. */
+  savedAt: string;
 }
 
 export type CueFileFormat = 'csv' | 'lrc' | 'srt';
@@ -56,10 +82,18 @@ export interface ChordDesktopAPI {
   // Documents
   newProject: () => Promise<ProjectDocument>;
   /** Shows the open dialog when `path` is omitted; null when cancelled. */
-  openProject: (path?: string) => Promise<ProjectDocument | null>;
+  openProject: (path?: string) => Promise<OpenedDocument | null>;
   /** Save-as dialog when the document has no path or `saveAs` is set; null when cancelled. */
   saveProject: (document: ProjectDocument, options?: { saveAs?: boolean }) => Promise<string | null>;
   recentProjects: () => Promise<RecentProject[]>;
+  /** Autosaves the dirty document to the recovery area (atomic; replaces that document's previous snapshot). */
+  writeRecovery: (document: ProjectDocument) => Promise<void>;
+  /** Deletes a document's recovery snapshot: after a save, a discard, or a clean close. */
+  clearRecovery: (projectId: string) => Promise<void>;
+  /** Unsaved documents left by a previous run, newest first. */
+  listRecovery: () => Promise<RecoveryEntry[]>;
+  /** Loads one snapshot and re-admits its media; null when it is gone or invalid. */
+  readRecovery: (projectId: string) => Promise<OpenedDocument | null>;
   /** Window title and edited affordance; never the authority for closing. */
   setDocumentState: (state: { title: string; path: string | null; dirty: boolean }) => Promise<void>;
   /** Called after renderer navigation listeners and its unload guard mount. */

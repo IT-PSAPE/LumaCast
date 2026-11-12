@@ -136,3 +136,8 @@ Numbers are unique. A new record takes the next free number.
 | 0129 | [Soundboard library recovery, trash with undo, and lazy audio elements](0129-soundboard-library-recovery-trash-undo-and-lazy-audio.md) | Accepted |
 | 0130 | [Cloud install trust and safe replacement](0130-cloud-install-trust-and-safe-replacement.md) | Accepted |
 | 0131 | [Cast renderer path grants and crash-recovery state](0131-cast-renderer-path-grants-and-crash-recovery-state.md) | Accepted |
+| 0132 | [Chord crash recovery by per-document autosave snapshots](0132-chord-crash-recovery-autosave.md) | Accepted |
+| 0133 | [Stream pipeline health, data-loss signalling, and recording recovery](0133-stream-pipeline-health-data-loss-and-recording-recovery.md) | Accepted |
+| 0134 | [Flux journaled catalog persistence, undoable removal, and opt-in agent endpoint](0134-flux-journaled-catalog-and-opt-in-agent-endpoint.md) | Accepted |
+| 0135 | [The SQLite repository is composed from per-aggregate modules](0135-repository-composed-from-aggregate-modules.md) | Accepted |
+| 0136 | [Trust-boundary codecs derive their types from typed decoders](0136-typed-decoder-combinators-for-trust-boundaries.md) | Accepted |

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { ChevronRight, Copy, Ellipsis, Pause, Play, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { createId, type Id } from '@lumacast/kernel';
 import type { Timer, TimerFormat, TimerKind, TimerReading, TimerRunState, TimerThreshold } from '@lumacast/composition';
-import { Accordion, ColorField, EmptyState, Button, cn, useAccordionItem, ContextMenu, DropdownMenu, useContextMenuTrigger, Select, Checkbox, useConfirm } from '@lumacast/ui';
+import { Accordion, ColorField, EmptyState, Button, cn, useAccordionItem, ContextMenu, DropdownMenu, useContextMenuTrigger, Select, Checkbox, Input, useConfirm } from '@lumacast/ui';
 import { useBinControls } from '@renderer/components/controls/bin-controls';
 import { BinShell } from '@renderer/components/layout/bin-shell';
 import { FieldInput } from '@renderer/components/form/field';
@@ -168,6 +168,10 @@ function DisclosureChevron() {
   return <ChevronRight className={cn('size-4 transition-transform', open && 'rotate-90')} />;
 }
 
+// Persisted data, not chrome: a new threshold is stored with this explicit hex
+// (a CSS variable cannot be saved into a project), chosen to read as "warning".
+const DEFAULT_THRESHOLD_COLOR = '#facc15';
+
 // ─── Expanded config ─────────────────────────────────────
 
 function TimerConfig({ timer, onUpdate }: { timer: Timer; onUpdate: (patch: TimerPatch) => void }) {
@@ -176,7 +180,7 @@ function TimerConfig({ timer, onUpdate }: { timer: Timer; onUpdate: (patch: Time
   const elapsedEndDraft = useOptionalDurationDraft(timer.elapsedEndSeconds, (next) => onUpdate({ elapsedEndSeconds: next }));
 
   function handleAddThreshold() {
-    const next: TimerThreshold = { id: createId(), atSeconds: 30, color: '#facc15' };
+    const next: TimerThreshold = { id: createId(), atSeconds: 30, color: DEFAULT_THRESHOLD_COLOR };
     onUpdate({ thresholds: sortThresholds([...timer.thresholds, next]) });
   }
 
@@ -209,12 +213,12 @@ function TimerConfig({ timer, onUpdate }: { timer: Timer; onUpdate: (patch: Time
       {timer.kind === 'countdown-to-time' && (
         <label className="flex min-w-0 flex-col gap-0.5 text-sm text-secondary">
           <span className="truncate">Target time</span>
-          <input
+          <Input
             type="time"
             step={1}
             value={timer.targetTime ?? ''}
             onChange={(event) => onUpdate({ targetTime: event.target.value === '' ? null : event.target.value })}
-            className="min-h-8 w-full min-w-0 rounded-control bg-tertiary px-2 text-sm text-primary outline-none transition-colors focus:ring-1 focus:ring-brand"
+            className="w-full"
           />
         </label>
       )}

@@ -12,10 +12,13 @@ import type {
   ExportSink,
   ImportedFile,
   ImportKind,
+  MediaFailure,
   MenuCommand,
+  OpenedDocument,
+  RecoveryEntry,
 } from '../shared/desktop-api';
-import type { ChordProject, ProjectDocument, RecentProject } from '../shared/project';
-import { buildMediaUrl, kindForPath } from './media-scheme';
+import { PROJECT_FILE_EXTENSION, type ChordProject, type ProjectDocument, type RecentProject } from '../shared/project';
+import { buildMediaUrl, kindForPath, mediaFailureReason } from './media-scheme';
 import {
   IPC_CHANNELS,
   INVOKED_CHANNELS,
@@ -57,6 +60,13 @@ export interface IpcExportSinks {
 export interface IpcProjectStore {
   read(path: string): Promise<ProjectDocument>;
   write(path: string, project: ChordProject): Promise<void>;
+}
+
+export interface IpcRecovery {
+  write(document: ProjectDocument): Promise<void>;
+  clear(projectId: string): Promise<void>;
+  list(): Promise<RecoveryEntry[]>;
+  read(projectId: string): Promise<ProjectDocument | null>;
 }
 
 export interface IpcDialogs {
@@ -112,6 +122,7 @@ export interface IpcDeps {
   windowControl: IpcWindowControl;
   shellEffects: IpcShellEffects;
   projectStore: IpcProjectStore;
+  recovery: IpcRecovery;
   recentProjects: IpcRecentProjects;
   admissions: IpcMediaAdmissions;
   exportSinks: IpcExportSinks;
@@ -129,6 +140,7 @@ const pathListSchema = z.array(pathSchema).max(256);
 const importKindSchema = z.enum(['audio', 'image', 'video', 'cues']) satisfies z.ZodType<ImportKind>;
 const cueFormatSchema = z.enum(['csv', 'lrc', 'srt']) satisfies z.ZodType<CueFileFormat>;
 const extensionSchema = z.string().min(1).max(16);
+const recoveryIdSchema = z.string().min(1).max(256);
 const sinkIdSchema = z.string().min(1).max(128);
 const positionSchema = z.number().int().min(0);
 const menuCoordinateSchema = z.number().finite().min(0).max(100_000);
@@ -166,17 +178,25 @@ function parseProjectDocumentArg(value: unknown): ProjectDocument {
 
 /**
  * Admits a just-opened project's audio and (image/video) background paths so
- * their `lumachord://` URLs resolve immediately. Failures are swallowed: a
- * project whose media has since moved or been deleted must still open — the
- * renderer sees a null `mediaUrl` for that asset rather than a failed open.
+ * their `lumachord://` URLs resolve immediately. A failure never blocks the
+ * open — a project whose media has since moved or been deleted must still
+ * open — but it is returned, with a reason, so the renderer can say why that
+ * asset is missing instead of showing a bare "missing" flag.
  */
-export async function admitProjectMedia(admissions: IpcMediaAdmissions, project: ChordProject): Promise<void> {
-  if (project.audio) {
-    await admissions.admit(project.audio.path, 'audio').catch(() => {});
-  }
+export async function admitProjectMedia(admissions: IpcMediaAdmissions, project: ChordProject): Promise<MediaFailure[]> {
+  const failures: MediaFailure[] = [];
+  const attempt = async (channel: MediaFailure['channel'], mediaPath: string, kind: ImportKind) => {
+    try {
+      await admissions.admit(mediaPath, kind);
+    } catch (error) {
+      failures.push({ channel, path: mediaPath, reason: mediaFailureReason(error) });
+    }
+  };
+  if (project.audio) await attempt('audio', project.audio.path, 'audio');
   if (project.background.kind === 'image' || project.background.kind === 'video') {
-    await admissions.admit(project.background.media.path, project.background.kind).catch(() => {});
+    await attempt('background', project.background.media.path, project.background.kind);
   }
+  return failures;
 }
 
 export function createIpcHandlers(deps: IpcDeps): IpcHandlerMap {
@@ -205,16 +225,38 @@ export function createIpcHandlers(deps: IpcDeps): IpcHandlerMap {
       return { project, path: null };
     },
 
-    [IPC_CHANNELS.openProject]: async (pathArg?: unknown): Promise<ProjectDocument | null> => {
+    [IPC_CHANNELS.openProject]: async (pathArg?: unknown): Promise<OpenedDocument | null> => {
       const requestedPath = pathArg === undefined ? undefined : pathSchema.parse(pathArg);
       const path = requestedPath ?? (await deps.dialogs.showOpenProjectDialog());
       if (!path) return null;
 
       const document = await deps.projectStore.read(path);
       approvedProjectPaths.add(path);
-      await admitProjectMedia(deps.admissions, document.project);
+      const mediaFailures = await admitProjectMedia(deps.admissions, document.project);
       await deps.recentProjects.push(recentEntryFor(path, document.project));
-      return document;
+      return { ...document, mediaFailures };
+    },
+
+    [IPC_CHANNELS.writeRecovery]: async (documentArg: unknown): Promise<void> => {
+      await deps.recovery.write(parseProjectDocumentArg(documentArg));
+    },
+
+    [IPC_CHANNELS.clearRecovery]: async (idArg: unknown): Promise<void> => {
+      await deps.recovery.clear(recoveryIdSchema.parse(idArg));
+    },
+
+    [IPC_CHANNELS.listRecovery]: async (): Promise<RecoveryEntry[]> => deps.recovery.list(),
+
+    [IPC_CHANNELS.readRecovery]: async (idArg: unknown): Promise<OpenedDocument | null> => {
+      const document = await deps.recovery.read(recoveryIdSchema.parse(idArg));
+      if (!document) return null;
+      // The user once saved this project here, so saving again is not a new
+      // write authority; anything else falls back to the Save As dialog.
+      if (document.path && document.path.toLowerCase().endsWith(`.${PROJECT_FILE_EXTENSION}`)) {
+        approvedProjectPaths.add(document.path);
+      }
+      const mediaFailures = await admitProjectMedia(deps.admissions, document.project);
+      return { ...document, mediaFailures };
     },
 
     [IPC_CHANNELS.saveProject]: async (documentArg: unknown, optionsArg?: unknown): Promise<string | null> => {

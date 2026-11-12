@@ -164,13 +164,13 @@ function SoundTileHeader({ onRemove }: { onRemove: () => void }) {
 }
 
 function SoundTileRange() {
-  const { state: { sound, busy, settings, range, trackMax, canEdit, current }, actions } = useSoundTile();
+  const { state: { sound, busy, settings, range, trackMax, canEdit, current, duration }, actions } = useSoundTile();
   return <>
     <div className="range-row">
       <RangeSlider size="sm" label={`Range of ${sound.name}`} labelPlacement="hidden" startLabel={`Start of ${sound.name}`} endLabel={`End of ${sound.name}`} min={0} max={trackMax} step={0.01} minRange={MIN_RANGE} value={range} playhead={canEdit ? current : undefined} disabled={!canEdit} formatValue={formatTimestamp} onValueChange={actions.changeRange} onCommit={actions.commitRange} onCancel={actions.cancelRangePreview} onSeek={actions.seek} />
       <Button.Icon size="sm" variant="ghost" pressed={settings.loop} label={`Loop ${sound.name}`} onClick={() => actions.changeLoop(!settings.loop)} disabled={busy}><Repeat /></Button.Icon>
     </div>
-    <div className="time-row"><span>{formatTimestamp(range[0]) || "0:00"}</span><span>{formatTime(current)}</span><span>{formatTimestamp(range[1]) || "0:00"}</span></div>
+    <div className="time-row"><span>{formatTimestamp(range[0]) || "0:00"}</span><span>{formatTime(current)}</span><span>{duration > 0 ? formatTimestamp(range[1]) || "0:00" : "--:--"}</span></div>
   </>;
 }
 

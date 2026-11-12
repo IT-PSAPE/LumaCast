@@ -6,6 +6,7 @@
 export * from './types';
 export {
   SUITE_ORGANIZATION,
+  SUITE_REPOSITORY,
   SUITE_APPS,
   SUITE_APP_IDS,
   LEGACY_MANAGED_IDENTITIES,

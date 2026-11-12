@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import type {
   ExecResult,
@@ -256,7 +257,70 @@ describe('darwin replace rollback', () => {
     expect(script).toContain('mv ');
     expect(script).toMatch(/\.LumaCast\.app\.backup-/);
     expect(script).toMatch(/else rm -rf '\/Applications\/LumaCast\.app'; if \[ -e .*\]; then mv /);
-    expect(script.indexOf('mv ')).toBeLessThan(script.indexOf('ditto '));
+    expect(script.indexOf('mv ')).toBeLessThan(script.indexOf('if ditto '));
+  });
+
+  describe('elevated replace re-verifies a root-owned copy (TOCTOU)', () => {
+    const signed = (call: ScriptedExecCall) =>
+      call.file === 'codesign' && call.args[0] === '-dv'
+        ? { code: 0, stdout: '', stderr: 'TeamIdentifier=ABCDE12345\n' }
+        : undefined;
+
+    async function elevatedScript(respond?: RigOptions['respond']): Promise<string> {
+      const r = rig({ writable: false, respond });
+      r.fs.files.set('/Applications/LumaCast.app/Contents/Info.plist', plist('2.0.0'));
+      r.fs.dirs.add('/Applications/LumaCast.app');
+      await r.adapter.install(request({ scope: 'system' }));
+      // Undo the AppleScript string escaping so assertions read as the shell text.
+      return r.calls.find((c) => c.file === 'osascript')!.args[1]!.replace(/\\"/g, '"');
+    }
+
+    it('copies the staged bundle into a root-owned scratch dir BEFORE any check or swap', async () => {
+      const script = await elevatedScript(signed);
+      const copyAt = script.indexOf("/usr/bin/ditto '");
+      expect(script).toContain("/usr/bin/mktemp -d '/private/var/root/lumacloud.");
+      expect(copyAt).toBeGreaterThan(script.indexOf('mktemp'));
+      expect(script.indexOf('codesign --verify --deep --strict "$S"')).toBeGreaterThan(copyAt);
+      expect(script.indexOf('spctl --assess')).toBeGreaterThan(copyAt);
+      expect(script.indexOf('mv ')).toBeGreaterThan(script.indexOf('spctl --assess'));
+    });
+
+    it('checks the team identifier on the copy and installs from the copy, not the staging dir', async () => {
+      const script = await elevatedScript(signed);
+      expect(script).toContain("= 'ABCDE12345' ]");
+      const finalDitto = script.slice(script.indexOf('if ditto '));
+      expect(finalDitto).toContain('if ditto "$S"/');
+      expect(finalDitto).not.toContain('staging-');
+    });
+
+    it('re-verifies the installed bundle and rolls back inside the same script when it fails', async () => {
+      const script = await elevatedScript(signed);
+      const swap = script.slice(script.indexOf('if ditto '));
+      expect(swap).toMatch(/codesign --verify --deep --strict '\/Applications\/LumaCast\.app'/);
+      expect(swap).toMatch(/else rm -rf '\/Applications\/LumaCast\.app'; if \[ -e .*\]; then mv .*exit 1; fi/);
+    });
+
+    it('always checks the bundle id on the copy, even when the artifact is unsigned', async () => {
+      const script = await elevatedScript();
+      expect(script).toContain("PlistBuddy -c 'Print :CFBundleIdentifier'");
+      expect(script).toContain("= 'com.lumacast.app' ]");
+      expect(script).not.toContain('codesign');
+    });
+
+    it.skipIf(process.platform === 'win32')('is syntactically valid shell (parsed with sh -n, never executed)', async () => {
+      for (const respond of [signed, undefined]) {
+        const script = await elevatedScript(respond);
+        const shellText = script.slice('do shell script "'.length, script.lastIndexOf('" with administrator privileges'));
+        const parsed = spawnSync('/bin/sh', ['-n', '-c', shellText], { encoding: 'utf8' });
+        expect(parsed.stderr).toBe('');
+        expect(parsed.status).toBe(0);
+      }
+    });
+
+    it('cleans the scratch dir on every exit', async () => {
+      const script = await elevatedScript(signed);
+      expect(script).toContain(`trap 'rm -rf "$S"' EXIT`);
+    });
   });
 });
 

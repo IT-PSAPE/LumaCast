@@ -198,6 +198,16 @@ export class Commands {
             .parse(args).ids,
           source,
         );
+      case "restore_photos_to_library":
+        return this.service.restoreToLibrary(
+          z
+            .object({ ids: z.array(id).min(1).max(MAX_PHOTO_BATCH_SIZE) })
+            .strict()
+            .parse(args).ids,
+          source,
+        );
+      case "import_progress":
+        return this.service.importProgress();
       case "update_metadata": {
         const a = z
           .object({ id })

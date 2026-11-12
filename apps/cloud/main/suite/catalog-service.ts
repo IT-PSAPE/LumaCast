@@ -12,6 +12,7 @@ import {
   parseReleaseCatalog,
   parseUpdateMetadata,
   suiteApp,
+  SUITE_REPOSITORY,
   updateMetadataFileNameFor,
   type AppRelease,
   type GitHubRelease,
@@ -20,9 +21,9 @@ import {
   type UpdateMetadata,
 } from '@lumacast/suite';
 import type { CatalogStatus } from '../../shared/desktop-api';
-import { assertAllowedUrl, assertApiUrl, fetchAllowlisted } from './github-allowlist';
+import { assertApiUrl, assertSuiteRepositoryUrl, fetchAllowlisted } from './github-allowlist';
 
-const GITHUB_RELEASES_URL = 'https://api.github.com/repos/IT-PSAPE/LumaCast/releases?per_page=100';
+const GITHUB_RELEASES_URL = `https://api.github.com/repos/${SUITE_REPOSITORY.owner}/${SUITE_REPOSITORY.repo}/releases?per_page=100`;
 // A generous but finite bound: at 100 releases/page this covers 1000
 // releases, and it keeps a misbehaving or malicious Link header from causing
 // an unbounded fetch loop.
@@ -64,15 +65,16 @@ export interface CatalogServiceOptions {
 }
 
 /**
- * Every URL a release carries must be on the allowlist. A release list whose
+ * Every URL a release carries must be on the allowlist AND pinned to the suite
+ * repository (a different owner/repo is a tampered cache, even on github.com). A release list whose
  * asset or page URLs point elsewhere is a tampered cache or response: it is
  * rejected whole rather than filtered, so nothing downstream can be tricked
  * into trusting a partial catalog.
  */
 function assertReleaseUrlsTrusted(releases: ReadonlyArray<z.infer<typeof githubReleaseSchema>>): void {
   for (const release of releases) {
-    assertAllowedUrl(release.html_url);
-    for (const asset of release.assets) assertAllowedUrl(asset.browser_download_url);
+    assertSuiteRepositoryUrl(release.html_url);
+    for (const asset of release.assets) assertSuiteRepositoryUrl(asset.browser_download_url);
   }
 }
 

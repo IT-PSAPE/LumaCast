@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { CatalogDamagedError } from '../../../../packages/photo-library/src/service';
 import { CatalogRecoveryDeclined, openCatalogWithRecovery } from '../../../../apps/flux/main/catalog-recovery';
 
-const service = (restoredFrom?: string) => ({ restoredFrom }) as never;
+const service = (restoredFrom?: string, restoredBecause?: string) => ({ restoredFrom, restoredBecause }) as never;
 
 describe('openCatalogWithRecovery', () => {
   it('returns the catalog without prompts when it loads cleanly', async () => {
@@ -15,7 +15,13 @@ describe('openCatalogWithRecovery', () => {
   it('tells the user when a backup was restored', async () => {
     const deps = { open: vi.fn(async () => service('/c/catalog.json.damaged-x')), confirmStartFresh: vi.fn(), notifyRestored: vi.fn() };
     await openCatalogWithRecovery('/c/catalog.json', deps);
-    expect(deps.notifyRestored).toHaveBeenCalledWith('/c/catalog.json.damaged-x');
+    expect(deps.notifyRestored).toHaveBeenCalledWith('/c/catalog.json.damaged-x', 'damaged');
+  });
+
+  it('says so when the catalog file was missing and the backup was used', async () => {
+    const deps = { open: vi.fn(async () => service('/c/catalog.json.bak', 'missing')), confirmStartFresh: vi.fn(), notifyRestored: vi.fn() };
+    await openCatalogWithRecovery('/c/catalog.json', deps);
+    expect(deps.notifyRestored).toHaveBeenCalledWith('/c/catalog.json.bak', 'missing');
   });
 
   it('starts fresh when the catalog is damaged and the user agrees', async () => {

@@ -21,7 +21,9 @@ describe('catalog backup and recovery', () => {
   it('keeps the previous catalog as .bak before each save', async () => {
     const { files, catalogPath, service } = await library();
     await service.importPaths([files[0]!]);
+    await service.checkpoint();
     await service.importPaths([files[1]!]);
+    await service.checkpoint();
     const backup = JSON.parse(await readFile(`${catalogPath}.bak`, 'utf8'));
     expect(backup.photos).toHaveLength(1);
     expect(JSON.parse(await readFile(catalogPath, 'utf8')).photos).toHaveLength(2);
@@ -30,7 +32,9 @@ describe('catalog backup and recovery', () => {
   it('restores the backup when the catalog is corrupt, quarantines the damaged file, and reports it', async () => {
     const { dir, files, catalogPath, service } = await library();
     await service.importPaths([files[0]!]);
+    await service.checkpoint();
     await service.importPaths([files[1]!]);
+    await service.checkpoint();
     await writeFile(catalogPath, '{ not json');
     const reopened = await PhotoService.open(catalogPath);
     expect(reopened.state().photos).toHaveLength(1);
@@ -45,7 +49,9 @@ describe('catalog backup and recovery', () => {
   it('restores when the catalog parses but fails validation', async () => {
     const { files, catalogPath, service } = await library();
     await service.importPaths([files[0]!]);
+    await service.checkpoint();
     await service.importPaths([files[1]!]);
+    await service.checkpoint();
     await writeFile(catalogPath, JSON.stringify({ version: 1, photos: [{ id: 1 }] }));
     expect((await PhotoService.open(catalogPath)).state().photos).toHaveLength(1);
   });
@@ -68,7 +74,9 @@ describe('catalog backup and recovery', () => {
   it('startFresh sets both files aside and opens an empty catalog', async () => {
     const { dir, files, catalogPath, service } = await library();
     await service.importPaths([files[0]!]);
+    await service.checkpoint();
     await service.importPaths([files[1]!]);
+    await service.checkpoint();
     await writeFile(catalogPath, 'garbage');
     await writeFile(`${catalogPath}.bak`, 'also garbage');
     const fresh = await PhotoService.startFresh(catalogPath);

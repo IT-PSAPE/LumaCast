@@ -5,34 +5,11 @@
 // API, the store, and the two confirm host and the toast function are
 // mocked.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createFakeChordApi } from '../../fake-api';
 import { createTestStore, type TestChordStore } from '../../test-store';
 import type { ChordDesktopAPI, ImportedFile } from '../../../../../../apps/chord/shared/desktop-api';
 
-const apiMock: ChordDesktopAPI = {
-  setEditableFocus: vi.fn(async () => {}),
-  newProject: vi.fn(),
-  openProject: vi.fn(),
-  saveProject: vi.fn(),
-  recentProjects: vi.fn(),
-  setDocumentState: vi.fn(),
-  importMedia: vi.fn(),
-  admitFiles: vi.fn(),
-  pathsForFiles: vi.fn(),
-  mediaUrl: vi.fn(),
-  readCueFile: vi.fn(),
-  exportCues: vi.fn(),
-  chooseExportPath: vi.fn(),
-  exportOpen: vi.fn(),
-  exportWrite: vi.fn(),
-  exportClose: vi.fn(),
-  exportAbort: vi.fn(),
-  revealPath: vi.fn(),
-  showApplicationMenu: vi.fn(),
-  onMenuCommand: vi.fn(),
-  documentNavigationReady: vi.fn(async () => {}),
-  requestWindowClose: vi.fn(async () => false),
-  onOpenProjectRequest: vi.fn(),
-};
+const apiMock: ChordDesktopAPI = createFakeChordApi();
 
 vi.mock('../../../../../../apps/chord/renderer/api', () => ({
   getApi: () => apiMock,

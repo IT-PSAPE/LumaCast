@@ -80,6 +80,18 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory, probeDurat
     setPlaying(false);
   }, [setPlaying]);
 
+  // Loops a trimmed segment (or a file that ended) from its start, once the play promise settles.
+  const restartLoop = useCallback((element: AudioPort, start: number) => {
+    element.currentTime = start;
+    setCurrent(start);
+    const request = playRequest.current;
+    void element.play().then(() => {
+      if (alive.current && request === playRequest.current && playIntent.current) scheduleBoundaryRef.current();
+    }).catch(() => {
+      if (alive.current && request === playRequest.current && playIntent.current) { playIntent.current = false; setPlaying(false); setError("This audio segment couldn’t be played."); }
+    });
+  }, []);
+
   const handleBoundary = useCallback(() => {
     const element = audio.current;
     if (!element || element.paused || !alive.current) return;
@@ -93,22 +105,12 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory, probeDurat
       return;
     }
     clearBoundary();
-    if (latest.loop) {
-      element.currentTime = latest.startTime;
-      setCurrent(latest.startTime);
-      const request = playRequest.current;
-      void element.play().then(() => {
-        if (alive.current && request === playRequest.current && playIntent.current) scheduleBoundaryRef.current();
-      }).catch(() => {
-        if (alive.current && request === playRequest.current && playIntent.current) { playIntent.current = false; setPlaying(false); setError("This audio segment couldn’t be played."); }
-      });
-      return;
-    }
+    if (latest.loop) { restartLoop(element, latest.startTime); return; }
     playRequest.current++;
     playIntent.current = false;
     element.pause();
     resetToSegmentStart();
-  }, [clearBoundary, setPlaying, resetToSegmentStart]);
+  }, [clearBoundary, resetToSegmentStart, restartLoop]);
 
   const scheduleBoundary = useCallback(() => {
     clearBoundary();
@@ -220,12 +222,7 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory, probeDurat
       const latest = settingsRef.current;
       if (latest.loop) {
         playIntent.current = true;
-        const request = playRequest.current;
-        element.currentTime = latest.startTime;
-        setCurrent(latest.startTime);
-        void element.play().then(() => {
-          if (alive.current && request === playRequest.current && playIntent.current) scheduleBoundaryRef.current();
-        }).catch(() => { if (alive.current && request === playRequest.current && playIntent.current) { playIntent.current = false; setPlaying(false); setError("This audio segment couldn’t be played."); } });
+        restartLoop(element, latest.startTime);
       } else { playIntent.current = false; resetToSegmentStart(); }
     };
     const onError = () => { wantsPlay.current = false; playRequest.current++; playIntent.current = false; clearBoundary(); if (alive.current) { setPlaying(false); setError("This audio file couldn’t be loaded."); } };
@@ -255,7 +252,7 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory, probeDurat
       element.load();
       audio.current = null;
     };
-  }, [activated, audioFactory, clearBoundary, handleBoundary, setPlaying, resetToSegmentStart, scheduleBoundary, sound.id, stop, validPlayback]);
+  }, [activated, audioFactory, clearBoundary, handleBoundary, resetToSegmentStart, restartLoop, scheduleBoundary, sound.id, validPlayback]);
 
   useEffect(() => {
     const settings = settingsRef.current;

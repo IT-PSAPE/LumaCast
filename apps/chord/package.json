@@ -15,6 +15,7 @@
     "build": "electron-vite build",
     "preview": "node script/dev.mjs preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "e2e:ci": "node ../../tests/apps/chord/e2e/chord-e2e.mjs",
     "pack": "electron-vite build && electron-builder --dir",
     "dist": "electron-vite build && electron-builder",
     "dist:mac": "electron-vite build && electron-builder --mac",

@@ -124,35 +124,14 @@ vi.mock('../../../../../apps/chord/renderer/utils/timeline-end', () => ({
   AudioElement: () => null,
 }));
 
+import { createFakeChordApi } from '../fake-api';
 import { createChordStore, type ChordStoreImpl } from '../../../../../apps/chord/renderer/store/create-store';
 
 function createFakeApi(overrides: Partial<ChordDesktopAPI> = {}): ChordDesktopAPI {
-  return {
-    setEditableFocus: vi.fn(async () => {}),
+  return createFakeChordApi({
     newProject: vi.fn(async () => ({ project: fixtures.makeProject('new-project', '2024-06-01T00:00:00.000Z'), path: null })),
-    openProject: vi.fn(async () => null),
-    saveProject: vi.fn(async () => null),
-    recentProjects: vi.fn(async () => []),
-    setDocumentState: vi.fn(async () => {}),
-    importMedia: vi.fn(async () => null),
-    admitFiles: vi.fn(async () => []),
-    pathsForFiles: vi.fn(() => []),
-    mediaUrl: vi.fn(async () => null),
-    readCueFile: vi.fn(async () => ''),
-    exportCues: vi.fn(async () => null),
-    chooseExportPath: vi.fn(async () => null),
-    exportOpen: vi.fn(async (path: string) => ({ id: 'sink-1', path })),
-    exportWrite: vi.fn(async () => {}),
-    exportClose: vi.fn(async () => {}),
-    exportAbort: vi.fn(async () => {}),
-    revealPath: vi.fn(async () => {}),
-    showApplicationMenu: vi.fn(async () => {}),
-    onMenuCommand: vi.fn(() => () => {}),
-    documentNavigationReady: vi.fn(async () => {}),
-    requestWindowClose: vi.fn(async () => false),
-    onOpenProjectRequest: vi.fn(() => () => {}),
     ...overrides,
-  };
+  });
 }
 
 function makeCue(id: string, startMs: number, patch: Partial<ChordCue> = {}): ChordCue {

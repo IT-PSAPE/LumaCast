@@ -30,6 +30,22 @@ describe('AudioTrack missing media', () => {
     expect(relink).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['not-found', 'Audio file not found at /Users/me/a.mp3'],
+    ['unsupported', 'Audio file type is not supported: a.mp3'],
+    ['too-large', 'Audio file is too large to use: a.mp3'],
+    ['unreadable', 'Audio file could not be read at /Users/me/a.mp3'],
+  ] as const)('says why the audio file is missing (%s)', (reason, text) => {
+    testStore = createTestStore({
+      document: { project: createTestProject({ audio }), path: null },
+      mediaMissing: { audio: true, background: false },
+      mediaFailures: { audio: { path: '/Users/me/a.mp3', reason }, background: null },
+    });
+    render(<AudioTrack onImportAudio={() => {}} />);
+    expect(screen.getByRole('alert')).toHaveTextContent(text);
+    expect(screen.getByText(text)).toHaveAttribute('title', text);
+  });
+
   it('shows the waveform canvas, not the warning, when audio is present', () => {
     testStore = createTestStore({ document: { project: createTestProject({ audio }), path: null } });
     render(<AudioTrack onImportAudio={() => {}} />);

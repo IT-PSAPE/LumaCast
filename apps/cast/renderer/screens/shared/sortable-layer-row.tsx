@@ -3,7 +3,7 @@ import type { SlideElement, TextElementPayload } from '@lumacast/composition';
 import { Eye, EyeOff, Lock, LockOpen } from 'lucide-react';
 import { SelectableRow, selectableRowStyles } from '@renderer/components/display/selectable-row';
 import { useSortableItem } from '@renderer/components/layout/sortable-list';
-import { cn } from '@lumacast/ui';
+import { Button, Input, cn } from '@lumacast/ui';
 import { compactText } from '@renderer/utils/slides';
 import { ElementTypeIcon } from './element-type-icon';
 import type { SelectionModifiers } from '@lumacast/selection';
@@ -92,7 +92,9 @@ export function SortableLayerRow({
           <ElementTypeIcon type={element.type} />
         </SelectableRow.Leading>
         {isEditing ? (
-          <input
+          <Input
+            size="sm"
+            aria-label="Layer name"
             ref={inputRef}
             value={draftName}
             placeholder={defaultTitle(element)}
@@ -104,36 +106,38 @@ export function SortableLayerRow({
               if (event.key === 'Enter') { event.preventDefault(); commitEditing(); }
               if (event.key === 'Escape') { event.preventDefault(); setEditing(false); }
             }}
-            className="min-w-0 flex-1 rounded-control bg-tertiary px-1 py-0.5 text-sm text-primary outline-none focus:ring-1 focus:ring-brand"
+            className="flex-1"
           />
         ) : (
           <SelectableRow.Label onDoubleClick={startEditing}>{elementTitle(element)}</SelectableRow.Label>
         )}
         <SelectableRow.Trailing>
-          <button
-            type="button"
-            aria-label={isLocked ? 'Unlock layer' : 'Lock layer'}
+          <Button.Icon
+            variant="ghost"
+            size="xs"
+            label={isLocked ? 'Unlock layer' : 'Lock layer'}
             className={cn(
-              'text-tertiary hover:text-secondary',
+              'text-tertiary',
               isLocked ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
             )}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => { event.stopPropagation(); void onToggleLock(element.id, !isLocked); }}
           >
             {isLocked ? <Lock size={13} strokeWidth={2} /> : <LockOpen size={13} strokeWidth={2} />}
-          </button>
-          <button
-            type="button"
-            aria-label={isHidden ? 'Show layer' : 'Hide layer'}
+          </Button.Icon>
+          <Button.Icon
+            variant="ghost"
+            size="xs"
+            label={isHidden ? 'Show layer' : 'Hide layer'}
             className={cn(
-              'text-tertiary hover:text-secondary',
+              'text-tertiary',
               isHidden ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
             )}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => { event.stopPropagation(); void onToggleVisibility(element.id, isHidden); }}
           >
             {isHidden ? <EyeOff size={13} strokeWidth={2} /> : <Eye size={13} strokeWidth={2} />}
-          </button>
+          </Button.Icon>
         </SelectableRow.Trailing>
       </div>
     </div>

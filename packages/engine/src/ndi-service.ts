@@ -1,44 +1,22 @@
 import { performance } from 'node:perf_hooks';
-import {
-  NDI_OUTPUT_HEIGHT,
-  NDI_OUTPUT_ORDER,
-  NDI_OUTPUT_WIDTH,
-  NDI_VIDEO_FRAME_INTERVAL_MS,
-  sanitizeNdiFrameTelemetry,
-} from '@lumacast/protocol';
-import type {
-  NdiActiveSenderDiagnostics,
-  NdiSharedTextureHandle,
-  NdiGpuTransport,
-  NdiGpuFrameResult,
-  NdiDiagnostics,
-  NdiFrameDropReason,
-  NdiFrameDropReasonCounts,
-  NdiFrameRelease,
-  NdiFrameReleaseReason,
-  NdiFrameTelemetry,
-  NdiOutputConfig,
-  NdiOutputAvailabilityDropCounts,
-  NdiOutputConfigMap,
-  NdiOutputName,
-  NdiOutputState,
-  NdiTakeReason,
-  NdiPipelineLatencyDiagnostics,
-  NdiPipelineStageStats,
-  NdiSenderAudioDiagnostics,
-  NdiSenderPerformanceDiagnostics,
-  NdiSourceStatus,
-} from '@lumacast/protocol';
-import { defaultNdiModuleLoader, type NdiNativeModule } from './ndi-native-module';
+import { NDI_OUTPUT_HEIGHT, NDI_OUTPUT_ORDER, NDI_OUTPUT_WIDTH, NDI_VIDEO_FRAME_INTERVAL_MS, sanitizeNdiFrameTelemetry } from '@lumacast/protocol';
+import type { NdiActiveSenderDiagnostics, NdiSharedTextureHandle, NdiGpuTransport, NdiGpuFrameResult, NdiDiagnostics, NdiFrameRelease, NdiFrameReleaseReason, NdiFrameTelemetry, NdiOutputConfig, NdiOutputAvailabilityDropCounts, NdiOutputConfigMap, NdiOutputName, NdiOutputState, NdiSourceStatus } from '@lumacast/protocol';
+import { defaultNdiModuleLoader } from './ndi-native-module';
+import type { NdiNativeModule } from './ndi-native-module';
+import { RollingAverage, RollingSampleBuffer, percentile, standardDeviation, saturatingAddInt } from './ndi-sampling';
+import { createEmptySenderPerformanceDiagnostics, createEmptyPipelineLastSamples, mergeFrameDropReasons, recordPipelineSpans, planAcceptedCorrelationAggregation, createEmptySenderAudioDiagnostics, cloneSenderDiagnostics, cloneSenderPerformance } from './ndi-diagnostics';
+import type { SenderState } from './ndi-diagnostics';
 
 const HEARTBEAT_INTERVAL_MS = NDI_VIDEO_FRAME_INTERVAL_MS;
+
 const HEARTBEAT_STALL_THRESHOLD_MS = HEARTBEAT_INTERVAL_MS * 2;
+
 const DIAGNOSTICS_EMIT_INTERVAL_MS = 250;
+
 const BYTES_PER_PIXEL = 4;
+
 const MAX_FRAME_BYTES = NDI_OUTPUT_WIDTH * NDI_OUTPUT_HEIGHT * BYTES_PER_PIXEL;
-const ROLLING_AVERAGE_WINDOW = 60;
-const MAX_TELEMETRY_COUNT = Number.MAX_SAFE_INTEGER;
-const MAX_PIPELINE_SPAN_MS = 60_000;
+
 // Send-duration sample window — sized to fit ~2s of 30 fps so percentiles
 // reflect recent behavior, not lifetime stats.
 const SEND_LATENCY_SAMPLE_WINDOW = 64;
@@ -47,21 +25,32 @@ const SEND_LATENCY_SAMPLE_WINDOW = 64;
 // native sender. These are loose enough for any sane Web Audio source but
 // catch corrupt payloads (e.g. mis-sized buffers from a malicious renderer).
 const MAX_AUDIO_CHANNELS = 32;
-const MAX_AUDIO_SAMPLES_PER_CHANNEL = 192000; // 1 second at 192 kHz
+
+const MAX_AUDIO_SAMPLES_PER_CHANNEL = 192000;
+
+ // 1 second at 192 kHz
 const MAX_AUDIO_SAMPLE_RATE = 192000;
 
 // Blackout burst defaults — receivers see a clean fade to black/silence
 // before signal drop instead of a frozen last frame.
 const DEFAULT_BLACKOUT_FRAME_COUNT = 15;
+
 const DEFAULT_BLACKOUT_INTERVAL_MS = 1000 / 30;
+
 const DEFAULT_BLACKOUT_TOTAL_BUDGET_MS = 750;
+
 const FAST_BLACKOUT_TOTAL_BUDGET_MS = 250;
+
 const BLACKOUT_AUDIO_SAMPLE_RATE = 48000;
+
 const BLACKOUT_AUDIO_CHANNELS = 2;
+
 const BLACKOUT_AUDIO_SAMPLES_PER_CHANNEL = 1024;
 
 type StateChangeCallback = (state: NdiOutputState) => void;
+
 type DiagnosticsChangeCallback = (diagnostics: NdiDiagnostics) => void;
+
 type FrameReleasedCallback = (release: NdiFrameRelease) => void;
 
 interface NdiServiceOptions {
@@ -76,136 +65,6 @@ export interface BlackoutOptions {
   intervalMs?: number;
   totalBudgetMs?: number;
   destroy?: boolean;
-}
-
-interface PipelineSampleBuffers {
-  frameAgeAtNativeSend: RollingSampleBuffer;
-  signatureToNativeSend: RollingSampleBuffer;
-  activateToNativeSend: RollingSampleBuffer;
-  takeToNativeSend: RollingSampleBuffer;
-  takeReasonToNativeSend: Record<NdiTakeReason, RollingSampleBuffer>;
-  captureToRendererSend: RollingSampleBuffer;
-  rendererToMainIpc: RollingSampleBuffer;
-  mainHandler: RollingSampleBuffer;
-  mainToHostIpc: RollingSampleBuffer;
-  directWorkerToHostIpc: RollingSampleBuffer;
-  hostToNative: RollingSampleBuffer;
-}
-
-interface PipelineLastSamples {
-  frameAgeAtNativeSend: number;
-  signatureToNativeSend: number;
-  activateToNativeSend: number;
-  takeToNativeSend: number;
-  takeReasonToNativeSend: Record<NdiTakeReason, number>;
-  captureToRendererSend: number;
-  rendererToMainIpc: number;
-  mainHandler: number;
-  mainToHostIpc: number;
-  directWorkerToHostIpc: number;
-  hostToNative: number;
-}
-
-interface SenderState {
-  diagnostics: NdiActiveSenderDiagnostics;
-  outputName: NdiOutputName;
-  lastFrame: Uint8Array | null;
-  hasGpuFrame: boolean;
-  gpuFrameInFlight: Promise<void> | null;
-  lastFrameWidth: number;
-  lastFrameHeight: number;
-  lastFrameReceivedAt: number;
-  lastSendAt: number;
-  captureDurationRolling: RollingAverage;
-  readbackDurationRolling: RollingAverage;
-  sendDurationRolling: RollingAverage;
-  sendDurationSamples: RollingSampleBuffer;
-  sendIntervalSamples: RollingSampleBuffer;
-  pipelineSamples: PipelineSampleBuffers;
-  pipelineLastSamples: PipelineLastSamples;
-  acceptedTakeKeys: string[];
-  acceptedTakeKeySet: Set<string>;
-}
-
-interface AcceptedCorrelationAggregation {
-  kind: 'activate' | 'take';
-  reason: NdiTakeReason;
-  spanMs: number;
-  takeKey: string;
-}
-
-class RollingAverage {
-  private samples: number[] = [];
-  private sum = 0;
-  private writeIndex = 0;
-
-  constructor(private readonly windowSize: number = ROLLING_AVERAGE_WINDOW) {}
-
-  push(value: number): number {
-    if (!Number.isFinite(value) || value < 0) return this.value;
-    if (this.samples.length < this.windowSize) {
-      this.samples.push(value);
-      this.sum += value;
-    } else {
-      this.sum += value - this.samples[this.writeIndex];
-      this.samples[this.writeIndex] = value;
-      this.writeIndex = (this.writeIndex + 1) % this.windowSize;
-    }
-    return this.value;
-  }
-
-  get value(): number {
-    return this.samples.length === 0 ? 0 : this.sum / this.samples.length;
-  }
-}
-
-// Plain ring buffer of recent samples — used for percentile + jitter
-// calculations that need access to all recent values, not just an average.
-class RollingSampleBuffer {
-  private readonly buffer: number[] = [];
-  private writeIndex = 0;
-
-  constructor(private readonly windowSize: number) {}
-
-  push(value: number): void {
-    if (!Number.isFinite(value)) return;
-    if (this.buffer.length < this.windowSize) {
-      this.buffer.push(value);
-    } else {
-      this.buffer[this.writeIndex] = value;
-      this.writeIndex = (this.writeIndex + 1) % this.windowSize;
-    }
-  }
-
-  snapshot(): number[] {
-    return this.buffer.slice();
-  }
-
-  get size(): number {
-    return this.buffer.length;
-  }
-}
-
-function percentile(sortedAscending: number[], p: number): number {
-  if (sortedAscending.length === 0) return 0;
-  const idx = Math.min(
-    sortedAscending.length - 1,
-    Math.floor((p / 100) * sortedAscending.length),
-  );
-  return sortedAscending[idx];
-}
-
-function standardDeviation(samples: number[]): number {
-  if (samples.length < 2) return 0;
-  let sum = 0;
-  for (const v of samples) sum += v;
-  const mean = sum / samples.length;
-  let varianceSum = 0;
-  for (const v of samples) {
-    const d = v - mean;
-    varianceSum += d * d;
-  }
-  return Math.sqrt(varianceSum / samples.length);
 }
 
 export class NdiService {
@@ -1093,305 +952,3 @@ export class NdiService {
 }
 
 export const NDI_FAST_BLACKOUT_BUDGET_MS = FAST_BLACKOUT_TOTAL_BUDGET_MS;
-
-function createEmptySenderPerformanceDiagnostics(): NdiSenderPerformanceDiagnostics {
-  return {
-    framesCaptured: 0,
-    framesSent: 0,
-    framesReplayed: 0,
-    framesRejected: 0,
-    skippedCaptures: 0,
-    framesDroppedBackpressure: 0,
-    correctiveFrameRetries: 0,
-    frameDrops: createEmptyFrameDropReasons(),
-    bytesReceived: 0,
-    cacheCopyBytes: 0,
-    avgCaptureDurationMs: 0,
-    avgReadbackDurationMs: 0,
-    avgSendDurationMs: 0,
-    p50SendDurationMs: 0,
-    p95SendDurationMs: 0,
-    p99SendDurationMs: 0,
-    sendIntervalJitterMs: 0,
-    lastFrameBytes: 0,
-    minFrameBytes: 0,
-    maxFrameBytes: 0,
-    blackoutFramesSent: 0,
-    pipeline: createEmptyPipelineLatency(),
-  };
-}
-
-function createEmptyPipelineStageStats(): NdiPipelineStageStats {
-  return { p50: 0, p95: 0, lastMs: 0, count: 0 };
-}
-
-function createEmptyPipelineLatency(): NdiPipelineLatencyDiagnostics {
-  return {
-    frameAgeAtNativeSend: createEmptyPipelineStageStats(),
-    signatureToNativeSend: createEmptyPipelineStageStats(),
-    activateToNativeSend: createEmptyPipelineStageStats(),
-    takeToNativeSend: createEmptyPipelineStageStats(),
-    takeReasonToNativeSend: {
-      sequential: createEmptyPipelineStageStats(),
-      jump: createEmptyPipelineStageStats(),
-      crossItem: createEmptyPipelineStageStats(),
-      macro: createEmptyPipelineStageStats(),
-    },
-    captureToRendererSend: createEmptyPipelineStageStats(),
-    rendererToMainIpc: createEmptyPipelineStageStats(),
-    mainHandler: createEmptyPipelineStageStats(),
-    mainToHostIpc: createEmptyPipelineStageStats(),
-    directWorkerToHostIpc: createEmptyPipelineStageStats(),
-    hostToNative: createEmptyPipelineStageStats(),
-  };
-}
-
-function createEmptyPipelineLastSamples(): PipelineLastSamples {
-  return {
-    frameAgeAtNativeSend: 0,
-    signatureToNativeSend: 0,
-    activateToNativeSend: 0,
-    takeToNativeSend: 0,
-    takeReasonToNativeSend: {
-      sequential: 0,
-      jump: 0,
-      crossItem: 0,
-      macro: 0,
-    },
-    captureToRendererSend: 0,
-    rendererToMainIpc: 0,
-    mainHandler: 0,
-    mainToHostIpc: 0,
-    directWorkerToHostIpc: 0,
-    hostToNative: 0,
-  };
-}
-
-function createEmptyFrameDropReasons(): NdiFrameDropReasonCounts {
-  return {
-    backpressure: 0,
-    ackTimeout: 0,
-    captureFailed: 0,
-    bitmapFailed: 0,
-    invalidPayload: 0,
-    outputDisabled: 0,
-    senderUnavailable: 0,
-    nativeSendFailed: 0,
-  };
-}
-
-function mergeFrameDropReasons(
-  target: NdiFrameDropReasonCounts,
-  source: Partial<NdiFrameDropReasonCounts> | undefined,
-): void {
-  if (!source) return;
-  for (const reason of Object.keys(source) as NdiFrameDropReason[]) {
-    const next = source[reason];
-    if (!Number.isSafeInteger(next) || typeof next !== 'number' || next <= 0) continue;
-    target[reason] = saturatingAddInt(target[reason], next);
-  }
-}
-
-// Record a sample only when the span is non-negative — clock skew between
-// processes (Date.now() reordering on resume, NTP step) can produce
-// nonsensical negatives that would skew percentiles.
-function pushSpan(buffer: RollingSampleBuffer, valueMs: number): number | null {
-  if (!Number.isFinite(valueMs) || valueMs < 0 || valueMs > MAX_PIPELINE_SPAN_MS) return null;
-  buffer.push(valueMs);
-  return valueMs;
-}
-
-function saturatingAddInt(current: number, next: number): number {
-  if (!Number.isSafeInteger(current) || current < 0) current = 0;
-  if (!Number.isSafeInteger(next) || next < 0) return current;
-  const sum = current + next;
-  return sum > MAX_TELEMETRY_COUNT ? MAX_TELEMETRY_COUNT : sum;
-}
-
-function recordPipelineSpans(
-  sender: SenderState,
-  telemetry: NdiFrameTelemetry,
-  nativeSentAtMs: number,
-  acceptedCorrelation: AcceptedCorrelationAggregation | null,
-): void {
-  const {
-    signatureChangedAtMs,
-    captureStartedAtMs,
-    rendererSendAtMs,
-    mainReceivedAtMs,
-    proxyForwardedAtMs,
-    hostReceivedAtMs,
-  } = telemetry;
-  const samples = sender.pipelineSamples;
-  const last = sender.pipelineLastSamples;
-
-  if (typeof captureStartedAtMs === 'number') {
-    const v = pushSpan(samples.frameAgeAtNativeSend, nativeSentAtMs - captureStartedAtMs);
-    if (v !== null) last.frameAgeAtNativeSend = v;
-    if (typeof rendererSendAtMs === 'number') {
-      const c = pushSpan(samples.captureToRendererSend, rendererSendAtMs - captureStartedAtMs);
-      if (c !== null) last.captureToRendererSend = c;
-    }
-  }
-  if (typeof signatureChangedAtMs === 'number') {
-    const v = pushSpan(samples.signatureToNativeSend, nativeSentAtMs - signatureChangedAtMs);
-    if (v !== null) last.signatureToNativeSend = v;
-  }
-  if (acceptedCorrelation?.kind === 'activate') {
-    const v = pushSpan(samples.activateToNativeSend, acceptedCorrelation.spanMs);
-    if (v !== null) last.activateToNativeSend = v;
-  }
-  if (acceptedCorrelation?.kind === 'take') {
-    const v = pushSpan(samples.takeToNativeSend, acceptedCorrelation.spanMs);
-    if (v !== null) last.takeToNativeSend = v;
-  }
-  if (acceptedCorrelation) {
-    const v = pushSpan(samples.takeReasonToNativeSend[acceptedCorrelation.reason], acceptedCorrelation.spanMs);
-    if (v !== null) last.takeReasonToNativeSend[acceptedCorrelation.reason] = v;
-  }
-  if (typeof rendererSendAtMs === 'number' && typeof mainReceivedAtMs === 'number') {
-    const v = pushSpan(samples.rendererToMainIpc, mainReceivedAtMs - rendererSendAtMs);
-    if (v !== null) last.rendererToMainIpc = v;
-  }
-  if (typeof mainReceivedAtMs === 'number' && typeof proxyForwardedAtMs === 'number') {
-    const v = pushSpan(samples.mainHandler, proxyForwardedAtMs - mainReceivedAtMs);
-    if (v !== null) last.mainHandler = v;
-  }
-  if (typeof proxyForwardedAtMs === 'number' && typeof hostReceivedAtMs === 'number') {
-    const v = pushSpan(samples.mainToHostIpc, hostReceivedAtMs - proxyForwardedAtMs);
-    if (v !== null) last.mainToHostIpc = v;
-  }
-  if (
-    typeof rendererSendAtMs === 'number'
-    && typeof hostReceivedAtMs === 'number'
-    && typeof mainReceivedAtMs !== 'number'
-    && typeof proxyForwardedAtMs !== 'number'
-  ) {
-    const v = pushSpan(samples.directWorkerToHostIpc, hostReceivedAtMs - rendererSendAtMs);
-    if (v !== null) last.directWorkerToHostIpc = v;
-  }
-  if (typeof hostReceivedAtMs === 'number') {
-    const v = pushSpan(samples.hostToNative, nativeSentAtMs - hostReceivedAtMs);
-    if (v !== null) last.hostToNative = v;
-  }
-
-  const pipeline = sender.diagnostics.performance.pipeline;
-  pipeline.frameAgeAtNativeSend = computeStageStats(samples.frameAgeAtNativeSend, last.frameAgeAtNativeSend);
-  pipeline.signatureToNativeSend = computeStageStats(samples.signatureToNativeSend, last.signatureToNativeSend);
-  pipeline.activateToNativeSend = computeStageStats(samples.activateToNativeSend, last.activateToNativeSend);
-  pipeline.takeToNativeSend = computeStageStats(samples.takeToNativeSend, last.takeToNativeSend);
-  pipeline.takeReasonToNativeSend = {
-    sequential: computeStageStats(samples.takeReasonToNativeSend.sequential, last.takeReasonToNativeSend.sequential),
-    jump: computeStageStats(samples.takeReasonToNativeSend.jump, last.takeReasonToNativeSend.jump),
-    crossItem: computeStageStats(samples.takeReasonToNativeSend.crossItem, last.takeReasonToNativeSend.crossItem),
-    macro: computeStageStats(samples.takeReasonToNativeSend.macro, last.takeReasonToNativeSend.macro),
-  };
-  pipeline.captureToRendererSend = computeStageStats(samples.captureToRendererSend, last.captureToRendererSend);
-  pipeline.rendererToMainIpc = computeStageStats(samples.rendererToMainIpc, last.rendererToMainIpc);
-  pipeline.mainHandler = computeStageStats(samples.mainHandler, last.mainHandler);
-  pipeline.mainToHostIpc = computeStageStats(samples.mainToHostIpc, last.mainToHostIpc);
-  pipeline.directWorkerToHostIpc = computeStageStats(samples.directWorkerToHostIpc, last.directWorkerToHostIpc);
-  pipeline.hostToNative = computeStageStats(samples.hostToNative, last.hostToNative);
-}
-
-const MAX_ACCEPTED_TAKE_KEYS = 128;
-
-function isValidAcceptedCorrelationSpan(
-  nativeSentAtMs: number,
-  takeIssuedAtMs: number,
-): number | null {
-  if (!Number.isFinite(nativeSentAtMs) || !Number.isFinite(takeIssuedAtMs)) return null;
-  const spanMs = nativeSentAtMs - takeIssuedAtMs;
-  if (spanMs < 0 || spanMs > MAX_PIPELINE_SPAN_MS) return null;
-  return spanMs;
-}
-
-function planAcceptedCorrelationAggregation(
-  sender: SenderState,
-  telemetry: NdiFrameTelemetry,
-  nativeSentAtMs: number,
-): AcceptedCorrelationAggregation | null {
-  if (telemetry.takeKind !== 'take' && telemetry.takeKind !== 'activate') return null;
-  if (telemetry.takeReason == null) return null;
-  if (typeof telemetry.takeIssuedAtMs !== 'number') return null;
-  const takeSessionId = telemetry.takeSessionId;
-  const sequenceId = telemetry.takeSequenceId;
-  if (typeof takeSessionId !== 'string' || takeSessionId.length === 0) return null;
-  if (typeof sequenceId !== 'number' || !Number.isInteger(sequenceId)) return null;
-  const spanMs = isValidAcceptedCorrelationSpan(nativeSentAtMs, telemetry.takeIssuedAtMs);
-  if (spanMs === null) return null;
-  const takeKey = `${takeSessionId}:${sequenceId}`;
-  if (sender.acceptedTakeKeySet.has(takeKey)) return null;
-  sender.acceptedTakeKeySet.add(takeKey);
-  sender.acceptedTakeKeys.push(takeKey);
-  if (sender.acceptedTakeKeys.length > MAX_ACCEPTED_TAKE_KEYS) {
-    const evicted = sender.acceptedTakeKeys.shift();
-    if (typeof evicted === 'string') sender.acceptedTakeKeySet.delete(evicted);
-  }
-  return {
-    kind: telemetry.takeKind,
-    reason: telemetry.takeReason,
-    spanMs,
-    takeKey,
-  };
-}
-
-function computeStageStats(buffer: RollingSampleBuffer, lastMs: number): NdiPipelineStageStats {
-  const sorted = buffer.snapshot().sort((a, b) => a - b);
-  return {
-    p50: percentile(sorted, 50),
-    p95: percentile(sorted, 95),
-    lastMs,
-    count: buffer.size,
-  };
-}
-
-function createEmptySenderAudioDiagnostics(): NdiSenderAudioDiagnostics {
-  return {
-    audioFramesReceived: 0,
-    audioFramesSent: 0,
-    audioFramesRejected: 0,
-    audioSamplesSent: 0,
-    audioSilenceFramesSent: 0,
-    lastSampleRate: 0,
-    lastChannels: 0,
-  };
-}
-
-function cloneSenderDiagnostics(diagnostics: NdiActiveSenderDiagnostics): NdiActiveSenderDiagnostics {
-  return {
-    ...diagnostics,
-    tally: diagnostics.tally ? { ...diagnostics.tally } : null,
-    performance: cloneSenderPerformance(diagnostics.performance),
-    audio: { ...diagnostics.audio },
-  };
-}
-
-function cloneSenderPerformance(performance: NdiSenderPerformanceDiagnostics): NdiSenderPerformanceDiagnostics {
-  return {
-    ...performance,
-    frameDrops: { ...performance.frameDrops },
-    pipeline: clonePipelineLatency(performance.pipeline),
-  };
-}
-
-function clonePipelineLatency(pipeline: NdiPipelineLatencyDiagnostics): NdiPipelineLatencyDiagnostics {
-  return {
-    frameAgeAtNativeSend: { ...pipeline.frameAgeAtNativeSend },
-    signatureToNativeSend: { ...pipeline.signatureToNativeSend },
-    activateToNativeSend: { ...pipeline.activateToNativeSend },
-    takeToNativeSend: { ...pipeline.takeToNativeSend },
-    takeReasonToNativeSend: {
-      sequential: { ...pipeline.takeReasonToNativeSend.sequential },
-      jump: { ...pipeline.takeReasonToNativeSend.jump },
-      crossItem: { ...pipeline.takeReasonToNativeSend.crossItem },
-      macro: { ...pipeline.takeReasonToNativeSend.macro },
-    },
-    captureToRendererSend: { ...pipeline.captureToRendererSend },
-    rendererToMainIpc: { ...pipeline.rendererToMainIpc },
-    mainHandler: { ...pipeline.mainHandler },
-    mainToHostIpc: { ...pipeline.mainToHostIpc },
-    directWorkerToHostIpc: { ...pipeline.directWorkerToHostIpc },
-    hostToNative: { ...pipeline.hostToNative },
-  };
-}

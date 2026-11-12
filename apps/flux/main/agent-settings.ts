@@ -17,8 +17,11 @@ export interface AgentSettingsOptions {
 }
 
 /**
- * Owns the agent (MCP) endpoint lifecycle: which folders agents may read, the
- * 0600 connection file holding the live token, and the persisted settings.
+ * Owns the agent (MCP) endpoint lifecycle: whether it runs at all, which
+ * folders agents may read, the 0600 connection file holding the live token,
+ * and the persisted settings. The endpoint is opt-in: it is off until the
+ * user enables it, and settings saved before the toggle existed (which carry
+ * no `enabled` flag) stay off.
  * Changes are applied strictly in order so two rapid folder updates cannot
  * interleave their start/stop sequences.
  */
@@ -44,13 +47,15 @@ export class AgentSettingsController {
     };
   }
 
-  /** Restores saved roots; a removed or unmounted folder simply grants no access. */
+  /** Restores the saved choice; a removed or unmounted folder simply grants no access. */
   async restore(): Promise<void> {
     const roots: string[] = [];
+    let enabled = false;
     try {
       const saved = z
-        .object({ roots: z.array(z.string()).max(50) })
+        .object({ enabled: z.boolean().optional(), roots: z.array(z.string()).max(50) })
         .parse(JSON.parse(await readFile(this.settingsPath, 'utf8')));
+      enabled = saved.enabled === true;
       for (const root of saved.roots) {
         try {
           const canonical = await realpath(root);
@@ -64,10 +69,11 @@ export class AgentSettingsController {
         console.error('Agent settings could not be restored:', (error as Error).message);
       }
     }
-    await this.configure(roots);
+    await this.update(enabled, roots);
   }
 
-  configure(roots: string[]): Promise<AgentSettings> {
+  /** Turns the endpoint on or off and sets the folders agents may use. */
+  update(enabled: boolean, roots: string[]): Promise<AgentSettings> {
     const update = this.tail.then(async () => {
       if (this.closing) throw new Error('Lumaflux is shutting down');
       const canonical = await Promise.all(
@@ -77,6 +83,15 @@ export class AgentSettingsController {
           return resolved;
         }),
       );
+      if (!enabled) {
+        const previous = this.mcp;
+        this.mcp = undefined;
+        await previous?.close();
+        await unlink(this.configPath).catch(() => {});
+        this.settings = { enabled: false, roots: canonical };
+        await this.save();
+        return this.state();
+      }
       // Start the replacement before closing the current endpoint so a failed
       // folder update cannot leave agent access disabled.
       const next = await this.options.start(this.options.commands, { token: this.options.token, roots: canonical });
@@ -94,13 +109,18 @@ export class AgentSettingsController {
       this.mcp = next;
       this.settings = { enabled: true, roots: canonical };
       await previous?.close();
-      const tmp = `${this.settingsPath}.tmp`;
-      await writeFile(tmp, JSON.stringify(this.settings), { mode: 0o600 });
-      await rename(tmp, this.settingsPath);
+      await this.save();
       return this.state();
     });
     this.tail = update.catch(() => {});
     return update;
+  }
+
+  private async save() {
+    await mkdir(this.options.dataDir, { recursive: true });
+    const tmp = `${this.settingsPath}.tmp`;
+    await writeFile(tmp, JSON.stringify(this.settings), { mode: 0o600 });
+    await rename(tmp, this.settingsPath);
   }
 
   /** Stops accepting changes, drains pending ones, closes the endpoint and removes the token file. */

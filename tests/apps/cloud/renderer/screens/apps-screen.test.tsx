@@ -366,4 +366,25 @@ describe("AppsScreen", () => {
       screen.getByRole("button", { name: "Deselect Lumaflux" }),
     ).toHaveAttribute("aria-pressed", "true");
   });
+
+  it("shows a check only on selected cards (an empty ring otherwise) and a solid Install vs an outlined inert button", async () => {
+    const api = createMockApi();
+    render(<Harness api={api} />);
+    await screen.findByText("LumaCast");
+
+    const unselected = screen.getByRole("button", { name: "Select LumaCast" });
+    expect(unselected).toHaveAttribute("aria-pressed", "false");
+    expect(unselected.querySelector("svg.lucide-check")).toBeNull();
+    expect(unselected.querySelector("svg.lucide-circle")).not.toBeNull();
+
+    fireEvent.click(unselected);
+    const selected = await screen.findByRole("button", { name: "Deselect LumaCast" });
+    expect(selected).toHaveAttribute("aria-pressed", "true");
+    expect(selected.querySelector("svg.lucide-check")).not.toBeNull();
+    expect(selected.querySelector("svg.lucide-circle")).toBeNull();
+
+    // The call to action is solid; an inert button never shares its look.
+    const update = screen.getByRole("button", { name: "Update" });
+    expect(update.className).toContain("bg-brand-solid");
+  });
 });

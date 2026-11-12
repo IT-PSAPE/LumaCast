@@ -143,6 +143,19 @@ describe('ControlsDock', () => {
     }
   });
 
+  it('shows an amber dot while recording is paused and the red dot while recording', () => {
+    renderDock({ recordingStartedAt: 1, recordingPausedAt: 2 });
+    expect(screen.getByText('Paused').querySelector('[class*="warning"]')).not.toBeNull();
+    cleanup();
+    renderDock({ recordingStartedAt: 1 });
+    expect(screen.getByText('Recording').querySelector('[class*="error"]')).not.toBeNull();
+  });
+
+  it('keeps a persistent warning while an output has lost video during reconnect', () => {
+    renderDock({ streamOutputs: [{ id: 'primary', label: 'Output', status: { state: 'live', dataLoss: true }, duration: '00:10:00' }] });
+    expect(screen.getByRole('status').textContent).toBe('Some video was lost while reconnecting');
+  });
+
   it('offers resume while paused and gives disabled feedback during finalization', () => {
     const props = renderDock({ recordingStartedAt: 1, recordingPausedAt: 2 });
     fireEvent.click(screen.getByRole('button', { name: 'Resume recording' }));

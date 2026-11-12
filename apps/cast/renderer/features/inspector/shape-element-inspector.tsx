@@ -1,5 +1,4 @@
-import { cn, Checkbox, EmptyState, Label, Select } from '@lumacast/ui';
-import { ColorPicker } from '../../components/form/color-picker';
+import { cn, Checkbox, ColorField, EmptyState, Label, Select } from '@lumacast/ui';
 import { FieldIcon, FieldInput } from '../../components/form/field';
 import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal,
@@ -160,7 +159,7 @@ export function ShapeElementInspector() {
         {visual.fillEnabled ? (
           <Section.Body>
             <Section.Row>
-              <ColorPicker value={visual.fillColor} onChange={handleFillColorChange} />
+              <ColorField label="Fill color" labelPlacement="hidden" value={visual.fillColor} onValueChange={handleFillColorChange} />
             </Section.Row>
           </Section.Body>
         ) : null}
@@ -174,7 +173,7 @@ export function ShapeElementInspector() {
         {visual.strokeEnabled ? (
           <Section.Body>
             <Section.Row>
-              <ColorPicker value={visual.strokeColor} onChange={(value: string) => { updateVisual({ strokeColor: value }); }} />
+              <ColorField label="Stroke color" labelPlacement="hidden" value={visual.strokeColor} onValueChange={(value: string) => { updateVisual({ strokeColor: value }); }} />
             </Section.Row>
             <Section.Row>
               <Select value={visual.strokePosition} onValueChange={(value: string) => { updateVisual({ strokePosition: value as StrokePosition }); }} options={[{ value: 'inside' satisfies StrokePosition, label: 'Inside' }, { value: 'center' satisfies StrokePosition, label: 'Center' }, { value: 'outside' satisfies StrokePosition, label: 'Outside' }]} className="w-full" />
@@ -207,7 +206,7 @@ export function ShapeElementInspector() {
               </FieldInput>
             </Section.Row>
             <Section.Row>
-              <ColorPicker value={visual.shadowColor} onChange={(value: string) => { updateVisual({ shadowColor: value }); }} />
+              <ColorField label="Shadow color" labelPlacement="hidden" value={visual.shadowColor} onValueChange={(value: string) => { updateVisual({ shadowColor: value }); }} />
             </Section.Row>
           </Section.Body>
         ) : null}

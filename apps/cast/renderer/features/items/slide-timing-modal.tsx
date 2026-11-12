@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { GripVertical } from 'lucide-react';
 import type { ItemRef } from '@lumacast/composition';
 import type { PlaybackSchedule } from '@lumacast/automation';
-import { Button, useConfirm, Modal } from '@lumacast/ui';
+import { Button, Checkbox, Input, useConfirm, Modal } from '@lumacast/ui';
 import { SortableList, useSortableItem, useSortableOrder, type SortableOrderCommit } from '../../components/layout/sortable-list';
 import { SceneFrame } from '../../components/display/scene-frame';
 import { LazySceneStage } from '../../components/display/lazy-scene-stage';
@@ -22,7 +22,7 @@ function TimingRow({ step, index, disabled, onChange }: {
   const scene = getThumbnailScene(step.slideId, 'list');
   return (
     <div ref={containerRef} style={containerStyle} className="flex items-center gap-3 rounded-container border border-secondary bg-primary p-3">
-      <button {...handleProps} type="button" disabled={disabled} aria-label={`Reorder slide ${index + 1}`} className="cursor-grab text-tertiary"><GripVertical size={16} /></button>
+      <Button.Icon {...handleProps} variant="ghost" size="sm" disabled={disabled} label={`Reorder slide ${index + 1}`} className="cursor-grab"><GripVertical size={16} /></Button.Icon>
       <div className="w-28 shrink-0" aria-label={`Slide ${index + 1} thumbnail`}>
         {scene ? <SceneFrame width={scene.width} height={scene.height} className="bg-tertiary" stageClassName="absolute inset-0" checkerboard>
           <LazySceneStage scene={scene} surface="list" className="absolute inset-0" />
@@ -30,9 +30,9 @@ function TimingRow({ step, index, disabled, onChange }: {
       </div>
       <span className="min-w-0 flex-1 text-sm">Slide {index + 1}</span>
       <label className="flex items-center gap-2 text-sm text-secondary">
-        <input type="number" min="0.001" step="0.001" aria-label={`Slide ${index + 1} duration in seconds`} value={step.seconds}
+        <Input type="number" size="sm" min="0.001" step="0.001" aria-label={`Slide ${index + 1} duration in seconds`} value={step.seconds}
           disabled={disabled} onChange={event => onChange(step.slideId, event.target.value)}
-          className="w-24 rounded-control border border-secondary bg-primary px-2 py-1 text-right tabular-nums" />
+          className="w-24 text-right tabular-nums" />
         <span>s</span>
       </label>
     </div>
@@ -112,7 +112,7 @@ function TimingEditor({ itemRef, onClose }: { itemRef: ItemRef; onClose: () => v
       )}
     >
       <div data-ui-region="slide-timing-modal" className="min-h-0 flex-1 overflow-y-auto space-y-3 p-4">
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={enabled} disabled={saving} onChange={event => setEnabled(event.target.checked)} />Enable slide timing</label>
+        <Checkbox checked={enabled} disabled={saving} onCheckedChange={setEnabled} label="Enable slide timing" />
         <div className="max-h-[60vh] space-y-2 overflow-auto">
           <SortableList.Root {...dnd} layout="vertical">
             {items.map((step, index) => <TimingRow key={step.slideId} step={step} index={index} disabled={saving} onChange={changeDuration} />)}

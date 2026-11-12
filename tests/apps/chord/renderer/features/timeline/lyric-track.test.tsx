@@ -293,6 +293,27 @@ describe('LyricTrack', () => {
       expect(store.seek).toHaveBeenCalledWith(2000);
     });
 
+    it('lets Alt+Arrow bubble to the cue edit shortcuts instead of moving focus', () => {
+      const store = setStore({ document: { project: project(), path: null }, selection: ['a'] });
+      function TrackWithShortcuts() { useTimelineShortcuts(); return <LyricTrack />; }
+      render(<TrackWithShortcuts />);
+      const options = screen.getAllByRole('option');
+      options[0].focus();
+      fireEvent.keyDown(options[0], { key: 'ArrowRight', altKey: true });
+      expect(options[0]).toHaveFocus();
+      expect(store.moveCues).toHaveBeenCalledTimes(1);
+      expect(store.stepFrames).not.toHaveBeenCalled();
+    });
+
+    it('documents the keyboard edits to assistive technology', () => {
+      setStore({ document: { project: project(), path: null } });
+      render(<LyricTrack />);
+      const list = screen.getByRole('listbox', { name: 'Lyric cues' });
+      expect(list).toHaveAttribute('aria-keyshortcuts', expect.stringContaining('Alt+ArrowRight'));
+      expect(list).toHaveAccessibleDescription(/Alt\+Left or Right moves the selected cue one frame/);
+      expect(screen.getByRole('status')).toBeInTheDocument();
+    });
+
     it('leaves Escape and Tab to the transport and normal focus routing', () => {
       const store = setStore({ document: { project: project(), path: null }, selection: ['a'] });
       function TrackWithShortcuts() { useTimelineShortcuts(); return <LyricTrack />; }

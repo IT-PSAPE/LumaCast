@@ -12,6 +12,7 @@ import { DesktopCaptureController } from './desktop-capture';
 import { BrowserSourceManager } from './browser-sources';
 import { applyApplicationMenu, validateSerializedMenu } from './application-menu';
 import { IPC_CHANNELS } from './ipc-channels';
+import { MAX_SOURCE_ID_LENGTH, requireBoolean, requireId, requireOneOf } from './ipc-validation';
 import { MediaAssetStore } from './media-assets';
 import type { PresentationImporter } from './presentation-import';
 import { ProjectStore } from './project-store';
@@ -58,123 +59,102 @@ function profileFileStem(name: string): string {
 }
 
 type IpcHandler = Parameters<typeof ipcMain.handle>[1];
+type ContentsHandler = (contents: WebContents, ...args: Parameters<IpcHandler> extends [unknown, ...infer Rest] ? Rest : never) => unknown;
 
-export function registerStreamIpc(
-  projectStore: ProjectStore,
-  audioSettings: AudioSettingsStore,
-  recordingPreferences: RecordingPreferencesStore,
-  capture: DesktopCaptureController,
-  mediaAssets: MediaAssetStore,
-  presentations: PresentationImporter,
-  collectionBundles: CollectionBundleStore,
-  recordings: RecordingStore,
-  recordingRemuxer: RecordingRemuxer,
-  streamOutput: StreamOutput,
-  browserSources: BrowserSourceManager,
-  globalHotkeys: GlobalHotkeyManager,
-  applicationAudio: ApplicationAudioCapture,
-  streamSettings: StreamSettingsStore,
-  youtubeLive: YouTubeLiveService,
-  zoomLive: ZoomLiveService,
-  zoomStreaming: ZoomSdkStreaming,
-  getContents: () => WebContents | null,
-  isTrustedUrl: (url: string) => boolean,
-): () => void {
+/** Everything the IPC surface talks to. One object so call sites name what they pass. */
+export interface StreamIpcDependencies {
+  projectStore: ProjectStore;
+  audioSettings: AudioSettingsStore;
+  recordingPreferences: RecordingPreferencesStore;
+  capture: DesktopCaptureController;
+  mediaAssets: MediaAssetStore;
+  presentations: PresentationImporter;
+  collectionBundles: CollectionBundleStore;
+  recordings: RecordingStore;
+  recordingRemuxer: RecordingRemuxer;
+  streamOutput: StreamOutput;
+  browserSources: BrowserSourceManager;
+  globalHotkeys: GlobalHotkeyManager;
+  applicationAudio: ApplicationAudioCapture;
+  streamSettings: StreamSettingsStore;
+  youtubeLive: YouTubeLiveService;
+  zoomLive: ZoomLiveService;
+  zoomStreaming: ZoomSdkStreaming;
+  getContents: () => WebContents | null;
+  isTrustedUrl: (url: string) => boolean;
+}
+
+function requireWindow(contents: WebContents): BrowserWindow {
+  const window = BrowserWindow.fromWebContents(contents);
+  if (!window || window.isDestroyed()) throw new Error('The Stream window is not available.');
+  return window;
+}
+
+/**
+ * Declarative handler table. Every entry runs only after `authorize()` (sender,
+ * main frame and trusted URL), receives the authorized WebContents first, and
+ * validates arguments with the shared validators in `ipc-validation`.
+ */
+export function registerStreamIpc(dependencies: StreamIpcDependencies): () => void {
+  const {
+    projectStore, audioSettings, recordingPreferences, capture, mediaAssets, presentations, collectionBundles,
+    recordings, recordingRemuxer, streamOutput, browserSources, globalHotkeys, applicationAudio, streamSettings,
+    youtubeLive, zoomLive, zoomStreaming, getContents, isTrustedUrl,
+  } = dependencies;
   const authorize = (event: IpcMainInvokeEvent): WebContents => {
     const contents = getContents();
     if (!contents || !isTrustedInvocation(event, contents, isTrustedUrl)) throw new Error('Untrusted renderer invocation.');
     return contents;
   };
-  const handlers: Array<[string, IpcHandler]> = [
-    [IPC_CHANNELS.readClipboardText, (event) => { authorize(event); return clipboard.readText(); }],
-    [IPC_CHANNELS.quit, (event) => { authorize(event); app.quit(); }],
-    [IPC_CHANNELS.loadProject, (event) => { authorize(event); return projectStore.load(); }],
-    [IPC_CHANNELS.saveProject, (event, collectionId: string, profileId: string, project: StreamProject) => {
-      authorize(event);
-      if (typeof collectionId !== 'string' || collectionId.length > 128) throw new Error('Invalid scene collection.');
-      if (typeof profileId !== 'string' || profileId.length > 128) throw new Error('Invalid profile.');
-      return projectStore.save(collectionId, profileId, project);
+  const collectionId = (value: unknown) => requireId(value, 'Invalid scene collection.');
+  const profileId = (value: unknown) => requireId(value, 'Invalid profile.');
+  const recordingId = (value: unknown) => requireId(value, 'Invalid recording session.');
+  const streamId = (value: unknown) => requireId(value, 'Invalid streaming session.');
+  const audioSourceId = (value: unknown, message: string) => requireId(value, message, MAX_SOURCE_ID_LENGTH);
+
+  const table: Array<[string, ContentsHandler]> = [
+    // App shell
+    [IPC_CHANNELS.readClipboardText, () => clipboard.readText()],
+    [IPC_CHANNELS.quit, () => { app.quit(); }],
+    [IPC_CHANNELS.openExternal, (_, url: string) => {
+      if (!isAllowedExternalStreamUrl(url)) throw new Error('This link cannot be opened.');
+      return shell.openExternal(url);
     }],
-    [IPC_CHANNELS.loadAudioSettings, (event) => { authorize(event); return audioSettings.load(); }],
-    [IPC_CHANNELS.saveAudioSettings, (event, settings: StreamAudioSettings) => { authorize(event); return audioSettings.save(settings); }],
-    [IPC_CHANNELS.loadRecordingPreferences, (event) => { authorize(event); return recordingPreferences.load(); }],
-    [IPC_CHANNELS.saveRecordingFilenameFormat, (event, filenameFormat: string) => {
-      authorize(event);
-      return recordingPreferences.update({ filenameFormat });
+    [IPC_CHANNELS.runtimeStats, () => {
+      const mainCpu = process.getCPUUsage().percentCPUUsage;
+      const metrics = app.getAppMetrics();
+      // `process.getCPUUsage()` covers the main process; add the renderer ("Tab")
+      // and GPU processes from `getAppMetrics()` to get the app's full footprint.
+      const otherCpu = metrics
+        .filter((metric) => metric.type === 'Tab' || metric.type === 'GPU')
+        .reduce((sum, metric) => sum + metric.cpu.percentCPUUsage, 0);
+      const memoryMb = metrics.reduce((sum, metric) => sum + metric.memory.workingSetSize, 0) / 1024;
+      return { cpuPercent: Math.round((mainCpu + otherCpu) * 10) / 10, memoryMb: Math.round(memoryMb) };
     }],
-    [IPC_CHANNELS.chooseRecordingDirectory, async (event) => {
-      const window = BrowserWindow.fromWebContents(authorize(event));
-      if (!window || window.isDestroyed()) throw new Error('The Stream window is not available.');
-      const result = await dialog.showOpenDialog(window, {
-        title: 'Choose recording folder',
-        properties: ['openDirectory', 'createDirectory'],
+    [IPC_CHANNELS.setApplicationMenu, (contents, template: unknown) => {
+      applyApplicationMenu(validateSerializedMenu(template), (id) => {
+        if (!contents.isDestroyed()) contents.send(IPC_CHANNELS.menuAction, id);
       });
-      const directory = result.filePaths[0];
-      if (result.canceled || !directory) return null;
-      return recordingPreferences.update({ directory });
     }],
-    [IPC_CHANNELS.useDefaultRecordingDirectory, (event) => {
-      authorize(event);
-      return recordingPreferences.update({ directory: '' });
+    [IPC_CHANNELS.setGlobalHotkeys, (_, hotkeys: StreamGlobalHotkeys, sceneSwitchHotkeys: Record<string, string>, sourceVisibilityHotkeys: Record<string, string>) => {
+      globalHotkeys.set(hotkeys, sceneSwitchHotkeys, sourceVisibilityHotkeys);
     }],
-    [IPC_CHANNELS.showRecordingsFolder, async (event) => {
-      authorize(event);
-      const preferences = await recordingPreferences.load();
-      const directory = path.resolve(preferences.directory || app.getPath('videos'));
-      await mkdir(directory, { recursive: true }).catch(() => undefined);
-      const error = await shell.openPath(directory);
-      if (error) throw new Error(error);
-    }],
-    [IPC_CHANNELS.createCollection, (event, name: string, duplicateCurrent: boolean) => {
-      authorize(event);
-      if (typeof duplicateCurrent !== 'boolean') throw new Error('Invalid collection operation.');
-      return projectStore.create(name, duplicateCurrent);
-    }],
-    [IPC_CHANNELS.activateCollection, (event, id: string) => {
-      authorize(event);
-      if (typeof id !== 'string' || id.length > 128) throw new Error('Invalid scene collection.');
-      return projectStore.activate(id);
-    }],
-    [IPC_CHANNELS.renameCollection, (event, id: string, name: string) => {
-      authorize(event);
-      if (typeof id !== 'string' || id.length > 128) throw new Error('Invalid scene collection.');
-      return projectStore.rename(id, name);
-    }],
-    [IPC_CHANNELS.deleteCollection, (event, id: string) => {
-      authorize(event);
-      if (typeof id !== 'string' || id.length > 128) throw new Error('Invalid scene collection.');
-      return projectStore.delete(id);
-    }],
-    [IPC_CHANNELS.importCollection, (event) => { authorize(event); return collectionBundles.importCollection(); }],
-    [IPC_CHANNELS.exportCollection, (event, id: string) => {
-      authorize(event);
-      if (typeof id !== 'string' || id.length > 128) throw new Error('Invalid scene collection.');
-      return collectionBundles.exportCollection(id);
-    }],
-    [IPC_CHANNELS.createProfile, (event, name: string, duplicateCurrent: boolean) => {
-      authorize(event);
-      if (typeof duplicateCurrent !== 'boolean') throw new Error('Invalid profile operation.');
-      return projectStore.createProfile(name, duplicateCurrent);
-    }],
-    [IPC_CHANNELS.activateProfile, (event, id: string) => {
-      authorize(event);
-      if (typeof id !== 'string' || id.length > 128) throw new Error('Invalid profile.');
-      return projectStore.activateProfile(id);
-    }],
-    [IPC_CHANNELS.renameProfile, (event, id: string, name: string) => {
-      authorize(event);
-      if (typeof id !== 'string' || id.length > 128) throw new Error('Invalid profile.');
-      return projectStore.renameProfile(id, name);
-    }],
-    [IPC_CHANNELS.deleteProfile, (event, id: string) => {
-      authorize(event);
-      if (typeof id !== 'string' || id.length > 128) throw new Error('Invalid profile.');
-      return projectStore.deleteProfile(id);
-    }],
-    [IPC_CHANNELS.importProfile, async (event) => {
-      const window = BrowserWindow.fromWebContents(authorize(event));
-      if (!window || window.isDestroyed()) throw new Error('The Stream window is not available.');
-      const result = await dialog.showOpenDialog(window, {
+
+    // Project, collections and profiles
+    [IPC_CHANNELS.loadProject, () => projectStore.load()],
+    [IPC_CHANNELS.saveProject, (_, collection: string, profile: string, project: StreamProject) => projectStore.save(collectionId(collection), profileId(profile), project)],
+    [IPC_CHANNELS.createCollection, (_, name: string, duplicateCurrent: boolean) => projectStore.create(name, requireBoolean(duplicateCurrent, 'Invalid collection operation.'))],
+    [IPC_CHANNELS.activateCollection, (_, id: string) => projectStore.activate(collectionId(id))],
+    [IPC_CHANNELS.renameCollection, (_, id: string, name: string) => projectStore.rename(collectionId(id), name)],
+    [IPC_CHANNELS.deleteCollection, (_, id: string) => projectStore.delete(collectionId(id))],
+    [IPC_CHANNELS.importCollection, () => collectionBundles.importCollection()],
+    [IPC_CHANNELS.exportCollection, (_, id: string) => collectionBundles.exportCollection(collectionId(id))],
+    [IPC_CHANNELS.createProfile, (_, name: string, duplicateCurrent: boolean) => projectStore.createProfile(name, requireBoolean(duplicateCurrent, 'Invalid profile operation.'))],
+    [IPC_CHANNELS.activateProfile, (_, id: string) => projectStore.activateProfile(profileId(id))],
+    [IPC_CHANNELS.renameProfile, (_, id: string, name: string) => projectStore.renameProfile(profileId(id), name)],
+    [IPC_CHANNELS.deleteProfile, (_, id: string) => projectStore.deleteProfile(profileId(id))],
+    [IPC_CHANNELS.importProfile, async (contents) => {
+      const result = await dialog.showOpenDialog(requireWindow(contents), {
         title: 'Import Profile',
         properties: ['openFile'],
         filters: [{ name: 'LumaStream Profile', extensions: ['lumaprofile', 'json'] }],
@@ -190,11 +170,9 @@ export function registerStreamIpc(
       } finally { await handle.close(); }
       return projectStore.importProfile(JSON.parse(bytes.toString('utf8')));
     }],
-    [IPC_CHANNELS.exportProfile, async (event, id: string) => {
-      const window = BrowserWindow.fromWebContents(authorize(event));
-      if (!window || window.isDestroyed()) throw new Error('The Stream window is not available.');
-      if (typeof id !== 'string' || id.length > 128) throw new Error('Invalid profile.');
-      const document = await projectStore.exportProfile(id);
+    [IPC_CHANNELS.exportProfile, async (contents, id: string) => {
+      const window = requireWindow(contents);
+      const document = await projectStore.exportProfile(profileId(id));
       const result = await dialog.showSaveDialog(window, {
         title: 'Export Profile',
         defaultPath: `${profileFileStem(document.name)}.lumaprofile`,
@@ -205,156 +183,93 @@ export function registerStreamIpc(
       await writeFile(filePath, JSON.stringify(document, null, 2), 'utf8');
       return true;
     }],
-    [IPC_CHANNELS.listDesktopSources, (event, kind: CaptureKind) => {
-      authorize(event);
-      if (kind !== 'screen' && kind !== 'window') throw new Error('Unsupported capture source type.');
-      return capture.list(kind);
+
+    // Settings and recording preferences
+    [IPC_CHANNELS.loadAudioSettings, () => audioSettings.load()],
+    [IPC_CHANNELS.saveAudioSettings, (_, settings: StreamAudioSettings) => audioSettings.save(settings)],
+    [IPC_CHANNELS.loadStreamServiceSettings, () => streamSettings.load()],
+    [IPC_CHANNELS.saveStreamServiceSettings, (_, settings: StreamServiceSettings) => streamSettings.save(settings)],
+    [IPC_CHANNELS.loadRecordingPreferences, () => recordingPreferences.load()],
+    [IPC_CHANNELS.saveRecordingFilenameFormat, (_, filenameFormat: string) => recordingPreferences.update({ filenameFormat })],
+    [IPC_CHANNELS.chooseRecordingDirectory, async (contents) => {
+      const result = await dialog.showOpenDialog(requireWindow(contents), {
+        title: 'Choose recording folder',
+        properties: ['openDirectory', 'createDirectory'],
+      });
+      const directory = result.filePaths[0];
+      if (result.canceled || !directory) return null;
+      return recordingPreferences.update({ directory });
     }],
-    [IPC_CHANNELS.resolveDesktopCapture, (event, kind: CaptureKind, captureId?: string, target?: DesktopCaptureTarget, legacySourceName?: string) => {
-      authorize(event);
-      return capture.resolve(kind, captureId, target, legacySourceName);
+    [IPC_CHANNELS.useDefaultRecordingDirectory, () => recordingPreferences.update({ directory: '' })],
+    [IPC_CHANNELS.listRecoveryFiles, () => recordings.listRecoveryFiles()],
+    [IPC_CHANNELS.recoverRecordingFile, (_, name: string) => recordings.recoverFile(name)],
+    [IPC_CHANNELS.discardRecoveryFile, (_, name: string) => recordings.discardRecoveryFile(name)],
+    [IPC_CHANNELS.showRecordingsFolder, async () => {
+      const preferences = await recordingPreferences.load();
+      const directory = path.resolve(preferences.directory || app.getPath('videos'));
+      await mkdir(directory, { recursive: true }).catch(() => undefined);
+      const error = await shell.openPath(directory);
+      if (error) throw new Error(error);
     }],
-    [IPC_CHANNELS.prepareDesktopCapture, (event, sourceId: string, includeSystemAudio: boolean, mode: 'display-media' | 'automatic-restore' = 'display-media') => {
-      const contents = authorize(event);
-      return capture.prepare(contents.id, sourceId, includeSystemAudio, mode);
-    }],
-    [IPC_CHANNELS.listAudioApplications, (event) => { authorize(event); return applicationAudio.list(); }],
-    [IPC_CHANNELS.startApplicationAudioCapture, (event, sourceId: string, pid: number, executablePath: string, epoch: string) => {
-      const contents = authorize(event);
-      if (!isApplicationAudioEpoch(epoch) || typeof sourceId !== 'string' || sourceId.length > 256 || !Number.isSafeInteger(pid) || pid < 1
+
+    // Capture and application audio
+    [IPC_CHANNELS.listDesktopSources, (_, kind: CaptureKind) => capture.list(requireOneOf(kind, ['screen', 'window'], 'Unsupported capture source type.'))],
+    [IPC_CHANNELS.resolveDesktopCapture, (_, kind: CaptureKind, captureId?: string, target?: DesktopCaptureTarget, legacySourceName?: string) => capture.resolve(kind, captureId, target, legacySourceName)],
+    [IPC_CHANNELS.prepareDesktopCapture, (contents, sourceId: string, includeSystemAudio: boolean, mode: 'display-media' | 'automatic-restore' = 'display-media') => capture.prepare(contents.id, sourceId, includeSystemAudio, mode)],
+    [IPC_CHANNELS.listAudioApplications, () => applicationAudio.list()],
+    [IPC_CHANNELS.startApplicationAudioCapture, (contents, sourceId: string, pid: number, executablePath: string, epoch: string) => {
+      if (!isApplicationAudioEpoch(epoch) || typeof sourceId !== 'string' || sourceId.length > MAX_SOURCE_ID_LENGTH || !Number.isSafeInteger(pid) || pid < 1
         || typeof executablePath !== 'string' || executablePath.length < 1 || executablePath.length > 32768) {
         throw new Error('Invalid application-audio capture request.');
       }
       return applicationAudio.start(sourceId, contents, pid, executablePath, epoch);
     }],
-    [IPC_CHANNELS.startSystemAudioCapture, (event, sourceId: string, epoch: string) => {
-      const contents = authorize(event);
-      if (!isApplicationAudioEpoch(epoch) || typeof sourceId !== 'string' || sourceId.length > 256) throw new Error('Invalid system-audio capture request.');
-      return applicationAudio.startSystem(sourceId, contents, epoch);
+    [IPC_CHANNELS.startSystemAudioCapture, (contents, sourceId: string, epoch: string) => {
+      if (!isApplicationAudioEpoch(epoch)) throw new Error('Invalid system-audio capture request.');
+      return applicationAudio.startSystem(audioSourceId(sourceId, 'Invalid system-audio capture request.'), contents, epoch);
     }],
-    [IPC_CHANNELS.stopApplicationAudioCapture, (event, sourceId: string) => {
-      authorize(event);
-      if (typeof sourceId !== 'string' || sourceId.length > 256) throw new Error('Invalid application-audio source ID.');
-      applicationAudio.stop(sourceId);
-    }],
-    [IPC_CHANNELS.importMedia, (event, kind: MediaKind) => {
-      authorize(event);
-      if (kind !== 'image' && kind !== 'video' && kind !== 'audio') throw new Error('Unsupported media type.');
-      return mediaAssets.chooseAndImport(kind);
-    }],
-    [IPC_CHANNELS.importSlideshowImages, (event, maxImages: number) => {
-      authorize(event);
-      return mediaAssets.chooseAndImportImages(maxImages);
-    }],
-    [IPC_CHANNELS.importPresentation, (event) => { authorize(event); return presentations.chooseAndImport(); }],
-    [IPC_CHANNELS.remuxRecording, (event) => { authorize(event); return recordingRemuxer.remux(); }],
-    [IPC_CHANNELS.openRecording, (event, settings: RecordingOutputSettings) => { authorize(event); return recordings.open(settings); }],
-    [IPC_CHANNELS.writeRecordingChunk, (event, id: string, track: number, bytes: ArrayBuffer) => {
-      authorize(event);
-      if (typeof id !== 'string' || id.length > 128) throw new Error('Invalid recording session.');
-      return recordings.write(id, track, bytes);
-    }],
-    [IPC_CHANNELS.closeRecording, (event, id: string) => {
-      authorize(event);
-      if (typeof id !== 'string' || id.length > 128) throw new Error('Invalid recording session.');
-      return recordings.close(id);
-    }],
-    [IPC_CHANNELS.abortRecording, (event, id: string) => {
-      authorize(event);
-      if (typeof id !== 'string' || id.length > 128) throw new Error('Invalid recording session.');
-      return recordings.abort(id);
-    }],
-    [IPC_CHANNELS.startStreaming, (event, destination: string, settings: StreamOutputSettings, outputId?: string) => {
-      authorize(event);
-      return streamOutput.start(destination, settings, outputId);
-    }],
-    [IPC_CHANNELS.getYouTubeAccount, (event) => { authorize(event); return youtubeLive.getAccount(); }],
-    [IPC_CHANNELS.connectYouTubeAccount, (event) => { authorize(event); return youtubeLive.connect(); }],
-    [IPC_CHANNELS.disconnectYouTubeAccount, (event) => { authorize(event); return youtubeLive.disconnect(); }],
-    [IPC_CHANNELS.listYouTubeBroadcasts, (event) => { authorize(event); return youtubeLive.listBroadcasts(); }],
-    [IPC_CHANNELS.getYouTubeLiveDetails, (event, broadcastIdValue: unknown) => { authorize(event); return youtubeLive.getLiveDetails(broadcastIdValue); }],
-    [IPC_CHANNELS.createYouTubeBroadcast, (event, draft: YouTubeBroadcastDraft) => { authorize(event); return youtubeLive.createBroadcast(draft); }],
-    [IPC_CHANNELS.startYouTubeStreaming, (event, broadcastId: string, settings: StreamOutputSettings) => { authorize(event); return youtubeLive.startBroadcast(broadcastId, settings); }],
-    [IPC_CHANNELS.getZoomAccount, (event) => { authorize(event); return zoomLive.getAccount(); }],
-    [IPC_CHANNELS.connectZoomAccount, (event) => { authorize(event); return zoomLive.connect(); }],
-    [IPC_CHANNELS.disconnectZoomAccount, (event) => { authorize(event); return zoomLive.disconnect(); }],
-    [IPC_CHANNELS.listZoomMeetings, (event) => { authorize(event); return zoomLive.listMeetings(); }],
-    [IPC_CHANNELS.createZoomMeeting, (event, draft: ZoomMeetingDraft) => { authorize(event); return zoomLive.createMeeting(draft); }],
-    [IPC_CHANNELS.startZoomStreaming, (event, meetingId: string, settings: StreamOutputSettings) => {
-      authorize(event);
-      if (typeof meetingId !== 'string' || meetingId.length > 16) throw new Error('Invalid Zoom meeting.');
-      return zoomStreaming.start(meetingId, settings);
-    }],
-    [IPC_CHANNELS.stopZoomStreaming, (event, id: string) => {
-      authorize(event);
-      if (typeof id !== 'string' || id.length > 128) throw new Error('Invalid Zoom streaming session.');
-      zoomStreaming.stop(id);
-    }],
-    [IPC_CHANNELS.writeStreamingChunk, (event, id: string, bytes: ArrayBuffer) => {
-      authorize(event);
-      if (typeof id !== 'string' || id.length > 128) throw new Error('Invalid streaming session.');
-      return streamOutput.write(id, bytes);
-    }],
-    [IPC_CHANNELS.stopStreaming, (event, id: string) => {
-      authorize(event);
-      if (typeof id !== 'string' || id.length > 128) throw new Error('Invalid streaming session.');
-      return youtubeLive.stopStreaming(id);
-    }],
-    [IPC_CHANNELS.setGlobalHotkeys, (event, hotkeys: StreamGlobalHotkeys, sceneSwitchHotkeys: Record<string, string>, sourceVisibilityHotkeys: Record<string, string>) => {
-      authorize(event);
-      globalHotkeys.set(hotkeys, sceneSwitchHotkeys, sourceVisibilityHotkeys);
-    }],
-    [IPC_CHANNELS.createBrowserSource, (event, id: string, url: string, width: number, height: number) => {
-      authorize(event);
-      return browserSources.create(id, url, width, height);
-    }],
-    [IPC_CHANNELS.sendBrowserSourceInput, (event, id: string, input: BrowserSourceInput) => {
-      authorize(event);
-      return browserSources.sendInput(id, input);
-    }],
-    [IPC_CHANNELS.setBrowserSourceActivity, (event, id: string, activity: BrowserSourceActivity) => {
-      authorize(event);
-      return browserSources.setActivity(id, activity);
-    }],
-    [IPC_CHANNELS.resetBrowserSource, (event, id: string) => {
-      authorize(event);
-      return browserSources.reset(id);
-    }],
-    [IPC_CHANNELS.getBrowserSourceAudioCaptureId, (event, id: string) => {
-      const contents = authorize(event);
-      return browserSources.getAudioCaptureId(id, contents);
-    }],
-    [IPC_CHANNELS.closeBrowserSource, (event, id: string) => {
-      authorize(event);
-      if (typeof id !== 'string' || id.length > 128) throw new Error('Invalid browser source.');
-      browserSources.close(id);
-    }],
-    [IPC_CHANNELS.loadStreamServiceSettings, (event) => { authorize(event); return streamSettings.load(); }],
-    [IPC_CHANNELS.saveStreamServiceSettings, (event, settings: StreamServiceSettings) => { authorize(event); return streamSettings.save(settings); }],
-    [IPC_CHANNELS.openExternal, (event, url: string) => {
-      authorize(event);
-      if (!isAllowedExternalStreamUrl(url)) throw new Error('This link cannot be opened.');
-      return shell.openExternal(url);
-    }],
-    [IPC_CHANNELS.runtimeStats, (event) => {
-      authorize(event);
-      const mainCpu = process.getCPUUsage().percentCPUUsage;
-      const metrics = app.getAppMetrics();
-      // `process.getCPUUsage()` covers the main process; add the renderer ("Tab")
-      // and GPU processes from `getAppMetrics()` to get the app's full footprint.
-      const otherCpu = metrics
-        .filter((metric) => metric.type === 'Tab' || metric.type === 'GPU')
-        .reduce((sum, metric) => sum + metric.cpu.percentCPUUsage, 0);
-      const memoryMb = metrics.reduce((sum, metric) => sum + metric.memory.workingSetSize, 0) / 1024;
-      return { cpuPercent: Math.round((mainCpu + otherCpu) * 10) / 10, memoryMb: Math.round(memoryMb) };
-    }],
-    [IPC_CHANNELS.setApplicationMenu, (event, template: unknown) => {
-      const contents = authorize(event);
-      applyApplicationMenu(validateSerializedMenu(template), (id) => {
-        if (!contents.isDestroyed()) contents.send(IPC_CHANNELS.menuAction, id);
-      });
-    }],
+    [IPC_CHANNELS.stopApplicationAudioCapture, (_, sourceId: string) => { applicationAudio.stop(audioSourceId(sourceId, 'Invalid application-audio source ID.')); }],
+
+    // Media import
+    [IPC_CHANNELS.importMedia, (_, kind: MediaKind) => mediaAssets.chooseAndImport(requireOneOf(kind, ['image', 'video', 'audio'], 'Unsupported media type.'))],
+    [IPC_CHANNELS.importSlideshowImages, (_, maxImages: number) => mediaAssets.chooseAndImportImages(maxImages)],
+    [IPC_CHANNELS.importPresentation, () => presentations.chooseAndImport()],
+
+    // Recording
+    [IPC_CHANNELS.remuxRecording, () => recordingRemuxer.remux()],
+    [IPC_CHANNELS.openRecording, (_, settings: RecordingOutputSettings) => recordings.open(settings)],
+    [IPC_CHANNELS.writeRecordingChunk, (_, id: string, track: number, bytes: ArrayBuffer) => recordings.write(recordingId(id), track, bytes)],
+    [IPC_CHANNELS.closeRecording, (_, id: string) => recordings.close(recordingId(id))],
+    [IPC_CHANNELS.abortRecording, (_, id: string) => recordings.abort(recordingId(id))],
+
+    // Streaming and providers
+    [IPC_CHANNELS.startStreaming, (_, destination: string, settings: StreamOutputSettings, outputId?: string) => streamOutput.start(destination, settings, outputId)],
+    [IPC_CHANNELS.writeStreamingChunk, (_, id: string, bytes: ArrayBuffer) => streamOutput.write(streamId(id), bytes)],
+    [IPC_CHANNELS.stopStreaming, (_, id: string) => youtubeLive.stopStreaming(streamId(id))],
+    [IPC_CHANNELS.getYouTubeAccount, () => youtubeLive.getAccount()],
+    [IPC_CHANNELS.connectYouTubeAccount, () => youtubeLive.connect()],
+    [IPC_CHANNELS.disconnectYouTubeAccount, () => youtubeLive.disconnect()],
+    [IPC_CHANNELS.listYouTubeBroadcasts, () => youtubeLive.listBroadcasts()],
+    [IPC_CHANNELS.getYouTubeLiveDetails, (_, broadcastIdValue: unknown) => youtubeLive.getLiveDetails(broadcastIdValue)],
+    [IPC_CHANNELS.createYouTubeBroadcast, (_, draft: YouTubeBroadcastDraft) => youtubeLive.createBroadcast(draft)],
+    [IPC_CHANNELS.startYouTubeStreaming, (_, broadcastId: string, settings: StreamOutputSettings) => youtubeLive.startBroadcast(broadcastId, settings)],
+    [IPC_CHANNELS.getZoomAccount, () => zoomLive.getAccount()],
+    [IPC_CHANNELS.connectZoomAccount, () => zoomLive.connect()],
+    [IPC_CHANNELS.disconnectZoomAccount, () => zoomLive.disconnect()],
+    [IPC_CHANNELS.listZoomMeetings, () => zoomLive.listMeetings()],
+    [IPC_CHANNELS.createZoomMeeting, (_, draft: ZoomMeetingDraft) => zoomLive.createMeeting(draft)],
+    [IPC_CHANNELS.startZoomStreaming, (_, meetingId: string, settings: StreamOutputSettings) => zoomStreaming.start(requireId(meetingId, 'Invalid Zoom meeting.', 16), settings)],
+    [IPC_CHANNELS.stopZoomStreaming, (_, id: string) => { zoomStreaming.stop(requireId(id, 'Invalid Zoom streaming session.')); }],
+
+    // Browser sources
+    [IPC_CHANNELS.createBrowserSource, (_, id: string, url: string, width: number, height: number) => browserSources.create(id, url, width, height)],
+    [IPC_CHANNELS.sendBrowserSourceInput, (_, id: string, input: BrowserSourceInput) => browserSources.sendInput(id, input)],
+    [IPC_CHANNELS.setBrowserSourceActivity, (_, id: string, activity: BrowserSourceActivity) => browserSources.setActivity(id, activity)],
+    [IPC_CHANNELS.resetBrowserSource, (_, id: string) => browserSources.reset(id)],
+    [IPC_CHANNELS.getBrowserSourceAudioCaptureId, (contents, id: string) => browserSources.getAudioCaptureId(id, contents)],
+    [IPC_CHANNELS.closeBrowserSource, (_, id: string) => { browserSources.close(requireId(id, 'Invalid browser source.')); }],
   ];
+  const handlers: Array<[string, IpcHandler]> = table.map(([channel, run]) => [channel, (event, ...args) => run(authorize(event), ...args)]);
   for (const [channel, handler] of handlers) ipcMain.handle(channel, handler);
   return () => { for (const [channel] of handlers) ipcMain.removeHandler(channel); };
 }

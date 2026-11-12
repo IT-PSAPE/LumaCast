@@ -132,13 +132,19 @@ if (!app.requestSingleInstanceLock()) {
           });
           return response === 0;
         },
-        notifyRestored: (damagedPath) => {
-          restoredNotice = { damagedPath };
+        notifyRestored: (restoredPath, reason) => {
+          if (reason === 'damaged') restoredNotice = { damagedPath: restoredPath };
           void dialog.showMessageBox({
             type: 'info',
             title: 'Catalog restored',
-            message: 'Your photo catalog was damaged, so Flux restored the last backup.',
-            detail: `The most recent changes may be missing. The damaged file was kept at ${damagedPath}.`,
+            message:
+              reason === 'missing'
+                ? 'Your photo catalog file was missing, so Flux restored the last backup.'
+                : 'Your photo catalog was damaged, so Flux restored the last backup.',
+            detail:
+              reason === 'missing'
+                ? `The most recent changes may be missing. The backup used is ${restoredPath}.`
+                : `The most recent changes may be missing. The damaged file was kept at ${restoredPath}.`,
           });
         },
       });
@@ -190,7 +196,7 @@ if (!app.requestSingleInstanceLock()) {
             return notice;
           },
         },
-        agent: { state: () => settings.state(), configure: (roots) => settings.configure(roots) },
+        agent: { state: () => settings.state(), update: (enabled, roots) => settings.update(enabled, roots) },
         dialogs: {
           chooseImport: async (folder) =>
             (
@@ -260,7 +266,7 @@ if (!app.requestSingleInstanceLock()) {
         await agent?.close();
         await pool?.close();
         await commands?.exports.idle();
-        await commands?.service.idle();
+        await commands?.service.close();
       } finally {
         app.quit();
       }

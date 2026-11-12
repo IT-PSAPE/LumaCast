@@ -10,6 +10,8 @@ const CREDENTIALS_VERSION = 1;
 interface StoredCredentialsFile {
   version: 1;
   keys: Partial<Record<AgentProviderId, string>>;
+  /** Last 4 characters of each key, stored in plaintext so Settings can show them without decrypting. Absent in files written before hints were persisted. */
+  hints?: Partial<Record<AgentProviderId, string>>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -20,9 +22,12 @@ function isStoredCredentialsFile(value: unknown): value is StoredCredentialsFile
   if (!isRecord(value)) return false;
   if (value.version !== CREDENTIALS_VERSION) return false;
   if (!isRecord(value.keys)) return false;
-  return Object.entries(value.keys).every(([provider, encoded]) => {
+  const keysValid = Object.entries(value.keys).every(([provider, encoded]) => {
     return (AGENT_PROVIDER_IDS as readonly string[]).includes(provider) && typeof encoded === 'string';
   });
+  if (!keysValid) return false;
+  if (value.hints === undefined) return true;
+  return isRecord(value.hints) && Object.values(value.hints).every((hint) => typeof hint === 'string');
 }
 
 /** The subset of Electron's `safeStorage` this store needs, so tests can inject a fake instead of the real OS keychain. */
@@ -39,6 +44,13 @@ export type AgentSafeStorage = Pick<Electron.SafeStorage, 'isEncryptionAvailable
  * Every key that is set or successfully read is also handed to
  * `registerSecretForRedaction` (`app/main/redaction.ts`) so it never shows
  * up verbatim in logs.
+ *
+ * Decryption is lazy: nothing is decrypted at construction or by `status()`,
+ * because on macOS `decryptString` can block the main process on a Keychain
+ * prompt, and that must never delay the window appearing. A key is decrypted
+ * on its first real use (`getKey`). The last-4 hint is not secret enough to
+ * need the keychain, so it is persisted in plaintext beside the encrypted key
+ * and `status()` reads it straight from the file.
  */
 export class AgentCredentialStore {
   private readonly filePath: string;
@@ -58,6 +70,7 @@ export class AgentCredentialStore {
     const file = this.readFile();
     const encrypted = this.safeStorage.encryptString(apiKey);
     file.keys[provider] = encrypted.toString('base64');
+    file.hints = { ...file.hints, [provider]: apiKey.slice(-4) };
     this.writeFile(file);
   }
 
@@ -69,6 +82,11 @@ export class AgentCredentialStore {
     try {
       const decrypted = this.safeStorage.decryptString(Buffer.from(encoded, 'base64'));
       registerSecretForRedaction(decrypted);
+      // Backfill the hint for files written before hints were persisted.
+      if (!file.hints?.[provider]) {
+        file.hints = { ...file.hints, [provider]: decrypted.slice(-4) };
+        this.writeFile(file);
+      }
       return decrypted;
     } catch (error) {
       console.warn(`[AgentCredentialStore] Failed to decrypt stored key for ${provider}:`, error);
@@ -78,30 +96,19 @@ export class AgentCredentialStore {
 
   deleteKey(provider: AgentProviderId): void {
     const file = this.readFile();
-    if (!(provider in file.keys)) return;
+    if (!(provider in file.keys) && !file.hints?.[provider]) return;
     delete file.keys[provider];
+    if (file.hints) delete file.hints[provider];
     this.writeFile(file);
   }
 
+  /** Reads only the file: never decrypts, so it cannot trigger a Keychain prompt. `keyHint` is null only for a key saved before hints were persisted, until it is next used. */
   status(): AgentCredentialStatus[] {
     const file = this.readFile();
     return AGENT_PROVIDER_IDS.map((provider) => {
-      const encoded = file.keys[provider];
-      if (!encoded) return { provider, hasKey: false, keyHint: null };
-      return { provider, hasKey: true, keyHint: this.hintFor(provider, encoded) };
+      if (!file.keys[provider]) return { provider, hasKey: false, keyHint: null };
+      return { provider, hasKey: true, keyHint: file.hints?.[provider] ?? null };
     });
-  }
-
-  /** Decrypts just to compute the last-4-chars hint; falls back to no hint if decryption fails rather than throwing from a read-only status call. */
-  private hintFor(provider: AgentProviderId, encoded: string): string | null {
-    try {
-      const decrypted = this.safeStorage.decryptString(Buffer.from(encoded, 'base64'));
-      registerSecretForRedaction(decrypted);
-      return decrypted.slice(-4);
-    } catch (error) {
-      console.warn(`[AgentCredentialStore] Failed to decrypt stored key for ${provider}:`, error);
-      return null;
-    }
   }
 
   private readFile(): StoredCredentialsFile {

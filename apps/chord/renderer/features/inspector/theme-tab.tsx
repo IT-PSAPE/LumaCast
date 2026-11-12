@@ -13,7 +13,7 @@ import { THEME_PRESETS } from '../../../shared/theme-presets';
 import type { MediaFit, TextStyle, TransitionKind } from '../../../shared/project';
 import { DEFAULT_CONTENT_BLACK } from '../../../shared/project';
 import { useChordStore } from '../../store';
-import { NativeColorPicker } from '../../components/native-color-picker';
+import { describeMediaFailure } from '../../utils/media-failure';
 import { useSystemFonts } from './use-system-fonts';
 
 const WEIGHT_OPTIONS = [
@@ -48,6 +48,7 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
   const background = useChordStore((s) => s.document.project.background);
   const backgroundUrl = useChordStore((s) => s.media.backgroundUrl);
   const backgroundMissing = useChordStore((s) => s.mediaMissing.background);
+  const backgroundFailure = useChordStore((s) => s.mediaFailures.background);
   const setTheme = useChordStore((s) => s.setTheme);
   const applyPreset = useChordStore((s) => s.applyPreset);
   const setBackground = useChordStore((s) => s.setBackground);
@@ -113,7 +114,7 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
           </Section.Row>
           <Section.Row columns={2}>
             <NumberField value={theme.text.letterSpacing ?? 0} step={0.5} onValueChange={(value) => patchText({ letterSpacing: value })} label="Letter spacing" labelPlacement="hidden" />
-            <ColorField value={theme.text.color} onValueChange={(value) => patchText({ color: value })} label="Text colour" labelPlacement="hidden" picker={<NativeColorPicker value={theme.text.color} onValueChange={(value) => patchText({ color: value })} />} />
+            <ColorField value={theme.text.color} onValueChange={(value) => patchText({ color: value })} label="Text colour" labelPlacement="hidden" />
           </Section.Row>
           <Section.Row columns={2}>
             <SegmentedControl
@@ -201,7 +202,7 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
           </div>
           {theme.text.textStrokeEnabled ? (
             <Section.Row columns={2}>
-              <ColorField value={theme.text.textStrokeColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchText({ textStrokeColor: value })} label="Stroke colour" labelPlacement="hidden" picker={<NativeColorPicker value={theme.text.textStrokeColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchText({ textStrokeColor: value })} />} />
+              <ColorField value={theme.text.textStrokeColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchText({ textStrokeColor: value })} label="Stroke colour" labelPlacement="hidden" />
               <NumberField value={theme.text.textStrokeWidth ?? 2} min={0} onValueChange={(value) => patchText({ textStrokeWidth: value })} label="Stroke width" labelPlacement="hidden" suffix="px" />
             </Section.Row>
           ) : null}
@@ -213,7 +214,7 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
           {theme.text.textShadowEnabled ? (
             <>
               <Section.Row columns={2}>
-                <ColorField value={theme.text.textShadowColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchText({ textShadowColor: value })} label="Shadow colour" labelPlacement="hidden" picker={<NativeColorPicker value={theme.text.textShadowColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchText({ textShadowColor: value })} />} />
+                <ColorField value={theme.text.textShadowColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchText({ textShadowColor: value })} label="Shadow colour" labelPlacement="hidden" />
                 <NumberField value={theme.text.textShadowBlur ?? 0} min={0} onValueChange={(value) => patchText({ textShadowBlur: value })} label="Shadow blur" labelPlacement="hidden" suffix="px" />
               </Section.Row>
               <Section.Row columns={2}>
@@ -254,7 +255,7 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
           </SegmentedControl>
 
           {background.kind === 'color' ? (
-            <ColorField value={background.color} onValueChange={(value) => setBackground({ kind: 'color', color: value }, null)} label="Background colour" labelPlacement="hidden" picker={<NativeColorPicker value={background.color} onValueChange={(value) => setBackground({ kind: 'color', color: value }, null)} />} />
+            <ColorField value={background.color} onValueChange={(value) => setBackground({ kind: 'color', color: value }, null)} label="Background colour" labelPlacement="hidden" />
           ) : (
             <>
               <div className="flex items-center justify-between gap-2">
@@ -271,7 +272,7 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
               </div>
               {backgroundMissing ? (
                 <Banner tone="error" size="sm" action={<PlainButton onClick={onRelinkBackground}>Relink…</PlainButton>}>
-                  Background file missing
+                  <span className="break-all">{describeMediaFailure('Background', backgroundFailure)}</span>
                 </Banner>
               ) : null}
               <Select

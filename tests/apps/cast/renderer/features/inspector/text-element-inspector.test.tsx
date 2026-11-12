@@ -16,9 +16,6 @@ vi.mock('@renderer/contexts/canvas/canvas-context', () => ({
 
 // ColorPicker (always rendered in the Formatting section) needs the
 // workbench overlay stack via its Popover; irrelevant to letterSpacing.
-vi.mock('@renderer/components/form/color-picker', () => ({
-  ColorPicker: () => null,
-}));
 
 import { TextElementInspector } from '@renderer/features/inspector/text-element-inspector';
 

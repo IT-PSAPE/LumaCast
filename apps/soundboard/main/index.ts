@@ -40,7 +40,7 @@ else {
   app.on('second-instance', () => { mainWindow?.show(); mainWindow?.focus(); });
   app.whenReady().then(async () => {
     denyAllPermissions(session.defaultSession);
-    await protocol.handle(MEDIA_SCHEME, createMediaProtocolHandler(dataDir, () => store.load()));
+    await protocol.handle(MEDIA_SCHEME, createMediaProtocolHandler(dataDir, (soundId) => store.soundFileName(soundId)));
     mainWindow = createMainWindow();
     mainWindow.on('closed', () => { mainWindow = null; });
   }).catch((error) => {

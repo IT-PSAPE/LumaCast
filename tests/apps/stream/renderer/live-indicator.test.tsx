@@ -10,7 +10,7 @@ const reconnecting: LiveIndicatorState = { ...idle, streamStatus: { state: 'conn
 
 describe('liveIndicatorModel', () => {
   it('is idle with nothing running', () => {
-    expect(liveIndicatorModel(idle)).toEqual({ stream: { kind: 'idle' }, recording: null, dropped: null });
+    expect(liveIndicatorModel(idle)).toEqual({ stream: { kind: 'idle' }, recording: null, dropped: null, dataLoss: false });
   });
   it('shows duration, bitrate and reconnect count while live', () => {
     expect(liveIndicatorModel({ ...live, reconnectCount: 1 }).stream).toEqual({ kind: 'live', label: 'LIVE 00:01:02 · 4500 kb/s · 1 reconnect' });
@@ -53,6 +53,25 @@ describe('dropped frames', () => {
     expect(screen.getByText(/dropped/).className).toContain('text-warning');
     view.rerender(<LiveIndicator {...live} streamStatus={{ state: 'live', droppedFrames: 2 }} />);
     expect(screen.getByText(/dropped/).className).not.toContain('text-warning');
+  });
+});
+
+describe('data loss while reconnecting', () => {
+  const lost = { ...live, streamStatus: { state: 'live' as const, dataLoss: true } };
+  it('is flagged only while an output is running', () => {
+    expect(liveIndicatorModel(lost).dataLoss).toBe(true);
+    expect(liveIndicatorModel({ ...idle, streamStatus: { state: 'stopped', dataLoss: true } }).dataLoss).toBe(false);
+    expect(liveIndicatorModel(live).dataLoss).toBe(false);
+  });
+  it('announces once and renders an amber VIDEO LOST chip', () => {
+    expect(describeLiveTransition(live, lost)).toBe('Some video was lost while reconnecting');
+    expect(describeLiveTransition(lost, { ...lost, streamStatus: { state: 'live', dataLoss: true, droppedFrames: 1 } })).toBe('');
+    render(<LiveIndicator {...lost} />);
+    expect(screen.getByText('VIDEO LOST').className).toContain('text-warning');
+  });
+  it('draws a paused recording as amber, not red', () => {
+    render(<LiveIndicator {...idle} recording="paused" recordingDuration="00:00:05" />);
+    expect(screen.getByText('REC PAUSED 00:00:05').className).toContain('text-warning');
   });
 });
 

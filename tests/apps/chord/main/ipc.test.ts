@@ -15,7 +15,7 @@ import {
   type IpcDeps,
 } from '../../../../apps/chord/main/ipc';
 import { IPC_CHANNELS } from '../../../../apps/chord/main/ipc-channels';
-import { buildMediaUrl } from '../../../../apps/chord/main/media-scheme';
+import { MediaAdmissionError, buildMediaUrl } from '../../../../apps/chord/main/media-scheme';
 import { createEmptyProject } from '../../../../apps/chord/shared/project-schema';
 import type {
   ChordBackground,
@@ -64,6 +64,13 @@ function makeDeps(overrides: DepsOverrides = {}): IpcDeps {
       read: vi.fn(async (p: string) => ({ project: createEmptyProject('2026-01-01T00:00:00.000Z', 'id-1'), path: p })),
       write: vi.fn(async () => {}),
       ...overrides.projectStore,
+    },
+    recovery: {
+      write: vi.fn(async () => {}),
+      clear: vi.fn(async () => {}),
+      list: vi.fn(async () => []),
+      read: vi.fn(async () => null),
+      ...overrides.recovery,
     },
     recentProjects: {
       list: vi.fn(async () => []),
@@ -532,12 +539,107 @@ describe('apps/chord admitProjectMedia', () => {
     expect(admit).not.toHaveBeenCalled();
   });
 
-  it('swallows an admission failure so a project with moved/missing media still opens', async () => {
-    const admit = vi.fn(async () => {
-      throw new Error('File does not exist');
+  it('does not fail the open on an admission failure; it reports why, per channel', async () => {
+    const admit = vi.fn(async (p: string) => {
+      if (p === '/gone.mp3') throw new MediaAdmissionError('not-found', 'File does not exist');
+      if (p === '/huge.mp4') throw new MediaAdmissionError('too-large', 'too big');
+      throw new Error('EACCES');
     });
-    const p = project({ audio: { path: '/gone.mp3', name: 'gone.mp3', durationMs: null } });
+    const p = project({
+      audio: { path: '/gone.mp3', name: 'gone.mp3', durationMs: null },
+      background: backgroundWith('video', { path: '/huge.mp4', name: 'huge.mp4', durationMs: 5000 }),
+    });
 
-    await expect(admitProjectMedia({ admit, isAdmitted: vi.fn() }, p)).resolves.toBeUndefined();
+    await expect(admitProjectMedia({ admit, isAdmitted: vi.fn() }, p)).resolves.toEqual([
+      { channel: 'audio', path: '/gone.mp3', reason: 'not-found' },
+      { channel: 'background', path: '/huge.mp4', reason: 'too-large' },
+    ]);
+    const unexpected = project({ audio: { path: '/locked.mp3', name: 'locked.mp3', durationMs: null } });
+    await expect(admitProjectMedia({ admit, isAdmitted: vi.fn() }, unexpected)).resolves.toEqual([
+      { channel: 'audio', path: '/locked.mp3', reason: 'unreadable' },
+    ]);
+  });
+
+  it('reports nothing when everything admits', async () => {
+    const admit = vi.fn(async (p: string, kind: ImportKind) => fakeAdmittedFile(p, kind));
+    const p = project({ audio: { path: '/music/song.mp3', name: 'song.mp3', durationMs: 1000 } });
+    await expect(admitProjectMedia({ admit, isAdmitted: vi.fn() }, p)).resolves.toEqual([]);
+  });
+});
+
+describe('apps/chord createIpcHandlers: media failures on open', () => {
+  it('returns the failures with the opened document and still opens it', async () => {
+    const audioProject = project({ audio: { path: '/gone.mp3', name: 'gone.mp3', durationMs: null } });
+    const deps = makeDeps({
+      projectStore: { read: vi.fn(async (p: string) => ({ project: audioProject, path: p })) },
+      admissions: { admit: vi.fn(async () => { throw new MediaAdmissionError('not-found', 'File does not exist'); }) },
+    });
+    const handlers = createIpcHandlers(deps);
+
+    const document = await handlers[IPC_CHANNELS.openProject]('/tmp/song.lumachord') as { project: unknown; mediaFailures: unknown };
+
+    expect(document.project).toBe(audioProject);
+    expect(document.mediaFailures).toEqual([{ channel: 'audio', path: '/gone.mp3', reason: 'not-found' }]);
+  });
+});
+
+describe('apps/chord createIpcHandlers: crash recovery', () => {
+  it('writes a validated document to the recovery store', async () => {
+    const deps = makeDeps();
+    const handlers = createIpcHandlers(deps);
+    const p = project({ title: 'Unsaved' });
+
+    await handlers[IPC_CHANNELS.writeRecovery]({ project: p, path: null });
+
+    expect(deps.recovery.write).toHaveBeenCalledWith({ project: p, path: null });
+  });
+
+  it('rejects a recovery write whose project is not a valid project', async () => {
+    const deps = makeDeps();
+    const handlers = createIpcHandlers(deps);
+    await expect(handlers[IPC_CHANNELS.writeRecovery]({ project: { nope: true }, path: null })).rejects.toThrow();
+    expect(deps.recovery.write).not.toHaveBeenCalled();
+  });
+
+  it('clears by project id and lists newest first as the store reports', async () => {
+    const entries = [{ id: 'b', title: 'B', path: null, savedAt: '2026-01-02T00:00:00.000Z' }];
+    const deps = makeDeps({ recovery: { list: vi.fn(async () => entries) } });
+    const handlers = createIpcHandlers(deps);
+
+    await handlers[IPC_CHANNELS.clearRecovery]('a');
+    expect(deps.recovery.clear).toHaveBeenCalledWith('a');
+    await expect(handlers[IPC_CHANNELS.listRecovery]()).resolves.toEqual(entries);
+    await expect(handlers[IPC_CHANNELS.clearRecovery](42)).rejects.toThrow();
+  });
+
+  it('reads a snapshot, re-admits its media, reports failures, and re-authorises saving to its project path', async () => {
+    const recovered = project({ audio: { path: '/gone.mp3', name: 'gone.mp3', durationMs: null } });
+    const deps = makeDeps({
+      recovery: { read: vi.fn(async () => ({ project: recovered, path: '/Users/me/song.lumachord' })) },
+      admissions: { admit: vi.fn(async () => { throw new MediaAdmissionError('not-found', 'gone'); }) },
+    });
+    const handlers = createIpcHandlers(deps);
+
+    const document = await handlers[IPC_CHANNELS.readRecovery]('id-1') as { mediaFailures: unknown };
+    expect(document.mediaFailures).toEqual([{ channel: 'audio', path: '/gone.mp3', reason: 'not-found' }]);
+
+    // Saving to the recovered path works without a dialog...
+    await handlers[IPC_CHANNELS.saveProject]({ project: recovered, path: '/Users/me/song.lumachord' });
+    expect(deps.projectStore.write).toHaveBeenCalledWith('/Users/me/song.lumachord', expect.anything());
+  });
+
+  it('does not authorise a recovered path that is not a project file', async () => {
+    const deps = makeDeps({
+      recovery: { read: vi.fn(async () => ({ project: project(), path: '/etc/passwd' })) },
+    });
+    const handlers = createIpcHandlers(deps);
+
+    await handlers[IPC_CHANNELS.readRecovery]('id-1');
+    await expect(handlers[IPC_CHANNELS.saveProject]({ project: project(), path: '/etc/passwd' })).rejects.toThrow(/not opened or chosen/);
+  });
+
+  it('returns null when the snapshot is gone', async () => {
+    const handlers = createIpcHandlers(makeDeps());
+    await expect(handlers[IPC_CHANNELS.readRecovery]('missing')).resolves.toBeNull();
   });
 });

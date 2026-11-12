@@ -118,6 +118,8 @@ type Removal =
 export class LibraryStore {
   private mutationQueue: Promise<unknown> = Promise.resolve();
   private initialized: Promise<SoundLibrary> | null = null;
+  /** id -> managed file name, derived from one in-memory library object; rebuilt whenever that object is replaced. */
+  private soundIndex: { source: SoundLibrary; files: ReadonlyMap<string, string> } | null = null;
   private recovery: LibraryRecovery = 'none';
   private maintenanceDone = false;
   private readonly removals: Removal[] = [];
@@ -274,6 +276,21 @@ export class LibraryStore {
 
   async load(): Promise<SoundLibrary> {
     return structuredClone(await this.loadOnce());
+  }
+
+  /**
+   * Managed file name for a sound id, for the media protocol (hot path: every range request).
+   * Reads the in-memory library without cloning it. Every mutation, undo and start-fresh
+   * replaces that object, and a failed mutation drops it, so the index is rebuilt on the next lookup.
+   */
+  async soundFileName(soundId: string): Promise<string | undefined> {
+    const library = await this.loadOnce();
+    if (this.soundIndex?.source !== library) {
+      const files = new Map<string, string>();
+      for (const board of library.boards) for (const sound of board.sounds) files.set(sound.id, sound.fileName);
+      this.soundIndex = { source: library, files };
+    }
+    return this.soundIndex.files.get(soundId);
   }
 
   private mutate<T>(operation: (library: SoundLibrary) => Promise<T>): Promise<T> {

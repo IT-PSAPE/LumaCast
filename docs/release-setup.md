@@ -16,16 +16,17 @@ affected app. A manual dispatch chooses its apps through the `apps` input
 locally (`npm run ci -- --app <app>`):
 
 1. dependency installation and native packages; provision and verify the selected app's pinned Electron
-2. TypeScript (root plus the app workspace) and architecture checks
+2. TypeScript (root plus the app workspace), ESLint (including type-aware promise-safety rules for main-process and IPC code), and the architecture checks (import boundaries, ADR index, no source files at the repository root, `@lumacast/*` path tables generated from `packages/`)
 3. unit tests scoped to the app, its packages, and the shared tool tests; NDI tests (Cast only)
 4. `npm run build:<app>` for the calling app (`cast`, `cloud`, `flux`, `chord`, `soundboard`, or `stream`)
-5. Playwright end-to-end tests (Cast only)
+5. Electron launch smoke for every app: the built app starts with a throwaway profile, shows a first window, paints, and does not crash (`tool/ci/launch-smoke.mjs`; xvfb on Linux)
+6. end-to-end suites for the apps that have one: Cast (Playwright against the built renderer), Flux (`npm run e2e`), and any app that declares an `e2e:ci` script (Stream, Chord)
 
 Electron 44 installs its binary lazily when required. CI explicitly prepares the
 selected app's runtime before native or end-to-end checks; Linux sandbox setup
 uses the helper beside that verified binary, including app-local npm layouts.
 Locally, `node tool/ci/run.mjs --app cast --only runtime` prepares just the runtime.
-Native and end-to-end selections include this prerequisite automatically.
+Native, launch and end-to-end selections include this prerequisite automatically.
 
 The required CI result rejects failed detection, missing application jobs, and
 any selected app whose validation did not succeed. Skipped jobs are accepted
@@ -156,6 +157,31 @@ gh secret set WIN_CSC_KEY_PASSWORD
 ```
 
 Without them, the workflow produces unsigned Windows artifacts, emits a CI warning, and the release notes flag Windows as unsigned. The release still publishes. Linux artifacts are unsigned.
+
+## Cloud trust policy and signing parity
+
+LumaCloud's own signature is the trust anchor for everything it installs
+([ADR-0130](adr/0130-cloud-install-trust-and-safe-replacement.md)). While Cloud
+ships unsigned, managed apps install with an "Unverified publisher" label.
+**Once Cloud ships signed, the policy flips with no code change:**
+
+- Every managed app (Cast, Flux, Chord, Soundboard, Stream) must be signed by
+  the **same Apple Developer team** (macOS) and the **same Windows
+  publisher** (certificate common name), and macOS builds must be
+  **notarized**. A Developer ID build that is not notarized is refused by
+  Gatekeeper's `spctl` assessment.
+- Anything else is refused at install time: a different team or publisher, an
+  unsigned download, an invalid signature, or a signature Cloud cannot check.
+  Cloud also refuses to install if it cannot read its own signature.
+- Signing secrets are per workflow and optional, so one app released without
+  them (or with a different certificate) will not install from a signed Cloud.
+  Before enabling signing on Cloud, confirm all five apps' workflows have the
+  same `APPLE_*` and `WIN_CSC_*` secrets, then release every app once signed.
+
+Cloud's self-update feed pins the Windows publisher automatically:
+electron-builder writes the signing certificate's common name into the feed
+config as `publisherName`, and `electron-updater` rejects an update signed by
+anyone else.
 
 ## Cutting a release
 

@@ -402,6 +402,27 @@ describe('Stream output destination and reconnect', () => {
     await output.stop(id);
   });
 
+  it('flags data loss once, logs it, and keeps the flag on later statuses until the output stops', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { output, id, children, statuses } = harness(Number.POSITIVE_INFINITY, 4, 10_000);
+    await output.write(id, chunk('h'));
+    children[0]!.emit('error', new Error('transient encoder error'));
+    await output.write(id, chunk('aaa'));
+    expect(statuses.some((status) => status.dataLoss)).toBe(false);
+    await output.write(id, chunk('bbb'));
+    await output.write(id, chunk('ccc'));
+
+    const flagged = statuses.filter((status) => status.dataLoss);
+    expect(flagged).toHaveLength(1);
+    expect(flagged[0]).toMatchObject({ state: 'connecting', message: 'Some video was lost while reconnecting.' });
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls[0]![0]).toContain('Recovery buffer full');
+    await output.stop(id);
+    expect(statuses.at(-1)).toMatchObject({ state: 'stopped' });
+    expect(statuses.at(-1)?.dataLoss).toBeUndefined();
+    warn.mockRestore();
+  });
+
   it('keeps retrying indefinitely with capped, jittered backoff and reports each attempt', async () => {
     vi.useFakeTimers();
     const { output, id, children, statuses } = harness(

@@ -8,6 +8,7 @@ import {
   NumberField,
   Button,
   Select,
+  Switch,
   TextField,
 } from "@lumacast/ui";
 
@@ -200,9 +201,9 @@ export function AgentDialog({
     }
     return () => { cancelled = true; };
   }, [open, api, setError]);
-  const save = async (roots: string[]) => {
+  const save = async (roots: string[], enabled = settings?.enabled ?? false) => {
     try {
-      setSettings(await api.updateSettings(true, roots));
+      setSettings(await api.updateSettings(enabled, roots));
     } catch (e) {
       // Recover the actual grants if an update partially succeeded, preserving
       // the primary error even when refreshing settings also fails.
@@ -225,15 +226,23 @@ export function AgentDialog({
       </p>
       {settings && (
         <>
-          <div className="mt-5 flex items-center justify-between border-y border-primary py-4">
+          <div className="mt-5 flex items-center justify-between gap-4 border-y border-primary py-4">
             <div>
-              <strong>Agent access is always on</strong>
+              <strong>Allow agent access</strong>
               <p className="text-tertiary label-xs">
-                Starts automatically with Lumaflux. Only authenticated clients
-                on this computer.
+                Off by default. When on, authenticated clients on this computer
+                can read and edit your library while Lumaflux is open.
               </p>
             </div>
+            <Switch
+              checked={settings.enabled}
+              disabled={busy}
+              label="Allow agent access"
+              onCheckedChange={(checked) => void run(() => save(settings.roots, checked))}
+            />
           </div>
+          {settings.enabled && (
+            <>
           <h3 className="mb-2 mt-6 text-sm font-medium">Allowed folders</h3>
           <p className="text-tertiary label-xs">
             Agents can import from and export to these folders. With no allowed
@@ -292,6 +301,8 @@ export function AgentDialog({
             <p className="text-tertiary label-xs">
               Connected endpoint: {settings.endpoint}
             </p>
+          )}
+            </>
           )}
         </>
       )}

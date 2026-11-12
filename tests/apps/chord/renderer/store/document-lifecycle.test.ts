@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ChordDesktopAPI } from '../../../../../apps/chord/shared/desktop-api';
+import type { ChordDesktopAPI, OpenedDocument } from '../../../../../apps/chord/shared/desktop-api';
 import type { ChordMediaRef, ProjectDocument } from '../../../../../apps/chord/shared/project';
 import { createEmptyProject } from '../../../../../apps/chord/shared/project-schema';
 import { createMockApi } from '../../../../../apps/chord/renderer/mock-api';
@@ -16,6 +16,10 @@ function document(id: string, title = id): ProjectDocument {
   const project = createEmptyProject('2026-01-01T00:00:00.000Z', id);
   project.title = title;
   return { project, path: `/${id}.lumachord` };
+}
+
+function opened(id: string): OpenedDocument {
+  return { ...document(id), mediaFailures: [] };
 }
 
 const audio: ChordMediaRef = { path: '/song.wav', name: 'Song', durationMs: 1000 };
@@ -124,24 +128,24 @@ describe('Chord asynchronous saves', () => {
 
 describe('Chord document request authority', () => {
   it('retains the latest opened document when earlier requests finish later', async () => {
-    const first = deferred<ProjectDocument | null>();
-    const second = deferred<ProjectDocument | null>();
+    const first = deferred<OpenedDocument | null>();
+    const second = deferred<OpenedDocument | null>();
     const { store } = setup({ openProject: vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise) });
     const olderOpen = store.getState().openDocument('/older.lumachord');
     const newerOpen = store.getState().openDocument('/newer.lumachord');
-    second.resolve(document('newer'));
+    second.resolve(opened('newer'));
     await newerOpen;
-    first.resolve(document('older'));
+    first.resolve(opened('older'));
     await olderOpen;
     expect(store.getState().document.project.id).toBe('newer');
   });
 
   it('invalidates pending open requests when a document is loaded directly or created', async () => {
-    const opening = deferred<ProjectDocument | null>();
+    const opening = deferred<OpenedDocument | null>();
     const { store } = setup({ openProject: () => opening.promise, newProject: async () => document('new') });
     const pending = store.getState().openDocument();
     await store.getState().newDocument();
-    opening.resolve(document('older'));
+    opening.resolve(opened('older'));
     await pending;
     expect(store.getState().document.project.id).toBe('new');
   });

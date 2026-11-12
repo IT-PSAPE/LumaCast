@@ -20,6 +20,7 @@ import {
 } from '../../rendering/scene-render-stage';
 import type { SceneRenderStageProps } from '../../rendering/scene-render-stage';
 import { InlineTextEditor } from './inline-text-editor';
+import { ElementKeyboardLayer } from './element-keyboard-layer';
 import { SceneNode } from '../../rendering/scene-node';
 import type { SceneNodeInteractions } from '../../rendering/scene-node';
 import { SELECTION_ACCENT, SELECTION_ACCENT_FILL, SELECTION_ANCHOR_STROKE, SELECTION_GUIDE } from '@lumacast/canvas';
@@ -78,6 +79,7 @@ function EditableSceneStage({
     pasteSelection,
     duplicateSelection,
     deleteSelected,
+    nudgeSelection,
     groupSelection,
     ungroupSelection,
     alignSelection,
@@ -258,6 +260,20 @@ function EditableSceneStage({
           ) : null}
         </Stage>
       </div>
+      {editor.editingTextId === null ? (
+        <ElementKeyboardLayer
+          elements={effectiveElements}
+          selectedIds={selectedElementIds}
+          sceneOffsetX={viewport.sceneOffsetX}
+          sceneOffsetY={viewport.sceneOffsetY}
+          sceneScale={viewport.sceneScale}
+          selectElements={selectElements}
+          clearSelection={clearSelection}
+          nudge={nudgeSelection}
+          commitUpdates={commitElementUpdates}
+          deleteSelected={deleteSelected}
+        />
+      ) : null}
       {editor.editingTextId ? (
         <InlineTextEditor
           key={editor.editingTextId}

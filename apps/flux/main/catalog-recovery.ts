@@ -8,8 +8,11 @@ export interface CatalogRecoveryDeps {
   startFresh?: (catalogPath: string) => Promise<PhotoService>;
   /** Asks whether to start with an empty catalog. Resolve false to abort launch. */
   confirmStartFresh: (detail: string, damagedPath: string) => Promise<boolean>;
-  /** Tells the user a backup was restored (not awaited). */
-  notifyRestored: (damagedPath: string) => void;
+  /**
+   * Tells the user a backup was restored (not awaited). `path` is where the
+   * damaged catalog was set aside, or the backup itself when the catalog was missing.
+   */
+  notifyRestored: (path: string, reason: 'damaged' | 'missing') => void;
 }
 
 export class CatalogRecoveryDeclined extends Error {
@@ -23,7 +26,7 @@ export async function openCatalogWithRecovery(catalogPath: string, deps: Catalog
   const startFresh = deps.startFresh ?? ((p) => PhotoService.startFresh(p));
   try {
     const service = await open(catalogPath);
-    if (service.restoredFrom) deps.notifyRestored(service.restoredFrom);
+    if (service.restoredFrom) deps.notifyRestored(service.restoredFrom, service.restoredBecause ?? 'damaged');
     return service;
   } catch (error) {
     if (!(error instanceof CatalogDamagedError)) throw error;

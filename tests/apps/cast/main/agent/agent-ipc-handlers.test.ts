@@ -172,6 +172,18 @@ afterEach(() => {
   fs.rmSync(base, { recursive: true, force: true });
 });
 
+describe('agent startup', () => {
+  it('does not decrypt stored credentials while registering handlers (no launch-time Keychain prompt)', async () => {
+    await invokeHandler(IPC.agentSetCredential, { provider: 'openrouter', apiKey: 'test-key' });
+    const { safeStorage } = await import('electron');
+    vi.mocked(safeStorage.decryptString).mockClear();
+
+    registerIpcHandlers({} as unknown as PersistenceServiceLike, makeFakeNdiService(), () => null, {});
+
+    expect(safeStorage.decryptString).not.toHaveBeenCalled();
+  });
+});
+
 describe('agent model catalogs', () => {
   const model = { id: 'maker/model:free', label: 'Model', contextWindow: null, maxOutputTokens: null, supportsTools: true, isFree: true, vendor: null };
 

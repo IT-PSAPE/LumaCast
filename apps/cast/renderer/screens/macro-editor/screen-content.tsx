@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { Plus } from 'lucide-react';
 import { LumaCastPanel } from '@renderer/components/layout/panel';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
-import { EmptyState, DropdownMenu, useConfirm, Panel, ScrollArea } from '@lumacast/ui';
+import { Button, EmptyState, DropdownMenu, useConfirm, Panel, ScrollArea } from '@lumacast/ui';
 import { useInspector } from '../../features/inspector';
 import { useAutomation } from '../../features/automation';
 import { useMacroEditorScreen } from './screen-context';
@@ -62,9 +62,7 @@ export function MacroEditorScreenContent() {
                     <DropdownMenu
                       align="end"
                       trigger={(
-                        <button type="button" aria-label="Add" className="cursor-pointer rounded-control bg-tertiary p-1 text-primary transition-colors hover:text-primary [&>svg]:size-4">
-                          <Plus />
-                        </button>
+                        <Button.Icon variant="default" size="sm" label="Add"><Plus /></Button.Icon>
                       )}
                       entries={[
                         { id: 'new-macro', label: 'New macro', onSelect: () => { void createMacro(); } },

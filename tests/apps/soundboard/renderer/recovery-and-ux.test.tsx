@@ -133,3 +133,13 @@ describe("first-render duration without hover", () => {
     expect(screen.getByRole("checkbox", { name: "Select board Cues" })).toBeInTheDocument();
   });
 });
+
+describe("unreadable audio file", () => {
+  it("shows a placeholder duration instead of a fake 0:01, with playback disabled", async () => {
+    render(<ConfirmProvider><App api={makeApi()} probeDuration={async () => { throw new Error("unreadable"); }} audioFactory={() => new FakeAudio()} /></ConfirmProvider>);
+    await screen.findByRole("group", { name: "Sound Door" });
+    expect(await screen.findByText("--:--")).toBeInTheDocument();
+    expect(screen.queryByText("0:01")).toBeNull();
+    expect(screen.getByRole("button", { name: "Play Door" })).toBeDisabled();
+  });
+});

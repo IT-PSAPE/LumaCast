@@ -31,6 +31,7 @@ import { assertInside, assertInsideAny, assertNotSelf } from './safety';
 import {
   createSignatureTrust,
   inspectWindowsFile,
+  psQuote,
   type SignatureTrust,
 } from './signature';
 import { UPDATER_CACHE_DIR_NAMES, userDataDirCandidates } from './user-data-names';
@@ -88,7 +89,9 @@ function entryMatchesApp(entry: RegQueryEntry, app: SuiteAppDescriptor): boolean
 async function readExeVersion(exePath: string, exec: PlatformAdapterDeps['exec']): Promise<string | null> {
   try {
     // Use PowerShell to get the file version info
-    const psCommand = `(Get-Item "${exePath.replace(/"/g, '""')}").VersionInfo.FileVersion`;
+    // The path is a single-quoted PowerShell literal (no `$(...)`/backtick
+    // expansion, unlike a double-quoted string) and bound with -LiteralPath.
+    const psCommand = `(Get-Item -LiteralPath ${psQuote(exePath)}).VersionInfo.FileVersion`;
     // 15s: a cold PowerShell start or an antivirus scan of the exe routinely
     // exceeds 5s. A timeout is not fatal (the caller keeps the app, version
     // unknown), but a longer budget avoids needlessly losing the version.

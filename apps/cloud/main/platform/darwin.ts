@@ -2,9 +2,10 @@
 // ~/Applications (user), installed from a zipped bundle or a DMG, discovered
 // by reading Contents/Info.plist and falling back to Spotlight (`mdfind`)
 // when neither well-known location has the bundle.
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { InstalledApp, SuiteAppDescriptor } from '@lumacast/suite';
-import type { InstallScope } from '../../shared/desktop-api';
+import type { ArtifactVerification, InstallScope } from '../../shared/desktop-api';
 import type {
   InstallRequest,
   PlatformAdapter,
@@ -209,7 +210,50 @@ async function extractDmg(
 }
 
 function randomSuffix(): string {
-  return Math.random().toString(36).slice(2, 10);
+  return randomUUID().slice(0, 8);
+}
+
+/** Root-owned scratch space for the elevated copy (0700 via mktemp). */
+const ELEVATED_SCRATCH_ROOT = '/private/var/root';
+
+/**
+ * The privileged shell script for a system-scope install. Every check runs on
+ * a root-owned copy, never on the user-writable staging bundle.
+ */
+export function elevatedSwapScript(options: {
+  stagedAppPath: string;
+  targetPath: string;
+  backupPath: string;
+  bundleName: string;
+  bundleId: string;
+  verification: ArtifactVerification;
+}): string {
+  const q = shellQuote;
+  const { stagedAppPath, targetPath, backupPath, bundleName, bundleId, verification } = options;
+  const copy = `"$S"/${q(bundleName)}`;
+  const plistId = (bundle: string): string =>
+    `[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' ${bundle}/Contents/Info.plist)" = ${q(bundleId)} ]`;
+  const identityChecks = (bundle: string): string[] => {
+    const checks = [plistId(bundle)];
+    if (verification.signer) {
+      checks.push(
+        `/usr/bin/codesign --verify --deep --strict ${bundle}`,
+        `[ "$(/usr/bin/codesign -dv --verbose=2 ${bundle} 2>&1 | sed -n 's/^TeamIdentifier=//p')" = ${q(verification.signer)} ]`,
+      );
+    }
+    return checks;
+  };
+  const lines = [
+    `S=$(/usr/bin/mktemp -d ${q(`${ELEVATED_SCRATCH_ROOT}/lumacloud.XXXXXXXX`)}) || exit 1`,
+    `trap 'rm -rf "$S"' EXIT`,
+    `/usr/bin/ditto ${q(stagedAppPath)} ${copy} || exit 1`,
+    ...identityChecks(copy).map((check) => `${check} || exit 1`),
+    ...(verification.signer ? [`/usr/sbin/spctl --assess --type execute ${copy} || exit 1`] : []),
+    `if [ -e ${q(targetPath)} ]; then mv ${q(targetPath)} ${q(backupPath)} || exit 1; fi`,
+    `if ditto ${copy} ${q(targetPath)} && ${identityChecks(q(targetPath)).join(' && ')}; then rm -rf ${q(backupPath)}; ` +
+      `else rm -rf ${q(targetPath)}; if [ -e ${q(backupPath)} ]; then mv ${q(backupPath)} ${q(targetPath)}; fi; exit 1; fi`,
+  ];
+  return lines.join('; ');
 }
 
 interface Swap {
@@ -232,22 +276,22 @@ async function swapIntoPlace(
   targetDir: string,
   targetPath: string,
   bundleName: string,
+  expected: { bundleId: string; verification: ArtifactVerification },
   signal?: AbortSignal,
 ): Promise<Swap> {
   const backupPath = path.posix.join(targetDir, `.${bundleName}.backup-${randomSuffix()}`);
   assertInside(targetDir, backupPath);
 
   if (!(await deps.fs.writable(targetDir))) {
-    // Elevated: one script does the whole swap so the restore on failure
-    // happens inside the same privileged shell. `$?` is not needed — each
-    // step is guarded explicitly.
-    const q = shellQuote;
-    const script = [
-      `if [ -e ${q(targetPath)} ]; then mv ${q(targetPath)} ${q(backupPath)} || exit 1; fi`,
-      `if ditto ${q(stagedAppPath)} ${q(targetPath)}; then rm -rf ${q(backupPath)}; ` +
-        `else rm -rf ${q(targetPath)}; if [ -e ${q(backupPath)} ]; then mv ${q(backupPath)} ${q(targetPath)}; fi; exit 1; fi`,
-    ].join('; ');
-    await runElevated(deps, script, signal);
+    // Elevated: one script does the whole job as root, because everything
+    // checked in the user-writable staging dir can be swapped before root
+    // reads it (the admin prompt alone gives a same-user process ample time).
+    // The script copies the bundle into a root-owned 0700 directory, re-runs
+    // the identity checks on THAT copy, swaps it in, verifies the installed
+    // bundle, and restores the previous bundle on any failure — all before it
+    // returns, since nothing can be rolled back once the prompt is gone. A
+    // non-zero exit means the previous bundle is back in place.
+    await runElevated(deps, elevatedSwapScript({ stagedAppPath, targetPath, backupPath, bundleName, ...expected }), signal);
     return { commit: async () => undefined, rollback: async () => undefined };
   }
 
@@ -340,7 +384,15 @@ async function install(
     const targetPath = path.posix.join(targetDir, bundleName);
     assertInside(targetDir, targetPath);
 
-    const swap = await swapIntoPlace(deps, stagedAppPath, targetDir, targetPath, bundleName, signal);
+    const swap = await swapIntoPlace(
+      deps,
+      stagedAppPath,
+      targetDir,
+      targetPath,
+      bundleName,
+      { bundleId: app.bundleId, verification },
+      signal,
+    );
     let installed: InstalledApp | null;
     try {
       installed = await readBundleAt(deps, app, targetPath, scope);

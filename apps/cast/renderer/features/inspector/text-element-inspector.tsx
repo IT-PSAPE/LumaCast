@@ -1,6 +1,5 @@
 import type { StrokePosition, TextCaseTransform } from '@lumacast/composition';
-import { cn, Checkbox, SegmentedControl, EmptyState, Label, Select, TextField } from '@lumacast/ui';
-import { ColorPicker } from '../../components/form/color-picker';
+import { cn, Checkbox, ColorField, SegmentedControl, EmptyState, Label, Select, TextField } from '@lumacast/ui';
 import { FieldIcon, FieldInput } from '../../components/form/field';
 import { useTextInspector } from './use-text-inspector';
 
@@ -102,7 +101,7 @@ export function TextElementInspector() {
           </SegmentedControl>
           <Section.Row>
             <Select value={formatting.caseTransform} onValueChange={handleCaseChange} options={[{ value: 'none' satisfies TextCaseTransform, label: 'None' }, { value: 'uppercase' satisfies TextCaseTransform, label: 'Uppercase' }, { value: 'sentence' satisfies TextCaseTransform, label: 'Sentence' }]} className="w-full" />
-            <ColorPicker value={textVisual.color} onChange={handleTextColorChange} />
+            <ColorField label="Text color" labelPlacement="hidden" value={textVisual.color} onValueChange={handleTextColorChange} />
           </Section.Row>
         </Section.Body>
       </Section.Root>
@@ -151,7 +150,7 @@ export function TextElementInspector() {
         {textVisual.strokeEnabled ? (
           <Section.Body>
             <Section.Row>
-              <ColorPicker value={textVisual.strokeColor} onChange={(value: string) => { updateTextVisual({ strokeColor: value }); }} />
+              <ColorField label="Stroke color" labelPlacement="hidden" value={textVisual.strokeColor} onValueChange={(value: string) => { updateTextVisual({ strokeColor: value }); }} />
             </Section.Row>
             <Section.Row>
               <Select value={textVisual.strokePosition} onValueChange={(value: string) => { updateTextVisual({ strokePosition: value as StrokePosition }); }} options={[{ value: 'inside' satisfies StrokePosition, label: 'Inside' }, { value: 'center' satisfies StrokePosition, label: 'Center' }, { value: 'outside' satisfies StrokePosition, label: 'Outside' }]} className="w-full" />
@@ -184,7 +183,7 @@ export function TextElementInspector() {
               </FieldInput>
             </Section.Row>
             <Section.Row>
-              <ColorPicker value={textVisual.shadowColor} onChange={(value: string) => { updateTextVisual({ shadowColor: value }); }} />
+              <ColorField label="Shadow color" labelPlacement="hidden" value={textVisual.shadowColor} onValueChange={(value: string) => { updateTextVisual({ shadowColor: value }); }} />
             </Section.Row>
           </Section.Body>
         ) : null}

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ExecResult, InstallRequest, PlatformAdapterDeps, UninstallRequest } from '../../../../../apps/cloud/main/platform/adapter';
-import { createLinuxPlatformAdapter } from '../../../../../apps/cloud/main/platform/linux';
+import { createLinuxPlatformAdapter, PRIVILEGED_DEB_INSTALL_SCRIPT } from '../../../../../apps/cloud/main/platform/linux';
 import {
   CAST_APP,
   CLOUD_APP,
@@ -32,6 +32,9 @@ function createRig(options: {
     calls: scripted.calls,
   };
 }
+
+const DEB_SHA512 = Buffer.alloc(64, 7).toString('base64');
+const DEB_SHA512_HEX = Buffer.alloc(64, 7).toString('hex');
 
 const NOT_FOUND: ExecResult = { code: 1, stdout: '', stderr: 'not found' };
 
@@ -261,14 +264,91 @@ describe('linux platform adapter', () => {
       const adapter = createLinuxPlatformAdapter(rig.deps);
       const request: InstallRequest = {
         app: CAST_APP,
-        artifact: { kind: 'linux-deb', name: 'LumaCast-1.2.3-x64-linux.deb', url: 'https://x', sha512: 'x', size: 1 },
+        artifact: { kind: 'linux-deb', name: 'LumaCast-1.2.3-x64-linux.deb', url: 'https://x', sha512: DEB_SHA512, size: 1 },
         artifactPath: '/home/test/.config/lumacloud/downloads/LumaCast-1.2.3-x64-linux.deb',
         scope: 'system',
       };
       const installed = await adapter.install(request);
       expect(installed.location).toBe('/opt/LumaCast');
       const pkexecCall = rig.calls.find((call) => call.file === 'pkexec');
-      expect(pkexecCall?.args).toEqual(['dpkg', '-i', request.artifactPath]);
+      // One privileged script; values are positional arguments, never spliced into the script.
+      expect(pkexecCall?.args).toEqual([
+        '/bin/sh',
+        '-c',
+        PRIVILEGED_DEB_INSTALL_SCRIPT,
+        'lumacloud-install',
+        request.artifactPath,
+        'lumacast',
+        DEB_SHA512_HEX,
+      ]);
+    });
+
+    describe('privileged deb script (TOCTOU)', () => {
+      it('copies into a root-owned temp dir, re-verifies the hash and package there, and installs only the copy', () => {
+        const script = PRIVILEGED_DEB_INSTALL_SCRIPT;
+        const lines = script.split('\n');
+        const at = (needle: string) => lines.findIndex((line) => line.includes(needle));
+        expect(at('mktemp -d')).toBeGreaterThan(-1);
+        expect(at('cp -- "$1"')).toBeGreaterThan(at('mktemp -d'));
+        expect(at('sha512sum')).toBeGreaterThan(at('cp -- "$1"'));
+        expect(at('dpkg-deb -f')).toBeGreaterThan(at('sha512sum'));
+        expect(at('dpkg -i')).toBeGreaterThan(at('dpkg-deb -f'));
+        expect(script).toContain('dpkg -i "$work/package.deb"');
+        // dpkg never reads the user-writable original.
+        expect(script).not.toMatch(/dpkg -i "\$1"/);
+        expect(script).toContain('set -eu');
+        expect(script).toContain('trap');
+      });
+
+      it('never interpolates the path or package into the script text', async () => {
+        const rig = createRig({
+          exec: (call) => (call.file === 'dpkg-deb' ? { code: 0, stdout: 'lumacast\n', stderr: '' } : call.file === 'dpkg-query' ? { code: 0, stdout: '1\n', stderr: '' } : OK),
+        });
+        const adapter = createLinuxPlatformAdapter(rig.deps);
+        await adapter.install({
+          app: CAST_APP,
+          artifact: { kind: 'linux-deb', name: 'x.deb', url: 'https://x', sha512: DEB_SHA512, size: 1 },
+          artifactPath: "/tmp/$(touch pwned)'; rm -rf /; '.deb",
+          scope: 'system',
+        });
+        const pkexec = rig.calls.find((call) => call.file === 'pkexec')!;
+        expect(pkexec.args[2]).toBe(PRIVILEGED_DEB_INSTALL_SCRIPT);
+        expect(pkexec.args[2]).not.toContain('pwned');
+      });
+
+      it('refuses a release checksum that is not a SHA-512 digest, before pkexec', async () => {
+        const rig = createRig({ exec: (call) => (call.file === 'dpkg-deb' ? { code: 0, stdout: 'lumacast\n', stderr: '' } : NOT_FOUND) });
+        const adapter = createLinuxPlatformAdapter(rig.deps);
+        await expect(
+          adapter.install({
+            app: CAST_APP,
+            artifact: { kind: 'linux-deb', name: 'x.deb', url: 'https://x', sha512: 'x', size: 1 },
+            artifactPath: '/tmp/x.deb',
+            scope: 'system',
+          }),
+        ).rejects.toThrow(/SHA-512/);
+        expect(rig.calls.some((call) => call.file === 'pkexec')).toBe(false);
+      });
+
+      it('surfaces the script failure (hash changed after verification)', async () => {
+        const rig = createRig({
+          exec: (call) =>
+            call.file === 'pkexec'
+              ? { code: 3, stdout: '', stderr: 'package checksum changed after verification' }
+              : call.file === 'dpkg-deb'
+                ? { code: 0, stdout: 'lumacast\n', stderr: '' }
+                : NOT_FOUND,
+        });
+        const adapter = createLinuxPlatformAdapter(rig.deps);
+        await expect(
+          adapter.install({
+            app: CAST_APP,
+            artifact: { kind: 'linux-deb', name: 'x.deb', url: 'https://x', sha512: DEB_SHA512, size: 1 },
+            artifactPath: '/tmp/x.deb',
+            scope: 'system',
+          }),
+        ).rejects.toThrow(/checksum changed/);
+      });
     });
 
     it('throws when pkexec dpkg -i fails', async () => {
@@ -284,7 +364,7 @@ describe('linux platform adapter', () => {
       await expect(
         adapter.install({
           app: CAST_APP,
-          artifact: { kind: 'linux-deb', name: 'x.deb', url: 'https://x', sha512: 'x', size: 1 },
+          artifact: { kind: 'linux-deb', name: 'x.deb', url: 'https://x', sha512: DEB_SHA512, size: 1 },
           artifactPath: '/tmp/x.deb',
           scope: 'system',
         }),

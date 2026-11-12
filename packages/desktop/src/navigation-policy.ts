@@ -21,17 +21,22 @@ export interface RendererTrustOptions {
   devServerOrigin: string | null;
 }
 
-/** webPreferences that define the renderer trust boundary, as a plain literal so tests can assert it. */
+/**
+ * webPreferences that define the renderer trust boundary. Each flag is a
+ * literal type, not `boolean`: a value that weakens the posture (e.g.
+ * `sandbox: false`) does not type-check, so `createAppWindow` can accept this
+ * type and callers cannot smuggle an unsafe override through it.
+ */
 export interface SecureWebPreferences {
   preload: string;
-  sandbox: boolean;
-  contextIsolation: boolean;
-  nodeIntegration: boolean;
-  nodeIntegrationInWorker: boolean;
-  nodeIntegrationInSubFrames: boolean;
-  webSecurity: boolean;
-  allowRunningInsecureContent: boolean;
-  experimentalFeatures: boolean;
+  sandbox: true;
+  contextIsolation: true;
+  nodeIntegration: false;
+  nodeIntegrationInWorker: false;
+  nodeIntegrationInSubFrames: false;
+  webSecurity: true;
+  allowRunningInsecureContent: false;
+  experimentalFeatures: false;
 }
 
 /** The same posture for windows that run no preload script (popups, offscreen sources): no `preload` key at all. */

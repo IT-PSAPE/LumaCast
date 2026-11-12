@@ -1,7 +1,7 @@
 import { useCallback, useRef, type KeyboardEvent } from "react";
 import { resolveActionIds } from "@lumacast/selection";
 import type { Photo } from "@lumacast/photo-model";
-import { useConfirm } from "@lumacast/ui";
+import { useConfirm, useToast } from "@lumacast/ui";
 import type { DesktopAPI } from "../../shared/desktop-api";
 import type { PhotoCommand } from "../../shared/photo-command";
 import { isTypingTarget } from "../shortcuts";
@@ -9,6 +9,8 @@ import type { UiStore } from "../store/ui-store";
 import { beginWork, endWork, type Safe } from "./work";
 import type { LibraryView } from "./use-library-view";
 import type { useSelection } from "./use-selection";
+
+const REMOVAL_TOAST_ID = "flux-library-removal";
 
 interface Options {
   api: DesktopAPI;
@@ -23,6 +25,7 @@ interface Options {
 /** Import, metadata and removal workflows, plus the gallery/filmstrip keyboard model. */
 export function useLibraryActions({ api, ui, safe, run, library, selection, names }: Options) {
   const confirm = useConfirm();
+  const { toast, dismiss } = useToast();
   const importPending = useRef(false);
   const metadataPending = useRef(false);
 
@@ -30,9 +33,15 @@ export function useLibraryActions({ api, ui, safe, run, library, selection, name
     if (importPending.current) return;
     importPending.current = true;
     beginWork(ui);
+    let poll: ReturnType<typeof setInterval> | undefined;
     try {
       const paths = await getPaths();
       if (!paths.length) return;
+      // Inspecting originals dominates import time; report it per file. Polled
+      // through `api` (not `run`) so it never triggers a catalog refresh.
+      poll = setInterval(() => {
+        api.command("import_progress").then((importProgress) => { if (poll) ui.set({ importProgress }); }, () => {});
+      }, 250);
       const result = await run("import_photos", { paths });
       if (result.imported.length) {
         ui.set({ activeId: result.imported[0] });
@@ -43,6 +52,9 @@ export function useLibraryActions({ api, ui, safe, run, library, selection, name
         notice: `${result.imported.length} photo(s) imported.${result.errors.length ? " " + result.errors.map((e) => `${e.path.split("/").pop()}: ${e.message}`).join("\n") : ""}`,
       });
     } finally {
+      clearInterval(poll);
+      poll = undefined;
+      ui.set({ importProgress: null });
       importPending.current = false;
       endWork(ui);
     }
@@ -62,6 +74,28 @@ export function useLibraryActions({ api, ui, safe, run, library, selection, name
     }
   };
 
+  /** Removal keeps the photos' edits in the service for the session; this toast restores them. */
+  const offerUndo = (ids: string[]) => {
+    toast({
+      id: REMOVAL_TOAST_ID,
+      title: `${ids.length} photo${ids.length === 1 ? "" : "s"} removed from the library`,
+      description: "Original files were not deleted.",
+      tone: "info",
+      duration: 15_000,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          dismiss(REMOVAL_TOAST_ID);
+          void safe(async () => {
+            const restored = await run("restore_photos_to_library", { ids });
+            ui.set({ section: "all", query: "", minRating: 0, activeId: restored[0] });
+            await selection.persistSelection(restored, restored[0] ?? null);
+          });
+        },
+      },
+    });
+  };
+
   const removePhotosFromLibrary = async (requestedIds?: string[]) => {
     const { visibleIds, selectedVisibleIds, selectableIds } = library;
     const current = ui.get();
@@ -76,7 +110,7 @@ export function useLibraryActions({ api, ui, safe, run, library, selection, name
         ids.length === 1
           ? `Remove "${names.get(ids[0]!) ?? "photo"}" from the library?`
           : `Remove ${ids.length} photos from the library?`,
-      description: "This removes the photos and their saved edits from Flux. Original files on disk are not deleted.",
+      description: "This removes the photos and their saved edits from Flux. Original files on disk are not deleted. You can undo it right after.",
       confirmLabel: "Remove from library",
       tone: "danger",
     });
@@ -91,7 +125,7 @@ export function useLibraryActions({ api, ui, safe, run, library, selection, name
         ui.set({ activeId: library.photos.find((p) => !removed.has(p.id))?.id });
         if (view === "editor") ui.set({ view: "gallery" });
       }
-      ui.set({ notice: `${ids.length} photo${ids.length === 1 ? "" : "s"} removed from the library. Original files were not deleted.` });
+      offerUndo(ids);
     } catch (error) {
       ui.set({ notice: (error as Error).message });
     } finally {

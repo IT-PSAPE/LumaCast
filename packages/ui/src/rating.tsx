@@ -21,6 +21,8 @@ export interface RatingProps {
   /** Clicking the current star (or Delete/Backspace) sets 0. Defaults to true. */
   allowClear?: boolean;
   size?: 'sm' | 'md';
+  /** Set false to keep every star out of the tab sequence (pointer and shortcut use only). Defaults to true. */
+  tabbable?: boolean;
   className?: string;
 }
 
@@ -51,6 +53,7 @@ export function Rating({
   readOnly = false,
   allowClear = true,
   size = 'md',
+  tabbable = true,
   className,
 }: RatingProps) {
   const [current, setCurrent] = useControllableValue(value, defaultValue, onValueChange);
@@ -96,7 +99,7 @@ export function Rating({
             role="radio"
             aria-checked={checked}
             aria-label={`${star} ${star === 1 ? 'star' : 'stars'}`}
-            tabIndex={star === tabStop ? 0 : -1}
+            tabIndex={tabbable && star === tabStop ? 0 : -1}
             disabled={disabled}
             onClick={() => { select(checked && allowClear ? 0 : star, false); }}
             onKeyDown={(event) => { onKeyDown(event, star); }}

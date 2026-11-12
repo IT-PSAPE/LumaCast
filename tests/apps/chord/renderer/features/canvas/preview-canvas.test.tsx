@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
       project: {
         composition: { width: 1920, height: 1080, fps: 30 },
         background: { kind: 'color' },
+        cues: [{ id: 'cue-a', startMs: 65_000, text: 'Hello world' }] as Array<{ id: string; startMs: number; text: string }>,
       },
     },
     playback: { timeMs: 0, playing: false },
@@ -98,5 +99,22 @@ describe('PreviewCanvas selection editing', () => {
 
     expect(screen.getByTestId('rendered-preview')).toBeInTheDocument();
     expect(screen.queryByTestId('editable-cue-box')).not.toBeInTheDocument();
+  });
+
+  it('describes the canvas to assistive technology by the cue showing', () => {
+    mocks.state.selection = [];
+    render(<PreviewCanvas />);
+    expect(screen.getByRole('img', { name: 'Lyric preview: cue 1 at 01:05:00, "Hello world"' })).toBeInTheDocument();
+  });
+
+  it('says so when no cue is showing', () => {
+    const cue = mocks.scene.cue;
+    (mocks.scene as { cue: unknown }).cue = null;
+    try {
+      render(<PreviewCanvas />);
+      expect(screen.getByRole('img', { name: 'Lyric preview: no lyric showing at this time' })).toBeInTheDocument();
+    } finally {
+      mocks.scene.cue = cue;
+    }
   });
 });

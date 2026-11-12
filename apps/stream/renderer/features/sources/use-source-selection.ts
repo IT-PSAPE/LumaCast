@@ -1,0 +1,78 @@
+import { useRef, useState, type Dispatch, type SetStateAction, type MutableRefObject } from 'react';
+import { resolveSelection } from '@lumacast/selection';
+import { type SourceSnapGuide } from '../../source-transform';
+import { canGroupSourceSiblings, flattenSourceNodes } from '../../../shared/source-tree';
+import { type StreamScene, type StreamSource } from '../../../shared/desktop-api';
+import { sourceRowOrder } from '../../source-selection';
+import { sameSnapGuides } from './source-stage-geometry';
+import type { SourceSelectionEvent } from './types';
+
+export interface SourceSelection {
+  selectedSourceId: string | null;
+  selectedSourceIds: string[];
+  selectedSource: StreamSource | null;
+  snapGuides: SourceSnapGuide[];
+  selectionAnchorId: MutableRefObject<string | null>;
+  collapsedGroupIds: string[];
+  setCollapsedGroupIds: Dispatch<SetStateAction<string[]>>;
+  canGroupSelectedSources: boolean;
+  publishSnapGuides: (guides: SourceSnapGuide[]) => void;
+  commitSelection: (ids: string[], primaryId: string | null, anchorId: string | null) => void;
+  selectSource: (sourceId: string | null) => void;
+  selectSourceRow: (event: SourceSelectionEvent, sourceId: string) => void;
+  selectAllSources: () => void;
+  clearSourceSelection: () => void;
+}
+
+/** Selection set, anchor, snap guides and group collapse state for the active scene. */
+export function useSourceSelection(activeScene: StreamScene | null): SourceSelection {
+  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
+  const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>([]);
+  const [snapGuides, setSnapGuides] = useState<SourceSnapGuide[]>([]);
+  const selectionAnchorId = useRef<string | null>(null);
+  const [collapsedGroupIds, setCollapsedGroupIds] = useState<string[]>([]);
+
+  const publishSnapGuides = (guides: SourceSnapGuide[]) => {
+    setSnapGuides((current) => sameSnapGuides(current, guides) ? current : guides);
+  };
+
+  const commitSelection = (ids: string[], primaryId: string | null, anchorId: string | null) => {
+    setSelectedSourceIds(ids);
+    setSelectedSourceId(primaryId && ids.includes(primaryId) ? primaryId : ids.at(-1) ?? null);
+    selectionAnchorId.current = anchorId;
+    publishSnapGuides([]);
+  };
+
+  const selectSource = (sourceId: string | null) => {
+    commitSelection(sourceId ? [sourceId] : [], sourceId, sourceId);
+  };
+
+  const selectSourceRow = (event: SourceSelectionEvent, sourceId: string) => {
+    if (!activeScene) return;
+    const visibleIds = sourceRowOrder(activeScene.sources, collapsedGroupIds);
+    const selectableIds = sourceRowOrder(activeScene.sources);
+    const next = resolveSelection(visibleIds, selectedSourceIds, selectionAnchorId.current, sourceId,
+      event.type === 'contextmenu' ? {} : event, selectableIds);
+    commitSelection(next.selectedIds, next.selectedIds.includes(sourceId) ? sourceId : null, next.anchorId);
+  };
+
+  const selectAllSources = () => {
+    if (!activeScene) return;
+    const visibleIds = sourceRowOrder(activeScene.sources, collapsedGroupIds);
+    const visible = new Set(visibleIds);
+    const selectableIds = new Set(sourceRowOrder(activeScene.sources));
+    const hiddenSelected = selectedSourceIds.filter((id) => !visible.has(id) && selectableIds.has(id));
+    const next = [...visibleIds, ...hiddenSelected];
+    commitSelection(next, visibleIds.at(-1) ?? hiddenSelected.at(-1) ?? null, visibleIds[0] ?? null);
+  };
+
+  const clearSourceSelection = () => selectSource(null);
+
+  const selectedSource = activeScene ? flattenSourceNodes(activeScene.sources).find((source) => source.id === selectedSourceId) ?? null : null;
+  const canGroupSelectedSources = activeScene ? canGroupSourceSiblings(activeScene.sources, selectedSourceIds) : false;
+
+  return {
+    selectedSourceId, selectedSourceIds, selectedSource, snapGuides, selectionAnchorId, collapsedGroupIds, setCollapsedGroupIds,
+    canGroupSelectedSources, publishSnapGuides, commitSelection, selectSource, selectSourceRow, selectAllSources, clearSourceSelection,
+  };
+}

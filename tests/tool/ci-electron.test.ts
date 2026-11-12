@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareAppElectron, main } from '../../tool/ci/prepare-electron.mjs';
-import { commandSpec, parseArgs, planFor } from '../../tool/ci/run.mjs';
+import { commandSpec, e2eCommandFor, parseArgs, planFor } from '../../tool/ci/run.mjs';
 import type { DependencyGraph } from '../../tool/ci/affected-apps.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -105,13 +105,36 @@ describe('local runtime prerequisites', () => {
     expect(plan[0]).toMatchObject({ step: 'runtime', executable: process.execPath, args: ['tool/ci/prepare-electron.mjs', '--app', 'cast'] });
     expect(plan.slice(1).every((entry) => entry.step === step)).toBe(true);
   });
-  it('plans Flux end-to-end through its workspace script and no other app but Cast', () => {
-    const flux: DependencyGraph = { ...graph, apps: ['flux', 'stream'], appPackages: new Map([['flux', new Set()], ['stream', new Set()]]) };
+  it('plans Flux end-to-end through its workspace script', () => {
+    const flux: DependencyGraph = { ...graph, apps: ['flux', 'soundboard'], appPackages: new Map([['flux', new Set()], ['soundboard', new Set()]]) };
     const plan = planFor('flux', flux, parseArgs(['--app', 'flux', '--e2e', '--only', 'e2e']));
     const e2e = plan.find((entry) => entry.step === 'e2e')!;
     expect([e2e.executable, ...e2e.args].join(' ')).toMatch(/(^| )npm run e2e --workspace apps\/flux$/);
-    expect(planFor('stream', flux, parseArgs(['--app', 'stream', '--e2e'])).some((entry) => entry.step === 'e2e')).toBe(false);
     expect(planFor('flux', flux, parseArgs(['--app', 'flux'])).some((entry) => entry.step === 'e2e')).toBe(false);
+  });
+  it('plans an end-to-end step only for apps with a suite, discovered from e2e:ci', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-command-'));
+    roots.push(root);
+    for (const [app, scripts] of [['alpha', { 'e2e:ci': 'node e2e.mjs' }], ['beta', { build: 'x' }]] as const) {
+      fs.mkdirSync(path.join(root, 'apps', app), { recursive: true });
+      fs.writeFileSync(path.join(root, 'apps', app, 'package.json'), JSON.stringify({ scripts }));
+    }
+    expect(e2eCommandFor('alpha', root)).toEqual({ executable: 'npm', args: ['run', 'e2e:ci', '--workspace', 'apps/alpha'], env: {} });
+    expect(e2eCommandFor('beta', root)).toBeNull();
+    expect(e2eCommandFor('missing', root)).toBeNull();
+    expect(e2eCommandFor('cast', root)).toMatchObject({ executable: 'npx', args: ['playwright', 'test'] });
+    expect(e2eCommandFor('stream')).toMatchObject({ args: ['run', 'e2e:ci', '--workspace', 'apps/stream'] });
+    expect(e2eCommandFor('chord')).toMatchObject({ args: ['run', 'e2e:ci', '--workspace', 'apps/chord'] });
+  });
+  it('plans a launch smoke for every app under --e2e only, after the build, with the runtime provisioned first', () => {
+    const apps: DependencyGraph = { ...graph, apps: ['cloud'], appPackages: new Map([['cloud', new Set()]]) };
+    expect(planFor('cloud', apps, parseArgs(['--app', 'cloud'])).some((entry) => entry.step === 'launch')).toBe(false);
+    const plan = planFor('cloud', apps, parseArgs(['--app', 'cloud', '--e2e']));
+    const steps = plan.map((entry) => entry.step);
+    expect(steps.indexOf('launch')).toBeGreaterThan(steps.indexOf('build'));
+    const launch = plan.find((entry) => entry.step === 'launch')!;
+    expect([launch.executable, ...launch.args].join(' ')).toMatch(/launch-smoke\.mjs --app cloud$/);
+    expect(steps[0]).toBe('runtime');
   });
   it.each(['typecheck', 'architecture'])('does not download a runtime for --only %s', (step) => {
     expect(planFor('cast', graph, parseArgs(['--app', 'cast', '--only', step])).some((entry) => entry.step === 'runtime')).toBe(false);

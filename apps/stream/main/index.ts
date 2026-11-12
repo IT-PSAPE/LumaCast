@@ -73,7 +73,13 @@ const collectionBundles = new CollectionBundleStore(projectStore, mediaAssets, (
 const rendererFile = path.join(__dirname, '../renderer/index.html');
 const devServerOrigin = resolveDevServerOrigin(process.env.ELECTRON_RENDERER_URL);
 const isTrustedUrl = (url: string) => isTrustedRendererUrl(url, { packagedRendererFile: rendererFile, devServerOrigin });
-const unregisterIpc = registerStreamIpc(projectStore, audioSettings, recordingPreferences, capture, mediaAssets, presentations, collectionBundles, recordings, recordingRemuxer, streamOutput, browserSources, globalHotkeys, applicationAudio, streamSettings, youtubeLive, zoomLive, zoomStreaming, () => mainWindow?.webContents ?? null, isTrustedUrl);
+const unregisterIpc = registerStreamIpc({
+  projectStore, audioSettings, recordingPreferences, capture, mediaAssets, presentations, collectionBundles,
+  recordings, recordingRemuxer, streamOutput, browserSources, globalHotkeys, applicationAudio, streamSettings,
+  youtubeLive, zoomLive, zoomStreaming,
+  getContents: () => mainWindow?.webContents ?? null,
+  isTrustedUrl,
+});
 const ndiIpc = registerNdiIpc(
   () => mainWindow?.webContents ?? null,
   isTrustedUrl,

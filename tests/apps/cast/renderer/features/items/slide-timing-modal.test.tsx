@@ -28,7 +28,7 @@ describe('slide timing editor', () => {
     const close = vi.fn();
     render(<SlideTimingModal isOpen onClose={close} />);
     fireEvent.change(screen.getByLabelText('Slide 1 duration in seconds'), { target: { value: '2.5' } });
-    fireEvent.click(screen.getByLabelText('Enable slide timing'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Enable slide timing' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(state.save).toHaveBeenCalledWith(expect.objectContaining({
       id: 'timing:lyric:song', enabled: true, kind: 'slide-timing', itemRef: { type: 'lyric', id: 'song' },

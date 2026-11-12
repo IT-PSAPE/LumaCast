@@ -20,6 +20,36 @@ function payloadMatchesBaseValue(
   );
 }
 
+/**
+ * How a draft override of each `SlideElement` field is reconciled against the
+ * persisted base. `Record<keyof SlideElement, ...>` makes this exhaustive: add a
+ * field to `SlideElement` and this fails to compile until you decide whether a
+ * draft of it should clear when it equals base (`value`: strict equality,
+ * `payload`: structural signature) or is never a draft (`identity`).
+ */
+const DRAFT_FIELD_COMPARISON: Record<keyof SlideElement, 'value' | 'payload' | 'identity'> = {
+  id: 'identity',
+  slideId: 'identity',
+  type: 'identity',
+  createdAt: 'identity',
+  updatedAt: 'identity',
+  sourceThemeElementId: 'identity',
+  themeOverrideKeys: 'identity',
+  x: 'value',
+  y: 'value',
+  width: 'value',
+  height: 'value',
+  rotation: 'value',
+  opacity: 'value',
+  zIndex: 'value',
+  layer: 'value',
+  payload: 'payload',
+};
+
+export const DRAFT_COMPARED_FIELDS = (Object.keys(DRAFT_FIELD_COMPARISON) as Array<keyof SlideElement>).filter(
+  (field) => DRAFT_FIELD_COMPARISON[field] !== 'identity',
+);
+
 export function clearDraftElementsSyncedWithBase(currentDrafts: DraftPatchMap, baseElements: SlideElement[]): DraftPatchMap {
   if (Object.keys(currentDrafts).length === 0) return currentDrafts;
   const baseById = new Map<Id, SlideElement>(baseElements.map((element) => [element.id, element]));
@@ -38,15 +68,16 @@ export function clearDraftElementsSyncedWithBase(currentDrafts: DraftPatchMap, b
     const remainingPatch: Partial<SlideElement> = { ...currentPatch };
     let patchChanged = false;
 
-    if (typeof currentPatch.x !== 'undefined' && currentPatch.x === baseElement.x) { delete remainingPatch.x; patchChanged = true; }
-    if (typeof currentPatch.y !== 'undefined' && currentPatch.y === baseElement.y) { delete remainingPatch.y; patchChanged = true; }
-    if (typeof currentPatch.width !== 'undefined' && currentPatch.width === baseElement.width) { delete remainingPatch.width; patchChanged = true; }
-    if (typeof currentPatch.height !== 'undefined' && currentPatch.height === baseElement.height) { delete remainingPatch.height; patchChanged = true; }
-    if (typeof currentPatch.rotation !== 'undefined' && currentPatch.rotation === baseElement.rotation) { delete remainingPatch.rotation; patchChanged = true; }
-    if (typeof currentPatch.opacity !== 'undefined' && currentPatch.opacity === baseElement.opacity) { delete remainingPatch.opacity; patchChanged = true; }
-    if (typeof currentPatch.zIndex !== 'undefined' && currentPatch.zIndex === baseElement.zIndex) { delete remainingPatch.zIndex; patchChanged = true; }
-    if (typeof currentPatch.layer !== 'undefined' && currentPatch.layer === baseElement.layer) { delete remainingPatch.layer; patchChanged = true; }
-    if (typeof currentPatch.payload !== 'undefined' && payloadMatchesBaseValue(currentPatch.payload, baseElement.payload)) { delete remainingPatch.payload; patchChanged = true; }
+    for (const field of DRAFT_COMPARED_FIELDS) {
+      const draftValue = currentPatch[field];
+      if (typeof draftValue === 'undefined') continue;
+      const matchesBase = field === 'payload'
+        ? payloadMatchesBaseValue(currentPatch.payload, baseElement.payload)
+        : draftValue === baseElement[field];
+      if (!matchesBase) continue;
+      delete remainingPatch[field];
+      patchChanged = true;
+    }
     if (!patchChanged) continue;
 
     changed = true;

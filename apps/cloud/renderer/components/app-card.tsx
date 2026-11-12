@@ -1,4 +1,4 @@
-import { Check, MoreHorizontal } from "lucide-react";
+import { Check, Circle, MoreHorizontal } from "lucide-react";
 import type { SelectionModifiers } from "@lumacast/selection";
 import {
   Badge,
@@ -179,7 +179,8 @@ export function AppCard({
               onToggleSelect(modifiers);
             }}
           >
-            <Check aria-hidden="true" />
+            {/* A check means selected; the empty ring means "can be selected". */}
+            {selected ? <Check aria-hidden="true" /> : <Circle aria-hidden="true" />}
           </Button.Icon>
           {!isSelf ? (
             <>
@@ -253,7 +254,16 @@ export function AppCard({
           </div>
         ) : (
           <Button
-            variant="tinted"
+            // Install/Update are the card's call to action (solid); an inert
+            // button ("Not available") is an outline so a disabled state can
+            // never be mistaken for a quiet enabled one.
+            variant={
+              primary.action === "install" || primary.action === "update"
+                ? "primary"
+                : primary.action === "none"
+                  ? "outline"
+                  : "tinted"
+            }
             fullWidth
             disabled={actionPending || primary.action === "none"}
             onClick={(event) => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ExecResult, InstallRequest, PlatformAdapterDeps } from '../../../../../apps/cloud/main/platform/adapter';
 import { createWin32PlatformAdapter } from '../../../../../apps/cloud/main/platform/win32';
-import { CAST_APP, createFakeFs, createScriptedExec, win32Env, type ScriptedExecCall } from './fixtures';
+import { AUTHENTICODE_NOT_SIGNED, CAST_APP, createFakeFs, isAuthenticodeCall, createScriptedExec, win32Env, type ScriptedExecCall } from './fixtures';
 import { createFakeRecords } from './records-fixture';
 
 const PROGRAMS = 'C:\\Users\\test\\AppData\\Local\\Programs';
@@ -155,7 +155,12 @@ describe('win32 install records', () => {
       records,
       dirs: [USER_DIR],
       files: { [`${USER_DIR}\\LumaCast.exe`]: 'bin' },
-      exec: (call) => (isPowerShell(call) ? { code: 0, stdout: '1.2.3\r\n', stderr: '' } : OK),
+      exec: (call) =>
+        isAuthenticodeCall(call)
+          ? AUTHENTICODE_NOT_SIGNED
+          : isPowerShell(call)
+            ? { code: 0, stdout: '1.2.3\r\n', stderr: '' }
+            : OK,
     });
     const installed = await r.adapter.install(request);
     expect(installed).toMatchObject({ version: '1.2.3', location: USER_DIR });
@@ -186,5 +191,35 @@ describe('win32 install records', () => {
       removeUserData: false,
     });
     expect(r.records.get('cast', 'user')).toBeUndefined();
+  });
+});
+
+describe('win32 readExeVersion PowerShell quoting', () => {
+  it('passes a hostile install path as a single-quoted -LiteralPath literal, never as an expandable string', async () => {
+    const hostile = `C:\\Users\\test\\Programs\\$(Remove-Item -Recurse C:\\)\`"'x\\LumaCast`;
+    const r = rig({
+      dirs: [hostile],
+      files: { [`${hostile}\\LumaCast.exe`]: 'bin' },
+      exec: (call) =>
+        call.file === 'reg' && String(call.args[1]).startsWith('HKCU')
+          ? {
+              code: 0,
+              stdout: [
+                'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\X',
+                '    DisplayName    REG_SZ    LumaCast',
+                `    InstallLocation    REG_SZ    ${hostile}`,
+                '',
+              ].join('\r\n'),
+              stderr: '',
+            }
+          : isPowerShell(call)
+            ? { code: 0, stdout: '1.0.0\r\n', stderr: '' }
+            : OK,
+    });
+    await r.adapter.discover(CAST_APP);
+    const command = String(r.calls.find(isPowerShell)!.args.at(-1));
+    // Literal form: Get-Item -LiteralPath '<path with every ' doubled>'
+    expect(command).toBe(`(Get-Item -LiteralPath '${`${hostile}\\LumaCast.exe`.replace(/'/g, "''")}').VersionInfo.FileVersion`);
+    expect(command).not.toContain('Get-Item "');
   });
 });

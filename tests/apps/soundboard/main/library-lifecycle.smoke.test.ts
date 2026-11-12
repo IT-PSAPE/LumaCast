@@ -15,7 +15,7 @@ const PAYLOAD = Buffer.from('RIFF-fake-wave-data');
 
 async function launch(root: string) {
   const store = new LibraryStore(root);
-  const handle = createMediaProtocolHandler(root, () => store.load());
+  const handle = createMediaProtocolHandler(root, (soundId) => store.soundFileName(soundId));
   const play = (id: string, range?: string) =>
     handle(new Request(`${MEDIA_SCHEME}://audio/${id}`, { headers: range ? { range } : {} }));
   return { store, play };

@@ -1,8 +1,13 @@
 import type { Plugin } from 'vite';
 
-/** Adds the Vite HMR websocket to connect-src. Applied to the dev server only, never to builds. */
+/**
+ * Relaxes the CSP for the dev server only, never for builds: the Vite HMR websocket, and inline style
+ * elements because the dev server injects CSS through JavaScript. Built CSS is a linked file under 'self'.
+ */
 export function allowDevWebSocket(html: string): string {
-  return html.replace("connect-src 'self'", "connect-src 'self' ws://localhost:*");
+  return html
+    .replace("connect-src 'self'", "connect-src 'self' ws://localhost:*")
+    .replace("style-src 'self'", "style-src 'self' 'unsafe-inline'");
 }
 
 export function devCspPlugin(): Plugin {

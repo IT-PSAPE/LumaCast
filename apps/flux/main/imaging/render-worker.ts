@@ -19,14 +19,14 @@ if (!parentPort) {
 
 parentPort.on(
   'message',
-  async (msg: { id: string; filePath: string; recipe: unknown; options: unknown }) => {
+  (msg: { id: string; filePath: string; recipe: unknown; options: unknown }) => void (async () => {
     try {
       const buf = await renderImage(msg.filePath, msg.recipe as never, (msg.options ?? {}) as never);
       parentPort!.postMessage({ id: msg.id, buf });
     } catch (err) {
       parentPort!.postMessage({ id: msg.id, error: (err as Error).message });
     }
-  },
+  })(),
 );
 
 parentPort.postMessage({ type: 'ready' });

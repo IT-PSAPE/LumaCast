@@ -1,6 +1,6 @@
 import type { CueClearLayer, CuePayload, LifecycleAction, PlaybackSchedule } from '@lumacast/automation';
 import { SLIDE_TAG_COLOR_KEYS } from '@lumacast/composition';
-import type { SlideBackground, SlideElement, SlideElementPayload, SlideElementType, SlideTag, SlideTagColorKey, OverlayAnimation, ItemRef, ItemType, ThemeOwnerType, Timer, TimerFormat, TimerKind, TimerThreshold } from '@lumacast/composition';
+import type { SlideBackground, SlideElement, SlideElementPayload, SlideElementType, SlideTag, OverlayAnimation, ItemRef, ItemType, ThemeOwnerType, Timer, TimerFormat, TimerKind, TimerThreshold } from '@lumacast/composition';
 import type {
   CueCreateInput,
   CueUpdateInput,
@@ -73,47 +73,12 @@ import type { InlineWindowMenuBounds, ItemCreateInput, ItemDuplicateInput } from
  * place unsafe input is promoted to a typed value.
  */
 
-export interface CodecContext {
-  /** Trust boundary, e.g. 'persisted' or 'bundle-archive'. */
-  boundary: string;
-  /** Calling operation, e.g. 'listCues' or 'readBundleArchive'. */
-  operation: string;
-  /** Field path within the decoded value ('' for the root). */
-  path: string;
-}
-
-export class CodecError extends Error {
-  readonly boundary: string;
-  readonly operation: string;
-  readonly fieldPath: string;
-
-  constructor(context: CodecContext, message: string) {
-    const location = context.path ? `${context.path}: ` : '';
-    super(`[${context.boundary}/${context.operation}] ${location}${message}`);
-    this.name = 'CodecError';
-    this.boundary = context.boundary;
-    this.operation = context.operation;
-    this.fieldPath = context.path;
-  }
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function describe(value: unknown): string {
-  if (value === null) return 'null';
-  if (typeof value === 'string') return JSON.stringify(value);
-  return String(value);
-}
-
-export function fail(context: CodecContext, message: string): never {
-  throw new CodecError(context, message);
-}
-
-function child(context: CodecContext, segment: string | number): CodecContext {
-  return { ...context, path: context.path ? `${context.path}.${segment}` : String(segment) };
-}
+import { child, describe, fail, isRecord, promoteValidated, rejectUnknownKeys } from './codec-core';
+import * as d from './decoder';
+import type { Decoder } from './decoder';
+import type { CodecContext } from './codec-core';
+export { CodecError, fail, isRecord, promoteValidated, rejectUnknownKeys } from './codec-core';
+export type { CodecContext } from './codec-core';
 
 export function expectString(value: unknown, context: CodecContext, field: string): string {
   if (typeof value !== 'string') fail(child(context, field), `must be a string, got ${describe(value)}`);
@@ -369,7 +334,7 @@ export function decodeSlideElementPayload(
       fail(context, `unknown element type: ${String(type)}`);
   }
 
-  return value as unknown as SlideElementPayload;
+  return promoteValidated<SlideElementPayload>(value);
 }
 
 const OVERRIDE_IDENTITY_KEYS = new Set(['id', 'slideId', 'type', 'sourceThemeElementId', 'themeOverrideKeys', 'createdAt', 'updatedAt']);
@@ -426,7 +391,7 @@ export function decodeSlideElement(value: unknown, context: CodecContext): Slide
     const decoded = decodeThemeOverrideKeys(value.themeOverrideKeys, context);
     (value as Record<string, unknown>).themeOverrideKeys = decoded ?? null;
   }
-  return value as unknown as SlideElement;
+  return promoteValidated<SlideElement>(value);
 }
 
 export function decodeSlideElementPayloadJson(json: string, type: SlideElementType, context: CodecContext): SlideElementPayload {
@@ -467,7 +432,7 @@ export function decodeSlideBackground(value: unknown, context: CodecContext): Sl
     expectEnum(value.fit, context, 'fit', BACKGROUND_FITS);
   }
 
-  return value as unknown as SlideBackground;
+  return promoteValidated<SlideBackground>(value);
 }
 
 export function decodeSlideBackgroundJson(json: string, context: CodecContext): SlideBackground {
@@ -494,7 +459,7 @@ export function decodeOverlayAnimation(value: unknown, context: CodecContext): O
     const autoClear = expectFiniteNumber(value.autoClearDurationMs, context, 'autoClearDurationMs');
     if (autoClear < 0) fail(child(context, 'autoClearDurationMs'), `must be >= 0, got ${autoClear}`);
   }
-  return value as unknown as OverlayAnimation;
+  return promoteValidated<OverlayAnimation>(value);
 }
 
 export function decodeOverlayAnimationJson(json: string, context: CodecContext): OverlayAnimation {
@@ -525,7 +490,7 @@ export function decodeCuePayload(value: unknown, context: CodecContext): CuePayl
   }
 
   if (heads.length === 0) {
-    if (keys.length === 0) return value as unknown as CuePayload;
+    if (keys.length === 0) return promoteValidated<CuePayload>(value);
     fail(context, `unexpected cue payload keys [${keys.join(', ')}]`);
   }
 
@@ -548,7 +513,7 @@ export function decodeCuePayload(value: unknown, context: CodecContext): CuePayl
       expectString(value.target, context, 'target');
       break;
   }
-  return value as unknown as CuePayload;
+  return promoteValidated<CuePayload>(value);
 }
 
 export function decodeCuePayloadJson(json: string, context: CodecContext): CuePayload {
@@ -604,7 +569,7 @@ function decodeBundleSlide(value: unknown, context: CodecContext): BundleSlide {
   }
   const elements = expectArray(value.elements, context, 'elements');
   elements.forEach((element, index) => decodeSlideElement(element, child(context, `elements[${index}]`)));
-  return value as unknown as BundleSlide;
+  return promoteValidated<BundleSlide>(value);
 }
 
 function decodeLegacyBundleSlide(value: unknown, context: CodecContext): BundleSlideV2 {
@@ -626,7 +591,7 @@ function decodeLegacyBundleSlide(value: unknown, context: CodecContext): BundleS
       expectFiniteNumber(block.order, blockContext, 'order');
     });
   }
-  return value as unknown as BundleSlideV2;
+  return promoteValidated<BundleSlideV2>(value);
 }
 
 function decodeLegacyBundleItem(value: unknown, context: CodecContext): void {
@@ -653,7 +618,7 @@ function decodeBundleItem(value: unknown, context: CodecContext): BundleItem {
   expectFiniteNumber(value.order, context, 'order');
   const slides = expectArray(value.slides, context, 'slides');
   slides.forEach((slide, index) => decodeBundleSlide(slide, child(context, `slides[${index}]`)));
-  return value as unknown as BundleItem;
+  return promoteValidated<BundleItem>(value);
 }
 
 function decodeBundleTheme(value: unknown, context: CodecContext): BundleTheme {
@@ -667,7 +632,7 @@ function decodeBundleTheme(value: unknown, context: CodecContext): BundleTheme {
   expectFiniteNumber(value.order, context, 'order');
   const elements = expectArray(value.elements, context, 'elements');
   elements.forEach((element, index) => decodeSlideElement(element, child(context, `elements[${index}]`)));
-  return value as unknown as BundleTheme;
+  return promoteValidated<BundleTheme>(value);
 }
 
 function decodeBundleOverlay(value: unknown, context: CodecContext): BundleOverlay {
@@ -685,7 +650,7 @@ function decodeBundleOverlay(value: unknown, context: CodecContext): BundleOverl
   const elements = expectArray(value.elements, context, 'elements');
   elements.forEach((element, index) => decodeSlideElement(element, child(context, `elements[${index}]`)));
   decodeOverlayAnimation(value.animation, child(context, 'animation'));
-  return value as unknown as BundleOverlay;
+  return promoteValidated<BundleOverlay>(value);
 }
 
 function decodeBundleStage(value: unknown, context: CodecContext): BundleStage {
@@ -697,7 +662,7 @@ function decodeBundleStage(value: unknown, context: CodecContext): BundleStage {
   expectFiniteNumber(value.order, context, 'order');
   const elements = expectArray(value.elements, context, 'elements');
   elements.forEach((element, index) => decodeSlideElement(element, child(context, `elements[${index}]`)));
-  return value as unknown as BundleStage;
+  return promoteValidated<BundleStage>(value);
 }
 
 /**
@@ -743,7 +708,7 @@ function decodeLegacyBundlePlaylistV2(value: unknown, context: CodecContext): Bu
       expectNullableString(row.colorKey, rowContext, 'colorKey');
     }
   });
-  return value as unknown as BundlePlaylistV2;
+  return promoteValidated<BundlePlaylistV2>(value);
 }
 
 function decodeBundlePlaylist(value: unknown, context: CodecContext): BundlePlaylist {
@@ -753,7 +718,7 @@ function decodeBundlePlaylist(value: unknown, context: CodecContext): BundlePlay
   expectFiniteNumber(value.order, context, 'order');
   const rows = expectArray(value.rows, context, 'rows');
   rows.forEach((row, rowIndex) => decodeBundlePlaylistRow(row, child(context, `rows[${rowIndex}]`)));
-  return value as unknown as BundlePlaylist;
+  return promoteValidated<BundlePlaylist>(value);
 }
 
 // ---------------------------------------------------------------------------
@@ -775,7 +740,7 @@ function decodeLegacyBundleTheme(value: unknown, context: CodecContext): BundleT
   expectFiniteNumber(value.order, context, 'order');
   const elements = expectArray(value.elements, context, 'elements');
   elements.forEach((element, index) => decodeSlideElement(element, child(context, `elements[${index}]`)));
-  return value as unknown as BundleThemeV1;
+  return promoteValidated<BundleThemeV1>(value);
 }
 
 function decodeLegacyBundlePlaylist(value: unknown, context: CodecContext): BundlePlaylistV1 {
@@ -807,7 +772,7 @@ function decodeLegacyBundlePlaylist(value: unknown, context: CodecContext): Bund
       expectFiniteNumber(entry.order, entryContext, 'order');
     });
   });
-  return value as unknown as BundlePlaylistV1;
+  return promoteValidated<BundlePlaylistV1>(value);
 }
 
 /**
@@ -842,7 +807,7 @@ function decodeLegacyBundleManifest(value: Record<string, unknown>, context: Cod
     playlists.forEach((playlist, index) => decodeLegacyBundlePlaylist(playlist, child(context, `playlists[${index}]`)));
   }
 
-  return value as unknown as BundleManifestV1;
+  return promoteValidated<BundleManifestV1>(value);
 }
 
 function normalizeLegacyBundlePlaylist(playlist: BundlePlaylistV1): BundlePlaylist {
@@ -976,7 +941,7 @@ function decodeLegacyBundleManifestV2(value: Record<string, unknown>, context: C
   if (value.overlays !== undefined) expectArray(value.overlays, context, 'overlays').forEach((overlay, index) => decodeBundleOverlay(overlay, child(context, `overlays[${index}]`)));
   if (value.stages !== undefined) expectArray(value.stages, context, 'stages').forEach((stage, index) => decodeBundleStage(stage, child(context, `stages[${index}]`)));
   if (value.playlists !== undefined) expectArray(value.playlists, context, 'playlists').forEach((playlist, index) => decodeLegacyBundlePlaylistV2(playlist, child(context, `playlists[${index}]`)));
-  return value as unknown as BundleManifestV2;
+  return promoteValidated<BundleManifestV2>(value);
 }
 
 /**
@@ -1042,7 +1007,7 @@ export function decodeBundleManifest(value: unknown, context: CodecContext): Bun
     playlists.forEach((playlist, index) => decodeBundlePlaylist(playlist, child(context, `playlists[${index}]`)));
   }
 
-  return value as unknown as BundleManifest;
+  return promoteValidated<BundleManifest>(value);
 }
 
 // ---------------------------------------------------------------------------
@@ -1055,13 +1020,6 @@ export function decodeBundleManifest(value: unknown, context: CodecContext): Bun
 // unchecked, so unlike the persisted/compatibility codecs, extra keys are
 // always treated as corruption, never silently ignored.
 // ---------------------------------------------------------------------------
-
-export function rejectUnknownKeys(value: Record<string, unknown>, context: CodecContext, known: readonly string[]): void {
-  const allowed = new Set(known);
-  for (const key of Object.keys(value)) {
-    if (!allowed.has(key)) fail(child(context, key), 'unknown field');
-  }
-}
 
 /**
  * The single shared guard for RPC operations whose entire input is a short
@@ -1161,86 +1119,65 @@ const RPC_ON_SCOPE_EXITS = ['cancel', 'revert', 'none'] as const;
 const RPC_TRIGGER_TYPES = ['slide.take', 'slide.activate', 'slide.exit', 'app.startup'] as const;
 const RPC_TRIGGER_BINDING_TARGET_TYPES = ['cue', 'macro'] as const;
 
-export function decodeCueCreateInput(value: unknown, context: CodecContext): CueCreateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['kind', 'payload', 'failurePolicy']);
-  expectEnum(value.kind, context, 'kind', RPC_CUE_KINDS);
-  decodeCuePayload(value.payload, child(context, 'payload'));
-  if (value.failurePolicy !== undefined) expectEnum(value.failurePolicy, context, 'failurePolicy', RPC_CUE_FAILURE_POLICIES);
-  return value as unknown as CueCreateInput;
-}
+export const decodeCueCreateInput: Decoder<CueCreateInput> = d.object({
+  required: { kind: d.enumOf(RPC_CUE_KINDS), payload: decodeCuePayload },
+  optional: { failurePolicy: d.enumOf(RPC_CUE_FAILURE_POLICIES) },
+});
 
-export function decodeCueUpdateInput(value: unknown, context: CodecContext): CueUpdateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['id', 'kind', 'payload', 'failurePolicy']);
-  expectString(value.id, context, 'id');
-  if (value.kind !== undefined) expectEnum(value.kind, context, 'kind', RPC_CUE_KINDS);
-  if (value.payload !== undefined) decodeCuePayload(value.payload, child(context, 'payload'));
-  if (value.failurePolicy !== undefined) expectEnum(value.failurePolicy, context, 'failurePolicy', RPC_CUE_FAILURE_POLICIES);
-  return value as unknown as CueUpdateInput;
-}
+export const decodeCueUpdateInput: Decoder<CueUpdateInput> = d.object({
+  required: { id: d.string },
+  optional: { kind: d.enumOf(RPC_CUE_KINDS), payload: decodeCuePayload, failurePolicy: d.enumOf(RPC_CUE_FAILURE_POLICIES) },
+});
 
-const MACRO_CUE_ENTRY_OPTIONAL_FIELDS: Record<string, 'string' | 'number' | 'boolean' | 'record'> = {
-  delayBeforeMs: 'number',
-  delayAfterMs: 'number',
+const MACRO_CUE_ENTRY_FIELDS = {
+  required: { cueId: d.string, orderIndex: d.finiteNumber },
+  optional: { delayBeforeMs: d.finiteNumber, delayAfterMs: d.finiteNumber },
 };
+const MACRO_CUE_ENTRY = d.object(MACRO_CUE_ENTRY_FIELDS);
+const MACRO_CUE_ENTRY_WITH_ID = d.object({
+  required: MACRO_CUE_ENTRY_FIELDS.required,
+  optional: { id: d.string, ...MACRO_CUE_ENTRY_FIELDS.optional },
+});
 
-function decodeMacroCueEntry(value: unknown, context: CodecContext, allowId: boolean): void {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, allowId ? ['id', 'cueId', 'orderIndex', 'delayBeforeMs', 'delayAfterMs'] : ['cueId', 'orderIndex', 'delayBeforeMs', 'delayAfterMs']);
-  if (allowId && value.id !== undefined) expectString(value.id, context, 'id');
-  expectString(value.cueId, context, 'cueId');
-  expectFiniteNumber(value.orderIndex, context, 'orderIndex');
-  checkOptionalFields(value, context, MACRO_CUE_ENTRY_OPTIONAL_FIELDS);
-}
+export const decodeMacroCreateInput: Decoder<MacroCreateInput> = d.object({
+  required: { name: d.string },
+  optional: {
+    description: d.string,
+    scopeLevel: d.enumOf(RPC_SCOPE_LEVELS),
+    onScopeExit: d.enumOf(RPC_ON_SCOPE_EXITS),
+    loopEnabled: d.boolean,
+    loopCount: d.nullable(d.finiteNumber),
+    cues: d.arrayOf(MACRO_CUE_ENTRY),
+  },
+});
 
-export function decodeMacroCreateInput(value: unknown, context: CodecContext): MacroCreateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['name', 'description', 'scopeLevel', 'onScopeExit', 'loopEnabled', 'loopCount', 'cues']);
-  expectString(value.name, context, 'name');
-  checkOptionalFields(value, context, { description: 'string', loopEnabled: 'boolean' });
-  if (value.scopeLevel !== undefined) expectEnum(value.scopeLevel, context, 'scopeLevel', RPC_SCOPE_LEVELS);
-  if (value.onScopeExit !== undefined) expectEnum(value.onScopeExit, context, 'onScopeExit', RPC_ON_SCOPE_EXITS);
-  if (value.loopCount !== undefined && value.loopCount !== null) expectFiniteNumber(value.loopCount, context, 'loopCount');
-  if (value.cues !== undefined) {
-    const cues = expectArray(value.cues, context, 'cues');
-    cues.forEach((cue, index) => decodeMacroCueEntry(cue, child(context, `cues[${index}]`), false));
-  }
-  return value as unknown as MacroCreateInput;
-}
-
-export function decodeMacroUpdateInput(value: unknown, context: CodecContext): MacroUpdateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['id', 'name', 'description', 'scopeLevel', 'onScopeExit', 'loopEnabled', 'loopCount', 'cues']);
-  expectString(value.id, context, 'id');
-  checkOptionalFields(value, context, { name: 'string', description: 'string', loopEnabled: 'boolean' });
-  if (value.scopeLevel !== undefined) expectEnum(value.scopeLevel, context, 'scopeLevel', RPC_SCOPE_LEVELS);
-  if (value.onScopeExit !== undefined) expectEnum(value.onScopeExit, context, 'onScopeExit', RPC_ON_SCOPE_EXITS);
-  if (value.loopCount !== undefined && value.loopCount !== null) expectFiniteNumber(value.loopCount, context, 'loopCount');
-  if (value.cues !== undefined) {
-    const cues = expectArray(value.cues, context, 'cues');
-    cues.forEach((cue, index) => decodeMacroCueEntry(cue, child(context, `cues[${index}]`), true));
-  }
-  return value as unknown as MacroUpdateInput;
-}
+export const decodeMacroUpdateInput: Decoder<MacroUpdateInput> = d.object({
+  required: { id: d.string },
+  optional: {
+    name: d.string,
+    description: d.string,
+    scopeLevel: d.enumOf(RPC_SCOPE_LEVELS),
+    onScopeExit: d.enumOf(RPC_ON_SCOPE_EXITS),
+    loopEnabled: d.boolean,
+    loopCount: d.nullable(d.finiteNumber),
+    cues: d.arrayOf(MACRO_CUE_ENTRY_WITH_ID),
+  },
+});
 
 /**
  * `config` is intentionally free-form (`Record<string, unknown>` in the
  * domain type) — only its own type (an object) is checked, not its keys.
  */
-export function decodeTriggerBindingCreateInput(value: unknown, context: CodecContext): TriggerBindingCreateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['triggerType', 'sourceId', 'targetType', 'targetId', 'config', 'enabled']);
-  expectEnum(value.triggerType, context, 'triggerType', RPC_TRIGGER_TYPES);
-  expectNullableString(value.sourceId, context, 'sourceId');
-  expectEnum(value.targetType, context, 'targetType', RPC_TRIGGER_BINDING_TARGET_TYPES);
-  expectString(value.targetId, context, 'targetId');
-  if (value.config !== undefined && !isRecord(value.config)) {
-    fail(child(context, 'config'), `must be an object, got ${describe(value.config)}`);
-  }
-  if (value.enabled !== undefined) expectBoolean(value.enabled, context, 'enabled');
-  return value as unknown as TriggerBindingCreateInput;
-}
+export const decodeTriggerBindingCreateInput: Decoder<TriggerBindingCreateInput> = d.object({
+  required: {
+    triggerType: d.enumOf(RPC_TRIGGER_TYPES),
+    // The wire format has always allowed omitting `sourceId` (it means "any source").
+    sourceId: d.defaulted(d.nullable(d.string), null),
+    targetType: d.enumOf(RPC_TRIGGER_BINDING_TARGET_TYPES),
+    targetId: d.string,
+  },
+  optional: { config: d.record, enabled: d.boolean },
+});
 
 // ---------------------------------------------------------------------------
 // Playback schedules (slide-timing / audio-sync automation records).
@@ -1360,7 +1297,7 @@ export function decodePlaybackSchedule(value: unknown, context: CodecContext): P
     });
   }
 
-  return value as unknown as PlaybackSchedule;
+  return promoteValidated<PlaybackSchedule>(value);
 }
 
 // ---------------------------------------------------------------------------
@@ -1395,40 +1332,27 @@ export function decodeExportTextFileInput(value: unknown, context: CodecContext)
 // Slides
 // ---------------------------------------------------------------------------
 
-export function decodeSlideCreateInput(value: unknown, context: CodecContext): SlideCreateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['presentationId', 'lyricId', 'width', 'height']);
-  if (value.presentationId !== undefined) expectNullableString(value.presentationId, context, 'presentationId');
-  if (value.lyricId !== undefined) expectNullableString(value.lyricId, context, 'lyricId');
-  checkOptionalFields(value, context, { width: 'number', height: 'number' });
-  return value as unknown as SlideCreateInput;
-}
+export const decodeSlideCreateInput: Decoder<SlideCreateInput> = d.object({
+  optional: {
+    presentationId: d.nullable(d.string),
+    lyricId: d.nullable(d.string),
+    width: d.finiteNumber,
+    height: d.finiteNumber,
+  },
+});
 
-export function decodeSlideNotesUpdateInput(value: unknown, context: CodecContext): SlideNotesUpdateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['slideId', 'notes']);
-  expectString(value.slideId, context, 'slideId');
-  expectString(value.notes, context, 'notes');
-  return value as unknown as SlideNotesUpdateInput;
-}
+export const decodeSlideNotesUpdateInput: Decoder<SlideNotesUpdateInput> = d.object({
+  required: { slideId: d.string, notes: d.string },
+});
 
 /** Reuses decodeSlideBackground for the nested `background` shape. */
-export function decodeSlideBackgroundUpdateInput(value: unknown, context: CodecContext): SlideBackgroundUpdateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['slideId', 'background']);
-  expectString(value.slideId, context, 'slideId');
-  if (value.background === undefined) fail(child(context, 'background'), 'must be an object or null');
-  if (value.background !== null) decodeSlideBackground(value.background, child(context, 'background'));
-  return value as unknown as SlideBackgroundUpdateInput;
-}
+export const decodeSlideBackgroundUpdateInput: Decoder<SlideBackgroundUpdateInput> = d.object({
+  required: { slideId: d.string, background: d.nullable(decodeSlideBackground) },
+});
 
-export function decodeSlideOrderUpdateInput(value: unknown, context: CodecContext): SlideOrderUpdateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['slideId', 'newOrder']);
-  expectString(value.slideId, context, 'slideId');
-  expectFiniteNumber(value.newOrder, context, 'newOrder');
-  return value as unknown as SlideOrderUpdateInput;
-}
+export const decodeSlideOrderUpdateInput: Decoder<SlideOrderUpdateInput> = d.object({
+  required: { slideId: d.string, newOrder: d.finiteNumber },
+});
 
 // ---------------------------------------------------------------------------
 // Slide elements (create/update). Creation reuses decodeSlideElementPayload
@@ -1458,7 +1382,7 @@ export function decodeElementCreateInput(value: unknown, context: CodecContext):
     (value as Record<string, unknown>).themeOverrideKeys = decodeThemeOverrideKeys(value.themeOverrideKeys, context);
   }
   decodeSlideElementPayload(value.payload, type, child(context, 'payload'));
-  return value as unknown as ElementCreateInput;
+  return promoteValidated<ElementCreateInput>(value);
 }
 
 const ELEMENT_UPDATE_OPTIONAL_FIELDS: Record<string, 'string' | 'number' | 'boolean' | 'record'> = {
@@ -1498,7 +1422,7 @@ export function decodeElementUpdateInput(value: unknown, context: CodecContext):
   if (value.themeOverrideKeys !== undefined) {
     (value as Record<string, unknown>).themeOverrideKeys = decodeThemeOverrideKeys(value.themeOverrideKeys, context);
   }
-  return value as unknown as ElementUpdateInput;
+  return promoteValidated<ElementUpdateInput>(value);
 }
 
 // ---------------------------------------------------------------------------
@@ -1508,129 +1432,91 @@ export function decodeElementUpdateInput(value: unknown, context: CodecContext):
 
 const RPC_MEDIA_ASSET_TYPES = ['image', 'video', 'audio'] as const;
 
-export function decodeMediaAssetCreateInput(value: unknown, context: CodecContext): MediaAssetCreateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['name', 'type', 'src']);
-  expectString(value.name, context, 'name');
-  expectEnum(value.type, context, 'type', RPC_MEDIA_ASSET_TYPES);
-  expectString(value.src, context, 'src');
-  return value as unknown as MediaAssetCreateInput;
-}
+export const decodeMediaAssetCreateInput: Decoder<MediaAssetCreateInput> = d.object({
+  required: { name: d.string, type: d.enumOf(RPC_MEDIA_ASSET_TYPES), src: d.string },
+});
 
-function decodeSlideElementArray(value: unknown, context: CodecContext, field: string): void {
-  const elements = expectArray(value, context, field);
-  elements.forEach((element, index) => decodeSlideElement(element, child(context, `${field}[${index}]`)));
-}
+export const decodeOverlayCreateInput: Decoder<OverlayCreateInput> = d.object({
+  required: { name: d.string },
+  optional: { elements: d.arrayOf(decodeSlideElement), animation: decodeOverlayAnimation },
+});
 
-export function decodeOverlayCreateInput(value: unknown, context: CodecContext): OverlayCreateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['name', 'elements', 'animation']);
-  expectString(value.name, context, 'name');
-  if (value.elements !== undefined) decodeSlideElementArray(value.elements, context, 'elements');
-  if (value.animation !== undefined) decodeOverlayAnimation(value.animation, child(context, 'animation'));
-  return value as unknown as OverlayCreateInput;
-}
+export const decodeOverlayUpdateInput: Decoder<OverlayUpdateInput> = d.object({
+  required: { id: d.string },
+  optional: { name: d.string, elements: d.arrayOf(decodeSlideElement), animation: decodeOverlayAnimation },
+});
 
-export function decodeOverlayUpdateInput(value: unknown, context: CodecContext): OverlayUpdateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['id', 'name', 'elements', 'animation']);
-  expectString(value.id, context, 'id');
-  if (value.name !== undefined) expectString(value.name, context, 'name');
-  if (value.elements !== undefined) decodeSlideElementArray(value.elements, context, 'elements');
-  if (value.animation !== undefined) decodeOverlayAnimation(value.animation, child(context, 'animation'));
-  return value as unknown as OverlayUpdateInput;
-}
+export const decodeThemeCreateInput: Decoder<ThemeCreateInput> = d.object({
+  required: { name: d.string, themeType: d.enumOf(THEME_OWNER_TYPES) },
+  optional: {
+    width: d.finiteNumber,
+    height: d.finiteNumber,
+    background: d.nullable(decodeSlideBackground),
+    elements: d.arrayOf(decodeSlideElement),
+  },
+});
 
-export function decodeThemeCreateInput(value: unknown, context: CodecContext): ThemeCreateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['name', 'themeType', 'width', 'height', 'background', 'elements']);
-  expectString(value.name, context, 'name');
-  expectEnum(value.themeType, context, 'themeType', THEME_OWNER_TYPES);
-  checkOptionalFields(value, context, { width: 'number', height: 'number' });
-  if (value.background !== undefined && value.background !== null) decodeSlideBackground(value.background, child(context, 'background'));
-  if (value.elements !== undefined) decodeSlideElementArray(value.elements, context, 'elements');
-  return value as unknown as ThemeCreateInput;
-}
+export const decodeThemeUpdateInput: Decoder<ThemeUpdateInput> = d.object({
+  required: { id: d.string, themeType: d.enumOf(THEME_OWNER_TYPES) },
+  optional: {
+    name: d.string,
+    width: d.finiteNumber,
+    height: d.finiteNumber,
+    background: d.nullable(decodeSlideBackground),
+    elements: d.arrayOf(decodeSlideElement),
+  },
+});
 
-export function decodeThemeUpdateInput(value: unknown, context: CodecContext): ThemeUpdateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['id', 'themeType', 'name', 'width', 'height', 'background', 'elements']);
-  expectString(value.id, context, 'id');
-  expectEnum(value.themeType, context, 'themeType', THEME_OWNER_TYPES);
-  checkOptionalFields(value, context, { name: 'string', width: 'number', height: 'number' });
-  if (value.background !== undefined && value.background !== null) decodeSlideBackground(value.background, child(context, 'background'));
-  if (value.elements !== undefined) decodeSlideElementArray(value.elements, context, 'elements');
-  return value as unknown as ThemeUpdateInput;
-}
+export const decodeStageCreateInput: Decoder<StageCreateInput> = d.object({
+  required: { name: d.string },
+  optional: { width: d.finiteNumber, height: d.finiteNumber, elements: d.arrayOf(decodeSlideElement) },
+});
 
-export function decodeStageCreateInput(value: unknown, context: CodecContext): StageCreateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['name', 'width', 'height', 'elements']);
-  expectString(value.name, context, 'name');
-  checkOptionalFields(value, context, { width: 'number', height: 'number' });
-  if (value.elements !== undefined) decodeSlideElementArray(value.elements, context, 'elements');
-  return value as unknown as StageCreateInput;
-}
-
-export function decodeStageUpdateInput(value: unknown, context: CodecContext): StageUpdateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['id', 'name', 'width', 'height', 'elements']);
-  expectString(value.id, context, 'id');
-  checkOptionalFields(value, context, { name: 'string', width: 'number', height: 'number' });
-  if (value.elements !== undefined) decodeSlideElementArray(value.elements, context, 'elements');
-  return value as unknown as StageUpdateInput;
-}
+export const decodeStageUpdateInput: Decoder<StageUpdateInput> = d.object({
+  required: { id: d.string },
+  optional: { name: d.string, width: d.finiteNumber, height: d.finiteNumber, elements: d.arrayOf(decodeSlideElement) },
+});
 
 // ---------------------------------------------------------------------------
 // Slide Tags
 // ---------------------------------------------------------------------------
 
-function expectSlideTagColorKey(value: unknown, context: CodecContext, field: string): SlideTagColorKey {
-  const str = expectString(value, context, field);
-  if (!SLIDE_TAG_COLOR_KEYS.includes(str as SlideTagColorKey)) {
-    fail(child(context, field), `must be one of [${SLIDE_TAG_COLOR_KEYS.join(', ')}], got ${JSON.stringify(str)}`);
-  }
-  return str as SlideTagColorKey;
-}
+export const decodeSlideTagCreateInput: Decoder<SlideTagCreateInput> = d.object({
+  required: { name: d.nonEmptyString, colorKey: d.enumOf(SLIDE_TAG_COLOR_KEYS) },
+});
 
-export function decodeSlideTagCreateInput(value: unknown, context: CodecContext): SlideTagCreateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['name', 'colorKey']);
-  expectNonEmptyString(value.name, context, 'name');
-  expectSlideTagColorKey(value.colorKey, context, 'colorKey');
-  return value as unknown as SlideTagCreateInput;
-}
+export const decodeSlideTagUpdateInput: Decoder<SlideTagUpdateInput> = d.object({
+  required: { id: d.nonEmptyString },
+  optional: { name: d.nonEmptyString, colorKey: d.enumOf(SLIDE_TAG_COLOR_KEYS), order: d.finiteNumber },
+});
 
-export function decodeSlideTagUpdateInput(value: unknown, context: CodecContext): SlideTagUpdateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['id', 'name', 'colorKey', 'order']);
-  expectNonEmptyString(value.id, context, 'id');
-  if (value.name !== undefined) expectNonEmptyString(value.name, context, 'name');
-  if (value.colorKey !== undefined) expectSlideTagColorKey(value.colorKey, context, 'colorKey');
-  if (value.order !== undefined) expectFiniteNumber(value.order, context, 'order');
-  return value as unknown as SlideTagUpdateInput;
-}
+export const decodeSlideTagAssignInput: Decoder<SlideTagAssignInput> = d.object(
+  {
+    required: {
+      slideIds: d.arrayOf(d.nonEmptyString),
+      tagId: d.defaulted(d.nullable(d.string), null),
+    },
+  },
+  {
+    refine: ({ slideIds }, context) => {
+      if (new Set(slideIds).size !== slideIds.length) fail(child(context, 'slideIds'), 'must not contain duplicate ids');
+    },
+  },
+);
 
-export function decodeSlideTagAssignInput(value: unknown, context: CodecContext): SlideTagAssignInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['slideIds', 'tagId']);
-  const slideIds = expectArray(value.slideIds, context, 'slideIds');
-  slideIds.forEach((slideId, index) => expectNonEmptyString(slideId, child(context, 'slideIds'), String(index)));
-  if (new Set(slideIds).size !== slideIds.length) fail(child(context, 'slideIds'), 'must not contain duplicate ids');
-  expectNullableString(value.tagId, context, 'tagId');
-  return value as unknown as SlideTagAssignInput;
-}
-
-export function decodeSlideTag(value: unknown, context: CodecContext): SlideTag {
-  if (!isRecord(value)) fail(context, 'slide tag must be an object');
-  expectNonEmptyString(value.id, context, 'id');
-  expectNonEmptyString(value.name, context, 'name');
-  expectSlideTagColorKey(value.colorKey, context, 'colorKey');
-  expectFiniteNumber(value.order, context, 'order');
-  expectString(value.createdAt, context, 'createdAt');
-  expectString(value.updatedAt, context, 'updatedAt');
-  return value as unknown as SlideTag;
-}
+export const decodeSlideTag: Decoder<SlideTag> = d.object(
+  {
+    required: {
+      id: d.nonEmptyString,
+      name: d.nonEmptyString,
+      colorKey: d.enumOf(SLIDE_TAG_COLOR_KEYS),
+      order: d.finiteNumber,
+      createdAt: d.string,
+      updatedAt: d.string,
+    },
+  },
+  { unknownKeys: 'ignore' },
+);
 
 // ---------------------------------------------------------------------------
 // Timers (ADR-0042)
@@ -1639,110 +1525,89 @@ export function decodeSlideTag(value: unknown, context: CodecContext): SlideTag 
 const TIMER_KINDS: readonly TimerKind[] = ['countdown', 'countdown-to-time', 'elapsed'];
 const TIMER_FORMATS: readonly TimerFormat[] = ['mm:ss', 'hh:mm:ss'];
 
-function decodeTimerThreshold(value: unknown, context: CodecContext): TimerThreshold {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['id', 'atSeconds', 'color']);
-  expectNonEmptyString(value.id, context, 'id');
-  expectFiniteNumber(value.atSeconds, context, 'atSeconds');
-  expectNonEmptyString(value.color, context, 'color');
-  return value as unknown as TimerThreshold;
-}
+const decodeTimerThreshold: Decoder<TimerThreshold> = d.object({
+  required: { id: d.nonEmptyString, atSeconds: d.finiteNumber, color: d.nonEmptyString },
+});
 
-function decodeTimerThresholds(value: unknown, context: CodecContext, field: string): TimerThreshold[] {
-  const thresholds = expectArray(value, context, field);
-  thresholds.forEach((threshold, index) => decodeTimerThreshold(threshold, child(context, `${field}[${index}]`)));
-  return thresholds as TimerThreshold[];
-}
+const TIMER_CREATE_UPDATE_FIELDS = {
+  name: d.nonEmptyString,
+  kind: d.enumOf(TIMER_KINDS),
+  durationSeconds: d.finiteNumber,
+  targetTime: d.nullable(d.string),
+  elapsedStartSeconds: d.finiteNumber,
+  elapsedEndSeconds: d.nullable(d.finiteNumber),
+  allowOverrun: d.boolean,
+  format: d.enumOf(TIMER_FORMATS),
+  thresholds: d.arrayOf(decodeTimerThreshold),
+};
 
-const TIMER_CREATE_UPDATE_KEYS = [
-  'name', 'kind', 'durationSeconds', 'targetTime', 'elapsedStartSeconds',
-  'elapsedEndSeconds', 'allowOverrun', 'format', 'thresholds',
-] as const;
+export const decodeTimerCreateInput: Decoder<TimerCreateInput> = d.object({
+  optional: {
+    ...TIMER_CREATE_UPDATE_FIELDS,
+  },
+});
 
-export function decodeTimerCreateInput(value: unknown, context: CodecContext): TimerCreateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, TIMER_CREATE_UPDATE_KEYS);
-  if (value.name !== undefined) expectNonEmptyString(value.name, context, 'name');
-  if (value.kind !== undefined) expectEnum(value.kind, context, 'kind', TIMER_KINDS);
-  if (value.durationSeconds !== undefined) expectFiniteNumber(value.durationSeconds, context, 'durationSeconds');
-  if (value.targetTime !== undefined && value.targetTime !== null) expectString(value.targetTime, context, 'targetTime');
-  if (value.elapsedStartSeconds !== undefined) expectFiniteNumber(value.elapsedStartSeconds, context, 'elapsedStartSeconds');
-  if (value.elapsedEndSeconds !== undefined && value.elapsedEndSeconds !== null) expectFiniteNumber(value.elapsedEndSeconds, context, 'elapsedEndSeconds');
-  if (value.allowOverrun !== undefined) expectBoolean(value.allowOverrun, context, 'allowOverrun');
-  if (value.format !== undefined) expectEnum(value.format, context, 'format', TIMER_FORMATS);
-  if (value.thresholds !== undefined) decodeTimerThresholds(value.thresholds, context, 'thresholds');
-  return value as unknown as TimerCreateInput;
-}
+export const decodeTimerUpdateInput: Decoder<TimerUpdateInput> = d.object({
+  required: { id: d.nonEmptyString },
+  optional: {
+    ...TIMER_CREATE_UPDATE_FIELDS,
+    order: d.finiteNumber,
+  },
+});
 
-export function decodeTimerUpdateInput(value: unknown, context: CodecContext): TimerUpdateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, [...TIMER_CREATE_UPDATE_KEYS, 'id', 'order']);
-  expectNonEmptyString(value.id, context, 'id');
-  if (value.name !== undefined) expectNonEmptyString(value.name, context, 'name');
-  if (value.kind !== undefined) expectEnum(value.kind, context, 'kind', TIMER_KINDS);
-  if (value.durationSeconds !== undefined) expectFiniteNumber(value.durationSeconds, context, 'durationSeconds');
-  if (value.targetTime !== undefined && value.targetTime !== null) expectString(value.targetTime, context, 'targetTime');
-  if (value.elapsedStartSeconds !== undefined) expectFiniteNumber(value.elapsedStartSeconds, context, 'elapsedStartSeconds');
-  if (value.elapsedEndSeconds !== undefined && value.elapsedEndSeconds !== null) expectFiniteNumber(value.elapsedEndSeconds, context, 'elapsedEndSeconds');
-  if (value.allowOverrun !== undefined) expectBoolean(value.allowOverrun, context, 'allowOverrun');
-  if (value.format !== undefined) expectEnum(value.format, context, 'format', TIMER_FORMATS);
-  if (value.thresholds !== undefined) decodeTimerThresholds(value.thresholds, context, 'thresholds');
-  if (value.order !== undefined) expectFiniteNumber(value.order, context, 'order');
-  return value as unknown as TimerUpdateInput;
-}
-
-export function decodeTimer(value: unknown, context: CodecContext): Timer {
-  if (!isRecord(value)) fail(context, 'timer must be an object');
-  expectNonEmptyString(value.id, context, 'id');
-  expectNonEmptyString(value.name, context, 'name');
-  expectEnum(value.kind, context, 'kind', TIMER_KINDS);
-  expectFiniteNumber(value.durationSeconds, context, 'durationSeconds');
-  if (value.targetTime !== null) expectString(value.targetTime, context, 'targetTime');
-  expectFiniteNumber(value.elapsedStartSeconds, context, 'elapsedStartSeconds');
-  if (value.elapsedEndSeconds !== null) expectFiniteNumber(value.elapsedEndSeconds, context, 'elapsedEndSeconds');
-  expectBoolean(value.allowOverrun, context, 'allowOverrun');
-  expectEnum(value.format, context, 'format', TIMER_FORMATS);
-  decodeTimerThresholds(value.thresholds, context, 'thresholds');
-  expectFiniteNumber(value.order, context, 'order');
-  expectString(value.createdAt, context, 'createdAt');
-  expectString(value.updatedAt, context, 'updatedAt');
-  return value as unknown as Timer;
-}
+export const decodeTimer: Decoder<Timer> = d.object(
+  {
+    required: {
+      id: d.nonEmptyString,
+      name: d.nonEmptyString,
+      kind: d.enumOf(TIMER_KINDS),
+      durationSeconds: d.finiteNumber,
+      targetTime: d.nullable(d.string),
+      elapsedStartSeconds: d.finiteNumber,
+      elapsedEndSeconds: d.nullable(d.finiteNumber),
+      allowOverrun: d.boolean,
+      format: d.enumOf(TIMER_FORMATS),
+      thresholds: d.arrayOf(decodeTimerThreshold),
+      order: d.finiteNumber,
+      createdAt: d.string,
+      updatedAt: d.string,
+    },
+  },
+  { unknownKeys: 'ignore' },
+);
 
 const RPC_ITEM_CREATE_TYPES: readonly ItemType[] = ['presentation', 'lyric'];
 const RPC_ITEM_DUPLICATE_TYPES = ['presentation', 'lyric'] as const;
 const LYRIC_BLANK_SLIDE_MODES = ['none', 'start', 'end', 'both'] as const;
 
 /** #219 item-model refactor: replaces `decodeDeckItemCreateWithThemeInput`. */
-export function decodeItemCreateInput(value: unknown, context: CodecContext): ItemCreateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['type', 'title', 'themeId', 'playlistId', 'position', 'blankSlideMode']);
-  expectEnum(value.type, context, 'type', RPC_ITEM_CREATE_TYPES);
-  checkOptionalFields(value, context, { title: 'string', position: 'number' });
-  if (value.themeId !== undefined) expectNullableString(value.themeId, context, 'themeId');
-  if (value.playlistId !== undefined) expectNullableString(value.playlistId, context, 'playlistId');
-  if (value.blankSlideMode !== undefined) expectEnum(value.blankSlideMode, context, 'blankSlideMode', LYRIC_BLANK_SLIDE_MODES);
-  if (value.type === 'presentation' && value.blankSlideMode !== undefined && value.blankSlideMode !== 'none') {
-    fail(child(context, 'blankSlideMode'), 'is only supported for lyrics');
-  }
-  return value as unknown as ItemCreateInput;
-}
+export const decodeItemCreateInput: Decoder<ItemCreateInput> = d.object(
+  {
+    required: { type: d.enumOf(RPC_ITEM_CREATE_TYPES) },
+    optional: {
+      title: d.string,
+      position: d.finiteNumber,
+      themeId: d.nullable(d.string),
+      playlistId: d.nullable(d.string),
+      blankSlideMode: d.enumOf(LYRIC_BLANK_SLIDE_MODES),
+    },
+  },
+  {
+    refine: (input, context) => {
+      if (input.type === 'presentation' && input.blankSlideMode !== undefined && input.blankSlideMode !== 'none') {
+        fail(child(context, 'blankSlideMode'), 'is only supported for lyrics');
+      }
+    },
+  },
+);
 
-export function decodeLyricBlankSlidesUpdateInput(value: unknown, context: CodecContext): LyricBlankSlidesUpdateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['lyricId', 'mode']);
-  expectNonEmptyString(value.lyricId, context, 'lyricId');
-  expectEnum(value.mode, context, 'mode', LYRIC_BLANK_SLIDE_MODES);
-  return value as unknown as LyricBlankSlidesUpdateInput;
-}
+export const decodeLyricBlankSlidesUpdateInput: Decoder<LyricBlankSlidesUpdateInput> = d.object({
+  required: { lyricId: d.nonEmptyString, mode: d.enumOf(LYRIC_BLANK_SLIDE_MODES) },
+});
 
-export function decodeItemDuplicateInput(value: unknown, context: CodecContext): ItemDuplicateInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['type', 'id']);
-  expectEnum(value.type, context, 'type', RPC_ITEM_DUPLICATE_TYPES);
-  expectString(value.id, context, 'id');
-  return value as unknown as ItemDuplicateInput;
-}
+export const decodeItemDuplicateInput: Decoder<ItemDuplicateInput> = d.object({
+  required: { type: d.enumOf(RPC_ITEM_DUPLICATE_TYPES), id: d.string },
+});
 
 // ---------------------------------------------------------------------------
 // Read-projection RPC inputs (selective, paginated, name-resolvable reads
@@ -1756,84 +1621,50 @@ export function decodeItemDuplicateInput(value: unknown, context: CodecContext):
  * type in rpc-inputs.ts, mirroring `decodeScheduleItemRef` above — this is
  * its read-projection counterpart, nested inside `ItemGetInput.ref`.
  */
-function decodeItemRefValue(value: unknown, context: CodecContext): ItemRef {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['type', 'id']);
-  const type = expectEnum(value.type, context, 'type', RPC_ITEM_CREATE_TYPES);
-  const id = expectNonEmptyString(value.id, context, 'id');
-  return { type, id };
-}
+const decodeItemRefValue: Decoder<ItemRef> = d.object({
+  required: { type: d.enumOf(RPC_ITEM_CREATE_TYPES), id: d.nonEmptyString },
+});
 
-/** Shared bound for `limit`/`offset` fields: finite and non-negative. Upper clamping (e.g. "max 500") is the repository's job, not the codec's. */
-function expectOptionalNonNegativeNumber(value: unknown, context: CodecContext, field: string): void {
-  if (value === undefined) return;
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-    fail(child(context, field), `must be a non-negative number, got ${describe(value)}`);
-  }
-}
+export const decodePlaylistGetInput: Decoder<PlaylistGetInput> = d.object({
+  required: { id: d.nonEmptyString },
+});
 
-export function decodePlaylistGetInput(value: unknown, context: CodecContext): PlaylistGetInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['id']);
-  expectNonEmptyString(value.id, context, 'id');
-  return value as unknown as PlaylistGetInput;
-}
+export const decodeItemListInput: Decoder<ItemListInput> = d.object({
+  optional: {
+    type: d.enumOf(RPC_ITEM_CREATE_TYPES),
+    query: d.string,
+    limit: d.nonNegativeNumber,
+    offset: d.nonNegativeNumber,
+  },
+});
 
-export function decodeItemListInput(value: unknown, context: CodecContext): ItemListInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['type', 'query', 'limit', 'offset']);
-  if (value.type !== undefined) expectEnum(value.type, context, 'type', RPC_ITEM_CREATE_TYPES);
-  checkOptionalFields(value, context, { query: 'string', limit: 'number', offset: 'number' });
-  expectOptionalNonNegativeNumber(value.limit, context, 'limit');
-  expectOptionalNonNegativeNumber(value.offset, context, 'offset');
-  return value as unknown as ItemListInput;
-}
+export const decodeItemGetInput: Decoder<ItemGetInput> = d.object({
+  required: { ref: decodeItemRefValue },
+  optional: { includeSlides: d.boolean, includeElements: d.boolean },
+});
 
-export function decodeItemGetInput(value: unknown, context: CodecContext): ItemGetInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['ref', 'includeSlides', 'includeElements']);
-  const ref = decodeItemRefValue(value.ref, child(context, 'ref'));
-  checkOptionalFields(value, context, { includeSlides: 'boolean', includeElements: 'boolean' });
-  return {
-    ref,
-    includeSlides: value.includeSlides as boolean | undefined,
-    includeElements: value.includeElements as boolean | undefined,
-  };
-}
+export const decodeSlideGetInput: Decoder<SlideGetInput> = d.object({
+  required: { slideId: d.nonEmptyString },
+  optional: { includeElements: d.boolean },
+});
 
-export function decodeSlideGetInput(value: unknown, context: CodecContext): SlideGetInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['slideId', 'includeElements']);
-  expectNonEmptyString(value.slideId, context, 'slideId');
-  checkOptionalFields(value, context, { includeElements: 'boolean' });
-  return value as unknown as SlideGetInput;
-}
+export const decodeMediaAssetListInput: Decoder<MediaAssetListInput> = d.object({
+  optional: {
+    type: d.enumOf(RPC_MEDIA_ASSET_TYPES),
+    query: d.string,
+    limit: d.nonNegativeNumber,
+    offset: d.nonNegativeNumber,
+  },
+});
 
-export function decodeMediaAssetListInput(value: unknown, context: CodecContext): MediaAssetListInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['type', 'query', 'limit', 'offset']);
-  if (value.type !== undefined) expectEnum(value.type, context, 'type', RPC_MEDIA_ASSET_TYPES);
-  checkOptionalFields(value, context, { query: 'string', limit: 'number', offset: 'number' });
-  expectOptionalNonNegativeNumber(value.limit, context, 'limit');
-  expectOptionalNonNegativeNumber(value.offset, context, 'offset');
-  return value as unknown as MediaAssetListInput;
-}
+export const decodeThemeListInput: Decoder<ThemeListInput> = d.object({
+  optional: { ownerType: d.enumOf(THEME_OWNER_TYPES) },
+});
 
-export function decodeThemeListInput(value: unknown, context: CodecContext): ThemeListInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['ownerType']);
-  if (value.ownerType !== undefined) expectEnum(value.ownerType, context, 'ownerType', THEME_OWNER_TYPES);
-  return value as unknown as ThemeListInput;
-}
-
-export function decodeSearchContentInput(value: unknown, context: CodecContext): SearchContentInput {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['query', 'limit']);
-  expectNonEmptyString(value.query, context, 'query');
-  checkOptionalFields(value, context, { limit: 'number' });
-  expectOptionalNonNegativeNumber(value.limit, context, 'limit');
-  return value as unknown as SearchContentInput;
-}
+export const decodeSearchContentInput: Decoder<SearchContentInput> = d.object({
+  required: { query: d.nonEmptyString },
+  optional: { limit: d.nonNegativeNumber },
+});
 
 // ---------------------------------------------------------------------------
 // Deck bundle export/import RPC arguments (the manifest content itself is
@@ -1841,25 +1672,22 @@ export function decodeSearchContentInput(value: unknown, context: CodecContext):
 // once read off disk; these cover the surrounding renderer-supplied args).
 // ---------------------------------------------------------------------------
 
-export function decodeBundleExportOptions(value: unknown, context: CodecContext): BundleExportOptions {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['includeAllThemes', 'includeOverlays', 'includeStages', 'playlistIds']);
-  checkOptionalFields(value, context, { includeAllThemes: 'boolean', includeOverlays: 'boolean', includeStages: 'boolean' });
-  if (value.playlistIds !== undefined) expectStringArray(value.playlistIds, context, 'playlistIds');
-  return value as unknown as BundleExportOptions;
-}
+export const decodeBundleExportOptions: Decoder<BundleExportOptions> = d.object({
+  optional: {
+    includeAllThemes: d.boolean,
+    includeOverlays: d.boolean,
+    includeStages: d.boolean,
+    playlistIds: d.arrayOf(d.string),
+  },
+});
 
 const RPC_BROKEN_REFERENCE_ACTIONS = ['replace', 'remove', 'leave'] as const;
 
 /** `replacementPath` is a filesystem path the renderer chose via a native file dialog. */
-export function decodeBundleBrokenReferenceDecision(value: unknown, context: CodecContext): BundleBrokenReferenceDecision {
-  if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, ['source', 'action', 'replacementPath']);
-  expectString(value.source, context, 'source');
-  expectEnum(value.action, context, 'action', RPC_BROKEN_REFERENCE_ACTIONS);
-  if (value.replacementPath !== undefined) expectString(value.replacementPath, context, 'replacementPath');
-  return value as unknown as BundleBrokenReferenceDecision;
-}
+export const decodeBundleBrokenReferenceDecision: Decoder<BundleBrokenReferenceDecision> = d.object({
+  required: { source: d.string, action: d.enumOf(RPC_BROKEN_REFERENCE_ACTIONS) },
+  optional: { replacementPath: d.string },
+});
 
 // ---------------------------------------------------------------------------
 // NDI output name, RPC config input, and the persisted config file's map.
@@ -2004,7 +1832,7 @@ export function decodeNdiOutputConfigInput(value: unknown, context: CodecContext
   if (!isRecord(value)) fail(context, 'must be an object');
   rejectUnknownKeys(value, context, ['senderName', 'withAlpha']);
   checkOptionalFields(value, context, { senderName: 'string', withAlpha: 'boolean' });
-  return value as unknown as Partial<NdiOutputConfig>;
+  return promoteValidated<Partial<NdiOutputConfig>>(value);
 }
 
 function decodeStoredNdiOutputConfigEntry(value: unknown, context: CodecContext): NdiOutputConfig {
@@ -2332,7 +2160,7 @@ export function decodeAppSnapshotShape(value: unknown, context: CodecContext): A
     });
   }
 
-  return { playbackSchedules: [], slideTags: [], timers: [], ...(value as object) } as unknown as AppSnapshot;
+  return promoteValidated<AppSnapshot>({ playbackSchedules: [], slideTags: [], timers: [], ...(value as object) });
 }
 
 /**
@@ -2382,5 +2210,5 @@ export function decodeSnapshotPatchShape(
     }
   }
 
-  return value as unknown as import('./snapshot-patch').SnapshotPatch;
+  return promoteValidated<import('./snapshot-patch').SnapshotPatch>(value);
 }

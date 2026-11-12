@@ -12,9 +12,6 @@ vi.mock('@renderer/contexts/use-project-content', () => ({
 
 // ColorPicker (rendered for a 'color' background) needs the workbench overlay
 // stack via its Popover; irrelevant to what this suite covers.
-vi.mock('@renderer/components/form/color-picker', () => ({
-  ColorPicker: () => null,
-}));
 
 // See shape-element-inspector.test.tsx: FieldSelect alone needs the workbench
 // overlay stack, so only it is swapped for a native <select>.

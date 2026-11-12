@@ -11,6 +11,8 @@ import {
 } from '../../../shared/desktop-api';
 import { friendlyError, ipcErrorMessage } from '../../shared/friendly-error';
 import { providerErrorMessage } from '../../shared/provider-error';
+import { ChunkHealthMonitor } from './chunk-health';
+import { useStreamHealth, type StreamHealth } from './use-stream-health';
 
 interface ActiveStreaming {
   id: string;
@@ -20,6 +22,7 @@ interface ActiveStreaming {
   startedAt: number;
   writeQueue: Promise<void>;
   failure: unknown;
+  health: ChunkHealthMonitor;
 }
 
 interface ActiveZoomStreaming {
@@ -103,6 +106,8 @@ export interface UseStreamingResult {
   activeOutputIds: string[];
   outputStartedAt: Record<string, number>;
   reconnectCount: number;
+  /** Per-output encode-pipeline health (chunk spacing, jitter, IPC queue depth, stalls), refreshed once a second while streaming. */
+  streamHealth: StreamHealth;
   streamDialogOpen: boolean;
   setStreamDialogOpen: Dispatch<SetStateAction<boolean>>;
   openStreamDialog: () => void;
@@ -400,12 +405,18 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
         return;
       }
       const recorder = new MediaRecorder(captureStream, { mimeType, videoBitsPerSecond: streamSettings.videoBitrateKbps * 1000, audioBitsPerSecond: streamSettings.audioBitrateKbps * 1000 });
-      const active: ActiveStreaming = { id: streamId, outputId, recorder, captureStream, startedAt: Date.now(), writeQueue: Promise.resolve(), failure: null };
+      const active: ActiveStreaming = { id: streamId, outputId, recorder, captureStream, startedAt: Date.now(), writeQueue: Promise.resolve(), failure: null, health: new ChunkHealthMonitor(() => performance.now()) };
       streaming.current.set(outputId, active);
       recorder.addEventListener('dataavailable', (event) => {
         if (event.data.size === 0) return;
+        active.health.chunkArrived();
         active.writeQueue = active.writeQueue.then(async () => {
-          await api.writeStreamingChunk(active.id, await event.data.arrayBuffer());
+          const writeStartedAt = performance.now();
+          try {
+            await api.writeStreamingChunk(active.id, await event.data.arrayBuffer());
+          } finally {
+            active.health.writeFinished(performance.now() - writeStartedAt);
+          }
         }).catch((error) => {
           active.failure = error;
           const message = outputFailureMessage(outputId, error, `${outputId === 'youtube' ? 'YouTube' : 'Stream'} output failed. Check the connection and try again.`);
@@ -642,13 +653,14 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
   const streamServiceLabel = getStreamService(streamServiceSettings.service).label;
   const streamStatus = aggregateOutputStatuses(outputStatuses);
   const reconnectCount = Object.values(reconnectCounts).reduce((total, count) => total + count, 0);
+  const streamHealth = useStreamHealth(streaming, streamingStartedAt !== null);
 
   return {
     streamingStartedAt, streamStatus, streamSettingsSaveError, outputStatuses, activeOutputIds: [...new Set([...streaming.current.keys(), ...(zoomStreaming.current ? ['zoom'] : []), ...startingOutputs.current])],
     outputStartedAt: Object.fromEntries([
       ...[...streaming.current.values()].map((active) => [active.outputId, active.startedAt]),
       ...(zoomStreaming.current?.started ? [['zoom', zoomStreaming.current.startedAt]] : []),
-    ]), reconnectCount,
+    ]), reconnectCount, streamHealth,
     streamDialogOpen, setStreamDialogOpen, openStreamDialog,
     streamServiceSettings, setStreamServiceSettings, streamServiceLabel,
     startStreaming, startPreparedStreaming, stopStreaming, goLive, goLiveForService, startSelectedDestinations,

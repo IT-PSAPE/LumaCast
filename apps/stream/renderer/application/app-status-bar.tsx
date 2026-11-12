@@ -1,4 +1,5 @@
 import { StatusBar, StatusDot } from '@lumacast/ui';
+import { describeChunkHealth, type StreamHealth } from '../features/streaming';
 import type { StreamProject, StreamRuntimeStats, StreamRuntimeStatus } from '../../shared/desktop-api';
 
 export interface AppStatusBarProps {
@@ -9,9 +10,14 @@ export interface AppStatusBarProps {
   reconnectCount: number;
   recording: { startedAt: number | null; pausedAt: number | null; finalizing: boolean; duration: string };
   runtimeStats: StreamRuntimeStats | null;
+  /** Encode-pipeline health per output; absent when not streaming. */
+  streamHealth?: StreamHealth;
 }
 
-export function AppStatusBar({ output, working, streamStatus, streamDuration, reconnectCount, recording, runtimeStats }: AppStatusBarProps) {
+export function AppStatusBar({ output, working, streamStatus, streamDuration, reconnectCount, recording, runtimeStats, streamHealth = {} }: AppStatusBarProps) {
+  const health = Object.values(streamHealth);
+  const unhealthy = health.find((snapshot) => snapshot.stalled || snapshot.backpressure);
+  const diagnostics = health.length > 0 ? health.map(describeChunkHealth).join(' | ') : undefined;
   const idle = !working && recording.startedAt === null && !recording.finalizing
     && streamStatus.state !== 'connecting' && streamStatus.state !== 'live' && streamStatus.state !== 'error';
   const scaled = output.baseWidth !== output.width || output.baseHeight !== output.height;
@@ -21,7 +27,8 @@ export function AppStatusBar({ output, working, streamStatus, streamDuration, re
         {streamStatus.state === 'error' && <StatusBar.Item tone="error">Error</StatusBar.Item>}
         {working && <StatusBar.Item tone="warning">Working…</StatusBar.Item>}
         {streamStatus.state === 'connecting' && <StatusBar.Item tone="warning">Connecting</StatusBar.Item>}
-        {streamStatus.state === 'live' && <StatusBar.Item>LIVE {streamDuration} · {streamStatus.bitrateKbps ?? 0} kb/s{streamStatus.droppedFrames ? ` · ${streamStatus.droppedFrames} dropped` : ''}</StatusBar.Item>}
+        {streamStatus.state === 'live' && <StatusBar.Item title={diagnostics}>LIVE {streamDuration} · {streamStatus.bitrateKbps ?? 0} kb/s{streamStatus.droppedFrames ? ` · ${streamStatus.droppedFrames} dropped` : ''}</StatusBar.Item>}
+        {unhealthy && <StatusBar.Item tone="warning">{describeChunkHealth(unhealthy)}</StatusBar.Item>}
         {reconnectCount > 0 && <StatusBar.Item>Reconnects: {reconnectCount}</StatusBar.Item>}
         {recording.finalizing
           ? <StatusBar.Item>REC Finalizing</StatusBar.Item>

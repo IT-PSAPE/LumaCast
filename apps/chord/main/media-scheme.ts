@@ -14,7 +14,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import type { ImportedFile, ImportKind } from '../shared/desktop-api';
+import type { ImportedFile, ImportKind, MediaFailureReason } from '../shared/desktop-api';
 
 export const MEDIA_SCHEME = 'lumachord';
 
@@ -139,6 +139,19 @@ export function parseByteRange(rangeHeader: string, fileSize: number): ByteRange
   return { start, end: Math.min(end, fileSize - 1) };
 }
 
+/** Why a path could not be admitted; `reason` is what the renderer shows the user. */
+export class MediaAdmissionError extends Error {
+  constructor(readonly reason: MediaFailureReason, message: string) {
+    super(message);
+    this.name = 'MediaAdmissionError';
+  }
+}
+
+/** The reason an admission rejection carries, or `unreadable` for anything unexpected. */
+export function mediaFailureReason(error: unknown): MediaFailureReason {
+  return error instanceof MediaAdmissionError ? error.reason : 'unreadable';
+}
+
 /**
  * The admitted-path allow-list. A path resolves on the `lumachord:` scheme
  * only after it passes through `admit` (from the open dialog, drag-drop, or a
@@ -160,23 +173,23 @@ export class MediaAdmissions {
    */
   async admit(filePath: string, kind: ImportKind): Promise<ImportedFile> {
     if (!path.isAbsolute(filePath)) {
-      throw new Error(`Refusing to admit a non-absolute path: ${filePath}`);
+      throw new MediaAdmissionError('unsupported', `Refusing to admit a non-absolute path: ${filePath}`);
     }
     if (!MEDIA_EXTENSIONS_BY_KIND[kind].includes(extensionOf(filePath))) {
-      throw new Error(`Refusing to admit ${filePath}: extension does not match kind "${kind}"`);
+      throw new MediaAdmissionError('unsupported', `Refusing to admit ${filePath}: extension does not match kind "${kind}"`);
     }
 
     let stats;
     try {
       stats = await stat(filePath);
     } catch {
-      throw new Error(`File does not exist: ${filePath}`);
+      throw new MediaAdmissionError('not-found', `File does not exist: ${filePath}`);
     }
     if (!stats.isFile()) {
-      throw new Error(`Not a regular file: ${filePath}`);
+      throw new MediaAdmissionError('unreadable', `Not a regular file: ${filePath}`);
     }
     if (stats.size > MAX_ADMITTED_FILE_SIZE_BYTES) {
-      throw new Error(`File exceeds the ${MAX_ADMITTED_FILE_SIZE_BYTES} byte import limit: ${filePath}`);
+      throw new MediaAdmissionError('too-large', `File exceeds the ${MAX_ADMITTED_FILE_SIZE_BYTES} byte import limit: ${filePath}`);
     }
 
     this.admittedKinds.set(filePath, kind);

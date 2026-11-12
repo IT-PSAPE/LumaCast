@@ -13,9 +13,11 @@
 //                                                   (default base: origin/main)
 //   node tool/ci/run.mjs --list-steps
 //
-// Options: --e2e runs the end-to-end suites (Cast: Playwright Chromium against
-// the built renderer; Flux: `npm run e2e --workspace apps/flux`, which launches
-// the built Electron app and needs a display, so xvfb-run on Linux); --skip <steps> and --only <steps> take comma-separated step names;
+// Options: --e2e runs the steps that need a display (xvfb-run on Linux): the
+// Electron launch smoke for every app and each app's end-to-end suite (Cast:
+// Playwright Chromium against the built renderer; Flux: `npm run e2e`; any other
+// app that declares an `e2e:ci` script, today Stream and Chord);
+// --skip <steps> and --only <steps> take comma-separated step names;
 // --head <ref> pairs with --affected.
 //
 // Steps, in order. Shared steps run once per invocation, app steps once per app:
@@ -23,13 +25,17 @@
 //   runtime       provision and verify the app's pinned Electron
 //   typecheck     root tsc plus the app workspace tsconfig
 //   lint          ESLint over the whole repository, zero warnings (shared)
-//   architecture  boundary check and the checker's own fixtures (shared)
+//   architecture  boundary check, the checker's own fixtures, ADR index, repo-root
+//                 and tsconfig-path guards (shared)
 //   unit          Vitest, scoped to the app's tests, its packages' tests, and
 //                 the shared tool tests
 //   native        Cast only: the NDI native addon and frame-transport tests
 //   build         electron-vite build for the app
-//   e2e           Cast and Flux, with --e2e: Playwright against the built renderer (Cast)
-//                 or the built Electron app (Flux)
+//   launch        with --e2e, every app: launch the built Electron app with a
+//                 throwaway profile and assert a first window paints with no
+//                 renderer crash (tool/ci/launch-smoke.mjs)
+//   e2e           with --e2e: Cast (Playwright against the built renderer),
+//                 Flux (`npm run e2e`), and apps with an `e2e:ci` script
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -38,11 +44,31 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildDependencyGraph, decideApps, testPathsFor } from './affected-apps.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const STEPS = ['deps', 'runtime', 'typecheck', 'lint', 'architecture', 'unit', 'native', 'build', 'e2e'];
+const STEPS = ['deps', 'runtime', 'typecheck', 'lint', 'architecture', 'unit', 'native', 'build', 'launch', 'e2e'];
 const SHARED_STEPS = new Set(['deps', 'lint', 'architecture']);
 const IS_WINDOWS = process.platform === 'win32';
 const IN_ACTIONS = process.env.GITHUB_ACTIONS === 'true';
-const E2E_APPS = new Set(['cast', 'flux']);
+
+// How an app's end-to-end suite is invoked, or null when it has none. Cast and
+// Flux predate the `e2e:ci` convention; every other app opts in by declaring an
+// `e2e:ci` script in its own package.json, so adding one needs no change here.
+function e2eCommandFor(app, rootDir = ROOT) {
+  if (app === 'cast') return { executable: 'npx', args: ['playwright', 'test'], env: { DEBUG: 'pw:browser' } };
+  if (app === 'flux') {
+    return {
+      executable: 'npm',
+      args: ['run', 'e2e', '--workspace', 'apps/flux'],
+      env: IN_ACTIONS && process.platform === 'linux' ? { LUMAFLUX_E2E_NO_SANDBOX: '1' } : {},
+    };
+  }
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'apps', app, 'package.json'), 'utf8'));
+    if (manifest.scripts?.['e2e:ci']) return { executable: 'npm', args: ['run', 'e2e:ci', '--workspace', `apps/${app}`], env: {} };
+  } catch {
+    // No manifest: no suite.
+  }
+  return null;
+}
 
 function parseArgs(argv) {
   const options = { apps: [], all: false, affected: false, e2e: false, skip: new Set(), only: null, head: 'HEAD' };
@@ -132,16 +158,17 @@ function stepEnabled(step, options, app) {
   if (options.skip.has(step)) return false;
   if (options.only && !options.only.has(step)) return false;
   if (step === 'native' && app !== 'cast') return false;
-  if (step === 'e2e' && (!E2E_APPS.has(app) || !options.e2e)) return false;
+  if (step === 'launch' && !options.e2e) return false;
+  if (step === 'e2e' && (!options.e2e || !e2eCommandFor(app))) return false;
   return true;
 }
 
 function planFor(app, graph, options) {
   const plan = [];
   const add = (step, label, executable, args, env) => plan.push({ step, label, executable, args, env });
-  const requiresRuntime = stepEnabled('native', options, app) || stepEnabled('e2e', options, app);
+  const requiresRuntime = stepEnabled('native', options, app) || stepEnabled('launch', options, app) || stepEnabled('e2e', options, app);
   if (requiresRuntime && options.skip.has('runtime')) {
-    throw new Error(`${app}: runtime is required before native or end-to-end tests.`);
+    throw new Error(`${app}: runtime is required before native, launch or end-to-end tests.`);
   }
   if (stepEnabled('runtime', options, app) || requiresRuntime) {
     add('runtime', `${app}: provision Electron`, process.execPath, ['tool/ci/prepare-electron.mjs', '--app', app]);
@@ -161,21 +188,19 @@ function planFor(app, graph, options) {
   if (stepEnabled('build', options, app)) {
     add('build', `${app}: build`, 'npm', ['run', `build:${app}`]);
   }
+  // Both display-bound steps run under xvfb on Linux. CI Linux has no setuid
+  // sandbox helper for most apps, so the launch smoke opts into --no-sandbox
+  // itself (tool/ci/launch-smoke.mjs) and Flux's script does the same by env.
+  const underDisplay = (step, label, executable, args, env) => {
+    if (process.platform === 'linux' && hasCommand('xvfb-run')) add(step, label, 'xvfb-run', ['--auto-servernum', executable, ...args], env);
+    else add(step, label, executable, args, env);
+  };
+  if (stepEnabled('launch', options, app)) {
+    underDisplay('launch', `${app}: launch smoke`, process.execPath, ['tool/ci/launch-smoke.mjs', '--app', app]);
+  }
   if (stepEnabled('e2e', options, app)) {
-    // Both suites need a display on Linux: Cast's Chromium page and Flux's
-    // Electron window. Flux's script launches Electron directly, so CI Linux
-    // (no setuid sandbox helper for this app) opts into --no-sandbox.
-    const flux = app === 'flux';
-    const executable = flux ? 'npm' : 'npx';
-    const args = flux ? ['run', 'e2e', '--workspace', 'apps/flux'] : ['playwright', 'test'];
-    const env = flux
-      ? { ...(IN_ACTIONS && process.platform === 'linux' ? { LUMAFLUX_E2E_NO_SANDBOX: '1' } : {}) }
-      : { DEBUG: 'pw:browser' };
-    if (process.platform === 'linux' && hasCommand('xvfb-run')) {
-      add('e2e', `${app}: end-to-end tests`, 'xvfb-run', ['--auto-servernum', executable, ...args], env);
-    } else {
-      add('e2e', `${app}: end-to-end tests`, executable, args, env);
-    }
+    const command = e2eCommandFor(app);
+    underDisplay('e2e', `${app}: end-to-end tests`, command.executable, command.args, command.env);
   }
   return plan;
 }
@@ -192,6 +217,8 @@ function sharedPlan(options) {
     plan.push({ step: 'architecture', label: 'architecture boundaries', executable: 'npm', args: ['run', 'check:architecture'] });
     plan.push({ step: 'architecture', label: 'architecture checker fixtures', executable: 'npm', args: ['run', 'test:architecture'] });
     plan.push({ step: 'architecture', label: 'ADR index is current', executable: 'npm', args: ['run', 'check:adr'] });
+    plan.push({ step: 'architecture', label: 'repository root holds no source files', executable: 'npm', args: ['run', 'check:repo-root'] });
+    plan.push({ step: 'architecture', label: '@lumacast path tables are in sync', executable: 'npm', args: ['run', 'check:paths'] });
   }
   return plan;
 }
@@ -266,4 +293,4 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   }
 }
 
-export { STEPS, SHARED_STEPS, parseArgs, planFor, commandSpec, main };
+export { STEPS, SHARED_STEPS, parseArgs, planFor, commandSpec, e2eCommandFor, main };

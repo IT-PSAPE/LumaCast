@@ -29,7 +29,7 @@ export interface FluxIpcDeps {
   };
   agent: {
     state(): AgentSettings;
-    configure(roots: string[]): Promise<AgentSettings>;
+    update(enabled: boolean, roots: string[]): Promise<AgentSettings>;
   };
   /** One-shot: the restored-from-backup notice, or null. */
   recovery?: { take(): { damagedPath: string } | null };
@@ -104,12 +104,9 @@ export function registerFluxIpc(deps: FluxIpcDeps): () => void {
   handle(IPC_CHANNELS.chooseRelink, () => deps.dialogs.chooseRelink());
   handle(IPC_CHANNELS.recoveryNotice, () => deps.recovery?.take() ?? null);
   handle(IPC_CHANNELS.agentSettings, () => deps.agent.state());
-  handle(IPC_CHANNELS.updateAgentSettings, (enabled, roots) => {
-    // The IPC signature is retained for older clients; access is always
-    // enabled, so `enabled` is validated and otherwise ignored.
-    z.boolean().parse(enabled);
-    return deps.agent.configure(z.array(z.string()).max(50).parse(roots));
-  });
+  handle(IPC_CHANNELS.updateAgentSettings, (enabled, roots) =>
+    deps.agent.update(z.boolean().parse(enabled), z.array(z.string()).max(50).parse(roots)),
+  );
 
   return () => {
     for (const channel of channels) deps.ipc.removeHandler(channel);

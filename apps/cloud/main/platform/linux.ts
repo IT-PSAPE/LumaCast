@@ -2,6 +2,7 @@
 // own discovery and removal path: a deb package (system scope, dpkg-owned,
 // `/opt/<productName>`) and a portable AppImage (user scope only, a plain
 // file in `~/Applications` named by electron-builder's artifactName).
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { InstalledApp, SuiteAppDescriptor } from '@lumacast/suite';
 import type { ArtifactVerification, InstallScope } from '../../shared/desktop-api';
@@ -98,7 +99,7 @@ const LINUX_UNVERIFIED: ArtifactVerification = {
 };
 
 function randomSuffix(): string {
-  return Math.random().toString(36).slice(2, 10);
+  return randomUUID().slice(0, 8);
 }
 
 async function installAppImage(deps: PlatformAdapterDeps, request: InstallRequest): Promise<InstalledApp> {
@@ -148,6 +149,31 @@ async function installAppImage(deps: PlatformAdapterDeps, request: InstallReques
   return installed;
 }
 
+/**
+ * Runs as root. $1 = downloaded .deb, $2 = expected Package name, $3 = expected
+ * SHA-512 (hex). Exit 3 = hash mismatch, 4 = wrong package, other = dpkg.
+ */
+export const PRIVILEGED_DEB_INSTALL_SCRIPT = [
+  'set -eu',
+  'umask 077',
+  'work=$(mktemp -d)',
+  'trap \'rm -rf "$work"\' EXIT',
+  'cp -- "$1" "$work/package.deb"',
+  'actual=$(sha512sum "$work/package.deb" | cut -d " " -f 1)',
+  '[ "$actual" = "$3" ] || { echo "package checksum changed after verification" >&2; exit 3; }',
+  '[ "$(dpkg-deb -f "$work/package.deb" Package)" = "$2" ] || { echo "unexpected package name" >&2; exit 4; }',
+  'dpkg -i "$work/package.deb"',
+].join('\n');
+
+/** The release metadata carries SHA-512 as base64; sha512sum prints hex. */
+function sha512Hex(base64: string): string {
+  const bytes = Buffer.from(base64, 'base64');
+  if (bytes.length !== 64) {
+    throw new Error('Refusing to install: the release checksum is not a SHA-512 digest');
+  }
+  return bytes.toString('hex');
+}
+
 async function installDeb(deps: PlatformAdapterDeps, request: InstallRequest): Promise<InstalledApp> {
   const { app, artifactPath, signal } = request;
   // Without a signature to check, at least confirm the package is the one
@@ -159,7 +185,17 @@ async function installDeb(deps: PlatformAdapterDeps, request: InstallRequest): P
       `Refusing to install: the package is "${packageName || 'unknown'}", expected "${app.linux.debPackageName}"`,
     );
   }
-  const result = await deps.exec('pkexec', ['dpkg', '-i', artifactPath], { signal });
+  // The artifact sits in a user-writable directory, so anything checked there
+  // can be swapped before root reads it. The privileged step therefore copies
+  // it into a root-owned (0700) temp dir and re-verifies the SHA-512 and the
+  // package name on that copy; dpkg only ever sees the copy. Values travel as
+  // positional arguments, never interpolated into the script text.
+  const expectedHex = sha512Hex(request.artifact.sha512);
+  const result = await deps.exec(
+    'pkexec',
+    ['/bin/sh', '-c', PRIVILEGED_DEB_INSTALL_SCRIPT, 'lumacloud-install', artifactPath, app.linux.debPackageName, expectedHex],
+    { signal },
+  );
   if (result.code !== 0) {
     throw new Error(`dpkg install failed (${result.code}): ${result.stderr}`);
   }

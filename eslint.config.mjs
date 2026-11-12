@@ -69,6 +69,20 @@ export default defineConfig([
     },
   },
 
+  // Type-aware promise safety, scoped to the main-process / IPC / trust-boundary
+  // code where a dropped rejection loses an error report or a handler promise
+  // is silently ignored. Only these two rules are type-aware (the rest of the
+  // repo stays syntactic and fast), so the type program is built for just these
+  // files.
+  {
+    files: ['apps/*/main/**/*.ts', 'packages/desktop/**/*.ts', 'packages/protocol/**/*.ts', 'packages/persistence-sqlite/**/*.ts', 'packages/engine/**/*.ts', 'tool/**/*.ts'],
+    languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-misused-promises': 'error',
+    },
+  },
+
   // Renderer and UI code runs in a browser context and uses React hooks.
   {
     files: ['apps/*/renderer/**/*.{ts,tsx}', 'packages/ui/**/*.{ts,tsx}', 'packages/canvas/**/*.{ts,tsx}'],
@@ -117,7 +131,7 @@ export default defineConfig([
   // End-to-end scripts run Node-side but pass callbacks that execute in the
   // page, so both global sets apply.
   {
-    files: ['apps/*/e2e/**/*.mjs', 'tests/**/*.smoke.mjs'],
+    files: ['apps/*/e2e/**/*.mjs', 'tests/**/*.smoke.mjs', 'tool/ci/launch-smoke.mjs'],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
 

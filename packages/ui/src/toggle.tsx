@@ -32,6 +32,8 @@ export interface ToggleProps {
   /** Accessible name; required when the children are only an icon. */
   'aria-label'?: string;
   title?: string;
+  /** Tab order; `-1` keeps it out of the tab sequence when the action has another keyboard route. */
+  tabIndex?: number;
   className?: string;
   children: ReactNode;
 }
@@ -45,6 +47,7 @@ export function Toggle({
   variant,
   'aria-label': ariaLabel,
   title,
+  tabIndex,
   className,
   children,
 }: ToggleProps) {
@@ -56,6 +59,7 @@ export function Toggle({
       disabled={disabled}
       aria-label={ariaLabel}
       title={title}
+      tabIndex={tabIndex}
       className={cn(toggleStyles({ size, variant }), className)}
     >
       {children}

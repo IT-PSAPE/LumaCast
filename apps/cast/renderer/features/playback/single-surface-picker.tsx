@@ -1,5 +1,5 @@
 import { useWorkbench } from '../../contexts/workbench-context';
-import { DropdownMenu } from '@lumacast/ui';
+import { Button, DropdownMenu } from '@lumacast/ui';
 import { ChevronDown } from 'lucide-react';
 import type { ProgramSurfaceKind } from '../../types/ui';
 import { SURFACE_LABELS, SURFACE_ORDER } from './surface-constants';
@@ -20,10 +20,10 @@ export function SingleSurfacePicker() {
     <DropdownMenu
       align="end"
       trigger={(
-        <button type="button" className="ml-auto flex min-w-0 items-center gap-1 rounded-control bg-tertiary px-2 py-1 text-sm text-primary transition-colors hover:bg-tertiary">
+        <Button size="sm" className="ml-auto min-w-0">
           <span className="truncate">{SURFACE_LABELS[programSingleSurface]}</span>
           <ChevronDown className="size-3.5 shrink-0 text-tertiary" />
-        </button>
+        </Button>
       )}
       entries={SURFACE_ORDER.map((kind) => ({ id: kind, label: SURFACE_LABELS[kind], onSelect: () => handleSurfacePick(kind) }))}
     />

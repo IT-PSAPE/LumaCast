@@ -1,27 +1,12 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import {
-  Maximize,
-  ZoomIn,
-  ZoomOut,
-  Columns2,
-  ChevronLeft,
-  ChevronRight,
-  Undo2,
-  Redo2,
-  RefreshCcw,
-} from "lucide-react";
 import type { Photo, Recipe } from "@lumacast/photo-model";
 import { usePreviewPipeline } from "./hooks/use-preview-pipeline";
-import { Button, Toolbar } from "@lumacast/ui";
-import {
-  histogram,
-  clippingPixels,
-  samplePixel,
-  type HistogramData,
-  type PixelReadout,
-} from "./histogram-data";
+import { Button } from "@lumacast/ui";
+import { samplePixel, type HistogramData, type PixelReadout } from "./histogram-data";
 import { fullCrop, resizeCrop, sameCrop, type CropBox } from "./crop";
-import { primaryShortcutLabel } from "./shortcuts";
+import { CropOverlay } from "./crop-overlay";
+import { useViewerRaster } from "./use-viewer-raster";
+import { ViewerToolbar } from "./viewer-toolbar";
 export function Viewer({
   onHistogram,
   onSample,
@@ -68,23 +53,6 @@ export function Viewer({
     [pan, setPan] = useState({ x: 0, y: 0 }),
     [full, setFull] = useState(false);
   const [crop, setCrop] = useState<CropBox>(recipe.crop ?? fullCrop);
-  const rasterPhoto = useRef("");
-  const [raster, setRaster] = useState<ImageData | null>(null);
-  const overlay = useRef<HTMLCanvasElement>(null);
-  function analyzeImage(element: HTMLImageElement) {
-    const canvas = document.createElement("canvas");
-    const factor = Math.min(
-      1,
-      1024 / Math.max(element.naturalWidth, element.naturalHeight),
-    );
-    canvas.width = Math.max(1, Math.round(element.naturalWidth * factor));
-    canvas.height = Math.max(1, Math.round(element.naturalHeight * factor));
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    if (!context) return;
-    context.drawImage(element, 0, 0, canvas.width, canvas.height);
-    rasterPhoto.current = photo.id;
-    setRaster(context.getImageData(0, 0, canvas.width, canvas.height));
-  }
   const img = useRef<HTMLImageElement>(null),
     pixelFit = useRef(false);
   const drag = useRef<{
@@ -136,52 +104,16 @@ export function Viewer({
     refreshOriginal,
     retryPreview,
   } = usePreviewPipeline({ photo, recipe, composition, compare, full, preview, onError });
-  useEffect(() => {
-    rasterPhoto.current = "";
-    setRaster(null);
-    latest.current.onHistogram(photo.id, null);
-    latest.current.onSample(null);
-  }, [photo.id, photo.path]);
-  useEffect(() => {
-    if (raster && rasterPhoto.current === photo.id)
-      latest.current.onHistogram(
-        photo.id,
-        histogram(
-          raster.data,
-          raster.width,
-          composition && !compare ? cropRef.current : undefined,
-        ),
-      );
-  }, [raster, crop.x, crop.y, crop.width, crop.height, composition, compare, photo.id]);
-  useEffect(() => {
-    const canvas = overlay.current,
-      element = img.current;
-    if (!canvas || !element || !raster) return;
-    canvas.width = raster.width;
-    canvas.height = raster.height;
-    const ctx = canvas.getContext("2d");
-    if (ctx)
-      ctx.putImageData(
-        new ImageData(
-          clippingPixels(raster.data, clipping.shadows, clipping.highlights),
-          raster.width,
-          raster.height,
-        ),
-        0,
-        0,
-      );
-    const position = () => {
-      canvas.style.left = `${element.offsetLeft}px`;
-      canvas.style.top = `${element.offsetTop}px`;
-      canvas.style.width = `${element.offsetWidth}px`;
-      canvas.style.height = `${element.offsetHeight}px`;
-    };
-    position();
-    const observer = new ResizeObserver(position);
-    observer.observe(element);
-    if (element.parentElement) observer.observe(element.parentElement);
-    return () => observer.disconnect();
-  }, [raster, clipping.shadows, clipping.highlights, compare]);
+  const { raster, overlay, analyzeImage } = useViewerRaster({
+    photo,
+    composition,
+    compare,
+    crop,
+    cropRef,
+    clipping,
+    img,
+    latest,
+  });
   function down(e: PointerEvent<HTMLDivElement>) {
     if (e.button !== 0 || !img.current) return;
     const handle = (e.target as HTMLElement).closest<HTMLElement>(
@@ -240,101 +172,34 @@ export function Viewer({
   }
   return (
     <div className="viewer flex min-h-0 flex-1 flex-col">
-      <Toolbar size="sm" label="Viewer tools">
-        <Toolbar.Group label="Edit history">
-          <Button.Icon
-            size="sm"
-            title={`Undo (${primaryShortcutLabel(window.lumaflux?.platform, "Z")})`}
-            aria-label="Undo"
-            disabled={!photo.history.length || busy}
-            onClick={() => onAction("undo")}
-          >
-            <Undo2 size={14} />
-          </Button.Icon>
-          <Button.Icon
-            size="sm"
-            title={`Redo (${primaryShortcutLabel(window.lumaflux?.platform, "Z", true)})`}
-            aria-label="Redo"
-            disabled={!photo.future.length || busy}
-            onClick={() => onAction("redo")}
-          >
-            <Redo2 size={14} />
-          </Button.Icon>
-          <Button.Icon
-            size="sm"
-            title="Reset edits"
-            aria-label="Reset edits"
-            disabled={busy}
-            onClick={() => onAction("reset_edits")}
-          >
-            <RefreshCcw size={14} />
-          </Button.Icon>
-        </Toolbar.Group>
-        <Button.Icon
-          size="sm"
-          aria-label="Previous photo"
-          disabled={!canPrevious}
-          onClick={previous}
-        >
-          <ChevronLeft size={14} />
-        </Button.Icon>
-        <Button.Icon size="sm" aria-label="Next photo" disabled={!canNext} onClick={next}>
-          <ChevronRight size={14} />
-        </Button.Icon>
-        <Toolbar.Spacer />
-        <Button
-          size="sm"
-          pressed={compare}
-          onClick={() => {
-            if (!compare) {
-              refreshOriginal();
-            }
-            setCompare(!compare);
-            fit();
-          }}
-        >
-          <Columns2 size={13} />
-          Compare
-        </Button>
-        <Button.Icon
-          size="sm"
-          aria-label="Zoom out"
-          disabled={composition || compare}
-          onClick={() => setZoom((z) => Math.max(0.25, z / 1.25))}
-        >
-          <ZoomOut size={14} />
-        </Button.Icon>
-        <span className="min-w-9 text-center text-tertiary tabular-nums text-annotation">{Math.round(zoom * 100)}%</span>
-        <Button.Icon
-          size="sm"
-          aria-label="Zoom in"
-          disabled={composition || compare}
-          onClick={() => setZoom((z) => Math.min(8, z * 1.25))}
-        >
-          <ZoomIn size={14} />
-        </Button.Icon>
-        <Button
-          size="sm"
-          disabled={composition || compare}
-          onClick={() => {
-            pixelFit.current = true;
-            setFull(true);
-            if (img.current) {
-              setZoom(
-                img.current.naturalWidth /
-                  (img.current.getBoundingClientRect().width / zoom),
-              );
-              if (full) pixelFit.current = false;
-            }
-          }}
-        >
-          1:1
-        </Button>
-        <Button size="sm" onClick={fit}>
-          <Maximize size={13} />
-          Fit
-        </Button>
-      </Toolbar>
+      <ViewerToolbar
+        photo={photo}
+        busy={busy}
+        canPrevious={canPrevious}
+        canNext={canNext}
+        previous={previous}
+        next={next}
+        compare={compare}
+        zoom={zoom}
+        zoomDisabled={composition || compare}
+        onAction={onAction}
+        onToggleCompare={() => {
+          if (!compare) refreshOriginal();
+          setCompare(!compare);
+          fit();
+        }}
+        onZoomOut={() => setZoom((z) => Math.max(0.25, z / 1.25))}
+        onZoomIn={() => setZoom((z) => Math.min(8, z * 1.25))}
+        onActualSize={() => {
+          pixelFit.current = true;
+          setFull(true);
+          if (img.current) {
+            setZoom(img.current.naturalWidth / (img.current.getBoundingClientRect().width / zoom));
+            if (full) pixelFit.current = false;
+          }
+        }}
+        onFit={fit}
+      />
       <div
         className={`canvas ${composition && !compare ? "cropping" : ""} ${compare ? "comparing" : ""}`}
         onPointerDown={down}
@@ -421,56 +286,16 @@ export function Viewer({
               data-active={clipping.shadows || clipping.highlights}
             />
             {composition && !compare && (
-              <div
-                className="crop-rectangle"
-                data-handle="move"
-                style={{
-                  left: `${crop.x * 100}%`,
-                  top: `${crop.y * 100}%`,
-                  width: `${crop.width * 100}%`,
-                  height: `${crop.height * 100}%`,
-                }}
-              >
-                <i />
-                <i />
-                {["n", "ne", "e", "se", "s", "sw", "w", "nw"].map((h) => (
-                  <button
-                    key={h}
-                    data-handle={h}
-                    className={`crop-handle handle-${h}`}
-                    aria-label={`Resize crop ${h}`}
-                    onKeyDown={(e) => {
-                      const delta = e.shiftKey ? 0.02 : 0.005;
-                      const dx =
-                        e.key === "ArrowLeft"
-                          ? -delta
-                          : e.key === "ArrowRight"
-                            ? delta
-                            : 0;
-                      const dy =
-                        e.key === "ArrowUp"
-                          ? -delta
-                          : e.key === "ArrowDown"
-                            ? delta
-                            : 0;
-                      if (dx || dy) {
-                        e.preventDefault();
-                        onCrop(
-                          resizeCrop(
-                            crop,
-                            h,
-                            dx,
-                            dy,
-                            locked ? crop.width / crop.height : 0,
-                          ),
-                          photo.id,
-                          photo.revision,
-                        );
-                      }
-                    }}
-                  />
-                ))}
-              </div>
+              <CropOverlay
+                crop={crop}
+                onResize={(handle, dx, dy) =>
+                  onCrop(
+                    resizeCrop(crop, handle, dx, dy, locked ? crop.width / crop.height : 0),
+                    photo.id,
+                    photo.revision,
+                  )
+                }
+              />
             )}
           </div>
         ) : (

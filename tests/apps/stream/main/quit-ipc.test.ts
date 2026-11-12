@@ -18,9 +18,9 @@ describe('Stream product quit bridge', () => {
   it('routes only the trusted current main frame into graceful app quit', () => {
     const frame = { url: 'app://trusted' };
     const contents = { mainFrame: frame };
-    const dependencies = Array.from({ length: 17 }, () => ({}));
-    const register = registerStreamIpc as unknown as (...args: unknown[]) => () => void;
-    const unregister = register(...dependencies, () => contents, (url: string) => url === 'app://trusted');
+    const dependencies = new Proxy({}, { get: () => ({}) });
+    const register = registerStreamIpc as unknown as (dependencies: unknown) => () => void;
+    const unregister = register({ ...dependencies, getContents: () => contents, isTrustedUrl: (url: string) => url === 'app://trusted' });
     const handler = electron.ipcMain.handle.mock.calls.find(([channel]) => channel === IPC_CHANNELS.quit)?.[1];
     expect(handler).toBeTypeOf('function');
     handler!({ sender: contents, senderFrame: frame } as unknown as IpcMainInvokeEvent);

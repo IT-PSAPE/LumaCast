@@ -2,7 +2,7 @@
 // inspector, top bar, export) reads and mutates the document through this
 // interface, so the features can be built and tested against a fake store
 // and never reach into each other. `create-store.ts` implements it.
-import type { CueFileFormat } from '../../shared/desktop-api';
+import type { CueFileFormat, MediaFailure, MediaFailureReason } from '../../shared/desktop-api';
 import type {
   ChordBackground,
   ChordComposition,
@@ -58,6 +58,20 @@ export interface MissingMedia {
   background: boolean;
 }
 
+/** Why one channel's file was rejected when its document loaded; null when no reason is known (e.g. it failed to decode later). */
+export interface MediaFailureDetail {
+  path: string;
+  reason: MediaFailureReason;
+}
+
+export interface MediaFailures {
+  audio: MediaFailureDetail | null;
+  background: MediaFailureDetail | null;
+}
+
+/** A document handed to the store: opened/recovered documents also carry what main could not admit. */
+export type LoadableDocument = ProjectDocument & { mediaFailures?: readonly MediaFailure[] };
+
 export interface ChordState {
   document: ProjectDocument;
   dirty: boolean;
@@ -82,6 +96,8 @@ export interface ChordState {
   media: ResolvedMedia;
   /** True once a lookup or load for that channel failed; cleared when the reference changes or relinks. */
   mediaMissing: MissingMedia;
+  /** The reason behind a `mediaMissing` flag, when main reported one for the current path. */
+  mediaFailures: MediaFailures;
   canUndo: boolean;
   canRedo: boolean;
   exportJob: ExportJobState;
@@ -92,7 +108,7 @@ export interface ChordActions {
   /** Lifetime of the loaded document instance; ordinary edits do not change it. */
   getDocumentSession: () => number;
   /** Trusted imperative replacement; shell navigation owns unsaved-change consent. */
-  loadDocument: (document: ProjectDocument) => void;
+  loadDocument: (document: LoadableDocument) => void;
   newDocument: () => Promise<void>;
   openDocument: (path?: string) => Promise<void>;
   saveDocument: (saveAs?: boolean) => Promise<void>;

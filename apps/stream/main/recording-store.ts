@@ -3,10 +3,11 @@ import { access, mkdir, open, rename, rm, stat, type FileHandle } from 'node:fs/
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { BrowserWindow } from 'electron';
-import { createDefaultStreamRecordingPreferences, isAudioTrack, isVideoEncoderFamily, supportsVideoRateControl, type AudioTrack, type RecordingContainer, type RecordingOutputSettings, type RecordingTrackId, type VideoRateControlMode } from '../shared/desktop-api';
+import { createDefaultStreamRecordingPreferences, isAudioTrack, isVideoEncoderFamily, supportsVideoRateControl, type AudioTrack, type RecordingContainer, type RecordingOutputSettings, type RecoveryFile, type RecordingTrackId, type VideoRateControlMode } from '../shared/desktop-api';
 import { formatRecordingFilenameBase } from '../shared/recording-filename';
 import { publishRecordingFileWithoutReplacing, RecordingFinalizer } from './recording-finalizer';
 import type { RecordingPreferencesStore } from './recording-preferences-store';
+import { discardRecoveryFile, listRecoveryFiles, recoverRecoveryFile } from './recovery-files';
 
 interface RecordingFile {
   path: string;
@@ -153,6 +154,24 @@ export class RecordingStore {
     }));
     this.reservedFinalPaths.delete(this.finalPathKey(session.finalPath));
     this.sessions.delete(id);
+  }
+
+  private async recoveryDirectory(): Promise<string> {
+    const preferences = await this.preferences.load();
+    return path.resolve(preferences.directory || this.videosDirectory);
+  }
+
+  /** Orphaned recovery files from failed recordings in the configured recordings folder. */
+  async listRecoveryFiles(): Promise<RecoveryFile[]> {
+    return listRecoveryFiles(await this.recoveryDirectory());
+  }
+
+  recoverFile(name: unknown): Promise<string> {
+    return this.recoveryDirectory().then((directory) => recoverRecoveryFile(directory, name));
+  }
+
+  discardRecoveryFile(name: unknown): Promise<void> {
+    return this.recoveryDirectory().then((directory) => discardRecoveryFile(directory, name));
   }
 
   private async resolveDirectory(configuredDirectory: string): Promise<string> {

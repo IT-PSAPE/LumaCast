@@ -1,0 +1,56 @@
+import { MessageSquare, Trash2 } from 'lucide-react';
+import type { AgentThreadSummary } from '@lumacast/protocol';
+import { Button, EmptyState, useConfirm } from '@lumacast/ui';
+import { useAgentChat } from './agent-chat-context';
+import { formatRelativeTime } from './agent-chat-format';
+
+export function ThreadList() {
+  const { state, actions } = useAgentChat();
+  const confirm = useConfirm();
+
+  async function handleDelete(thread: AgentThreadSummary, event: React.MouseEvent) {
+    event.stopPropagation();
+    const confirmed = await confirm({ title: `Delete "${thread.title}"?`, confirmLabel: 'Delete', tone: 'danger' });
+    if (!confirmed) return;
+    await actions.deleteThread(thread.id);
+  }
+
+  if (state.threads.length === 0) {
+    return (
+      <EmptyState.Root className="flex-1">
+        <EmptyState.Icon><MessageSquare size={24} /></EmptyState.Icon>
+        <EmptyState.Title>No conversations yet</EmptyState.Title>
+      </EmptyState.Root>
+    );
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      {state.threads.map((thread) => (
+        // A `<div role="button">`, not a `<button>`: it hosts the per-row
+        // delete button as a real child control, and a button cannot nest
+        // another interactive control.
+        <div
+          key={thread.id}
+          role="button"
+          tabIndex={0}
+          onClick={() => void actions.selectThread(thread.id)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' && event.key !== ' ') return;
+            event.preventDefault();
+            void actions.selectThread(thread.id);
+          }}
+          className="flex w-full items-center gap-2 border-b border-secondary/40 px-3 py-2 text-left text-sm last:border-b-0 hover:bg-tertiary/40 cursor-pointer"
+        >
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-primary">{thread.title}</div>
+            <div className="text-xs text-tertiary">{formatRelativeTime(thread.updatedAt)} · {thread.messageCount} messages</div>
+          </div>
+          <Button.Icon label="Delete thread" variant="ghost" onClick={(event) => void handleDelete(thread, event)}>
+            <Trash2 size={14} />
+          </Button.Icon>
+        </div>
+      ))}
+    </div>
+  );
+}

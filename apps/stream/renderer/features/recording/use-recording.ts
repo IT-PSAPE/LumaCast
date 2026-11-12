@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetSta
 import { pauseRecordingChannels, resumeRecordingChannels, stopRecordingChannels } from '../../recording-controls';
 import { validateRecordingFilenameFormat } from '../../../shared/recording-filename';
 import type { AudioMixerEngine } from '../../audio-mixer';
-import type { RecordingTrackId, StreamAPI, StreamProject, StreamRecordingPreferences } from '../../../shared/desktop-api';
+import type { RecordingTrackId, RecoveryFile, StreamAPI, StreamProject, StreamRecordingPreferences } from '../../../shared/desktop-api';
 import { createDefaultStreamRecordingPreferences } from '../../../shared/desktop-api';
 import { friendlyError } from '../../shared/friendly-error';
 
@@ -40,6 +40,11 @@ export interface UseRecordingResult {
   pauseRecording: () => void;
   resumeRecording: () => void;
   showRecordingsFolder: () => void;
+  /** Orphaned recordings from a previous failed finalize, listed on launch until recovered or discarded. */
+  recoveryFiles: RecoveryFile[];
+  recoverRecordingFile: (name: string) => Promise<void>;
+  discardRecoveryFile: (name: string) => Promise<void>;
+  dismissRecoveryFiles: () => void;
   remuxRecording: () => Promise<void>;
   chooseRecordingDirectory: () => Promise<void>;
   useDefaultRecordingDirectory: () => Promise<void>;
@@ -61,6 +66,8 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
   const [recordingPreferences, setRecordingPreferences] = useState<StreamRecordingPreferences>(createDefaultStreamRecordingPreferences);
   const [recordingPreferencesError, setRecordingPreferencesError] = useState('');
 
+  const [recoveryFiles, setRecoveryFiles] = useState<RecoveryFile[]>([]);
+
   const recording = useRef<ActiveRecording | null>(null);
   const recordingPreferencesRef = useRef(recordingPreferences);
   recordingPreferencesRef.current = recordingPreferences;
@@ -74,6 +81,12 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
     }).catch((error) => {
       if (active) setRecordingPreferencesError(`Recording preferences could not be loaded: ${friendlyError(error)}`);
     });
+    return () => { active = false; };
+  }, [api]);
+
+  useEffect(() => {
+    let active = true;
+    void api.listRecoveryFiles().then((files) => { if (active) setRecoveryFiles(files); }).catch(() => undefined);
     return () => { active = false; };
   }, [api]);
 
@@ -253,6 +266,25 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
     void api.showRecordingsFolder().catch((error) => setActionError(`Recordings folder could not be opened: ${friendlyError(error)}`));
   };
 
+  const recoverRecordingFile = async (name: string) => {
+    try {
+      const recovered = await api.recoverRecordingFile(name);
+      setRecoveryFiles((files) => files.filter((file) => file.name !== name));
+      setActionError(`Saved recovered recording: ${recovered}`);
+    } catch (error) {
+      setActionError(`Recording could not be recovered: ${friendlyError(error)}`);
+    }
+  };
+
+  const discardRecoveryFile = async (name: string) => {
+    try {
+      await api.discardRecoveryFile(name);
+      setRecoveryFiles((files) => files.filter((file) => file.name !== name));
+    } catch (error) {
+      setActionError(`Recovery file could not be discarded: ${friendlyError(error)}`);
+    }
+  };
+
   const remuxRecording = async () => {
     if (working) return;
     setActionError('');
@@ -295,7 +327,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
     recordingStartedAt, recordingPausedAt, recordingAccumulatedPauseMs, recordingFinalizing,
     recordingPreferences, setRecordingPreferences, recordingPreferencesError,
     startRecording, stopRecording, pauseRecording, resumeRecording,
-    showRecordingsFolder, remuxRecording, chooseRecordingDirectory, useDefaultRecordingDirectory,
+    showRecordingsFolder, recoveryFiles, recoverRecordingFile, discardRecoveryFile, dismissRecoveryFiles: () => setRecoveryFiles([]), remuxRecording, chooseRecordingDirectory, useDefaultRecordingDirectory,
     handleRecordingFilenameBlur,
     isActive: () => recording.current !== null,
     isActivelyRecording: () => recording.current?.channels.some(({ recorder }) => recorder.state === 'recording') ?? false,

@@ -12,8 +12,16 @@ describe('soundboard security configuration', () => {
     expect(html).not.toContain('ws:');
   });
 
-  it('adds the websocket only through the dev transform', () => {
-    expect(allowDevWebSocket(html)).toContain("connect-src 'self' ws://localhost:*;");
+  it('ships a production CSP whose styles come only from same-origin files', () => {
+    expect(html).toContain("style-src 'self';");
+    expect(html).not.toContain('unsafe-inline');
+    expect(html).not.toContain('unsafe-eval');
+  });
+
+  it('relaxes the CSP only through the dev transform', () => {
+    const dev = allowDevWebSocket(html);
+    expect(dev).toContain("connect-src 'self' ws://localhost:*;");
+    expect(dev).toContain("style-src 'self' 'unsafe-inline';");
   });
 
   it('denies every permission request and check', () => {

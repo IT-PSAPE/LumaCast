@@ -1,6 +1,7 @@
 import { type CSSProperties, type ReactNode } from 'react';
 import { Copy, Network, Pause, Play, Radio, SlidersHorizontal, Square } from 'lucide-react';
 import { Panel, Button, StatusDot } from '@lumacast/ui';
+import { DATA_LOSS_LABEL } from '../chrome/live-indicator';
 import { DockHeader } from './dock-header';
 import type { StreamRuntimeStatus } from '../../shared/desktop-api';
 import './controls-dock.css';
@@ -95,6 +96,13 @@ export function ControlsDock({
               );
             })}
 
+          {activeOutputs.some(({ status }) => status.dataLoss) && (
+            <div className="control-output-warning" role="status">
+              <StatusDot tone="warning" />
+              <span>{DATA_LOSS_LABEL}</span>
+            </div>
+          )}
+
           {failedOutputs.map(({ id, label, status }) => (
             <div className="control-output-error" role="alert" key={`error-${id}`}>
               <StatusDot tone="error" />
@@ -108,7 +116,7 @@ export function ControlsDock({
             <Button className="control-row control-action control-primary" disabled={working} onClick={onStartRecording}><StatusDot tone="error" size="md" />Record</Button>
           ) : (
             <div className="control-recording-row">
-              <span className="control-output-state"><StatusDot tone="error" />{recordingPausedAt === null ? 'Recording' : 'Paused'}</span>
+              <span className="control-output-state"><StatusDot tone={recordingPausedAt === null ? 'error' : 'warning'} />{recordingPausedAt === null ? 'Recording' : 'Paused'}</span>
               <span className="control-duration" aria-label="Recording duration">{recordingDuration}</span>
               {recordingPausedAt === null
                 ? <Button className="control-row-action control-recording-action" size="sm" aria-label="Pause recording" onClick={onPauseRecording}><Pause size={12} fill="currentColor" />Pause</Button>

@@ -27,6 +27,7 @@ import {
 } from './ipc';
 import { MediaAdmissions, MEDIA_EXTENSIONS_BY_KIND, MEDIA_SCHEME, MEDIA_SCHEME_PRIVILEGES, createMediaProtocolHandler } from './media-scheme';
 import { PROJECT_DIALOG_FILTERS, RecentProjectsStore, readProjectFile, readTextFileWithLimit, writeProjectFile, writeTextFile } from './project-io';
+import { RecoveryStore } from './recovery-store';
 import { resolveUserData } from './user-data';
 import { createMainWindow } from './window';
 import { WindowController } from './window-controller';
@@ -86,6 +87,7 @@ if (!app.requestSingleInstanceLock()) {
   const currentSinks = () => windows.sinks;
   const dirtyTracker = new DocumentDirtyTracker();
   const recentStore = new RecentProjectsStore(path.join(userData.dir, 'recent-projects.json'));
+  const recoveryStore = new RecoveryStore(path.join(userData.dir, 'recovery'));
 
   const dialogs: IpcDialogs = {
     async showOpenProjectDialog() {
@@ -163,6 +165,7 @@ if (!app.requestSingleInstanceLock()) {
       read: (targetPath) => readProjectFile(targetPath),
       write: (targetPath, project) => writeProjectFile(targetPath, project),
     },
+    recovery: recoveryStore,
     recentProjects: {
       list: () => recentStore.list(),
       push: async (entry) => {

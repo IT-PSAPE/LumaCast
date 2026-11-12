@@ -2,7 +2,7 @@ name: App CI
 
 # Read-only validation shared by all application workspaces. The `validate`
 # job is the full Linux pipeline (typecheck, lint, architecture, unit, native, build,
-# end-to-end). `validate-platforms` repeats typecheck and unit tests on macOS and
+# Electron launch smoke, end-to-end). `validate-platforms` repeats typecheck and unit tests on macOS and
 # Windows for the same app, so platform-gated tests (native helpers, path and
 # filesystem semantics) run instead of silently skipping on Linux. Publishing wraps
 # this workflow separately in ci-release.yml and owns its write permissions.
@@ -73,8 +73,8 @@ jobs:
         if: inputs.app == 'cast'
         run: npx playwright install --with-deps chromium
 
-      - name: Install Linux display server for Electron end-to-end
-        if: inputs.app == 'flux'
+      # Every app's launch smoke (and Flux/Stream/Chord end-to-end) needs a display.
+      - name: Install Linux display server for Electron launch and end-to-end
         run: sudo apt-get update && sudo apt-get install -y xvfb
 
       - name: Prepare app Electron

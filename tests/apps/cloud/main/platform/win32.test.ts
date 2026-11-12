@@ -2,11 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ExecResult, InstallRequest, PlatformAdapterDeps, UninstallRequest } from '../../../../../apps/cloud/main/platform/adapter';
 import { createWin32PlatformAdapter } from '../../../../../apps/cloud/main/platform/win32';
 import {
+  AUTHENTICODE_NOT_SIGNED,
   CAST_APP,
   CLOUD_APP,
   FLUX_APP,
   createFakeFs,
   createScriptedExec,
+  isAuthenticodeCall,
   win32Env,
   type FakeFsState,
   type ScriptedExecCall,
@@ -321,6 +323,7 @@ describe('win32 platform adapter', () => {
     it('runs the installer silently with /S, then discovers the result', async () => {
       const rig = createRig({
         exec: (call) => {
+          if (isAuthenticodeCall(call)) return AUTHENTICODE_NOT_SIGNED;
           if (call.file === baseRequest().artifactPath) {
             return { code: 0, stdout: '', stderr: '' };
           }
@@ -353,9 +356,11 @@ describe('win32 platform adapter', () => {
     it('throws when the installer exits non-zero', async () => {
       const rig = createRig({
         exec: (call) =>
-          call.file === baseRequest().artifactPath
-            ? { code: 1, stdout: '', stderr: 'install failed' }
-            : emptyReg(),
+          isAuthenticodeCall(call)
+            ? AUTHENTICODE_NOT_SIGNED
+            : call.file === baseRequest().artifactPath
+              ? { code: 1, stdout: '', stderr: 'install failed' }
+              : emptyReg(),
       });
       const adapter = createWin32PlatformAdapter(rig.deps);
       await expect(adapter.install(baseRequest())).rejects.toThrow(/install failed/);
@@ -374,7 +379,7 @@ describe('win32 platform adapter', () => {
     });
 
     it('throws when the app cannot be found after a successful install', async () => {
-      const rig = createRig({ exec: () => emptyReg() });
+      const rig = createRig({ exec: (call) => (isAuthenticodeCall(call) ? AUTHENTICODE_NOT_SIGNED : emptyReg()) });
       const adapter = createWin32PlatformAdapter(rig.deps);
       await expect(adapter.install(baseRequest())).rejects.toThrow(/not found afterward/);
     });

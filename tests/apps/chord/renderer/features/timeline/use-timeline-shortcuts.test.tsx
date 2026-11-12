@@ -225,3 +225,38 @@ describe('useTimelineShortcuts: modifiers and focus on bare-key commands', () =>
     expect(testStore.addCue).not.toHaveBeenCalled();
   });
 });
+
+describe('useTimelineShortcuts: keyboard cue move and trim', () => {
+  const FRAME = 1000 / 30;
+
+  it('Alt+Arrow moves the selected cue one frame without stepping the playhead', () => {
+    render(<Harness />);
+    expect(fireEvent.keyDown(window, { key: 'ArrowRight', altKey: true })).toBe(false);
+    expect(testStore.moveCues).toHaveBeenCalledTimes(1);
+    const [ids, delta] = vi.mocked(testStore.moveCues).mock.calls[0]!;
+    expect(ids).toEqual(['a']);
+    expect(delta).toBeCloseTo(FRAME, 5);
+    fireEvent.keyDown(window, { key: 'ArrowLeft', altKey: true });
+    expect(vi.mocked(testStore.moveCues).mock.calls[1]![1]).toBeCloseTo(-FRAME, 5);
+    expect(testStore.stepFrames).not.toHaveBeenCalled();
+  });
+
+  it('Alt+Shift+Arrow trims the end and Ctrl+Alt+Arrow trims the start', () => {
+    render(<Harness />);
+    fireEvent.keyDown(window, { key: 'ArrowRight', altKey: true, shiftKey: true });
+    expect(testStore.trimCue).toHaveBeenLastCalledWith('a', 'end', 4000 + FRAME);
+    fireEvent.keyDown(window, { key: 'ArrowLeft', altKey: true, ctrlKey: true });
+    expect(testStore.trimCue).toHaveBeenLastCalledWith('a', 'start', 1000 - FRAME);
+    expect(testStore.beginTransaction).toHaveBeenCalledTimes(2);
+    expect(testStore.endTransaction).toHaveBeenCalledTimes(2);
+    expect(testStore.stepFrames).not.toHaveBeenCalled();
+  });
+
+  it('does nothing to cues from typing in a field, and plain arrows still step the playhead', () => {
+    const { getByLabelText } = render(<Harness />);
+    fireEvent.keyDown(getByLabelText('Lyric'), { key: 'ArrowRight', altKey: true });
+    expect(testStore.moveCues).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(testStore.stepFrames).toHaveBeenCalledWith(1);
+  });
+});

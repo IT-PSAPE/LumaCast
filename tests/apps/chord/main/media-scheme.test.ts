@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  MediaAdmissionError,
+  mediaFailureReason,
   MAX_ADMITTED_FILE_SIZE_BYTES,
   MEDIA_EXTENSIONS_BY_KIND,
   MEDIA_SCHEME,
@@ -188,6 +190,22 @@ describe('apps/chord MediaAdmissions', () => {
     // Make a directory that happens to end in .mp3.
     mkdirSync(dirPath);
     await expect(admissions.admit(dirPath, 'audio')).rejects.toThrow(/regular file/);
+  });
+
+  it('tags each rejection with the reason the renderer shows', async () => {
+    const admissions = new MediaAdmissions();
+    const reasonOf = (promise: Promise<unknown>) => promise.then(() => 'admitted', (error: unknown) => mediaFailureReason(error));
+    const wrongType = path.join(dir, 'a.txt');
+    writeFileSync(wrongType, 'x');
+    const directory = path.join(dir, 'dir.mp3');
+    mkdirSync(directory);
+
+    expect(await reasonOf(admissions.admit(path.join(dir, 'gone.mp3'), 'audio'))).toBe('not-found');
+    expect(await reasonOf(admissions.admit('relative.mp3', 'audio'))).toBe('unsupported');
+    expect(await reasonOf(admissions.admit(wrongType, 'audio'))).toBe('unsupported');
+    expect(await reasonOf(admissions.admit(directory, 'audio'))).toBe('unreadable');
+    expect(mediaFailureReason(new Error('anything else'))).toBe('unreadable');
+    expect(new MediaAdmissionError('too-large', 'big').reason).toBe('too-large');
   });
 
   it('never admits a path outside the allow-list', () => {

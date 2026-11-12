@@ -1,6 +1,6 @@
 import { forwardRef, useImperativeHandle, useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import type { ReactNode } from 'react'
-import { cn } from '@lumacast/ui'
+import { Button, Input, cn } from '@lumacast/ui'
 import { SortableBlock } from './doc-sortable-block'
 
 const uid = () => Math.random().toString(36).slice(2, 9)
@@ -778,7 +778,9 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
                     data-testid="doc-find-bar"
                     className="mx-auto mb-2 flex w-full max-w-[680px] items-center gap-1 rounded-container border border-secondary bg-primary px-2 py-1"
                 >
-                    <input
+                    <Input
+                        size="sm"
+                        aria-label="Find"
                         ref={findInputRef}
                         value={findText}
                         onChange={e => { setFindText(e.target.value); setActiveMatchIdx(-1); activeMatchIdxRef.current = -1 }}
@@ -790,32 +792,35 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
                         }}
                         placeholder="Find"
                         data-testid="doc-find-input"
-                        className="w-32 rounded-control bg-tertiary px-1.5 py-0.5 text-paragraph-sm text-primary outline-none placeholder:text-tertiary"
+                        className="w-32"
                     />
-                    <input
+                    <Input
+                        size="sm"
+                        aria-label="Replace with"
                         value={replaceText}
                         onChange={e => setReplaceText(e.target.value)}
                         placeholder="Replace"
                         data-testid="doc-replace-input"
-                        className="w-32 rounded-control bg-tertiary px-1.5 py-0.5 text-paragraph-sm text-primary outline-none placeholder:text-tertiary"
+                        className="w-32"
                     />
-                    <button
-                        type="button"
-                        aria-pressed={matchCase}
+                    <Button
+                        variant="ghost"
+                        size="xs"
+                        pressed={matchCase}
+                        aria-label="Match case"
                         data-testid="doc-find-match-case"
                         onClick={() => setMatchCase(v => !v)}
-                        className={cn('rounded-control px-1.5 py-0.5 text-paragraph-sm', matchCase ? 'bg-brand/25 text-primary' : 'text-secondary hover:bg-tertiary')}
                     >
                         Aa
-                    </button>
-                    <button type="button" aria-label="Previous match" data-testid="doc-find-prev" onClick={findPrev} className="rounded-control px-1.5 py-0.5 text-paragraph-sm text-secondary hover:bg-tertiary">↑</button>
-                    <button type="button" aria-label="Next match" data-testid="doc-find-next" onClick={findNext} className="rounded-control px-1.5 py-0.5 text-paragraph-sm text-secondary hover:bg-tertiary">↓</button>
+                    </Button>
+                    <Button variant="ghost" size="xs" aria-label="Previous match" data-testid="doc-find-prev" onClick={findPrev}>↑</Button>
+                    <Button variant="ghost" size="xs" aria-label="Next match" data-testid="doc-find-next" onClick={findNext}>↓</Button>
                     <span data-testid="doc-find-count" className="min-w-10 text-center text-tertiary">
                         {findText && matches.length > 0 ? `${Math.max(activeMatchIdx + 1, 0)}/${matches.length}` : ''}
                     </span>
-                    <button type="button" data-testid="doc-find-replace" onClick={replaceCurrent} className="rounded-control px-1.5 py-0.5 text-paragraph-sm text-secondary hover:bg-tertiary">Replace</button>
-                    <button type="button" data-testid="doc-find-replace-all" onClick={replaceAll} className="rounded-control px-1.5 py-0.5 text-paragraph-sm text-secondary hover:bg-tertiary">All</button>
-                    <button type="button" aria-label="Close find" data-testid="doc-find-close" onClick={closeFind} className="rounded-control px-1.5 py-0.5 text-paragraph-sm text-secondary hover:bg-tertiary">×</button>
+                    <Button variant="ghost" size="xs" data-testid="doc-find-replace" onClick={replaceCurrent}>Replace</Button>
+                    <Button variant="ghost" size="xs" data-testid="doc-find-replace-all" onClick={replaceAll}>All</Button>
+                    <Button variant="ghost" size="xs" aria-label="Close find" data-testid="doc-find-close" onClick={closeFind}>×</Button>
                 </div>
             )}
             <div className="mx-auto w-full max-w-[680px] space-y-0.5">

@@ -24,3 +24,13 @@ export function formatClock(ms: number): string {
   const tenths = Math.floor((totalMs % 1000) / 100);
   return `${minutes}:${pad(seconds)}.${tenths}`;
 }
+
+/** A locale time for a snapshot, e.g. "2:32 PM" today or "Nov 11, 2:32 PM" on another day. */
+export function formatRecoveryTime(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return 'an earlier session';
+  const sameDay = date.toDateString() === now.toDateString();
+  return new Intl.DateTimeFormat(undefined, sameDay
+    ? { hour: 'numeric', minute: '2-digit' }
+    : { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(date);
+}

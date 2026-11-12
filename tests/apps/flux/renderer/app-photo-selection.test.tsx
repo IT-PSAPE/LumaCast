@@ -7,6 +7,7 @@ import type { AppCommand } from '../../../../apps/flux/shared/app-command';
 import type { PhotoCommandMap, PhotoCommandResult } from '../../../../apps/flux/shared/photo-command';
 
 let appState: AppState;
+let removedPhotos: Photo[] = [];
 let getAppStateOverride: (() => Promise<AppState>) | undefined;
 let onChangeListener: (() => void) | undefined;
 let menuCommandListener: ((command: AppCommand) => void) | undefined;
@@ -28,8 +29,14 @@ const command = vi.fn(async (name: string, args?: any) => {
   }
   if (name === 'remove_photos_from_library') {
     const ids = new Set<string>(args.ids);
+    removedPhotos = appState.photos.filter((photo) => ids.has(photo.id));
     appState.photos = appState.photos.filter((photo) => !ids.has(photo.id));
     appState.selection = appState.selection.filter((id) => !ids.has(id));
+    onChangeListener?.();
+    return args.ids;
+  }
+  if (name === 'restore_photos_to_library') {
+    appState.photos = [...appState.photos, ...removedPhotos.filter((photo) => args.ids.includes(photo.id))];
     onChangeListener?.();
     return args.ids;
   }
@@ -817,5 +824,39 @@ describe('Lumaflux photo selection', () => {
     expect(command.mock.calls.filter(([name]) => name === 'remove_photos_from_library')).toEqual([
       ['remove_photos_from_library', { ids: ['two', 'one'] }],
     ]);
+  });
+
+  it('offers Undo after removing from the library and restores the photos', async () => {
+    appState = { photos: [makePhoto('one', 'One'), makePhoto('two', 'Two')], selection: ['one'], jobs: [], activity: [] };
+    renderApp();
+    await screen.findByRole('button', { name: 'Select One.jpg' });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from library' }));
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove from library' }));
+    await waitFor(() => expect(appState.photos.map((photo) => photo.id)).toEqual(['two']));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(command).toHaveBeenCalledWith('restore_photos_to_library', { ids: ['one'] }));
+    await waitFor(() => expect(appState.photos.map((photo) => photo.id).sort()).toEqual(['one', 'two']));
+  });
+
+  it('makes the grid one tab stop and opens the photo in the editor with Enter', async () => {
+    appState = {
+      photos: [makePhoto('one', 'One'), makePhoto('two', 'Two'), makePhoto('three', 'Three')],
+      selection: [],
+      jobs: [],
+      activity: [],
+    };
+    renderApp();
+    const grid = await screen.findByRole('group', { name: 'Photo grid' });
+    const tabStops = () =>
+      [...grid.querySelectorAll<HTMLElement>('button, [role="radio"]')].filter((el) => el.tabIndex >= 0);
+    expect(tabStops()).toHaveLength(1);
+    expect(tabStops()[0]).toHaveAccessibleName('Select One.jpg');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select Two.jpg' }));
+    await waitFor(() => expect(tabStops()[0]).toHaveAccessibleName('Select Two.jpg'));
+    expect(tabStops()).toHaveLength(1);
+
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Select Two.jpg' }), { key: 'Enter' });
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Filmstrip' })).toBeTruthy());
   });
 });

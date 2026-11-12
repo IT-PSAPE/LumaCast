@@ -24,7 +24,7 @@ function setup() {
     commands: { run, preview } as never,
     previews,
     dialogs: { chooseImport: async () => [], chooseDirectory: async () => null, chooseRelink: async () => null },
-    agent: { state: () => ({}) as never, configure: async () => ({}) as never },
+    agent: { state: () => ({}) as never, update: async () => ({}) as never },
     recovery: { take: () => (taken.splice(0, 1)[0] ?? null) },
   });
   const invoke = (channel: string, event: object, ...args: unknown[]) =>

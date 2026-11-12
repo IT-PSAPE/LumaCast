@@ -62,3 +62,9 @@ quality limits, and real preview vision in place of a face detector. Both treat
 file names, EXIF, and image content as data rather than instructions, keep
 originals untouched, and add no ML model, local masks, or sensor-domain RAW
 recovery.
+
+Catalog persistence is a snapshot plus an append-only journal, with copy-on-write
+photo records and a windowed gallery and filmstrip: see ADR 0134 and
+`apps/flux/README.md`. The agent endpoint is opt-in (`settings.json` `enabled`).
+`mcp/tools.ts` registers tools and resources; `mcp/server.ts` is the HTTP
+transport.

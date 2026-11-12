@@ -16,6 +16,10 @@ export function createMockApi(): ChordDesktopAPI {
   return {
     newProject: async () => ({ project: createEmptyProject(nowIso(), createId()), path: null }),
     openProject: async () => null,
+    writeRecovery: async () => {},
+    clearRecovery: async () => {},
+    listRecovery: async () => [],
+    readRecovery: async () => null,
     saveProject: async () => null,
     recentProjects: async () => [],
     setDocumentState: async () => {},

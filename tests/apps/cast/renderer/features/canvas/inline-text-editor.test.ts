@@ -12,16 +12,6 @@ vi.mock('@lumacast/composition', async (importActual) => {
   return { ...actual, computeAutoFitRichTextFontSize: vi.fn(actual.computeAutoFitRichTextFontSize) };
 });
 
-// The real ColorPicker opens through a Popover that reads the workbench
-// context, which the canvas editor supplies in the app but no unit test should
-// have to stand up. Everything else in the toolbar renders as-is.
-vi.mock('@renderer/components/form/color-picker', async () => {
-  const { createElement: h } = await import('react');
-  return {
-    ColorPicker: ({ value }: { value: string }) => h('button', { type: 'button', 'data-testid': 'color-picker', 'data-value': value }),
-  };
-});
-
 import {
   InlineTextEditor,
   blockMarkers,
@@ -366,7 +356,7 @@ async function mountEditor(element: SlideElement, editingTextId = element.id): P
     onCancel,
     onLiveChange,
     frame: view.getByTestId('inline-text-editor-frame'),
-    editable: view.getByRole('textbox'),
+    editable: view.getByRole('textbox', { name: 'Slide text' }),
   };
 }
 
@@ -740,7 +730,7 @@ describe('InlineTextEditor editing behaviour', () => {
     expect(view.getByRole('group', { name: 'Text formatting' })).not.toBeNull();
     expect(view.getByRole('group', { name: 'List type' })).not.toBeNull();
     expect(view.getByLabelText('Font size')).not.toBeNull();
-    expect(view.getByTestId('color-picker')).not.toBeNull();
+    expect(view.getByRole('button', { name: /^Text color #/ })).not.toBeNull();
   });
 
   it('renders the editable but no toolbar for a bound element', async () => {
@@ -753,6 +743,6 @@ describe('InlineTextEditor editing behaviour', () => {
     expect(editable.textContent).toBe('12:00');
     expect(view.queryByRole('group', { name: 'Text formatting' })).toBeNull();
     expect(view.queryByRole('group', { name: 'List type' })).toBeNull();
-    expect(view.queryByTestId('color-picker')).toBeNull();
+    expect(view.queryByRole('button', { name: /^Text color #/ })).toBeNull();
   });
 });

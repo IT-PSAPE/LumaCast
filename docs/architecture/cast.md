@@ -711,7 +711,7 @@ every other structural migration in this system. `LATEST_SCHEMA_VERSION` is
   repository's validation, preparation, migration, insertion, verification,
   promotion, and completion phases; renderer loading status remains responsive
   while the restore runs.
-- The IPC contract lives in `packages/protocol/src/ipc.ts` (`ProjectRestoreResult`, `IPC.restoreProjectBackup`), wired in `apps/cast/main/ipc.ts` and typed through the `apps/cast/main/preload.ts` bridge; recovery and export/validation share the `packages/persistence-sqlite/src/store.ts` implementation.
+- The IPC contract lives in `packages/protocol/src/ipc.ts` (`ProjectRestoreResult`, `IPC.restoreProjectBackup`), wired in `apps/cast/main/ipc.ts` and typed through the `apps/cast/main/preload.ts` bridge; recovery and export/validation share the `packages/persistence-sqlite/src/repositories/backup.ts` implementation (composed into the repository facade by `store.ts`).
 
 ## Snapshot Restore (flat tables, no bin-identity reseeding — issue #219 supersedes #208)
 

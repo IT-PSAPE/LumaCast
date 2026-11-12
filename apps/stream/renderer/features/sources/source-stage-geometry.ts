@@ -1,0 +1,118 @@
+import { sourceBounds, type SourceBounds, type SourceSnapGuide, type SourceSnapTargets } from '../../source-transform';
+import { currentSourceSlideIndex, slideshowImageElementKey, sourceSlideImages } from '../../slideshow';
+import { flattenSourceNodes } from '../../../shared/source-tree';
+import { type SourceCrop, type StreamScene, type StreamSource } from '../../../shared/desktop-api';
+import { selectedSourceRoots, sourceCanvasSelectionOrder } from '../../source-selection';
+
+export const SNAP_TOLERANCE_CSS_PX = 6;
+
+export interface SourceCanvasDrag {
+  pointerId: number;
+  sourceId: string;
+  sourceIds: string[];
+  movableSourceIds: string[];
+  sceneId: string;
+  startX: number;
+  startY: number;
+  appliedMoveX: number;
+  appliedMoveY: number;
+  originX: number;
+  originY: number;
+  originWidth: number;
+  originHeight: number;
+  originRotation: number;
+  originCrop: SourceCrop;
+  cropSize: { width: number; height: number } | null;
+  originBounds: SourceBounds | null;
+  snapExcludedSourceIds: string[];
+  originIsGroup: boolean;
+  resizeHandle: string | null;
+  aspectLocked: boolean;
+  cropMode: boolean;
+}
+
+export function sourceIdsAffectedBySelection(sources: readonly StreamSource[], selectedIds: readonly string[]): Set<string> {
+  const rootIds = new Set(selectedSourceRoots(sources, selectedIds).map((source) => source.id));
+  const affected = new Set<string>();
+  const visit = (nodes: readonly StreamSource[], selectedAncestor: boolean): boolean => {
+    let containsSelection = false;
+    for (const source of nodes) {
+      const selected = rootIds.has(source.id);
+      const childContainsSelection = source.kind === 'group'
+        ? visit(source.children ?? [], selectedAncestor || selected)
+        : false;
+      const isAffected = selectedAncestor || selected || childContainsSelection;
+      if (isAffected) affected.add(source.id);
+      containsSelection ||= selected || childContainsSelection;
+    }
+    return containsSelection;
+  };
+  visit(sources, false);
+  return affected;
+}
+
+export function selectedMovableTransforms(
+  sources: readonly StreamSource[],
+  selectedIds: readonly string[],
+  movableIds: readonly string[],
+): StreamSource['transform'][] {
+  const roots = selectedSourceRoots(sources, selectedIds);
+  const movable = new Set(movableIds);
+  const transforms: StreamSource['transform'][] = [];
+  const visit = (source: StreamSource) => {
+    if (source.kind === 'group') {
+      for (const child of source.children ?? []) visit(child);
+    } else if (movable.has(source.id)) transforms.push(source.transform);
+  };
+  roots.forEach(visit);
+  return transforms;
+}
+
+export function snapTargetsForScene(scene: StreamScene, excludedIds: ReadonlySet<string>, canvas: { width: number; height: number }): SourceSnapTargets {
+  const byId = new Map(flattenSourceNodes(scene.sources).map((source) => [source.id, source] as const));
+  const x = [0, canvas.width / 2, canvas.width];
+  const y = [0, canvas.height / 2, canvas.height];
+  for (const sourceId of sourceCanvasSelectionOrder(scene.sources)) {
+    if (excludedIds.has(sourceId)) continue;
+    const source = byId.get(sourceId);
+    if (!source) continue;
+    const bounds = sourceBounds(source.transform);
+    x.push(bounds.left, (bounds.left + bounds.right) / 2, bounds.right);
+    y.push(bounds.top, (bounds.top + bounds.bottom) / 2, bounds.bottom);
+  }
+  return {
+    x: [...new Set(x)].sort((left, right) => left - right),
+    y: [...new Set(y)].sort((top, bottom) => top - bottom),
+  };
+}
+
+export function cropDimensionsForSource(
+  source: StreamSource,
+  videoElements: Map<string, HTMLVideoElement>,
+  imageElements: Map<string, HTMLImageElement>,
+): { width: number; height: number } | null {
+  let width = 0;
+  let height = 0;
+  if (source.kind === 'image' || source.kind === 'browser') {
+    const image = imageElements.get(source.id);
+    width = image?.naturalWidth ?? 0;
+    height = image?.naturalHeight ?? 0;
+  } else if (source.kind === 'slideshow' || source.kind === 'presentation') {
+    const slides = sourceSlideImages(source);
+    const index = currentSourceSlideIndex(source);
+    const image = imageElements.get(slideshowImageElementKey(source.id, slides, index));
+    width = image?.naturalWidth ?? 0;
+    height = image?.naturalHeight ?? 0;
+  } else if (source.kind === 'display' || source.kind === 'window' || source.kind === 'camera' || source.kind === 'ndi'
+    || (source.kind === 'media' && source.mediaKind === 'video')) {
+    const video = videoElements.get(source.id);
+    width = video?.videoWidth ?? 0;
+    height = video?.videoHeight ?? 0;
+  }
+  return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0 ? { width, height } : null;
+}
+
+export function sameSnapGuides(left: readonly SourceSnapGuide[], right: readonly SourceSnapGuide[]): boolean {
+  return left.length === right.length && left.every((guide, index) => guide.axis === right[index]?.axis
+    && guide.position === right[index]?.position);
+}

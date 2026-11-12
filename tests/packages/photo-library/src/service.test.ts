@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdir, mkdtemp, readFile, realpath, rename, stat, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -74,6 +74,7 @@ describe('PhotoService catalog', () => {
     const service = await PhotoService.open(catalogPath);
     await service.importPaths([source]);
     const id = service.state().photos[0].id;
+    await service.checkpoint();
     const catalog = JSON.parse(await readFile(catalogPath, 'utf8'));
     catalog.selection = [id, id, 'removed-photo'];
     catalog.activity = [
@@ -90,6 +91,7 @@ describe('PhotoService catalog', () => {
     expect(reopened.state().selection).toEqual([id]);
     expect(reopened.state().activity).toEqual(catalog.activity);
 
+    await rm(`${catalogPath}.bak`, { force: true });
     catalog.activity = {};
     await writeFile(catalogPath, JSON.stringify(catalog));
     await expect(PhotoService.open(catalogPath)).rejects.toThrow(/Cannot load catalog/);
@@ -252,6 +254,7 @@ describe('PhotoService catalog', () => {
         patch: { exposure: 0.5, crop: { x: 0.1, y: 0.1, width: 0.8, height: 0.8 } },
       },
     ]);
+    await service.checkpoint();
     const persisted = JSON.parse(await readFile(catalogPath, 'utf8'));
     const priorRecipe = service.photo(id).recipe;
     persisted.photos[0].history = Array.from({ length: 100 }, () => priorRecipe);
@@ -273,7 +276,7 @@ describe('PhotoService catalog', () => {
     expect(reopened.photo(id).history).toHaveLength(100);
   });
 
-  it('failed catalog replacement leaves in-memory edits and prior catalog intact', async () => {
+  it('a failed journal append rejects the edit and leaves memory and the snapshot intact', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'lumaflux-save-'));
     const file = path.join(dir, 'p.png'),
       catalog = path.join(dir, 'catalog.json');
@@ -284,15 +287,15 @@ describe('PhotoService catalog', () => {
       .toFile(file);
     const s = await PhotoService.open(catalog);
     await s.importPaths([file]);
+    await s.checkpoint();
     const p = s.state().photos[0];
     const saved = await readFile(catalog);
-    await rename(catalog, `${catalog}.backup`);
-    await mkdir(catalog);
+    await mkdir(s.journalPath, { recursive: true });
     await expect(
       s.edit([{ id: p.id, expectedRevision: 0, patch: { exposure: 1 } }]),
     ).rejects.toThrow();
     expect(s.photo(p.id).revision).toBe(0);
     expect(s.photo(p.id).recipe.exposure).toBe(0);
-    expect(await readFile(`${catalog}.backup`)).toEqual(saved);
+    expect(await readFile(catalog)).toEqual(saved);
   });
 });

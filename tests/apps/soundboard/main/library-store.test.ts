@@ -390,4 +390,28 @@ describe('soundboard library store', () => {
       expect((await lstat(path.join(root, 'audio', sound.fileName))).isFile()).toBe(true);
     });
   });
+
+  it('keeps the sound file index in step with imports, removals, undo and failed mutations', async () => {
+    const { root, store } = await setup();
+    const source = path.join(root, 'a.wav');
+    await writeFile(source, 'audio');
+    const board = (await store.createBoard('Effects')).boards[0]!;
+    expect(await store.soundFileName('26a00123-1234-4234-8234-123456789012')).toBeUndefined();
+    const sound = (await store.importSounds(board.id, [source])).boards[0]!.sounds[0]!;
+    expect(await store.soundFileName(sound.id)).toBe(sound.fileName);
+    const load = vi.spyOn(store, 'load');
+    await store.soundFileName(sound.id);
+    await store.soundFileName(sound.id);
+    expect(load).not.toHaveBeenCalled();
+    await store.removeSound(board.id, sound.id);
+    expect(await store.soundFileName(sound.id)).toBeUndefined();
+    await store.undoRemoval();
+    expect(await store.soundFileName(sound.id)).toBe(sound.fileName);
+    await expect(store.removeSound(board.id, '26a00123-1234-4234-8234-123456789099')).rejects.toThrow();
+    expect(await store.soundFileName(sound.id)).toBe(sound.fileName);
+    await store.removeBoard(board.id);
+    expect(await store.soundFileName(sound.id)).toBeUndefined();
+    await store.undoRemoval();
+    expect(await store.soundFileName(sound.id)).toBe(sound.fileName);
+  });
 });

@@ -1,4 +1,6 @@
-import { BrowserWindow, nativeTheme, shell, type BrowserWindowConstructorOptions, type WebPreferences } from 'electron';
+import { app, BrowserWindow, dialog, nativeTheme, shell, type BrowserWindowConstructorOptions } from 'electron';
+import type { SecureWebPreferences } from './navigation-policy';
+import { createRendererRecovery, type RendererRecoveryOptions } from './renderer-recovery';
 import { applyTitleBarOverlay } from './window-chrome';
 
 export interface AppWindowOptions {
@@ -9,8 +11,12 @@ export interface AppWindowOptions {
   minHeight: number;
   backgroundColor: string;
   icon?: BrowserWindowConstructorOptions['icon'];
-  /** Per-app secure web preferences (including `preload`). */
-  webPreferences: WebPreferences;
+  /**
+   * The secure posture from `createSecureWebPreferences(preloadPath)`. The type
+   * pins every trust-boundary flag to its safe literal, so no unsafe override
+   * (or unrelated `WebPreferences` key) can be passed here.
+   */
+  webPreferences: SecureWebPreferences;
   /** Extra constructor options, e.g. `windowChromeOptions(process.platform)`. Cannot override the options above. */
   chrome?: Pick<BrowserWindowConstructorOptions, 'titleBarStyle' | 'titleBarOverlay' | 'trafficLightPosition'>;
   /** Absolute path of the packaged renderer's index.html. */
@@ -25,6 +31,15 @@ export interface AppWindowOptions {
   describeUrlScheme: (url: string) => string;
   /** Show the window anyway after this many ms if `ready-to-show` never arrives. Default 5000. */
   showFallbackMs?: number;
+  /**
+   * Renderer crash recovery: one automatic reload, then a Reload / Quit dialog
+   * if it fails again inside the loop window; a hung renderer is force-crashed
+   * after the grace period so it takes the same path. Always on.
+   */
+  recovery?: RendererRecoveryOptions & {
+    /** Run before any recovery action, e.g. to blank live outputs fed by the renderer. */
+    beforeRecovery?: () => void | Promise<void>;
+  };
 }
 
 /**
@@ -73,10 +88,59 @@ export function createAppWindow(options: AppWindowOptions): BrowserWindow {
     console.error('[renderer] did-fail-load', { errorCode, errorDescription });
     showWindow('did-fail-load');
   });
+  let quitting = false;
+  const markQuitting = (): void => { quitting = true; };
+  app.on('before-quit', markQuitting);
+  const recovery = createRendererRecovery(
+    {
+      now: () => Date.now(),
+      beforeRecovery: () => options.recovery?.beforeRecovery?.(),
+      reload: () => {
+        if (!window.isDestroyed()) window.webContents.reload();
+        showWindow('renderer-recovery');
+      },
+      forceCrash: () => {
+        if (!window.isDestroyed()) window.webContents.forcefullyCrashRenderer();
+      },
+      prompt: async () => {
+        showWindow('renderer-recovery-prompt');
+        const result = await dialog.showMessageBox(window, {
+          type: 'error',
+          title: options.title,
+          message: `${options.title} stopped responding and could not recover automatically.`,
+          detail: 'Reload the window to continue, or quit.',
+          buttons: ['Reload', 'Quit'],
+          defaultId: 0,
+          cancelId: 1,
+          noLink: true,
+        });
+        return result.response === 0 ? 'reload' : 'quit';
+      },
+      quit: () => app.quit(),
+      isShuttingDown: () => quitting,
+      isWindowDestroyed: () => window.isDestroyed(),
+      log: (message, detail) => console.error(`[renderer-recovery] ${message}`, detail ?? ''),
+      setTimer: (callback, ms) => setTimeout(callback, ms),
+      clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    },
+    options.recovery,
+  );
+  window.once('closed', () => {
+    recovery.dispose();
+    app.off('before-quit', markQuitting);
+  });
   window.webContents.on('render-process-gone', (_event, details) => {
     console.error('[renderer] render-process-gone', details);
     showWindow('render-process-gone');
+    void recovery.onProcessGone(details).catch((error: unknown) => {
+      console.error('[renderer-recovery] failed', error);
+    });
   });
+  window.on('unresponsive', () => {
+    console.warn('[window] unresponsive');
+    recovery.onUnresponsive();
+  });
+  window.on('responsive', () => recovery.onResponsive());
   window.webContents.on('preload-error', (_event, preloadPath, error) => {
     console.error('[renderer] preload-error', { preloadPath, message: error?.message });
   });

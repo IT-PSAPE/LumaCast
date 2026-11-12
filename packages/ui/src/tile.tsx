@@ -20,6 +20,8 @@ export interface TileProps {
   onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
   /** Accessible name of the card. Defaults to the visible Caption text. */
   'aria-label'?: string;
+  /** Tab order of the card surface; pass `-1` in a roving-focus grid so only one tile is a tab stop. */
+  tabIndex?: number;
   className?: string;
   children: ReactNode;
 }
@@ -64,7 +66,7 @@ function Overlay(_props: TilePartProps): ReactElement | null {
   return null;
 }
 
-function Root({ selected = false, disabled = false, onClick, 'aria-label': ariaLabel, className, children }: TileProps) {
+function Root({ selected = false, disabled = false, onClick, 'aria-label': ariaLabel, tabIndex, className, children }: TileProps) {
   const surface: ReactNode[] = [];
   const overlays: ReactElement<TilePartProps>[] = [];
   for (const child of Children.toArray(children)) {
@@ -79,6 +81,7 @@ function Root({ selected = false, disabled = false, onClick, 'aria-label': ariaL
         onClick={onClick}
         aria-pressed={selected}
         aria-label={ariaLabel}
+        tabIndex={tabIndex}
         className="flex min-w-0 flex-col text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary enabled:cursor-pointer disabled:cursor-not-allowed"
       >
         {surface}

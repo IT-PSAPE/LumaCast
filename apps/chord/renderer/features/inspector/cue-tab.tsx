@@ -19,7 +19,6 @@ import type {
   TransitionKind,
 } from '../../../shared/project';
 import { useChordStore } from '../../store';
-import { NativeColorPicker } from '../../components/native-color-picker';
 import { TimecodeInput } from '../../components/timecode-input';
 import { useSystemFonts } from './use-system-fonts';
 
@@ -167,7 +166,7 @@ function SingleCueEditor({ cue }: { cue: ChordCue }) {
               </Section.Row>
               <Section.Row columns={2}>
                 <NumberField value={resolved.text.letterSpacing ?? 0} step={0.5} onValueChange={(value) => patchOverrideText({ letterSpacing: value })} label="Letter spacing" labelPlacement="hidden" />
-                <ColorField value={resolved.text.color} onValueChange={(value) => patchOverrideText({ color: value })} label="Text colour" labelPlacement="hidden" picker={<NativeColorPicker value={resolved.text.color} onValueChange={(value) => patchOverrideText({ color: value })} />} />
+                <ColorField value={resolved.text.color} onValueChange={(value) => patchOverrideText({ color: value })} label="Text colour" labelPlacement="hidden" />
               </Section.Row>
               <Section.Row columns={2}>
                 <Select value={resolved.text.caseTransform ?? 'none'} options={CASE_OPTIONS} onValueChange={(value) => patchOverrideText({ caseTransform: value })} label="Case" labelPlacement="hidden" />
@@ -213,7 +212,7 @@ function SingleCueEditor({ cue }: { cue: ChordCue }) {
               </div>
               {resolved.text.textStrokeEnabled ? (
                 <Section.Row columns={2}>
-                  <ColorField value={resolved.text.textStrokeColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchOverrideText({ textStrokeColor: value })} label="Stroke colour" labelPlacement="hidden" picker={<NativeColorPicker value={resolved.text.textStrokeColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchOverrideText({ textStrokeColor: value })} />} />
+                  <ColorField value={resolved.text.textStrokeColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchOverrideText({ textStrokeColor: value })} label="Stroke colour" labelPlacement="hidden" />
                   <NumberField value={resolved.text.textStrokeWidth ?? 2} min={0} onValueChange={(value) => patchOverrideText({ textStrokeWidth: value })} label="Stroke width" labelPlacement="hidden" suffix="px" />
                 </Section.Row>
               ) : null}
@@ -224,7 +223,7 @@ function SingleCueEditor({ cue }: { cue: ChordCue }) {
               {resolved.text.textShadowEnabled ? (
                 <>
                   <Section.Row columns={2}>
-                    <ColorField value={resolved.text.textShadowColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchOverrideText({ textShadowColor: value })} label="Shadow colour" labelPlacement="hidden" picker={<NativeColorPicker value={resolved.text.textShadowColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchOverrideText({ textShadowColor: value })} />} />
+                    <ColorField value={resolved.text.textShadowColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchOverrideText({ textShadowColor: value })} label="Shadow colour" labelPlacement="hidden" />
                     <NumberField value={resolved.text.textShadowBlur ?? 0} min={0} onValueChange={(value) => patchOverrideText({ textShadowBlur: value })} label="Shadow blur" labelPlacement="hidden" suffix="px" />
                   </Section.Row>
                   <Section.Row columns={2}>

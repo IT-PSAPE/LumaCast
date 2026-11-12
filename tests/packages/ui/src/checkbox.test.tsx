@@ -30,4 +30,17 @@ describe('Checkbox', () => {
     fireEvent.click(checkbox);
     expect(onCheckedChange).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['labelled', { label: 'Include audio' }],
+    ['label hidden', { label: 'Include audio', hideLabel: true }],
+    ['aria-label only', { 'aria-label': 'Include audio' }],
+  ])('is exactly one tab stop (%s): the hidden form input is out of the tab order', (_name, props) => {
+    const { container } = render(<Checkbox checked={false} onCheckedChange={vi.fn()} {...props} />);
+    const focusable = Array.from(container.querySelectorAll<HTMLElement>('input, button, select, textarea, a[href], [tabindex]'))
+      .filter((element) => !element.hasAttribute('disabled') && (element.tabIndex >= 0));
+    expect(focusable).toHaveLength(1);
+    expect(focusable[0]).toBe(screen.getByRole('checkbox'));
+    expect(container.querySelector('input')?.tabIndex).toBe(-1);
+  });
 });

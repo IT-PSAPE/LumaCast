@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { MediaAsset, SlideBackground, SlideBackgroundFit, SlideGradient } from '@lumacast/composition';
-import { ColorPicker } from '@renderer/components/form/color-picker';
 import { FieldInput } from '@renderer/components/form/field';
-import { Button, Label, Select } from '@lumacast/ui';
+import { Button, ColorField, Label, Select } from '@lumacast/ui';
 import { MediaPickerDialog, type MediaPickerAssetKind } from '@renderer/components/overlays/media-picker-dialog';
 import { useElements } from '@renderer/contexts/canvas/canvas-context';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
@@ -87,7 +86,7 @@ export function BackgroundControls({ title, background, onChange }: BackgroundCo
         <Select value={kind} onValueChange={handleKindChange} options={[{ value: 'none' satisfies BackgroundKind, label: 'None' }, { value: 'color' satisfies BackgroundKind, label: 'Solid color' }, { value: 'gradient' satisfies BackgroundKind, label: 'Gradient' }, { value: 'image' satisfies BackgroundKind, label: 'Image' }, { value: 'video' satisfies BackgroundKind, label: 'Video' }]} className="w-full" />
 
         {background?.type === 'color' ? (
-          <ColorPicker value={background.color} onChange={(color) => onChange({ type: 'color', color })} />
+          <ColorField label="Background color" labelPlacement="hidden" value={background.color} onValueChange={(color) => onChange({ type: 'color', color })} />
         ) : null}
 
         {background?.type === 'gradient' ? (
@@ -104,7 +103,7 @@ export function BackgroundControls({ title, background, onChange }: BackgroundCo
             </Section.Row>
             {background.gradient.stops.map((stop, index) => (
               <Section.Row key={index}>
-                <ColorPicker value={stop.color} onChange={(color) => updateStop(index, { color })} />
+                <ColorField label={`Gradient stop ${index + 1} color`} labelPlacement="hidden" value={stop.color} onValueChange={(color) => updateStop(index, { color })} />
                 <FieldInput
                   type="number"
                   value={stop.position}

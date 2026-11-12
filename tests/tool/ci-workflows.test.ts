@@ -271,10 +271,12 @@ describe('CI workspace coverage and release isolation', () => {
     }
   });
 
-  it('wires Flux end-to-end into the validation step set', () => {
+  it('wires the launch smoke and end-to-end suites into the validation step set with a display for every app', () => {
     const run = fs.readFileSync(path.join(ROOT, 'tool/ci/run.mjs'), 'utf8');
-    expect(run).toContain("E2E_APPS = new Set(['cast', 'flux'])");
-    expect(validation.jobs.validate.steps!.some((step) => step.if === "inputs.app == 'flux'" && step.run?.includes('xvfb'))).toBe(true);
+    expect(run).toContain("'build', 'launch', 'e2e'");
+    expect(run).toContain('launch-smoke.mjs');
+    expect(validation.jobs.validate.steps!.some((step) => !step.if && step.run?.includes('install -y xvfb'))).toBe(true);
+    expect(validation.jobs.validate.steps!.some((step) => step.run?.includes('tool/ci/run.mjs') && step.run.includes('--e2e'))).toBe(true);
   });
 
   it('requires release eligibility for both push and requested manual publication', () => {

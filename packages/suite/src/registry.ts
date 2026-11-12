@@ -5,6 +5,13 @@
 import type { SuiteAppDescriptor, SuiteAppId } from './types';
 
 /**
+ * The one GitHub repository every suite release is published to. Cloud pins
+ * every API and download URL to this path; a test keeps it equal to the root
+ * package.json `repository`.
+ */
+export const SUITE_REPOSITORY = Object.freeze({ owner: 'IT-PSAPE', repo: 'LumaCast' });
+
+/**
  * The organization prefix every current-generation bundle id/AppUserModelID
  * shares. `isManagedIdentity` uses this to recognize a suite app on disk even
  * when the descriptor for it has not been consulted yet.

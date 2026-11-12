@@ -412,10 +412,18 @@ export interface StreamRuntimeStatus {
   /** Frames the encoder reported as dropped since the output started (accumulated across reconnects). */
   droppedFrames?: number;
   message?: string;
+  /** Set (and kept set until the output stops) once reconnect-recovery overflowed and some video was discarded. */
+  dataLoss?: boolean;
   /** 1-based reconnect attempt while the output is retrying after a dropped connection. */
   reconnectAttempt?: number;
   /** Delay before the next reconnect attempt starts, in milliseconds. */
   nextRetryMs?: number;
+}
+
+export interface RecoveryFile {
+  name: string;
+  sizeBytes: number;
+  modifiedAt: number;
 }
 
 /** CPU/memory footprint across the app's processes (main + renderer + GPU), sampled on each call. */
@@ -443,6 +451,11 @@ export interface StreamAPI {
   useDefaultRecordingDirectory(): Promise<StreamRecordingPreferences>;
   /** Reveals the configured (or default) recordings folder in the OS file manager. */
   showRecordingsFolder(): Promise<void>;
+  /** Hidden `.lumastream-recovery-*.webm` files left in the recordings folder by recordings that failed to finalize. */
+  listRecoveryFiles(): Promise<RecoveryFile[]>;
+  /** Makes one recovery file a normal, visible `.webm`; resolves to its new file name. */
+  recoverRecordingFile(name: string): Promise<string>;
+  discardRecoveryFile(name: string): Promise<void>;
   createCollection(name: string, duplicateCurrent: boolean): Promise<StreamWorkspace>;
   activateCollection(id: string): Promise<StreamWorkspace>;
   renameCollection(id: string, name: string): Promise<SceneCollectionSummary[]>;

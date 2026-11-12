@@ -4,7 +4,7 @@ The CI gate, release pipeline, and update feeds. Overview: [../ARCHITECTURE.md](
 
 ## CI and stable releases
 
-Linux validation runs Electron end-to-end tests under Xvfb and configures the installed `chrome-sandbox` helper with root ownership and mode `4755`. Playwright browser diagnostics expose Electron startup failures in the CI log.
+Linux validation runs the Electron launch smoke for every app and the end-to-end suites under Xvfb and configures the installed `chrome-sandbox` helper with root ownership and mode `4755`. Playwright browser diagnostics expose Electron startup failures in the CI log.
 
 Cast has no runtime updater or update-check IPC/menu. Cloud alone initializes
 `electron-updater` in packaged builds against `cloud-feed`, with automatic
@@ -24,9 +24,15 @@ Validation also fans out by platform. The `validate` job runs the full Linux
 pipeline; `validate-platforms` repeats `deps`, typecheck, and the app's scoped
 unit tests on `macos-14` and `windows-latest` for each selected app, so tests
 gated on `process.platform` (native helpers, path semantics) execute instead of
-skipping. Build, architecture, and end-to-end stay Linux-only, and the result
-still flows through the single `CI result` status. Flux's end-to-end
-(`npm run e2e --workspace apps/flux`) runs in the Linux job under `xvfb-run`.
+skipping. Build, architecture, launch smoke, and end-to-end stay Linux-only, and
+the result still flows through the single `CI result` status. The `launch` step
+(`tool/ci/launch-smoke.mjs`) runs for every app: it starts the built app with
+the app's own Electron and a throwaway profile, then asserts the process is
+alive, a first window appears, its renderer paints, and no renderer crashes in
+a short settle period. End-to-end suites follow it: Cast's Playwright run,
+Flux's `npm run e2e --workspace apps/flux`, and `npm run e2e:ci` for any app
+that declares that script (Stream and Chord). All of these run in the Linux job
+under `xvfb-run`; the validate job installs Xvfb for every app.
 Every job sets `timeout-minutes`, and third-party actions are pinned by commit
 SHA with the tag in a comment. The gate's `detect` job also checks the ADR index
 and warns when the tracked prebuilt NDI addon predates its native sources.
@@ -52,9 +58,26 @@ notes name the unsigned platforms. Signing never fails a release.
   changes may select no apps.
 - **Local parity.** `tool/ci/run.mjs` is the validation step CI executes and the
   command a developer runs (`npm run ci -- --app <app>`, `npm run ci:affected`):
-  typecheck, architecture checks, unit tests scoped to the app and its packages,
-  Cast's native NDI tests, the app build, and (with `--e2e`) Cast's Playwright
-  suite. `.nvmrc` pins the Node version CI uses.
+  typecheck, lint, architecture checks, unit tests scoped to the app and its
+  packages, Cast's native NDI tests, the app build, and (with `--e2e`) the
+  Electron launch smoke plus the app's end-to-end suite where it has one.
+  `.nvmrc` pins the Node version CI uses.
+- **Repository guards.** The shared `architecture` step also runs
+  `npm run check:repo-root` (no source or media files tracked at the repository
+  root) and `npm run check:paths` (the `@lumacast/*` tables in
+  `tsconfig.base.json`, `tsconfig.json` and `vitest.config.ts` are generated
+  from `packages/` by `npm run sync:paths`; app tsconfigs that repeat the table
+  must list the same packages).
+- **Lint.** `npm run lint` is syntactic ESLint over the whole repository with
+  zero warnings allowed. Two typescript-eslint rules, `no-floating-promises` and
+  `no-misused-promises`, are type-aware and apply only to main-process, IPC and
+  trust-boundary code (`apps/*/main`, `packages/desktop|protocol|persistence-sqlite|engine`,
+  `tool`), which keeps the whole run near 45 seconds. `apps/flux/main` is
+  excluded until its five findings are fixed (tracked by the TODO in
+  `eslint.config.mjs`).
+- **Coverage.** There is no coverage reporting yet: it needs a Vitest coverage
+  provider (`@vitest/coverage-v8`), which is not installed, and adding a
+  dependency is an open owner decision.
 
 - **Trigger.** Pull requests stop after validation. Publishing remains limited
   to Cast, Cloud, Flux, and Chord, independently of which apps validate. The

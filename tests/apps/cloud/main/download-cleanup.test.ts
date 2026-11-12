@@ -70,7 +70,7 @@ function response(body: unknown, status = 200): Response {
 }
 function run(body: unknown, options: { signal?: AbortSignal; status?: number; expected?: Buffer } = {}) {
   const expected = options.expected ?? Buffer.from('expected installer bytes');
-  return downloadArtifact({ url: 'https://github.com/synthetic/owned', destination, expectedSize: expected.length,
+  return downloadArtifact({ url: 'https://github.com/IT-PSAPE/LumaCast/releases/download/synthetic', destination, expectedSize: expected.length,
     expectedSha512: digest(expected), signal: options.signal,
     fetch: async () => response(body, options.status),
   });
@@ -179,7 +179,7 @@ describe('Cloud download resource ownership', () => {
       start(controller) { controller.enqueue(new Uint8Array([1])); },
       cancel() { throw new Error('reader cancellation failed'); },
     });
-    await expect(downloadArtifact({ url: 'https://github.com/synthetic/owned', destination,
+    await expect(downloadArtifact({ url: 'https://github.com/IT-PSAPE/LumaCast/releases/download/synthetic', destination,
       expectedSize: 2, expectedSha512: 'not reached', fetch: async () => response(body),
       onProgress: () => { throw original; },
     })).rejects.toBe(original);
@@ -263,7 +263,7 @@ describe('Cloud download resource ownership', () => {
       const address = server.address() as import('node:net').AddressInfo;
       // The allowlist (rightly) refuses loopback URLs, so the injected fetch
       // maps an allowed URL onto the local server.
-      const download = downloadArtifact({ url: 'https://github.com/synthetic',
+      const download = downloadArtifact({ url: 'https://github.com/IT-PSAPE/LumaCast/releases/download/synthetic2',
         fetch: (_url, init) => globalThis.fetch(`http://127.0.0.1:${address.port}/synthetic`, init), destination,
         expectedSize: 128 * 1024, expectedSha512: 'not reached', signal: controller.signal,
         onProgress: () => controller.abort(),

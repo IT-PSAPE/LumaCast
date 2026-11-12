@@ -20,9 +20,12 @@ function registerWithTrustedFrame() {
   const frame = { url: 'app://trusted' };
   const contents = { mainFrame: frame };
   // Dependencies are never reached: authorization must fail before any handler touches them.
-  const dependencies = Array.from({ length: 17 }, () => new Proxy({}, { get: () => () => { throw new Error('dependency reached before authorization'); } }));
-  const register = registerStreamIpc as unknown as (...args: unknown[]) => () => void;
-  register(...dependencies, () => contents, (url: string) => url === 'app://trusted');
+  const unreachable = () => new Proxy({}, { get: () => () => { throw new Error('dependency reached before authorization'); } });
+  const dependencies = new Proxy({} as Record<string, unknown>, {
+    get: (_, key) => key === 'getContents' ? () => contents : key === 'isTrustedUrl' ? (url: string) => url === 'app://trusted' : unreachable(),
+  });
+  const register = registerStreamIpc as unknown as (dependencies: unknown) => () => void;
+  register(dependencies);
   const handlers = electron.ipcMain.handle.mock.calls as Array<[string, Handler]>;
   return { frame, contents, handlers };
 }

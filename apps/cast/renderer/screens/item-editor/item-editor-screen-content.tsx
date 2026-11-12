@@ -3,7 +3,7 @@ import { useCallback, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { LumaCastPanel } from '@renderer/components/layout/panel';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
-import { EmptyState, DropdownMenu, Panel, ScrollArea } from '@lumacast/ui';
+import { Button, EmptyState, DropdownMenu, Panel, ScrollArea } from '@lumacast/ui';
 import { FieldTextarea } from '../../components/form/field';
 import { StagePanel } from '../../features/canvas';
 import { useItemEditorScreen } from './screen-context';
@@ -32,9 +32,7 @@ export function ItemEditorScreenContent() {
                     <DropdownMenu
                       align="end"
                       trigger={(
-                        <button type="button" aria-label="Add" className="cursor-pointer rounded-control bg-tertiary p-1 text-primary transition-colors hover:text-primary [&>svg]:size-4">
-                          <Plus />
-                        </button>
+                        <Button.Icon variant="default" size="sm" label="Add"><Plus /></Button.Icon>
                       )}
                       entries={[
                         { id: 'new-lyric', label: 'New lyric', onSelect: () => actions.openCreateItem('lyric') },

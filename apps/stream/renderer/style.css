@@ -152,6 +152,7 @@ button:disabled { cursor: default; opacity: .43; }
 
 }
 
+/* Chrome never animates for people who ask for reduced motion: pulsing tallies, popovers, resizers and meters all stop. The program canvas is unaffected. */
 @media (prefers-reduced-motion: reduce) {
-  .source-level-mini i { transition: none; }
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }

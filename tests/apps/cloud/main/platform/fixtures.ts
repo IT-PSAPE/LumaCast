@@ -269,3 +269,11 @@ export function createScriptedExec(
   };
   return { exec, calls };
 }
+
+/** True for the PowerShell call `inspectWindowsFile` makes (Get-AuthenticodeSignature). */
+export function isAuthenticodeCall(call: ScriptedExecCall): boolean {
+  return call.file === 'powershell' && String(call.args.at(-1)).includes('Get-AuthenticodeSignature');
+}
+
+/** What Authenticode prints for an unsigned installer. */
+export const AUTHENTICODE_NOT_SIGNED: ExecResult = { code: 0, stdout: 'STATUS=NotSigned\r\n', stderr: '' };
