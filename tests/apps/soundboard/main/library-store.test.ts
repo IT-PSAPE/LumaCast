@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LibraryDamagedError, LibraryStore } from '../../../../apps/soundboard/main/library-store';
+import { copyPortableAudio, MAX_PORTABLE_BOARD_MANIFEST_BYTES } from '../../../../apps/soundboard/main/portable-board';
 import { SOUND_MUTATION_BATCH_SIZE, type SoundBoard } from '../../../../apps/soundboard/shared/desktop-api';
 
 const roots: string[] = [];
@@ -834,6 +835,272 @@ describe('soundboard persisted removals and save IO', () => {
     expect(await readdir(path.join(destinationRoot, 'audio'))).toEqual([]);
   });
 
+  it('rejects oversized, malformed, and duplicate-file portable manifests before copying audio', async () => {
+    const { root, store } = await setup();
+    const board = (await store.createBoard('Manifest checks')).boards[0]!;
+    const source = path.join(root, 'cue.wav');
+    await writeFile(source, 'cue');
+    await store.importSounds(board.id, [source]);
+    const exportParent = path.join(root, 'exports');
+    await mkdir(exportParent);
+    const exported = await store.exportBoard(board.id, exportParent);
+    const manifestPath = path.join(exported.directory, 'board.json');
+    const serialized = await readFile(manifestPath, 'utf8');
+    const destinationRoot = path.join(root, 'destination');
+    const destination = new LibraryStore(destinationRoot);
+    const initial = await destination.load();
+
+    await writeFile(manifestPath, Buffer.alloc(MAX_PORTABLE_BOARD_MANIFEST_BYTES + 1, 0x20));
+    await expect(destination.importBoard(exported.directory)).rejects.toThrow(/manifest exceeds/);
+    await writeFile(manifestPath, '{');
+    await expect(destination.importBoard(exported.directory)).rejects.toThrow(/manifest is not valid JSON/);
+
+    const manifest = JSON.parse(serialized) as { board: { sounds: Array<{ name: string; fileName: string; playback: unknown }> } };
+    await writeFile(manifestPath, JSON.stringify({
+      format: 'lumasoundboard-board',
+      version: 1,
+      board: { name: 'Manifest checks', sounds: [manifest.board.sounds[0], { ...manifest.board.sounds[0], name: 'Duplicate reference', fileName: manifest.board.sounds[0]!.fileName.toUpperCase() }] },
+    }));
+    await expect(destination.importBoard(exported.directory)).rejects.toThrow(/duplicate audio files/);
+
+    await writeFile(manifestPath, JSON.stringify({
+      format: 'lumasoundboard-board',
+      version: 1,
+      board: { name: 'Manifest checks', sounds: [{ ...manifest.board.sounds[0], fileName: 42 }] },
+    }));
+    await expect(destination.importBoard(exported.directory)).rejects.toThrow(/invalid sound/);
+
+    await writeFile(manifestPath, JSON.stringify({
+      format: 'lumasoundboard-board',
+      version: 1,
+      board: { name: 'Manifest checks', sounds: [{ ...manifest.board.sounds[0], fileName: undefined }] },
+    }));
+    await expect(destination.importBoard(exported.directory)).rejects.toThrow(/invalid sound/);
+
+    const validManifest = {
+      format: 'lumasoundboard-board',
+      version: 1,
+      board: { name: 'Manifest checks', sounds: manifest.board.sounds },
+    };
+    const invalidManifests = [
+      null,
+      { ...validManifest, format: 'other-board-format' },
+      { ...validManifest, extra: true },
+      { ...validManifest, board: { ...validManifest.board, extra: true } },
+      { ...validManifest, board: { ...validManifest.board, name: ' '.repeat(101) } },
+      { ...validManifest, board: { ...validManifest.board, sounds: null } },
+      { ...validManifest, board: { ...validManifest.board, sounds: [{ ...manifest.board.sounds[0], name: '   ' }] } },
+    ];
+    for (const invalidManifest of invalidManifests) {
+      await writeFile(manifestPath, JSON.stringify(invalidManifest));
+      await expect(destination.importBoard(exported.directory)).rejects.toThrow(/not a supported|invalid sound/);
+    }
+    expect(await destination.load()).toEqual(initial);
+    expect(await readdir(path.join(destinationRoot, 'audio'))).toEqual([]);
+  });
+
+  it('gives a friendly error when the selected portable board folder no longer exists', async () => {
+    const { root } = await setup();
+    const missingPath = path.join(root, 'moved-or-deleted-board');
+
+    await expect(new LibraryStore(path.join(root, 'destination')).importBoard(missingPath)).rejects.toThrow(/selected portable board folder could not be found/);
+  });
+
+  it('rejects a symlinked manifest instead of reading outside the portable board folder', async (context) => {
+    const { root, store } = await setup();
+    const board = (await store.createBoard('Manifest link')).boards[0]!;
+    const exportParent = path.join(root, 'exports');
+    await mkdir(exportParent);
+    const exported = await store.exportBoard(board.id, exportParent);
+    const manifestPath = path.join(exported.directory, 'board.json');
+    const outsideManifest = path.join(root, 'outside-board.json');
+    await rename(manifestPath, outsideManifest);
+    try {
+      await symlink(outsideManifest, manifestPath);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'EPERM' || code === 'EACCES' || code === 'ENOTSUP') context.skip();
+      throw error;
+    }
+
+    await expect(new LibraryStore(path.join(root, 'destination')).importBoard(exported.directory)).rejects.toThrow(/manifest must be a regular file/);
+  });
+
+  it('requires the selected portable board path to be a regular folder', async (context) => {
+    const { root, store } = await setup();
+    const board = (await store.createBoard('Folder type')).boards[0]!;
+    const exportParent = path.join(root, 'exports');
+    await mkdir(exportParent);
+    const exported = await store.exportBoard(board.id, exportParent);
+    const filePath = path.join(root, 'not-a-folder');
+    const aliasPath = path.join(root, 'folder-alias');
+    await writeFile(filePath, 'ordinary file');
+    await expect(new LibraryStore(path.join(root, 'destination')).importBoard(filePath)).rejects.toThrow(/must be a regular folder/);
+
+    try {
+      await symlink(exported.directory, aliasPath, 'dir');
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'EPERM' || code === 'EACCES' || code === 'ENOTSUP') context.skip();
+      throw error;
+    }
+    await expect(new LibraryStore(path.join(root, 'destination')).importBoard(aliasPath)).rejects.toThrow(/must be a regular folder/);
+  });
+
+  it('reports a missing audio folder when a portable manifest references sounds', async () => {
+    const { root, store } = await setup();
+    const board = (await store.createBoard('Missing audio')).boards[0]!;
+    const source = path.join(root, 'cue.wav');
+    await writeFile(source, 'cue');
+    await store.importSounds(board.id, [source]);
+    const exportParent = path.join(root, 'exports');
+    await mkdir(exportParent);
+    const exported = await store.exportBoard(board.id, exportParent);
+    await rm(path.join(exported.directory, 'audio'), { recursive: true });
+
+    await expect(new LibraryStore(path.join(root, 'destination')).importBoard(exported.directory)).rejects.toThrow(/missing its audio folder/);
+  });
+
+  it('rejects a portable audio directory symlink instead of reading outside the selected board folder', async (context) => {
+    const { root, store } = await setup();
+    const board = (await store.createBoard('Linked audio')).boards[0]!;
+    const source = path.join(root, 'cue.wav');
+    await writeFile(source, 'cue');
+    await store.importSounds(board.id, [source]);
+    const exportParent = path.join(root, 'exports');
+    await mkdir(exportParent);
+    const exported = await store.exportBoard(board.id, exportParent);
+    const audioDirectory = path.join(exported.directory, 'audio');
+    const outsideAudio = path.join(root, 'outside-audio');
+    await rename(audioDirectory, outsideAudio);
+    try {
+      await symlink(outsideAudio, audioDirectory, 'dir');
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'EPERM' || code === 'EACCES' || code === 'ENOTSUP') context.skip();
+      throw error;
+    }
+
+    await expect(new LibraryStore(path.join(root, 'destination')).importBoard(exported.directory)).rejects.toThrow(/audio folder must be a regular folder/);
+  });
+
+  it('rejects portable audio that changes after validation and cleans transfer output', async () => {
+    const { root, store } = await setup();
+    const board = (await store.createBoard('Changed source')).boards[0]!;
+    const source = path.join(root, 'cue.wav');
+    await writeFile(source, 'before');
+    await store.importSounds(board.id, [source]);
+    const exportParent = path.join(root, 'exports');
+    await mkdir(exportParent);
+    const exported = await store.exportBoard(board.id, exportParent);
+    const portableAudio = path.join(exported.directory, 'audio', 'sound-001.wav');
+    const destinationRoot = path.join(root, 'destination');
+
+    const changingImport = new LibraryStore(destinationRoot, { copyPortableAudio: async (sourcePath, destinationPath, expected, onOwned) => {
+      await writeFile(sourcePath, 'changed while importing');
+      return copyPortableAudio(sourcePath, destinationPath, expected, onOwned);
+    } });
+    await expect(changingImport.importBoard(exported.directory)).rejects.toThrow(/Audio changed before it could be copied/);
+    expect(await readdir(path.join(destinationRoot, 'audio'))).toEqual([]);
+
+    const managedAudio = path.join(root, 'audio', (await store.load()).boards[0]!.sounds[0]!.fileName);
+    const changedExport = new LibraryStore(root, { copyPortableAudio: async (sourcePath, destinationPath, expected, onOwned) => {
+      await writeFile(sourcePath, 'changed while exporting');
+      return copyPortableAudio(sourcePath, destinationPath, expected, onOwned);
+    } });
+    await expect(changedExport.exportBoard(board.id, exportParent)).rejects.toThrow(/Audio changed before it could be copied/);
+    expect(await readdir(exportParent)).toEqual([path.basename(exported.directory)]);
+    expect(await readFile(managedAudio, 'utf8')).toBe('changed while exporting');
+    expect(await readFile(portableAudio, 'utf8')).toBe('changed while importing');
+  });
+
+  it('sanitizes reserved portable folder names and chooses a unique suffix on collision', async () => {
+    const { root, store } = await setup();
+    const board = (await store.createBoard('CON')).boards[0]!;
+    const parent = path.join(root, 'exports');
+    await mkdir(parent);
+
+    const first = await store.exportBoard(board.id, parent);
+    const second = await store.exportBoard(board.id, parent);
+    expect(path.basename(first.directory)).toBe('_CON (Portable)');
+    expect(path.basename(second.directory)).toBe('_CON (Portable) (2)');
+    expect(JSON.parse(await readFile(path.join(first.directory, 'board.json'), 'utf8')).board.name).toBe('CON');
+  });
+
+  it('rejects a file as the export parent before creating a portable folder', async () => {
+    const { root, store } = await setup();
+    const board = (await store.createBoard('Parent type')).boards[0]!;
+    const parentFile = path.join(root, 'not-a-folder');
+    await writeFile(parentFile, 'ordinary file');
+
+    await expect(store.importBoard('relative-board-folder')).rejects.toThrow(/Choose a folder on disk/);
+    await expect(store.exportBoard(board.id, 'relative-parent')).rejects.toThrow(/Choose a folder on disk/);
+    await expect(store.exportBoard(board.id, parentFile)).rejects.toThrow(/regular destination folder/);
+    expect(await readFile(parentFile, 'utf8')).toBe('ordinary file');
+  });
+
+  it('does not export a managed audio symlink that points outside the library', async (context) => {
+    const { root, store } = await setup();
+    const board = (await store.createBoard('Managed link')).boards[0]!;
+    const source = path.join(root, 'cue.wav');
+    await writeFile(source, 'cue');
+    const imported = await store.importSounds(board.id, [source]);
+    const managedPath = path.join(root, 'audio', imported.boards[0]!.sounds[0]!.fileName);
+    await unlink(managedPath);
+    try {
+      await symlink(source, managedPath);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'EPERM' || code === 'EACCES' || code === 'ENOTSUP') context.skip();
+      throw error;
+    }
+    const parent = path.join(root, 'exports');
+    await mkdir(parent);
+
+    await expect(store.exportBoard(board.id, parent)).rejects.toThrow(/Managed audio must be a regular file/);
+    expect(await readdir(parent)).toEqual([]);
+  });
+
+  it('uses a safe fallback for punctuation-only board names and truncates multibyte folder names', async () => {
+    const { root, store } = await setup();
+    const punctuation = (await store.createBoard('.')).boards[0]!;
+    const longUnicode = (await store.createBoard('😀'.repeat(50))).boards.at(-1)!;
+    const parent = path.join(root, 'exports');
+    await mkdir(parent);
+
+    const fallback = await store.exportBoard(punctuation.id, parent);
+    const truncated = await store.exportBoard(longUnicode.id, parent);
+    expect(path.basename(fallback.directory)).toBe('Board (Portable)');
+    expect(path.basename(truncated.directory)).toBe(`${'😀'.repeat(45)} (Portable)`);
+    expect(JSON.parse(await readFile(path.join(fallback.directory, 'board.json'), 'utf8')).board.name).toBe('.');
+  });
+
+  it('removes imported managed copies when the library save fails', async () => {
+    const { root, store } = await setup();
+    const board = (await store.createBoard('Save rollback')).boards[0]!;
+    const source = path.join(root, 'cue.wav');
+    await writeFile(source, 'cue');
+    await store.importSounds(board.id, [source]);
+    const exportParent = path.join(root, 'exports');
+    await mkdir(exportParent);
+    const exported = await store.exportBoard(board.id, exportParent);
+
+    const destinationRoot = path.join(root, 'destination');
+    const destination = new LibraryStore(destinationRoot);
+    const original = await destination.load();
+    const libraryPath = path.join(destinationRoot, 'library.json');
+    const originalSerialized = await readFile(libraryPath, 'utf8');
+    await rm(libraryPath);
+    await mkdir(libraryPath);
+    await writeFile(path.join(libraryPath, 'keep'), 'block atomic replacement');
+
+    await expect(destination.importBoard(exported.directory)).rejects.toThrow();
+    expect(await readdir(path.join(destinationRoot, 'audio'))).toEqual([]);
+    expect(await readFile(path.join(libraryPath, 'keep'), 'utf8')).toBe('block atomic replacement');
+    expect(await readFile(`${libraryPath}.bak`, 'utf8')).toBe(originalSerialized);
+    expect(original).toEqual({ version: 2, boards: [] });
+  });
+
   it('cleans only its partial portable folder or managed copies when a transfer fails', async () => {
     const { root, store } = await setup();
     const board = (await store.createBoard('Two cues')).boards[0]!;
@@ -909,6 +1176,7 @@ describe('soundboard persisted removals and save IO', () => {
 
     await expect(store.exportBoard(board.id, audioParent)).rejects.toThrow(/outside Soundboard's managed audio and trash folders/);
     await expect(store.exportBoard(board.id, trashParent)).rejects.toThrow(/outside Soundboard's managed audio and trash folders/);
+    await expect(store.exportBoard(board.id, path.join(root, 'audio'))).rejects.toThrow(/outside Soundboard's managed audio and trash folders/);
     expect(await readdir(audioParent)).toEqual([]);
     expect(await readdir(trashParent)).toEqual([]);
   });
