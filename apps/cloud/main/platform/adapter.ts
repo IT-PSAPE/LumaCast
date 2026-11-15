@@ -43,6 +43,8 @@ export interface PlatformFs {
   exists: (path: string) => Promise<boolean>;
   /** True only for a regular file (not a directory or a symlink). */
   isFile: (path: string) => Promise<boolean>;
+  /** Canonical absolute path, resolving symlinks. */
+  realPath: (path: string) => Promise<string>;
   readFile: (path: string) => Promise<string>;
   readDir: (path: string) => Promise<string[]>;
   mkdir: (path: string) => Promise<void>;

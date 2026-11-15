@@ -158,6 +158,12 @@ export function createFakeFs(initial?: {
   const fs: PlatformFs = {
     exists: async (path) => state.files.has(path) || state.dirs.has(path),
     isFile: async (path) => state.files.has(path),
+    realPath: async (path) => {
+      if (state.files.has(path) || state.dirs.has(path)) return path;
+      const error = new Error(`ENOENT: no such path ${path}`) as NodeJS.ErrnoException;
+      error.code = 'ENOENT';
+      throw error;
+    },
     readFile: async (path) => {
       const content = state.files.get(path);
       if (content === undefined) {

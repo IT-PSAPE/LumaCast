@@ -117,16 +117,110 @@ async function isPathRunning(deps: PlatformAdapterDeps, location: string): Promi
   return result.code === 0;
 }
 
+function fsUidFromProcStatus(status: string): string | null {
+  const line = status.split('\n').find((entry) => entry.startsWith('Uid:'));
+  const uids = line?.slice('Uid:'.length).trim().split(/\s+/);
+  const fsUid = uids?.[3];
+  return fsUid && /^\d+$/.test(fsUid) ? fsUid : null;
+}
+
+function appImagePathFromProcEnvironment(environment: string): string | null {
+  for (const entry of environment.split('\0')) {
+    if (entry.startsWith('APPIMAGE=')) return entry.slice('APPIMAGE='.length);
+  }
+  return null;
+}
+
+async function appImagePathSpellings(deps: PlatformAdapterDeps, candidate: AppImageCandidate): Promise<string[]> {
+  const location = candidate.installed.location;
+  const spellings = new Set([location]);
+  try {
+    spellings.add(await deps.fs.realPath(location));
+  } catch {
+    // The target may not be published yet, as during install. Resolve its
+    // existing parent and append the already-validated plain file name.
+    try {
+      const realDirectory = await deps.fs.realPath(path.posix.dirname(location));
+      spellings.add(path.posix.join(realDirectory, path.posix.basename(location)));
+    } catch {
+      // Keep the lexical spelling when procfs or path resolution is restricted.
+    }
+  }
+  return [...spellings];
+}
+
+/**
+ * Type 2 runtimes exec AppRun from their temporary mount, so the payload's
+ * command line need not contain the original .AppImage path. The runtime
+ * passes that path in APPIMAGE; inspect only processes with our filesystem
+ * UID and compare the value exactly. Procfs restrictions and exit races are
+ * expected, so unreadable individual PIDs are skipped and the caller retains
+ * the exact-path pgrep fallback.
+ */
+async function appImageRunningInProcfs(
+  deps: PlatformAdapterDeps,
+  candidatePaths: string[],
+): Promise<boolean> {
+  if (candidatePaths.length === 0) return false;
+  const paths = new Set(candidatePaths);
+
+  let processEntries: string[];
+  let ownUid: string | null;
+  try {
+    [processEntries, ownUid] = await Promise.all([
+      deps.fs.readDir('/proc'),
+      deps.fs.readFile('/proc/self/status').then(fsUidFromProcStatus),
+    ]);
+  } catch {
+    return false;
+  }
+  if (!ownUid) return false;
+
+  for (const pid of processEntries) {
+    if (!/^\d+$/.test(pid)) continue;
+    let status: string;
+    try {
+      status = await deps.fs.readFile(`/proc/${pid}/status`);
+    } catch {
+      // hidepid, a process exit, or a changing procfs namespace can hide one PID.
+      continue;
+    }
+    if (fsUidFromProcStatus(status) !== ownUid) continue;
+
+    let environment: string;
+    try {
+      environment = await deps.fs.readFile(`/proc/${pid}/environ`);
+    } catch {
+      // Permission denial is not evidence that an AppImage is running.
+      continue;
+    }
+    const appImagePath = appImagePathFromProcEnvironment(environment);
+    if (appImagePath !== null && paths.has(appImagePath)) return true;
+  }
+  return false;
+}
+
+async function appImagesAreRunning(deps: PlatformAdapterDeps, candidates: AppImageCandidate[]): Promise<boolean> {
+  const unique = [...new Map(candidates.map((candidate) => [candidate.installed.location, candidate])).values()];
+  const spellings = await Promise.all(unique.map((candidate) => appImagePathSpellings(deps, candidate)));
+  if (await appImageRunningInProcfs(deps, spellings.flat())) return true;
+  // Keep the legacy exact-path check for wrappers that preserve AppImage argv0
+  // and as a fallback where procfs is unavailable or cannot expose APPIMAGE.
+  // Check both the caller-visible and symlink-resolved spellings.
+  for (const candidateSpellings of spellings) {
+    for (const location of candidateSpellings) {
+      if (await isPathRunning(deps, location)) return true;
+    }
+  }
+  return false;
+}
+
 async function assertNoRunningAppImages(
   deps: PlatformAdapterDeps,
   app: SuiteAppDescriptor,
   candidates: AppImageCandidate[],
 ): Promise<void> {
-  for (const candidate of candidates) {
-    if (await isPathRunning(deps, candidate.installed.location)) {
-      throw new AppRunningError(app.productName);
-    }
-  }
+  if (await appImagesAreRunning(deps, candidates)) throw new AppRunningError(app.productName);
 }
 
 function sortAppImages(candidates: AppImageCandidate[], deps: PlatformAdapterDeps, app: SuiteAppDescriptor): void {
@@ -197,7 +291,7 @@ async function installAppImage(deps: PlatformAdapterDeps, request: InstallReques
   const installedArtifact = image.installed;
   const dir = installLocations(deps.env).user;
   const existingImages = await readCompatibleAppImages(deps, app, { failOnInspectionError: true });
-  await assertNoRunningAppImages(deps, app, existingImages);
+  await assertNoRunningAppImages(deps, app, [...existingImages, image]);
   await deps.fs.mkdir(dir);
 
   // AppImage has no system-scope install: it always lands in the per-user
@@ -383,16 +477,15 @@ async function isRunning(
   app: SuiteAppDescriptor,
   installed: InstalledApp,
 ): Promise<boolean> {
-  const locations = installed.location.endsWith('.AppImage')
-    ? [...new Set([
-      installed.location,
-      ...(await readCompatibleAppImages(deps, app, { failOnInspectionError: true })).map((candidate) => candidate.installed.location),
-    ])]
-    : [`${installed.location}/`];
-  for (const location of locations) {
-    if (await isPathRunning(deps, location)) return true;
+  if (installed.location.endsWith('.AppImage')) {
+    const candidates = [
+      appImageCandidate(app, installLocations(deps.env).user, path.posix.basename(installed.location)),
+      ...(await readCompatibleAppImages(deps, app, { failOnInspectionError: true })),
+    ].filter((candidate): candidate is AppImageCandidate => candidate !== null && isHostCompatible(candidate, deps));
+    return appImagesAreRunning(deps, candidates);
   }
-  return false;
+  const location = `${installed.location}/`;
+  return isPathRunning(deps, location);
 }
 
 async function launch(deps: PlatformAdapterDeps, app: SuiteAppDescriptor, installed: InstalledApp): Promise<void> {

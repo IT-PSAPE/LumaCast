@@ -33,10 +33,26 @@ function createRig(options: {
   };
 }
 
+function modelSymlinkedApplications(rig: Rig): void {
+  const lexicalDir = '/home/test/Applications';
+  const originalRealPath = rig.deps.fs.realPath;
+  rig.deps.fs.realPath = async (location) => {
+    if (location === lexicalDir) return '/mnt/apps';
+    if (location.startsWith(`${lexicalDir}/`)) {
+      if (rig.fs.files.has(location)) return location.replace(lexicalDir, '/mnt/apps');
+      const error = new Error(`ENOENT: no such path ${location}`) as NodeJS.ErrnoException;
+      error.code = 'ENOENT';
+      throw error;
+    }
+    return originalRealPath(location);
+  };
+}
+
 const DEB_SHA512 = Buffer.alloc(64, 7).toString('base64');
 const DEB_SHA512_HEX = Buffer.alloc(64, 7).toString('hex');
 
 const NOT_FOUND: ExecResult = { code: 1, stdout: '', stderr: 'not found' };
+const procStatus = (uid: number): string => `Name:\ttest\nUid:\t${uid}\t${uid}\t${uid}\t${uid}\n`;
 
 describe('linux platform adapter', () => {
   it('installLocations: user is ~/Applications, system is /opt', () => {
@@ -210,14 +226,16 @@ describe('linux platform adapter', () => {
     it('refuses to replace AppImages when the deb-preferred discovery masks a running AppImage sibling', async () => {
       const oldPath = '/home/test/Applications/LumaCast-1.0.0-x64-linux.AppImage';
       const rig = createRig({
-        dirs: ['/home/test/Applications'],
+        dirs: ['/home/test/Applications', '/proc/self', '/proc/123'],
         files: {
           [oldPath]: 'running old AppImage',
           '/home/test/.config/lumacloud/downloads/LumaCast-1.2.3-x64-linux.AppImage': 'downloaded binary',
+          '/proc/self/status': procStatus(1000),
+          '/proc/123/status': procStatus(1000),
+          '/proc/123/environ': `APPIMAGE=${oldPath}\0APPDIR=/tmp/.mount_LumaCast\0`,
         },
         exec: (call) => {
           if (call.file === 'dpkg-query') return { code: 0, stdout: '9.0.0\n', stderr: '' };
-          if (call.file === 'pgrep' && call.args[1] === oldPath.replaceAll('.', '\\.')) return OK;
           return NOT_FOUND;
         },
       });
@@ -229,6 +247,200 @@ describe('linux platform adapter', () => {
       });
       expect(rig.fs.copied).toHaveLength(0);
       expect(rig.fs.files.has(oldPath)).toBe(true);
+    });
+
+    it('detects a Type 2 AppImage from its same-user APPIMAGE marker after exec into the mounted AppRun', async () => {
+      const imagePath = '/home/test/Applications/LumaCast-1.2.3-x64-linux.AppImage';
+      const rig = createRig({
+        dirs: ['/home/test/Applications', '/proc/self', '/proc/123'],
+        files: {
+          [imagePath]: 'binary',
+          '/proc/self/status': procStatus(1000),
+          '/proc/123/status': procStatus(1000),
+          '/proc/123/environ': `APPIMAGE=${imagePath}\0APPDIR=/tmp/.mount_LumaCast\0`,
+        },
+        exec: () => NOT_FOUND,
+      });
+      const adapter = createLinuxPlatformAdapter(rig.deps);
+
+      await expect(adapter.isRunning(CAST_APP, {
+        app: 'cast',
+        version: '1.2.3',
+        location: imagePath,
+        scope: 'user',
+      })).resolves.toBe(true);
+      expect(rig.calls.filter((call) => call.file === 'pgrep')).toHaveLength(0);
+    });
+
+    it('matches the canonical APPIMAGE value when ~/Applications is a symlink', async () => {
+      const oldPath = '/home/test/Applications/LumaCast-1.0.0-x64-linux.AppImage';
+      const canonicalOldPath = '/mnt/apps/LumaCast-1.0.0-x64-linux.AppImage';
+      const rig = createRig({
+        dirs: ['/home/test/Applications', '/proc/self', '/proc/123'],
+        files: {
+          [oldPath]: 'running old AppImage',
+          '/home/test/.config/lumacloud/downloads/LumaCast-1.2.3-x64-linux.AppImage': 'downloaded binary',
+          '/proc/self/status': procStatus(1000),
+          '/proc/123/status': procStatus(1000),
+          '/proc/123/environ': `APPIMAGE=${canonicalOldPath}\0APPDIR=/tmp/.mount_LumaCast\0`,
+        },
+        exec: () => NOT_FOUND,
+      });
+      modelSymlinkedApplications(rig);
+      const adapter = createLinuxPlatformAdapter(rig.deps);
+
+      await expect(adapter.install({
+        app: CAST_APP,
+        artifact: {
+          kind: 'linux-appimage',
+          name: 'LumaCast-1.2.3-x64-linux.AppImage',
+          url: 'https://x',
+          sha512: 'x',
+          size: 1,
+        },
+        artifactPath: '/home/test/.config/lumacloud/downloads/LumaCast-1.2.3-x64-linux.AppImage',
+        scope: 'user',
+      })).rejects.toMatchObject({ code: 'app-running' });
+      expect(rig.fs.copied).toHaveLength(0);
+      expect(rig.calls.filter((call) => call.file === 'pgrep')).toHaveLength(0);
+    });
+
+    it('resolves an unpublished install target through the canonical symlinked install directory', async () => {
+      const targetPath = '/home/test/Applications/LumaCast-1.2.3-x64-linux.AppImage';
+      const canonicalTargetPath = '/mnt/apps/LumaCast-1.2.3-x64-linux.AppImage';
+      const rig = createRig({
+        dirs: ['/home/test/Applications', '/proc/self', '/proc/123'],
+        files: {
+          '/home/test/.config/lumacloud/downloads/LumaCast-1.2.3-x64-linux.AppImage': 'downloaded binary',
+          '/proc/self/status': procStatus(1000),
+          '/proc/123/status': procStatus(1000),
+          '/proc/123/environ': `APPIMAGE=${canonicalTargetPath}\0APPDIR=/tmp/.mount_LumaCast\0`,
+        },
+        exec: () => NOT_FOUND,
+      });
+      modelSymlinkedApplications(rig);
+      const adapter = createLinuxPlatformAdapter(rig.deps);
+
+      await expect(adapter.install(appImageRequest())).rejects.toMatchObject({ code: 'app-running' });
+      expect(rig.fs.copied).toHaveLength(0);
+      expect(rig.fs.files.has(targetPath)).toBe(false);
+      expect(rig.calls.filter((call) => call.file === 'pgrep')).toHaveLength(0);
+    });
+
+    it('uses canonical and lexical spellings for the pgrep fallback', async () => {
+      const imagePath = '/home/test/Applications/LumaCast-1.2.3-x64-linux.AppImage';
+      const canonicalPath = '/mnt/apps/LumaCast-1.2.3-x64-linux.AppImage';
+      const rig = createRig({
+        dirs: ['/home/test/Applications', '/proc/self'],
+        files: {
+          [imagePath]: 'binary',
+          '/proc/self/status': procStatus(1000),
+        },
+        exec: (call) => call.file === 'pgrep' && call.args[1] === canonicalPath.replaceAll('.', '\\.')
+          ? OK
+          : NOT_FOUND,
+      });
+      modelSymlinkedApplications(rig);
+      const adapter = createLinuxPlatformAdapter(rig.deps);
+
+      await expect(adapter.isRunning(CAST_APP, {
+        app: 'cast',
+        version: '1.2.3',
+        location: imagePath,
+        scope: 'user',
+      })).resolves.toBe(true);
+      expect(rig.calls.filter((call) => call.file === 'pgrep').map((call) => call.args[1]))
+        .toEqual([imagePath.replaceAll('.', '\\.'), canonicalPath.replaceAll('.', '\\.')]);
+    });
+
+    it('keeps exact-path pgrep as a fallback after a readable procfs scan has no APPIMAGE match', async () => {
+      const imagePath = '/home/test/Applications/LumaCast-1.2.3-x64-linux.AppImage';
+      const rig = createRig({
+        dirs: ['/home/test/Applications', '/proc/self', '/proc/123'],
+        files: {
+          [imagePath]: 'binary',
+          '/proc/self/status': procStatus(1000),
+          '/proc/123/status': procStatus(1000),
+          '/proc/123/environ': 'APPDIR=/tmp/.mount_other\0',
+        },
+        exec: (call) => call.file === 'pgrep' && call.args[1] === imagePath.replaceAll('.', '\\.') ? OK : NOT_FOUND,
+      });
+      const adapter = createLinuxPlatformAdapter(rig.deps);
+
+      await expect(adapter.isRunning(CAST_APP, {
+        app: 'cast',
+        version: '1.2.3',
+        location: imagePath,
+        scope: 'user',
+      })).resolves.toBe(true);
+      expect(rig.calls.filter((call) => call.file === 'pgrep').map((call) => call.args))
+        .toEqual([['-f', imagePath.replaceAll('.', '\\.')]]);
+    });
+
+    it('skips unreadable and foreign-user proc entries, then falls back without treating them as running', async () => {
+      const imagePath = '/home/test/Applications/LumaCast-1.2.3-x64-linux.AppImage';
+      const rig = createRig({
+        dirs: ['/home/test/Applications', '/proc/self', '/proc/123', '/proc/124', '/proc/125'],
+        files: {
+          [imagePath]: 'binary',
+          '/proc/self/status': procStatus(1000),
+          '/proc/123/status': procStatus(1000),
+          // A foreign-user process advertises the image and must be ignored.
+          '/proc/124/status': procStatus(2000),
+          '/proc/124/environ': `APPIMAGE=${imagePath}\0`,
+          // PID 125 has vanished between procfs enumeration and status read.
+        },
+        exec: () => NOT_FOUND,
+      });
+      const originalReadFile = rig.deps.fs.readFile;
+      rig.deps.fs.readFile = async (filePath) => {
+        if (filePath === '/proc/123/environ') {
+          const error = new Error('EACCES') as NodeJS.ErrnoException;
+          error.code = 'EACCES';
+          throw error;
+        }
+        return originalReadFile(filePath);
+      };
+      const adapter = createLinuxPlatformAdapter(rig.deps);
+
+      await expect(adapter.isRunning(CAST_APP, {
+        app: 'cast',
+        version: '1.2.3',
+        location: imagePath,
+        scope: 'user',
+      })).resolves.toBe(false);
+      expect(rig.calls.filter((call) => call.file === 'pgrep')).toHaveLength(1);
+    });
+
+    it('enumerates procfs once for a multi-candidate AppImage check', async () => {
+      const oldPath = '/home/test/Applications/LumaCast-1.0.0-x64-linux.AppImage';
+      const newPath = '/home/test/Applications/LumaCast-1.2.3-x64-linux.AppImage';
+      const rig = createRig({
+        dirs: ['/home/test/Applications', '/proc/self', '/proc/123'],
+        files: {
+          [oldPath]: 'older',
+          [newPath]: 'newer',
+          '/proc/self/status': procStatus(1000),
+          '/proc/123/status': procStatus(1000),
+          '/proc/123/environ': `APPIMAGE=${oldPath}\0`,
+        },
+        exec: () => NOT_FOUND,
+      });
+      let procEnumerations = 0;
+      const originalReadDir = rig.deps.fs.readDir;
+      rig.deps.fs.readDir = async (dir) => {
+        if (dir === '/proc') procEnumerations += 1;
+        return originalReadDir(dir);
+      };
+      const adapter = createLinuxPlatformAdapter(rig.deps);
+
+      await expect(adapter.isRunning(CAST_APP, {
+        app: 'cast',
+        version: '1.2.3',
+        location: newPath,
+        scope: 'user',
+      })).resolves.toBe(true);
+      expect(procEnumerations).toBe(1);
     });
 
     it('reports AppImage and deb installs as unverified (no OS signing on Linux)', async () => {
@@ -291,7 +503,7 @@ describe('linux platform adapter', () => {
     it('isRunning matches the AppImage path or the /opt directory with pgrep', async () => {
       const rig = createRig({
         dirs: ['/home/test/Applications'],
-        files: { '/home/test/Applications/LumaCast-1-x64-linux.AppImage': 'binary' },
+        files: { '/home/test/Applications/LumaCast-1.0.0-x64-linux.AppImage': 'binary' },
         exec: (call) => (call.file === 'pgrep' ? OK : NOT_FOUND),
       });
       const adapter = createLinuxPlatformAdapter(rig.deps);
@@ -302,8 +514,8 @@ describe('linux platform adapter', () => {
       await expect(
         adapter.isRunning(CAST_APP, {
           app: 'cast',
-          version: '1',
-          location: '/home/test/Applications/LumaCast-1-x64-linux.AppImage',
+          version: '1.0.0',
+          location: '/home/test/Applications/LumaCast-1.0.0-x64-linux.AppImage',
           scope: 'user',
         }),
       ).resolves.toBe(true);

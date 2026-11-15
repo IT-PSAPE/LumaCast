@@ -92,6 +92,14 @@ brick every install today.
 - **Running apps.** Replace and uninstall refuse to touch a running app and
   report "Quit it, then retry" with a Retry action. On Linux, that check covers
   all compatible same-app AppImages before any sibling is replaced or removed.
+  For Type 2 AppImages, it checks the exact `APPIMAGE` value in environments
+  for same-filesystem-UID processes visible in the current procfs namespace,
+  because the payload may have exec'd from the temporary mount and the runtime
+  resolves symlinks. Existing files use their canonical path; a not-yet-
+  published install target uses the canonical install directory plus its
+  validated basename. Unreadable or vanished PIDs are skipped, and exact-path
+  `pgrep` checks both lexical and canonical spellings when procfs has no match
+  or is unavailable.
 - **Uninstall confinement.** macOS: the bundle must sit under an install root
   and its `Info.plist` must carry the exact bundle id (read at removal time),
   for every scope including `unknown`; Spotlight hits and recorded locations

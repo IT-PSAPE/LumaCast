@@ -6,7 +6,7 @@
 // tests inject.
 import { createHash } from 'node:crypto';
 import { constants as fsConstants, createReadStream } from 'node:fs';
-import { access, chmod, copyFile, lstat, mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
+import { access, chmod, copyFile, lstat, mkdir, readFile, readdir, realpath, rename, rm } from 'node:fs/promises';
 import { execFile, spawn } from 'node:child_process';
 import type { ExecFn, ExecResult, PlatformAdapterDeps, PlatformEnv, PlatformFs } from './adapter';
 
@@ -84,6 +84,7 @@ function createPlatformFs(trash: (path: string) => Promise<void>): PlatformFs {
         throw error;
       }
     },
+    realPath: (path) => realpath(path),
     readFile: (path) => readFile(path, 'utf8'),
     readDir: (path) => readdir(path),
     mkdir: async (path) => {
