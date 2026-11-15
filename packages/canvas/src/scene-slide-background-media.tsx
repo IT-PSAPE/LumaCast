@@ -22,6 +22,8 @@ function SceneSlideBackgroundMedia({
   height,
   surface,
   onLoad,
+  onUnavailable,
+  videoAutoplay = true,
 }: {
   kind: 'image' | 'video';
   src: string;
@@ -32,6 +34,8 @@ function SceneSlideBackgroundMedia({
   height: number;
   surface: SceneSurface;
   onLoad?: () => void;
+  onUnavailable?: () => void;
+  videoAutoplay?: boolean;
 }) {
   const imageRef = useRef<Konva.Image | null>(null);
   const isLive = LIVE_SURFACES.has(surface);
@@ -40,7 +44,7 @@ function SceneSlideBackgroundMedia({
   const proxyImageState = useKImage(proxySrc ?? null);
   const videoState = useKVideo(
     kind === 'video' && !isThumbnailSurface ? src : null,
-    { autoplay: isLive, loop: true, muted: true, playbackRate: 1 },
+    { autoplay: videoAutoplay && isLive, loop: true, muted: true, playbackRate: 1 },
     false,
     buildVideoBackgroundClaimKey(surface, ownerId ?? src),
   );
@@ -59,6 +63,12 @@ function SceneSlideBackgroundMedia({
     if (!resource) return;
     onLoad?.();
   }, [onLoad, resource]);
+
+  const isMediaUnavailable = primaryState.status === 'broken'
+    || (isThumbnailSurface && proxyImageState.status === 'broken');
+  useEffect(() => {
+    if (isMediaUnavailable && (proxyImageState.status === 'empty' || proxyImageState.status === 'broken')) onUnavailable?.();
+  }, [isMediaUnavailable, onUnavailable, proxyImageState.status]);
 
   const naturalSize = useMemo(() => {
     if (!resource) return null;
@@ -103,8 +113,6 @@ function SceneSlideBackgroundMedia({
     // A background whose file cannot be read reports it on authoring surfaces
     // instead of silently painting nothing. Thumbnail surfaces never decode the
     // full source, so there only the proxy can report the fault.
-    const isMediaUnavailable = primaryState.status === 'broken'
-      || (isThumbnailSurface && proxyImageState.status === 'broken');
     if (isMediaUnavailable && MISSING_MEDIA_SURFACES.has(surface)) {
       return <MissingMediaPlaceholder width={width} height={height} listening={false} />;
     }

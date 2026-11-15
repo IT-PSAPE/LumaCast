@@ -22,6 +22,8 @@ interface SceneNodeMediaProps {
   surface?: SceneSurface;
   /** Called with this node's own id (see SceneNodeContentOptions.onMediaLoad). */
   onLoad?: (nodeId: Id) => void;
+  onUnavailable?: (nodeId: Id) => void;
+  videoAutoplay?: boolean;
 }
 
 type LoadedMedia =
@@ -122,7 +124,7 @@ function resolveLoadedMedia(
   return null;
 }
 
-export function SceneNodeMedia({ node, surface = 'show', onLoad }: SceneNodeMediaProps) {
+export function SceneNodeMedia({ node, surface = 'show', onLoad, onUnavailable, videoAutoplay = true }: SceneNodeMediaProps) {
   const imageRef = useRef<Konva.Image | null>(null);
   const isThumbnailSurface = surface === 'list';
   const isVideoNode = node.element.type === 'video';
@@ -143,12 +145,14 @@ export function SceneNodeMedia({ node, surface = 'show', onLoad }: SceneNodeMedi
   // The GPU output window follows the source player's snapshots. Autoplay here
   // would race a paused/seeked snapshot each time the scene is mounted.
   if (isLayerVideoNode && (surface === 'ndi-show' || surface === 'ndi-stage')) videoOptions.autoplay = false;
+  // A still capture must also avoid an already-playing layer player.
+  const layerOwned = isLayerVideoNode && videoAutoplay;
   const videoState = useKVideo(isThumbnailSurface ? null : videoSrc, {
-    autoplay: videoOptions.autoplay,
+    autoplay: videoAutoplay && videoOptions.autoplay,
     loop: videoOptions.loop,
     muted: videoOptions.muted,
     playbackRate: videoOptions.playbackRate,
-  }, isLayerVideoNode, isLayerVideoNode ? null : buildVideoNodeClaimKey(surface, node.element.id));
+  }, layerOwned, isLayerVideoNode ? null : buildVideoNodeClaimKey(surface, node.element.id));
   const requestKey = getMediaRequestKey(node);
   const primaryState = isThumbnailSurface
     ? ({ status: 'loading' } satisfies ResolvedMediaState)
@@ -247,6 +251,10 @@ export function SceneNodeMedia({ node, surface = 'show', onLoad }: SceneNodeMedi
   // derivative-only), so there the proxy is the only thing that can report a
   // missing file.
   const isMediaUnavailable = isPrimaryBroken || (isThumbnailSurface && proxyImageState.status === 'broken');
+  useEffect(() => {
+    if (isMediaUnavailable && (proxyImageState.status === 'empty' || proxyImageState.status === 'broken')) onUnavailable?.(node.id);
+  }, [isMediaUnavailable, node.id, onUnavailable, proxyImageState.status]);
+
   const shouldRenderMissingPlaceholder = isMediaUnavailable
     && proxyImageState.status !== 'loaded'
     && MISSING_MEDIA_SURFACES.has(surface);

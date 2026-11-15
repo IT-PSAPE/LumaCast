@@ -1,5 +1,6 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LAYER_VIDEO_NODE_ID } from '@lumacast/composition';
 import type { RenderNode, ResolvedMediaState, SceneSurface, SlideBackgroundFit, VisualPayloadState } from '@lumacast/composition';
 import { SceneNodeMedia } from '../../../../packages/canvas/src/scene-node-media';
 import { SceneSlideBackgroundMedia } from '../../../../packages/canvas/src/scene-slide-background-media';
@@ -25,14 +26,14 @@ vi.mock('react-konva', () => ({
 }));
 
 const useKImageMock = vi.fn((src: string | null) => src ? (imageStates.get(src) ?? { status: 'loading' }) : { status: 'empty' });
-const useKVideoMock = vi.fn((src: string | null) => src ? (videoStates.get(src) ?? { status: 'loading' }) : { status: 'empty' });
+const useKVideoMock = vi.fn((src: string | null, _options: { autoplay: boolean }, _layerOwned: boolean) => src ? (videoStates.get(src) ?? { status: 'loading' }) : { status: 'empty' });
 
 vi.mock('../../../../packages/canvas/src/use-k-image', () => ({
   useKImage: (src: string | null) => useKImageMock(src),
 }));
 
 vi.mock('../../../../packages/canvas/src/use-k-video', () => ({
-  useKVideo: (src: string | null) => useKVideoMock(src),
+  useKVideo: (src: string | null, options: { autoplay: boolean }, layerOwned: boolean) => useKVideoMock(src, options, layerOwned),
 }));
 
 const VISUAL: VisualPayloadState = {
@@ -243,6 +244,44 @@ describe('scene media proxy rendering', () => {
     expect(lastImageProps?.crop).toBeUndefined();
   });
 
+  it('reports a broken video only once its fallback is unavailable', () => {
+    const onUnavailable = vi.fn();
+    const node = videoNode('asset://broken.mp4', 'asset://thumb.png');
+    videoStates.set('asset://broken.mp4', { status: 'broken' });
+    const view = render(<SceneNodeMedia node={node} onUnavailable={onUnavailable} />);
+
+    expect(onUnavailable).not.toHaveBeenCalled();
+    imageStates.set('asset://thumb.png', { status: 'broken' });
+    view.rerender(<SceneNodeMedia node={node} onUnavailable={onUnavailable} />);
+    expect(onUnavailable).toHaveBeenCalledExactlyOnceWith(node.id);
+  });
+
+  it('settles an unavailable video background and can suppress autoplay for a still frame', () => {
+    const onUnavailable = vi.fn();
+    videoStates.set('asset://broken.mp4', { status: 'broken' });
+    render(<SceneSlideBackgroundMedia
+      kind="video"
+      src="asset://broken.mp4"
+      fit="contain"
+      width={1920}
+      height={1080}
+      surface="monitor"
+      onUnavailable={onUnavailable}
+      videoAutoplay={false}
+    />);
+    expect(onUnavailable).toHaveBeenCalledOnce();
+    expect(useKVideoMock).toHaveBeenCalledWith('asset://broken.mp4', expect.objectContaining({ autoplay: false }), false);
+  });
+
+  it('uses a detached nonplaying decoder for a still capture of a retained layer', () => {
+    const src = 'asset://layer.mp4';
+    const node = videoNode(src);
+    node.element.id = LAYER_VIDEO_NODE_ID;
+    render(<SceneNodeMedia node={node} surface="monitor" videoAutoplay={false} />);
+
+    expect(useKVideoMock).toHaveBeenCalledWith(src, expect.objectContaining({ autoplay: false }), false);
+  });
+
   it('never requests the full source image or video on list surfaces', () => {
     const proxy = loadedImage();
     imageStates.set('asset://thumb.png', { status: 'loaded', resource: proxy });
@@ -264,8 +303,8 @@ describe('scene media proxy rendering', () => {
     );
 
     expect(useKImageMock).not.toHaveBeenCalledWith('asset://full-image.png');
-    expect(useKVideoMock).not.toHaveBeenCalledWith('asset://clip.mp4');
-    expect(useKVideoMock).not.toHaveBeenCalledWith('asset://background-full.mp4');
+    expect(useKVideoMock.mock.calls.map(([src]) => src)).not.toContain('asset://clip.mp4');
+    expect(useKVideoMock.mock.calls.map(([src]) => src)).not.toContain('asset://background-full.mp4');
     expect(useKImageMock).not.toHaveBeenCalledWith('asset://background-full.mp4');
     expect(lastImageProps?.image).toBe(proxy);
   });

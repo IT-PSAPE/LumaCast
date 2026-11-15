@@ -7,8 +7,7 @@ import { renderContactSheet, renderSlideToImage, SlideRenderError, type Rendered
 // jsdom cannot rasterize Konva, so the whole rendering surface is mocked:
 // react-konva's <Stage> forwards its ref to a shared fake stage object
 // exposing toDataURL/getLayers, and @lumacast/canvas's scene-node renderers
-// are replaced with stand-ins that capture the onMediaLoad callback so tests
-// can decide exactly when "an image/video finished loading" happens.
+// are replaced with stand-ins that expose the media settlement callbacks.
 const mocks = vi.hoisted(() => ({
   stage: {
     toDataURL: vi.fn(() => 'data:image/png;base64,FAKE'),
@@ -16,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   },
   scenesById: new Map<string, RenderScene>(),
   mediaLoadCallbacks: new Map<string, (nodeId: string) => void>(),
-  peekImageEntry: vi.fn((_src: string) => null as { status: string } | null),
+  mediaUnavailableCallbacks: new Map<string, (nodeId: string) => void>(),
   mountOrder: [] as string[],
 }));
 
@@ -31,22 +30,27 @@ vi.mock('react-konva', async () => {
 });
 
 vi.mock('@lumacast/canvas', () => ({
-  peekImageEntry: (src: string) => mocks.peekImageEntry(src),
-  renderSceneNodeContent: (node: RenderNode, _surface: string, options: { onMediaLoad?: (nodeId: string) => void }) => {
-    if (options.onMediaLoad) mocks.mediaLoadCallbacks.set(node.id, options.onMediaLoad);
-    // A group's children never render for real here (the whole canvas
-    // package is mocked out), but their own onMediaLoad still needs to
-    // register — walk them the same way scene-node-group.tsx would recurse.
-    if (node.element.type === 'group' && Array.isArray(node.children)) {
-      for (const child of node.children) {
-        if (options.onMediaLoad) mocks.mediaLoadCallbacks.set(child.id, options.onMediaLoad);
-      }
+  renderSceneNodeContent: (node: RenderNode, _surface: string, options: {
+    onMediaLoad?: (nodeId: string) => void;
+    onMediaUnavailable?: (nodeId: string) => void;
+  }) => {
+    function register(current: RenderNode) {
+      if (!current.visual.visible) return;
+      if (options.onMediaLoad) mocks.mediaLoadCallbacks.set(current.id, options.onMediaLoad);
+      if (options.onMediaUnavailable) mocks.mediaUnavailableCallbacks.set(current.id, options.onMediaUnavailable);
+      current.children?.forEach(register);
     }
+    register(node);
     return null;
   },
-  SceneSlideBackground: ({ ownerId, onMediaLoad }: { ownerId?: string | null; onMediaLoad?: () => void }) => {
+  SceneSlideBackground: ({ ownerId, onMediaLoad, onMediaUnavailable }: {
+    ownerId?: string | null;
+    onMediaLoad?: () => void;
+    onMediaUnavailable?: () => void;
+  }) => {
     mocks.mountOrder.push(`mount:${ownerId}`);
     if (onMediaLoad) mocks.mediaLoadCallbacks.set(`background:${ownerId}`, onMediaLoad);
+    if (onMediaUnavailable) mocks.mediaUnavailableCallbacks.set(`background:${ownerId}`, onMediaUnavailable);
     return null;
   },
   useFontAvailabilityEpoch: () => 0,
@@ -56,13 +60,13 @@ vi.mock('@renderer/contexts/canvas/canvas-context', () => ({
   useThumbnailScene: () => (slideId: string) => mocks.scenesById.get(slideId) ?? null,
 }));
 
-function makeImageNode(id: string, src: string): RenderNode {
+function makeMediaNode(id: string, src: string, type: 'image' | 'video' = 'image'): RenderNode {
   return {
     id,
     element: {
       id,
       slideId: 'slide-a',
-      type: 'image',
+      type,
       x: 0,
       y: 0,
       width: 100,
@@ -93,7 +97,7 @@ function makeImageNode(id: string, src: string): RenderNode {
       shadowOffsetX: 0,
       shadowOffsetY: 0,
     } as never,
-    isVideo: false,
+    isVideo: type === 'video',
   };
 }
 
@@ -139,9 +143,14 @@ function makeGroupNode(id: string, children: RenderNode[]): RenderNode {
   };
 }
 
-function makeScene(slideId: string, options: { width?: number; height?: number; nodes?: RenderNode[] } = {}): RenderScene {
+function makeScene(slideId: string, options: {
+  width?: number;
+  height?: number;
+  nodes?: RenderNode[];
+  background?: RenderScene['slide']['background'];
+} = {}): RenderScene {
   return {
-    slide: { id: slideId, background: null } as never,
+    slide: { id: slideId, background: options.background ?? null } as never,
     width: options.width ?? 1920,
     height: options.height ?? 1080,
     nodes: options.nodes ?? [],
@@ -181,8 +190,7 @@ beforeEach(() => {
   mocks.stage.getLayers.mockClear();
   mocks.scenesById.clear();
   mocks.mediaLoadCallbacks.clear();
-  mocks.peekImageEntry.mockReset();
-  mocks.peekImageEntry.mockReturnValue(null);
+  mocks.mediaUnavailableCallbacks.clear();
   mocks.mountOrder.length = 0;
   setDocumentFonts(Promise.resolve());
 });
@@ -236,7 +244,7 @@ describe('renderSlideToImage', () => {
   });
 
   it('waits for pending fonts and images before capturing', async () => {
-    const imageNode = makeImageNode('node-image-1', 'media://one.png');
+    const imageNode = makeMediaNode('node-image-1', 'media://one.png');
     mocks.scenesById.set('slide-a', makeScene('slide-a', { nodes: [imageNode] }));
 
     let resolveFonts!: () => void;
@@ -275,7 +283,7 @@ describe('renderSlideToImage', () => {
   });
 
   it('waits for an image nested inside a group before capturing', async () => {
-    const nestedImage = makeImageNode('node-image-nested', 'media://nested.png');
+    const nestedImage = makeMediaNode('node-image-nested', 'media://nested.png');
     const groupNode = makeGroupNode('node-group-1', [nestedImage]);
     mocks.scenesById.set('slide-a', makeScene('slide-a', { nodes: [groupNode] }));
 
@@ -301,10 +309,14 @@ describe('renderSlideToImage', () => {
     expect(mocks.stage.toDataURL).toHaveBeenCalledTimes(1);
   });
 
-  it('treats a permanently broken image (image-cache error status) as settled', async () => {
-    const imageNode = makeImageNode('node-image-1', 'media://broken.png');
-    mocks.scenesById.set('slide-a', makeScene('slide-a', { nodes: [imageNode] }));
-    mocks.peekImageEntry.mockImplementation((src: string) => (src === 'media://broken.png' ? { status: 'error' } : null));
+  it('captures after a broken nested video and background settle, without waiting for hidden media', async () => {
+    const broken = makeMediaNode('broken', 'media://broken.mp4', 'video');
+    const hidden = makeMediaNode('hidden', 'media://hidden.png');
+    hidden.visual.visible = false;
+    mocks.scenesById.set('slide-a', makeScene('slide-a', {
+      nodes: [makeGroupNode('group', [broken, hidden])],
+      background: { type: 'video', mediaAssetId: null, src: 'media://background.mp4', fit: 'contain' },
+    }));
 
     render(<SlideRenderHost />);
 
@@ -313,15 +325,18 @@ describe('renderSlideToImage', () => {
       renderSlideToImage('slide-a').then((value) => { result = value; });
     });
 
-    // onMediaLoad never fires for broken media; only the image-cache poll
-    // reports it settled, so capture must still complete well before the
-    // job's own timeout.
+    await tick();
+    expect(mocks.stage.toDataURL).not.toHaveBeenCalled();
+    mocks.mediaUnavailableCallbacks.get('broken')?.('broken');
+    await tick();
+    expect(mocks.stage.toDataURL).not.toHaveBeenCalled();
+    mocks.mediaUnavailableCallbacks.get('background:slide-a')?.('background');
     await flushUntil(() => result !== undefined);
     expect(mocks.stage.toDataURL).toHaveBeenCalledTimes(1);
   });
 
   it('rejects with timeout when media never settles', async () => {
-    const imageNode = makeImageNode('node-image-1', 'media://stuck.png');
+    const imageNode = makeMediaNode('node-image-1', 'media://stuck.png');
     mocks.scenesById.set('slide-a', makeScene('slide-a', { nodes: [imageNode] }));
 
     render(<SlideRenderHost />);

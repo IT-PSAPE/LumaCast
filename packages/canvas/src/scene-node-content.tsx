@@ -16,6 +16,10 @@ export interface SceneNodeContentOptions {
    * argument exactly as it did before this parameter existed.
    */
   onMediaLoad?: (nodeId: Id) => void;
+  /** Called when the node's primary media and any fallback are unavailable. */
+  onMediaUnavailable?: (nodeId: Id) => void;
+  /** Pass false for a still capture, including when the surface usually plays video. */
+  videoAutoplay?: boolean;
   /**
    * Editor-only: the inline text editor is rendering this element's text in
    * the DOM, so the canvas must not draw it as well. The element's own
@@ -37,7 +41,13 @@ export function renderSceneNodeContent(
   if (node.element.type === 'shape') return <SceneNodeShape node={node} />;
   if (node.element.type === 'text') return <SceneNodeText node={node} hideText={options.hideText} />;
   if (node.element.type === 'image' || node.element.type === 'video') {
-    return <SceneNodeMedia node={node} surface={surface} onLoad={options.onMediaLoad} />;
+    return <SceneNodeMedia
+      node={node}
+      surface={surface}
+      onLoad={options.onMediaLoad}
+      onUnavailable={options.onMediaUnavailable}
+      videoAutoplay={options.videoAutoplay}
+    />;
   }
   if (node.element.type === 'group') return <SceneNodeGroup node={node} surface={surface} options={options} />;
   return null;

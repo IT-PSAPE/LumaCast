@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { MediaAsset } from '@lumacast/composition';
 import { MediaThumbnail } from '../../../../../../../apps/cast/renderer/features/assets/media/media-thumbnail';
+import { MediaThumbnail as OverlayMediaThumbnail } from '../../../../../../../apps/cast/renderer/components/overlays/media-thumbnail';
 
 const { useMediaDerivative } = vi.hoisted(() => ({
   useMediaDerivative: vi.fn(),
@@ -100,5 +101,50 @@ describe('MediaThumbnail derivative rendering', () => {
     render(<MediaThumbnail asset={videoAsset()} />);
 
     expect(screen.getByText('Missing media')).not.toBeNull();
+  });
+
+  it('keeps overlay picker image cropping while sharing the thumbnail lifecycle', () => {
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+    vi.mocked(useMediaDerivative).mockReturnValue({
+      asset: { ...videoAsset(), type: 'image', thumbnailSrc: 'managed://thumb-cover' },
+      displaySrc: 'managed://thumb-cover',
+      status: 'ready',
+    });
+
+    render(<OverlayMediaThumbnail asset={{ ...videoAsset(), type: 'image' }} />);
+
+    const image = screen.getByRole('img');
+    expect(image.getAttribute('src')).toBe('managed://thumb-cover');
+    expect(image.className).toContain('object-cover');
+  });
+
+  it('recovers from a broken overlay thumbnail when the derivative source changes', () => {
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver);
+    vi.mocked(useMediaDerivative).mockReturnValue({
+      asset: { ...videoAsset(), thumbnailSrc: 'managed://thumb-broken' },
+      displaySrc: 'managed://thumb-broken',
+      status: 'ready',
+    });
+
+    const { rerender } = render(<OverlayMediaThumbnail asset={videoAsset()} />);
+    fireEvent.error(screen.getByRole('img'));
+    expect(screen.getByText('Missing media')).not.toBeNull();
+
+    vi.mocked(useMediaDerivative).mockReturnValue({
+      asset: { ...videoAsset(), thumbnailSrc: 'managed://thumb-recovered' },
+      displaySrc: 'managed://thumb-recovered',
+      status: 'ready',
+    });
+    rerender(<OverlayMediaThumbnail asset={videoAsset()} />);
+    expect(screen.getByRole('img').getAttribute('src')).toBe('managed://thumb-recovered');
+
+    vi.mocked(useMediaDerivative).mockReturnValue({
+      asset: { ...videoAsset(), thumbnailSrc: 'managed://thumb-broken' },
+      displaySrc: 'managed://thumb-broken',
+      status: 'ready',
+    });
+    rerender(<OverlayMediaThumbnail asset={videoAsset()} />);
+    expect(screen.getByRole('img').getAttribute('src')).toBe('managed://thumb-broken');
+    expect(screen.queryByText('Missing media')).toBeNull();
   });
 });

@@ -31,7 +31,7 @@ import {
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'cast-media',
-  privileges: { secure: true, supportFetchAPI: true, stream: true },
+  privileges: { secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
 }]);
 
 interface CliOptions {

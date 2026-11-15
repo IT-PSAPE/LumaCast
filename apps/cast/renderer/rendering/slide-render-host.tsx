@@ -4,7 +4,7 @@ import { Group, Layer, Stage } from 'react-konva';
 import type Konva from 'konva';
 import type { RenderNode, RenderScene, SceneSurface } from '@lumacast/composition';
 import { traverseSceneNodes } from '@lumacast/composition';
-import { peekImageEntry, renderSceneNodeContent, SceneSlideBackground, useFontAvailabilityEpoch } from '@lumacast/canvas';
+import { renderSceneNodeContent, SceneSlideBackground, useFontAvailabilityEpoch } from '@lumacast/canvas';
 import { useThumbnailScene } from '@renderer/contexts/canvas/canvas-context';
 import {
   registerSlideRenderHost,
@@ -29,7 +29,7 @@ import {
 // The Konva rendering surface used for every off-screen render: it decodes
 // full-resolution media (unlike 'list', which only ever shows thumbnail
 // proxies — see SceneNodeMedia/SceneSlideBackgroundMedia's isThumbnailSurface
-// checks), never autoplays video (excluded from every LIVE_SURFACES set),
+// checks), disables video autoplay for still capture,
 // and paints the same "MISSING MEDIA" placeholder an operator sees for a
 // broken asset (MISSING_MEDIA_SURFACES) rather than silently leaving a blank
 // slide for a remote reviewer.
@@ -50,14 +50,8 @@ const HIDDEN_CONTAINER_STYLE: React.CSSProperties = {
   opacity: 0,
 };
 
-interface MediaSlot {
-  mediaKey: string;
-  kind: 'image' | 'video';
-}
-
 interface MediaWaitState {
   jobId: number;
-  slots: Map<string, MediaSlot>;
   pending: Set<string>;
 }
 
@@ -73,49 +67,28 @@ function resolvePortalContainer(): Element {
 
 // Recurses into a group's children (arbitrarily nested) so every image/video
 // inside one registers its own wait slot, keyed by its own node id — matching
-// what SceneNodeMedia now reports via onMediaLoad(nodeId) for a nested child
-// (scene-node-media.tsx), not the group's id.
-function collectElementMediaSlots(node: RenderNode, slots: Map<string, MediaSlot>): void {
+// the load or failure callback from its leaf renderer.
+function collectElementMediaSlots(node: RenderNode, slots: Set<string>): void {
   if (node.element.type === 'image' || node.element.type === 'video') {
     const src = (node.element.payload as { src?: string }).src;
-    if (src) slots.set(node.id, { mediaKey: src, kind: node.element.type });
+    if (src) slots.add(node.id);
     return;
   }
   if (node.element.type === 'group') {
-    for (const child of node.children ?? []) collectElementMediaSlots(child, slots);
+    for (const { node: child } of traverseSceneNodes(node.children ?? [])) collectElementMediaSlots(child, slots);
   }
 }
 
-function collectMediaSlots(scene: RenderScene): Map<string, MediaSlot> {
-  const slots = new Map<string, MediaSlot>();
+function collectMediaSlots(scene: RenderScene): Set<string> {
+  const slots = new Set<string>();
   const background = scene.slide.background;
   if (background && (background.type === 'image' || background.type === 'video') && background.src) {
-    slots.set('background', { mediaKey: background.src, kind: background.type });
+    slots.add('background');
   }
   for (const { node } of traverseSceneNodes(scene.nodes)) {
     collectElementMediaSlots(node, slots);
   }
   return slots;
-}
-
-// Reconciles any slot the shared image cache has already settled — loaded or
-// permanently errored (image-cache.ts) — against the pending set built from
-// onMediaLoad callbacks below. onMediaLoad only ever fires for media that
-// resolves successfully (SceneNodeMedia/SceneSlideBackgroundMedia never call
-// it for broken media), so this is what lets a broken image stop blocking
-// capture instead of running out the clock on every render that has one.
-// There is no equivalent peek for the video pool, so a permanently broken
-// video slot is only released by the overall job timeout.
-function reconcileSettledMedia(state: MediaWaitState): boolean {
-  for (const key of state.pending) {
-    const slot = state.slots.get(key);
-    if (slot?.kind !== 'image') continue;
-    const entry = peekImageEntry(slot.mediaKey);
-    if (entry && (entry.status === 'loaded' || entry.status === 'error')) {
-      state.pending.delete(key);
-    }
-  }
-  return state.pending.size === 0;
 }
 
 function nextAnimationFrame(): Promise<void> {
@@ -222,13 +195,12 @@ export function SlideRenderHost() {
   const mediaStateRef = useRef<MediaWaitState | null>(null);
 
   if (active && mediaStateRef.current?.jobId !== active.jobId) {
-    const slots = collectMediaSlots(active.scene);
-    mediaStateRef.current = { jobId: active.jobId, slots, pending: new Set(slots.keys()) };
+    mediaStateRef.current = { jobId: active.jobId, pending: collectMediaSlots(active.scene) };
   } else if (!active) {
     mediaStateRef.current = null;
   }
 
-  const markSlotLoaded = useCallback((jobId: number, key: string) => {
+  const markSlotSettled = useCallback((jobId: number, key: string) => {
     const state = mediaStateRef.current;
     if (!state || state.jobId !== jobId) return;
     state.pending.delete(key);
@@ -282,7 +254,7 @@ export function SlideRenderHost() {
       if (settled) return true;
       const state = mediaStateRef.current;
       if (!state || state.jobId !== jobId) return true;
-      return reconcileSettledMedia(state);
+      return state.pending.size === 0;
     }
 
     const timeoutId = setTimeout(() => {
@@ -337,6 +309,8 @@ export function SlideRenderHost() {
   if (!active) return null;
 
   const { scene, jobId } = active;
+  const settleMedia = (nodeId: string) => markSlotSettled(jobId, nodeId);
+  const settleBackground = () => settleMedia('background');
 
   return createPortal(
     <div key={jobId} style={HIDDEN_CONTAINER_STYLE} aria-hidden>
@@ -348,7 +322,9 @@ export function SlideRenderHost() {
             height={scene.height}
             surface={RENDER_SURFACE}
             ownerId={scene.slide.id}
-            onMediaLoad={() => markSlotLoaded(jobId, 'background')}
+            onMediaLoad={settleBackground}
+            onMediaUnavailable={settleBackground}
+            videoAutoplay={false}
           />
           {traverseSceneNodes(scene.nodes).map(({ node, frame }) => (
             <Group
@@ -364,7 +340,11 @@ export function SlideRenderHost() {
               offsetX={frame.offsetX}
               offsetY={frame.offsetY}
             >
-              {renderSceneNodeContent(node, RENDER_SURFACE, { onMediaLoad: (nodeId) => markSlotLoaded(jobId, nodeId) })}
+              {renderSceneNodeContent(node, RENDER_SURFACE, {
+                onMediaLoad: settleMedia,
+                onMediaUnavailable: settleMedia,
+                videoAutoplay: false,
+              })}
             </Group>
           ))}
         </Layer>

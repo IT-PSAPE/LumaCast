@@ -208,9 +208,8 @@ export function resolveTrustedCastMediaRequest(request: CastMediaRequest): CastM
 
   // Chromium strips Referer for cross-scheme fetches by default (e.g. file:// →
   // cast-media://), so a missing referrer is normal in packaged builds. Only
-  // reject when a referrer IS present and points somewhere we don't trust —
-  // the privileged scheme registration already prevents external contexts
-  // from issuing cast-media:// requests.
+  // reject when a referrer is present and points somewhere we don't trust.
+  // Every request still needs an unrevoked capability for its media use.
   const referrer = extractTrustedReferrer(request);
   if (referrer && !isTrustedAppUrl(referrer)) {
     return { ok: false, reason: 'untrusted-referrer' };

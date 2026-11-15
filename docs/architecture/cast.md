@@ -179,8 +179,10 @@ Per-app architecture for `apps/cast` and the packages it is built on (NDI output
   rich-text editing, and slide/contact-sheet rendering (`element.group`,
   `element.ungroup`, `element.align`, `element.distribute`,
   `element.setRichText`, `slide.render`, `slide.renderContactSheet`) execute in
-  the renderer against the canvas context and the `features/render` slide-image
-  pipeline, not over IPC.
+  the renderer against the canvas context and the slide-image pipeline in
+  `rendering/slide-render-host.tsx`. Still captures use their own paused
+  video decoders. Once both a source and its fallback fail, the host captures
+  the missing-media placeholder without waiting for the render timeout.
 - A `broadcast` action always prompts while an NDI output is enabled, whatever
   the principal's permission matrix says, and that interlock prompt withholds
   "Always allow". Agent-facing media references are asset ids and are resolved

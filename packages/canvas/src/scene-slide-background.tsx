@@ -19,6 +19,8 @@ interface SceneSlideBackgroundProps {
   surface: SceneSurface;
   ownerId?: string | null;
   onMediaLoad?: () => void;
+  onMediaUnavailable?: () => void;
+  videoAutoplay?: boolean;
 }
 
 // NDI-only alpha-compositing helper: an output frame with no alpha channel
@@ -51,7 +53,7 @@ function linearGradientPoints(angle: number, width: number, height: number) {
   };
 }
 
-export function SceneSlideBackground({ background, width, height, surface, ownerId, onMediaLoad }: SceneSlideBackgroundProps) {
+export function SceneSlideBackground({ background, width, height, surface, ownerId, onMediaLoad, onMediaUnavailable, videoAutoplay }: SceneSlideBackgroundProps) {
   if (!background) return null;
 
   if (background.type === 'color') {
@@ -103,6 +105,8 @@ export function SceneSlideBackground({ background, width, height, surface, owner
       height={height}
       surface={surface}
       onLoad={onMediaLoad}
+      onUnavailable={onMediaUnavailable}
+      videoAutoplay={videoAutoplay}
     />
   );
 }
