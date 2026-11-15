@@ -27,6 +27,17 @@ settings and rejects duplicate shortcuts within a board; renderer validation
 also checks bounds against decoded duration. End-of-range playback stops or
 loops back to start. Playback position remains transient (ADR-0127).
 
+Portable transfer is main-owned (ADR-0144). Export writes a new uniquely named
+folder under the user-selected parent, copies each referenced managed audio
+file, and publishes `board.json` last. Import reads the versioned
+`lumasoundboard-board` manifest from a user-selected folder, validates only its
+referenced audio files, then copies them into managed storage with fresh board
+and sound IDs. Extra loose files are ignored. Both directions are bounded by
+the 1 MiB manifest size; audio sizes are checked for safe integer overflow and
+copied as streams. Renderer IPC accepts a board ID, never a file
+path. This format carries one board and its playback settings; it is not the
+library recovery backup or Cast's `.cst` bundle.
+
 The app owns the current API session, canonical library snapshot, and one
 exclusive mutation slot. Sound-setting intents merge with the current snapshot
 when they acquire that slot. Each composed tile owns one audio resource keyed

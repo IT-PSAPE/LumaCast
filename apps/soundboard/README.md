@@ -48,6 +48,12 @@ Version 1 (no `playback`) is migrated on load. Names are 1-100 characters; `file
 
 **Add sounds** opens the file chooser; audio files (mp3, wav, ogg, flac, m4a, aac, opus) can also be dropped anywhere on the window while a board is open (a dashed overlay shows the drop target). Dropped paths are resolved in the preload and validated again in main.
 
+## Portable boards
+
+Use a board's context menu to choose **Export board…**, then choose a parent folder. LumaSoundboard creates a uniquely named folder containing `board.json` and copies of the board's audio. Move that whole folder to another computer, then choose **Import board…** in LumaSoundboard. Import creates a new board and new sound IDs while preserving names, trim ranges, loop settings, and shortcuts. The manifest is limited to 1 MiB. Only files referenced by `board.json` are imported; extra files such as `.DS_Store` are ignored.
+
+The portable folder uses the versioned `lumasoundboard-board` format. It is separate from the app's recovery backup and from Cast's `.cst` deck bundles.
+
 ## Security
 
 Sandboxed renderer, trusted-frame IPC, deny-all permissions, and a production CSP without `ws:`; the dev server adds the HMR websocket only in `serve` mode (`script/dev-csp.ts`).

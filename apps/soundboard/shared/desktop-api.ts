@@ -38,6 +38,12 @@ export interface SoundLibrary {
   boards: SoundBoard[];
 }
 
+export interface PortableBoardImportResult {
+  library: SoundLibrary;
+  boardId: string;
+  boardName: string;
+}
+
 /** Outcome of opening library.json: restored from the rolling backup, or unreadable with no backup. */
 export type LibraryRecovery = 'none' | 'restored' | 'damaged';
 
@@ -63,6 +69,10 @@ export interface SoundboardAPI {
   importSounds(boardId: string): Promise<SoundLibrary>;
   /** Imports audio files dropped onto the window. Unsupported files are rejected as a whole. */
   importDroppedSounds(boardId: string, files: readonly File[]): Promise<SoundLibrary>;
+  /** Imports one self-contained board folder; main validates and copies all referenced audio. */
+  importBoard(): Promise<PortableBoardImportResult | null>;
+  /** Exports one board and its managed audio into a new folder under a chosen parent. */
+  exportBoard(boardId: string): Promise<{ boardName: string } | null>;
   removeSound(boardId: string, soundId: string): Promise<SoundLibrary>;
   /** Removes up to SOUND_MUTATION_BATCH_SIZE sounds with one library revision. */
   removeSounds(boardId: string, soundIds: readonly string[]): Promise<SoundLibrary>;

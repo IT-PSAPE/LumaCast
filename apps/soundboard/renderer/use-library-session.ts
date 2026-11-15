@@ -168,7 +168,7 @@ export function useLibrarySession(api: SoundboardAPI | undefined, onSessionReset
   };
 
   return {
-    library, activeBoardId, activeBoardIdRef, selectBoard, loading, loadError, busy, actionError, setActionError,
+    library, activeBoardId, activeBoardIdRef, selectBoard, acceptLibrary: applyLibrary, loading, loadError, busy, actionError, setActionError,
     recovery, setRecovery, load, mutate, beginBatch, updateSound, startFresh,
     currentLibrary: () => { const current = libraryRef.current; return current && current.api === api ? current.value : null; },
   };

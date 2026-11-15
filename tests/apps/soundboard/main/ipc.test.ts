@@ -24,6 +24,8 @@ function makeHarness(boards: SoundLibrary = library) {
     removeBoard: vi.fn().mockResolvedValue(boards),
     removeBoards: vi.fn().mockResolvedValue(boards),
     importSounds: vi.fn().mockResolvedValue(boards),
+    importBoard: vi.fn().mockResolvedValue(null),
+    exportBoard: vi.fn().mockResolvedValue({ directory: '/portable/Board', boardName: 'Board' }),
     removeSound: vi.fn().mockResolvedValue(boards),
     removeSounds: vi.fn().mockResolvedValue(boards),
     updateSound: vi.fn().mockResolvedValue(boards),
@@ -32,7 +34,12 @@ function makeHarness(boards: SoundLibrary = library) {
     recoveryState: vi.fn().mockReturnValue('none'),
     startFresh: vi.fn().mockResolvedValue(boards),
   };
-  const dialogs = { chooseAudioFiles: vi.fn().mockResolvedValue(null) };
+  const dialogs = {
+    chooseAudioFiles: vi.fn().mockResolvedValue(null),
+    choosePortableBoardImportDirectory: vi.fn().mockResolvedValue(null),
+    choosePortableBoardExportParent: vi.fn().mockResolvedValue(null),
+    revealPortableBoardDirectory: vi.fn(),
+  };
   electronMock.handle.mockClear();
   electronMock.removeHandler.mockClear();
   registerSoundboardIpc(store as never, dialogs, () => contents, (url) => url === frame.url);
@@ -67,6 +74,8 @@ describe('soundboard IPC trust boundary', () => {
     expect(store.removeBoard).not.toHaveBeenCalled();
     expect(store.removeBoards).not.toHaveBeenCalled();
     expect(store.importSounds).not.toHaveBeenCalled();
+    expect(store.importBoard).not.toHaveBeenCalled();
+    expect(store.exportBoard).not.toHaveBeenCalled();
     expect(store.removeSound).not.toHaveBeenCalled();
     expect(store.removeSounds).not.toHaveBeenCalled();
     expect(store.updateSound).not.toHaveBeenCalled();
@@ -74,6 +83,8 @@ describe('soundboard IPC trust boundary', () => {
     expect(store.recoveryState).not.toHaveBeenCalled();
     expect(store.startFresh).not.toHaveBeenCalled();
     expect(dialogs.chooseAudioFiles).not.toHaveBeenCalled();
+    expect(dialogs.choosePortableBoardImportDirectory).not.toHaveBeenCalled();
+    expect(dialogs.choosePortableBoardExportParent).not.toHaveBeenCalled();
   });
 
   it('delegates trusted load, create, rename, and remove calls', async () => {
@@ -123,6 +134,30 @@ describe('soundboard IPC trust boundary', () => {
     valid.dialogs.chooseAudioFiles.mockResolvedValueOnce(['/audio/click.wav', '/audio/chime.mp3']);
     await valid.handlers.get(IPC_CHANNELS.importSounds)!(valid.event, BOARD_ID);
     expect(valid.store.importSounds).toHaveBeenCalledWith(BOARD_ID, ['/audio/click.wav', '/audio/chime.mp3']);
+  });
+
+  it('imports a board only after a folder is chosen and exports to a chosen parent', async () => {
+    const imported = { library, boardId: BOARD_ID, boardName: 'Board' };
+    const { store, dialogs, handlers, event } = makeHarness();
+    store.importBoard.mockResolvedValueOnce(imported);
+    dialogs.choosePortableBoardImportDirectory.mockResolvedValueOnce('/portable/Board');
+    await expect(handlers.get(IPC_CHANNELS.importBoard)!(event)).resolves.toEqual(imported);
+    expect(store.importBoard).toHaveBeenCalledWith('/portable/Board');
+
+    dialogs.choosePortableBoardExportParent.mockResolvedValueOnce('/portable');
+    await expect(handlers.get(IPC_CHANNELS.exportBoard)!(event, BOARD_ID)).resolves.toEqual({ boardName: 'Board' });
+    expect(store.exportBoard).toHaveBeenCalledWith(BOARD_ID, '/portable');
+    expect(dialogs.revealPortableBoardDirectory).toHaveBeenCalledWith('/portable/Board');
+  });
+
+  it('does not mutate when portable board pickers are cancelled and validates export IDs first', async () => {
+    const { store, dialogs, handlers, event } = makeHarness();
+    await expect(handlers.get(IPC_CHANNELS.importBoard)!(event)).resolves.toBeNull();
+    await expect(handlers.get(IPC_CHANNELS.exportBoard)!(event, 'invalid')).rejects.toThrow(/Board ID is invalid/);
+    dialogs.choosePortableBoardExportParent.mockResolvedValueOnce(null);
+    await expect(handlers.get(IPC_CHANNELS.exportBoard)!(event, BOARD_ID)).resolves.toBeNull();
+    expect(store.importBoard).not.toHaveBeenCalled();
+    expect(store.exportBoard).not.toHaveBeenCalled();
   });
 
   it('validates every renderer argument before the store sees it', async () => {

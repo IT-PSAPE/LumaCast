@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, protocol, session } from 'electron';
+import { app, BrowserWindow, dialog, protocol, session, shell } from 'electron';
 import path from 'node:path';
 import { LibraryStore } from './library-store';
 import { createMediaProtocolHandler, MEDIA_SCHEME, MEDIA_SCHEME_PRIVILEGES } from './media-scheme';
@@ -38,6 +38,30 @@ else {
         filters: [{ name: 'Audio', extensions: audioDialogExtensions() }],
       });
       return result.canceled ? null : result.filePaths;
+    },
+    async choosePortableBoardImportDirectory() {
+      if (!mainWindow || mainWindow.isDestroyed()) return null;
+      const result = await dialog.showOpenDialog(mainWindow, {
+        title: 'Import a soundboard folder',
+        buttonLabel: 'Import Board',
+        defaultPath: app.getPath('documents'),
+        properties: ['openDirectory'],
+      });
+      return result.canceled ? null : (result.filePaths[0] ?? null);
+    },
+    async choosePortableBoardExportParent() {
+      if (!mainWindow || mainWindow.isDestroyed()) return null;
+      const result = await dialog.showOpenDialog(mainWindow, {
+        title: 'Choose a folder for the portable board',
+        buttonLabel: 'Choose Folder',
+        defaultPath: app.getPath('documents'),
+        properties: ['openDirectory', 'createDirectory'],
+      });
+      return result.canceled ? null : (result.filePaths[0] ?? null);
+    },
+    revealPortableBoardDirectory(directory) {
+      try { shell.showItemInFolder(path.join(directory, 'board.json')); }
+      catch (error) { console.warn('[soundboard] could not reveal the exported board folder', error); }
     },
   }, () => mainWindow?.webContents ?? null, (url) => isTrustedRendererUrl(url, { packagedRendererFile: rendererFile, devServerOrigin }));
 

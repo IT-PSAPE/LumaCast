@@ -61,6 +61,8 @@ function statefulApi(initial: SoundBoard[]) {
     listRemoved: vi.fn(async () => [] as RemovedItem[]),
     restoreRemoved: vi.fn(),
     importDroppedSounds: vi.fn(),
+    importBoard: vi.fn(async () => null),
+    exportBoard: vi.fn(async () => null),
     recoveryState: vi.fn(async () => "none" as const),
     startFresh: vi.fn(),
   } satisfies SoundboardAPI;

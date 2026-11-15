@@ -6,6 +6,9 @@ import { IPC_CHANNELS } from './ipc-channels';
 
 export interface IpcDialogs {
   chooseAudioFiles(): Promise<string[] | null>;
+  choosePortableBoardImportDirectory(): Promise<string | null>;
+  choosePortableBoardExportParent(): Promise<string | null>;
+  revealPortableBoardDirectory(directory: string): void;
 }
 
 const MAX_DROPPED_FILES = 200;
@@ -96,6 +99,21 @@ export function registerSoundboardIpc(store: LibraryStore, dialogs: IpcDialogs, 
     [IPC_CHANNELS.importDroppedSounds, async (event, boardId, paths) => {
       assertTrusted(event);
       return store.importSounds(idArg(boardId, 'Board'), pathsArg(paths));
+    }],
+    [IPC_CHANNELS.importBoard, async (event) => {
+      assertTrusted(event);
+      const directory = await dialogs.choosePortableBoardImportDirectory();
+      return directory === null ? null : store.importBoard(directory);
+    }],
+    [IPC_CHANNELS.exportBoard, async (event, boardId) => {
+      assertTrusted(event);
+      const board = idArg(boardId, 'Board');
+      if (!await store.hasBoard(board)) throw new Error('Board was not found.');
+      const parent = await dialogs.choosePortableBoardExportParent();
+      if (parent === null) return null;
+      const result = await store.exportBoard(board, parent);
+      dialogs.revealPortableBoardDirectory(result.directory);
+      return { boardName: result.boardName };
     }],
     [IPC_CHANNELS.listRemoved, async (event) => {
       assertTrusted(event);

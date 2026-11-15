@@ -5,7 +5,7 @@
 // play it through the lumasoundboard:// media protocol, remove it, undo with the keyboard, then
 // relaunch to prove the import survived and a later removal can be restored and played after restart.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,7 +31,7 @@ export function toneWav() {
   return Buffer.concat([header, data]);
 }
 
-async function launch(profile, fixture, runtime) {
+async function launch(profile, fixture, runtime, initialDialogResponses = [fixture]) {
   const env = { ...process.env, LUMASOUNDBOARD_DATA_DIR: profile };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.ELECTRON_RENDERER_URL;
@@ -39,9 +39,14 @@ async function launch(profile, fixture, runtime) {
   // GitHub-hosted Linux runners cannot use the Chromium setuid sandbox.
   if (process.env.GITHUB_ACTIONS === 'true' && process.platform === 'linux') args.push('--no-sandbox');
   const app = await _electron.launch({ executablePath: runtime.binaryPath, args, env });
-  await app.evaluate(({ dialog }, file) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
-  }, fixture);
+  await app.evaluate(({ dialog, shell }, responses) => {
+    globalThis.soundboardDialogResponses = responses;
+    dialog.showOpenDialog = async (_window, options) => {
+      const file = globalThis.soundboardDialogResponses.shift();
+      return file ? { canceled: false, filePaths: [file] } : { canceled: true, filePaths: [] };
+    };
+    shell.showItemInFolder = () => {};
+  }, initialDialogResponses);
   const page = await app.firstWindow();
   await page.evaluate(() => {
     const mediaElement = globalThis.HTMLMediaElement.prototype;
@@ -79,6 +84,8 @@ async function assertManagedPlayback({ app, page }, tile, label) {
 async function run() {
   const runtime = resolveAppElectron('soundboard');
   const profile = await mkdtemp(path.join(tmpdir(), 'soundboard-e2e-'));
+  const transferRoot = await mkdtemp(path.join(tmpdir(), 'soundboard-transfer-'));
+  const secondProfile = await mkdtemp(path.join(tmpdir(), 'soundboard-e2e-second-'));
   const fixture = path.join(profile, 'tone.wav');
   await writeFile(fixture, toneWav());
   let library = path.join(profile, 'library');
@@ -105,7 +112,41 @@ async function run() {
     const tile = page.getByRole('group', { name: 'Sound tone' });
     await tile.waitFor({ timeout: 15_000 });
 
+    const originalBoard = await page.evaluate(async () => {
+      const library = await window.soundboard.load();
+      const board = library.boards.find((item) => item.name === 'Effects');
+      const sound = board?.sounds.find((item) => item.name === 'tone');
+      if (!board || !sound) throw new Error('Expected the imported soundboard tile.');
+      await window.soundboard.updateSound(board.id, sound.id, {
+        startTime: 0.25,
+        endTime: 1.5,
+        loop: true,
+        shortcut: { code: 'KeyD', ctrl: true, alt: false, shift: false, meta: false },
+      });
+      return { boardId: board.id, soundId: sound.id };
+    });
+
     await assertManagedPlayback(session, tile, 'initial');
+
+    const exportParent = path.join(profile, 'board-exports');
+    await mkdir(exportParent);
+    await session.app.evaluate((_electron, parent) => { globalThis.soundboardDialogResponses.push(parent); }, exportParent);
+    const boardRowContainer = page.locator(`[data-board-id="${originalBoard.boardId}"]`);
+    await boardRowContainer.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Export board…' }).click();
+    try {
+      await page.getByText('Board exported').waitFor({ timeout: 15_000 });
+    } catch (error) {
+      throw new Error(`${error.message}\nSoundboard UI after export: ${await page.locator('body').innerText()}\nRenderer errors: ${session.errors.join('\n')}`);
+    }
+    const portableFolderName = (await readdir(exportParent)).find((name) => name.startsWith('Effects (Portable)'));
+    assert.ok(portableFolderName, 'export should create a portable folder');
+    const packagePath = path.join(exportParent, portableFolderName);
+    const portableManifest = JSON.parse(await readFile(path.join(packagePath, 'board.json'), 'utf8'));
+    assert.equal(portableManifest.board.sounds[0].playback.startTime, 0.25);
+    assert.equal(portableManifest.board.sounds[0].playback.endTime, 1.5);
+    assert.equal(portableManifest.board.sounds[0].playback.loop, true);
+    assert.deepEqual(portableManifest.board.sounds[0].playback.shortcut, { code: 'KeyD', ctrl: true, alt: false, shift: false, meta: false });
 
     await page.getByRole('button', { name: 'More actions for tone' }).click();
     await page.getByRole('menuitem', { name: 'Remove sound' }).click();
@@ -151,12 +192,58 @@ async function run() {
     await session.app.close();
     session = undefined;
 
-    const audio = await readdir(path.join(library, 'audio'));
-    assert.equal(audio.length, 1, 'expected exactly one managed audio file');
-    console.log(JSON.stringify({ ok: true, electron: runtime.version, audio }));
+    const movedPackage = path.join(transferRoot, 'Moved portable board');
+    await rename(packagePath, movedPackage);
+    await rm(profile, { recursive: true, force: true });
+
+    // Launch a fresh second profile after the entire source profile and source WAV are gone.
+    const secondLibrary = path.join(secondProfile, 'library');
+    session = await launch(secondLibrary, fixture, runtime, []);
+    page = session.page;
+    await page.waitForLoadState('domcontentloaded');
+    await session.app.evaluate((_electron, folder) => { globalThis.soundboardDialogResponses.push(folder); }, movedPackage);
+    await page.getByRole('button', { name: 'Import board…' }).click();
+    const importedTile = page.getByRole('group', { name: 'Sound tone' });
+    await importedTile.waitFor({ timeout: 60_000 });
+    const importedState = await page.evaluate(async () => {
+      const library = await window.soundboard.load();
+      const board = library.boards.find((item) => item.name === 'Effects');
+      const sound = board?.sounds.find((item) => item.name === 'tone');
+      if (!board || !sound) throw new Error('Imported board or sound was missing.');
+      return { boardId: board.id, soundId: sound.id, playback: sound.playback };
+    });
+    assert.notEqual(importedState.boardId, originalBoard.boardId, 'import should assign a fresh board id');
+    assert.notEqual(importedState.soundId, originalBoard.soundId, 'import should assign a fresh sound id');
+    assert.deepEqual(importedState.playback, { startTime: 0.25, endTime: 1.5, loop: true, shortcut: { code: 'KeyD', ctrl: true, alt: false, shift: false, meta: false } });
+    assert.deepEqual(session.errors, [], 'the page logged errors after importing the portable board');
+    const transferArtifactDir = process.env.SOUNDBOARD_E2E_ARTIFACT_DIR;
+    if (transferArtifactDir) {
+      await mkdir(transferArtifactDir, { recursive: true });
+      await page.screenshot({ path: path.join(transferArtifactDir, 'soundboard-portable-board-imported.png'), fullPage: true });
+    }
+    await session.app.close();
+
+    session = await launch(secondLibrary, fixture, runtime, []);
+    page = session.page;
+    const importedAfterRelaunch = page.getByRole('group', { name: 'Sound tone' });
+    await importedAfterRelaunch.waitFor({ timeout: 60_000 });
+    await assertManagedPlayback(session, importedAfterRelaunch, 'imported after relaunch');
+    assert.deepEqual(session.errors, [], 'the page logged errors after relaunching the imported board');
+    await session.app.close();
+    session = undefined;
+
+    const audio = await readdir(path.join(secondLibrary, 'audio'));
+    assert.equal(audio.length, 1, 'expected exactly one imported managed audio file');
+    console.log(JSON.stringify({ ok: true, electron: runtime.version, audio, portableBoard: importedState.boardId }));
   } finally {
     try { await session?.app.close(); }
-    finally { await rm(profile, { recursive: true, force: true }); }
+    finally {
+      await Promise.all([
+        rm(profile, { recursive: true, force: true }),
+        rm(transferRoot, { recursive: true, force: true }),
+        rm(secondProfile, { recursive: true, force: true }),
+      ]);
+    }
   }
 }
 

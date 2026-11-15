@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { AudioLines, CircleStop, Disc3, FolderPlus, History, Plus, RotateCcw, Volume2 } from "lucide-react";
+import { AudioLines, CircleStop, Disc3, FolderInput, FolderPlus, History, Plus, RotateCcw, Volume2 } from "lucide-react";
 import {
   Banner, ContextMenu, EmptyState, Checkbox, ListRow, Panel, Button, Sidebar, StatusBar, StatusDot,
   TextField, Toaster, WindowChrome, useConfirm, useContextMenuTrigger, useToast,
@@ -15,7 +15,7 @@ import { RecentlyRemoved } from "./recently-removed";
 import { SoundTile } from "./sound-tile";
 import { useFileDrop } from "./use-file-drop";
 import { useFocusRequest } from "./use-focus-request";
-import { useLibrarySession } from "./use-library-session";
+import { friendlyError, useLibrarySession } from "./use-library-session";
 import { runSequentialBatches } from "./mutation-batches";
 
 const browserAudio: AudioFactory = (sound) => {
@@ -45,10 +45,18 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
   const [newBoardName, setNewBoardName] = useState("");
   const [renameValue, setRenameValue] = useState<string | null>(null);
   const [recordingShortcutId, setRecordingShortcutId] = useState<string | null>(null);
+  const [transferState, setTransferState] = useState<"importing" | "exporting" | null>(null);
+  const transferOwner = useRef<symbol | null>(null);
   const {
-    library, activeBoardId, activeBoardIdRef, selectBoard, loading, loadError, busy, actionError, setActionError,
+    library, activeBoardId, activeBoardIdRef, selectBoard, acceptLibrary, loading, loadError, busy, actionError, setActionError,
     recovery, setRecovery, load, mutate, beginBatch, updateSound, startFresh, currentLibrary,
-  } = useLibrarySession(api, () => { setRenameValue(null); setNewBoardName(""); setRecordingShortcutId(null); });
+  } = useLibrarySession(api, () => {
+    setRenameValue(null);
+    setNewBoardName("");
+    setRecordingShortcutId(null);
+    transferOwner.current = null;
+    setTransferState(null);
+  });
   const [removed, setRemoved] = useState<RemovedItem[]>([]);
   const [removedOpen, setRemovedOpen] = useState(false);
   const [removingBoardIds, setRemovingBoardIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -318,6 +326,59 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
     void mutate(() => api.importSounds(activeBoard.id));
   };
 
+  const beginTransfer = (kind: "importing" | "exporting") => {
+    if (transferOwner.current !== null) return null;
+    const isCurrentSession = beginBatch();
+    if (!isCurrentSession) return null;
+    const owner = Symbol();
+    transferOwner.current = owner;
+    setTransferState(kind);
+    setActionError("");
+    const isCurrent = () => transferOwner.current === owner && isCurrentSession();
+    return {
+      isCurrent,
+      finish() {
+        if (!isCurrent()) return;
+        transferOwner.current = null;
+        setTransferState(null);
+      },
+    };
+  };
+
+  const importBoard = async () => {
+    if (!api) return;
+    const transfer = beginTransfer("importing");
+    if (!transfer) return;
+    try {
+      const result = await api.importBoard();
+      if (!result || !transfer.isCurrent()) return;
+      acceptLibrary(result.library);
+      selectBoard(result.boardId);
+      setRenameValue(null);
+      boardSelection.clearSelection();
+      toast({ title: "Board imported", description: `${result.boardName} is ready to play.`, tone: "success" });
+    } catch (error) {
+      if (transfer.isCurrent()) setActionError(friendlyError(error));
+    } finally {
+      transfer.finish();
+    }
+  };
+
+  const exportBoard = async (boardId: string) => {
+    if (!api) return;
+    const transfer = beginTransfer("exporting");
+    if (!transfer) return;
+    try {
+      const result = await api.exportBoard(boardId);
+      if (!result || !transfer.isCurrent()) return;
+      toast({ title: "Board exported", description: `Move the ${result.boardName} portable folder to another computer.`, tone: "success" });
+    } catch (error) {
+      if (transfer.isCurrent()) setActionError(friendlyError(error));
+    } finally {
+      transfer.finish();
+    }
+  };
+
   const importDropped = (files: File[]) => {
     if (!api || !activeBoard || busy) return;
     const supported = files.filter((file) => (AUDIO_EXTENSIONS as readonly string[]).includes(file.name.split(".").pop()?.toLowerCase() ?? ""));
@@ -410,7 +471,7 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
                   key={item.id} board={item} busy={busy} active={item.id === activeBoardId}
                   selected={boardSelection.selectedIds.has(item.id)} onClick={handleBoardClick}
                   onSelectionToggle={handleBoardSelectionToggle} onContextMenuTarget={handleBoardContextMenuTarget}
-                  onRemove={removeBoards}
+                  onRemove={removeBoards} onExport={exportBoard} transferBusy={transferState !== null}
                 />
               ))}
             </Sidebar.Nav>
@@ -425,6 +486,9 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
             )}
           </Sidebar.Group>
           <Sidebar.Footer>
+            <Button variant="ghost" size="md" label="Import board…" className="w-full justify-start" onClick={() => void importBoard()} disabled={busy || transferState !== null}>
+              <FolderInput size={16} /><span>Import board…</span>
+            </Button>
             <Button variant="ghost" size="md" label={`Recently removed (${removed.length})`} className="w-full justify-start" onClick={() => setRemovedOpen(true)}>
               <History size={16} /><span>Recently removed</span>{removed.length > 0 && <span className="ml-auto text-tertiary">{removed.length}</span>}
             </Button>
@@ -472,8 +536,8 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
       </div>
       <StatusBar label="Library status">
         <StatusBar.Start>
-          <StatusBar.Item tone={busy ? "warning" : "success"} icon={<StatusDot tone={busy ? "warning" : "success"} />}>
-            {busy ? "Saving" : `${boardCount} ${boardCount === 1 ? "board" : "boards"} · ${soundCount} ${soundCount === 1 ? "sound" : "sounds"}`}
+          <StatusBar.Item tone={busy || transferState ? "warning" : "success"} icon={<StatusDot tone={busy || transferState ? "warning" : "success"} />}>
+            {busy ? "Saving" : transferState === "exporting" ? "Exporting board" : transferState === "importing" ? "Importing board" : `${boardCount} ${boardCount === 1 ? "board" : "boards"} · ${soundCount} ${soundCount === 1 ? "sound" : "sounds"}`}
           </StatusBar.Item>
         </StatusBar.Start>
       </StatusBar>
@@ -490,16 +554,17 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
 
 type SoundBoardRowProps = {
   board: SoundBoard; busy: boolean; active: boolean; selected: boolean;
+  transferBusy: boolean;
   onClick: (id: string, modifiers: { shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean }) => boolean;
   onSelectionToggle: (id: string, checked: boolean) => void;
-  onContextMenuTarget: (id: string) => void; onRemove: (id: string) => void;
+  onContextMenuTarget: (id: string) => void; onRemove: (id: string) => void; onExport: (id: string) => void;
 };
 
 function SoundBoardRow(props: SoundBoardRowProps) {
   return <ContextMenu.Root><SoundBoardRowBody {...props} /></ContextMenu.Root>;
 }
 
-function SoundBoardRowBody({ board, busy, active, selected, onClick, onSelectionToggle, onContextMenuTarget, onRemove }: SoundBoardRowProps) {
+function SoundBoardRowBody({ board, busy, active, selected, transferBusy, onClick, onSelectionToggle, onContextMenuTarget, onRemove, onExport }: SoundBoardRowProps) {
   const { ref, ...triggerHandlers } = useContextMenuTrigger();
   const selectionModifiers = (event: { shiftKey: boolean; metaKey: boolean; ctrlKey: boolean }) => ({ shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey });
   // role="presentation": this wrapper only delegates modifier-click and context-menu-key handling for the
@@ -527,6 +592,8 @@ function SoundBoardRowBody({ board, busy, active, selected, onClick, onSelection
         <ListRow.Actions><Checkbox label={`Select board ${board.name}`} hideLabel data-board-selection="" checked={selected} disabled={busy} onCheckedChange={(checked) => onSelectionToggle(board.id, checked)} /></ListRow.Actions>
       </ListRow>
     <ContextMenu.Portal><ContextMenu.Menu aria-label={`Actions for ${board.name}`}>
+      <ContextMenu.Item onSelect={() => onExport(board.id)} disabled={transferBusy}>Export board…</ContextMenu.Item>
+      <ContextMenu.Separator />
       <ContextMenu.Item variant="destructive" onSelect={() => onRemove(board.id)}>{selected ? "Remove selected boards" : "Remove board"}</ContextMenu.Item>
     </ContextMenu.Menu></ContextMenu.Portal>
   </div>;

@@ -11,46 +11,16 @@ import {
   type SoundBoard,
   type SoundLibrary,
   type SoundPlaybackSettings,
-  type SoundShortcut,
 } from '../shared/desktop-api';
+import { parsePlayback, shortcutKey, validName } from './library-validation';
+import { copyPortableAudio, exportPortableBoard, importPortableBoard, type CopyPortableAudio } from './portable-board';
 
-export { AUDIO_EXTENSIONS };
+export { AUDIO_EXTENSIONS, parsePlayback, validName };
 export const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const KEY_CODES = /^(?:Key[A-Z]|Digit[0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Numpad[0-9]|Space|Enter|Escape|Tab|Backspace|Delete|Insert|Home|End|PageUp|PageDown|Arrow(?:Up|Down|Left|Right)|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|Quote|Backquote|Comma|Period|Slash|Numpad(?:Add|Subtract|Multiply|Divide|Decimal|Enter|Equal|ParenLeft|ParenRight)|Intl(?:Backslash|Ro|Yen)|ContextMenu|PrintScreen|ScrollLock|Pause)$/;
-
-export function validName(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 100;
-}
+export const TRASH_RETENTION_DAYS = 30;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function validShortcut(value: unknown): value is SoundShortcut {
-  return isRecord(value) &&
-    Object.keys(value).length === 5 && Object.keys(value).every((key) => ['code', 'ctrl', 'alt', 'shift', 'meta'].includes(key)) &&
-    typeof value.code === 'string' && KEY_CODES.test(value.code) &&
-    typeof value.ctrl === 'boolean' && typeof value.alt === 'boolean' &&
-    typeof value.shift === 'boolean' && typeof value.meta === 'boolean';
-}
-
-export function parsePlayback(value: unknown): SoundPlaybackSettings {
-  if (!isRecord(value) || Object.keys(value).length !== 4 || Object.keys(value).some((key) => !['startTime', 'endTime', 'loop', 'shortcut'].includes(key)) ||
-      typeof value.startTime !== 'number' || !Number.isFinite(value.startTime) || value.startTime < 0 ||
-      !(value.endTime === null || (typeof value.endTime === 'number' && Number.isFinite(value.endTime) && value.endTime > value.startTime)) ||
-      typeof value.loop !== 'boolean' || !(value.shortcut === null || validShortcut(value.shortcut))) {
-    throw new Error('Sound library contains invalid playback settings.');
-  }
-  return {
-    startTime: value.startTime,
-    endTime: value.endTime,
-    loop: value.loop,
-    shortcut: value.shortcut === null ? null : { ...value.shortcut },
-  };
-}
-
-function shortcutKey(value: SoundShortcut): string {
-  return `${value.code}|${Number(value.ctrl)}|${Number(value.alt)}|${Number(value.shift)}|${Number(value.meta)}`;
 }
 
 function parseLibrary(value: unknown): { library: SoundLibrary; migrated: boolean } {
@@ -98,8 +68,6 @@ async function writeAtomically(filePath: string, content: string): Promise<void>
   }
 }
 
-export const TRASH_RETENTION_DAYS = 30;
-
 function parseManifest(value: unknown, trashEntry: string): Removal {
   if (!isRecord(value) || value.version !== 1 || typeof value.removedAt !== 'number' || !Number.isFinite(value.removedAt)) throw new Error('Invalid removal record.');
   const removedAt = value.removedAt;
@@ -127,6 +95,8 @@ export interface LibraryStoreOptions {
   /** Moves a managed file; defaults to rename. Injectable so tests can simulate a locked file. */
   moveFile?: (from: string, to: string) => Promise<unknown>;
   trashRetentionDays?: number;
+  /** Copies a portable audio file. Injectable so tests can exercise partial-copy cleanup. */
+  copyPortableAudio?: CopyPortableAudio;
 }
 
 type Removal =
@@ -152,11 +122,13 @@ export class LibraryStore {
   private backedUp: string | null = null;
   private readonly now: () => number;
   private readonly moveFile: (from: string, to: string) => Promise<unknown>;
+  private readonly copyPortableAudio: CopyPortableAudio;
   private readonly retentionMs: number;
 
   constructor(private readonly directory: string, options: LibraryStoreOptions = {}) {
     this.now = options.now ?? Date.now;
     this.moveFile = options.moveFile ?? ((from, to) => rename(from, to));
+    this.copyPortableAudio = options.copyPortableAudio ?? copyPortableAudio;
     this.retentionMs = (options.trashRetentionDays ?? TRASH_RETENTION_DAYS) * DAY_MS;
   }
 
@@ -701,6 +673,43 @@ export class LibraryStore {
         await Promise.all(copiedPaths.map((filePath) => unlink(filePath).catch(() => undefined)));
         throw error;
       }
+    });
+  }
+
+  /** Copies one board and its managed audio into a new, movable folder. */
+  exportBoard(boardId: string, parentDirectory: string): Promise<{ directory: string; boardName: string }> {
+    if (!ID_PATTERN.test(boardId)) return Promise.reject(new Error('Board ID is invalid.'));
+    if (!path.isAbsolute(parentDirectory)) return Promise.reject(new Error('Choose a folder on disk.'));
+    return this.mutate(async (library) => {
+      const board = library.boards.find((item) => item.id === boardId);
+      if (!board) throw new Error('Board was not found.');
+      return exportPortableBoard(board, this.audioDirectory, parentDirectory, {
+        forbiddenDirectories: [this.audioDirectory, this.trashDirectory],
+        copyAudio: this.copyPortableAudio,
+      });
+    });
+  }
+
+  /** Imports one validated portable board, assigning fresh library identities to its board and sounds. */
+  importBoard(directory: string): Promise<{ library: SoundLibrary; boardId: string; boardName: string }> {
+    if (!path.isAbsolute(directory)) return Promise.reject(new Error('Choose a folder on disk.'));
+    return this.mutate(async (library) => {
+      const usedIds = new Set(library.boards.flatMap((board) => [board.id, ...board.sounds.map((sound) => sound.id)]));
+      const createId = () => {
+        let id = randomUUID();
+        while (usedIds.has(id)) id = randomUUID();
+        usedIds.add(id);
+        return id;
+      };
+      const board = await importPortableBoard(directory, this.audioDirectory, createId, this.copyPortableAudio);
+      library.boards.push(board);
+      try {
+        await this.save(library);
+      } catch (error) {
+        await Promise.all(board.sounds.map((sound) => unlink(path.join(this.audioDirectory, sound.fileName)).catch(() => undefined)));
+        throw error;
+      }
+      return { library: structuredClone(library), boardId: board.id, boardName: board.name };
     });
   }
 

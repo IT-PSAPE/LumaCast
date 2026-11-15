@@ -175,3 +175,4 @@ Numbers are unique across all areas, and a new record takes the next free number
 | 0126 | [Standalone Soundboard](0126-standalone-soundboard.md) | Accepted |
 | 0127 | [Soundboard Playback Controls](0127-soundboard-playback-controls.md) | Accepted |
 | 0129 | [Soundboard library recovery, trash with undo, and lazy audio elements](0129-soundboard-library-recovery-trash-undo-and-lazy-audio.md) | Accepted |
+| 0144 | [Soundboard transfers boards as portable folders](0144-soundboard-portable-board-folders.md) | Implemented |

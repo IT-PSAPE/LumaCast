@@ -37,6 +37,8 @@ function apiFor(initial: SoundLibrary) {
     listRemoved: vi.fn(async () => [] as RemovedItem[]),
     restoreRemoved: vi.fn(),
     importDroppedSounds: vi.fn(),
+    importBoard: vi.fn<SoundboardAPI["importBoard"]>(async () => null),
+    exportBoard: vi.fn<SoundboardAPI["exportBoard"]>(async () => null),
     recoveryState: vi.fn(async () => "none" as const),
     startFresh: vi.fn(async () => clone()),
   } satisfies SoundboardAPI & { snapshot: () => SoundLibrary };
@@ -167,6 +169,81 @@ describe("soundboard renderer", () => {
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Board name" })).toHaveValue("Next board"));
     expect(api.createBoard).toHaveBeenCalledWith("Next board");
     await waitFor(() => expect(screen.getByRole("button", { name: "Next board" })).toHaveFocus());
+  });
+
+  it("shows portable board transfer status without blocking audio playback", async () => {
+    const api = apiFor(library(board("existing", "Existing", [sound("cue", "Cue")])));
+    const pendingExport = deferred<{ boardName: string } | null>();
+    const pendingImport = deferred<{ library: SoundLibrary; boardId: string; boardName: string } | null>();
+    api.exportBoard.mockReturnValueOnce(pendingExport.promise);
+    api.importBoard.mockReturnValueOnce(pendingImport.promise);
+    const elements: FakeAudio[] = [];
+    renderApp(<App api={api} audioFactory={audioFactoryFor(elements)} />);
+    const row = await screen.findByRole("button", { name: "Existing" });
+    await screen.findByText("Cue");
+
+    fireEvent.contextMenu(row.closest("[data-board-id]")!);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Export board…" }));
+    expect(await screen.findByText("Exporting board")).toBeInTheDocument();
+    const play = screen.getByRole("button", { name: "Play Cue" });
+    expect(play).toBeEnabled();
+    await act(async () => { fireEvent.click(play); });
+    expect(elements[0]!.play).toHaveBeenCalledOnce();
+    await act(async () => { pendingExport.resolve({ boardName: "Existing" }); });
+    expect(await screen.findByText("Board exported")).toBeInTheDocument();
+    expect(api.exportBoard).toHaveBeenCalledWith("existing");
+
+    fireEvent.click(screen.getByRole("button", { name: "Import board…" }));
+    expect(await screen.findByText("Importing board")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pause Cue" })).toBeEnabled();
+    const imported = library(board("existing", "Existing", [sound("cue", "Cue")]), board("imported", "Imported", [sound("imported-cue", "Imported cue")]));
+    await act(async () => { pendingImport.resolve({ library: imported, boardId: "imported", boardName: "Imported" }); });
+    expect(await screen.findByRole("textbox", { name: "Board name" })).toHaveValue("Imported");
+    expect(await screen.findByText("Board imported")).toBeInTheDocument();
+    expect(api.importBoard).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a replacement library and its pending transfer isolated from the old bridge", async () => {
+    const oldApi = apiFor(library(board("old", "Old board")));
+    const newApi = apiFor(library(board("current", "Current board")));
+    const pendingOldImport = deferred<Awaited<ReturnType<SoundboardAPI["importBoard"]>>>();
+    const pendingNewImport = deferred<Awaited<ReturnType<SoundboardAPI["importBoard"]>>>();
+    oldApi.importBoard.mockReturnValueOnce(pendingOldImport.promise);
+    newApi.importBoard.mockReturnValueOnce(pendingNewImport.promise);
+
+    const view = renderApp(<App api={oldApi} />);
+    await screen.findByRole("button", { name: "Old board" });
+    fireEvent.click(screen.getByRole("button", { name: "Import board…" }));
+    await screen.findByText("Importing board");
+
+    view.rerender(<ConfirmProvider><App api={newApi} /></ConfirmProvider>);
+    await screen.findByRole("button", { name: "Current board" });
+    const importButton = screen.getByRole("button", { name: "Import board…" });
+    expect(importButton).toBeEnabled();
+    fireEvent.click(importButton);
+    await screen.findByText("Importing board");
+
+    await act(async () => {
+      pendingOldImport.resolve({
+        library: library(board("stale", "Old imported board")),
+        boardId: "stale",
+        boardName: "Old imported board",
+      });
+    });
+    expect(screen.getByRole("button", { name: "Current board" })).toBeVisible();
+    expect(screen.queryByText("Old imported board")).not.toBeInTheDocument();
+    expect(importButton).toBeDisabled();
+    expect(screen.getByText("Importing board")).toBeVisible();
+
+    await act(async () => {
+      pendingNewImport.resolve({
+        library: library(board("current", "Current board"), board("added", "New imported board")),
+        boardId: "added",
+        boardName: "New imported board",
+      });
+    });
+    expect(await screen.findByRole("textbox", { name: "Board name" })).toHaveValue("New imported board");
+    expect(importButton).toBeEnabled();
   });
 
   it("selects board ranges without switching boards and removes the selected group with one confirmation", async () => {
