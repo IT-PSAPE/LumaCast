@@ -1,4 +1,5 @@
 import { friendlyError } from '../shared/friendly-error';
+import { decideMediaActivation } from '@lumacast/playback';
 
 const elementActivity = new WeakMap<object, boolean>();
 
@@ -113,20 +114,23 @@ export function setMediaPlaybackActive(
   restartPlaybackWhenActive = false,
   resumePlayback = true,
 ): void {
-  if (!active) {
+  const decision = decideMediaActivation({
+    wasActive: elementActivity.get(element) === true,
+    active,
+    restartOnEntry: restartPlaybackWhenActive,
+    playOnEntry: resumePlayback,
+    ended: element.ended,
+  });
+
+  if (decision === 'pause') {
     elementActivity.set(element, false);
     element.pause();
     return;
   }
 
-  // Effects can run again when a scene config or callback changes even though
-  // the same runtime source stayed in Program. Restart only on the inactive ->
-  // active edge so source identity, rather than the owning scene, controls the
-  // media timeline.
-  if (elementActivity.get(element) === true) return;
   elementActivity.set(element, true);
-  if (restartPlaybackWhenActive) element.currentTime = 0;
-  else if (!resumePlayback || element.ended) return;
+  if (decision === 'preserve') return;
+  if (decision === 'restart') element.currentTime = 0;
   try {
     void Promise.resolve(element.play()).catch(() => elementActivity.set(element, false));
   } catch {

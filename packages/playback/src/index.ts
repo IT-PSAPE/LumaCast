@@ -35,3 +35,9 @@ export {
   type MediaResidencyStage,
   type MediaResidencyTier,
 } from './media-residency';
+
+export {
+  decideMediaActivation,
+  type MediaActivationDecision,
+  type MediaActivationInput,
+} from './media-activation';

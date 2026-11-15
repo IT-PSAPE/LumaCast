@@ -25,6 +25,7 @@
     "@hyzyla/pdfium": "3.0.0",
     "@lumacast/desktop": "file:../../packages/desktop",
     "@lumacast/ndi-native": "file:../../packages/ndi-native",
+    "@lumacast/playback": "file:../../packages/playback",
     "@lumacast/selection": "file:../../packages/selection",
     "@lumacast/ui": "file:../../packages/ui",
     "@office-kit/pptx": "0.28.0",
