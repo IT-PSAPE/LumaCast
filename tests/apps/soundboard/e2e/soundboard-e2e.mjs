@@ -3,7 +3,7 @@
 // (LUMASOUNDBOARD_DATA_DIR) and drives the real UI: create a board, import a generated WAV through
 // the real main-process import path (the native file chooser is stubbed to return the fixture),
 // play it through the lumasoundboard:// media protocol, remove it, undo with the keyboard, then
-// relaunch to prove the import survived and a removal can be restored from "Recently removed".
+// relaunch to prove the import survived and a later removal can be restored and played after restart.
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -17,10 +17,10 @@ const root = path.resolve(here, '../../../..');
 const appDir = path.join(root, 'apps/soundboard');
 const undoKey = process.platform === 'darwin' ? 'Meta+Z' : 'Control+Z';
 
-/** One second of 440 Hz, 8 kHz mono 16-bit PCM. */
+/** Three seconds of 440 Hz, 8 kHz mono 16-bit PCM. */
 export function toneWav() {
   const rate = 8000;
-  const samples = rate;
+  const samples = rate * 3;
   const data = Buffer.alloc(samples * 2);
   for (let index = 0; index < samples; index += 1) data.writeInt16LE(Math.round(Math.sin((2 * Math.PI * 440 * index) / rate) * 12000), index * 2);
   const header = Buffer.alloc(44);
@@ -43,10 +43,37 @@ async function launch(profile, fixture, runtime) {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
   }, fixture);
   const page = await app.firstWindow();
+  await page.evaluate(() => {
+    const mediaElement = globalThis.HTMLMediaElement.prototype;
+    const nativePlay = mediaElement.play;
+    const playedSources = new Set();
+    globalThis.soundboardPlayedSources = playedSources;
+    mediaElement.play = function () {
+      this.addEventListener('playing', () => playedSources.add(this.currentSrc), { once: true });
+      return nativePlay.call(this);
+    };
+  });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
   return { app, page, errors };
+}
+
+async function assertManagedPlayback({ app, page }, tile, label) {
+  const soundId = await tile.getAttribute('data-sound-id');
+  assert.ok(soundId, `${label} sound tile did not expose its managed sound id`);
+  const url = `lumasoundboard://audio/${soundId}`;
+  await page.getByRole('button', { name: 'Play tone' }).click();
+  await page.getByRole('button', { name: 'Pause tone' }).waitFor({ timeout: 15_000 });
+  await page.waitForFunction((source) => globalThis.soundboardPlayedSources.has(source), url);
+  // The page CSP has no connect-src for the scheme, so request the range from Electron's session.
+  const media = await app.evaluate(async ({ session: electronSession }, source) => {
+    const response = await electronSession.defaultSession.fetch(source, { headers: { Range: 'bytes=0-3' } });
+    return { status: response.status, head: await response.text() };
+  }, url);
+  assert.equal(media.status, 206, `${label} media protocol did not serve a byte range`);
+  assert.equal(media.head, 'RIFF', `${label} media protocol served the wrong bytes`);
+  await page.getByRole('button', { name: 'Stop tone' }).click();
 }
 
 async function run() {
@@ -78,17 +105,7 @@ async function run() {
     const tile = page.getByRole('group', { name: 'Sound tone' });
     await tile.waitFor({ timeout: 15_000 });
 
-    await page.getByRole('button', { name: 'Play tone' }).click();
-    await page.getByRole('button', { name: 'Pause tone' }).waitFor({ timeout: 15_000 });
-    // The page CSP has no connect-src for the scheme, so request the range from the main process session.
-    const soundId = await tile.getAttribute('data-sound-id');
-    const media = await session.app.evaluate(async ({ session: electronSession }, id) => {
-      const response = await electronSession.defaultSession.fetch(`lumasoundboard://audio/${id}`, { headers: { Range: 'bytes=0-3' } });
-      return { status: response.status, head: await response.text() };
-    }, soundId);
-    assert.equal(media.status, 206, 'media protocol did not serve a byte range');
-    assert.equal(media.head, 'RIFF', 'media protocol served the wrong bytes');
-    await page.getByRole('button', { name: 'Stop tone' }).click();
+    await assertManagedPlayback(session, tile, 'initial');
 
     await page.getByRole('button', { name: 'More actions for tone' }).click();
     await page.getByRole('menuitem', { name: 'Remove sound' }).click();
@@ -113,16 +130,7 @@ async function run() {
     page = session.page;
     const relocatedTile = page.getByRole('group', { name: 'Sound tone' });
     await relocatedTile.waitFor({ timeout: 60_000 });
-    await page.getByRole('button', { name: 'Play tone' }).click();
-    await page.getByRole('button', { name: 'Pause tone' }).waitFor({ timeout: 15_000 });
-    const relocatedSoundId = await relocatedTile.getAttribute('data-sound-id');
-    const relocatedMedia = await session.app.evaluate(async ({ session: electronSession }, id) => {
-      const response = await electronSession.defaultSession.fetch(`lumasoundboard://audio/${id}`, { headers: { Range: 'bytes=0-3' } });
-      return { status: response.status, head: await response.text() };
-    }, relocatedSoundId);
-    assert.equal(relocatedMedia.status, 206, 'relocated audio did not serve a byte range');
-    assert.equal(relocatedMedia.head, 'RIFF', 'relocated audio served the wrong bytes');
-    await page.getByRole('button', { name: 'Stop tone' }).click();
+    await assertManagedPlayback(session, relocatedTile, 'relocated');
     await page.getByRole('button', { name: 'More actions for tone' }).click();
     await page.getByRole('menuitem', { name: 'Remove sound' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
@@ -132,8 +140,13 @@ async function run() {
     session = await launch(library, fixture, runtime);
     page = session.page;
     await page.getByRole('button', { name: 'Recently removed (1)' }).click({ timeout: 60_000 });
-    await page.getByRole('button', { name: 'Restore tone' }).click();
-    await page.getByRole('group', { name: 'Sound tone' }).waitFor({ timeout: 15_000 });
+    const removedDialog = page.getByRole('dialog', { name: 'Recently removed' });
+    await removedDialog.waitFor();
+    await removedDialog.getByRole('button', { name: 'Restore tone' }).click();
+    const restoredTile = page.getByRole('group', { name: 'Sound tone' });
+    await restoredTile.waitFor({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Recently removed (0)' }).waitFor({ timeout: 15_000 });
+    await assertManagedPlayback(session, restoredTile, 'restored');
     assert.deepEqual(session.errors, [], 'the page logged errors after relaunch');
     await session.app.close();
     session = undefined;
