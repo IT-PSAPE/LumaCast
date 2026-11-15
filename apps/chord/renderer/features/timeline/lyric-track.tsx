@@ -2,7 +2,7 @@
 // click/shift/cmd selection, double-click to inspect, drag-to-move,
 // edge-drag-to-trim, marquee selection over empty space, and snapping (with
 // a visible guide line) against cue boundaries and the playhead.
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Link2Off } from 'lucide-react';
 import { cn } from '@lumacast/ui';
@@ -22,11 +22,10 @@ const KEYBOARD_HINT = 'Enter shows the cue in the inspector. F2 edits its text. 
 const EDGE_HANDLE_WIDTH_PX = 6;
 const MIN_CLIP_WIDTH_PX = 4;
 
-export function LyricTrack() {
+export const LyricTrack = memo(function LyricTrack() {
   const cues = useChordStore((state) => state.document.project.cues);
   const project = useChordStore((state) => state.document.project);
   const selection = useChordStore((state) => state.selection);
-  const timeMs = useChordStore((state) => state.playback.timeMs);
   const view = useChordStore((state) => state.timeline);
   const tool = useChordStore((state) => state.tool);
   const tapIndex = useChordStore((state) => state.tapIndex);
@@ -47,7 +46,11 @@ export function LyricTrack() {
   const [focusedCueId, setFocusedCueId] = useState<string | null>(null);
   const [editFocus, setEditFocus] = useState<{ id: string; session: number; intent: number } | null>(null);
 
-  const activeIndex = useMemo(() => activeCueIndexAt(cues, timeMs, endOfTimelineMs), [cues, timeMs, endOfTimelineMs]);
+  const activeIndex = useChordStore((state) => activeCueIndexAt(
+    state.document.project.cues,
+    state.playback.timeMs,
+    timelineEndMs(state.document.project),
+  ));
   const cueIds = useMemo(() => cues.map((cue) => cue.id), [cues]);
   const cueIdSet = useMemo(() => new Set(cueIds), [cueIds]);
   const tabStopId = focusedCueId && cueIdSet.has(focusedCueId)
@@ -60,7 +63,7 @@ export function LyricTrack() {
   }
 
   const gestures = useLyricTrackGestures({
-    contentRef, clipRefs, pointerFocus, cancelEditFocus, cues, selection, view, fps, timeMs, endOfTimelineMs,
+    contentRef, clipRefs, pointerFocus, cancelEditFocus, cues, selection, view, fps, endOfTimelineMs,
   });
 
   function revealCue(cue: ChordCue) {
@@ -281,4 +284,4 @@ export function LyricTrack() {
       </div>
     </div>
   );
-}
+});

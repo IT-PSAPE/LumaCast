@@ -1,6 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { Profiler } from 'react';
 import { LyricTrack } from '../../../../../../apps/chord/renderer/features/timeline/lyric-track';
+import { useChordStore } from '../../../../../../apps/chord/renderer/store';
 import { useTimelineShortcuts } from '../../../../../../apps/chord/renderer/features/timeline/use-timeline-shortcuts';
 import { createTestProject, createTestStore, type TestChordStore } from '../../test-store';
 import { useTimelineAnnouncement } from '../../../../../../apps/chord/renderer/features/timeline/announcer';
@@ -10,14 +12,23 @@ import type { ChordCue } from '../../../../../../apps/chord/shared/project';
 // test can point it at a differently-shaped `createTestStore(...)` snapshot.
 // The box itself is created inline (no external calls) so it is safe to
 // reference from the hoisted `vi.mock` factory below.
-const box = vi.hoisted(() => ({ store: {} as Record<string, unknown> }));
+const box = vi.hoisted(() => ({ store: {} as Record<string, unknown>, listeners: new Set<() => void>() }));
 
-vi.mock('../../../../../../apps/chord/renderer/store', () => ({
-  useChordStore: Object.assign(
-    (selector: (state: Record<string, unknown>) => unknown) => selector(box.store),
-    { getState: () => box.store },
-  ),
-}));
+vi.mock('../../../../../../apps/chord/renderer/store', async () => {
+  const { useSyncExternalStore } = await vi.importActual<typeof import('react')>('react');
+  return {
+    useChordStore: Object.assign(
+      (selector: (state: Record<string, unknown>) => unknown) => useSyncExternalStore(
+        (listener) => {
+          box.listeners.add(listener);
+          return () => box.listeners.delete(listener);
+        },
+        () => selector(box.store),
+      ),
+      { getState: () => box.store },
+    ),
+  };
+});
 
 // jsdom ships a real `PointerEvent` but no pointer-capture API, and
 // `LyricTrack` calls `setPointerCapture`/`releasePointerCapture`/
@@ -50,7 +61,10 @@ afterAll(() => {
   else delete (Element.prototype as { hasPointerCapture?: unknown }).hasPointerCapture;
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 function cue(overrides: Partial<ChordCue> & { id: string; startMs: number }): ChordCue {
   return { endMs: null, text: 'Lyric line', override: null, ...overrides };
@@ -59,10 +73,108 @@ function cue(overrides: Partial<ChordCue> & { id: string; startMs: number }): Ch
 function setStore(overrides: Partial<TestChordStore> = {}): TestChordStore {
   const store = createTestStore(overrides);
   box.store = store as unknown as Record<string, unknown>;
+  act(() => {
+    for (const listener of box.listeners) listener();
+  });
   return store;
 }
 
+function setPlaybackTime(timeMs: number) {
+  const store = box.store as unknown as TestChordStore;
+  store.playback = { ...store.playback, timeMs };
+  for (const listener of box.listeners) listener();
+}
+
 describe('LyricTrack', () => {
+  it('renders only when playback crosses an active-cue boundary under a time-subscribed parent', () => {
+    const cues = Array.from({ length: 200 }, (_, index) => cue({
+      id: `cue-${index}`,
+      startMs: index * 1000,
+      endMs: (index + 1) * 1000,
+    }));
+    setStore({
+      document: { project: createTestProject({ cues }), path: null },
+      playback: { playing: true, timeMs: 100, loop: false },
+    });
+    const parentCommits: number[] = [];
+    // Profiler callbacks can include commits caused by an ancestor. Count
+    // calls to React.memo's wrapped component to measure actual track renders.
+    const trackComponent = LyricTrack as unknown as { type: () => unknown };
+    const trackRenders = vi.spyOn(trackComponent, 'type');
+    function TimelineWithTimeSubscription() {
+      const timeMs = useChordStore((state) => state.playback.timeMs);
+      return (
+        <div data-playback-time={timeMs}>
+          <LyricTrack />
+        </div>
+      );
+    }
+    render(
+      <Profiler id="timeline-parent" onRender={() => parentCommits.push(parentCommits.length + 1)}>
+        <TimelineWithTimeSubscription />
+      </Profiler>,
+    );
+    const options = screen.getAllByRole('option');
+    expect(options[0]).toHaveClass('ring-1', 'ring-brand');
+    expect(options[1]).not.toHaveClass('ring-1', 'ring-brand');
+
+    const initialRenders = trackRenders.mock.calls.length;
+    const initialParentCommits = parentCommits.length;
+    for (let timeMs = 110; timeMs <= 990; timeMs += 10) act(() => setPlaybackTime(timeMs));
+    expect(trackRenders).toHaveBeenCalledTimes(initialRenders);
+    expect(parentCommits).toHaveLength(initialParentCommits + 89);
+
+    act(() => setPlaybackTime(1000));
+    expect(trackRenders).toHaveBeenCalledTimes(initialRenders + 1);
+    expect(parentCommits).toHaveLength(initialParentCommits + 90);
+    expect(options[0]).not.toHaveClass('ring-1', 'ring-brand');
+    expect(options[1]).toHaveClass('ring-1', 'ring-brand');
+    // A direct playback.timeMs subscription would render for every one of
+    // these same-cue updates.
+    expect(trackRenders).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses the current playhead when snapping an in-progress cue move', () => {
+    const a = cue({ id: 'a', startMs: 0, endMs: 1000, text: 'First' });
+    const b = cue({ id: 'b', startMs: 3000, endMs: 4000, text: 'Second' });
+    const store = setStore({
+      document: { project: createTestProject({ cues: [a, b] }), path: null },
+      timeline: { zoom: 100, scrollMs: 0, viewportWidth: 800 },
+      playback: { playing: true, timeMs: 100, loop: false },
+      selection: ['a'],
+    });
+
+    render(<LyricTrack />);
+    const clip = screen.getByText('First');
+    const content = document.querySelector('[data-ui-region="lyric-track"]')?.children[1] as HTMLElement;
+    fireEvent.pointerDown(clip, { pointerId: 1, clientX: 0 });
+    act(() => setPlaybackTime(500)); // Still in cue A, so playback alone does not rerender the track.
+    fireEvent.pointerMove(content, { pointerId: 1, clientX: 55 });
+    fireEvent.pointerUp(content, { pointerId: 1, clientX: 55 });
+
+    expect(store.moveCues).toHaveBeenCalledWith(['a'], expect.closeTo(500));
+  });
+
+  it('uses the current playhead when snapping an in-progress cue trim', () => {
+    const a = cue({ id: 'a', startMs: 0, endMs: 1000, text: 'First' });
+    const b = cue({ id: 'b', startMs: 3000, endMs: 4000, text: 'Second' });
+    const store = setStore({
+      document: { project: createTestProject({ cues: [a, b] }), path: null },
+      timeline: { zoom: 100, scrollMs: 0, viewportWidth: 800 },
+      playback: { playing: true, timeMs: 100, loop: false },
+    });
+
+    render(<LyricTrack />);
+    const clip = screen.getByText('First').closest('div[style]') as HTMLElement;
+    const endHandle = clip.lastElementChild as HTMLElement;
+    fireEvent.pointerDown(endHandle, { pointerId: 1, clientX: 100 });
+    act(() => setPlaybackTime(550)); // Same active cue, without a LyricTrack commit.
+    fireEvent.pointerMove(endHandle, { pointerId: 1, clientX: 60 });
+    fireEvent.pointerUp(endHandle, { pointerId: 1, clientX: 60 });
+
+    expect(store.trimCue).toHaveBeenCalledWith('a', 'end', 550);
+  });
+
   it('shows one actionable empty state and removes it when a cue exists', () => {
     setStore({ document: { project: createTestProject({ cues: [] }), path: null } });
     const { rerender } = render(<LyricTrack />);

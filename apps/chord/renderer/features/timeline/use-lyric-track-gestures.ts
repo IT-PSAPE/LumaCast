@@ -35,12 +35,11 @@ export interface LyricTrackGestureInput {
   selection: readonly string[];
   view: TimelineView;
   fps: FrameRate;
-  timeMs: number;
   endOfTimelineMs: number;
 }
 
 export function useLyricTrackGestures(input: LyricTrackGestureInput) {
-  const { contentRef, clipRefs, pointerFocus, cancelEditFocus, cues, selection, view, fps, timeMs, endOfTimelineMs } = input;
+  const { contentRef, clipRefs, pointerFocus, cancelEditFocus, cues, selection, view, fps, endOfTimelineMs } = input;
   const select = useChordStore((state) => state.select);
   const selectFromInteraction = useChordStore((state) => state.selectFromInteraction);
   const clearSelection = useChordStore((state) => state.clearSelection);
@@ -133,7 +132,8 @@ export function useLyricTrackGestures(input: LyricTrackGestureInput) {
       let candidate = rawCandidate;
       let snappedTo: number | null = null;
       if (!event.altKey) {
-        const snapped = snapTimeMs(rawCandidate, snapCandidates(cues, timeMs, drag.ids), toleranceMs());
+        const playheadMs = useChordStore.getState().playback.timeMs;
+        const snapped = snapTimeMs(rawCandidate, snapCandidates(cues, playheadMs, drag.ids), toleranceMs());
         if (snapped !== rawCandidate) snappedTo = snapped;
         candidate = snapped;
       }
@@ -153,7 +153,8 @@ export function useLyricTrackGestures(input: LyricTrackGestureInput) {
       let candidate = rawCandidate;
       let snappedTo: number | null = null;
       if (!event.altKey) {
-        const snapped = snapTimeMs(rawCandidate, snapCandidates(cues, timeMs, [drag.id]), toleranceMs());
+        const playheadMs = useChordStore.getState().playback.timeMs;
+        const snapped = snapTimeMs(rawCandidate, snapCandidates(cues, playheadMs, [drag.id]), toleranceMs());
         if (snapped !== rawCandidate) snappedTo = snapped;
         candidate = snapped;
       }
