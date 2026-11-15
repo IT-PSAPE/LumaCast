@@ -204,7 +204,7 @@
   aspect-ratio: 16 / 9;
   place-items: center;
   overflow: hidden;
-  border-radius: calc(var(--radius-control) - 2px);
+  border-radius: var(--radius-hairline);
   background: var(--color-black);
   color: var(--text-color-tertiary);
 }
@@ -255,10 +255,6 @@
   -webkit-line-clamp: 3;
 }
 
-.sources-add-modal__source:focus-visible .sources-add-modal__preview {
-  border-radius: calc(var(--radius-control) - 3px);
-}
-
 .sources-add-modal__source-copy {
   display: grid;
   min-width: 0;
@@ -288,7 +284,7 @@
 
 .sources-add-modal__create-group {
   display: grid;
-  gap: 2px;
+  gap: var(--space-0-5);
   min-width: 0;
   padding: var(--space-3) var(--space-2) var(--space-2);
 }
