@@ -1,11 +1,10 @@
-import { createHash } from 'node:crypto';
-import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AppRelease, InstallArtifact, InstalledApp, UpdateMetadata } from '@lumacast/suite';
-import { ReleaseSignatureError } from '../../../../apps/cloud/main/suite/manifest-verify';
-import type { ReleaseTrust } from '../../../../apps/cloud/main/suite/release-trust';
+import { MANIFEST_FILE_NAME, MANIFEST_SCHEMA, MANIFEST_SIGNATURE_FILE_NAME, parseUpdateMetadata, updateMetadataFileNameFor, type AppRelease, type InstalledApp, type ReleaseManifest, type UpdateMetadata } from '@lumacast/suite';
+import { createReleaseTrust } from '../../../../apps/cloud/main/suite/release-trust';
 import { OperationQueue, type OperationQueueDeps } from '../../../../apps/cloud/main/suite/operations';
 import type { AppLog } from '../../../../apps/cloud/main/app-log';
 import { PermissionError } from '../../../../apps/cloud/main/suite/permissions';
@@ -686,35 +685,82 @@ describe('apps/cloud OperationQueue logging', () => {
 describe('apps/cloud OperationQueue signed-manifest gate (ADR-0137)', () => {
   const payload = Buffer.from('signed-installer-bytes'.repeat(8));
 
-  function trustFor(behaviour: 'valid' | 'missing') {
-    const authorize = vi.fn(async ({ artifact }: { artifact: InstallArtifact }) => {
-      if (behaviour === 'missing') throw new ReleaseSignatureError('cast-v1.1.0 has no signed manifest');
-      return artifact;
+  function signedRelease(signatureState: 'valid' | 'missing' | 'tampered' = 'valid') {
+    const installable = buildInstallable('1.1.0', payload);
+    const { release, metadata: { version, path: artifactName, sha512 } } = installable;
+    const metadataName = updateMetadataFileNameFor('darwin');
+    const metadataText = [
+      `version: ${version}`,
+      'files:',
+      `  - url: ${artifactName}`,
+      `    sha512: ${sha512}`,
+      `    size: ${payload.length}`,
+      `path: ${artifactName}`,
+      `sha512: ${sha512}`,
+    ].join('\n');
+    const metadataHash = sha512Base64(Buffer.from(metadataText));
+    installable.metadata = { ...parseUpdateMetadata(metadataText), sourceSha512: metadataHash };
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+    const keyId = 'test-release';
+    const manifest: ReleaseManifest = {
+      schema: MANIFEST_SCHEMA,
+      app: release.app,
+      version,
+      tag: release.tag,
+      keyId,
+      generatedAt: '2026-11-12T00:00:00.000Z',
+      assets: [
+        { name: artifactName, size: payload.length, sha512 },
+        { name: metadataName, size: Buffer.byteLength(metadataText), sha512: metadataHash },
+      ],
+      metadata: { [metadataName]: metadataHash },
+    };
+    const manifestBytes = Buffer.from(JSON.stringify(manifest));
+    const signature = sign(null, manifestBytes, privateKey);
+    const trust = createReleaseTrust({
+      keys: [{ id: keyId, publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64') }],
+      fetchAsset: async (_release, name) => {
+        if (name === MANIFEST_FILE_NAME) {
+          return signatureState === 'tampered'
+            ? Buffer.from(JSON.stringify({ ...manifest, generatedAt: '2026-11-13T00:00:00.000Z' }))
+            : manifestBytes;
+        }
+        if (name === MANIFEST_SIGNATURE_FILE_NAME && signatureState !== 'missing') {
+          return Buffer.from(signature.toString('base64'));
+        }
+        return null;
+      },
     });
-    return { required: true, verifiedManifest: vi.fn(), authorizeArtifact: authorize } as unknown as ReleaseTrust & { authorizeArtifact: typeof authorize };
+    return { installable, trust };
   }
 
-  it('downloads and installs when the manifest gate authorizes the artifact', async () => {
-    const installable = buildInstallable('1.1.0', payload);
-    const trust = trustFor('valid');
-    const queue = new OperationQueue(baseDeps({ catalog: fakeCatalog([installable]), fetch: fakeFetch([installable]), trust }));
+  it('passes the verified download to the platform installer and removes the staging file', async () => {
+    const { installable, trust } = signedRelease();
+    const install = vi.fn(async (request: InstallRequest): Promise<InstalledApp> => {
+      expect(await readFile(request.artifactPath)).toEqual(payload);
+      return { app: 'cast', version: installable.release.version, location: '/Applications/LumaCast.app', scope: 'user' };
+    });
+    const queue = new OperationQueue(baseDeps({
+      catalog: fakeCatalog([installable]), fetch: fakeFetch([installable]), adapter: fakeAdapter({ install }), trust,
+    }));
     const tracker = createTracker(queue);
     const queued = await queue.enqueueInstall({ app: 'cast' });
     const finished = await tracker.waitForTerminal(queued.id);
     expect(finished.status).toBe('done');
-    expect(trust.authorizeArtifact).toHaveBeenCalledOnce();
+    expect(install).toHaveBeenCalledOnce();
+    expect(await readdir(path.join(downloadsDir, 'cast'))).toEqual([]);
   });
 
-  it('fails closed with a "signature" cause, before any download or install, when the signature is missing or invalid', async () => {
-    const installable = buildInstallable('1.1.0', payload);
-    let fetched = 0;
-    let installed = 0;
+  it.each(['missing', 'tampered'] as const)('rejects a %s signature or manifest before download and install', async (state) => {
+    const { installable, trust } = signedRelease(state);
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const install = vi.fn<PlatformAdapter['install']>();
     const queue = new OperationQueue(
       baseDeps({
         catalog: fakeCatalog([installable]),
-        fetch: (async () => { fetched += 1; throw new Error('must not download'); }) as typeof globalThis.fetch,
-        adapter: fakeAdapter({ install: async () => { installed += 1; throw new Error('must not install'); } }),
-        trust: trustFor('missing'),
+        fetch,
+        adapter: fakeAdapter({ install }),
+        trust,
       }),
     );
     const tracker = createTracker(queue);
@@ -723,22 +769,27 @@ describe('apps/cloud OperationQueue signed-manifest gate (ADR-0137)', () => {
     expect(finished.status).toBe('failed');
     expect(finished.errorCode).toBe('signature');
     expect(finished.error).toMatch(/Release signature missing or invalid/);
-    expect(fetched).toBe(0);
-    expect(installed).toBe(0);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(install).not.toHaveBeenCalled();
   });
 
-  it('downloads the bytes the signed manifest records, not what latest*.yml claims', async () => {
-    const installable = buildInstallable('1.1.0', payload);
-    const trust = {
-      required: true,
-      verifiedManifest: vi.fn(),
-      authorizeArtifact: vi.fn(async ({ artifact }: { artifact: InstallArtifact }) => ({ ...artifact, sha512: 'x'.repeat(86) + '==' })),
-    } as unknown as ReleaseTrust;
-    const queue = new OperationQueue(baseDeps({ catalog: fakeCatalog([installable]), fetch: fakeFetch([installable]), trust }));
+  it('rejects modified installer bytes even when the manifest and metadata are valid', async () => {
+    const { installable, trust } = signedRelease();
+    const tampered = Buffer.from(payload);
+    tampered[0] = payload.readUInt8(0) ^ 1;
+    const install = vi.fn<PlatformAdapter['install']>();
+    const queue = new OperationQueue(baseDeps({
+      catalog: fakeCatalog([installable]),
+      fetch: fakeFetch([{ ...installable, payload: tampered }]),
+      adapter: fakeAdapter({ install }),
+      trust,
+    }));
     const tracker = createTracker(queue);
     const queued = await queue.enqueueInstall({ app: 'cast' });
     const finished = await tracker.waitForTerminal(queued.id);
     expect(finished.status).toBe('failed');
     expect(finished.error).toMatch(/Checksum mismatch/);
+    expect(install).not.toHaveBeenCalled();
+    expect(await readdir(path.join(downloadsDir, 'cast'))).toEqual([]);
   });
 });
