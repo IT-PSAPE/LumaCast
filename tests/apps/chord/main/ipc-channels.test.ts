@@ -6,6 +6,7 @@ import {
   INVOKED_CHANNELS,
   MENU_COMMAND_CHANNEL,
   OPEN_PROJECT_REQUEST_CHANNEL,
+  PORTABLE_COPY_PROGRESS_CHANNEL,
 } from '../../../../apps/chord/main/ipc-channels';
 
 const APP_DIR = path.resolve(__dirname, '../../../../apps/chord');
@@ -22,6 +23,8 @@ describe('apps/chord IPC channel identity', () => {
       'project-open',
       'project-save',
       'project-recent',
+      'project-portable-copy',
+      'project-portable-copy-cancel',
       'recovery-write',
       'recovery-clear',
       'recovery-list',
@@ -50,8 +53,10 @@ describe('apps/chord IPC channel identity', () => {
     // a menu command or a "the OS opened this file" event.
     expect(MENU_COMMAND_CHANNEL).toBe('menu-command');
     expect(OPEN_PROJECT_REQUEST_CHANNEL).toBe('open-project-request');
+    expect(PORTABLE_COPY_PROGRESS_CHANNEL).toBe('portable-copy-progress');
     expect(INVOKED_CHANNELS).not.toContain(MENU_COMMAND_CHANNEL);
     expect(INVOKED_CHANNELS).not.toContain(OPEN_PROJECT_REQUEST_CHANNEL);
+    expect(INVOKED_CHANNELS).not.toContain(PORTABLE_COPY_PROGRESS_CHANNEL);
   });
 
   it('keeps one channel per ChordDesktopAPI capability that needs main', () => {
@@ -63,6 +68,8 @@ describe('apps/chord IPC channel identity', () => {
       openProject: IPC_CHANNELS.openProject,
       saveProject: IPC_CHANNELS.saveProject,
       recentProjects: IPC_CHANNELS.recentProjects,
+      createPortableCopy: IPC_CHANNELS.portableCopy,
+      cancelPortableCopy: IPC_CHANNELS.portableCopyCancel,
       writeRecovery: IPC_CHANNELS.writeRecovery,
       clearRecovery: IPC_CHANNELS.clearRecovery,
       listRecovery: IPC_CHANNELS.listRecovery,

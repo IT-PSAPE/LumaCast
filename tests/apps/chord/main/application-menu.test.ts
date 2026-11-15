@@ -100,6 +100,7 @@ describe('apps/chord buildApplicationMenuTemplate: File menu', () => {
     expect(byLabel['Open…'].accelerator).toBe('CmdOrCtrl+O');
     expect(byLabel['Save'].accelerator).toBe('CmdOrCtrl+S');
     expect(byLabel['Save As…'].accelerator).toBe('Shift+CmdOrCtrl+S');
+    expect(byLabel['Collect Media…']).toBeDefined();
     expect(byLabel['Export…'].accelerator).toBe('CmdOrCtrl+E');
     expect(byLabel['Import Audio…']).toBeDefined();
     expect(byLabel['Import Lyrics…']).toBeDefined();
@@ -112,6 +113,7 @@ describe('apps/chord buildApplicationMenuTemplate: File menu', () => {
       'Open…': 'open',
       Save: 'save',
       'Save As…': 'save-as',
+      'Collect Media…': 'collect-media',
       'Import Audio…': 'import-audio',
       'Import Lyrics…': 'import-cues',
       'Import Background…': 'import-background',

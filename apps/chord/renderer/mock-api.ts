@@ -20,6 +20,8 @@ export function createMockApi(): ChordDesktopAPI {
     clearRecovery: async () => {},
     listRecovery: async () => [],
     readRecovery: async () => null,
+    createPortableCopy: async () => null,
+    cancelPortableCopy: async () => {},
     saveProject: async () => null,
     recentProjects: async () => [],
     setDocumentState: async () => {},
@@ -45,5 +47,6 @@ export function createMockApi(): ChordDesktopAPI {
 
     onMenuCommand: () => () => {},
     onOpenProjectRequest: () => () => {},
+    onPortableCopyProgress: () => () => {},
   };
 }

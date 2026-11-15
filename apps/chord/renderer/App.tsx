@@ -8,6 +8,7 @@ import { ConfirmHost } from './components/confirm-dialog';
 import { ShellStatusBar } from './shell/status-bar';
 import { TitleBar } from './shell/title-bar';
 import { RecoveryBanner } from './shell/recovery-banner';
+import { PortableCopyDialog } from './shell/portable-copy-dialog';
 import { Workspace } from './shell/workspace';
 import { useMenuCommands } from './shell/menu-commands';
 import { useDocumentNavigation } from './shell/document-navigation';
@@ -36,6 +37,7 @@ export function App() {
       <ShellStatusBar />
       <Toaster />
       <ConfirmHost />
+      <PortableCopyDialog />
     </div>
   );
 }

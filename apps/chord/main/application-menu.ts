@@ -45,6 +45,7 @@ function buildFileMenu(deps: ApplicationMenuDeps): MenuItemConstructorOptions[] 
     { label: 'Open Recent', submenu: buildRecentSubmenu(deps) },
     { label: 'Save', accelerator: 'CmdOrCtrl+S', click: () => deps.emit('save') },
     { label: 'Save As…', accelerator: 'Shift+CmdOrCtrl+S', click: () => deps.emit('save-as') },
+    { label: 'Collect Media…', click: () => deps.emit('collect-media') },
     { type: 'separator' },
     { label: 'Import Audio…', click: () => deps.emit('import-audio') },
     { label: 'Import Lyrics…', click: () => deps.emit('import-cues') },

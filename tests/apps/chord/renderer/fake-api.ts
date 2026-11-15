@@ -15,6 +15,8 @@ export function createFakeChordApi(overrides: Partial<ChordDesktopAPI> = {}): Ch
     clearRecovery: vi.fn(async () => {}),
     listRecovery: vi.fn(async () => []),
     readRecovery: vi.fn(async () => null),
+    createPortableCopy: vi.fn(async () => null),
+    cancelPortableCopy: vi.fn(async () => {}),
     setDocumentState: vi.fn(async () => {}),
     documentNavigationReady: vi.fn(async () => {}),
     requestWindowClose: vi.fn(async () => false),
@@ -34,6 +36,7 @@ export function createFakeChordApi(overrides: Partial<ChordDesktopAPI> = {}): Ch
     setEditableFocus: vi.fn(async () => {}),
     onMenuCommand: vi.fn(() => () => {}),
     onOpenProjectRequest: vi.fn(() => () => {}),
+    onPortableCopyProgress: vi.fn(() => () => {}),
     ...overrides,
   };
 }

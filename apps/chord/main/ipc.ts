@@ -15,10 +15,12 @@ import type {
   MediaFailure,
   MenuCommand,
   OpenedDocument,
+  PortableCopyResult,
   RecoveryEntry,
 } from '../shared/desktop-api';
 import { PROJECT_FILE_EXTENSION, type ChordProject, type ProjectDocument, type RecentProject } from '../shared/project';
 import { buildMediaUrl, kindForPath, mediaFailureReason } from './media-scheme';
+import { createPortableProjectCopy, type PortableCopyReporter } from './portable-project-copy';
 import {
   IPC_CHANNELS,
   INVOKED_CHANNELS,
@@ -72,6 +74,7 @@ export interface IpcRecovery {
 export interface IpcDialogs {
   showOpenProjectDialog(): Promise<string | null>;
   showSaveProjectDialog(suggestedName: string): Promise<string | null>;
+  showPortableCopyParentDialog(suggestedPath: string | null): Promise<string | null>;
   showOpenMediaDialog(kind: ImportKind): Promise<string | null>;
   showSaveCueDialog(suggestedName: string, format: CueFileFormat): Promise<string | null>;
   showSaveExportDialog(suggestedName: string, extension: string): Promise<string | null>;
@@ -87,6 +90,11 @@ export interface IpcWindowControl {
   showApplicationMenu(x: number, y: number): void;
   /** A text field gained or lost focus; main swaps the Edit menu accordingly. */
   setEditableFocus(editable: boolean): void;
+}
+
+export interface IpcPortableCopyJobs {
+  run<T>(jobId: string, work: (signal: AbortSignal, report: PortableCopyReporter) => Promise<T>): Promise<T>;
+  cancel(jobId: string): void;
 }
 
 export interface IpcShellEffects {
@@ -147,6 +155,7 @@ export interface IpcDeps {
   /** Paths main has offered to open; see `ProjectPathGrants`. */
   openGrants: Pick<ProjectPathGrants, 'grant' | 'has'>;
   admissions: IpcMediaAdmissions;
+  portableCopyJobs: IpcPortableCopyJobs;
   exportSinks: IpcExportSinks;
   clock: IpcClock;
   dirty: Pick<DocumentDirtyTracker, 'set'>;
@@ -163,6 +172,7 @@ const importKindSchema = z.enum(['audio', 'image', 'video', 'cues']) satisfies z
 const cueFormatSchema = z.enum(['csv', 'lrc', 'srt']) satisfies z.ZodType<CueFileFormat>;
 const extensionSchema = z.string().min(1).max(16);
 const recoveryIdSchema = z.string().min(1).max(256);
+const portableCopyJobIdSchema = z.string().uuid();
 const sinkIdSchema = z.string().min(1).max(128);
 const positionSchema = z.number().int().min(0);
 const menuCoordinateSchema = z.number().finite().min(0).max(100_000);
@@ -227,6 +237,7 @@ export function createIpcHandlers(deps: IpcDeps): IpcHandlerMap {
   // paths only". Tracked here (not in ExportSinkRegistry) because a path is
   // revealable as soon as it's chosen, even before exportOpen is called.
   const revealableExportPaths = new Set<string>();
+  const revealablePortableCopyFolders = new Set<string>();
   // Write authority. The renderer names paths, but main only writes where the
   // user pointed a native dialog or where a project was successfully opened,
   // so a compromised renderer cannot create or replace arbitrary files.
@@ -260,6 +271,61 @@ export function createIpcHandlers(deps: IpcDeps): IpcHandlerMap {
       const mediaFailures = await admitProjectMedia(deps.admissions, document.project);
       await deps.recentProjects.push(recentEntryFor(path, document.project));
       return { ...document, mediaFailures };
+    },
+
+    [IPC_CHANNELS.portableCopy]: async (jobIdArg: unknown, documentArg: unknown): Promise<PortableCopyResult | null> => {
+      const jobId = portableCopyJobIdSchema.parse(jobIdArg);
+      const document = parseProjectDocumentArg(documentArg);
+      return deps.portableCopyJobs.run(jobId, async (signal, report) => {
+        const suggestedPath = document.path && approvedProjectPaths.has(document.path) ? document.path : null;
+        const parentDirectory = await deps.dialogs.showPortableCopyParentDialog(suggestedPath);
+        if (!parentDirectory || signal.aborted) return null;
+
+        report({
+          phase: 'validating', bytesCopied: 0, bytesTotal: 0, filesCopied: 0,
+          filesTotal: 0, currentFile: null,
+        });
+        const sourceByPath = new Map<string, { path: string; sizeBytes: number }>();
+        const admitSource = async (channel: 'audio' | 'background', mediaPath: string, name: string, kind: ImportKind) => {
+          if (!deps.admissions.isAdmitted(mediaPath)) {
+            throw new Error(`Cannot collect ${name}: this media was not admitted by LumaChord.`);
+          }
+          try {
+            const admitted = await deps.admissions.admit(mediaPath, kind);
+            sourceByPath.set(mediaPath, { path: mediaPath, sizeBytes: admitted.sizeBytes });
+          } catch (error) {
+            const reason = mediaFailureReason(error);
+            throw new Error(`Cannot collect ${channel} media “${name}” (${reason}). Relink it and try again.`, { cause: error });
+          }
+        };
+
+        if (document.project.audio) {
+          await admitSource('audio', document.project.audio.path, document.project.audio.name, 'audio');
+        }
+        if (document.project.background.kind === 'image' || document.project.background.kind === 'video') {
+          const { media, kind } = document.project.background;
+          await admitSource('background', media.path, media.name, kind);
+        }
+        if (signal.aborted) return null;
+
+        const result = await createPortableProjectCopy(parentDirectory, document.project, {
+          id: deps.clock.createId(),
+          updatedAt: deps.clock.now(),
+          sources: [...sourceByPath.values()],
+          signal,
+          onProgress: report,
+        });
+        approvedProjectPaths.add(result.projectPath);
+        revealablePortableCopyFolders.add(result.folderPath);
+        // The project file is already committed. Updating recents is best
+        // effort and must not keep the copy cancellable after publication.
+        try { void deps.recentProjects.push(recentEntryFor(result.projectPath, document.project)).catch(() => {}); } catch { /* Copy success does not depend on recent-list availability. */ }
+        return result;
+      });
+    },
+
+    [IPC_CHANNELS.portableCopyCancel]: async (jobIdArg: unknown): Promise<void> => {
+      deps.portableCopyJobs.cancel(portableCopyJobIdSchema.parse(jobIdArg));
     },
 
     [IPC_CHANNELS.writeRecovery]: async (documentArg: unknown): Promise<void> => {
@@ -417,7 +483,7 @@ export function createIpcHandlers(deps: IpcDeps): IpcHandlerMap {
 
     [IPC_CHANNELS.revealPath]: async (pathArg: unknown): Promise<void> => {
       const path = pathSchema.parse(pathArg);
-      if (!deps.admissions.isAdmitted(path) && !revealableExportPaths.has(path)) {
+      if (!deps.admissions.isAdmitted(path) && !revealableExportPaths.has(path) && !revealablePortableCopyFolders.has(path)) {
         throw new Error(`Refusing to reveal an unrecognized path: ${path}`);
       }
       deps.shellEffects.showItemInFolder(path);

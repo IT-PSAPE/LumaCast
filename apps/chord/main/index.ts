@@ -29,6 +29,9 @@ import {
 import { MediaAdmissions, MEDIA_EXTENSIONS_BY_KIND, MEDIA_SCHEME, MEDIA_SCHEME_PRIVILEGES, createMediaProtocolHandler } from './media-scheme';
 import { PROJECT_DIALOG_FILTERS, RecentProjectsStore, readProjectFile, readTextFileWithLimit, writeProjectFile, writeTextFile } from './project-io';
 import { RecoveryStore } from './recovery-store';
+import { PortableCopyJobRegistry } from './portable-project-copy';
+import { ChordWindowWork } from './window-work';
+import { PORTABLE_COPY_PROGRESS_CHANNEL } from './ipc-channels';
 import { resolveUserData } from './user-data';
 import { createMainWindow } from './window';
 import { WindowController } from './window-controller';
@@ -75,7 +78,13 @@ if (!app.requestSingleInstanceLock()) {
   const admissions = new MediaAdmissions();
   const windows = new WindowController({
     createWindow: () => createMainWindow(),
-    createSinks: () => new ExportSinkRegistry(),
+    createSinks: () => new ChordWindowWork(
+      new ExportSinkRegistry(),
+      new PortableCopyJobRegistry((progress) => {
+        const mainWindow = getWindow();
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(PORTABLE_COPY_PROGRESS_CHANNEL, progress);
+      }),
+    ),
     sendCloseRequest: (window) => sendMenuCommand(window as BrowserWindow, 'close'),
     sendOpenRequest: (window, filePath) => sendOpenProjectRequest(window as BrowserWindow, filePath),
     quitApp: () => app.quit(),
@@ -86,6 +95,7 @@ if (!app.requestSingleInstanceLock()) {
   const getWindow = () => windows.window as BrowserWindow | null;
 
   const currentSinks = () => windows.sinks;
+  const currentPortableCopyJobs = () => (windows.sinks as ChordWindowWork).portableCopies;
   const dirtyTracker = new DocumentDirtyTracker();
   const openGrants = new ProjectPathGrants();
   const recentStore = new RecentProjectsStore(path.join(userData.dir, 'recent-projects.json'));
@@ -109,6 +119,17 @@ if (!app.requestSingleInstanceLock()) {
         filters: PROJECT_DIALOG_FILTERS,
       });
       return result.canceled ? null : (result.filePath ?? null);
+    },
+    async showPortableCopyParentDialog(suggestedPath) {
+      const mainWindow = getWindow();
+      if (!mainWindow) return null;
+      const result = await dialog.showOpenDialog(mainWindow, {
+        title: 'Choose a folder for the portable project copy',
+        buttonLabel: 'Choose Folder',
+        defaultPath: suggestedPath ? path.dirname(suggestedPath) : app.getPath('documents'),
+        properties: ['openDirectory', 'createDirectory'],
+      });
+      return result.canceled ? null : (result.filePaths[0] ?? null);
     },
     async showOpenMediaDialog(kind) {
       const mainWindow = getWindow();
@@ -178,6 +199,10 @@ if (!app.requestSingleInstanceLock()) {
       },
     },
     admissions,
+    portableCopyJobs: {
+      run: (jobId, work) => currentPortableCopyJobs().run(jobId, work),
+      cancel: (jobId) => currentPortableCopyJobs().cancel(jobId),
+    },
     exportSinks: {
       open: (target) => currentSinks().open(target),
       write: (id, position, bytes) => currentSinks().write(id, position, bytes),

@@ -9,6 +9,7 @@ import { getApi } from '../api';
 import { useChordStore } from '../store';
 import { deleteSelectedCues, duplicateSelectedCue, isEditableTarget, trimSelectedCueToPlayhead } from '../features/timeline';
 import { importAudio, importBackground, importLyrics } from './media-import';
+import { startPortableProjectCopy } from './portable-copy-flow';
 import { openCueFormatChooser, openExportDialog } from './shell-ui-state';
 import type { DocumentNavigationCommands } from './document-navigation';
 
@@ -32,6 +33,9 @@ export function useMenuCommands(navigation: DocumentNavigationCommands): void {
           break;
         case 'save-as':
           void navigation.saveDocument(true);
+          break;
+        case 'collect-media':
+          startPortableProjectCopy({ project: store.document.project, path: store.document.path });
           break;
         case 'close':
           void navigation.closeDocument();

@@ -150,6 +150,7 @@ Numbers are unique across all areas, and a new record takes the next free number
 | 0124 | [Chord project format v2, migrations, and main-owned write authority](0124-chord-project-format-v2-and-write-authority.md) | Accepted |
 | 0132 | [Chord crash recovery by per-document autosave snapshots](0132-chord-crash-recovery-autosave.md) | Accepted |
 | 0137 | [Chord open and recovery paths are write authority only when main vouched for them](0137-chord-open-and-recovery-write-authority.md) | Accepted |
+| 0142 | [LumaChord collects referenced media into a portable project copy](0142-chord-portable-media-collection.md) | Implemented |
 
 ## Flux
 

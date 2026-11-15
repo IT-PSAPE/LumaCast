@@ -29,6 +29,16 @@ A `.lumachord` file is JSON validated by `shared/project-schema.ts`. The current
 
 Media `path` is stored relative to the project file (forward slashes) when the media lives inside the project's folder, otherwise absolute. Main converts at the file boundary; everything else sees absolute paths. See ADR-0124.
 
+## Portable project copies
+
+Choose **File > Collect Media…** to create a new folder containing a snapshot
+of the current project and copies of its referenced audio and background
+media. Move the entire created folder to another computer, then open its
+`.lumachord` file. The copy uses relative media paths and a separate project
+ID. Install the project's font families on the destination system. If the app
+or system stops during collection, an incomplete folder without a usable
+project file may remain and can be removed manually. See ADR-0142.
+
 ## Autosave and crash recovery
 
 While a document has unsaved changes the renderer snapshots it to main at most every 2 seconds (`renderer/shell/autosave.ts`). Main writes `<userData>/recovery/<project id>.recovery.json` atomically (temp file, then rename), one file per document, so several windows or documents never overwrite each other.

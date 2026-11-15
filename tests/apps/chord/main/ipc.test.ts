@@ -1,4 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 // ipc.ts imports `ipcMain` from 'electron' at module scope for `registerIpc`
 // (not exercised here); `createIpcHandlers` never calls it, but the import
@@ -25,6 +28,7 @@ import type {
   RecentProject,
 } from '../../../../apps/chord/shared/project';
 import type { ExportSink, ImportedFile, ImportKind } from '../../../../apps/chord/shared/desktop-api';
+import type { PortableCopyReporter } from '../../../../apps/chord/main/portable-project-copy';
 
 function fakeAdmittedFile(filePath: string, kind: ImportKind): ImportedFile {
   return {
@@ -49,6 +53,7 @@ function makeDeps(overrides: DepsOverrides = {}): IpcDeps {
     dialogs: {
       showOpenProjectDialog: vi.fn(async () => null),
       showSaveProjectDialog: vi.fn(async () => null),
+      showPortableCopyParentDialog: vi.fn(async () => null),
       showOpenMediaDialog: vi.fn(async () => null),
       showSaveCueDialog: vi.fn(async () => null),
       showSaveExportDialog: vi.fn(async () => null),
@@ -90,6 +95,12 @@ function makeDeps(overrides: DepsOverrides = {}): IpcDeps {
       admit: vi.fn(async (p: string, kind: ImportKind) => fakeAdmittedFile(p, kind)),
       isAdmitted: vi.fn(() => false),
       ...overrides.admissions,
+    },
+    portableCopyJobs: {
+      run: <T>(_jobId: string, work: (signal: AbortSignal, report: PortableCopyReporter) => Promise<T>) =>
+        work(new AbortController().signal, () => {}),
+      cancel: vi.fn(),
+      ...overrides.portableCopyJobs,
     },
     exportSinks: {
       open: vi.fn(async (p: string): Promise<ExportSink> => ({ id: 'sink-1', path: p })),
@@ -703,5 +714,103 @@ describe('apps/chord createIpcHandlers: crash recovery', () => {
   it('returns null when the snapshot is gone', async () => {
     const handlers = createIpcHandlers(makeDeps());
     await expect(handlers[IPC_CHANNELS.readRecovery]('missing')).resolves.toBeNull();
+  });
+});
+
+describe('apps/chord createIpcHandlers: portable project copies', () => {
+  let parent: string;
+
+  beforeEach(async () => {
+    parent = await mkdtemp(path.join(tmpdir(), 'chord-ipc-portable-'));
+  });
+
+  afterEach(async () => {
+    await rm(parent, { recursive: true, force: true });
+  });
+
+  it('copies the validated snapshot, approves the new project path, and reveals only its folder', async () => {
+    const deps = makeDeps({ dialogs: {
+      showPortableCopyParentDialog: vi.fn(async () => parent),
+    } });
+    const handlers = createIpcHandlers(deps);
+    const source = project({ title: 'Snapshot title' });
+    const jobId = '84bc3b62-08d8-4ee2-a41d-dc2f16a66770';
+
+    const result = await handlers[IPC_CHANNELS.portableCopy](jobId, { project: source, path: null }) as { projectPath: string; folderPath: string };
+    expect(path.dirname(result.projectPath)).toBe(result.folderPath);
+    expect(result.projectPath).toMatch(/Snapshot title\.lumachord$/);
+    expect(deps.dialogs.showPortableCopyParentDialog).toHaveBeenCalledWith(null);
+    expect(deps.recentProjects.push).toHaveBeenCalledWith(expect.objectContaining({ path: result.projectPath, title: 'Snapshot title' }));
+
+    await expect(handlers[IPC_CHANNELS.openProject](result.projectPath)).resolves.not.toBeNull();
+    await handlers[IPC_CHANNELS.revealPath](result.folderPath);
+    expect(deps.shellEffects.showItemInFolder).toHaveBeenCalledWith(result.folderPath);
+    await expect(handlers[IPC_CHANNELS.revealPath](parent)).rejects.toThrow(/unrecognized path/);
+  });
+
+  it('does no writes when the parent chooser is cancelled', async () => {
+    const deps = makeDeps({ dialogs: { showPortableCopyParentDialog: vi.fn(async () => null) } });
+    const handlers = createIpcHandlers(deps);
+    await expect(handlers[IPC_CHANNELS.portableCopy]('84bc3b62-08d8-4ee2-a41d-dc2f16a66770', {
+      project: project(), path: null,
+    })).resolves.toBeNull();
+    expect(await readdir(parent)).toEqual([]);
+    expect(deps.recentProjects.push).not.toHaveBeenCalled();
+  });
+
+  it('rejects media references that the main process never admitted before creating output', async () => {
+    const deps = makeDeps({ dialogs: { showPortableCopyParentDialog: vi.fn(async () => parent) } });
+    const handlers = createIpcHandlers(deps);
+    const withAudio = project({ audio: { path: '/synthetic/song.mp3', name: 'song.mp3', durationMs: 1000 } });
+
+    await expect(handlers[IPC_CHANNELS.portableCopy]('84bc3b62-08d8-4ee2-a41d-dc2f16a66770', {
+      project: withAudio, path: null,
+    })).rejects.toThrow(/not admitted by LumaChord/);
+    expect(deps.admissions.admit).not.toHaveBeenCalled();
+    expect(await readdir(parent)).toEqual([]);
+  });
+
+  it('revalidates admitted references and aborts cleanly when one has disappeared', async () => {
+    const deps = makeDeps({
+      dialogs: { showPortableCopyParentDialog: vi.fn(async () => parent) },
+      admissions: {
+        isAdmitted: vi.fn(() => true),
+        admit: vi.fn(async () => { throw new MediaAdmissionError('not-found', 'gone'); }),
+      },
+    });
+    const handlers = createIpcHandlers(deps);
+    const withAudio = project({ audio: { path: '/synthetic/gone.mp3', name: 'gone.mp3', durationMs: 1000 } });
+
+    await expect(handlers[IPC_CHANNELS.portableCopy]('84bc3b62-08d8-4ee2-a41d-dc2f16a66770', {
+      project: withAudio, path: null,
+    })).rejects.toThrow(/audio media “gone.mp3” \(not-found\)/);
+    expect(deps.admissions.admit).toHaveBeenCalledWith('/synthetic/gone.mp3', 'audio');
+    expect(await readdir(parent)).toEqual([]);
+    expect(deps.recentProjects.push).not.toHaveBeenCalled();
+  });
+
+  it('does not use an unapproved renderer path as the destination default', async () => {
+    const deps = makeDeps({ dialogs: { showPortableCopyParentDialog: vi.fn(async () => parent) } });
+    const handlers = createIpcHandlers(deps);
+    await handlers[IPC_CHANNELS.portableCopy]('84bc3b62-08d8-4ee2-a41d-dc2f16a66770', {
+      project: project(), path: '/private/not-approved.lumachord',
+    });
+    expect(deps.dialogs.showPortableCopyParentDialog).toHaveBeenCalledWith(null);
+  });
+
+  it('returns once the project is published without waiting for the recent-list update', async () => {
+    let finishRecent!: () => void;
+    const deps = makeDeps({
+      dialogs: { showPortableCopyParentDialog: vi.fn(async () => parent) },
+      recentProjects: { push: vi.fn(() => new Promise<RecentProject[]>((resolve) => {
+        finishRecent = () => resolve([]);
+      })) },
+    });
+    const handlers = createIpcHandlers(deps);
+    const result = await handlers[IPC_CHANNELS.portableCopy]('84bc3b62-08d8-4ee2-a41d-dc2f16a66770', {
+      project: project({ title: 'Published' }), path: null,
+    });
+    expect(result).toMatchObject({ folderPath: expect.any(String), projectPath: expect.any(String) });
+    finishRecent();
   });
 });

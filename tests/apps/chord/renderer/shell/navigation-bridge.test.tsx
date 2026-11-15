@@ -32,7 +32,7 @@ beforeEach(() => {
   command = null; open = null;
   const target = { project: createEmptyProject('2026-11-08T00:00:00Z', 'target'), path: '/synthetic/target.lumachord', mediaFailures: [] };
   api = { ...createMockApi(), newProject: vi.fn(async () => target), openProject: vi.fn(async () => target),
-    saveProject: vi.fn(async () => '/synthetic/saved.lumachord'), requestWindowClose: vi.fn(async () => false),
+    saveProject: vi.fn(async () => '/synthetic/saved.lumachord'), createPortableCopy: vi.fn(async () => null), requestWindowClose: vi.fn(async () => false),
     onMenuCommand: vi.fn((callback) => { command = callback; return () => { command = null; }; }),
     onOpenProjectRequest: vi.fn((callback) => { open = callback; return () => { open = null; }; }),
     documentNavigationReady: vi.fn(async () => { expect(command).not.toBeNull(); expect(open).not.toBeNull(); }),
@@ -67,6 +67,19 @@ describe('actual Chord mounted menu/navigation bridge', () => {
     act(() => command!('save-as'));
     await flush();
     expect(api.saveProject).toHaveBeenLastCalledWith(expect.anything(), { saveAs: true });
+  });
+
+  it('Collect Media snapshots the current document without replacing or saving it', async () => {
+    render(<Harness />);
+    const original = mocks.store.getState().document;
+    act(() => command!('collect-media'));
+    expect(api.createPortableCopy).toHaveBeenCalledWith(expect.any(String), {
+      project: original.project,
+      path: original.path,
+    });
+    expect(mocks.store.getState().document).toBe(original);
+    expect(api.saveProject).not.toHaveBeenCalled();
+    await flush();
   });
 
   it('an immediate dirty native close prompts before a debounced state report', async () => {

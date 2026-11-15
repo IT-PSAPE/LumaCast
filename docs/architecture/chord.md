@@ -28,7 +28,12 @@ finished video (ADR-0045). Its layers:
   writes, sync, and close; cancellation preserves the prior destination. The renderer
   reaches it only through the typed `window.lumachord` bridge
   (`shared/desktop-api.ts`); every IPC handler validates its sender frame and
-  arguments.
+  arguments. `File > Collect Media…` asks main to revalidate admitted source
+  files, stream them into a new folder, and publish a snapshot project file
+  last. The v2 copy stores relative references to its own media. The per-window
+  portable-copy registry
+  reports byte progress, cancels, and drains with export work before window
+  retirement (ADR-0142).
 - **The renderer** owns the document, undo history, dirty state, selection,
   playback, and the timeline view in one store (`renderer/store`). The
   playback clock is the audio element; the preview canvas builds a

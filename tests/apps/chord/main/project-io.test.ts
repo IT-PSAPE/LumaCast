@@ -1,9 +1,11 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { constants as fsConstants, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   PROJECT_DIALOG_FILTERS,
+  publishFileNoReplace,
   RecentProjectsStore,
   readProjectFile,
   fromStoredMediaPath,
@@ -87,6 +89,31 @@ describe('apps/chord readProjectFile / writeProjectFile', () => {
 
     const entries = readdirSync(dir);
     expect(entries).toEqual([`song.${PROJECT_FILE_EXTENSION}`]);
+  });
+
+  it('cleans the temporary file when the atomic rename fails', async () => {
+    const targetDirectory = path.join(dir, `song.${PROJECT_FILE_EXTENSION}`);
+    mkdirSync(targetDirectory);
+    await expect(writeProjectFile(targetDirectory, createEmptyProject('2026-09-26T00:00:00.000Z', 'project-1')))
+      .rejects.toThrow();
+    expect(readdirSync(dir)).toEqual([`song.${PROJECT_FILE_EXTENSION}`]);
+    expect(readdirSync(targetDirectory)).toEqual([]);
+  });
+
+  it('falls back to an exclusive copy when the filesystem rejects hard links', async () => {
+    const source = path.join(dir, 'project.tmp');
+    const destination = path.join(dir, 'project.lumachord');
+    writeFileSync(source, 'complete project bytes');
+    const operations = {
+      link: async () => { throw Object.assign(new Error('hard links unsupported'), { code: 'ENOTSUP' }); },
+      copy: (from: string, to: string) => copyFile(from, to, fsConstants.COPYFILE_EXCL),
+    };
+
+    await publishFileNoReplace(source, destination, operations);
+    expect(readFileSync(destination, 'utf8')).toBe('complete project bytes');
+
+    await expect(publishFileNoReplace(source, destination, operations)).rejects.toMatchObject({ code: 'EEXIST' });
+    expect(readFileSync(destination, 'utf8')).toBe('complete project bytes');
   });
 
   it('serializes with a stable, readable format', async () => {

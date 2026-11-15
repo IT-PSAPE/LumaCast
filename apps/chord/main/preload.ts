@@ -8,7 +8,8 @@
 // (shared/desktop-api.ts); only the implementation behind it lives here.
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { ChordDesktopAPI } from '../shared/desktop-api';
-import { IPC_CHANNELS, MENU_COMMAND_CHANNEL, OPEN_PROJECT_REQUEST_CHANNEL } from './ipc-channels';
+import type { PortableCopyProgress } from '../shared/desktop-api';
+import { IPC_CHANNELS, MENU_COMMAND_CHANNEL, OPEN_PROJECT_REQUEST_CHANNEL, PORTABLE_COPY_PROGRESS_CHANNEL } from './ipc-channels';
 
 const api: ChordDesktopAPI = {
   newProject: () => ipcRenderer.invoke(IPC_CHANNELS.newProject),
@@ -19,6 +20,8 @@ const api: ChordDesktopAPI = {
   clearRecovery: (projectId) => ipcRenderer.invoke(IPC_CHANNELS.clearRecovery, projectId),
   listRecovery: () => ipcRenderer.invoke(IPC_CHANNELS.listRecovery),
   readRecovery: (projectId) => ipcRenderer.invoke(IPC_CHANNELS.readRecovery, projectId),
+  createPortableCopy: (jobId, document) => ipcRenderer.invoke(IPC_CHANNELS.portableCopy, jobId, document),
+  cancelPortableCopy: (jobId) => ipcRenderer.invoke(IPC_CHANNELS.portableCopyCancel, jobId),
   setDocumentState: (state) => ipcRenderer.invoke(IPC_CHANNELS.setDocumentState, state),
   documentNavigationReady: () => ipcRenderer.invoke(IPC_CHANNELS.documentNavigationReady),
   requestWindowClose: (approved) => ipcRenderer.invoke(IPC_CHANNELS.requestWindowClose, approved),
@@ -56,6 +59,11 @@ const api: ChordDesktopAPI = {
     const handler = (_event: Electron.IpcRendererEvent, path: string) => callback(path);
     ipcRenderer.on(OPEN_PROJECT_REQUEST_CHANNEL, handler);
     return () => ipcRenderer.removeListener(OPEN_PROJECT_REQUEST_CHANNEL, handler);
+  },
+  onPortableCopyProgress: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, progress: PortableCopyProgress) => callback(progress);
+    ipcRenderer.on(PORTABLE_COPY_PROGRESS_CHANNEL, handler);
+    return () => ipcRenderer.removeListener(PORTABLE_COPY_PROGRESS_CHANNEL, handler);
   },
 };
 

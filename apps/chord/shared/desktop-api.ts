@@ -47,6 +47,23 @@ export interface RecoveryEntry {
   savedAt: string;
 }
 
+export interface PortableCopyResult {
+  /** The new project file inside the portable folder. */
+  projectPath: string;
+  /** The folder users move together with the project file. */
+  folderPath: string;
+}
+
+export interface PortableCopyProgress {
+  jobId: string;
+  phase: 'validating' | 'copying' | 'writing-project';
+  bytesCopied: number;
+  bytesTotal: number;
+  filesCopied: number;
+  filesTotal: number;
+  currentFile: string | null;
+}
+
 export type CueFileFormat = 'csv' | 'lrc' | 'srt';
 
 export type MenuCommand =
@@ -54,6 +71,7 @@ export type MenuCommand =
   | 'open'
   | 'save'
   | 'save-as'
+  | 'collect-media'
   | 'close'
   | 'import-audio'
   | 'import-cues'
@@ -94,6 +112,10 @@ export interface ChordDesktopAPI {
   listRecovery: () => Promise<RecoveryEntry[]>;
   /** Loads one snapshot and re-admits its media; null when it is gone or invalid. */
   readRecovery: (projectId: string) => Promise<OpenedDocument | null>;
+  /** Creates a self-contained copy of this snapshot in a new folder; leaves the open document unchanged. */
+  createPortableCopy: (jobId: string, document: ProjectDocument) => Promise<PortableCopyResult | null>;
+  /** Cancels an in-progress portable copy. */
+  cancelPortableCopy: (jobId: string) => Promise<void>;
   /** Window title and edited affordance; never the authority for closing. */
   setDocumentState: (state: { title: string; path: string | null; dirty: boolean }) => Promise<void>;
   /** Called after renderer navigation listeners and its unload guard mount. */
@@ -130,6 +152,7 @@ export interface ChordDesktopAPI {
 
   // Push channels
   onMenuCommand: (callback: (command: MenuCommand) => void) => () => void;
+  onPortableCopyProgress: (callback: (progress: PortableCopyProgress) => void) => () => void;
   /** OS/Open Recent intent; renderer acquires and protects the replacement. */
   onOpenProjectRequest: (callback: (path: string) => void) => () => void;
 }
