@@ -1,17 +1,20 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useMultiview } from '../../../../apps/stream/renderer/features/multiview/use-multiview';
+import type { openCanvasProjector } from '../../../../apps/stream/renderer/popout/projector-window';
+import type { openMultiviewWindow } from '../../../../apps/stream/renderer/popout/multiview-window';
 import type { StreamProject } from '../../../../apps/stream/shared/desktop-api';
 
 const projectorWindowMocks = vi.hoisted(() => ({
   closeProjectorWindow: vi.fn(),
-  createProjectorWindowSession: vi.fn(() => ({ popup: null, stream: null, animationFrameId: null, watcherId: null, generation: 0 })),
-  openCanvasProjector: vi.fn(() => true),
+  createProjectorWindowSession: vi.fn(() => ({ popup: null, stream: null, onFeedStateChange: null, animationFrameId: null, watcherId: null, generation: 0 })),
+  openCanvasProjector: vi.fn<typeof openCanvasProjector>(() => true),
 }));
 
 const multiviewWindowMocks = vi.hoisted(() => ({
   multiviewTileCapacityFor: vi.fn(() => 8 as const),
-  openMultiviewWindow: vi.fn(),
+  openMultiviewWindow: vi.fn<typeof openMultiviewWindow>(() => ({ close: vi.fn(), isOpen: vi.fn(() => false) })),
 }));
 
 vi.mock('../../../../apps/stream/renderer/popout/projector-window', () => projectorWindowMocks);
@@ -20,7 +23,7 @@ vi.mock('../../../../apps/stream/renderer/popout/multiview-window', () => multiv
 function makeProject(frameRate: number, studioMode = true): StreamProject {
   return {
     version: 1,
-    output: { frameRate } as StreamProject['output'],
+    output: { frameRate, width: 1920, height: 1080 } as StreamProject['output'],
     studioMode,
     activeSceneId: 'preview',
     liveSceneId: 'program',
@@ -37,19 +40,22 @@ function setup(programFrameRate: number | null, studioMode = true) {
   const programCanvas = document.createElement('canvas');
   const setActionError = vi.fn();
   const { result, rerender } = renderHook(
-    ({ committedFrameRate }: { committedFrameRate: number | null }) => useMultiview({
-      project,
-      projectRef: { current: project },
-      programSceneId: 'program',
-      programFrameRate: committedFrameRate,
-      previewCanvasRef: { current: previewCanvas },
-      programCanvasRef: { current: programCanvas },
-      chooseScene: vi.fn(),
-      transitionToScene: vi.fn(),
-      setActionError,
-      multiviewWindowOpen: false,
-      setMultiviewWindowOpen: vi.fn(),
-    }),
+    ({ committedFrameRate }: { committedFrameRate: number | null }) => {
+      const [multiviewWindowOpen, setMultiviewWindowOpen] = useState(false);
+      return useMultiview({
+        project,
+        projectRef: { current: project },
+        programSceneId: 'program',
+        programFrameRate: committedFrameRate,
+        previewCanvasRef: { current: previewCanvas },
+        programCanvasRef: { current: programCanvas },
+        chooseScene: vi.fn(),
+        transitionToScene: vi.fn(),
+        setActionError,
+        multiviewWindowOpen,
+        setMultiviewWindowOpen,
+      });
+    },
     { initialProps: { committedFrameRate: programFrameRate } },
   );
   return { result, rerender, previewCanvas, programCanvas, setActionError };
@@ -69,7 +75,7 @@ describe('useMultiview projector frame rates', () => {
       1, 'program', programCanvas, 30, expect.any(Object), setActionError,
     );
     expect(projectorWindowMocks.openCanvasProjector).toHaveBeenNthCalledWith(
-      2, 'preview', previewCanvas, 60, expect.any(Object), setActionError,
+      2, 'preview', previewCanvas, 60, expect.any(Object), setActionError, expect.any(Function),
     );
 
     rerender({ committedFrameRate: 60 });
@@ -87,5 +93,32 @@ describe('useMultiview projector frame rates', () => {
 
     expect(projectorWindowMocks.openCanvasProjector).not.toHaveBeenCalled();
     expect(setActionError).toHaveBeenCalledWith('The program output is not ready.');
+  });
+
+  it('keeps the Preview canvas at output resolution while a projector feed is active', () => {
+    const { result, previewCanvas } = setup(30);
+    expect([previewCanvas.width, previewCanvas.height]).toEqual([300, 150]);
+
+    act(() => result.current.openProjector('preview'));
+    expect([previewCanvas.width, previewCanvas.height]).toEqual([1920, 1080]);
+    expect(result.current.previewCaptureActive).toBe(false);
+
+    const onFeedStateChange = projectorWindowMocks.openCanvasProjector.mock.calls[0]![5] as (active: boolean) => void;
+    act(() => onFeedStateChange(true));
+    expect(result.current.previewCaptureActive).toBe(true);
+    act(() => onFeedStateChange(false));
+    expect(result.current.previewCaptureActive).toBe(false);
+  });
+
+  it('keeps the Preview canvas at output resolution for the shared Multiview feed', () => {
+    const { result, previewCanvas } = setup(30);
+
+    act(() => result.current.openMultiview());
+
+    expect([previewCanvas.width, previewCanvas.height]).toEqual([1920, 1080]);
+    expect(result.current.previewCaptureActive).toBe(true);
+    const [, handlers] = multiviewWindowMocks.openMultiviewWindow.mock.calls[0]!;
+    act(() => handlers.onClosed());
+    expect(result.current.previewCaptureActive).toBe(false);
   });
 });

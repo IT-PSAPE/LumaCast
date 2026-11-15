@@ -220,22 +220,27 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
   }, [canvasRef]);
   const onTransitionEndRef = useRef(onTransitionEnd);
   onTransitionEndRef.current = onTransitionEnd;
+  const renderScaleRef = useRef(renderScale);
+  renderScaleRef.current = renderScale;
   const { baseWidth, baseHeight, width: outputWidth, height: outputHeight } = project.output;
   useEffect(() => {
     const canvas = localCanvas.current;
     if (!canvas || !renderEnabled) return;
     const context = canvas.getContext('2d', { alpha: false });
     if (!context) return;
-    const scale = Math.max(0.1, Math.min(1, renderScale));
     const canvasViewport = fitCanvasToOutput(
       { width: baseWidth, height: baseHeight },
       { width: outputWidth, height: outputHeight },
     );
-    const canvasWidth = Math.max(1, Math.round(outputWidth * scale));
-    const canvasHeight = Math.max(1, Math.round(outputHeight * scale));
-    if (canvas.width !== canvasWidth) canvas.width = canvasWidth;
-    if (canvas.height !== canvasHeight) canvas.height = canvasHeight;
-    const sourcePixelScale = (canvas.width / outputWidth) * canvasViewport.scale;
+    const resizeCanvas = () => {
+      const scale = Math.max(0.1, Math.min(1, renderScaleRef.current));
+      const canvasWidth = Math.max(1, Math.round(outputWidth * scale));
+      const canvasHeight = Math.max(1, Math.round(outputHeight * scale));
+      if (canvas.width !== canvasWidth) canvas.width = canvasWidth;
+      if (canvas.height !== canvasHeight) canvas.height = canvasHeight;
+      return scale;
+    };
+    const initialScale = resizeCanvas();
     let frame = 0;
     let finishedTransition = false;
     let lastDrawAt = Number.NEGATIVE_INFINITY;
@@ -243,7 +248,7 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
     const scenesById = new Map(project.scenes.map((item) => [item.id, item]));
     const outgoingScenesById = new Map((outgoingProject?.scenes ?? project.scenes).map((item) => [item.id, item]));
     const sceneCanvases = new Map<string, HTMLCanvasElement>();
-    const keyRenderScale = scale * Math.min(1, canvasViewport.scale);
+    const keyRenderScale = initialScale * Math.min(1, canvasViewport.scale);
     try { keyProcessor = new ChromaKeyProcessor(baseWidth, baseHeight, keyRenderScale); } catch { /* Chroma key is unavailable when WebGL cannot initialize. */ }
     const draw = (now = performance.now()) => {
       if (!renderEnabled) return;
@@ -252,6 +257,9 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
         return;
       }
       lastDrawAt = now;
+      const scale = resizeCanvas();
+      const sourcePixelScale = (canvas.width / outputWidth) * canvasViewport.scale;
+      keyProcessor?.resize(scale * Math.min(1, canvasViewport.scale));
       context.fillStyle = '#000000';
       context.fillRect(0, 0, canvas.width, canvas.height);
       context.save();
@@ -314,6 +322,6 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
       }
       sceneCanvases.clear();
     };
-  }, [baseWidth, baseHeight, outputWidth, outputHeight, project.scenes, scene, videoElements, imageElements, renderScale, maxFrameRate, renderEnabled, outgoingProject, outgoingScene, transition]);
+  }, [baseWidth, baseHeight, outputWidth, outputHeight, project.scenes, scene, videoElements, imageElements, maxFrameRate, renderEnabled, outgoingProject, outgoingScene, transition]);
   return <canvas ref={setCanvas} className="composition-canvas" />;
 });

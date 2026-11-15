@@ -4,7 +4,7 @@ import { ExternalLink, MousePointer2 } from 'lucide-react';
 import { BrowserInteractionOverlay } from '../canvas/browser-interaction';
 import { CanvasComposition } from '../canvas/canvas-composition';
 import { friendlyError } from '../shared/friendly-error';
-import { fitPreviewSize } from '../canvas/preview-layout';
+import { fitPreviewSize, observeDevicePixelRatio, previewRenderScale } from '../canvas/preview-layout';
 import { BOTTOM_PANEL_MIN_HEIGHT } from '../layout/workbench-layout';
 import { outputRectFromCanvasRect } from '../canvas/output-scaling';
 import { getSourceRuntimeId, type RuntimeProject, type RuntimeSource } from '../source/source-runtime';
@@ -54,6 +54,7 @@ export function MonitorStage({
   const monitorStageRef = useRef<HTMLDivElement>(null);
   const browserInteractionButtonRef = useRef<HTMLButtonElement>(null);
   const [previewSize, setPreviewSize] = useState({ width: 0, height: 0 });
+  const [previewDevicePixelRatio, setPreviewDevicePixelRatio] = useState(1);
   const [browserInteract, setBrowserInteract] = useState(false);
 
   useEffect(() => {
@@ -66,8 +67,16 @@ export function MonitorStage({
     };
     const observer = new ResizeObserver(updatePreviewSize);
     observer.observe(monitorStage);
+    window.addEventListener('resize', updatePreviewSize);
+    const stopWatchingDevicePixelRatio = observeDevicePixelRatio((nextRatio) => {
+      setPreviewDevicePixelRatio((current) => current === nextRatio ? current : nextRatio);
+    });
     updatePreviewSize();
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', updatePreviewSize);
+      stopWatchingDevicePixelRatio();
+    };
   }, [project.studioMode, project.output.width, project.output.height]);
 
   // Interaction is scoped to one selected browser source in one workspace.
@@ -99,6 +108,11 @@ export function MonitorStage({
   const runtimeProgramScene = runtimeProgramProject.scenes.find((scene) => scene.id === liveScene.id)!;
   const runtimeOutgoingScene = runtimeOutgoingProject?.scenes.find((scene) => scene.id === program.outgoingScene?.id);
   const programPreviewSize = fitPreviewSize(previewSize.width, previewSize.height, runtimeProgramProject.output.width, runtimeProgramProject.output.height);
+  const previewCompositionScale = multiview.previewCaptureActive ? 1 : previewRenderScale(
+    previewSize,
+    { width: runtimeDraftProject.output.width, height: runtimeDraftProject.output.height },
+    previewDevicePixelRatio,
+  );
   const activeSceneVisibleSourceIds = getVisibleSourceIdsForScenes(project.scenes, [activeScene.id]);
   const selectedSource = sources.selectedSource;
   const browserInteractionSourceId = selectedSource?.kind === 'browser' && activeSceneVisibleSourceIds.has(selectedSource.id)
@@ -121,7 +135,7 @@ export function MonitorStage({
           <div className="stage-label"><span>PREVIEW</span><b>{activeScene.name}</b>{browserInteractionControl}<Button.Icon variant="ghost" size="xs" label="Open preview projector" tooltip="Open preview projector" onClick={() => multiview.openProjector('preview')}><ExternalLink /></Button.Icon></div>
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- role=application canvas: pointer direct manipulation plus the global Arrow / Alt+Arrow nudge and resize keys */}
           <div className="stage-surface" role="application" tabIndex={0} aria-label={STAGE_LABEL('Preview', activeScene.name)} style={previewSize} onPointerDown={(event) => sources.handleStagePointerDown(event, activeScene)} onPointerMove={sources.handleStagePointerMove} onPointerUp={sources.handleStagePointerUp} onPointerCancel={sources.handleStagePointerUp}>
-            <CanvasComposition ref={previewCanvasRef} project={runtimeDraftProject} scene={runtimePreviewScene} videoElements={videoElements} imageElements={imageElements} />
+            <CanvasComposition ref={previewCanvasRef} project={runtimeDraftProject} scene={runtimePreviewScene} videoElements={videoElements} imageElements={imageElements} renderScale={previewCompositionScale} />
             {stageSnapGuides}
             {interactionOverlay(runtimePreviewScene)}
             {selection}

@@ -3,13 +3,14 @@ import { PROJECTOR_WINDOW_NAMES, type ProjectorKind } from '../../shared/project
 export interface ProjectorWindowSession {
   popup: Window | null;
   stream: MediaStream | null;
+  onFeedStateChange: ((active: boolean) => void) | null;
   animationFrameId: number | null;
   watcherId: number | null;
   generation: number;
 }
 
 export function createProjectorWindowSession(): ProjectorWindowSession {
-  return { popup: null, stream: null, animationFrameId: null, watcherId: null, generation: 0 };
+  return { popup: null, stream: null, onFeedStateChange: null, animationFrameId: null, watcherId: null, generation: 0 };
 }
 
 function stopProjectorFeed(session: ProjectorWindowSession): void {
@@ -18,8 +19,11 @@ function stopProjectorFeed(session: ProjectorWindowSession): void {
   if (session.watcherId !== null) window.clearInterval(session.watcherId);
   session.animationFrameId = null;
   session.watcherId = null;
+  const hadFeed = session.stream !== null;
   for (const track of session.stream?.getTracks() ?? []) track.stop();
   session.stream = null;
+  if (hadFeed) session.onFeedStateChange?.(false);
+  session.onFeedStateChange = null;
 }
 
 export function closeProjectorWindow(session: ProjectorWindowSession): void {
@@ -37,6 +41,7 @@ export function openCanvasProjector(
   frameRate: number,
   session: ProjectorWindowSession,
   onError: (message: string) => void,
+  onFeedStateChange?: (active: boolean) => void,
 ): boolean {
   const label = kind === 'preview' ? 'preview' : 'program';
   const popup = window.open('about:blank', PROJECTOR_WINDOW_NAMES[kind], 'popup,width=1280,height=720');
@@ -82,6 +87,8 @@ export function openCanvasProjector(
   }
 
   session.stream = output;
+  session.onFeedStateChange = onFeedStateChange ?? null;
+  session.onFeedStateChange?.(true);
   const deadline = Date.now() + 8000;
   const attachOutput = () => {
     if (session.generation !== generation || session.popup !== popup) return;

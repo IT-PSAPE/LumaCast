@@ -1,4 +1,4 @@
-import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { closeProjectorWindow, createProjectorWindowSession, openCanvasProjector } from '../../popout/projector-window';
 import { multiviewTileCapacityFor, openMultiviewWindow, type MultiviewWindowControl } from '../../popout/multiview-window';
 import type { StreamProject } from '../../../shared/desktop-api';
@@ -27,6 +27,13 @@ export interface UseMultiviewResult {
   openMultiview: () => void;
   closeMultiview: () => void;
   toggleMultiviewWindow: () => void;
+  /** Preview shares its canvas with these feeds, so it must retain output backing while either is active. */
+  previewCaptureActive: boolean;
+}
+
+function prepareCanvasForOutput(canvas: HTMLCanvasElement, output: { width: number; height: number }): void {
+  if (canvas.width !== output.width) canvas.width = output.width;
+  if (canvas.height !== output.height) canvas.height = output.height;
 }
 
 /**
@@ -46,6 +53,7 @@ export function useMultiview(params: UseMultiviewParams): UseMultiviewResult {
   const projectorSessions = projectorSessionsRef.current;
   const multiviewWindowRef = useRef<MultiviewWindowControl | null>(null);
   const multiviewCanvasesRef = useRef(new Map<string, HTMLCanvasElement>());
+  const [previewProjectorOpen, setPreviewProjectorOpen] = useState(false);
   const programSceneIdRef = useRef(programSceneId);
   programSceneIdRef.current = programSceneId;
 
@@ -76,7 +84,10 @@ export function useMultiview(params: UseMultiviewParams): UseMultiviewResult {
       return;
     }
     setActionError('');
-    openCanvasProjector(kind, canvas, frameRate, projectorSessions[kind], setActionError);
+    if (kind === 'preview') {
+      prepareCanvasForOutput(canvas, project.output);
+      openCanvasProjector(kind, canvas, frameRate, projectorSessions[kind], setActionError, setPreviewProjectorOpen);
+    } else openCanvasProjector(kind, canvas, frameRate, projectorSessions[kind], setActionError);
   };
 
   // App derives capture scope from popup/dock visibility. The capture owner
@@ -91,6 +102,8 @@ export function useMultiview(params: UseMultiviewParams): UseMultiviewResult {
     if (!project || multiviewWindowRef.current?.isOpen()) return;
     setActionError('');
     try {
+      const previewCanvas = previewCanvasRef.current;
+      if (previewCanvas) prepareCanvasForOutput(previewCanvas, project.output);
       const control = openMultiviewWindow(
         {
           getCanvas: (kind, sceneId) => {
@@ -128,5 +141,8 @@ export function useMultiview(params: UseMultiviewParams): UseMultiviewResult {
     else openMultiview();
   };
 
-  return { multiviewCanvasesRef, openProjector, openMultiview, closeMultiview, toggleMultiviewWindow };
+  return {
+    multiviewCanvasesRef, openProjector, openMultiview, closeMultiview, toggleMultiviewWindow,
+    previewCaptureActive: multiviewWindowOpen || previewProjectorOpen,
+  };
 }

@@ -383,6 +383,57 @@ describe('CanvasComposition Scene sources', () => {
     expect(frames).toHaveLength(0);
   });
 
+  it('scales Preview backing pixels while retaining output coordinates and a full-size default canvas', () => {
+    installCanvasMocks();
+    const project = createDefaultProject();
+    const scene = project.scenes[0]!;
+    scene.sources = [source('visible-color', 'color', { x: 120, y: 90, width: 240, height: 135 })];
+
+    render(<>
+      <CanvasComposition project={project} scene={scene} videoElements={new Map()} imageElements={new Map()} renderScale={0.5} />
+      <CanvasComposition project={project} scene={scene} videoElements={new Map()} imageElements={new Map()} />
+    </>);
+
+    const [previewCanvas, programCanvas] = [...document.querySelectorAll<HTMLCanvasElement>('.composition-canvas')];
+    expect(previewCanvas).toMatchObject({ width: 960, height: 540 });
+    expect(programCanvas).toMatchObject({ width: 1920, height: 1080 });
+
+    act(() => frames.shift()?.(0));
+    act(() => frames.shift()?.(0));
+    const previewContext = contexts.get(previewCanvas!)!;
+    const programContext = contexts.get(programCanvas!)!;
+    expect(previewContext.scale).toHaveBeenCalledWith(0.5, 0.5);
+    expect(programContext.scale).toHaveBeenCalledWith(1, 1);
+    expect(previewContext.fillRect).toHaveBeenCalledWith(120, 90, 240, 135);
+    expect(programContext.fillRect).toHaveBeenCalledWith(120, 90, 240, 135);
+  });
+
+  it('applies live render-scale changes on the existing RAF without rebuilding the compositor', () => {
+    const { getContext, cancelAnimationFrame } = installCanvasMocks();
+    const project = createDefaultProject();
+    const props = {
+      project,
+      scene: project.scenes[0]!,
+      videoElements: new Map<string, HTMLVideoElement>(),
+      imageElements: new Map<string, HTMLImageElement>(),
+    };
+    const view = render(<CanvasComposition {...props} renderScale={0.5} />);
+    const canvas = document.querySelector<HTMLCanvasElement>('.composition-canvas')!;
+    const initialContextCalls = getContext.mock.calls.length;
+    expect([canvas.width, canvas.height]).toEqual([960, 540]);
+    expect(frames).toHaveLength(1);
+
+    view.rerender(<CanvasComposition {...props} renderScale={0.25} />);
+
+    expect(getContext).toHaveBeenCalledTimes(initialContextCalls);
+    expect(cancelAnimationFrame).not.toHaveBeenCalled();
+    expect(frames).toHaveLength(1);
+    act(() => frames.shift()?.(16));
+    expect([canvas.width, canvas.height]).toEqual([480, 270]);
+    expect(contexts.get(canvas)!.scale).toHaveBeenCalledWith(0.25, 0.25);
+    expect(frames).toHaveLength(1);
+  });
+
   it('caps thumbnail redraws without slowing the default composition rate', () => {
     installCanvasMocks();
     const project = createDefaultProject();

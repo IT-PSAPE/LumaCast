@@ -76,6 +76,15 @@ describe('ChromaKeyProcessor rotation', () => {
     }, { top: 0, right: 0, bottom: 0, left: 0 }, 640, 360);
 
     expect(gl.uniform1f).toHaveBeenCalledWith({ name: 'u_rotation' }, -Math.PI / 4);
+    processor.resize(0.5);
+    processor.render({} as TexImageSource, {
+      x: 10, y: 20, width: 640, height: 360, rotation: -45,
+    }, {
+      enabled: true, keyColor: '#00ff00', similarity: 40, smoothness: 10,
+    }, { top: 0, right: 0, bottom: 0, left: 0 }, 640, 360);
+    expect(processor.canvas).toMatchObject({ width: 960, height: 540 });
+    expect(gl.viewport).toHaveBeenLastCalledWith(0, 0, 960, 540);
+    expect(gl.createProgram).toHaveBeenCalledOnce();
     processor.dispose();
   });
 });

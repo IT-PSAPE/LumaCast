@@ -71,8 +71,7 @@ export class ChromaKeyProcessor {
     this.outputWidth = width;
     this.outputHeight = height;
     this.canvas = document.createElement('canvas');
-    this.canvas.width = Math.max(1, Math.round(width * scale));
-    this.canvas.height = Math.max(1, Math.round(height * scale));
+    this.resize(scale);
     const gl = this.canvas.getContext('webgl', { alpha: true, premultipliedAlpha: false, preserveDrawingBuffer: true });
     if (!gl) throw new Error('WebGL is unavailable for chroma key processing.');
     this.gl = gl;
@@ -129,6 +128,14 @@ export class ChromaKeyProcessor {
       0, 1, 0, 1,
       1, 1, 1, 1,
     ]), gl.STATIC_DRAW);
+  }
+
+  resize(renderScale: number): void {
+    const scale = Math.max(0.1, Math.min(1, renderScale));
+    const width = Math.max(1, Math.round(this.outputWidth * scale));
+    const height = Math.max(1, Math.round(this.outputHeight * scale));
+    if (this.canvas.width !== width) this.canvas.width = width;
+    if (this.canvas.height !== height) this.canvas.height = height;
   }
 
   render(source: TexImageSource, transform: SourceTransform, filter: ChromaKeyFilter, crop: SourceCrop, sourceWidth: number, sourceHeight: number): HTMLCanvasElement {

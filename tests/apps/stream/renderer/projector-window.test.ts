@@ -100,6 +100,22 @@ describe('Stream projector windows', () => {
     expect(previewPopup.popup.closed).toBe(true);
   });
 
+  it('reports Preview capture lifetime so its shared canvas can retain output resolution', () => {
+    const { popup } = createPopup();
+    vi.spyOn(window, 'open').mockReturnValue(popup);
+    const { canvas } = createCanvas();
+    const session = createSession();
+    const onFeedStateChange = vi.fn();
+
+    openCanvasProjector('preview', canvas, 30, session, vi.fn(), onFeedStateChange);
+    expect(onFeedStateChange).toHaveBeenCalledExactlyOnceWith(true);
+
+    closeProjectorWindow(session);
+
+    expect(onFeedStateChange).toHaveBeenNthCalledWith(2, false);
+    expect(session.stream).toBeNull();
+  });
+
   it('closes the popup and leaves no stream when canvas capture fails', () => {
     const { popup } = createPopup();
     vi.spyOn(window, 'open').mockReturnValue(popup);

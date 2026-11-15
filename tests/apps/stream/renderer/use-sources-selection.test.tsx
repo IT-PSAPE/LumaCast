@@ -5,6 +5,7 @@ import { useSources, type UseSourcesParams } from '../../../../apps/stream/rende
 import { slideshowImageElementKey } from '../../../../apps/stream/renderer/source/slideshow';
 import { flattenSourceNodes } from '../../../../apps/stream/shared/source-tree';
 import { createDefaultProject, type StreamAPI, type StreamProject, type StreamSource } from '../../../../apps/stream/shared/desktop-api';
+import { previewRenderScale } from '../../../../apps/stream/renderer/canvas/preview-layout';
 
 function makeSource(id: string, x: number, overrides: Partial<StreamSource> = {}): StreamSource {
   return {
@@ -156,6 +157,33 @@ describe('useSources shared selection behavior', () => {
     act(() => result.current.sources.handleStagePointerMove(pointerEvent(target, { clientX: 25, clientY: 15 })));
     expect(result.current.project?.scenes[0]?.sources.map((item) => item.transform.x)).toEqual([20, 60]);
     pointerUp();
+  });
+
+  it('keeps Preview hit testing and movement in scene coordinates at a scaled CSS size', () => {
+    const { result } = setup([makeSource('visible', 900, { transform: { x: 900, y: 400, width: 200, height: 200 } })]);
+    act(() => result.current.replaceProject((current) => current ? ({
+      ...current,
+      output: { ...current.output, baseWidth: 1920, baseHeight: 1080, width: 1920, height: 1080 },
+    }) : current));
+    const target = stage();
+    target.getBoundingClientRect = () => ({
+      left: 0, top: 0, width: 762, height: 428.625, right: 762, bottom: 428.625, x: 0, y: 0, toJSON() {},
+    }) as DOMRect;
+    const scale = previewRenderScale({ width: 762, height: 428.625 }, { width: 1920, height: 1080 }, 1);
+    expect(scale).toBeCloseTo(0.396875, 6);
+
+    const scene = result.current.project!.scenes[0]!;
+    const pointerDown = (clientX: number) => act(() => result.current.sources.handleStagePointerDown(
+      pointerEvent(target, { clientX, clientY: 198.4375 }), scene,
+    ));
+    const pointerMove = (clientX: number) => act(() => result.current.sources.handleStagePointerMove(
+      pointerEvent(target, { clientX, clientY: 198.4375 }),
+    ));
+    const startX = 762 * 1000 / 1920;
+    pointerDown(startX);
+    expect(result.current.sources.selectedSourceId).toBe('visible');
+    pointerMove(startX + 762 * 20 / 1920);
+    expect(result.current.project?.scenes[0]?.sources[0]?.transform.x).toBe(920);
   });
 
   it('preserves concurrent source edits and additions during a canvas drag', () => {
