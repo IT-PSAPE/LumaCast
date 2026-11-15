@@ -62,9 +62,9 @@ function TitleControl() {
 
 function SaveControl({ onSave }: { onSave: () => void }) {
   return (
-    <Button.Icon label="Save" onClick={onSave}>
+    <Toolbar.Button icon label="Save" onClick={onSave}>
       <Save size={16} />
-    </Button.Icon>
+    </Toolbar.Button>
   );
 }
 
@@ -179,12 +179,12 @@ function HistoryControls() {
 
   return (
     <>
-      <Button.Icon label="Undo" disabled={!canUndo} onClick={undo}>
+      <Toolbar.Button icon label="Undo" disabled={!canUndo} onClick={undo}>
         <Undo2 size={16} />
-      </Button.Icon>
-      <Button.Icon label="Redo" disabled={!canRedo} onClick={redo}>
+      </Toolbar.Button>
+      <Toolbar.Button icon label="Redo" disabled={!canRedo} onClick={redo}>
         <Redo2 size={16} />
-      </Button.Icon>
+      </Toolbar.Button>
     </>
   );
 }

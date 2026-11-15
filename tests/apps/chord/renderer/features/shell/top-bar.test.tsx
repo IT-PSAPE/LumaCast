@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestStore, type TestChordStore } from '../../test-store';
 import { useShellUiState } from '../../../../../../apps/chord/renderer/shell/shell-ui-state';
@@ -63,6 +63,47 @@ describe('TopBar', () => {
     expect(testStore.undo).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps document and history actions in a roving group while external controls stay tabbable', async () => {
+    testStore = createTestStore({ canUndo: true, canRedo: true });
+    render(<TopBar onSave={() => {}} />);
+
+    const toolbar = screen.getByRole('toolbar', { name: 'Project' });
+    const title = screen.getByRole('button', { name: 'Untitled' });
+    const save = screen.getByRole('button', { name: 'Save' });
+    const undo = screen.getByRole('button', { name: 'Undo' });
+    const redo = screen.getByRole('button', { name: 'Redo' });
+    expect(toolbar).toContainElement(save);
+    expect(save.tabIndex).toBe(0);
+    expect(undo.tabIndex).toBe(-1);
+    expect(redo.tabIndex).toBe(-1);
+
+    save.focus();
+    fireEvent.keyDown(save, { key: 'ArrowRight' });
+    await act(async () => {});
+    expect(undo).toHaveFocus();
+    fireEvent.keyDown(undo, { key: 'ArrowRight' });
+    await act(async () => {});
+    expect(redo).toHaveFocus();
+
+    const importMenu = screen.getByRole('button', { name: /Import/ });
+    const projectSettings = screen.getByRole('button', { name: 'Project settings' });
+    const lyricsMenu = screen.getByRole('button', { name: 'Lyrics' });
+    const exportButton = screen.getByRole('button', { name: 'Export' });
+    for (const external of [title, importMenu, projectSettings, lyricsMenu, exportButton]) {
+      expect(external.tabIndex).toBe(0);
+    }
+    const follows = (before: Element, after: Element) =>
+      Boolean(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(follows(title, save)).toBe(true);
+    expect(follows(save, importMenu)).toBe(true);
+    expect(follows(importMenu, projectSettings)).toBe(true);
+    expect(follows(projectSettings, lyricsMenu)).toBe(true);
+    expect(follows(lyricsMenu, exportButton)).toBe(true);
+
+    fireEvent.click(title);
+    expect(screen.getByRole('textbox', { name: 'Project title' })).toHaveFocus();
+  });
+
   it('the Export button is disabled for an empty project', () => {
     testStore = createTestStore();
     render(<TopBar onSave={() => {}} />);
@@ -101,6 +142,8 @@ describe('TopBar', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
     expect(await screen.findByText('Frame rate')).toBeInTheDocument();
     expect(screen.getByText('Composition')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Composition' }).tabIndex).toBe(0);
+    expect(screen.getByRole('combobox', { name: 'Frame rate' }).tabIndex).toBe(0);
     fireEvent.click(screen.getAllByRole('button', { pressed: false })[0]);
     expect(testStore.applyPreset).toHaveBeenCalledTimes(1);
   });

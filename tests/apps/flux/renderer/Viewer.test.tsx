@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { neutralRecipe, type Photo, type Recipe } from "@lumacast/photo-model";
 import { Viewer } from "../../../../apps/flux/renderer/Viewer";
+import { ViewerToolbar } from "../../../../apps/flux/renderer/viewer-toolbar";
 
 afterEach(cleanup);
 
@@ -58,6 +59,78 @@ function renderViewer(
 }
 
 describe("Flux photo preview", () => {
+  it("uses roving keyboard focus across the viewer actions and preserves action behavior", async () => {
+    const onAction = vi.fn();
+    render(
+      <ViewerToolbar
+        photo={{ ...photo("first"), history: [neutralRecipe()], future: [neutralRecipe()] }}
+        busy={false}
+        canPrevious
+        canNext
+        previous={vi.fn()}
+        next={vi.fn()}
+        compare={false}
+        zoom={1}
+        zoomDisabled={false}
+        onAction={onAction}
+        onToggleCompare={vi.fn()}
+        onZoomOut={vi.fn()}
+        onZoomIn={vi.fn()}
+        onActualSize={vi.fn()}
+        onFit={vi.fn()}
+      />,
+    );
+
+    const toolbar = screen.getByRole("toolbar", { name: "Viewer tools" });
+    const undo = screen.getByRole("button", { name: "Undo" });
+    const redo = screen.getByRole("button", { name: "Redo" });
+    const reset = screen.getByRole("button", { name: "Reset edits" });
+    expect(toolbar).toContainElement(undo);
+    expect(undo.title).toMatch(/Z/);
+    expect(redo.title).toMatch(/Z/);
+    expect(undo.tabIndex).toBe(0);
+    expect(redo.tabIndex).toBe(-1);
+    expect(reset.tabIndex).toBe(-1);
+
+    undo.focus();
+    fireEvent.keyDown(undo, { key: "ArrowRight" });
+    await act(async () => {});
+    expect(redo).toHaveFocus();
+    fireEvent.click(redo);
+    expect(onAction).toHaveBeenCalledWith("redo");
+  });
+
+  it("keeps disabled viewer actions out of the toolbar roving sequence", () => {
+    render(
+      <ViewerToolbar
+        photo={photo("first")}
+        busy={false}
+        canPrevious={false}
+        canNext={false}
+        previous={vi.fn()}
+        next={vi.fn()}
+        compare={false}
+        zoom={1}
+        zoomDisabled={false}
+        onAction={vi.fn()}
+        onToggleCompare={vi.fn()}
+        onZoomOut={vi.fn()}
+        onZoomIn={vi.fn()}
+        onActualSize={vi.fn()}
+        onFit={vi.fn()}
+      />,
+    );
+
+    const undo = screen.getByRole("button", { name: "Undo" });
+    const redo = screen.getByRole("button", { name: "Redo" });
+    const reset = screen.getByRole("button", { name: "Reset edits" });
+    expect(undo).toBeDisabled();
+    expect(redo).toBeDisabled();
+    expect(reset.tabIndex).toBe(0);
+    expect(screen.getByRole("button", { name: "Previous photo" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next photo" })).toBeDisabled();
+  });
+
   it("loads previews with crossOrigin=anonymous so the histogram can read pixels from lumaflux:// URLs", async () => {
     const preview = vi.fn(async () => "lumaflux://preview/00000000-0000-4000-8000-000000000000");
     renderViewer(photo("first"), preview);
