@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { correctLens } from '../../../../packages/photo-imaging/src/lens';
 import { denoise } from '../../../../packages/photo-imaging/src/denoise';
@@ -17,6 +18,22 @@ function fixture(w = 96, h = 64) {
       data[i + 1] = y * 3;
       data[i + 2] = 90;
       data[i + 3] = 255;
+    }
+  return data;
+}
+
+function denoiseFixture(w: number, h: number, grayscale = false) {
+  const data = Buffer.alloc(w * h * 4);
+  let seed = 0x1234abcd;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const i = (y * w + x) * 4;
+      const value = (x * 37 + y * 53 + (seed & 255)) & 255;
+      data[i] = grayscale ? value : (value + x * 11) & 255;
+      data[i + 1] = grayscale ? value : (value + y * 19) & 255;
+      data[i + 2] = grayscale ? value : (value + x * 5 + y * 7) & 255;
+      data[i + 3] = (x + 2 * y) % 6 === 0 ? 0 : 32 + ((seed >>> 8) % 224);
     }
   return data;
 }
@@ -132,5 +149,67 @@ describe('denoise', () => {
       expect(Math.abs(y(out) - y(input)) < 2).toBe(true);
     }
     expect(after < before * 0.6).toBe(true);
+  });
+
+  it('preserves exact bytes for each mode, image borders, alpha, tiny crops, and grayscale', () => {
+    const cases = [
+      {
+        name: 'luminance only',
+        width: 7,
+        height: 5,
+        input: denoiseFixture(7, 5),
+        luminance: 48,
+        color: 0,
+        expected: '7a9cc35cc38bb99050efb56f3458190eaac87c122ce210baed3e86252899788d',
+      },
+      {
+        name: 'color only',
+        width: 7,
+        height: 5,
+        input: denoiseFixture(7, 5),
+        luminance: 0,
+        color: 60,
+        expected: '23e8d4798d370f85caa920dc0b3c91af387c29aa1a940922e533c0be28f03ec8',
+      },
+      {
+        name: 'combined',
+        width: 7,
+        height: 5,
+        input: denoiseFixture(7, 5),
+        luminance: 35,
+        color: 70,
+        expected: 'dd05b3ec352e5749cb11ab51facb80d2e0f495fd5aaf8e7b5460dde604fef03d',
+      },
+      {
+        name: 'one pixel',
+        width: 1,
+        height: 1,
+        input: Buffer.from([24, 72, 220, 255]),
+        luminance: 100,
+        color: 100,
+        expected: '05d7533ed32279acbac68659116206305779cf3d49f478f66946995537674a17',
+      },
+      {
+        name: 'grayscale with transparency',
+        width: 9,
+        height: 4,
+        input: denoiseFixture(9, 4, true),
+        luminance: 50,
+        color: 50,
+        expected: 'd9239cf5454d0faea74bbc4b4035d990a9fd58deff20797a623907dcc16eb564',
+      },
+    ];
+
+    for (const testCase of cases) {
+      const output = denoise(
+        testCase.input,
+        testCase.width,
+        testCase.height,
+        testCase.luminance,
+        testCase.color,
+      );
+      const digest = createHash('sha256').update(output).digest('hex');
+      expect(digest, testCase.name).toBe(testCase.expected);
+    }
   });
 });
