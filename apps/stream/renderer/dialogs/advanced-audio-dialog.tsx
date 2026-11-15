@@ -94,8 +94,9 @@ function AdvancedAudioRow({ source, onUpdate }: { source: StreamSource; onUpdate
       <td className="advanced-audio-mute-col">
         <Button.Icon
           variant={source.muted ? 'danger' : 'ghost'}
-          active={source.muted}
-          label={source.muted ? `Unmute ${source.name}` : `Mute ${source.name}`}
+          pressed={source.muted}
+          label={`Mute ${source.name}`}
+          title={source.muted ? `Unmute ${source.name}` : `Mute ${source.name}`}
           onClick={() => onUpdate(source.id, { muted: !source.muted })}
         >
           {source.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}

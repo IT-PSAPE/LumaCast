@@ -67,9 +67,18 @@ describe('AdvancedAudioDialog', () => {
 
   it('toggles mute from the row-start icon button', () => {
     const onUpdate = vi.fn();
-    render(<AdvancedAudioDialog sources={[makeSource('Mic', { muted: false })]} onUpdate={onUpdate} onClose={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Mute Mic' }));
+    const { rerender } = render(<AdvancedAudioDialog sources={[makeSource('Mic', { muted: false })]} onUpdate={onUpdate} onClose={vi.fn()} />);
+    const mute = screen.getByRole('button', { name: 'Mute Mic' });
+    expect(mute).toHaveAttribute('aria-pressed', 'false');
+    expect(mute).toHaveAttribute('title', 'Mute Mic');
+
+    fireEvent.click(mute);
     expect(onUpdate).toHaveBeenCalledWith('Mic', { muted: true });
+
+    rerender(<AdvancedAudioDialog sources={[makeSource('Mic', { muted: true })]} onUpdate={onUpdate} onClose={vi.fn()} />);
+    const unmute = screen.getByRole('button', { name: 'Mute Mic' });
+    expect(unmute).toHaveAttribute('aria-pressed', 'true');
+    expect(unmute).toHaveAttribute('title', 'Unmute Mic');
   });
 
   it('snaps balance to dead centre near 0 and otherwise reports a -1..1 value', () => {
