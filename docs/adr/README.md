@@ -63,6 +63,7 @@ Numbers are unique across all areas, and a new record takes the next free number
 | 0136 | [Trust-boundary codecs derive their types from typed decoders](0136-typed-decoder-combinators-for-trust-boundaries.md) | Accepted |
 | 0138 | [Signed release manifest, pinned trust key, and replace recovery](0138-signed-release-manifest-and-pinned-trust-key.md) | Accepted |
 | 0141 | [Removals survive restarts, and the Flux journal records patches](0141-persisted-removals-and-journal-patches.md) | Accepted |
+| 0143 | [Cast playback sessions for authored video](0143-cast-authored-video-sessions.md) | Accepted |
 
 ## Stream
 

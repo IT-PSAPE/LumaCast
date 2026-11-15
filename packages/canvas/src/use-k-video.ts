@@ -9,6 +9,11 @@ interface UseKVideoOptions {
   playbackRate: number;
 }
 
+interface UseKVideoHookOptions extends UseKVideoOptions {
+  /** Leave play, pause and presentation settings to the owner of this decoder. */
+  externalPlayback?: boolean;
+}
+
 type VideoEntryStatus = 'loading' | 'broken' | 'loaded';
 
 interface LayerEntry {
@@ -633,7 +638,7 @@ function buildDetachedVideo(src: string, options: UseKVideoOptions): WarmClaimEn
 
 export function useKVideo(
   src: string | null,
-  { autoplay, loop, muted, playbackRate }: UseKVideoOptions,
+  { autoplay, loop, muted, playbackRate, externalPlayback = false }: UseKVideoHookOptions,
   layerOwned: boolean = false,
   claimKey: string | null = null,
 ): ResolvedMediaState {
@@ -653,17 +658,20 @@ export function useKVideo(
 
   useLayoutEffect(() => {
     if (!src || layerOwned || !claimKey || !renderWarmClaim) return;
+    // A mounted session can outlive the slide that provided its warm claim.
+    // A later warm of that slide must not replace the already owned decoder.
+    if (externalPlayback && (adoptedClaimRef.current || videoRef.current)) return;
     cancelConsumedClaimCleanup(renderWarmClaim.video);
     const adopted = consumeWarmClaimEntry(claimKey, src, renderWarmClaim);
     if (!adopted) return;
     adoptedClaimRef.current = adopted;
     if (adopted.status === 'loaded') {
       commitTrackedState(setTracked, src, { status: 'loaded', resource: adopted.video });
-      applyVideoOptions(adopted.video, committedOptionsRef.current);
+      if (!externalPlayback) applyVideoOptions(adopted.video, committedOptionsRef.current);
       return;
     }
     commitTrackedState(setTracked, src, adopted.status === 'broken' ? { status: 'broken' } : { status: 'loading' });
-  }, [claimKey, layerOwned, renderWarmClaim, src]);
+  }, [claimKey, externalPlayback, layerOwned, renderWarmClaim, src]);
 
   useEffect(() => {
     if (!src) {
@@ -699,7 +707,7 @@ export function useKVideo(
       instanceStatuses.set(instanceId, 'loaded');
       notifyLayerListeners();
       commitTrackedState(setTracked, src, { status: 'loaded', resource: entry.video });
-      applyVideoOptions(entry.video, committedOptionsRef.current);
+      if (!externalPlayback) applyVideoOptions(entry.video, committedOptionsRef.current);
     };
     const handleError = () => {
       entry.status = 'broken';
@@ -746,14 +754,14 @@ export function useKVideo(
       }
       videoRef.current = null;
     };
-  }, [claimKey, layerOwned, src]);
+  }, [claimKey, externalPlayback, layerOwned, src]);
 
   useEffect(() => {
-    if (layerOwned) return;
+    if (layerOwned || externalPlayback) return;
     const video = videoRef.current;
     if (!video) return;
     applyVideoOptions(video, { autoplay, loop, muted, playbackRate });
-  }, [autoplay, layerOwned, loop, muted, playbackRate]);
+  }, [autoplay, externalPlayback, layerOwned, loop, muted, playbackRate]);
 
   return tracked.src === src ? tracked.media : renderMedia;
 }

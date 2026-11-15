@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BindingProvider, SceneOutputStage, retainVideoSource, getLayerVideoElement, subscribeToVideoPool } from '@lumacast/canvas';
 import type { NdiGpuOutputApi, NdiGpuSceneSnapshot } from '@lumacast/protocol';
+import { SceneVideoPlayback } from '../rendering/scene-video-playback';
 
 declare global { interface Window { ndiGpuApi?: NdiGpuOutputApi } }
 
@@ -70,7 +71,10 @@ export function NdiGpuView() {
   }, [video]);
   const onDraw = useCallback(() => window.ndiGpuApi?.ready(snapshot?.revisionId), [snapshot?.revisionId]);
   if (!snapshot) return null;
+  const stage = <SceneOutputStage scene={snapshot.scene} surface={snapshot.name === 'audience' ? 'ndi-show' : 'ndi-stage'} width={size.width} height={size.height} redrawVersion={redrawVersion} onDraw={onDraw} />;
   return <BindingProvider value={snapshot.binding}>
-    <SceneOutputStage scene={snapshot.scene} surface={snapshot.name === 'audience' ? 'ndi-show' : 'ndi-stage'} width={size.width} height={size.height} redrawVersion={redrawVersion} onDraw={onDraw} />
+    {snapshot.name === 'audience'
+      ? <SceneVideoPlayback scene={snapshot.scene} surface="ndi-show" audible={false}>{stage}</SceneVideoPlayback>
+      : stage}
   </BindingProvider>;
 }

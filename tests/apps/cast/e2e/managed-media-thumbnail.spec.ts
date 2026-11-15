@@ -66,7 +66,7 @@ test('a managed image loads in the built renderer and can be added from its medi
     await expect.poll(() => page.evaluate(async () => {
       const { mediaAssets, slideElements } = await window.castApi.getSnapshot();
       const asset = mediaAssets.find((entry) => entry.name === 'Thumbnail test image');
-      return asset !== undefined && slideElements.some((entry) => entry.type === 'image' && entry.payload.src === asset.src);
+      return asset !== undefined && slideElements.some((entry) => entry.type === 'image' && 'src' in entry.payload && entry.payload.src === asset.src);
     })).toBe(true);
   } finally {
     try {

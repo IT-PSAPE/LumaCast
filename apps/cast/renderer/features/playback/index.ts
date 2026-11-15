@@ -6,3 +6,4 @@ export { OutputSettingsPanel } from './output-settings-panel';
 export { ProgramModeHeader } from './program-mode-header';
 export { SurfacesArea } from './surfaces-area';
 export { TimersPanel } from './timers-panel';
+export { ProgramVideoBoundary } from './program-video-boundary';

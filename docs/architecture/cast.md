@@ -749,6 +749,11 @@ Bundle import uses the existing Choose bundle picker, inspection, broken-referen
 
 ### Audio waveform, video filmstrip, and media volume
 
+Authored Program video decoders survive consecutive takes with the same
+original source and visible occurrence. Canvas nodes borrow the live decoder
+from the playback owner. The offscreen Audience renderer owns its session.
+See ADR-0143 for identity, audio and lifetime rules.
+
 The audio transport uses a compact waveform with on-track marker popovers and a fixed-width binding selector (ADR-0028). `use-audio-waveform.ts` decodes audio with an `OfflineAudioContext` for analysis only and keeps a bounded source-keyed job/cache outside the tab component lifecycle; the existing media element remains the playback clock. Hiding the tab unsubscribes its UI without aborting analysis or reconfiguring the live playback and NDI audio device. Renderer fetches may use the capability-checked `cast-media:` scheme. Failed analysis leaves scrubbing and playback available.
 
 The video transport uses the same compact strip shape as a filmstrip scrubber. `use-video-filmstrip.ts` samples twelve frames through a detached muted video element and canvas, keeping a bounded source-keyed extraction job/cache outside the tab component lifecycle. Navigation unsubscribes the visible strip without destroying an in-flight decoder for the armed source. It never seeks the live layer-video element, and preview failure leaves the ordinary video transport usable.

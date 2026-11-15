@@ -19,6 +19,12 @@ vi.mock('@lumacast/canvas', () => ({
   subscribeToVideoPool: (listener: () => void) => { mocks.listener = listener; return () => { mocks.listener = null; }; },
 }));
 
+// Authored video ownership is exercised independently of the dedicated layer
+// video's synchronization tests below.
+vi.mock('../../../../../apps/cast/renderer/rendering/scene-video-playback', () => ({
+  SceneVideoPlayback: ({ children }: { children: React.ReactNode }) => children,
+}));
+
 const scene = { width: 1920, height: 1080, slide: { id: 'slide' }, nodes: [] } as unknown as NdiGpuSceneSnapshot['scene'];
 const binding = { currentSlideText: null, nextSlideText: null, slideNotes: null, timerReadings: {} };
 function snapshot(revisionId: string, playing = false, time = 7): NdiGpuSceneSnapshot {

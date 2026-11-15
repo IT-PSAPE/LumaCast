@@ -134,6 +134,91 @@ async function run() {
   assert.ok(freshFps >= 24, 'decoded video with source synchronization must sustain at least 24 fresh fps');
   assert.ok(intervalP95Ms < 70, 'decoded video must avoid sustained multi-frame gaps');
   await audienceWindow.webContents.executeJavaScript('window.__sourceVideo.pause()');
+  // Authored video sessions must survive a take to another slide that uses
+  // the same source, even though both the slide and element identities change.
+  const authoredSnapshot = (revisionId, slideId, elementId, sequenceId) => {
+    const next = snapshot('audience', '#000000', revisionId);
+    next.scene.slide.id = slideId;
+    next.scene.nodes = [{
+      id: elementId,
+      element: {
+        id: elementId, slideId, type: 'video', x: 0, y: 0, width: 1920, height: 1080,
+        rotation: 0, opacity: 1, zIndex: 1, layer: 'content',
+        payload: { src: videoUrl, autoplay: true, loop: true, muted: false, playbackRate: 1 },
+      },
+      visual: {
+        visible: true, locked: false, flipX: false, flipY: false,
+        fillEnabled: false, fillColor: '#00000000', strokeEnabled: false,
+        strokeColor: '#00000000', strokeWidth: 0, strokePosition: 'center', borderRadius: 0,
+        shadowEnabled: false, shadowColor: '#00000000', shadowBlur: 0,
+        shadowOffsetX: 0, shadowOffsetY: 0,
+      },
+      isVideo: true,
+    }];
+    next.telemetry = { ...moving.telemetry, takeSessionId: 'gpu-authored-video', takeSequenceId: sequenceId, takeIssuedAtMs: Date.now() };
+    return next;
+  };
+  const videoCountBeforeAuthored = await audienceWindow.webContents.executeJavaScript('window.__outputVideos.length');
+  const authoredFirst = authoredSnapshot('integration-authored-video-first', 'gpu-authored-slide-first', 'authored-video-first', 2);
+  output.publish(authoredFirst);
+  const authoredReadyDeadline = Date.now() + 2500;
+  let authoredVideoReady = false;
+  while (Date.now() < authoredReadyDeadline && !authoredVideoReady) {
+    authoredVideoReady = await audienceWindow.webContents.executeJavaScript(`(() => {
+      const video = window.__outputVideos.slice(${videoCountBeforeAuthored}).find((candidate) =>
+        candidate.src === ${JSON.stringify(videoUrl)} && candidate.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !candidate.paused);
+      if (!video) return false;
+      window.__authoredVideoElement = video;
+      return true;
+    })()`);
+    if (!authoredVideoReady) await delay(25);
+  }
+  assert.ok(authoredVideoReady, 'authored video must load and play on the first slide');
+  const authoredNext = authoredSnapshot('integration-authored-video-next', 'gpu-authored-slide-next', 'authored-video-next', 3);
+  const authoredBoundary = await audienceWindow.webContents.executeJavaScript(`(() => {
+    const video = window.__authoredVideoElement;
+    window.__authoredVideoSeeks = 0;
+    video.addEventListener('seeked', () => window.__authoredVideoSeeks++);
+    return {
+      currentTime: video.currentTime, duration: video.duration, muted: video.muted, loop: video.loop,
+      createdVideos: window.__outputVideos.length, browserTimeMs: performance.now(),
+    };
+  })()`);
+  assert.ok(Number.isFinite(authoredBoundary.duration) && authoredBoundary.duration >= 2.5 && authoredBoundary.duration <= 3.5,
+    'authored video fixture must decode as a three-second clip');
+  let acceptedAuthoredTake = false;
+  const removeAuthoredRelease = service.onFrameReleased((release) => {
+    if (release.accepted && release.attemptId?.startsWith(`${authoredNext.revisionId}:`)) acceptedAuthoredTake = true;
+  });
+  output.publish(authoredNext);
+  const acceptedDeadline = Date.now() + 2500;
+  try {
+    while (Date.now() < acceptedDeadline && !acceptedAuthoredTake) await delay(25);
+  } finally { removeAuthoredRelease(); }
+  assert.ok(acceptedAuthoredTake, 'a native frame must be accepted with the second authored take revision');
+  await delay(600);
+  const authoredContinuity = await audienceWindow.webContents.executeJavaScript(`(() => {
+    const video = window.__authoredVideoElement;
+    const duration = ${JSON.stringify(authoredBoundary.duration)};
+    return {
+      sameElement: window.__outputVideos.includes(video) && video.src === ${JSON.stringify(videoUrl)},
+      createdVideos: window.__outputVideos.length - ${authoredBoundary.createdVideos},
+      muted: video.muted, loop: video.loop,
+      seeked: window.__authoredVideoSeeks,
+      advancedModuloSeconds: (video.currentTime - ${authoredBoundary.currentTime} + duration) % duration,
+      elapsedMs: performance.now() - ${authoredBoundary.browserTimeMs},
+    };
+  })()`);
+  console.log('Authored video take measurements', JSON.stringify(authoredContinuity));
+  assert.equal(authoredBoundary.muted, true, 'authored video on the first slide must be muted on NDI');
+  assert.equal(authoredBoundary.loop, true, 'authored fixture video must loop');
+  assert.equal(authoredContinuity.sameElement, true, 'the same authored HTMLVideoElement must survive the slide take');
+  assert.equal(authoredContinuity.createdVideos, 0, 'the second slide must not replace the authored video element');
+  assert.equal(authoredContinuity.muted, true, 'authored video must remain muted after the slide take');
+  assert.equal(authoredContinuity.loop, true, 'authored video must remain loop-enabled after the slide take');
+  assert.equal(authoredContinuity.seeked, 0, 'the authored video must not seek across the slide take');
+  assert.ok(authoredContinuity.advancedModuloSeconds > 0.2 && authoredContinuity.advancedModuloSeconds < 2,
+    'the same authored video must keep advancing across the slide take');
   const beforeRebuild = service.getDiagnostics().senders.stage.performance.framesCaptured;
   service.updateOutputConfig('stage', { senderName: 'GPU integration stage rebuilt' });
   await until(() => service.getDiagnostics().senders.stage?.senderName === 'GPU integration stage rebuilt' && (service.getDiagnostics().senders.stage?.performance.framesCaptured ?? 0) > beforeRebuild, 'static frame after sender rebuild');

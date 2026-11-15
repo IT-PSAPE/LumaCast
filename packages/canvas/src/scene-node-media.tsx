@@ -11,6 +11,8 @@ import { resolveMediaFit } from './resolve-media-cover';
 import { useKImage } from './use-k-image';
 import { useKVideo } from './use-k-video';
 import { buildVideoNodeClaimKey } from './video-claim-keys';
+import { useSceneVideoResource } from './scene-video-resources';
+import { authoredVideoOptions } from './scene-video-options';
 
 /** Empty/no-fill sentinel: fully transparent, but a real color so the element
  *  stays hit-testable in its own bounds (Konva hit-tests a Rect's painted
@@ -37,22 +39,6 @@ type LoadedMedia =
     kind: 'video';
     resource: HTMLVideoElement;
   };
-
-function resolveVideoOptions(videoPayload: VideoElementPayload | null, surface: SceneSurface): {
-  autoplay: boolean;
-  loop: boolean;
-  muted: boolean;
-  playbackRate: number;
-} {
-  const isLiveSurface = surface === 'show' || surface === 'monitor' || surface === 'stage' || surface === 'ndi-show' || surface === 'ndi-stage';
-  const allowAudio = surface === 'show';
-  return {
-    autoplay: isLiveSurface ? (videoPayload?.autoplay ?? false) : false,
-    loop: videoPayload?.loop ?? false,
-    muted: allowAudio ? (videoPayload?.muted ?? false) : true,
-    playbackRate: videoPayload?.playbackRate ?? 1,
-  };
-}
 
 function getMediaRequestKey(node: RenderNode): string | null {
   if (node.element.type === 'image') {
@@ -138,21 +124,24 @@ export function SceneNodeMedia({ node, surface = 'show', onLoad, onUnavailable, 
   const proxyImageSrc = node.proxyMediaKey && node.proxyMediaKey !== imageSrc && node.proxyMediaKey !== videoSrc
     ? node.proxyMediaKey
     : null;
-  const videoOptions = resolveVideoOptions(videoPayload, surface);
+  const videoOptions = authoredVideoOptions(videoPayload);
   const imageState = useKImage(isThumbnailSurface ? null : imageSrc);
   const proxyImageState = useKImage(proxyImageSrc);
   const isLayerVideoNode = node.element.id === LAYER_VIDEO_NODE_ID;
+  const isLiveSurface = surface !== 'list' && surface !== 'deck-editor';
   // The GPU output window follows the source player's snapshots. Autoplay here
   // would race a paused/seeked snapshot each time the scene is mounted.
-  if (isLayerVideoNode && (surface === 'ndi-show' || surface === 'ndi-stage')) videoOptions.autoplay = false;
+  const isNdiLayerVideo = isLayerVideoNode && (surface === 'ndi-show' || surface === 'ndi-stage');
   // A still capture must also avoid an already-playing layer player.
   const layerOwned = isLayerVideoNode && videoAutoplay;
-  const videoState = useKVideo(isThumbnailSurface ? null : videoSrc, {
-    autoplay: videoAutoplay && videoOptions.autoplay,
+  const ownedVideo = useSceneVideoResource(surface, node.id, videoAutoplay && !isLayerVideoNode ? videoSrc : null);
+  const localVideo = useKVideo(isThumbnailSurface || ownedVideo ? null : videoSrc, {
+    autoplay: videoAutoplay && videoOptions.autoplay && isLiveSurface && !isNdiLayerVideo,
     loop: videoOptions.loop,
-    muted: videoOptions.muted,
+    muted: videoOptions.muted || surface !== 'show',
     playbackRate: videoOptions.playbackRate,
   }, layerOwned, isLayerVideoNode ? null : buildVideoNodeClaimKey(surface, node.element.id));
+  const videoState = ownedVideo ?? localVideo;
   const requestKey = getMediaRequestKey(node);
   const primaryState = isThumbnailSurface
     ? ({ status: 'loading' } satisfies ResolvedMediaState)

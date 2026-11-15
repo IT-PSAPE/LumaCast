@@ -7,6 +7,8 @@ import { resolveMediaFit } from './resolve-media-cover';
 import { useKImage } from './use-k-image';
 import { useKVideo } from './use-k-video';
 import { buildVideoBackgroundClaimKey } from './video-claim-keys';
+import { useSceneVideoResource } from './scene-video-resources';
+import { BACKGROUND_VIDEO_OPTIONS } from './scene-video-options';
 
 const LIVE_SURFACES: ReadonlySet<SceneSurface> = new Set<SceneSurface>([
   'show', 'monitor', 'stage', 'ndi-show', 'ndi-stage',
@@ -42,12 +44,14 @@ function SceneSlideBackgroundMedia({
   const isThumbnailSurface = surface === 'list';
   const imageState = useKImage(kind === 'image' && !isThumbnailSurface ? src : null);
   const proxyImageState = useKImage(proxySrc ?? null);
-  const videoState = useKVideo(
-    kind === 'video' && !isThumbnailSurface ? src : null,
-    { autoplay: videoAutoplay && isLive, loop: true, muted: true, playbackRate: 1 },
+  const ownedVideo = useSceneVideoResource(surface, null, kind === 'video' && videoAutoplay ? src : null);
+  const localVideo = useKVideo(
+    kind === 'video' && !isThumbnailSurface && !ownedVideo ? src : null,
+    { ...BACKGROUND_VIDEO_OPTIONS, autoplay: videoAutoplay && isLive },
     false,
     buildVideoBackgroundClaimKey(surface, ownerId ?? src),
   );
+  const videoState = ownedVideo ?? localVideo;
   const primaryState = isThumbnailSurface
     ? ({ status: 'loading' } as const)
     : kind === 'image'
