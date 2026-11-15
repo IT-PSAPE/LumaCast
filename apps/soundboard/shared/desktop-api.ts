@@ -58,6 +58,8 @@ export interface SoundboardAPI {
   createBoard(name: string): Promise<SoundLibrary>;
   renameBoard(boardId: string, name: string): Promise<SoundLibrary>;
   removeBoard(boardId: string): Promise<SoundLibrary>;
+  /** Removes up to SOUND_MUTATION_BATCH_SIZE boards with one library revision. */
+  removeBoards(boardIds: readonly string[]): Promise<SoundLibrary>;
   importSounds(boardId: string): Promise<SoundLibrary>;
   /** Imports audio files dropped onto the window. Unsupported files are rejected as a whole. */
   importDroppedSounds(boardId: string, files: readonly File[]): Promise<SoundLibrary>;

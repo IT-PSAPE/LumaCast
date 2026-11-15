@@ -22,6 +22,7 @@ function makeHarness(boards: SoundLibrary = library) {
     createBoard: vi.fn().mockResolvedValue(boards),
     renameBoard: vi.fn().mockResolvedValue(boards),
     removeBoard: vi.fn().mockResolvedValue(boards),
+    removeBoards: vi.fn().mockResolvedValue(boards),
     importSounds: vi.fn().mockResolvedValue(boards),
     removeSound: vi.fn().mockResolvedValue(boards),
     removeSounds: vi.fn().mockResolvedValue(boards),
@@ -64,6 +65,7 @@ describe('soundboard IPC trust boundary', () => {
     expect(store.createBoard).not.toHaveBeenCalled();
     expect(store.renameBoard).not.toHaveBeenCalled();
     expect(store.removeBoard).not.toHaveBeenCalled();
+    expect(store.removeBoards).not.toHaveBeenCalled();
     expect(store.importSounds).not.toHaveBeenCalled();
     expect(store.removeSound).not.toHaveBeenCalled();
     expect(store.removeSounds).not.toHaveBeenCalled();
@@ -80,6 +82,7 @@ describe('soundboard IPC trust boundary', () => {
     await handlers.get(IPC_CHANNELS.createBoard)!(event, 'New board');
     await handlers.get(IPC_CHANNELS.renameBoard)!(event, BOARD_ID, 'Renamed');
     await handlers.get(IPC_CHANNELS.removeBoard)!(event, BOARD_ID);
+    await handlers.get(IPC_CHANNELS.removeBoards)!(event, [BOARD_ID]);
     await handlers.get(IPC_CHANNELS.removeSound)!(event, BOARD_ID, SOUND_ID);
     await handlers.get(IPC_CHANNELS.removeSounds)!(event, BOARD_ID, [SOUND_ID]);
     const playback = { startTime: 1, endTime: 3, loop: true, shortcut: null };
@@ -94,6 +97,7 @@ describe('soundboard IPC trust boundary', () => {
     expect(store.createBoard).toHaveBeenCalledWith('New board');
     expect(store.renameBoard).toHaveBeenCalledWith(BOARD_ID, 'Renamed');
     expect(store.removeBoard).toHaveBeenCalledWith(BOARD_ID);
+    expect(store.removeBoards).toHaveBeenCalledWith([BOARD_ID]);
     expect(store.removeSound).toHaveBeenCalledWith(BOARD_ID, SOUND_ID);
     expect(store.removeSounds).toHaveBeenCalledWith(BOARD_ID, [SOUND_ID]);
     expect(store.undoRemovals).toHaveBeenCalledWith(1);
@@ -128,6 +132,10 @@ describe('soundboard IPC trust boundary', () => {
     await expect(call(IPC_CHANNELS.createBoard, '  ')).rejects.toThrow(/1 to 100/);
     await expect(call(IPC_CHANNELS.renameBoard, '../etc', 'x')).rejects.toThrow(/Board ID is invalid/);
     await expect(call(IPC_CHANNELS.removeBoard, undefined)).rejects.toThrow(/Board ID is invalid/);
+    await expect(call(IPC_CHANNELS.removeBoards, [])).rejects.toThrow(/Remove between/);
+    await expect(call(IPC_CHANNELS.removeBoards, new Array(SOUND_MUTATION_BATCH_SIZE + 1).fill(BOARD_ID))).rejects.toThrow(/Remove between/);
+    await expect(call(IPC_CHANNELS.removeBoards, [BOARD_ID, BOARD_ID])).rejects.toThrow(/unique/);
+    await expect(call(IPC_CHANNELS.removeBoards, [BOARD_ID, 'nope'])).rejects.toThrow(/Board ID is invalid/);
     await expect(call(IPC_CHANNELS.removeSound, BOARD_ID, 'nope')).rejects.toThrow(/Sound ID is invalid/);
     await expect(call(IPC_CHANNELS.removeSounds, BOARD_ID, [])).rejects.toThrow(/Remove between/);
     await expect(call(IPC_CHANNELS.removeSounds, BOARD_ID, new Array(SOUND_MUTATION_BATCH_SIZE + 1).fill(SOUND_ID))).rejects.toThrow(/Remove between/);
@@ -138,7 +146,7 @@ describe('soundboard IPC trust boundary', () => {
     await expect(call(IPC_CHANNELS.updateSound, BOARD_ID, SOUND_ID, { startTime: -1 })).rejects.toThrow(/playback/);
     await expect(call(IPC_CHANNELS.importSounds, 'x')).rejects.toThrow(/Board ID is invalid/);
     await expect(call(IPC_CHANNELS.restoreRemoved, '../../escape')).rejects.toThrow(/Removed item ID is invalid/);
-    for (const mock of [store.createBoard, store.renameBoard, store.removeBoard, store.removeSound, store.removeSounds, store.updateSound, store.importSounds, store.undoRemoval, store.undoRemovals]) {
+    for (const mock of [store.createBoard, store.renameBoard, store.removeBoard, store.removeBoards, store.removeSound, store.removeSounds, store.updateSound, store.importSounds, store.undoRemoval, store.undoRemovals]) {
       expect(mock).not.toHaveBeenCalled();
     }
   });

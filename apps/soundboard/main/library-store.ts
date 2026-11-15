@@ -649,6 +649,30 @@ export class LibraryStore {
     });
   }
 
+  removeBoards(boardIds: readonly string[]): Promise<SoundLibrary> {
+    if (!Array.isArray(boardIds) || boardIds.length < 1 || boardIds.length > SOUND_MUTATION_BATCH_SIZE) {
+      return Promise.reject(new Error(`Remove between 1 and ${SOUND_MUTATION_BATCH_SIZE} boards at a time.`));
+    }
+    const ids = [...boardIds];
+    if (ids.some((id) => !ID_PATTERN.test(id))) return Promise.reject(new Error('Board ID is invalid.'));
+    if (new Set(ids).size !== ids.length) return Promise.reject(new Error('Board IDs must be unique.'));
+    return this.mutate(async (library) => {
+      if (ids.some((id) => !library.boards.some((board) => board.id === id))) throw new Error('Board was not found.');
+      const removals: Removal[] = [];
+      const fileNamesByRemoval: string[][] = [];
+      for (const id of ids) {
+        const index = library.boards.findIndex((board) => board.id === id);
+        const [board] = library.boards.splice(index, 1);
+        if (!board) throw new Error('Board was not found.');
+        const removedAt = this.nextRemovalTimestamp();
+        removals.push({ kind: 'board', index, board, trashEntry: `${removedAt}-${randomUUID()}`, removedAt });
+        fileNamesByRemoval.push(board.sounds.map((sound) => sound.fileName));
+      }
+      await this.commitRemovals(library, removals, fileNamesByRemoval);
+      return structuredClone(library);
+    });
+  }
+
   importSounds(boardId: string, sourcePaths: string[]): Promise<SoundLibrary> {
     if (!ID_PATTERN.test(boardId)) return Promise.reject(new Error('Board ID is invalid.'));
     return this.mutate(async (library) => {

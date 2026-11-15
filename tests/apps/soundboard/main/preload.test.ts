@@ -10,7 +10,7 @@ describe("preload", () => {
     await import("../../../../apps/soundboard/main/preload");
     expect(exposeInMainWorld).toHaveBeenCalledWith("soundboard", expect.any(Object));
     const api = exposeInMainWorld.mock.calls[0][1];
-    expect(Object.keys(api).sort()).toEqual(["createBoard", "importDroppedSounds", "importSounds", "listRemoved", "load", "recoveryState", "removeBoard", "removeSound", "removeSounds", "renameBoard", "restoreRemoved", "startFresh", "undoRemoval", "undoRemovals", "updateSound"]);
+    expect(Object.keys(api).sort()).toEqual(["createBoard", "importDroppedSounds", "importSounds", "listRemoved", "load", "recoveryState", "removeBoard", "removeBoards", "removeSound", "removeSounds", "renameBoard", "restoreRemoved", "startFresh", "undoRemoval", "undoRemovals", "updateSound"]);
     api.load();
     expect(invoke).toHaveBeenCalledWith(IPC_CHANNELS.load);
     api.undoRemoval();
@@ -19,6 +19,8 @@ describe("preload", () => {
     expect(invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.undoRemovals, 3);
     api.removeBoard("board-id");
     expect(invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.removeBoard, "board-id");
+    api.removeBoards(["board-1", "board-2"]);
+    expect(invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.removeBoards, ["board-1", "board-2"]);
     api.removeSounds("board-id", ["sound-1", "sound-2"]);
     expect(invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.removeSounds, "board-id", ["sound-1", "sound-2"]);
     // Dropped files cross the boundary as disk paths resolved by the preload, never as File objects.

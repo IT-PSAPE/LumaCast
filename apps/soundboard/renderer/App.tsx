@@ -51,6 +51,7 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
   } = useLibrarySession(api, () => { setRenameValue(null); setNewBoardName(""); setRecordingShortcutId(null); });
   const [removed, setRemoved] = useState<RemovedItem[]>([]);
   const [removedOpen, setRemovedOpen] = useState(false);
+  const [removingBoardIds, setRemovingBoardIds] = useState<ReadonlySet<string>>(() => new Set());
   // How many removals the latest Undo toast covers; Mod+Z undoes the same batch.
   const lastBatch = useRef(0);
   const confirm = useConfirm();
@@ -169,12 +170,19 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
       return;
     }
     releaseSuspendedSounds(suspensions);
-    let removed = 0;
-    for (const board of targets) {
-      if (!await mutate(() => api.removeBoard(board.id))) {
-        break;
-      }
-      removed += 1;
+    const batchingBoards = targets.length > SOUND_MUTATION_BATCH_SIZE;
+    if (batchingBoards) setRemovingBoardIds(new Set(targets.map((board) => board.id)));
+    let removed: number;
+    try {
+      removed = await runSequentialBatches(targets.length, SOUND_MUTATION_BATCH_SIZE, async (offset, count) => {
+        const batch = targets.slice(offset, offset + count);
+        const operation = batch.length === 1
+          ? () => api.removeBoard(batch[0]!.id)
+          : () => api.removeBoards(batch.map((board) => board.id));
+        return mutate(operation);
+      });
+    } finally {
+      if (batchingBoards) setRemovingBoardIds(new Set());
     }
     if (removed < targets.length) restoreSuspendedSounds(suspensions);
     const next = successorOf(boards, new Set(targets.slice(0, removed).map((board) => board.id)));
@@ -448,6 +456,8 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
                   <EmptyState.Description>Create a board to keep your sounds organized and ready to play.</EmptyState.Description>
                   <EmptyState.Action>{createBoardForm("flex items-center gap-2", "w-52", "e.g. Studio cues", "Board name")}</EmptyState.Action>
                 </EmptyState.Root>
+              ) : activeBoard && removingBoardIds.has(activeBoard.id) ? (
+                <div className="grid min-h-[calc(100vh-196px)] place-items-center text-sm text-secondary" role="status">Removing boards…</div>
               ) : activeBoard ? (
                 <BoardControllerContext value={controller}><BoardContent key={activeBoard.id} board={activeBoard} /></BoardControllerContext>
               ) : (

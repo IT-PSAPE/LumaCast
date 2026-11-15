@@ -3,6 +3,7 @@ export const IPC_CHANNELS = {
   createBoard: 'soundboard:create-board',
   renameBoard: 'soundboard:rename-board',
   removeBoard: 'soundboard:remove-board',
+  removeBoards: 'soundboard:remove-boards',
   importSounds: 'soundboard:import-sounds',
   importDroppedSounds: 'soundboard:import-dropped-sounds',
   listRemoved: 'soundboard:list-removed',

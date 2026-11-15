@@ -7,6 +7,7 @@ const api: SoundboardAPI = {
   createBoard: (name) => ipcRenderer.invoke(IPC_CHANNELS.createBoard, name),
   renameBoard: (boardId, name) => ipcRenderer.invoke(IPC_CHANNELS.renameBoard, boardId, name),
   removeBoard: (boardId) => ipcRenderer.invoke(IPC_CHANNELS.removeBoard, boardId),
+  removeBoards: (boardIds) => ipcRenderer.invoke(IPC_CHANNELS.removeBoards, boardIds),
   importSounds: (boardId) => ipcRenderer.invoke(IPC_CHANNELS.importSounds, boardId),
   importDroppedSounds: (boardId, files) => ipcRenderer.invoke(IPC_CHANNELS.importDroppedSounds, boardId, files.map((file) => webUtils.getPathForFile(file))),
   listRemoved: () => ipcRenderer.invoke(IPC_CHANNELS.listRemoved),

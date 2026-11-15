@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LibraryDamagedError, LibraryStore } from '../../../../apps/soundboard/main/library-store';
-import { SOUND_MUTATION_BATCH_SIZE } from '../../../../apps/soundboard/shared/desktop-api';
+import { SOUND_MUTATION_BATCH_SIZE, type SoundBoard } from '../../../../apps/soundboard/shared/desktop-api';
 
 const roots: string[] = [];
 async function setup() {
@@ -68,6 +68,55 @@ describe('soundboard library store', () => {
     await expect(lstat(path.join(root, 'audio', sound.fileName))).rejects.toMatchObject({ code: 'ENOENT' });
     expect(await lstat(source)).toMatchObject({ size: 5 });
     await expect(store.removeBoard(second.id)).resolves.toEqual({ version: 2, boards: [] });
+  });
+
+  it('removes a board batch with one library revision and restores the original order', async () => {
+    const { root, store } = await setup();
+    const originalBoards: SoundBoard[] = [];
+    for (let index = 0; index < 4; index += 1) {
+      const created = await store.createBoard(`Board ${index + 1}`);
+      const board = created.boards.at(-1)!;
+      const source = path.join(root, `board-${index + 1}.wav`);
+      await writeFile(source, `audio-${index + 1}`);
+      const imported = await store.importSounds(board.id, [source]);
+      originalBoards.push(imported.boards.find((item) => item.id === board.id)!);
+    }
+    const initial = await store.load();
+    const selected = [originalBoards[0]!, originalBoards[2]!];
+
+    const removed = await store.removeBoards(selected.map((board) => board.id));
+
+    expect(removed.boards.map((board) => board.id)).toEqual([originalBoards[1]!.id, originalBoards[3]!.id]);
+    expect(JSON.parse(await readFile(path.join(root, 'library.json.bak'), 'utf8'))).toEqual(initial);
+    expect((await store.listRemoved()).map((item) => item.name)).toEqual(['Board 3', 'Board 1']);
+    for (const board of selected) {
+      for (const sound of board.sounds) {
+        await expect(lstat(path.join(root, 'audio', sound.fileName))).rejects.toMatchObject({ code: 'ENOENT' });
+      }
+    }
+
+    const restored = await store.undoRemovals(selected.length);
+    expect(restored.boards).toEqual(initial.boards);
+    expect(await store.listRemoved()).toEqual([]);
+    for (const board of selected) {
+      for (const sound of board.sounds) expect((await lstat(path.join(root, 'audio', sound.fileName))).isFile()).toBe(true);
+    }
+  });
+
+  it('rejects invalid board removal batches before changing the library', async () => {
+    const { root, store } = await setup();
+    const board = (await store.createBoard('Effects')).boards[0]!;
+    const before = await readFile(path.join(root, 'library.json'), 'utf8');
+    const missing = '26a00123-1234-4234-8234-123456789099';
+
+    await expect(store.removeBoards([])).rejects.toThrow(/between 1 and/);
+    await expect(store.removeBoards([board.id, board.id])).rejects.toThrow(/unique/);
+    await expect(store.removeBoards([board.id, missing])).rejects.toThrow(/Board was not found/);
+    await expect(store.removeBoards(new Array(SOUND_MUTATION_BATCH_SIZE + 1).fill(board.id))).rejects.toThrow(/between 1 and/);
+
+    expect(await readFile(path.join(root, 'library.json'), 'utf8')).toBe(before);
+    expect(await readdir(path.join(root, 'trash')).catch(() => [])).toEqual([]);
+    expect((await store.load()).boards.map((item) => item.id)).toEqual([board.id]);
   });
 
   it('leaves the library untouched if a batch import contains an unsupported file', async () => {

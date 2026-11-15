@@ -25,7 +25,7 @@ function makeApi(overrides: Partial<SoundboardAPI> & { recovery?: LibraryRecover
   const { recovery = "none", ...rest } = overrides;
   return {
     load: vi.fn(async () => structuredClone(library)),
-    createBoard: vi.fn(), renameBoard: vi.fn(), removeBoard: vi.fn(), importSounds: vi.fn(), updateSound: vi.fn(),
+    createBoard: vi.fn(), renameBoard: vi.fn(), removeBoard: vi.fn(), removeBoards: vi.fn(), importSounds: vi.fn(), updateSound: vi.fn(),
     removeSound: vi.fn(async () => withBoard()),
     removeSounds: vi.fn(async () => withBoard()),
     undoRemoval: vi.fn(async () => structuredClone(library)),

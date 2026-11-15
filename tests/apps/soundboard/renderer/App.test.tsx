@@ -27,6 +27,7 @@ function apiFor(initial: SoundLibrary) {
     createBoard: vi.fn(async (name) => { value.boards.push(board(`board-${value.boards.length + 1}`, name)); return clone(); }),
     renameBoard: vi.fn(async (id, name) => { const item = value.boards.find((candidate) => candidate.id === id); if (item) item.name = name; return clone(); }),
     removeBoard: vi.fn(async (id) => { value.boards = value.boards.filter((candidate) => candidate.id !== id); return clone(); }),
+    removeBoards: vi.fn(async (ids) => { const removed = new Set(ids); value.boards = value.boards.filter((candidate) => !removed.has(candidate.id)); return clone(); }),
     importSounds: vi.fn(async (id) => { const item = value.boards.find((candidate) => candidate.id === id); item?.sounds.push(sound(`${id}-sound`, "Imported cue")); return clone(); }),
     removeSound: vi.fn(async (boardId, soundId) => { const item = value.boards.find((candidate) => candidate.id === boardId); if (item) item.sounds = item.sounds.filter((itemSound) => itemSound.id !== soundId); return clone(); }),
     removeSounds: vi.fn(async (boardId, soundIds) => { const item = value.boards.find((candidate) => candidate.id === boardId); if (item) { const removed = new Set(soundIds); item.sounds = item.sounds.filter((itemSound) => !removed.has(itemSound.id)); } return clone(); }),
@@ -190,8 +191,9 @@ describe("soundboard renderer", () => {
     expect(within(dialog).getByText("Remove 3 boards?")).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
 
-    await waitFor(() => expect(api.removeBoard).toHaveBeenCalledTimes(3));
-    expect(api.removeBoard.mock.calls.map(([id]) => id)).toEqual(["one", "two", "three"]);
+    await waitFor(() => expect(api.removeBoards).toHaveBeenCalledOnce());
+    expect(api.removeBoards).toHaveBeenCalledWith(["one", "two", "three"]);
+    expect(api.removeBoard).not.toHaveBeenCalled();
     expect(await screen.findByText("Your soundboard begins here")).toBeInTheDocument();
   });
 
@@ -226,13 +228,9 @@ describe("soundboard renderer", () => {
     expect(screen.getByRole("textbox", { name: "Board name" })).toHaveValue("First");
   });
 
-  it("stops board removal after the first failure and keeps the unprocessed board selected", async () => {
+  it("keeps a selected board batch intact when its removal fails", async () => {
     const api = apiFor(library(board("one", "First"), board("two", "Second"), board("three", "Third")));
-    const removeBoard = api.removeBoard.getMockImplementation()!;
-    api.removeBoard.mockImplementation(async (id) => {
-      if (id === "three") throw new Error("The board could not be removed.");
-      return removeBoard(id);
-    });
+    api.removeBoards.mockRejectedValue(new Error("The boards could not be removed."));
     renderApp(<App api={api} />);
     const first = await screen.findByRole("button", { name: "First" });
     const third = screen.getByRole("button", { name: "Third" });
@@ -243,12 +241,67 @@ describe("soundboard renderer", () => {
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
 
-    await screen.findByText("The board could not be removed.");
-    expect(api.removeBoard.mock.calls.map(([id]) => id)).toEqual(["one", "three"]);
-    expect(screen.queryByRole("button", { name: "First" })).not.toBeInTheDocument();
+    await screen.findByText("The boards could not be removed.");
+    expect(api.removeBoards).toHaveBeenCalledWith(["one", "three"]);
+    expect(api.removeBoard).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "First" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Third" }).closest("[data-board-id]")).toHaveAttribute("data-multi-selected", "true");
+    expect(screen.getByRole("button", { name: "First" }).closest("[data-board-id]")).toHaveAttribute("data-multi-selected", "true");
     expect(screen.getByRole("button", { name: "Second" })).toBeInTheDocument();
   });
+
+  it("keeps an unselected active board and its playback mounted during a multi-chunk removal", async () => {
+    const targets = Array.from({ length: 201 }, (_, index) => board(`target-${index}`, `Target ${String(index).padStart(3, "0")}`));
+    const active = board("active", "Active", [sound("active-sound", "Active cue")]);
+    const api = apiFor(library(...targets, active));
+    const elements: FakeAudio[] = [];
+    const firstBatchGate = deferred<SoundLibrary>();
+    const firstBatchResult = deferred<SoundLibrary>();
+    const originalRemoveBoards = api.removeBoards.getMockImplementation()!;
+    let firstCall = true;
+    api.removeBoards.mockImplementation(async (ids) => {
+      const next = await originalRemoveBoards(ids);
+      if (firstCall) {
+        firstCall = false;
+        firstBatchResult.resolve(next);
+        return firstBatchGate.promise;
+      }
+      return next;
+    });
+    renderApp(<App api={api} audioFactory={audioFactoryFor(elements)} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Active" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Play Active cue" }));
+    await waitFor(() => expect(elements[0]!.paused).toBe(false));
+
+    const first = screen.getByRole("button", { name: "Target 000" });
+    const lastTarget = screen.getByRole("button", { name: "Target 200" });
+    fireEvent.click(first, { ctrlKey: true });
+    fireEvent.click(lastTarget, { shiftKey: true });
+    expect(document.querySelectorAll('[data-board-id][data-multi-selected="true"]')).toHaveLength(201);
+    expect(screen.getByRole("checkbox", { name: "Select board Active" })).not.toBeChecked();
+    fireEvent.contextMenu(lastTarget.closest("[data-board-id]")!);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove selected boards" }));
+    await act(async () => {
+      await confirmRemoval();
+      await firstBatchResult.promise;
+    });
+
+    const firstBatch = await firstBatchResult.promise;
+    expect(api.removeBoards).toHaveBeenCalledOnce();
+    expect(api.removeBoards.mock.calls[0]![0]).toEqual(targets.slice(0, 200).map((item) => item.id));
+    expect(firstBatch.boards.map((item) => item.id)).toEqual([targets[200]!.id, active.id]);
+    expect(screen.queryByText("Removing boards…")).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Sound Active cue" })).toHaveAttribute("data-playing", "true");
+    expect(elements).toHaveLength(1);
+    expect(elements[0]!.paused).toBe(false);
+
+    await act(async () => {
+      firstBatchGate.resolve(firstBatch);
+      await waitFor(() => expect(api.removeBoard).toHaveBeenCalledWith(targets[200]!.id));
+    });
+    expect(screen.getByRole("group", { name: "Sound Active cue" })).toHaveAttribute("data-playing", "true");
+    expect(elements[0]!.paused).toBe(false);
+  }, 30_000);
 
   it("uses modifier clicks to select sounds without playing, and removes a range as one action", async () => {
     const elements: FakeAudio[] = [];

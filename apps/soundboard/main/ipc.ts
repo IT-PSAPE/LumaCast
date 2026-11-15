@@ -16,6 +16,15 @@ function idArg(value: unknown, what: string): string {
   return value;
 }
 
+function boardIdsArg(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > SOUND_MUTATION_BATCH_SIZE) {
+    throw new Error(`Remove between 1 and ${SOUND_MUTATION_BATCH_SIZE} boards at a time.`);
+  }
+  const ids = value.map((item) => idArg(item, 'Board'));
+  if (new Set(ids).size !== ids.length) throw new Error('Board IDs must be unique.');
+  return ids;
+}
+
 function soundIdsArg(value: unknown): string[] {
   if (!Array.isArray(value) || value.length < 1 || value.length > SOUND_MUTATION_BATCH_SIZE) {
     throw new Error(`Remove between 1 and ${SOUND_MUTATION_BATCH_SIZE} sounds at a time.`);
@@ -72,6 +81,10 @@ export function registerSoundboardIpc(store: LibraryStore, dialogs: IpcDialogs, 
     [IPC_CHANNELS.removeBoard, async (event, boardId) => {
       assertTrusted(event);
       return store.removeBoard(idArg(boardId, 'Board'));
+    }],
+    [IPC_CHANNELS.removeBoards, async (event, boardIds) => {
+      assertTrusted(event);
+      return store.removeBoards(boardIdsArg(boardIds));
     }],
     [IPC_CHANNELS.importSounds, async (event, boardId) => {
       assertTrusted(event);

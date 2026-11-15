@@ -62,6 +62,6 @@ still refer to the removed generation; active records keep it out of Recently
 removed. Duplicate manifests for the same removed IDs collapse to the newest
 entry.
 
-Sound removals are batched in groups of up to 200. Each sound keeps its own
-restore manifest and undo position, while a batch writes and returns one library
-revision. Larger selections and their Undo action run as bounded batches.
+Sound and board removals are batched in groups of up to 200. Each removed item
+keeps its own restore manifest and undo position, while a batch writes and returns
+one library revision. Larger selections and their Undo action run as bounded batches.

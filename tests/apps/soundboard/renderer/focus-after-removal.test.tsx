@@ -37,6 +37,13 @@ function statefulApi(initial: SoundBoard[]) {
       removed.push({ boardIndex, soundIndex: -1, board: boards.splice(boardIndex, 1)[0] });
       return snapshot();
     }),
+    removeBoards: vi.fn(async (boardIds: readonly string[]) => {
+      for (const boardId of boardIds) {
+        const boardIndex = boards.findIndex((item) => item.id === boardId);
+        removed.push({ boardIndex, soundIndex: -1, board: boards.splice(boardIndex, 1)[0] });
+      }
+      return snapshot();
+    }),
     undoRemoval: vi.fn(async () => {
       const last = removed.pop()!;
       if (last.board) boards.splice(last.boardIndex, 0, last.board);
