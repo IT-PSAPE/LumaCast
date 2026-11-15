@@ -545,6 +545,15 @@ async function launch(deps: PlatformAdapterDeps, app: SuiteAppDescriptor, instal
 
 const BACKUP_NAME = /^\.(.+\.app)\.(backup|incoming)-[0-9a-f]{8}$/;
 
+function replacementBackupScope(env: PlatformEnv, app: SuiteAppDescriptor, targetPath: string, backupPath: string): InstallScope | null {
+  const scope = scopeForPath(env, targetPath);
+  const directory = path.posix.dirname(targetPath);
+  const backup = BACKUP_NAME.exec(path.posix.basename(backupPath));
+  if (!scope || directory !== installLocations(env)[scope]) return null;
+  if (path.posix.basename(targetPath) !== app.mac.bundleName || path.posix.dirname(backupPath) !== directory) return null;
+  return backup?.[1] === app.mac.bundleName && backup[2] === 'backup' ? scope : null;
+}
+
 /**
  * Finishes or undoes one interrupted replacement. The swap keeps one
  * invariant (the target is only ever absent or a complete bundle), so:
@@ -556,20 +565,16 @@ async function resolveOrphanBackup(
   app: SuiteAppDescriptor,
   targetPath: string,
   backupPath: string,
+  scope: InstallScope,
 ): Promise<RecoveryAction | null> {
-  const scope = scopeForPath(deps.env, targetPath);
   const targetDir = path.posix.dirname(targetPath);
-  const confined =
-    scope !== null &&
-    path.posix.basename(targetPath) === app.mac.bundleName &&
-    path.posix.dirname(backupPath) === targetDir &&
-    BACKUP_NAME.test(path.posix.basename(backupPath));
-  if (!confined) {
-    return { app: app.id, path: backupPath, outcome: 'needs-attention', detail: 'The recovery record points outside the install locations and was ignored.' };
-  }
   if (!(await deps.fs.exists(backupPath))) return null;
   if (!(await deps.fs.writable(targetDir))) {
     return { app: app.id, path: backupPath, outcome: 'needs-attention', detail: 'The folder needs administrator rights; the backup was left in place.' };
+  }
+  // A user-writable journal does not establish ownership of the backup.
+  if (!(await readBundleAt(deps, app, backupPath, scope))) {
+    return { app: app.id, path: backupPath, outcome: 'needs-attention', detail: 'The backup was left in place because it does not match the expected app.' };
   }
   if (!(await deps.fs.exists(targetPath))) {
     await deps.fs.rename(backupPath, targetPath);
@@ -590,9 +595,16 @@ async function recover(deps: PlatformAdapterDeps): Promise<RecoveryAction[]> {
   };
 
   for (const entry of deps.journal?.pending() ?? []) {
-    handled.add(entry.backupPath);
     try {
-      const action = await resolveOrphanBackup(deps, suiteApp(entry.app), entry.targetPath, entry.backupPath);
+      const app = suiteApp(entry.app);
+      const scope = replacementBackupScope(deps.env, app, entry.targetPath, entry.backupPath);
+      if (!scope) {
+        note({ app: entry.app, path: entry.backupPath, outcome: 'needs-attention', detail: 'The recovery record does not point to this app’s install location.' });
+        continue;
+      }
+      // An unrelated journal entry must not suppress orphan recovery.
+      handled.add(entry.backupPath);
+      const action = await resolveOrphanBackup(deps, app, entry.targetPath, entry.backupPath, scope);
       note(action);
       // A needs-attention entry stays journaled so the next launch retries it.
       if (action?.outcome !== 'needs-attention') await deps.journal?.end(entry.id);
@@ -604,7 +616,8 @@ async function recover(deps: PlatformAdapterDeps): Promise<RecoveryAction[]> {
   // Backups the journal never heard of (a crash before it existed, or a lost
   // journal): same rules, found by name in the two install roots.
   const locations = installLocations(deps.env);
-  for (const dir of [locations.user, locations.system]) {
+  for (const scope of ['user', 'system'] as const) {
+    const dir = locations[scope];
     let names: string[];
     try {
       names = await deps.fs.readDir(dir);
@@ -627,7 +640,7 @@ async function recover(deps: PlatformAdapterDeps): Promise<RecoveryAction[]> {
           }
           continue;
         }
-        note(await resolveOrphanBackup(deps, suiteApp(id), path.posix.join(dir, match[1]!), backupPath));
+        note(await resolveOrphanBackup(deps, suiteApp(id), path.posix.join(dir, match[1]!), backupPath, scope));
       } catch (error) {
         note({ app: id, path: backupPath, outcome: 'needs-attention', detail: error instanceof Error ? error.message : String(error) });
       }

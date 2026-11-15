@@ -6,7 +6,7 @@ import type {
   ReplaceJournalEntry,
 } from '../../../../../apps/cloud/main/platform/adapter';
 import { createDarwinPlatformAdapter } from '../../../../../apps/cloud/main/platform/darwin';
-import { CAST_APP, createFakeFs, createScriptedExec, darwinEnv, OK } from './fixtures';
+import { CAST_APP, FLUX_APP, createFakeFs, createScriptedExec, darwinEnv, OK } from './fixtures';
 
 const plist = (bundleId: string) =>
   `<?xml version="1.0"?><plist><dict><key>CFBundleIdentifier</key><string>${bundleId}</string>` +
@@ -14,6 +14,7 @@ const plist = (bundleId: string) =>
 const DIR = '/Users/test/Applications';
 const TARGET = `${DIR}/LumaCast.app`;
 const BACKUP = `${DIR}/.LumaCast.app.backup-abcd1234`;
+const FLUX_BACKUP = `${DIR}/.${FLUX_APP.mac.bundleName}.backup-abcd1234`;
 const PLIST = (bundle: string) => `${bundle}/Contents/Info.plist`;
 
 function fakeJournal(initial: ReplaceJournalEntry[] = []) {
@@ -91,6 +92,48 @@ describe('darwin recover', () => {
     expect(r.fs.files.has(PLIST(TARGET))).toBe(true);
     expect(r.fs.files.has(PLIST(BACKUP))).toBe(false);
     expect(j.entries.size).toBe(0);
+  });
+
+  it.each([false, true])('preserves a wrong-ID backup when the target exists (%s)', async (hasTarget) => {
+    const j = fakeJournal([entry()]);
+    const files = { [PLIST(BACKUP)]: plist(FLUX_APP.bundleId) };
+    const dirs = [BACKUP];
+    if (hasTarget) {
+      files[PLIST(TARGET)] = plist(CAST_APP.bundleId);
+      dirs.push(TARGET);
+    }
+    const r = rig({ files, dirs, journal: j.journal });
+    const actions = await r.adapter.recover!();
+    expect(actions).toEqual([
+      expect.objectContaining({ app: 'cast', path: BACKUP, outcome: 'needs-attention' }),
+    ]);
+    expect(r.fs.files.has(PLIST(TARGET))).toBe(hasTarget);
+    expect(r.fs.files.has(PLIST(BACKUP))).toBe(true);
+    expect(r.fs.renamed).toEqual([]);
+    expect(r.fs.removed).toEqual([]);
+    expect(j.entries.size).toBe(1);
+  });
+
+  it('recovers the correct app when an unrelated journal references its backup', async () => {
+    const j = fakeJournal([entry({ backupPath: FLUX_BACKUP })]);
+    const r = rig({
+      files: {
+        [PLIST(FLUX_BACKUP)]: plist(FLUX_APP.bundleId),
+        [PLIST(TARGET)]: plist(CAST_APP.bundleId),
+      },
+      dirs: [FLUX_BACKUP, TARGET],
+      journal: j.journal,
+    });
+    const actions = await r.adapter.recover!();
+    const fluxTarget = `${DIR}/${FLUX_APP.mac.bundleName}`;
+    expect(actions).toEqual([
+      expect.objectContaining({ app: 'cast', path: FLUX_BACKUP, outcome: 'needs-attention' }),
+      { app: 'flux', path: fluxTarget, outcome: 'restored' },
+    ]);
+    expect(r.fs.files.get(PLIST(fluxTarget))).toBe(plist(FLUX_APP.bundleId));
+    expect(r.fs.files.get(PLIST(TARGET))).toBe(plist(CAST_APP.bundleId));
+    expect(r.fs.removed).toEqual([]);
+    expect(j.entries.size).toBe(1);
   });
 
   it('completes the replace when the new app was already in place: drops the backup', async () => {
