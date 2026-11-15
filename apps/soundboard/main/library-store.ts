@@ -144,6 +144,7 @@ export class LibraryStore {
   private maintenanceDone = false;
   /** Removals still in the trash, oldest first. Rebuilt from the trash manifests at launch. */
   private removals: Removal[] = [];
+  private latestRemovalAt = 0;
   /** Exact text of library.json as last read or written here, so a save never re-reads the file to back it up. */
   private persisted: string | null = null;
   /** Text currently held by library.json.bak (null = unknown), so an unchanged backup is not rewritten. */
@@ -232,8 +233,11 @@ export class LibraryStore {
     this.maintenanceDone = true;
     try {
       await this.purgeTrash();
-      await this.loadRemovals();
-      const referenced = new Set(library.boards.flatMap((board) => board.sounds.map((sound) => sound.fileName)));
+      await this.loadRemovals(library);
+      const referenced = new Set([
+        ...library.boards.flatMap((board) => board.sounds.map((sound) => sound.fileName)),
+        ...this.removals.flatMap((removal) => this.removalSounds(removal).map((sound) => sound.fileName)),
+      ]);
       const orphans = (await readdir(this.audioDirectory)).filter((name) => !referenced.has(name));
       if (orphans.length > 0) await this.moveToTrash(orphans);
     } catch (error) {
@@ -269,19 +273,101 @@ export class LibraryStore {
     return { entry, removedAt };
   }
 
-  /** Records a removal in memory and beside its trashed audio, so it survives a restart. */
-  private async recordRemoval(removal: Removal): Promise<void> {
-    this.removals.push(removal);
+  /** Moves audio into an already prepared removal entry; the intent exists before this step starts. */
+  private async moveRemovalAudioToTrash(removal: Removal, fileNames: string[]): Promise<void> {
+    const entryPath = path.join(this.trashDirectory, removal.trashEntry);
+    await Promise.all(fileNames.map((fileName) => this.moveFile(path.join(this.audioDirectory, fileName), path.join(entryPath, fileName)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') console.warn('[soundboard] could not move managed audio to the trash', error);
+    })));
+  }
+
+  private async commitRemoval(library: SoundLibrary, removal: Removal, fileNames: string[]): Promise<void> {
+    await this.writeRemovalIntent(removal);
+    try {
+      await this.save(library);
+    } catch (error) {
+      // If cleanup is interrupted, launch reconciliation sees the active item and ignores this intent.
+      await rm(path.join(this.trashDirectory, removal.trashEntry), { recursive: true, force: true }).catch(() => undefined);
+      throw error;
+    }
+    this.rememberRemoval(removal);
+    await this.moveRemovalAudioToTrash(removal, fileNames);
+  }
+
+  /** Writes the durable removal intent before the library stops referencing its item. */
+  private async writeRemovalIntent(removal: Removal): Promise<void> {
+    const entryPath = path.join(this.trashDirectory, removal.trashEntry);
+    await mkdir(this.trashDirectory, { recursive: true });
+    await mkdir(entryPath, { recursive: false });
     const { trashEntry, removedAt, ...rest } = removal;
     try {
-      await writeAtomically(path.join(this.trashDirectory, trashEntry, MANIFEST_NAME), JSON.stringify({ version: 1, removedAt, ...rest }));
+      await writeAtomically(path.join(entryPath, MANIFEST_NAME), JSON.stringify({ version: 1, removedAt, ...rest }));
     } catch (error) {
-      console.warn('[soundboard] could not record the removal; it can only be undone this session', error);
+      await rm(entryPath, { recursive: true, force: true }).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  private rememberRemoval(removal: Removal): void {
+    const identity = this.removalIdentity(removal);
+    const same = this.removals.filter((item) => item.trashEntry === removal.trashEntry || this.removalIdentity(item) === identity);
+    if (same.some((item) => item.trashEntry === removal.trashEntry || item.removedAt >= removal.removedAt)) return;
+    if (same.length > 0) {
+      const entries = new Set(same.map((item) => item.trashEntry));
+      this.removals = this.removals.filter((item) => !entries.has(item.trashEntry));
+    }
+    this.removals.push(removal);
+    this.removals.sort((a, b) => a.removedAt - b.removedAt);
+  }
+
+  private removalIdentity(removal: Removal): string {
+    return removal.kind === 'board' ? `board:${removal.board.id}` : `sound:${removal.sound.id}`;
+  }
+
+  private removalClaims(removal: Removal): string[] {
+    return removal.kind === 'board'
+      ? [`board:${removal.board.id}`, ...removal.board.sounds.map((sound) => `sound:${sound.id}`)]
+      : [`sound:${removal.sound.id}`];
+  }
+
+  private nextRemovalTimestamp(): number {
+    this.latestRemovalAt = Math.max(this.now(), this.latestRemovalAt + 1);
+    return this.latestRemovalAt;
+  }
+
+  private removalSounds(removal: Removal): Sound[] {
+    return removal.kind === 'board' ? removal.board.sounds : [removal.sound];
+  }
+
+  private isRemovalActive(removal: Removal, library: SoundLibrary): boolean {
+    return removal.kind === 'board'
+      ? library.boards.some((board) => board.id === removal.board.id)
+      : library.boards.some((board) => board.sounds.some((sound) => sound.id === removal.sound.id));
+  }
+
+  /**
+   * A crash after restoring an item can leave its removal manifest behind. Reconcile any managed
+   * audio in that stale entry back to the active library, without replacing an existing file.
+   */
+  private async reconcileActiveRemoval(removal: Removal, library: SoundLibrary): Promise<void> {
+    const activeSounds = new Map(library.boards.flatMap((board) => board.sounds.map((sound) => [sound.id, sound] as const)));
+    for (const sound of this.removalSounds(removal)) {
+      const active = activeSounds.get(sound.id);
+      if (!active) continue;
+      const source = path.join(this.trashDirectory, removal.trashEntry, sound.fileName);
+      const target = path.join(this.audioDirectory, active.fileName);
+      try {
+        await this.restoreManagedAudioFile(source, target);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT' && (error as NodeJS.ErrnoException).code !== 'EEXIST') {
+          console.warn('[soundboard] could not reconcile restored audio', error);
+        }
+      }
     }
   }
 
   /** Rebuilds the restorable removals from the trash manifests. Unreadable or invalid entries are ignored. */
-  private async loadRemovals(): Promise<void> {
+  private async loadRemovals(library: SoundLibrary): Promise<void> {
     let entries: string[];
     try {
       entries = await readdir(this.trashDirectory);
@@ -293,25 +379,73 @@ export class LibraryStore {
       if (this.removals.some((removal) => removal.trashEntry === entry)) continue;
       try {
         const removal = parseManifest(JSON.parse(await readFile(path.join(this.trashDirectory, entry, MANIFEST_NAME), 'utf8')) as unknown, entry);
+        this.latestRemovalAt = Math.max(this.latestRemovalAt, removal.removedAt);
         const missing = (removal.kind === 'board' ? removal.board.sounds : [removal.sound]).some((sound) => !sound.fileName);
-        if (!missing) found.push(removal);
+        if (!missing) {
+          if (this.isRemovalActive(removal, library)) await this.reconcileActiveRemoval(removal, library);
+          else found.push(removal);
+        }
       } catch {
         // No manifest (orphan collection) or not a valid one: not restorable from the UI.
       }
     }
-    this.removals = [...this.removals, ...found].sort((a, b) => a.removedAt - b.removedAt);
+    const candidates = [...this.removals, ...found].sort((a, b) => b.removedAt - a.removedAt);
+    const claimed = new Set<string>();
+    const selected: Removal[] = [];
+    for (const removal of candidates) {
+      const claims = this.removalClaims(removal);
+      if (claims.some((claim) => claimed.has(claim))) continue;
+      selected.push(removal);
+      claims.forEach((claim) => claimed.add(claim));
+    }
+    this.removals = selected.sort((a, b) => a.removedAt - b.removedAt);
+  }
+
+  /** Checks the managed destination before renaming within the serialized library store. */
+  private async restoreManagedAudioFile(source: string, target: string): Promise<void> {
+    let sourceInfo;
+    try {
+      sourceInfo = await lstat(source);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      await this.assertRestoredAudio(target);
+      return;
+    }
+    if (!sourceInfo.isFile()) throw new Error('The audio in trash must be a regular file.');
+
+    const existingTarget = await lstat(target).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (existingTarget) throw new Error('Audio already exists at the restore location.');
+
+    try {
+      await this.moveFile(source, target);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      await this.assertRestoredAudio(target);
+    }
+  }
+
+  private async assertRestoredAudio(target: string): Promise<void> {
+    let targetInfo;
+    try {
+      targetInfo = await lstat(target);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw new Error('The audio for this item is no longer available, so it cannot be restored.', { cause: error });
+      }
+      throw error;
+    }
+    if (!targetInfo.isFile()) {
+      throw new Error('The audio at the restore location must be a regular file.');
+    }
   }
 
   private async restoreFromTrash(entry: string, fileNames: string[]): Promise<void> {
     for (const fileName of fileNames) {
       const target = path.join(this.audioDirectory, fileName);
-      try {
-        await this.moveFile(path.join(this.trashDirectory, entry, fileName), target);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-        // Not in the trash: acceptable only if the file never left audio/ (a failed move).
-        await lstat(target).catch(() => { throw new Error('The audio for this item is no longer available, so it cannot be restored.'); });
-      }
+      await this.restoreManagedAudioFile(path.join(this.trashDirectory, entry, fileName), target);
     }
   }
 
@@ -398,11 +532,14 @@ export class LibraryStore {
       try {
         if (removal.kind === 'board') {
           if (library.boards.some((board) => board.id === removal.board.id)) throw new Error('Board already exists.');
+          const soundIds = new Set(library.boards.flatMap((board) => board.sounds.map((sound) => sound.id)));
+          if (removal.board.sounds.some((sound) => soundIds.has(sound.id))) throw new Error('A sound from this board already exists.');
           await this.restoreFromTrash(removal.trashEntry, removal.board.sounds.map((sound) => sound.fileName));
           library.boards.splice(Math.min(removal.index, library.boards.length), 0, removal.board);
         } else {
           const board = library.boards.find((item) => item.id === removal.boardId);
           if (!board) throw new Error('The board this sound belonged to no longer exists.');
+          if (library.boards.some((item) => item.sounds.some((sound) => sound.id === removal.sound.id))) throw new Error('Sound already exists.');
           await this.restoreFromTrash(removal.trashEntry, [removal.sound.fileName]);
           const restored = structuredClone(removal.sound);
           const taken = new Set(board.sounds.flatMap((item) => item.playback?.shortcut ? [shortcutKey(item.playback.shortcut)] : []));
@@ -415,7 +552,9 @@ export class LibraryStore {
         this.removals.splice(position, 0, removal);
         throw error;
       }
-      await rm(path.join(this.trashDirectory, removal.trashEntry), { recursive: true, force: true }).catch(() => undefined);
+      // Keep these manifests until the 30-day expiry. The rolling backup can still describe the
+      // removed generation, so recovery may need its manifest even after this restore succeeded.
+      this.removals = this.removals.filter((item) => !this.isRemovalActive(item, library));
       return structuredClone(library);
     });
   }
@@ -469,9 +608,9 @@ export class LibraryStore {
       const index = library.boards.findIndex((item) => item.id === boardId);
       if (index < 0) throw new Error('Board was not found.');
       const [removed] = library.boards.splice(index, 1);
-      await this.save(library);
-      const { entry, removedAt } = await this.moveToTrash(removed.sounds.map((sound) => sound.fileName));
-      await this.recordRemoval({ kind: 'board', index, board: removed, trashEntry: entry, removedAt });
+      const removedAt = this.nextRemovalTimestamp();
+      const removal: Removal = { kind: 'board', index, board: removed, trashEntry: `${removedAt}-${randomUUID()}`, removedAt };
+      await this.commitRemoval(library, removal, removed.sounds.map((sound) => sound.fileName));
       return structuredClone(library);
     });
   }
@@ -515,9 +654,9 @@ export class LibraryStore {
       const index = board.sounds.findIndex((item) => item.id === soundId);
       if (index < 0) throw new Error('Sound was not found.');
       const [removed] = board.sounds.splice(index, 1);
-      await this.save(library);
-      const { entry, removedAt } = await this.moveToTrash([removed.fileName]);
-      await this.recordRemoval({ kind: 'sound', boardId, boardName: board.name, index, sound: removed, trashEntry: entry, removedAt });
+      const removedAt = this.nextRemovalTimestamp();
+      const removal: Removal = { kind: 'sound', boardId, boardName: board.name, index, sound: removed, trashEntry: `${removedAt}-${randomUUID()}`, removedAt };
+      await this.commitRemoval(library, removal, [removed.fileName]);
       return structuredClone(library);
     });
   }

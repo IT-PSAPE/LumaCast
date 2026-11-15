@@ -52,3 +52,13 @@ writes the backup only when the library changed. IPC handlers parse every
 renderer argument (ids, names, playback settings, dropped paths) before calling
 the store. The data directory honours `LUMASOUNDBOARD_DATA_DIR` and
 `--user-data-dir`; `npm run e2e:ci` drives the built app headless.
+
+The removal manifest is written before the library drops the removed record.
+On launch, a manifest whose item is still active is treated as an unfinished
+intent. Valid removals keep matching files in `audio/` referenced until restore.
+During a serialized restore the store checks that its destination is absent
+before renaming the audio back. A restored
+manifest remains on disk until its 30-day expiry because the rolling backup can
+still refer to the removed generation; active records keep it out of Recently
+removed. Duplicate manifests for the same removed IDs collapse to the newest
+entry.

@@ -388,6 +388,154 @@ describe('soundboard library store', () => {
       expect(restored.boards[0].sounds.map((s) => s.id)).toEqual([sound.id]);
       expect((await lstat(path.join(root, 'audio', sound.fileName))).isFile()).toBe(true);
     });
+
+    it('keeps audio left in audio/ recoverable after a transient move failure and restart', async () => {
+      let failNextTrashMove = true;
+      const { root } = await setup();
+      const store = new LibraryStore(root, {
+        moveFile: async (from, to) => {
+          if (failNextTrashMove && String(to).includes(`${path.sep}trash${path.sep}`)) {
+            failNextTrashMove = false;
+            throw new Error('file locked');
+          }
+          await rename(from, to);
+        },
+      });
+      const board = (await store.createBoard('Effects')).boards[0]!;
+      const source = path.join(root, 'door.wav');
+      await writeFile(source, 'audio');
+      const sound = (await store.importSounds(board.id, [source])).boards[0]!.sounds[0]!;
+      await store.removeSound(board.id, sound.id);
+      expect((await lstat(path.join(root, 'audio', sound.fileName))).isFile()).toBe(true);
+
+      // This is also the on-disk format written by the previous version, which committed the
+      // library first and could leave managed audio in audio/ when a rename was temporarily blocked.
+      const reopened = new LibraryStore(root);
+      await reopened.load();
+      expect(await readdir(path.join(root, 'audio'))).toContain(sound.fileName);
+      const [removed] = await reopened.listRemoved();
+      expect(removed).toMatchObject({ kind: 'sound', name: 'door', boardName: 'Effects' });
+
+      const restored = await reopened.undoRemoval(removed!.id);
+      expect(restored.boards[0]!.sounds.map((item) => item.id)).toEqual([sound.id]);
+      expect(await readFile(path.join(root, 'audio', sound.fileName), 'utf8')).toBe('audio');
+      expect(await reopened.listRemoved()).toEqual([]);
+    });
+
+    it('ignores a durable removal intent when the active library still contains the item', async () => {
+      const { root, board, sound } = await withSound();
+      const entry = '1700000000000-26a00123-1234-4234-8234-123456789012';
+      const entryPath = path.join(root, 'trash', entry);
+      await mkdir(entryPath, { recursive: true });
+      await writeFile(path.join(entryPath, 'removal.json'), JSON.stringify({
+        version: 1,
+        removedAt: 1_700_000_000_000,
+        kind: 'sound',
+        boardId: board.id,
+        boardName: board.name,
+        index: 0,
+        sound,
+      }));
+
+      // Models a crash after the intent was written but before library.json was replaced.
+      const reopened = new LibraryStore(root);
+      expect((await reopened.load()).boards[0]!.sounds.map((item) => item.id)).toEqual([sound.id]);
+      expect(await reopened.listRemoved()).toEqual([]);
+      expect(await readFile(path.join(root, 'audio', sound.fileName), 'utf8')).toBe('audio');
+    });
+
+    it('does not commit a removal when its durable intent cannot be created', async () => {
+      const { root, store, board, sound } = await withSound();
+      await writeFile(path.join(root, 'trash'), 'not a directory');
+      await expect(store.removeSound(board.id, sound.id)).rejects.toThrow();
+      await rm(path.join(root, 'trash'));
+
+      expect((await store.load()).boards[0]!.sounds.map((item) => item.id)).toEqual([sound.id]);
+      expect(await readFile(path.join(root, 'audio', sound.fileName), 'utf8')).toBe('audio');
+    });
+
+    it('does not overwrite existing audio or duplicate an active sound during restore', async () => {
+      const { root, store, board, sound } = await withSound();
+      await store.removeSound(board.id, sound.id);
+      const target = path.join(root, 'audio', sound.fileName);
+      await writeFile(target, 'keep existing audio');
+
+      await expect(store.undoRemoval()).rejects.toThrow(/already exists/);
+      expect(await readFile(target, 'utf8')).toBe('keep existing audio');
+      expect((await store.load()).boards[0]!.sounds).toEqual([]);
+      expect(await store.listRemoved()).toHaveLength(1);
+    });
+
+    it('keeps an undo manifest available if the restored primary later falls back to its backup', async () => {
+      const { root, store, board, sound } = await withSound();
+      await store.removeSound(board.id, sound.id);
+      const [removal] = await store.listRemoved();
+      await store.undoRemoval(removal!.id);
+      expect(await store.listRemoved()).toEqual([]);
+
+      // Undo's rolling backup is the removed generation. A damaged primary must not lose its
+      // corresponding removal record before the 30-day retention expires.
+      await writeFile(path.join(root, 'library.json'), '{broken');
+      const recovered = new LibraryStore(root);
+      expect((await recovered.load()).boards[0]!.sounds).toEqual([]);
+      expect(recovered.recoveryState()).toBe('restored');
+      const [available] = await recovered.listRemoved();
+      expect(available).toMatchObject({ kind: 'sound', name: 'door' });
+      expect((await recovered.undoRemoval(available!.id)).boards[0]!.sounds.map((item) => item.id)).toEqual([sound.id]);
+    });
+
+    it('shows only the newest persisted removal for a sound after interrupted trash cleanup', async () => {
+      const { root, store, board, sound } = await withSound();
+      await store.removeSound(board.id, sound.id);
+      const [current] = await store.listRemoved();
+      const olderTimestamp = current!.removedAt - 1;
+      const oldEntry = `${olderTimestamp}-26a00123-1234-4234-8234-123456789012`;
+      const oldEntryPath = path.join(root, 'trash', oldEntry);
+      await mkdir(oldEntryPath, { recursive: true });
+      await writeFile(path.join(oldEntryPath, 'removal.json'), JSON.stringify({
+        version: 1,
+        removedAt: olderTimestamp,
+        kind: 'sound',
+        boardId: board.id,
+        boardName: board.name,
+        index: 0,
+        sound,
+      }));
+
+      const reopened = new LibraryStore(root);
+      await reopened.load();
+      const removed = await reopened.listRemoved();
+      expect(removed).toHaveLength(1);
+      expect(removed[0]!.id).toBe(current!.id);
+      await expect(reopened.undoRemoval(oldEntry)).rejects.toThrow(/nothing to restore/);
+      expect((await reopened.undoRemoval(current!.id)).boards[0]!.sounds.map((item) => item.id)).toEqual([sound.id]);
+    });
+
+    it('does not list an older sound removal covered by a newer board removal', async () => {
+      const { root, store, board, sound } = await withSound();
+      const olderTimestamp = Date.now() - 1;
+      const oldEntry = `${olderTimestamp}-26a00123-1234-4234-8234-123456789012`;
+      const oldEntryPath = path.join(root, 'trash', oldEntry);
+      await mkdir(oldEntryPath, { recursive: true });
+      await writeFile(path.join(oldEntryPath, 'removal.json'), JSON.stringify({
+        version: 1,
+        removedAt: olderTimestamp,
+        kind: 'sound',
+        boardId: board.id,
+        boardName: board.name,
+        index: 0,
+        sound,
+      }));
+      await store.removeBoard(board.id);
+
+      const reopened = new LibraryStore(root);
+      await reopened.load();
+      const [removed] = await reopened.listRemoved();
+      expect(await reopened.listRemoved()).toHaveLength(1);
+      expect(removed).toMatchObject({ kind: 'board', name: 'Effects', soundCount: 1 });
+      expect((await reopened.undoRemoval(removed!.id)).boards[0]!.sounds.map((item) => item.id)).toEqual([sound.id]);
+      expect(await reopened.listRemoved()).toEqual([]);
+    });
   });
 
   it('keeps the sound file index in step with imports, removals, undo and failed mutations', async () => {
