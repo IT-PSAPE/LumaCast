@@ -3,6 +3,7 @@ import { resolveAppElectron } from '../../../../tool/app-electron.mjs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
@@ -13,6 +14,16 @@ const playwrightRequire = createRequire(path.resolve('package.json'));
 export const { _electron: electron, expect } = playwrightRequire('@playwright/test');
 const { binaryPath: electronBinary } = resolveAppElectron('stream');
 const screenshotDirectory = process.env.LUMASTREAM_E2E_SCREENSHOTS ? path.resolve(process.env.LUMASTREAM_E2E_SCREENSHOTS) : null;
+
+export function streamSmokeMediaEngine() {
+  const vendor = path.resolve('apps/stream/vendor');
+  const release = path.join(vendor, 'ffmpeg/bin/ffmpeg');
+  const development = process.env.LUMASTREAM_STREAM_DEVELOPMENT_ENGINE === '1' || !existsSync(release);
+  return {
+    executable: development ? path.join(vendor, 'ffmpeg-development/bin/ffmpeg') : release,
+    environment: { LUMASTREAM_STREAM_DEVELOPMENT_ENGINE: development ? '1' : '0' },
+  };
+}
 
 export async function freePort() {
   const server = net.createServer();

@@ -8,7 +8,23 @@ Windows-first (macOS ported) live production app. Architecture: [docs/architectu
 npm run dev:stream          # from the repo root; unset ELECTRON_RUN_AS_NODE if your shell sets it
 ```
 
-Prerequisites: Node from `.nvmrc`; `prepare:*` scripts fetch the media engine (FFmpeg) and build the native audio helper. NDI and Zoom are optional and need their SDKs.
+Use the Node version in `.nvmrc`. Windows preparation downloads the pinned
+FFmpeg build. On macOS, set `LUMASTREAM_MEDIA_ENGINE` to a static LGPL FFmpeg
+with SRT, RIST, and VideoToolbox support for packaging. The audio helper needs
+.NET on Windows or Xcode Command Line Tools on macOS. NDI and Zoom are optional
+and need their SDKs.
+
+`npm run dev:stream` keeps its development FFmpeg (including a GPL Homebrew build)
+under `vendor/ffmpeg-development`. Packaging reads the release engine under
+`vendor/ffmpeg`. Media-engine preparation is serialized per target. If a forced
+stop leaves a preparation lock, confirm no preparation process is running and
+remove the exact lock path reported by the command. Rerunning preparation recovers
+the previous engine when promotion was interrupted.
+
+To create an unpacked local package without the Zoom Meeting SDK, run
+`npm run pack --workspace apps/stream -- --without-zoom`. This still prepares
+the verified FFmpeg engine and the platform audio helper. The normal `pack`
+and `dist:win`/`dist:mac` commands continue to include Zoom and require its SDK.
 
 ## Data directory and isolated runs
 

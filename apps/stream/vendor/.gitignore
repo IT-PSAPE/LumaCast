@@ -1,1 +1,8 @@
 /ffmpeg/
+/ffmpeg-development/
+/.ffmpeg-previous/
+/.ffmpeg-development-previous/
+/.ffmpeg-prepare.lock
+/.ffmpeg-development-prepare.lock
+/.ffmpeg-staging-*/
+/.ffmpeg-development-staging-*/

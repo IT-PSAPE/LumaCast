@@ -18,6 +18,7 @@ const packagePath = require.resolve('electron-vite/package.json');
 const appEnvironment = require('vite').loadEnv('development', path.resolve(appDir, '../..'), '');
 const environment = {
   ...process.env,
+  LUMASTREAM_STREAM_DEVELOPMENT_ENGINE: '1',
   ...(appEnvironment.ZOOM_MEETING_SDK_ROOT ? { ZOOM_MEETING_SDK_ROOT: appEnvironment.ZOOM_MEETING_SDK_ROOT } : {}),
   ...(appEnvironment.LUMASTREAM_ZOOM_CLIENT_ID ? { LUMASTREAM_ZOOM_CLIENT_ID: appEnvironment.LUMASTREAM_ZOOM_CLIENT_ID } : {}),
   ...(appEnvironment.LUMASTREAM_ZOOM_CLIENT_SECRET ? { LUMASTREAM_ZOOM_CLIENT_SECRET: appEnvironment.LUMASTREAM_ZOOM_CLIENT_SECRET } : {}),

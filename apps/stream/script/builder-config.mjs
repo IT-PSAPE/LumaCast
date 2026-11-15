@@ -1,0 +1,21 @@
+/** Return an independent builder config without the optional Zoom SDK assets. */
+export function withoutZoomResources(config) {
+  const localConfig = structuredClone(config);
+  const isZoomStage = (resource) => typeof resource === 'object'
+    && resource !== null
+    && typeof resource.from === 'string'
+    && resource.from.replaceAll('\\', '/').startsWith('native/zoom/stage/');
+
+  for (const platform of ['win', 'mac']) {
+    const resources = localConfig[platform]?.extraResources;
+    if (Array.isArray(resources)) {
+      localConfig[platform].extraResources = resources.filter((resource) => !isZoomStage(resource));
+    }
+  }
+
+  if (Array.isArray(localConfig.mac?.binaries)) {
+    localConfig.mac.binaries = localConfig.mac.binaries.filter((binary) => !binary.startsWith('Contents/Resources/zoom-sdk/'));
+  }
+
+  return localConfig;
+}

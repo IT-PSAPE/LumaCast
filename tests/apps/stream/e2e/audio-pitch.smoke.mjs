@@ -7,13 +7,14 @@ import fs from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { streamSmokeMediaEngine } from './ci-support.mjs';
 
 process.chdir(fileURLToPath(new URL('../../../../', import.meta.url)));
 const root = process.cwd();
 const playwrightRequire = createRequire(path.resolve('package.json'));
 const { _electron: electron, expect } = playwrightRequire('@playwright/test');
 const { binaryPath: electronBinary, version: electronVersion } = resolveAppElectron('stream');
-const ffmpegExecutable = path.resolve('apps/stream/vendor/ffmpeg/bin/ffmpeg');
+const { executable: ffmpegExecutable, environment: mediaEngineEnvironment } = streamSmokeMediaEngine();
 const outputRoot = path.resolve('output/playwright/audio-pitch-smoke');
 const fixtureSampleRate = 48_000;
 const fixtureDurationSeconds = 18;
@@ -1204,7 +1205,7 @@ async function main() {
   await writeToneWave(wavPath);
   await fs.writeFile(recorderWebmPath, Buffer.alloc(0));
 
-  const env = { ...process.env };
+  const env = { ...process.env, ...mediaEngineEnvironment };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.ELECTRON_RENDERER_URL;
   let nativeFixture;

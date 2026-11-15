@@ -1,21 +1,25 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
-import { access, chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { access, chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {
+  acquireStagingLock, createStagingDirectory, fileMatchesSha256, publishStagedDirectory,
+  recoverStagedDirectory, sha256File,
+} from './media-engine-staging.mjs';
+import {
   assertRequiredEncoders, assertRequiredOutputProtocols, assertSelfContainedMachO, inspectBuildConfiguration,
   mediaEngineExecutableName, resolveMediaEngineSource,
 } from './media-engine-platform.mjs';
 
 const appDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const vendorDirectory = path.join(appDirectory, 'vendor', 'ffmpeg');
-const markerPath = path.join(vendorDirectory, 'provenance.json');
 const development = process.argv.includes('--development');
+const vendorDirectory = path.join(appDirectory, 'vendor', development ? 'ffmpeg-development' : 'ffmpeg');
+const markerPath = path.join(vendorDirectory, 'provenance.json');
 const platform = process.platform;
 const executableName = mediaEngineExecutableName(platform);
 const executablePath = path.join(vendorDirectory, 'bin', executableName);
@@ -55,16 +59,11 @@ async function readMarker() {
   }
 }
 
-async function replaceVendorDirectory(stagingDirectory) {
-  assertAppTarget(vendorDirectory);
-  await rm(vendorDirectory, { recursive: true, force: true });
-  await mkdir(path.dirname(vendorDirectory), { recursive: true });
-  await rename(stagingDirectory, vendorDirectory);
-}
-
 async function prepareWindowsDownload(bundle) {
   const existing = await readMarker();
-  if (existing?.sha256 === bundle.sha256 && existing.source === 'download') {
+  if (existing?.sha256 === bundle.sha256
+    && existing.source === 'download'
+    && await fileMatchesSha256(executablePath, existing.executableSha256)) {
     assertRequiredOutputProtocols(probe(executablePath, '-protocols'));
     console.log(`Stream media engine ${bundle.version} is already prepared.`);
     return;
@@ -73,8 +72,9 @@ async function prepareWindowsDownload(bundle) {
   const temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-ffmpeg-'));
   const archivePath = path.join(temporaryDirectory, 'ffmpeg.zip');
   const extractDirectory = path.join(temporaryDirectory, 'extract');
-  const replacementDirectory = path.join(temporaryDirectory, 'ffmpeg');
+  let replacementDirectory;
   try {
+    replacementDirectory = await createStagingDirectory(vendorDirectory);
     await mkdir(extractDirectory, { recursive: true });
     const response = await fetch(bundle.url, { redirect: 'follow' });
     if (!response.ok || !response.body) throw new Error(`Could not download the pinned Stream media engine (${response.status}).`);
@@ -103,17 +103,21 @@ async function prepareWindowsDownload(bundle) {
     await mkdir(destinationBin, { recursive: true });
     const binaries = (await readdir(sourceBin, { withFileTypes: true })).filter((entry) => entry.isFile() && (entry.name === executableName || entry.name.toLowerCase().endsWith('.dll')));
     await Promise.all(binaries.map((entry) => copyFile(path.join(sourceBin, entry.name), path.join(destinationBin, entry.name))));
+    const executableSha256 = await sha256File(path.join(destinationBin, executableName));
     await writeFile(path.join(replacementDirectory, 'provenance.json'), JSON.stringify({
       ...bundle,
       source: 'download',
       platform: 'win32-x64',
+      executableSha256,
       license: `LGPL-${verified.licenseVersion}.0-or-later; shared Windows x64 build`,
       sourceRepository: 'https://github.com/FFmpeg/FFmpeg',
     }, null, 2), 'utf8');
-    await replaceVendorDirectory(replacementDirectory);
+    assertAppTarget(vendorDirectory);
+    await publishStagedDirectory(replacementDirectory, vendorDirectory);
     console.log(`Prepared Stream media engine ${bundle.version} (${binaries.length} files).`);
   } finally {
     await rm(temporaryDirectory, { recursive: true, force: true });
+    if (replacementDirectory) await rm(replacementDirectory, { recursive: true, force: true });
   }
 }
 
@@ -130,13 +134,15 @@ async function prepareExplicitEngine(sourceExecutable) {
       throw error;
     }
   }
-  const sha256 = createHash('sha256').update(await readFile(resolved)).digest('hex');
+  const sha256 = await sha256File(resolved);
   const existing = await readMarker();
-  if (existing?.source === 'explicit' && existing.sha256 === sha256) {
+  if (existing?.source === 'explicit'
+    && existing.sha256 === sha256
+    && await fileMatchesSha256(executablePath, sha256)) {
     console.log(`Stream media engine ${verified.version} is already prepared.`);
     return;
   }
-  const stagingDirectory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-ffmpeg-'));
+  const stagingDirectory = await createStagingDirectory(vendorDirectory);
   try {
     await mkdir(path.join(stagingDirectory, 'bin'), { recursive: true });
     await copyFile(resolved, path.join(stagingDirectory, 'bin', executableName));
@@ -150,10 +156,10 @@ async function prepareExplicitEngine(sourceExecutable) {
       license: `LGPL-${verified.licenseVersion ?? '2'}.0-or-later; static ${platform} ${process.arch} build`,
       sourceRepository: 'https://github.com/FFmpeg/FFmpeg',
     }, null, 2), 'utf8');
-    await replaceVendorDirectory(stagingDirectory);
-  } catch (error) {
+    assertAppTarget(vendorDirectory);
+    await publishStagedDirectory(stagingDirectory, vendorDirectory);
+  } finally {
     await rm(stagingDirectory, { recursive: true, force: true });
-    throw error;
   }
   console.log(`Prepared Stream media engine ${verified.version} from ${resolved}.`);
 }
@@ -179,7 +185,7 @@ async function prepareDevelopmentEngine(command) {
     console.log(`Stream development media engine ${verified.version} is already linked.`);
     return;
   }
-  const stagingDirectory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-ffmpeg-'));
+  const stagingDirectory = await createStagingDirectory(vendorDirectory);
   try {
     await mkdir(path.join(stagingDirectory, 'bin'), { recursive: true });
     await symlink(resolved, path.join(stagingDirectory, 'bin', executableName));
@@ -191,10 +197,10 @@ async function prepareDevelopmentEngine(command) {
       license: verified.configuration.gpl ? 'GPL development build; not redistributable' : 'LGPL development build',
       redistributable: false,
     }, null, 2), 'utf8');
-    await replaceVendorDirectory(stagingDirectory);
-  } catch (error) {
+    assertAppTarget(vendorDirectory);
+    await publishStagedDirectory(stagingDirectory, vendorDirectory);
+  } finally {
     await rm(stagingDirectory, { recursive: true, force: true });
-    throw error;
   }
   console.log(`Linked Stream development media engine ${verified.version} from ${resolved}.`);
 }
@@ -202,10 +208,16 @@ async function prepareDevelopmentEngine(command) {
 async function run() {
   assertAppTarget(vendorDirectory);
   const source = resolveMediaEngineSource({ platform, arch: process.arch, env: process.env, development });
-  if (source.kind === 'download') await prepareWindowsDownload(source.bundle);
-  else if (source.kind === 'explicit') await prepareExplicitEngine(source.executable);
-  else if (source.kind === 'path') await prepareDevelopmentEngine(source.command);
-  else throw new Error(source.reason);
+  const releaseLock = await acquireStagingLock(vendorDirectory);
+  try {
+    await recoverStagedDirectory(vendorDirectory);
+    if (source.kind === 'download') await prepareWindowsDownload(source.bundle);
+    else if (source.kind === 'explicit') await prepareExplicitEngine(source.executable);
+    else if (source.kind === 'path') await prepareDevelopmentEngine(source.command);
+    else throw new Error(source.reason);
+  } finally {
+    await releaseLock();
+  }
 }
 
 run().catch((error) => {

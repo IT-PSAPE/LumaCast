@@ -21,6 +21,7 @@ tests/packages/ndi-native/fixtures/receive_mock_report.json
 .local
 apps/stream/native/zoom/build/
 apps/stream/native/zoom/stage/
+/apps/stream/.pack-config-*/
 logs
 
 bun.lock
