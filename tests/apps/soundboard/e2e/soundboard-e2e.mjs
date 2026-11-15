@@ -41,7 +41,7 @@ async function launch(profile, fixture, runtime, initialDialogResponses = [fixtu
   const app = await _electron.launch({ executablePath: runtime.binaryPath, args, env });
   await app.evaluate(({ dialog, shell }, responses) => {
     globalThis.soundboardDialogResponses = responses;
-    dialog.showOpenDialog = async (_window, options) => {
+    dialog.showOpenDialog = async () => {
       const file = globalThis.soundboardDialogResponses.shift();
       return file ? { canceled: false, filePaths: [file] } : { canceled: true, filePaths: [] };
     };
@@ -113,11 +113,11 @@ async function run() {
     await tile.waitFor({ timeout: 15_000 });
 
     const originalBoard = await page.evaluate(async () => {
-      const library = await window.soundboard.load();
+      const library = await globalThis.soundboard.load();
       const board = library.boards.find((item) => item.name === 'Effects');
       const sound = board?.sounds.find((item) => item.name === 'tone');
       if (!board || !sound) throw new Error('Expected the imported soundboard tile.');
-      await window.soundboard.updateSound(board.id, sound.id, {
+      await globalThis.soundboard.updateSound(board.id, sound.id, {
         startTime: 0.25,
         endTime: 1.5,
         loop: true,
@@ -137,7 +137,7 @@ async function run() {
     try {
       await page.getByText('Board exported').waitFor({ timeout: 15_000 });
     } catch (error) {
-      throw new Error(`${error.message}\nSoundboard UI after export: ${await page.locator('body').innerText()}\nRenderer errors: ${session.errors.join('\n')}`);
+      throw new Error(`${error.message}\nSoundboard UI after export: ${await page.locator('body').innerText()}\nRenderer errors: ${session.errors.join('\n')}`, { cause: error });
     }
     const portableFolderName = (await readdir(exportParent)).find((name) => name.startsWith('Effects (Portable)'));
     assert.ok(portableFolderName, 'export should create a portable folder');
@@ -206,7 +206,7 @@ async function run() {
     const importedTile = page.getByRole('group', { name: 'Sound tone' });
     await importedTile.waitFor({ timeout: 60_000 });
     const importedState = await page.evaluate(async () => {
-      const library = await window.soundboard.load();
+      const library = await globalThis.soundboard.load();
       const board = library.boards.find((item) => item.name === 'Effects');
       const sound = board?.sounds.find((item) => item.name === 'tone');
       if (!board || !sound) throw new Error('Imported board or sound was missing.');
