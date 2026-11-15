@@ -36,6 +36,10 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory, probeDurat
   const [duration, setDuration] = useState(0);
   const [error, setError] = useState("");
   const [activated, setActivated] = useState(false);
+  const activatedRef = useRef(false);
+  const [resourceGeneration, setResourceGeneration] = useState(0);
+  const suspendedForRemoval = useRef(false);
+  const disposePlayback = useRef<(() => void) | null>(null);
   // A play requested before the element existed starts once metadata arrives.
   const wantsPlay = useRef(false);
 
@@ -63,6 +67,40 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory, probeDurat
     setCurrent(start);
     setPlaying(false);
   }, [clearBoundary, setPlaying]);
+
+  // Block new warm-up while the confirmation is open without interrupting
+  // existing playback. After confirmation the caller releases before IPC; a
+  // cancelled or failed removal restores the prior warm state.
+  const suspendForRemoval = useCallback(() => {
+    const wasActivated = activatedRef.current;
+    suspendedForRemoval.current = true;
+    let released = false;
+    let restored = false;
+    return {
+      release: () => {
+        if (released || !wasActivated) return;
+        released = true;
+        activatedRef.current = false;
+        wantsPlay.current = false;
+        playIntent.current = false;
+        playRequest.current++;
+        clearBoundary();
+        setPlaying(false);
+        setActivated(false);
+        setResourceGeneration((generation) => generation + 1);
+        disposePlayback.current?.();
+      },
+      restore: () => {
+        if (restored) return;
+        restored = true;
+        suspendedForRemoval.current = false;
+        if (!released || !wasActivated) return;
+        activatedRef.current = true;
+        setActivated(true);
+        setResourceGeneration((generation) => generation + 1);
+      },
+    };
+  }, [clearBoundary]);
 
   const pause = useCallback(() => {
     playRequest.current++;
@@ -157,11 +195,16 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory, probeDurat
       }
     }
   }, [busy, clearBoundary, setPlaying, pause, scheduleBoundary, validPlayback]);
+  const prepare = useCallback(() => {
+    if (suspendedForRemoval.current) return;
+    activatedRef.current = true;
+    setActivated(true);
+  }, []);
   toggleRequest.current = () => {
-    if (!audio.current) { wantsPlay.current = true; setActivated(true); return; }
+    if (suspendedForRemoval.current) return;
+    if (!audio.current) { wantsPlay.current = true; prepare(); return; }
     void togglePlay();
   };
-  const prepare = useCallback(() => setActivated(true), []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -234,13 +277,16 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory, probeDurat
     element.addEventListener("ended", onEnded);
     element.addEventListener("error", onError);
     if (Number.isFinite(element.duration) && element.duration > 0) onMetadata();
-    return () => {
+    let disposed = false;
+    const dispose = () => {
+      if (disposed) return;
+      disposed = true;
       alive.current = false;
       wantsPlay.current = false;
+      playIntent.current = false;
       playRequest.current += 1; // a counter, not a DOM node
       clearBoundary();
       element.pause();
-      element.currentTime = settingsRef.current.startTime;
       element.removeEventListener("timeupdate", onTime);
       element.removeEventListener("loadedmetadata", onMetadata);
       element.removeEventListener("durationchange", onMetadata);
@@ -250,9 +296,12 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory, probeDurat
       element.removeEventListener("error", onError);
       element.src = "";
       element.load();
-      audio.current = null;
+      if (audio.current === element) audio.current = null;
+      if (disposePlayback.current === dispose) disposePlayback.current = null;
     };
-  }, [activated, audioFactory, clearBoundary, handleBoundary, resetToSegmentStart, restartLoop, scheduleBoundary, sound.id, validPlayback]);
+    disposePlayback.current = dispose;
+    return dispose;
+  }, [activated, audioFactory, clearBoundary, handleBoundary, resetToSegmentStart, restartLoop, resourceGeneration, scheduleBoundary, sound.id, validPlayback]);
 
   useEffect(() => {
     const settings = settingsRef.current;
@@ -290,5 +339,5 @@ export function useSoundPlayer({ sound, settings, busy, audioFactory, probeDurat
   const toggle = useCallback(() => toggleRequest.current(), []);
   const readPlayhead = () => audio.current?.currentTime ?? current;
 
-  return { playing, current, duration, error, canPlay: duration > 0 && validPlayback(settings), prepare, toggle, stop, seek: seekTo, readPlayhead };
+  return { playing, current, duration, error, canPlay: duration > 0 && validPlayback(settings), prepare, toggle, stop, suspendForRemoval, seek: seekTo, readPlayhead };
 }

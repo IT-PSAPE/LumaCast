@@ -42,9 +42,9 @@ function SoundTileProvider({ sound, index, children }: SoundTileProps & { childr
   const range = useSoundRange({ soundId: sound.id, settings, duration: player.duration, readPlayhead: player.readPlayhead, save: updateSound });
   useShortcutRecording({ soundId: sound.id, recording, onRecordingChange, save: updateSound });
   useEffect(() => {
-    registerTile(sound.id, { stop: player.stop, toggle: player.toggle });
+    registerTile(sound.id, { stop: player.stop, suspendForRemoval: player.suspendForRemoval, prepare: player.prepare, toggle: player.toggle });
     return () => registerTile(sound.id, null);
-  }, [registerTile, sound.id, player.stop, player.toggle]);
+  }, [registerTile, sound.id, player.stop, player.suspendForRemoval, player.prepare, player.toggle]);
 
   const value: SoundTileContextValue = {
     state: {

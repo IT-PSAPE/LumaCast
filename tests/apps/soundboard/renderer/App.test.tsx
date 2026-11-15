@@ -309,8 +309,12 @@ describe("soundboard renderer", () => {
 
   it("keeps a selected sound batch intact when its removal fails", async () => {
     const api = apiFor(library(board("one", "Effects", [sound("a", "Alpha"), sound("b", "Bravo"), sound("c", "Charlie")])));
-    api.removeSounds.mockRejectedValue(new Error("The sounds could not be removed."));
-    renderApp(<App api={api} audioFactory={audioFactoryFor([])} />);
+    const elements: FakeAudio[] = [];
+    api.removeSounds.mockImplementation(async () => {
+      expect(elements.map((element) => element.src)).toEqual(["", "", ""]);
+      throw new Error("The sounds could not be removed.");
+    });
+    renderApp(<App api={api} audioFactory={audioFactoryFor(elements)} />);
     await screen.findByText("Alpha");
     fireEvent.click(screen.getByText("Alpha").closest("article")!, { ctrlKey: true });
     fireEvent.click(screen.getByText("Charlie").closest("article")!, { shiftKey: true });
@@ -319,10 +323,33 @@ describe("soundboard renderer", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
 
     await screen.findByText("The sounds could not be removed.");
+    await waitFor(() => expect(elements).toHaveLength(6));
     expect(api.removeSounds).toHaveBeenCalledWith("one", ["a", "b", "c"]);
+    expect(elements.slice(3).map((element) => element.src)).toEqual(["a", "b", "c"]);
     expect(screen.getByText("Alpha")).toBeInTheDocument();
     expect(screen.getByText("Bravo").closest("article")).toHaveAttribute("data-multi-selected", "true");
     expect(screen.getByText("Charlie").closest("article")).toHaveAttribute("data-multi-selected", "true");
+  });
+
+  it("keeps warmed playback intact when sound removal is cancelled", async () => {
+    const elements: FakeAudio[] = [];
+    const api = apiFor(library(board("one", "Effects", [sound("a", "Alpha")])));
+    renderApp(<App api={api} audioFactory={audioFactoryFor(elements)} />);
+    await screen.findByText("Alpha");
+    fireEvent.click(screen.getByRole("button", { name: "Play Alpha" }));
+    await waitFor(() => expect(elements[0]!.paused).toBe(false));
+    await chooseFromMenu("Alpha", "Remove sound");
+
+    expect(elements).toHaveLength(1);
+    expect(elements[0]!.src).toBe("a");
+    expect(elements[0]!.paused).toBe(false);
+    expect(elements[0]!.load).not.toHaveBeenCalled();
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(elements[0]!.paused).toBe(false);
+    expect(elements[0]!.play).toHaveBeenCalledOnce();
+    expect(elements[0]!.load).not.toHaveBeenCalled();
+    expect(api.removeSound).not.toHaveBeenCalled();
   });
 
   it("supports concurrent playback, pause, resume, stop, and natural end", async () => {

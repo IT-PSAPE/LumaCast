@@ -9,7 +9,7 @@ import type { RemovedItem, Sound, SoundBoard, SoundboardAPI, SoundShortcut } fro
 import { AUDIO_EXTENSIONS, SOUND_MUTATION_BATCH_SIZE, soundUrl } from "../shared/desktop-api";
 import { BoardControllerContext, useBoardController, type BoardController } from "./board-controller";
 import { browserDurationProbe } from "./duration-probe";
-import type { AudioFactory, DurationProbe, TileControls } from "./sound-ports";
+import type { AudioFactory, DurationProbe, SoundRemovalSuspension, TileControls } from "./sound-ports";
 import { isEditableTarget, isTextEntryTarget } from "./sound-shortcuts";
 import { RecentlyRemoved } from "./recently-removed";
 import { SoundTile } from "./sound-tile";
@@ -61,6 +61,17 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
     if (control) controls.current.set(id, control);
     else controls.current.delete(id);
   }, []);
+  const suspendSounds = (sounds: readonly Sound[]) => sounds.flatMap((sound) => {
+    const suspension = controls.current.get(sound.id)?.suspendForRemoval();
+    return suspension ? [{ id: sound.id, suspension }] : [];
+  });
+  const releaseSuspendedSounds = (suspensions: readonly { id: string; suspension: SoundRemovalSuspension }[]) => {
+    suspensions.forEach(({ suspension }) => suspension.release());
+  };
+  const restoreSuspendedSounds = (suspensions: readonly { id: string; suspension: SoundRemovalSuspension }[]) => {
+    const liveIds = new Set(currentLibrary()?.boards.flatMap((board) => board.sounds.map((sound) => sound.id)) ?? []);
+    suspensions.filter(({ id }) => liveIds.has(id)).forEach(({ suspension }) => suspension.restore());
+  };
 
   const stopBoardSounds = useCallback((boardId: string | null) => {
     if (!boardId) return;
@@ -146,19 +157,26 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
     const targets = ids.map((id) => boards.find((board) => board.id === id)).filter((board): board is SoundBoard => Boolean(board));
     const stillLive = targets.length === 0 ? null : beginBatch();
     if (!stillLive) return;
+    const suspensions = suspendSounds(targets.flatMap((board) => board.sounds));
     const confirmed = await confirm({
       title: targets.length === 1 ? `Remove “${targets[0]!.name}”?` : `Remove ${targets.length} boards?`,
       description: `${targets.length === 1 ? "This also removes the sounds stored in this board." : "This also removes the sounds stored in these boards."} They are kept for 30 days: undo with ${undoKeyLabel} or restore from Recently removed.`,
       confirmLabel: "Remove",
       tone: "danger",
     });
-    if (!confirmed || !stillLive()) return;
+    if (!confirmed || !stillLive()) {
+      restoreSuspendedSounds(suspensions);
+      return;
+    }
+    releaseSuspendedSounds(suspensions);
     let removed = 0;
     for (const board of targets) {
-      board.sounds.forEach((sound) => controls.current.get(sound.id)?.stop());
-      if (!await mutate(() => api.removeBoard(board.id))) break;
+      if (!await mutate(() => api.removeBoard(board.id))) {
+        break;
+      }
       removed += 1;
     }
+    if (removed < targets.length) restoreSuspendedSounds(suspensions);
     const next = successorOf(boards, new Set(targets.slice(0, removed).map((board) => board.id)));
     if (removed > 0) requestFocus(next ? boardRowSelector(next.id) : "[data-empty-create] input");
     offerUndo(removed === 1 ? `Removed “${targets[0]!.name}”` : `Removed ${removed} boards`, removed);
@@ -172,21 +190,27 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
     const targets = ids.map((id) => sounds.find((sound) => sound.id === id)).filter((sound): sound is Sound => Boolean(sound));
     const stillLive = targets.length === 0 ? null : beginBatch();
     if (!stillLive) return;
+    const suspensions = suspendSounds(targets);
     const confirmed = await confirm({
       title: targets.length === 1 ? `Remove “${targets[0]!.name}”?` : `Remove ${targets.length} sounds?`,
       description: `${targets.length === 1 ? "This sound is" : "These sounds are"} removed from “${activeBoard.name}”, along with ${targets.length === 1 ? "its" : "their"} trim range and shortcut. The audio is kept for 30 days: undo with ${undoKeyLabel} or restore from Recently removed.`,
       confirmLabel: "Remove",
       tone: "danger",
     });
-    if (!confirmed || !stillLive()) return;
+    if (!confirmed || !stillLive()) {
+      restoreSuspendedSounds(suspensions);
+      return;
+    }
+    releaseSuspendedSounds(suspensions);
     const removed = await runSequentialBatches(targets.length, SOUND_MUTATION_BATCH_SIZE, async (offset, count) => {
       const batch = targets.slice(offset, offset + count);
-      batch.forEach((sound) => controls.current.get(sound.id)?.stop());
       const operation = batch.length === 1
         ? () => api.removeSound(boardId, batch[0]!.id)
         : () => api.removeSounds(boardId, batch.map((sound) => sound.id));
-      return mutate(operation);
+      const succeeded = await mutate(operation);
+      return succeeded;
     });
+    if (removed < targets.length) restoreSuspendedSounds(suspensions);
     const next = successorOf(sounds, new Set(targets.slice(0, removed).map((sound) => sound.id)));
     if (removed > 0) requestFocus(next ? soundTileSelector(next.id) : "[data-empty-add]");
     offerUndo(removed === 1 ? `Removed “${targets[0]!.name}”` : `Removed ${removed} sounds`, removed);

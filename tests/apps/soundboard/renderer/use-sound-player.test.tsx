@@ -108,6 +108,36 @@ describe("useSoundPlayer lazy element lifetime", () => {
     expect(result.current.canPlay).toBe(true);
   });
 
+  it("blocks warm-up while suspended and releases synchronously after confirmation", async () => {
+    const { audioFactory, elements, probes, result } = setup();
+    act(() => result.current.prepare());
+    elements[0]!.src = "lumasoundboard://audio/a";
+    await act(async () => probes[0]!.resolve(10));
+    elements[0]!.currentTime = 4;
+    act(() => { void result.current.toggle(); });
+    expect(elements[0]!.paused).toBe(false);
+
+    let suspension!: ReturnType<typeof result.current.suspendForRemoval>;
+    act(() => { suspension = result.current.suspendForRemoval(); });
+    act(() => result.current.prepare());
+    expect(audioFactory).toHaveBeenCalledTimes(1);
+    expect(elements[0]!.src).toBe("lumasoundboard://audio/a");
+    expect(elements[0]!.paused).toBe(false);
+    expect(elements[0]!.currentTime).toBe(4);
+    expect(elements[0]!.pause).not.toHaveBeenCalled();
+
+    act(() => suspension.release());
+    expect(elements[0]!.paused).toBe(true);
+    expect(elements[0]!.currentTime).toBe(4);
+    expect(elements[0]!.src).toBe("");
+    expect(elements[0]!.load).toHaveBeenCalledOnce();
+    expect(elements[0]!.listenerCount()).toBe(0);
+
+    act(() => suspension.restore());
+    expect(audioFactory).toHaveBeenCalledTimes(2);
+    expect(elements[1]!.src).toBe("audio");
+  });
+
   it("a first toggle creates the element and starts playing once metadata arrives", async () => {
     const { elements, result } = setup();
     act(() => result.current.toggle());
