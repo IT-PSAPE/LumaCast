@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, within } from '@testing-library/react';
 import type { WorkbenchMode } from '../../../../../../apps/cast/renderer/types/ui';
+import type { NdiOutputStatus } from '../../../../../../apps/cast/renderer/utils/ndi-output-status';
 
 // Covers the "Application views" switcher narrowing: the workbench shows the
 // first three screens (Show / Edit / Themes) as segments and hides the
@@ -17,6 +18,9 @@ const mocks = vi.hoisted(() => {
     },
     isPanelVisible: vi.fn(() => true),
     togglePanel: vi.fn(),
+    toggleAudienceOutput: vi.fn(),
+    toggleStageOutput: vi.fn(),
+    outputStatuses: { audience: { kind: 'off' }, stage: { kind: 'off' } } as Record<'audience' | 'stage', NdiOutputStatus>,
     overlayStack: {
       rootElement: null as HTMLElement | null,
       stack: [] as string[],
@@ -38,9 +42,9 @@ vi.mock('../../../../../../apps/cast/renderer/contexts/workbench-context', () =>
 vi.mock('../../../../../../apps/cast/renderer/contexts/app-context', () => ({
   useNdi: () => ({
     state: { outputState: {} },
-    actions: { toggleAudienceOutput: vi.fn(), toggleStageOutput: vi.fn() },
+    actions: { toggleAudienceOutput: mocks.toggleAudienceOutput, toggleStageOutput: mocks.toggleStageOutput },
   }),
-  useNdiOutputStatus: () => ({ audience: { kind: 'off' }, stage: { kind: 'off' } }),
+  useNdiOutputStatus: () => mocks.outputStatuses,
 }));
 
 vi.mock('../../../../../../apps/cast/renderer/contexts/command-palette-context', () => ({
@@ -63,6 +67,7 @@ const noCommandPalette = () => undefined;
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.workbenchState.workbenchMode = 'show';
+  mocks.outputStatuses = { audience: { kind: 'off' }, stage: { kind: 'off' } };
 });
 
 afterEach(() => {
@@ -72,6 +77,43 @@ afterEach(() => {
 function applicationViewsGroup() {
   return render(<AppToolbar onOpenCommandPalette={noCommandPalette} />).getByRole('group', { name: 'Application views' });
 }
+
+describe('AppToolbar NDI outputs', () => {
+  it('reflects each output state and toggles only the requested output', () => {
+    mocks.outputStatuses.audience = { kind: 'live' };
+    const { getByRole, rerender } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} />);
+    const audience = getByRole('button', { name: 'Audience', pressed: true });
+    const stage = getByRole('button', { name: 'Stage', pressed: false });
+    expect(audience).toHaveAccessibleDescription('Audience live');
+    expect(stage).toHaveAccessibleDescription('Stage off');
+    expect(stage.querySelector('[aria-hidden="true"]')).toHaveClass('bg-current', 'text-tertiary');
+
+    fireEvent.click(stage);
+    expect(mocks.toggleStageOutput).toHaveBeenCalledOnce();
+    expect(mocks.toggleAudienceOutput).not.toHaveBeenCalled();
+
+    mocks.outputStatuses.stage = { kind: 'unavailable', reason: 'runtime-missing', message: 'NDI runtime missing' };
+    rerender(<AppToolbar onOpenCommandPalette={noCommandPalette} />);
+    expect(getByRole('button', { name: 'Stage', pressed: true })).toHaveAccessibleDescription('Stage unavailable: NDI runtime missing');
+  });
+
+  it('keeps activation keys on the focused toggle while other shortcuts still reach the workbench', () => {
+    const { getByRole } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} />);
+    const button = getByRole('button', { name: 'Audience' });
+    const shortcut = vi.fn();
+    window.addEventListener('keydown', shortcut);
+    try {
+      button.focus();
+      expect(fireEvent.keyDown(button, { key: 'Enter' })).toBe(true);
+      expect(fireEvent.keyDown(button, { key: ' ' })).toBe(true);
+      expect(shortcut).not.toHaveBeenCalled();
+      fireEvent.keyDown(button, { key: 'ArrowRight' });
+      expect(shortcut).toHaveBeenCalledOnce();
+    } finally {
+      window.removeEventListener('keydown', shortcut);
+    }
+  });
+});
 
 describe('AppToolbar "Application views" switcher', () => {
   it('shows only Show, Edit, and Themes as group segments, with the rest behind the overflow trigger', () => {

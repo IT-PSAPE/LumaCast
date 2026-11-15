@@ -4,10 +4,10 @@ import { useWorkbench } from '../../contexts/workbench-context';
 import type { WorkbenchMode } from '../../types/ui';
 import type { PaneId, SplitId } from '@renderer/components/layout/panel-split/workbench-panel-layout';
 import { usePanelRoute } from '@renderer/components/layout/panel-split/split-panel';
-import { Button, SegmentedControl, WindowChrome, cv } from '@lumacast/ui';
+import { Button, SegmentedControl, StatusDot, WindowChrome, cv } from '@lumacast/ui';
 import type { NdiOutputName } from '@lumacast/protocol';
 import { useNdi, useNdiOutputStatus } from '@renderer/contexts/app-context';
-import { ndiOutputStatusLabel, type NdiOutputStatus } from '@renderer/utils/ndi-output-status';
+import { ndiOutputStatusLabel, ndiOutputTone, type NdiOutputStatus } from '@renderer/utils/ndi-output-status';
 import { InlineMenuBar } from './inline-menu-bar';
 import { OverflowViewMenu } from './overflow-view-menu';
 import { castApi } from '@renderer/runtime/cast-gateway';
@@ -15,28 +15,14 @@ import { castApi } from '@renderer/runtime/cast-gateway';
 const isMac = castApi?.platform === 'darwin';
 const isLinux = castApi?.platform === 'linux';
 
-// One reading of each output (shared with the status bar): live = red on-air,
-// ready = green, unavailable = amber, off = quiet.
-const outputDotStyles = cv({
-  base: 'inline-block h-2 w-2 rounded-full transition-colors',
-  variants: {
-    status: {
-      live: ['bg-error'],
-      ready: ['bg-success'],
-      unavailable: ['bg-warning'],
-      off: ['bg-tertiary'],
-    },
-  },
-});
-
 const outputBorderStyles = cv({
-  base: 'flex items-center gap-1.5 rounded-control border bg-tertiary px-2 py-1 text-sm cursor-pointer transition-colors hover:border-text-muted',
+  base: 'border px-2',
   variants: {
     status: {
-      live: ['border-error/40'],
-      ready: ['border-success/40'],
-      unavailable: ['border-warning/40'],
-      off: [],
+      live: 'border-error/50',
+      ready: 'border-success/50',
+      unavailable: 'border-warning/50',
+      off: 'border-primary',
     },
   },
 });
@@ -45,18 +31,22 @@ function OutputToggle({ name, label, status, onToggle }: { name: NdiOutputName; 
   const text = ndiOutputStatusLabel(label, status);
   return (
     <Button
-      variant="ghost"
+      size="sm"
       onClick={onToggle}
-      type="button"
+      onKeyDown={(event) => {
+        // Let the focused toggle handle its activation keys before the global Take shortcut.
+        if ((event.key === 'Enter' || event.key === ' ') && !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)) {
+          event.stopPropagation();
+        }
+      }}
       className={outputBorderStyles({ status: status.kind })}
-      aria-pressed={status.kind !== 'off'}
+      pressed={status.kind !== 'off'}
       title={status.kind === 'unavailable' && status.message ? `${text}: ${status.message}` : text}
       data-output={name}
       data-output-status={status.kind}
     >
-      <span className={outputDotStyles({ status: status.kind })} aria-hidden="true" />
-      <span className="text-primary">{label}</span>
-      <span className="sr-only">{`, ${status.kind === 'off' ? 'off' : status.kind}`}</span>
+      <StatusDot tone={ndiOutputTone[status.kind]} size="md" />
+      {label}
     </Button>
   );
 }

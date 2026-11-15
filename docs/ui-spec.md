@@ -34,10 +34,11 @@ and `settings`.
 | More views menu | Macros | `macro-editor` |
 | Settings gear | Settings | `settings` |
 
-The separate Audience and Stage toolbar buttons toggle output windows;
-selecting Stage in More views opens the stage editor. Settings is a full
-screen, not a dialog. The router eagerly loads Show and lazily loads editors
-and Settings.
+The separate Audience and Stage toolbar buttons toggle their NDI outputs.
+Their indicators match the output states in the status bar. Enter and Space
+operate the focused output button. Selecting Stage in More views opens the
+stage editor. Settings is a full screen. The router eagerly loads Show and
+lazily loads editors and Settings.
 
 ## 3. Screen Layouts
 
