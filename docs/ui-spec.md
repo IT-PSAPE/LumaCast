@@ -49,6 +49,9 @@ lazily loads editors and Settings.
   or the empty logo state; `ResourceDrawer` occupies the collapsible bottom pane.
 - Right: `ProgramPanel`, including program surfaces and its lower resource tabs.
 
+Activating or taking a slide reports “Live slide x of n” in the status bar,
+counting the slides in that item, including generated lyric blanks.
+
 The drawer tabs are Deck, Themes, Images, Videos, and Audio. Playlist tabs in
 the browser toolbar depend on the current browsing state.
 

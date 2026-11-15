@@ -130,6 +130,24 @@ function triggerTypes() {
   return seen.map((detail) => detail.triggerType);
 }
 
+describe('SlideProvider live slide status', () => {
+  it('reports the one-based slide position and item length after activating or taking', () => {
+    mocks.currentItemRef = ITEM_REF;
+    mocks.currentPlaylistItemRef = ITEM_REF;
+    mocks.currentPlaylistEntryId = 'entry-a';
+    mocks.currentPlaylistRows = [itemRow('entry-a', 'item1')];
+    render(<Harness />);
+
+    act(() => { slidesCtx?.activateSlide(1); });
+    expect(mocks.setStatusText).toHaveBeenLastCalledWith('Live slide 2 of 2');
+
+    act(() => { slidesCtx?.setCurrentSlideIndex(0); });
+    expect(mocks.setStatusText).toHaveBeenCalledTimes(1);
+    act(() => { slidesCtx?.takeSlide(); });
+    expect(mocks.setStatusText).toHaveBeenLastCalledWith('Live slide 1 of 2');
+  });
+});
+
 describe('SlideProvider activateScheduledSlide', () => {
   it.each(['activate', 'take', 'scheduled', 'arm'] as const)('announces the incoming identity before %s arms output', (operation) => {
     mocks.currentItemRef = ITEM_REF;

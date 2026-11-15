@@ -71,7 +71,7 @@ export function useSlideOutput(sel: SlideSelectionState) {
       });
       dispatchAutomationTriggerEvent({ triggerType: 'slide.activate', sourceId: activatedSlideId });
     }
-    setStatusText(`Live slide ${nextIndex + 1}`);
+    setStatusText(`Live slide ${nextIndex + 1} of ${slides.length}`);
   }, [
     armOutputItem, armOutputPlaylistEntry, canDriveOutput, currentPlaylistEntryId, currentItemRef,
     currentOutputItemRef, currentOutputPlaylistEntryId, isDetachedDeckBrowser, liveSlideIndex,
@@ -116,7 +116,7 @@ export function useSlideOutput(sel: SlideSelectionState) {
       dispatchAutomationTriggerEvent({ triggerType: 'slide.activate', sourceId: takenSlideId });
       dispatchAutomationTriggerEvent({ triggerType: 'slide.take', sourceId: takenSlideId });
     }
-    setStatusText(`Taken slide ${currentSlideIndex + 1}`);
+    setStatusText(`Live slide ${currentSlideIndex + 1} of ${slides.length}`);
   }, [
     armOutputItem, armOutputPlaylistEntry, canDriveOutput, currentPlaylistEntryId, currentItemRef,
     currentSlideIndex, currentOutputItemRef, currentOutputPlaylistEntryId, isDetachedDeckBrowser,
