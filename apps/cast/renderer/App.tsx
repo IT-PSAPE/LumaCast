@@ -10,8 +10,7 @@ import { TimersProvider } from './contexts/timers/timers-context';
 import { WorkbenchProvider } from './contexts/workbench-context';
 import { AgentActionDispatcher } from './application/agent/agent-action-dispatcher';
 import { AgentChatProvider } from './features/agent';
-import { AgentChatPopup } from './features/agent';
-import { CommandPalette } from './application/command-palette';
+import { DeferredAppOverlays } from './application/deferred-app-overlays';
 import { CrashRecoveryBridge } from './application/crash-recovery';
 import { CommandPaletteProvider } from './contexts/command-palette-context';
 import { CreateItemProvider } from './features/items';
@@ -27,7 +26,6 @@ import { ErrorBoundary } from './components/feedback/error-boundary';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
 import { AppLayoutContent } from './shell/app-layout-content';
 import { ConfirmProvider } from '@lumacast/ui';
-import { PanelErrorBoundary } from './components/feedback/panel-error-boundary';
 import { CastGatewayToasts } from './application/gateway-toasts';
 
 const observabilityPort: ObservabilityPort = { record: recordObsEvent };
@@ -93,12 +91,9 @@ export function App() {
                                               panel-route context; every other provider it needs is above. */}
                                           <AgentActionDispatcher />
                                         </SplitPanel>
-                                        <CommandPalette />
+                                        <DeferredAppOverlays />
                                         <FileDropNavigationGuard />
                                         <SlideRenderHost />
-                                        <PanelErrorBoundary region="Chat">
-                                          <AgentChatPopup.Root />
-                                        </PanelErrorBoundary>
                                         <CastGatewayToasts />
                                       </CommandPaletteProvider>
                                     </CanvasProvider>
