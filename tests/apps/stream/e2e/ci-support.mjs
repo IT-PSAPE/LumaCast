@@ -15,6 +15,13 @@ export const { _electron: electron, expect } = playwrightRequire('@playwright/te
 const { binaryPath: electronBinary } = resolveAppElectron('stream');
 const screenshotDirectory = process.env.LUMASTREAM_E2E_SCREENSHOTS ? path.resolve(process.env.LUMASTREAM_E2E_SCREENSHOTS) : null;
 
+export function handleFixtureDialogs(page) {
+  page.on('dialog', (dialog) => {
+    const settle = dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss();
+    void settle.catch(() => undefined);
+  });
+}
+
 export function streamSmokeMediaEngine() {
   const vendor = path.resolve('apps/stream/vendor');
   const release = path.join(vendor, 'ffmpeg/bin/ffmpeg');

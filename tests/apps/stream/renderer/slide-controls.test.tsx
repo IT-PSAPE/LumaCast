@@ -106,9 +106,13 @@ describe('SlideControls', () => {
 
   it('disables backward/reset actions at the first page and forward actions at the last page', () => {
     renderControls(source());
-    expect(screen.getByRole('button', { name: 'Previous slide' })).toBeDisabled();
+    const previous = screen.getByRole('button', { name: 'Previous slide' });
+    expect(previous).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Reset slides' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Next slide' })).toBeEnabled();
+    const next = screen.getByRole('button', { name: 'Next slide' });
+    expect(next).toBeEnabled();
+    expect(previous.tabIndex).toBe(-1);
+    expect(next.tabIndex).toBe(0);
     cleanup();
     renderControls(source({
       id: 'slides-last-page', slideIndex: 2,
@@ -117,6 +121,25 @@ describe('SlideControls', () => {
     expect(screen.getByRole('button', { name: 'Previous slide' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Reset slides' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Next slide' })).toBeDisabled();
+  });
+
+  it('roves between slide actions with Arrow keys while retaining button activation', async () => {
+    const onNavigate = renderControls(source({ slideIndex: 1 }));
+    const previous = screen.getByRole('button', { name: 'Previous slide' });
+    const next = screen.getByRole('button', { name: 'Next slide' });
+    const reset = screen.getByRole('button', { name: 'Reset slides' });
+
+    expect(previous.tabIndex).toBe(0);
+    expect(next.tabIndex).toBe(-1);
+    expect(reset.tabIndex).toBe(-1);
+    previous.focus();
+    fireEvent.keyDown(previous, { key: 'ArrowRight', code: 'ArrowRight' });
+    await act(async () => {});
+
+    expect(next).toHaveFocus();
+    fireEvent.click(next);
+    expect(onNavigate).toHaveBeenCalledOnce();
+    expect(onNavigate).toHaveBeenCalledWith('next');
   });
 
   it('disables all controls for empty slides or while working', () => {

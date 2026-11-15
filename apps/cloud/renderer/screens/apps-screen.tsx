@@ -308,7 +308,7 @@ export function AppsScreen({
           </span>
         </Toolbar.Start>
         <Toolbar.End>
-          <Button
+          <Toolbar.Button
             variant="ghost"
             onClick={() => {
               void refresh();
@@ -316,7 +316,7 @@ export function AppsScreen({
           >
             <RefreshCw size={14} />
             Refresh
-          </Button>
+          </Toolbar.Button>
         </Toolbar.End>
       </Toolbar>
 
@@ -450,7 +450,7 @@ export function AppsScreen({
           </Toolbar.Start>
           <Toolbar.End>
             {installUpdateIds.length > 0 ? (
-              <Button
+              <Toolbar.Button
                 variant="tinted"
                 disabled={bulkRunning || !online}
                 onClick={() =>
@@ -458,24 +458,24 @@ export function AppsScreen({
                 }
               >
                 Install or Update ({installUpdateIds.length})
-              </Button>
+              </Toolbar.Button>
             ) : null}
             {uninstallIds.length > 0 ? (
-              <Button
+              <Toolbar.Button
                 variant="danger"
                 disabled={bulkRunning}
                 onClick={() => requestBulkAction("uninstall", uninstallIds)}
               >
                 Uninstall ({uninstallIds.length})
-              </Button>
+              </Toolbar.Button>
             ) : null}
-            <Button
+            <Toolbar.Button
               variant="ghost"
               disabled={bulkRunning}
               onClick={clearSelectionKeepingFocus}
             >
               Clear
-            </Button>
+            </Toolbar.Button>
           </Toolbar.End>
         </Toolbar>
         </div>

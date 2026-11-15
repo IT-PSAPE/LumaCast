@@ -7,6 +7,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { handleFixtureDialogs } from './ci-support.mjs';
 
 process.chdir(fileURLToPath(new URL('../../../../', import.meta.url)));
 const require = createRequire(path.resolve('package.json'));
@@ -58,6 +59,7 @@ async function makeVideo(runRoot) {
   const app = await electron.launch({ executablePath: electronBinary, args: [bootstrap], env: environment() });
   try {
     const page = await app.firstWindow();
+    handleFixtureDialogs(page);
     const bytes = await page.evaluate(async () => {
       const canvas = document.createElement('canvas');
       canvas.width = 320; canvas.height = 180;
@@ -223,6 +225,7 @@ async function main() {
   let page;
   try {
     page = await app.firstWindow();
+    handleFixtureDialogs(page);
     page.on('pageerror', (error) => rendererErrors.push(error.message));
     page.on('console', (entry) => { if (entry.type() === 'error') rendererErrors.push(entry.text()); });
     await page.addInitScript(() => {
@@ -374,6 +377,7 @@ async function main() {
     await expect(mediaControls.getByRole('combobox')).toContainText('Audio Cue · Program');
     await mediaControls.getByRole('button', { name: 'Stop media', exact: true }).click();
     await expect.poll(() => audioElement.evaluate((element) => element.paused && element.currentTime === 0)).toBe(true);
+    await expect(page.getByRole('button', { name: 'Studio Mode', exact: true })).toBeEnabled();
     await page.getByRole('button', { name: 'Empty Preview', exact: true }).click();
     await expect(mediaControls).toHaveCount(0);
     checks.push('Preview audio stays idle, gains transport in Program, and leaves the toolbar when out of scope');

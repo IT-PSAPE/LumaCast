@@ -51,9 +51,9 @@ export function UpdatesScreen({ overview, api, actions, online = true }: Updates
         </Toolbar.Start>
         <Toolbar.End>
           {total > 1 ? (
-            <Button variant="tinted" disabled={!online} onClick={updateAll}>
+            <Toolbar.Button variant="tinted" disabled={!online} onClick={updateAll}>
               Update all
-            </Button>
+            </Toolbar.Button>
           ) : null}
         </Toolbar.End>
       </Toolbar>

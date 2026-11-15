@@ -7,7 +7,7 @@ import fs from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { streamSmokeMediaEngine } from './ci-support.mjs';
+import { handleFixtureDialogs, streamSmokeMediaEngine } from './ci-support.mjs';
 
 process.chdir(fileURLToPath(new URL('../../../../', import.meta.url)));
 const root = process.cwd();
@@ -419,10 +419,7 @@ async function main() {
 
   try {
     page = await app.firstWindow();
-    page.on('dialog', (dialog) => {
-      const settle = dialog.type() === 'beforeunload' ? dialog.accept() : dialog.dismiss();
-      void settle.catch(() => undefined);
-    });
+    handleFixtureDialogs(page);
     page.on('pageerror', (error) => rendererErrors.push({ kind: 'pageerror', name: error.name }));
     page.on('console', (message) => {
       if (message.type() === 'error') rendererErrors.push({ kind: 'console', text: message.text().slice(0, 160) });

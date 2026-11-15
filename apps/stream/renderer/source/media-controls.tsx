@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pause, Play, RotateCcw, Square } from 'lucide-react';
-import { Button, Select, Toolbar } from '@lumacast/ui';
+import { Select, Toolbar } from '@lumacast/ui';
+import { stopToolbarRovingForIndependentControl } from '../shared/toolbar-keyboard';
 import { runMediaPlaybackCommand, type MediaPlaybackCommand } from './media-playback';
 import type { RuntimeSource } from './source-runtime';
 import type { SourceStatus } from './source-availability';
@@ -39,13 +40,15 @@ export function MediaControls({ sources, programSourceIds, previewSourceIds, ele
   };
 
   return <Toolbar.Group label="Media playback" title={target.name} className="min-w-0">
-    <Select size="sm" className="w-44" label="Media source" labelPlacement="hidden" value={target.id} onValueChange={setTargetId}
-      options={candidates.map((source) => ({ value: source.id, label: `${source.name} · ${programSourceIds.has(source.id) ? 'Program' : 'Preview'}` }))} />
-    <Button.Icon variant="ghost" size="sm" label={paused ? 'Play media' : 'Pause media'} disabled={disabled} onClick={() => control('toggle')}>
+    <div role="presentation" onKeyDown={stopToolbarRovingForIndependentControl}>
+      <Select size="sm" className="w-44" label="Media source" labelPlacement="hidden" value={target.id} onValueChange={setTargetId}
+        options={candidates.map((source) => ({ value: source.id, label: `${source.name} · ${programSourceIds.has(source.id) ? 'Program' : 'Preview'}` }))} />
+    </div>
+    <Toolbar.Button icon variant="ghost" size="sm" label={paused ? 'Play media' : 'Pause media'} disabled={disabled} onClick={() => control('toggle')}>
       {paused ? <Play /> : <Pause />}
-    </Button.Icon>
-    <Button.Icon variant="ghost" size="sm" label="Restart media" disabled={disabled} onClick={() => control('restart')}><RotateCcw /></Button.Icon>
-    <Button.Icon variant="ghost" size="sm" label="Stop media" disabled={disabled} onClick={() => control('stop')}><Square /></Button.Icon>
+    </Toolbar.Button>
+    <Toolbar.Button icon variant="ghost" size="sm" label="Restart media" disabled={disabled} onClick={() => control('restart')}><RotateCcw /></Toolbar.Button>
+    <Toolbar.Button icon variant="ghost" size="sm" label="Stop media" disabled={disabled} onClick={() => control('stop')}><Square /></Toolbar.Button>
     {!inProgram && <span className="shrink-0 whitespace-nowrap text-xs text-secondary">Starts in Program</span>}
   </Toolbar.Group>;
 }

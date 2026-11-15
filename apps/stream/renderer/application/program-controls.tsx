@@ -1,5 +1,6 @@
 import { Clapperboard } from 'lucide-react';
-import { ColorField, NumberField, Button, Select, Toolbar } from '@lumacast/ui';
+import { ColorField, NumberField, Select, Toolbar } from '@lumacast/ui';
+import { stopToolbarRovingForIndependentControl } from '../shared/toolbar-keyboard';
 import { MediaControls } from '../source/media-controls';
 import { SlideControls } from '../source/slide-controls';
 import { navigateSlidePlayback } from '../source/slideshow';
@@ -49,19 +50,25 @@ export function ProgramControls({ studioMode, transition, media, slides }: Progr
   return (
           <Toolbar size="sm" label="Program controls" className="border-t border-primary text-sm text-tertiary">
             <Toolbar.Group label="Transition">
-              <Select<SceneTransitionType> size="sm" className="w-28" label="Scene transition" labelPlacement="hidden" value={transition.type} onValueChange={transition.setType} options={transitionOptions} />
+              <div role="presentation" onKeyDown={stopToolbarRovingForIndependentControl}>
+                <Select<SceneTransitionType> size="sm" className="w-28" label="Scene transition" labelPlacement="hidden" value={transition.type} onValueChange={transition.setType} options={transitionOptions} />
+              </div>
               {transition.type === 'FadeToColor' && (
-                <ColorField size="sm" className="w-28" label="Transition color" labelPlacement="hidden" allowAlpha={false} value={transition.color} onValueChange={transition.setColor} />
+                <div role="presentation" onKeyDown={stopToolbarRovingForIndependentControl}>
+                  <ColorField size="sm" className="w-28" label="Transition color" labelPlacement="hidden" allowAlpha={false} value={transition.color} onValueChange={transition.setColor} />
+                </div>
               )}
               <NumberField size="sm" className="w-24" label="Transition duration in milliseconds" labelPlacement="hidden" suffix="ms" commitOn="change" min={50} max={5000} step={50} value={transition.ms} onValueChange={transition.setMs} />
-              {studioMode && <Button variant="success" size="sm" aria-label="Transition scene" title="Transition scene" disabled={!transition.canTransition} onClick={() => transition.onTransition()}>Transition <Clapperboard size={13} /></Button>}
+              {studioMode && <Toolbar.Button variant="success" size="sm" aria-label="Transition scene" title="Transition scene" disabled={!transition.canTransition} onClick={() => transition.onTransition()}>Transition <Clapperboard size={13} /></Toolbar.Button>}
             </Toolbar.Group>
             <MediaControls sources={media.sources} programSourceIds={media.programSourceIds} previewSourceIds={media.previewSourceIds}
               elements={media.elements} playbackStates={media.playbackStates} resourceStatuses={media.resourceStatuses} onError={media.onError} />
             <Toolbar.Spacer />
             {slides.sources.length > 0 && <Toolbar.Group label="Slide source">
-              <Select size="sm" className="w-40" label="Slide source" labelPlacement="hidden" placeholder="Choose slides" value={slides.selected ? getSourceRuntimeId(slides.selected) : ''} onValueChange={slides.onSelect}
-                options={slides.sources.map((source) => ({ value: getSourceRuntimeId(source), label: source.name }))} />
+              <div role="presentation" onKeyDown={stopToolbarRovingForIndependentControl}>
+                <Select size="sm" className="w-40" label="Slide source" labelPlacement="hidden" placeholder="Choose slides" value={slides.selected ? getSourceRuntimeId(slides.selected) : ''} onValueChange={slides.onSelect}
+                  options={slides.sources.map((source) => ({ value: getSourceRuntimeId(source), label: source.name }))} />
+              </div>
             </Toolbar.Group>}
             <SlideControls source={slides.selected} onNavigate={(action) => {
               if (slides.selected) navigateSlidePlayback(slides.selected, action);

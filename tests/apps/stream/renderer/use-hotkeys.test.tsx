@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, renderHook } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Toolbar } from '@lumacast/ui';
 import { useHotkeys, type UseHotkeysParams } from '../../../../apps/stream/renderer/features/hotkeys/use-hotkeys';
 import { defaultTransform } from '../../../../apps/stream/renderer/shared/source-factory';
 import { createDefaultProject, type StreamAPI, type StreamProject, type StreamSource } from '../../../../apps/stream/shared/desktop-api';
@@ -144,6 +145,57 @@ describe('useHotkeys keyboard canvas editing', () => {
     widget.remove();
     expect(actions.nudgeSelectedSources).not.toHaveBeenCalled();
     expect(actions.resizeSelectedSources).not.toHaveBeenCalled();
+  });
+
+  it('lets a focused toolbar own unmodified horizontal arrows and preserves Alt+Arrow resizing', async () => {
+    const { actions } = setup();
+    render(
+      <Toolbar label="Single action">
+        <Toolbar.Button>Only action</Toolbar.Button>
+      </Toolbar>,
+    );
+    const button = screen.getByRole('button', { name: 'Only action' });
+    button.focus();
+
+    fireEvent.keyDown(button, { key: 'ArrowRight', code: 'ArrowRight' });
+    expect(actions.nudgeSelectedSources).not.toHaveBeenCalled();
+    expect(actions.resizeSelectedSources).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(button, { key: 'ArrowRight', code: 'ArrowRight', altKey: true });
+    expect(actions.resizeSelectedSources).toHaveBeenCalledWith(1, 0);
+
+    fireEvent.keyDown(button, { key: 'ArrowDown', code: 'ArrowDown' });
+    expect(actions.nudgeSelectedSources).toHaveBeenCalledWith(0, 1);
+  });
+
+  it('does not suppress horizontal source nudging from an unrelated focused button', () => {
+    const { actions } = setup();
+    render(<button type="button">Unrelated control</button>);
+    const button = screen.getByRole('button', { name: 'Unrelated control' });
+    button.focus();
+
+    fireEvent.keyDown(button, { key: 'ArrowRight', code: 'ArrowRight' });
+
+    expect(actions.nudgeSelectedSources).toHaveBeenCalledWith(1, 0);
+  });
+
+  it('uses the toolbar roving sequence without dispatching its arrows to source transforms', async () => {
+    const { actions } = setup();
+    render(
+      <Toolbar label="Actions">
+        <Toolbar.Button>First</Toolbar.Button>
+        <Toolbar.Button>Second</Toolbar.Button>
+      </Toolbar>,
+    );
+    const first = screen.getByRole('button', { name: 'First' });
+    const second = screen.getByRole('button', { name: 'Second' });
+    first.focus();
+
+    fireEvent.keyDown(first, { key: 'ArrowRight', code: 'ArrowRight' });
+    await act(async () => {});
+
+    expect(second).toHaveFocus();
+    expect(actions.nudgeSelectedSources).not.toHaveBeenCalled();
   });
 
   it('does not move the source while typing in an input', () => {

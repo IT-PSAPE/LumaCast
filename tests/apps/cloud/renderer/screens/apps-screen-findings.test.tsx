@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createMockApi } from "../../../../../apps/cloud/renderer/mock-api";
 import { useSuite } from "../../../../../apps/cloud/renderer/hooks/use-suite";
 import { AppsScreen } from "../../../../../apps/cloud/renderer/screens/apps-screen";
 import { UpdatesScreen } from "../../../../../apps/cloud/renderer/screens/updates-screen";
 import { SettingsScreen } from "../../../../../apps/cloud/renderer/screens/settings-screen";
 import { useManagedActionOwner } from "../../../../../apps/cloud/renderer/hooks/use-cloud-actions";
+import { useCloudStore } from "../../../../../apps/cloud/renderer/hooks/use-cloud-store";
 import type { CloudDesktopAPI } from "../../../../../apps/cloud/shared/desktop-api";
+import type { OperationSnapshot, SuiteOverview } from "../../../../../apps/cloud/shared/desktop-api";
 
 afterEach(() => {
   cleanup();
@@ -24,10 +26,17 @@ function Harness({ api, online = true, screen: which = "apps" }: { api: CloudDes
   );
 }
 
+function StaticUpdates({ api, overview, operations = [] }: { api: CloudDesktopAPI; overview: SuiteOverview; operations?: OperationSnapshot[] }) {
+  const actions = useManagedActionOwner(useCloudStore(api), operations);
+  return <UpdatesScreen overview={overview} api={api} actions={actions} />;
+}
+
 describe("Cloud rendered findings", () => {
   it("names each card's More actions button after its app", async () => {
     render(<Harness api={createMockApi()} />);
     await screen.findByText("LumaCast");
+    const catalog = screen.getByRole("toolbar", { name: "Catalog" });
+    expect(within(catalog).getByRole("button", { name: "Refresh" }).tabIndex).toBe(0);
     const names = screen.getAllByRole("button", { name: /^More actions for / }).map((button) => button.getAttribute("aria-label"));
     expect(names).toEqual(expect.arrayContaining(["More actions for LumaCast", "More actions for Lumaflux"]));
     expect(new Set(names).size).toBe(names.length);
@@ -80,6 +89,57 @@ describe("Cloud rendered findings", () => {
     const bar = await screen.findByRole("toolbar", { name: "Selected apps" });
     expect(grid.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(bar.parentElement?.className).toContain("sticky");
+  });
+
+  it("uses one roving sequence for the selected-app management actions", async () => {
+    render(<Harness api={createMockApi()} />);
+    const grid = await screen.findByRole("group", { name: "Apps" });
+    fireEvent.click(within(grid).getByRole("button", { name: "Select LumaCast" }));
+
+    const toolbar = await screen.findByRole("toolbar", { name: "Selected apps" });
+    const update = within(toolbar).getByRole("button", { name: "Install or Update (1)" });
+    const uninstall = within(toolbar).getByRole("button", { name: "Uninstall (1)" });
+    const clear = within(toolbar).getByRole("button", { name: "Clear" });
+    expect(update.tabIndex).toBe(0);
+    expect(uninstall.tabIndex).toBe(-1);
+    expect(clear.tabIndex).toBe(-1);
+
+    update.focus();
+    fireEvent.keyDown(update, { key: "ArrowRight", code: "ArrowRight" });
+    await act(async () => {});
+    expect(uninstall).toHaveFocus();
+    fireEvent.keyDown(uninstall, { key: "ArrowRight", code: "ArrowRight" });
+    await act(async () => {});
+    expect(clear).toHaveFocus();
+  });
+
+  it("skips an offline bulk action in the selected-app toolbar", async () => {
+    render(<Harness api={createMockApi()} online={false} />);
+    const grid = await screen.findByRole("group", { name: "Apps" });
+    fireEvent.click(within(grid).getByRole("button", { name: "Select LumaCast" }));
+
+    const toolbar = await screen.findByRole("toolbar", { name: "Selected apps" });
+    const update = within(toolbar).getByRole("button", { name: "Install or Update (1)" });
+    const uninstall = within(toolbar).getByRole("button", { name: "Uninstall (1)" });
+    const clear = within(toolbar).getByRole("button", { name: "Clear" });
+    expect(update).toBeDisabled();
+    expect(update.tabIndex).toBe(-1);
+    expect(uninstall.tabIndex).toBe(0);
+
+    uninstall.focus();
+    fireEvent.keyDown(uninstall, { key: "ArrowRight", code: "ArrowRight" });
+    await act(async () => {});
+    expect(clear).toHaveFocus();
+  });
+
+  it("keeps Update all in the Updates toolbar's roving sequence", async () => {
+    const api = createMockApi();
+    const overview = await api.overview();
+    overview.apps.find((state) => state.app === "flux")!.status = "update-available";
+    render(<StaticUpdates api={api} overview={overview} />);
+    const updateAll = await screen.findByRole("button", { name: "Update all" });
+    expect(updateAll.closest('[role="toolbar"]')).toHaveAccessibleName("Updates");
+    expect(updateAll.tabIndex).toBe(0);
   });
 
   it("returns focus to the first selected card after Clear", async () => {

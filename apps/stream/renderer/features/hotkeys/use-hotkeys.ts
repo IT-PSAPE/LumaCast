@@ -222,6 +222,16 @@ export function useHotkeys(params: UseHotkeysParams): UseHotkeysResult {
       // of this global shortcut handler racing it.
       // Widgets that own the arrow keys (window splitters, sliders, tabs) must not also nudge the selected source.
       if (event.target instanceof Element && event.target.closest('[role="separator"], [role="slider"], [role="tab"], [role="spinbutton"]')) return;
+      // Horizontal toolbar arrows are local navigation when focus is on a
+      // control inside the toolbar. Keep them from falling through to source
+      // nudging, including when a toolbar has only one roving item.
+      if (
+        (event.key === 'ArrowLeft' || event.key === 'ArrowRight') &&
+        !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+        event.target instanceof Element &&
+        event.target.closest('[role="toolbar"]') &&
+        event.target.closest('button, a[href], input, select, textarea, [role="button"], [role="combobox"]')
+      ) return;
       const active = document.activeElement;
       if (active instanceof Element && active.closest('[role="menu"], [role="menubar"], [role="menuitem"], [role="menuitemcheckbox"], [role="dialog"]')) return;
       if (document.querySelector('[data-popup-open], [role="menu"]:not([hidden])')) return;
