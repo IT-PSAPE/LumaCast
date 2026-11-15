@@ -61,7 +61,10 @@ logical-source and capture-binding identity. A changed resource descriptor gets
 its own staged resource; transforms and mixer controls remain authored per
 source. Shared runtime frames and status fan out to every logical alias.
 Visible Program configuration wins over outgoing and Preview configuration;
-hidden aliases do not retain runtime ownership. Native capture tracks and
+hidden aliases do not retain runtime ownership. When multiple visible sources
+in one scope share a runtime, the source with the lowest origin source ID in
+stable code-point order owns its shared transport and audio settings, regardless
+of scene, group, or reference traversal order. Native capture tracks and
 their mixer routes stay warm while an effectively visible reference remains in
 any draft, Program, or outgoing graph, even when outside the current view.
 Camera and microphone capture is acquired only when the source enters an active

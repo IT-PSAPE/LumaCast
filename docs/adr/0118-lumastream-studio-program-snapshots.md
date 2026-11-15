@@ -45,7 +45,11 @@ creating another player for each scene.
   snapshot rather than the resource identity. Reusing an unchanged media
   resource preserves its playback position across transitions. When views
   share a resource, visible Program configuration takes priority over outgoing
-  and Preview configuration; hidden aliases do not override an active view.
+  and Preview configuration; hidden aliases do not override an active view. If
+  multiple visible sources in the same scope share one runtime, the source with
+  the lowest origin source ID in stable code-point order owns its shared
+  transport and audio settings, independent of scene, group, or reference
+  traversal order.
 - Separate resource ownership from render activation. Native capture resources
   (camera, microphone, display/window, desktop-audio, and application-audio)
   remain warm while their resource has an effectively visible reference in the draft,

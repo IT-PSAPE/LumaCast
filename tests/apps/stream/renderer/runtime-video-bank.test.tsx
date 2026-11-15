@@ -222,7 +222,7 @@ describe('RuntimeVideoBank media ownership', () => {
     expect(video.currentTime).toBe(18);
 
     Object.defineProperty(video, 'currentTime', { configurable: true, writable: true, value: 29 });
-    const updatedConfig = { ...runtime, volume: 0.4 };
+    const updatedConfig = { ...runtime, volume: 0.4, loop: true };
     view.rerender(<RuntimeVideoBank {...bankProps(updatedConfig, {
       elements,
       mediaElements,
@@ -235,7 +235,9 @@ describe('RuntimeVideoBank media ownership', () => {
 
     expect(previewRoute).toHaveBeenCalledOnce();
     expect(updatedRoute).not.toHaveBeenCalled();
+    expect(mediaElements.get(runtime.id)).toBe(video);
     expect(video.currentTime).toBe(29);
+    expect(video.loop).toBe(true);
     expect(play).toHaveBeenCalledOnce();
 
     view.unmount();

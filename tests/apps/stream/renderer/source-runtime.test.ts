@@ -421,6 +421,48 @@ describe('source runtime bindings', () => {
     expect({ draftScenes, outgoingScenes, programScenes }).toEqual(sourceRowsBeforeMerge);
   });
 
+  it('selects one shared Program config owner independent of group and reference order', () => {
+    const groupedAlias = source({ id: 'origin-z', name: 'Grouped alias', volume: 0.2, loop: true });
+    const secondGroupedAlias = source({ id: 'origin-y', name: 'Second grouped alias', volume: 0.5, muted: true });
+    const referencedAlias = source({ id: 'origin-a', name: 'Referenced alias', volume: 0.8, muted: true, loop: false });
+    const draftAlias = source({ id: 'preview-alias', volume: 0.1 });
+    const outgoingAlias = source({ id: 'outgoing-alias', volume: 0.4 });
+    const reference = source({ id: 'nested-reference', kind: 'scene', referencedSceneId: 'nested' });
+    const makeProgramScenes = (reverse: boolean): StreamScene[] => {
+      const children = reverse
+        ? [secondGroupedAlias, groupedAlias]
+        : [groupedAlias, secondGroupedAlias];
+      const rootSources = reverse
+        ? [reference, source({ id: 'program-group', kind: 'group', children })]
+        : [source({ id: 'program-group', kind: 'group', children }), reference];
+      const scenes = [
+        { id: 'program-root', name: 'Program', sources: rootSources },
+        { id: 'nested', name: 'Nested', sources: [referencedAlias] },
+      ];
+      return reverse ? scenes.reverse() : scenes;
+    };
+    const scene = (id: string, sources: StreamSource[]): StreamScene => ({ id, name: id, sources });
+    const resolve = (programScenes: StreamScene[]) => mergeRuntimeSources({
+      draftScenes: [scene('preview', [draftAlias])],
+      outgoingScenes: [scene('outgoing', [outgoingAlias])],
+      programScenes,
+      draftSourceIds: visibleOriginIds([scene('preview', [draftAlias])], ['preview']),
+      outgoingSourceIds: visibleOriginIds([scene('outgoing', [outgoingAlias])], ['outgoing']),
+      programSourceIds: visibleOriginIds(programScenes, ['program-root']),
+    }).find((candidate) => candidate.id === getSourceRuntimeId(referencedAlias));
+
+    const forward = resolve(makeProgramScenes(false));
+    const reversed = resolve(makeProgramScenes(true));
+
+    expect(forward).toMatchObject({
+      originSourceId: 'origin-a', name: 'Referenced alias', volume: 0.8, muted: true, loop: false,
+    });
+    expect(reversed).toMatchObject({
+      originSourceId: 'origin-a', name: 'Referenced alias', volume: 0.8, muted: true, loop: false,
+    });
+    expect(forward?.id).toBe(reversed?.id);
+  });
+
   it('drops resources hidden by a source or ancestor while retaining visible aliases across inactive scenes', () => {
     const hiddenLeaf = toRuntimeSource(source({ id: 'hidden-leaf', assetId: 'hidden-only-asset' }));
     const hiddenParent = toRuntimeSource(source({

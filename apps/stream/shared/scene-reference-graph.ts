@@ -98,6 +98,7 @@ export function canReferenceScene(
 export function getVisibleSourceIdsForScenes(
   scenes: readonly StreamScene[],
   rootSceneIds: readonly string[],
+  sourceId: (source: StreamSource) => string = (source) => source.id,
 ): Set<string> {
   const sceneById = new Map(scenes.map((scene) => [scene.id, scene]));
   const visibleSourceIds = new Set<string>();
@@ -117,7 +118,7 @@ export function getVisibleSourceIdsForScenes(
       for (const source of sources) {
         if (!source || typeof source !== 'object' || visitedSources.has(source) || !source.visible) continue;
         visitedSources.add(source);
-        visibleSourceIds.add(source.id);
+        visibleSourceIds.add(sourceId(source));
         if (source.kind === 'group') {
           visitSources(source.children ?? []);
         } else if ((source.kind as string) === 'scene' && referenceDepth < MAX_SCENE_REFERENCE_DEPTH) {

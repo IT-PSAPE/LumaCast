@@ -4,6 +4,7 @@ import {
 } from '../../../../apps/stream/renderer/features/capture/capture-support';
 import { createDefaultProject, type StreamSource } from '../../../../apps/stream/shared/desktop-api';
 import { createSource } from '../../../../apps/stream/renderer/shared/source-factory';
+import { getOriginSourceId } from '../../../../apps/stream/renderer/source/source-runtime';
 
 describe('createKeyedLock', () => {
   it('runs operations for one key strictly in order, even after a failure', async () => {
@@ -59,6 +60,88 @@ describe('committed source selection', () => {
     expect(committedSourceFor(project, undefined, id)).toBeUndefined();
     expect(committedSourceFor(project, new Set([id]), id)?.id).toBe(id);
     expect(committedSourceFor(project, new Set(), id)).toBeUndefined();
+  });
+
+  it('uses root graph visibility for implicit lookup, including ancestor and scene-reference visibility', () => {
+    const base = createDefaultProject();
+    const child = createSource('color', base.output, 'Child');
+    const hiddenGroup = {
+      ...createSource('group', base.output, 'Hidden group'),
+      visible: false,
+      children: [child],
+    };
+    const referencedChild = createSource('color', base.output, 'Referenced child');
+    const sceneReference = {
+      ...createSource('scene', base.output, 'Hidden reference'),
+      visible: false,
+      referencedSceneId: 'referenced-scene',
+    };
+    const project = {
+      ...base,
+      scenes: [
+        { ...base.scenes[0]!, sources: [hiddenGroup, sceneReference] },
+        { id: 'referenced-scene', name: 'Referenced', sources: [referencedChild] },
+      ],
+    };
+
+    expect(committedSourceFor(project, undefined, child.id)).toBeUndefined();
+    expect(committedSourceFor(project, undefined, referencedChild.id)).toBeUndefined();
+    expect(committedSourceFor({
+      ...project,
+      scenes: [{ ...project.scenes[0]!, sources: [{ ...hiddenGroup, visible: true }, sceneReference] }, project.scenes[1]!],
+    }, undefined, child.id)?.id).toBe(child.id);
+  });
+
+  it('chooses the same stable owner for shared Program mixer settings independent of graph order', () => {
+    const runtimeId = 'shared-media-runtime';
+    const alias = (originSourceId: string, volume: number) => ({
+      id: runtimeId,
+      originSourceId,
+      name: originSourceId,
+      kind: 'media' as const,
+      mediaKind: 'video' as const,
+      assetId: 'shared-asset',
+      assetExtension: 'mp4',
+      visible: true,
+      muted: false,
+      volume,
+      transform: { x: 0, y: 0, width: 100, height: 100 },
+    });
+    const zAlias = alias('origin-z', 0.2);
+    const aAlias = alias('origin-a', 0.8);
+    const projectWithAliases = (reverse: boolean) => {
+      const project = createDefaultProject();
+      const reference = {
+        ...createSource('scene', project.output, 'Referenced scene'),
+        referencedSceneId: 'referenced-scene',
+      };
+      const group = {
+        id: 'group', name: 'Group', kind: 'group' as const, visible: true, muted: false, volume: 1,
+        transform: { x: 0, y: 0, width: 100, height: 100 }, children: [zAlias],
+      };
+      const rootSources = reverse ? [reference, group] : [group, reference];
+      const scenes = [
+        { ...project.scenes[0]!, sources: rootSources },
+        { id: 'referenced-scene', name: 'Referenced scene', sources: [aAlias] },
+      ];
+      return {
+        ...project,
+        scenes: reverse ? scenes.reverse() : scenes,
+      };
+    };
+    const visibleOrigins = new Set(['origin-a', 'origin-z']);
+
+    const forward = committedSourceFor(projectWithAliases(false), visibleOrigins, runtimeId);
+    const reversed = committedSourceFor(projectWithAliases(true), visibleOrigins, runtimeId);
+
+    expect(forward && getOriginSourceId(forward)).toBe('origin-a');
+    expect(forward?.volume).toBe(0.8);
+    expect(reversed && getOriginSourceId(reversed)).toBe('origin-a');
+    expect(reversed?.volume).toBe(0.8);
+
+    const hiddenReference = projectWithAliases(false);
+    hiddenReference.scenes[0]!.sources[1]!.visible = false;
+    expect(committedSourceFor(hiddenReference, undefined, runtimeId)?.volume).toBe(0.2);
   });
 
   it('derives mixer settings with defaults and gates browser audio on its flag', () => {

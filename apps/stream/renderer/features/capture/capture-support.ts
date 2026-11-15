@@ -1,7 +1,8 @@
 import type { CaptureCursorMode, StreamProject, StreamSource } from '../../../shared/desktop-api';
 import { DEFAULT_AUDIO_FILTERS } from '../../shared/source-factory';
+import { getVisibleSourceIdsForScenes } from '../../../shared/scene-reference-graph';
 import { flattenSourceNodes } from '../../../shared/source-tree';
-import { getOriginSourceId } from '../../source/source-runtime';
+import { getOriginSourceId, preferRuntimeSourceConfigOwner } from '../../source/source-runtime';
 
 export interface SourceStatus {
   state: 'starting' | 'ready' | 'warning' | 'unavailable';
@@ -67,18 +68,26 @@ export function createKeyedLock() {
   };
 }
 
-/** The Program-committed source for a runtime id; the last visible match wins. */
+/** The Program-committed source for a runtime id; the stable visible alias owns shared settings. */
 export function committedSourceFor(
   committed: StreamProject | null | undefined,
   visibleOrigins: ReadonlySet<string> | undefined,
   runtimeId: string,
 ): StreamSource | undefined {
   if (!committed) return undefined;
-  const candidates = committed.scenes
-    .flatMap((scene) => flattenSourceNodes(scene.sources))
-    .filter((candidate) => candidate.id === runtimeId
-      && (visibleOrigins ? visibleOrigins.has(getOriginSourceId(candidate)) : candidate.visible));
-  return candidates[candidates.length - 1];
+  // Live callers pass the Program root-visible origin set. Preserve the
+  // fallback for simpler callers, but compute it from the committed root so a
+  // visible child under a hidden group cannot own shared mixer settings.
+  const visibleOriginIds = visibleOrigins
+    ?? getVisibleSourceIdsForScenes(committed.scenes, [committed.liveSceneId], getOriginSourceId);
+  let owner: StreamSource | undefined;
+  for (const scene of committed.scenes) {
+    for (const candidate of flattenSourceNodes(scene.sources)) {
+      if (candidate.id !== runtimeId || !visibleOriginIds.has(getOriginSourceId(candidate))) continue;
+      owner = preferRuntimeSourceConfigOwner(owner, candidate);
+    }
+  }
+  return owner;
 }
 
 /** Mixer settings for a runtime derived only from committed (Program) state. */

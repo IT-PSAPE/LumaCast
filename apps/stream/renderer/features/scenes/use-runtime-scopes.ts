@@ -3,7 +3,7 @@ import { flattenSourceNodes } from '../../../shared/source-tree';
 import { getVisibleSourceIdsForScenes } from '../../../shared/scene-reference-graph';
 import type { StreamProject } from '../../../shared/desktop-api';
 import { isSlideSource } from '../../source/slideshow';
-import { getOriginSourceId, mergeRuntimeSources, toRuntimeProject, toRuntimeSource } from '../../source/source-runtime';
+import { getOriginSourceId, mergeRuntimeSources, preferRuntimeSourceConfigOwner, toRuntimeProject, toRuntimeSource, type RuntimeSource } from '../../source/source-runtime';
 import type { UseProgramResult } from './use-program';
 
 /**
@@ -60,9 +60,22 @@ export function useRuntimeScopes(project: StreamProject | null, program: UseProg
     const visibleSources = (snapshot: UseProgramResult['programProject'], sceneId: string | undefined) => {
       if (!snapshot || !sceneId) return [];
       const ids = getVisibleSourceIdsForScenes(snapshot.scenes, [sceneId]);
-      return snapshot.scenes.flatMap((scene) => flattenSourceNodes(scene.sources)).filter((source) => ids.has(source.id) && isSlideSource(source))
-        .map((source) => toRuntimeSource(source));
+      const ownersByRuntimeId = new Map<string, RuntimeSource>();
+      for (const scene of snapshot.scenes) {
+        for (const source of flattenSourceNodes(scene.sources)) {
+          if (!ids.has(source.id) || !isSlideSource(source)) continue;
+          const runtimeSource = toRuntimeSource(source);
+          ownersByRuntimeId.set(
+            runtimeSource.id,
+            preferRuntimeSourceConfigOwner(ownersByRuntimeId.get(runtimeSource.id), runtimeSource),
+          );
+        }
+      }
+      return [...ownersByRuntimeId.values()];
     };
+    // Resolve aliases within each snapshot before concatenating scopes. The
+    // video bank's later-wins merge then keeps Program over outgoing, while
+    // this stable owner keeps graph traversal order from choosing settings.
     return [...visibleSources(program.outgoingProject, outgoingSceneId), ...visibleSources(program.programProject, liveSceneId)];
   }, [program.programProject, program.outgoingProject, liveSceneId, outgoingSceneId]);
 

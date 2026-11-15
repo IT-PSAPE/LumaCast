@@ -614,7 +614,7 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     expect(mixer.setProgramActive).toHaveBeenLastCalledWith(visibleRuntimeSource!.id, true);
   });
 
-  it('falls back to the frontmost visible alias when Program origin IDs are omitted', async () => {
+  it.each([false, true])('uses the stable visible alias without Program origin IDs (reversed: %s)', async (reversed) => {
     const backAlias = makeSource('media', {
       id: 'shared-visible-back', mediaKind: 'video', assetId: 'shared-visible-asset', assetExtension: 'mp4',
       visible: true, volume: 0.3,
@@ -628,9 +628,11 @@ describe('useCapture runtime ownership and Program audio routing', () => {
       visible: true, volume: 0.7,
     });
     const project = makeProject(backAlias);
-    project.scenes[0]!.sources = [backAlias, hiddenFrontAlias, frontAlias];
+    project.scenes[0]!.sources = reversed
+      ? [frontAlias, hiddenFrontAlias, backAlias]
+      : [backAlias, hiddenFrontAlias, frontAlias];
     const programProject = toRuntimeProject(project);
-    const runtimeSource = programProject.scenes[0]!.sources[2]!;
+    const runtimeSource = programProject.scenes[0]!.sources[reversed ? 0 : 2]!;
     const allSources = [runtimeSource];
     const params = {
       ...makeHookParams(frontAlias, {
@@ -652,7 +654,7 @@ describe('useCapture runtime ownership and Program audio routing', () => {
 
     const mixer = mixerMock.instances[0]!;
     await waitFor(() => expect(mixer.setSettings).toHaveBeenLastCalledWith(runtimeSource.id, expect.objectContaining({
-      volume: frontAlias.volume,
+      volume: backAlias.volume,
     })));
     expect(mixer.setProgramActive).toHaveBeenLastCalledWith(runtimeSource.id, true);
   });

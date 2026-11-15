@@ -108,6 +108,21 @@ export function getOriginSourceId(source: Pick<SourceWithRuntimeMetadata, 'id' |
   return source.originSourceId ?? source.id;
 }
 
+/**
+ * Selects the stable settings owner when visible aliases share one runtime.
+ * Runtime resources are still keyed by their canonical descriptor; only the
+ * effective config owner uses this tie-break so graph order cannot change the
+ * shared player's transport or audio settings. Folding candidates pairwise
+ * avoids allocating a per-runtime candidate list on each scope recomputation.
+ */
+export function preferRuntimeSourceConfigOwner<T extends Pick<SourceWithRuntimeMetadata, 'id' | 'originSourceId'>>(
+  current: T | undefined,
+  candidate: T,
+): T {
+  if (!current || getOriginSourceId(candidate) < getOriginSourceId(current)) return candidate;
+  return current;
+}
+
 function resolveBrowserViewport(
   source: SourceWithRuntimeMetadata,
   browserViewport?: RuntimeViewport,
@@ -246,11 +261,20 @@ export function mergeRuntimeSources({
 }): RuntimeSource[] {
   const merged = new Map<string, RuntimeSource>();
   const addScenes = (scenes: readonly StreamScene[], visibleSourceIds?: ReadonlySet<string>, overwrite = true) => {
+    const ownersByRuntimeId = new Map<string, RuntimeSource>();
     for (const scene of scenes) {
       for (const source of flattenVisibleSourceNodes(scene.sources)) {
         if (visibleSourceIds && !visibleSourceIds.has(getOriginSourceId(source))) continue;
         const runtimeSource = toRuntimeSource(source);
-        if (overwrite || !merged.has(runtimeSource.id)) merged.set(runtimeSource.id, runtimeSource);
+        ownersByRuntimeId.set(
+          runtimeSource.id,
+          preferRuntimeSourceConfigOwner(ownersByRuntimeId.get(runtimeSource.id), runtimeSource),
+        );
+      }
+    }
+    for (const [runtimeId, owner] of ownersByRuntimeId) {
+      if (overwrite || !merged.has(runtimeId)) {
+        merged.set(runtimeId, owner);
       }
     }
   };
