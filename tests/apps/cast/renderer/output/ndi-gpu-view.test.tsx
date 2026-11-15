@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   video: null as HTMLVideoElement | null,
   listener: null as (() => void) | null,
   draw: vi.fn(),
+  authoredVideoClocks: null as unknown,
 }));
 vi.mock('@lumacast/canvas', () => ({
   BindingProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -22,7 +23,10 @@ vi.mock('@lumacast/canvas', () => ({
 // Authored video ownership is exercised independently of the dedicated layer
 // video's synchronization tests below.
 vi.mock('../../../../../apps/cast/renderer/rendering/scene-video-playback', () => ({
-  SceneVideoPlayback: ({ children }: { children: React.ReactNode }) => children,
+  SceneVideoPlayback: ({ children, authoredVideoClocks }: { children: React.ReactNode; authoredVideoClocks?: unknown }) => {
+    mocks.authoredVideoClocks = authoredVideoClocks ?? null;
+    return children;
+  },
 }));
 
 const scene = { width: 1920, height: 1080, slide: { id: 'slide' }, nodes: [] } as unknown as NdiGpuSceneSnapshot['scene'];
@@ -42,7 +46,7 @@ function videoElement(readyState: number): HTMLVideoElement {
 let emit: (snapshot: NdiGpuSceneSnapshot) => void;
 const ready = vi.fn();
 beforeEach(() => {
-  vi.clearAllMocks(); mocks.video = null; mocks.listener = null;
+  vi.clearAllMocks(); mocks.video = null; mocks.listener = null; mocks.authoredVideoClocks = null;
   Object.defineProperty(window, 'ndiGpuApi', { configurable: true, value: {
     onScene(callback: typeof emit) { emit = callback; return vi.fn(); }, ready,
   } });
@@ -53,7 +57,10 @@ describe('NDI GPU output view', () => {
   it('keeps scene identity for video-only updates and applies the latest paused seek after video load', () => {
     const view = render(<NdiGpuView />);
     expect(ready).toHaveBeenCalledWith();
-    act(() => emit(snapshot('revision:1', false, 4)));
+    const authoredClock = { key: 'video-0', src: '/authored.mp4', currentTime: 6, playing: true, ended: false,
+      loop: false, playbackRate: 1, observedAtMs: Date.now() };
+    act(() => emit({ ...snapshot('revision:1', false, 4), authoredVideoClocks: [authoredClock] }));
+    expect(mocks.authoredVideoClocks).toEqual([authoredClock]);
     const firstScene = mocks.draw.mock.lastCall?.[0].scene;
     act(() => emit(snapshot('revision:1', false, 7)));
     expect(mocks.draw.mock.lastCall?.[0].scene).toBe(firstScene);

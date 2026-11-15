@@ -5,9 +5,20 @@ import { useNdiGpuScenePublisher } from '../../../../../../apps/cast/renderer/fe
 
 const mocks = vi.hoisted(() => ({
   claim: vi.fn(), consume: vi.fn(), hasPending: vi.fn(() => false), video: vi.fn(() => null), source: vi.fn<() => string | null>(() => null),
+  collectSessions: vi.fn(() => [] as unknown[]), getClocks: vi.fn(() => [] as unknown[]), clockSubscriber: null as (() => void) | null,
 }));
 vi.mock('@lumacast/canvas', () => ({ getLayerVideoElement: mocks.video }));
 vi.mock('@lumacast/protocol', () => ({ sceneVideoSource: mocks.source }));
+vi.mock('../../../../../../apps/cast/renderer/rendering/scene-video-sessions', () => ({
+  collectSceneVideoSessions: mocks.collectSessions,
+}));
+vi.mock('../../../../../../apps/cast/renderer/rendering/scene-video-playback', () => ({
+  getProgramSceneVideoClocks: mocks.getClocks,
+  subscribeToProgramSceneVideoClockChanges: (listener: () => void) => {
+    mocks.clockSubscriber = listener;
+    return () => { mocks.clockSubscriber = null; };
+  },
+}));
 vi.mock('../../../../../../apps/cast/renderer/utils/ndi-take-correlation', () => ({
   claimNdiTakeCorrelation: mocks.claim,
   consumeNdiTakeCorrelation: mocks.consume,
@@ -19,7 +30,7 @@ const binding = { currentSlideText: null, nextSlideText: null, slideNotes: null,
 let release: (result: { name: string; accepted: boolean; attemptId?: string }) => void;
 const publish = vi.fn();
 beforeEach(() => {
-  vi.clearAllMocks(); vi.useFakeTimers(); mocks.claim.mockReturnValue(null); mocks.hasPending.mockReturnValue(false); mocks.source.mockReturnValue(null);
+  vi.clearAllMocks(); vi.useFakeTimers(); mocks.clockSubscriber = null; mocks.claim.mockReturnValue(null); mocks.hasPending.mockReturnValue(false); mocks.source.mockReturnValue(null);
   Object.defineProperty(window, 'castApi', { configurable: true, value: {
     publishNdiGpuScene: publish,
     onNdiFrameReleased(callback: typeof release) { release = callback; return vi.fn(); },
@@ -32,6 +43,29 @@ describe('useNdiGpuScenePublisher', () => {
     mocks.source.mockReturnValue('/clip.mp4');
     renderHook(() => useNdiGpuScenePublisher('audience', true, scene, binding, null));
     expect(publish.mock.lastCall![0].layerVideo).toEqual(expect.objectContaining({ src: '/clip.mp4', currentTime: 0, playing: false }));
+  });
+
+  it('publishes authored Program clocks and refreshes once on sparse clock events', () => {
+    const session = { key: '["element","/authored.mp4",0]', src: '/authored.mp4' };
+    const clock = { key: session.key, src: session.src, currentTime: 4, playing: true, ended: false,
+      loop: true, playbackRate: 1.5, observedAtMs: Date.now() };
+    mocks.collectSessions.mockReturnValue([session]);
+    mocks.getClocks.mockReturnValue([clock]);
+    renderHook(() => useNdiGpuScenePublisher('audience', true, scene, binding, null));
+    expect(publish.mock.lastCall![0].authoredVideoClocks).toEqual([clock]);
+    expect(mocks.getClocks).toHaveBeenCalledWith([session], expect.any(Number));
+
+    const initialCount = publish.mock.calls.length;
+    act(() => vi.advanceTimersByTime(500));
+    expect(publish).toHaveBeenCalledTimes(initialCount);
+    act(() => mocks.clockSubscriber?.());
+    expect(publish).toHaveBeenCalledTimes(initialCount + 1);
+  });
+
+  it('does not subscribe to authored Program clocks for Stage', () => {
+    renderHook(() => useNdiGpuScenePublisher('stage', true, scene, binding, null));
+    expect(mocks.clockSubscriber).toBeNull();
+    expect(publish.mock.lastCall![0]).not.toHaveProperty('authoredVideoClocks');
   });
 
   it('reuses the scene revision for pending take retries and consumes only accepted matching releases', () => {

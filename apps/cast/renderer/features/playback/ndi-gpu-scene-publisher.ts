@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef } from 'react';
 import { getLayerVideoElement } from '@lumacast/canvas';
 import { LAYER_VIDEO_NODE_ID, type BindingValue, type RenderScene } from '@lumacast/composition';
 import { sceneVideoSource, type NdiOutputName } from '@lumacast/protocol';
+import { collectSceneVideoSessions } from '../../rendering/scene-video-sessions';
+import { getProgramSceneVideoClocks, subscribeToProgramSceneVideoClockChanges } from '../../rendering/scene-video-playback';
 import { claimNdiTakeCorrelation, consumeNdiTakeCorrelation, doesTakeCorrelationMatch, hasPendingNdiTakeCorrelation, type NdiTakeCorrelationClaim } from '../../utils/ndi-take-correlation';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
@@ -42,14 +44,18 @@ export function useNdiGpuScenePublisher(name: NdiOutputName, enabled: boolean, s
         // window can retain and load its own muted copy immediately.
         layerVideo: src ? { src, currentTime: video?.currentTime ?? 0, playing: Boolean(video && !video.paused && !video.ended),
           loop: video?.loop ?? false, playbackRate: video?.playbackRate ?? 1, observedAtMs } : null,
+        ...(name === 'audience' ? { authoredVideoClocks: getProgramSceneVideoClocks(collectSceneVideoSessions(scene), observedAtMs) } : {}),
         telemetry: { captureDurationMs: 0, readbackDurationMs: 0, skippedCaptures: 0, framesDroppedBackpressure: 0, correctiveFrameRetries: 0,
           signatureChangedAtMs: revision.changedAtMs, rendererSendAtMs: observedAtMs,
           ...(claim ? { takeSessionId: claim.sessionId, takeSequenceId: claim.sequenceId, takeKind: claim.kind, takeReason: claim.reason, takeIssuedAtMs: claim.takeIssuedAtMs } : {}),
         },
       });
     };
+    const unsubscribeClockChanges = name === 'audience'
+      ? subscribeToProgramSceneVideoClockChanges(publish)
+      : () => undefined;
     publish();
     const timer = setInterval(() => { if (src || hasPendingNdiTakeCorrelation(name, scene.slide.id, outputScopeKey)) publish(); }, 100);
-    return () => clearInterval(timer);
+    return () => { unsubscribeClockChanges(); clearInterval(timer); };
   }, [enabled, name, scene, binding, outputScopeKey, revision, revisionId]);
 }

@@ -74,7 +74,7 @@ export function NdiGpuView() {
   const stage = <SceneOutputStage scene={snapshot.scene} surface={snapshot.name === 'audience' ? 'ndi-show' : 'ndi-stage'} width={size.width} height={size.height} redrawVersion={redrawVersion} onDraw={onDraw} />;
   return <BindingProvider value={snapshot.binding}>
     {snapshot.name === 'audience'
-      ? <SceneVideoPlayback scene={snapshot.scene} surface="ndi-show" audible={false}>{stage}</SceneVideoPlayback>
+      ? <SceneVideoPlayback scene={snapshot.scene} surface="ndi-show" audible={false} authoredVideoClocks={snapshot.authoredVideoClocks}>{stage}</SceneVideoPlayback>
       : stage}
   </BindingProvider>;
 }

@@ -33,10 +33,24 @@ the beginning. Changing the Program panel layout can also remount its canvas.
   async setup cannot leak hidden audio. If capture setup is unsupported, the
   visible Program keeps its local speaker path. Monitor uses its own preview.
 - Keep a separate muted session in the offscreen NDI Audience renderer, which
-  owns its own DOM media elements. Existing dedicated layer video continues
-  to use its transport and clock snapshots. Slide still captures use isolated
-  paused decoders. The offscreen authored-video clone is never registered on
-  the audio bus.
+  owns its own DOM media elements. For each visible authored source occurrence,
+  the scene snapshot can carry the loaded Program element's playhead, playing
+  and ended state, loop, playback rate, and a `Date.now()` observation time.
+  Audience extrapolates a playing sample to its receive time, then seeds a new
+  decoder before first play. A matching sample arriving while its media is
+  still loading can still seed it before activation. Existing dedicated layer
+  video continues to use its own transport and clock snapshots. Slide still
+  captures use isolated paused decoders. The offscreen authored-video clone is
+  never registered on the audio bus.
+- Refresh authored clocks through the existing scene snapshot on Program owner
+  availability and sparse media events (`play`, `pause`, `ended`, `seeked`, and
+  `ratechange`); do not add a `timeupdate` poll. Pause and explicit seek events
+  can re-anchor an active Audience copy. Current loop and rate settings are
+  included in every snapshot. Stage remains independent of this Audience
+  clock. Playing samples use an 80 ms seek tolerance, compared by shortest
+  circular phase for loops with known duration; this prevents a native loop
+  wrap from appearing as a full-duration offset. Paused samples use a 1 ms
+  direct-time tolerance.
 - Share playback activation policy through `@lumacast/playback`. Cast and
   Stream each own decoder, audio, and rendering state in their adapters.
 
@@ -49,8 +63,12 @@ the beginning. Changing the Program panel layout can also remount its canvas.
   changes panel layout. Same-source takes keep its decoder and audio route.
   Cast mutes local audio while Program is hidden while the captured audio
   continues to Audience.
-- The authored Audience video keeps its own clock. Starting or recreating an
-  Audience renderer starts the currently active authored scene at entry.
-  Its muted video clone has no playhead-sync handshake with the Program audio
-  source; if Audience capture starts after a clip is already in flight, audio
-  and video can begin at different offsets until the next scene entry.
+- The authored Audience video keeps its own decoder and clock after its initial
+  seed. Cached playing samples can be extrapolated when the Audience renderer
+  is recreated. Active same-source sessions are not periodically re-anchored
+  and ordinary same-source takes do not seek them. If no loaded Program owner
+  can supply a clock before Audience first play, the clone follows authored
+  autoplay from its natural entry point. When the first matching sample arrives
+  later, it can correct that element once; subsequent ordinary snapshots do not
+  seek it. Independent decoder drift can accrue between sparse state changes,
+  so this is a start/recovery handshake rather than a continuous A/V lock.

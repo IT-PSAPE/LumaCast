@@ -3,7 +3,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LAYER_PREVIEW_SLIDE, type SlideElement } from '@lumacast/composition';
 import { buildRenderScene } from '../../../../../../apps/cast/renderer/rendering/build-render-scene';
-import { SceneVideoPlayback } from '../../../../../../apps/cast/renderer/rendering/scene-video-playback';
+import { getProgramSceneVideoClocks, SceneVideoPlayback, subscribeToProgramSceneVideoClockChanges } from '../../../../../../apps/cast/renderer/rendering/scene-video-playback';
 import { collectSceneVideoSessions } from '../../../../../../apps/cast/renderer/rendering/scene-video-sessions';
 import { useSceneVideoResource } from '../../../../../../packages/canvas/src/scene-video-resources';
 import { buildVideoNodeClaimKey, warmVideoClaim } from '@lumacast/canvas';
@@ -172,6 +172,165 @@ describe('authored scene video playback', () => {
     </SceneVideoPlayback>);
 
     expect(resource?.muted).toBe(true);
+  });
+
+  it('seeds a fresh Audience decoder once and preserves it across a same-source take', () => {
+    let resource: HTMLVideoElement | undefined;
+    function Consumer({ id, surface }: { id: string; surface: 'show' | 'ndi-show' }) {
+      const media = useSceneVideoResource(surface, id, src);
+      resource = media?.status === 'loaded' ? media.resource as HTMLVideoElement : undefined;
+      return null;
+    }
+    const key = collectSceneVideoSessions(scene('program', [video('program-video', 'program')]))[0]!.key;
+    const firstClock = { key, src, currentTime: 5, playing: true, ended: false, loop: false,
+      playbackRate: 1, observedAtMs: Date.now() - 500 };
+    const consumer = (id: string) => <Consumer id={id} surface="ndi-show" />;
+    const tree = (slideId: string, elementId: string, clock: typeof firstClock) => <SceneVideoPlayback
+      scene={scene(slideId, [video(elementId, slideId)])} surface="ndi-show" audible={false} authoredVideoClocks={[clock]}>
+      {consumer(elementId)}
+    </SceneVideoPlayback>;
+
+    const view = render(tree('a', 'a-video', firstClock));
+    const original = resource!;
+    expect(original.currentTime).toBeCloseTo(5.5);
+    expect(original.paused).toBe(false);
+    expect(original.muted).toBe(true);
+
+    view.rerender(tree('b', 'b-video', { ...firstClock, currentTime: 1, observedAtMs: Date.now() }));
+    expect(resource).toBe(original);
+    expect(original.currentTime).toBeCloseTo(5.5);
+  });
+
+  it('does not add a corrective seek for a sub-tolerance Program loop-wrap event', () => {
+    let resource: HTMLVideoElement | undefined;
+    vi.spyOn(HTMLMediaElement.prototype, 'duration', 'get').mockReturnValue(4.2);
+    function Consumer({ id }: { id: string }) {
+      const media = useSceneVideoResource('ndi-show', id, src);
+      resource = media?.status === 'loaded' ? media.resource as HTMLVideoElement : undefined;
+      return null;
+    }
+    const key = collectSceneVideoSessions(scene('program', [video('program-video', 'program')]))[0]!.key;
+    const initialClock = { key, src, currentTime: 2, playing: true, ended: false, loop: true,
+      playbackRate: 1, observedAtMs: Date.now() };
+    const audienceScene = (slideId: string, elementId: string) => scene(slideId, [video(elementId, slideId)]);
+    const view = render(<SceneVideoPlayback scene={audienceScene('a', 'loop-video')} surface="ndi-show" audible={false} authoredVideoClocks={[initialClock]}>
+      <Consumer id="loop-video" />
+    </SceneVideoPlayback>);
+    const original = resource!;
+    expect(original.currentTime).toBeCloseTo(2);
+    original.currentTime = 4.16;
+    const seek = vi.spyOn(HTMLMediaElement.prototype, 'currentTime', 'set');
+
+    view.rerender(<SceneVideoPlayback scene={audienceScene('b', 'loop-video-b')} surface="ndi-show" audible={false} authoredVideoClocks={[{
+      ...initialClock, currentTime: 0.02, observedAtMs: Date.now(), reason: 'seeked',
+    }]}>
+      <Consumer id="loop-video-b" />
+    </SceneVideoPlayback>);
+
+    expect(resource).toBe(original);
+    expect(original.currentTime).toBeCloseTo(4.16);
+    expect(original.paused).toBe(false);
+    expect(seek).not.toHaveBeenCalled();
+  });
+
+  it('applies an event-delivered clock while the Audience decoder is still loading', () => {
+    let resource: HTMLVideoElement | undefined;
+    const pendingVideos: HTMLVideoElement[] = [];
+    const readyState = vi.spyOn(HTMLMediaElement.prototype, 'readyState', 'get').mockImplementation(function (this: HTMLMediaElement) {
+      return this.dataset.metadataReady === 'true' ? HTMLMediaElement.HAVE_CURRENT_DATA : HTMLMediaElement.HAVE_NOTHING;
+    });
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(function (this: HTMLMediaElement) {
+      pendingVideos.push(this as HTMLVideoElement);
+    });
+    function Consumer() {
+      const media = useSceneVideoResource('ndi-show', 'audience-video', src);
+      resource = media?.status === 'loaded' ? media.resource as HTMLVideoElement : undefined;
+      return null;
+    }
+    const key = collectSceneVideoSessions(scene('program', [video('program-video', 'program')]))[0]!.key;
+    const clock = { key, src, currentTime: 2, playing: true, ended: false, loop: false,
+      playbackRate: 1, observedAtMs: Date.now() };
+
+    const audienceScene = scene('audience', [video('audience-video', 'audience')]);
+    const view = render(<SceneVideoPlayback scene={audienceScene} surface="ndi-show" audible={false}>
+      <Consumer />
+    </SceneVideoPlayback>);
+    const pendingVideo = pendingVideos[0]!;
+    expect(resource).toBeUndefined();
+    expect(pendingVideo.play).not.toHaveBeenCalled();
+    expect(pendingVideo.currentTime).toBe(0);
+
+    view.rerender(<SceneVideoPlayback scene={audienceScene} surface="ndi-show" audible={false} authoredVideoClocks={[clock]}>
+      <Consumer />
+    </SceneVideoPlayback>);
+    expect(pendingVideo.play).not.toHaveBeenCalled();
+
+    act(() => {
+      pendingVideo.dataset.metadataReady = 'true';
+      pendingVideo.dispatchEvent(new Event('loadeddata'));
+    });
+    expect(readyState).toHaveBeenCalled();
+    expect(resource).toBe(pendingVideo);
+    expect(pendingVideo.currentTime).toBeCloseTo(2);
+    expect(pendingVideo.play).toHaveBeenCalledOnce();
+  });
+
+  it('applies one late first clock to a naturally-started decoder, then keeps same-source takes seek-free', () => {
+    let resource: HTMLVideoElement | undefined;
+    function Consumer({ id }: { id: string }) {
+      const media = useSceneVideoResource('ndi-show', id, src);
+      resource = media?.status === 'loaded' ? media.resource as HTMLVideoElement : undefined;
+      return null;
+    }
+    const key = collectSceneVideoSessions(scene('program', [video('program-video', 'program')]))[0]!.key;
+    const tree = (slideId: string, elementId: string, clock?: { key: string; src: string; currentTime: number; playing: boolean; ended: boolean; loop: boolean; playbackRate: number; observedAtMs: number }) =>
+      <SceneVideoPlayback scene={scene(slideId, [video(elementId, slideId)])} surface="ndi-show" audible={false} authoredVideoClocks={clock ? [clock] : undefined}>
+        <Consumer id={elementId} />
+      </SceneVideoPlayback>;
+    const view = render(tree('a', 'a-video'));
+    const original = resource!;
+    expect(original.paused).toBe(false);
+    original.currentTime = 0.5;
+    const seek = vi.spyOn(HTMLMediaElement.prototype, 'currentTime', 'set');
+    const firstClock = { key, src, currentTime: 7, playing: true, ended: false, loop: false, playbackRate: 1, observedAtMs: Date.now() };
+    view.rerender(tree('a', 'a-video', firstClock));
+    expect(resource).toBe(original);
+    expect(original.currentTime).toBeCloseTo(7);
+    expect(original.paused).toBe(false);
+    expect(seek).toHaveBeenCalledOnce();
+
+    view.rerender(tree('b', 'b-video', { ...firstClock, currentTime: 1, observedAtMs: Date.now() }));
+    expect(resource).toBe(original);
+    expect(original.currentTime).toBeCloseTo(7);
+    expect(seek).toHaveBeenCalledOnce();
+  });
+
+  it('publishes loaded visible Program clocks on sparse media state changes', () => {
+    let resource: HTMLVideoElement | undefined;
+    function Consumer() {
+      const media = useSceneVideoResource('show', 'program-video', src);
+      resource = media?.status === 'loaded' ? media.resource as HTMLVideoElement : undefined;
+      return null;
+    }
+    const programScene = scene('program', [video('program-video', 'program')]);
+    const sessions = collectSceneVideoSessions(programScene);
+    const listener = vi.fn();
+    const unsubscribe = subscribeToProgramSceneVideoClockChanges(listener);
+    render(<SceneVideoPlayback scene={programScene} surface="show" audible>
+      <Consumer />
+    </SceneVideoPlayback>);
+    listener.mockClear();
+    resource!.currentTime = 4.25;
+    act(() => {
+      resource!.dataset.playing = 'false';
+      resource!.dispatchEvent(new Event('pause'));
+    });
+    expect(listener).toHaveBeenCalledOnce();
+    expect(getProgramSceneVideoClocks(sessions, 1234)).toEqual([expect.objectContaining({
+      key: sessions[0]!.key, src, currentTime: 4.25, playing: false, reason: 'pause', observedAtMs: 1234,
+    })]);
+    expect(getProgramSceneVideoClocks(sessions, 1235)[0]).not.toHaveProperty('reason');
+    unsubscribe();
   });
 
   it('keeps one Program audio lease under StrictMode across a same-source take', () => {

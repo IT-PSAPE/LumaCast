@@ -25,6 +25,21 @@ export interface NdiGpuFrameResult {
   sendDurationMs: number;
   frameBytes: number;
 }
+export type NdiGpuAuthoredVideoClockReason = 'play' | 'pause' | 'ended' | 'seeked' | 'ratechange';
+export interface NdiGpuAuthoredVideoClock {
+  /** Stable source+visible-occurrence key shared by Program and Audience. */
+  key: string;
+  src: string;
+  currentTime: number;
+  playing: boolean;
+  ended: boolean;
+  loop: boolean;
+  playbackRate: number;
+  /** Wall-clock observation timestamp shared across the renderer windows. */
+  observedAtMs: number;
+  /** State-change samples update an active decoder without seeking on a take. */
+  reason?: NdiGpuAuthoredVideoClockReason;
+}
 export interface NdiGpuSceneSnapshot {
   name: NdiOutputName;
   revisionId: string;
@@ -38,6 +53,7 @@ export interface NdiGpuSceneSnapshot {
     playbackRate: number;
     observedAtMs: number;
   } | null;
+  authoredVideoClocks?: NdiGpuAuthoredVideoClock[];
   telemetry?: NdiFrameTelemetry;
 }
 export interface NdiGpuOutputApi {
@@ -82,6 +98,18 @@ export function decodeNdiGpuSceneSnapshot(value: unknown): NdiGpuSceneSnapshot |
   if (video !== null && (!record(video) || typeof video.src !== 'string'
       || !finite(video.currentTime, 0, 1e9) || !finite(video.observedAtMs, 0, Number.MAX_SAFE_INTEGER)
       || !finite(video.playbackRate, 0.0625, 16) || typeof video.playing !== 'boolean' || typeof video.loop !== 'boolean')) return null;
+  const authoredVideoClocks = value.authoredVideoClocks === undefined ? [] : value.authoredVideoClocks;
+  if (!Array.isArray(authoredVideoClocks) || authoredVideoClocks.length > 10000) return null;
+  const clockKeys = new Set<string>();
+  for (const clock of authoredVideoClocks) {
+    if (!record(clock) || typeof clock.key !== 'string' || !clock.key || typeof clock.src !== 'string' || !clock.src
+        || !finite(clock.currentTime, 0, 1e9) || !finite(clock.observedAtMs, 0, Number.MAX_SAFE_INTEGER)
+        || !finite(clock.playbackRate, 0.0625, 16)
+        || typeof clock.playing !== 'boolean' || typeof clock.ended !== 'boolean' || typeof clock.loop !== 'boolean'
+        || (clock.reason !== undefined && !['play', 'pause', 'ended', 'seeked', 'ratechange'].includes(clock.reason as string))
+        || clockKeys.has(clock.key)) return null;
+    clockKeys.add(clock.key);
+  }
   try {
     if (JSON.stringify(value).length > 4 * 1024 * 1024) return null;
   } catch { return null; }
@@ -89,7 +117,9 @@ export function decodeNdiGpuSceneSnapshot(value: unknown): NdiGpuSceneSnapshot |
   return {
     name: value.name, revisionId: value.revisionId,
     scene: scene as unknown as RenderScene, binding: value.binding as unknown as BindingValue,
-    layerVideo: video as NdiGpuSceneSnapshot['layerVideo'], ...(telemetry ? { telemetry } : {}),
+    layerVideo: video as NdiGpuSceneSnapshot['layerVideo'],
+    authoredVideoClocks: authoredVideoClocks as NdiGpuAuthoredVideoClock[],
+    ...(telemetry ? { telemetry } : {}),
   };
 }
 
