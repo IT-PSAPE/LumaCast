@@ -18,6 +18,24 @@ export function InfoPanel({
   );
 }
 
+function fileMetadataRows(metadata: Photo["metadata"]) {
+  const { "Camera make": make, "Camera model": model, ...details } = metadata ?? {};
+  const cameraMake = make?.trim().replace(/\s+/g, " ");
+  const cameraModel = model?.trim().replace(/\s+/g, " ");
+  const cameraName = cameraMake || cameraModel;
+
+  if (cameraMake && cameraModel) {
+    const includesMake = `${cameraModel.toLowerCase()} `.startsWith(
+      `${cameraMake.toLowerCase()} `,
+    );
+    details.Camera = includesMake ? cameraModel : `${cameraMake} ${cameraModel}`;
+  } else if (!details.Camera && cameraName) {
+    details.Camera = cameraName;
+  }
+
+  return Object.entries(details);
+}
+
 function FileInformationSection({
   photo,
   onAction,
@@ -42,7 +60,7 @@ function FileInformationSection({
           <dd>{formatBytes(photo.size)}</dd>
           <dt>Folder</dt>
           <dd>{photo.folder}</dd>
-          {Object.entries(photo.metadata ?? {}).map(([key, value]) => (
+          {fileMetadataRows(photo.metadata).map(([key, value]) => (
             <div key={key}>
               <dt>{key}</dt>
               <dd>{value}</dd>

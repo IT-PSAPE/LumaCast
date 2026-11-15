@@ -384,6 +384,10 @@ try {
   await page.getByRole("slider", { name: "Exposure", exact: true }).waitFor({ state: "hidden" });
   const expectedFileSize = `${(original.byteLength / 1024).toFixed(1)} KB`;
   await page.getByText(expectedFileSize, { exact: true }).waitFor();
+  await page.getByText("Canon EOS 5D Mark II", { exact: true }).waitFor();
+  assert.equal(await page.getByText("Camera make", { exact: true }).count(), 0);
+  assert.equal(await page.getByText("Camera model", { exact: true }).count(), 0);
+  await page.getByText("Canon EF 50mm f/1.8 II", { exact: true }).waitFor();
   await screenshot(page, "photo-info");
   await page.getByRole("tab", { name: "Adjustments", exact: true }).click();
   await page.getByRole("slider", { name: "Exposure", exact: true }).focus();

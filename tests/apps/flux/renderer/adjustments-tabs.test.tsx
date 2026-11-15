@@ -126,6 +126,32 @@ describe("photo inspector tools", () => {
     expect(onTab).toHaveBeenNthCalledWith(2, "Info");
   });
 
+  it.each([
+    ["canon ", "Canon EOS 5D Mark II", "Canon EOS 5D Mark II"],
+    ["FUJIFILM", "X-T5", "FUJIFILM X-T5"],
+    ["Canon", "Canonet QL17", "Canon Canonet QL17"],
+    ["", "X-T5", "X-T5"],
+  ])("presents the camera fields %s and %s as one row", (make, model, camera) => {
+    renderInspector({
+      tab: "Info",
+      photo: {
+        ...photo(),
+        metadata: {
+          Camera: [make, model].filter(Boolean).join(" "),
+          "Camera make": make,
+          "Camera model": model,
+          Lens: "24–70 mm",
+        },
+      },
+    });
+
+    const info = within(screen.getByRole("tabpanel", { name: "Info" }));
+    expect(info.getByText("Camera").nextElementSibling?.textContent).toBe(camera);
+    expect(info.queryByText("Camera make")).toBeNull();
+    expect(info.queryByText("Camera model")).toBeNull();
+    expect(info.getByText("24–70 mm")).toBeVisible();
+  });
+
   it("restores the established disclosure defaults when revisiting a tab", async () => {
     renderInspector();
     expect(screen.getByRole("button", { name: "Light" })).toHaveAttribute("aria-expanded", "true");
