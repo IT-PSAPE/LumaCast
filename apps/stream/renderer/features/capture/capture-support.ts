@@ -1,4 +1,4 @@
-import type { CaptureCursorMode, StreamProject, StreamSource } from '../../../shared/desktop-api';
+import { defaultAudioMonitoring, type CaptureCursorMode, type StreamProject, type StreamSource } from '../../../shared/desktop-api';
 import { DEFAULT_AUDIO_FILTERS } from '../../shared/source-factory';
 import { getVisibleSourceIdsForScenes } from '../../../shared/scene-reference-graph';
 import { flattenSourceNodes } from '../../../shared/source-tree';
@@ -97,7 +97,7 @@ export function committedAudioSettingsFor(source: StreamSource | undefined, inPr
     muted: source?.muted ?? false,
     balance: source?.balance ?? 0,
     audioFilters: source?.audioFilters ?? DEFAULT_AUDIO_FILTERS,
-    audioMonitoring: source?.audioMonitoring ?? 'off' as const,
+    audioMonitoring: source?.audioMonitoring ?? (source ? defaultAudioMonitoring(source.kind, source.mediaKind) : 'off'),
     audioTracks: source?.audioTracks ?? [1 as const],
     programActive: inProgram && (source?.kind !== 'browser' || source.browserAudioEnabled === true),
   };

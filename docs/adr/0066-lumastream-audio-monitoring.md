@@ -14,9 +14,11 @@ operator could not isolate a source for local listening.
 Persist an `audioMonitoring` mode on each source: `off`, `monitor-only`, or
 `monitor-and-output`. The renderer audio graph splits after the meter into a
 program gain and a local-monitor gain. Program membership and monitor selection
-control those gains independently. Existing collections without the field
-decode to `off`; the main program mix remains enabled unless the source is
-muted, absent from the live scene, or set to Monitor Only.
+control those gains independently. A missing choice defaults to
+`monitor-and-output` for audio/video file sources and to `off` for capture
+sources, preventing microphone or device feedback. An explicit saved choice,
+including `off`, takes precedence. The main program mix remains enabled unless
+the source is muted, absent from the live scene, or set to Monitor Only.
 
 ## Consequences
 

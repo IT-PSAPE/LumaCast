@@ -13,6 +13,16 @@ export type SourceKind = 'display' | 'window' | 'camera' | 'microphone' | 'deskt
 export type MediaKind = 'image' | 'video' | 'audio';
 export type RecordingContainer = 'webm' | 'mkv' | 'mp4';
 export type AudioMonitoring = 'off' | 'monitor-only' | 'monitor-and-output';
+
+/**
+ * File media is audible in the local monitor by default. Capture sources stay
+ * closed by default to prevent microphone and device feedback. Persisted source
+ * settings always take precedence over this creation/legacy fallback.
+ */
+export function defaultAudioMonitoring(kind: SourceKind, mediaKind?: MediaKind): AudioMonitoring {
+  return kind === 'media' && (mediaKind === 'audio' || mediaKind === 'video') ? 'monitor-and-output' : 'off';
+}
+
 export interface StreamAudioSettings {
   monitoringDeviceId: string;
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { audioRouteOutputGains, connectAudioInput, gainFromDecibels, replaceAudioInputConnection } from '../../../../apps/stream/renderer/audio/audio-route';
+import { defaultAudioMonitoring } from '../../../../apps/stream/shared/desktop-api';
 
 function audioNode() {
   return {
@@ -62,6 +63,15 @@ describe('audio gain conversion', () => {
 });
 
 describe('Program audio output policy', () => {
+  it('defaults file media to Program and local monitoring while keeping live captures closed', () => {
+    expect(defaultAudioMonitoring('media', 'video')).toBe('monitor-and-output');
+    expect(defaultAudioMonitoring('media', 'audio')).toBe('monitor-and-output');
+    expect(defaultAudioMonitoring('microphone')).toBe('off');
+    expect(defaultAudioMonitoring('camera')).toBe('off');
+    expect(audioRouteOutputGains(true, defaultAudioMonitoring('media', 'video'))).toEqual({ program: 1, monitor: 1 });
+    expect(audioRouteOutputGains(true, defaultAudioMonitoring('microphone'))).toEqual({ program: 1, monitor: 0 });
+  });
+
   it('keeps both Program and monitor outputs closed unless the source is explicitly in Program', () => {
     expect(audioRouteOutputGains(false, 'monitor-and-output')).toEqual({ program: 0, monitor: 0 });
     expect(audioRouteOutputGains(false, 'monitor-only')).toEqual({ program: 0, monitor: 0 });

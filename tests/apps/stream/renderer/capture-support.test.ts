@@ -146,6 +146,16 @@ describe('committed source selection', () => {
 
   it('derives mixer settings with defaults and gates browser audio on its flag', () => {
     expect(committedAudioSettingsFor(undefined, false)).toMatchObject({ volume: 1, muted: false, balance: 0, audioMonitoring: 'off', audioTracks: [1], programActive: false });
+    const output = createDefaultProject().output;
+    expect(createSource('media', output, 'Video', { mediaKind: 'video' }).audioMonitoring).toBe('monitor-and-output');
+    expect(createSource('media', output, 'Audio', { mediaKind: 'audio' }).audioMonitoring).toBe('monitor-and-output');
+    expect(createSource('microphone', output, 'New Mic').audioMonitoring).toBe('off');
+    const legacyVideo = createSource('media', output, 'Clip', { mediaKind: 'video', audioMonitoring: undefined });
+    expect(committedAudioSettingsFor(legacyVideo, true).audioMonitoring).toBe('monitor-and-output');
+    const explicitlySilentVideo = { ...legacyVideo, audioMonitoring: 'off' as const };
+    expect(committedAudioSettingsFor(explicitlySilentVideo, true).audioMonitoring).toBe('off');
+    const microphone = createSource('microphone', createDefaultProject().output, 'Mic', { audioMonitoring: undefined });
+    expect(committedAudioSettingsFor(microphone, true).audioMonitoring).toBe('off');
     const browser = { ...createSource('browser', createDefaultProject().output, 'B', { url: 'https://example.com' }), browserAudioEnabled: false };
     expect(committedAudioSettingsFor(browser, true).programActive).toBe(false);
     expect(committedAudioSettingsFor({ ...browser, browserAudioEnabled: true, volume: 0.5 }, true)).toMatchObject({ programActive: true, volume: 0.5 });

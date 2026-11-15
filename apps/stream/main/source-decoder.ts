@@ -1,4 +1,4 @@
-import { createDefaultTextStyle, normalizeAudioTracks, type AudioMonitoring, type CameraFrameRatePreset, type CameraResolutionPreset, type CaptureCursorMode, type ChromaKeyFilter, type SourceCrop, type StreamSource, type StreamTextStyle } from '../shared/desktop-api';
+import { createDefaultTextStyle, defaultAudioMonitoring, normalizeAudioTracks, type AudioMonitoring, type CameraFrameRatePreset, type CameraResolutionPreset, type CaptureCursorMode, type ChromaKeyFilter, type SourceCrop, type StreamSource, type StreamTextStyle } from '../shared/desktop-api';
 import { MAX_SOURCE_GROUP_DEPTH } from '../shared/source-tree';
 import { normalizeSourceRotation } from '../shared/source-geometry';
 import { isValidDesktopCaptureTarget } from '../shared/capture-target';
@@ -318,7 +318,9 @@ export function decodeSource(value: unknown, groupDepth = 0): StreamSource {
     ...(filters ? { filters } : {}),
     ...(chromaKey ? { chromaKey } : {}),
     ...(audioFilters ? { audioFilters } : {}),
-    audioMonitoring: (value.audioMonitoring as AudioMonitoring | undefined) ?? 'off',
+    audioMonitoring: value.audioMonitoring === undefined
+      ? defaultAudioMonitoring(value.kind as StreamSource['kind'], value.mediaKind as StreamSource['mediaKind'])
+      : value.audioMonitoring as AudioMonitoring,
     audioTracks: value.audioTracks === undefined ? [1] : normalizeAudioTracks(value.audioTracks),
     ...(typeof value.captureId === 'string' ? { captureId: value.captureId } : {}),
     ...(captureTarget ? { captureTarget } : {}),
