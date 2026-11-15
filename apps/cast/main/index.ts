@@ -386,10 +386,7 @@ app.whenReady().then(() => {
   try {
     ndiService = new NdiServiceProxy({
       outputConfigs: initialNdiConfigs,
-      onOutputConfigsChanged: (configs) => {
-        ndiConfigStore.save(configs);
-        ndiGpuOutput?.invalidate();
-      },
+      onOutputConfigsChanged: () => ndiGpuOutput?.invalidate(),
       hostModulePath: path.join(__dirname, 'ndi-host.js'),
     });
   } catch (error) {
@@ -429,6 +426,7 @@ app.whenReady().then(() => {
         recoveryState,
         blackoutNdi: blackoutNdiOutputs,
         publishNdiGpuScene: (snapshot) => ndiGpuOutput?.publish(snapshot),
+        saveNdiOutputConfigs: (configs) => ndiConfigStore.save(configs),
         createNdiFrameTransport: (name) => (
           ndiService instanceof NdiServiceProxy
             ? ndiService.createFrameTransport(name)

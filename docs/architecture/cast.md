@@ -4,6 +4,12 @@ Per-app architecture for `apps/cast` and the packages it is built on (NDI output
 
 ## NDI Telemetry and Observability Contracts
 
+- Main retains the latest admitted NDI preferences and saves them before
+  replying to an update request. The utility process reports when the sender
+  configuration changes so GPU output can refresh. Main writes and syncs a
+  unique temporary file beside the saved configuration before publishing it by
+  rename. A process interruption during the write leaves the last complete
+  configuration in place.
 - Each enabled audience/stage output has a sandboxed offscreen Chromium window
   rendering the shared `SceneOutputStage`. The workbench sends bounded scene,
   binding and timestamped layer-video controls through `publishNdiGpuScene`;

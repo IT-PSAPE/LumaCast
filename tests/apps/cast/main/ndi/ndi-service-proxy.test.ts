@@ -197,6 +197,63 @@ describe('NdiServiceProxy teardown lifecycle', () => {
   });
 });
 
+describe('NDI output configuration requests', () => {
+  beforeEach(() => {
+    mocks.listeners.clear();
+    vi.clearAllMocks();
+  });
+
+  function setup() {
+    const outputConfigs = createDefaultNdiOutputConfigs();
+    const onOutputConfigsChanged = vi.fn();
+    const proxy = new NdiServiceProxy({ outputConfigs, onOutputConfigsChanged, hostModulePath: '/host.js' });
+    return { proxy, outputConfigs, onOutputConfigsChanged };
+  }
+
+  it('preserves newer admitted settings through delayed host snapshots', () => {
+    const { proxy, outputConfigs, onOutputConfigsChanged } = setup();
+    const audienceEdit = proxy.updateOutputConfig('audience', { senderName: 'Broadcast' });
+    mocks.listeners.get('message')?.({
+      type: 'ready',
+      outputConfigs,
+      outputState: { audience: false, stage: false },
+      diagnostics: proxy.getDiagnostics(),
+    });
+    const bothEdits = proxy.updateOutputConfig('stage', { withAlpha: true });
+    expect(onOutputConfigsChanged).not.toHaveBeenCalled();
+
+    mocks.listeners.get('message')?.({ type: 'outputConfigsChanged', outputConfigs: audienceEdit });
+
+    expect(proxy.getOutputConfigs()).toEqual({
+      audience: { ...outputConfigs.audience, senderName: 'Broadcast' },
+      stage: { ...outputConfigs.stage, withAlpha: true },
+    });
+    expect(proxy.getOutputConfigs()).toEqual(bothEdits);
+    expect(onOutputConfigsChanged).toHaveBeenCalledExactlyOnceWith(audienceEdit);
+  });
+
+  it('retains the previous preferences if dispatch fails', () => {
+    const { proxy, outputConfigs } = setup();
+    mocks.host.postMessage.mockImplementationOnce(() => {
+      throw new Error('Fixture host send failure');
+    });
+
+    expect(() => proxy.updateOutputConfig('audience', { senderName: 'Broadcast' })).toThrow('Fixture host send failure');
+    expect(proxy.getOutputConfigs()).toEqual(outputConfigs);
+  });
+
+  it('rejects preferences while the host tears down', () => {
+    const { proxy, outputConfigs } = setup();
+    proxy.destroy();
+    mocks.host.postMessage.mockClear();
+
+    expect(() => proxy.updateOutputConfig('stage', { withAlpha: true })).toThrow('NDI host is unavailable');
+    expect(proxy.getOutputConfigs()).toEqual(outputConfigs);
+    expect(mocks.host.postMessage).not.toHaveBeenCalled();
+    mocks.listeners.get('message')?.({ type: 'teardownComplete' });
+  });
+});
+
 describe('GPU texture acknowledgements', () => {
   beforeEach(() => { mocks.listeners.clear(); vi.clearAllMocks(); vi.useFakeTimers(); });
   afterEach(() => vi.useRealTimers());

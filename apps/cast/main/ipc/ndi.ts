@@ -7,7 +7,7 @@ import { IPC, NDI_AUDIO_TRANSPORT_PORT_CHANNEL, NDI_AUDIO_TRANSPORT_VERSION, NDI
 import { type MessagePortMain, ipcMain } from 'electron';
 
 export function createNdiHandlers(ctx: IpcContext) {
-  const { ndiService } = ctx;
+  const { ndiService, options } = ctx;
   return defineHandlers({
     setNdiOutputEnabled: (_event, name: NdiOutputName, enabled: boolean) => {
       const ctx = rpcContext('setNdiOutputEnabled');
@@ -22,7 +22,9 @@ export function createNdiHandlers(ctx: IpcContext) {
       const ctx = rpcContext('updateNdiOutputConfig');
       const validatedName = decodeNdiOutputName(name, ctx);
       const validatedConfig = decodeNdiOutputConfigInput(config, rpcContext('updateNdiOutputConfig', 'config'));
-      return ndiService.updateOutputConfig(validatedName, validatedConfig);
+      const configs = ndiService.updateOutputConfig(validatedName, validatedConfig);
+      options.saveNdiOutputConfigs?.(configs);
+      return configs;
     },
     getNdiDiagnostics: (): NdiDiagnostics => ndiService.getDiagnostics(),
   });

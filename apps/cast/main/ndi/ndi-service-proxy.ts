@@ -150,11 +150,15 @@ export class NdiServiceProxy implements NdiServiceLike {
   }
 
   updateOutputConfig(name: NdiOutputName, config: Partial<NdiOutputConfig>): NdiOutputConfigMap {
-    this.cachedOutputConfigs = {
+    if (this.destroyed || this.teardownStarted || this.hostExited) {
+      throw new Error('NDI host is unavailable');
+    }
+    const next = {
       ...this.cachedOutputConfigs,
       [name]: { ...this.cachedOutputConfigs[name], ...config },
     };
-    this.send({ type: 'updateOutputConfig', name, config });
+    this.postToHost({ type: 'updateOutputConfig', name, config });
+    this.cachedOutputConfigs = next;
     return this.getOutputConfigs();
   }
 
@@ -275,13 +279,13 @@ export class NdiServiceProxy implements NdiServiceLike {
       case 'ready':
         this.gpuTransport = event.gpuTransport ?? null;
         this.cachedOutputState = event.outputState;
-        this.cachedOutputConfigs = event.outputConfigs;
         this.cachedDiagnostics = event.diagnostics;
         for (const listener of this.stateChangeListeners) listener(event.outputState);
         for (const listener of this.diagnosticsChangeListeners) listener(event.diagnostics);
         break;
       case 'outputConfigsChanged':
-        this.cachedOutputConfigs = event.outputConfigs;
+        // The host may be acknowledging an earlier edit. Main retains the
+        // latest admitted preferences even while the live sender catches up.
         this.onOutputConfigsChanged(event.outputConfigs);
         break;
       case 'outputStateChanged':

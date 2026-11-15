@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { NdiOutputConfigMap } from '@lumacast/protocol';
@@ -25,7 +26,7 @@ function ndiConfigContext(operation: string, fieldPath = 'outputs'): CodecContex
 }
 
 export class NdiConfigStore {
-  private filePath: string;
+  private readonly filePath: string;
 
   // `configDir` is the directory the config file lives in (the app's
   // Electron `userData` directory in production); injected by the caller
@@ -78,13 +79,27 @@ export class NdiConfigStore {
   }
 
   save(configs: NdiOutputConfigMap): void {
+    let ownedTemporaryPath: string | null = null;
     try {
       const payload: StoredNdiOutputConfigFile = {
         version: CURRENT_CONFIG_VERSION,
         outputs: normalizeNdiOutputConfigs(configs),
       };
-      fs.writeFileSync(this.filePath, JSON.stringify(payload, null, 2), 'utf-8');
+      fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
+      const temporaryPath = `${this.filePath}.${randomUUID()}.tmp`;
+      const fd = fs.openSync(temporaryPath, 'wx', 0o600);
+      ownedTemporaryPath = temporaryPath;
+      try {
+        fs.writeFileSync(fd, JSON.stringify(payload, null, 2), 'utf8');
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      fs.renameSync(temporaryPath, this.filePath);
     } catch (error) {
+      if (ownedTemporaryPath !== null) {
+        try { fs.rmSync(ownedTemporaryPath, { force: true }); } catch { /* Best-effort cleanup after a failed save. */ }
+      }
       console.error('[NdiConfigStore] Failed to save config:', error);
     }
   }

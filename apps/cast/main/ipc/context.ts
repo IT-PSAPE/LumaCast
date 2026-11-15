@@ -1,6 +1,6 @@
 import type { BrowserWindow, IpcMainInvokeEvent, MessagePortMain } from 'electron';
 import type { NdiServiceLike } from '@lumacast/engine';
-import type { AppSnapshot, NdiGpuSceneSnapshot, NdiOutputName, PersistenceProgress } from '@lumacast/protocol';
+import type { AppSnapshot, NdiGpuSceneSnapshot, NdiOutputConfigMap, NdiOutputName, PersistenceProgress } from '@lumacast/protocol';
 import type { MediaDerivativeService } from '../media-derivatives';
 import type { MediaLibraryService } from '../media-library';
 import type { PathGrantRegistry } from '../path-grants';
@@ -11,6 +11,7 @@ export interface IpcOptions {
   onPersistenceProgress?: (progress: PersistenceProgress) => void;
   getLatestPersistenceProgress?: () => PersistenceProgress | null;
   publishNdiGpuScene?: (snapshot: NdiGpuSceneSnapshot) => void;
+  saveNdiOutputConfigs?: (configs: NdiOutputConfigMap) => void;
   createNdiFrameTransport?: (name: NdiOutputName) => MessagePortMain | null;
   createNdiAudioTransport?: (name: NdiOutputName) => MessagePortMain | null;
   /** Shared with the window recovery wiring in `index.ts`; created internally when omitted. */

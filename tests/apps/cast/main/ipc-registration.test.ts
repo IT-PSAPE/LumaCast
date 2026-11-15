@@ -93,6 +93,7 @@ import {
   NDI_FRAME_CHANNEL_NAMES,
   PERSISTENCE_CHANNELS,
   PERSISTENCE_EVENTS,
+  createDefaultNdiOutputConfigs,
   type MediaDerivativeProgress,
   type MediaLibraryProgress,
   type NdiOutputName,
@@ -118,6 +119,7 @@ let repositoryMethods: Record<string, ReturnType<typeof vi.fn>>;
 let ndiService: NdiServiceLike;
 let latestPersistenceProgress: PersistenceProgress | null;
 let reportedPersistenceProgress: PersistenceProgress[];
+const saveNdiOutputConfigs = vi.fn();
 let createNdiFrameTransport = vi.fn<(name: NdiOutputName) => MessagePortMain | null>(() => null);
 let createNdiAudioTransport = vi.fn<(name: NdiOutputName) => MessagePortMain | null>(() => null);
 
@@ -196,6 +198,7 @@ describe('main IPC registration (issue #152)', () => {
     registerIpcHandlers(repo, ndiService, () => null, {
       onPersistenceProgress: (progress) => reportedPersistenceProgress.push(progress),
       getLatestPersistenceProgress: () => latestPersistenceProgress,
+      saveNdiOutputConfigs,
       createNdiFrameTransport,
       createNdiAudioTransport,
     });
@@ -271,6 +274,32 @@ describe('main IPC registration (issue #152)', () => {
       expect(onRegistrations.has(channel), `expected ${frameChannelName} to be registered via ipcMain.on`).toBe(true);
       expect(handleRegistrations.has(channel), `${frameChannelName} must not be registered via ipcMain.handle`).toBe(false);
     }
+  });
+
+  it('saves the complete merged NDI preferences before returning the update request', async () => {
+    const initial = createDefaultNdiOutputConfigs();
+    const afterAudience = { ...initial, audience: { ...initial.audience, senderName: 'Broadcast' } };
+    const afterStage = { ...afterAudience, stage: { ...initial.stage, withAlpha: true } };
+    vi.mocked(ndiService.updateOutputConfig)
+      .mockReturnValueOnce(afterAudience)
+      .mockReturnValueOnce(afterStage);
+    const update = handleRegistrations.get(IPC.updateNdiOutputConfig)!;
+
+    await expect(update(fakeEvent(), 'audience', { senderName: 'Broadcast' })).resolves.toEqual(afterAudience);
+    expect(saveNdiOutputConfigs).toHaveBeenLastCalledWith(afterAudience);
+    await expect(update(fakeEvent(), 'stage', { withAlpha: true })).resolves.toEqual(afterStage);
+    expect(saveNdiOutputConfigs).toHaveBeenLastCalledWith(afterStage);
+    expect(saveNdiOutputConfigs).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not save an NDI update rejected by the host proxy', async () => {
+    vi.mocked(ndiService.updateOutputConfig).mockImplementationOnce(() => {
+      throw new Error('NDI host is unavailable');
+    });
+
+    await expect(handleRegistrations.get(IPC.updateNdiOutputConfig)!(fakeEvent(), 'stage', { withAlpha: true }))
+      .rejects.toThrow('NDI host is unavailable');
+    expect(saveNdiOutputConfigs).not.toHaveBeenCalled();
   });
 
   it('creates and transfers a direct NDI frame port only for a valid trusted output request', () => {
