@@ -48,7 +48,8 @@ recursively referenced scenes, source/audio configuration, and output
 configuration. The snapshot is seeded from the loaded project and changes only
 through an explicit Transition; a changed configuration can be transitioned
 even when the scene ID is unchanged. Draft edits, undo, and redo do not alter
-the on-air snapshot. While an outgoing visual transition is running, its
+the on-air snapshot. Transition moves the outgoing scene into Preview when its
+draft still exists. While an outgoing visual transition is running, its
 snapshot remains retained and another Transition is blocked until the fade
 finishes. Outside Studio Mode, Program follows the existing live-edit behavior.
 Program state is volatile and is rebuilt from the loaded project after restart
@@ -56,9 +57,10 @@ because Stream outputs stop when the app closes.
 
 Runtime resources use session-local UUIDs. Video/audio assets, ordered slideshow
 or presentation page lists, and normalized browser URL plus viewport identify
-shared stateful resources across logical source IDs. Native inputs retain
-logical-source and capture-binding identity. A changed resource descriptor gets
-its own staged resource; transforms and mixer controls remain authored per
+shared stateful resources across logical source IDs. Native inputs use source
+identity and capture binding. Adding an existing native input retains its
+capture resource lineage and descriptor in a new scene occurrence. A changed
+resource descriptor gets its own staged resource. Transforms and mixer controls remain authored per
 source. Shared runtime frames and status fan out to every logical alias.
 Visible Program configuration wins over outgoing and Preview configuration;
 hidden aliases do not retain runtime ownership. When multiple visible sources
@@ -162,8 +164,9 @@ previous session (ADR-0104).
 Media sources persist their loop, reset-on-entry, and end-frame settings
 with the scene. `RuntimeVideoBank` binds each resource for its runtime lifetime
 and starts media video/audio playback only for Program and retained outgoing
-visuals. Preview shares the current frame when its resource is already on air;
-Preview-only media remains paused. Leaving Program pauses playback and returning
+visuals. Preview shares the current frame when its resource is already on air.
+An explicit Preview audition opens one isolated, muted decoder and draws its
+video only in Preview. Leaving Program pauses playback and returning
 resumes it. Reset on entering Program is opt-in for media, browser, slideshow,
 and presentation sources, and does not reset continuously active resources.
 Collection changes remount the bank and clear runtime cursors and sessions;
@@ -186,9 +189,10 @@ configuration. A saved legacy page index seeds the cursor only once. Automatic
 advancement is explicit opt-in; manual navigation pauses it until explicitly
 resumed. Cursor state survives scene changes while a graph reference remains
 (ADR-0120).
-The transition bar keeps its slide picker and navigation at the far right.
-Canonical selection survives Preview and source-row changes; visible Program
-decks are always eligible, and hidden decks are excluded. Studio Mode and the
+The stage toolbar places transition settings and the action on the left and a
+single picker for visible video, audio, presentation, and slideshow sources on
+the right. Playback controls follow the selected source and scope. Shared slide
+cursors apply to both views. Studio Mode and the
 Program projector live beside Settings in the title bar.
 
 Canvas editing snaps to canvas/source edges and centers within six CSS pixels;
@@ -233,7 +237,9 @@ media directory (ADR-0064, ADR-0088, ADR-0089).
 Imported images, video, and audio are copied into Stream's separate app-data
 `media/` directory. Sources persist an opaque media ID and extension; the
 `lumastream://media/` protocol serves only those IDs from that managed directory
-and supports byte ranges for seeking. Image Slideshow sources persist an ordered
+and supports byte ranges for seeking. Native file drops use the same managed
+importers, group several image files into a slideshow, and target the scene
+selected at drop time. Image Slideshow sources persist an ordered
 list of managed image IDs, a slide duration, and a loop setting. The renderer
 loads those assets into the existing image staging map and selects a frame on
 the composition clock; collection bundles include each referenced slide and
@@ -253,9 +259,11 @@ its source fader, processing, and balance controls. The program bus then splits
 to the local monitor; Studio preview sources stay out of every program bus and
 the local monitor until transitioned. Per-source monitoring can be Off, Monitor
 Only, or Monitor and Output for Program sources. Meters read before source mute
-and volume. Older collections default source routing to Track 1 and monitoring
-to Off to avoid feeding microphone audio back to the speakers (ADR-0066,
-ADR-0087, ADR-0118). Recording
+and volume. Older collections default source routing to Track 1. When a saved
+monitoring choice is absent, audio/video files default to Monitor and Output
+so their audio is audible locally; camera, microphone, and other capture
+sources default to Off to avoid feeding live input back to the speakers. Saved
+choices, including Off, take precedence (ADR-0066, ADR-0087, ADR-0118). Recording
 uses one video-only WebM recorder and one audio-only recorder per selected track.
 Main writes each stream to its own temporary WebM file, then the pinned FFmpeg
 executable maps the streams into one selected WebM, Matroska, or MP4 file. This
@@ -472,8 +480,10 @@ its available work area and contains the output canvas at the configured output
 aspect ratio, including in Studio Mode; pointer-based source editing uses that
 fitted canvas rectangle. Source transforms also have numeric position, size, and
 rotation fields and fit, center, and reset actions; fitting uses the source
-dimensions and preserves its aspect ratio (ADR-0079, ADR-0115). Collection, source, scene, and
-settings popovers are rendered outside clipped docks and reposition to the
+dimensions and preserves its aspect ratio (ADR-0079, ADR-0115). Source Properties
+includes a canvas-relative placement map. Add Source uses a centered gallery of
+existing inputs and a source-type sidebar. Collection, scene, and settings
+popovers are rendered outside clipped docks and reposition to the
 available viewport space. Source locks persist per source and prevent pointer,
 keyboard, and transform-panel geometry changes while leaving visibility and
 layer order editable (ADR-0081). Groups preserve child stacking and source IDs

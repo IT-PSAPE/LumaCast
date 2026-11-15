@@ -33,7 +33,7 @@ creating another player for each scene.
   resources until the visual transition completes. Block another Transition
   while that outgoing graph is retained. Switch audio to the incoming Program
   when the transition begins; outgoing visual media may continue until the
-  fade ends.
+  fade ends. Move the outgoing scene into Preview when its draft still exists.
 - Identify native resources by logical source and descriptor, and stateful
   media/browser resources by canonical resource descriptor across source IDs
   (ADR-0120). Allocate a session-local opaque UUID for each resource so
@@ -50,6 +50,10 @@ creating another player for each scene.
   the lowest origin source ID in stable code-point order owns its shared
   transport and audio settings, independent of scene, group, or reference
   traversal order.
+  Adding an existing native input creates a new occurrence with fresh scene
+  properties and persists the capture lineage on that occurrence. The lineage
+  and resource descriptor bind matching occurrences to one input even when the
+  originating occurrence has been removed.
 - Separate resource ownership from render activation. Native capture resources
   (camera, microphone, display/window, desktop-audio, and application-audio)
   remain warm while their resource has an effectively visible reference in the draft,
@@ -63,7 +67,7 @@ creating another player for each scene.
   state. A hidden source or hidden ancestor cannot retain resources by itself;
   the last such owner releases captures, decoders, browser pages, and audio routes.
   Runtime IDs and resources remain session-only.
-- Advance video/audio media playback and slideshow timers only for Program
+- Advance shared video/audio media playback and slideshow timers for Program
   sources and retained outgoing visual sources. Render live camera and browser
   content in active Preview and thumbnail scopes. Gate every audio sink,
   including program buses and local monitoring, to Program; browser page audio
@@ -71,7 +75,9 @@ creating another player for each scene.
   processing and before source mute, volume, and output routing, so staged
   fader edits do not change the pre-fader capture level.
   Mute, volume, balance, filters, monitoring, and track-routing edits remain
-  staged until Transition.
+  staged until Transition. An explicit Preview audition uses a separate muted
+  decoder disconnected from the mixer, with the Preview canvas showing its
+  video frame while preserving the Program playhead.
 - Render scene thumbnails through the shared compositor and runtime media bank.
   Reuse current capture/browser frames and static image composition, render at
   reduced resolution at no more than about 10 frames per second while visible,
@@ -96,8 +102,8 @@ Preview remains useful for editing and source checks: active camera and browser
 content stays live, capture meters remain visible before fader controls, and
 static compositions and thumbnails remain current. Native capture sessions can
 stay warm while their source remains in a draft or on-air graph, even after
-leaving the visible Preview. Preview-only media stays paused; matching on-air
-media shows the shared playhead. Browser audio and local monitoring remain
+leaving the visible Preview. Before an audition, Preview-only media stays paused
+and matching on-air media shows the shared playhead. Browser audio and local monitoring remain
 Program-gated. Explicit slide navigation is a shared runtime command affecting
 all matching views without committing staged configuration (ADR-0120).
 

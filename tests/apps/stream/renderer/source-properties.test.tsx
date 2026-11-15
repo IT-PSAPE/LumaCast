@@ -43,10 +43,11 @@ function renderProperties(playbackInProgram: boolean, source: StreamSource = med
   const onToggleDesktopCaptureAudio = vi.fn();
   const onOpenCapturePicker = vi.fn();
   const onUpdateSource = vi.fn<SourcePropertiesProps['onUpdateSource']>();
+  const onUpdateSourceTransform = vi.fn<SourcePropertiesProps['onUpdateSourceTransform']>();
   const noOp = vi.fn();
   const props: SourcePropertiesProps = {
     source,
-    project: { scenes: [] } as unknown as StreamProject,
+    project: { output: { baseWidth: 1920, baseHeight: 1080 }, scenes: [], studioMode: false } as unknown as StreamProject,
     activeSceneId: 'scene-1',
     referenceableScenes: [],
     platform: 'win32',
@@ -73,7 +74,7 @@ function renderProperties(playbackInProgram: boolean, source: StreamSource = med
     onOpenApplicationAudioPicker: noOp,
     onOpenCapturePicker,
     onUpdateCaptureCursorMode: noOp,
-    onUpdateSourceTransform: noOp,
+    onUpdateSourceTransform,
     onFitSource: noOp,
     onCenterSource: noOp,
     onResetTransform: noOp,
@@ -93,7 +94,14 @@ function renderProperties(playbackInProgram: boolean, source: StreamSource = med
     onUpdateSourceChromaKey: noOp,
   };
   render(<SourceProperties {...props} />);
-  return { onTogglePlayback, onRestartPlayback, onStopPlayback, onUpdateCameraAudioSettings, onToggleDesktopCaptureAudio, onOpenCapturePicker, onUpdateSource, source };
+  return { onTogglePlayback, onRestartPlayback, onStopPlayback, onUpdateCameraAudioSettings, onToggleDesktopCaptureAudio, onOpenCapturePicker, onUpdateSource, onUpdateSourceTransform, source };
+}
+
+function transformSource(locked = false): StreamSource {
+  return {
+    id: 'camera-1', name: 'Camera', kind: 'camera', visible: true, muted: false, volume: 1,
+    locked, transform: { x: 960, y: 270, width: 960, height: 540 },
+  };
 }
 
 describe('SourceProperties media playback', () => {
@@ -120,6 +128,17 @@ describe('SourceProperties media playback', () => {
     expect(onRestartPlayback).toHaveBeenCalledWith('media-1');
   });
 
+  it.each(['video', 'audio'] as const)('shows the $mediaKind monitoring default before a meter is populated', (mediaKind) => {
+    renderProperties(false, { ...mediaSource(), mediaKind });
+    expect(screen.getByRole('combobox', { name: 'Audio Monitoring' })).toHaveTextContent('Monitor and Output');
+  });
+
+  it('preserves an explicit Off monitoring selection', () => {
+    renderProperties(false, { ...mediaSource(), audioMonitoring: 'off' });
+
+    expect(screen.getByRole('combobox', { name: 'Audio Monitoring' })).toHaveTextContent('Off');
+  });
+
   it.each(playbackSources())('defaults the Program reset option off and updates the selected $kind source', (source) => {
     const { onUpdateSource } = renderProperties(false, source);
     const reset = screen.getByRole('checkbox', { name: 'Reset when entering Program' });
@@ -137,6 +156,51 @@ describe('SourceProperties media playback', () => {
     renderProperties(false, source);
 
     expect(screen.getByRole('checkbox', { name: 'Reset when entering Program' })).toBeChecked();
+  });
+});
+
+describe('SourceProperties transform', () => {
+  it('keeps transform visible with a canvas-relative placement preview and keyboard nudging', () => {
+    const { onUpdateSourceTransform } = renderProperties(false, transformSource());
+    const preview = screen.getByRole('group', { name: /Canvas placement for Camera/ });
+    const placement = preview.querySelector('.source-transform-preview-box');
+
+    expect(screen.getByRole('heading', { name: 'Transform' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Transform' }).closest('details')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Crop' })).toBeInTheDocument();
+    expect(screen.getByRole('spinbutton', { name: 'Top' })).toBeVisible();
+    expect(preview).toHaveAttribute('aria-disabled', 'false');
+    expect(preview).toHaveAttribute('tabindex', '0');
+    expect(placement).toHaveStyle({ left: '50%', top: '25%', width: '50%', height: '50%' });
+
+    fireEvent.keyDown(preview, { key: 'ArrowRight', shiftKey: true });
+    expect(onUpdateSourceTransform).toHaveBeenNthCalledWith(1, 'camera-1', 'x', '970');
+    expect(onUpdateSourceTransform).toHaveBeenNthCalledWith(2, 'camera-1', 'y', '270');
+  });
+
+  it('lets the canvas preview drag reposition the selected source', () => {
+    const { onUpdateSourceTransform } = renderProperties(false, transformSource());
+    const preview = screen.getByRole('group', { name: /Canvas placement for Camera/ });
+    const setPointerCapture = vi.fn();
+    Object.defineProperty(preview, 'setPointerCapture', { configurable: true, value: setPointerCapture });
+    vi.spyOn(preview, 'getBoundingClientRect').mockReturnValue({
+      x: 0, y: 0, top: 0, left: 0, right: 200, bottom: 100, width: 200, height: 100, toJSON: () => ({}),
+    } as DOMRect);
+
+    fireEvent.pointerDown(preview, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(preview, { pointerId: 1, clientX: 50, clientY: 35 });
+    fireEvent.pointerUp(preview, { pointerId: 1 });
+
+    expect(setPointerCapture).toHaveBeenCalledWith(1);
+    expect(onUpdateSourceTransform).toHaveBeenNthCalledWith(1, 'camera-1', 'x', '1344');
+    expect(onUpdateSourceTransform).toHaveBeenNthCalledWith(2, 'camera-1', 'y', '540');
+  });
+
+  it('shows a locked transform preview and disables numeric and quick transform controls', () => {
+    renderProperties(false, transformSource(true));
+    expect(screen.getByRole('group', { name: /Canvas placement for Camera/ })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('spinbutton', { name: 'Position X' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Fit to Canvas' })).toBeDisabled();
   });
 });
 

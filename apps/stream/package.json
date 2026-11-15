@@ -14,7 +14,7 @@
     "prepare:application-audio": "node script/prepare-application-audio.mjs",
     "prepare:zoom-native": "node script/prepare-zoom-native.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "e2e:ci": "electron-vite build && node ../../tests/apps/stream/e2e/ci-recording.smoke.mjs && node ../../tests/apps/stream/e2e/ci-workspace.smoke.mjs && node ../../tests/apps/stream/e2e/playback-continuity.smoke.mjs",
+    "e2e:ci": "electron-vite build && node ../../tests/apps/stream/e2e/ci-recording.smoke.mjs && node ../../tests/apps/stream/e2e/ci-workspace.smoke.mjs && node ../../tests/apps/stream/e2e/studio-sources.smoke.mjs && node ../../tests/apps/stream/e2e/playback-continuity.smoke.mjs && node ../../tests/apps/stream/e2e/audio-monitor-path.smoke.mjs",
     "test:ui": "node ../../tests/apps/stream/e2e/camera.smoke.mjs && node ../../tests/apps/stream/e2e/ndi.smoke.mjs",
     "pack": "node script/pack.mjs",
     "dist:win": "npm run prepare:media-engine && npm run prepare:application-audio && npm run prepare:zoom-native && electron-vite build && electron-builder --win",

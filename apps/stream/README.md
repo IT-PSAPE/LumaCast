@@ -39,13 +39,17 @@ Recordings follow the recording preferences (default: the OS Videos folder), not
 
 - The interface is dark only (ADR-0139); the OS colour scheme is ignored.
 - Keyboard: Arrow moves the selected source and Alt+Arrow resizes it (Shift = 10 px) when focus is on a canvas or any non-text control; resize handles and the bottom-panel separator take Arrow keys; Docks > Move Dock reorders docks. Changes are announced through a polite live region.
+- Drop supported media files or PDF and PowerPoint (`.pptx`) decks into the workbench to add them to the scene you are editing. Several images in one drop form a single image slideshow.
+- Open **Add source** to create an input from the left sidebar or add an existing one from the gallery. Each added source has its own placement, visibility, effects, and mix settings. Matching captures and media reuse the same underlying input.
+- In Studio Mode, transitioning sends Preview to Program and moves the outgoing scene into Preview. The stage source picker shows the available media and their scope. Use Preview to audition a clip silently and Program to play or replay the on-air source.
+- New video and audio files play through the monitoring device when on Program. For an existing clip set to **Off**, choose **Monitor and Output** under **Audio Monitoring**. Select your speakers under **Settings → Audio → Monitoring device**.
 
 ## Verify
 
 ```sh
 npx vitest run tests/apps/stream            # unit and component tests
 npm run typecheck --workspace apps/stream
-npm run e2e:ci --workspace apps/stream      # headless: recording, workspace settings, playback continuity and browser-source interaction
+npm run e2e:ci --workspace apps/stream      # recording, workspace, native drops and Studio sources, playback continuity, and media audio routing
 npm run test:ui --workspace apps/stream     # manual: camera and NDI smokes (hardware)
 ```
 

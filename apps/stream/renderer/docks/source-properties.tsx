@@ -1,12 +1,13 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { ChevronDown, ChevronUp, Pause, Play, Plus, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
-import { Checkbox, ColorField, NumberField, Button, Select, Slider, Textarea, TextField, type SelectOption } from '@lumacast/ui';
+import { Checkbox, ColorField, NumberField, Button, Section, Select, Slider, Textarea, TextField, type SelectOption } from '@lumacast/ui';
 import { canReferenceScene } from '../../shared/scene-reference-graph';
 import { WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE, captureAudioApplicationName, captureAudioModeForSource } from '../../shared/capture-audio';
-import { primaryShortcutLabel, supportsApplicationAudioCapture, textFontFamiliesForPlatform, type DesktopAudioCaptureMode, type StreamPlatform } from '../../shared/platform-capabilities';
+import { supportsApplicationAudioCapture, textFontFamiliesForPlatform, type DesktopAudioCaptureMode, type StreamPlatform } from '../../shared/platform-capabilities';
 import { sourceIcon, supportsSourceTransform } from '../source/source-ui';
 import { getSlidePlaybackRevision, isSlidePlaybackManuallyPaused, setSourceSlideshowAutoAdvance, subscribeSlidePlayback } from '../source/slideshow';
 import { explicitAudioInputDevices, type InputCaptureKind, type InputDeviceOption } from '../features/capture';
+import { SourceTransformSection } from './source-transform-section';
 import {
   AUDIO_TRACKS,
   CAMERA_FRAME_RATE_OPTIONS,
@@ -23,6 +24,7 @@ import {
   type StreamScene,
   type StreamSource,
   type StreamTextStyle,
+  defaultAudioMonitoring,
 } from '../../shared/desktop-api';
 
 /** Shared props of every colour row: compact, inline label, opaque hex. */
@@ -48,8 +50,6 @@ const MONITORING_OPTIONS: ReadonlyArray<SelectOption<AudioMonitoring>> = [
   { value: 'monitor-only', label: 'Monitor Only' },
   { value: 'monitor-and-output', label: 'Monitor and Output' },
 ];
-const TRANSFORM_LABELS = { x: 'Position X', y: 'Position Y', width: 'Width', height: 'Height' } as const;
-
 const formatPx = (value: number): string => `${value}px`;
 const formatPercent = (value: number): string => `${value}%`;
 const formatDb = (value: number): string => `${value} dB`;
@@ -58,6 +58,11 @@ const formatRatio = (value: number): string => `${value}:1`;
 const formatBalance = (value: number): string => (value < -2 ? 'Left' : value > 2 ? 'Right' : 'Center');
 const clampInt = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, Math.trunc(value)));
 
+function sourceTypeLabel(source: StreamSource): string {
+  if (source.kind === 'media') return source.mediaKind === 'audio' ? 'Audio file' : 'Video file';
+  return source.kind.split('-').map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(' ');
+}
+
 function supportsChromaKey(source: StreamSource): boolean {
   return ['display', 'window', 'camera', 'image', 'slideshow', 'presentation', 'browser'].includes(source.kind)
     || (source.kind === 'media' && source.mediaKind === 'video');
@@ -65,6 +70,10 @@ function supportsChromaKey(source: StreamSource): boolean {
 
 function supportsPlaybackRestart(source: StreamSource): boolean {
   return source.kind === 'media' || source.kind === 'browser' || source.kind === 'slideshow' || source.kind === 'presentation';
+}
+
+function hasSourceConfiguration(source: StreamSource): boolean {
+  return ['group', 'scene', 'camera', 'microphone', 'ndi', 'desktop-audio', 'application-audio', 'display', 'window', 'browser'].includes(source.kind);
 }
 
 export interface SourcePropertiesProps {
@@ -177,6 +186,10 @@ export function SourceProperties({
 }: SourcePropertiesProps) {
   const af = selectedSource.audioFilters;
   const textStyle = selectedTextStyle;
+  const audioSettingsVisible = hasAudioMeter || (selectedSource.kind === 'media'
+    && (selectedSource.mediaKind === 'video' || selectedSource.mediaKind === 'audio'));
+  const audioMonitoring = selectedSource.audioMonitoring ?? defaultAudioMonitoring(selectedSource.kind,
+    selectedSource.kind === 'media' ? selectedSource.mediaKind : undefined);
   const patchTextStyle = (patch: Partial<StreamTextStyle>) => updateTextStyle(selectedSource.id, (style) => ({ ...style, ...patch }));
   const patchAudioFilters = (patch: Partial<AudioFilters>) => updateSourceAudioFilters(selectedSource.id, patch);
   const patchFilters = (patch: Partial<SourceFilters>) => updateSourceFilters(selectedSource.id, patch);
@@ -189,10 +202,25 @@ export function SourceProperties({
   const expanderOff = !af?.expander;
   const compressorOff = !af?.compressor;
   const gateOpen = af?.noiseGateOpenThresholdDb ?? -26;
+  const mediaPlayback = selectedSource.kind === 'media' ? mediaPlaybackStates[selectedSource.id] : undefined;
+  const programPlaybackPaused = mediaPlayback?.paused !== false || mediaPlayback?.ended === true;
+  const programPlaybackToggleLabel = mediaPlayback?.ended ? 'Replay' : programPlaybackPaused ? 'Play' : 'Pause';
 
   return (
     <div className="source-properties">
-      <div className="property-heading"><span>{sourceIcon(selectedSource.kind, selectedSource.mediaKind)}{selectedSource.name}</span><Button.Icon variant="ghost" size="sm" label="Remove source" onClick={onRemove}><Trash2 /></Button.Icon></div>
+      <div className="property-heading">
+        <div className="property-heading-main">
+          <span className="property-heading-icon">{sourceIcon(selectedSource.kind, selectedSource.mediaKind)}</span>
+          <span className="property-heading-copy">
+            <span className="property-heading-kind">{sourceTypeLabel(selectedSource)}</span>
+            <strong className="property-heading-name" title={selectedSource.name}>{selectedSource.name}</strong>
+          </span>
+        </div>
+        <Button.Icon variant="ghost" size="sm" label="Remove source" onClick={onRemove}><Trash2 /></Button.Icon>
+      </div>
+      {hasSourceConfiguration(selectedSource) && <Section density="compact" className="source-property-section">
+        <Section.Header><Section.Title>Source</Section.Title></Section.Header>
+        <Section.Body className="source-property-section-body">
       {selectedSource.kind === 'group' && <TextField size="sm" label="Group name" labelPlacement="inline" maxLength={120} commitOn="change" value={selectedSource.name} onValueChange={(name) => patchSource({ name })} />}
       {selectedSource.kind === 'scene' && <Select size="sm" label="Scene" labelPlacement="inline" value={selectedSource.referencedSceneId ?? ''} onValueChange={(sceneId) => {
         const target = project.scenes.find((scene) => scene.id === sceneId);
@@ -252,14 +280,34 @@ export function SourceProperties({
         </>}
         <Select size="sm" label="Capture Cursor" labelPlacement="inline" disabled={working} value={selectedSource.cursorMode ?? 'motion'} onValueChange={(cursorMode) => onUpdateCaptureCursorMode(selectedSource.id, cursorMode)} options={CURSOR_OPTIONS} />
       </>}
-      {supportsSourceTransform(selectedSource) && <details className="filter-details"><summary>Transform</summary>
-        <div className="source-transform-grid">
-          {(['x', 'y', 'width', 'height'] as const).map((key) => <NumberField key={key} size="sm" label={TRANSFORM_LABELS[key]} disabled={selectedSource.locked} min={key === 'x' || key === 'y' ? -32768 : 1} max={32768} step={1} value={selectedSource.transform[key]} onValueChange={(value) => onUpdateSourceTransform(selectedSource.id, key, String(value))} />)}
-          <NumberField size="sm" label="Rotation" disabled={selectedSource.locked} min={-180} max={180} step={1} value={selectedSource.transform.rotation ?? 0} onValueChange={(value) => onUpdateSourceTransform(selectedSource.id, 'rotation', String(value))} />
-        </div>
-        <div className="transform-actions"><Button size="sm" title={`Fit to Canvas (${primaryShortcutLabel(platform, 'F')})`} disabled={selectedSource.locked} onClick={() => fitSource(selectedSource)}>Fit to Canvas</Button><Button size="sm" title={`Center (${primaryShortcutLabel(platform, 'D')})`} disabled={selectedSource.locked} onClick={() => centerSource(selectedSource)}>Center</Button><Button size="sm" title={`Reset (${primaryShortcutLabel(platform, 'R')})`} disabled={selectedSource.locked} onClick={() => onResetTransform(selectedSource)}>Reset</Button></div>
-      </details>}
-      {selectedSource.kind === 'text' && textStyle && <>
+      {selectedSource.kind === 'browser' && <>
+        <TextField size="sm" label="URL" labelPlacement="inline" readOnly value={selectedSource.url ?? ''} onValueChange={() => undefined} />
+        <Checkbox label="Capture Audio" checked={selectedSource.browserAudioEnabled ?? false} onCheckedChange={(enabled) => updateBrowserAudio(selectedSource.id, enabled)} />
+      </>}
+        </Section.Body>
+      </Section>}
+      {supportsSourceTransform(selectedSource) && <SourceTransformSection
+        source={selectedSource}
+        canvasWidth={project.output.baseWidth}
+        canvasHeight={project.output.baseHeight}
+        platform={platform}
+        onUpdateSourceTransform={onUpdateSourceTransform}
+        onFitSource={fitSource}
+        onCenterSource={centerSource}
+        onResetTransform={onResetTransform}
+      />}
+      {supportsChromaKey(selectedSource) && <Section density="compact" className="source-property-section">
+        <Section.Header><Section.Title>Crop</Section.Title></Section.Header>
+        <Section.Body className="source-crop-grid">
+          {cropField('top', 'Top')}
+          {cropField('right', 'Right')}
+          {cropField('bottom', 'Bottom')}
+          {cropField('left', 'Left')}
+        </Section.Body>
+      </Section>}
+      {selectedSource.kind === 'text' && textStyle && <Section density="compact" className="source-property-section">
+        <Section.Header><Section.Title>Text</Section.Title></Section.Header>
+        <Section.Body className="source-property-section-body">
         <Textarea label="Text" rows={3} commitOn="change" value={selectedSource.text ?? ''} onValueChange={(text) => patchSource({ text })} />
         <Select size="sm" label="Font" labelPlacement="inline" value={textStyle.fontFamily} onValueChange={(fontFamily) => patchTextStyle({ fontFamily })} options={[...new Set([textStyle.fontFamily, ...textFontFamiliesForPlatform(platform)])].map((font) => ({ value: font, label: font }))} />
         <NumberField size="sm" label="Size" labelPlacement="inline" min={1} max={512} value={textStyle.fontSize} onValueChange={(fontSize) => patchTextStyle({ fontSize })} />
@@ -286,14 +334,17 @@ export function SourceProperties({
           <ColorField {...COLOR_FIELD} label="Text background color" value={textStyle.background.color} onValueChange={(color) => patchTextStyle({ background: { ...textStyle.background, color } })} />
           <Slider size="sm" label="Opacity" labelPlacement="inline" min={0} max={100} value={Math.round(textStyle.background.opacity * 100)} onValueChange={(value) => patchTextStyle({ background: { ...textStyle.background, opacity: value / 100 } })} showValue formatValue={formatPercent} />
         </details>
-      </>}
-      {selectedSource.kind === 'color' && <ColorField {...COLOR_FIELD} label="Color" value={selectedSource.color ?? '#ffffff'} onValueChange={(color) => patchSource({ color })} />}
+        </Section.Body>
+      </Section>}
+      {supportsPlaybackRestart(selectedSource) && <Section density="compact" className="source-property-section playback-property-section">
+        <Section.Header><Section.Title>Playback</Section.Title></Section.Header>
+        <Section.Body className="source-property-section-body">
       {selectedSource.kind === 'media' && <>
         <div className="media-playback-scope" role="status" aria-live="polite">
           {playbackInProgram ? 'Program playback' : 'Starts in Program'}
         </div>
         <div className="media-playback-controls">
-          <Button size="sm" disabled={!playbackInProgram || !mediaElements.has(selectedSource.id)} onClick={() => onTogglePlayback(selectedSource.id)}>{mediaPlaybackStates[selectedSource.id]?.paused ? <Play size={12} /> : <Pause size={12} />}{mediaPlaybackStates[selectedSource.id]?.paused ? 'Play' : 'Pause'}</Button>
+          <Button size="sm" disabled={!playbackInProgram || !mediaElements.has(selectedSource.id)} onClick={() => onTogglePlayback(selectedSource.id)}>{programPlaybackPaused ? <Play size={12} /> : <Pause size={12} />}{programPlaybackToggleLabel}</Button>
           <Button size="sm" disabled={!playbackInProgram || !mediaElements.has(selectedSource.id)} onClick={() => onRestartPlayback(selectedSource.id)}><Play size={12} />Restart</Button>
           <Button size="sm" disabled={!playbackInProgram || !mediaElements.has(selectedSource.id)} onClick={() => onStopPlayback(selectedSource.id)}><Square size={11} />Stop</Button>
         </div>
@@ -310,19 +361,22 @@ export function SourceProperties({
         </div>)}</div>
         <Button size="sm" fullWidth disabled={working || (selectedSource.slideshowImages?.length ?? 0) >= 100} onClick={() => addSlideshowImage(selectedSource.id)}><Plus size={12} />Add Images</Button>
       </div>}
-      {selectedSource.kind === 'browser' && <TextField size="sm" label="URL" labelPlacement="inline" readOnly value={selectedSource.url ?? ''} onValueChange={() => undefined} />}
-      {selectedSource.kind === 'browser' && <Checkbox label="Capture Audio" checked={selectedSource.browserAudioEnabled ?? false} onCheckedChange={(enabled) => updateBrowserAudio(selectedSource.id, enabled)} />}
       {supportsPlaybackRestart(selectedSource) && <Checkbox label="Reset when entering Program" checked={selectedSource.restartPlaybackWhenActive === true} onCheckedChange={(restartPlaybackWhenActive) => patchSource({ restartPlaybackWhenActive })} />}
-      {hasAudioMeter && <div className="volume-property">
+        </Section.Body>
+      </Section>}
+      {audioSettingsVisible && <Section density="compact" className="source-property-section">
+        <Section.Header><Section.Title>Audio</Section.Title></Section.Header>
+        <Section.Body className="source-property-section-body">
+      <div className="volume-property">
         <Slider size="sm" label="Volume" labelPlacement="inline" min={0} max={200} value={Math.round(selectedSource.muted ? 0 : selectedSource.volume * 100)} onValueChange={(value) => updateSourceSettings(selectedSource.id, { volume: value / 100, muted: false })} />
         <Button.Icon variant="ghost" size="sm" label="Mute source" pressed={selectedSource.muted} tooltip={selectedSource.muted ? 'Unmute source' : 'Mute source'} onClick={() => updateSourceSettings(selectedSource.id, { volume: selectedSource.volume, muted: !selectedSource.muted })}>{selectedSource.muted ? <VolumeX /> : <Volume2 />}</Button.Icon>
-      </div>}
-      {hasAudioMeter && <Slider size="sm" label="Balance" labelPlacement="inline" min={-100} max={100} fillFrom={0} value={Math.round((selectedSource.balance ?? 0) * 100)} onValueChange={(value) => patchSource({ balance: value / 100 })} showValue formatValue={formatBalance} />}
-      {hasAudioMeter && <Select size="sm" label="Audio Monitoring" labelPlacement="inline" value={selectedSource.audioMonitoring ?? 'off'} onValueChange={(monitoring) => updateSourceMonitoring(selectedSource.id, monitoring)} options={MONITORING_OPTIONS} />}
-      {hasAudioMeter && <details className="filter-details"><summary>Audio Tracks</summary>
+      </div>
+      <Slider size="sm" label="Balance" labelPlacement="inline" min={-100} max={100} fillFrom={0} value={Math.round((selectedSource.balance ?? 0) * 100)} onValueChange={(value) => patchSource({ balance: value / 100 })} showValue formatValue={formatBalance} />
+      <Select size="sm" label="Audio Monitoring" labelPlacement="inline" value={audioMonitoring} onValueChange={(monitoring) => updateSourceMonitoring(selectedSource.id, monitoring)} options={MONITORING_OPTIONS} />
+      <details className="filter-details"><summary>Audio Tracks</summary>
         <div className="audio-track-grid">{AUDIO_TRACKS.map((track) => <Checkbox key={track} label={`Track ${track}`} checked={(selectedSource.audioTracks ?? [1]).includes(track)} onCheckedChange={(enabled) => updateSourceAudioTrack(selectedSource.id, track, enabled)} />)}</div>
-      </details>}
-      {hasAudioMeter && <details className="filter-details"><summary>Audio Filters</summary>
+      </details>
+      <details className="filter-details"><summary>Audio Filters</summary>
         <Slider size="sm" label="Gain" labelPlacement="inline" min={-30} max={30} step={0.5} fillFrom={0} value={af?.gainDb ?? 0} onValueChange={(gainDb) => patchAudioFilters({ gainDb })} showValue formatValue={formatDb} />
         {selectedSource.kind === 'microphone' && <Checkbox label="Neural Noise Suppression" checked={af?.noiseSuppression ?? false} onCheckedChange={(noiseSuppression) => patchAudioFilters({ noiseSuppression })} />}
         <Checkbox label="Noise Gate" checked={af?.noiseGate ?? false} onCheckedChange={(noiseGate) => patchAudioFilters({ noiseGate })} />
@@ -340,26 +394,28 @@ export function SourceProperties({
         <Slider size="sm" label="Threshold" labelPlacement="inline" min={-60} max={0} disabled={compressorOff} value={af?.compressorThresholdDb ?? -18} onValueChange={(compressorThresholdDb) => patchAudioFilters({ compressorThresholdDb })} showValue formatValue={formatDb} />
         <Slider size="sm" label="Ratio" labelPlacement="inline" min={1} max={20} step={1} disabled={compressorOff} value={af?.compressorRatio ?? 4} onValueChange={(compressorRatio) => patchAudioFilters({ compressorRatio })} showValue formatValue={formatRatio} />
         <Checkbox label="Limiter" checked={af?.limiter ?? false} onCheckedChange={(limiter) => patchAudioFilters({ limiter })} />
-      </details>}
-      {selectedSource.kind !== 'group' && selectedSource.kind !== 'scene' && <details className="filter-details"><summary>Color Correction</summary>
+      </details>
+        </Section.Body>
+      </Section>}
+      {selectedSource.kind !== 'group' && selectedSource.kind !== 'scene' && <Section density="compact" className="source-property-section">
+        <Section.Header><Section.Title>Appearance</Section.Title></Section.Header>
+        <Section.Body className="source-property-section-body">
+      {selectedSource.kind === 'color' && <ColorField {...COLOR_FIELD} label="Color" value={selectedSource.color ?? '#ffffff'} onValueChange={(color) => patchSource({ color })} />}
+      <details className="filter-details"><summary>Color Correction</summary>
         <Slider size="sm" label="Brightness" labelPlacement="inline" min={0} max={200} value={selectedFilters.brightness} onValueChange={(brightness) => patchFilters({ brightness })} showValue formatValue={formatPercent} />
         <Slider size="sm" label="Contrast" labelPlacement="inline" min={0} max={200} value={selectedFilters.contrast} onValueChange={(contrast) => patchFilters({ contrast })} showValue formatValue={formatPercent} />
         <Slider size="sm" label="Saturation" labelPlacement="inline" min={0} max={200} value={selectedFilters.saturation} onValueChange={(saturation) => patchFilters({ saturation })} showValue formatValue={formatPercent} />
         <Slider size="sm" label="Opacity" labelPlacement="inline" min={0} max={100} value={selectedFilters.opacity} onValueChange={(opacity) => patchFilters({ opacity })} showValue formatValue={formatPercent} />
         <Slider size="sm" label="Blur" labelPlacement="inline" min={0} max={20} value={selectedFilters.blur} onValueChange={(blur) => patchFilters({ blur })} showValue formatValue={formatPx} />
-      </details>}
-      {supportsChromaKey(selectedSource) && <details className="filter-details"><summary>Crop</summary>
-        {cropField('top', 'Top')}
-        {cropField('right', 'Right')}
-        {cropField('bottom', 'Bottom')}
-        {cropField('left', 'Left')}
-      </details>}
+      </details>
       {supportsChromaKey(selectedSource) && <details className="filter-details"><summary>Chroma Key</summary>
         <Checkbox label="Enable" checked={selectedChromaKey.enabled} onCheckedChange={(enabled) => patchChromaKey({ enabled })} />
         <ColorField {...COLOR_FIELD} label="Key Color" value={selectedChromaKey.keyColor} onValueChange={(keyColor) => patchChromaKey({ keyColor })} />
         <Slider size="sm" label="Similarity" labelPlacement="inline" min={0} max={100} disabled={!selectedChromaKey.enabled} value={selectedChromaKey.similarity} onValueChange={(similarity) => patchChromaKey({ similarity })} showValue />
         <Slider size="sm" label="Smoothness" labelPlacement="inline" min={0} max={100} disabled={!selectedChromaKey.enabled} value={selectedChromaKey.smoothness} onValueChange={(smoothness) => patchChromaKey({ smoothness })} showValue />
       </details>}
+        </Section.Body>
+      </Section>}
     </div>
   );
 }
