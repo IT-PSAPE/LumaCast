@@ -12,11 +12,13 @@ const state = vi.hoisted(() => ({
   writers: [] as Writable[],
   events: [] as Array<{ event: string; closed: boolean | null; file: string }>,
   nextWriter: null as Writable | null,
+  partPath: null as string | null,
   afterPartStat: null as (() => void) | null,
 }));
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>();
   return { ...actual, createWriteStream: vi.fn((...args: Parameters<typeof actual.createWriteStream>) => {
+    state.partPath = String(args[0]);
     const writer = state.nextWriter ?? actual.createWriteStream(...args);
     state.nextWriter = null;
     state.writers.push(writer);
@@ -52,6 +54,7 @@ beforeEach(async () => {
   state.writers.length = 0;
   state.events.length = 0;
   state.nextWriter = null;
+  state.partPath = null;
   state.afterPartStat = null;
 });
 afterEach(async () => {
@@ -79,7 +82,7 @@ function expectClosedBeforeRemoval() {
   expect(state.writers.length).toBeGreaterThan(0);
   expect(state.writers.every((writer) => writer.closed && writer.destroyed)).toBe(true);
   expect(state.events.filter((event) => event.event === 'unlink')).toEqual([
-    { event: 'unlink', closed: true, file: `${destination}.part` },
+    { event: 'unlink', closed: true, file: state.partPath },
   ]);
 }
 
@@ -218,7 +221,7 @@ describe('Cloud download resource ownership', () => {
     expect(body.locked).toBe(false);
     expect(state.writers.every((writer) => writer.closed)).toBe(true);
     expect(state.events.filter((event) => event.event === 'rename')).toEqual([
-      { event: 'rename', closed: true, file: `${destination}.part` },
+      { event: 'rename', closed: true, file: state.partPath },
     ]);
     expect(await readFile(destination)).toEqual(expected);
   });

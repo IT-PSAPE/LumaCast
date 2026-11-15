@@ -5,7 +5,7 @@
 // play it through the lumasoundboard:// media protocol, remove it, undo with the keyboard, then
 // relaunch to prove the import survived and a removal can be restored from "Recently removed".
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,15 +54,26 @@ async function run() {
   const profile = await mkdtemp(path.join(tmpdir(), 'soundboard-e2e-'));
   const fixture = path.join(profile, 'tone.wav');
   await writeFile(fixture, toneWav());
-  const library = path.join(profile, 'library');
+  let library = path.join(profile, 'library');
   let session;
   try {
     // Launch 1: create, import, play, remove, undo.
     session = await launch(library, fixture, runtime);
     let { page } = session;
     await page.getByText('Your soundboard begins here').waitFor({ timeout: 60_000 });
-    await page.getByRole('textbox', { name: 'Board name', exact: true }).fill('Effects');
-    await page.getByRole('button', { name: 'Create board' }).first().click();
+    const boardName = page.getByRole('textbox', { name: 'Board name', exact: true });
+    assert.equal(await boardName.count(), 1, 'first run should expose one board-name field');
+    assert.equal(await page.getByRole('button', { name: 'Create board', exact: true }).count(), 1, 'first run should expose one create action');
+    const artifactDir = process.env.SOUNDBOARD_E2E_ARTIFACT_DIR;
+    if (artifactDir) {
+      await mkdir(artifactDir, { recursive: true });
+      await page.screenshot({ path: path.join(artifactDir, 'soundboard-first-run.png'), fullPage: true });
+    }
+    await boardName.fill('Effects');
+    await boardName.press('Enter');
+    const boardRow = page.getByRole('button', { name: 'Effects', exact: true });
+    await boardRow.waitFor({ timeout: 15_000 });
+    assert.equal(await boardRow.evaluate((element) => element.ownerDocument.activeElement === element), true, 'creating a board should move focus to its sidebar row');
     await page.getByRole('button', { name: 'Add sounds' }).first().click();
     const tile = page.getByRole('group', { name: 'Sound tone' });
     await tile.waitFor({ timeout: 15_000 });
@@ -91,10 +102,27 @@ async function run() {
     assert.deepEqual(session.errors, [], 'the page logged errors');
     await session.app.close();
 
-    // Launch 2: the import survived; remove it, then relaunch and restore it from Recently removed.
+    // The manifest and managed audio are self-contained; changing the data-directory path must not break playback.
+    const relocatedLibrary = path.join(profile, 'relocated-library');
+    await rename(library, relocatedLibrary);
+    await rm(fixture);
+    library = relocatedLibrary;
+
+    // Launch 2: play the relocated managed copy, then remove it and restore it after another relaunch.
     session = await launch(library, fixture, runtime);
     page = session.page;
-    await page.getByRole('group', { name: 'Sound tone' }).waitFor({ timeout: 60_000 });
+    const relocatedTile = page.getByRole('group', { name: 'Sound tone' });
+    await relocatedTile.waitFor({ timeout: 60_000 });
+    await page.getByRole('button', { name: 'Play tone' }).click();
+    await page.getByRole('button', { name: 'Pause tone' }).waitFor({ timeout: 15_000 });
+    const relocatedSoundId = await relocatedTile.getAttribute('data-sound-id');
+    const relocatedMedia = await session.app.evaluate(async ({ session: electronSession }, id) => {
+      const response = await electronSession.defaultSession.fetch(`lumasoundboard://audio/${id}`, { headers: { Range: 'bytes=0-3' } });
+      return { status: response.status, head: await response.text() };
+    }, relocatedSoundId);
+    assert.equal(relocatedMedia.status, 206, 'relocated audio did not serve a byte range');
+    assert.equal(relocatedMedia.head, 'RIFF', 'relocated audio served the wrong bytes');
+    await page.getByRole('button', { name: 'Stop tone' }).click();
     await page.getByRole('button', { name: 'More actions for tone' }).click();
     await page.getByRole('menuitem', { name: 'Remove sound' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();

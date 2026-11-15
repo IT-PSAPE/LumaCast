@@ -236,7 +236,7 @@ export function Gallery() {
                 </Tile.Caption>
                 {selected.has(p.id) && (
                   <Tile.Overlay className="left-1.5 top-1.5 pointer-events-none">
-                    <span className="flex size-5 items-center justify-center rounded-control bg-brand text-black">
+                    <span className="flex size-5 items-center justify-center rounded-control bg-brand-solid text-on-solid">
                       <Check size={13} />
                     </span>
                   </Tile.Overlay>

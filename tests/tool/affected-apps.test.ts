@@ -139,9 +139,10 @@ describe('affected apps', () => {
       }
     });
 
-    it('ignores files of a workspace that no longer exists', () => {
+    it('ignores files of a removed app but validates every app for an unknown package', () => {
       expect(scope('apps/removed/main.ts')).toMatchObject({ scope: 'none' });
-      expect(scope('packages/removed/src/index.ts')).toMatchObject({ scope: 'none' });
+      expect(scope('packages/removed/src/index.ts')).toMatchObject({ scope: 'all' });
+      expect(scope('tests/packages/removed/src/index.test.ts')).toMatchObject({ scope: 'all' });
     });
 
     it('fails closed on anything it cannot place', () => {
@@ -169,6 +170,26 @@ describe('affected apps', () => {
 
     it('selects no app for an empty change set', () => {
       expect(affectedAppsFor([], graph)).toMatchObject({ apps: [], all: false });
+    });
+
+    it('validates every app when a removed package may still have stale dependents', () => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'affected-apps-removed-package-'));
+      try {
+        writeFixture(root);
+        fs.rmSync(path.join(root, 'packages/ui'), { recursive: true, force: true });
+        const headGraph = buildDependencyGraph(root);
+
+        // beta still imports @lumacast/ui, but the head graph cannot identify
+        // that stale edge after the package directory has been deleted.
+        expect(headGraph.packages).not.toContain('ui');
+        expect(headGraph.appPackages.get('beta')).not.toContain('ui');
+        expect(affectedAppsFor(['packages/ui/src/index.ts'], headGraph)).toMatchObject({
+          apps: ['alpha', 'beta'],
+          all: true,
+        });
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+      }
     });
   });
 

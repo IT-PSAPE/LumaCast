@@ -1,9 +1,9 @@
 // Streams one installer artifact to disk, hashing as it goes so the whole
-// file is never buffered in memory. Writes go to `<destination>.part` first;
+// file is never buffered in memory. Writes go to a unique sibling `.part` file.
 // only a size- and checksum-verified download is renamed into place, so a
 // half-written or corrupted download can never masquerade as a real install
 // artifact.
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream, type WriteStream } from 'node:fs';
 import { mkdir, rename, stat, unlink } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
@@ -134,7 +134,11 @@ export async function downloadArtifact(options: DownloadArtifactOptions): Promis
   }
 
   await mkdir(path.dirname(destination), { recursive: true });
-  const partPath = `${destination}.part`;
+  // The downloads directory is swept at startup, but an attacker or another
+  // process can still create a predictable `<destination>.part` symlink after
+  // that sweep. A unique path plus exclusive creation prevents following or
+  // truncating a pre-existing target.
+  const partPath = path.join(path.dirname(destination), `.lumacloud-${randomUUID()}.part`);
   let body: ReturnType<typeof openBody> | null = null;
   let fileStream: WriteStream | null = null;
   let writerClosed: Promise<void> | null = null;
@@ -152,7 +156,7 @@ export async function downloadArtifact(options: DownloadArtifactOptions): Promis
 
     const total = expectedSize > 0 ? expectedSize : Number(response.headers.get('content-length')) || null;
     const hash = createHash('sha512');
-    fileStream = createWriteStream(partPath);
+    fileStream = createWriteStream(partPath, { flags: 'wx', mode: 0o600 });
     writerClosed = new Promise((resolve) => fileStream!.once('close', resolve));
 
     let transferred = 0;

@@ -29,7 +29,9 @@ label/value columns rather than a helper paragraph.
 
 Flux validates rating and adjustment batches before one serialized catalog
 replacement, with a shared 10,000-photo limit for selection, batch edits, and
-exports. Export jobs snapshot their source records and recipes when queued.
+exports. Folder imports stop scanning at the first photo above the same cap
+and report the limit alongside the accepted candidates. Export jobs snapshot
+their source records and recipes when queued.
 The export manager admits at most 100 outstanding jobs containing 10,000 photos
 in total; a full queue rejects the whole request with a retryable error. Queued
 cancellation releases its snapshots immediately, while a cancelled running job

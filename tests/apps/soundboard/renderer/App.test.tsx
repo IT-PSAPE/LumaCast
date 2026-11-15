@@ -123,10 +123,13 @@ describe("soundboard renderer", () => {
     const api = apiFor(library());
     renderApp(<App api={api} />);
 
-    const nameInput = await screen.findByLabelText("New board name");
+    const nameInput = await screen.findByLabelText("Board name");
+    expect(screen.getAllByRole("textbox")).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "Create board" })).toHaveLength(1);
     fireEvent.change(nameInput, { target: { value: "Studio cues" } });
-    fireEvent.click(within(nameInput.closest("form")!).getByRole("button", { name: "Create board" }));
+    fireEvent.submit(nameInput.closest("form")!);
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Board name" })).toHaveValue("Studio cues"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Studio cues" })).toHaveFocus());
 
     const renameInput = screen.getByRole("textbox", { name: "Board name" });
     fireEvent.focus(renameInput);
@@ -148,6 +151,19 @@ describe("soundboard renderer", () => {
     await confirmRemoval();
     expect(await screen.findByText("No sounds in this board")).toBeInTheDocument();
     expect(api.removeSound).toHaveBeenCalledWith("board-1", "board-1-sound");
+  });
+
+  it("keeps sidebar board creation available once a board exists", async () => {
+    const api = apiFor(library(board("existing", "Existing")));
+    renderApp(<App api={api} />);
+
+    const nameInput = await screen.findByLabelText("New board name");
+    fireEvent.change(nameInput, { target: { value: "Next board" } });
+    fireEvent.submit(nameInput.closest("form")!);
+
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Board name" })).toHaveValue("Next board"));
+    expect(api.createBoard).toHaveBeenCalledWith("Next board");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Next board" })).toHaveFocus());
   });
 
   it("selects board ranges without switching boards and removes the selected group with one confirmation", async () => {

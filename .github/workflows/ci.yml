@@ -5,8 +5,9 @@ name: CI
 # workspaces the change actually touches (tool/ci/affected-apps.mjs) and only
 # those apps' pipelines run. A change under apps/<app> selects that app; a
 # change under packages/<pkg> selects every app that imports the package,
-# directly or through other packages; shared tooling selects every app; and
-# documentation selects none. ci-validate.yml owns read-only validation;
+# directly or through other packages; a package missing from head selects every
+# app because its former dependents are unknown. Shared tooling selects every
+# app; documentation selects none. ci-validate.yml owns read-only validation;
 # release-enabled apps wrap it with ci-release.yml. Neither is triggered directly.
 #
 # Baseline for a push: the head of the last successful push run of this

@@ -147,26 +147,43 @@ function pixels(data: Buffer, width: number, height: number, r: Recipe) {
     }
     return data;
   }
-  for (let y = 0; y < height; y++)
-    for (let x = 0; x < width; x++) {
-      const i = (y * width + x) * 4;
+  const contrast = 1 + r.contrast / 100;
+  const brightness = r.brightness / 200;
+  const highlights = r.highlights;
+  const shadows = r.shadows;
+  const whites = r.whites;
+  const blacks = r.blacks;
+  const redTemperature = r.temperature / 1000;
+  const blueTemperature = -r.temperature / 1000;
+  const redTint = r.tint / 2000;
+  const greenTint = -r.tint / 1000;
+  const saturationBase = 1 + r.saturation / 100;
+  const vibrance = r.vibrance / 100;
+  const adjustsSaturation = saturationBase !== 1 || vibrance !== 0;
+  const vignetteStrength = (r.vignette / 100) * 0.8;
+  const appliesVignette = vignetteStrength !== 0;
+  const halfWidth = width / 2;
+  const halfHeight = height / 2;
+  for (let y = 0; y < height; y++) {
+    const dy = (y + 0.5 - halfHeight) / halfHeight;
+    const dySquared = dy * dy;
+    for (let x = 0, i = y * width * 4; x < width; x++, i += 4) {
       let red = exposed[data[i]],
         green = exposed[data[i + 1]],
         blue = exposed[data[i + 2]];
-      const contrast = 1 + r.contrast / 100;
-      red = (red - 0.5) * contrast + 0.5 + r.brightness / 200;
-      green = (green - 0.5) * contrast + 0.5 + r.brightness / 200;
-      blue = (blue - 0.5) * contrast + 0.5 + r.brightness / 200;
+      red = (red - 0.5) * contrast + 0.5 + brightness;
+      green = (green - 0.5) * contrast + 0.5 + brightness;
+      blue = (blue - 0.5) * contrast + 0.5 + brightness;
       const lum = clamp(0.2126 * red + 0.7152 * green + 0.0722 * blue);
       const lift =
-        (r.highlights * Math.max(0, 2 * lum - 1) +
-          r.shadows * Math.max(0, 1 - 2 * lum) +
-          r.whites * lum ** 4 +
-          r.blacks * (1 - lum) ** 4) /
+        (highlights * Math.max(0, 2 * lum - 1) +
+          shadows * Math.max(0, 1 - 2 * lum) +
+          whites * lum ** 4 +
+          blacks * (1 - lum) ** 4) /
         200;
-      red = clamp(red + lift + r.temperature / 1000 + r.tint / 2000);
-      green = clamp(green + lift - r.tint / 1000);
-      blue = clamp(blue + lift - r.temperature / 1000 + r.tint / 2000);
+      red = clamp(red + lift + redTemperature + redTint);
+      green = clamp(green + lift + greenTint);
+      blue = clamp(blue + lift + blueTemperature + redTint);
       if (hue !== 0) {
         const max = Math.max(red, green, blue),
           min = Math.min(red, green, blue),
@@ -181,31 +198,50 @@ function pixels(data: Buffer, width: number, height: number, r: Recipe) {
           h = (((h * 60 + hue) % 360) + 360) % 360;
           const chroma = delta,
             secondary = chroma * (1 - Math.abs(((h / 60) % 2) - 1));
-          const rgb =
-            h < 60
-              ? [chroma, secondary, 0]
-              : h < 120
-                ? [secondary, chroma, 0]
-                : h < 180
-                  ? [0, chroma, secondary]
-                  : h < 240
-                    ? [0, secondary, chroma]
-                    : h < 300
-                      ? [secondary, 0, chroma]
-                      : [chroma, 0, secondary];
-          [red, green, blue] = rgb.map((v) => v + min);
+          let hueRed: number, hueGreen: number, hueBlue: number;
+          if (h < 60) {
+            hueRed = chroma;
+            hueGreen = secondary;
+            hueBlue = 0;
+          } else if (h < 120) {
+            hueRed = secondary;
+            hueGreen = chroma;
+            hueBlue = 0;
+          } else if (h < 180) {
+            hueRed = 0;
+            hueGreen = chroma;
+            hueBlue = secondary;
+          } else if (h < 240) {
+            hueRed = 0;
+            hueGreen = secondary;
+            hueBlue = chroma;
+          } else if (h < 300) {
+            hueRed = secondary;
+            hueGreen = 0;
+            hueBlue = chroma;
+          } else {
+            hueRed = chroma;
+            hueGreen = 0;
+            hueBlue = secondary;
+          }
+          red = hueRed + min;
+          green = hueGreen + min;
+          blue = hueBlue + min;
         }
       }
       const gray = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-      const saturation =
-        (1 + r.saturation / 100) *
-        (1 +
-          (r.vibrance / 100) *
-            (1 - (Math.max(red, green, blue) - Math.min(red, green, blue))));
-      const dx = (x + 0.5 - width / 2) / (width / 2),
-        dy = (y + 0.5 - height / 2) / (height / 2);
-      const vignette =
-        1 - (r.vignette / 100) * 0.8 * Math.min(1, (dx * dx + dy * dy) / 2);
+      const saturation = adjustsSaturation
+        ? saturationBase *
+          (1 +
+            vibrance *
+              (1 - (Math.max(red, green, blue) - Math.min(red, green, blue))))
+        : 1;
+      let vignette = 1;
+      if (appliesVignette) {
+        const dx = (x + 0.5 - halfWidth) / halfWidth;
+        vignette =
+          1 - vignetteStrength * Math.min(1, (dx * dx + dySquared) / 2);
+      }
       data[i] = Math.round(
         clamp(gray + (red - gray) * saturation) * vignette * 255,
       );
@@ -216,6 +252,7 @@ function pixels(data: Buffer, width: number, height: number, r: Recipe) {
         clamp(gray + (blue - gray) * saturation) * vignette * 255,
       );
     }
+  }
   return data;
 }
 export async function renderImage(

@@ -15,6 +15,8 @@
 //                                package edge that package.json forgot to declare
 //                                still counts. A package no app consumes is
 //                                treated as shared so its tests never go unrun.
+//                                A package absent from head selects every app
+//                                because its former dependents are unknowable.
 // - `tests/apps/<app>/**`      → that app; `tests/packages/<pkg>/**` → the
 //                                package's dependents, as above.
 // - shared build/test tooling  → every app: root manifests and lockfile, root
@@ -181,7 +183,9 @@ function scopeApps(apps, reason) {
 }
 
 function scopeForPackage(pkg, graph, origin) {
-  if (!graph.packages.includes(pkg)) return scopeNone(`${origin} for a package that no longer exists`);
+  // A package deleted from head is absent from this graph, but its consumers
+  // may still import it. Their dependency edges are unknowable from head alone.
+  if (!graph.packages.includes(pkg)) return scopeAll(`${origin}: package is absent from the head dependency graph`);
   const apps = graph.dependents.get(pkg);
   if (apps.size === 0) return scopeAll(`${origin}: no app consumes packages/${pkg}, so every app validates it`);
   return scopeApps(apps, `${origin}: packages/${pkg} is consumed by ${[...apps].sort().join(', ')}`);

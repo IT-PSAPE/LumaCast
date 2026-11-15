@@ -17,7 +17,9 @@ export async function collectImportCandidates(
   const candidates: string[] = [];
   const visited = new Set<string>();
   const errors: ImportError[] = [];
+  let limitReached = false;
   const walk = async (input: string, explicit = false): Promise<void> => {
+    if (limitReached) return;
     try {
       const canonical = await realpath(input);
       if (visited.has(canonical)) return;
@@ -25,14 +27,19 @@ export async function collectImportCandidates(
       const info = await stat(canonical);
       if (info.isDirectory()) {
         for (const item of await readdir(canonical, { withFileTypes: true })) {
+          if (limitReached) break;
           if (item.isSymbolicLink()) continue;
           await walk(path.join(canonical, item.name));
         }
       } else if (extensions.has(path.extname(canonical).toLowerCase())) {
-        if (candidates.length >= MAX_PHOTO_BATCH_SIZE)
-          throw new Error(
-            `Import limit: choose at most ${MAX_PHOTO_BATCH_SIZE.toLocaleString("en-US")} photos at a time`,
-          );
+        if (candidates.length >= MAX_PHOTO_BATCH_SIZE) {
+          limitReached = true;
+          errors.push({
+            path: input,
+            message: `Import limit: choose at most ${MAX_PHOTO_BATCH_SIZE.toLocaleString("en-US")} photos at a time`,
+          });
+          return;
+        }
         candidates.push(canonical);
       } else if (explicit)
         errors.push({
@@ -44,6 +51,9 @@ export async function collectImportCandidates(
       errors.push({ path: input, message: (e as Error).message });
     }
   };
-  for (const input of inputs) await walk(input, true);
+  for (const input of inputs) {
+    if (limitReached) break;
+    await walk(input, true);
+  }
   return { candidates, errors };
 }

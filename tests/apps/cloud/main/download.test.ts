@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -40,6 +40,14 @@ async function fileExists(filePath: string): Promise<boolean> {
   }
 }
 
+async function partFiles(): Promise<string[]> {
+  try {
+    return (await readdir(path.dirname(destination))).filter((name) => name.endsWith('.part'));
+  } catch {
+    return [];
+  }
+}
+
 let dir: string;
 let destination: string;
 
@@ -68,7 +76,7 @@ describe('apps/cloud downloadArtifact', () => {
     });
 
     expect(await readFile(destination)).toEqual(buffer);
-    expect(await fileExists(`${destination}.part`)).toBe(false);
+    expect(await partFiles()).toEqual([]);
     expect(progress.at(-1)).toEqual({
       transferred: buffer.length,
       total: buffer.length,
@@ -113,7 +121,7 @@ describe('apps/cloud downloadArtifact', () => {
     ).rejects.toBeInstanceOf(ChecksumMismatchError);
 
     expect(await fileExists(destination)).toBe(false);
-    expect(await fileExists(`${destination}.part`)).toBe(false);
+    expect(await partFiles()).toEqual([]);
   });
 
   it('aborts the download and removes the .part file', async () => {
@@ -134,7 +142,7 @@ describe('apps/cloud downloadArtifact', () => {
     ).rejects.toMatchObject({ name: 'AbortError' });
 
     expect(await fileExists(destination)).toBe(false);
-    expect(await fileExists(`${destination}.part`)).toBe(false);
+    expect(await partFiles()).toEqual([]);
   });
 
   it('reuses a previously downloaded and verified file without fetching again', async () => {
@@ -181,6 +189,31 @@ describe('apps/cloud downloadArtifact', () => {
 
     expect(await readFile(destination)).toEqual(buffer);
   });
+
+  it('does not follow a predictable partial-file symlink outside the downloads directory', async () => {
+    const buffer = Buffer.from('safe installer bytes');
+    const outsideDir = await mkdtemp(path.join(tmpdir(), 'lumacloud-download-outside-'));
+    const outsideFile = path.join(outsideDir, 'important.txt');
+    await mkdir(path.dirname(destination), { recursive: true });
+    await writeFile(outsideFile, 'keep this file intact');
+    await symlink(outsideFile, `${destination}.part`);
+
+    try {
+      await downloadArtifact({
+        url: 'https://github.com/IT-PSAPE/LumaCast/releases/download/cast-v1.0.0/artifact.zip',
+        destination,
+        expectedSha512: sha512Base64(buffer),
+        expectedSize: buffer.length,
+        fetch: fakeFetchFor(buffer),
+      });
+
+      expect(await readFile(outsideFile, 'utf8')).toBe('keep this file intact');
+      expect(await readFile(destination)).toEqual(buffer);
+      expect(await partFiles()).toContain(path.basename(`${destination}.part`));
+    } finally {
+      await rm(outsideDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('apps/cloud downloadArtifact network trust', () => {
@@ -201,7 +234,7 @@ describe('apps/cloud downloadArtifact network trust', () => {
       downloadArtifact({ ...base(), url: 'https://evil.example.com/a.zip', fetch: fetchFn }),
     ).rejects.toMatchObject({ name: 'UntrustedUrlError' });
     expect(called).toBe(false);
-    expect(await fileExists(`${destination}.part`)).toBe(false);
+    expect(await partFiles()).toEqual([]);
   });
 
   it('refuses a redirect to an unknown host', async () => {
@@ -215,7 +248,7 @@ describe('apps/cloud downloadArtifact network trust', () => {
     await expect(
       downloadArtifact({ ...base(), url: 'https://github.com/IT-PSAPE/LumaCast/releases/download/a.zip', fetch: fetchFn }),
     ).rejects.toMatchObject({ name: 'UntrustedUrlError' });
-    expect(await fileExists(`${destination}.part`)).toBe(false);
+    expect(await partFiles()).toEqual([]);
   });
 
   it('follows an allowed redirect to the asset host', async () => {

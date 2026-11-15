@@ -253,7 +253,10 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
     const before = new Set(library?.boards.map((board) => board.id) ?? []);
     void mutate(() => api.createBoard(name), { after: (next) => {
       const created = next.boards.find((board) => !before.has(board.id));
-      if (created) selectBoard(created.id);
+      if (created) {
+        selectBoard(created.id);
+        requestFocus(boardRowSelector(created.id));
+      }
       setNewBoardName("");
       setRenameValue(null);
     } });
@@ -376,13 +379,15 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
                 />
               ))}
             </Sidebar.Nav>
-            <form className="mt-2" onSubmit={(event) => { event.preventDefault(); createBoard(); }}>
-              <TextField
-                label="New board name" labelPlacement="hidden" value={newBoardName} onValueChange={setNewBoardName}
-                placeholder="Name a new board" maxLength={48} disabled={busy}
-                trailing={<Button.Icon type="submit" label="Create board" variant="ghost" size="sm" disabled={busy || !newBoardName.trim()}><Plus size={17} /></Button.Icon>}
-              />
-            </form>
+            {boardCount > 0 && (
+              <form className="mt-2" onSubmit={(event) => { event.preventDefault(); createBoard(); }}>
+                <TextField
+                  label="New board name" labelPlacement="hidden" value={newBoardName} onValueChange={setNewBoardName}
+                  placeholder="Name a new board" maxLength={48} disabled={busy}
+                  trailing={<Button.Icon type="submit" label="Create board" variant="ghost" size="sm" disabled={busy || !newBoardName.trim()}><Plus size={17} /></Button.Icon>}
+                />
+              </form>
+            )}
           </Sidebar.Group>
           <Sidebar.Footer>
             <Button variant="ghost" size="md" label={`Recently removed (${removed.length})`} className="w-full justify-start" onClick={() => setRemovedOpen(true)}>
