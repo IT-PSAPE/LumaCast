@@ -53,6 +53,7 @@ function setup(sources: StreamSource[], platform: StreamAPI['platform'] = 'win32
       api: { platform } as StreamAPI,
       project,
       projectRef,
+      workspaceKey: 'collection:profile',
       allSources: scene ? flattenSourceNodes(scene.sources) : [],
       activeScene: scene,
       liveScene: scene,

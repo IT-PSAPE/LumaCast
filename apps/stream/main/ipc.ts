@@ -15,6 +15,7 @@ import { IPC_CHANNELS } from './ipc-channels';
 import { decodeRecordingOutputSettings, decodeStreamOutputSettings, decodeStreamServiceSettingsPayload, MAX_SOURCE_ID_LENGTH, requireBoolean, requireId, requireOneOf, requireProjectPayload } from './ipc-validation';
 import { MediaAssetStore } from './media-assets';
 import type { PresentationImporter } from './presentation-import';
+import { importDroppedFiles, validateDroppedFilePaths } from './dropped-file-import';
 import { ProjectStore } from './project-store';
 import { RecordingStore } from './recording-store';
 import { RecordingRemuxer } from './recording-remuxer';
@@ -234,6 +235,7 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
     [IPC_CHANNELS.importMedia, (_, kind: MediaKind) => mediaAssets.chooseAndImport(requireOneOf(kind, ['image', 'video', 'audio'], 'Unsupported media type.'))],
     [IPC_CHANNELS.importSlideshowImages, (_, maxImages: number) => mediaAssets.chooseAndImportImages(maxImages)],
     [IPC_CHANNELS.importPresentation, () => presentations.chooseAndImport()],
+    [IPC_CHANNELS.importDroppedFiles, (_, paths: unknown) => importDroppedFiles(validateDroppedFilePaths(paths), mediaAssets, presentations)],
 
     // Recording
     [IPC_CHANNELS.remuxRecording, () => recordingRemuxer.remux()],

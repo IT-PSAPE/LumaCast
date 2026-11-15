@@ -1,0 +1,43 @@
+.file-drop-overlay {
+  position: fixed;
+  z-index: 80;
+  inset: 36px 0 28px;
+  display: grid;
+  place-items: center;
+  padding: var(--space-6);
+  background: color-mix(in srgb, var(--background-color-primary) 74%, transparent);
+  pointer-events: none;
+}
+
+.file-drop-overlay__card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  max-width: min(480px, 100%);
+  padding: var(--space-5) var(--space-6);
+  border: 1px dashed var(--color-brand);
+  border-radius: var(--radius-container);
+  color: var(--text-color-primary);
+  background: var(--background-color-secondary);
+  box-shadow: 0 12px 36px rgb(0 0 0 / 24%);
+}
+
+.file-drop-overlay__card > svg {
+  flex: 0 0 auto;
+  color: var(--color-brand);
+}
+
+.file-drop-overlay__card > div {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.file-drop-overlay__card strong {
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.file-drop-overlay__card span {
+  color: var(--text-color-tertiary);
+  font-size: var(--text-sm);
+}

@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { StreamAPI } from '../shared/desktop-api';
 import type { NdiSendSettings, NdiSource } from '../shared/ndi';
 import { IPC_CHANNELS } from './ipc-channels';
@@ -56,6 +56,7 @@ const api: StreamAPI = {
   importMedia: (kind) => ipcRenderer.invoke(IPC_CHANNELS.importMedia, kind),
   importSlideshowImages: (maxImages) => ipcRenderer.invoke(IPC_CHANNELS.importSlideshowImages, maxImages),
   importPresentation: () => ipcRenderer.invoke(IPC_CHANNELS.importPresentation),
+  importDroppedFiles: (files) => ipcRenderer.invoke(IPC_CHANNELS.importDroppedFiles, files.map((file) => webUtils.getPathForFile(file))),
   remuxRecording: () => ipcRenderer.invoke(IPC_CHANNELS.remuxRecording),
   openRecording: (settings) => ipcRenderer.invoke(IPC_CHANNELS.openRecording, settings),
   writeRecordingChunk: (id, track, bytes) => ipcRenderer.invoke(IPC_CHANNELS.writeRecordingChunk, id, track, bytes),

@@ -5,7 +5,7 @@ import { Worker } from 'node:worker_threads';
 import { dialog, type BrowserWindow } from 'electron';
 import type { ImportedPresentation, SlideshowImage } from '../shared/desktop-api';
 import type { MediaAssetStore } from './media-assets';
-import { MAX_PRESENTATION_SLIDES, validatePresentationFile, type PresentationRenderRequest, type RenderedPresentationSlide } from './presentation-render';
+import { MAX_PRESENTATION_SLIDES, PRESENTATION_EXTENSIONS, validatePresentationFile, type PresentationRenderRequest, type RenderedPresentationSlide } from './presentation-render';
 
 const MAX_IMPORT_TIME_MS = 60_000;
 const MAX_PAGE_BYTES = 16 * 1024 * 1024;
@@ -77,27 +77,52 @@ export class PresentationImporter {
     const cancel = () => abort.abort();
     window.once('closed', cancel);
     const imported: SlideshowImage[] = [];
-    let temporaryDirectory: string | undefined;
     try {
       const selected = await (this.dependencies.dialogs ?? dialog).showOpenDialog(window, {
         title: 'Add presentation',
         properties: ['openFile'],
-        filters: [{ name: 'Presentations', extensions: ['pptx', 'pdf'] }],
+        filters: [{ name: 'Presentations', extensions: [...PRESENTATION_EXTENSIONS] }],
       });
       if (selected.canceled || !selected.filePaths[0]) return null;
       if (abort.signal.aborted || window.isDestroyed()) throw new Error(CANCELED_MESSAGE);
-      const sourcePath = selected.filePaths[0];
+      return await this.importPath(selected.filePaths[0], window, abort.signal, imported);
+    } finally {
+      window.removeListener('closed', cancel);
+      this.importing = false;
+    }
+  }
+
+  async importDroppedFile(sourcePath: string): Promise<ImportedPresentation> {
+    if (this.importing) throw new Error('A presentation is already being imported.');
+    const window = this.getWindow();
+    if (!window || window.isDestroyed()) throw new Error('The Stream window is not available.');
+    this.importing = true;
+    const abort = new AbortController();
+    const cancel = () => abort.abort();
+    window.once('closed', cancel);
+    const imported: SlideshowImage[] = [];
+    try {
+      return await this.importPath(sourcePath, window, abort.signal, imported);
+    } finally {
+      window.removeListener('closed', cancel);
+      this.importing = false;
+    }
+  }
+
+  private async importPath(sourcePath: string, window: BrowserWindow, signal: AbortSignal, imported: SlideshowImage[]): Promise<ImportedPresentation> {
+    let temporaryDirectory: string | undefined;
+    try {
       await validatePresentationFile(sourcePath);
       temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-presentation-'));
       const pages = await (this.dependencies.runWorker ?? runPresentationWorker)(this.workerPath, {
         sourcePath,
         outputDirectory: temporaryDirectory,
         fontDirectory: this.dependencies.fontDirectory,
-      }, { timeoutMs: this.dependencies.timeoutMs ?? MAX_IMPORT_TIME_MS, signal: abort.signal });
+      }, { timeoutMs: this.dependencies.timeoutMs ?? MAX_IMPORT_TIME_MS, signal });
       if (pages.length < 1 || pages.length > MAX_PRESENTATION_SLIDES) throw new Error('The presentation must contain between 1 and 100 slides.');
       const realOutputDirectory = await realpath(temporaryDirectory);
       for (const page of pages) {
-        if (abort.signal.aborted || window.isDestroyed()) throw new Error(CANCELED_MESSAGE);
+        if (signal.aborted || window.isDestroyed()) throw new Error(CANCELED_MESSAGE);
         if (typeof page?.path !== 'string' || typeof page.name !== 'string' || path.extname(page.path).toLowerCase() !== '.png') {
           throw new Error('The presentation converter returned an invalid slide.');
         }
@@ -108,14 +133,12 @@ export class PresentationImporter {
         const assetId = await this.mediaAssets.importCollectionBundleAsset('png', 'image', resolved);
         imported.push({ assetId, assetExtension: 'png', name: page.name.slice(0, 120) || `Slide ${imported.length + 1}` });
       }
-      if (abort.signal.aborted || window.isDestroyed()) throw new Error(CANCELED_MESSAGE);
+      if (signal.aborted || window.isDestroyed()) throw new Error(CANCELED_MESSAGE);
       return { name: path.basename(sourcePath, path.extname(sourcePath)).slice(0, 120), slides: imported };
     } catch (error) {
       await Promise.all(imported.map(({ assetId }) => this.mediaAssets.removeCollectionBundleAsset(assetId, 'png', 'image')));
       throw error;
     } finally {
-      window.removeListener('closed', cancel);
-      this.importing = false;
       if (temporaryDirectory) await rm(temporaryDirectory, { recursive: true, force: true });
     }
   }

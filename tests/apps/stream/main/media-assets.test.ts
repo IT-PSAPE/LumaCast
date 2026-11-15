@@ -31,6 +31,19 @@ async function createStore() {
 }
 
 describe('Stream managed media import', () => {
+  it('imports dropped MP4 and MKV files through the managed media store', async () => {
+    const { store, mediaDirectory, sourceFile } = await createStore();
+    const mp4Path = await sourceFile('clip.MP4', 'video bytes');
+    const mkvPath = await sourceFile('archive.mkv', 'matroska bytes');
+
+    const [mp4, mkv] = await Promise.all([store.importDroppedFile(mp4Path), store.importDroppedFile(mkvPath)]);
+
+    expect(mp4).toMatchObject({ name: 'clip', kind: 'video', extension: 'mp4' });
+    expect(mkv).toMatchObject({ name: 'archive', kind: 'video', extension: 'mkv' });
+    await expect(readFile(path.join(mediaDirectory, `${mp4.id}.mp4`), 'utf8')).resolves.toBe('video bytes');
+    await expect(readFile(path.join(mediaDirectory, `${mkv.id}.mkv`), 'utf8')).resolves.toBe('matroska bytes');
+  });
+
   it('imports every selected image in chooser order with distinct managed IDs', async () => {
     const { store, mediaDirectory, window, sourceFile } = await createStore();
     const filePaths = await Promise.all([

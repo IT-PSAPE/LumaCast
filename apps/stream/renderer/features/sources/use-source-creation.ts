@@ -1,11 +1,17 @@
-import { useState, type Dispatch, type SetStateAction } from 'react';
+import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { currentSourceSlideIndex } from '../../source/slideshow';
 import { canReferenceScene } from '../../../shared/scene-reference-graph';
-import { type MediaKind, type StreamScene, type StreamSource } from '../../../shared/desktop-api';
+import { type MediaKind, type MediaAsset, type SlideshowImage, type StreamScene, type StreamSource } from '../../../shared/desktop-api';
 import { friendlyError } from '../../shared/friendly-error';
-import { createSource, defaultTransform } from '../../shared/source-factory';
+import { createSource } from '../../shared/source-factory';
+import { createMediaSource, createPresentationSource, createSlideshowSource } from '../../shared/source-import-factory';
+import type { FileDropTarget } from './file-drop-target';
 import type { UseSourcesParams } from './types';
 import type { SourceSelection } from './use-source-selection';
+
+function toSlideshowImage(asset: MediaAsset): SlideshowImage {
+  return { assetId: asset.id, assetExtension: asset.extension, name: asset.name.slice(0, 120) };
+}
 
 /** Adding sources to the active scene: text, colour, browser, media, slideshow, presentation, scene references. */
 export function useSourceCreation(
@@ -14,8 +20,10 @@ export function useSourceCreation(
   updateSource: (sourceId: string, update: (source: StreamSource) => StreamSource) => void,
   setSourceMenuOpen: Dispatch<SetStateAction<boolean>>,
 ) {
-  const { api, project, allSources, activeScene, setProjectValue, setActionError, working, setWorking } = params;
+  const { api, project, projectRef, allSources, activeScene, setProjectValue, setActionError, working, setWorking } = params;
   const { selectSource } = selection;
+  const workspaceKeyRef = useRef(params.workspaceKey);
+  workspaceKeyRef.current = params.workspaceKey;
   const [browserDialogOpen, setBrowserDialogOpen] = useState(false);
   const [browserUrl, setBrowserUrl] = useState('');
 
@@ -66,19 +74,7 @@ export function useSourceCreation(
     try {
       const asset = await api.importMedia(kind);
       if (!asset) return;
-      const sourceKind = asset.kind === 'image' ? 'image' : 'media';
-      const source = createSource(sourceKind, project.output, asset.name.slice(0, 120), {
-        assetId: asset.id,
-        assetExtension: asset.extension,
-        mediaKind: asset.kind,
-        ...(asset.kind !== 'image' ? {
-          loop: false,
-          restartPlaybackWhenActive: false,
-          showNothingWhenPlaybackEnds: true,
-        } : {}),
-        ...(asset.kind === 'audio' ? { transform: defaultTransform('media', project.output, 'audio') } : {}),
-      });
-      addToActiveScene(source);
+      addToActiveScene(createMediaSource(asset, project.output));
     } catch (error) {
       setActionError(`Could not import ${kind}: ${friendlyError(error)}`);
     } finally { setWorking(false); }
@@ -92,12 +88,7 @@ export function useSourceCreation(
     try {
       const assets = await api.importSlideshowImages(100);
       if (assets.length === 0) return;
-      addToActiveScene(createSource('slideshow', project.output, 'Image Slideshow', {
-        slideshowImages: assets.map((asset) => ({ assetId: asset.id, assetExtension: asset.extension, name: asset.name.slice(0, 120) })),
-        slideshowIntervalSeconds: 5,
-        slideshowLoop: true,
-        slideshowAutoAdvance: false,
-      }));
+      addToActiveScene(createSlideshowSource(assets.map(toSlideshowImage), project.output));
     } catch (error) {
       setActionError(`Could not import slideshow images: ${friendlyError(error)}`);
     } finally { setWorking(false); }
@@ -111,13 +102,85 @@ export function useSourceCreation(
     try {
       const presentation = await api.importPresentation();
       if (!presentation) return;
-      addToActiveScene(createSource('presentation', project.output, presentation.name.slice(0, 120), {
-        presentationSlides: presentation.slides,
-        slideIndex: 0,
-      }));
+      addToActiveScene(createPresentationSource(presentation, project.output));
     } catch (error) {
       setActionError(`Could not import presentation: ${friendlyError(error)}`);
     } finally { setWorking(false); }
+  };
+
+  const addDroppedFiles = async (files: File[], target: FileDropTarget) => {
+    const projectAtDrop = projectRef.current;
+    if (!projectAtDrop || working) return;
+    if (target.workspaceKey !== workspaceKeyRef.current) return;
+    if (!projectAtDrop.scenes.some((scene) => scene.id === target.sceneId)) {
+      setActionError('Could not add dropped files because the target scene is no longer available.');
+      return;
+    }
+
+    setWorking(true);
+    setSourceMenuOpen(false);
+    setActionError('');
+    try {
+      const results = await api.importDroppedFiles(files);
+      const currentProject = projectRef.current;
+      if (target.workspaceKey !== workspaceKeyRef.current || !currentProject?.scenes.some((scene) => scene.id === target.sceneId)) {
+        setActionError('Dropped files were imported but not added because the workspace or target scene changed.');
+        return;
+      }
+
+      const imageAssets: MediaAsset[] = [];
+      const newSources: StreamSource[] = [];
+      const errors: string[] = [];
+      let imageInserted = false;
+      for (const result of results) {
+        if (result.kind === 'error') {
+          errors.push(`${result.fileName}: ${result.message}`);
+          continue;
+        }
+        if (result.kind === 'media' && result.asset.kind === 'image') {
+          imageAssets.push(result.asset);
+          if (!imageInserted) {
+            imageInserted = true;
+            // A single image stays a normal image source; multiple images share one slideshow source.
+            newSources.push(createMediaSource(result.asset, projectAtDrop.output));
+          }
+          continue;
+        }
+        if (result.kind === 'media') {
+          newSources.push(createMediaSource(result.asset, projectAtDrop.output));
+        } else {
+          newSources.push(createPresentationSource(result.presentation, projectAtDrop.output));
+        }
+      }
+      if (imageAssets.length > 1) {
+        const imageSourceIndex = newSources.findIndex((source) => source.kind === 'image');
+        newSources[imageSourceIndex] = createSlideshowSource(imageAssets.map(toSlideshowImage), projectAtDrop.output);
+      }
+
+      if (newSources.length > 0) {
+        setProjectValue((current) => {
+          if (workspaceKeyRef.current !== target.workspaceKey) return current;
+          return {
+            ...current,
+            scenes: current.scenes.map((scene) => scene.id === target.sceneId
+              ? { ...scene, sources: [...scene.sources, ...newSources] }
+              : scene),
+          };
+        });
+        if (projectRef.current?.activeSceneId === target.sceneId && workspaceKeyRef.current === target.workspaceKey) {
+          selectSource(newSources[newSources.length - 1]!.id);
+        }
+      }
+      if (errors.length > 0) {
+        const details = errors.slice(0, 3).join('; ');
+        const remaining = errors.length - 3;
+        setActionError(`Some dropped files could not be imported: ${details}${remaining > 0 ? `; ${remaining} more failed` : ''}`);
+      }
+    } catch (error) {
+      setActionError(`Could not import dropped files: ${friendlyError(error)}`);
+    } finally {
+      setWorking(false);
+    }
   };
 
   const addSlideshowImage = async (sourceId: string) => {
@@ -132,7 +195,7 @@ export function useSourceCreation(
       const assets = await api.importSlideshowImages(remaining);
       if (assets.length === 0) return;
       updateSource(sourceId, (source) => source.kind === 'slideshow' && (source.slideshowImages?.length ?? 0) < 100
-        ? { ...source, slideshowImages: [...(source.slideshowImages ?? []), ...assets.map((asset) => ({ assetId: asset.id, assetExtension: asset.extension, name: asset.name.slice(0, 120) }))] }
+        ? { ...source, slideshowImages: [...(source.slideshowImages ?? []), ...assets.map(toSlideshowImage)] }
         : source);
     } catch (error) {
       setActionError(`Could not import slideshow images: ${friendlyError(error)}`);
@@ -159,7 +222,7 @@ export function useSourceCreation(
 
   return {
     browserDialogOpen, setBrowserDialogOpen, browserUrl, setBrowserUrl, addBrowserSource,
-    addToActiveScene, addSceneReference, addText, addColor, addMedia, addSlideshow, addPresentation, addSlideshowImage,
+    addToActiveScene, addSceneReference, addText, addColor, addMedia, addSlideshow, addPresentation, addDroppedFiles, addSlideshowImage,
     moveSlideshowImage, removeSlideshowImage,
   };
 }

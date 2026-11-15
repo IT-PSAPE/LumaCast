@@ -156,6 +156,11 @@ export interface ImportedPresentation {
   slides: SlideshowImage[];
 }
 
+export type DroppedFileImportResult =
+  | { kind: 'media'; fileName: string; asset: MediaAsset }
+  | { kind: 'presentation'; fileName: string; presentation: ImportedPresentation }
+  | { kind: 'error'; fileName: string; message: string };
+
 export type BrowserSourceInput =
   | { type: 'pointer'; action: 'move' | 'down' | 'up'; x: number; y: number; button?: 'left' | 'middle' | 'right'; buttons?: number; clickCount?: number; modifiers?: number }
   | { type: 'wheel'; x: number; y: number; deltaX: number; deltaY: number; modifiers?: number }
@@ -490,6 +495,8 @@ export interface StreamAPI {
   importMedia(kind: MediaKind): Promise<MediaAsset | null>;
   importSlideshowImages(maxImages: number): Promise<MediaAsset[]>;
   importPresentation(): Promise<ImportedPresentation | null>;
+  /** Resolves native dropped File objects in preload, then imports each through managed media stores. */
+  importDroppedFiles(files: File[]): Promise<DroppedFileImportResult[]>;
   remuxRecording(): Promise<string | null>;
   openRecording(settings: RecordingOutputSettings): Promise<{ id: string; name: string } | null>;
   writeRecordingChunk(id: string, track: RecordingTrackId, bytes: ArrayBuffer): Promise<void>;

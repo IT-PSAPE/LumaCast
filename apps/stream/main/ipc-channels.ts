@@ -38,6 +38,7 @@ export const IPC_CHANNELS = {
   importMedia: 'stream:import-media',
   importSlideshowImages: 'stream:import-slideshow-images',
   importPresentation: 'stream:import-presentation',
+  importDroppedFiles: 'stream:import-dropped-files',
   remuxRecording: 'stream:remux-recording',
   openRecording: 'stream:open-recording',
   writeRecordingChunk: 'stream:write-recording-chunk',

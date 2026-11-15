@@ -57,6 +57,15 @@ describe('Stream presentation import', () => {
     expect(context.window.listenerCount('closed')).toBe(0);
   });
 
+  it('imports a dropped PowerPoint directly without opening the file chooser', async () => {
+    const context = await setup();
+    const imported = await context.importer().importDroppedFile(context.sourcePath);
+    expect(imported.name).toBe('Sunday');
+    expect(imported.slides).toHaveLength(3);
+    expect(context.dialogs.showOpenDialog).not.toHaveBeenCalled();
+    expect(context.runWorker).toHaveBeenCalledWith('/worker/presentation-worker.js', expect.objectContaining({ sourcePath: context.sourcePath }), expect.anything());
+  });
+
   it('returns null without conversion or media writes when the picker is canceled', async () => {
     const context = await setup();
     context.dialogs.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });

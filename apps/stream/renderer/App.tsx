@@ -36,7 +36,7 @@ import { VIDEO_ENCODER_OPTIONS } from '../shared/desktop-api';
 
 import { useWorkspace } from './features/workspace';
 import { useCapture } from './features/capture';
-import { useSources } from './features/sources';
+import { FileDropOverlay, useFileDrop, useSources } from './features/sources';
 import { useScenes } from './features/scenes';
 import { useProgram } from './features/scenes';
 import { useMultiview } from './features/multiview';
@@ -118,7 +118,9 @@ export function App() {
   });
   const { project, setProjectValue, allSources, projectRef } = workspace;
 
-  const program = useProgram({ project, workspaceKey: `${workspace.activeCollectionId ?? ''}:${workspace.activeProfileId ?? ''}` });
+  const workspaceKey = `${workspace.activeCollectionId ?? ''}:${workspace.activeProfileId ?? ''}`;
+
+  const program = useProgram({ project, workspaceKey });
   const {
     activeScene, liveScene, runtimeDraftProject, runtimeProgramProject, runtimeOutgoingProject,
     programOriginIds, runtimeSources, referencedSourceIds,
@@ -175,12 +177,17 @@ export function App() {
   const editor = useEditorRuntimes(visibleEditorRuntimeSources, capture, { videoElements, mediaElements, imageElements });
 
   const sources = useSources({
-    api, project, projectRef, allSources, activeScene, liveScene, setProjectValue, setActionError, working, setWorking,
+    api, project, projectRef, workspaceKey, allSources, activeScene, liveScene, setProjectValue, setActionError, working, setWorking,
     videoElements: editor.videoElements, imageElements: editor.imageElements, mediaElements: editor.mediaElements, programSourceIds,
     runtimes: editor.runtimes, mixer: capture.mixer, applicationAudioInputs: editor.applicationAudioInputs,
     applicationAudioSessions: editor.applicationAudioSessions, attachRuntime: capture.attachRuntime, stopRuntime: capture.stopRuntime,
     startApplicationAudioRuntime: capture.startApplicationAudioRuntime, startSystemAudioRuntime: capture.startSystemAudioRuntime,
     clearNoiseSuppressionPreference: capture.clearNoiseSuppressionPreference,
+  });
+  const { isDragActive, ...fileDropHandlers } = useFileDrop({
+    target: activeScene ? { sceneId: activeScene.id, workspaceKey } : null,
+    onDropFiles: sources.addDroppedFiles,
+    disabled: working,
   });
   const availableSlideSources = useMemo(() => slideControlSources(project, program.programProject, program.programSceneId),
     [project, program.programProject, program.programSceneId]);
@@ -295,7 +302,7 @@ export function App() {
   return (
     <TooltipProvider>
     <WorkbenchProvider value={workbenchContext}>
-    <main className="app-shell">
+    <main className="app-shell" {...fileDropHandlers}>
       <ActionNotifications message={actionFeedback.message} sequence={actionFeedback.sequence} />
       <RuntimeVideoBank key={workspace.activeCollectionId} sources={runtimeSources} referencedSourceIds={referencedSourceIds} runtimes={capture.runtimesSnapshot} elements={videoElements.current} mediaElements={mediaElements.current} images={imageElements.current} activeSourceIds={activeSourceIds} programSourceIds={programSourceIds} playbackSourceIds={retainedSourceIds} slideshowPlaybackSources={slideshowPlaybackSources} onSourceStatus={reportResourceStatus} onMediaElement={capture.connectMediaElement} onMediaPlaybackState={capture.onMediaPlaybackState} onBrowserElement={capture.onBrowserElement} />
       {multiviewWindowOpen && <div className="multiview-offscreen" aria-hidden="true">
@@ -354,6 +361,7 @@ export function App() {
         />
         <WorkbenchDocks />
       </section>
+      {isDragActive && activeScene && <FileDropOverlay sceneName={activeScene.name} />}
 
       <AppStatusBar output={project.output} working={working} streamStatus={streaming.streamStatus} streamDuration={streamDuration}
         reconnectCount={streaming.reconnectCount} runtimeStats={runtimeStats.runtimeStats} streamHealth={streaming.streamHealth}

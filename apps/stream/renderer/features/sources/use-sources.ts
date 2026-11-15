@@ -7,6 +7,7 @@ import { useSourceSelection } from './use-source-selection';
 import { useStagePointer } from './use-stage-pointer';
 
 export type { SourceSelectionEvent, UseSourcesParams, UseSourcesResult } from './types';
+export type { FileDropTarget } from './file-drop-target';
 
 /**
  * Source selection, creation, editing, arrangement and the monitor-stage

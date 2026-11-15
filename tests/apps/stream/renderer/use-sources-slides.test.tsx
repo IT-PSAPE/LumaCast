@@ -46,6 +46,7 @@ function setup(sources: StreamSource[] = []) {
       api: api as unknown as StreamAPI,
       project,
       projectRef,
+      workspaceKey: 'collection:profile',
       allSources: flattenSourceNodes(scene.sources),
       activeScene: scene,
       liveScene: scene,

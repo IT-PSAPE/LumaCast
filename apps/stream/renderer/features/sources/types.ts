@@ -3,6 +3,7 @@ import { type SelectionModifiers } from '@lumacast/selection';
 import { type SourceSnapGuide } from '../../source/source-transform';
 import { type AudioFilters, type AudioMonitoring, type AudioTrack, type ChromaKeyFilter, type MediaKind, type SourceCrop, type SourceFilters, type StreamProject, type StreamScene, type StreamSource, type StreamTextStyle } from '../../../shared/desktop-api';
 import { StreamAPI } from '../../../shared/desktop-api';
+import type { FileDropTarget } from './file-drop-target';
 
 export type SourceSelectionEvent = Pick<SelectionModifiers, 'shiftKey' | 'metaKey' | 'ctrlKey'> & { type?: string };
 
@@ -10,6 +11,8 @@ export interface UseSourcesParams {
   api: StreamAPI;
   project: StreamProject | null;
   projectRef: RefObject<StreamProject | null>;
+  /** Stable identity for the active collection/profile pair; guards async file drops across workspace switches. */
+  workspaceKey: string;
   allSources: StreamSource[];
   activeScene: StreamScene | null;
   liveScene: StreamScene | null;
@@ -72,6 +75,7 @@ export interface UseSourcesResult {
   addMedia: (kind: MediaKind) => Promise<void>;
   addSlideshow: () => Promise<void>;
   addPresentation: () => Promise<void>;
+  addDroppedFiles: (files: File[], target: FileDropTarget) => Promise<void>;
   addSlideshowImage: (sourceId: string) => Promise<void>;
   moveSlideshowImage: (sourceId: string, index: number, direction: -1 | 1) => void;
   removeSlideshowImage: (sourceId: string, index: number) => void;

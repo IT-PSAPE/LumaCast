@@ -23,6 +23,11 @@ const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-
 const MAX_BUNDLE_ASSET_BYTES = 4 * 1024 * 1024 * 1024;
 const MEDIA_RESPONSE_CORS_HEADERS = { 'access-control-allow-origin': '*' };
 
+export function mediaKindForPath(sourcePath: string): MediaKind | null {
+  const extension = path.extname(sourcePath).slice(1).toLowerCase();
+  return (Object.keys(EXTENSIONS) as MediaKind[]).find((kind) => EXTENSIONS[kind].includes(extension)) ?? null;
+}
+
 function parseRange(value: string, size: number): { start: number; end: number } | null {
   const match = /^bytes=(\d*)-(\d*)$/.exec(value.trim());
   if (!match || (!match[1] && !match[2])) return null;
@@ -57,6 +62,12 @@ export class MediaAssetStore {
     if (result.canceled || !result.filePaths[0]) return null;
 
     return this.importFile(result.filePaths[0], kind);
+  }
+
+  async importDroppedFile(sourcePath: string): Promise<MediaAsset> {
+    const kind = mediaKindForPath(sourcePath);
+    if (!kind) throw new Error('This file type is not supported.');
+    return this.importFile(sourcePath, kind);
   }
 
   async chooseAndImportImages(maxImages: number): Promise<MediaAsset[]> {

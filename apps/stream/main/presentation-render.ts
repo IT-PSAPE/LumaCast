@@ -4,6 +4,7 @@ import path from 'node:path';
 export const MAX_PRESENTATION_BYTES = 50 * 1024 * 1024;
 export const MAX_PRESENTATION_SLIDES = 100;
 export const MAX_PRESENTATION_RENDER_DIMENSION = 1920;
+export const PRESENTATION_EXTENSIONS = ['pptx', 'pdf'] as const;
 
 export interface PresentationRenderRequest {
   sourcePath: string;
@@ -21,13 +22,13 @@ export class PresentationRenderError extends Error {}
 
 export async function validatePresentationFile(sourcePath: string): Promise<'pptx' | 'pdf'> {
   const extension = path.extname(sourcePath).slice(1).toLowerCase();
-  if (extension !== 'pptx' && extension !== 'pdf') {
+  if (!(PRESENTATION_EXTENSIONS as readonly string[]).includes(extension)) {
     throw new PresentationRenderError('Choose a PowerPoint (.pptx) or PDF presentation. Export Google Slides as either format first.');
   }
   const info = await lstat(sourcePath).catch(() => null);
   if (!info?.isFile() || info.size < 1) throw new PresentationRenderError('The selected presentation is empty or unavailable.');
   if (info.size > MAX_PRESENTATION_BYTES) throw new PresentationRenderError('Presentations must be 50 MB or smaller.');
-  return extension;
+  return extension as typeof PRESENTATION_EXTENSIONS[number];
 }
 
 function checkSlideCount(count: number): void {
