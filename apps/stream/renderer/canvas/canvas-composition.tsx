@@ -28,6 +28,8 @@ interface Props {
   project: StreamProject;
   scene: StreamScene;
   videoElements: Map<string, HTMLVideoElement>;
+  /** Optional per-view video elements take precedence for matching runtime IDs. */
+  overlayVideoElements?: ReadonlyMap<string, HTMLVideoElement>;
   imageElements: Map<string, HTMLImageElement>;
   renderScale?: number;
   /** Limits thumbnail composition work while keeping Program output uncapped by default. */
@@ -55,6 +57,7 @@ function drawSources(
   canvasWidth: number,
   canvasHeight: number,
   videos: Map<string, HTMLVideoElement>,
+  overlayVideos: ReadonlyMap<string, HTMLVideoElement> | undefined,
   images: Map<string, HTMLImageElement>,
   keyProcessor: ChromaKeyProcessor | null,
   scenesById: Map<string, StreamScene>,
@@ -101,7 +104,7 @@ function drawSources(
           const nestedPixelScaleY = bufferSize.height / canvasHeight;
           sceneContext.setTransform(nestedPixelScaleX, 0, 0, nestedPixelScaleY, 0, 0);
           scenePath.add(referencedScene.id);
-          drawSources(sceneContext, referencedScene.sources, canvasWidth, canvasHeight, videos, images, keyProcessor, scenesById, sceneCanvases, scenePath, referenceDepth + 1, nestedPixelScaleX, nestedPixelScaleY);
+          drawSources(sceneContext, referencedScene.sources, canvasWidth, canvasHeight, videos, overlayVideos, images, keyProcessor, scenesById, sceneCanvases, scenePath, referenceDepth + 1, nestedPixelScaleX, nestedPixelScaleY);
           scenePath.delete(referencedScene.id);
           try { context.drawImage(sceneCanvas, x, y, boxWidth, boxHeight); } catch { /* The target scene may be changing while its frame is drawn. */ }
         }
@@ -146,7 +149,7 @@ function drawSources(
         drawUnavailablePlaceholder(context, x, y, boxWidth, boxHeight, source.kind === 'presentation' ? 'Presentation unavailable' : 'Image unavailable');
       }
     } else {
-      const video = videos.get(runtimeSourceId);
+      const video = overlayVideos?.get(runtimeSourceId) ?? videos.get(runtimeSourceId);
       const isCaptureSource = source.kind === 'camera' || source.kind === 'display' || source.kind === 'window' || source.kind === 'ndi';
       const hasLiveCaptureTrack = isCaptureSource && hasLiveVideoTrack(video);
       const hasVideoFrame = video
@@ -192,6 +195,7 @@ function drawScene(
   canvasWidth: number,
   canvasHeight: number,
   videos: Map<string, HTMLVideoElement>,
+  overlayVideos: ReadonlyMap<string, HTMLVideoElement> | undefined,
   images: Map<string, HTMLImageElement>,
   keyProcessor: ChromaKeyProcessor | null,
   scenesById: Map<string, StreamScene>,
@@ -204,12 +208,12 @@ function drawScene(
   context.save();
   context.globalAlpha = alpha;
   if (offsetX !== 0) context.translate(offsetX, 0);
-  drawSources(context, scene.sources, canvasWidth, canvasHeight, videos, images, keyProcessor, scenesById, sceneCanvases, new Set([scene.id]), 0, pixelScaleX, pixelScaleY);
+  drawSources(context, scene.sources, canvasWidth, canvasHeight, videos, overlayVideos, images, keyProcessor, scenesById, sceneCanvases, new Set([scene.id]), 0, pixelScaleX, pixelScaleY);
   context.restore();
 }
 
 export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function CanvasComposition(
-  { project, scene, videoElements, imageElements, renderScale = 1, maxFrameRate, renderEnabled = true, outgoingProject, outgoingScene, transition, onTransitionEnd },
+  { project, scene, videoElements, overlayVideoElements, imageElements, renderScale = 1, maxFrameRate, renderEnabled = true, outgoingProject, outgoingScene, transition, onTransitionEnd },
   canvasRef,
 ) {
   const localCanvas = useRef<HTMLCanvasElement | null>(null);
@@ -268,7 +272,7 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
         context.save();
         context.translate(canvasViewport.x, canvasViewport.y);
         context.scale(canvasViewport.scale, canvasViewport.scale);
-        drawScene(context, targetScene, baseWidth, baseHeight, videoElements, imageElements, keyProcessor, targetScenesById, sceneCanvases, sourcePixelScale, sourcePixelScale, alpha, offsetX);
+        drawScene(context, targetScene, baseWidth, baseHeight, videoElements, overlayVideoElements, imageElements, keyProcessor, targetScenesById, sceneCanvases, sourcePixelScale, sourcePixelScale, alpha, offsetX);
         context.restore();
       };
       const fromScene = transition
@@ -322,6 +326,6 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
       }
       sceneCanvases.clear();
     };
-  }, [baseWidth, baseHeight, outputWidth, outputHeight, project.scenes, scene, videoElements, imageElements, maxFrameRate, renderEnabled, outgoingProject, outgoingScene, transition]);
+  }, [baseWidth, baseHeight, outputWidth, outputHeight, project.scenes, scene, videoElements, overlayVideoElements, imageElements, maxFrameRate, renderEnabled, outgoingProject, outgoingScene, transition]);
   return <canvas ref={setCanvas} className="composition-canvas" />;
 });

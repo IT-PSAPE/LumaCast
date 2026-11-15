@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { mediaAssetUrl } from '../../shared/desktop-api';
 import type { SourceStatus } from '../source/source-availability';
 import { getOriginSourceId, type RuntimeSource } from '../source/source-runtime';
-import { rememberMediaPlaybackPosition, restoreMediaPlaybackPosition, setMediaPlaybackActive, type MediaPlaybackPositionCache, type MediaPlaybackPositionRestore } from '../source/media-playback';
+import { rememberMediaPlaybackPosition, restoreMediaPlaybackPosition, setMediaPlaybackActive, type MediaPlaybackPositionCache, type MediaPlaybackPositionRestore, type PreviewMediaPlaybackState } from '../source/media-playback';
 import { hasLiveVideoTrack } from './live-video-track';
 
 export function StageVideo({ source, stream, elements, mediaElements, mediaPlaybackPositions, isActive, isPlaybackActive, programActive, onMediaElement, onMediaPlaybackState, onSourceStatus }: {
@@ -197,6 +197,98 @@ export function StageVideo({ source, stream, elements, mediaElements, mediaPlayb
     };
   }, [source.id, source.kind]);
   return <video ref={ref} data-stage-source={getOriginSourceId(source)} data-stage-runtime-source={source.id} muted playsInline />;
+}
+
+/** A silent, isolated decoder used only after the operator starts a Preview audition. */
+export function StagePreviewMedia({ source, elements, onElement, onPlaybackState }: {
+  source: RuntimeSource;
+  elements: Map<string, HTMLMediaElement>;
+  onElement: (sourceId: string, element: HTMLMediaElement | null) => void;
+  onPlaybackState: (sourceId: string, state: PreviewMediaPlaybackState) => void;
+}) {
+  const elementRef = useRef<HTMLMediaElement | null>(null);
+  const onElementRef = useRef(onElement);
+  const onPlaybackStateRef = useRef(onPlaybackState);
+  onElementRef.current = onElement;
+  onPlaybackStateRef.current = onPlaybackState;
+
+  const registerElement = useCallback((element: HTMLMediaElement | null) => {
+    const previous = elementRef.current;
+    elementRef.current = element;
+    if (element) {
+      elements.set(source.id, element);
+      element.muted = true;
+      element.volume = 0;
+      onElementRef.current(source.id, element);
+    } else {
+      if (elements.get(source.id) === previous) elements.delete(source.id);
+      onElementRef.current(source.id, null);
+    }
+  }, [elements, source.id]);
+  const registerVideo = useCallback((element: HTMLVideoElement | null) => registerElement(element), [registerElement]);
+  const registerAudio = useCallback((element: HTMLAudioElement | null) => registerElement(element), [registerElement]);
+
+  useEffect(() => {
+    const element = elementRef.current;
+    if (!element || !source.assetId) return;
+    element.crossOrigin = 'anonymous';
+    if (source.mediaKind === 'video') (element as HTMLVideoElement).srcObject = null;
+    element.muted = true;
+    element.volume = 0;
+    element.src = mediaAssetUrl(source.assetId, source.assetExtension ?? (source.mediaKind === 'video' ? 'mp4' : 'mp3'));
+    return () => {
+      element.pause();
+      element.muted = true;
+      element.volume = 0;
+      element.removeAttribute('src');
+      element.load();
+    };
+  }, [source.id, source.assetId, source.assetExtension, source.mediaKind]);
+
+  useEffect(() => {
+    const element = elementRef.current;
+    if (!element) return;
+    element.loop = source.loop ?? false;
+  }, [source.assetId, source.loop]);
+
+  useEffect(() => {
+    const element = elementRef.current;
+    if (!element) return;
+    const publish = (event?: Event) => {
+      if (event?.type === 'play' || event?.type === 'seeking') delete element.dataset.runtimeMediaEnded;
+      else if (event?.type === 'ended') element.dataset.runtimeMediaEnded = 'true';
+      const video = element.tagName === 'VIDEO' ? element as HTMLVideoElement : null;
+      onPlaybackStateRef.current(source.id, {
+        paused: element.paused,
+        ended: element.ended || element.dataset.runtimeMediaEnded === 'true',
+        ready: element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && (!video || (video.videoWidth > 0 && video.videoHeight > 0)),
+        currentTime: Number.isFinite(element.currentTime) ? element.currentTime : 0,
+        duration: Number.isFinite(element.duration) ? element.duration : 0,
+      });
+    };
+    publish();
+    for (const eventName of ['loadedmetadata', 'loadeddata', 'durationchange', 'timeupdate', 'canplay', 'play', 'pause', 'seeking', 'seeked', 'ended', 'error', 'emptied'] as const) {
+      element.addEventListener(eventName, publish);
+    }
+    return () => {
+      for (const eventName of ['loadedmetadata', 'loadeddata', 'durationchange', 'timeupdate', 'canplay', 'play', 'pause', 'seeking', 'seeked', 'ended', 'error', 'emptied'] as const) {
+        element.removeEventListener(eventName, publish);
+      }
+    };
+  }, [source.id]);
+
+  const attributes = {
+    'data-stage-source': getOriginSourceId(source),
+    'data-stage-preview-runtime-source': source.id,
+    muted: true,
+    playsInline: true,
+  };
+  if (source.mediaKind === 'video') {
+    // eslint-disable-next-line jsx-a11y/media-has-caption -- hidden muted Preview decoder with no user-facing video presentation
+    return <video ref={registerVideo} {...attributes} />;
+  }
+  // eslint-disable-next-line jsx-a11y/media-has-caption -- hidden muted Preview decoder with no user-facing audio presentation
+  return <audio ref={registerAudio} {...attributes} />;
 }
 
 export function StageAudio({ source, mediaElements, mediaPlaybackPositions, isPlaybackActive, programActive, onMediaElement, onMediaPlaybackState, onSourceStatus }: {

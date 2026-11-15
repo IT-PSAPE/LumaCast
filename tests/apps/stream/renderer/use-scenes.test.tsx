@@ -56,7 +56,7 @@ function setup(initialProject = makeProject(), extraParams: Partial<UseScenesPar
 }
 
 describe('useScenes transition behavior', () => {
-  it('keeps scene selection in preview until transitionScene sends it to program', () => {
+  it('swaps Preview and Program on a Fade and can take the outgoing scene back', () => {
     const { result, selectSource } = setup();
 
     act(() => result.current.scenes.chooseScene('preview'));
@@ -64,10 +64,17 @@ describe('useScenes transition behavior', () => {
     expect(result.current.project?.liveSceneId).toBe('program');
 
     act(() => result.current.scenes.transitionScene());
-    expect(result.current.project?.activeSceneId).toBe('preview');
+    expect(result.current.project?.activeSceneId).toBe('program');
     expect(result.current.project?.liveSceneId).toBe('preview');
-    expect(result.current.scenes.transition).not.toBeNull();
-    expect(selectSource).toHaveBeenCalledTimes(1);
+    expect(result.current.scenes.transition?.fromSceneId).toBe('program');
+    expect(selectSource).toHaveBeenCalledTimes(2);
+
+    act(() => result.current.scenes.transitionScene());
+    expect(result.current.project?.liveSceneId).toBe('preview');
+    act(() => result.current.scenes.finishTransition());
+    act(() => result.current.scenes.transitionScene());
+    expect(result.current.project?.activeSceneId).toBe('preview');
+    expect(result.current.project?.liveSceneId).toBe('program');
   });
 
   it('does nothing when the active scene is already live', () => {
@@ -83,12 +90,12 @@ describe('useScenes transition behavior', () => {
   it('transitions an explicit scene to program without requiring it to be active first', () => {
     const { result, selectSource } = setup();
 
-    act(() => result.current.scenes.transitionScene('preview'));
+    act(() => result.current.scenes.transitionToScene('preview'));
 
-    expect(result.current.project?.activeSceneId).toBe('preview');
+    expect(result.current.project?.activeSceneId).toBe('program');
     expect(result.current.project?.liveSceneId).toBe('preview');
     expect(result.current.scenes.transition).not.toBeNull();
-    expect(selectSource).toHaveBeenCalledOnce();
+    expect(selectSource).not.toHaveBeenCalled();
   });
 
   it('switches program immediately when the selected transition is Cut', () => {
@@ -98,8 +105,31 @@ describe('useScenes transition behavior', () => {
     act(() => result.current.scenes.setTransitionType('Cut'));
     act(() => result.current.scenes.transitionScene());
 
+    expect(result.current.project?.activeSceneId).toBe('program');
     expect(result.current.project?.liveSceneId).toBe('preview');
     expect(result.current.scenes.transition).toBeNull();
+  });
+
+  it('keeps the editor on the target outside Studio Mode', () => {
+    const { result } = setup(makeProject({ studioMode: false }));
+
+    act(() => result.current.scenes.transitionToScene('preview'));
+
+    expect(result.current.project?.activeSceneId).toBe('preview');
+    expect(result.current.project?.liveSceneId).toBe('preview');
+  });
+
+  it('retains the current draft if the outgoing Program scene was deleted', () => {
+    const { result, selectSource } = setup(makeProject({ activeSceneId: 'preview', liveSceneId: 'preview', scenes: [
+      { id: 'preview', name: 'Preview', sources: [] },
+    ] }), { programSceneId: 'deleted' });
+
+    act(() => result.current.scenes.transitionScene());
+
+    expect(result.current.project?.activeSceneId).toBe('preview');
+    expect(result.current.project?.liveSceneId).toBe('preview');
+    expect(result.current.scenes.transition?.fromSceneId).toBe('deleted');
+    expect(selectSource).not.toHaveBeenCalled();
   });
 
   it('commits a dirty same-scene Program configuration and retains its outgoing graph', () => {

@@ -5,6 +5,14 @@ const elementActivity = new WeakMap<object, boolean>();
 
 export type MediaPlaybackCommand = 'toggle' | 'restart' | 'stop';
 
+export interface PreviewMediaPlaybackState {
+  paused: boolean;
+  ended: boolean;
+  ready: boolean;
+  currentTime?: number;
+  duration?: number;
+}
+
 export async function runMediaPlaybackCommand(
   element: HTMLMediaElement,
   command: MediaPlaybackCommand,
@@ -14,10 +22,14 @@ export async function runMediaPlaybackCommand(
     if (command === 'stop') {
       element.pause();
       element.currentTime = 0;
+      delete element.dataset.runtimeMediaEnded;
     } else if (command === 'toggle' && !element.paused) {
       element.pause();
     } else {
-      if (command === 'restart') element.currentTime = 0;
+      if (command === 'restart' || (command === 'toggle' && element.ended)) {
+        element.currentTime = 0;
+        delete element.dataset.runtimeMediaEnded;
+      }
       await element.play();
     }
   } catch (error) {

@@ -2,6 +2,7 @@ import { useRef, type RefObject } from 'react';
 import type { UseCaptureResult } from '../features/capture';
 import { projectRuntimeMap, projectRuntimeRecord } from '../canvas/runtime-projection';
 import type { StreamSource } from '../../shared/desktop-api';
+import type { PreviewMediaPlaybackState } from '../source/media-playback';
 
 /**
  * Projects the capture runtimes and DOM media elements down to the sources the
@@ -14,6 +15,8 @@ export function useEditorRuntimes(
   elements: {
     videoElements: RefObject<Map<string, HTMLVideoElement>>;
     mediaElements: RefObject<Map<string, HTMLMediaElement>>;
+    previewMediaElements: Map<string, HTMLMediaElement>;
+    previewMediaPlaybackStates: Readonly<Record<string, PreviewMediaPlaybackState>>;
     imageElements: RefObject<Map<string, HTMLImageElement>>;
   },
 ) {
@@ -29,7 +32,10 @@ export function useEditorRuntimes(
   imageElements.current = projectRuntimeMap(visibleEditorRuntimeSources, elements.imageElements.current);
   const mediaElements = useRef(elements.mediaElements.current);
   mediaElements.current = projectRuntimeMap(visibleEditorRuntimeSources, elements.mediaElements.current);
+  const previewMediaElements = useRef(new Map<string, HTMLMediaElement>());
+  previewMediaElements.current = projectRuntimeMap(visibleEditorRuntimeSources, elements.previewMediaElements);
+  const previewMediaPlaybackStates = projectRuntimeRecord(visibleEditorRuntimeSources, elements.previewMediaPlaybackStates);
   const meterLevels = projectRuntimeRecord(visibleEditorRuntimeSources, capture.meterLevels);
   const mediaPlaybackStates = projectRuntimeRecord(visibleEditorRuntimeSources, capture.mediaPlaybackStates);
-  return { runtimes, applicationAudioInputs, applicationAudioSessions, videoElements, imageElements, mediaElements, meterLevels, mediaPlaybackStates };
+  return { runtimes, applicationAudioInputs, applicationAudioSessions, videoElements, imageElements, mediaElements, previewMediaElements, previewMediaPlaybackStates, meterLevels, mediaPlaybackStates };
 }

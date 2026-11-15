@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RuntimeVideoBank } from '../../../../apps/stream/renderer/canvas/runtime-video-bank';
 import { toRuntimeSource } from '../../../../apps/stream/renderer/source/source-runtime';
 import { currentSourceSlideIndex, isSourceSlideAutoAdvancing, navigateSlidePlayback, resetSlidePlaybackStore } from '../../../../apps/stream/renderer/source/slideshow';
+import { runMediaPlaybackCommand } from '../../../../apps/stream/renderer/source/media-playback';
 import type { StreamSource } from '../../../../apps/stream/shared/desktop-api';
 
 function mediaSource(id = 'clip', assetId = 'asset-a'): StreamSource {
@@ -63,6 +64,102 @@ describe('RuntimeVideoBank media ownership', () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     resetSlidePlaybackStore();
+  });
+
+  it('keeps explicit Preview auditions silent and separate from the on-air media element', async () => {
+    const runtime = toRuntimeSource(mediaSource('live-preview', 'live-preview-asset'));
+    const elements = new Map<string, HTMLVideoElement>();
+    const mediaElements = new Map<string, HTMLMediaElement>();
+    const previewElements = new Map<string, HTMLMediaElement>();
+    const ids = new Set([runtime.id]);
+    const onMediaElement = vi.fn<Parameters<typeof bankProps>[1]['onMediaElement']>().mockResolvedValue(undefined);
+    const onPreviewMediaElement = vi.fn();
+    const onPreviewMediaPlaybackState = vi.fn();
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+
+    render(<RuntimeVideoBank
+      {...bankProps(runtime, {
+        elements,
+        mediaElements,
+        onMediaElement,
+        activeSourceIds: ids,
+        programSourceIds: ids,
+        playbackSourceIds: ids,
+      })}
+      previewSourceIds={ids}
+      previewAuditionSourceIds={ids}
+      previewElements={previewElements}
+      onPreviewMediaElement={onPreviewMediaElement}
+      onPreviewMediaPlaybackState={onPreviewMediaPlaybackState}
+    />);
+    await flushEffects();
+
+    const programVideo = elements.get(runtime.id)!;
+    const previewVideo = previewElements.get(runtime.id)! as HTMLVideoElement;
+    expect(previewVideo).not.toBe(programVideo);
+    expect(previewVideo.muted).toBe(true);
+    expect(previewVideo.volume).toBe(0);
+    expect(onMediaElement).toHaveBeenCalledOnce();
+    expect(onMediaElement.mock.calls[0]![1]).toBe(programVideo);
+    expect(onPreviewMediaElement).toHaveBeenCalledWith(runtime.id, previewVideo);
+
+    Object.defineProperty(programVideo, 'currentTime', { configurable: true, writable: true, value: 14 });
+    Object.defineProperty(previewVideo, 'currentTime', { configurable: true, writable: true, value: 32 });
+    await runMediaPlaybackCommand(previewVideo, 'restart', vi.fn());
+
+    expect(previewVideo.currentTime).toBe(0);
+    expect(programVideo.currentTime).toBe(14);
+    expect(play).toHaveBeenCalledTimes(2);
+    expect(onPreviewMediaPlaybackState).toHaveBeenCalled();
+  });
+
+  it('keeps Preview audio auditions muted and outside the Program audio route', async () => {
+    const runtime = toRuntimeSource({ ...mediaSource('preview-audio', 'preview-audio-asset'), mediaKind: 'audio' });
+    const elements = new Map<string, HTMLVideoElement>();
+    const mediaElements = new Map<string, HTMLMediaElement>();
+    const previewElements = new Map<string, HTMLMediaElement>();
+    const previewIds = new Set([runtime.id]);
+    const onMediaElement = vi.fn<Parameters<typeof bankProps>[1]['onMediaElement']>().mockResolvedValue(undefined);
+    const onPreviewMediaElement = vi.fn();
+    const onPreviewMediaPlaybackState = vi.fn();
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+
+    render(<RuntimeVideoBank
+      {...bankProps(runtime, {
+        elements,
+        mediaElements,
+        onMediaElement,
+      })}
+      previewSourceIds={previewIds}
+      previewAuditionSourceIds={previewIds}
+      previewElements={previewElements}
+      onPreviewMediaElement={onPreviewMediaElement}
+      onPreviewMediaPlaybackState={onPreviewMediaPlaybackState}
+    />);
+    await flushEffects();
+
+    const programAudio = mediaElements.get(runtime.id)!;
+    const previewAudio = previewElements.get(runtime.id)!;
+    expect(previewAudio).not.toBe(programAudio);
+    expect(previewAudio.muted).toBe(true);
+    expect(previewAudio.volume).toBe(0);
+    expect(onMediaElement).toHaveBeenCalledOnce();
+    expect(onMediaElement.mock.calls[0]![1]).toBe(programAudio);
+    expect(onMediaElement.mock.calls[0]![2]).toBe(false);
+    expect(onPreviewMediaElement).toHaveBeenCalledWith(runtime.id, previewAudio);
+
+    Object.defineProperty(previewAudio, 'currentTime', { configurable: true, writable: true, value: 7 });
+    Object.defineProperty(previewAudio, 'duration', { configurable: true, writable: true, value: 15 });
+    act(() => previewAudio.dispatchEvent(new Event('timeupdate')));
+    expect(onPreviewMediaPlaybackState.mock.calls.at(-1)?.[1]).toMatchObject({ currentTime: 7, duration: 15 });
+
+    await runMediaPlaybackCommand(previewAudio, 'restart', vi.fn());
+    expect(play).toHaveBeenCalledOnce();
+    expect(onPreviewMediaPlaybackState).toHaveBeenCalled();
   });
 
   it('clears image event handlers before releasing a hidden image source', async () => {

@@ -2,15 +2,21 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { mediaAssetUrl, type StreamSource } from '../../shared/desktop-api';
 import type { SourceStatus } from '../source/source-availability';
 import { toRuntimeSource, type RuntimeSource } from '../source/source-runtime';
-import { pruneMediaPlaybackPositions, type MediaPlaybackPositionCache } from '../source/media-playback';
+import { pruneMediaPlaybackPositions, type MediaPlaybackPositionCache, type PreviewMediaPlaybackState } from '../source/media-playback';
 import { forgetUnusedSlidePlaybacks, isSlideSource, releaseSlidePlaybackConfig, seedSlidePlaybackFromProgram, setSlidePlaybackActive, sourceSlideImages, syncSlidePlaybackConfig } from '../source/slideshow';
-import { StageAudio, StageVideo } from './stage-media';
+import { StageAudio, StagePreviewMedia, StageVideo } from './stage-media';
 
-export function RuntimeVideoBank({ sources, runtimes, elements, mediaElements, images, activeSourceIds, programSourceIds, playbackSourceIds, slideshowPlaybackSources, referencedSourceIds, onMediaElement, onMediaPlaybackState, onBrowserElement, onSourceStatus }: {
+export function RuntimeVideoBank({ sources, runtimes, elements, mediaElements, previewElements, previewSourceIds, previewAuditionSourceIds, images, activeSourceIds, programSourceIds, playbackSourceIds, slideshowPlaybackSources, referencedSourceIds, onMediaElement, onMediaPlaybackState, onPreviewMediaElement, onPreviewMediaPlaybackState, onBrowserElement, onSourceStatus }: {
   sources: Array<StreamSource | RuntimeSource>;
   runtimes: Map<string, MediaStream>;
   elements: Map<string, HTMLVideoElement>;
   mediaElements: Map<string, HTMLMediaElement>;
+  /** Isolated, muted decoders used by explicit Studio Preview auditions. */
+  previewElements?: Map<string, HTMLMediaElement>;
+  /** Runtime IDs visible in the active Studio Preview scene. */
+  previewSourceIds?: ReadonlySet<string>;
+  /** Runtime IDs the operator has explicitly auditioned in Preview. */
+  previewAuditionSourceIds?: ReadonlySet<string>;
   images: Map<string, HTMLImageElement>;
   activeSourceIds: Set<string>;
   /** Runtime IDs currently committed to Program for audio routing. */
@@ -23,6 +29,8 @@ export function RuntimeVideoBank({ sources, runtimes, elements, mediaElements, i
   referencedSourceIds?: ReadonlySet<string>;
   onMediaElement: (source: RuntimeSource, element: HTMLMediaElement, programActive: boolean) => Promise<void>;
   onMediaPlaybackState: (sourceId: string, element: HTMLMediaElement | null) => void;
+  onPreviewMediaElement?: (sourceId: string, element: HTMLMediaElement | null) => void;
+  onPreviewMediaPlaybackState?: (sourceId: string, state: PreviewMediaPlaybackState) => void;
   onBrowserElement: (sourceId: string, element: HTMLImageElement) => void;
   onSourceStatus?: (sourceId: string, status: SourceStatus) => void;
 }) {
@@ -37,6 +45,8 @@ export function RuntimeVideoBank({ sources, runtimes, elements, mediaElements, i
     runtimeSources.set(runtimeSource.id, runtimeSource);
   }
   const sourceList = [...runtimeSources.values()];
+  const previewVisibleSourceIds = previewSourceIds ?? new Set<string>();
+  const previewAuditionIds = previewAuditionSourceIds ?? new Set<string>();
   const mediaPlaybackPositions = useRef<MediaPlaybackPositionCache>(new Map());
   const graphSourceIds = referencedSourceIds ?? new Set(sourceList.map((source) => source.id));
   const includes = (ids: Set<string>, source: RuntimeSource) => ids.has(source.id);
@@ -54,6 +64,11 @@ export function RuntimeVideoBank({ sources, runtimes, elements, mediaElements, i
     {sourceList.filter((source) => source.kind === 'image').map((source) => <StageImage key={source.id} sourceId={source.id} assetId={source.assetId} assetExtension={source.assetExtension} elements={images} onSourceStatus={onSourceStatus} />)}
     {sourceList.filter(isSlideSource).map((source) => <StageSlideshow key={source.id} source={source} elements={images} playbackSource={slideshowPlaybackVariants.get(source.id)} onSourceStatus={onSourceStatus} />)}
     {sourceList.filter((source) => source.kind === 'browser').map((source) => <StageBrowser key={source.id} source={source} elements={images} onBrowserElement={onBrowserElement} onSourceStatus={onSourceStatus} />)}
+    {previewElements && onPreviewMediaElement && onPreviewMediaPlaybackState && sourceList
+      .filter((source) => source.kind === 'media' && (source.mediaKind === 'video' || source.mediaKind === 'audio')
+        && previewVisibleSourceIds.has(source.id) && previewAuditionIds.has(source.id))
+      .map((source) => <StagePreviewMedia key={source.id} source={source} elements={previewElements}
+        onElement={onPreviewMediaElement} onPlaybackState={onPreviewMediaPlaybackState} />)}
     {sourceList.filter((source) => ['display', 'window', 'camera', 'ndi'].includes(source.kind) || (source.kind === 'media' && source.mediaKind === 'video')).map((source) => (
       <StageVideo key={source.id} source={source} stream={runtimes.get(source.id)} elements={elements} mediaElements={mediaElements} mediaPlaybackPositions={mediaPlaybackPositions.current} isActive={includes(activeSourceIds, source)} isPlaybackActive={includes(playbackSourceIds, source)} programActive={includes(programSourceIds, source)} onMediaElement={onMediaElement} onMediaPlaybackState={onMediaPlaybackState} onSourceStatus={onSourceStatus} />
     ))}

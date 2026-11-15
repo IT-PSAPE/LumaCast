@@ -19,7 +19,6 @@ import { useNdi } from './application/use-ndi';
 import { useProviderOperations } from './application/use-provider-operations';
 import { WorkbenchDocks } from './application/workbench-docks';
 import { WorkbenchProvider, type WorkbenchContextValue } from './application/workbench-context';
-import { useRuntimeScopes } from './features/scenes';
 import { supportsAudioOutputSelection } from './audio/monitor-device-routing';
 import { multiviewTileCapacityFor } from './popout/multiview-window';
 import { ActionNotifications } from './action-notifications';
@@ -37,8 +36,8 @@ import { VIDEO_ENCODER_OPTIONS } from '../shared/desktop-api';
 import { useWorkspace } from './features/workspace';
 import { useCapture } from './features/capture';
 import { FileDropOverlay, useFileDrop, useSources } from './features/sources';
-import { useScenes } from './features/scenes';
-import { useProgram } from './features/scenes';
+import { useProgram, useRuntimeScopes, useScenes } from './features/scenes';
+import { usePreviewAudition } from './features/media';
 import { useMultiview } from './features/multiview';
 import { useRecording } from './features/recording';
 import { useStreaming } from './features/streaming';
@@ -117,13 +116,12 @@ export function App() {
     },
   });
   const { project, setProjectValue, allSources, projectRef } = workspace;
-
   const workspaceKey = `${workspace.activeCollectionId ?? ''}:${workspace.activeProfileId ?? ''}`;
 
   const program = useProgram({ project, workspaceKey });
   const {
     activeScene, liveScene, runtimeDraftProject, runtimeProgramProject, runtimeOutgoingProject,
-    programOriginIds, runtimeSources, referencedSourceIds,
+    draftOriginIds, programOriginIds, runtimeSources, referencedSourceIds,
     visibleDraftSourceIds, visibleEditorRuntimeSources, programSourceIds, previewMediaSourceIds,
     retainedSourceIds, slideshowPlaybackSources,
   } = useRuntimeScopes(project, program);
@@ -174,7 +172,14 @@ export function App() {
   const ndiActiveIds = useMemo(() => new Set([...activeSourceIds, ...retainedSourceIds]), [activeSourceIds, retainedSourceIds]);
   const ndi = useNdi({ api: api.ndi, sources: runtimeSources, activeIds: ndiActiveIds, capture,
     programCanvas: programCanvasRef, project: program.programProject, onError: setActionError });
-  const editor = useEditorRuntimes(visibleEditorRuntimeSources, capture, { videoElements, mediaElements, imageElements });
+  const previewAudition = usePreviewAudition({
+    sources: visibleEditorRuntimeSources, previewSourceIds: previewMediaSourceIds,
+    previewOriginSourceIds: draftOriginIds, scopeKey: workspaceKey, onError: setActionError,
+  });
+  const editor = useEditorRuntimes(visibleEditorRuntimeSources, capture, {
+    videoElements, mediaElements, imageElements,
+    previewMediaElements: previewAudition.elements, previewMediaPlaybackStates: previewAudition.playbackStates,
+  });
 
   const sources = useSources({
     api, project, projectRef, workspaceKey, allSources, activeScene, liveScene, setProjectValue, setActionError, working, setWorking,
@@ -279,6 +284,10 @@ export function App() {
       editorMediaElements: editor.mediaElements.current,
       editorMeterLevels: editor.meterLevels,
       editorMediaPlaybackStates: editor.mediaPlaybackStates,
+      previewVideoElements: previewAudition.renderElements,
+      previewOriginSourceIds: draftOriginIds,
+      editorPreviewMediaElements: editor.previewMediaElements.current,
+      editorPreviewMediaPlaybackStates: editor.previewMediaPlaybackStates,
       resourceStatuses,
       videoElements: videoElements.current,
       imageElements: imageElements.current,
@@ -296,6 +305,10 @@ export function App() {
       beginProviderOperation: providerOperations.begin,
       hasProviderOperations: providerOperations.hasOperations,
       setActionError,
+      startPreviewPlayback: previewAudition.start,
+      togglePreviewPlayback: previewAudition.toggle,
+      restartPreviewPlayback: previewAudition.restart,
+      stopPreviewPlayback: previewAudition.stop,
     },
   };
 
@@ -304,7 +317,15 @@ export function App() {
     <WorkbenchProvider value={workbenchContext}>
     <main className="app-shell" {...fileDropHandlers}>
       <ActionNotifications message={actionFeedback.message} sequence={actionFeedback.sequence} />
-      <RuntimeVideoBank key={workspace.activeCollectionId} sources={runtimeSources} referencedSourceIds={referencedSourceIds} runtimes={capture.runtimesSnapshot} elements={videoElements.current} mediaElements={mediaElements.current} images={imageElements.current} activeSourceIds={activeSourceIds} programSourceIds={programSourceIds} playbackSourceIds={retainedSourceIds} slideshowPlaybackSources={slideshowPlaybackSources} onSourceStatus={reportResourceStatus} onMediaElement={capture.connectMediaElement} onMediaPlaybackState={capture.onMediaPlaybackState} onBrowserElement={capture.onBrowserElement} />
+      <RuntimeVideoBank key={workspace.activeCollectionId} sources={runtimeSources} referencedSourceIds={referencedSourceIds}
+        runtimes={capture.runtimesSnapshot} elements={videoElements.current} mediaElements={mediaElements.current}
+        images={imageElements.current} activeSourceIds={activeSourceIds} programSourceIds={programSourceIds}
+        playbackSourceIds={retainedSourceIds} slideshowPlaybackSources={slideshowPlaybackSources}
+        previewSourceIds={previewMediaSourceIds} previewAuditionSourceIds={previewAudition.auditionSourceIds}
+        previewElements={previewAudition.elements} onPreviewMediaElement={previewAudition.registerElement}
+        onPreviewMediaPlaybackState={previewAudition.updatePlaybackState}
+        onSourceStatus={reportResourceStatus} onMediaElement={capture.connectMediaElement}
+        onMediaPlaybackState={capture.onMediaPlaybackState} onBrowserElement={capture.onBrowserElement} />
       {multiviewWindowOpen && <div className="multiview-offscreen" aria-hidden="true">
         {project.scenes.slice(0, multiviewTileCapacityFor(project.scenes.length)).map((scene) => <CanvasComposition
           key={scene.id}

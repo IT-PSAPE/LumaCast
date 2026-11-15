@@ -452,14 +452,28 @@ async function inspectBrowserFixture(app, browserUrl) {
 
 async function selectScene(page, name) {
   await page.getByRole('button', { name, exact: true }).click();
-  await expect(page.locator('.stage-panel').filter({ has: page.getByText(name, { exact: true }) }).first()).toBeVisible();
+  await expect(page.locator('.stage-panel:not(.program-panel) .stage-label b')).toHaveText(name);
+}
+
+async function takePreview(page, preview, program) {
+  await page.getByRole('button', { name: 'Transition scene', exact: true }).click();
+  await expect(page.locator('.stage-panel:not(.program-panel) .stage-label b')).toHaveText(preview);
+  await expect(page.locator('.program-panel .stage-label b')).toHaveText(program);
+  await expect(page.getByRole('button', { name: 'Studio Mode', exact: true })).toBeEnabled();
 }
 
 async function selectProgramSlides(page, name) {
-  const combobox = page.getByRole('combobox', { name: 'Slide source' });
+  const combobox = page.getByRole('combobox', { name: 'Stage source' });
   await combobox.click();
-  await page.getByRole('option', { name, exact: true }).click();
+  const kind = name.startsWith('Image Slideshow') ? 'Slideshow' : 'Presentation';
+  await page.getByRole('option', { name: `${name}, ${kind}, Program and Preview`, exact: true }).click();
   await expect(page.getByRole('status', { name: /Slide [1-3] of 3/ })).toBeVisible();
+}
+
+async function selectProgramMedia(page, name) {
+  await page.getByRole('combobox', { name: 'Stage source' }).click();
+  const kind = name.startsWith('Moving Video') ? 'Video' : 'Audio';
+  await page.getByRole('option', { name: `${name}, ${kind}, Program`, exact: true }).click();
 }
 
 async function openProperties(page, sourceName) {
@@ -651,8 +665,7 @@ async function main() {
       beforeMatchingTransition[videoKey].currentTime,
       times[videoKey]?.duration ?? 0,
     )), { timeout: 5000 }).toBe(true);
-    await page.getByRole('button', { name: 'Transition scene', exact: true }).click();
-    await expect(page.locator('.stage-panel').filter({ has: page.getByText('Continuity B', { exact: true }) })).toHaveCount(2);
+    await takePreview(page, 'Continuity A', 'Continuity B');
     await expectStageRgb(page, 'PROGRAM', 240, 135, [40, 185, 90]);
     await expect.poll(() => mediaTimes(page).then((times) => hasAdvanced(
       times[videoKey]?.currentTime ?? 0,
@@ -661,38 +674,32 @@ async function main() {
     )), { timeout: 5000 }).toBe(true);
     await selectProgramSlides(page, 'Image Slideshow B');
     await expect(page.getByRole('status', { name: 'Slide 2 of 3' })).toBeVisible();
-    await selectScene(page, 'Continuity A');
-    await page.getByRole('button', { name: 'Transition scene', exact: true }).click();
+    await takePreview(page, 'Continuity B', 'Continuity A');
     await expectStageRgb(page, 'PROGRAM', 240, 135, [40, 185, 90]);
     await selectProgramSlides(page, 'Image Slideshow A');
     await expect(page.getByRole('status', { name: 'Slide 2 of 3' })).toBeVisible();
     checks.push('matching A→B→A transitions retain the current shared slideshow page and video timeline');
 
     for (const [sourceName, tag, key] of [['Moving Video A', 'video', videoKey], ['Audio Bed A', 'audio', audioKey]]) {
-      await openProperties(page, sourceName);
-      const propertiesDialog = page.getByRole('dialog', { name: 'Source Properties' });
-      await propertiesDialog.getByRole('button', { name: 'Pause', exact: true }).click();
+      const programControls = page.getByRole('toolbar', { name: 'Program controls' });
+      await selectProgramMedia(page, sourceName);
+      await programControls.getByRole('button', { name: 'Pause media', exact: true }).click();
       await expect.poll(() => mediaTimes(page).then((times) => times[key]?.paused), { timeout: 5000 }).toBe(true);
       const beforePause = (await mediaTimes(page))[key].currentTime;
       await page.waitForTimeout(600);
       const pausedTime = (await mediaTimes(page))[key].currentTime;
       assert.ok(Math.abs(pausedTime - beforePause) < 0.25, `${tag} advanced after Pause: ${beforePause} → ${pausedTime}`);
-      await closeProperties(page);
-      await selectScene(page, 'Continuity B');
-      await page.getByRole('button', { name: 'Transition scene', exact: true }).click();
+      await takePreview(page, 'Continuity A', 'Continuity B');
       await expect.poll(() => mediaTimes(page).then((times) => times[key]?.paused), { timeout: 5000 }).toBe(true);
-      await openProperties(page, sourceName.replace(/ A$/, ' B'));
-      const resumedPropertiesDialog = page.getByRole('dialog', { name: 'Source Properties' });
-      await expect(resumedPropertiesDialog.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
-      if (tag === 'video') await page.screenshot({ path: path.join(runRoot, 'paused-video-source-properties.png') });
-      await resumedPropertiesDialog.getByRole('button', { name: 'Play', exact: true }).click();
+      await selectProgramMedia(page, sourceName.replace(/ A$/, ' B'));
+      await expect(programControls.getByRole('button', { name: 'Play media', exact: true })).toBeEnabled();
+      if (tag === 'video') await page.screenshot({ path: path.join(runRoot, 'paused-program-video.png') });
+      await programControls.getByRole('button', { name: 'Play media', exact: true }).click();
       await expect.poll(() => mediaTimes(page).then((times) => times[key]?.paused), { timeout: 5000 }).toBe(false);
       await expect.poll(() => mediaTimes(page).then((times) => hasAdvanced(
         times[key]?.currentTime ?? 0, pausedTime, times[key]?.duration ?? 0,
       )), { timeout: 5000 }).toBe(true);
-      await closeProperties(page);
-      await selectScene(page, 'Continuity A');
-      await page.getByRole('button', { name: 'Transition scene', exact: true }).click();
+      await takePreview(page, 'Continuity B', 'Continuity A');
       await expect.poll(() => mediaTimes(page).then((times) => times[key]?.paused), { timeout: 5000 }).toBe(false);
       checks.push(`${tag} pause persists across matching scene transition and resumes from its current position`);
     }
@@ -700,10 +707,9 @@ async function main() {
     const videoBeforeEmpty = (await mediaTimes(page))[videoKey].currentTime;
     const audioBeforeEmpty = (await mediaTimes(page))[audioKey].currentTime;
     await selectScene(page, 'Empty Scene');
-    await page.getByRole('button', { name: 'Transition scene', exact: true }).click();
+    await takePreview(page, 'Continuity A', 'Empty Scene');
     await expect.poll(() => mediaTimes(page).then((times) => Object.values(times).length === 2 && Object.values(times).every((item) => item.paused)), { timeout: 5000 }).toBe(true);
-    await selectScene(page, 'Continuity A');
-    await page.getByRole('button', { name: 'Transition scene', exact: true }).click();
+    await takePreview(page, 'Empty Scene', 'Continuity A');
     await expect.poll(() => mediaTimes(page).then((times) => times[videoKey]?.currentTime ?? 0), { timeout: 5000 }).toBeLessThan(1.2);
     const audioAfterReturn = (await mediaTimes(page))[audioKey].currentTime;
     const audioDuration = (await mediaTimes(page))[audioKey].duration;
@@ -713,6 +719,7 @@ async function main() {
     assert.ok(videoBeforeEmpty > 1.0, `Video had not advanced before the real inactive interval: ${videoBeforeEmpty}`);
     checks.push('opt-in video reset occurs after a real absent→present edge; default audio returns at its prior position');
 
+    await selectScene(page, 'Continuity A');
     await openProperties(page, 'Browser State A');
     await closeProperties(page);
     const interactionButton = page.getByRole('button', { name: /interact.*browser|browser.*interact/i }).first();
@@ -750,9 +757,8 @@ async function main() {
     const browserLoadsBeforeSceneContinuity = telemetry.filter((event) => event.type === 'load').length;
     const browserRequestsBeforeSceneContinuity = telemetry.filter((event) => event.path === '/fixture').length;
     await selectScene(page, 'Continuity B');
-    await page.getByRole('button', { name: 'Transition scene', exact: true }).click();
-    await selectScene(page, 'Continuity A');
-    await page.getByRole('button', { name: 'Transition scene', exact: true }).click();
+    await takePreview(page, 'Continuity A', 'Continuity B');
+    await takePreview(page, 'Continuity B', 'Continuity A');
     await expect.poll(() => telemetry.filter((event) => event.path === '/fixture').length, { timeout: 5000 }).toBe(browserRequestsBeforeSceneContinuity);
     assert.equal(telemetry.filter((event) => event.type === 'load').length, browserLoadsBeforeSceneContinuity, `Browser source page reloaded across matching scenes: ${JSON.stringify(telemetry)}`);
     const stateEvents = telemetry.filter((event) => ['input', 'click', 'scroll'].includes(event.type));

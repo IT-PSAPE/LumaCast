@@ -14,6 +14,7 @@ import type { useReplayBuffer } from '../features/replay-buffer';
 import type { UseWorkbenchLayoutResult } from '../features/workbench';
 import type { useNdi } from './use-ndi';
 import type { SourceStatus } from '../source/source-availability';
+import type { PreviewMediaPlaybackState } from '../source/media-playback';
 
 export interface WorkbenchDockFeatures {
   workspace: ReturnType<typeof useWorkspace>;
@@ -41,6 +42,13 @@ export interface WorkbenchDockRuntime {
   editorMediaElements: ReadonlyMap<string, HTMLMediaElement>;
   editorMeterLevels: Record<string, number>;
   editorMediaPlaybackStates: Record<string, { paused: boolean; ended: boolean }>;
+  /** Runtime-keyed silent Preview audition decoders, overlaid only on Preview. */
+  previewVideoElements: ReadonlyMap<string, HTMLVideoElement>;
+  /** Logical source IDs visible in the active Studio Preview scene. */
+  previewOriginSourceIds: ReadonlySet<string>;
+  /** Logical-source projections consumed by the unified Preview toolbar transport. */
+  editorPreviewMediaElements: ReadonlyMap<string, HTMLMediaElement>;
+  editorPreviewMediaPlaybackStates: Record<string, PreviewMediaPlaybackState>;
   resourceStatuses: Readonly<Record<string, SourceStatus>>;
   videoElements: Map<string, HTMLVideoElement>;
   imageElements: Map<string, HTMLImageElement>;
@@ -60,6 +68,10 @@ export interface WorkbenchDockActions {
   /** True while a provider (YouTube/Zoom) operation is in flight, read at call time to avoid stale closures. */
   hasProviderOperations: () => boolean;
   setActionError: (message: string) => void;
+  startPreviewPlayback: (sourceId: string) => void;
+  togglePreviewPlayback: (sourceId: string) => void;
+  restartPreviewPlayback: (sourceId: string) => void;
+  stopPreviewPlayback: (sourceId: string) => void;
 }
 
 export interface WorkbenchContextValue {

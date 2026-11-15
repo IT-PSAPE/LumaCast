@@ -138,9 +138,15 @@ async function browserCount(app, browserUrl) {
   return app.evaluate(({ BrowserWindow }, url) => BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed() && window.webContents.getURL().startsWith(url)).length, browserUrl);
 }
 
+async function chooseStageSource(page, name, kind, scope) {
+  await page.getByRole('combobox', { name: 'Stage source', exact: true }).click();
+  await page.getByRole('option', { name: `${name}, ${kind}, ${scope}`, exact: true }).click();
+}
+
 async function chooseSlides(page, name) {
-  await page.getByRole('combobox', { name: 'Slide source', exact: true }).click();
-  await page.getByRole('option', { name, exact: true }).click();
+  await page.getByRole('combobox', { name: 'Stage source', exact: true }).click();
+  const safeName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  await page.getByRole('option', { name: new RegExp(`^${safeName}, (?:Presentation|Slideshow), (?:Program and Preview|Program|Preview)$`) }).click();
   await expect(page.getByRole('group', { name: 'Slides', exact: true })).toHaveAttribute('title', name);
 }
 
@@ -155,19 +161,30 @@ async function setVisible(page, name, visible) {
 }
 
 async function layout(page, width, runRoot) {
-  await page.setViewportSize({ width, height: width === 1100 ? 680 : 960 });
+  await page.setViewportSize({ width, height: width === 1560 ? 960 : 650 });
   const geometry = await page.evaluate(() => {
     const button = (name) => [...document.querySelectorAll('button')].find((element) => element.getAttribute('aria-label') === name || element.textContent.trim() === name);
     const bounds = (element) => { const r = element.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom }; };
     const studio = button('Studio Mode'), projector = button('Open program projector'), settings = button('Open settings');
     const toolbar = document.querySelector('[role=toolbar][aria-label="Program controls"]');
     const counter = toolbar.querySelector('[role=status]');
+    const groups = [...toolbar.querySelectorAll(':scope > [data-toolbar-group]')];
+    const transition = groups[0];
+    const sourceGroup = toolbar.querySelector('[data-testid="stage-source-controls"]');
+    const selector = toolbar.querySelector('[data-testid="stage-source-selector"]');
+    const transport = toolbar.querySelector('[data-testid="stage-source-transport"]');
+    const labelStyles = [...document.querySelectorAll('.stage-panel .stage-label > span')].map((element) => {
+      const style = getComputedStyle(element);
+      return { fontFamily: style.fontFamily, fontSize: style.fontSize, fontWeight: style.fontWeight, letterSpacing: style.letterSpacing };
+    });
     return {
       studio: bounds(studio), projector: bounds(projector), settings: bounds(settings),
       inHeader: [studio, projector, settings].every((element) => !!element.closest('header')),
-      toolbar: bounds(toolbar), counter: bounds(counter), toolbarText: toolbar.innerText,
-      media: bounds(toolbar.querySelector('[aria-label="Media playback"]')),
-      slidePicker: bounds(toolbar.querySelector('[aria-label="Slide source"][role="group"]')),
+      toolbar: bounds(toolbar), transition: bounds(transition), sourceGroup: bounds(sourceGroup), selector: bounds(selector),
+      transport: bounds(transport), counter: bounds(counter), toolbarText: toolbar.innerText,
+      selectedScopeDots: [...sourceGroup.querySelectorAll('[role="img"]')].map((element) => element.getAttribute('aria-label')),
+      headingDots: [...document.querySelectorAll('.stage-panel .stage-label [role="img"]')].map((element) => element.getAttribute('aria-label')),
+      labelStyles,
       titleBarActions: document.querySelector('header [data-slot=end]')?.innerText ?? '',
     };
   });
@@ -175,9 +192,33 @@ async function layout(page, width, runRoot) {
   assert.ok(geometry.studio.right <= geometry.projector.left && geometry.projector.right <= geometry.settings.left, 'Title-bar actions overlap or have the wrong order.');
   assert.ok(geometry.settings.right <= width && geometry.studio.top >= 0 && geometry.settings.bottom <= 40, 'Title-bar actions exceed their bounds.');
   assert.ok(geometry.counter.right <= geometry.toolbar.right && geometry.counter.right >= geometry.toolbar.right - 20, 'Slide controls are not at the far right of the toolbar.');
-  assert.ok(geometry.media.left >= geometry.toolbar.left && geometry.media.right <= geometry.slidePicker.left, 'Media controls are not on the left of the slide controls.');
+  assert.ok(geometry.transition.left >= geometry.toolbar.left && geometry.transition.left <= geometry.toolbar.left + 8, 'Transition controls are not at the far left of the toolbar.');
+  assert.ok(geometry.transition.right < geometry.selector.left && geometry.selector.right < geometry.transport.left, 'The shared selector and selected transport are out of order.');
+  assert.ok(geometry.transport.right <= geometry.toolbar.right && geometry.transport.right >= geometry.counter.right - 12, 'The selected transport does not finish at the far right of the toolbar.');
+  assert.deepEqual(geometry.selectedScopeDots.sort(), ['Preview', 'Program'], 'The shared slide selection must show both Preview and Program scopes.');
+  assert.deepEqual(geometry.headingDots.sort(), ['Preview', 'Program'], 'Both monitor headings must carry their accessible Preview/Program dot.');
+  assert.equal(new Set(geometry.labelStyles.map((style) => JSON.stringify(style))).size, 1, 'Preview and Program headings must share label typography.');
   assert.ok(!/\d+\s*%/.test(geometry.toolbarText), 'The percentage indicator remains in the toolbar.');
   await page.screenshot({ path: path.join(runRoot, `toolbar-${width}.png`) });
+  return geometry;
+}
+
+async function verifySourceTransportFit(page, label) {
+  const geometry = await page.evaluate(() => {
+    const bounds = (element) => { const r = element.getBoundingClientRect(); return { left: r.left, right: r.right }; };
+    const toolbar = document.querySelector('[data-testid="stage-toolbar"]');
+    const sourceControls = toolbar.querySelector('[data-testid="stage-source-controls"]');
+    return {
+      toolbar: bounds(toolbar),
+      sourceControls: bounds(sourceControls),
+      selector: bounds(toolbar.querySelector('[data-testid="stage-source-selector"]')),
+      transport: bounds(toolbar.querySelector('[data-testid="stage-source-transport"]')),
+    };
+  });
+  assert.ok(geometry.sourceControls.left >= geometry.toolbar.left && geometry.sourceControls.right <= geometry.toolbar.right,
+    `${label} controls overflow the stage toolbar at the current width.`);
+  assert.ok(geometry.selector.left >= geometry.toolbar.left && geometry.selector.right < geometry.transport.left
+    && geometry.transport.right <= geometry.toolbar.right, `${label} source selector and transport are clipped or out of order.`);
   return geometry;
 }
 
@@ -270,11 +311,44 @@ async function main() {
     await page.getByRole('button', { name: 'Next slide', exact: true }).click();
     await expectPage(page, 2);
     measurements.wide = await layout(page, 1560, runRoot);
-    measurements.narrow = await layout(page, 1100, runRoot);
-    checks.push('Studio Mode/projector sit beside Settings; slide controls align at the far right at 1560px and 1100px without overlap or percentage indicator');
-    const mediaControls = page.getByRole('group', { name: 'Media playback', exact: true });
-    const video = page.locator(`video[data-stage-source="${sourceIds.video}"]`);
-    await expect(mediaControls.getByRole('combobox')).toContainText('Grouped Video · Program');
+    measurements.narrow = await layout(page, 960, runRoot);
+    checks.push('Studio/projector and Settings stay aligned; the transition controls, shared source picker and selected slide transport fit at 1560px and the 960px app minimum');
+
+    const stageSource = page.getByRole('combobox', { name: 'Stage source', exact: true });
+    await stageSource.click();
+    await page.screenshot({ path: path.join(runRoot, 'toolbar-source-picker-open.png') });
+    const programVideoOption = page.getByRole('option', { name: 'Grouped Video, Video, Program', exact: true });
+    const previewVideoOption = page.getByRole('option', { name: 'Grouped Video, Video, Preview', exact: true });
+    await expect(programVideoOption.getByRole('img', { name: 'Program', exact: true })).toBeVisible();
+    await expect(previewVideoOption.getByRole('img', { name: 'Preview', exact: true })).toBeVisible();
+    assert.equal(await programVideoOption.locator('svg').count(), 1, 'The Program video option must show its type icon.');
+    assert.equal(await previewVideoOption.locator('svg').count(), 1, 'The Preview video option must show its type icon.');
+    await previewVideoOption.click();
+    const mediaControls = page.getByTestId('stage-media-transport');
+    measurements.previewVideoToolbar = await verifySourceTransportFit(page, 'Preview video');
+    const video = page.locator(`video[data-stage-source="${sourceIds.video}"]:not([data-stage-preview-runtime-source])`);
+    const previewVideo = page.locator(`video[data-stage-preview-runtime-source]`);
+    await expect(mediaControls.getByRole('button', { name: 'Play Preview', exact: true })).toBeEnabled();
+    await video.evaluate((element) => { element.pause(); element.currentTime = 0.3; });
+    await expect.poll(() => video.evaluate((element) => element.paused && Math.abs(element.currentTime - 0.3) < 0.1)).toBe(true);
+    const programTimeBeforePreviewSeek = await video.evaluate((element) => element.currentTime);
+    await mediaControls.getByRole('button', { name: 'Play Preview', exact: true }).click();
+    await expect(previewVideo).toHaveCount(1);
+    await expect.poll(() => previewVideo.evaluate((element) => element.readyState >= 2 && !element.paused)).toBe(true);
+    await expect.poll(() => previewVideo.evaluate((element) => element.muted && element.volume === 0)).toBe(true);
+    const previewSeek = mediaControls.getByRole('slider', { name: 'Preview video position', exact: true });
+    await expect(previewSeek).toBeEnabled();
+    await previewSeek.focus();
+    await previewSeek.press('End');
+    await expect.poll(() => previewVideo.evaluate((element) => element.currentTime > 0.5)).toBe(true);
+    await expect.poll(() => video.evaluate((element, position) => element.paused && Math.abs(element.currentTime - position) <= 0.1, programTimeBeforePreviewSeek)).toBe(true);
+    await chooseStageSource(page, 'Grouped Video', 'Video', 'Program');
+    measurements.programVideoToolbar = await verifySourceTransportFit(page, 'Program video');
+    await expect(mediaControls.getByRole('button', { name: 'Play media', exact: true })).toBeEnabled();
+    await expect.poll(() => mediaControls.getByTestId('stage-media-time').getAttribute('aria-label'))
+      .toMatch(/^Program video \d+:\d{2} of \d+:\d{2}$/);
+    await mediaControls.getByRole('button', { name: 'Play media', exact: true }).click();
+    await expect.poll(() => video.evaluate((element) => !element.paused)).toBe(true);
     await mediaControls.getByRole('button', { name: 'Pause media', exact: true }).click();
     await expect.poll(() => video.evaluate((element) => element.paused)).toBe(true);
     await mediaControls.getByRole('button', { name: 'Restart media', exact: true }).click();
@@ -283,30 +357,38 @@ async function main() {
     await expect.poll(() => video.evaluate((element) => element.paused && element.currentTime === 0)).toBe(true);
     await mediaControls.getByRole('button', { name: 'Play media', exact: true }).click();
     await expect.poll(() => video.evaluate((element) => element.paused)).toBe(false);
-    checks.push('Left toolbar plays, pauses, restarts, and stops the grouped Program video');
+    checks.push('The shared picker shows type/scope indicators; Preview video audition and seeking remain isolated from the on-air Program transport.');
 
     await page.getByRole('button', { name: 'Empty Preview', exact: true }).click();
-    await expect(mediaControls.getByRole('combobox')).toContainText('Grouped Video · Program');
-    await expect(page.getByRole('group', { name: 'Slides', exact: true })).toHaveAttribute('title', 'Program PPTX');
+    await chooseSlides(page, 'Program PPTX');
     await page.getByRole('button', { name: 'Next slide', exact: true }).click();
     await expectPage(page, 3);
     await expect.poll(() => sampleProgram(page)).toEqual([49, 96, 214]);
     await page.screenshot({ path: path.join(runRoot, 'empty-preview-live-target.png') });
     await page.getByRole('button', { name: 'Other Preview', exact: true }).click();
-    await mediaControls.getByRole('combobox').click();
-    await page.getByRole('option', { name: 'Audio Cue · Preview', exact: true }).click();
-    await expect(mediaControls.getByText('Starts in Program')).toBeVisible();
-    await expect(mediaControls.getByRole('button', { name: 'Play media', exact: true })).toBeDisabled();
+    await chooseStageSource(page, 'Audio Cue', 'Audio', 'Preview');
+    measurements.previewAudioToolbar = await verifySourceTransportFit(page, 'Preview audio');
+    await expect(mediaControls.getByRole('button', { name: 'Play Preview', exact: true })).toBeEnabled();
+    await mediaControls.getByRole('button', { name: 'Play Preview', exact: true }).click();
+    const previewAudio = page.locator(`audio[data-stage-preview-runtime-source]`);
+    await expect(previewAudio).toHaveCount(1);
+    await expect.poll(() => previewAudio.evaluate((element) => element.readyState >= 2 && !element.paused)).toBe(true);
+    await expect.poll(() => previewAudio.evaluate((element) => element.muted && element.volume === 0)).toBe(true);
+    const audioSeek = mediaControls.getByRole('slider', { name: 'Preview audio position', exact: true });
+    await expect(audioSeek).toBeEnabled();
+    await audioSeek.focus();
+    await audioSeek.press('End');
+    await expect.poll(() => previewAudio.evaluate((element) => element.currentTime >= 0.8)).toBe(true);
+    await mediaControls.getByRole('button', { name: 'Stop Preview', exact: true }).click();
     await expect.poll(() => video.evaluate((element) => element.paused)).toBe(false);
     await page.getByRole('treeitem').filter({ hasText: 'Other Backdrop' }).click();
-    await expect(page.getByRole('group', { name: 'Slides', exact: true })).toHaveAttribute('title', 'Program PPTX');
+    await chooseSlides(page, 'Program PPTX');
     await page.getByRole('button', { name: 'Previous slide', exact: true }).click();
     await expectPage(page, 2);
     await page.getByRole('button', { name: 'Program Scene', exact: true }).click();
-    await expect(mediaControls.getByRole('combobox')).toContainText('Grouped Video · Program');
     await page.getByRole('treeitem').filter({ hasText: 'Image Slideshow' }).click();
     await expect(page.getByRole('group', { name: 'Slides', exact: true })).toHaveAttribute('title', 'Program PPTX');
-    checks.push('Explicit Program PPTX target persists through Empty Preview, another Preview scene, and unrelated source-row selection; arrows still change Program pixels');
+    checks.push('Explicit Program PPTX target persists through Preview changes and unrelated source-row selection; arrows still change Program pixels');
 
     await setVisible(page, 'Program PPTX', false);
     await expectPage(page, 2);
@@ -327,8 +409,8 @@ async function main() {
     await expect(page.getByRole('button', { name: 'Studio Mode', exact: true })).toHaveAttribute('aria-pressed', 'false');
     await setVisible(page, 'Program PPTX', false);
     await expect.poll(() => imageCount(page, 'pptx')).toBe(0);
-    await page.getByRole('combobox', { name: 'Slide source', exact: true }).click();
-    await expect(page.getByRole('option', { name: 'Program PPTX', exact: true })).toHaveCount(0);
+    await page.getByRole('combobox', { name: 'Stage source', exact: true }).click();
+    await expect(page.getByRole('option', { name: /^Program PPTX, Presentation,/ })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await setVisible(page, 'Program PPTX', true);
     await chooseSlides(page, 'Program PPTX');
@@ -373,14 +455,17 @@ async function main() {
     measurements.restoredAgainPausedVideo = await video.evaluate((element) => ({ currentTime: element.currentTime, paused: element.paused, ended: element.ended }));
     checks.push('Properties Pause survives two group hide/unhide DOM-player evictions at the same position within 0.25 seconds');
     await page.getByRole('button', { name: 'Other Preview', exact: true }).click();
-    const audioElement = page.locator(`audio[data-stage-source="${sourceIds.audio}"]`);
-    await expect(mediaControls.getByRole('combobox')).toContainText('Audio Cue · Program');
+    const audioElement = page.locator(`audio[data-stage-source="${sourceIds.audio}"][data-stage-runtime-source]`);
+    await chooseStageSource(page, 'Audio Cue', 'Audio', 'Program');
+    measurements.programAudioToolbar = await verifySourceTransportFit(page, 'Program audio');
+    await expect.poll(() => mediaControls.getByTestId('stage-media-time').getAttribute('aria-label'))
+      .toMatch(/^Program audio \d+:\d{2} of \d+:\d{2}$/);
     await mediaControls.getByRole('button', { name: 'Stop media', exact: true }).click();
     await expect.poll(() => audioElement.evaluate((element) => element.paused && element.currentTime === 0)).toBe(true);
     await expect(page.getByRole('button', { name: 'Studio Mode', exact: true })).toBeEnabled();
     await page.getByRole('button', { name: 'Empty Preview', exact: true }).click();
-    await expect(mediaControls).toHaveCount(0);
-    checks.push('Preview audio stays idle, gains transport in Program, and leaves the toolbar when out of scope');
+    await expect(page.getByTestId('stage-source-controls')).toHaveCount(0);
+    checks.push('Preview audio audition stays isolated; Program audio uses the on-air transport and leaves the picker when out of scope');
     assert.deepEqual(rendererErrors, []);
     const summary = { passed: true, electronVersion, runRoot, renderer: await page.locator('script[type=module]').getAttribute('src'), checks, measurements, rendererErrors };
     await fs.writeFile(path.join(runRoot, 'summary.json'), JSON.stringify(summary, null, 2));

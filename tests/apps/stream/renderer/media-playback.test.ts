@@ -1,11 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { restoreMediaPlaybackPosition, setMediaPlaybackActive, shouldShowMediaFrame } from '../../../../apps/stream/renderer/source/media-playback';
+import { restoreMediaPlaybackPosition, runMediaPlaybackCommand, setMediaPlaybackActive, shouldShowMediaFrame } from '../../../../apps/stream/renderer/source/media-playback';
 
-function mediaElement(overrides: Partial<Pick<HTMLMediaElement, 'currentTime' | 'ended'>> = {}) {
+function mediaElement(overrides: Partial<Pick<HTMLMediaElement, 'currentTime' | 'ended' | 'paused'>> = {}) {
   return {
     currentTime: 8,
     ended: false,
+    paused: true,
+    dataset: {} as DOMStringMap,
     play: vi.fn(() => Promise.resolve()),
     pause: vi.fn(),
     ...overrides,
@@ -98,5 +100,17 @@ describe('media playback lifecycle', () => {
     expect(shouldShowMediaFrame(false, true)).toBe(true);
     expect(shouldShowMediaFrame(true, true)).toBe(false);
     expect(shouldShowMediaFrame(true, false)).toBe(true);
+  });
+
+  it('replays ended media from the beginning when the primary transport is toggled', async () => {
+    const element = mediaElement({ currentTime: 24, ended: true, paused: true });
+    element.dataset.runtimeMediaEnded = 'true';
+
+    await runMediaPlaybackCommand(element as unknown as HTMLMediaElement, 'toggle', vi.fn());
+
+    expect(element.currentTime).toBe(0);
+    expect(element.dataset.runtimeMediaEnded).toBeUndefined();
+    expect(element.play).toHaveBeenCalledOnce();
+    expect(element.pause).not.toHaveBeenCalled();
   });
 });

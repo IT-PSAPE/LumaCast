@@ -1,13 +1,13 @@
+import { useMemo } from 'react';
 import { Clapperboard } from 'lucide-react';
 import { ColorField, NumberField, Select, Toolbar } from '@lumacast/ui';
 import { stopToolbarRovingForIndependentControl } from '../shared/toolbar-keyboard';
 import { MediaControls } from '../source/media-controls';
-import { SlideControls } from '../source/slide-controls';
-import { navigateSlidePlayback } from '../source/slideshow';
 import type { StreamSource } from '../../shared/desktop-api';
-import { getSourceRuntimeId, type RuntimeSource } from '../source/source-runtime';
+import { getOriginSourceId, getSourceRuntimeId, type RuntimeSource } from '../source/source-runtime';
 import type { SourceStatus } from '../source/source-availability';
 import type { SceneTransitionType } from '../canvas/scene-transition';
+import { useWorkbenchContext } from './workbench-context';
 
 export const transitionOptions: { value: SceneTransitionType; label: string }[] = [
   { value: 'Fade', label: 'Fade' },
@@ -45,34 +45,48 @@ export interface ProgramControlsProps {
   };
 }
 
-/** Transition, media and slide controls under the Program monitor. */
+/** Transition controls on the left and the selected source transport on the right. */
 export function ProgramControls({ studioMode, transition, media, slides }: ProgramControlsProps) {
+  const { runtime, actions } = useWorkbenchContext();
+  const previewSources = useMemo(() => runtime.visibleEditorSources.filter((source) => {
+    const runtimeId = getSourceRuntimeId(source);
+    return media.previewSourceIds.has(runtimeId) && runtime.previewOriginSourceIds.has(getOriginSourceId(source));
+  }), [runtime.visibleEditorSources, runtime.previewOriginSourceIds, media.previewSourceIds]);
+
   return (
-          <Toolbar size="sm" label="Program controls" className="border-t border-primary text-sm text-tertiary">
-            <Toolbar.Group label="Transition">
-              <div role="presentation" onKeyDown={stopToolbarRovingForIndependentControl}>
-                <Select<SceneTransitionType> size="sm" className="w-28" label="Scene transition" labelPlacement="hidden" value={transition.type} onValueChange={transition.setType} options={transitionOptions} />
-              </div>
-              {transition.type === 'FadeToColor' && (
-                <div role="presentation" onKeyDown={stopToolbarRovingForIndependentControl}>
-                  <ColorField size="sm" className="w-28" label="Transition color" labelPlacement="hidden" allowAlpha={false} value={transition.color} onValueChange={transition.setColor} />
-                </div>
-              )}
-              <NumberField size="sm" className="w-24" label="Transition duration in milliseconds" labelPlacement="hidden" suffix="ms" commitOn="change" min={50} max={5000} step={50} value={transition.ms} onValueChange={transition.setMs} />
-              {studioMode && <Toolbar.Button variant="success" size="sm" aria-label="Transition scene" title="Transition scene" disabled={!transition.canTransition} onClick={() => transition.onTransition()}>Transition <Clapperboard size={13} /></Toolbar.Button>}
-            </Toolbar.Group>
-            <MediaControls sources={media.sources} programSourceIds={media.programSourceIds} previewSourceIds={media.previewSourceIds}
-              elements={media.elements} playbackStates={media.playbackStates} resourceStatuses={media.resourceStatuses} onError={media.onError} />
-            <Toolbar.Spacer />
-            {slides.sources.length > 0 && <Toolbar.Group label="Slide source">
-              <div role="presentation" onKeyDown={stopToolbarRovingForIndependentControl}>
-                <Select size="sm" className="w-40" label="Slide source" labelPlacement="hidden" placeholder="Choose slides" value={slides.selected ? getSourceRuntimeId(slides.selected) : ''} onValueChange={slides.onSelect}
-                  options={slides.sources.map((source) => ({ value: getSourceRuntimeId(source), label: source.name }))} />
-              </div>
-            </Toolbar.Group>}
-            <SlideControls source={slides.selected} onNavigate={(action) => {
-              if (slides.selected) navigateSlidePlayback(slides.selected, action);
-            }} />
-          </Toolbar>
+    <Toolbar size="sm" label="Program controls" data-testid="stage-toolbar"
+      className="w-full min-w-0 justify-between border-t border-primary px-2 text-sm text-tertiary">
+      <Toolbar.Group label="Transition" className="shrink-0">
+        <div role="presentation" onKeyDown={stopToolbarRovingForIndependentControl}>
+          <Select<SceneTransitionType> size="sm" className="w-28" label="Scene transition" labelPlacement="hidden" value={transition.type} onValueChange={transition.setType} options={transitionOptions} />
+        </div>
+        {transition.type === 'FadeToColor' && (
+          <div role="presentation" onKeyDown={stopToolbarRovingForIndependentControl}>
+            <ColorField size="sm" className="w-28" label="Transition color" labelPlacement="hidden" allowAlpha={false} value={transition.color} onValueChange={transition.setColor} />
+          </div>
+        )}
+        <NumberField size="sm" className="w-24" label="Transition duration in milliseconds" labelPlacement="hidden" suffix="ms" commitOn="change" min={50} max={5000} step={50} value={transition.ms} onValueChange={transition.setMs} />
+        {studioMode && <Toolbar.Button data-testid="stage-take" variant="success" size="sm" aria-label="Transition scene" title="Transition scene" disabled={!transition.canTransition} onClick={() => transition.onTransition()}>Transition <Clapperboard size={13} /></Toolbar.Button>}
+      </Toolbar.Group>
+      <Toolbar.Spacer />
+      <MediaControls
+        sources={media.sources}
+        programSourceIds={media.programSourceIds}
+        previewSourceIds={media.previewSourceIds}
+        previewSources={previewSources}
+        previewOriginSourceIds={runtime.previewOriginSourceIds}
+        elements={media.elements}
+        playbackStates={media.playbackStates}
+        previewElements={runtime.editorPreviewMediaElements}
+        previewPlaybackStates={runtime.editorPreviewMediaPlaybackStates}
+        onStartPreview={actions.startPreviewPlayback}
+        onTogglePreview={actions.togglePreviewPlayback}
+        onRestartPreview={actions.restartPreviewPlayback}
+        onStopPreview={actions.stopPreviewPlayback}
+        resourceStatuses={media.resourceStatuses}
+        onError={media.onError}
+        slides={slides}
+      />
+    </Toolbar>
   );
 }

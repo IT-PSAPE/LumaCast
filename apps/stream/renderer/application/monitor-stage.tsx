@@ -48,7 +48,8 @@ export function MonitorStage({
 }: MonitorStageProps) {
   const { api, workbench, features, runtime, actions } = useWorkbenchContext();
   const { sources, scenes, program, multiview, workspace, capture } = features;
-  const { project, activeScene, liveScene, runtimeDraftProject, programSourceIds, resourceStatuses, videoElements, imageElements } = runtime;
+  const { project, activeScene, liveScene, runtimeDraftProject, programSourceIds, resourceStatuses, videoElements, imageElements,
+    previewVideoElements } = runtime;
   const { setActionError } = actions;
 
   const monitorStageRef = useRef<HTMLDivElement>(null);
@@ -132,17 +133,17 @@ export function MonitorStage({
     <section className="monitor-dock">
       <div ref={monitorStageRef} className={`monitor-stage ${project.studioMode ? 'studio' : ''}`}>
         {project.studioMode && <div key="preview-panel" className="stage-panel">
-          <div className="stage-label"><span>PREVIEW</span><b>{activeScene.name}</b>{browserInteractionControl}<Button.Icon variant="ghost" size="xs" label="Open preview projector" tooltip="Open preview projector" onClick={() => multiview.openProjector('preview')}><ExternalLink /></Button.Icon></div>
+          <div className="stage-label"><span><StatusDot tone="brand" label="Preview" />PREVIEW</span><b>{activeScene.name}</b>{browserInteractionControl}<Button.Icon variant="ghost" size="xs" label="Open preview projector" tooltip="Open preview projector" onClick={() => multiview.openProjector('preview')}><ExternalLink /></Button.Icon></div>
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- role=application canvas: pointer direct manipulation plus the global Arrow / Alt+Arrow nudge and resize keys */}
           <div className="stage-surface" role="application" tabIndex={0} aria-label={STAGE_LABEL('Preview', activeScene.name)} style={previewSize} onPointerDown={(event) => sources.handleStagePointerDown(event, activeScene)} onPointerMove={sources.handleStagePointerMove} onPointerUp={sources.handleStagePointerUp} onPointerCancel={sources.handleStagePointerUp}>
-            <CanvasComposition ref={previewCanvasRef} project={runtimeDraftProject} scene={runtimePreviewScene} videoElements={videoElements} imageElements={imageElements} renderScale={previewCompositionScale} />
+            <CanvasComposition ref={previewCanvasRef} project={runtimeDraftProject} scene={runtimePreviewScene} videoElements={videoElements} overlayVideoElements={previewVideoElements} imageElements={imageElements} renderScale={previewCompositionScale} />
             {stageSnapGuides}
             {interactionOverlay(runtimePreviewScene)}
             {selection}
           </div>
         </div>}
         <div key="program-panel" className="stage-panel program-panel">
-          <div className="stage-label"><span><StatusDot tone="error" />PROGRAM</span><b>{liveScene.name}</b>{!project.studioMode && browserInteractionControl}</div>
+          <div className="stage-label"><span><StatusDot tone="error" label="Program" />PROGRAM</span><b>{liveScene.name}</b>{!project.studioMode && browserInteractionControl}</div>
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- role=application canvas: pointer direct manipulation plus the global Arrow / Alt+Arrow nudge and resize keys */}
           <div className="stage-surface" role="application" tabIndex={0} aria-label={STAGE_LABEL('Program', liveScene.name)} style={programPreviewSize} onPointerDown={!project.studioMode ? (event) => sources.handleStagePointerDown(event, liveScene) : undefined} onPointerMove={!project.studioMode ? sources.handleStagePointerMove : undefined} onPointerUp={!project.studioMode ? sources.handleStagePointerUp : undefined} onPointerCancel={!project.studioMode ? sources.handleStagePointerUp : undefined}>
             <CanvasComposition ref={programCanvasRef} project={runtimeProgramProject} scene={runtimeProgramScene} outgoingProject={runtimeOutgoingProject ?? undefined} outgoingScene={runtimeOutgoingScene} videoElements={videoElements} imageElements={imageElements} transition={scenes.transition} onTransitionEnd={scenes.finishTransition} />

@@ -59,8 +59,7 @@ export interface UseScenesResult {
 
 /**
  * Scene list editing (add/rename/duplicate/delete/reorder), program/preview
- * switching (choose/transition), and Studio Mode. Mirrors the former
- * inline App.tsx implementation exactly.
+ * switching (choose/transition), and Studio Mode.
  */
 export function useScenes(params: UseScenesParams): UseScenesResult {
   const {
@@ -88,7 +87,7 @@ export function useScenes(params: UseScenesParams): UseScenesResult {
   const commitProgram = (sceneId: string) => params.commitProgram?.(sceneId) ?? true;
 
   const beginProgramTransition = (sceneId: string) => {
-    if (!project || !canTransitionTo(sceneId) || !commitProgram(sceneId)) return false;
+    if (!project || transition || !canTransitionTo(sceneId) || !commitProgram(sceneId)) return false;
     const nextTransition = createSceneTransition(
       transitionType,
       params.programSceneId ?? project.liveSceneId,
@@ -251,22 +250,20 @@ export function useScenes(params: UseScenesParams): UseScenesResult {
   const transitionScene = (sceneId?: string) => {
     if (!project) return;
     const targetSceneId = sceneId ?? project.activeSceneId;
+    const outgoingSceneId = params.programSceneId ?? project.liveSceneId;
     if (!beginProgramTransition(targetSceneId)) return;
-    setProjectValue((current) => ({ ...current, activeSceneId: targetSceneId, liveSceneId: targetSceneId }));
-    if (targetSceneId !== project.activeSceneId) selectSource(null);
+    // Program can keep a committed snapshot after its draft scene is deleted.
+    // In that case leave the existing, valid Preview draft selected.
+    const previewSceneId = project.studioMode
+      ? project.scenes.some((scene) => scene.id === outgoingSceneId) ? outgoingSceneId : project.activeSceneId
+      : targetSceneId;
+    setProjectValue((current) => ({ ...current, activeSceneId: previewSceneId, liveSceneId: targetSceneId }));
+    if (previewSceneId !== project.activeSceneId) selectSource(null);
   };
 
   const toggleStudioMode = () => {
     if (!project || transition) return;
     setProjectValue((current) => ({ ...current, studioMode: !current.studioMode, activeSceneId: current.studioMode ? current.liveSceneId : current.activeSceneId }));
-  };
-
-  // Sets preview to `sceneId` and immediately transitions it to program, atomically so it works
-  // the same whether or not Studio Mode is on.
-  const transitionToScene = (sceneId: string) => {
-    if (!project || !beginProgramTransition(sceneId)) return;
-    setProjectValue((current) => ({ ...current, activeSceneId: sceneId, liveSceneId: sceneId }));
-    selectSource(null);
   };
 
   const resetForWorkspaceChange = () => {
@@ -279,7 +276,7 @@ export function useScenes(params: UseScenesParams): UseScenesResult {
     transition, transitionType, setTransitionType, transitionColor, setTransitionColor, transitionMs, setTransitionMs,
     finishTransition,
     addScene, renameActiveScene, renameScene, reorderScenes, duplicateActiveScene, deleteActiveScene, deleteScenes,
-    chooseScene, transitionScene, toggleStudioMode, transitionToScene,
+    chooseScene, transitionScene, toggleStudioMode, transitionToScene: transitionScene,
     resetForWorkspaceChange,
   };
 }
