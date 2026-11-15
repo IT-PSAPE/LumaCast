@@ -6,7 +6,7 @@
 // tests inject.
 import { createHash } from 'node:crypto';
 import { constants as fsConstants, createReadStream } from 'node:fs';
-import { access, chmod, copyFile, mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
+import { access, chmod, copyFile, lstat, mkdir, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { execFile, spawn } from 'node:child_process';
 import type { ExecFn, ExecResult, PlatformAdapterDeps, PlatformEnv, PlatformFs } from './adapter';
 
@@ -73,6 +73,15 @@ function createPlatformFs(trash: (path: string) => Promise<void>): PlatformFs {
         return true;
       } catch {
         return false;
+      }
+    },
+    isFile: async (path) => {
+      try {
+        return (await lstat(path)).isFile();
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+        throw error;
       }
     },
     readFile: (path) => readFile(path, 'utf8'),

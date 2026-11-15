@@ -96,6 +96,41 @@ describe('linux platform adapter', () => {
       await expect(adapter.discover(CAST_APP)).resolves.toMatchObject({ version: '1.2.3' });
     });
 
+    it('chooses the newest valid AppImage for this host from mixed directory entries', async () => {
+      const rig = createRig({
+        dirs: ['/home/test/Applications'],
+        files: {
+          '/home/test/Applications/LumaCast-9.0.0-arm64-linux.AppImage': 'wrong architecture',
+          '/home/test/Applications/LumaCast-1.2.0-x64-linux.AppImage': 'older',
+          '/home/test/Applications/LumaCast-1.10.0-x64-linux.AppImage': 'newer',
+          '/home/test/Applications/LumaCast-canary-x64-linux.AppImage': 'invalid version',
+        },
+        exec: () => NOT_FOUND,
+      });
+      const adapter = createLinuxPlatformAdapter(rig.deps);
+      await expect(adapter.discover(CAST_APP)).resolves.toEqual({
+        app: 'cast',
+        version: '1.10.0',
+        location: '/home/test/Applications/LumaCast-1.10.0-x64-linux.AppImage',
+        scope: 'user',
+      });
+    });
+
+    it('prefers a host-specific AppImage over a generic one at the same version', async () => {
+      const rig = createRig({
+        dirs: ['/home/test/Applications'],
+        files: {
+          '/home/test/Applications/LumaCast-1.2.3-linux.AppImage': 'generic',
+          '/home/test/Applications/LumaCast-1.2.3-x64-linux.AppImage': 'x64',
+        },
+        exec: () => NOT_FOUND,
+      });
+      const adapter = createLinuxPlatformAdapter(rig.deps);
+      await expect(adapter.discover(CAST_APP)).resolves.toMatchObject({
+        location: '/home/test/Applications/LumaCast-1.2.3-x64-linux.AppImage',
+      });
+    });
+
     it('ignores an AppImage belonging to a different product', async () => {
       const rig = createRig({
         dirs: ['/home/test/Applications'],
@@ -132,7 +167,6 @@ describe('linux platform adapter', () => {
 
     it('copies the AppImage into ~/Applications, chmods it 0o755, and discovers it', async () => {
       const rig = createRig({
-        dirs: ['/home/test/Applications'],
         // The downloaded artifact `install()` is asked to copy from — a real
         // OperationQueue run would have already placed it here.
         files: { '/home/test/.config/lumacloud/downloads/LumaCast-1.2.3-x64-linux.AppImage': 'downloaded binary' },
@@ -154,6 +188,47 @@ describe('linux platform adapter', () => {
       expect(rig.fs.renamed).toEqual([
         { from: staged, to: '/home/test/Applications/LumaCast-1.2.3-x64-linux.AppImage' },
       ]);
+    });
+
+    it('returns the published AppImage even when a system deb has precedence in discovery', async () => {
+      const rig = createRig({
+        dirs: ['/home/test/Applications'],
+        files: { '/home/test/.config/lumacloud/downloads/LumaCast-1.2.3-x64-linux.AppImage': 'downloaded binary' },
+        exec: (call) => call.file === 'dpkg-query'
+          ? { code: 0, stdout: '9.0.0\n', stderr: '' }
+          : NOT_FOUND,
+      });
+      const adapter = createLinuxPlatformAdapter(rig.deps);
+      await expect(adapter.install(appImageRequest())).resolves.toEqual({
+        app: 'cast',
+        version: '1.2.3',
+        location: '/home/test/Applications/LumaCast-1.2.3-x64-linux.AppImage',
+        scope: 'user',
+      });
+    });
+
+    it('refuses to replace AppImages when the deb-preferred discovery masks a running AppImage sibling', async () => {
+      const oldPath = '/home/test/Applications/LumaCast-1.0.0-x64-linux.AppImage';
+      const rig = createRig({
+        dirs: ['/home/test/Applications'],
+        files: {
+          [oldPath]: 'running old AppImage',
+          '/home/test/.config/lumacloud/downloads/LumaCast-1.2.3-x64-linux.AppImage': 'downloaded binary',
+        },
+        exec: (call) => {
+          if (call.file === 'dpkg-query') return { code: 0, stdout: '9.0.0\n', stderr: '' };
+          if (call.file === 'pgrep' && call.args[1] === oldPath.replaceAll('.', '\\.')) return OK;
+          return NOT_FOUND;
+        },
+      });
+      const adapter = createLinuxPlatformAdapter(rig.deps);
+      await expect(adapter.discover(CAST_APP)).resolves.toMatchObject({ location: '/opt/LumaCast', scope: 'system' });
+      await expect(adapter.install(appImageRequest())).rejects.toMatchObject({
+        code: 'app-running',
+        message: 'LumaCast is running. Quit it, then retry.',
+      });
+      expect(rig.fs.copied).toHaveLength(0);
+      expect(rig.fs.files.has(oldPath)).toBe(true);
     });
 
     it('reports AppImage and deb installs as unverified (no OS signing on Linux)', async () => {
@@ -214,7 +289,11 @@ describe('linux platform adapter', () => {
     });
 
     it('isRunning matches the AppImage path or the /opt directory with pgrep', async () => {
-      const rig = createRig({ exec: (call) => (call.file === 'pgrep' ? OK : NOT_FOUND) });
+      const rig = createRig({
+        dirs: ['/home/test/Applications'],
+        files: { '/home/test/Applications/LumaCast-1-x64-linux.AppImage': 'binary' },
+        exec: (call) => (call.file === 'pgrep' ? OK : NOT_FOUND),
+      });
       const adapter = createLinuxPlatformAdapter(rig.deps);
       await expect(
         adapter.isRunning(CAST_APP, { app: 'cast', version: '1', location: '/opt/LumaCast', scope: 'system' }),
@@ -228,6 +307,25 @@ describe('linux platform adapter', () => {
           scope: 'user',
         }),
       ).resolves.toBe(true);
+    });
+
+    it('blocks replacement when an older compatible AppImage sibling is running', async () => {
+      const oldPath = '/home/test/Applications/LumaCast-1.0.0-x64-linux.AppImage';
+      const newPath = '/home/test/Applications/LumaCast-1.2.3-x64-linux.AppImage';
+      const rig = createRig({
+        dirs: ['/home/test/Applications'],
+        files: { [oldPath]: 'older', [newPath]: 'newer' },
+        exec: (call) => (call.file === 'pgrep' && call.args[1] === oldPath.replaceAll('.', '\\.') ? OK : NOT_FOUND),
+      });
+      const adapter = createLinuxPlatformAdapter(rig.deps);
+      await expect(adapter.isRunning(CAST_APP, {
+        app: 'cast',
+        version: '1.2.3',
+        location: newPath,
+        scope: 'user',
+      })).resolves.toBe(true);
+      expect(rig.calls.filter((call) => call.file === 'pgrep').map((call) => call.args[1]))
+        .toContain(oldPath.replaceAll('.', '\\.'));
     });
 
     it('removes an older AppImage of the same product', async () => {
@@ -244,6 +342,84 @@ describe('linux platform adapter', () => {
       await adapter.install(appImageRequest());
       expect(rig.fs.removed).toContain('/home/test/Applications/LumaCast-1.0.0-x64-linux.AppImage');
       expect(rig.fs.files.has('/home/test/Applications/LumaCast-1.2.3-x64-linux.AppImage')).toBe(true);
+    });
+
+    it('does not recursively remove a matching directory while cleaning AppImage siblings', async () => {
+      const rig = createRig({
+        dirs: [
+          '/home/test/Applications',
+          '/home/test/Applications/LumaCast-1.0.0-x64-linux.AppImage',
+          '/home/test/Applications/LumaCast-1.0.0-x64-linux.AppImage/data',
+        ],
+        files: {
+          '/home/test/Applications/LumaCast-1.0.0-x64-linux.AppImage/data/keep.txt': 'user data',
+          '/home/test/.config/lumacloud/downloads/LumaCast-1.2.3-x64-linux.AppImage': 'downloaded binary',
+        },
+        exec: () => NOT_FOUND,
+      });
+      const adapter = createLinuxPlatformAdapter(rig.deps);
+      await adapter.install(appImageRequest());
+      expect(rig.fs.dirs.has('/home/test/Applications/LumaCast-1.0.0-x64-linux.AppImage')).toBe(true);
+      expect(rig.fs.files.get('/home/test/Applications/LumaCast-1.0.0-x64-linux.AppImage/data/keep.txt')).toBe('user data');
+      expect(rig.fs.removed).not.toContain('/home/test/Applications/LumaCast-1.0.0-x64-linux.AppImage');
+    });
+
+    it('attempts remaining sibling cleanup when one stale AppImage cannot be removed', async () => {
+      const rig = createRig({
+        dirs: ['/home/test/Applications'],
+        files: {
+          '/home/test/Applications/LumaCast-1.0.0-x64-linux.AppImage': 'old 1',
+          '/home/test/Applications/LumaCast-1.1.0-x64-linux.AppImage': 'old 2',
+          '/home/test/.config/lumacloud/downloads/LumaCast-1.2.3-x64-linux.AppImage': 'downloaded binary',
+        },
+        exec: () => NOT_FOUND,
+      });
+      const remove = rig.deps.fs.remove;
+      rig.deps.fs.remove = async (filePath) => {
+        if (filePath.endsWith('LumaCast-1.0.0-x64-linux.AppImage')) throw new Error('EACCES');
+        await remove(filePath);
+      };
+      const adapter = createLinuxPlatformAdapter(rig.deps);
+      await expect(adapter.install(appImageRequest())).rejects.toThrow(/failed to remove 1 stale AppImage/);
+      expect(rig.fs.files.has('/home/test/Applications/LumaCast-1.2.3-x64-linux.AppImage')).toBe(true);
+      expect(rig.fs.files.has('/home/test/Applications/LumaCast-1.1.0-x64-linux.AppImage')).toBe(false);
+      expect(rig.fs.files.has('/home/test/Applications/LumaCast-1.0.0-x64-linux.AppImage')).toBe(true);
+    });
+
+    it('leaves an incompatible architecture AppImage untouched during install cleanup', async () => {
+      const wrongArchPath = '/home/test/Applications/LumaCast-1.0.0-arm64-linux.AppImage';
+      const rig = createRig({
+        dirs: ['/home/test/Applications'],
+        files: {
+          [wrongArchPath]: 'other architecture',
+          '/home/test/.config/lumacloud/downloads/LumaCast-1.2.3-x64-linux.AppImage': 'downloaded binary',
+        },
+        exec: () => NOT_FOUND,
+      });
+      const adapter = createLinuxPlatformAdapter(rig.deps);
+      await adapter.install(appImageRequest());
+      expect(rig.fs.files.has(wrongArchPath)).toBe(true);
+      expect(rig.fs.removed).not.toContain(wrongArchPath);
+    });
+
+    it('refuses an AppImage name for another architecture', async () => {
+      const rig = createRig({
+        dirs: ['/home/test/Applications'],
+        files: { '/home/test/.config/lumacloud/downloads/LumaCast-1.2.3-arm64-linux.AppImage': 'wrong architecture' },
+        exec: () => NOT_FOUND,
+      });
+      const adapter = createLinuxPlatformAdapter(rig.deps);
+      await expect(adapter.install(appImageRequest({
+        artifact: {
+          kind: 'linux-appimage',
+          name: 'LumaCast-1.2.3-arm64-linux.AppImage',
+          url: 'https://x',
+          sha512: 'x',
+          size: 1,
+        },
+        artifactPath: '/home/test/.config/lumacloud/downloads/LumaCast-1.2.3-arm64-linux.AppImage',
+      }))).rejects.toThrow(/for arm64 on x64/);
+      expect(rig.fs.copied).toHaveLength(0);
     });
 
     it('installs a deb package with pkexec dpkg -i', async () => {
@@ -406,6 +582,86 @@ describe('linux platform adapter', () => {
       expect(rig.fs.trashed).toEqual(['/home/test/Applications/LumaCast-1.2.3-x64-linux.AppImage']);
     });
 
+    it('trashes compatible same-app AppImages but preserves other architectures, products, and directories', async () => {
+      const oldPath = '/home/test/Applications/LumaCast-1.0.0-x64-linux.AppImage';
+      const selectedPath = '/home/test/Applications/LumaCast-1.2.3-x64-linux.AppImage';
+      const wrongArchPath = '/home/test/Applications/LumaCast-9.0.0-arm64-linux.AppImage';
+      const otherProductPath = '/home/test/Applications/Lumaflux-1.0.0-x64-linux.AppImage';
+      const directoryPath = '/home/test/Applications/LumaCast-0.9.0-x64-linux.AppImage';
+      const rig = createRig({
+        dirs: ['/home/test/Applications', directoryPath],
+        files: {
+          [oldPath]: 'older',
+          [selectedPath]: 'selected',
+          [wrongArchPath]: 'wrong architecture',
+          [otherProductPath]: 'other app',
+          [`${directoryPath}/data.txt`]: 'keep directory',
+        },
+        exec: () => NOT_FOUND,
+      });
+      const adapter = createLinuxPlatformAdapter(rig.deps);
+      await adapter.uninstall(baseUninstall({
+        installed: { app: 'cast', version: '1.2.3', location: selectedPath, scope: 'user' },
+      }));
+      expect(rig.fs.trashed).toEqual(expect.arrayContaining([oldPath, selectedPath]));
+      expect(rig.fs.trashed).not.toContain(wrongArchPath);
+      expect(rig.fs.trashed).not.toContain(otherProductPath);
+      expect(rig.fs.trashed).not.toContain(directoryPath);
+      expect(rig.fs.files.has(wrongArchPath)).toBe(true);
+      expect(rig.fs.files.has(otherProductPath)).toBe(true);
+      expect(rig.fs.files.get(`${directoryPath}/data.txt`)).toBe('keep directory');
+    });
+
+    it('refuses direct AppImage uninstall when an older sibling is running', async () => {
+      const oldPath = '/home/test/Applications/LumaCast-1.0.0-x64-linux.AppImage';
+      const selectedPath = '/home/test/Applications/LumaCast-1.2.3-x64-linux.AppImage';
+      const rig = createRig({
+        dirs: ['/home/test/Applications'],
+        files: { [oldPath]: 'running older', [selectedPath]: 'selected' },
+        exec: (call) => (call.file === 'pgrep' && call.args[1] === oldPath.replaceAll('.', '\\.') ? OK : NOT_FOUND),
+      });
+      const adapter = createLinuxPlatformAdapter(rig.deps);
+      await expect(adapter.uninstall(baseUninstall({
+        installed: { app: 'cast', version: '1.2.3', location: selectedPath, scope: 'user' },
+      }))).rejects.toMatchObject({
+        code: 'app-running',
+        message: 'LumaCast is running. Quit it, then retry.',
+      });
+      expect(rig.fs.trashed).toEqual([]);
+      expect(rig.fs.files.has(oldPath)).toBe(true);
+      expect(rig.fs.files.has(selectedPath)).toBe(true);
+    });
+
+    it('attempts every compatible AppImage removal and permits retry after partial failure', async () => {
+      const oldPath = '/home/test/Applications/LumaCast-1.0.0-x64-linux.AppImage';
+      const selectedPath = '/home/test/Applications/LumaCast-1.2.3-x64-linux.AppImage';
+      const rig = createRig({
+        dirs: ['/home/test/Applications'],
+        files: { [oldPath]: 'older', [selectedPath]: 'selected' },
+        exec: () => NOT_FOUND,
+      });
+      const trash = rig.deps.fs.trash;
+      let rejectOlderOnce = true;
+      rig.deps.fs.trash = async (filePath) => {
+        if (filePath === oldPath && rejectOlderOnce) {
+          rejectOlderOnce = false;
+          throw new Error('EACCES');
+        }
+        await trash(filePath);
+      };
+      const adapter = createLinuxPlatformAdapter(rig.deps);
+      await expect(adapter.uninstall(baseUninstall({
+        installed: { app: 'cast', version: '1.2.3', location: selectedPath, scope: 'user' },
+      }))).rejects.toThrow(/Failed to remove 1 AppImage file/);
+      expect(rig.fs.trashed).toContain(selectedPath);
+      await expect(adapter.discover(CAST_APP)).resolves.toMatchObject({ version: '1.0.0', location: oldPath });
+
+      await adapter.uninstall(baseUninstall({
+        installed: { app: 'cast', version: '1.0.0', location: oldPath, scope: 'user' },
+      }));
+      await expect(adapter.discover(CAST_APP)).resolves.toBeNull();
+    });
+
     it('removes a deb package with pkexec dpkg -r', async () => {
       const rig = createRig({ exec: () => OK });
       const adapter = createLinuxPlatformAdapter(rig.deps);
@@ -414,6 +670,22 @@ describe('linux platform adapter', () => {
       );
       const pkexecCall = rig.calls.find((call) => call.file === 'pkexec');
       expect(pkexecCall?.args).toEqual(['dpkg', '-r', 'lumacast']);
+    });
+
+    it('leaves AppImages untouched when the selected installer kind is a deb', async () => {
+      const imagePath = '/home/test/Applications/LumaCast-1.2.3-x64-linux.AppImage';
+      const rig = createRig({
+        dirs: ['/home/test/Applications'],
+        files: { [imagePath]: 'user AppImage' },
+        exec: () => OK,
+      });
+      const adapter = createLinuxPlatformAdapter(rig.deps);
+      await adapter.uninstall(baseUninstall({
+        installed: { app: 'cast', version: '2.0.0', location: '/opt/LumaCast', scope: 'system' },
+      }));
+      expect(rig.fs.trashed).toEqual([]);
+      expect(rig.fs.files.has(imagePath)).toBe(true);
+      expect(rig.calls.some((call) => call.file === 'pkexec')).toBe(true);
     });
 
     it('throws when pkexec dpkg -r fails', async () => {

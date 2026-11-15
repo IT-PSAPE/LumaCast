@@ -22,6 +22,16 @@ export interface ExecResult {
   stderr: string;
 }
 
+/** Shared refusal used when a mutation would replace or remove a running app. */
+export class AppRunningError extends Error {
+  readonly code = 'app-running';
+
+  constructor(productName: string) {
+    super(`${productName} is running. Quit it, then retry.`);
+    this.name = 'AppRunningError';
+  }
+}
+
 /** Runs a program without a shell. Rejects only when the program cannot start. */
 export type ExecFn = (
   file: string,
@@ -31,6 +41,8 @@ export type ExecFn = (
 
 export interface PlatformFs {
   exists: (path: string) => Promise<boolean>;
+  /** True only for a regular file (not a directory or a symlink). */
+  isFile: (path: string) => Promise<boolean>;
   readFile: (path: string) => Promise<string>;
   readDir: (path: string) => Promise<string[]>;
   mkdir: (path: string) => Promise<void>;

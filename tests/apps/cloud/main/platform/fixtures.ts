@@ -157,6 +157,7 @@ export function createFakeFs(initial?: {
 
   const fs: PlatformFs = {
     exists: async (path) => state.files.has(path) || state.dirs.has(path),
+    isFile: async (path) => state.files.has(path),
     readFile: async (path) => {
       const content = state.files.get(path);
       if (content === undefined) {
@@ -176,7 +177,9 @@ export function createFakeFs(initial?: {
         }
       }
       if (names.size === 0 && !state.dirs.has(normalizedDir)) {
-        throw new Error(`ENOENT: no such directory ${dir}`);
+        const error = new Error(`ENOENT: no such directory ${dir}`) as NodeJS.ErrnoException;
+        error.code = 'ENOENT';
+        throw error;
       }
       return [...names];
     },

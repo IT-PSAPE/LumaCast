@@ -30,7 +30,7 @@ import type {
   OperationSnapshot,
   OperationStatus,
 } from '../../shared/desktop-api';
-import type { PlatformAdapter } from '../platform/adapter';
+import { AppRunningError, type PlatformAdapter } from '../platform/adapter';
 import { assertInside, assertPlainFileName } from '../platform/safety';
 import { assertManaged } from './permissions';
 import { downloadArtifact } from './download';
@@ -48,14 +48,6 @@ const UNCANCELLABLE_ACTIVE_STATUSES: ReadonlySet<OperationStatus> = new Set(['ve
 
 export function isUncancellableActive(status: OperationStatus): boolean {
   return UNCANCELLABLE_ACTIVE_STATUSES.has(status);
-}
-
-class AppRunningError extends Error {
-  readonly code = 'app-running';
-  constructor(productName: string) {
-    super(`${productName} is running. Quit it, then retry.`);
-    this.name = 'AppRunningError';
-  }
 }
 
 function errorCodeOf(error: unknown): OperationErrorCode | null {

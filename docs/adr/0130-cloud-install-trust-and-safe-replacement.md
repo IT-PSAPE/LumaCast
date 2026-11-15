@@ -73,13 +73,25 @@ brick every install today.
   arguments) copies the `.deb` into a root-owned temp dir, re-verifies SHA-512
   and the `Package` name on the copy, and runs `dpkg -i` on the copy only; the
   user-writable download is never read after the privilege boundary. Linux AppImage stages beside the target and
-  renames into place, removing older versions only after the new one is
-  confirmed. Windows relies on the NSIS installer's own atomicity, running a private
+  renames into place, removing older versions only after the new regular file is
+  confirmed. Discovery selects the newest valid AppImage compatible with the
+  host architecture (preferring an architecture-specific name over a generic
+  name at the same version), while an AppImage install reports the exact file
+  it published even when a system deb remains preferred by general discovery.
+  Install removes stale compatible files after publishing the new AppImage.
+  Uninstall trashes all compatible AppImages for the app. Both operations check
+  every compatible regular AppImage for a running process first.
+  AppImage install checks its siblings within the adapter mutation as well, so
+  a system deb preferred by general discovery cannot mask a running image.
+  A partial removal fails the operation so the rescan shows the files left for
+  a later retry. The deb path remains independent.
+  Windows relies on the NSIS installer's own atomicity, running a private
   re-hashed copy (ADR-0138); an in-place NSIS install cannot be backed up by
   Cloud. A crash mid-replace on macOS user scope is recovered at the next launch
   from the replace journal (ADR-0138).
 - **Running apps.** Replace and uninstall refuse to touch a running app and
-  report "Quit it, then retry" with a Retry action.
+  report "Quit it, then retry" with a Retry action. On Linux, that check covers
+  all compatible same-app AppImages before any sibling is replaced or removed.
 - **Uninstall confinement.** macOS: the bundle must sit under an install root
   and its `Info.plist` must carry the exact bundle id (read at removal time),
   for every scope including `unknown`; Spotlight hits and recorded locations
