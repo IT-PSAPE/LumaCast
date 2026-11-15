@@ -104,7 +104,11 @@ describe('RAW pipeline', () => {
       const info = await inspectImage(file);
       expect(info.format).toBe('dng');
       expect([info.width, info.height]).toEqual([48, 64]);
-      expect(info.metadata!.Camera).toMatch(/Synthetic RAW/);
+      expect(info.metadata).toMatchObject({
+        Camera: 'Lumaflux Synthetic RAW',
+        'Camera make': 'Lumaflux',
+        'Camera model': 'Synthetic RAW',
+      });
       const catalog = path.join(dir, 'catalog.json');
       const service = await PhotoService.open(catalog, (filePath) =>
         pool.inspect(filePath),
@@ -149,7 +153,9 @@ describe('RAW pipeline', () => {
       expect((await sharp(preview).metadata()).width).toBe(32);
       await service.history(id, 1, 'undo');
       expect(service.photo(id).recipe.exposure).toBe(0);
-      expect((await PhotoService.open(catalog)).photo(id).format).toBe('dng');
+      const reopened = (await PhotoService.open(catalog)).photo(id);
+      expect(reopened.format).toBe('dng');
+      expect(reopened.metadata).toEqual(info.metadata);
       expect(await readFile(file)).toEqual(original);
       // A replacement at the same path must invalidate the decoded-source cache.
       await writeFile(file, dng(1));

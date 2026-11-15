@@ -7,6 +7,9 @@ Per-app architecture for `apps/flux`. Shared layering rules are in [../ARCHITECT
 inferred results for the desktop bridge; main retains runtime validation.
 Renderer-safe analysis and suggestion data lives in `photo-model`, while image
 processing stays in `photo-imaging` (including its existing type re-export).
+The desktop build resolves the LibRaw worker from
+`@lumacast/photo-imaging/raw-decoder.mjs` and copies it next to the render
+worker. Package tests and the shipped desktop decoder use that same source.
 
 The renderer catalog hook owns the API session, canonical photo snapshot,
 change subscription, and typed command/refresh coordination. Only the current

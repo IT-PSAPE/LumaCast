@@ -2,14 +2,12 @@ import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { copyFile, mkdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { build as viteBuild, type Plugin } from 'vite';
 
-// Every path in this config is app-local: sources live in apps/flux, builds land
-// in apps/flux/out, and installers in apps/flux/dist, so the Flux build never
-// shares state with apps/cast or apps/cloud. The config runs with apps/flux as
-// the working directory (via the root workspace scripts), so relative outDirs
-// stay inside the app.
+// The config runs with apps/flux as the working directory via the root
+// workspace scripts. Builds and installers stay inside the app.
 
 // Workspace packages whose package.json "main" points straight at
 // src/index.ts (raw ESM TypeScript, no build step of their own). Externalizing
@@ -44,10 +42,9 @@ function workspaceAlias(): Record<string, string> {
 //     the LibRaw WASM decoder) stay external, because a native addon cannot be
 //     bundled into a worker file; the packaged app ships them as real files in
 //     node_modules and the worker requires them at runtime.
-//  2. out/main/imaging/raw-decoder.mjs — copied verbatim. It is a
-//     `new Worker()` target too, and it is deliberately *not* bundled: the
-//     libraw-wasm loader resolves its own .wasm file at runtime, so the module
-//     must keep its real on-disk location next to the worker that starts it.
+//  2. out/main/imaging/raw-decoder.mjs — the photo-imaging worker entry,
+//     copied alongside the render worker. Its libraw-wasm loader resolves
+//     the installed package and its .wasm file at runtime.
 //  3. out/mcp/stdio.mjs — the standalone stdio bridge an external MCP client
 //     spawns with `node`. It is bundled to a single ESM file (including the
 //     MCP SDK) because a packaged build copies only this one file into
@@ -126,7 +123,7 @@ function extraMainOutputsPlugin(): Plugin {
 
         await mkdir(path.resolve(__dirname, 'out/main/imaging'), { recursive: true });
         await copyFile(
-          path.resolve(__dirname, 'main/imaging/raw-decoder.mjs'),
+          createRequire(import.meta.url).resolve('@lumacast/photo-imaging/raw-decoder.mjs'),
           path.resolve(__dirname, 'out/main/imaging/raw-decoder.mjs'),
         );
       } finally {

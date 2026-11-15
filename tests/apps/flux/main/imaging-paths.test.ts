@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -7,6 +8,7 @@ import {
 } from '../../../../apps/flux/main/imaging/paths';
 
 const APP_DIR = path.resolve(__dirname, '../../../../apps/flux');
+const decoderSpecifier = '@lumacast/photo-imaging/raw-decoder.mjs';
 
 /**
  * Returns the source of the object literal that starts at the first `{` at or
@@ -108,7 +110,8 @@ describe('apps/flux imaging worker resources', () => {
   });
 
   it('keeps the RAW decoder importable next to the worker (no deep package import)', () => {
-    const decoder = readFileSync(path.join(APP_DIR, 'main/imaging/raw-decoder.mjs'), 'utf8');
+    const decoderEntry = createRequire(import.meta.url).resolve(decoderSpecifier);
+    const decoder = readFileSync(decoderEntry, 'utf8');
 
     // The decoder is a standalone worker, so it reaches the WASM module through
     // the installed package and never through the imaging package's own source.
@@ -116,13 +119,15 @@ describe('apps/flux imaging worker resources', () => {
     expect(decoder).not.toContain('@lumacast/photo-imaging');
   });
 
-  it('copies the RAW decoder verbatim at build time instead of bundling it', () => {
+  it('copies the photo-imaging RAW decoder verbatim at build time', () => {
     const config = readFileSync(path.join(APP_DIR, 'electron.vite.config.ts'), 'utf8');
 
     // libraw-wasm resolves its own .wasm next to the module, so the decoder has
     // to keep its real file location; it is copied, never bundled.
     expect(config).toContain("copyFile(");
+    expect(config).toContain(`resolve('${decoderSpecifier}')`);
     expect(config).toContain("out/main/imaging/raw-decoder.mjs");
+    expect(existsSync(path.join(APP_DIR, 'main/imaging/raw-decoder.mjs'))).toBe(false);
   });
 
   it('builds the render worker and the stdio bridge as their own bundles', () => {
@@ -150,24 +155,5 @@ describe('apps/flux imaging worker resources', () => {
     expect(stdioBlock).toContain('noExternal: true');
     expect(stdioBlock).toContain('ssr: true');
     expect(stdioBlock).toContain('external: [/^node:/]');
-  });
-
-  it('keeps the decoder source in the app tree, not only in build output', () => {
-    expect(existsSync(path.join(APP_DIR, 'main/imaging/raw-decoder.mjs'))).toBe(true);
-  });
-
-  it('keeps the app decoder byte-identical to the package decoder', () => {
-    // The decoder is copied at build time, so the two files are two copies of
-    // one source of truth. A silent divergence would mean a packaged build
-    // decodes RAW differently from the package's own source tests, which is the
-    // only thing that makes those tests meaningful.
-    const appDecoder = readFileSync(
-      path.join(APP_DIR, 'main/imaging/raw-decoder.mjs'),
-    );
-    const packageDecoder = readFileSync(
-      path.resolve(APP_DIR, '../../packages/photo-imaging/src/raw-decoder.mjs'),
-    );
-
-    expect(appDecoder.equals(packageDecoder)).toBe(true);
   });
 });
