@@ -15,7 +15,6 @@ import { AddSourceMenu, SourceActionsMenu } from './sources-dock-menus';
 import { buildSourceMenuEntries, clampSourceName, isInteractiveTarget, locateSource, visibleSourceIds, type AddSourceMenuActions, type SourceActions } from './sources-dock-model';
 import { useSourceDrag } from './use-source-drag';
 import { focusAndSelectOnMount } from '../shared/focus';
-import { type StreamPlatform } from '../../shared/platform-capabilities';
 import type { StreamSource } from '../../shared/desktop-api';
 import { sourceAvailabilityDescription, type SourceStatus } from '../source/source-availability';
 import './sources-dock.css';
@@ -39,8 +38,6 @@ export interface SourcesDockProps {
   onMoveSource: (sourceId: string, direction: -1 | 1) => void;
   onUpdateSource: (sourceId: string, update: (source: StreamSource) => StreamSource) => void;
 
-  /** Platform for shortcut-key labels in the right-click menu (e.g. "F" vs "⌘F"). Defaults to 'win32' labels when omitted. */
-  platform?: StreamPlatform;
   /** Opens the source's properties. When omitted, the context menu's "Properties" item just selects the row. */
   onOpenSourceProperties?: (sourceId: string) => void;
   /** Opens the source's filters. When omitted, the context menu's "Filters" item just selects the row. */
@@ -89,7 +86,6 @@ export function SourcesDock({
   onToggleSourceLock,
   onMoveSource,
   onUpdateSource,
-  platform,
   onOpenSourceProperties,
   onOpenSourceFilters,
   onMoveSourceTo,
@@ -115,7 +111,6 @@ export function SourcesDock({
   const { dragId, dropIndicator, didDragRef, handleRowPointerDown, cancelDrag } = useSourceDrag({ sources, selectedSourceIds, renamingId, rowRefs, onMoveSource, onReorderSources });
   const skipRenameBlurRef = useRef(false);
 
-  const shortcutPlatform: StreamPlatform = platform ?? 'win32';
   const orderedVisibleIds = visibleSourceIds(sources, collapsedGroupIds);
   const handleSelectionKeys = useMultiSelectionKeyHandler({
     selectedCount: selectedSourceIds.length,
@@ -237,7 +232,7 @@ export function SourcesDock({
     showSourceProperties(source.id);
   };
 
-  const sourceMenuEntries: MenuEntry[] = contextLocation ? buildSourceMenuEntries(contextLocation, { shortcutPlatform, sourceActions, onMoveSource, onMoveSourceTo, onToggleSourceLock, onUpdateSource, beginRename, showSourceProperties, showSourceFilters }) : [];
+  const sourceMenuEntries: MenuEntry[] = contextLocation ? buildSourceMenuEntries(contextLocation, { sourceActions, onMoveSource, onMoveSourceTo, onToggleSourceLock, onUpdateSource, beginRename, showSourceProperties, showSourceFilters }) : [];
 
   const renderSourceRows = (rows: StreamSource[], depth = 0, parentId: string | null = null): JSX.Element[] => {
     const displayIds = [...rows].reverse().map((node) => node.id);

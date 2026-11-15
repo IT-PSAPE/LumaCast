@@ -24,9 +24,18 @@ export async function writeJsonAtomic(filePath: string, value: unknown): Promise
 export function duplicateProject(project: StreamProject): StreamProject {
   const sceneIds = new Map(project.scenes.map((scene) => [scene.id, crypto.randomUUID()]));
   const sourceIds = new Map(project.scenes.flatMap((scene) => flattenSourceNodes(scene.sources)).map((source) => [source.id, crypto.randomUUID()]));
+  const detachedCaptureIds = new Map<string, string>();
+  const duplicateCaptureResourceId = (id: string) => {
+    const existing = sourceIds.get(id) ?? detachedCaptureIds.get(id);
+    if (existing) return existing;
+    const next = crypto.randomUUID();
+    detachedCaptureIds.set(id, next);
+    return next;
+  };
   const cloneSource = (source: StreamSource): StreamSource => ({
     ...source,
     id: sourceIds.get(source.id)!,
+    ...(source.captureResourceId !== undefined ? { captureResourceId: duplicateCaptureResourceId(source.captureResourceId) } : {}),
     transform: { ...source.transform },
     ...(source.crop ? { crop: { ...source.crop } } : {}),
     ...(source.filters ? { filters: { ...source.filters } } : {}),

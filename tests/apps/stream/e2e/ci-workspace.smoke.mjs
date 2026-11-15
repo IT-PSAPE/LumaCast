@@ -51,7 +51,7 @@ async function main() {
     // Source add and remove through the Sources dock.
     const sources = page.locator('.sources-dock');
     await sources.getByRole('button', { name: 'Add source' }).click();
-    await page.getByRole('menuitem', { name: 'Color Source' }).click();
+    await page.getByRole('dialog', { name: 'Add Source' }).getByRole('button', { name: 'Color Source', exact: true }).click();
     const added = page.locator('[role="treeitem"]').filter({ hasText: /Color/ });
     await expect(added).toHaveCount(1, { timeout: 15000 });
     await added.first().click();

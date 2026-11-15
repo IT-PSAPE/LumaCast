@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { useState } from 'react';
 import { Modal, OverlayStackProvider } from '@lumacast/ui';
 import { SourcesDock, type SourcesDockProps } from '../../../../apps/stream/renderer/docks/sources-dock';
+import { filterReusableSources } from '../../../../apps/stream/renderer/docks/sources-dock-model';
+import { getSourceRuntimeId } from '../../../../apps/stream/renderer/source/source-runtime';
 import type { StreamSource } from '../../../../apps/stream/shared/desktop-api';
 
 // The real SourceProperties panel needs ~20 required props unrelated to this
@@ -231,6 +233,16 @@ describe('SourcesDock', () => {
     expect(screen.getByRole('menuitem', { name: /Rename/ })).toBeInTheDocument();
   });
 
+  it('keeps the source context submenu while omitting trailing shortcut labels', async () => {
+    renderDock();
+    fireEvent.contextMenu(rowFor('Webcam'), { clientX: 20, clientY: 30 });
+    await settle();
+
+    const menu = screen.getByRole('menu', { name: 'Webcam options' });
+    expect(within(menu).getByRole('menuitem', { name: 'Transform' })).toBeInTheDocument();
+    expect(menu).not.toHaveTextContent(/F2|Delete|Ctrl|⌘/);
+  });
+
   it('does not re-select a row that is already part of a multi-selection', async () => {
     const { onSelectSourceRow } = renderDock({ selectedSourceIds: ['src-1', 'src-2'] });
     fireEvent.contextMenu(rowFor('Webcam'), { clientX: 20, clientY: 30 });
@@ -402,6 +414,8 @@ describe('SourcesDock', () => {
 
     const transformTrigger = screen.getByText('Transform').closest('[role="menuitem"]') as HTMLElement;
     expect(transformTrigger.getAttribute('data-disabled')).toBeNull();
+    expect(screen.queryByText('⌘F')).toBeNull();
+    expect(screen.queryByText('F2')).toBeNull();
   });
 
   it('no longer renders per-row move up/down buttons', () => {
@@ -411,27 +425,171 @@ describe('SourcesDock', () => {
   });
 
   describe('header menus', () => {
-    it.each([
-      ['Add source', 'Add source', 'Display Capture', 'Color Source', 'Text'],
-      ['More source actions', 'Source actions', 'Properties', 'Hide Sources', 'Copy Source'],
-    ])('opens %s from the keyboard and navigates its enabled commands', async (triggerName, menuName, first, last, typed) => {
+    it('opens the centered Add Source dialog with focus on the filter and a narrow left create rail', async () => {
+      const base = makeDockProps();
+      const addSourceMenu = {
+        ...base.addSourceMenu,
+        desktopAudioMode: 'system-tap' as const,
+        applicationAudioSupported: true,
+        reusableSources: [
+          { source: makeSource('reusable-image', { name: 'Poster', kind: 'image' }), sceneName: 'Opening' },
+          { source: makeSource('reusable-text', { name: 'Lower Third', kind: 'text' }), sceneName: 'Interview' },
+        ],
+        onReuseSource: vi.fn(),
+        referenceableScenes: [{ id: 'composition', name: 'Interview layout · Wide Camera and Titles', sources: [] }],
+      };
+      renderDock({ addSourceMenu }, true);
+      fireEvent.click(screen.getByRole('button', { name: 'Add source' }));
+      await settle();
+
+      const dialog = screen.getByRole('dialog', { name: 'Add Source' });
+      expect(dialog).toContainElement(document.activeElement as HTMLElement);
+      expect(within(dialog).getByRole('complementary', { name: 'Create new source' })).toBeInTheDocument();
+      expect(within(dialog).getByRole('region', { name: 'Create source types' })).toHaveAttribute('tabindex', '0');
+      expect(within(dialog).getByRole('group', { name: 'Capture' })).toBeInTheDocument();
+      expect(within(dialog).getByRole('group', { name: 'Media' })).toBeInTheDocument();
+      expect(within(dialog).getByRole('group', { name: 'Graphics' })).toBeInTheDocument();
+      expect(within(dialog).getByRole('group', { name: 'Compositions' })).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Application Audio Capture' })).toHaveAttribute('title', 'Application Audio Capture');
+      expect(within(dialog).getByRole('button', { name: 'Interview layout · Wide Camera and Titles' })).toHaveAttribute('title', 'Interview layout · Wide Camera and Titles');
+    });
+
+    it('filters the visual gallery and adds a source directly on activation', async () => {
+      const base = makeDockProps();
+      const onReuseSource = vi.fn();
+      const addSourceMenu = {
+        ...base.addSourceMenu,
+        reusableSources: [
+          { source: makeSource('poster', { name: 'Poster', kind: 'image', assetId: 'poster-asset', assetExtension: 'png' }), sceneName: 'Opening' },
+          { source: makeSource('title', { name: 'Title Card', kind: 'image' }), sceneName: 'Intermission' },
+        ],
+        onReuseSource,
+      };
+      renderDock({ addSourceMenu }, true);
+      fireEvent.click(screen.getByRole('button', { name: 'Add source' }));
+      await settle();
+
+      const dialog = screen.getByRole('dialog', { name: 'Add Source' });
+      fireEvent.change(within(dialog).getByRole('searchbox', { name: 'Filter existing sources' }), { target: { value: 'Opening' } });
+      const poster = within(dialog).getByRole('button', { name: 'Poster, Image, Opening' });
+      expect(poster).toBeInTheDocument();
+      expect(poster).not.toHaveAttribute('aria-pressed');
+      expect(poster).toHaveAttribute('data-testid', 'source-gallery-card');
+      expect(poster.querySelector('[data-preview-kind="image"]')).toBeInTheDocument();
+      expect(within(dialog).queryByRole('button', { name: /Title Card/ })).toBeNull();
+      fireEvent.click(poster);
+      await settle();
+
+      expect(onReuseSource).toHaveBeenCalledExactlyOnceWith('poster');
+      expect(screen.queryByRole('dialog', { name: 'Add Source' })).toBeNull();
+    });
+
+    it('shows color, text and audio content in source cards without starting media', async () => {
+      const base = makeDockProps();
+      const sources = [
+        { source: makeSource('audio', { name: 'Room tone', kind: 'microphone' }), sceneName: 'Audio' },
+        { source: makeSource('color', { name: 'Backdrop', kind: 'color', color: '#223344' }), sceneName: 'Intro' },
+        { source: makeSource('text', { name: 'Title', kind: 'text', text: 'Welcome to the show' }), sceneName: 'Intro' },
+      ];
+      renderDock({ addSourceMenu: { ...base.addSourceMenu, reusableSources: sources, onReuseSource: vi.fn() } }, true);
+      fireEvent.click(screen.getByRole('button', { name: 'Add source' }));
+      await settle();
+
+      const dialog = screen.getByRole('dialog', { name: 'Add Source' });
+      expect(within(dialog).getByRole('button', { name: 'Room tone, Audio Input Capture, Audio' }).querySelector('[data-preview-kind="audio"] svg')).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Backdrop, Color Source, Intro' }).querySelector('[data-preview-kind="color"] > span')).toHaveStyle({ backgroundColor: 'rgb(34, 51, 68)' });
+      expect(within(dialog).getByRole('button', { name: 'Title, Text, Intro' }).querySelector('[data-preview-kind="text"]')).toHaveTextContent('Welcome to the show');
+      expect(within(dialog).queryByRole('button', { name: 'Add selected source' })).toBeNull();
+    });
+
+    it('uses an independent muted sample for a paused staged local video', async () => {
+      const base = makeDockProps();
+      const source = makeSource('clip', { name: 'Highlight', kind: 'media', mediaKind: 'video', assetId: 'clip-asset', assetExtension: 'mp4' });
+      const stagedVideo = document.createElement('video');
+      Object.defineProperties(stagedVideo, {
+        readyState: { value: HTMLMediaElement.HAVE_CURRENT_DATA },
+        videoWidth: { value: 320 },
+        videoHeight: { value: 180 },
+        paused: { value: true },
+      });
+      renderDock({ addSourceMenu: {
+        ...base.addSourceMenu,
+        reusableSources: [{ source, sceneName: 'Replay' }],
+        onReuseSource: vi.fn(),
+        previewElements: { videoElements: new Map([[getSourceRuntimeId(source), stagedVideo]]), imageElements: new Map() },
+      } }, true);
+      fireEvent.click(screen.getByRole('button', { name: 'Add source' }));
+      await settle();
+
+      const card = screen.getByRole('button', { name: 'Highlight, Media Source, Replay' });
+      const preview = card.querySelector('[data-preview-kind="video"]');
+      const decoder = preview?.querySelector('video');
+      expect(preview).toBeInTheDocument();
+      expect(preview?.querySelector('canvas')).toBeInTheDocument();
+      expect(decoder).toHaveAttribute('preload', 'auto');
+      expect(decoder).toHaveProperty('muted', true);
+      expect(decoder).not.toHaveAttribute('autoplay');
+      let sampledTime = 0;
+      Object.defineProperties(decoder!, {
+        readyState: { configurable: true, value: HTMLMediaElement.HAVE_METADATA },
+        duration: { configurable: true, value: 10 },
+        currentTime: { configurable: true, get: () => sampledTime, set: (value: number) => { sampledTime = value; } },
+      });
+      fireEvent.loadedMetadata(decoder!);
+      expect(sampledTime).toBe(0.25);
+
+      const drawImage = vi.fn();
+      const contextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+      const pauseSpy = vi.spyOn(decoder!, 'pause').mockImplementation(() => undefined);
+      const loadSpy = vi.spyOn(decoder!, 'load').mockImplementation(() => undefined);
+      Object.defineProperties(decoder!, {
+        readyState: { configurable: true, value: HTMLMediaElement.HAVE_CURRENT_DATA },
+        videoWidth: { configurable: true, value: 320 },
+        videoHeight: { configurable: true, value: 180 },
+        seeking: { configurable: true, value: false },
+      });
+      fireEvent.seeked(decoder!);
+
+      expect(drawImage).toHaveBeenCalledOnce();
+      expect(pauseSpy).toHaveBeenCalledOnce();
+      expect(loadSpy).toHaveBeenCalledOnce();
+      expect(decoder).not.toHaveAttribute('src');
+      contextSpy.mockRestore();
+      pauseSpy.mockRestore();
+      loadSpy.mockRestore();
+    });
+
+    it('filters source candidates by kind', () => {
+      const sources = [
+        { source: makeSource('capture', { name: 'Camera', kind: 'camera' }), sceneName: 'Live' },
+        { source: makeSource('image', { name: 'Poster', kind: 'image' }), sceneName: 'Live' },
+        { source: makeSource('graphics', { name: 'Title', kind: 'text' }), sceneName: 'Live' },
+        { source: makeSource('group', { name: 'Group', kind: 'group' }), sceneName: 'Live' },
+        { source: makeSource('composition', { name: 'Composition', kind: 'scene' }), sceneName: 'Live' },
+      ];
+      expect(filterReusableSources(sources, '', 'capture').map(({ source }) => source.id)).toEqual(['capture']);
+      expect(filterReusableSources(sources, 'poster live', 'all').map(({ source }) => source.id)).toEqual(['image']);
+      expect(filterReusableSources(sources, '', 'graphics').map(({ source }) => source.id)).toEqual(['graphics']);
+    });
+
+    it('opens source actions from the keyboard and navigates enabled commands', async () => {
       const dock = renderDock({ selectedSource: makeSource('src-2', { name: 'Webcam', kind: 'camera' }) }, true);
-      const trigger = screen.getByRole('button', { name: triggerName });
+      const trigger = screen.getByRole('button', { name: 'More source actions' });
       trigger.focus();
       fireEvent.keyDown(trigger, { key: 'ArrowDown' });
       await settle();
-      const menu = screen.getByRole('menu', { name: menuName });
-      expect(within(menu).getByRole('menuitem', { name: first })).toHaveFocus();
-      expect(triggerName === 'Add source' ? dock.sourceMenuTriggerRef.current : dock.sourceActionsTriggerRef.current).toBe(trigger);
+      const menu = screen.getByRole('menu', { name: 'Source actions' });
+      expect(within(menu).getByRole('menuitem', { name: 'Properties' })).toHaveFocus();
+      expect(dock.sourceActionsTriggerRef.current).toBe(trigger);
       fireEvent.keyDown(document.activeElement!, { key: 'End' });
       await settle();
-      expect(within(menu).getByRole('menuitem', { name: last })).toHaveFocus();
+      expect(within(menu).getByRole('menuitem', { name: 'Hide Sources' })).toHaveFocus();
       fireEvent.keyDown(document.activeElement!, { key: 'Home' });
       await settle();
-      expect(within(menu).getByRole('menuitem', { name: first })).toHaveFocus();
-      fireEvent.keyDown(document.activeElement!, { key: typed[0].toLowerCase() });
+      expect(within(menu).getByRole('menuitem', { name: 'Properties' })).toHaveFocus();
+      fireEvent.keyDown(document.activeElement!, { key: 'c' });
       await settle();
-      expect(within(menu).getByRole('menuitem', { name: typed })).toHaveFocus();
+      expect(within(menu).getByRole('menuitem', { name: 'Copy Source' })).toHaveFocus();
       fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
       await settle();
       expect(screen.queryByRole('menu')).toBeNull();
@@ -459,7 +617,7 @@ describe('SourcesDock', () => {
       expect(paste()).not.toHaveAttribute('aria-disabled', 'true');
     });
 
-    it('preserves conditional add categories and routes audio and scene commands once', async () => {
+    it('preserves categorized source types and routes audio and composition commands once', async () => {
       const base = makeDockProps();
       const scene = { id: 'other-scene', name: 'Other scene', sources: [] };
       const addSourceMenu = { ...base.addSourceMenu, desktopAudioMode: 'system-tap' as const, applicationAudioSupported: true, onAddNdi: vi.fn(), referenceableScenes: [scene] };
@@ -467,51 +625,44 @@ describe('SourcesDock', () => {
       const trigger = screen.getByRole('button', { name: 'Add source' });
       fireEvent.click(trigger);
       await settle();
-      const menu = screen.getByRole('menu', { name: 'Add source' });
-      expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
-        'Display Capture', 'Window Capture', 'Audio Output Capture', 'Application Audio Capture', 'Video Capture Device', 'Audio Input Capture', 'NDI Source',
-        'Image', 'Image Slideshow', 'Presentation', 'Media Source', 'Audio File', 'Browser Source', 'Text', 'Color Source', 'Other scene',
-      ]);
-      for (const category of ['Capture', 'Media', 'Graphics', 'Composition']) {
-        expect(within(menu).getByText(category)).not.toHaveAttribute('role', 'menuitem');
-      }
-      fireEvent.click(within(menu).getByRole('menuitem', { name: 'Audio Output Capture' }));
+      const dialog = screen.getByRole('dialog', { name: 'Add Source' });
+      expect(within(dialog).getByRole('button', { name: 'Display Capture' })).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'NDI Source' })).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Audio File' })).toBeInTheDocument();
+      expect(within(dialog).getByRole('button', { name: 'Other scene' })).toBeInTheDocument();
+      expect(within(dialog).getByRole('group', { name: 'Capture' })).toBeInTheDocument();
+      expect(within(dialog).getByRole('group', { name: 'Media' })).toBeInTheDocument();
+      expect(within(dialog).getByRole('group', { name: 'Graphics' })).toBeInTheDocument();
+      expect(within(dialog).getByRole('group', { name: 'Compositions' })).toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Audio Output Capture' }));
       await settle();
       expect(addSourceMenu.onAddSystemAudioCapture).toHaveBeenCalledOnce();
       expect(addSourceMenu.onOpenCapturePicker).not.toHaveBeenCalled();
-      expect(screen.queryByRole('menu')).toBeNull();
+      expect(screen.queryByRole('dialog', { name: 'Add Source' })).toBeNull();
       dock.rerender({ addSourceMenu: { ...addSourceMenu, desktopAudioMode: 'display-loopback' } });
       fireEvent.click(trigger);
       await settle();
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Audio Output Capture' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Audio Output Capture' }));
       await settle();
       expect(addSourceMenu.onOpenCapturePicker).toHaveBeenCalledExactlyOnceWith('audio');
       fireEvent.click(trigger);
       await settle();
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Other scene' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Other scene' }));
       await settle();
       expect(addSourceMenu.onAddSceneReference).toHaveBeenCalledExactlyOnceWith(scene);
-      expect(screen.queryByRole('menu')).toBeNull();
+      expect(screen.queryByRole('dialog', { name: 'Add Source' })).toBeNull();
     });
 
-    it('keeps only the active header menu open and dismisses outside', async () => {
+    it('dismisses the Add Source dialog with Escape and returns focus to its trigger', async () => {
       renderDock({}, true);
-      fireEvent.click(screen.getByRole('button', { name: 'Add source' }));
+      const trigger = screen.getByRole('button', { name: 'Add source' });
+      fireEvent.click(trigger);
       await settle();
-      expect(screen.getByRole('menu', { name: 'Add source' })).toBeInTheDocument();
-      const nextTrigger = screen.getByRole('button', { name: 'More source actions' });
-      fireEvent.pointerDown(nextTrigger, { pointerType: 'mouse', button: 0 });
-      fireEvent.mouseDown(nextTrigger, { button: 0 });
-      nextTrigger.focus();
-      fireEvent.pointerUp(nextTrigger, { pointerType: 'mouse', button: 0 });
-      fireEvent.mouseUp(nextTrigger, { button: 0 });
-      fireEvent.click(nextTrigger);
+      expect(screen.getByRole('dialog', { name: 'Add Source' })).toBeInTheDocument();
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
       await settle();
-      expect(screen.queryByRole('menu', { name: 'Add source' })).toBeNull();
-      expect(screen.getByRole('menu', { name: 'Source actions' })).toBeInTheDocument();
-      fireEvent.pointerDown(document.body, { pointerType: 'mouse', button: 0 });
-      await settle();
-      expect(screen.queryByRole('menu')).toBeNull();
+      expect(screen.queryByRole('dialog', { name: 'Add Source' })).toBeNull();
+      expect(trigger).toHaveFocus();
     });
 
     it.each([
@@ -541,14 +692,14 @@ describe('SourcesDock', () => {
       renderDock({ addSourceMenu: { ...base.addSourceMenu, onAddMedia } }, true);
       fireEvent.click(screen.getByRole('button', { name: 'Add source' }));
       await settle();
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Image' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Image' }));
       await settle();
       expect(onAddMedia).toHaveBeenCalledExactlyOnceWith('image');
-      expect(screen.queryByRole('menu')).toBeNull();
+      expect(screen.queryByRole('dialog', { name: 'Add Source' })).toBeNull();
       reject(new Error('Import cancelled by fixture'));
       await settle();
       expect(reportFailure).toHaveBeenCalledOnce();
-      expect(screen.queryByRole('menu')).toBeNull();
+      expect(screen.queryByRole('dialog', { name: 'Add Source' })).toBeNull();
     });
 
     it('hands focus to the source properties dialog without returning it to the menu trigger', async () => {
@@ -577,10 +728,10 @@ describe('SourcesDock', () => {
       render(<OverlayStackProvider><PickerJourney /></OverlayStackProvider>);
       fireEvent.click(screen.getByRole('button', { name: 'Add source' }));
       await settle();
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Video Capture Device' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Video Capture Device' }));
       await settle();
       expect(onAddCamera).toHaveBeenCalledOnce();
-      expect(screen.queryByRole('menu')).toBeNull();
+      expect(screen.queryByRole('dialog', { name: 'Add Source' })).toBeNull();
       expect(screen.getByRole('dialog', { name: 'Video capture device' })).toContainElement(document.activeElement as HTMLElement);
     });
   });

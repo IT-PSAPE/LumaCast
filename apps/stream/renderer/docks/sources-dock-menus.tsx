@@ -1,12 +1,15 @@
-import type { Dispatch, SetStateAction } from 'react';
+import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
 import {
   Copy, FileAudio, FileVideo, Globe, Headphones, Image as ImageIcon, Images, Layers2, Mic, Monitor, MoreHorizontal, Move, Grid2X2,
-  PanelsTopLeft, Plus, Presentation, Type, Webcam, X,
+  PanelsTopLeft, Plus, Presentation, Search, Type, Webcam, X,
 } from 'lucide-react';
-import { Button, ContextMenu, DropdownMenu } from '@lumacast/ui';
-import type { StreamSource } from '../../shared/desktop-api';
-import { supportsSourceTransform } from '../source/source-ui';
-import type { AddSourceMenuActions, SourceActions } from './sources-dock-model';
+import { Button, ContextMenu, DropdownMenu, EmptyState, Input, Modal, ScrollArea, Select } from '@lumacast/ui';
+import { mediaAssetUrl, type StreamScene, type StreamSource } from '../../shared/desktop-api';
+import { sourceIcon, supportsSourceTransform } from '../source/source-ui';
+import { filterReusableSources, type AddSourceMenuActions, type ReusableSource, type ReusableSourceCategory, type SourceActions } from './sources-dock-model';
+import { getSourceRuntimeId } from '../source/source-runtime';
+import { currentSourceSlideIndex, slideshowImageElementKey, sourceSlideImages } from '../source/slideshow';
+import { SceneThumbnail } from './scene-thumbnail';
 
 type TriggerRef = { current: HTMLButtonElement | null };
 
@@ -46,38 +49,400 @@ export function SourceActionsMenu({ open, onOpenChange, triggerRef, selectedSour
   );
 }
 
-/** The Sources header's "+" menu listing every source kind that can be added. */
+const SOURCE_FILTER_OPTIONS = [
+  { value: 'all', label: 'All types' },
+  { value: 'capture', label: 'Capture' },
+  { value: 'media', label: 'Media' },
+  { value: 'graphics', label: 'Graphics' },
+] as const;
+
+function sourceTypeName(source: StreamSource): string {
+  if (source.kind === 'display') return 'Display Capture';
+  if (source.kind === 'window') return 'Window Capture';
+  if (source.kind === 'camera') return 'Video Capture Device';
+  if (source.kind === 'microphone') return 'Audio Input Capture';
+  if (source.kind === 'desktop-audio') return 'Audio Output Capture';
+  if (source.kind === 'application-audio') return 'Application Audio Capture';
+  if (source.kind === 'image') return 'Image';
+  if (source.kind === 'slideshow') return 'Image Slideshow';
+  if (source.kind === 'presentation') return 'Presentation';
+  if (source.kind === 'media') return source.mediaKind === 'audio' ? 'Audio File' : 'Media Source';
+  if (source.kind === 'browser') return 'Browser Source';
+  if (source.kind === 'text') return 'Text';
+  if (source.kind === 'color') return 'Color Source';
+  if (source.kind === 'ndi') return 'NDI Source';
+  return source.kind;
+}
+
+function SourceCreateButton({ icon, label, onSelect, thumbnail }: { icon: ReactNode; label: string; onSelect: () => void; thumbnail?: ReactNode }) {
+  return (
+    <button type="button" className="sources-add-modal__create-item" title={label} aria-label={label} onClick={onSelect}>
+      {thumbnail ?? <span className="sources-add-modal__create-icon" aria-hidden="true">{icon}</span>}
+      <span className="sources-add-modal__create-label">{label}</span>
+    </button>
+  );
+}
+
+function usePreviewVisibility(elementRef: RefObject<HTMLElement | null>): boolean {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const element = elementRef.current;
+    if (!element) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry?.isIntersecting ?? false), { rootMargin: '160px' });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [elementRef]);
+  return visible;
+}
+
+function ExistingVideoFrame({ video, fallback }: { video: HTMLVideoElement; fallback: ReactNode }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext('2d');
+    if (!canvas || !context) return;
+    let published = false;
+    const draw = () => {
+      if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.videoWidth > 0 && video.videoHeight > 0) {
+        try {
+          context.drawImage(video, 0, 0, canvas.width, canvas.height);
+          if (!published) { published = true; setReady(true); }
+        } catch { /* A capture may be stopping while the gallery closes. */ }
+      }
+    };
+    draw();
+    const timer = window.setInterval(draw, 250);
+    return () => window.clearInterval(timer);
+  }, [video]);
+  return <>
+    <canvas ref={canvasRef} className="sources-add-modal__preview-frame" width={320} height={180} aria-hidden="true" />
+    {!ready && <span className="sources-add-modal__preview-fallback">{fallback}</span>}
+  </>;
+}
+
+const LOCAL_VIDEO_DECODE_LIMIT = 2;
+const LOCAL_VIDEO_THUMBNAIL_TIME_SECONDS = 0.25;
+let activeLocalVideoDecodes = 0;
+const localVideoDecodeQueue: Array<{ cancelled: boolean; acquire: () => void }> = [];
+
+function requestLocalVideoDecode(onAcquire: () => void): () => void {
+  const request: { cancelled: boolean; acquired: boolean; acquire: () => void } = { cancelled: false, acquired: false, acquire: () => undefined };
+  const releaseNext = () => {
+    while (activeLocalVideoDecodes < LOCAL_VIDEO_DECODE_LIMIT && localVideoDecodeQueue.length > 0) {
+      const next = localVideoDecodeQueue.shift()!;
+      if (!next.cancelled) next.acquire();
+    }
+  };
+  request.acquire = () => {
+    if (request.cancelled || request.acquired) return;
+    request.acquired = true;
+    activeLocalVideoDecodes += 1;
+    onAcquire();
+  };
+  if (activeLocalVideoDecodes < LOCAL_VIDEO_DECODE_LIMIT) request.acquire();
+  else localVideoDecodeQueue.push(request);
+  return () => {
+    if (request.cancelled) return;
+    request.cancelled = true;
+    if (request.acquired) {
+      activeLocalVideoDecodes = Math.max(0, activeLocalVideoDecodes - 1);
+      releaseNext();
+    }
+  };
+}
+
+function LocalVideoPreview({ src }: { src: string }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const releaseRef = useRef<(() => void) | null>(null);
+  const sampleTimeRef = useRef<number | null>(null);
+  const finishedRef = useRef(false);
+  const [granted, setGranted] = useState(false);
+  const [finished, setFinished] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (finished) return;
+    const release = requestLocalVideoDecode(() => setGranted(true));
+    releaseRef.current = release;
+    return () => {
+      release();
+      if (releaseRef.current === release) releaseRef.current = null;
+    };
+  }, [finished]);
+
+  const captureFirstFrame = (video: HTMLVideoElement) => {
+    if (finishedRef.current) return;
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext('2d');
+    if (canvas && context && video.videoWidth > 0 && video.videoHeight > 0) {
+      try { context.drawImage(video, 0, 0, canvas.width, canvas.height); } catch { setFailed(true); }
+    } else setFailed(true);
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    releaseRef.current?.();
+    finishedRef.current = true;
+    setFinished(true);
+  };
+
+  const requestSampleFrame = (video: HTMLVideoElement) => {
+    if (finishedRef.current || sampleTimeRef.current !== null || video.readyState < HTMLMediaElement.HAVE_METADATA) return;
+    const duration = video.duration;
+    const target = Number.isFinite(duration) && duration > 0
+      ? Math.min(LOCAL_VIDEO_THUMBNAIL_TIME_SECONDS, Math.max(0, duration - 0.02))
+      : LOCAL_VIDEO_THUMBNAIL_TIME_SECONDS;
+    sampleTimeRef.current = target;
+    try {
+      if (Math.abs(video.currentTime - target) <= 0.015) {
+        if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) captureFirstFrame(video);
+      } else video.currentTime = target;
+    } catch {
+      sampleTimeRef.current = 0;
+      if (!video.seeking && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) captureFirstFrame(video);
+    }
+  };
+
+  const captureSampleIfReady = (video: HTMLVideoElement) => {
+    const target = sampleTimeRef.current;
+    if (finishedRef.current || target === null || video.seeking || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+    if (video.currentTime + 0.03 < target) return;
+    captureFirstFrame(video);
+  };
+
+  return (
+    <>
+      <canvas ref={canvasRef} className="sources-add-modal__preview-frame" width={320} height={180} aria-hidden="true" />
+      {!finished && granted && <video
+        className="sources-add-modal__video-decoder"
+        crossOrigin="anonymous"
+        src={src}
+        preload="auto"
+        muted
+        playsInline
+        aria-hidden="true"
+        tabIndex={-1}
+        onLoadedMetadata={(event) => requestSampleFrame(event.currentTarget)}
+        onLoadedData={(event) => {
+          requestSampleFrame(event.currentTarget);
+          captureSampleIfReady(event.currentTarget);
+        }}
+        onSeeked={(event) => captureSampleIfReady(event.currentTarget)}
+        onError={(event) => {
+          const video = event.currentTarget;
+          if (finishedRef.current) return;
+          video.removeAttribute('src');
+          video.load();
+          finishedRef.current = true;
+          setFailed(true);
+          releaseRef.current?.();
+          setFinished(true);
+        }}
+      />}
+      {!granted && !finished && <span className="sources-add-modal__preview-fallback">{sourceIcon('media', 'video')}</span>}
+      {failed && <span className="sources-add-modal__preview-fallback">{sourceIcon('media', 'video')}</span>}
+    </>
+  );
+}
+
+function SourcePreview({ source, menu }: { source: StreamSource; menu: AddSourceMenuActions }) {
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const visible = usePreviewVisibility(wrapperRef);
+  const viewport = source.kind === 'browser' && menu.project
+    ? { width: menu.project.output.baseWidth, height: menu.project.output.baseHeight }
+    : undefined;
+  const runtimeId = source.kind === 'text' || source.kind === 'color' || source.kind === 'microphone'
+    || source.kind === 'desktop-audio' || source.kind === 'application-audio'
+    ? '' : getSourceRuntimeId(source, viewport);
+  const imageElements = menu.previewElements?.imageElements;
+  const videoElements = menu.previewElements?.videoElements;
+  const video = videoElements?.get(runtimeId);
+  const localVideoSource = source.kind === 'media' && source.mediaKind === 'video' && source.assetId
+    ? { src: mediaAssetUrl(source.assetId, source.assetExtension ?? 'mp4') }
+    : null;
+  const isLocalVideoAsset = localVideoSource !== null;
+  const stagedVideoIsDrawable = video !== undefined && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+    && video.videoWidth > 0 && video.videoHeight > 0;
+  const useStagedVideoFrame = video !== undefined && stagedVideoIsDrawable && (!isLocalVideoAsset || !video.paused);
+
+  let image: HTMLImageElement | undefined;
+  let imageAsset: { assetId: string; assetExtension: string } | undefined;
+  if (source.kind === 'image' && source.assetId) {
+    image = imageElements?.get(runtimeId);
+    imageAsset = { assetId: source.assetId, assetExtension: source.assetExtension ?? 'png' };
+  } else if (source.kind === 'slideshow' || source.kind === 'presentation') {
+    const slides = sourceSlideImages(source);
+    const index = currentSourceSlideIndex(source);
+    const slide = slides[index] ?? slides[0];
+    if (slide) {
+      image = imageElements?.get(slideshowImageElementKey(runtimeId, slides, index));
+      imageAsset = slide;
+    }
+  } else if (source.kind === 'browser') {
+    image = imageElements?.get(runtimeId);
+  }
+
+  const imageSrc = image?.src && image.dataset.sourceUnavailable !== 'true'
+    ? image.src
+    : imageAsset ? mediaAssetUrl(imageAsset.assetId, imageAsset.assetExtension) : undefined;
+  const isAudio = source.kind === 'microphone' || source.kind === 'desktop-audio' || source.kind === 'application-audio'
+    || (source.kind === 'media' && source.mediaKind === 'audio');
+  const previewKind = isAudio ? 'audio' : source.kind === 'color' ? 'color' : source.kind === 'text' ? 'text'
+    : imageSrc ? 'image' : isLocalVideoAsset && !useStagedVideoFrame ? 'video' : video ? 'live-video'
+      : 'icon';
+
+  return (
+    <div ref={wrapperRef} className={`sources-add-modal__preview${source.kind === 'color' ? ' is-color' : ''}`} data-preview-kind={previewKind} aria-hidden="true">
+      {isAudio ? <span className="sources-add-modal__preview-fallback">{sourceIcon(source.kind, source.mediaKind)}</span>
+        : source.kind === 'color' ? <span className="sources-add-modal__preview-color" style={{ backgroundColor: source.color ?? '#17191f' }} />
+          : source.kind === 'text' ? <span className="sources-add-modal__preview-text">{source.text || source.name}</span>
+            : imageSrc && visible ? <img className="sources-add-modal__preview-frame" src={imageSrc} alt="" loading="lazy" />
+              : localVideoSource && visible && !useStagedVideoFrame
+                  ? <LocalVideoPreview src={localVideoSource.src} />
+                  : video && visible ? <ExistingVideoFrame video={video} fallback={sourceIcon(source.kind, source.mediaKind)} />
+                    : localVideoSource && visible
+                      ? <LocalVideoPreview src={localVideoSource.src} />
+                  : <span className="sources-add-modal__preview-fallback">{sourceIcon(source.kind, source.mediaKind)}</span>}
+    </div>
+  );
+}
+
+function CompositionThumbnail({ scene, menu }: { scene: StreamScene; menu: AddSourceMenuActions }) {
+  const project = menu.project;
+  const runtimeScene = project?.scenes.find((item) => item.id === scene.id);
+  if (!project || !runtimeScene || !menu.previewElements) return null;
+  return (
+    <span className="sources-add-modal__composition-thumb" aria-hidden="true">
+      <SceneThumbnail project={project} scene={runtimeScene} videoElements={menu.previewElements.videoElements} imageElements={menu.previewElements.imageElements} />
+    </span>
+  );
+}
+
+/** The Sources header's "+" button opens the source creation and reuse dialog. */
 export function AddSourceMenu({ open, onOpenChange, triggerRef, menu }: {
   open: boolean;
   onOpenChange: Dispatch<SetStateAction<boolean>>;
   triggerRef: TriggerRef;
   menu: AddSourceMenuActions;
 }) {
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState<ReusableSourceCategory | 'all'>('all');
+  const filterRef = useRef<HTMLInputElement>(null);
+  const wasOpenRef = useRef(open);
+  const skipRestoreFocusRef = useRef(false);
+  const filteredSources = useMemo(() => filterReusableSources(menu.reusableSources ?? [], query, category), [menu.reusableSources, query, category]);
+
+  useEffect(() => {
+    if (!open && wasOpenRef.current && !skipRestoreFocusRef.current) triggerRef.current?.focus();
+    wasOpenRef.current = open;
+    skipRestoreFocusRef.current = false;
+  }, [open, triggerRef]);
+
+  useEffect(() => {
+    if (open) {
+      setQuery('');
+      setCategory('all');
+    }
+  }, [open]);
+
+  const runCreate = (action: () => void) => {
+    skipRestoreFocusRef.current = true;
+    onOpenChange(false);
+    action();
+  };
+
+  const closeByUser = () => {
+    skipRestoreFocusRef.current = false;
+    onOpenChange(false);
+  };
+
+  const sourceChoice = ({ source, sceneName }: ReusableSource) => (
+    <button
+      key={source.id}
+      type="button"
+      className="sources-add-modal__source"
+      data-testid="source-gallery-card"
+      title={`${source.name} · ${sourceTypeName(source)} · ${sceneName}`}
+      aria-label={`${source.name}, ${sourceTypeName(source)}, ${sceneName}`}
+      disabled={!menu.onReuseSource}
+      onClick={() => { if (menu.onReuseSource) runCreate(() => menu.onReuseSource?.(source.id)); }}
+    >
+      <SourcePreview source={source} menu={menu} />
+      <span className="sources-add-modal__source-copy">
+        <span className="sources-add-modal__source-name">{source.name}</span>
+        <span className="sources-add-modal__source-context">{sourceTypeName(source)} · {sceneName}</span>
+      </span>
+    </button>
+  );
+
   return (
-    <DropdownMenu open={open} onOpenChange={onOpenChange} className="source-menu" align="end" sideOffset={6} label="Add source"
-      trigger={<Button.Icon ref={triggerRef} variant="ghost" size="sm" label="Add source"><Plus size={16} /></Button.Icon>}>
-      <div className="menu-label">Capture</div>
-      <ContextMenu.Item onSelect={() => menu.onOpenCapturePicker('screen')}><Monitor size={15} />Display Capture</ContextMenu.Item>
-      <ContextMenu.Item onSelect={() => menu.onOpenCapturePicker('window')}><Grid2X2 size={15} />Window Capture</ContextMenu.Item>
-      {menu.desktopAudioMode !== 'unavailable' && <ContextMenu.Item onSelect={() => menu.desktopAudioMode === 'system-tap' ? menu.onAddSystemAudioCapture() : menu.onOpenCapturePicker('audio')}><Headphones size={15} />Audio Output Capture</ContextMenu.Item>}
-      {menu.applicationAudioSupported && <ContextMenu.Item onSelect={() => menu.onOpenApplicationAudioPicker()}><Headphones size={15} />Application Audio Capture</ContextMenu.Item>}
-      <ContextMenu.Item onSelect={menu.onAddCamera}><Webcam size={15} />Video Capture Device</ContextMenu.Item>
-      <ContextMenu.Item onSelect={menu.onAddMicrophone}><Mic size={15} />Audio Input Capture</ContextMenu.Item>
-      {menu.onAddNdi && <ContextMenu.Item onSelect={menu.onAddNdi}><Globe size={15} />NDI Source</ContextMenu.Item>}
-      <div className="menu-label menu-label-separator">Media</div>
-      <ContextMenu.Item onSelect={() => menu.onAddMedia('image')}><ImageIcon size={15} />Image</ContextMenu.Item>
-      <ContextMenu.Item onSelect={menu.onAddSlideshow}><Images size={15} />Image Slideshow</ContextMenu.Item>
-      <ContextMenu.Item onSelect={menu.onAddPresentation}><Presentation size={15} />Presentation</ContextMenu.Item>
-      <ContextMenu.Item onSelect={() => menu.onAddMedia('video')}><FileVideo size={15} />Media Source</ContextMenu.Item>
-      <ContextMenu.Item onSelect={() => menu.onAddMedia('audio')}><FileAudio size={15} />Audio File</ContextMenu.Item>
-      <ContextMenu.Item onSelect={menu.onOpenBrowserDialog}><Globe size={15} />Browser Source</ContextMenu.Item>
-      <div className="menu-label menu-label-separator">Graphics</div>
-      <ContextMenu.Item onSelect={menu.onAddText}><Type size={15} />Text</ContextMenu.Item>
-      <ContextMenu.Item onSelect={menu.onAddColor}><Layers2 size={15} />Color Source</ContextMenu.Item>
-      {menu.referenceableScenes.length > 0 && <>
-        <div className="menu-label menu-label-separator">Composition</div>
-        {menu.referenceableScenes.map((scene) => <ContextMenu.Item key={scene.id} onSelect={() => menu.onAddSceneReference(scene)}><PanelsTopLeft size={15} />{scene.name}</ContextMenu.Item>)}
-      </>}
-    </DropdownMenu>
+    <>
+      <Button.Icon ref={triggerRef} variant="ghost" size="sm" label="Add source" onClick={() => onOpenChange(true)}>
+        <Plus size={16} />
+      </Button.Icon>
+      <Modal open={open} onClose={closeByUser} title="Add Source" size="lg" className="sources-add-modal" initialFocus={filterRef}>
+        <div className="sources-add-modal__body">
+          <aside className="sources-add-modal__create" aria-label="Create new source">
+            <div className="sources-add-modal__section-heading"><h3>Create new</h3></div>
+            <ScrollArea className="sources-add-modal__create-scroll" aria-label="Create source types" viewportProps={{ tabIndex: 0 }}>
+              <div className="sources-add-modal__create-group" role="group" aria-labelledby="sources-add-modal-capture-title">
+                <h4 id="sources-add-modal-capture-title">Capture</h4>
+                <SourceCreateButton icon={<Monitor size={16} />} label="Display Capture" onSelect={() => runCreate(() => menu.onOpenCapturePicker('screen'))} />
+                <SourceCreateButton icon={<Grid2X2 size={16} />} label="Window Capture" onSelect={() => runCreate(() => menu.onOpenCapturePicker('window'))} />
+                {menu.desktopAudioMode !== 'unavailable' && <SourceCreateButton icon={<Headphones size={16} />} label="Audio Output Capture" onSelect={() => runCreate(() => menu.desktopAudioMode === 'system-tap' ? menu.onAddSystemAudioCapture() : menu.onOpenCapturePicker('audio'))} />}
+                {menu.applicationAudioSupported && <SourceCreateButton icon={<Headphones size={16} />} label="Application Audio Capture" onSelect={() => runCreate(menu.onOpenApplicationAudioPicker)} />}
+                <SourceCreateButton icon={<Webcam size={16} />} label="Video Capture Device" onSelect={() => runCreate(menu.onAddCamera)} />
+                <SourceCreateButton icon={<Mic size={16} />} label="Audio Input Capture" onSelect={() => runCreate(menu.onAddMicrophone)} />
+                {menu.onAddNdi && <SourceCreateButton icon={<Globe size={16} />} label="NDI Source" onSelect={() => runCreate(menu.onAddNdi!)} />}
+              </div>
+              <div className="sources-add-modal__create-group" role="group" aria-labelledby="sources-add-modal-media-title">
+                <h4 id="sources-add-modal-media-title">Media</h4>
+                <SourceCreateButton icon={<ImageIcon size={16} />} label="Image" onSelect={() => runCreate(() => menu.onAddMedia('image'))} />
+                <SourceCreateButton icon={<Images size={16} />} label="Image Slideshow" onSelect={() => runCreate(menu.onAddSlideshow)} />
+                <SourceCreateButton icon={<Presentation size={16} />} label="Presentation" onSelect={() => runCreate(menu.onAddPresentation)} />
+                <SourceCreateButton icon={<FileVideo size={16} />} label="Media Source" onSelect={() => runCreate(() => menu.onAddMedia('video'))} />
+                <SourceCreateButton icon={<FileAudio size={16} />} label="Audio File" onSelect={() => runCreate(() => menu.onAddMedia('audio'))} />
+                <SourceCreateButton icon={<Globe size={16} />} label="Browser Source" onSelect={() => runCreate(menu.onOpenBrowserDialog)} />
+              </div>
+              <div className="sources-add-modal__create-group" role="group" aria-labelledby="sources-add-modal-graphics-title">
+                <h4 id="sources-add-modal-graphics-title">Graphics</h4>
+                <SourceCreateButton icon={<Type size={16} />} label="Text" onSelect={() => runCreate(menu.onAddText)} />
+                <SourceCreateButton icon={<Layers2 size={16} />} label="Color Source" onSelect={() => runCreate(menu.onAddColor)} />
+              </div>
+              <div className="sources-add-modal__create-group" role="group" aria-labelledby="sources-add-modal-compositions-title">
+                <h4 id="sources-add-modal-compositions-title">Compositions</h4>
+                {menu.referenceableScenes.map((scene) => <SourceCreateButton key={scene.id} icon={<PanelsTopLeft size={16} />} thumbnail={<CompositionThumbnail scene={scene} menu={menu} />} label={scene.name} onSelect={() => runCreate(() => menu.onAddSceneReference(scene))} />)}
+                {menu.referenceableScenes.length === 0 && <p className="sources-add-modal__unavailable">No other compositions available.</p>}
+              </div>
+            </ScrollArea>
+          </aside>
+          <section className="sources-add-modal__existing" aria-labelledby="sources-add-modal-existing-title">
+            <div className="sources-add-modal__section-heading">
+              <h3 id="sources-add-modal-existing-title">Existing sources</h3>
+            </div>
+            <div className="sources-add-modal__filters">
+              <label className="sources-add-modal__search">
+                <Search size={15} aria-hidden="true" />
+                <Input ref={filterRef} variant="bare" type="search" aria-label="Filter existing sources" placeholder="Filter by name or scene" value={query} onChange={(event) => setQuery(event.target.value)} />
+                {query && <Button.Icon size="xs" variant="ghost" label="Clear source filter" onClick={() => setQuery('')}><X /></Button.Icon>}
+              </label>
+              <Select<ReusableSourceCategory | 'all'> size="sm" label="Source type" labelPlacement="hidden" value={category} onValueChange={setCategory} options={SOURCE_FILTER_OPTIONS} />
+            </div>
+            <ScrollArea className="sources-add-modal__source-scroll" aria-label="Existing sources" viewportProps={{ tabIndex: 0 }}>
+              {filteredSources.length > 0
+                ? <div className="sources-add-modal__source-list">{filteredSources.map(sourceChoice)}</div>
+                : <EmptyState.Root>
+                  <EmptyState.Icon><Layers2 size={18} /></EmptyState.Icon>
+                  <EmptyState.Title>{query ? 'No matches' : 'No reusable sources'}</EmptyState.Title>
+                </EmptyState.Root>}
+            </ScrollArea>
+          </section>
+        </div>
+      </Modal>
+    </>
   );
 }

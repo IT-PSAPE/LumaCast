@@ -2,6 +2,7 @@ import { createDefaultTextStyle, defaultAudioMonitoring, normalizeAudioTracks, t
 import { MAX_SOURCE_GROUP_DEPTH } from '../shared/source-tree';
 import { normalizeSourceRotation } from '../shared/source-geometry';
 import { isValidDesktopCaptureTarget } from '../shared/capture-target';
+import { isCaptureResource } from '../shared/capture-resource';
 import { CAMERA_FRAME_RATES, CAMERA_RESOLUTIONS, CAPTURE_CURSOR_MODES, COLLECTION_ID_PATTERN, MEDIA_EXTENSIONS, MEDIA_KINDS, PLAYBACK_RESTART_SOURCE_KINDS, SOURCE_KINDS, finiteNumber, isAbsoluteApplicationPath, isAudioTrackList, isRecord } from './project-validation';
 
 export function decodeSlideImages(value: unknown): NonNullable<StreamSource['slideshowImages']> {
@@ -42,6 +43,10 @@ export function decodeSource(value: unknown, groupDepth = 0): StreamSource {
     crop = { top: cropValue.top as number, right: cropValue.right as number, bottom: cropValue.bottom as number, left: cropValue.left as number };
   }
   if (value.captureId !== undefined && (typeof value.captureId !== 'string' || value.captureId.length > 512)) throw new Error('Project contains an invalid capture source.');
+  if (value.captureResourceId !== undefined && (!isCaptureResource(value.kind as StreamSource['kind'])
+    || typeof value.captureResourceId !== 'string' || value.captureResourceId.length > 128)) {
+    throw new Error('Project contains an invalid shared capture resource.');
+  }
   let captureTarget: StreamSource['captureTarget'];
   if (value.captureBindingId !== undefined && ((value.kind !== 'display' && value.kind !== 'window')
     || typeof value.captureBindingId !== 'string' || !COLLECTION_ID_PATTERN.test(value.captureBindingId))) {
@@ -323,6 +328,7 @@ export function decodeSource(value: unknown, groupDepth = 0): StreamSource {
       : value.audioMonitoring as AudioMonitoring,
     audioTracks: value.audioTracks === undefined ? [1] : normalizeAudioTracks(value.audioTracks),
     ...(typeof value.captureId === 'string' ? { captureId: value.captureId } : {}),
+    ...(typeof value.captureResourceId === 'string' ? { captureResourceId: value.captureResourceId } : {}),
     ...(captureTarget ? { captureTarget } : {}),
     ...(typeof value.captureBindingId === 'string' ? { captureBindingId: value.captureBindingId } : {}),
     ...(value.captureAudioMode === 'system' || value.captureAudioMode === 'application' ? { captureAudioMode: value.captureAudioMode } : {}),

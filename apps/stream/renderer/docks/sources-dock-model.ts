@@ -1,6 +1,6 @@
 import type { MenuEntry } from '@lumacast/ui';
-import type { MediaKind, StreamScene, StreamSource } from '../../shared/desktop-api';
-import { primaryShortcutLabel, type DesktopAudioCaptureMode, type StreamPlatform } from '../../shared/platform-capabilities';
+import type { MediaKind, StreamProject, StreamScene, StreamSource } from '../../shared/desktop-api';
+import { type DesktopAudioCaptureMode } from '../../shared/platform-capabilities';
 import { supportsSourceTransform } from '../source/source-ui';
 
 export const RENAME_MIN_LENGTH = 1;
@@ -16,6 +16,43 @@ export interface SourceLocation {
   index: number;
   /** The containing group's id, or `null` for a top-level (scene-root) source. */
   parentId: string | null;
+}
+
+export type ReusableSourceCategory = 'capture' | 'media' | 'graphics';
+
+export interface ReusableSource {
+  source: StreamSource;
+  sceneName: string;
+}
+
+export interface SourceGalleryPreviewElements {
+  videoElements: Map<string, HTMLVideoElement>;
+  imageElements: Map<string, HTMLImageElement>;
+}
+
+/** Returns the Add Source category for reusable leaf sources. Groups and scene references are handled separately. */
+export function reusableSourceCategory(source: StreamSource): ReusableSourceCategory | null {
+  if (source.kind === 'group' || source.kind === 'scene') return null;
+  if (source.kind === 'display' || source.kind === 'window' || source.kind === 'camera' || source.kind === 'microphone'
+    || source.kind === 'desktop-audio' || source.kind === 'application-audio' || source.kind === 'ndi') return 'capture';
+  if (source.kind === 'text' || source.kind === 'color') return 'graphics';
+  return 'media';
+}
+
+/** Searches project source occurrences by their visible name, type and scene context. */
+export function filterReusableSources(
+  sources: readonly ReusableSource[],
+  query: string,
+  category: ReusableSourceCategory | 'all',
+): ReusableSource[] {
+  const searchTerms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  return sources.filter(({ source, sceneName }) => {
+    const sourceCategory = reusableSourceCategory(source);
+    if (sourceCategory === null || (category !== 'all' && sourceCategory !== category)) return false;
+    if (searchTerms.length === 0) return true;
+    const searchableText = `${source.name} ${source.kind} ${source.mediaKind ?? ''} ${sceneName}`.toLocaleLowerCase();
+    return searchTerms.every((term) => searchableText.includes(term));
+  });
 }
 
 /** Finds a source anywhere in the tree (including inside groups), with its siblings, index and parent id. */
@@ -107,10 +144,13 @@ export interface AddSourceMenuActions {
   onAddColor: () => void;
   referenceableScenes: StreamScene[];
   onAddSceneReference: (scene: StreamScene) => void;
+  reusableSources?: ReusableSource[];
+  onReuseSource?: (sourceId: string) => void;
+  project?: StreamProject;
+  previewElements?: SourceGalleryPreviewElements;
 }
 
 export interface SourceMenuDeps {
-  shortcutPlatform: StreamPlatform;
   sourceActions: SourceActions;
   onMoveSource: (sourceId: string, direction: -1 | 1) => void;
   onMoveSourceTo?: (sourceId: string, position: 'top' | 'bottom') => void;
@@ -124,11 +164,13 @@ export interface SourceMenuDeps {
 /** Right-click menu for one source row, including order, transform, copy/paste and group entries. */
 export function buildSourceMenuEntries({ source, siblings, index }: SourceLocation, deps: SourceMenuDeps): MenuEntry[] {
   const {
-    shortcutPlatform, sourceActions, onMoveSource, onMoveSourceTo, onToggleSourceLock, onUpdateSource, beginRename, showSourceProperties, showSourceFilters,
+    sourceActions, onMoveSource, onMoveSourceTo, onToggleSourceLock, onUpdateSource, beginRename, showSourceProperties, showSourceFilters,
   } = deps;
     const transformDisabled = !supportsSourceTransform(source) || !!source.locked;
     const atTop = index === siblings.length - 1;
     const atBottom = index === 0;
+    // The source-row keyboard shortcuts remain active globally; omit their
+    // display hints here so the point menu does not reserve a trailing column.
     const moveToTop = () => {
       if (onMoveSourceTo) { onMoveSourceTo(source.id, 'top'); return; }
       for (let i = index; i < siblings.length - 1; i += 1) onMoveSource(source.id, 1);
@@ -138,8 +180,8 @@ export function buildSourceMenuEntries({ source, siblings, index }: SourceLocati
       for (let i = index; i > 0; i -= 1) onMoveSource(source.id, -1);
     };
     return [
-      { id: 'rename', label: 'Rename', shortcut: 'F2', onSelect: () => beginRename(source) },
-      { id: 'remove', label: 'Remove', shortcut: 'Delete', danger: true, onSelect: sourceActions.onRemoveSelectedSource },
+      { id: 'rename', label: 'Rename', onSelect: () => beginRename(source) },
+      { id: 'remove', label: 'Remove', danger: true, onSelect: sourceActions.onRemoveSelectedSource },
       { separator: true },
       { id: 'properties', label: 'Properties', onSelect: () => showSourceProperties(source.id) },
       { id: 'filters', label: 'Filters', onSelect: () => showSourceFilters(source.id) },
@@ -160,15 +202,15 @@ export function buildSourceMenuEntries({ source, siblings, index }: SourceLocati
         label: 'Transform',
         disabled: transformDisabled,
         children: [
-          { id: 'transform.fit', label: 'Fit to Screen', shortcut: primaryShortcutLabel(shortcutPlatform, 'F'), onSelect: () => sourceActions.onFitSource(source) },
-          { id: 'transform.stretch', label: 'Stretch to Screen', shortcut: primaryShortcutLabel(shortcutPlatform, 'S'), onSelect: () => sourceActions.onStretchSource(source) },
-          { id: 'transform.center', label: 'Center to Screen', shortcut: primaryShortcutLabel(shortcutPlatform, 'D'), onSelect: () => sourceActions.onCenterSource(source) },
-          { id: 'transform.reset', label: 'Reset Transform', shortcut: primaryShortcutLabel(shortcutPlatform, 'R'), onSelect: () => sourceActions.onResetTransform(source) },
+          { id: 'transform.fit', label: 'Fit to Screen', onSelect: () => sourceActions.onFitSource(source) },
+          { id: 'transform.stretch', label: 'Stretch to Screen', onSelect: () => sourceActions.onStretchSource(source) },
+          { id: 'transform.center', label: 'Center to Screen', onSelect: () => sourceActions.onCenterSource(source) },
+          { id: 'transform.reset', label: 'Reset Transform', onSelect: () => sourceActions.onResetTransform(source) },
         ],
       },
       { separator: true },
-      { id: 'copy', label: 'Copy', shortcut: primaryShortcutLabel(shortcutPlatform, 'C'), onSelect: () => sourceActions.onCopySource(source.id) },
-      { id: 'paste', label: 'Paste', shortcut: primaryShortcutLabel(shortcutPlatform, 'V'), disabled: !sourceActions.sourceClipboardAvailable || sourceActions.working, onSelect: sourceActions.onPasteSource },
+      { id: 'copy', label: 'Copy', onSelect: () => sourceActions.onCopySource(source.id) },
+      { id: 'paste', label: 'Paste', disabled: !sourceActions.sourceClipboardAvailable || sourceActions.working, onSelect: sourceActions.onPasteSource },
       { separator: true },
       source.kind === 'group'
         ? { id: 'ungroup', label: 'Ungroup', onSelect: () => sourceActions.onUngroupSource(source.id) }

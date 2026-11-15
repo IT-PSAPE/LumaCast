@@ -79,8 +79,9 @@ export function createSource(kind: SourceKind, output: StreamProject['output'], 
 }
 
 export function cloneSceneSource(source: StreamSource): StreamSource {
+  const { captureResourceId: _captureResourceId, ...independentSource } = source;
   return {
-    ...source,
+    ...independentSource,
     id: crypto.randomUUID(),
     ...((source.kind === 'display' || source.kind === 'window') ? { captureBindingId: crypto.randomUUID() } : {}),
     transform: { ...source.transform },

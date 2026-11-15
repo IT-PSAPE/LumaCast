@@ -260,6 +260,8 @@ export interface StreamSource {
   audioMonitoring?: AudioMonitoring;
   audioTracks?: AudioTrack[];
   captureId?: string;
+  /** Input lineage for sources added through Add Existing. Occurrence IDs remain distinct. */
+  captureResourceId?: string;
   ndiSourceName?: string;
   ndiUrlAddress?: string;
   applicationPath?: string;

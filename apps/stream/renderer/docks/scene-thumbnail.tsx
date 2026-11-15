@@ -18,8 +18,8 @@ export interface SceneThumbnailProps {
   scene: StreamScene;
   videoElements: Map<string, HTMLVideoElement>;
   imageElements: Map<string, HTMLImageElement>;
-  /** Source activity levels keyed by stable source ID. These are pre-fader levels. */
-  meterLevels: Record<string, number>;
+  /** Optional pre-fader activity overlay, keyed by stable source ID. */
+  meterLevels?: Record<string, number>;
   /** Reports when this scene's thumbnail needs live capture resources. */
   onVisibilityChange?: (sceneId: string, visible: boolean) => void;
 }
@@ -43,8 +43,11 @@ export function SceneThumbnail({ project, scene, videoElements, imageElements, m
   const visibilityCallbackRef = useRef(onVisibilityChange);
   visibilityCallbackRef.current = onVisibilityChange;
   const [renderEnabled, setRenderEnabled] = useState(false);
-  const visibleSourceIds = useMemo(() => getVisibleSourceIdsForScenes(project.scenes, [scene.id]), [project.scenes, scene.id]);
-  const level = useMemo(() => aggregateVisibleSourceLevels(visibleSourceIds, meterLevels), [visibleSourceIds, meterLevels]);
+  const showMeter = meterLevels !== undefined;
+  const visibleSourceIds = useMemo(() => showMeter ? getVisibleSourceIdsForScenes(project.scenes, [scene.id]) : null,
+    [project.scenes, scene.id, showMeter]);
+  const level = useMemo(() => visibleSourceIds && meterLevels ? aggregateVisibleSourceLevels(visibleSourceIds, meterLevels) : 0,
+    [visibleSourceIds, meterLevels]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -92,7 +95,7 @@ export function SceneThumbnail({ project, scene, videoElements, imageElements, m
         )}
         {renderEnabled && scene.sources.length === 0 && <span className="scene-thumbnail-empty">Empty</span>}
       </div>
-      <div className="scene-thumbnail-meter">
+      {showMeter && <div className="scene-thumbnail-meter">
         <Meter
           value={level}
           min={0}
@@ -103,7 +106,7 @@ export function SceneThumbnail({ project, scene, videoElements, imageElements, m
           size="sm"
           label={`${scene.name} audio activity`}
         />
-      </div>
+      </div>}
     </div>
   );
 }

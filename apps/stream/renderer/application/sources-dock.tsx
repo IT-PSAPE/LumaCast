@@ -1,5 +1,6 @@
 import { SourcesDock, type SourcesDockProps } from '../docks/sources-dock';
 import { canReferenceScene } from '../../shared/scene-reference-graph';
+import { flattenSourceLeaves } from '../../shared/source-tree';
 import type { DesktopAudioCaptureMode, StreamPlatform } from '../../shared/platform-capabilities';
 import type { StreamProject, StreamScene, StreamSource } from '../../shared/desktop-api';
 import { DEFAULT_CHROMA_KEY, DEFAULT_SOURCE_CROP, DEFAULT_SOURCE_FILTERS } from '../shared/source-factory';
@@ -37,6 +38,11 @@ export interface SourcesDockRuntimeView {
   programSourceIds: ReadonlySet<string>;
   runtimes: ReadonlyMap<string, MediaStream>;
   mediaElements: ReadonlyMap<string, HTMLMediaElement>;
+  galleryPreview?: {
+    project: StreamProject;
+    videoElements: Map<string, HTMLVideoElement>;
+    imageElements: Map<string, HTMLImageElement>;
+  };
   meterLevels: Record<string, number>;
   mediaPlaybackStates: Record<string, { paused: boolean; ended: boolean }>;
   captureStatuses: Readonly<Record<string, SourceStatus>>;
@@ -107,7 +113,6 @@ export function createSourcesDockProps({
     onToggleSourceLock: sourceFeature.toggleSourceLock,
     onMoveSource: sourceFeature.moveSource,
     onUpdateSource: sourceFeature.updateSource,
-    platform,
     onOpenSourceProperties,
     onOpenSourceFilters: sourceFeature.selectSource,
     onMoveSourceTo: sourceFeature.moveSourceTo,
@@ -133,6 +138,11 @@ export function createSourcesDockProps({
       onRemoveSelectedSource: sourceFeature.removeSelectedSource,
     },
     addSourceMenu: {
+      reusableSources: sourceFeature.sourceMenuOpen ? project.scenes.flatMap(({ sources, name }) =>
+        flattenSourceLeaves(sources).filter(({ kind }) => kind !== 'scene').map((source) => ({ source, sceneName: name }))) : [],
+      onReuseSource: sourceFeature.reuseSource,
+      project: runtime.galleryPreview?.project,
+      previewElements: runtime.galleryPreview,
       onAddNdi: () => { sourceFeature.setSourceMenuOpen(false); onOpenNdiInput(); },
       desktopAudioMode,
       applicationAudioSupported,

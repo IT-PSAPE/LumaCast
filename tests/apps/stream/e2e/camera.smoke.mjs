@@ -15,7 +15,7 @@ const fs=require('node:fs/promises');const os=require('node:os');const path=requ
   const page=await app.firstWindow();page.on('pageerror',error=>errors.push(error.message));
   const click=async locator=>{await locator.focus();await page.keyboard.press('Enter');};
   await click(page.getByRole('button',{name:'Add source',exact:true}));
-  await click(page.getByRole('menuitem',{name:'Video Capture Device',exact:true}));
+  await click(page.getByRole('dialog',{name:'Add Source'}).getByRole('button',{name:'Video Capture Device',exact:true}));
   await expect(page.getByRole('dialog')).toContainText('Select a camera');
   await expect(page.getByRole('checkbox',{name:'Capture audio',exact:true})).toBeChecked();
   await click(page.getByRole('combobox',{name:'Audio input',exact:true}));

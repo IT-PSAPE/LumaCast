@@ -142,11 +142,11 @@ function isShareableStatefulResource(source: StreamSource): boolean {
 }
 
 function runtimeBindingKey(source: SourceWithRuntimeMetadata, browserViewport?: RuntimeViewport): string {
-  const originSourceId = getOriginSourceId(source);
+  const resourceId = source.captureResourceId ?? getOriginSourceId(source);
   const descriptor = resourceDescriptor(source, resolveBrowserViewport(source, browserViewport));
   return JSON.stringify(isShareableStatefulResource(source)
     ? ['shared-resource', descriptor]
-    : ['logical-source', originSourceId, descriptor]);
+    : ['logical-source', resourceId, descriptor]);
 }
 
 /** Returns a stable native-safe UUID for this resource's current runtime session. */

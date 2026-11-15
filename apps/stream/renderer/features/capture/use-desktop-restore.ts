@@ -24,7 +24,6 @@ export function useDesktopRestore(
   const { attachRuntime, stopRuntimeRaw, stripUnsupportedWindowAudio, startNativeAudioRuntime, captureKind } = deps;
   const restoreDesktopCapture = useCallback(async (source: RuntimeSource, reason: DesktopRestoreReason = 'startup') => {
     if ((source.kind !== 'display' && source.kind !== 'window') || captureKind !== null) return;
-    const originId = getOriginSourceId(source);
     const unsupportedWindowAudioRequested = hasWindowCaptureAudioIntent(source);
     const signature = JSON.stringify([
       source.kind,
@@ -157,14 +156,11 @@ export function useDesktopRestore(
         stream = null;
       }
       if (!isCurrent()) throw new CaptureOperationCancelled();
-      const draftStillOwnsRequestedRuntime = projectRef.current?.scenes
-        .flatMap((scene) => flattenSourceNodes(scene.sources))
-        .some((candidate) => getOriginSourceId(candidate) === originId
-          && candidate.kind === source.kind
-          && getSourceRuntimeId(candidate) === source.id) ?? false;
-      if (draftStillOwnsRequestedRuntime) {
-        updateSource(originId, (current) => getOriginSourceId(current) === originId
-          && current.kind === source.kind
+      // A fresh OS handle belongs to every draft occurrence still using this input.
+      const draftSources = projectRef.current?.scenes.flatMap((scene) => flattenSourceNodes(scene.sources)) ?? [];
+      for (const candidate of draftSources) {
+        if (candidate.kind !== source.kind || getSourceRuntimeId(candidate) !== source.id) continue;
+        updateSource(getOriginSourceId(candidate), (current) => current.kind === source.kind
           && getSourceRuntimeId(current) === source.id
           ? {
             ...current,

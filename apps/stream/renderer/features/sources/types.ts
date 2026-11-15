@@ -69,6 +69,7 @@ export interface UseSourcesResult {
   addBrowserSource: () => void;
 
   addToActiveScene: (source: StreamSource) => StreamSource;
+  reuseSource: (sourceId: string) => void;
   addSceneReference: (referencedScene: StreamScene) => void;
   addText: () => void;
   addColor: () => void;

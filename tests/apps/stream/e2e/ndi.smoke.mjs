@@ -44,7 +44,7 @@ if (process.env.NDI_LOCAL_LOOPBACK_TEST !== '1') { console.log('NDI UI smoke ski
   await expect(page.getByRole('status').filter({hasText:'NDI output stopped'})).toBeVisible();
   await page.keyboard.press('Escape');
   await click(page.getByRole('button',{name:'Add source',exact:true}));
-  await click(page.getByRole('menuitem',{name:'NDI Source',exact:true}));
+  await click(page.getByRole('dialog',{name:'Add Source'}).getByRole('button',{name:'NDI Source',exact:true}));
   await expect(page.getByRole('dialog')).toContainText('Add NDI source');
   await page.getByRole('button',{name:'Refresh sources',exact:true}).waitFor({timeout:20000});
   await page.screenshot({path:path.join(root,'source-discovery.png')});

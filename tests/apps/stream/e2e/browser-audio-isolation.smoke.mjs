@@ -199,7 +199,7 @@ log('required-main');
 
   const addBrowserSource = async (url) => {
     await page.getByRole('button', { name: 'Add source', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Browser Source', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Add Source' }).getByRole('button', { name: 'Browser Source', exact: true }).click();
     const dialog = page.getByRole('dialog');
     await dialog.waitFor({ state: 'visible' });
     await page.getByLabel('URL').fill(url);

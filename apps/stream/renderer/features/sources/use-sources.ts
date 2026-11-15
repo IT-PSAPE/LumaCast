@@ -5,6 +5,7 @@ import { useSourceCreation } from './use-source-creation';
 import { useSourceEditing } from './use-source-editing';
 import { useSourceSelection } from './use-source-selection';
 import { useStagePointer } from './use-stage-pointer';
+import { createSourceOccurrence } from './source-reuse';
 
 export type { SourceSelectionEvent, UseSourcesParams, UseSourcesResult } from './types';
 export type { FileDropTarget } from './file-drop-target';
@@ -25,6 +26,13 @@ export function useSources(params: UseSourcesParams): UseSourcesResult {
   const creation = useSourceCreation(params, selection, editing.updateSource, setSourceMenuOpen);
   const arrangement = useSourceArrangement(params, selection, setSourceActionsMenuOpen);
   const pointer = useStagePointer(params, selection);
+  const reuseSource = (sourceId: string) => {
+    const project = params.projectRef.current;
+    const source = params.allSources.find((item) => item.id === sourceId);
+    if (!project || !source) return;
+    const occurrence = createSourceOccurrence(source, project.output);
+    if (occurrence) creation.addToActiveScene(occurrence);
+  };
 
   /** Resets selection, dialogs and the clipboard — called when the active scene collection changes. */
   const resetForWorkspaceChange = () => {
@@ -50,6 +58,7 @@ export function useSources(params: UseSourcesParams): UseSourcesResult {
     canGroupSelectedSources: selection.canGroupSelectedSources,
     sourceMenuOpen, setSourceMenuOpen, sourceActionsMenuOpen, setSourceActionsMenuOpen,
     sourceMenuTriggerRef, sourceActionsTriggerRef,
+    reuseSource,
     ...creation,
     ...editing,
     ...arrangement,
