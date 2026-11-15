@@ -10,7 +10,7 @@ import type { StreamSource } from '../../shared/desktop-api';
  */
 export function useEditorRuntimes(
   visibleEditorRuntimeSources: readonly StreamSource[],
-  capture: Pick<UseCaptureResult, 'runtimes' | 'applicationAudioInputs' | 'applicationAudioSessions' | 'meterLevels'>,
+  capture: Pick<UseCaptureResult, 'runtimes' | 'applicationAudioInputs' | 'applicationAudioSessions' | 'mediaPlaybackStates' | 'meterLevels'>,
   elements: {
     videoElements: RefObject<Map<string, HTMLVideoElement>>;
     mediaElements: RefObject<Map<string, HTMLMediaElement>>;
@@ -30,5 +30,6 @@ export function useEditorRuntimes(
   const mediaElements = useRef(elements.mediaElements.current);
   mediaElements.current = projectRuntimeMap(visibleEditorRuntimeSources, elements.mediaElements.current);
   const meterLevels = projectRuntimeRecord(visibleEditorRuntimeSources, capture.meterLevels);
-  return { runtimes, applicationAudioInputs, applicationAudioSessions, videoElements, imageElements, mediaElements, meterLevels };
+  const mediaPlaybackStates = projectRuntimeRecord(visibleEditorRuntimeSources, capture.mediaPlaybackStates);
+  return { runtimes, applicationAudioInputs, applicationAudioSessions, videoElements, imageElements, mediaElements, meterLevels, mediaPlaybackStates };
 }

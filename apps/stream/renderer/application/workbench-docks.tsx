@@ -28,7 +28,7 @@ export function WorkbenchDocks() {
   const desktopAudioMode = desktopAudioCaptureModeForPlatform(platform);
   const applicationAudioSupported = supportsApplicationAudioCapture(platform);
   const { project, activeScene, liveScene, allSources, runtimeDraftProject, visibleEditorSources, visibleDraftSourceIds,
-    programSourceIds, editorRuntimes, editorMediaElements, editorMeterLevels, resourceStatuses, videoElements, imageElements,
+    programSourceIds, editorRuntimes, editorMediaElements, editorMeterLevels, editorMediaPlaybackStates, resourceStatuses, videoElements, imageElements,
     clockNow, recordingDuration, providerOperationCount, onThumbnailVisibilityChange } = runtime;
   const { workspace, sources, capture, scenes, program, multiview, recording, streaming, replayBuffer, ndi } = features;
   const visibleDockIds = workbench.visibleDockIds;
@@ -97,7 +97,7 @@ export function WorkbenchDocks() {
             runtimes: editorRuntimes,
             mediaElements: editorMediaElements,
             meterLevels: editorMeterLevels,
-            mediaPlaybackStates: capture.mediaPlaybackStates,
+            mediaPlaybackStates: editorMediaPlaybackStates,
             captureStatuses: capture.sourceStatuses,
             resourceStatuses,
           }}

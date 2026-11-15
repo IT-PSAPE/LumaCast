@@ -40,6 +40,7 @@ export interface WorkbenchDockRuntime {
   editorRuntimes: ReadonlyMap<string, MediaStream>;
   editorMediaElements: ReadonlyMap<string, HTMLMediaElement>;
   editorMeterLevels: Record<string, number>;
+  editorMediaPlaybackStates: Record<string, { paused: boolean; ended: boolean }>;
   resourceStatuses: Readonly<Record<string, SourceStatus>>;
   videoElements: Map<string, HTMLVideoElement>;
   imageElements: Map<string, HTMLImageElement>;

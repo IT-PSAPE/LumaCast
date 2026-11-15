@@ -35,4 +35,19 @@ describe('runtime editor projection', () => {
       'second-copy': { state: 'ready' },
     });
   });
+
+  it('projects shared media playback state to every logical source ID', () => {
+    const first = { ...source, id: 'video-a', kind: 'media', mediaKind: 'video', assetId: 'shared-video', assetExtension: 'webm' } as StreamSource;
+    const second = { ...first, id: 'video-b' };
+    const runtimeId = getSourceRuntimeId(first);
+    expect(getSourceRuntimeId(second)).toBe(runtimeId);
+
+    expect(projectRuntimeRecord([first, second], {
+      [runtimeId]: { paused: true, ended: false },
+      [getSourceRuntimeId({ ...first, assetId: 'different-video' })]: { paused: false, ended: false },
+    })).toEqual({
+      'video-a': { paused: true, ended: false },
+      'video-b': { paused: true, ended: false },
+    });
+  });
 });

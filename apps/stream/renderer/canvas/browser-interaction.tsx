@@ -17,6 +17,8 @@ export interface BrowserInteractionOutput {
 export interface BrowserInteractionImageSize {
   naturalWidth: number;
   naturalHeight: number;
+  /** Last successfully decoded frame size, retained while the next frame loads. */
+  dataset?: { browserFrameWidth?: string; browserFrameHeight?: string; sourceUnavailable?: string };
 }
 
 export interface BrowserInteractionOverlayProps {
@@ -45,6 +47,13 @@ function finitePositive(value: number): boolean {
   return Number.isFinite(value) && value > 0;
 }
 
+function decodedImageSize(image: BrowserInteractionImageSize): BrowserInteractionImageSize | null {
+  if (image.dataset?.sourceUnavailable === 'true') return null;
+  const naturalWidth = finitePositive(image.naturalWidth) ? image.naturalWidth : Number(image.dataset?.browserFrameWidth);
+  const naturalHeight = finitePositive(image.naturalHeight) ? image.naturalHeight : Number(image.dataset?.browserFrameHeight);
+  return finitePositive(naturalWidth) && finitePositive(naturalHeight) ? { naturalWidth, naturalHeight } : null;
+}
+
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.max(minimum, Math.min(maximum, value));
 }
@@ -64,18 +73,18 @@ export function browserSourceInputPoint(
   imageSize: BrowserInteractionImageSize,
   options: BrowserPointOptions = {},
 ): VideoPoint | null {
-  if (source.kind !== 'browser' || !finitePositive(imageSize.naturalWidth) || !finitePositive(imageSize.naturalHeight)
-    || !finitePositive(source.transform.width) || !finitePositive(source.transform.height)) return null;
+  const decodedSize = decodedImageSize(imageSize);
+  if (source.kind !== 'browser' || !decodedSize || !finitePositive(source.transform.width) || !finitePositive(source.transform.height)) return null;
   if (!options.allowOutside && !sourceContainsPoint(source.transform, point.x, point.y)) return null;
 
   const sourcePoint = rotatePointAroundSource(point, source.transform, -(source.transform.rotation ?? 0));
   const relativeX = clamp((sourcePoint.x - source.transform.x) / source.transform.width, 0, 1);
   const relativeY = clamp((sourcePoint.y - source.transform.y) / source.transform.height, 0, 1);
-  const crop = cropForSource(source, imageSize.naturalWidth, imageSize.naturalHeight);
+  const crop = cropForSource(source, decodedSize.naturalWidth, decodedSize.naturalHeight);
   if (!finitePositive(crop.width) || !finitePositive(crop.height)) return null;
   return {
-    x: clamp((crop.left + relativeX * crop.width) / imageSize.naturalWidth, 0, 1),
-    y: clamp((crop.top + relativeY * crop.height) / imageSize.naturalHeight, 0, 1),
+    x: clamp((crop.left + relativeX * crop.width) / decodedSize.naturalWidth, 0, 1),
+    y: clamp((crop.top + relativeY * crop.height) / decodedSize.naturalHeight, 0, 1),
   };
 }
 
@@ -386,8 +395,7 @@ export function BrowserInteractionOverlay({
   if (!selectedSourceId) return null;
   const source = sourceById(scene, selectedSourceId);
   const image = imageElements.get(selectedSourceId);
-  if (!source || source.kind !== 'browser' || !source.visible || !image
-    || !finitePositive(image.naturalWidth) || !finitePositive(image.naturalHeight)) return null;
+  if (!source || source.kind !== 'browser' || !source.visible || !image || !decodedImageSize(image)) return null;
 
   return <div className="browser-interaction-overlay" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 4 }}>
     <BrowserInteractionRegion

@@ -127,6 +127,58 @@ describe('RuntimeVideoBank media ownership', () => {
     expect(onSourceStatus.mock.calls).toEqual([[source.id, { state: 'starting' }]]);
   });
 
+  it('retains the last decoded browser frame size while the next frame loads', async () => {
+    class ControllableImage {
+      dataset: Record<string, string> = {};
+      naturalWidth = 0;
+      naturalHeight = 0;
+      onload: ((event: Event) => unknown) | null = null;
+      onerror: ((event: Event) => unknown) | null = null;
+      src = '';
+    }
+    vi.stubGlobal('Image', ControllableImage as unknown as typeof Image);
+
+    const source = toRuntimeSource({
+      id: 'browser',
+      name: 'Browser',
+      kind: 'browser',
+      url: 'https://example.test',
+      visible: true,
+      muted: false,
+      volume: 1,
+      transform: { x: 0, y: 0, width: 1280, height: 720 },
+    }, { width: 1280, height: 720 });
+    const images = new Map<string, HTMLImageElement>();
+    const onSourceStatus = vi.fn();
+    const view = render(<RuntimeVideoBank {...bankProps(source, {
+      elements: new Map(),
+      mediaElements: new Map(),
+      images,
+      onMediaElement: vi.fn(() => Promise.resolve()),
+      onSourceStatus,
+    })} />);
+    await flushEffects();
+
+    const image = images.get(source.id)! as unknown as ControllableImage;
+    image.naturalWidth = 1280;
+    image.naturalHeight = 720;
+    act(() => image.onload?.(new Event('load')));
+    expect(image.dataset).toMatchObject({
+      browserFrameWidth: '1280',
+      browserFrameHeight: '720',
+      sourceUnavailable: 'false',
+    });
+
+    image.naturalWidth = 0;
+    image.naturalHeight = 0;
+    expect(image.dataset).toMatchObject({ browserFrameWidth: '1280', browserFrameHeight: '720' });
+
+    act(() => image.onerror?.(new Event('error')));
+    expect(image.dataset.sourceUnavailable).toBe('true');
+    view.unmount();
+    expect(images.has(source.id)).toBe(false);
+  });
+
   it('connects once per media resource while Program playback and source settings change', async () => {
     const runtime = toRuntimeSource(mediaSource());
     const elements = new Map<string, HTMLVideoElement>();

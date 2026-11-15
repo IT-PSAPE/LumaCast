@@ -221,5 +221,47 @@ describe('BrowserInteractionOverlay', () => {
     expect(container.firstChild).toBeNull();
     rerender(<BrowserInteractionOverlay {...props} selectedSourceId={null} imageElements={makeFrameMap(source.id)} />);
     expect(container.firstChild).toBeNull();
+    rerender(<BrowserInteractionOverlay {...props} imageElements={new Map([[source.id, {
+      naturalWidth: 0,
+      naturalHeight: 0,
+      dataset: { browserFrameWidth: '1280', browserFrameHeight: '720', sourceUnavailable: 'true' },
+    }]])} />);
+    expect(container.firstChild).toBeNull();
+  });
+
+  it('keeps pointer capture and input geometry through a browser frame swap', () => {
+    const source = browserSource('browser-runtime');
+    const scene = sceneWith(source);
+    const image = {
+      naturalWidth: 1280,
+      naturalHeight: 720,
+      dataset: { browserFrameWidth: '1280', browserFrameHeight: '720' },
+    };
+    const imageElements = new Map([[source.id, image]]);
+    const sendBrowserSourceInput = vi.fn(async (_id: string, _input: BrowserSourceInput) => undefined);
+    const props = {
+      scene,
+      output,
+      selectedSourceId: source.id,
+      imageElements,
+      sendBrowserSourceInput,
+      onExit: vi.fn(),
+    };
+    const { getByRole, getByTestId, rerender } = render(<div data-testid="stage"><BrowserInteractionOverlay {...props} /></div>);
+    stageRect(getByTestId('stage'));
+    const firstRegion = getByRole('application', { name: 'Interact with Browser' });
+    capturePointer(firstRegion);
+    fireEvent.pointerDown(firstRegion, { pointerId: 4, pointerType: 'mouse', button: 0, detail: 1, clientX: 500, clientY: 350, buttons: 1 });
+
+    image.naturalWidth = 0;
+    image.naturalHeight = 0;
+    rerender(<div data-testid="stage"><BrowserInteractionOverlay {...props} /></div>);
+
+    const nextRegion = getByRole('application', { name: 'Interact with Browser' });
+    expect(nextRegion).toBe(firstRegion);
+    fireEvent.pointerUp(nextRegion, { pointerId: 4, pointerType: 'mouse', button: 0, clientX: 500, clientY: 350, buttons: 0 });
+    expect(sendBrowserSourceInput).toHaveBeenNthCalledWith(2, source.id, expect.objectContaining({
+      type: 'pointer', action: 'up', x: 0.5, y: 0.5, button: 'left',
+    }));
   });
 });

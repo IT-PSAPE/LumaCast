@@ -78,6 +78,10 @@ function StageBrowser({ source, elements, onBrowserElement, onSourceStatus }: {
     elements.set(source.id, image);
     image.dataset.sourceUnavailable = 'true';
     image.onload = () => {
+      if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+        image.dataset.browserFrameWidth = String(image.naturalWidth);
+        image.dataset.browserFrameHeight = String(image.naturalHeight);
+      }
       image.dataset.sourceUnavailable = 'false';
       onSourceStatusRef.current?.(source.id, { state: 'ready' });
     };

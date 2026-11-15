@@ -271,6 +271,7 @@ export function App() {
       editorRuntimes: editor.runtimes.current,
       editorMediaElements: editor.mediaElements.current,
       editorMeterLevels: editor.meterLevels,
+      editorMediaPlaybackStates: editor.mediaPlaybackStates,
       resourceStatuses,
       videoElements: videoElements.current,
       imageElements: imageElements.current,

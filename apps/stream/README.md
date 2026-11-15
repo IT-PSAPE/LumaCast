@@ -29,7 +29,7 @@ Recordings follow the recording preferences (default: the OS Videos folder), not
 ```sh
 npx vitest run tests/apps/stream            # unit and component tests
 npm run typecheck --workspace apps/stream
-npm run e2e:ci --workspace apps/stream      # headless, no hardware: recording, scene switching, source add/remove, settings persistence
+npm run e2e:ci --workspace apps/stream      # headless: recording, workspace settings, playback continuity and browser-source interaction
 npm run test:ui --workspace apps/stream     # manual: camera and NDI smokes (hardware)
 ```
 

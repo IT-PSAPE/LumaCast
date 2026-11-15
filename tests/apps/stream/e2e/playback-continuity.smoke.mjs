@@ -17,7 +17,6 @@ const sharp = appRequire('sharp');
 const { binaryPath: electronBinary, version: electronVersion, packagePath: electronPackagePath } = resolveAppElectron('stream');
 
 const outputRoot = path.resolve('output/playwright/continuity-e2e');
-const presentationFixtureRoot = path.join(outputRoot, 'fixtures');
 const fixtureIds = {
   slideshow: ['10000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000003'],
   pptx: ['20000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000003'],
@@ -27,6 +26,14 @@ const fixtureIds = {
 };
 
 function uuid() { return crypto.randomUUID(); }
+
+function electronArgs(args, { softwareCanvas = false } = {}) {
+  return [
+    ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
+    ...(process.platform === 'linux' || softwareCanvas ? ['--disable-gpu'] : []),
+    ...args,
+  ];
+}
 
 function pngChunk(type, data) {
   const typeBytes = Buffer.from(type, 'ascii');
@@ -206,7 +213,8 @@ async function makeMediaFixtures(outputDir) {
   delete env.ELECTRON_RENDERER_URL;
   const generator = await electron.launch({
     executablePath: electronBinary,
-    args: ['--autoplay-policy=no-user-gesture-required', generatorBootstrap],
+    // The fixture uses Canvas 2D + MediaRecorder; keep it on Chromium's software path on every OS.
+    args: electronArgs(['--autoplay-policy=no-user-gesture-required', generatorBootstrap], { softwareCanvas: true }),
     env,
     timeout: 30000,
   });
@@ -272,27 +280,23 @@ async function makeMediaFixtures(outputDir) {
 }
 
 async function seedFixture(runRoot, browserUrl) {
-  await fs.mkdir(presentationFixtureRoot, { recursive: true });
-  const requiredPages = [
-    'slide-1.png', 'slide-2.png', 'slide-3.png',
-    'pdf-page-1.png', 'pdf-page-2.png', 'pdf-page-3.png',
-  ];
-  for (const file of requiredPages) await fs.access(path.join(presentationFixtureRoot, file));
-  await fs.copyFile(path.join(presentationFixtureRoot, 'deck.pptx'), path.join(runRoot, 'deck.pptx'));
-  await fs.copyFile(path.join(presentationFixtureRoot, 'deck.pdf'), path.join(runRoot, 'deck.pdf'));
-  for (const [index, id] of fixtureIds.slideshow.entries()) {
-    const colors = [[220, 50, 50], [40, 185, 90], [45, 90, 220]];
-    await fs.writeFile(path.join(runRoot, `${id}.png`), createSolidPng(640, 360, colors[index]));
-  }
-  const media = await makeMediaFixtures(runRoot);
   const mediaDirectory = path.join(runRoot, 'app-data', 'LumaStream', 'media');
   const collectionDirectory = path.join(runRoot, 'app-data', 'LumaStream', 'scene-collections');
   await fs.mkdir(mediaDirectory, { recursive: true });
   await fs.mkdir(collectionDirectory, { recursive: true });
-  for (let index = 0; index < fixtureIds.pptx.length; index += 1) {
-    await fs.copyFile(path.join(presentationFixtureRoot, `slide-${index + 1}.png`), path.join(mediaDirectory, `${fixtureIds.pptx[index]}.png`));
-    await fs.copyFile(path.join(presentationFixtureRoot, `pdf-page-${index + 1}.png`), path.join(mediaDirectory, `${fixtureIds.pdf[index]}.png`));
+  for (const [index, id] of fixtureIds.slideshow.entries()) {
+    const colors = [[220, 50, 50], [40, 185, 90], [45, 90, 220]];
+    await fs.writeFile(path.join(runRoot, `${id}.png`), createSolidPng(640, 360, colors[index]));
   }
+  for (const [family, colors] of Object.entries({
+    pptx: [[205, 70, 55], [50, 150, 90], [55, 85, 205]],
+    pdf: [[195, 120, 40], [120, 70, 175], [35, 145, 160]],
+  })) {
+    for (const [index, id] of fixtureIds[family].entries()) {
+      await fs.writeFile(path.join(mediaDirectory, `${id}.png`), createSolidPng(640, 360, colors[index]));
+    }
+  }
+  const media = await makeMediaFixtures(runRoot);
   for (const id of fixtureIds.slideshow) {
     await fs.copyFile(path.join(runRoot, `${id}.png`), path.join(mediaDirectory, `${id}.png`));
   }
@@ -492,7 +496,7 @@ async function main() {
   delete env.ELECTRON_RENDERER_URL;
   const app = await electron.launch({
     executablePath: electronBinary,
-    args: [`--remote-debugging-port=${debugPort}`, '--autoplay-policy=no-user-gesture-required', bootstrap],
+    args: electronArgs([`--remote-debugging-port=${debugPort}`, '--autoplay-policy=no-user-gesture-required', bootstrap]),
     env,
     timeout: 30000,
   });
@@ -680,6 +684,7 @@ async function main() {
       await openProperties(page, sourceName.replace(/ A$/, ' B'));
       const resumedPropertiesDialog = page.getByRole('dialog', { name: 'Source Properties' });
       await expect(resumedPropertiesDialog.getByRole('button', { name: 'Play', exact: true })).toBeEnabled();
+      if (tag === 'video') await page.screenshot({ path: path.join(runRoot, 'paused-video-source-properties.png') });
       await resumedPropertiesDialog.getByRole('button', { name: 'Play', exact: true }).click();
       await expect.poll(() => mediaTimes(page).then((times) => times[key]?.paused), { timeout: 5000 }).toBe(false);
       await expect.poll(() => mediaTimes(page).then((times) => hasAdvanced(
@@ -731,13 +736,13 @@ async function main() {
     const inputPoint = sourcePoint(...Object.values(pagePoint(fixture.browserPageGeometry.input)));
     await page.mouse.click(inputPoint.x, inputPoint.y);
     await page.keyboard.type('saved browser value');
+    await expect.poll(() => telemetry.some((event) => event.type === 'input' && event.value === 'saved browser value'), { timeout: 8000 }).toBe(true);
     const incrementPoint = sourcePoint(...Object.values(pagePoint(fixture.browserPageGeometry.button)));
     await page.mouse.click(incrementPoint.x, incrementPoint.y);
     const wheelPoint = sourcePoint(0.8, 0.85);
     await page.mouse.move(wheelPoint.x, wheelPoint.y);
     await page.mouse.wheel(0, 650);
     fixture.browserPageStateAfterInteraction = await inspectBrowserFixture(app, browserUrl);
-    await expect.poll(() => telemetry.some((event) => event.type === 'input' && event.value === 'saved browser value'), { timeout: 8000 }).toBe(true);
     await expect.poll(() => telemetry.some((event) => event.type === 'click' && event.count === 1), { timeout: 8000 }).toBe(true);
     await expect.poll(() => telemetry.some((event) => event.type === 'scroll' && event.scrollY > 100), { timeout: 8000 }).toBe(true);
     await page.keyboard.press('Escape');
@@ -798,7 +803,13 @@ async function main() {
     const child = app.process();
     let timer;
     try {
-      await Promise.race([app.close().catch(() => undefined), new Promise((resolve) => { timer = setTimeout(() => { child.kill(); resolve(); }, 5000); })]);
+      await Promise.race([
+        (async () => {
+          await app.evaluate(({ app: electronApp }) => electronApp.exit(0)).catch(() => undefined);
+          await app.close().catch(() => undefined);
+        })(),
+        new Promise((resolve) => { timer = setTimeout(() => { child.kill(); resolve(); }, 5000); }),
+      ]);
     } finally {
       clearTimeout(timer);
       await fs.rm(path.join(runRoot, 'app-data'), { recursive: true, force: true });
