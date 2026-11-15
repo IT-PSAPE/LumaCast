@@ -135,6 +135,7 @@ afterEach(() => {
   setSelectionOverride = undefined;
   onChangeListener = undefined;
   menuCommandListener = undefined;
+  removedPhotos = [];
   removedBatchesOverride = [];
   vi.mocked(api.chooseImport).mockClear();
 });
@@ -962,17 +963,21 @@ describe('Lumaflux photo selection', () => {
       expect(region.className).not.toMatch(/(^| )bottom-4( |$)/);
     });
 
-    it('lists removals that survived a restart under Recently removed and restores one', async () => {
+    it('lists a removal batch that survived a restart and restores its photos', async () => {
       appState = { photos: [makePhoto('two', 'Two')], selection: [], jobs: [], activity: [] };
+      removedPhotos = [makePhoto('one', 'One'), makePhoto('gone', 'Gone')];
       removedBatchesOverride = [
         { id: 'batch-1', removedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(), photoIds: ['one', 'gone'], names: ['One.jpg', 'Gone.jpg'] },
       ];
       renderApp();
+      await screen.findByRole('button', { name: 'Select Two.jpg' }, { timeout: 5000 });
       fireEvent.click(await screen.findByRole('button', { name: 'Recently removed (1)' }));
       const dialog = await screen.findByRole('dialog', { name: 'Recently removed' });
       expect(within(dialog).getByText(/One\.jpg, Gone\.jpg · 2 days ago/)).toBeInTheDocument();
       fireEvent.click(within(dialog).getByRole('button', { name: /Restore 2 photos/ }));
       await waitFor(() => expect(command).toHaveBeenCalledWith('restore_photos_to_library', { ids: ['one', 'gone'] }));
+      expect(await screen.findByRole('button', { name: 'Select One.jpg' })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: 'Select Gone.jpg' })).toBeInTheDocument();
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Recently removed' })).toBeNull());
     });
   });
