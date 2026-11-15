@@ -29,6 +29,7 @@ import { useOperationRecovery } from "../hooks/use-operation-recovery";
 import { ActionErrors } from "../components/action-errors";
 import type { ManagedActionOwner } from "../hooks/use-cloud-actions";
 import { useManagedActions } from "../hooks/use-managed-actions";
+import type { OperationCancellationOwner } from "../hooks/use-operation-cancellation";
 
 type BulkActionKind = "install-update" | "uninstall";
 
@@ -106,6 +107,7 @@ interface AppsScreenProps {
   api: CloudDesktopAPI;
   refresh: () => Promise<void>;
   actions: ManagedActionOwner;
+  cancellation: OperationCancellationOwner;
   /** False while the machine has no connection: installs and updates are disabled with a reason. */
   online?: boolean;
 }
@@ -116,6 +118,7 @@ export function AppsScreen({
   api,
   refresh,
   actions,
+  cancellation,
   online = true,
 }: AppsScreenProps) {
   const [versionsApp, setVersionsApp] = useState<SuiteAppId | null>(null);
@@ -422,8 +425,9 @@ export function AppsScreen({
                 if (version) void api.openReleaseNotes(state.app, version);
               }}
               onCancel={() => {
-                if (activeOperation) void api.cancel(activeOperation.id);
+                if (activeOperation) void cancellation.cancel(activeOperation);
               }}
+              cancelPending={Boolean(activeOperation && cancellation.pendingIds.has(activeOperation.id))}
               outcome={outcome}
               retryDisabled={!managed.ready || bulkRunning || actions.busyApps.has(state.app)}
               onRetryOutcome={() => outcome && recovery.retry(outcome)}

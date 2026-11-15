@@ -55,6 +55,8 @@ export interface CloudStore {
   stop: () => void;
   retry: () => Promise<void>;
   refresh: () => Promise<void>;
+  /** Re-reads only the local operation history, preserving newer pushed updates. */
+  refreshOperations: () => Promise<void>;
   /** Runs `work` as the one admitted action for `app` until its operation ends. */
   admit: (app: SuiteAppId, work: () => Promise<OperationSnapshot | void>) => Promise<OperationSnapshot | void>;
   isAdmitted: (app: SuiteAppId) => boolean;
@@ -210,6 +212,7 @@ export function createCloudStore(api: CloudDesktopAPI): CloudStore {
       await Promise.all([readOverview(false), readOperations()]);
     },
     refresh: () => readOverview(true),
+    refreshOperations: () => readOperations(),
 
     isAdmitted: (app) => admissions.has(app),
     revision: (app) => revisions.get(app) ?? 0,

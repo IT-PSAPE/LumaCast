@@ -222,7 +222,7 @@ describe('primaryAction', () => {
       action: 'none',
     });
     expect(primaryAction(cloudState, [], makeSelfUpdate({ status: 'available' }))).toEqual({
-      label: 'Install Update',
+      label: 'Update & Restart',
       action: 'self-install',
     });
     expect(primaryAction(cloudState, [], makeSelfUpdate({ status: 'downloading' }))).toEqual({

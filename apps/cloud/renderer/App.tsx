@@ -21,11 +21,13 @@ import { useSuite } from "./hooks/use-suite";
 import { useManagedActionOwner } from "./hooks/use-cloud-actions";
 import { useOnline } from "./hooks/use-online";
 import { useOperationAnnouncement } from "./hooks/use-operation-announcement";
-import { formatRelativeTime } from "./presentation";
+import { useOperationCancellation } from "./hooks/use-operation-cancellation";
+import { formatRelativeTime, listedUpdates } from "./presentation";
 import { AppsScreen } from "./screens/apps-screen";
 import { UpdatesScreen } from "./screens/updates-screen";
 import { ActivityScreen } from "./screens/activity-screen";
 import { SettingsScreen } from "./screens/settings-screen";
+import { OperationCancellationFeedback } from "./components/operation-cancellation-feedback";
 import type { SelfUpdateStatus } from "../shared/desktop-api";
 
 type ScreenId = "apps" | "updates" | "activity" | "settings";
@@ -67,7 +69,7 @@ const SELF_UPDATE_STATUS: Record<SelfUpdateStatus, SelfUpdateEntry> = {
   checking: { label: "Checking for updates…", busy: true },
   "up-to-date": { label: "Up to date" },
   available: {
-    label: "Update available — Install",
+    label: "Update available — Update & Restart",
     tone: "brand",
     action: "install",
   },
@@ -85,6 +87,7 @@ export function App() {
 
   const { overview, operations, loading, operationsLoading, refreshing, operationsError, error, retry, refresh, api, store } = useSuite();
   const actions = useManagedActionOwner(store, operations);
+  const cancellation = useOperationCancellation(api, operations, actions);
   const online = useOnline(() => void refresh());
   const announcement = useOperationAnnouncement(operations);
   const [screen, setScreen] = useState<ScreenId>("apps");
@@ -124,12 +127,8 @@ export function App() {
   }
 
   const selfUpdateEntry = SELF_UPDATE_STATUS[overview.selfUpdate.status];
-  const updateCount =
-    overview.apps.filter((state) => state.status === "update-available")
-      .length +
-    (["available", "downloading", "ready"].includes(overview.selfUpdate.status)
-      ? 1
-      : 0);
+  const { companionUpdates, selfUpdateListed } = listedUpdates(overview);
+  const hasUpdates = companionUpdates.length > 0 || selfUpdateListed;
 
   return (
     <div className="flex h-screen flex-col bg-primary text-primary">
@@ -140,7 +139,7 @@ export function App() {
             {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
               // A dot, not a tally: what matters is that updates are waiting,
               // not how many. Pending work is named on the Updates screen itself.
-              const pending = id === "updates" && updateCount > 0;
+              const pending = id === "updates" && hasUpdates;
               return (
                 <ListRow
                   key={id}
@@ -177,6 +176,12 @@ export function App() {
               {error.message}
             </Banner>
           ) : null}
+          <OperationCancellationFeedback
+            failures={cancellation.failures}
+            pendingIds={cancellation.pendingIds}
+            onRetry={cancellation.retry}
+            onDismiss={cancellation.dismiss}
+          />
           {screen === "apps" ? (
             <AppsScreen
               overview={overview}
@@ -184,11 +189,12 @@ export function App() {
               api={api}
               refresh={refresh}
               actions={actions}
+              cancellation={cancellation}
               online={online}
             />
           ) : null}
           {screen === "updates" ? (
-            <UpdatesScreen overview={overview} api={api} actions={actions} online={online} />
+            <UpdatesScreen overview={overview} operations={operations} api={api} actions={actions} cancellation={cancellation} online={online} />
           ) : null}
           {screen === "activity" ? (
             operationsLoading && operations.length === 0 ? (

@@ -68,6 +68,7 @@ interface AppCardProps {
   onUninstall: () => void;
   onReleaseNotes: () => void;
   onCancel: () => void;
+  cancelPending?: boolean;
   /** The newest finished operation worth surfacing: a failure, or an install with an unverified publisher. */
   outcome?: OperationSnapshot;
   retryDisabled?: boolean;
@@ -98,6 +99,7 @@ export function AppCard({
   onUninstall,
   onReleaseNotes,
   onCancel,
+  cancelPending = false,
   outcome,
   retryDisabled = false,
   onRetryOutcome,
@@ -264,6 +266,7 @@ export function AppCard({
                 <Button
                   variant="ghost"
                   size="xs"
+                  disabled={cancelPending}
                   onClick={(event) => {
                     event.stopPropagation();
                     if (event.metaKey || event.ctrlKey || event.shiftKey)
@@ -271,7 +274,7 @@ export function AppCard({
                     onCancel();
                   }}
                 >
-                  Cancel
+                  {cancelPending ? "Cancelling…" : "Cancel"}
                 </Button>
               ) : null}
             </div>

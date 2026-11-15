@@ -4,12 +4,14 @@ import { buildOperation } from "../../fixtures/operation";
 import { createMockApi } from "../../../../../apps/cloud/renderer/mock-api";
 import { useSuite } from "../../../../../apps/cloud/renderer/hooks/use-suite";
 import { useManagedActionOwner } from "../../../../../apps/cloud/renderer/hooks/use-cloud-actions";
+import { useOperationCancellation } from "../../../../../apps/cloud/renderer/hooks/use-operation-cancellation";
 import { useCloudStore } from "../../../../../apps/cloud/renderer/hooks/use-cloud-store";
 import { createCloudStore, type CloudStore } from "../../../../../apps/cloud/renderer/store/cloud-store";
 import { useManagedActions } from "../../../../../apps/cloud/renderer/hooks/use-managed-actions";
 import { AppsScreen } from "../../../../../apps/cloud/renderer/screens/apps-screen";
 import { UpdatesScreen } from "../../../../../apps/cloud/renderer/screens/updates-screen";
 import { SettingsScreen } from "../../../../../apps/cloud/renderer/screens/settings-screen";
+import { OperationCancellationFeedback } from "../../../../../apps/cloud/renderer/components/operation-cancellation-feedback";
 import type { CloudDesktopAPI, CloudSettings, OperationSnapshot, SuiteOverview } from "../../../../../apps/cloud/shared/desktop-api";
 import type { SuiteAppId } from "@lumacast/suite";
 
@@ -24,14 +26,33 @@ function deferred<T>() {
 function operation(app: SuiteAppId, status: OperationSnapshot["status"] = "done"): OperationSnapshot {
   return buildOperation({ id: `owned-${app}`, app, status, finishedAt: status === "queued" ? null : new Date(1).toISOString(), startedAt: new Date(0).toISOString() });
 }
+function operationBridge(api: CloudDesktopAPI, initial: OperationSnapshot[]) {
+  let current = initial.map((entry) => ({ ...entry }));
+  const listeners = new Set<(operation: OperationSnapshot) => void>();
+  vi.spyOn(api, "operations").mockImplementation(async () => current.map((entry) => ({ ...entry })));
+  vi.spyOn(api, "onOperation").mockImplementation((listener) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  });
+  return {
+    push(operation: OperationSnapshot) {
+      current = [operation, ...current.filter((entry) => entry.id !== operation.id)];
+      listeners.forEach((listener) => listener({ ...operation, progress: { ...operation.progress } }));
+    },
+  };
+}
 function Harness({ api, view = "apps", onStore }: { api: CloudDesktopAPI; view?: "apps" | "updates" | "settings"; onStore?: (store: CloudStore) => void }) {
   const suite = useSuite(api);
   onStore?.(suite.store);
   const actions = useManagedActionOwner(suite.store, suite.operations);
+  const cancellation = useOperationCancellation(api, suite.operations, actions);
   if (!suite.overview) return null;
-  if (view === "settings") return <SettingsScreen api={api} overview={suite.overview} />;
-  if (view === "updates") return <UpdatesScreen api={api} overview={suite.overview} actions={actions} />;
-  return <AppsScreen api={api} overview={suite.overview} operations={suite.operations} refresh={suite.refresh} actions={actions} />;
+  const page = view === "settings"
+    ? <SettingsScreen api={api} overview={suite.overview} />
+    : view === "updates"
+      ? <UpdatesScreen api={api} overview={suite.overview} operations={suite.operations} actions={actions} cancellation={cancellation} />
+      : <AppsScreen api={api} overview={suite.overview} operations={suite.operations} refresh={suite.refresh} actions={actions} cancellation={cancellation} />;
+  return <><OperationCancellationFeedback failures={cancellation.failures} pendingIds={cancellation.pendingIds} onRetry={cancellation.retry} onDismiss={cancellation.dismiss} />{page}</>;
 }
 const card = (name: string) => screen.getByRole("group", { name });
 
@@ -132,7 +153,112 @@ describe("Cloud action recovery", () => {
     expect(install.mock.calls).toEqual([["cast", undefined], ["cast", undefined]]);
   });
 
-  it("keeps Update all's permission requests for every managed app", async () => {
+  it("reports a cancellation that loses a race to verification without an unhandled rejection", async () => {
+    const api = createMockApi();
+    const initial = buildOperation({
+      id: "cancel-race",
+      app: "cast",
+      kind: "update",
+      version: "0.1.27",
+      status: "downloading",
+      progress: { transferred: 90, total: 100, percent: 90, bytesPerSecond: 100 },
+    });
+    const bridge = operationBridge(api, [initial]);
+    let current = initial;
+    const cancel = vi.spyOn(api, "cancel").mockImplementation(async () => {
+      current = { ...current, status: "verifying" };
+      bridge.push(current);
+      throw new Error("Operation cannot be cancelled (status: verifying)");
+    });
+    const unhandled = vi.fn((event: PromiseRejectionEvent) => event.preventDefault());
+    window.addEventListener("unhandledrejection", unhandled);
+    try {
+      render(<Harness api={api} />);
+      const cast = await screen.findByRole("group", { name: "LumaCast" });
+      fireEvent.click(within(cast).getByRole("button", { name: "Cancel" }));
+
+      expect(await screen.findByText("Could not cancel LumaCast. It is verifying and will finish.")).toBeInTheDocument();
+      expect(screen.getByText("Verifying")).toBeInTheDocument();
+      expect(within(cast).queryByRole("button", { name: "Cancel" })).toBeNull();
+      expect(cancel).toHaveBeenCalledOnce();
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("unhandledrejection", unhandled);
+    }
+  });
+
+  it("refreshes cancellation feedback when an operation later stops being cancellable", async () => {
+    const api = createMockApi();
+    const initial = buildOperation({
+      id: "cancel-feedback-refresh",
+      app: "cast",
+      kind: "update",
+      version: "0.1.27",
+      status: "downloading",
+      progress: { transferred: 50, total: 100, percent: 50, bytesPerSecond: 100 },
+    });
+    const bridge = operationBridge(api, [initial]);
+    vi.spyOn(api, "cancel").mockRejectedValue(new Error("IPC unavailable"));
+    render(<Harness api={api} />);
+    const cast = await screen.findByRole("group", { name: "LumaCast" });
+    fireEvent.click(within(cast).getByRole("button", { name: "Cancel" }));
+
+    expect(await screen.findByText(/Could not cancel LumaCast while downloading 50%.*IPC unavailable/)).toBeInTheDocument();
+    act(() => bridge.push({ ...initial, status: "verifying" }));
+    expect(await screen.findByText("Could not cancel LumaCast. It is verifying and will finish.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry cancel" })).toBeNull();
+
+    act(() => bridge.push({ ...initial, status: "cancelled", finishedAt: new Date(1).toISOString() }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("offers a safe cancel retry after an unexpected rejection and prevents duplicate requests", async () => {
+    const api = createMockApi();
+    const initial = buildOperation({
+      id: "cancel-retry",
+      app: "cast",
+      kind: "update",
+      version: "0.1.27",
+      status: "downloading",
+      progress: { transferred: 50, total: 100, percent: 50, bytesPerSecond: 100 },
+    });
+    const bridge = operationBridge(api, [initial]);
+    let current = initial;
+    const firstReply = deferred<void>();
+    let attempt = 0;
+    const cancel = vi.spyOn(api, "cancel").mockImplementation(async () => {
+      attempt += 1;
+      if (attempt === 1) return firstReply.promise;
+      current = { ...current, status: "cancelled", finishedAt: new Date(1).toISOString() };
+      bridge.push(current);
+    });
+    const unhandled = vi.fn((event: PromiseRejectionEvent) => event.preventDefault());
+    window.addEventListener("unhandledrejection", unhandled);
+    try {
+      render(<Harness api={api} />);
+      const cast = await screen.findByRole("group", { name: "LumaCast" });
+      fireEvent.click(within(cast).getByRole("button", { name: "Cancel" }));
+      const cancelling = await within(cast).findByRole("button", { name: "Cancelling…" });
+      expect(cancelling).toBeDisabled();
+      fireEvent.click(cancelling);
+      expect(cancel).toHaveBeenCalledOnce();
+
+      await act(async () => firstReply.reject(new Error("IPC unavailable")));
+      const failure = await screen.findByRole("alert");
+      expect(failure).toHaveTextContent(/Could not cancel LumaCast while downloading 50%.*IPC unavailable/);
+      fireEvent.click(within(failure).getByRole("button", { name: "Retry cancel" }));
+
+      await waitFor(() => expect(cancel).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      expect(current.status).toBe("cancelled");
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("unhandledrejection", unhandled);
+    }
+  });
+
+  it("keeps Update apps permission requests for every managed app", async () => {
     const api = createMockApi(); const overview = await api.overview();
     overview.apps.find((app) => app.app === "flux")!.status = "update-available";
     overview.selfUpdate.status = "idle";
@@ -140,7 +266,7 @@ describe("Cloud action recovery", () => {
     const grant = vi.spyOn(api, "grant").mockResolvedValue(overview.settings);
     const install = vi.spyOn(api, "install").mockImplementation(async (app) => operation(app));
     render(<Harness api={api} view="updates" />);
-    fireEvent.click(await screen.findByRole("button", { name: "Update all" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Update apps" }));
     expect(await screen.findByText("Allow LumaCloud to manage LumaCast?")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Allow" }));
     expect(await screen.findByText("Allow LumaCloud to manage Lumaflux?")).toBeInTheDocument();
@@ -191,7 +317,8 @@ describe("Cloud action recovery", () => {
     fireEvent.click(within(await screen.findByRole("group", { name: "LumaCast" })).getByRole("button", { name: "Update" }));
     view.rerender(<Harness api={api} view="updates" />);
     await waitFor(() => expect(screen.getByText("LumaCast")).toBeInTheDocument());
-    expect(screen.getAllByRole("button", { name: "Update" }).some((button) => button.hasAttribute("disabled"))).toBe(true);
+    expect(screen.getByText("Starting…")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
     view.rerender(<Harness api={api} />);
     const button = within(await screen.findByRole("group", { name: "LumaCast" })).getByRole("button", { name: "Update" });
     expect(button).toBeDisabled(); fireEvent.click(button);

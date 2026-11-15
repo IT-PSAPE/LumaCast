@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { App } from '../../../../apps/cloud/renderer/App';
 import { createMockApi } from '../../../../apps/cloud/renderer/mock-api';
 import type { OperationSnapshot, SuiteOverview } from '../../../../apps/cloud/shared/desktop-api';
+import { buildOperation } from '../fixtures/operation';
 
 afterEach(() => {
   cleanup();
@@ -109,6 +110,54 @@ describe('Cloud startup and recovery', () => {
     await act(async () => pending.resolve([]));
     expect(screen.getByText('No activity yet')).toBeInTheDocument();
     expect(screen.queryByText('Loading activity…')).not.toBeInTheDocument();
+  });
+
+  it('keeps the sidebar update indicator aligned with the self-updater rather than the Cloud catalog row', async () => {
+    const api = createMockApi();
+    const overview = await api.overview();
+    for (const state of overview.apps) {
+      state.status = state.app === 'cloud' ? 'update-available' : 'up-to-date';
+    }
+    overview.selfUpdate = { ...overview.selfUpdate, status: 'up-to-date' };
+    vi.spyOn(api, 'overview').mockResolvedValue(overview);
+    window.lumacloud = api;
+    render(<App />);
+
+    const updates = await screen.findByRole('button', { name: 'Updates' });
+    expect(within(updates).queryByLabelText('Updates available')).not.toBeInTheDocument();
+    fireEvent.click(updates);
+    expect(screen.getByText('Everything is up to date')).toBeVisible();
+  });
+
+  it('keeps one cancellation pending when navigating between Apps and Updates', async () => {
+    const api = createMockApi();
+    const operation = buildOperation({
+      id: 'app-navigation-cancel',
+      app: 'cast',
+      kind: 'update',
+      status: 'downloading',
+      progress: { transferred: 5, total: 10, percent: 50, bytesPerSecond: 100 },
+    });
+    const cancellation = deferred<void>();
+    const operations = vi.spyOn(api, 'operations').mockResolvedValue([operation]);
+    const cancel = vi.spyOn(api, 'cancel').mockReturnValue(cancellation.promise);
+    window.lumacloud = api;
+    render(<App />);
+
+    const cast = await screen.findByRole('group', { name: 'LumaCast' });
+    fireEvent.click(within(cast).getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('button', { name: 'Cancelling…' })).toBeDisabled();
+    expect(cancel).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Updates/ }));
+    const updatesCancel = await screen.findByRole('button', { name: 'Cancelling…' });
+    expect(updatesCancel).toBeDisabled();
+    fireEvent.click(updatesCancel);
+    expect(cancel).toHaveBeenCalledOnce();
+
+    await act(async () => cancellation.resolve(undefined));
+    expect(await screen.findByRole('button', { name: 'Cancel' })).toBeEnabled();
+    expect(operations).toHaveBeenCalledOnce();
   });
 
   it('keeps the current screen on refresh failure and retries the catalog action', async () => {

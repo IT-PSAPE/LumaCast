@@ -13,6 +13,7 @@ import { createMockApi } from "../../../../../apps/cloud/renderer/mock-api";
 import { useSuite } from "../../../../../apps/cloud/renderer/hooks/use-suite";
 import { AppsScreen } from "../../../../../apps/cloud/renderer/screens/apps-screen";
 import { useManagedActionOwner } from "../../../../../apps/cloud/renderer/hooks/use-cloud-actions";
+import { useOperationCancellation } from "../../../../../apps/cloud/renderer/hooks/use-operation-cancellation";
 import { useCloudStore } from "../../../../../apps/cloud/renderer/hooks/use-cloud-store";
 import type { CloudDesktopAPI } from "../../../../../apps/cloud/shared/desktop-api";
 import type { OperationSnapshot } from "../../../../../apps/cloud/shared/desktop-api";
@@ -27,6 +28,7 @@ afterEach(() => {
 function Harness({ api }: { api: CloudDesktopAPI }) {
   const { overview, operations, refresh, store } = useSuite(api);
   const actions = useManagedActionOwner(store, operations);
+  const cancellation = useOperationCancellation(api, operations, actions);
   if (!overview) return null;
   return (
     <AppsScreen
@@ -35,13 +37,15 @@ function Harness({ api }: { api: CloudDesktopAPI }) {
       api={api}
       refresh={refresh}
       actions={actions}
+      cancellation={cancellation}
     />
   );
 }
 
 function StaticApps({ api, overview, operations }: { api: CloudDesktopAPI; overview: SuiteOverview; operations: OperationSnapshot[] }) {
   const actions = useManagedActionOwner(useCloudStore(api), operations);
-  return <AppsScreen api={api} overview={overview} operations={operations} actions={actions} refresh={async () => { await api.refresh(); }} />;
+  const cancellation = useOperationCancellation(api, operations, actions);
+  return <AppsScreen api={api} overview={overview} operations={operations} actions={actions} cancellation={cancellation} refresh={async () => { await api.refresh(); }} />;
 }
 
 function completedOperation(

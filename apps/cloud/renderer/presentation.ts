@@ -15,7 +15,17 @@ import type {
   OperationSnapshot,
   OperationStatus,
   SelfUpdateState,
+  SuiteOverview,
 } from "../shared/desktop-api";
+
+const LISTED_SELF_UPDATE_STATUSES = new Set<SelfUpdateState["status"]>(["available", "downloading", "ready"]);
+
+export function listedUpdates({ apps, selfUpdate }: Pick<SuiteOverview, "apps" | "selfUpdate">) {
+  return {
+    companionUpdates: apps.filter((state) => state.app !== "cloud" && state.status === "update-available"),
+    selfUpdateListed: LISTED_SELF_UPDATE_STATUSES.has(selfUpdate.status),
+  };
+}
 
 const ACTIVE_OPERATION_STATUSES: ReadonlySet<OperationStatus> = new Set([
   "queued",
@@ -140,7 +150,7 @@ function selfPrimaryAction(
 ): PrimaryAction {
   switch (selfUpdate?.status) {
     case "available":
-      return { label: "Install Update", action: "self-install" };
+      return { label: "Update & Restart", action: "self-install" };
     case "ready":
       return { label: "Restart to Update", action: "self-restart" };
     case "checking":

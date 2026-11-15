@@ -19,6 +19,10 @@ export function useManagedActionOwner(store: CloudStore, operations: OperationSn
   const admitted = useCloudSelector(store, (snapshot) => snapshot.admittedApps);
   return {
     admit: store.admit,
+    refreshOperations: async () => {
+      await store.refreshOperations();
+      return store.getSnapshot().operations;
+    },
     revision: store.revision,
     // Render from the current snapshot. The ref below is for event handlers
     // captured by an older render, and is only refreshed after this render.

@@ -6,9 +6,11 @@ import { AppsScreen } from "../../../../../apps/cloud/renderer/screens/apps-scre
 import { UpdatesScreen } from "../../../../../apps/cloud/renderer/screens/updates-screen";
 import { SettingsScreen } from "../../../../../apps/cloud/renderer/screens/settings-screen";
 import { useManagedActionOwner } from "../../../../../apps/cloud/renderer/hooks/use-cloud-actions";
+import { useOperationCancellation } from "../../../../../apps/cloud/renderer/hooks/use-operation-cancellation";
 import { useCloudStore } from "../../../../../apps/cloud/renderer/hooks/use-cloud-store";
 import type { CloudDesktopAPI } from "../../../../../apps/cloud/shared/desktop-api";
 import type { OperationSnapshot, SuiteOverview } from "../../../../../apps/cloud/shared/desktop-api";
+import { buildOperation } from "../../fixtures/operation";
 
 afterEach(() => {
   cleanup();
@@ -18,17 +20,19 @@ afterEach(() => {
 function Harness({ api, online = true, screen: which = "apps" }: { api: CloudDesktopAPI; online?: boolean; screen?: "apps" | "updates" }) {
   const { overview, operations, refresh, store } = useSuite(api);
   const actions = useManagedActionOwner(store, operations);
+  const cancellation = useOperationCancellation(api, operations, actions);
   if (!overview) return null;
   return which === "apps" ? (
-    <AppsScreen overview={overview} operations={operations} api={api} refresh={refresh} actions={actions} online={online} />
+    <AppsScreen overview={overview} operations={operations} api={api} refresh={refresh} actions={actions} cancellation={cancellation} online={online} />
   ) : (
-    <UpdatesScreen overview={overview} api={api} actions={actions} online={online} />
+    <UpdatesScreen overview={overview} operations={operations} api={api} actions={actions} cancellation={cancellation} online={online} />
   );
 }
 
 function StaticUpdates({ api, overview, operations = [] }: { api: CloudDesktopAPI; overview: SuiteOverview; operations?: OperationSnapshot[] }) {
   const actions = useManagedActionOwner(useCloudStore(api), operations);
-  return <UpdatesScreen overview={overview} api={api} actions={actions} />;
+  const cancellation = useOperationCancellation(api, operations, actions);
+  return <UpdatesScreen overview={overview} operations={operations} api={api} actions={actions} cancellation={cancellation} />;
 }
 
 describe("Cloud rendered findings", () => {
@@ -132,14 +136,136 @@ describe("Cloud rendered findings", () => {
     expect(clear).toHaveFocus();
   });
 
-  it("keeps Update all in the Updates toolbar's roving sequence", async () => {
+  it("keeps Update apps in the Updates toolbar's roving sequence", async () => {
     const api = createMockApi();
     const overview = await api.overview();
     overview.apps.find((state) => state.app === "flux")!.status = "update-available";
     render(<StaticUpdates api={api} overview={overview} />);
-    const updateAll = await screen.findByRole("button", { name: "Update all" });
-    expect(updateAll.closest('[role="toolbar"]')).toHaveAccessibleName("Updates");
-    expect(updateAll.tabIndex).toBe(0);
+    const updateApps = await screen.findByRole("button", { name: "Update apps" });
+    expect(updateApps.closest('[role="toolbar"]')).toHaveAccessibleName("Updates");
+    expect(updateApps.tabIndex).toBe(0);
+  });
+
+  it("keeps Cloud restart explicit and outside companion bulk updates", async () => {
+    const api = createMockApi();
+    await api.grant("cast");
+    await api.grant("flux");
+    const overview = await api.overview();
+    overview.apps.find((state) => state.app === "flux")!.status = "update-available";
+    overview.selfUpdate = { ...overview.selfUpdate, status: "available", availableVersion: "0.1.1" };
+    const install = vi.spyOn(api, "install").mockImplementation(async (app) =>
+      buildOperation({ id: `queued-${app}`, app, kind: "update", status: "queued" }),
+    );
+    const installSelfUpdate = vi.spyOn(api, "installSelfUpdate");
+    render(<StaticUpdates api={api} overview={overview} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Update apps" }));
+
+    await waitFor(() => expect(install).toHaveBeenCalledTimes(2));
+    expect(install.mock.calls.map(([app]) => app)).toEqual(["cast", "flux"]);
+    expect(installSelfUpdate).not.toHaveBeenCalled();
+    const updateAndRestart = screen.getByRole("button", { name: "Update & Restart" });
+    expect(updateAndRestart).toBeEnabled();
+    fireEvent.click(updateAndRestart);
+    expect(installSelfUpdate).toHaveBeenCalledOnce();
+  });
+
+  it("ignores Cloud catalog updates and keeps its separate self-update action", async () => {
+    const api = createMockApi();
+    await api.grant("cast");
+    await api.grant("flux");
+    const overview = await api.overview();
+    overview.apps.find((state) => state.app === "flux")!.status = "update-available";
+    overview.apps.find((state) => state.app === "cloud")!.status = "update-available";
+    overview.selfUpdate = { ...overview.selfUpdate, status: "available", availableVersion: "0.1.1" };
+    const install = vi.spyOn(api, "install").mockImplementation(async (app) =>
+      buildOperation({ id: `queued-${app}`, app, kind: "update", status: "queued" }),
+    );
+    const installSelfUpdate = vi.spyOn(api, "installSelfUpdate");
+    render(<StaticUpdates api={api} overview={overview} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Update apps" }));
+
+    await waitFor(() => expect(install).toHaveBeenCalledTimes(2));
+    expect(install.mock.calls.map(([app]) => app)).toEqual(["cast", "flux"]);
+    expect(installSelfUpdate).not.toHaveBeenCalled();
+    expect(screen.queryByText("Allow LumaCloud to manage LumaCloud?")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Update & Restart" }));
+    expect(installSelfUpdate).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a ready Cloud restart separate while bulk updates remain companion-only", async () => {
+    const api = createMockApi();
+    await api.grant("cast");
+    await api.grant("flux");
+    const overview = await api.overview();
+    overview.apps.find((state) => state.app === "flux")!.status = "update-available";
+    overview.selfUpdate = { ...overview.selfUpdate, status: "ready", availableVersion: "0.1.1" };
+    const install = vi.spyOn(api, "install").mockImplementation(async (app) =>
+      buildOperation({ id: `queued-${app}`, app, kind: "update", status: "queued" }),
+    );
+    const installSelfUpdate = vi.spyOn(api, "installSelfUpdate");
+    render(<StaticUpdates api={api} overview={overview} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Update apps" }));
+
+    await waitFor(() => expect(install).toHaveBeenCalledTimes(2));
+    expect(installSelfUpdate).not.toHaveBeenCalled();
+    const restart = screen.getByRole("button", { name: "Restart to Update" });
+    expect(restart).toBeEnabled();
+    fireEvent.click(restart);
+    expect(installSelfUpdate).toHaveBeenCalledOnce();
+  });
+
+  it("shows Cloud download progress while keeping the bulk action scoped to apps", async () => {
+    const api = createMockApi();
+    const overview = await api.overview();
+    overview.apps.find((state) => state.app === "flux")!.status = "update-available";
+    overview.selfUpdate = { ...overview.selfUpdate, status: "downloading", availableVersion: "0.1.1", percent: 42 };
+    render(<StaticUpdates api={api} overview={overview} />);
+
+    expect(await screen.findByRole("progressbar", { name: "Downloading LumaCloud update" })).toBeInTheDocument();
+    expect(screen.getByText("Downloading 42%")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Update apps" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Update & Restart" })).toBeNull();
+  });
+
+  it("shows active update progress and excludes that app from the bulk action", async () => {
+    const api = createMockApi();
+    const overview = await api.overview();
+    overview.apps.find((state) => state.app === "flux")!.status = "update-available";
+    const operation = buildOperation({
+      id: "cast-download",
+      app: "cast",
+      kind: "update",
+      status: "downloading",
+      progress: { transferred: 5, total: 10, percent: 50, bytesPerSecond: 100 },
+    });
+    render(<StaticUpdates api={api} overview={overview} operations={[operation]} />);
+
+    expect(await screen.findByRole("progressbar", { name: "LumaCast: Downloading 50% · 100 B/s" })).toBeInTheDocument();
+    expect(screen.getByText("Downloading 50%")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Update apps" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Update" })).toHaveLength(1);
+  });
+
+  it("routes Updates-screen cancellation through the shared operation handler", async () => {
+    const api = createMockApi();
+    const overview = await api.overview();
+    const operation = buildOperation({
+      id: "updates-screen-cancel",
+      app: "cast",
+      kind: "update",
+      status: "downloading",
+      progress: { transferred: 5, total: 10, percent: 50, bytesPerSecond: 100 },
+    });
+    const cancel = vi.spyOn(api, "cancel").mockResolvedValue();
+    render(<StaticUpdates api={api} overview={overview} operations={[operation]} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith(operation.id));
   });
 
   it("returns focus to the first selected card after Clear", async () => {
