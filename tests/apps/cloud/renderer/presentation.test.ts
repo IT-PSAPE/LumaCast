@@ -9,7 +9,6 @@ import {
   latestOutcomeFor,
   operationAnnouncement,
   verificationLabel,
-  formatBytes,
   formatRate,
   formatRelativeTime,
   isCancellable,
@@ -266,23 +265,6 @@ describe('versionActionLabel', () => {
     expect(versionActionLabel(makeRelease({ version: '0.11.0+1' }), '0.11.0', scheme)).toBe('Update');
     expect(versionActionLabel(makeRelease({ version: '0.11.0' }), '0.11.0+1', scheme)).toBe('Downgrade');
     expect(versionActionLabel(makeRelease({ version: '0.11.0+1' }), '0.11.0+1', scheme)).toBe('Reinstall');
-  });
-});
-
-describe('formatBytes', () => {
-  it('handles zero and negative input', () => {
-    expect(formatBytes(0)).toBe('0 B');
-    expect(formatBytes(-5)).toBe('0 B');
-  });
-
-  it('keeps whole bytes unitless-precise', () => {
-    expect(formatBytes(512)).toBe('512 B');
-  });
-
-  it('scales up through KB/MB/GB with one decimal', () => {
-    expect(formatBytes(1536)).toBe('1.5 KB');
-    expect(formatBytes(2 * 1024 * 1024)).toBe('2.0 MB');
-    expect(formatBytes(3 * 1024 * 1024 * 1024)).toBe('3.0 GB');
   });
 });
 

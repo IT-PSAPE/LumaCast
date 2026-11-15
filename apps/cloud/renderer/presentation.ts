@@ -2,6 +2,7 @@
 // LumaCloud's own self-update state reads as UI copy. Nothing here touches
 // the DOM, the api, or React — screens and components call these to turn
 // contract data into labels, and tests exercise them directly.
+import { formatBytes } from "@lumacast/kernel";
 import {
   compareVersions,
   type AppRelease,
@@ -193,21 +194,6 @@ export function primaryAction(
     default:
       return { label: "Open", action: "open" };
   }
-}
-
-const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB"] as const;
-
-/** `1536 -> "1.5 KB"`; whole bytes stay unitless-precise (`"512 B"`). */
-export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-
-  const exponent = Math.min(
-    Math.floor(Math.log(bytes) / Math.log(1024)),
-    BYTE_UNITS.length - 1,
-  );
-  const value = bytes / 1024 ** exponent;
-  const precision = exponent === 0 ? 0 : 1;
-  return `${value.toFixed(precision)} ${BYTE_UNITS[exponent]}`;
 }
 
 /** `"12.3 MB/s"`, or `""` for an unknown/zero rate (callers omit the segment). */

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { formatBytes } from '@lumacast/kernel';
 import { Button, useConfirm } from '@lumacast/ui';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
@@ -41,11 +42,4 @@ export function MediaLibrarySettingsPanel() {
       {result ? <p className="text-xs text-secondary">{result}</p> : null}
     </section>
   );
-}
-
-function formatBytes(value: number): string {
-  if (value < 1024) return `${value} B`;
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
-  if (value < 1024 * 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createId, nowIso } from '../../../../packages/kernel/src/index';
+import { createId, formatBytes, nowIso } from '../../../../packages/kernel/src/index';
 
 describe('@lumacast/kernel', () => {
   it('createId produces a well-formed v4 UUID', () => {
@@ -14,6 +14,29 @@ describe('@lumacast/kernel', () => {
   it('nowIso produces a parseable ISO-8601 timestamp', () => {
     const iso = nowIso();
     expect(iso).toBe(new Date(iso).toISOString());
+  });
+
+  describe('formatBytes', () => {
+    it('uses whole bytes and one decimal with binary units', () => {
+      expect(formatBytes(512)).toBe('512 B');
+      expect(formatBytes(1536)).toBe('1.5 KB');
+      expect(formatBytes(2 * 1024 ** 2)).toBe('2.0 MB');
+      expect(formatBytes(3 * 1024 ** 3)).toBe('3.0 GB');
+    });
+
+    it('handles invalid and fractional byte counts without producing invalid units', () => {
+      expect(formatBytes(Number.NaN)).toBe('0 B');
+      expect(formatBytes(Number.POSITIVE_INFINITY)).toBe('0 B');
+      expect(formatBytes(-1)).toBe('0 B');
+      expect(formatBytes(0.25)).toBe('0 B');
+      expect(formatBytes(0.5)).toBe('1 B');
+    });
+
+    it('caps binary scaling at TB and formats very large values consistently', () => {
+      expect(formatBytes(1024 ** 4)).toBe('1.0 TB');
+      expect(formatBytes(2 * 1024 ** 4)).toBe('2.0 TB');
+      expect(formatBytes(Number.MAX_VALUE)).toBe('1.6e+296 TB');
+    });
   });
 });
 

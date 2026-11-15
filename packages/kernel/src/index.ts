@@ -9,4 +9,5 @@
 export type { Id } from './id';
 export { createId } from './id';
 export { nowIso } from './time';
+export { formatBytes } from './bytes';
 export * from './window-chrome';

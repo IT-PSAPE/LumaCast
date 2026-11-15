@@ -1,3 +1,4 @@
+import { formatBytes } from "@lumacast/kernel";
 import { type Photo } from "@lumacast/photo-model";
 import { Accordion, Button, Tabs } from "@lumacast/ui";
 import type { AdjustmentsProps, ToolPanelProps } from "./adjustment-types";
@@ -38,7 +39,7 @@ function FileInformationSection({
           <dt>Format</dt>
           <dd>{photo.format.toUpperCase()}</dd>
           <dt>Size</dt>
-          <dd>{(photo.size / 1024 / 1024).toFixed(1)} MB</dd>
+          <dd>{formatBytes(photo.size)}</dd>
           <dt>Folder</dt>
           <dd>{photo.folder}</dd>
           {Object.entries(photo.metadata ?? {}).map(([key, value]) => (

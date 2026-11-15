@@ -2,6 +2,7 @@
 // progress. Copy stays terse — the controls speak for themselves (see
 // AGENTS.md's UI Copy rules).
 import { useMemo, useState } from 'react';
+import { formatBytes } from '@lumacast/kernel';
 import { Checkbox, Modal, Progress, Button, SegmentedControl, Select } from '@lumacast/ui';
 import {
   EXPORT_CONTAINERS,
@@ -52,13 +53,6 @@ const RESOLUTION_PRESETS: ReadonlyArray<{ id: string; label: string; width: numb
   { id: '1080p', label: '1080p', width: 1920, height: 1080 },
   { id: '4k', label: '4K', width: 3840, height: 2160 },
 ];
-
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-}
 
 function formatEta(etaMs: number | null): string {
   if (etaMs === null) return '';

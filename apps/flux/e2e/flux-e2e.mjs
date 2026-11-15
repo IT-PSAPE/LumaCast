@@ -381,10 +381,10 @@ try {
   );
   await page.getByRole("tab", { name: "Info", exact: true }).click();
   await page.getByText("File information", { exact: true }).waitFor();
-  assert.equal(
-    await page.getByRole("slider", { name: "Exposure", exact: true }).count(),
-    0,
-  );
+  await page.getByRole("slider", { name: "Exposure", exact: true }).waitFor({ state: "hidden" });
+  const expectedFileSize = `${(original.byteLength / 1024).toFixed(1)} KB`;
+  await page.getByText(expectedFileSize, { exact: true }).waitFor();
+  await screenshot(page, "photo-info");
   await page.getByRole("tab", { name: "Adjustments", exact: true }).click();
   await page.getByRole("slider", { name: "Exposure", exact: true }).focus();
   await page.keyboard.press("ArrowRight");
