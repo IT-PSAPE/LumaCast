@@ -1,8 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Menu as MenuIcon } from 'lucide-react';
-import { DropdownMenu, WindowChrome, type MenuEntry, type MenubarMenu } from '@lumacast/ui';
+import { Button, DropdownMenu, WindowChrome, type MenuEntry, type MenubarMenu } from '@lumacast/ui';
 import type { StreamPlatform } from '../../shared/platform-capabilities';
-import './title-bar.css';
 
 export interface TitleBarProps {
   platform: StreamPlatform;
@@ -45,9 +44,9 @@ export function TitleBar({ platform, menuMode, menus, title, children }: TitleBa
             open={hamburgerMenuOpen}
             onOpenChange={setHamburgerMenuOpen}
             trigger={(
-              <button type="button" className="title-bar-hamburger" aria-label="Menu">
+              <Button.Icon variant="ghost" size="md" label="Menu" active={hamburgerMenuOpen}>
                 <MenuIcon size={16} aria-hidden="true" />
-              </button>
+              </Button.Icon>
             )}
           />
         )}

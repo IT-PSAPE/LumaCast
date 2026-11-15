@@ -1,14 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { MenubarMenu } from '@lumacast/ui';
 import { TitleBar } from '../../../../apps/stream/renderer/chrome/title-bar';
 
 afterEach(cleanup);
-
-// Base UI settles the popup's position/focus on an animation frame.
-async function settle() {
-  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
-}
 
 function makeMenus(): MenubarMenu[] {
   return [
@@ -24,18 +19,24 @@ function makeMenus(): MenubarMenu[] {
 
 describe('TitleBar', () => {
   describe('hamburger mode (win32/linux)', () => {
-    it('renders a single hamburger button and no in-window menubar', () => {
+    it('renders a single shared icon button and no in-window menubar', () => {
       render(<TitleBar platform="win32" menuMode="hamburger" menus={makeMenus()} title="LumaStream" />);
-      expect(screen.getByRole('button', { name: 'Menu' })).toBeInTheDocument();
+      const trigger = screen.getByRole('button', { name: 'Menu' });
+      expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+      expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      expect(trigger.className).toContain('p-1.5');
+      expect(trigger.className).toContain('text-tertiary');
       expect(document.querySelector('.title-bar-menubar')).toBeNull();
     });
 
     it('opens one menu containing the seven top-level menus as submenus, on click', async () => {
       render(<TitleBar platform="win32" menuMode="hamburger" menus={makeMenus()} title="LumaStream" />);
-      fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
-      await settle();
+      const trigger = screen.getByRole('button', { name: 'Menu' });
+      fireEvent.click(trigger);
 
-      expect(screen.getByRole('menu')).toBeInTheDocument();
+      expect(await screen.findByRole('menu')).toBeInTheDocument();
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      expect(trigger).toHaveClass('bg-tertiary', 'text-primary');
       for (const label of ['File', 'Edit', 'View', 'Docks', 'Profile', 'Scene Collection', 'Help']) {
         expect(screen.getByRole('menuitem', { name: label })).toBeInTheDocument();
       }
@@ -48,12 +49,11 @@ describe('TitleBar', () => {
       const trigger = screen.getByRole('button', { name: 'Menu' });
       act(() => trigger.focus());
       fireEvent.keyDown(trigger, { key: 'ArrowDown' });
-      await settle();
-      expect(screen.getByRole('menu')).toBeInTheDocument();
-      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
-      await settle();
-      expect(screen.queryByRole('menu')).toBeNull();
-      expect(trigger).toHaveFocus();
+      fireEvent.keyDown(await screen.findByRole('menu'), { key: 'Escape' });
+      await waitFor(() => {
+        expect(screen.queryByRole('menu')).toBeNull();
+        expect(trigger).toHaveFocus();
+      });
     });
   });
 

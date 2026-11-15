@@ -129,3 +129,17 @@ describe('solid colour adoption', () => {
     expect(offenders, 'use a primary button or bg-{brand,error,success,warning}-solid with text-on-solid').toEqual([]);
   });
 });
+
+describe('shared control states', () => {
+  it('leaves generic focus and disabled styling to the shared theme', () => {
+    const globalControlState = /(?:^|,)\s*(?:button|input|select|textarea):(?:focus-visible|disabled)\b/;
+    const offenders: string[] = [];
+    for (const file of sourceFiles(['.css']).filter((candidate) => candidate.startsWith('apps/') && candidate.includes('/renderer/'))) {
+      const lines = fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ').split('\n');
+      lines.forEach((line, index) => {
+        if (globalControlState.test(line)) offenders.push(`${file}:${index + 1} ${line.trim()}`);
+      });
+    }
+    expect(offenders, 'scope app-specific states to their interaction instead of overriding generic controls').toEqual([]);
+  });
+});

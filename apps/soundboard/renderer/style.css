@@ -5,7 +5,7 @@
 :root { font-synthesis: none; text-rendering: optimizeLegibility; }
 
 body { min-width: 760px; min-height: 100vh; }
-button:focus-visible, .sound-card:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.sound-card:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
 
 .app-frame { height: 100vh; display: flex; flex-direction: column; }
 .app-shell { flex: 1; min-height: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); }
