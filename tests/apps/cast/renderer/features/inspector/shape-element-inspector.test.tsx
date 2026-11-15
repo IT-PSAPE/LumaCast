@@ -105,6 +105,17 @@ describe('ShapeElementInspector aspect-ratio lock', () => {
   });
 });
 
+describe('ShapeElementInspector appearance toggles', () => {
+  it('names the compact checkboxes from their visible section labels', () => {
+    select(shapeElement());
+    render(<ShapeElementInspector />);
+
+    expect(screen.getByRole('checkbox', { name: 'Fill' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Text Stroke' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Text Shadow' })).toBeInTheDocument();
+  });
+});
+
 describe('ShapeElementInspector align selection', () => {
   it('labels the row "Position" and aligns the single element locally when only 1 is selected', () => {
     select(shapeElement());

@@ -55,8 +55,9 @@ export function VideoTransportControls() {
         <VolumeControl kind="Video" volume={video.volume} disabled={!hasVideo} onChange={video.setVolume} />
         <Button.Icon
           variant="ghost"
-          active={video.loopEnabled}
-          label={video.loopEnabled ? 'Loop on — click to stop at end' : 'Loop off — click to repeat'}
+          pressed={video.loopEnabled}
+          label="Loop video"
+          title={video.loopEnabled ? 'Loop on — click to stop at end' : 'Loop off — click to repeat'}
           onClick={video.toggleLoop}
         >
           <Repeat />

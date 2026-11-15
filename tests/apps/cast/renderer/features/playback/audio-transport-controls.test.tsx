@@ -130,6 +130,20 @@ afterEach(() => {
 });
 
 describe('AudioTransportControls audio markers', () => {
+  it('exposes loop as a stable pressed toggle while retaining its state hint', () => {
+    const { rerender } = render(<AudioTransportControls />);
+    let loop = screen.getByRole('button', { name: 'Loop audio' });
+    expect(loop).toHaveAttribute('aria-pressed', 'false');
+    expect(loop).toHaveAttribute('title', 'Loop off — click to repeat');
+
+    mocks.audioState.loopEnabled = true;
+    rerender(<AudioTransportControls />);
+
+    loop = screen.getByRole('button', { name: 'Loop audio' });
+    expect(loop).toHaveAttribute('aria-pressed', 'true');
+    expect(loop).toHaveAttribute('title', 'Loop on — click to stop at end');
+  });
+
   it('records a marker schedule at the current playhead from the M button', async () => {
     mocks.getCurrentTime.mockReturnValue(12);
     render(<AudioTransportControls />);

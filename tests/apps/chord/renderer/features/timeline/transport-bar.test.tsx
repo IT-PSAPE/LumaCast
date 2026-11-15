@@ -46,6 +46,17 @@ describe('TransportBar', () => {
     expect(screen.getByRole('slider', { name: 'Zoom' })).toBeInTheDocument();
   });
 
+  it('exposes the loop toggle state to assistive technology', () => {
+    const { rerender } = render(<Harness />);
+    const loop = screen.getByRole('button', { name: 'Loop' });
+    expect(loop).toHaveAttribute('aria-pressed', 'false');
+
+    testStore.playback.loop = true;
+    rerender(<Harness />);
+
+    expect(screen.getByRole('button', { name: 'Loop' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('keeps the faded frame controls labelled and reveals the group on keyboard focus', () => {
     render(<Harness />);
     const frameGroup = screen.getByRole('group', { name: 'Frame navigation' });

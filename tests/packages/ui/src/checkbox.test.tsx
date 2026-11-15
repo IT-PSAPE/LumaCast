@@ -22,6 +22,16 @@ describe('Checkbox', () => {
     expect(screen.getByRole('checkbox', { name: 'Include audio' })).toHaveAttribute('aria-checked', 'true');
   });
 
+  it('uses external visible text as its accessible name through aria-labelledby', () => {
+    render(
+      <>
+        <span id="audio-label">Audio bus</span>
+        <Checkbox checked onCheckedChange={vi.fn()} aria-labelledby="audio-label" />
+      </>,
+    );
+    expect(screen.getByRole('checkbox', { name: 'Audio bus' })).toHaveAttribute('aria-checked', 'true');
+  });
+
   it('disables via Base UI, blocking clicks and exposing data-disabled', () => {
     const onCheckedChange = vi.fn();
     render(<Checkbox checked={false} onCheckedChange={onCheckedChange} label="Include audio" disabled />);

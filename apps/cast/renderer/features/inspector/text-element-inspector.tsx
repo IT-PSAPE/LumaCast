@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { StrokePosition, TextCaseTransform } from '@lumacast/composition';
 import { cn, Checkbox, ColorField, SegmentedControl, EmptyState, Label, Select, TextField } from '@lumacast/ui';
 import { FieldIcon, FieldInput } from '../../components/form/field';
@@ -18,6 +19,9 @@ import { Section } from '../../components/layout/inspector-section';
 import { parseNumber } from '@renderer/utils/slides';
 
 export function TextElementInspector() {
+  const autoFitLabelId = useId();
+  const strokeLabelId = useId();
+  const shadowLabelId = useId();
   const result = useTextInspector();
 
   if (!result) {
@@ -49,8 +53,8 @@ export function TextElementInspector() {
         <Section.Header>
           <Label.xs>Typography</Label.xs>
           <div className="ml-auto flex items-center gap-1.5">
-            <Label.xs>Auto-fit</Label.xs>
-            <Checkbox checked={formatting.autoFit} onCheckedChange={handleAutoFitToggle} />
+            <Label.xs id={autoFitLabelId}>Auto-fit</Label.xs>
+            <Checkbox aria-labelledby={autoFitLabelId} checked={formatting.autoFit} onCheckedChange={handleAutoFitToggle} />
           </div>
         </Section.Header>
         <Section.Body>
@@ -144,8 +148,8 @@ export function TextElementInspector() {
 
       <Section.Root>
         <Section.Header>
-          <Label.xs>Text Stroke</Label.xs>
-          <Checkbox className='ml-auto' checked={textVisual.strokeEnabled} onCheckedChange={(enabled) => updateTextVisual({ strokeEnabled: enabled })} />
+          <Label.xs id={strokeLabelId}>Text Stroke</Label.xs>
+          <Checkbox className='ml-auto' aria-labelledby={strokeLabelId} checked={textVisual.strokeEnabled} onCheckedChange={(enabled) => updateTextVisual({ strokeEnabled: enabled })} />
         </Section.Header>
         {textVisual.strokeEnabled ? (
           <Section.Body>
@@ -164,8 +168,8 @@ export function TextElementInspector() {
 
       <Section.Root>
         <Section.Header>
-          <Label.xs>Text Shadow</Label.xs>
-          <Checkbox className='ml-auto' checked={textVisual.shadowEnabled} onCheckedChange={(enabled) => updateTextVisual({ shadowEnabled: enabled })} />
+          <Label.xs id={shadowLabelId}>Text Shadow</Label.xs>
+          <Checkbox className='ml-auto' aria-labelledby={shadowLabelId} checked={textVisual.shadowEnabled} onCheckedChange={(enabled) => updateTextVisual({ shadowEnabled: enabled })} />
         </Section.Header>
         {textVisual.shadowEnabled ? (
           <Section.Body>

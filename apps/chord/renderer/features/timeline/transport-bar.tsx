@@ -77,7 +77,7 @@ export function TransportBar() {
             {playing ? <Pause /> : <Play />}
           </Toolbar.Button>
           <Toolbar.Button icon label="Next cue" onClick={goToNextCue}><SkipForward /></Toolbar.Button>
-          <Toolbar.Button icon label="Loop" active={loop} onClick={() => setLoop(!loop)}><Repeat /></Toolbar.Button>
+          <Toolbar.Button icon label="Loop" pressed={loop} onClick={() => setLoop(!loop)}><Repeat /></Toolbar.Button>
         </Toolbar.Group>
 
         {/* Toolbar arrows rove to these controls; focus reveals them without

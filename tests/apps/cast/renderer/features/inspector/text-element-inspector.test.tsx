@@ -59,3 +59,14 @@ describe('TextElementInspector letterSpacing', () => {
     );
   });
 });
+
+describe('TextElementInspector appearance toggles', () => {
+  it('names the compact checkboxes from their visible labels', () => {
+    selectText(textPayload());
+    render(<TextElementInspector />);
+
+    expect(screen.getByRole('checkbox', { name: 'Auto-fit' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Text Stroke' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Text Shadow' })).toBeInTheDocument();
+  });
+});

@@ -32,6 +32,8 @@ export interface CheckboxProps {
   hideLabel?: boolean;
   /** Accessible name when there is no `label` text. */
   'aria-label'?: string;
+  /** Id of visible text that names this checkbox. */
+  'aria-labelledby'?: string;
   disabled?: boolean;
   className?: string;
   /** Pass-through `data-*` attributes, set on the box. */
@@ -45,7 +47,7 @@ export interface CheckboxProps {
 // text content automatically, so the visible `<span>{label}</span>` below is
 // already enough — an explicit `aria-label` here would double up with that
 // derived name (both get concatenated into the accessible name).
-export function Checkbox({ checked, onCheckedChange, label, hideLabel = false, 'aria-label': ariaLabel, disabled, className, ...rest }: CheckboxProps) {
+export function Checkbox({ checked, onCheckedChange, label, hideLabel = false, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledby, disabled, className, ...rest }: CheckboxProps) {
   const dataAttrs = Object.fromEntries(Object.entries(rest).filter(([key]) => key.startsWith('data-')));
   return (
     <label
@@ -60,6 +62,7 @@ export function Checkbox({ checked, onCheckedChange, label, hideLabel = false, '
         onCheckedChange={onCheckedChange}
         disabled={disabled}
         aria-label={ariaLabel}
+        aria-labelledby={ariaLabelledby}
         {...dataAttrs}
         className="flex size-4 shrink-0 items-center justify-center rounded-control border border-primary bg-tertiary text-transparent transition-colors data-[checked]:border-brand data-[checked]:bg-brand data-[checked]:text-white data-disabled:cursor-not-allowed"
       >

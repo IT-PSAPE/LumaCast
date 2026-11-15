@@ -109,6 +109,13 @@ export function useElementInspectorSync({
   const selectedBaseElement = selectedElementId
     ? baseElements.find((element) => element.id === selectedElementId) ?? null
     : null;
+  const hasSelectedElementDraft = selectedElementId !== null && draftOwnerElementId === selectedElementId;
+  const selectedElementDraft = hasSelectedElementDraft
+    ? elementDraft
+    : selectedBaseElement ? inspectorDraftFromElement(selectedBaseElement) : null;
+  const selectedElementPayloadDraft = hasSelectedElementDraft && elementPayloadDraft
+    ? elementPayloadDraft
+    : selectedBaseElement?.payload ?? null;
 
   useEffect(() => {
     const wasCanvasInteracting = wasCanvasInteractingRef.current;
@@ -240,16 +247,16 @@ export function useElementInspectorSync({
   }, [baseElements, draftOwnerElementId, elementDraft, elementPayloadDraft, isCanvasInteracting, saveElementUpdate, selectedElementId]);
   return useMemo(() => ({
     draftElements,
-    elementDraft,
-    elementPayloadDraft,
+    elementDraft: selectedElementDraft,
+    elementPayloadDraft: selectedElementPayloadDraft,
     lockAspectRatio,
     setElementDraft,
     setElementPayloadDraft,
     setLockAspectRatio,
   }), [
     draftElements,
-    elementDraft,
-    elementPayloadDraft,
+    selectedElementDraft,
+    selectedElementPayloadDraft,
     lockAspectRatio,
     setElementDraft,
     setElementPayloadDraft,

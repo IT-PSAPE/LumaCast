@@ -99,8 +99,9 @@ export function AudioTransportControls() {
         <VolumeControl kind="Audio" volume={audio.volume} disabled={!hasAudio} onChange={audio.setVolume} />
         <Button.Icon
           variant="ghost"
-          active={audio.loopEnabled}
-          label={audio.loopEnabled ? 'Loop on — click to stop at end' : 'Loop off — click to repeat'}
+          pressed={audio.loopEnabled}
+          label="Loop audio"
+          title={audio.loopEnabled ? 'Loop on — click to stop at end' : 'Loop off — click to repeat'}
           onClick={audio.toggleLoop}
         >
           <Repeat />
