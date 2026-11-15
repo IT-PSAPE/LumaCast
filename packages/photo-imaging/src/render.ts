@@ -106,7 +106,30 @@ export async function inspectImage(file: string): Promise<ImageInfo> {
     },
   };
 }
-function pixels(data: Buffer, width: number, height: number, r: Recipe) {
+function pixels(
+  data: Buffer,
+  width: number,
+  height: number,
+  r: Recipe,
+  cacheShared: boolean,
+) {
+  const changesPixels = [
+    r.exposure,
+    r.contrast,
+    r.brightness,
+    r.highlights,
+    r.shadows,
+    r.whites,
+    r.blacks,
+    r.temperature,
+    r.tint,
+    r.hue,
+    r.saturation,
+    r.vibrance,
+    r.vignette,
+  ].some(Boolean);
+  if (!changesPixels) return data;
+  const output = cacheShared ? Buffer.from(data) : data;
   const exposure = 2 ** r.exposure;
   const hue = r.hue;
   // Input channels are bytes: this table is exactly equivalent to six power operations per pixel.
@@ -141,11 +164,11 @@ function pixels(data: Buffer, width: number, height: number, r: Recipe) {
       green = channel(0, -r.tint / 1000),
       blue = channel(-r.temperature / 1000, r.tint / 2000);
     for (let i = 0; i < data.length; i += 4) {
-      data[i] = red[data[i]];
-      data[i + 1] = green[data[i + 1]];
-      data[i + 2] = blue[data[i + 2]];
+      output[i] = red[data[i]!];
+      output[i + 1] = green[data[i + 1]!];
+      output[i + 2] = blue[data[i + 2]!];
     }
-    return data;
+    return output;
   }
   const contrast = 1 + r.contrast / 100;
   const brightness = r.brightness / 200;
@@ -242,18 +265,18 @@ function pixels(data: Buffer, width: number, height: number, r: Recipe) {
         vignette =
           1 - vignetteStrength * Math.min(1, (dx * dx + dySquared) / 2);
       }
-      data[i] = Math.round(
+      output[i] = Math.round(
         clamp(gray + (red - gray) * saturation) * vignette * 255,
       );
-      data[i + 1] = Math.round(
+      output[i + 1] = Math.round(
         clamp(gray + (green - gray) * saturation) * vignette * 255,
       );
-      data[i + 2] = Math.round(
+      output[i + 2] = Math.round(
         clamp(gray + (blue - gray) * saturation) * vignette * 255,
       );
     }
   }
-  return data;
+  return output;
 }
 export async function renderImage(
   file: string,
@@ -290,29 +313,45 @@ export async function renderImage(
     r.lensBlue,
   ]);
   let rendered = opts.preview ? geometryCache.get(key) : undefined;
+  let renderedCacheShared = rendered !== undefined;
   if (!rendered) {
     rendered = await prepare(file, r, opts, stamp);
-    if (opts.preview)
+    if (opts.preview) {
       geometryCache.set(key, rendered, rendered.data.byteLength);
+      renderedCacheShared = geometryCache.get(key) === rendered;
+    }
   }
   let clean = rendered.data;
+  let cleanCacheShared = renderedCacheShared;
   if (r.noiseLuminance || r.noiseColor) {
     const noiseKey = `${key}:${r.noiseLuminance}:${r.noiseColor}`;
     const cached = opts.preview ? noiseCache.get(noiseKey) : undefined;
-    clean =
-      cached ??
-      denoise(
+    if (cached) {
+      clean = cached;
+      cleanCacheShared = true;
+    } else {
+      clean = denoise(
         rendered.data,
         rendered.info.width,
         rendered.info.height,
         r.noiseLuminance,
         r.noiseColor,
       );
-    if (opts.preview && !cached)
+      cleanCacheShared = false;
+    }
+    if (opts.preview && !cached) {
       noiseCache.set(noiseKey, clean, clean.byteLength);
+      cleanCacheShared = noiseCache.get(noiseKey) === clean;
+    }
   }
   let output = sharp(
-    pixels(Buffer.from(clean), rendered.info.width, rendered.info.height, r),
+    pixels(
+      clean,
+      rendered.info.width,
+      rendered.info.height,
+      r,
+      cleanCacheShared,
+    ),
     { raw: rendered.info },
   );
   if (r.sharpening > 0)

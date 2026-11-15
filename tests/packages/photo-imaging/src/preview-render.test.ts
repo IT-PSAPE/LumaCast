@@ -21,7 +21,7 @@ describe('preview source cache', () => {
     expect(cache.get('a')).toBe('A');
   });
 
-  it('preview caches preserve source pixels across edits and invalidate replaced files', async () => {
+  it('preview edits preserve shared denoise pixels and match an uncached export', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'lf-preview-'));
     const file = path.join(dir, 'source.png');
     try {
@@ -35,16 +35,28 @@ describe('preview source cache', () => {
         maxDimension: 160,
         preview: true,
       };
-      const recipe = { ...neutralRecipe(), straighten: 5 };
+      const recipe = {
+        ...neutralRecipe(),
+        straighten: 5,
+        noiseLuminance: 35,
+        noiseColor: 25,
+      };
       const before = await renderImage(file, recipe, options);
-      const edited = await renderImage(file, { ...recipe, exposure: 1 }, options);
+      const editedRecipe = { ...recipe, exposure: 1 };
+      const edited = await renderImage(file, editedRecipe, options);
       expect(edited).not.toEqual(before);
-      expect(await renderImage(file, recipe, options)).toEqual(before);
       expect(
-        before,
-      ).toEqual(
-        await renderImage(file, recipe, { format: 'png', maxDimension: 160 }),
-      );
+        await renderImage(file, editedRecipe, {
+          format: 'png',
+          maxDimension: 160,
+        }),
+      ).toEqual(edited);
+      expect(await renderImage(file, recipe, options)).toEqual(before);
+      const exported = await renderImage(file, recipe, {
+        format: 'png',
+        maxDimension: 160,
+      });
+      expect(exported).toEqual(before);
       await sharp({
         create: { width: 300, height: 200, channels: 3, background: '#33aaff' },
       })
