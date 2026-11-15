@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createId, formatBytes, nowIso } from '../../../../packages/kernel/src/index';
+import { createId, formatBytes, formatRelativeAge, nowIso } from '../../../../packages/kernel/src/index';
 
 describe('@lumacast/kernel', () => {
   it('createId produces a well-formed v4 UUID', () => {
@@ -14,6 +14,24 @@ describe('@lumacast/kernel', () => {
   it('nowIso produces a parseable ISO-8601 timestamp', () => {
     const iso = nowIso();
     expect(iso).toBe(new Date(iso).toISOString());
+  });
+
+  describe('formatRelativeAge', () => {
+    const minute = 60_000;
+    const hour = 60 * minute;
+    const day = 24 * hour;
+
+    it('uses the compact labels at each elapsed-time boundary', () => {
+      expect(formatRelativeAge(0, 0)).toBe('just now');
+      expect(formatRelativeAge(0, minute)).toBe('1 min ago');
+      expect(formatRelativeAge(0, hour)).toBe('1 h ago');
+      expect(formatRelativeAge(0, day)).toBe('yesterday');
+      expect(formatRelativeAge(0, 2 * day)).toBe('2 days ago');
+    });
+
+    it('clamps future timestamps to just now', () => {
+      expect(formatRelativeAge(1, 0)).toBe('just now');
+    });
   });
 
   describe('formatBytes', () => {

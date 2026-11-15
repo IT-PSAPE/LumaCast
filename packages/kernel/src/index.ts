@@ -8,6 +8,6 @@
 // processes. See docs/architecture for the full package map.
 export type { Id } from './id';
 export { createId } from './id';
-export { nowIso } from './time';
+export { formatRelativeAge, nowIso } from './time';
 export { formatBytes } from './bytes';
 export * from './window-chrome';

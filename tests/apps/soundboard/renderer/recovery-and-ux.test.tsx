@@ -125,13 +125,24 @@ describe("removal copy, shortcut and Recently removed", () => {
   });
 
   it("restores a removal from an earlier session through Recently removed", async () => {
-    const api = makeApi({ listRemoved: vi.fn(async () => [removedDoor]), restoreRemoved: vi.fn(async () => withBoard(sound("s1", "Door"))) });
+    let finishRestore!: (library: SoundLibrary) => void;
+    const api = makeApi({
+      listRemoved: vi.fn(async () => [removedDoor]),
+      restoreRemoved: vi.fn(() => new Promise<SoundLibrary>((resolve) => { finishRestore = resolve; })),
+    });
     renderApp(api);
     await screen.findByRole("group", { name: "Sound Door" });
     fireEvent.click(await screen.findByRole("button", { name: "Recently removed (1)" }));
     const dialog = within(await screen.findByRole("dialog", { name: "Recently removed" }));
     expect(dialog.getByText(/Sound from “Cues” · 2 h ago/)).toBeInTheDocument();
-    fireEvent.click(dialog.getByRole("button", { name: "Restore Door" }));
+    const restore = dialog.getByRole("button", { name: "Restore Door" });
+    expect(restore.tabIndex).toBe(0);
+    expect(restore.parentElement?.className).not.toContain("opacity-0");
+    restore.focus();
+    expect(restore).toHaveFocus();
+    fireEvent.click(restore);
+    await waitFor(() => expect(restore).toBeDisabled());
+    await act(async () => finishRestore(withBoard(sound("s1", "Door"))));
     await waitFor(() => expect(api.restoreRemoved).toHaveBeenCalledWith(removedDoor.id));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Recently removed" })).toBeNull());
   });

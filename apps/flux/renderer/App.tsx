@@ -188,10 +188,7 @@ function Shell() {
           busy={busy}
           now={Date.now()}
           onClose={() => ui.set({ removedOpen: false })}
-          onRestore={(batch) => {
-            ui.set({ removedOpen: false });
-            void safe(() => actions.restorePhotos(batch.photoIds));
-          }}
+          onRestore={(batch) => actions.restorePhotos(batch.photoIds)}
         />
         {/* Lifted above the selection bar (Library) or the filmstrip (Edit) so a toast never covers them. */}
         <Toaster position="bottom-center" className={view === "editor" ? "bottom-[7.5rem]" : "bottom-[5rem]"} />

@@ -16,6 +16,7 @@ let menuCommandListener: ((command: AppCommand) => void) | undefined;
 let applyEditsOverride: ((args: PhotoCommandMap['apply_edits']['args']) => Promise<PhotoCommandResult<'apply_edits'>>) | undefined;
 let updatePhotosMetadataOverride: ((args: PhotoCommandMap['update_photos_metadata']['args']) => Promise<PhotoCommandResult<'update_photos_metadata'>>) | undefined;
 let importPhotosOverride: ((args: PhotoCommandMap['import_photos']['args']) => Promise<PhotoCommandResult<'import_photos'>>) | undefined;
+let restorePhotosOverride: ((args: PhotoCommandMap['restore_photos_to_library']['args']) => Promise<PhotoCommandResult<'restore_photos_to_library'>>) | undefined;
 let setSelectionOverride: ((args: PhotoCommandMap['set_selection']['args']) => Promise<void>) | undefined;
 const command = vi.fn(async (name: string, args?: any) => {
   if (name === 'get_app_delta') {
@@ -39,6 +40,7 @@ const command = vi.fn(async (name: string, args?: any) => {
     return args.ids;
   }
   if (name === 'restore_photos_to_library') {
+    if (restorePhotosOverride) return restorePhotosOverride(args);
     appState.photos = [...appState.photos, ...removedPhotos.filter((photo) => args.ids.includes(photo.id))];
     onChangeListener?.();
     return args.ids;
@@ -132,6 +134,7 @@ afterEach(() => {
   applyEditsOverride = undefined;
   updatePhotosMetadataOverride = undefined;
   importPhotosOverride = undefined;
+  restorePhotosOverride = undefined;
   setSelectionOverride = undefined;
   onChangeListener = undefined;
   menuCommandListener = undefined;
@@ -885,6 +888,24 @@ describe('Lumaflux photo selection', () => {
       await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
     });
 
+    it('keeps a removal on the Undo stack when restoring it fails', async () => {
+      appState = { photos: [makePhoto('one', 'One')], selection: ['one'], jobs: [], activity: [] };
+      renderApp();
+      await screen.findByRole('button', { name: 'Select One.jpg' });
+      fireEvent.click(screen.getByRole('button', { name: 'Remove from library' }));
+      const confirm = within(await screen.findByRole('alertdialog'));
+      fireEvent.click(confirm.getByRole('button', { name: 'Remove from library' }));
+      await waitFor(() => expect(appState.photos).toHaveLength(0));
+
+      restorePhotosOverride = async () => { throw new Error('Restore failed'); };
+      menu('undo');
+      await screen.findByText('Restore failed');
+      restorePhotosOverride = undefined;
+      menu('undo');
+      await waitFor(() => expect(appState.photos.map((photo) => photo.id)).toEqual(['one']));
+      expect(command.mock.calls.filter(([name]) => name === 'restore_photos_to_library')).toHaveLength(2);
+    });
+
     it('undoes rating and favourite changes newest first, then falls back to edit history', async () => {
       const one = makePhoto('one', 'One');
       one.rating = 2;
@@ -969,16 +990,57 @@ describe('Lumaflux photo selection', () => {
       removedBatchesOverride = [
         { id: 'batch-1', removedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(), photoIds: ['one', 'gone'], names: ['One.jpg', 'Gone.jpg'] },
       ];
+      let finishRestore!: (ids: string[]) => void;
+      restorePhotosOverride = async ({ ids }) => {
+        const restored = await new Promise<string[]>((resolve) => { finishRestore = resolve; });
+        appState.photos = [...appState.photos, ...removedPhotos.filter((photo) => ids.includes(photo.id))];
+        onChangeListener?.();
+        return restored;
+      };
       renderApp();
       await screen.findByRole('button', { name: 'Select Two.jpg' }, { timeout: 5000 });
       fireEvent.click(await screen.findByRole('button', { name: 'Recently removed (1)' }));
       const dialog = await screen.findByRole('dialog', { name: 'Recently removed' });
       expect(within(dialog).getByText(/One\.jpg, Gone\.jpg · 2 days ago/)).toBeInTheDocument();
-      fireEvent.click(within(dialog).getByRole('button', { name: /Restore 2 photos/ }));
+      const restore = within(dialog).getByRole('button', { name: /Restore 2 photos/ });
+      expect(restore.tabIndex).toBe(0);
+      expect(restore.parentElement?.className).not.toContain('opacity-0');
+      restore.focus();
+      expect(restore).toHaveFocus();
+      fireEvent.click(restore);
+      await waitFor(() => expect(restore).toBeDisabled());
+      await act(async () => finishRestore(['one', 'gone']));
       await waitFor(() => expect(command).toHaveBeenCalledWith('restore_photos_to_library', { ids: ['one', 'gone'] }));
       expect(await screen.findByRole('button', { name: 'Select One.jpg' })).toBeInTheDocument();
       expect(await screen.findByRole('button', { name: 'Select Gone.jpg' })).toBeInTheDocument();
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Recently removed' })).toBeNull());
+    });
+
+    it('shows a clear empty state when there are no removal batches', async () => {
+      appState = { photos: [makePhoto('one', 'One')], selection: [], jobs: [], activity: [] };
+      renderApp();
+      await screen.findByRole('button', { name: 'Select One.jpg' });
+      fireEvent.click(await screen.findByRole('button', { name: 'Recently removed' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Recently removed' }));
+      expect(dialog.getByText('Nothing to restore')).toBeInTheDocument();
+    });
+
+    it('keeps the list open and clears busy state when a restore fails', async () => {
+      appState = { photos: [makePhoto('two', 'Two')], selection: [], jobs: [], activity: [] };
+      removedBatchesOverride = [
+        { id: 'batch-1', removedAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(), photoIds: ['one'], names: ['One.jpg'] },
+      ];
+      restorePhotosOverride = async () => { throw new Error('Restore failed'); };
+      renderApp();
+      await screen.findByRole('button', { name: 'Select Two.jpg' });
+      fireEvent.click(await screen.findByRole('button', { name: 'Recently removed (1)' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Recently removed' }));
+      const restore = dialog.getByRole('button', { name: /Restore 1 photo/ });
+      fireEvent.click(restore);
+      expect(await screen.findByText('Restore failed')).toBeInTheDocument();
+      await waitFor(() => expect(restore).toBeEnabled());
+      const openDialog = within(screen.getByRole('dialog', { name: 'Recently removed' }));
+      expect(openDialog.getByRole('alert')).toHaveTextContent('Restore failed');
     });
   });
 });

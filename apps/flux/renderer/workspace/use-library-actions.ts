@@ -115,10 +115,15 @@ export function useLibraryActions({ api, ui, safe, run, library, selection, name
   /** Puts removed photos (with their edits) back; the same path serves Undo, the toast and Recently removed. */
   const restorePhotos = async (ids: string[]) => {
     dismiss(REMOVAL_TOAST_ID);
-    undoStack.current = undoStack.current.filter((entry) => !entry.removalIds?.some((id) => ids.includes(id)));
-    const restored = await run("restore_photos_to_library", { ids });
-    ui.set({ section: "all", query: "", minRating: 0, activeId: restored[0], focusPhotoId: restored[0] });
-    await selection.persistSelection(restored, restored[0] ?? null);
+    beginWork(ui);
+    try {
+      const restored = await run("restore_photos_to_library", { ids });
+      undoStack.current = undoStack.current.filter((entry) => !entry.removalIds?.some((id) => ids.includes(id)));
+      ui.set({ section: "all", query: "", minRating: 0, activeId: restored[0], focusPhotoId: restored[0] });
+      await selection.persistSelection(restored, restored[0] ?? null);
+    } finally {
+      endWork(ui);
+    }
   };
 
   /** Removal keeps the photos' edits in the catalog for 30 days; the toast and Cmd/Ctrl+Z restore them. */
@@ -137,16 +142,17 @@ export function useLibraryActions({ api, ui, safe, run, library, selection, name
   const undoLibraryAction = async (): Promise<boolean> => {
     const entry = undoStack.current.at(-1);
     if (!entry) return false;
-    undoStack.current = undoStack.current.slice(0, -1);
     beginWork(ui);
     try {
       await entry.undo();
+      undoStack.current = undoStack.current.filter((candidate) => candidate !== entry);
+      return true;
     } catch (error) {
       reportError(ui, error);
+      return false;
     } finally {
       endWork(ui);
     }
-    return true;
   };
 
   const removePhotosFromLibrary = async (requestedIds?: string[]) => {
