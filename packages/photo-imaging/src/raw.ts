@@ -47,12 +47,35 @@ export async function decodeRaw(file: string): Promise<DecodedRaw> {
       reject(new Error("RAW decoding timed out after 120 seconds"));
       void worker.terminate();
     }, 120_000);
-    worker.once("message", (result: DecodedRaw & { error?: string }) => {
-      clearTimeout(timer);
-      void worker.terminate();
-      if (result.error) reject(new Error(result.error));
-      else resolve({ ...result, data: Buffer.from(result.data) });
-    });
+    worker.once(
+      "message",
+      (
+        result: Omit<DecodedRaw, "data"> & {
+          data?: Uint8Array;
+          error?: string;
+        },
+      ) => {
+        clearTimeout(timer);
+        void worker.terminate();
+        if (result.error) reject(new Error(result.error));
+        else if (result.data) {
+          // raw-decoder transfers this ArrayBuffer to us, so it is exclusively
+          // owned here. Wrap it as a Buffer view instead of copying the full
+          // developed RGB image (often tens or hundreds of megabytes).
+          const { data } = result;
+          const buffer =
+            data.buffer instanceof ArrayBuffer &&
+            data.byteOffset === 0 &&
+            data.byteLength === data.buffer.byteLength
+              ? Buffer.from(data.buffer)
+              : Buffer.from(data);
+          resolve({
+            ...result,
+            data: buffer,
+          });
+        } else reject(new Error("RAW decoder returned no image data"));
+      },
+    );
     worker.once("error", (error) => {
       clearTimeout(timer);
       reject(error);

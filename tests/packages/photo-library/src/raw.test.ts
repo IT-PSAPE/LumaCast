@@ -106,7 +106,9 @@ describe('RAW pipeline', () => {
       expect([info.width, info.height]).toEqual([48, 64]);
       expect(info.metadata!.Camera).toMatch(/Synthetic RAW/);
       const catalog = path.join(dir, 'catalog.json');
-      const service = await PhotoService.open(catalog);
+      const service = await PhotoService.open(catalog, (filePath) =>
+        pool.inspect(filePath),
+      );
       const listing = (await new Commands(service, renderImage).run(
         'browse_folder',
         { path: dir },
@@ -116,6 +118,17 @@ describe('RAW pipeline', () => {
       expect(imported.errors).toEqual([]);
       expect(imported.imported.length).toBe(1);
       const id = imported.imported[0];
+      const sharedBase = await pool.render(file, neutralRecipe(), {
+        preview: true,
+        maxDimension: 32,
+        format: 'png',
+      });
+      const directBase = await renderImage(file, neutralRecipe(), {
+        preview: true,
+        maxDimension: 32,
+        format: 'png',
+      });
+      expect(sharedBase).toEqual(directBase);
       await service.edit([
         { id, expectedRevision: 0, patch: { exposure: 1, rotation: 1 } },
       ]);
@@ -140,7 +153,7 @@ describe('RAW pipeline', () => {
       expect(await readFile(file)).toEqual(original);
       // A replacement at the same path must invalidate the decoded-source cache.
       await writeFile(file, dng(1));
-      expect((await inspectImage(file)).width).toBe(64);
+      expect((await pool.inspect(file)).width).toBe(64);
     } finally {
       await pool.close();
       await rm(dir, { recursive: true, force: true });
@@ -149,11 +162,15 @@ describe('RAW pipeline', () => {
 
   it('invalid RAW files report per-file errors and do not prevent valid imports', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'lumaflux-bad-raw-'));
+    const pool = new RenderPool(1);
     try {
       const bad = path.join(dir, 'broken.cr3');
       await writeFile(bad, 'not a RAW image');
       await writeFile(path.join(dir, 'valid.dng'), dng());
-      const service = await PhotoService.open(path.join(dir, 'catalog.json'));
+      const service = await PhotoService.open(
+        path.join(dir, 'catalog.json'),
+        (filePath) => pool.inspect(filePath),
+      );
       const result = await service.importPaths([dir]);
       expect(result.imported.length).toBe(1);
       expect(result.errors.length).toBe(1);
@@ -162,6 +179,7 @@ describe('RAW pipeline', () => {
         /Cannot decode RAW/,
       );
     } finally {
+      await pool.close();
       await rm(dir, { recursive: true, force: true });
     }
   });

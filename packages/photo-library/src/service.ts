@@ -82,7 +82,10 @@ export class PhotoService extends EventEmitter {
   private importing: { done: number; total: number } | null = null;
   private tail: Promise<unknown> = Promise.resolve();
   readonly jobs: ExportJob[] = [];
-  private constructor(readonly catalogPath: string) {
+  private constructor(
+    readonly catalogPath: string,
+    private readonly inspect: typeof inspectImage,
+  ) {
     super();
     this.files = new CatalogFiles(catalogPath);
     this.trash = new RemovedTrash(this.files.trashPath);
@@ -93,8 +96,11 @@ export class PhotoService extends EventEmitter {
   get journalPath() {
     return this.files.journalPath;
   }
-  static async open(catalogPath: string) {
-    const s = new PhotoService(catalogPath);
+  static async open(
+    catalogPath: string,
+    inspect: typeof inspectImage = inspectImage,
+  ) {
+    const s = new PhotoService(catalogPath, inspect);
     await mkdir(path.dirname(catalogPath), { recursive: true });
     await s.trash.load();
     let snapshot: Snapshot;
@@ -169,9 +175,12 @@ export class PhotoService extends EventEmitter {
     return this;
   }
   /** Sets the damaged catalog and its backup aside, then opens an empty catalog. */
-  static async startFresh(catalogPath: string) {
+  static async startFresh(
+    catalogPath: string,
+    inspect: typeof inspectImage = inspectImage,
+  ) {
     await CatalogFiles.setAsideAll(catalogPath);
-    return PhotoService.open(catalogPath);
+    return PhotoService.open(catalogPath, inspect);
   }
   /** Where the damaged catalog was set aside when this session restored a backup. */
   get restoredFrom(): string | undefined {
@@ -503,7 +512,7 @@ export class PhotoService extends EventEmitter {
     try {
       for (const file of pending) {
         try {
-          const info = await inspectImage(file);
+          const info = await this.inspect(file);
           const fileStat = await stat(file);
           inspected.push({
             ...info,
@@ -695,7 +704,7 @@ export class PhotoService extends EventEmitter {
   }
   async relink(id: string, newPath: string) {
     const canonical = await realpath(newPath);
-    const info = await inspectImage(canonical);
+    const info = await this.inspect(canonical);
     const fileStat = await stat(canonical);
     return this.mutate("Relink original", "UI", (draft) => {
       const p = draft.edit(id);

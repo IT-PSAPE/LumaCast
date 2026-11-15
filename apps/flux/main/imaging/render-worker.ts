@@ -1,5 +1,11 @@
 import { parentPort } from 'node:worker_threads';
-import { configureRawDecoder, renderImage } from '@lumacast/photo-imaging';
+import {
+  configureRawDecoder,
+  inspectImage,
+  renderImage,
+  type RenderWorkerRequest,
+  type RenderWorkerResponse,
+} from '@lumacast/photo-imaging';
 import { resolveWorkerResources } from './paths';
 
 // This file is built as a standalone worker bundle at
@@ -19,14 +25,29 @@ if (!parentPort) {
 
 parentPort.on(
   'message',
-  (msg: { id: string; filePath: string; recipe: unknown; options: unknown }) => void (async () => {
+  (msg: RenderWorkerRequest) => void (async () => {
     try {
-      const buf = await renderImage(msg.filePath, msg.recipe as never, (msg.options ?? {}) as never);
-      parentPort!.postMessage({ id: msg.id, buf });
+      const response: RenderWorkerResponse =
+        msg.type === 'inspect'
+          ? {
+              id: msg.id,
+              type: 'inspected',
+              info: await inspectImage(msg.filePath),
+            }
+          : {
+              id: msg.id,
+              type: 'rendered',
+              buf: await renderImage(msg.filePath, msg.recipe, msg.options),
+            };
+      parentPort!.postMessage(response);
     } catch (err) {
-      parentPort!.postMessage({ id: msg.id, error: (err as Error).message });
+      parentPort!.postMessage({
+        id: msg.id,
+        type: 'error',
+        error: (err as Error).message || String(err),
+      } satisfies RenderWorkerResponse);
     }
   })(),
 );
 
-parentPort.postMessage({ type: 'ready' });
+parentPort.postMessage({ type: 'ready' } satisfies RenderWorkerResponse);

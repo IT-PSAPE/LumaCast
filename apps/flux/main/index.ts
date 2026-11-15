@@ -10,9 +10,9 @@ import {
 import path from 'node:path';
 import { mkdir, stat } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
-import { imageExtensions } from '@lumacast/photo-model';
-import { configureRawDecoder, RenderPool } from '@lumacast/photo-imaging';
-import { Commands } from '@lumacast/photo-library';
+import { imageExtensions, isRawFile } from '@lumacast/photo-model';
+import { configureRawDecoder, inspectImage, RenderPool } from '@lumacast/photo-imaging';
+import { Commands, PhotoService } from '@lumacast/photo-library';
 import { CatalogRecoveryDeclined, openCatalogWithRecovery } from './catalog-recovery';
 import { APP_IDENTITY } from './app-identity';
 import { createMainWindow, RENDERER_INDEX_PATH } from './window';
@@ -116,10 +116,14 @@ if (!app.requestSingleInstanceLock()) {
 
       const renderPool = new RenderPool(undefined, resources.renderWorkerEntry);
       pool = renderPool;
+      const inspectPhoto = (file: string) =>
+        isRawFile(file) ? renderPool.inspect(file) : inspectImage(file);
       // The native dialog is the blocking acknowledgement; this keeps what was
       // lost visible in the window afterwards (taken once by the renderer).
       let restoredNotice: { damagedPath: string } | null = null;
       const service = await openCatalogWithRecovery(path.join(dataDir, 'catalog.json'), {
+        open: (catalogPath) => PhotoService.open(catalogPath, inspectPhoto),
+        startFresh: (catalogPath) => PhotoService.startFresh(catalogPath, inspectPhoto),
         confirmStartFresh: async (detail, catalogPath) => {
           const { response } = await dialog.showMessageBox({
             type: 'error',

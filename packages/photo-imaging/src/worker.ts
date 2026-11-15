@@ -1,19 +1,34 @@
 import { parentPort } from "node:worker_threads";
-import type { Recipe, RenderOptions } from "@lumacast/photo-model";
-import { renderImage } from "./render.js";
+import type { RenderWorkerRequest, RenderWorkerResponse } from "./worker-protocol.js";
+import { inspectImage, renderImage } from "./render.js";
 
 if (!parentPort) throw new Error("worker.ts must be run as a worker thread");
 
 parentPort.on(
   "message",
-  async (msg: { id: string; filePath: string; recipe: Recipe; options: RenderOptions }) => {
+  (msg: RenderWorkerRequest) => void (async () => {
     try {
-      const buf = await renderImage(msg.filePath, msg.recipe, msg.options);
-      parentPort!.postMessage({ id: msg.id, buf });
+      const response: RenderWorkerResponse =
+        msg.type === "inspect"
+          ? {
+              id: msg.id,
+              type: "inspected",
+              info: await inspectImage(msg.filePath),
+            }
+          : {
+              id: msg.id,
+              type: "rendered",
+              buf: await renderImage(msg.filePath, msg.recipe, msg.options),
+            };
+      parentPort!.postMessage(response);
     } catch (err) {
-      parentPort!.postMessage({ id: msg.id, error: (err as Error).message });
+      parentPort!.postMessage({
+        id: msg.id,
+        type: "error",
+        error: (err as Error).message || String(err),
+      } satisfies RenderWorkerResponse);
     }
-  },
+  })(),
 );
 
-parentPort.postMessage({ type: "ready" });
+parentPort.postMessage({ type: "ready" } satisfies RenderWorkerResponse);

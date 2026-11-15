@@ -6,7 +6,8 @@ import { pathToFileURL } from 'node:url';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RenderPool } from '../../../../packages/photo-imaging/src/pool';
-import { neutralRecipe } from '../../../../packages/photo-model/src/model';
+import { neutralRecipe, type ImageInfo } from '../../../../packages/photo-model/src/model';
+import type { RenderWorkerRequest } from '../../../../packages/photo-imaging/src/worker-protocol';
 
 describe('RenderPool', () => {
   it('workers return decodable buffers under concurrent load and reject after shutdown', async () => {
@@ -166,13 +167,13 @@ describe('RenderPool worker entry selection', () => {
 type Handler = (...args: never[]) => void;
 class ScriptedWorker {
   handlers = new Map<string, Handler>();
-  posted: { filePath: string }[] = [];
+  posted: RenderWorkerRequest[] = [];
   terminated = false;
   on(event: string, handler: Handler) {
     this.handlers.set(event, handler);
     return this;
   }
-  postMessage(message: { filePath: string }) {
+  postMessage(message: RenderWorkerRequest) {
     this.posted.push(message);
   }
   async terminate() {
@@ -183,7 +184,16 @@ class ScriptedWorker {
     (this.handlers.get(event) as (...a: unknown[]) => void)?.(...args);
   }
   reply(buf: number[]) {
-    this.emit('message', { buf: new Uint8Array(buf) });
+    const request = this.posted.at(-1)!;
+    this.emit('message', {
+      id: request.id,
+      type: 'rendered',
+      buf: new Uint8Array(buf),
+    });
+  }
+  replyInspect(info: ImageInfo) {
+    const request = this.posted.at(-1)!;
+    this.emit('message', { id: request.id, type: 'inspected', info });
   }
 }
 
@@ -203,6 +213,121 @@ function fakePool(options: { maxCrashes?: number; jobTimeoutMs?: number } = {}) 
 }
 
 const settled = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('RenderPool inspection affinity', () => {
+  const rawPath = '/camera/photo.arw';
+  const info: ImageInfo = {
+    width: 64,
+    height: 48,
+    format: 'arw',
+    size: 128,
+    metadata: { Decoder: 'LibRaw' },
+  };
+
+  it('inspects RAW in a render slot and sends the next preview to that same slot', async () => {
+    const { pool, workers } = fakePool();
+    try {
+      const inspected = pool.inspect(rawPath);
+      expect(workers[0]!.posted[0]).toMatchObject({
+        id: expect.any(String),
+        type: 'inspect',
+        filePath: rawPath,
+      });
+      workers[0]!.replyInspect(info);
+      await expect(inspected).resolves.toEqual(info);
+
+      const preview = pool.render(rawPath, neutralRecipe(), {
+        preview: true,
+        maxDimension: 1600,
+      });
+      expect(workers[0]!.posted[1]).toMatchObject({ type: 'render', filePath: rawPath });
+      expect(workers[1]!.posted).toHaveLength(0);
+      workers[0]!.reply([1, 2, 3]);
+      await expect(preview).resolves.toEqual(Buffer.from([1, 2, 3]));
+    } finally {
+      await pool.close();
+    }
+  });
+
+  it('uses another free slot when the preferred slot is busy and keeps queue order', async () => {
+    const { pool, workers } = fakePool();
+    try {
+      const occupyingZero = pool.render('/camera/busy-zero.jpg', neutralRecipe());
+      const inspect = pool.inspect(rawPath);
+      expect(workers[1]!.posted[0]).toMatchObject({ type: 'inspect', filePath: rawPath });
+      workers[1]!.replyInspect(info);
+      await expect(inspect).resolves.toEqual(info);
+
+      const occupyingOne = pool.render('/camera/busy-one.jpg', neutralRecipe());
+      const olderQueued = pool.render('/camera/older.jpg', neutralRecipe());
+      const affinityQueued = pool.render(rawPath, neutralRecipe());
+      expect(workers[0]!.posted).toHaveLength(1);
+      expect(workers[1]!.posted).toHaveLength(2);
+
+      workers[0]!.reply([1]);
+      await expect(occupyingZero).resolves.toEqual(Buffer.from([1]));
+      expect(workers[0]!.posted[1]).toMatchObject({
+        type: 'render',
+        filePath: '/camera/older.jpg',
+      });
+      workers[0]!.reply([2]);
+      await expect(olderQueued).resolves.toEqual(Buffer.from([2]));
+      // The affinity target remains busy, so the queue head proceeds on slot 0.
+      expect(workers[0]!.posted[2]).toMatchObject({ type: 'render', filePath: rawPath });
+      workers[0]!.reply([3]);
+      await expect(affinityQueued).resolves.toEqual(Buffer.from([3]));
+
+      workers[1]!.reply([4]);
+      await expect(occupyingOne).resolves.toEqual(Buffer.from([4]));
+    } finally {
+      await pool.close();
+    }
+  });
+
+  it('clears affinity when its worker fails and does not create affinity for closed work', async () => {
+    const { pool, workers } = fakePool();
+    const inspect = pool.inspect(rawPath);
+    workers[0]!.replyInspect(info);
+    await expect(inspect).resolves.toEqual(info);
+
+    workers[0]!.emit('error', new Error('worker failed'));
+    await settled();
+    const render = pool.render(rawPath, neutralRecipe());
+    // The old slot's preference was dropped, so the remaining live slot serves it.
+    expect(workers[1]!.posted.at(-1)).toMatchObject({ type: 'render', filePath: rawPath });
+    workers[1]!.reply([7]);
+    await expect(render).resolves.toEqual(Buffer.from([7]));
+    await pool.close();
+
+    const closed = fakePool();
+    const pending = closed.pool.inspect(rawPath);
+    await closed.pool.close();
+    closed.workers[0]!.replyInspect(info);
+    await expect(pending).rejects.toThrow(/closed/);
+    await expect(closed.pool.inspect(rawPath)).rejects.toThrow(/closed/);
+  });
+
+  it('retries a job instead of orphaning it on a malformed worker response', async () => {
+    const { pool, workers } = fakePool();
+    try {
+      const inspect = pool.inspect(rawPath);
+      workers[0]!.emit('message', {
+        id: workers[0]!.posted[0]!.id,
+        type: 'unknown-result',
+      });
+
+      expect(workers[0]!.terminated).toBe(true);
+      expect(workers[1]!.posted[0]).toMatchObject({
+        type: 'inspect',
+        filePath: rawPath,
+      });
+      workers[1]!.replyInspect(info);
+      await expect(inspect).resolves.toEqual(info);
+    } finally {
+      await pool.close();
+    }
+  });
+});
 
 describe('RenderPool crash recovery', () => {
   it('replaces a crashed worker, retries its job once and keeps the queued backlog', async () => {
