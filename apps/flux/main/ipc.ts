@@ -6,6 +6,7 @@ import type { AgentSettings } from '@lumacast/photo-model';
 import { IPC_CHANNELS } from './ipc-channels';
 import { previewUrl } from './lumaflux-protocol';
 import type { PreviewStore } from './preview-store';
+import type { PreviewPurpose } from '../shared/desktop-api';
 
 /** Largest edge a 1:1 preview may render; bounds main and renderer memory. */
 export const MAX_PREVIEW_DIMENSION = 8192;
@@ -76,11 +77,19 @@ export function registerFluxIpc(deps: FluxIpcDeps): () => void {
   // Coalesce previews so dragging a slider renders the latest recipe only. The
   // rendered bytes stay in main; the renderer receives a short-lived URL.
   const previewQueue = new LatestPreview(
-    async ({ id, recipe, maxDimension }: { id: string; recipe: unknown; maxDimension: number }) => {
+    async ({ id, recipe, maxDimension, purpose }: {
+      id: string;
+      recipe: unknown;
+      maxDimension: number;
+      purpose?: PreviewPurpose;
+    }) => {
       try {
         const bytes = await deps.commands.preview(id, recipe, maxDimension);
-        // The unedited original (Compare) keeps a slot so slider churn cannot evict it.
-        const slot = JSON.stringify(recipe) === neutralKey ? `original:${id}:${maxDimension}` : undefined;
+        // Only Compare's original may replace its durable slot. The current frame
+        // can also be neutral, but must not invalidate the original URL.
+        const slot = purpose === 'compare-original' && JSON.stringify(recipe) === neutralKey
+          ? `original:${id}:${maxDimension}`
+          : undefined;
         return previewUrl(deps.previews.put(bytes, slot));
       } catch (error) {
         deps.onPreviewFailure?.(id);
@@ -88,10 +97,11 @@ export function registerFluxIpc(deps: FluxIpcDeps): () => void {
       }
     },
   );
-  handle(IPC_CHANNELS.preview, (id, recipe, maxDimension) =>
+  handle(IPC_CHANNELS.preview, (id, recipe, maxDimension, purpose) =>
     previewQueue.request({
       id: z.string().parse(id),
       recipe,
+      purpose: z.literal('compare-original').optional().parse(purpose),
       maxDimension: Math.min(
         MAX_PREVIEW_DIMENSION,
         z.number().int().min(64).optional().parse(maxDimension) ?? 1600,

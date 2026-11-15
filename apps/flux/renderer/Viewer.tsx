@@ -33,7 +33,7 @@ export function Viewer({
   onAction: (name: string) => void;
   photo: Photo;
   recipe: Recipe;
-  preview: (id: string, recipe: Recipe, max?: number) => Promise<string>;
+  preview: (id: string, recipe: Recipe, max?: number, purpose?: "compare-original") => Promise<string>;
   onCrop: (
     crop: Recipe["crop"],
     photoId?: string,

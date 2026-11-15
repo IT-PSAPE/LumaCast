@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Photo, Recipe } from "@lumacast/photo-model";
 import { neutralRecipe } from "@lumacast/photo-model";
+import type { PreviewPurpose } from "../../shared/desktop-api";
 import { LatestPreview } from "../latest-preview";
 
 /** Main caps 1:1 renders at the same edge length, bounding memory on both sides. */
 export const FULL_PREVIEW_MAX_DIMENSION = 8192;
 export const FIT_PREVIEW_MAX_DIMENSION = 1600;
 
-export type PreviewRequest = (id: string, recipe: Recipe, max?: number) => Promise<string>;
+export type PreviewRequest = (id: string, recipe: Recipe, max?: number, purpose?: PreviewPurpose) => Promise<string>;
 
 interface Frame {
   source: string;
@@ -77,7 +78,12 @@ export function usePreviewPipeline({
       if (request.compare) {
         if (originalCache.current?.key === request.source) before = originalCache.current.src;
         else {
-          before = await previewRef.current(request.id, neutralRecipe(), FIT_PREVIEW_MAX_DIMENSION);
+          before = await previewRef.current(
+            request.id,
+            neutralRecipe(),
+            FIT_PREVIEW_MAX_DIMENSION,
+            "compare-original",
+          );
           originalCache.current = { key: request.source, src: before };
         }
       }

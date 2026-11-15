@@ -12,6 +12,9 @@ import type { AgentSettings, Recipe } from '@lumacast/photo-model';
 import type { AppCommand } from './app-command';
 import type { PhotoCommand } from './photo-command';
 
+/** The only preview frame retained in a named main-process cache slot. */
+export type PreviewPurpose = 'compare-original';
+
 /** What the renderer is told after the catalog was restored from its backup. */
 export type RecoveryNotice = { damagedPath: string };
 
@@ -27,6 +30,7 @@ export interface DesktopAPI {
     id: string,
     recipe?: Recipe,
     maxDimension?: number,
+    purpose?: PreviewPurpose,
   ) => Promise<string>;
   assetUrl: (id: string, revision: number) => string;
   pathsForFiles: (files: File[]) => string[];

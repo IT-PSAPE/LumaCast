@@ -16,8 +16,8 @@ const api: DesktopAPI = {
   chooseImport: (folder) => ipcRenderer.invoke(IPC_CHANNELS.chooseImport, folder),
   chooseDirectory: () => ipcRenderer.invoke(IPC_CHANNELS.chooseDirectory),
   chooseRelink: () => ipcRenderer.invoke(IPC_CHANNELS.chooseRelink),
-  preview: (id, recipe, maxDimension) =>
-    ipcRenderer.invoke(IPC_CHANNELS.preview, id, recipe, maxDimension),
+  preview: (id, recipe, maxDimension, purpose) =>
+    ipcRenderer.invoke(IPC_CHANNELS.preview, id, recipe, maxDimension, purpose),
   // A scheme URL rather than a blob or data URL: the bytes are produced in the
   // main process, so the renderer never needs file-system access to show a
   // thumbnail, and the `revision` query defeats any stale cache entry.

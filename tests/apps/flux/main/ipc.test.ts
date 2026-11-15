@@ -68,13 +68,29 @@ describe('flux preview IPC', () => {
     expect(preview).toHaveBeenCalledWith('p1', { exposure: 1 }, 1600);
   });
 
-  it('caps 1:1 previews and slots the unedited original', async () => {
+  it('caps 1:1 previews and keeps the explicit Compare original slot', async () => {
     const { invoke, good, preview, previews } = setup();
-    await invoke(IPC_CHANNELS.preview, good, 'p1', neutralRecipe(), 20000);
+    const url = (await invoke(
+      IPC_CHANNELS.preview,
+      good,
+      'p1',
+      neutralRecipe(),
+      20000,
+      'compare-original',
+    )) as string;
     expect(preview).toHaveBeenCalledWith('p1', neutralRecipe(), MAX_PREVIEW_DIMENSION);
     const first = (await invoke(IPC_CHANNELS.preview, good, 'p1', neutralRecipe(), 20000)) as string;
-    expect(previews.size).toBe(1);
-    expect(previews.get(first.split('/').pop()!)).toBeDefined();
+    expect(previews.size).toBe(2);
+    expect(previews.get(url.split('/').pop()!)?.toString()).toBe('jpeg');
+    expect(previews.get(first.split('/').pop()!)?.toString()).toBe('jpeg');
+  });
+
+  it('rejects unknown preview retention purposes', async () => {
+    const { invoke, good, preview } = setup();
+    await expect(
+      invoke(IPC_CHANNELS.preview, good, 'p1', neutralRecipe(), 1600, 'arbitrary-slot'),
+    ).rejects.toThrow();
+    expect(preview).not.toHaveBeenCalled();
   });
 });
 

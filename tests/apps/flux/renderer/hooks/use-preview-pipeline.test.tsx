@@ -101,4 +101,22 @@ describe("usePreviewPipeline", () => {
     act(() => result.current.refreshOriginal());
     expect(result.current.originalSrc).toBe("");
   });
+
+  it("marks only Compare's original for retention when both panes render neutral", async () => {
+    const preview = vi.fn(async () => "lumaflux://preview/frame");
+    const { result, rerender } = setup(preview);
+    rerender({ compare: true });
+    await waitFor(() => {
+      expect(result.current.originalSrc).not.toBe("");
+      expect(result.current.src).not.toBe("");
+    });
+    expect(preview).toHaveBeenNthCalledWith(
+      2,
+      "a",
+      neutralRecipe(),
+      1600,
+      "compare-original",
+    );
+    expect(preview).toHaveBeenNthCalledWith(3, "a", neutralRecipe(), 1600);
+  });
 });
