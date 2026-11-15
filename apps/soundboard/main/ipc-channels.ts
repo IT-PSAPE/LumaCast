@@ -8,8 +8,10 @@ export const IPC_CHANNELS = {
   listRemoved: 'soundboard:list-removed',
   restoreRemoved: 'soundboard:restore-removed',
   removeSound: 'soundboard:remove-sound',
+  removeSounds: 'soundboard:remove-sounds',
   updateSound: 'soundboard:update-sound',
   undoRemoval: 'soundboard:undo-removal',
+  undoRemovals: 'soundboard:undo-removals',
   recoveryState: 'soundboard:recovery-state',
   startFresh: 'soundboard:start-fresh',
 } as const;

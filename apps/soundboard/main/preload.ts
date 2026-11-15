@@ -12,8 +12,10 @@ const api: SoundboardAPI = {
   listRemoved: () => ipcRenderer.invoke(IPC_CHANNELS.listRemoved),
   restoreRemoved: (id) => ipcRenderer.invoke(IPC_CHANNELS.restoreRemoved, id),
   removeSound: (boardId, soundId) => ipcRenderer.invoke(IPC_CHANNELS.removeSound, boardId, soundId),
+  removeSounds: (boardId, soundIds) => ipcRenderer.invoke(IPC_CHANNELS.removeSounds, boardId, soundIds),
   updateSound: (boardId, soundId, settings) => ipcRenderer.invoke(IPC_CHANNELS.updateSound, boardId, soundId, settings),
   undoRemoval: () => ipcRenderer.invoke(IPC_CHANNELS.undoRemoval),
+  undoRemovals: (count) => ipcRenderer.invoke(IPC_CHANNELS.undoRemovals, count),
   recoveryState: () => ipcRenderer.invoke(IPC_CHANNELS.recoveryState),
   startFresh: () => ipcRenderer.invoke(IPC_CHANNELS.startFresh),
 };

@@ -23,6 +23,15 @@ function statefulApi(initial: SoundBoard[]) {
       removed.push({ boardIndex, soundIndex, sound: boards[boardIndex]!.sounds.splice(soundIndex, 1)[0] });
       return snapshot();
     }),
+    removeSounds: vi.fn(async (boardId: string, soundIds: readonly string[]) => {
+      const boardIndex = boards.findIndex((item) => item.id === boardId);
+      const target = boards[boardIndex]!;
+      for (const soundId of soundIds) {
+        const soundIndex = target.sounds.findIndex((item) => item.id === soundId);
+        removed.push({ boardIndex, soundIndex, sound: target.sounds.splice(soundIndex, 1)[0] });
+      }
+      return snapshot();
+    }),
     removeBoard: vi.fn(async (boardId: string) => {
       const boardIndex = boards.findIndex((item) => item.id === boardId);
       removed.push({ boardIndex, soundIndex: -1, board: boards.splice(boardIndex, 1)[0] });
@@ -32,6 +41,14 @@ function statefulApi(initial: SoundBoard[]) {
       const last = removed.pop()!;
       if (last.board) boards.splice(last.boardIndex, 0, last.board);
       else boards[last.boardIndex]!.sounds.splice(last.soundIndex, 0, last.sound!);
+      return snapshot();
+    }),
+    undoRemovals: vi.fn(async (count: number) => {
+      for (let index = 0; index < count; index += 1) {
+        const last = removed.pop()!;
+        if (last.board) boards.splice(last.boardIndex, 0, last.board);
+        else boards[last.boardIndex]!.sounds.splice(last.soundIndex, 0, last.sound!);
+      }
       return snapshot();
     }),
     listRemoved: vi.fn(async () => [] as RemovedItem[]),
@@ -86,6 +103,24 @@ describe("focus after removing a sound", () => {
     const empty = await screen.findByText("No sounds in this board");
     await waitFor(() => expect(within(empty.closest("div")!.parentElement!).getByRole("button", { name: "Add sounds" })).toHaveFocus());
     fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(screen.getByRole("group", { name: "Sound A" })).toHaveFocus());
+  });
+
+  it("removes and undoes a selected sound group in two batch requests", async () => {
+    const api = statefulApi([board("b1", sound("a"), sound("b"), sound("c"), sound("d"))]);
+    renderApp(api);
+    await screen.findByRole("group", { name: "Sound A" });
+    fireEvent.click(screen.getByRole("group", { name: "Sound A" }), { ctrlKey: true });
+    fireEvent.click(screen.getByRole("group", { name: "Sound C" }), { shiftKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "More actions for C" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove selected sounds" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove" }));
+
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Sound A" })).toBeNull());
+    expect(api.removeSounds).toHaveBeenCalledOnce();
+    expect(api.removeSounds).toHaveBeenCalledWith("b1", ["a", "b", "c"]);
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(api.undoRemovals).toHaveBeenCalledWith(3));
     await waitFor(() => expect(screen.getByRole("group", { name: "Sound A" })).toHaveFocus());
   });
 

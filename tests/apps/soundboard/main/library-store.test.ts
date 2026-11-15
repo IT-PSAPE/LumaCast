@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LibraryDamagedError, LibraryStore } from '../../../../apps/soundboard/main/library-store';
+import { SOUND_MUTATION_BATCH_SIZE } from '../../../../apps/soundboard/shared/desktop-api';
 
 const roots: string[] = [];
 async function setup() {
@@ -592,6 +593,41 @@ describe('soundboard persisted removals and save IO', () => {
     expect((await reopened.listRemoved()).map((item) => item.name)).toEqual(['two']);
     // Restoring clears the trash entry, so a third launch no longer lists it.
     expect((await new LibraryStore(root).listRemoved()).map((item) => item.name)).toEqual(['two']);
+  });
+
+  it('removes and restores a sound batch with one library revision and original ordering', async () => {
+    const { root, store, board } = await withSound();
+    const otherSources = ['two.wav', 'three.wav', 'four.wav'].map((name) => path.join(root, name));
+    await Promise.all(otherSources.map((source, index) => writeFile(source, `audio-${index}`)));
+    await store.importSounds(board.id, otherSources);
+    const initial = (await store.load()).boards[0]!.sounds;
+
+    const removed = await store.removeSounds(board.id, [initial[0]!.id, initial[2]!.id]);
+    expect(removed.boards[0]!.sounds.map((item) => item.id)).toEqual([initial[1]!.id, initial[3]!.id]);
+    expect(JSON.parse(await readFile(path.join(root, 'library.json.bak'), 'utf8')).boards[0].sounds.map((item: { id: string }) => item.id)).toEqual(initial.map((item) => item.id));
+    expect((await new LibraryStore(root).listRemoved()).map((item) => item.name)).toEqual(['three', 'door']);
+    for (const sound of [initial[0]!, initial[2]!]) {
+      await expect(lstat(path.join(root, 'audio', sound.fileName))).rejects.toMatchObject({ code: 'ENOENT' });
+    }
+
+    const reopened = new LibraryStore(root);
+    const restored = await reopened.undoRemovals(2);
+    expect(restored.boards[0]!.sounds.map((item) => item.id)).toEqual(initial.map((item) => item.id));
+    expect((await reopened.listRemoved())).toEqual([]);
+    for (const sound of initial) expect((await lstat(path.join(root, 'audio', sound.fileName))).isFile()).toBe(true);
+  });
+
+  it('rejects duplicate, missing, empty, and over-limit removal batches without changing the library', async () => {
+    const { root, store, board, sound } = await withSound();
+    const before = await readFile(path.join(root, 'library.json'), 'utf8');
+    const missing = '26a00123-1234-4234-8234-123456789099';
+    await expect(store.removeSounds(board.id, [])).rejects.toThrow(/between 1 and/);
+    await expect(store.removeSounds(board.id, [sound.id, sound.id])).rejects.toThrow(/unique/);
+    await expect(store.removeSounds(board.id, [sound.id, missing])).rejects.toThrow(/Sound was not found/);
+    await expect(store.removeSounds(board.id, new Array(SOUND_MUTATION_BATCH_SIZE + 1).fill(sound.id))).rejects.toThrow(/between 1 and/);
+    expect(await readFile(path.join(root, 'library.json'), 'utf8')).toBe(before);
+    expect(await readdir(path.join(root, 'trash')).catch(() => [])).toEqual([]);
+    expect((await store.load()).boards[0]!.sounds.map((item) => item.id)).toEqual([sound.id]);
   });
 
   it('restores a removed board with its sounds after a restart', async () => {

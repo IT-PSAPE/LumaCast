@@ -1,4 +1,5 @@
 export const AUDIO_EXTENSIONS = ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'opus'] as const;
+export const SOUND_MUTATION_BATCH_SIZE = 200;
 
 export interface SoundShortcut {
   code: string;
@@ -61,9 +62,13 @@ export interface SoundboardAPI {
   /** Imports audio files dropped onto the window. Unsupported files are rejected as a whole. */
   importDroppedSounds(boardId: string, files: readonly File[]): Promise<SoundLibrary>;
   removeSound(boardId: string, soundId: string): Promise<SoundLibrary>;
+  /** Removes up to SOUND_MUTATION_BATCH_SIZE sounds with one library revision. */
+  removeSounds(boardId: string, soundIds: readonly string[]): Promise<SoundLibrary>;
   updateSound(boardId: string, soundId: string, settings: SoundPlaybackSettings): Promise<SoundLibrary>;
   /** Restores the most recent sound or board removal. */
   undoRemoval(): Promise<SoundLibrary>;
+  /** Restores up to SOUND_MUTATION_BATCH_SIZE recent removals with one library revision. */
+  undoRemovals(count: number): Promise<SoundLibrary>;
   /** Removals still in the trash, newest first. */
   listRemoved(): Promise<RemovedItem[]>;
   /** Restores one entry of listRemoved(). */

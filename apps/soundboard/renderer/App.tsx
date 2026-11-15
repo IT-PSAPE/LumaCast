@@ -6,7 +6,7 @@ import {
 } from "@lumacast/ui";
 import { useMultiSelection, useMultiSelectionKeyHandler } from "@lumacast/selection";
 import type { RemovedItem, Sound, SoundBoard, SoundboardAPI, SoundShortcut } from "../shared/desktop-api";
-import { AUDIO_EXTENSIONS, soundUrl } from "../shared/desktop-api";
+import { AUDIO_EXTENSIONS, SOUND_MUTATION_BATCH_SIZE, soundUrl } from "../shared/desktop-api";
 import { BoardControllerContext, useBoardController, type BoardController } from "./board-controller";
 import { browserDurationProbe } from "./duration-probe";
 import type { AudioFactory, DurationProbe, TileControls } from "./sound-ports";
@@ -16,6 +16,7 @@ import { SoundTile } from "./sound-tile";
 import { useFileDrop } from "./use-file-drop";
 import { useFocusRequest } from "./use-focus-request";
 import { useLibrarySession } from "./use-library-session";
+import { runSequentialBatches } from "./mutation-batches";
 
 const browserAudio: AudioFactory = (sound) => {
   const audio = new Audio(soundUrl(sound.id));
@@ -127,16 +128,16 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
   const undoRemovals = async (count: number) => {
     if (!api) return;
     lastBatch.current = 0;
-    for (let restored = 0; restored < count; restored += 1) {
+    await runSequentialBatches(count, SOUND_MUTATION_BATCH_SIZE, async (_offset, batchCount) => {
       const known = new Set(currentLibrary()?.boards.flatMap((board) => [board.id, ...board.sounds.map((sound) => sound.id)]));
-      const ok = await mutate(() => api.undoRemoval(), { after: (next) => {
+      const operation = batchCount === 1 ? () => api.undoRemoval() : () => api.undoRemovals(batchCount);
+      return mutate(operation, { after: (next) => {
         const board = next.boards.find((item) => !known.has(item.id));
         const sound = board ? undefined : next.boards.flatMap((item) => item.sounds).find((item) => !known.has(item.id));
         if (board) requestFocus(boardRowSelector(board.id));
         else if (sound) requestFocus(soundTileSelector(sound.id));
       } });
-      if (!ok) break;
-    }
+    });
   };
 
   const removeBoards = async (clickedId: string) => {
@@ -178,12 +179,14 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
       tone: "danger",
     });
     if (!confirmed || !stillLive()) return;
-    let removed = 0;
-    for (const sound of targets) {
-      controls.current.get(sound.id)?.stop();
-      if (!await mutate(() => api.removeSound(boardId, sound.id))) break;
-      removed += 1;
-    }
+    const removed = await runSequentialBatches(targets.length, SOUND_MUTATION_BATCH_SIZE, async (offset, count) => {
+      const batch = targets.slice(offset, offset + count);
+      batch.forEach((sound) => controls.current.get(sound.id)?.stop());
+      const operation = batch.length === 1
+        ? () => api.removeSound(boardId, batch[0]!.id)
+        : () => api.removeSounds(boardId, batch.map((sound) => sound.id));
+      return mutate(operation);
+    });
     const next = successorOf(sounds, new Set(targets.slice(0, removed).map((sound) => sound.id)));
     if (removed > 0) requestFocus(next ? soundTileSelector(next.id) : "[data-empty-add]");
     offerUndo(removed === 1 ? `Removed “${targets[0]!.name}”` : `Removed ${removed} sounds`, removed);

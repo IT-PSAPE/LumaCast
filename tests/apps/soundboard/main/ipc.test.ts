@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { IpcMainInvokeEvent, WebContents, WebFrameMain } from 'electron';
 import type { SoundLibrary } from '../../../../apps/soundboard/shared/desktop-api';
+import { SOUND_MUTATION_BATCH_SIZE } from '../../../../apps/soundboard/shared/desktop-api';
 import { isTrustedInvocation, registerSoundboardIpc } from '../../../../apps/soundboard/main/ipc';
 import { IPC_CHANNELS } from '../../../../apps/soundboard/main/ipc-channels';
 
@@ -23,8 +24,10 @@ function makeHarness(boards: SoundLibrary = library) {
     removeBoard: vi.fn().mockResolvedValue(boards),
     importSounds: vi.fn().mockResolvedValue(boards),
     removeSound: vi.fn().mockResolvedValue(boards),
+    removeSounds: vi.fn().mockResolvedValue(boards),
     updateSound: vi.fn().mockResolvedValue(boards),
     undoRemoval: vi.fn().mockResolvedValue(boards),
+    undoRemovals: vi.fn().mockResolvedValue(boards),
     recoveryState: vi.fn().mockReturnValue('none'),
     startFresh: vi.fn().mockResolvedValue(boards),
   };
@@ -63,6 +66,7 @@ describe('soundboard IPC trust boundary', () => {
     expect(store.removeBoard).not.toHaveBeenCalled();
     expect(store.importSounds).not.toHaveBeenCalled();
     expect(store.removeSound).not.toHaveBeenCalled();
+    expect(store.removeSounds).not.toHaveBeenCalled();
     expect(store.updateSound).not.toHaveBeenCalled();
     expect(store.undoRemoval).not.toHaveBeenCalled();
     expect(store.recoveryState).not.toHaveBeenCalled();
@@ -77,9 +81,11 @@ describe('soundboard IPC trust boundary', () => {
     await handlers.get(IPC_CHANNELS.renameBoard)!(event, BOARD_ID, 'Renamed');
     await handlers.get(IPC_CHANNELS.removeBoard)!(event, BOARD_ID);
     await handlers.get(IPC_CHANNELS.removeSound)!(event, BOARD_ID, SOUND_ID);
+    await handlers.get(IPC_CHANNELS.removeSounds)!(event, BOARD_ID, [SOUND_ID]);
     const playback = { startTime: 1, endTime: 3, loop: true, shortcut: null };
     await handlers.get(IPC_CHANNELS.updateSound)!(event, BOARD_ID, SOUND_ID, playback);
     await handlers.get(IPC_CHANNELS.undoRemoval)!(event);
+    await handlers.get(IPC_CHANNELS.undoRemovals)!(event, 1);
     await expect(handlers.get(IPC_CHANNELS.recoveryState)!(event)).resolves.toBe('none');
     await handlers.get(IPC_CHANNELS.startFresh)!(event);
     expect(store.undoRemoval).toHaveBeenCalledOnce();
@@ -89,6 +95,8 @@ describe('soundboard IPC trust boundary', () => {
     expect(store.renameBoard).toHaveBeenCalledWith(BOARD_ID, 'Renamed');
     expect(store.removeBoard).toHaveBeenCalledWith(BOARD_ID);
     expect(store.removeSound).toHaveBeenCalledWith(BOARD_ID, SOUND_ID);
+    expect(store.removeSounds).toHaveBeenCalledWith(BOARD_ID, [SOUND_ID]);
+    expect(store.undoRemovals).toHaveBeenCalledWith(1);
     expect(store.updateSound).toHaveBeenCalledWith(BOARD_ID, SOUND_ID, playback);
   });
 
@@ -121,10 +129,16 @@ describe('soundboard IPC trust boundary', () => {
     await expect(call(IPC_CHANNELS.renameBoard, '../etc', 'x')).rejects.toThrow(/Board ID is invalid/);
     await expect(call(IPC_CHANNELS.removeBoard, undefined)).rejects.toThrow(/Board ID is invalid/);
     await expect(call(IPC_CHANNELS.removeSound, BOARD_ID, 'nope')).rejects.toThrow(/Sound ID is invalid/);
+    await expect(call(IPC_CHANNELS.removeSounds, BOARD_ID, [])).rejects.toThrow(/Remove between/);
+    await expect(call(IPC_CHANNELS.removeSounds, BOARD_ID, new Array(SOUND_MUTATION_BATCH_SIZE + 1).fill(SOUND_ID))).rejects.toThrow(/Remove between/);
+    await expect(call(IPC_CHANNELS.removeSounds, BOARD_ID, [SOUND_ID, SOUND_ID])).rejects.toThrow(/unique/);
+    await expect(call(IPC_CHANNELS.removeSounds, BOARD_ID, [SOUND_ID, 'nope'])).rejects.toThrow(/Sound ID is invalid/);
+    await expect(call(IPC_CHANNELS.undoRemovals, 0)).rejects.toThrow(/Restore between/);
+    await expect(call(IPC_CHANNELS.undoRemovals, SOUND_MUTATION_BATCH_SIZE + 1)).rejects.toThrow(/Restore between/);
     await expect(call(IPC_CHANNELS.updateSound, BOARD_ID, SOUND_ID, { startTime: -1 })).rejects.toThrow(/playback/);
     await expect(call(IPC_CHANNELS.importSounds, 'x')).rejects.toThrow(/Board ID is invalid/);
     await expect(call(IPC_CHANNELS.restoreRemoved, '../../escape')).rejects.toThrow(/Removed item ID is invalid/);
-    for (const mock of [store.createBoard, store.renameBoard, store.removeBoard, store.removeSound, store.updateSound, store.importSounds, store.undoRemoval]) {
+    for (const mock of [store.createBoard, store.renameBoard, store.removeBoard, store.removeSound, store.removeSounds, store.updateSound, store.importSounds, store.undoRemoval, store.undoRemovals]) {
       expect(mock).not.toHaveBeenCalled();
     }
   });

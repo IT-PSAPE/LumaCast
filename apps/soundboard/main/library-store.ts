@@ -3,6 +3,7 @@ import { copyFile, lstat, mkdir, readdir, readFile, rename, rm, unlink, writeFil
 import path from 'node:path';
 import {
   AUDIO_EXTENSIONS,
+  SOUND_MUTATION_BATCH_SIZE,
   defaultPlaybackSettings,
   type LibraryRecovery,
   type RemovedItem,
@@ -282,16 +283,26 @@ export class LibraryStore {
   }
 
   private async commitRemoval(library: SoundLibrary, removal: Removal, fileNames: string[]): Promise<void> {
-    await this.writeRemovalIntent(removal);
+    await this.commitRemovals(library, [removal], [fileNames]);
+  }
+
+  /** Prepares every undo record, commits one library revision, then moves all managed files. */
+  private async commitRemovals(library: SoundLibrary, removals: Removal[], fileNamesByRemoval: string[][]): Promise<void> {
+    const prepared: Removal[] = [];
     try {
+      for (const removal of removals) {
+        await this.writeRemovalIntent(removal);
+        prepared.push(removal);
+      }
       await this.save(library);
     } catch (error) {
-      // If cleanup is interrupted, launch reconciliation sees the active item and ignores this intent.
-      await rm(path.join(this.trashDirectory, removal.trashEntry), { recursive: true, force: true }).catch(() => undefined);
+      // Before the library write, active sounds make these intents harmless on recovery.
+      // Remove the prepared records when possible; launch reconciliation safely handles leftovers.
+      await Promise.all(prepared.map((removal) => rm(path.join(this.trashDirectory, removal.trashEntry), { recursive: true, force: true }).catch(() => undefined)));
       throw error;
     }
-    this.rememberRemoval(removal);
-    await this.moveRemovalAudioToTrash(removal, fileNames);
+    removals.forEach((removal) => this.rememberRemoval(removal));
+    await Promise.all(removals.map((removal, index) => this.moveRemovalAudioToTrash(removal, fileNamesByRemoval[index] ?? [])));
   }
 
   /** Writes the durable removal intent before the library stops referencing its item. */
@@ -523,6 +534,28 @@ export class LibraryStore {
       : { id: removal.trashEntry, kind: 'sound', name: removal.sound.name, boardName: removal.boardName, removedAt: removal.removedAt });
   }
 
+  /** Applies one removal record to a working library snapshot. */
+  private async restoreRemovalIntoLibrary(library: SoundLibrary, removal: Removal): Promise<void> {
+    if (removal.kind === 'board') {
+      if (library.boards.some((board) => board.id === removal.board.id)) throw new Error('Board already exists.');
+      const soundIds = new Set(library.boards.flatMap((board) => board.sounds.map((sound) => sound.id)));
+      if (removal.board.sounds.some((sound) => soundIds.has(sound.id))) throw new Error('A sound from this board already exists.');
+      await this.restoreFromTrash(removal.trashEntry, removal.board.sounds.map((sound) => sound.fileName));
+      library.boards.splice(Math.min(removal.index, library.boards.length), 0, removal.board);
+      return;
+    }
+
+    const board = library.boards.find((item) => item.id === removal.boardId);
+    if (!board) throw new Error('The board this sound belonged to no longer exists.');
+    if (library.boards.some((item) => item.sounds.some((sound) => sound.id === removal.sound.id))) throw new Error('Sound already exists.');
+    await this.restoreFromTrash(removal.trashEntry, [removal.sound.fileName]);
+    const restored = structuredClone(removal.sound);
+    const taken = new Set(board.sounds.flatMap((item) => item.playback?.shortcut ? [shortcutKey(item.playback.shortcut)] : []));
+    // A shortcut reassigned while the sound was gone must not make the library invalid.
+    if (restored.playback?.shortcut && taken.has(shortcutKey(restored.playback.shortcut))) restored.playback = { ...restored.playback, shortcut: null };
+    board.sounds.splice(Math.min(removal.index, board.sounds.length), 0, restored);
+  }
+
   /** Restores the most recent removal (last in, first out), or the one with this id. */
   undoRemoval(entry?: string): Promise<SoundLibrary> {
     return this.mutate(async (library) => {
@@ -530,23 +563,7 @@ export class LibraryStore {
       const removal = position < 0 ? undefined : this.removals.splice(position, 1)[0];
       if (!removal) throw new Error('There is nothing to restore.');
       try {
-        if (removal.kind === 'board') {
-          if (library.boards.some((board) => board.id === removal.board.id)) throw new Error('Board already exists.');
-          const soundIds = new Set(library.boards.flatMap((board) => board.sounds.map((sound) => sound.id)));
-          if (removal.board.sounds.some((sound) => soundIds.has(sound.id))) throw new Error('A sound from this board already exists.');
-          await this.restoreFromTrash(removal.trashEntry, removal.board.sounds.map((sound) => sound.fileName));
-          library.boards.splice(Math.min(removal.index, library.boards.length), 0, removal.board);
-        } else {
-          const board = library.boards.find((item) => item.id === removal.boardId);
-          if (!board) throw new Error('The board this sound belonged to no longer exists.');
-          if (library.boards.some((item) => item.sounds.some((sound) => sound.id === removal.sound.id))) throw new Error('Sound already exists.');
-          await this.restoreFromTrash(removal.trashEntry, [removal.sound.fileName]);
-          const restored = structuredClone(removal.sound);
-          const taken = new Set(board.sounds.flatMap((item) => item.playback?.shortcut ? [shortcutKey(item.playback.shortcut)] : []));
-          // A shortcut reassigned while the sound was gone must not make the library invalid.
-          if (restored.playback?.shortcut && taken.has(shortcutKey(restored.playback.shortcut))) restored.playback = { ...restored.playback, shortcut: null };
-          board.sounds.splice(Math.min(removal.index, board.sounds.length), 0, restored);
-        }
+        await this.restoreRemovalIntoLibrary(library, removal);
         await this.save(library);
       } catch (error) {
         this.removals.splice(position, 0, removal);
@@ -555,6 +572,23 @@ export class LibraryStore {
       // Keep these manifests until the 30-day expiry. The rolling backup can still describe the
       // removed generation, so recovery may need its manifest even after this restore succeeded.
       this.removals = this.removals.filter((item) => !this.isRemovalActive(item, library));
+      return structuredClone(library);
+    });
+  }
+
+  /** Restores the newest removals in reverse order with one library revision. */
+  undoRemovals(count: number): Promise<SoundLibrary> {
+    if (!Number.isInteger(count) || count < 1 || count > SOUND_MUTATION_BATCH_SIZE) {
+      return Promise.reject(new Error(`Restore between 1 and ${SOUND_MUTATION_BATCH_SIZE} removals at a time.`));
+    }
+    return this.mutate(async (library) => {
+      const targets = this.removals.slice(-Math.min(count, this.removals.length)).reverse();
+      if (targets.length === 0) throw new Error('There is nothing to restore.');
+      for (const removal of targets) await this.restoreRemovalIntoLibrary(library, removal);
+      await this.save(library);
+      const restored = new Set(targets);
+      // Keep manifests for unexpired backup generations until the usual expiry cleanup.
+      this.removals = this.removals.filter((item) => !restored.has(item) && !this.isRemovalActive(item, library));
       return structuredClone(library);
     });
   }
@@ -648,15 +682,32 @@ export class LibraryStore {
 
   removeSound(boardId: string, soundId: string): Promise<SoundLibrary> {
     if (!ID_PATTERN.test(boardId) || !ID_PATTERN.test(soundId)) return Promise.reject(new Error('Board or sound ID is invalid.'));
+    return this.removeSounds(boardId, [soundId]);
+  }
+
+  removeSounds(boardId: string, soundIds: readonly string[]): Promise<SoundLibrary> {
+    if (!ID_PATTERN.test(boardId)) return Promise.reject(new Error('Board ID is invalid.'));
+    if (!Array.isArray(soundIds) || soundIds.length < 1 || soundIds.length > SOUND_MUTATION_BATCH_SIZE) {
+      return Promise.reject(new Error(`Remove between 1 and ${SOUND_MUTATION_BATCH_SIZE} sounds at a time.`));
+    }
+    const ids = [...soundIds];
+    if (ids.some((id) => !ID_PATTERN.test(id))) return Promise.reject(new Error('Sound ID is invalid.'));
+    if (new Set(ids).size !== ids.length) return Promise.reject(new Error('Sound IDs must be unique.'));
     return this.mutate(async (library) => {
       const board = library.boards.find((item) => item.id === boardId);
       if (!board) throw new Error('Board was not found.');
-      const index = board.sounds.findIndex((item) => item.id === soundId);
-      if (index < 0) throw new Error('Sound was not found.');
-      const [removed] = board.sounds.splice(index, 1);
-      const removedAt = this.nextRemovalTimestamp();
-      const removal: Removal = { kind: 'sound', boardId, boardName: board.name, index, sound: removed, trashEntry: `${removedAt}-${randomUUID()}`, removedAt };
-      await this.commitRemoval(library, removal, [removed.fileName]);
+      if (ids.some((id) => !board.sounds.some((sound) => sound.id === id))) throw new Error('Sound was not found.');
+      const removals: Removal[] = [];
+      const fileNamesByRemoval: string[][] = [];
+      for (const soundId of ids) {
+        const index = board.sounds.findIndex((item) => item.id === soundId);
+        const [removed] = board.sounds.splice(index, 1);
+        if (!removed) throw new Error('Sound was not found.');
+        const removedAt = this.nextRemovalTimestamp();
+        removals.push({ kind: 'sound', boardId, boardName: board.name, index, sound: removed, trashEntry: `${removedAt}-${randomUUID()}`, removedAt });
+        fileNamesByRemoval.push([removed.fileName]);
+      }
+      await this.commitRemovals(library, removals, fileNamesByRemoval);
       return structuredClone(library);
     });
   }

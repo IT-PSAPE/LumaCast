@@ -9,9 +9,8 @@ picker and a versioned `library.json` in its separate `LumaSoundboard` user-data
 directory. Imports copy supported audio files into that directory's `audio/`
 folder; moving the originals does not affect playback. Mutations are serialized
 and manifests are replaced atomically. Removing a sound commits its board-entry
-removal, then deletes the managed audio copy, never the original file. A failed
-file cleanup is logged and leaves an unreferenced copy; it does not undo the
-committed removal.
+removal, then moves the managed audio copy into app trash. If the move fails, the
+recovery manifest retains the managed filename so the app can retry or restore it.
 
 The process-neutral `shared/desktop-api.ts` contract is exposed as
 `window.soundboard` by a sandboxed preload. The renderer has no filesystem or
@@ -62,3 +61,7 @@ manifest remains on disk until its 30-day expiry because the rolling backup can
 still refer to the removed generation; active records keep it out of Recently
 removed. Duplicate manifests for the same removed IDs collapse to the newest
 entry.
+
+Sound removals are batched in groups of up to 200. Each sound keeps its own
+restore manifest and undo position, while a batch writes and returns one library
+revision. Larger selections and their Undo action run as bounded batches.

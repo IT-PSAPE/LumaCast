@@ -1,5 +1,6 @@
 import { ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron';
 import path from 'node:path';
+import { SOUND_MUTATION_BATCH_SIZE } from '../shared/desktop-api';
 import { LibraryStore, AUDIO_EXTENSIONS, ID_PATTERN, parsePlayback, validName } from './library-store';
 import { IPC_CHANNELS } from './ipc-channels';
 
@@ -12,6 +13,22 @@ const MAX_DROPPED_FILES = 200;
 // Renderer arguments are untrusted: each handler parses its own before the store sees them.
 function idArg(value: unknown, what: string): string {
   if (typeof value !== 'string' || !ID_PATTERN.test(value)) throw new Error(`${what} ID is invalid.`);
+  return value;
+}
+
+function soundIdsArg(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > SOUND_MUTATION_BATCH_SIZE) {
+    throw new Error(`Remove between 1 and ${SOUND_MUTATION_BATCH_SIZE} sounds at a time.`);
+  }
+  const ids = value.map((item) => idArg(item, 'Sound'));
+  if (new Set(ids).size !== ids.length) throw new Error('Sound IDs must be unique.');
+  return ids;
+}
+
+function countArg(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > SOUND_MUTATION_BATCH_SIZE) {
+    throw new Error(`Restore between 1 and ${SOUND_MUTATION_BATCH_SIZE} removals at a time.`);
+  }
   return value;
 }
 
@@ -80,6 +97,10 @@ export function registerSoundboardIpc(store: LibraryStore, dialogs: IpcDialogs, 
       assertTrusted(event);
       return store.removeSound(idArg(boardId, 'Board'), idArg(soundId, 'Sound'));
     }],
+    [IPC_CHANNELS.removeSounds, async (event, boardId, soundIds) => {
+      assertTrusted(event);
+      return store.removeSounds(idArg(boardId, 'Board'), soundIdsArg(soundIds));
+    }],
     [IPC_CHANNELS.updateSound, async (event, boardId, soundId, settings) => {
       assertTrusted(event);
       return store.updateSound(idArg(boardId, 'Board'), idArg(soundId, 'Sound'), parsePlayback(settings));
@@ -87,6 +108,10 @@ export function registerSoundboardIpc(store: LibraryStore, dialogs: IpcDialogs, 
     [IPC_CHANNELS.undoRemoval, async (event) => {
       assertTrusted(event);
       return store.undoRemoval();
+    }],
+    [IPC_CHANNELS.undoRemovals, async (event, count) => {
+      assertTrusted(event);
+      return store.undoRemovals(countArg(count));
     }],
     [IPC_CHANNELS.recoveryState, async (event) => {
       assertTrusted(event);

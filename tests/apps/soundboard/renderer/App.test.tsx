@@ -29,8 +29,10 @@ function apiFor(initial: SoundLibrary) {
     removeBoard: vi.fn(async (id) => { value.boards = value.boards.filter((candidate) => candidate.id !== id); return clone(); }),
     importSounds: vi.fn(async (id) => { const item = value.boards.find((candidate) => candidate.id === id); item?.sounds.push(sound(`${id}-sound`, "Imported cue")); return clone(); }),
     removeSound: vi.fn(async (boardId, soundId) => { const item = value.boards.find((candidate) => candidate.id === boardId); if (item) item.sounds = item.sounds.filter((itemSound) => itemSound.id !== soundId); return clone(); }),
+    removeSounds: vi.fn(async (boardId, soundIds) => { const item = value.boards.find((candidate) => candidate.id === boardId); if (item) { const removed = new Set(soundIds); item.sounds = item.sounds.filter((itemSound) => !removed.has(itemSound.id)); } return clone(); }),
     updateSound: vi.fn(async (boardId: string, soundId: string, playback: SoundPlaybackSettings) => { const item = value.boards.find((candidate) => candidate.id === boardId)?.sounds.find((candidate) => candidate.id === soundId); if (item) item.playback = structuredClone(playback); return clone(); }),
     undoRemoval: vi.fn(async () => clone()),
+    undoRemovals: vi.fn(async () => clone()),
     listRemoved: vi.fn(async () => [] as RemovedItem[]),
     restoreRemoved: vi.fn(),
     importDroppedSounds: vi.fn(),
@@ -278,8 +280,8 @@ describe("soundboard renderer", () => {
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText("Remove 5 sounds?")).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
-    await waitFor(() => expect(api.removeSound).toHaveBeenCalledTimes(5));
-    expect(api.removeSound.mock.calls.map(([, id]) => id)).toEqual(["a", "b", "c", "d", "e"]);
+    await waitFor(() => expect(api.removeSounds).toHaveBeenCalledOnce());
+    expect(api.removeSounds).toHaveBeenCalledWith("one", ["a", "b", "c", "d", "e"]);
     expect(await screen.findByText("Foxtrot")).toBeInTheDocument();
   });
 
@@ -305,13 +307,9 @@ describe("soundboard renderer", () => {
     expect(elements[0]!.play).not.toHaveBeenCalled();
   });
 
-  it("stops a selected sound removal batch on failure and leaves unprocessed items selected", async () => {
+  it("keeps a selected sound batch intact when its removal fails", async () => {
     const api = apiFor(library(board("one", "Effects", [sound("a", "Alpha"), sound("b", "Bravo"), sound("c", "Charlie")])));
-    const removeSound = api.removeSound.getMockImplementation()!;
-    api.removeSound.mockImplementation(async (boardId, soundId) => {
-      if (soundId === "b") throw new Error("The audio file could not be removed.");
-      return removeSound(boardId, soundId);
-    });
+    api.removeSounds.mockRejectedValue(new Error("The sounds could not be removed."));
     renderApp(<App api={api} audioFactory={audioFactoryFor([])} />);
     await screen.findByText("Alpha");
     fireEvent.click(screen.getByText("Alpha").closest("article")!, { ctrlKey: true });
@@ -320,9 +318,9 @@ describe("soundboard renderer", () => {
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
 
-    await screen.findByText("The audio file could not be removed.");
-    expect(api.removeSound.mock.calls.map(([, id]) => id)).toEqual(["a", "b"]);
-    expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
+    await screen.findByText("The sounds could not be removed.");
+    expect(api.removeSounds).toHaveBeenCalledWith("one", ["a", "b", "c"]);
+    expect(screen.getByText("Alpha")).toBeInTheDocument();
     expect(screen.getByText("Bravo").closest("article")).toHaveAttribute("data-multi-selected", "true");
     expect(screen.getByText("Charlie").closest("article")).toHaveAttribute("data-multi-selected", "true");
   });
