@@ -1,13 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Clapperboard } from 'lucide-react';
 import { DockHeader } from '../../../../apps/stream/renderer/docks/dock-header';
 
 afterEach(cleanup);
-
-async function settle() {
-  await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
-}
 
 describe('DockHeader', () => {
   it('renders the shared icon, title suffix, action slot, drag handle, and ellipsis menu', () => {
@@ -39,9 +35,7 @@ describe('DockHeader', () => {
   it('does not show an empty divider before Hide when there are no extra menu items', async () => {
     render(<DockHeader title="Controls" onHide={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: 'Controls actions' }));
-    await settle();
-
-    expect(screen.getByRole('menuitem', { name: 'Hide Controls' })).toBeInTheDocument();
+    expect(await screen.findByRole('menuitem', { name: 'Hide Controls' })).toBeInTheDocument();
     expect(screen.queryByRole('separator')).toBeNull();
   });
 
@@ -50,24 +44,22 @@ describe('DockHeader', () => {
     render(<DockHeader title="Sources" menuItems={[{ id: 'source.settings', label: 'Settings' }]} onHide={onHide} />);
 
     const trigger = screen.getByRole('button', { name: 'Sources actions' });
-    await act(async () => {
+    act(() => {
       trigger.focus();
       fireEvent.keyDown(trigger, { key: 'ArrowDown' });
-      await new Promise((resolve) => { setTimeout(resolve, 50); });
     });
 
-    expect(screen.getByRole('menuitem', { name: 'Settings' })).toBeInTheDocument();
+    expect(await screen.findByRole('menuitem', { name: 'Settings' })).toBeInTheDocument();
     const hideItem = screen.getByRole('menuitem', { name: 'Hide Sources' });
     expect(hideItem).toBeInTheDocument();
 
-    await act(async () => {
+    act(() => {
       hideItem.focus();
       fireEvent.keyDown(hideItem, { key: ' ' });
-      await new Promise((resolve) => { setTimeout(resolve, 50); });
     });
 
     expect(onHide).toHaveBeenCalledOnce();
-    expect(screen.queryByRole('menuitem', { name: 'Hide Sources' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'Hide Sources' })).toBeNull());
   });
 
   it('uses the supplied complex-menu trigger instead of adding a second menu', () => {
