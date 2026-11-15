@@ -52,6 +52,7 @@
     "test:watch": "vitest --watch",
     "test:ndi-native": "npm --prefix packages/ndi-native test",
     "test:ndi-gpu": "node tool/test-ndi-gpu-output.mjs",
+    "test:ndi-authored-audio": "node tool/test-ndi-authored-audio.mjs",
     "test:ndi-transport": "node tool/test-ndi-frame-transport.mjs",
     "lint": "eslint . --max-warnings=0",
     "lint:fix": "eslint . --fix",

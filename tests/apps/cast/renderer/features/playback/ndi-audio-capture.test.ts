@@ -8,6 +8,7 @@ class MockSourceNode {
 class MockAudioContext {
   static addModulePromise: Promise<void> = Promise.resolve();
   static sourceNode = new MockSourceNode();
+  static failSourceCreation = false;
 
   sampleRate = 48_000;
   state: AudioContextState = 'running';
@@ -15,7 +16,10 @@ class MockAudioContext {
     addModule: vi.fn(() => MockAudioContext.addModulePromise),
   };
   destination = {};
-  createMediaElementSource = vi.fn(() => MockAudioContext.sourceNode as unknown as MediaElementAudioSourceNode);
+  createMediaElementSource = vi.fn(() => {
+    if (MockAudioContext.failSourceCreation) throw new Error('mock source creation failure');
+    return MockAudioContext.sourceNode as unknown as MediaElementAudioSourceNode;
+  });
   close = vi.fn(async () => undefined);
   resume = vi.fn(async () => undefined);
 }
@@ -23,6 +27,20 @@ class MockAudioContext {
 class MockNode {
   connect = vi.fn();
   disconnect = vi.fn();
+  gain = { value: 0 };
+}
+
+class MockGainNode extends MockNode {
+  static constructionCount = 0;
+  static failAtConstruction = 0;
+
+  constructor() {
+    super();
+    MockGainNode.constructionCount += 1;
+    if (MockGainNode.constructionCount === MockGainNode.failAtConstruction) {
+      throw new Error('mock GainNode failure');
+    }
+  }
 }
 
 class MockWorkletPort {
@@ -59,10 +77,13 @@ describe('ndi-audio-capture', () => {
     vi.resetModules();
     MockAudioContext.addModulePromise = Promise.resolve();
     MockAudioContext.sourceNode = new MockSourceNode();
+    MockAudioContext.failSourceCreation = false;
+    MockGainNode.constructionCount = 0;
+    MockGainNode.failAtConstruction = 0;
     MockWorkletNode.latest = null;
     MockBlob.lastSource = '';
     vi.stubGlobal('AudioContext', MockAudioContext as unknown as typeof AudioContext);
-    vi.stubGlobal('GainNode', MockNode as unknown as typeof GainNode);
+    vi.stubGlobal('GainNode', MockGainNode as unknown as typeof GainNode);
     vi.stubGlobal('AudioWorkletNode', MockWorkletNode as unknown as typeof AudioWorkletNode);
     vi.stubGlobal('AnalyserNode', MockNode as unknown as typeof AnalyserNode);
     vi.stubGlobal('Blob', MockBlob as unknown as typeof Blob);
@@ -110,7 +131,7 @@ describe('ndi-audio-capture', () => {
     const ctx = module.getActiveNdiAudioContext();
     const audioContext = ctx?.ctx as unknown as MockAudioContext | undefined;
     expect(audioContext?.createMediaElementSource).toHaveBeenCalledTimes(1);
-    expect(MockAudioContext.sourceNode.connect).toHaveBeenCalledTimes(1);
+    expect(MockAudioContext.sourceNode.connect).toHaveBeenCalledTimes(2);
 
     module.removeNdiAudioElement(media);
     expect(MockAudioContext.sourceNode.disconnect).toHaveBeenCalledTimes(1);
@@ -119,7 +140,90 @@ describe('ndi-audio-capture', () => {
     await flushAsyncAudioSetup();
 
     expect(audioContext?.createMediaElementSource).toHaveBeenCalledTimes(1);
+    expect(MockAudioContext.sourceNode.connect).toHaveBeenCalledTimes(4);
+  });
+
+  it('routes capture and local monitoring independently through one retained media source', async () => {
+    const media = document.createElement('video');
+    const onCaptureConnected = vi.fn();
+    const module = await import('../../../../../../apps/cast/renderer/runtime/ndi-audio-capture');
+
+    const lease = module.retainNdiAudioElement(media, { onCaptureConnected });
+    lease.setMonitorEnabled(false);
+    await flushAsyncAudioSetup();
+
+    expect(onCaptureConnected).toHaveBeenCalledOnce();
+    expect(lease.isCaptureConnected()).toBe(true);
     expect(MockAudioContext.sourceNode.connect).toHaveBeenCalledTimes(2);
+    const monitorSource = MockAudioContext.sourceNode.connect.mock.calls[0]?.[0] as MockNode;
+    const captureSource = MockAudioContext.sourceNode.connect.mock.calls[1]?.[0] as MockNode;
+    expect(monitorSource).not.toBe(captureSource);
+    expect(monitorSource.gain.value).toBe(0);
+
+    lease.setMonitorEnabled(true);
+    expect(monitorSource.gain.value).toBe(1);
+    expect(MockAudioContext.sourceNode.disconnect).not.toHaveBeenCalled();
+    lease.setMonitorEnabled(false);
+    expect(monitorSource.gain.value).toBe(0);
+    expect(MockAudioContext.sourceNode.disconnect).not.toHaveBeenCalled();
+
+    lease.release();
+    expect(MockAudioContext.sourceNode.disconnect).toHaveBeenCalledOnce();
+    expect(lease.isCaptureConnected()).toBe(true);
+    lease.release();
+    expect(MockAudioContext.sourceNode.disconnect).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the visible local audio path if monitor gain setup fails after source creation', async () => {
+    MockGainNode.failAtConstruction = 3;
+    const media = document.createElement('video');
+    const onCaptureConnected = vi.fn();
+    const module = await import('../../../../../../apps/cast/renderer/runtime/ndi-audio-capture');
+
+    const lease = module.retainNdiAudioElement(media, { onCaptureConnected, monitorEnabled: true });
+    await flushAsyncAudioSetup();
+
+    const audioContext = (module.getActiveNdiAudioContext()?.ctx as unknown as MockAudioContext | undefined);
+    expect(audioContext?.createMediaElementSource).toHaveBeenCalledOnce();
+    expect(MockAudioContext.sourceNode.connect).toHaveBeenCalledTimes(2);
+    expect(MockAudioContext.sourceNode.connect.mock.calls[0]?.[0]).toBe(audioContext?.destination);
+    expect(onCaptureConnected).not.toHaveBeenCalled();
+    expect(lease.isCaptureConnected()).toBe(false);
+
+    lease.release();
+    expect(MockAudioContext.sourceNode.disconnect).toHaveBeenCalledOnce();
+  });
+
+  it('leaves native local playback untouched when the source node is unsupported', async () => {
+    MockAudioContext.failSourceCreation = true;
+    const media = document.createElement('video');
+    media.muted = false;
+    const onCaptureConnected = vi.fn();
+    const module = await import('../../../../../../apps/cast/renderer/runtime/ndi-audio-capture');
+
+    const lease = module.retainNdiAudioElement(media, { onCaptureConnected, monitorEnabled: true });
+    await flushAsyncAudioSetup();
+
+    expect(media.muted).toBe(false);
+    expect(onCaptureConnected).not.toHaveBeenCalled();
+    expect(lease.isCaptureConnected()).toBe(false);
+    expect(MockAudioContext.sourceNode.connect).not.toHaveBeenCalled();
+    lease.release();
+  });
+
+  it('keeps legacy playback elements locally audible through the shared monitor bus', async () => {
+    const media = document.createElement('video');
+    media.volume = 0.4;
+    const module = await import('../../../../../../apps/cast/renderer/runtime/ndi-audio-capture');
+
+    module.addNdiAudioElement(media);
+    await flushAsyncAudioSetup();
+
+    expect(MockAudioContext.sourceNode.connect).toHaveBeenCalledTimes(2);
+    const perElementMonitor = MockAudioContext.sourceNode.connect.mock.calls[0]?.[0] as MockNode;
+    expect(perElementMonitor.gain.value).toBe(1);
+    module.removeNdiAudioElement(media);
+    expect(MockAudioContext.sourceNode.disconnect).toHaveBeenCalledOnce();
   });
 
   it('requests one direct transport per enabled output when capture starts and keeps IPC as the not-ready fallback', async () => {

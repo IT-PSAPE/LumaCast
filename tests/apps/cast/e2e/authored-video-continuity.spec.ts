@@ -1,4 +1,4 @@
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,6 +20,67 @@ type VideoProbeRow = {
   audioDecodedBytes: number | null;
   events: Array<{ type: string; time: number }>;
 };
+
+type NativeAudioRow = {
+  marker: number;
+  sampleRate: number;
+  channels: number;
+  samplesPerChannel: number;
+  channelStrideBytes: number;
+  leftRms: number;
+  rightRms: number;
+  leftPeak: number;
+  rightPeak: number;
+  leftFrequencyHz: number;
+  rightFrequencyHz: number;
+};
+
+async function readNativeAudioReport(reportPath: string): Promise<NativeAudioRow[]> {
+  try {
+    const report = await readFile(reportPath, 'utf8');
+    // Skip the final partial line if a read races the native writer's fclose.
+    return report.split(/\r?\n/).slice(0, -1).filter(Boolean).map((line) => JSON.parse(line) as NativeAudioRow);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
+function isNativeTone(row: NativeAudioRow, expectedFrequencyHz: number): boolean {
+  return row.sampleRate === 48_000 && row.channels === 2 &&
+    row.channelStrideBytes >= row.samplesPerChannel * Float32Array.BYTES_PER_ELEMENT &&
+    row.leftRms > 0.003 && row.rightRms > 0.003 &&
+    Math.abs(row.leftFrequencyHz - expectedFrequencyHz) < 90 &&
+    Math.abs(row.rightFrequencyHz - expectedFrequencyHz) < 90;
+}
+
+function hasNativeAudio(row: NativeAudioRow): boolean {
+  return row.leftRms > 0.003 || row.rightRms > 0.003;
+}
+
+function longestSilentRun(rows: NativeAudioRow[], expectedFrequencyHz: number): number {
+  let currentRun = 0;
+  let longestRun = 0;
+  for (const row of rows) {
+    currentRun = isNativeTone(row, expectedFrequencyHz) ? 0 : currentRun + 1;
+    longestRun = Math.max(longestRun, currentRun);
+  }
+  return longestRun;
+}
+
+async function waitForNativeTone(reportPath: string, expectedFrequencyHz: number): Promise<NativeAudioRow[]> {
+  let latestRows: NativeAudioRow[] = [];
+  try {
+    await expect.poll(async () => {
+      latestRows = await readNativeAudioReport(reportPath);
+      return latestRows.filter((row) => isNativeTone(row, expectedFrequencyHz)).length;
+    }, { timeout: 12_000, message: `native NDI PCM should contain a ${expectedFrequencyHz} Hz stereo tone` }).toBeGreaterThan(3);
+  } catch (error) {
+    const diagnostic = JSON.stringify(latestRows.slice(-4));
+    throw new Error(`${String(error)}\nMock audio report has ${latestRows.length} rows; final rows: ${diagnostic}`, { cause: error });
+  }
+  return latestRows;
+}
 
 async function makeVideoFixture(page: Page, color: string): Promise<string> {
   return page.evaluate(async (baseColor) => {
@@ -127,12 +188,26 @@ async function chooseAndTakeSlide(page: Page, ordinal: number): Promise<void> {
 
 test('same-source authored video continues on the existing decoder across taken slides', async () => {
   test.setTimeout(120_000);
+  const mockAudioEnabled = process.env.NDI_AUTHORED_AUDIO_MOCK === '1';
+  const mockRuntimePath = process.env.CAST_NDI_RUNTIME_PATH;
   const workspace = await mkdtemp(path.join(await realpath(os.tmpdir()), 'lumacast-authored-video-continuity-'));
+  const audioReportPath = path.join(workspace, 'ndi-audio-report.jsonl');
+  const inheritedEnv = Object.fromEntries(
+    Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  );
   let app: Awaited<ReturnType<typeof _electron.launch>> | undefined;
   try {
+    if (mockAudioEnabled) {
+      expect(mockRuntimePath, 'the macOS runner must point Electron at the mock NDI runtime').toBeTruthy();
+    }
     app = await _electron.launch({
       executablePath: process.env.ELECTRON_BINARY ?? requireFromCast('electron') as string,
       args: ['--autoplay-policy=no-user-gesture-required', APP_ENTRY, `--user-data-dir=${path.join(workspace, 'profile')}`],
+      env: mockAudioEnabled ? {
+        ...inheritedEnv,
+        CAST_NDI_RUNTIME_PATH: mockRuntimePath!,
+        NDI_MOCK_AUDIO_REPORT_PATH: audioReportPath,
+      } : inheritedEnv,
     });
     const page = await app.firstWindow();
     await page.locator('[data-ui-region="app-toolbar"]').waitFor();
@@ -236,6 +311,11 @@ test('same-source authored video continues on the existing decoder across taken 
     const grid = page.getByRole('grid', { name: 'Slides', exact: true });
     await expect(grid.getByText('1', { exact: true })).toBeVisible();
     await expect(page.getByRole('tab', { name: 'Authored video continuity', exact: true })).toBeVisible();
+    if (mockAudioEnabled) {
+      const audienceOutput = page.locator('[data-output="audience"]');
+      await audienceOutput.click();
+      await expect(audienceOutput, 'Audience output should be enabled through the ordinary UI').toHaveAttribute('aria-pressed', 'true');
+    }
     await chooseAndTakeSlide(page, 1);
     await waitForActiveVideo(page, fixture.sourceA);
     await expect.poll(async () => activeVideos(await readVideoProbe(page), fixture.sourceA)[0]?.currentTime ?? 0, { timeout: 8_000 }).toBeGreaterThan(0.5);
@@ -244,7 +324,13 @@ test('same-source authored video continues on the existing decoder across taken 
     if (first.audioDecodedBytes !== null) {
       expect(first.audioDecodedBytes, 'Chromium should be decoding the authored audio track').toBeGreaterThan(0);
     }
+    if (mockAudioEnabled) {
+      const nativeAudio = await waitForNativeTone(audioReportPath, 440);
+      expect(nativeAudio.at(-1)?.sampleRate).toBe(48_000);
+      expect(nativeAudio.at(-1)?.channels).toBe(2);
+    }
     const seekingBeforeTake = first.events.filter((event) => event.type === 'seeking').length;
+    const audioRowsBeforeTake = mockAudioEnabled ? (await readNativeAudioReport(audioReportPath)).length : 0;
 
     await chooseAndTakeSlide(page, 2);
     await expect.poll(async () => activeVideos(await readVideoProbe(page), fixture.sourceA).length, { timeout: 12_000 }).toBe(1);
@@ -259,15 +345,56 @@ test('same-source authored video continues on the existing decoder across taken 
       expect(continued.audioDecodedBytes, 'audio decoding should continue on the same video element').toBeGreaterThan(first.audioDecodedBytes);
     }
     await page.screenshot({ path: test.info().outputPath('authored-video-continuity.png') });
+    if (mockAudioEnabled) {
+      await expect.poll(async () => (await readNativeAudioReport(audioReportPath)).length,
+        { timeout: 8_000, message: 'native PCM frames should continue after the same-source take' })
+        .toBeGreaterThan(audioRowsBeforeTake + 12);
+      const postTakeRows = (await readNativeAudioReport(audioReportPath)).slice(audioRowsBeforeTake);
+      expect(postTakeRows.filter((row) => isNativeTone(row, 440)).length,
+        'same-source take should keep sending the authored tone in planar stereo PCM').toBeGreaterThan(8);
+      expect(longestSilentRun(postTakeRows, 440), 'same-source take should not interrupt the native PCM tone').toBeLessThanOrEqual(3);
 
+      const editMode = page.getByRole('group', { name: 'Application views' }).getByRole('button', { name: 'Edit', exact: true });
+      const audioRowsBeforeEdit = (await readNativeAudioReport(audioReportPath)).length;
+      const videoBeforeEdit = activeVideos(await readVideoProbe(page), fixture.sourceA).find((video) => video.id === continued.id);
+      expect(videoBeforeEdit, 'the same Program decoder should still own the authored clip before hiding Show').toBeDefined();
+      const editStartTime = videoBeforeEdit?.currentTime ?? -1;
+      await editMode.click();
+      await expect(editMode).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('[data-output="audience"]')).toHaveAttribute('aria-pressed', 'true');
+      await expect.poll(async () => activeVideos(await readVideoProbe(page), fixture.sourceA)
+        .find((video) => video.id === continued.id)?.currentTime ?? -1,
+      { timeout: 8_000, message: 'the same authored decoder should keep advancing after the Show surface is hidden' })
+        .toBeGreaterThan(editStartTime + 0.2);
+      await expect.poll(async () => (await readNativeAudioReport(audioReportPath)).length,
+        { timeout: 8_000, message: 'native PCM frames should continue with the Show surface hidden in Edit mode' })
+        .toBeGreaterThan(audioRowsBeforeEdit + 8);
+      const editModeRows = (await readNativeAudioReport(audioReportPath)).slice(audioRowsBeforeEdit);
+      expect(editModeRows.filter((row) => isNativeTone(row, 440)).length,
+        'Audience NDI should retain the authored tone while the app is in Edit mode').toBeGreaterThan(5);
+      expect(longestSilentRun(editModeRows, 440), 'the hidden Show surface should not interrupt native PCM').toBeLessThanOrEqual(3);
+    }
+
+    if (mockAudioEnabled) {
+      await page.getByRole('group', { name: 'Application views' }).getByRole('button', { name: 'Show', exact: true }).click();
+    }
     await chooseAndTakeSlide(page, 3);
     const different = await waitForActiveVideo(page, fixture.sourceB);
     expect(different.id).not.toBe(continued.id);
     expect(different.currentTime).toBeLessThan(0.75);
     expect(different.muted).toBe(false);
 
+    const audioRowsBeforeBlank = mockAudioEnabled ? (await readNativeAudioReport(audioReportPath)).length : 0;
     await chooseAndTakeSlide(page, 4);
     await expect.poll(async () => activeVideos(await readVideoProbe(page), fixture.sourceB).length, { timeout: 8_000 }).toBe(0);
+    if (mockAudioEnabled) {
+      await expect.poll(async () => (await readNativeAudioReport(audioReportPath)).length,
+        { timeout: 8_000, message: 'native PCM should continue reporting the blank Program output' })
+        .toBeGreaterThan(audioRowsBeforeBlank + 12);
+      const releasedRows = (await readNativeAudioReport(audioReportPath)).slice(audioRowsBeforeBlank + 4);
+      expect(releasedRows.length).toBeGreaterThan(3);
+      expect(releasedRows.some(hasNativeAudio), 'blank Program should release the authored clip audio').toBe(false);
+    }
 
     await chooseAndTakeSlide(page, 5);
     const afterRest = await waitForActiveVideo(page, fixture.sourceA);
@@ -278,6 +405,20 @@ test('same-source authored video continues on the existing decoder across taken 
     try {
       await app?.close();
     } finally {
+      if (mockAudioEnabled) {
+        try {
+          const audioReport = await readFile(audioReportPath);
+          await writeFile(test.info().outputPath('native-ndi-audio-report.jsonl'), audioReport);
+          await test.info().attach('native-ndi-audio-report', {
+            body: audioReport,
+            contentType: 'application/jsonl',
+          });
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+            console.warn('Could not attach the mock NDI audio report', error);
+          }
+        }
+      }
       await rm(workspace, { recursive: true, force: true });
     }
   }

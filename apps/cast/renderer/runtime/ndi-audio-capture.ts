@@ -189,16 +189,43 @@ registerProcessor('ndi-audio-processor', NdiAudioProcessor);
 
 interface AudioCaptureContext {
   ctx: AudioContext;
+  /** The NDI sample clock receives every captured media source here. */
   mixGain: GainNode;
+  /** Local monitoring is gated per source before reaching this bus. */
+  monitorGain: GainNode;
   worklet: AudioWorkletNode;
   analyser: AnalyserNode;
 }
 
+interface AudioSourceLease {
+  monitorEnabled: boolean;
+  captureConnected: boolean;
+  onCaptureConnected?: () => void;
+}
+
 interface SourceRecord {
-  desiredConnected: boolean;
+  leases: Set<AudioSourceLease>;
   source: MediaElementAudioSourceNode | null;
-  connected: boolean;
+  monitorGain: GainNode | null;
+  monitorConnected: boolean;
+  monitorFallbackConnected: boolean;
+  captureConnected: boolean;
   context: AudioContext | null;
+  legacyLease: NdiAudioElementLease | null;
+}
+
+export interface NdiAudioElementLease {
+  /** Gate local speaker output without stopping the NDI capture route. */
+  setMonitorEnabled(enabled: boolean): void;
+  /** True once capture and its independent speaker-monitor route are ready. */
+  isCaptureConnected(): boolean;
+  release(): void;
+}
+
+export interface NdiAudioElementOptions {
+  /** Starts muted at the local speaker monitor while capture is connected. */
+  monitorEnabled?: boolean;
+  onCaptureConnected?: () => void;
 }
 
 let initPromise: Promise<AudioCaptureContext | null> | null = null;
@@ -353,16 +380,35 @@ async function ensureContext(): Promise<AudioCaptureContext | null> {
     }
     URL.revokeObjectURL(url);
 
-    const mixGain = new GainNode(ctx, { gain: 1 });
-    const worklet = new AudioWorkletNode(ctx, 'ndi-audio-processor', {
-      numberOfInputs: 1,
-      numberOfOutputs: 1,
-      outputChannelCount: [CHANNELS],
-      channelCount: CHANNELS,
-      channelCountMode: 'explicit',
-      channelInterpretation: 'speakers',
-      processorOptions: { frameSamples: FRAME_SAMPLES, channels: CHANNELS },
-    });
+    let mixGain: GainNode;
+    let monitorGain: GainNode;
+    let worklet: AudioWorkletNode;
+    let analyser: AnalyserNode;
+    try {
+      mixGain = new GainNode(ctx, { gain: 1 });
+      monitorGain = new GainNode(ctx, { gain: 1 });
+      worklet = new AudioWorkletNode(ctx, 'ndi-audio-processor', {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [CHANNELS],
+        channelCount: CHANNELS,
+        channelCountMode: 'explicit',
+        channelInterpretation: 'speakers',
+        processorOptions: { frameSamples: FRAME_SAMPLES, channels: CHANNELS },
+      });
+      analyser = new AnalyserNode(ctx, { fftSize: 1024 });
+
+      mixGain.connect(worklet);
+      // The worklet writes silence to its output — connect it to destination
+      // anyway so the audio graph keeps it reachable and scheduled.
+      worklet.connect(ctx.destination);
+      monitorGain.connect(ctx.destination);
+      mixGain.connect(analyser);
+    } catch (error) {
+      console.error('[ndi-audio-capture] Audio graph init failed:', error);
+      try { await ctx.close(); } catch { /* ignore */ }
+      return null;
+    }
 
     worklet.port.onmessage = (event) => {
       const data = event.data as
@@ -407,23 +453,9 @@ async function ensureContext(): Promise<AudioCaptureContext | null> {
       }
     };
 
-    mixGain.connect(worklet);
-    // The worklet writes silence to its output — connect it to destination
-    // anyway so the audio graph keeps it reachable and scheduled.
-    worklet.connect(ctx.destination);
-    // Keep audible speaker output alive — without this connection the
-    // elements routed through the source nodes would be silent locally.
-    mixGain.connect(ctx.destination);
-
-    // Side-tap: the observability page sniffs peak/RMS levels off this
-    // analyser. Connecting the mix into it (no further routing) doesn't
-    // contribute to playback but keeps the analyser fed.
-    const analyser = new AnalyserNode(ctx, { fftSize: 1024 });
-    mixGain.connect(analyser);
-
-    const capture: AudioCaptureContext = { ctx, mixGain, worklet, analyser };
+    const capture: AudioCaptureContext = { ctx, mixGain, monitorGain, worklet, analyser };
     activeContext = capture;
-    worklet.port.postMessage({ type: 'set-enabled-outputs', names: [...enabledOutputs] });
+    capture.worklet.port.postMessage({ type: 'set-enabled-outputs', names: [...enabledOutputs] });
     for (const [name, port] of pendingTransportPorts) {
       pendingTransportPorts.delete(name);
       attachAudioTransport(name, port);
@@ -434,56 +466,176 @@ async function ensureContext(): Promise<AudioCaptureContext | null> {
   return initPromise;
 }
 
-export function addNdiAudioElement(element: HTMLMediaElement): void {
-  const record = sources.get(element) ?? {
-    desiredConnected: false,
-    source: null,
-    connected: false,
-    context: null,
-  } satisfies SourceRecord;
-  record.desiredConnected = true;
-  sources.set(element, record);
+function getSourceRecord(element: HTMLMediaElement): SourceRecord {
+  let record = sources.get(element);
+  if (!record) {
+    record = {
+      leases: new Set(),
+      source: null,
+      monitorGain: null,
+      monitorConnected: false,
+      monitorFallbackConnected: false,
+      captureConnected: false,
+      context: null,
+      legacyLease: null,
+    };
+    sources.set(element, record);
+  }
+  return record;
+}
 
-  void ensureContext().then((capture) => {
-    if (!capture) return;
-    if (!record.desiredConnected) return;
-    if (record.context && record.context !== capture.ctx) {
-      if (record.connected && record.source) {
-        try { record.source.disconnect(); } catch { /* ignore */ }
-      }
-      record.source = null;
-      record.connected = false;
-      record.context = null;
+function setSourceMonitorGain(record: SourceRecord): void {
+  if (!record.monitorGain) return;
+  try {
+    record.monitorGain.gain.value = [...record.leases].some((lease) => lease.monitorEnabled) ? 1 : 0;
+  } catch (error) {
+    console.error('[ndi-audio-capture] speaker monitor gain update failed:', error);
+  }
+}
+
+function disconnectSourceRoutes(record: SourceRecord): void {
+  try { record.source?.disconnect(); } catch { /* ignore */ }
+  try { record.monitorGain?.disconnect(); } catch { /* ignore */ }
+  record.monitorConnected = false;
+  record.monitorFallbackConnected = false;
+  record.captureConnected = false;
+  for (const lease of record.leases) lease.captureConnected = false;
+}
+
+function markCaptureConnected(record: SourceRecord): void {
+  for (const lease of record.leases) {
+    if (lease.captureConnected) continue;
+    lease.captureConnected = true;
+    try { lease.onCaptureConnected?.(); } catch (error) {
+      console.error('[ndi-audio-capture] capture-ready callback failed:', error);
     }
-    record.context = capture.ctx;
-    if (!record.source) {
-      try {
-        record.source = capture.ctx.createMediaElementSource(element);
-      } catch (error) {
-        console.error('[ndi-audio-capture] createMediaElementSource failed:', error);
-        return;
-      }
+  }
+}
+
+function connectSourceRoutes(
+  element: HTMLMediaElement,
+  record: SourceRecord,
+  capture: AudioCaptureContext,
+): void {
+  if (record.leases.size === 0) return;
+  if (record.context && record.context !== capture.ctx) {
+    disconnectSourceRoutes(record);
+    record.source = null;
+    record.monitorGain = null;
+    record.monitorFallbackConnected = false;
+    record.context = null;
+  }
+  record.context = capture.ctx;
+  if (!record.source) {
+    try {
+      record.source = capture.ctx.createMediaElementSource(element);
+    } catch (error) {
+      // No source node means the element keeps its native speaker route.
+      console.error('[ndi-audio-capture] createMediaElementSource failed:', error);
+      return;
     }
-    if (!record.desiredConnected || record.connected || !record.source) return;
+  }
+  if (!record.monitorGain) {
+    try {
+      record.monitorGain = new GainNode(capture.ctx, { gain: 0 });
+    } catch (error) {
+      console.error('[ndi-audio-capture] speaker monitor gain creation failed:', error);
+    }
+  }
+
+  if (record.monitorGain) {
+    setSourceMonitorGain(record);
+  }
+  if (!record.monitorConnected && record.monitorGain) {
+    try {
+      record.source.connect(record.monitorGain);
+      record.monitorGain.connect(capture.monitorGain);
+      record.monitorConnected = true;
+      if (record.monitorFallbackConnected) {
+        try { record.source.disconnect(capture.ctx.destination); } catch { /* ignore */ }
+        record.monitorFallbackConnected = false;
+      }
+    } catch (error) {
+      console.error('[ndi-audio-capture] speaker monitor connect failed:', error);
+    }
+  }
+  if (!record.monitorConnected && !record.monitorFallbackConnected) {
+    try {
+      // Keep the visible Program's native speaker path usable if Web Audio
+      // cannot build its independent monitor route. The Program remains muted
+      // while hidden until the full route reports ready.
+      record.source.connect(capture.ctx.destination);
+      record.monitorFallbackConnected = true;
+    } catch (error) {
+      console.error('[ndi-audio-capture] local audio fallback connect failed:', error);
+    }
+  }
+  if (!record.captureConnected) {
     try {
       record.source.connect(capture.mixGain);
-      record.connected = true;
+      record.captureConnected = true;
     } catch (error) {
-      console.error('[ndi-audio-capture] source connect failed:', error);
+      console.error('[ndi-audio-capture] NDI source connect failed:', error);
     }
-    if (capture.ctx.state === 'suspended') {
-      void capture.ctx.resume().catch(() => undefined);
-    }
+  }
+  if (record.monitorConnected && record.captureConnected) markCaptureConnected(record);
+  if (capture.ctx.state === 'suspended') {
+    void capture.ctx.resume().catch(() => undefined);
+  }
+}
+
+/**
+ * Retain one media element on the shared NDI sample clock. Capture and local
+ * monitoring have separate routes so a hidden Program can mute speakers
+ * without muting its live Audience feed.
+ */
+export function retainNdiAudioElement(
+  element: HTMLMediaElement,
+  options: NdiAudioElementOptions = {},
+): NdiAudioElementLease {
+  const record = getSourceRecord(element);
+  const lease: AudioSourceLease = {
+    monitorEnabled: options.monitorEnabled ?? false,
+    captureConnected: record.captureConnected && record.monitorConnected,
+    ...(options.onCaptureConnected ? { onCaptureConnected: options.onCaptureConnected } : {}),
+  };
+  record.leases.add(lease);
+  setSourceMonitorGain(record);
+
+  void ensureContext().then((capture) => {
+    if (!capture || !record.leases.has(lease)) return;
+    connectSourceRoutes(element, record, capture);
   });
+
+  let released = false;
+  return {
+    setMonitorEnabled(enabled) {
+      if (released) return;
+      lease.monitorEnabled = enabled;
+      setSourceMonitorGain(record);
+    },
+    isCaptureConnected() { return lease.captureConnected; },
+    release() {
+      if (released) return;
+      released = true;
+      record.leases.delete(lease);
+      setSourceMonitorGain(record);
+      if (record.leases.size === 0) disconnectSourceRoutes(record);
+    },
+  };
+}
+
+/** Legacy one-owner registration used by the playback-context audio and layer-video elements. */
+export function addNdiAudioElement(element: HTMLMediaElement): void {
+  const record = getSourceRecord(element);
+  if (record.legacyLease) return;
+  record.legacyLease = retainNdiAudioElement(element, { monitorEnabled: true });
 }
 
 export function removeNdiAudioElement(element: HTMLMediaElement): void {
   const record = sources.get(element);
-  if (!record) return;
-  record.desiredConnected = false;
-  if (!record.source || !record.connected) return;
-  try {
-    record.source.disconnect();
-  } catch { /* ignore */ }
-  record.connected = false;
+  const lease = record?.legacyLease;
+  if (!lease) return;
+  record.legacyLease = null;
+  lease.release();
 }

@@ -14,10 +14,12 @@
 
 #include <cstdint>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <algorithm>
+#include <limits>
 #include <mutex>
 #include <thread>
 
@@ -254,6 +256,55 @@ static void AppendFrameReport(const NDIlib_video_frame_v2_t* frame) {
 
 static std::mutex g_audio_report_mutex;
 
+struct AudioChannelStats {
+  double rms = 0.0;
+  double peak = 0.0;
+  double frequencyHz = 0.0;
+};
+
+static AudioChannelStats ReadAudioChannelStats(const NDIlib_audio_frame_v2_t* frame,
+                                               int32_t channel) {
+  AudioChannelStats stats;
+  if (frame == nullptr || frame->p_data == nullptr || channel < 0 ||
+      channel >= frame->no_channels || frame->no_samples <= 0) {
+    return stats;
+  }
+
+  const int64_t packedChannelBytes64 = static_cast<int64_t>(frame->no_samples) * sizeof(float);
+  if (packedChannelBytes64 <= 0 || packedChannelBytes64 > std::numeric_limits<int32_t>::max()) return stats;
+  const int32_t packedChannelBytes = static_cast<int32_t>(packedChannelBytes64);
+  const int32_t stride = frame->channel_stride_in_bytes >= packedChannelBytes
+      ? frame->channel_stride_in_bytes
+      : packedChannelBytes;
+  const auto* channelBytes = reinterpret_cast<const uint8_t*>(frame->p_data) +
+      static_cast<size_t>(channel) * static_cast<size_t>(stride);
+  const auto* samples = reinterpret_cast<const float*>(channelBytes);
+
+  double sumSquares = 0.0;
+  int32_t positiveCrossings = 0;
+  float previous = samples[0];
+  for (int32_t index = 0; index < frame->no_samples; ++index) {
+    const float sample = samples[index];
+    if (!std::isfinite(sample)) continue;
+    const double magnitude = std::fabs(static_cast<double>(sample));
+    sumSquares += static_cast<double>(sample) * static_cast<double>(sample);
+    stats.peak = std::max(stats.peak, magnitude);
+    if (index > 0 && std::isfinite(previous) && previous <= 0.0f && sample > 0.0f) {
+      positiveCrossings += 1;
+    }
+    previous = sample;
+  }
+  stats.rms = std::sqrt(sumSquares / static_cast<double>(frame->no_samples));
+  if (frame->sample_rate > 0) {
+    // A rising zero crossing occurs once per cycle, which is stable enough to
+    // tell the synthetic 440 Hz and 880 Hz E2E tones apart without retaining
+    // the captured PCM in the mock report.
+    stats.frequencyHz = static_cast<double>(positiveCrossings) * frame->sample_rate /
+        static_cast<double>(frame->no_samples);
+  }
+  return stats;
+}
+
 static void AppendAudioReport(const NDIlib_audio_frame_v2_t* frame) {
   const char* path = std::getenv("NDI_MOCK_AUDIO_REPORT_PATH");
   if (path == nullptr || path[0] == '\0' || frame == nullptr ||
@@ -270,15 +321,21 @@ static void AppendAudioReport(const NDIlib_audio_frame_v2_t* frame) {
   }
 
   std::lock_guard<std::mutex> guard(g_audio_report_mutex);
+  const AudioChannelStats left = ReadAudioChannelStats(frame, 0);
+  const AudioChannelStats right = ReadAudioChannelStats(frame, 1);
+  const int32_t stride = frame->channel_stride_in_bytes;
   FILE* out = std::fopen(path, "a");
   if (out == nullptr) {
     return;
   }
   std::fprintf(
       out,
-      "{\"marker\":%.0f,\"sampleRate\":%d,\"channels\":%d,\"samplesPerChannel\":%d}\n",
+      "{\"marker\":%.0f,\"sampleRate\":%d,\"channels\":%d,\"samplesPerChannel\":%d,"
+      "\"channelStrideBytes\":%d,\"leftRms\":%.8f,\"rightRms\":%.8f,"
+      "\"leftPeak\":%.8f,\"rightPeak\":%.8f,\"leftFrequencyHz\":%.2f,\"rightFrequencyHz\":%.2f}\n",
       frame->p_data[0], frame->sample_rate, frame->no_channels,
-      frame->no_samples);
+      frame->no_samples, stride, left.rms, right.rms, left.peak, right.peak,
+      left.frequencyHz, right.frequencyHz);
   std::fclose(out);
 }
 
