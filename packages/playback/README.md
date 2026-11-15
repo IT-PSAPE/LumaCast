@@ -37,6 +37,12 @@ const decision = decideMediaActivation({
 
 ## Depends on / used by
 
-Depends on `@lumacast/composition` and `@lumacast/kernel`. Used by `apps/cast` (output, overlay and media providers).
+Has no runtime or workspace dependencies. Overlay functions accept the small structural `OverlayPlaybackInput` contract and preserve a consumer's concrete overlay type in `OverlayRenderLayer<TOverlay>`. Used by `apps/cast` (output, overlay and media providers).
 
 Tests: `tests/packages/playback/`.
+
+## Portable package check
+
+Run `npm run verify:portable --workspace @lumacast/playback` to compile JavaScript and declarations, pack a temporary npm artifact, install it offline into an isolated consumer, and verify its Node ESM runtime and strict TypeScript NodeNext types. The check removes its temporary files when it finishes and does not publish the package.
+
+To keep the verified tarball, append `-- --pack-destination <directory>`. Install the resulting `.tgz` from the destination directory with `npm install /path/to/lumacast-playback-0.1.0.tgz` in the consuming application.

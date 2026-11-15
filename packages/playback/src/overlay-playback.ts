@@ -1,11 +1,21 @@
-import type { Id } from '@lumacast/kernel';
-import type { Overlay, OverlayAnimation } from '@lumacast/composition';
-
 export type OverlayPlaybackMode = 'single' | 'multiple';
 export type OverlayPlaybackState = 'entering' | 'live' | 'exiting';
 
+/** The overlay animation fields needed by the playback state machine. */
+export interface OverlayAnimationInput {
+  kind: 'none' | 'dissolve' | 'fade' | 'pulse';
+  durationMs: number;
+  autoClearDurationMs?: number | null;
+}
+
+/** Structural overlay input so consumers do not need the composition package. */
+export interface OverlayPlaybackInput {
+  id: string;
+  animation: OverlayAnimationInput;
+}
+
 export interface ActiveOverlayEntry {
-  overlayId: Id;
+  overlayId: string;
   state: OverlayPlaybackState;
   startedAt: number;
   exitStartedAt: number | null;
@@ -14,9 +24,9 @@ export interface ActiveOverlayEntry {
   autoClearAt: number | null;
 }
 
-export interface OverlayRenderLayer {
-  overlayId: Id;
-  overlay: Overlay;
+export interface OverlayRenderLayer<TOverlay extends OverlayPlaybackInput = OverlayPlaybackInput> {
+  overlayId: string;
+  overlay: TOverlay;
   opacityMultiplier: number;
   state: OverlayPlaybackState;
   startedAt: number;
@@ -24,7 +34,7 @@ export interface OverlayRenderLayer {
   stackOrder: number;
 }
 
-export function normalizeOverlayAnimation(animation: OverlayAnimation): Required<OverlayAnimation> {
+export function normalizeOverlayAnimation(animation: OverlayAnimationInput): Required<OverlayAnimationInput> {
   const kind = animation.kind === 'fade' || animation.kind === 'pulse'
     ? 'dissolve'
     : animation.kind;
@@ -40,10 +50,10 @@ export function normalizeOverlayAnimation(animation: OverlayAnimation): Required
   };
 }
 
-export function activateOverlayPlayback(
+export function activateOverlayPlayback<TOverlay extends OverlayPlaybackInput>(
   entries: ActiveOverlayEntry[],
-  overlaysById: ReadonlyMap<Id, Overlay>,
-  overlayId: Id,
+  overlaysById: ReadonlyMap<string, TOverlay>,
+  overlayId: string,
   mode: OverlayPlaybackMode,
   now: number,
 ): ActiveOverlayEntry[] {
@@ -67,10 +77,10 @@ export function activateOverlayPlayback(
   return nextEntries;
 }
 
-export function clearOverlayPlayback(
+export function clearOverlayPlayback<TOverlay extends OverlayPlaybackInput>(
   entries: ActiveOverlayEntry[],
-  overlaysById: ReadonlyMap<Id, Overlay>,
-  overlayId: Id,
+  overlaysById: ReadonlyMap<string, TOverlay>,
+  overlayId: string,
   now: number,
 ): ActiveOverlayEntry[] {
   return entries
@@ -78,9 +88,9 @@ export function clearOverlayPlayback(
     .filter(isActiveOverlayEntry);
 }
 
-export function clearAllOverlayPlayback(
+export function clearAllOverlayPlayback<TOverlay extends OverlayPlaybackInput>(
   entries: ActiveOverlayEntry[],
-  overlaysById: ReadonlyMap<Id, Overlay>,
+  overlaysById: ReadonlyMap<string, TOverlay>,
   now: number,
 ): ActiveOverlayEntry[] {
   return entries
@@ -88,9 +98,9 @@ export function clearAllOverlayPlayback(
     .filter(isActiveOverlayEntry);
 }
 
-export function collapseOverlayPlaybackToSingle(
+export function collapseOverlayPlaybackToSingle<TOverlay extends OverlayPlaybackInput>(
   entries: ActiveOverlayEntry[],
-  overlaysById: ReadonlyMap<Id, Overlay>,
+  overlaysById: ReadonlyMap<string, TOverlay>,
   now: number,
 ): ActiveOverlayEntry[] {
   const liveEntries = entries.filter((entry) => entry.state !== 'exiting');
@@ -105,9 +115,9 @@ export function collapseOverlayPlaybackToSingle(
     .filter(isActiveOverlayEntry);
 }
 
-export function advanceOverlayPlayback(
+export function advanceOverlayPlayback<TOverlay extends OverlayPlaybackInput>(
   entries: ActiveOverlayEntry[],
-  overlaysById: ReadonlyMap<Id, Overlay>,
+  overlaysById: ReadonlyMap<string, TOverlay>,
   now: number,
 ): ActiveOverlayEntry[] {
   return entries.flatMap((entry) => {
@@ -147,11 +157,11 @@ export function advanceOverlayPlayback(
   });
 }
 
-export function getOverlayRenderLayers(
+export function getOverlayRenderLayers<TOverlay extends OverlayPlaybackInput>(
   entries: ActiveOverlayEntry[],
-  overlaysById: ReadonlyMap<Id, Overlay>,
+  overlaysById: ReadonlyMap<string, TOverlay>,
   now: number,
-): OverlayRenderLayer[] {
+): OverlayRenderLayer<TOverlay>[] {
   return entries
     .map((entry) => {
       const overlay = overlaysById.get(entry.overlayId);
@@ -171,9 +181,9 @@ export function getOverlayRenderLayers(
     .sort((left, right) => left.stackOrder - right.stackOrder);
 }
 
-export function getNextOverlayPlaybackDelay(
+export function getNextOverlayPlaybackDelay<TOverlay extends OverlayPlaybackInput>(
   entries: ActiveOverlayEntry[],
-  overlaysById: ReadonlyMap<Id, Overlay>,
+  overlaysById: ReadonlyMap<string, TOverlay>,
   now: number,
 ): number | null {
   let nextDelay: number | null = null;
@@ -210,7 +220,7 @@ export function getNextOverlayPlaybackDelay(
   return nextDelay;
 }
 
-function createActiveOverlayEntry(overlay: Overlay, now: number, stackOrder: number): ActiveOverlayEntry {
+function createActiveOverlayEntry(overlay: OverlayPlaybackInput, now: number, stackOrder: number): ActiveOverlayEntry {
   const animation = normalizeOverlayAnimation(overlay.animation);
   return {
     overlayId: overlay.id,
@@ -223,7 +233,7 @@ function createActiveOverlayEntry(overlay: Overlay, now: number, stackOrder: num
   };
 }
 
-function refreshActiveOverlayEntry(entry: ActiveOverlayEntry, overlay: Overlay, now: number): ActiveOverlayEntry {
+function refreshActiveOverlayEntry(entry: ActiveOverlayEntry, overlay: OverlayPlaybackInput, now: number): ActiveOverlayEntry {
   const animation = normalizeOverlayAnimation(overlay.animation);
   if (entry.state === 'exiting') {
     return createActiveOverlayEntry(overlay, now, entry.stackOrder);
@@ -237,7 +247,7 @@ function refreshActiveOverlayEntry(entry: ActiveOverlayEntry, overlay: Overlay, 
 
 function beginOverlayExit(
   entry: ActiveOverlayEntry,
-  overlaysById: ReadonlyMap<Id, Overlay>,
+  overlaysById: ReadonlyMap<string, OverlayPlaybackInput>,
   now: number,
 ): ActiveOverlayEntry | null {
   const overlay = overlaysById.get(entry.overlayId);
@@ -259,7 +269,7 @@ function beginOverlayExit(
   };
 }
 
-function resolveOverlayOpacity(entry: ActiveOverlayEntry, overlay: Overlay, now: number): number {
+function resolveOverlayOpacity(entry: ActiveOverlayEntry, overlay: OverlayPlaybackInput, now: number): number {
   const animation = normalizeOverlayAnimation(overlay.animation);
   if (animation.kind === 'none' || animation.durationMs === 0) {
     return entry.state === 'exiting' ? 0 : 1;
@@ -277,7 +287,7 @@ function resolveOverlayOpacity(entry: ActiveOverlayEntry, overlay: Overlay, now:
   return 1;
 }
 
-function resolveRemainingAutoClearMs(entry: ActiveOverlayEntry, overlay: Overlay, now: number): number | null {
+function resolveRemainingAutoClearMs(entry: ActiveOverlayEntry, overlay: OverlayPlaybackInput, now: number): number | null {
   const animation = normalizeOverlayAnimation(overlay.animation);
   if (animation.autoClearDurationMs === null || entry.autoClearAt === null) return null;
   if (entry.state === 'exiting') return null;
@@ -296,6 +306,8 @@ function isActiveOverlayEntry(entry: ActiveOverlayEntry | null): entry is Active
   return entry !== null;
 }
 
-function isOverlayRenderLayer(layer: OverlayRenderLayer | null): layer is OverlayRenderLayer {
+function isOverlayRenderLayer<TOverlay extends OverlayPlaybackInput>(
+  layer: OverlayRenderLayer<TOverlay> | null,
+): layer is OverlayRenderLayer<TOverlay> {
   return layer !== null;
 }

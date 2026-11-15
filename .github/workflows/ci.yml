@@ -276,6 +276,9 @@ jobs:
       - name: Whole-suite unit tests with coverage
         run: node tool/ci/run.mjs --all --only coverage
 
+      - name: Verify the portable playback package
+        run: npm run verify:portable --workspace @lumacast/playback
+
       - name: Upload coverage summary
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

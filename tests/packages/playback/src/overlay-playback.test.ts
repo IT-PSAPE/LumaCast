@@ -9,6 +9,8 @@ import {
   getNextOverlayPlaybackDelay,
   getOverlayRenderLayers,
   type ActiveOverlayEntry,
+  type OverlayPlaybackInput,
+  type OverlayRenderLayer,
 } from '../../../../packages/playback/src/overlay-playback';
 
 function makeOverlay(id: string, overrides: Partial<Overlay> = {}): Overlay {
@@ -154,6 +156,20 @@ describe('getOverlayRenderLayers', () => {
     const active = activateOverlayPlayback([], overlaysById, 'a', 'single', 0);
     const layers = getOverlayRenderLayers(active, overlaysById, 100);
     expect(layers[0].opacityMultiplier).toBeCloseTo(0.5);
+  });
+
+  it('accepts structural overlay inputs and preserves consumer-specific fields', () => {
+    const overlay: OverlayPlaybackInput & { label: string } = {
+      id: 'custom',
+      animation: { kind: 'none', durationMs: 0 },
+      label: 'consumer overlay',
+    };
+    const overlaysById = new Map([[overlay.id, overlay]]);
+    const entries = activateOverlayPlayback([], overlaysById, overlay.id, 'single', 0);
+    const layers = getOverlayRenderLayers(entries, overlaysById, 0);
+    const typedLayer: OverlayRenderLayer<typeof overlay> | undefined = layers[0];
+
+    expect(typedLayer?.overlay.label).toBe('consumer overlay');
   });
 });
 

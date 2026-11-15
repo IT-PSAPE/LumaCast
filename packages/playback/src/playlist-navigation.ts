@@ -1,5 +1,3 @@
-import type { Id } from '@lumacast/kernel';
-
 // Pure "take next/previous" adjacency over an ordered asset list, keyed by
 // id. Two variants exist because the audio and video transports in the
 // playback provider disagree, by design, on what happens when nothing is
@@ -9,9 +7,9 @@ import type { Id } from '@lumacast/kernel';
 //    depending on direction), so "next"/"previous" work as a cold start.
 // Both are otherwise identical wrap-around index arithmetic.
 
-export function resolveAdjacentAssetRequiringCurrent<T extends { id: Id }>(
+export function resolveAdjacentAssetRequiringCurrent<T extends { id: string }>(
   assets: readonly T[],
-  currentId: Id | null,
+  currentId: string | null,
   direction: 1 | -1,
 ): T | null {
   if (!currentId || assets.length === 0) return null;
@@ -21,9 +19,9 @@ export function resolveAdjacentAssetRequiringCurrent<T extends { id: Id }>(
   return assets[nextIndex] ?? null;
 }
 
-export function resolveAdjacentAssetAllowingUnset<T extends { id: Id }>(
+export function resolveAdjacentAssetAllowingUnset<T extends { id: string }>(
   assets: readonly T[],
-  currentId: Id | null,
+  currentId: string | null,
   direction: 1 | -1,
 ): T | null {
   if (assets.length === 0) return null;

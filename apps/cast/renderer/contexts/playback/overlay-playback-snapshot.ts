@@ -9,7 +9,7 @@ import {
 export interface OverlayPlaybackSnapshot {
   entries: ActiveOverlayEntry[];
   membershipEntries: ActiveOverlayMembershipEntry[];
-  renderLayers: OverlayRenderLayer[];
+  renderLayers: OverlayRenderLayer<Overlay>[];
 }
 
 export interface ActiveOverlayMembershipEntry {
@@ -44,7 +44,10 @@ export function overlayMembershipEntriesEqual(left: ActiveOverlayMembershipEntry
   });
 }
 
-export function overlayRenderLayersEqual(left: OverlayRenderLayer[], right: OverlayRenderLayer[]): boolean {
+export function overlayRenderLayersEqual(
+  left: OverlayRenderLayer<Overlay>[],
+  right: OverlayRenderLayer<Overlay>[],
+): boolean {
   if (left.length !== right.length) return false;
   return left.every((layer, index) => {
     const other = right[index];
