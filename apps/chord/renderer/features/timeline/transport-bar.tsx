@@ -17,7 +17,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { Button, Slider } from '@lumacast/ui';
+import { Slider, Toolbar } from '@lumacast/ui';
 import { nextCueStart, previousCueStart } from '../../../shared/cue-model';
 import { useChordStore } from '../../store';
 import { formatClock, formatTimecode } from '../../utils/format-time';
@@ -66,85 +66,84 @@ export function TransportBar() {
       className="group flex h-9 shrink-0 items-center gap-1 border-b border-secondary bg-primary px-2"
       data-ui-region="transport-bar"
     >
-      <Button.Icon label="Previous cue" onClick={goToPreviousCue}>
-        <SkipBack />
-      </Button.Icon>
-      <Button.Icon label={playing ? 'Pause' : 'Play'} variant="take" active={playing} onClick={togglePlay}>
-        {playing ? <Pause /> : <Play />}
-      </Button.Icon>
-      <Button.Icon label="Next cue" onClick={goToNextCue}>
-        <SkipForward />
-      </Button.Icon>
-      <Button.Icon label="Loop" active={loop} onClick={() => setLoop(!loop)}>
-        <Repeat />
-      </Button.Icon>
-
-      {/* Home/End and the arrow keys already do these four, so they surface
-          only on hover or keyboard focus. They stay in the tab order (opacity,
-          not display) so they remain reachable without a pointer. */}
-      <div
-        className="flex items-center gap-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100"
-        role="group"
-        aria-label="Frame navigation"
+      <Toolbar
+        size="sm"
+        label="Timeline transport"
+        className="min-w-0 flex-1 shrink gap-1 px-0"
       >
-        <Button.Icon label="Go to start" onClick={() => seek(0)}>
-          <ChevronFirst />
-        </Button.Icon>
-        <Button.Icon label="Step back one frame" onClick={() => stepFrames(-1)}>
-          <StepBack />
-        </Button.Icon>
-        <Button.Icon label="Step forward one frame" onClick={() => stepFrames(1)}>
-          <StepForward />
-        </Button.Icon>
-        <Button.Icon label="Go to end" onClick={() => seek(totalMs)}>
-          <ChevronLast />
-        </Button.Icon>
-      </div>
+        <Toolbar.Group label="Playback">
+          <Toolbar.Button icon label="Previous cue" onClick={goToPreviousCue}><SkipBack /></Toolbar.Button>
+          <Toolbar.Button icon label={playing ? 'Pause' : 'Play'} variant="take" active={playing} onClick={togglePlay}>
+            {playing ? <Pause /> : <Play />}
+          </Toolbar.Button>
+          <Toolbar.Button icon label="Next cue" onClick={goToNextCue}><SkipForward /></Toolbar.Button>
+          <Toolbar.Button icon label="Loop" active={loop} onClick={() => setLoop(!loop)}><Repeat /></Toolbar.Button>
+        </Toolbar.Group>
 
-      <Button
-        variant="ghost"
-        size="xs"
-        className="ml-1 shrink-0 tabular-nums"
-        onClick={() => setShowFrames((current) => !current)}
-        title="Toggle timecode / clock"
+        {/* Toolbar arrows rove to these controls; focus reveals them without
+            adding four more Tab stops to the compact transport row. */}
+        <Toolbar.Group
+          label="Frame navigation"
+          className="opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100"
+        >
+          <Toolbar.Button icon label="Go to start" onClick={() => seek(0)}><ChevronFirst /></Toolbar.Button>
+          <Toolbar.Button icon label="Step back one frame" onClick={() => stepFrames(-1)}><StepBack /></Toolbar.Button>
+          <Toolbar.Button icon label="Step forward one frame" onClick={() => stepFrames(1)}><StepForward /></Toolbar.Button>
+          <Toolbar.Button icon label="Go to end" onClick={() => seek(totalMs)}><ChevronLast /></Toolbar.Button>
+        </Toolbar.Group>
+
+        <Toolbar.Button
+          variant="ghost"
+          size="xs"
+          className="ml-1 shrink-0 tabular-nums"
+          onClick={() => setShowFrames((current) => !current)}
+          title="Toggle timecode / clock"
+        >
+          {currentLabel} / {totalLabel}
+        </Toolbar.Button>
+
+        <Toolbar.Button
+          variant="ghost"
+          active={tool === 'tap'}
+          title="Tap tool — T, then M to mark"
+          onClick={() => setTool(tool === 'tap' ? 'select' : 'tap')}
+        >
+          Tap
+        </Toolbar.Button>
+        {tool === 'tap' ? <span className="shrink-0 label-xs text-tertiary">Tap M to mark</span> : null}
+
+        <Toolbar.Spacer />
+        <Toolbar.Button icon label="Zoom out" onClick={() => zoomBy(1 / ZOOM_WHEEL_FACTOR)}><ZoomOut /></Toolbar.Button>
+      </Toolbar>
+
+      {/* Keep the range input between the two roving toolbars in DOM and Tab
+          order. Its arrow/Home/End keys belong to the slider itself. */}
+      <Slider
+        label="Zoom"
+        labelPlacement="hidden"
+        size="sm"
+        min={ZOOM_MIN_PX_PER_SEC}
+        max={ZOOM_MAX_PX_PER_SEC}
+        value={Math.min(ZOOM_MAX_PX_PER_SEC, Math.max(ZOOM_MIN_PX_PER_SEC, zoom))}
+        valueText={`${Math.round(zoom)} pixels per second`}
+        onValueChange={(value) => setTimelineView({ zoom: value })}
+        className="w-24 shrink-0"
+      />
+
+      <Toolbar
+        size="sm"
+        label="Timeline zoom and cue actions"
+        className="w-fit shrink-0 gap-1 px-0"
       >
-        {currentLabel} / {totalLabel}
-      </Button>
-
-      <Button
-        variant="ghost"
-        active={tool === 'tap'}
-        title="Tap tool — T, then M to mark"
-        onClick={() => setTool(tool === 'tap' ? 'select' : 'tap')}
-      >
-        Tap
-      </Button>
-      {tool === 'tap' ? <span className="label-xs text-tertiary">Tap M to mark</span> : null}
-
-      <div className="ml-auto flex shrink-0 items-center gap-1">
-        <Button.Icon label="Zoom out" onClick={() => zoomBy(1 / ZOOM_WHEEL_FACTOR)}>
-          <ZoomOut />
-        </Button.Icon>
-        <Slider
-          label="Zoom"
-          labelPlacement="hidden"
-          size="sm"
-          min={ZOOM_MIN_PX_PER_SEC}
-          max={ZOOM_MAX_PX_PER_SEC}
-          value={Math.min(ZOOM_MAX_PX_PER_SEC, Math.max(ZOOM_MIN_PX_PER_SEC, zoom))}
-          valueText={`${Math.round(zoom)} pixels per second`}
-          onValueChange={(value) => setTimelineView({ zoom: value })}
-          className="w-24"
-        />
-        <Button.Icon label="Zoom in" onClick={() => zoomBy(ZOOM_WHEEL_FACTOR)}>
-          <ZoomIn />
-        </Button.Icon>
-        <Button variant="ghost" onClick={zoomToFit}>Fit</Button>
-        <Button onClick={() => addCue(timeMs)}>
+        <Toolbar.Group label="Timeline zoom">
+          <Toolbar.Button icon label="Zoom in" onClick={() => zoomBy(ZOOM_WHEEL_FACTOR)}><ZoomIn /></Toolbar.Button>
+          <Toolbar.Button variant="ghost" onClick={zoomToFit}>Fit</Toolbar.Button>
+        </Toolbar.Group>
+        <Toolbar.Button onClick={() => addCue(timeMs)}>
           <Plus className="size-3.5" />
           Cue
-        </Button>
-      </div>
+        </Toolbar.Button>
+      </Toolbar>
     </div>
   );
 }

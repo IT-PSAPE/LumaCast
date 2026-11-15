@@ -2,6 +2,7 @@ import type { HTMLAttributes, ReactNode } from 'react';
 import { Toolbar as BaseToolbar } from '@base-ui/react/toolbar';
 import { cn } from './cn';
 import { cv } from './cv';
+import { Button, type ButtonRootProps } from './button';
 
 // One height scale for action rows. The apps used 36/40/48/64 with no reason:
 //   sm = 36px (h-9)  flux viewer toolbar (36) and flux header (40, rounded down)
@@ -9,9 +10,10 @@ import { cv } from './cv';
 //   lg = 64px (h-16) stream's tall control strip (64)
 // The `floating` variant is content-sized and ignores `size`.
 //
-// Built on Base UI's Toolbar (as ReacstButtonGroup is), so the buttons inside
-// share one roving-tabindex tab stop. The `floating` treatment mirrors
-// ReacstButtonGroup's pill so that component can later fold into this one.
+// Built on Base UI's Toolbar. Only Toolbar.Button items join its roving-focus
+// sequence; ordinary Button descendants remain independent tab stops. The
+// `floating` treatment mirrors ReacstButtonGroup's pill so that component can
+// later fold into this one.
 //
 // Deferred: `Overflow`. The apps solve overflow in different ways and it does
 // not yet generalise.
@@ -60,6 +62,32 @@ interface SegmentProps extends HTMLAttributes<HTMLDivElement> {
   children?: ReactNode;
 }
 
+export interface ToolbarButtonProps extends ButtonRootProps {
+  /** Render the shared square icon-button variant. */
+  icon?: boolean;
+}
+
+/**
+ * Shared Button composed into Base UI's roving toolbar sequence. Unavailable
+ * actions use the native disabled-button behavior and are skipped by roving
+ * focus, matching the actual rendered element.
+ */
+function Action({ icon = false, ref, children, disabled = false, loading = false, ...buttonProps }: ToolbarButtonProps) {
+  const unavailable = disabled || loading;
+  const button = icon
+    ? <Button.Icon {...buttonProps} disabled={disabled} loading={loading}>{children}</Button.Icon>
+    : <Button {...buttonProps} disabled={disabled} loading={loading}>{children}</Button>;
+
+  return (
+    <BaseToolbar.Button
+      ref={ref}
+      render={button}
+      disabled={unavailable}
+      focusableWhenDisabled={false}
+    />
+  );
+}
+
 function Start({ className, ...rest }: SegmentProps) {
   return <div {...rest} className={cn(segmentStyles({ place: 'start' }), className)} />;
 }
@@ -98,4 +126,4 @@ function Spacer({ className }: { className?: string }) {
   return <div aria-hidden="true" className={cn('flex-1', className)} />;
 }
 
-export const Toolbar = Object.assign(Root, { Start, Center, End, Group, Separator, Spacer });
+export const Toolbar = Object.assign(Root, { Start, Center, End, Group, Button: Action, Separator, Spacer });

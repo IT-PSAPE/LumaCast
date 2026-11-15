@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Toolbar } from '@lumacast/ui';
 
 afterEach(cleanup);
@@ -8,6 +8,50 @@ describe('Toolbar', () => {
   it('is a named toolbar', () => {
     render(<Toolbar label="Actions">x</Toolbar>);
     expect(screen.getByRole('toolbar', { name: 'Actions' })).toBeTruthy();
+  });
+
+  it('composes shared Buttons into one roving focus sequence', async () => {
+    const onBack = vi.fn();
+    render(
+      <Toolbar label="Actions">
+        <Toolbar.Button icon label="Back" onClick={onBack}>B</Toolbar.Button>
+        <Toolbar.Button onClick={() => {}}>Next</Toolbar.Button>
+      </Toolbar>,
+    );
+
+    const back = screen.getByRole('button', { name: 'Back' });
+    const next = screen.getByRole('button', { name: 'Next' });
+    expect(back.tabIndex).toBe(0);
+    expect(next.tabIndex).toBe(-1);
+
+    back.focus();
+    fireEvent.keyDown(back, { key: 'ArrowRight' });
+    await act(async () => {});
+    expect(next).toHaveFocus();
+
+    fireEvent.click(back);
+    expect(onBack).toHaveBeenCalledOnce();
+  });
+
+  it('skips native-disabled shared Buttons while roving', async () => {
+    render(
+      <Toolbar label="Actions">
+        <Toolbar.Button>First</Toolbar.Button>
+        <Toolbar.Button disabled>Unavailable</Toolbar.Button>
+        <Toolbar.Button>Last</Toolbar.Button>
+      </Toolbar>,
+    );
+
+    const first = screen.getByRole('button', { name: 'First' });
+    const unavailable = screen.getByRole('button', { name: 'Unavailable' });
+    const last = screen.getByRole('button', { name: 'Last' });
+    expect(unavailable).toBeDisabled();
+    expect(unavailable.tabIndex).toBe(-1);
+
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    await act(async () => {});
+    expect(last).toHaveFocus();
   });
 
   it('maps each size to one height', () => {
