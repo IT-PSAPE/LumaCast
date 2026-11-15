@@ -43,3 +43,9 @@ export {
   type MediaActivationDecision,
   type MediaActivationInput,
 } from './media-activation.js';
+
+export {
+  projectMediaClockTime,
+  shouldSeekMediaClock,
+  type MediaClockProjectionInput,
+} from './media-clock.js';

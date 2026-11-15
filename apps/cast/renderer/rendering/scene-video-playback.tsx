@@ -2,9 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { buildVideoBackgroundClaimKey, buildVideoNodeClaimKey, SceneVideoResourcesContext, useKVideo } from '@lumacast/canvas';
 import type { RenderScene, ResolvedMediaState } from '@lumacast/composition';
 import type { NdiGpuAuthoredVideoClock } from '@lumacast/protocol';
-import { decideMediaActivation } from '@lumacast/playback';
+import { decideMediaActivation, projectMediaClockTime, shouldSeekMediaClock } from '@lumacast/playback';
 import { collectSceneVideoSessions, type SceneVideoSession } from './scene-video-sessions';
-import { resolveAuthoredVideoClockTarget, shouldSeekAuthoredVideoClock } from './authored-video-clock';
 
 const INITIAL_VIDEO = { autoplay: false, loop: false, muted: true, playbackRate: 1, externalPlayback: true } as const;
 const LOADING_MEDIA = { status: 'loading' } as const;
@@ -171,8 +170,8 @@ function VideoSessionOwner({ session, surface, claimKey, audible, clock, publish
       // and a naturally-started decoder whose Program owner became available
       // later, without turning ordinary scene snapshots into seek commands.
       if (video.readyState < HTMLMediaElement.HAVE_METADATA) return;
-      const target = resolveAuthoredVideoClockTarget(matchingClock, Date.now(), video.duration);
-      if (shouldSeekAuthoredVideoClock(video.currentTime, target, matchingClock.playing,
+      const target = projectMediaClockTime(matchingClock, Date.now(), video.duration);
+      if (target !== null && shouldSeekMediaClock(video.currentTime, target, matchingClock.playing,
         matchingClock.loop ? video.duration : undefined)) {
         video.currentTime = target;
       }
@@ -203,9 +202,9 @@ function VideoSessionOwner({ session, surface, claimKey, audible, clock, publish
       return;
     }
     if (matchingClock?.reason === 'pause' || matchingClock?.reason === 'ended') {
-      const target = resolveAuthoredVideoClockTarget(matchingClock, Date.now(), video.duration);
-      if (video.readyState >= HTMLMediaElement.HAVE_METADATA
-          && shouldSeekAuthoredVideoClock(video.currentTime, target, false)) {
+      const target = projectMediaClockTime(matchingClock, Date.now(), video.duration);
+      if (video.readyState >= HTMLMediaElement.HAVE_METADATA && target !== null
+          && shouldSeekMediaClock(video.currentTime, target, false)) {
         video.currentTime = target;
       }
       if (!video.paused) video.pause();
@@ -213,9 +212,9 @@ function VideoSessionOwner({ session, surface, claimKey, audible, clock, publish
       return;
     }
     if (matchingClock?.reason === 'seeked') {
-      const target = resolveAuthoredVideoClockTarget(matchingClock, Date.now(), video.duration);
-      if (video.readyState >= HTMLMediaElement.HAVE_METADATA
-          && shouldSeekAuthoredVideoClock(video.currentTime, target, matchingClock.playing,
+      const target = projectMediaClockTime(matchingClock, Date.now(), video.duration);
+      if (video.readyState >= HTMLMediaElement.HAVE_METADATA && target !== null
+          && shouldSeekMediaClock(video.currentTime, target, matchingClock.playing,
             matchingClock.loop ? video.duration : undefined)) {
         video.currentTime = target;
       }

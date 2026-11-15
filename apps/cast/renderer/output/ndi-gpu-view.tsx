@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BindingProvider, SceneOutputStage, retainVideoSource, getLayerVideoElement, subscribeToVideoPool } from '@lumacast/canvas';
 import type { NdiGpuOutputApi, NdiGpuSceneSnapshot } from '@lumacast/protocol';
+import { projectMediaClockTime, shouldSeekMediaClock } from '@lumacast/playback';
 import { SceneVideoPlayback } from '../rendering/scene-video-playback';
 
 declare global { interface Window { ndiGpuApi?: NdiGpuOutputApi } }
@@ -8,15 +9,11 @@ declare global { interface Window { ndiGpuApi?: NdiGpuOutputApi } }
 type LayerVideo = NonNullable<NdiGpuSceneSnapshot['layerVideo']>;
 
 export function synchronizeLayerVideo(element: HTMLVideoElement, video: LayerVideo, nowMs: number): boolean {
-  const elapsed = video.playing ? Math.max(0, nowMs - video.observedAtMs) / 1000 * video.playbackRate : 0;
-  let target = video.currentTime + elapsed;
-  if (Number.isFinite(element.duration) && element.duration > 0) {
-    target = video.loop ? target % element.duration : Math.min(target, element.duration);
-  }
+  const target = projectMediaClockTime(video, nowMs, element.duration);
   element.loop = video.loop;
   element.playbackRate = video.playbackRate;
   if (element.readyState < HTMLMediaElement.HAVE_METADATA) return false;
-  const seek = Math.abs(element.currentTime - target) > (video.playing ? 0.08 : 0.001);
+  const seek = target !== null && shouldSeekMediaClock(element.currentTime, target, video.playing);
   if (seek) element.currentTime = target;
   if (video.playing && element.paused) void element.play().catch((error) => console.error('[NDI video play]', error));
   else if (!video.playing && !element.paused) element.pause();

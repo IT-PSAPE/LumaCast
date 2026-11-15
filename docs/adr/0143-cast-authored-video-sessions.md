@@ -51,6 +51,11 @@ the beginning. Changing the Program panel layout can also remount its canvas.
   circular phase for loops with known duration; this prevents a native loop
   wrap from appearing as a full-duration offset. Paused samples use a 1 ms
   direct-time tolerance.
+- Keep projection and seek-distance math as structural, headless functions in
+  `@lumacast/playback`. Cast supplies the receiver time and media duration,
+  applies returned seeks, and retains ownership of source identity, decoder
+  lifetime, and NDI routing. The dedicated layer-video adapter omits loop-phase
+  comparison and keeps direct media-time distance.
 - Share playback activation policy through `@lumacast/playback`. Cast and
   Stream each own decoder, audio, and rendering state in their adapters.
 

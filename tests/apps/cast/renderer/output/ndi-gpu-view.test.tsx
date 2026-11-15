@@ -94,4 +94,14 @@ describe('synchronizeLayerVideo', () => {
     expect(video.currentTime).toBeCloseTo(4.25);
     expect(video.play).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps dedicated layer-video seek distance direct across a loop boundary', () => {
+    const video = videoElement(HTMLMediaElement.HAVE_CURRENT_DATA);
+    Object.defineProperty(video, 'duration', { configurable: true, value: 4.2 });
+    video.currentTime = 4.16;
+    const state = { ...snapshot('revision:4', true, 0.02).layerVideo!, loop: true, playbackRate: 1, observedAtMs: Date.now() };
+
+    expect(synchronizeLayerVideo(video, state, state.observedAtMs)).toBe(true);
+    expect(video.currentTime).toBeCloseTo(0.02);
+  });
 });

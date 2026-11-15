@@ -84,7 +84,9 @@ import {
   activateOverlayPlayback,
   decideMediaActivation,
   getOverlayRenderLayers,
+  projectMediaClockTime,
   resolveAdjacentAssetAllowingUnset,
+  shouldSeekMediaClock,
 } from '@lumacast/playback';
 
 const overlay = { id: 'overlay-1', animation: { kind: 'none', durationMs: 0 }, label: 'portable' };
@@ -96,13 +98,22 @@ assert.equal(decideMediaActivation({
   wasActive: false, active: true, restartOnEntry: false, playOnEntry: true, ended: false,
 }), 'play');
 assert.equal(resolveAdjacentAssetAllowingUnset([{ id: 'a' }, { id: 'b' }], 'a', 1)?.id, 'b');
+const projectedTime = projectMediaClockTime({
+  currentTime: 4, playing: true, ended: false, loop: true, playbackRate: 2, observedAtMs: 10_000,
+}, 11_000, 4.2);
+assert.ok(projectedTime !== null && Math.abs(projectedTime - 1.8) < 1e-9);
+assert.equal(shouldSeekMediaClock(4.16, 0.02, true, 4.2), false);
+assert.equal(shouldSeekMediaClock(4.16, 0.02, true), true);
 `);
   await writeFile(path.join(consumerDir, 'types.mts'), `
 import {
   activateOverlayPlayback,
   getOverlayRenderLayers,
+  projectMediaClockTime,
+  shouldSeekMediaClock,
   type OverlayPlaybackInput,
   type OverlayRenderLayer,
+  type MediaClockProjectionInput,
 } from '@lumacast/playback';
 
 interface LocalOverlay extends OverlayPlaybackInput {
@@ -120,9 +131,16 @@ const layers = getOverlayRenderLayers(entries, overlays, 0);
 const label: string = layers[0]!.overlay.label;
 const typedLayer: OverlayRenderLayer<LocalOverlay> | undefined = layers[0];
 const input: OverlayPlaybackInput = overlay;
+const mediaClock: MediaClockProjectionInput = {
+  currentTime: 4, playing: true, ended: false, loop: true, playbackRate: 2, observedAtMs: 10_000,
+};
+const projectedTime: number | null = projectMediaClockTime(mediaClock, 11_000, 4.2);
+const shouldSeek: boolean = shouldSeekMediaClock(4.16, 0.02, true, 4.2);
 void label;
 void typedLayer;
 void input;
+void projectedTime;
+void shouldSeek;
 `);
   await writeFile(path.join(consumerDir, 'tsconfig.json'), `${JSON.stringify({
     compilerOptions: {
