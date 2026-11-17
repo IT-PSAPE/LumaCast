@@ -6,11 +6,11 @@ import {
 import {
   ChevronDown, ChevronRight, CircleAlert, Eye, EyeOff, Layers, Layers2, Lock, LockOpen, TriangleAlert,
 } from 'lucide-react';
-import { EmptyState, Input, Modal, PointContextMenu, Panel, Button, ScrollArea, usePointContextMenu, type MenuEntry } from '@lumacast/ui';
+import { EmptyState, Input, Label, Modal, PointContextMenu, Panel, Button, ScrollArea, Tooltip, usePointContextMenu, type MenuEntry } from '@lumacast/ui';
 import { moveSelectedIds, useMultiSelectionKeyHandler, type SelectionModifiers } from '@lumacast/selection';
 import { sourceIcon } from '../source/source-ui';
 import { SourceProperties, type SourcePropertiesProps } from './source-properties';
-import { DockHeader } from './dock-header';
+import { STREAM_DOCK_ACTIONS_CLASS, STREAM_DOCK_HEADER_CLASS } from './dock-header';
 import { AddSourceMenu, SourceActionsMenu } from './sources-dock-menus';
 import { buildSourceMenuEntries, clampSourceName, isInteractiveTarget, locateSource, visibleSourceIds, type AddSourceMenuActions, type SourceActions } from './sources-dock-model';
 import { useSourceDrag } from './use-source-drag';
@@ -244,18 +244,19 @@ export function SourcesDock({
       const isGroup = source.kind === 'group';
       const collapsed = collapsedGroupIds.includes(source.id);
       const isLastDisplayed = displayIndex === rows.length - 1;
+      const isSelected = selectedSourceIds.includes(source.id);
       const sourceStatus = sourceStatuses?.[source.id];
       const statusDescription = sourceStatus ? sourceAvailabilityDescription(source.name, sourceStatus) : null;
       return <div className="source-tree-node" key={source.id}>
         <div
           ref={(el) => { if (el) rowRefs.current.set(source.id, el); else rowRefs.current.delete(source.id); }}
-          className={`source-row ${selectedSourceIds.includes(source.id) ? 'selected' : ''} ${source.locked ? 'source-locked' : ''} ${isGroup ? 'source-group-row' : ''} ${dragId === source.id ? 'source-dragging' : ''} ${dropBeforeId === source.id ? 'drag-over-before' : ''} ${isLastDisplayed && dropAtEnd ? 'drag-over-after' : ''}`}
+          className={`source-row ${isSelected ? 'selected' : ''} ${source.locked ? 'source-locked' : ''} ${isGroup ? 'source-group-row' : ''} ${dragId === source.id ? 'source-dragging' : ''} ${dropBeforeId === source.id ? 'drag-over-before' : ''} ${isLastDisplayed && dropAtEnd ? 'drag-over-after' : ''}`}
           role="treeitem"
-          aria-selected={selectedSourceIds.includes(source.id)}
+          aria-selected={isSelected}
           aria-level={depth + 1}
           aria-expanded={isGroup ? !collapsed : undefined}
           aria-describedby={statusDescription ? `source-status-${source.id}` : undefined}
-          style={{ paddingLeft: `${6 + depth * 14}px` }}
+          style={{ paddingLeft: `calc(var(--space-1-5) + ${depth} * var(--space-3-5))` }}
           tabIndex={source.id === currentFocusId ? 0 : -1}
           onClick={(event) => {
             if (didDragRef.current) { didDragRef.current = false; event.preventDefault(); return; }
@@ -275,7 +276,7 @@ export function SourcesDock({
           {renamingId === source.id
             ? <Input
                 size="sm"
-                className="flex-1 ring-1 ring-brand"
+                className="flex-1 ring-1 ring-focus-ring"
                 aria-label={`Rename source ${source.name}`}
                 ref={focusAndSelectOnMount}
                 value={renameValue}
@@ -291,7 +292,7 @@ export function SourcesDock({
                   commitRename(source);
                 }}
               />
-            : <span className="source-label" title={source.name} onDoubleClick={(event) => { event.stopPropagation(); beginRename(source); }}>{source.name}</span>}
+            : <Label.xs className="source-label" tone={isSelected ? 'primary' : 'secondary'} weight={isSelected ? 'strong' : 'regular'} title={source.name} onDoubleClick={(event) => { event.stopPropagation(); beginRename(source); }}>{source.name}</Label.xs>}
           {meterLevels[source.id] !== undefined && <span className="source-level-mini"><i style={{ width: `${Math.round((meterLevels[source.id] ?? 0) * 100)}%` }} /></span>}
           {statusDescription && sourceStatus && (sourceStatus.state === 'warning' || sourceStatus.state === 'unavailable')
             ? <span
@@ -305,10 +306,10 @@ export function SourcesDock({
             </span>
             : statusDescription ? <span id={`source-status-${source.id}`} className="sr-only">{statusDescription}</span> : null}
           <span className="source-actions">
-            <Button.Icon variant="ghost" size="xs" label={`Visible ${source.name}`} tooltip={source.visible ? 'Hide source' : 'Show source'} pressed={source.visible} onClick={(event) => { event.stopPropagation(); onUpdateSource(source.id, (current) => ({ ...current, visible: !current.visible })); }}>
+            <Tooltip content={source.visible ? 'Hide source' : 'Show source'}><Button.Icon variant="ghost" size="xs" label={`Visible ${source.name}`} pressed={source.visible} onClick={(event) => { event.stopPropagation(); onUpdateSource(source.id, (current) => ({ ...current, visible: !current.visible })); }}>
               {source.visible ? <Eye /> : <EyeOff />}
-            </Button.Icon>
-            <Button.Icon variant="ghost" size="xs" label={`Lock ${source.name}`} tooltip={source.locked ? 'Unlock source' : 'Lock source'} pressed={!!source.locked} onClick={(event) => { event.stopPropagation(); onToggleSourceLock(source.id); }}>{source.locked ? <Lock /> : <LockOpen />}</Button.Icon>
+            </Button.Icon></Tooltip>
+            <Tooltip content={source.locked ? 'Unlock source' : 'Lock source'}><Button.Icon variant="ghost" size="xs" label={`Lock ${source.name}`} pressed={!!source.locked} onClick={(event) => { event.stopPropagation(); onToggleSourceLock(source.id); }}>{source.locked ? <Lock /> : <LockOpen />}</Button.Icon></Tooltip>
           </span>
         </div>
         {isGroup && !collapsed && <div className="source-children" role="group">{renderSourceRows(source.children ?? [], depth + 1, source.id)}</div>}
@@ -318,15 +319,19 @@ export function SourcesDock({
 
   return (
     <Panel density="compact" className="dock sources-dock" style={style}>
-      <DockHeader
-        title="Sources"
-        icon={<Layers />}
-        onHide={onHide}
-        actions={<AddSourceMenu open={sourceMenuOpen} onOpenChange={setSourceMenuOpen} triggerRef={sourceMenuTriggerRef} menu={addSourceMenu} />}
-        menuTrigger={<SourceActionsMenu open={sourceActionsMenuOpen} onOpenChange={setSourceActionsMenuOpen} triggerRef={sourceActionsTriggerRef} selectedSource={selectedSource} actions={sourceActions} onHide={onHide}
-          onProperties={showSourceProperties} onFilters={showSourceFilters} />}
-      />
-      <ScrollArea className="flex-1">
+      <Panel.Header data-dock-handle className={STREAM_DOCK_HEADER_CLASS}>
+        <Panel.HeaderContent className="stream-dock-header__title flex min-w-0 items-center gap-1 overflow-visible whitespace-normal">
+          <span aria-hidden="true" className="inline-flex size-6 shrink-0 items-center justify-center text-tertiary [&>svg]:size-4"><Layers /></span>
+          <Label.xs className="stream-dock-header__title-text min-w-0 shrink truncate text-primary">Sources</Label.xs>
+        </Panel.HeaderContent>
+        <Panel.HeaderActions className={STREAM_DOCK_ACTIONS_CLASS}>
+          <AddSourceMenu open={sourceMenuOpen} onOpenChange={setSourceMenuOpen} triggerRef={sourceMenuTriggerRef} menu={addSourceMenu} />
+          <SourceActionsMenu open={sourceActionsMenuOpen} onOpenChange={setSourceActionsMenuOpen} triggerRef={sourceActionsTriggerRef} selectedSource={selectedSource} actions={sourceActions} onHide={onHide}
+            onProperties={showSourceProperties} onFilters={showSourceFilters} />
+        </Panel.HeaderActions>
+      </Panel.Header>
+      <Panel.Body>
+      <ScrollArea className="h-full">
       {/* eslint-disable-next-line jsx-a11y/interactive-supports-focus -- roving tabindex: the focusable treeitem rows own focus; this handler only handles Select All / Clear keys bubbling from them */}
       <div className="dock-list-root px-1.5 py-1" role="tree" aria-label="Sources" aria-multiselectable="true" onKeyDown={handleSelectionKeys}>
         {sources.length === 0 && (
@@ -338,6 +343,7 @@ export function SourcesDock({
         )}
         {renderSourceRows(sources)}
       </div></ScrollArea>
+      </Panel.Body>
       <PointContextMenu
         open={contextMenu.open}
         position={contextMenu.position}
@@ -347,10 +353,9 @@ export function SourcesDock({
       />
       {propertiesOpen && selectedSource && <Modal
         open
-        title="Source Properties"
         className="source-properties-modal"
         onClose={() => setPropertiesOpenForId(null)}
-      >
+      ><Modal.Header><Modal.Title>Source Properties</Modal.Title></Modal.Header>
         <SourceProperties source={selectedSource} {...properties} />
       </Modal>}
       {resizer}

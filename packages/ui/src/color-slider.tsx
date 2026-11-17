@@ -8,9 +8,9 @@ import { useSliderInteraction, type SliderInteractionOptions } from './use-slide
 // (an inset mark would vanish against arbitrary colours). Same Base UI wiring
 // as `Slider`, via `useSliderInteraction`.
 
-export type ColorSliderChannel = 'hue' | 'alpha';
+type ColorSliderChannel = 'hue' | 'alpha';
 
-export interface ColorSliderProps extends Omit<SliderInteractionOptions, 'min' | 'max' | 'step' | 'largeStep' | 'focusRing' | 'orientation'> {
+interface ColorSliderProps extends Omit<SliderInteractionOptions, 'min' | 'max' | 'step' | 'largeStep' | 'focusRing' | 'orientation'> {
   /** `hue`: 0-360 degrees. `alpha`: 0-1 opacity. */
   channel: ColorSliderChannel;
   /** Required: there is no visible label (e.g. "Hue", "Opacity"). */
@@ -71,7 +71,7 @@ export function ColorSlider({
             id={id}
             aria-label={label}
             aria-valuetext={text}
-            className={cn('block size-4 rounded-full border-2 border-white shadow-sm ring-1 ring-black/40 outline-none', interaction.focusClassName)}
+            className={cn('block size-4 rounded-full border-2 border-primary shadow-sm ring-1 ring-overlay-scrim outline-none', interaction.focusClassName)}
             {...interaction.thumbProps}
           />
         </BaseSlider.Track>

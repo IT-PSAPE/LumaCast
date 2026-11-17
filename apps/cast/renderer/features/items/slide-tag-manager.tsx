@@ -85,19 +85,12 @@ export function SlideTagManagerProvider({ children }: { children: ReactNode }) {
         <Modal
           open
           onClose={() => setEditor(null)}
-          title={editor.mode === 'create' ? 'New slide tag' : 'Rename slide tag'}
+
           size="md"
           closeDisabled={busy}
           className="max-w-sm"
-          footer={(
-            <div className="flex w-full items-center justify-end gap-2">
-              <Button variant="ghost" disabled={busy} onClick={() => setEditor(null)}>Cancel</Button>
-              <Button variant="take" disabled={busy || !name.trim()} onClick={() => { void save(); }}>
-                {busy ? 'Saving…' : 'Save'}
-              </Button>
-            </div>
-          )}
-        >
+
+        ><Modal.Header><Modal.Title>{editor.mode === 'create' ? 'New slide tag' : 'Rename slide tag'}</Modal.Title></Modal.Header>
           <div data-ui-region="slide-tag-editor" className="min-h-0 flex-1 overflow-y-auto flex flex-col gap-4 p-4">
             <FieldInput
               label="Name"
@@ -132,6 +125,14 @@ export function SlideTagManagerProvider({ children }: { children: ReactNode }) {
               </fieldset>
             ) : null}
           </div>
+                  <Modal.Footer>{(
+            <div className="flex w-full items-center justify-end gap-2">
+              <Button variant="ghost" disabled={busy} onClick={() => setEditor(null)}>Cancel</Button>
+              <Button variant="success" disabled={busy || !name.trim()} onClick={() => { void save(); }}>
+                {busy ? 'Saving…' : 'Save'}
+              </Button>
+            </div>
+          )}</Modal.Footer>
         </Modal>
       ) : null}
     </SlideTagManagerContext.Provider>

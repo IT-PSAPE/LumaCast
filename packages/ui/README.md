@@ -6,16 +6,18 @@ Shared, domain-agnostic UI primitives for every LumaCast app, built on Base UI a
 - Depends on: `@lumacast/kernel`; peers `@base-ui/react`, `react`
 - Used by: all six apps
 
-Rules: use tokens, not raw hex/radius values; new exports are additive (`Button` replaces the deprecated `ReacstButton` alias); every primitive has a test under `tests/packages/ui/src` (accessibility helper: `a11y.ts`).
+Use semantic tokens from `theme.css`. Compose content inside regions with `Title`, `Paragraph`, and `Label`. Component tests live under `tests/packages/ui/src`.
+
+Compose form labels, hints, and errors with `Field.Label`, `Field.Hint`, and `Field.Error` around a bare control. A standalone control with no field label needs an accessible name. Checkbox keeps its own label as part of its click target.
 
 ## Component inventory
 
 | Area | Components |
 | --- | --- |
-| Actions | `Button` (`ReacstButton` deprecated alias), `ReacstButtonGroup`, `PlainButton`, `Toggle` (pressed button), `SegmentedControl` |
-| Form | `Field`, `TextField`/`NumberField` (sizes `sm`/`md`/`lg`; `NumberField` committed or `raw` text mode), `Input` (`variant="bare"` drops the box), `Textarea`, `Select`, `Checkbox`, `Switch` (`native`, `inlineLabel`), `Slider` (`overlay` scrubber mode with `onScrubStart`/`onScrubEnd`), `RangeSlider`, `ColorSlider` (hue/alpha), `ColorField` (built-in picker popover; `picker={false}` for a plain swatch), `Rating` |
-| Overlays | `Modal` (`hideHeader`, `placement="top"`), `ConfirmProvider`/`useConfirm`, `Popover`, `Tooltip`, `Toaster`/`useToast`, `DropdownMenu` (`Item`/`Separator`/`Submenu`/`Row`, `matchTriggerWidth`), `ContextMenu`, `Menubar` |
-| Layout | `Panel`, `Section`, `Sidebar`, `Toolbar` (`Button` for roving actions, `Group`, `Start`/`Center`/`End`, `Separator`, `Spacer`), `StatusBar`, `Split`, `PanelResize`, `ResizeHandle`, `WindowChrome`, `ScrollArea`, `Separator`, `Tabs`, `Accordion` (`Trigger`/`Content`, `keepMounted`, `useAccordionItem`) |
-| Collections | `ListRow` (single-line), `Tile` (selectable card with `Media`/`Caption`/`Overlay`) |
-| Status | `Badge`, `StatusDot`, `Tally` (red = on air, amber `warning`), `Banner`, `Progress`, `AudioMeter`, `VolumeMeter`, `Spinner`, `EmptyState` |
+| Actions | `Button`, `Button.Icon`, `Link` for navigation, `ToggleGroup` for independent pressed actions, and single-select `SegmentedControl` |
+| Form | `Field`, `TextField`, `NumberField` (committed or `raw` text mode), `Input` (`chrome="none"` for a box supplied by the caller), `Textarea`, `Select`, `Checkbox`, `Switch`, `Slider` with optional `Slider.Value`, `RangeSlider`, `ColorField`, and `Rating` |
+| Overlays | `Modal` with `Header`/`Body`/`Footer`, `ConfirmProvider`/`useConfirm`, `Popover.Root`/`Trigger`/`Content`, `Tooltip`, `Toaster`/`useToast`, `DropdownMenu`, `ContextMenu`, and `Menubar` |
+| Layout | `Panel`, `Section`, `Sidebar`, `Toolbar` (`Button` for roving actions, `Group`, `Start`/`Center`/`End`, `Separator`, `Spacer`, `floating`), `StatusBar`, `Split`, `ResizeHandle` (`panel` variant), `WindowChrome`, `ScrollArea`, `Separator`, `Tabs`, `Accordion` (`Trigger`/`Content`, `keepMounted`, `useAccordionItem`) |
+| Collections | `ListRow` with leading/content/trailing/actions regions and `Tile` with vertical or horizontal orientation and `Media`/`Caption`/`Overlay` parts |
+| Status | `Badge`, `StatusDot`, `Banner`, `Progress`, `AudioMeter`, `VolumeMeter`, `Spinner`, `EmptyState` |
 | Text and utilities | `Title`, `Paragraph`, `Label`, `TextBlock`, `cn`, `clsx`, `cv` |

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { Accordion, Button, ColorField, ContextMenu, DropdownMenu, Slider, Switch } from '@lumacast/ui';
+import { Accordion, Button, ColorField, ContextMenu, DropdownMenu, Field, Slider, Switch } from '@lumacast/ui';
 import { FieldIcon, FieldInput } from '../../../../../apps/cast/renderer/components/form/field';
 import { VolumeControl } from '../../../../../apps/cast/renderer/features/playback/volume-control';
 
@@ -21,7 +21,7 @@ describe('dropdown menus', () => {
         <ContextMenu.Item onSelect={onPick}><span>Rich row</span></ContextMenu.Item>
         <DropdownMenu.Separator />
         <DropdownMenu.Row label="Grid size">
-          <Slider value={3} min={1} max={5} onValueChange={() => undefined} label="Size" labelPlacement="inline" showValue />
+          <Field labelPlacement="inline"><Field.Label>Size</Field.Label><Slider value={3} min={1} max={5} onValueChange={() => undefined}><Slider.Value>3</Slider.Value></Slider></Field>
         </DropdownMenu.Row>
       </DropdownMenu>
     );
@@ -65,7 +65,7 @@ describe('accordion rows (timers pattern)', () => {
     return (
       <Accordion multiple value={open} onValueChange={setOpen}>
         <Accordion.Item value="a">
-          <Accordion.Trigger aria-label="Toggle timer settings" hideChevron className="flex-none">▸</Accordion.Trigger>
+          <Accordion.Trigger aria-label="Toggle timer settings" className="flex-none" />
           <Accordion.Content className="p-0">Settings A</Accordion.Content>
         </Accordion.Item>
       </Accordion>
@@ -132,7 +132,7 @@ describe('sliders', () => {
 describe('ColorField (replaces the local colour picker)', () => {
   it('names the swatch and picker sliders, and reports edits as hex', () => {
     const onValueChange = vi.fn();
-    render(<ColorField label="Fill color" labelPlacement="hidden" value="#ff0000" onValueChange={onValueChange} />);
+    render(<Field labelPlacement="hidden"><Field.Label>Fill color</Field.Label><ColorField value="#ff0000" onValueChange={onValueChange} /></Field>);
     const swatch = screen.getByRole('button', { name: 'Fill color #ff0000' });
     expect(swatch.getAttribute('aria-haspopup')).toBe('dialog');
     fireEvent.click(swatch);
@@ -146,10 +146,10 @@ describe('ColorField (replaces the local colour picker)', () => {
 });
 
 describe('switch (audio sync pattern)', () => {
-  it('is a real button with role switch named "Audio sync" while showing the short "Sync" label', () => {
+  it('uses the Field label as the switch name', () => {
     const onChange = vi.fn();
-    render(<Switch native label="Audio sync" inlineLabel="Sync" checked={false} onCheckedChange={onChange} />);
-    const toggle = screen.getByRole('switch', { name: 'Audio sync' });
+    render(<Field labelPlacement="inline"><Field.Label>Sync</Field.Label><Switch checked={false} onCheckedChange={onChange} /></Field>);
+    const toggle = screen.getByRole('switch', { name: 'Sync' });
     expect(screen.getByText('Sync')).toBeTruthy();
     expect(toggle.tagName).toBe('BUTTON');
     expect(toggle.getAttribute('aria-checked')).toBe('false');

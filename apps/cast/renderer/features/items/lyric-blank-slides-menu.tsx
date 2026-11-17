@@ -1,7 +1,7 @@
 import { Check } from 'lucide-react';
 import type { Id } from '@lumacast/kernel';
 import type { LyricBlankSlideMode } from '@lumacast/composition';
-import { ContextMenu, Select } from '@lumacast/ui';
+import { ContextMenu, Select, Field } from '@lumacast/ui';
 import { useCast } from '../../contexts/app-context';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
@@ -16,7 +16,14 @@ export function LyricBlankSlidesField({ value, onChange }: {
   value: LyricBlankSlideMode;
   onChange: (mode: LyricBlankSlideMode) => void;
 }) {
-  return <Select label="Blank slides" value={value} onValueChange={(mode) => onChange(mode as LyricBlankSlideMode)} options={BLANK_SLIDE_OPTIONS} />;
+  return <Field>
+    <Field.Label>Blank slides</Field.Label>
+    <Select
+      value={value}
+      onValueChange={(mode) => onChange(mode as LyricBlankSlideMode)}
+      options={BLANK_SLIDE_OPTIONS}
+    />
+  </Field>;
 }
 
 // Rows are ContextMenu parts, which render identically inside a context menu and a DropdownMenu.

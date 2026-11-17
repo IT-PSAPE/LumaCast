@@ -80,8 +80,9 @@ export function ItemPicker() {
         </span>
         <ChevronDown className="size-3.5 shrink-0 text-tertiary" />
       </button>
-      <Popover anchor={triggerRef.current} open={open} onClose={handleClose} placement="bottom-start" offset={4} axisLock>
-        <div className="flex w-72 flex-col overflow-hidden rounded-container border border-primary bg-primary shadow-lg">
+      <Popover.Root anchor={triggerRef.current} open={open} onOpenChange={(nextOpen) => { if (nextOpen) handleOpen(); else handleClose(); }}>
+        <Popover.Content placement="bottom-start" offset={4} axisLock className="w-72 max-w-none overflow-hidden p-0">
+        <div className="flex w-full flex-col">
           <div className="flex items-center gap-1.5 border-b border-primary px-2 py-1.5">
             <Search className="size-3.5 shrink-0 text-tertiary" />
             <input
@@ -117,7 +118,8 @@ export function ItemPicker() {
             )}
           </div>
         </div>
-      </Popover>
+        </Popover.Content>
+      </Popover.Root>
     </>
   );
 }

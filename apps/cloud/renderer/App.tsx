@@ -8,6 +8,7 @@ import {
 import {
   Banner,
   EmptyState,
+  Label,
   ListRow,
   Button,
   Sidebar,
@@ -150,8 +151,8 @@ export function App() {
                   <ListRow.Leading>
                     <Icon size={16} />
                   </ListRow.Leading>
-                  <ListRow.Label>{label}</ListRow.Label>
-                  {pending ? <ListRow.Meta><StatusDot tone="brand" label="Updates available" /></ListRow.Meta> : null}
+                  <ListRow.Content><Label.sm tone="primary" weight={screen === id ? "strong" : "regular"}>{label}</Label.sm></ListRow.Content>
+                  {pending ? <ListRow.Trailing><StatusDot tone="brand" label="Updates available" /></ListRow.Trailing> : null}
                 </ListRow>
               );
             })}
@@ -163,17 +164,19 @@ export function App() {
             {announcement}
           </div>
           {!online ? (
-            <Banner tone="warning" className="mb-4" title="You're offline">
-              Showing the catalog from {formatRelativeTime(overview.catalog.fetchedAt, Date.now())}. Installs and updates need a connection.
+            <Banner tone="warning" className="mb-4">
+              <Banner.Icon />
+              <Banner.Content>
+                <Banner.Title>You're offline</Banner.Title>
+                <Banner.Description>Showing the catalog from {formatRelativeTime(overview.catalog.fetchedAt, Date.now())}. Installs and updates need a connection.</Banner.Description>
+              </Banner.Content>
             </Banner>
           ) : null}
           {error ? (
-            <Banner
-              tone="error"
-              className="mb-4"
-              action={<Button variant="ghost" onClick={() => void (error.source === "refresh" ? refresh() : retry())}>Retry</Button>}
-            >
-              {error.message}
+            <Banner tone="error" className="mb-4">
+              <Banner.Icon />
+              <Banner.Content>{error.message}</Banner.Content>
+              <Banner.Actions><Button variant="ghost" onClick={() => void (error.source === "refresh" ? refresh() : retry())}>Retry</Button></Banner.Actions>
             </Banner>
           ) : null}
           <OperationCancellationFeedback
@@ -225,7 +228,6 @@ export function App() {
           <StatusBar.Item
             live
             tone={selfUpdateEntry.tone}
-            busy={selfUpdateEntry.busy}
             onClick={
               selfUpdateEntry.action
                 ? () => {
@@ -236,6 +238,7 @@ export function App() {
                 : undefined
             }
           >
+            {selfUpdateEntry.busy && <Spinner size="xs" />}
             {selfUpdateEntry.label}
           </StatusBar.Item>
         </StatusBar.End>

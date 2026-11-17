@@ -1,4 +1,4 @@
-import { StatusBar as UiStatusBar, StatusDot } from '@lumacast/ui';
+import { Spinner, StatusBar as UiStatusBar, StatusDot } from '@lumacast/ui';
 import type { NdiOutputName } from '@lumacast/protocol';
 import { useNdiOutputStatus, useStatusBarState } from '../contexts/app-context';
 import { ndiOutputStatusLabel, ndiOutputTone } from '../utils/ndi-output-status';
@@ -18,7 +18,8 @@ export function StatusBar() {
   return (
     <UiStatusBar data-ui-region="status-bar">
       <UiStatusBar.Start>
-        <UiStatusBar.Item busy={isRunningOperation}>
+        <UiStatusBar.Item>
+          {isRunningOperation && <Spinner size="xs" />}
           <span role="status" aria-live="polite" aria-label="Status">
             {/* Keyed by the message sequence so Take/Clear/etc. announce again even
                 when the text repeats ("All layers cleared" twice). */}
@@ -32,7 +33,7 @@ export function StatusBar() {
           {`${labels.join('. ')}.`}
         </span>
         {OUTPUTS.map(({ name }, index) => (
-          <UiStatusBar.Item key={name} icon={<StatusDot tone={ndiOutputTone[statuses[name].kind]} />}>{labels[index]}</UiStatusBar.Item>
+          <UiStatusBar.Item key={name}><StatusDot tone={ndiOutputTone[statuses[name].kind]} />{labels[index]}</UiStatusBar.Item>
         ))}
         <AgentChatTrigger />
       </UiStatusBar.End>

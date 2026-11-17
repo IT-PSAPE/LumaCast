@@ -142,7 +142,7 @@ function MessageRow({ message, isActiveRun }: { message: AgentMessage; isActiveR
         }
         if (segment.kind === 'error') {
           return (
-            <div key={index} className="max-w-[85%] rounded-container bg-error/10 px-3 py-2 text-sm text-error">
+            <div key={index} className="max-w-[85%] rounded-container bg-error-soft px-3 py-2 text-sm text-error">
               {segment.part.message}
             </div>
           );

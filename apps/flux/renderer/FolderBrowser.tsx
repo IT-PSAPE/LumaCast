@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { FolderOpen, ChevronUp, FileImage } from "lucide-react";
-import { ListRow, Button } from "@lumacast/ui";
+import { Label, ListRow, Button } from "@lumacast/ui";
 import type { FolderListing } from "../shared/photo-command";
 export function FolderBrowser({
   onImport,
@@ -70,7 +70,7 @@ export function FolderBrowser({
                 <ListRow.Leading>
                   <FolderOpen size={13} />
                 </ListRow.Leading>
-                <ListRow.Label>{f.name}</ListRow.Label>
+                <ListRow.Content><Label.xs tone="primary">{f.name}</Label.xs></ListRow.Content>
               </ListRow>
             ))}
             {listing.files.map((f) => (
@@ -86,9 +86,7 @@ export function FolderBrowser({
                 <ListRow.Leading>
                   <FileImage size={13} />
                 </ListRow.Leading>
-                <ListRow.Label>
-                  <span title={`Import ${f.name}`}>{f.name}</span>
-                </ListRow.Label>
+                <ListRow.Content><Label.xs tone="primary" title={`Import ${f.name}`}>{f.name}</Label.xs></ListRow.Content>
               </ListRow>
             ))}
             {!listing.files.length && !listing.folders.length && (

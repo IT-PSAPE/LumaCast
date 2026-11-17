@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { ChevronDown, Headphones } from 'lucide-react';
-import { Checkbox, ListRow, Modal, Button, ScrollArea, Select, Tile } from '@lumacast/ui';
+import { Field, Checkbox, Label, ListRow, Modal, Button, ScrollArea, Select, Tile  } from '@lumacast/ui';
 import { WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE, type CaptureAudioMode } from '../../shared/capture-audio';
 import type { AudioApplicationOption, CaptureCursorMode, DesktopSourceOption } from '../../shared/desktop-api';
 import { explicitAudioInputDevices, type InputCaptureKind, type InputDeviceOption } from '../features/capture';
@@ -75,7 +75,7 @@ export function CapturePicker({
   const canCapture = captureKind === 'window' || captureAudioMode !== 'application' || selectedCaptureAudioApplication !== null;
 
   return (
-    <Modal open title={captureTargetSourceId ? (runtimesSnapshot.has(captureTargetSourceId) ? 'Change capture' : 'Reconnect capture') : captureKind === 'audio' ? 'Select a display for audio' : captureKind === 'screen' ? 'Select a display' : 'Select a window'} className={MODAL} onClose={onClose} footer={<Button size="lg" disabled={working} onClick={onClose}>Cancel</Button>}>
+    <Modal open  className={MODAL} onClose={onClose}><Modal.Header><Modal.Title>{captureTargetSourceId ? (runtimesSnapshot.has(captureTargetSourceId) ? 'Change capture' : 'Reconnect capture') : captureKind === 'audio' ? 'Select a display for audio' : captureKind === 'screen' ? 'Select a display' : 'Select a window'}</Modal.Title></Modal.Header>
         <ScrollArea className="min-h-[200px] flex-1" viewportClassName="[&>div]:grid [&>div]:grid-cols-[repeat(auto-fill,minmax(185px,1fr))] [&>div]:gap-3 [&>div]:p-4">
           {captureOptions.length === 0
             ? <div className={EMPTY_NOTE}>No {captureKind === 'window' ? 'windows' : 'displays'} are available.</div>
@@ -110,35 +110,50 @@ export function CapturePicker({
             <Headphones size={15} className="ml-auto text-tertiary" />
           </div>
           {captureAudioMode !== 'off' && <>
-            <Select
-              size="sm"
-              label="Audio source"
-              labelPlacement="inline"
-              disabled={working || audioSourceOptions.length < 2}
-              value={captureAudioMode}
-              onValueChange={(value) => {
+            <Field labelPlacement="inline" disabled={working || audioSourceOptions.length < 2}>
+              <Field.Label>Audio source</Field.Label>
+              <Select
+                size="sm"
+                disabled={working || audioSourceOptions.length < 2}
+                value={captureAudioMode}
+                onValueChange={(value) => {
                 const mode = value as CaptureAudioMode;
                 setCaptureAudioMode(mode);
                 if (mode === 'application') onLoadCaptureAudioApplications();
               }}
-              options={audioSourceOptions}
-            />
+                options={audioSourceOptions}
+              />
+            </Field>
             {captureAudioMode === 'application' && <>
-              <Select
-                size="sm"
-                label="Application"
+              <Field
                 labelPlacement="inline"
                 disabled={working || captureAudioApplicationLoading || (listedApplications.length === 0 && !selectedCaptureAudioApplication)}
-                value={selectedApplicationValue}
-                onValueChange={(value) => onSelectCaptureAudioApplication(listedApplications.find((application) => applicationOptionValue(application) === value) ?? null)}
-                options={applicationOptions}
-              />
+              >
+                <Field.Label>Application</Field.Label>
+                <Select
+                  size="sm"
+                  disabled={working || captureAudioApplicationLoading || (listedApplications.length === 0 && !selectedCaptureAudioApplication)}
+                  value={selectedApplicationValue}
+                  onValueChange={(value) => onSelectCaptureAudioApplication(listedApplications.find((application) => applicationOptionValue(application) === value) ?? null)}
+                  options={applicationOptions}
+                />
+              </Field>
               {captureAudioApplications === null && !captureAudioApplicationLoading && <Button size="lg" disabled={working} onClick={onLoadCaptureAudioApplications}>Refresh applications</Button>}
               {captureAudioApplications?.length === 0 && !captureAudioApplicationLoading && <div className={EMPTY_NOTE}>No applications are available.</div>}
             </>}
           </>}
         </div>}
-        {captureKind !== 'audio' && <div className="label-xs flex min-h-[38px] items-center justify-between gap-2 border-t border-secondary px-5 text-secondary"><span>Capture Cursor</span><Select label="Capture cursor" labelPlacement="hidden" className="w-[180px]" size="sm" value={captureCursorMode} onValueChange={setCaptureCursorMode} options={CURSOR_MODE_OPTIONS} /></div>}
+        {captureKind !== 'audio' && <div className="label-xs flex min-h-[38px] items-center justify-between gap-2 border-t border-secondary px-5 text-secondary"><span>Capture Cursor</span><Field labelPlacement="hidden">
+          <Field.Label>Capture cursor</Field.Label>
+          <Select
+            className="w-[180px]"
+            size="sm"
+            value={captureCursorMode}
+            onValueChange={setCaptureCursorMode}
+            options={CURSOR_MODE_OPTIONS}
+          />
+        </Field></div>}
+      <Modal.Footer><Button size="lg" disabled={working} onClick={onClose}>Cancel</Button></Modal.Footer>
     </Modal>
   );
 }
@@ -158,22 +173,32 @@ export interface InputDevicePickerProps {
 
 export function InputDevicePicker({ kind, devices, audioDevices, captureAudioEnabled, setCaptureAudioEnabled, audioDeviceId, setAudioDeviceId, working, onChoose, onClose }: InputDevicePickerProps) {
   return (
-    <Modal open title={`Select a ${kind === 'camera' ? 'camera' : 'microphone'}`} className={`${MODAL} ${DEVICE_MODAL}`} onClose={onClose} closeDisabled={working} footer={<Button size="lg" disabled={working} onClick={onClose}>Cancel</Button>}>
+    <Modal open  className={`${MODAL} ${DEVICE_MODAL}`} onClose={onClose} closeDisabled={working}><Modal.Header><Modal.Title>{`Select a ${kind === 'camera' ? 'camera' : 'microphone'}`}</Modal.Title></Modal.Header>
         <ScrollArea className="max-h-[55vh] min-h-[125px] flex-1" viewportClassName="[&>div]:flex [&>div]:flex-col [&>div]:gap-1 [&>div]:px-4 [&>div]:py-3">
           {devices.length === 0
             ? <div className={EMPTY_NOTE}>No devices are available.</div>
             : devices.map((device) => <ListRow key={device.deviceId || device.label} as="button" disabled={working} className="min-h-[38px] border border-primary bg-secondary" onClick={() => onChoose(device)}>
-              <ListRow.Label>{device.label}</ListRow.Label>
-              <ListRow.Meta><ChevronDown size={14} /></ListRow.Meta>
+              <ListRow.Content><Label.xs tone="primary">{device.label}</Label.xs></ListRow.Content>
+              <ListRow.Trailing><ChevronDown size={14} /></ListRow.Trailing>
             </ListRow>)}
         </ScrollArea>
         {kind === 'camera' && <div className="flex flex-col gap-3 border-t border-[var(--border-color-secondary)] px-5 py-4">
           <Checkbox label="Capture audio" checked={captureAudioEnabled} disabled={working} onCheckedChange={setCaptureAudioEnabled} />
-          {captureAudioEnabled && <Select size="sm" label="Audio input" labelPlacement="inline" disabled={working} value={audioDeviceId} onValueChange={setAudioDeviceId} options={[
+          {captureAudioEnabled && <Field labelPlacement="inline" disabled={working}>
+            <Field.Label>Audio input</Field.Label>
+            <Select
+              size="sm"
+              disabled={working}
+              value={audioDeviceId}
+              onValueChange={setAudioDeviceId}
+              options={[
             { value: '', label: 'Select an audio input' },
             ...explicitAudioInputDevices(audioDevices).map((device) => ({ value: device.deviceId, label: device.label })),
-          ]} />}
+          ]}
+            />
+          </Field>}
         </div>}
+      <Modal.Footer><Button size="lg" disabled={working} onClick={onClose}>Cancel</Button></Modal.Footer>
     </Modal>
   );
 }
@@ -189,16 +214,17 @@ export interface ApplicationAudioPickerProps {
 
 export function ApplicationAudioPicker({ options, targetSourceId, runtimesSnapshot, working, onChoose, onClose }: ApplicationAudioPickerProps) {
   return (
-    <Modal open title={targetSourceId ? (runtimesSnapshot.has(targetSourceId) ? 'Change application' : 'Reconnect application') : 'Select an application'} className={`${MODAL} ${DEVICE_MODAL}`} onClose={onClose} closeDisabled={working} footer={<Button size="lg" disabled={working} onClick={onClose}>Cancel</Button>}>
+    <Modal open  className={`${MODAL} ${DEVICE_MODAL}`} onClose={onClose} closeDisabled={working}><Modal.Header><Modal.Title>{targetSourceId ? (runtimesSnapshot.has(targetSourceId) ? 'Change application' : 'Reconnect application') : 'Select an application'}</Modal.Title></Modal.Header>
         <p className="px-5 pt-4 text-sm text-secondary">Captures audio from the selected app, including its other windows.</p>
         <ScrollArea className="max-h-[55vh] min-h-[125px] flex-1" viewportClassName="[&>div]:flex [&>div]:flex-col [&>div]:gap-1 [&>div]:px-4 [&>div]:py-3">
           {options.length === 0
             ? <div className={EMPTY_NOTE}>No apps with audio sessions are available.</div>
             : options.map((application) => <ListRow key={`${application.pid}:${application.path}`} as="button" disabled={working} className="min-h-[38px] border border-primary bg-secondary" onClick={() => onChoose(application)}>
-              <ListRow.Label><span title={application.path}>{application.name}</span></ListRow.Label>
-              <ListRow.Meta><ChevronDown size={14} /></ListRow.Meta>
+              <ListRow.Content><Label.xs tone="primary" title={application.path}>{application.name}</Label.xs></ListRow.Content>
+              <ListRow.Trailing><ChevronDown size={14} /></ListRow.Trailing>
             </ListRow>)}
         </ScrollArea>
+      <Modal.Footer><Button size="lg" disabled={working} onClick={onClose}>Cancel</Button></Modal.Footer>
     </Modal>
   );
 }

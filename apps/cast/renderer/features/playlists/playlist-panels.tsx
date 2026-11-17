@@ -106,7 +106,7 @@ export function PlaylistPanels() {
         <SplitPanel.Segment id="playlist-list" defaultSize={200} minSize={120}>
           <Panel>
             <Panel.Header>
-              <Panel.HeaderTitle>Playlists</Panel.HeaderTitle>
+              <Panel.HeaderContent>Playlists</Panel.HeaderContent>
               <Panel.HeaderActions>
                 <Button.Icon onClick={handleCreate} aria-label="New playlist" title="New playlist">
                   <Plus />

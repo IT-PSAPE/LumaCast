@@ -101,16 +101,11 @@ function TimingEditor({ itemRef, onClose }: { itemRef: ItemRef; onClose: () => v
     <Modal
       open
       onClose={() => void close()}
-      title="Slide timing"
+
       size="md"
       className="max-w-xl"
-      footer={(
-        <div className="flex w-full items-center justify-end gap-2">
-          <Button variant="ghost" disabled={saving} onClick={() => void close()}>Cancel</Button>
-          <Button variant="take" disabled={saving || items.length === 0} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</Button>
-        </div>
-      )}
-    >
+
+    ><Modal.Header><Modal.Title>Slide timing</Modal.Title></Modal.Header>
       <div data-ui-region="slide-timing-modal" className="min-h-0 flex-1 overflow-y-auto space-y-3 p-4">
         <Checkbox checked={enabled} disabled={saving} onCheckedChange={setEnabled} label="Enable slide timing" />
         <div className="max-h-[60vh] space-y-2 overflow-auto">
@@ -121,6 +116,12 @@ function TimingEditor({ itemRef, onClose }: { itemRef: ItemRef; onClose: () => v
         </div>
         {error && <p role="alert" className="text-sm text-error">{error}</p>}
       </div>
+          <Modal.Footer>{(
+        <div className="flex w-full items-center justify-end gap-2">
+          <Button variant="ghost" disabled={saving} onClick={() => void close()}>Cancel</Button>
+          <Button variant="success" disabled={saving || items.length === 0} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</Button>
+        </div>
+      )}</Modal.Footer>
     </Modal>
   );
 }

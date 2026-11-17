@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { OverlayStackProvider, Select } from '@lumacast/ui';
+import { Field, OverlayStackProvider, Select as BareSelect, type SelectProps } from '@lumacast/ui';
 
 afterEach(cleanup);
 
@@ -9,6 +9,10 @@ const OPTIONS = [
   { value: 'b', label: 'Beta' },
   { value: 'c', label: 'Gamma' },
 ] as const;
+
+function Select<T>({ label, ...props }: SelectProps<T> & { label: string }) {
+  return <Field><Field.Label>{label}</Field.Label><BareSelect {...props} /></Field>;
+}
 
 // Base UI's Select settles its floating position/open state asynchronously;
 // a subsequent interaction needs a tick for that to land (mirrors the
@@ -51,6 +55,18 @@ describe('Select', () => {
 
     const options = screen.getAllByRole('option');
     expect(options.map((option) => option.textContent)).toEqual(['Alpha', 'Beta', 'Gamma']);
+  });
+
+  it('shows the pressed surface while the popup is open and keeps focus styling', async () => {
+    render(<Select value="a" onValueChange={vi.fn()} options={OPTIONS} label="Letter" />);
+    const trigger = screen.getByRole('combobox', { name: 'Letter' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    await settle();
+
+    expect(trigger).toHaveAttribute('data-popup-open');
+    expect(trigger.className).toContain('data-popup-open:bg-surface-pressed');
+    expect(trigger.className).toContain('focus:ring-focus-ring');
   });
 
   it('calls onValueChange with the chosen option', async () => {

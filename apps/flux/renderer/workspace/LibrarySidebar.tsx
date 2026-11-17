@@ -1,5 +1,5 @@
 import { ArrowDownToLine, FolderOpen, Heart, History, Images, Plus } from "lucide-react";
-import { ListRow, Button, Sidebar } from "@lumacast/ui";
+import { Label, ListRow, Button, ResizeHandle, Sidebar } from "@lumacast/ui";
 import { FolderBrowser } from "../FolderBrowser";
 import { useUi, useUiStore } from "../store/ui-store";
 import { useApp } from "./app-context";
@@ -18,7 +18,7 @@ export function LibrarySidebar() {
   const leftWidth = useUi((s) => s.leftWidth);
   const choose = (next: string) => ui.set({ section: next, view: "gallery" });
   return (
-    <Sidebar resizable width={leftWidth} onWidthChange={(width) => ui.set({ leftWidth: width })} min={180} max={480}>
+    <Sidebar width={leftWidth}>
       <Sidebar.Group label="Library">
         <Sidebar.Nav aria-label="Library">
           {SECTIONS.map(([id, Icon, label]) => (
@@ -26,14 +26,14 @@ export function LibrarySidebar() {
               <ListRow.Leading>
                 <Icon size={13} />
               </ListRow.Leading>
-              <ListRow.Label>{label}</ListRow.Label>
+              <ListRow.Content><Label.xs tone="primary" weight={section === id ? "strong" : "regular"}>{label}</Label.xs></ListRow.Content>
             </ListRow>
           ))}
           <ListRow as="button" density="compact" onClick={() => ui.set({ removedOpen: true })}>
             <ListRow.Leading>
               <History size={13} />
             </ListRow.Leading>
-            <ListRow.Label>Recently removed{removed.length ? ` (${removed.length})` : ""}</ListRow.Label>
+            <ListRow.Content><Label.xs tone="primary">Recently removed{removed.length ? ` (${removed.length})` : ""}</Label.xs></ListRow.Content>
           </ListRow>
         </Sidebar.Nav>
       </Sidebar.Group>
@@ -44,9 +44,7 @@ export function LibrarySidebar() {
               <ListRow.Leading>
                 <FolderOpen size={13} />
               </ListRow.Leading>
-              <ListRow.Label>
-                <span title={folder}>{folder.split(/[\\/]/).pop()}</span>
-              </ListRow.Label>
+              <ListRow.Content><Label.xs tone="primary" weight={section === folder ? "strong" : "regular"} title={folder}>{folder.split(/[\\/]/).pop()}</Label.xs></ListRow.Content>
             </ListRow>
           ))
         ) : (
@@ -64,6 +62,7 @@ export function LibrarySidebar() {
           Import folder
         </Button>
       </Sidebar.Footer>
+      <ResizeHandle orientation="horizontal" variant="hairline" label="Resize sidebar" value={leftWidth} min={180} max={480} onValueChange={(width) => ui.set({ leftWidth: width })} />
     </Sidebar>
   );
 }

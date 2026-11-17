@@ -132,7 +132,7 @@ describe("Cloud action recovery", () => {
     const view = render(<Harness api={api} view="settings" />);
     const toggle = await screen.findByRole("switch", { name: "Check for updates in background" });
     fireEvent.click(toggle); fireEvent.click(toggle);
-    expect(save).toHaveBeenCalledOnce(); expect(toggle).toBeChecked(); expect(toggle).toHaveAttribute("aria-disabled", "true");
+    expect(save).toHaveBeenCalledOnce(); expect(toggle).toBeChecked(); expect(toggle).toBeDisabled();
     view.rerender(<Harness api={other} view="settings" />);
     await screen.findByRole("switch", { name: "Check for updates in background" });
     await act(async () => reply.reject(new Error("retired save failure")));

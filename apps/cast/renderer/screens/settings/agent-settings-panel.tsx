@@ -11,7 +11,7 @@ import type {
   AgentPermissionMatrix,
   AgentPermissionTier,
 } from '@lumacast/protocol';
-import { Button, SegmentedControl, Label, Select, Checkbox, TextField, useConfirm } from '@lumacast/ui';
+import { Button, SegmentedControl, Label, Select, Checkbox, TextField, useConfirm, Field } from '@lumacast/ui';
 import { FieldTextarea } from '@renderer/components/form/field';
 import { AgentConnections } from './agent-connections';
 import { Section } from '@renderer/components/layout/inspector-section';
@@ -252,7 +252,14 @@ export function AgentSettingsPanel() {
       <Section.Root>
         <Section.Header><Label.xs>Permissions</Label.xs></Section.Header>
         <Section.Body>
-          <Select value={tierValue} onValueChange={handleTierChange} label="Permission tier" options={[...AGENT_PERMISSION_TIERS.map((tier) => ({ value: tier.id, label: tier.label })), ...(currentTier === null ? [{ value: CUSTOM_TIER, label: 'Custom' }] : [])]} />
+          <Field>
+            <Field.Label>Permission tier</Field.Label>
+            <Select
+              value={tierValue}
+              onValueChange={handleTierChange}
+              options={[...AGENT_PERMISSION_TIERS.map((tier) => ({ value: tier.id, label: tier.label })), ...(currentTier === null ? [{ value: CUSTOM_TIER, label: 'Custom' }] : [])]}
+            />
+          </Field>
 
           <div className="flex flex-col gap-2">
             {ACTION_RISK_CLASSES.map((riskClass) => (
@@ -342,7 +349,15 @@ export function AgentSettingsPanel() {
                     <tr key={client.id} className="border-t border-secondary" data-testid={`mcp-client-${client.id}`}>
                       <td className="py-1.5 text-primary">{client.name}</td>
                       <td className="py-1.5">
-                        <Select value={clientTier ?? CUSTOM_TIER} onValueChange={(value) => handleClientTierChange(client, value)} options={[...AGENT_PERMISSION_TIERS.map((tier) => ({ value: tier.id, label: tier.label })), ...(clientTier === null ? [{ value: CUSTOM_TIER, label: 'Custom' }] : [])]} className="w-full" />
+                        <Field labelPlacement="hidden">
+                          <Field.Label>{`${client.name} permission tier`}</Field.Label>
+                          <Select
+                            value={clientTier ?? CUSTOM_TIER}
+                            onValueChange={(value) => handleClientTierChange(client, value)}
+                            options={[...AGENT_PERMISSION_TIERS.map((tier) => ({ value: tier.id, label: tier.label })), ...(clientTier === null ? [{ value: CUSTOM_TIER, label: 'Custom' }] : [])]}
+                            className="w-full"
+                          />
+                        </Field>
                       </td>
                       <td className="py-1.5 text-secondary">{formatTimestamp(client.createdAt)}</td>
                       <td className="py-1.5 text-secondary">{client.lastSeenAt ? formatTimestamp(client.lastSeenAt) : 'Never'}</td>
@@ -358,7 +373,10 @@ export function AgentSettingsPanel() {
 
           {revealedClient ? (
             <div className="flex flex-col gap-2 rounded-control border border-primary p-3">
-              <TextField label="Token" value={revealedClient.token} onValueChange={() => undefined} disabled />
+              <Field>
+                <Field.Label>Token</Field.Label>
+                <TextField value={revealedClient.token} onValueChange={() => undefined} disabled />
+              </Field>
               <p className="text-sm text-tertiary">This token won&apos;t be shown again.</p>
               <div className="flex items-center gap-2">
                 <Button onClick={handleCopyToken}>Copy token</Button>
@@ -368,8 +386,24 @@ export function AgentSettingsPanel() {
             </div>
           ) : addingClient ? (
             <div className="flex items-center gap-2">
-              <TextField value={newClientName} onValueChange={setNewClientName} placeholder="Client name" label="Client name" labelPlacement="hidden" className="flex-1" />
-              <Select value={newClientTier} onValueChange={(value) => setNewClientTier(value as AgentPermissionTier)} options={[...AGENT_PERMISSION_TIERS.map((tier) => ({ value: tier.id, label: tier.label }))]} className="w-full" />
+              <Field labelPlacement="hidden">
+                <Field.Label>Client name</Field.Label>
+                <TextField
+                  value={newClientName}
+                  onValueChange={setNewClientName}
+                  placeholder="Client name"
+                  className="flex-1"
+                />
+              </Field>
+              <Field labelPlacement="hidden">
+                <Field.Label>Permission tier</Field.Label>
+                <Select
+                  value={newClientTier}
+                  onValueChange={(value) => setNewClientTier(value as AgentPermissionTier)}
+                  options={[...AGENT_PERMISSION_TIERS.map((tier) => ({ value: tier.id, label: tier.label }))]}
+                  className="w-full"
+                />
+              </Field>
               <Button onClick={() => void handleCreateClient()} disabled={!newClientName.trim() || creatingClient}>
                 {creatingClient ? 'Creating…' : 'Create'}
               </Button>

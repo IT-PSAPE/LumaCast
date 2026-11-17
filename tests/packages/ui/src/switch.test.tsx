@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { Switch } from '@lumacast/ui';
+import { Field, Switch } from '@lumacast/ui';
 
 afterEach(cleanup);
 
 describe('Switch', () => {
   it('renders an accessible, toggleable switch carrying its label as the accessible name', () => {
     const onCheckedChange = vi.fn();
-    render(<Switch checked={false} onCheckedChange={onCheckedChange} label="Auto-fit text" />);
+    render(<Field><Field.Label>Auto-fit text</Field.Label><Switch checked={false} onCheckedChange={onCheckedChange} /></Field>);
     const control = screen.getByRole('switch', { name: 'Auto-fit text' });
     expect(control).toHaveAttribute('aria-checked', 'false');
     fireEvent.click(control);
@@ -16,7 +16,7 @@ describe('Switch', () => {
 
   it('disables via Base UI, blocking clicks and exposing data-disabled', () => {
     const onCheckedChange = vi.fn();
-    render(<Switch checked={false} onCheckedChange={onCheckedChange} label="Auto-fit text" disabled />);
+    render(<Field><Field.Label>Auto-fit text</Field.Label><Switch checked={false} onCheckedChange={onCheckedChange} disabled /></Field>);
     const control = screen.getByRole('switch', { name: 'Auto-fit text' });
     expect(control.hasAttribute('data-disabled')).toBe(true);
     fireEvent.click(control);
@@ -25,7 +25,7 @@ describe('Switch', () => {
 
   it.each([false, true])('exposes checked=%s consistently on the disabled switch and thumb', (checked) => {
     const onCheckedChange = vi.fn();
-    render(<Switch checked={checked} onCheckedChange={onCheckedChange} label="Auto-fit text" disabled />);
+    render(<Field><Field.Label>Auto-fit text</Field.Label><Switch checked={checked} onCheckedChange={onCheckedChange} disabled /></Field>);
     const control = screen.getByRole('switch', { name: 'Auto-fit text' });
     const thumb = control.querySelector('span');
     expect(control).toHaveAttribute('aria-checked', String(checked));
@@ -37,10 +37,10 @@ describe('Switch', () => {
   });
 });
 
-describe('Switch native + inlineLabel', () => {
-  it('native renders a real focusable <button type=button role=switch>', () => {
+describe('Switch button anatomy', () => {
+  it('renders a real focusable <button type=button role=switch>', () => {
     const onCheckedChange = vi.fn();
-    render(<Switch native checked={false} onCheckedChange={onCheckedChange} label="Audio sync" />);
+    render(<Field><Field.Label>Audio sync</Field.Label><Switch checked={false} onCheckedChange={onCheckedChange} /></Field>);
     const control = screen.getByRole('switch', { name: 'Audio sync' });
     expect(control.tagName).toBe('BUTTON');
     expect(control).toHaveAttribute('type', 'button');
@@ -48,14 +48,9 @@ describe('Switch native + inlineLabel', () => {
     expect(onCheckedChange.mock.calls[0]?.[0]).toBe(true);
   });
 
-  it('default render is still not a button element', () => {
-    render(<Switch checked onCheckedChange={() => undefined} label="x" />);
-    expect(screen.getByRole('switch', { name: 'x' }).tagName).not.toBe('BUTTON');
-  });
-
-  it('inlineLabel names the switch and clicking the text toggles it', () => {
+  it('uses the composed Field.Label as its accessible name', () => {
     const onCheckedChange = vi.fn();
-    render(<Switch native checked={false} onCheckedChange={onCheckedChange} inlineLabel="Sync audio" />);
+    render(<Field><Field.Label>Sync audio</Field.Label><Switch checked={false} onCheckedChange={onCheckedChange} /></Field>);
     const control = screen.getByRole('switch', { name: 'Sync audio' });
     expect(control).toBeTruthy();
     fireEvent.click(screen.getByText('Sync audio'));

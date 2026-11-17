@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { cn, Checkbox, ColorField, EmptyState, Label, Select } from '@lumacast/ui';
+import { cn, Checkbox, ColorField, EmptyState, Label, Select, Field } from '@lumacast/ui';
 import { FieldIcon, FieldInput } from '../../components/form/field';
 import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal,
@@ -127,7 +127,15 @@ export function ShapeElementInspector() {
           </Section.Header>
           <Section.Body>
             <Section.Row>
-              <Select value={mediaFit} onValueChange={(value) => handleMediaFitChange(value as SlideBackgroundFit)} options={[{ value: 'cover' satisfies SlideBackgroundFit, label: 'Cover' }, { value: 'contain' satisfies SlideBackgroundFit, label: 'Contain' }, { value: 'fill' satisfies SlideBackgroundFit, label: 'Fill / Stretch' }]} className="w-full" />
+              <Field labelPlacement="hidden">
+                <Field.Label>Image fit</Field.Label>
+                <Select
+                  value={mediaFit}
+                  onValueChange={(value) => handleMediaFitChange(value as SlideBackgroundFit)}
+                  options={[{ value: 'cover' satisfies SlideBackgroundFit, label: 'Cover' }, { value: 'contain' satisfies SlideBackgroundFit, label: 'Contain' }, { value: 'fill' satisfies SlideBackgroundFit, label: 'Fill / Stretch' }]}
+                  className="w-full"
+                />
+              </Field>
             </Section.Row>
           </Section.Body>
         </Section.Root>
@@ -163,7 +171,10 @@ export function ShapeElementInspector() {
         {visual.fillEnabled ? (
           <Section.Body>
             <Section.Row>
-              <ColorField label="Fill color" labelPlacement="hidden" value={visual.fillColor} onValueChange={handleFillColorChange} />
+              <Field labelPlacement="hidden">
+                <Field.Label>Fill color</Field.Label>
+                <ColorField value={visual.fillColor} onValueChange={handleFillColorChange} />
+              </Field>
             </Section.Row>
           </Section.Body>
         ) : null}
@@ -177,10 +188,24 @@ export function ShapeElementInspector() {
         {visual.strokeEnabled ? (
           <Section.Body>
             <Section.Row>
-              <ColorField label="Stroke color" labelPlacement="hidden" value={visual.strokeColor} onValueChange={(value: string) => { updateVisual({ strokeColor: value }); }} />
+              <Field labelPlacement="hidden">
+                <Field.Label>Stroke color</Field.Label>
+                <ColorField
+                  value={visual.strokeColor}
+                  onValueChange={(value: string) => { updateVisual({ strokeColor: value }); }}
+                />
+              </Field>
             </Section.Row>
             <Section.Row>
-              <Select value={visual.strokePosition} onValueChange={(value: string) => { updateVisual({ strokePosition: value as StrokePosition }); }} options={[{ value: 'inside' satisfies StrokePosition, label: 'Inside' }, { value: 'center' satisfies StrokePosition, label: 'Center' }, { value: 'outside' satisfies StrokePosition, label: 'Outside' }]} className="w-full" />
+              <Field labelPlacement="hidden">
+                <Field.Label>Stroke position</Field.Label>
+                <Select
+                  value={visual.strokePosition}
+                  onValueChange={(value: string) => { updateVisual({ strokePosition: value as StrokePosition }); }}
+                  options={[{ value: 'inside' satisfies StrokePosition, label: 'Inside' }, { value: 'center' satisfies StrokePosition, label: 'Center' }, { value: 'outside' satisfies StrokePosition, label: 'Outside' }]}
+                  className="w-full"
+                />
+              </Field>
               <FieldInput type="number" value={visual.strokeWidth} onChange={(value: string) => { updateVisual({ strokeWidth: Math.max(0, parseNumber(value, visual.strokeWidth)) }); }}>
                 <FieldIcon><RulerDimensionLine size={14} /></FieldIcon>
               </FieldInput>
@@ -210,7 +235,13 @@ export function ShapeElementInspector() {
               </FieldInput>
             </Section.Row>
             <Section.Row>
-              <ColorField label="Shadow color" labelPlacement="hidden" value={visual.shadowColor} onValueChange={(value: string) => { updateVisual({ shadowColor: value }); }} />
+              <Field labelPlacement="hidden">
+                <Field.Label>Shadow color</Field.Label>
+                <ColorField
+                  value={visual.shadowColor}
+                  onValueChange={(value: string) => { updateVisual({ shadowColor: value }); }}
+                />
+              </Field>
             </Section.Row>
           </Section.Body>
         ) : null}

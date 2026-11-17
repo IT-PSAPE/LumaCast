@@ -1,8 +1,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { AudioLines, CircleStop, Disc3, FolderInput, FolderPlus, History, Plus, RotateCcw, Volume2 } from "lucide-react";
 import {
-  Banner, ContextMenu, EmptyState, Checkbox, ListRow, Panel, Button, Sidebar, StatusBar, StatusDot,
-  TextField, Toaster, WindowChrome, useConfirm, useContextMenuTrigger, useToast,
+  Banner, ContextMenu, EmptyState, Checkbox, Label, ListRow, Panel, Button, Sidebar, StatusBar, StatusDot,
+  TextField, Toaster, WindowChrome, ScrollArea, useConfirm, useContextMenuTrigger, useToast, Field,
 } from "@lumacast/ui";
 import { useMultiSelection, useMultiSelectionKeyHandler } from "@lumacast/selection";
 import type { RemovedItem, Sound, SoundBoard, SoundboardAPI, SoundShortcut } from "../shared/desktop-api";
@@ -454,7 +454,17 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
 
   const createBoardForm = (className: string, fieldClassName: string, placeholder: string, label: string) => (
     <form className={className} data-empty-create="" onSubmit={(event) => { event.preventDefault(); createBoard(); }}>
-      <TextField label={label} labelPlacement="hidden" value={newBoardName} onValueChange={setNewBoardName} placeholder={placeholder} maxLength={48} disabled={busy} className={fieldClassName} />
+      <Field labelPlacement="hidden">
+        <Field.Label>{label}</Field.Label>
+        <TextField
+          value={newBoardName}
+          onValueChange={setNewBoardName}
+          placeholder={placeholder}
+          maxLength={48}
+          disabled={busy}
+          className={fieldClassName}
+        />
+      </Field>
       <Button variant="primary" size="xl" label="Create board" type="submit" disabled={busy || !newBoardName.trim()}><FolderPlus size={16} /> Create board</Button>
     </form>
   );
@@ -477,11 +487,18 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
             </Sidebar.Nav>
             {boardCount > 0 && (
               <form className="mt-2" onSubmit={(event) => { event.preventDefault(); createBoard(); }}>
-                <TextField
-                  label="New board name" labelPlacement="hidden" value={newBoardName} onValueChange={setNewBoardName}
-                  placeholder="Name a new board" maxLength={48} disabled={busy}
-                  trailing={<Button.Icon type="submit" label="Create board" variant="ghost" size="sm" disabled={busy || !newBoardName.trim()}><Plus size={17} /></Button.Icon>}
-                />
+                <Field labelPlacement="hidden">
+                  <Field.Label>New board name</Field.Label>
+                  <TextField
+                    value={newBoardName}
+                    onValueChange={setNewBoardName}
+                    placeholder="Name a new board"
+                    maxLength={48}
+                    disabled={busy}
+                  >
+                    <Button.Icon type="submit" label="Create board" variant="ghost" size="sm" disabled={busy || !newBoardName.trim()}><Plus size={17} /></Button.Icon>
+                  </TextField>
+                </Field>
               </form>
             )}
           </Sidebar.Group>
@@ -497,7 +514,10 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
 
         <Panel className="min-w-0">
           <Panel.Header>
-            <Panel.HeaderTitle icon={<Volume2 size={16} />}>{activeBoard?.name ?? "Boards"}</Panel.HeaderTitle>
+            <Panel.HeaderContent>
+              <span aria-hidden="true" className="inline-flex shrink-0 text-tertiary"><Volume2 size={16} /></span>
+              <Label.sm tone="primary" className="min-w-0 flex-1">{activeBoard?.name ?? "Boards"}</Label.sm>
+            </Panel.HeaderContent>
             {activeBoard && (
               <Panel.HeaderActions>
                 <Button size="md" label="Add sounds" onClick={importSounds} disabled={busy}><Plus size={16} /><span>Add sounds</span></Button>
@@ -506,13 +526,16 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
             )}
           </Panel.Header>
           <Panel.Body>
+            <ScrollArea className="size-full">
             <div className="content">
               {recovery === "restored" && (
-                <Banner tone="warning" size="sm" className="mb-6" onDismiss={() => setRecovery("none")}>
-                  Your library file was damaged, so it was restored from the last backup. Changes from your most recent edit may be missing. The damaged file was kept in the app data folder.
+                <Banner tone="warning" size="sm" className="mb-6">
+                  <Banner.Icon />
+                  <Banner.Content>Your library file was damaged, so it was restored from the last backup. Changes from your most recent edit may be missing. The damaged file was kept in the app data folder.</Banner.Content>
+                  <Banner.Actions><Banner.Dismiss onClick={() => setRecovery("none")} /></Banner.Actions>
                 </Banner>
               )}
-              {actionError && <Banner tone="error" size="sm" className="mb-6" onDismiss={() => setActionError("")}>{actionError}</Banner>}
+              {actionError && <Banner tone="error" size="sm" className="mb-6"><Banner.Icon /><Banner.Content>{actionError}</Banner.Content><Banner.Actions><Banner.Dismiss onClick={() => setActionError("")} /></Banner.Actions></Banner>}
               {boardCount === 0 ? (
                 <EmptyState.Root className="min-h-[calc(100vh-196px)]">
                   <EmptyState.Icon><AudioLines size={32} /></EmptyState.Icon>
@@ -531,19 +554,21 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
                 </EmptyState.Root>
               )}
             </div>
+            </ScrollArea>
           </Panel.Body>
         </Panel>
       </div>
       <StatusBar label="Library status">
         <StatusBar.Start>
-          <StatusBar.Item tone={busy || transferState ? "warning" : "success"} icon={<StatusDot tone={busy || transferState ? "warning" : "success"} />}>
+          <StatusBar.Item tone={busy || transferState ? "warning" : "success"}>
+            <StatusDot tone={busy || transferState ? "warning" : "success"} />
             {busy ? "Saving" : transferState === "exporting" ? "Exporting board" : transferState === "importing" ? "Importing board" : `${boardCount} ${boardCount === 1 ? "board" : "boards"} · ${soundCount} ${soundCount === 1 ? "sound" : "sounds"}`}
           </StatusBar.Item>
         </StatusBar.Start>
       </StatusBar>
       <RecentlyRemoved open={removedOpen} items={removed} busy={busy} now={Date.now()} onClose={() => setRemovedOpen(false)} onRestore={restoreRemoved} />
       {dropping && activeBoard && (
-        <div aria-hidden="true" className="pointer-events-none fixed inset-3 z-50 grid place-items-center rounded-surface border-2 border-dashed border-brand bg-primary/85">
+        <div aria-hidden="true" className="pointer-events-none fixed inset-3 z-50 grid place-items-center rounded-surface border-2 border-dashed border-brand bg-surface-floating">
           <p className="flex items-center gap-2 text-base font-semibold text-primary"><Plus size={20} className="text-brand" />Drop audio files to add them to “{activeBoard.name}”</p>
         </div>
       )}
@@ -588,7 +613,7 @@ function SoundBoardRowBody({ board, busy, active, selected, transferBusy, onClic
         const selectionOnly = onClick(board.id, { shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey });
         if (selectionOnly) { event.preventDefault(); event.stopPropagation(); }
       }} aria-label={board.name}>
-        <ListRow.Leading><Disc3 size={17} /></ListRow.Leading><ListRow.Label>{board.name}</ListRow.Label>
+        <ListRow.Leading><Disc3 size={17} /></ListRow.Leading><ListRow.Content><Label.sm tone="primary" weight={active ? "strong" : "regular"}>{board.name}</Label.sm></ListRow.Content>
         <ListRow.Actions><Checkbox label={`Select board ${board.name}`} hideLabel data-board-selection="" checked={selected} disabled={busy} onCheckedChange={(checked) => onSelectionToggle(board.id, checked)} /></ListRow.Actions>
       </ListRow>
     <ContextMenu.Portal><ContextMenu.Menu aria-label={`Actions for ${board.name}`}>
@@ -605,8 +630,17 @@ const BoardContent = memo(function BoardContent({ board }: { board: SoundBoard }
   return <>
     <div className="board-heading">
       <form className="title-form" onSubmit={rename}>
-        <TextField label="Board name" labelPlacement="hidden" value={renameValue ?? board.name} onValueChange={setRenameValue} maxLength={48} disabled={busy} className="w-[min(100%,360px)]" />
-        <Button variant="take" size="sm" label="Save" type="submit" disabled={busy || unchanged}>Save</Button>
+        <Field labelPlacement="hidden">
+          <Field.Label>Board name</Field.Label>
+          <TextField
+            value={renameValue ?? board.name}
+            onValueChange={setRenameValue}
+            maxLength={48}
+            disabled={busy}
+            className="w-[min(100%,360px)]"
+          />
+        </Field>
+        <Button variant="success" size="sm" label="Save" type="submit" disabled={busy || unchanged}>Save</Button>
       </form>
     </div>
     {board.sounds.length === 0 ? (

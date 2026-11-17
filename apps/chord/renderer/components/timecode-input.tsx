@@ -3,7 +3,7 @@
 // clearing the field commits `null`. Draft/commit/Escape handling is the
 // package `TextField`'s (`commitOn="blur"`); this adds only timecode parsing.
 import { useState } from 'react';
-import { TextField } from '@lumacast/ui';
+import { Field, TextField } from '@lumacast/ui';
 import { formatClock } from '../utils/format-time';
 
 const TIMECODE_RE = /^(\d{1,3}):([0-5]?\d)(?:[.,](\d{1,3}))?$/;
@@ -45,16 +45,18 @@ export function TimecodeInput({ ms, onCommit, allowAuto, ariaLabel, showLabel, d
   }
 
   return (
-    <TextField
-      key={revision}
-      value={ms === null ? 'Auto' : formatClock(ms)}
-      onValueChange={commit}
-      commitOn="blur"
-      label={ariaLabel}
-      labelPlacement={showLabel ? 'top' : 'hidden'}
-      disabled={disabled}
-      placeholder={allowAuto ? 'Auto' : '0:00.000'}
-      className="font-mono"
-    />
+    <Field labelPlacement={showLabel ? 'top' : 'hidden'} disabled={disabled}>
+      <Field.Label>{ariaLabel}</Field.Label>
+      <TextField
+        key={revision}
+        aria-label={showLabel ? undefined : ariaLabel}
+        value={ms === null ? 'Auto' : formatClock(ms)}
+        onValueChange={commit}
+        commitOn="blur"
+        disabled={disabled}
+        placeholder={allowAuto ? 'Auto' : '0:00.000'}
+        className="font-mono"
+      />
+    </Field>
   );
 }

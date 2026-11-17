@@ -57,7 +57,7 @@ async function openTitleMenu() {
 describe('MixerDock', () => {
   it('marks mixer changes as staged only in Preview mode', () => {
     renderDock({ staged: true });
-    expect(screen.getByText('STAGED').closest('.mixer-stage-badge')).toHaveAttribute('title', 'Mixer changes are staged until this scene transitions to Program');
+    expect(screen.getByText('STAGED').closest('.stream-dock-header__title-suffix')).toHaveAttribute('title', 'Mixer changes are staged until this scene transitions to Program');
 
     cleanup();
     renderDock({ staged: false });
@@ -67,6 +67,33 @@ describe('MixerDock', () => {
   it('renders an audio meter (role="meter") for each metered source', () => {
     renderDock();
     expect(screen.getAllByRole('meter')).toHaveLength(2);
+  });
+
+  it('keeps Studio faders separate and integrates the Live gain control into each meter', () => {
+    renderDock({ studioMode: true });
+    expect(screen.getByRole('meter', { name: 'Mic level' })).toBeInTheDocument();
+    expect(screen.getByRole('slider', { name: 'Mic volume' })).toBeInTheDocument();
+    expect(screen.queryByRole('slider', { name: 'Mic gain' })).toBeNull();
+    const studioStrip = document.querySelector('.mixer-strip--horizontal');
+    expect(studioStrip).not.toHaveTextContent('100%');
+    expect(studioStrip?.querySelector('[aria-hidden="true"] span')).toBeNull();
+
+    cleanup();
+    renderDock({ studioMode: false });
+    expect(screen.getByRole('meter', { name: 'Mic level signal' })).toBeInTheDocument();
+    expect(screen.getByRole('slider', { name: 'Mic level gain' })).toBeInTheDocument();
+    expect(screen.queryByRole('slider', { name: 'Mic volume' })).toBeNull();
+    const liveStrip = document.querySelector('.mixer-strip--vertical');
+    expect(liveStrip?.querySelector('.mixer-strip-visual [aria-hidden="true"] span')).toBeNull();
+  });
+
+  it('defaults to horizontal in Studio and vertical in Live when no layout is saved', () => {
+    renderDock({ studioMode: true });
+    expect(document.querySelector('.mixer-strips--horizontal')).not.toBeNull();
+
+    cleanup();
+    renderDock({ studioMode: false });
+    expect(document.querySelector('.mixer-strips--vertical')).not.toBeNull();
   });
 
   it('skips sources with no entry in meterLevels', () => {
@@ -123,7 +150,7 @@ describe('MixerDock', () => {
   });
 
   it('toggles Vertical Layout, persists it to localStorage, and switches the strip layout', async () => {
-    renderDock();
+    renderDock({ studioMode: true });
     await openTitleMenu();
 
     fireEvent.click(screen.getByText('Vertical Layout'));
@@ -142,8 +169,14 @@ describe('MixerDock', () => {
 
   it('restores a persisted vertical layout on mount', () => {
     window.localStorage.setItem(MIXER_LAYOUT_STORAGE_KEY, 'vertical');
-    renderDock();
+    renderDock({ studioMode: true });
     expect(document.querySelector('.mixer-strips--vertical')).not.toBeNull();
+  });
+
+  it('keeps an explicit horizontal layout in Live mode', () => {
+    window.localStorage.setItem(MIXER_LAYOUT_STORAGE_KEY, 'horizontal');
+    renderDock({ studioMode: false });
+    expect(document.querySelector('.mixer-strips--horizontal')).not.toBeNull();
   });
 
   it('toggles mute through onUpdateSourceSettings when onUpdateSourceAudio is absent', () => {

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Clapperboard } from 'lucide-react';
-import { ColorField, NumberField, Select, Toolbar } from '@lumacast/ui';
+import { ColorField, Field, NumberField, Select, Toolbar } from '@lumacast/ui';
 import { stopToolbarRovingForIndependentControl } from '../shared/toolbar-keyboard';
 import { MediaControls } from '../source/media-controls';
 import type { StreamSource } from '../../shared/desktop-api';
@@ -58,14 +58,46 @@ export function ProgramControls({ studioMode, transition, media, slides }: Progr
       className="w-full min-w-0 justify-between border-t border-primary px-2 text-sm text-tertiary">
       <Toolbar.Group label="Transition" className="shrink-0">
         <div role="presentation" onKeyDown={stopToolbarRovingForIndependentControl}>
-          <Select<SceneTransitionType> size="sm" className="w-28" label="Scene transition" labelPlacement="hidden" value={transition.type} onValueChange={transition.setType} options={transitionOptions} />
+          <Field labelPlacement="hidden">
+            <Field.Label>Scene transition</Field.Label>
+            <Select<SceneTransitionType>
+              size="sm"
+              className="w-28"
+              value={transition.type}
+              onValueChange={transition.setType}
+              options={transitionOptions}
+            />
+          </Field>
         </div>
         {transition.type === 'FadeToColor' && (
           <div role="presentation" onKeyDown={stopToolbarRovingForIndependentControl}>
-            <ColorField size="sm" className="w-28" label="Transition color" labelPlacement="hidden" allowAlpha={false} value={transition.color} onValueChange={transition.setColor} />
+            <Field labelPlacement="hidden">
+              <Field.Label>Transition color</Field.Label>
+              <ColorField
+                size="sm"
+                className="w-28"
+                allowAlpha={false}
+                value={transition.color}
+                onValueChange={transition.setColor}
+              />
+            </Field>
           </div>
         )}
-        <NumberField size="sm" className="w-24" label="Transition duration in milliseconds" labelPlacement="hidden" suffix="ms" commitOn="change" min={50} max={5000} step={50} value={transition.ms} onValueChange={transition.setMs} />
+        <Field labelPlacement="hidden">
+          <Field.Label>Transition duration in milliseconds</Field.Label>
+          <NumberField
+            size="sm"
+            className="w-24"
+            commitOn="change"
+            min={50}
+            max={5000}
+            step={50}
+            value={transition.ms}
+            onValueChange={transition.setMs}
+          >
+            <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">ms</span>
+          </NumberField>
+        </Field>
         {studioMode && <Toolbar.Button data-testid="stage-take" variant="success" size="sm" aria-label="Transition scene" title="Transition scene" disabled={!transition.canTransition} onClick={() => transition.onTransition()}>Transition <Clapperboard size={13} /></Toolbar.Button>}
       </Toolbar.Group>
       <Toolbar.Spacer />

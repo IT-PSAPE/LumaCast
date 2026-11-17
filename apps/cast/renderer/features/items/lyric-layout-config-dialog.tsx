@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Baseline, Layers, MoveHorizontal, MoveVertical, Type } from 'lucide-react';
-import { Button, Label, Select, Modal } from '@lumacast/ui';
+import { Button, Label, Select, Modal, Field } from '@lumacast/ui';
 import { FieldIcon, FieldInput } from '../../components/form/field';
 import { Section } from '../../components/layout/inspector-section';
 import { useSystemFonts } from '../../hooks/use-system-fonts';
@@ -50,19 +50,11 @@ export function LyricLayoutConfigDialog({ isOpen, onClose, config, onSave }: Lyr
     <Modal
       open
       onClose={onClose}
-      title="Layout settings"
+
       size="md"
       className="max-w-md"
-      footer={(
-        <div className="flex w-full items-center justify-between gap-2">
-          <Button variant="ghost" onClick={handleReset}>Reset</Button>
-          <div className="flex items-center gap-2">
-            <Button variant="ghost" onClick={onClose}>Cancel</Button>
-            <Button variant="take" onClick={handleSubmit}>Apply</Button>
-          </div>
-        </div>
-      )}
-    >
+
+    ><Modal.Header><Modal.Title>Layout settings</Modal.Title></Modal.Header>
       <div data-ui-region="lyric-layout-config" className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
         <Section.Root>
           <Section.Header><Label.xs>Text box</Label.xs></Section.Header>
@@ -82,8 +74,24 @@ export function LyricLayoutConfigDialog({ isOpen, onClose, config, onSave }: Lyr
           <Section.Header><Label.xs>Typography</Label.xs></Section.Header>
           <Section.Body>
             <Section.Row>
-              <Select value={draft.fontFamily} onValueChange={(v) => patch('fontFamily', v)} options={fontOptions} className="w-full" />
-              <Select value={draft.fontWeight} onValueChange={(v) => patch('fontWeight', v)} options={[{ value: "100", label: '100' }, { value: "200", label: '200' }, { value: "300", label: '300' }, { value: "400", label: '400' }, { value: "500", label: '500' }, { value: "600", label: '600' }, { value: "700", label: '700' }, { value: "800", label: '800' }, { value: "900", label: '900' }]} className="w-full" />
+              <Field labelPlacement="hidden">
+                <Field.Label>Font family</Field.Label>
+                <Select
+                  value={draft.fontFamily}
+                  onValueChange={(v) => patch('fontFamily', v)}
+                  options={fontOptions}
+                  className="w-full"
+                />
+              </Field>
+              <Field labelPlacement="hidden">
+                <Field.Label>Font weight</Field.Label>
+                <Select
+                  value={draft.fontWeight}
+                  onValueChange={(v) => patch('fontWeight', v)}
+                  options={[{ value: "100", label: '100' }, { value: "200", label: '200' }, { value: "300", label: '300' }, { value: "400", label: '400' }, { value: "500", label: '500' }, { value: "600", label: '600' }, { value: "700", label: '700' }, { value: "800", label: '800' }, { value: "900", label: '900' }]}
+                  className="w-full"
+                />
+              </Field>
             </Section.Row>
             <Section.Row>
               <FieldInput type="number" value={draft.fontSize} min={LYRIC_LAYOUT_CONFIG_LIMITS.fontSize.min} max={LYRIC_LAYOUT_CONFIG_LIMITS.fontSize.max} onChange={(v) => numericPatch('fontSize', v, DEFAULT_LYRIC_LAYOUT_CONFIG.fontSize)}>
@@ -107,6 +115,15 @@ export function LyricLayoutConfigDialog({ isOpen, onClose, config, onSave }: Lyr
           </Section.Body>
         </Section.Root>
       </div>
+          <Modal.Footer>{(
+        <div className="flex w-full items-center justify-between gap-2">
+          <Button variant="ghost" onClick={handleReset}>Reset</Button>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button variant="success" onClick={handleSubmit}>Apply</Button>
+          </div>
+        </div>
+      )}</Modal.Footer>
     </Modal>
   );
 }

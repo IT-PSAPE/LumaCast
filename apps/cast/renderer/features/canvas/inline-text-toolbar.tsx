@@ -1,7 +1,7 @@
 import type { Ref } from 'react';
 import type { RichBoxStyle, RangeStyle } from '@lumacast/composition';
 import { Bold, Italic, List, ListOrdered, Strikethrough, Underline } from 'lucide-react';
-import { ColorField, SegmentedControl } from '@lumacast/ui';
+import { ColorField, ToggleGroup, Field } from '@lumacast/ui';
 import { FieldInput } from '@renderer/components/form/field';
 import type { InlineFontSizeField } from './inline-text-font-size';
 
@@ -40,23 +40,24 @@ export function InlineTextToolbar({ toolbarRef, left, top, rangeStyle, box, font
       style={{ left, top }}
       onMouseDown={(event) => event.preventDefault()}
     >
-      <SegmentedControl label="Text formatting" selectionMode="multiple" value={activeFormatting} onValueChange={handleFormattingToggle}>
-        <SegmentedControl.Icon value="bold" title="Bold"><Bold className="size-4" /></SegmentedControl.Icon>
-        <SegmentedControl.Icon value="italic" title="Italic"><Italic className="size-4" /></SegmentedControl.Icon>
-        <SegmentedControl.Icon value="underline" title="Underline"><Underline className="size-4" /></SegmentedControl.Icon>
-        <SegmentedControl.Icon value="strikethrough" title="Strikethrough"><Strikethrough className="size-4" /></SegmentedControl.Icon>
-      </SegmentedControl>
-      <SegmentedControl
-        label="List type"
-        value={rangeStyle?.listType.value ?? ''}
-        onValueChange={(value) => {
-          const next = Array.isArray(value) ? value[0] ?? '' : value;
+      <ToggleGroup aria-label="Text formatting" value={activeFormatting} onValueChange={handleFormattingToggle}>
+        <ToggleGroup.Icon value="bold" label="Bold"><Bold className="size-4" /></ToggleGroup.Icon>
+        <ToggleGroup.Icon value="italic" label="Italic"><Italic className="size-4" /></ToggleGroup.Icon>
+        <ToggleGroup.Icon value="underline" label="Underline"><Underline className="size-4" /></ToggleGroup.Icon>
+        <ToggleGroup.Icon value="strikethrough" label="Strikethrough"><Strikethrough className="size-4" /></ToggleGroup.Icon>
+      </ToggleGroup>
+      <ToggleGroup
+        aria-label="List type"
+        multiple={false}
+        value={rangeStyle?.listType.value ? [rangeStyle.listType.value] : []}
+        onValueChange={(values) => {
+          const next = values[0] ?? '';
           onListChange(next === 'bullet' ? 'bullet' : next === 'number' ? 'number' : null);
         }}
       >
-        <SegmentedControl.Icon value="bullet" title="Bullet list"><List className="size-4" /></SegmentedControl.Icon>
-        <SegmentedControl.Icon value="number" title="Numbered list"><ListOrdered className="size-4" /></SegmentedControl.Icon>
-      </SegmentedControl>
+        <ToggleGroup.Icon value="bullet" label="Bullet list"><List className="size-4" /></ToggleGroup.Icon>
+        <ToggleGroup.Icon value="number" label="Numbered list"><ListOrdered className="size-4" /></ToggleGroup.Icon>
+      </ToggleGroup>
       {/* The wrapper stops the toolbar's `onMouseDown preventDefault` (which
           protects the editor selection for the buttons) from firing on the
           field itself, so the input can still receive focus. */}
@@ -74,13 +75,14 @@ export function InlineTextToolbar({ toolbarRef, left, top, rangeStyle, box, font
         />
       </div>
       <div className="w-28">
-        <ColorField
-          allowAlpha={false}
-          label="Text color"
-          labelPlacement="hidden"
-          value={rangeStyle?.color.mixed ? (box.color ?? '#ffffff') : rangeStyle?.color.value ?? box.color ?? '#ffffff'}
-          onValueChange={(color) => onToggle({ color })}
-        />
+        <Field labelPlacement="hidden">
+          <Field.Label>Text color</Field.Label>
+          <ColorField
+            allowAlpha={false}
+            value={rangeStyle?.color.mixed ? (box.color ?? '#ffffff') : rangeStyle?.color.value ?? box.color ?? '#ffffff'}
+            onValueChange={(color) => onToggle({ color })}
+          />
+        </Field>
       </div>
     </div>
   );

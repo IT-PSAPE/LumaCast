@@ -7,7 +7,7 @@ import {
   ChevronDown, ListMusic, Redo2, Save, SlidersHorizontal, Undo2,
 } from 'lucide-react';
 import {
-  DropdownMenu, Modal, Popover, PointContextMenu, Button, Select, TextField, Tile, Toolbar,
+  DropdownMenu, Field, Modal, Popover, PointContextMenu, Button, Select, TextField, Tile, Toolbar,
   usePointContextMenu, type MenuEntry,
 } from '@lumacast/ui';
 import type { CueFileFormat } from '../../shared/desktop-api';
@@ -37,17 +37,19 @@ function TitleControl() {
     // leaves edit mode.
     return (
       <div ref={fieldRef} className="w-40" onBlur={() => setEditing(false)}>
-        <TextField
-          size="sm"
-          value={title}
-          label="Project title"
-          labelPlacement="hidden"
-          commitOn="blur"
-          onValueChange={(value) => {
-            const next = value.trim();
-            if (next && next !== title) setTitle(next);
-          }}
-        />
+        <Field labelPlacement="hidden">
+          <Field.Label>Project title</Field.Label>
+          <TextField
+            size="sm"
+            aria-label="Project title"
+            value={title}
+            commitOn="blur"
+            onValueChange={(value) => {
+              const next = value.trim();
+              if (next && next !== title) setTitle(next);
+            }}
+          />
+        </Field>
       </div>
     );
   }
@@ -105,21 +107,25 @@ function CompositionFields() {
 
   return (
     <div className="flex flex-col gap-2">
-      <Select
-        value={activePreset?.id ?? 'custom'}
-        options={COMPOSITION_OPTIONS}
-        label="Composition"
-        onValueChange={(value) => {
-          const preset = COMPOSITION_PRESETS.find((p) => p.id === value);
-          if (preset) setComposition({ width: preset.size.width, height: preset.size.height });
-        }}
-      />
-      <Select
-        value={String(composition.fps)}
-        options={FPS_OPTIONS}
-        label="Frame rate"
-        onValueChange={(value) => setComposition({ fps: Number(value) as FrameRate })}
-      />
+      <Field>
+        <Field.Label>Composition</Field.Label>
+        <Select
+          value={activePreset?.id ?? 'custom'}
+          options={COMPOSITION_OPTIONS}
+          onValueChange={(value) => {
+            const preset = COMPOSITION_PRESETS.find((p) => p.id === value);
+            if (preset) setComposition({ width: preset.size.width, height: preset.size.height });
+          }}
+        />
+      </Field>
+      <Field>
+        <Field.Label>Frame rate</Field.Label>
+        <Select
+          value={String(composition.fps)}
+          options={FPS_OPTIONS}
+          onValueChange={(value) => setComposition({ fps: Number(value) as FrameRate })}
+        />
+      </Field>
     </div>
   );
 }
@@ -129,32 +135,18 @@ function CompositionFields() {
 function ProjectSettingsPopover() {
   const presetId = useChordStore((s) => s.document.project.theme.presetId);
   const applyPreset = useChordStore((s) => s.applyPreset);
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
   const current = THEME_PRESETS.find((preset) => preset.id === presetId);
 
   return (
     <>
-      <Button
-        ref={setAnchor}
-        variant="ghost"
-        label="Project settings"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-      >
-        <SlidersHorizontal size={14} />
-        <span>Project</span>
-        <ChevronDown size={12} />
-      </Button>
-      <Popover
-        anchor={anchor}
-        open={open}
-        onClose={() => setOpen(false)}
-        placement="bottom-start"
-        offset={6}
-        className="flex w-64 flex-col gap-3 rounded-container border border-primary bg-primary p-3 shadow-lg"
-      >
+      <Popover.Root open={open} onOpenChange={setOpen}>
+        <Popover.Trigger render={<Button variant="ghost" label="Project settings">
+          <SlidersHorizontal size={14} />
+          <span>Project</span>
+          <ChevronDown size={12} />
+        </Button>} />
+        <Popover.Content placement="bottom-start" offset={6} className="flex w-64 flex-col gap-3">
         <CompositionFields />
         <div role="group" aria-label={`Theme preset, ${current?.label ?? 'Custom'}`} className="grid grid-cols-3 gap-2">
           {THEME_PRESETS.map((preset) => (
@@ -166,7 +158,8 @@ function ProjectSettingsPopover() {
             </Tile>
           ))}
         </div>
-      </Popover>
+        </Popover.Content>
+      </Popover.Root>
     </>
   );
 }
@@ -227,7 +220,7 @@ function CueFormatChooserDialog() {
   const exportCueFile = useChordStore((s) => s.exportCueFile);
 
   return (
-    <Modal open={open} onClose={closeCueFormatChooser} title="Export lyrics" size="sm">
+    <Modal open={open} onClose={closeCueFormatChooser}  size="sm"><Modal.Header><Modal.Title>Export lyrics</Modal.Title></Modal.Header>
       <div className="flex flex-col gap-2 p-4">
         {CUE_FILE_FORMATS.map((format) => (
           <Button

@@ -299,7 +299,7 @@ export function AppsScreen({
     <div className="flex flex-col gap-6">
       <Title.h4>Apps</Title.h4>
       {recovery.error ? (
-        <Banner tone="error" onDismiss={recovery.dismissError}>{recovery.error}</Banner>
+        <Banner tone="error"><Banner.Icon /><Banner.Content>{recovery.error}</Banner.Content><Banner.Actions><Banner.Dismiss onClick={recovery.dismissError} /></Banner.Actions></Banner>
       ) : null}
       <ActionErrors failures={managed.failures} onRetry={managed.retry} onDismiss={managed.dismiss} isBusy={(failure) => actions.busyApps.has(failure.action.action.app)} />
 
@@ -324,33 +324,16 @@ export function AppsScreen({
       </Toolbar>
 
       {bulkError ? (
-        <Banner
-          tone="error"
-          action={
-            <Button variant="ghost" onClick={() => setBulkError(null)}>
-              Dismiss
-            </Button>
-          }
-        >
-          {bulkError}
+        <Banner tone="error">
+          <Banner.Icon /><Banner.Content>{bulkError}</Banner.Content>
+          <Banner.Actions><Button variant="ghost" onClick={() => setBulkError(null)}>Dismiss</Button></Banner.Actions>
         </Banner>
       ) : null}
 
       {overview.catalog.status === "error" ? (
-        <Banner
-          tone="error"
-          action={
-            <Button
-              variant="danger"
-              onClick={() => {
-                void refresh();
-              }}
-            >
-              Retry
-            </Button>
-          }
-        >
-          {overview.catalog.error ?? "Could not check for updates."}
+        <Banner tone="error">
+          <Banner.Icon /><Banner.Content>{overview.catalog.error ?? "Could not check for updates."}</Banner.Content>
+          <Banner.Actions><Button variant="danger" onClick={() => { void refresh(); }}>Retry</Button></Banner.Actions>
         </Banner>
       ) : null}
 
@@ -523,42 +506,13 @@ export function AppsScreen({
       <Modal
         open={bulkReview !== null}
         onClose={() => setBulkReview(null)}
-        title={
+
+
+      ><Modal.Header><Modal.Title>{
           bulkReview?.kind === "uninstall"
             ? "Remove selected apps?"
             : "Allow LumaCloud to manage these apps?"
-        }
-        footer={
-          bulkReview ? (
-            <>
-              <Button variant="ghost" onClick={() => setBulkReview(null)}>
-                Cancel
-              </Button>
-              <Button
-                variant={bulkReview.kind === "uninstall" ? "danger" : "tinted"}
-                disabled={bulkRunning || bulkReview.ids.length === 0}
-                onClick={() => {
-                  const review = bulkReview;
-                  if (!review) return;
-                  setBulkReview(null);
-                  void runBulkAction(
-                    review.kind,
-                    review.ids,
-                    review.grantIds,
-                    removeBulkUserData,
-                  );
-                }}
-              >
-                {bulkReview.grantIds.length > 0
-                  ? bulkReview.kind === "uninstall"
-                    ? "Allow and Remove"
-                    : "Allow and Continue"
-                  : "Remove"}
-              </Button>
-            </>
-          ) : undefined
-        }
-      >
+        }</Modal.Title></Modal.Header>
         {bulkReview ? (
           <div className="min-h-0 overflow-y-auto p-4">
             <p className="paragraph-sm text-secondary">
@@ -606,6 +560,34 @@ export function AppsScreen({
             ) : null}
           </div>
         ) : null}
+              <Modal.Footer>{bulkReview ? (
+            <>
+              <Button variant="ghost" onClick={() => setBulkReview(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant={bulkReview.kind === "uninstall" ? "danger" : "tinted"}
+                disabled={bulkRunning || bulkReview.ids.length === 0}
+                onClick={() => {
+                  const review = bulkReview;
+                  if (!review) return;
+                  setBulkReview(null);
+                  void runBulkAction(
+                    review.kind,
+                    review.ids,
+                    review.grantIds,
+                    removeBulkUserData,
+                  );
+                }}
+              >
+                {bulkReview.grantIds.length > 0
+                  ? bulkReview.kind === "uninstall"
+                    ? "Allow and Remove"
+                    : "Allow and Continue"
+                  : "Remove"}
+              </Button>
+            </>
+          ) : undefined}</Modal.Footer>
       </Modal>
     </div>
   );

@@ -1,4 +1,4 @@
-import { EmptyState, ListRow, Button, Title, Toolbar, Progress } from "@lumacast/ui";
+import { EmptyState, ListRow, Label, Button, Title, Toolbar, Progress } from "@lumacast/ui";
 import { suiteApp, type SuiteAppId } from "@lumacast/suite";
 import type { CloudDesktopAPI, OperationSnapshot, SuiteOverview } from "../../shared/desktop-api";
 import { PermissionDialog } from "../components/permission-dialog";
@@ -79,11 +79,10 @@ export function UpdatesScreen({ overview, operations, api, actions, cancellation
         <div className="flex flex-col gap-2">
           {selfUpdateListed ? (
             <ListRow actions="always">
-              <ListRow.Label
-                description={`${overview.host.cloudVersion} → ${overview.selfUpdate.availableVersion ?? "—"}`}
-              >
-                LumaCloud
-              </ListRow.Label>
+              <ListRow.Content className="py-1">
+                <Label.sm tone="primary">LumaCloud</Label.sm>
+                <Label.xs tone="muted" className="w-full">{overview.host.cloudVersion} → {overview.selfUpdate.availableVersion ?? "—"}</Label.xs>
+              </ListRow.Content>
               <ListRow.Actions>
                 {overview.selfUpdate.status === "downloading" ? (
                   <div className="flex w-36 flex-col gap-1">
@@ -126,11 +125,10 @@ export function UpdatesScreen({ overview, operations, api, actions, cancellation
                 : operationLabel;
             return (
               <ListRow key={state.app} actions="always">
-                <ListRow.Label
-                  description={`${state.installed?.version ?? "—"} → ${state.latest?.version ?? "—"}`}
-                >
-                  {descriptor.productName}
-                </ListRow.Label>
+                <ListRow.Content className="py-1">
+                  <Label.sm tone="primary">{descriptor.productName}</Label.sm>
+                  <Label.xs tone="muted" className="w-full">{state.installed?.version ?? "—"} → {state.latest?.version ?? "—"}</Label.xs>
+                </ListRow.Content>
                 <ListRow.Actions className="flex items-center gap-2">
                   {operation ? (
                     <div className="flex w-44 items-center gap-2">

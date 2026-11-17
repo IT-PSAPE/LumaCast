@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { Sidebar } from '@lumacast/ui';
+import { ResizeHandle, Sidebar } from '@lumacast/ui';
 
 afterEach(cleanup);
 
@@ -34,16 +34,17 @@ describe('Sidebar', () => {
     expect(screen.getByRole('complementary').style.width).toBe('258px');
   });
 
-  it('does not render a handle unless resizable', () => {
+  it('does not render a handle unless one is composed', () => {
     render(<Sidebar>x</Sidebar>);
     expect(screen.queryByRole('separator')).toBeNull();
   });
 
-  it('resizable renders a scalar separator wired to width, min and max', () => {
+  it('places a composed ResizeHandle on the trailing edge', () => {
     const onWidthChange = vi.fn();
     render(
-      <Sidebar resizable width={240} min={180} max={300} onWidthChange={onWidthChange}>
+      <Sidebar width={240}>
         x
+        <ResizeHandle orientation="horizontal" variant="hairline" label="Resize sidebar" value={240} min={180} max={300} onValueChange={onWidthChange} />
       </Sidebar>,
     );
     const handle = screen.getByRole('separator', { name: 'Resize sidebar' });
@@ -59,20 +60,19 @@ describe('Sidebar', () => {
     expect(onWidthChange).toHaveBeenLastCalledWith(180);
   });
 
-  it('reports width changes from a pointer drag', () => {
+  it('keeps a composed handle outside the scrolling body', () => {
     const onWidthChange = vi.fn();
     render(
-      <Sidebar resizable width={200} onWidthChange={onWidthChange}>
-        x
+      <Sidebar width={200}>
+        <Sidebar.Nav>x</Sidebar.Nav>
+        <ResizeHandle orientation="horizontal" variant="hairline" label="Resize sidebar" value={200} min={160} max={400} onValueChange={onWidthChange} />
       </Sidebar>,
     );
     const handle = screen.getByRole('separator');
-    fireEvent.pointerDown(handle, { clientX: 200, button: 0 });
-    fireEvent.pointerMove(handle, { clientX: 230 });
-    expect(onWidthChange).toHaveBeenLastCalledWith(230);
-    fireEvent.pointerMove(handle, { clientX: 900 });
-    expect(onWidthChange).toHaveBeenLastCalledWith(400);
-    fireEvent.pointerUp(handle);
+    const aside = screen.getByRole('complementary');
+    expect(handle.parentElement?.className).toContain('absolute');
+    expect(handle.parentElement?.parentElement).toBe(aside);
+    expect(onWidthChange).not.toHaveBeenCalled();
   });
 
   it('labels a Group with a real, non-uppercase heading', () => {
@@ -87,7 +87,7 @@ describe('Sidebar', () => {
     expect(heading.tagName).toBe('H2');
     expect(heading.className).not.toContain('uppercase');
     expect(screen.getByRole('region', { name: 'Your boards' })).toBeTruthy();
-    // No count badge: see the note on Panel.HeaderTitle.
+    // No count badge: see the note on Panel.HeaderContent.
     expect(screen.getByRole('region', { name: 'Your boards' }).textContent).toBe('Your boardsx');
   });
 
@@ -111,6 +111,7 @@ describe('Sidebar', () => {
     expect(aside.lastElementChild).toBe(footer);
     expect(aside.className).not.toContain('overflow-y-auto');
     expect(aside.className).toContain('flex-col');
+    expect(aside.className).toContain('min-h-[min(100%,var(--size-sidebar-min-height))]');
   });
 
   it('merges className and passes DOM props to the root', () => {

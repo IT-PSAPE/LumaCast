@@ -21,6 +21,8 @@ describe('DropdownMenu', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     await openMenu();
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(trigger.getAttribute('data-popup-open')).toBe('');
+    expect(trigger.hasAttribute('aria-pressed')).toBe(false);
     expect(screen.getByRole('menu', { name: 'Open' })).toBeTruthy();
     expect(screen.getByRole('menuitem', { name: 'Alpha' })).toBeTruthy();
   });

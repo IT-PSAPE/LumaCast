@@ -1,5 +1,5 @@
 import type { BrokenBundleReference, BundleBrokenReferenceAction } from '@lumacast/protocol';
-import { SegmentedControl, Button } from '@lumacast/ui';
+import { ToggleGroup, Button } from '@lumacast/ui';
 
 interface BrokenReferenceRowProps {
   reference: BrokenBundleReference;
@@ -18,10 +18,10 @@ export function BrokenReferenceRow({
 }: BrokenReferenceRowProps) {
   const ownerSummary = [...reference.itemTitles, ...reference.themeNames].join(', ');
 
-  function handleValueChange(value: string | string[]) {
-    if (Array.isArray(value)) return;
-    if (value === 'replace' || value === 'remove' || value === 'leave') {
-      onActionChange(reference.source, value);
+  function handleValueChange(value: string[]) {
+    const selected = value[0];
+    if (selected === 'replace' || selected === 'remove' || selected === 'leave') {
+      onActionChange(reference.source, selected);
     }
   }
 
@@ -30,7 +30,7 @@ export function BrokenReferenceRow({
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-control border border-primary bg-tertiary/25 p-3">
+    <div className="flex flex-col gap-3 rounded-control border border-primary bg-secondary p-3">
       <div className="flex flex-col gap-1">
         <div className="text-sm font-medium text-primary">{reference.source}</div>
         <div className="text-xs text-tertiary">
@@ -39,11 +39,11 @@ export function BrokenReferenceRow({
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
-        <SegmentedControl label={`Broken reference action for ${reference.source}`} value={action ?? ''} onValueChange={handleValueChange}>
-          <SegmentedControl.Label value="replace">Replace</SegmentedControl.Label>
-          <SegmentedControl.Label value="remove">Remove</SegmentedControl.Label>
-          <SegmentedControl.Label value="leave">Leave Broken</SegmentedControl.Label>
-        </SegmentedControl>
+        <ToggleGroup aria-label={`Broken reference action for ${reference.source}`} multiple={false} value={action ? [action] : []} onValueChange={handleValueChange}>
+          <ToggleGroup.Button value="replace">Replace</ToggleGroup.Button>
+          <ToggleGroup.Button value="remove">Remove</ToggleGroup.Button>
+          <ToggleGroup.Button value="leave">Leave Broken</ToggleGroup.Button>
+        </ToggleGroup>
 
         {action === 'replace' ? (
           <Button variant="ghost" onClick={handleChooseReplacement}>

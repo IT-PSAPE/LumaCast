@@ -114,6 +114,7 @@ export function WorkbenchDocks() {
           onHide={() => workbench.toggleDock('mixer')}
           onOpenSettings={actions.openSettings}
           staged={project.studioMode}
+          studioMode={project.studioMode}
           sources={activeSceneLeafSources}
           meterLevels={editorMeterLevels}
           onUpdateSourceSettings={sources.updateSourceSettings}

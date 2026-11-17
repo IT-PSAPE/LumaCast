@@ -21,7 +21,7 @@ export function ThemeEditorScreenContent() {
             <SplitPanel.Segment id="theme-list" defaultSize={440} minSize={180}>
               <Panel className="min-h-0">
                 <Panel.Header>
-                  <Panel.HeaderTitle>Themes</Panel.HeaderTitle>
+                  <Panel.HeaderContent>Themes</Panel.HeaderContent>
                   <Panel.HeaderActions>
                     <DropdownMenu
                       align="end"
@@ -51,7 +51,7 @@ export function ThemeEditorScreenContent() {
             <SplitPanel.Segment id="theme-objects" fill defaultSize={220} minSize={160}>
               <Panel className="min-h-0">
                 <Panel.Header className="border-t">
-                  <Panel.HeaderTitle>Layers</Panel.HeaderTitle>
+                  <Panel.HeaderContent>Layers</Panel.HeaderContent>
                 </Panel.Header>
                 <Panel.Body padded className="scrollbar-hidden">
                   <ThemeEditorLayersPanel />

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Ban, Check, ChevronDown, ChevronRight, Circle, Clock, LoaderCircle, Minus, TriangleAlert, X } from 'lucide-react';
 import type { AgentToolCallStatus } from '@lumacast/protocol';
-import { Button, cn } from '@lumacast/ui';
+import { cn, Label, ListRow } from '@lumacast/ui';
 import { isToolCallSettled, summarizeToolCall, toolCallLabel, type ToolCallPart } from './tool-call-summary';
 
 function formatStepDuration(milliseconds: number): string {
@@ -44,19 +44,17 @@ export function ActivityGroup({ parts }: { parts: ToolCallPart[] }) {
 
   return (
     <div className="w-full max-w-[85%] animate-chat-enter motion-reduce:animate-none">
-      <Button
-        variant="ghost"
-        size="xs"
-        align="start"
-        fullWidth
+      <ListRow
+        as="button"
+        density="compact"
         aria-expanded={expanded}
         onClick={() => setExpanded((value) => !value)}
-        className="px-0 hover:bg-transparent"
+        className="w-full"
       >
-        {glyph}
-        <span className="min-w-0 flex-1 truncate">{label}</span>
-        {expanded ? <ChevronDown size={12} className="shrink-0" /> : <ChevronRight size={12} className="shrink-0" />}
-      </Button>
+        <ListRow.Leading>{glyph}</ListRow.Leading>
+        <ListRow.Content><Label.xs tone="primary">{label}</Label.xs></ListRow.Content>
+        <ListRow.Trailing>{expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}</ListRow.Trailing>
+      </ListRow>
       {expanded ? (
         <div className="ml-1.5 flex flex-col gap-1 border-l border-secondary pl-3">
           {parts.map((part) => <ActivityStepRow key={part.callId} part={part} />)}

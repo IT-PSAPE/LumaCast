@@ -1,9 +1,7 @@
+import { createContext, useContext, type ReactNode } from 'react';
 import { cn } from './cn';
 import { cv } from './cv';
-
-// Progress vs Meter: Progress measures completion of a task that ends
-// (role="progressbar"); Meter measures a live level that fluctuates
-// (role="meter"). They are deliberately separate components; do not merge them.
+import { Label } from './text';
 
 export interface ProgressProps {
   /** 0..max. `null` or `undefined` renders the indeterminate state. */
@@ -11,9 +9,8 @@ export interface ProgressProps {
   max?: number;
   tone?: 'brand' | 'success' | 'warning' | 'error';
   size?: 'sm' | 'md';
-  /** Render a percentage readout beside the bar. */
-  showValue?: boolean;
-  formatValue?: (value: number, max: number) => string;
+  /** Optional composed Progress.Value readout. */
+  children?: ReactNode;
   /** Accessible name. */
   label?: string;
   className?: string;
@@ -33,17 +30,24 @@ const fill = cv({
   defaultVariants: { tone: 'brand' },
 });
 
+const ProgressValueContext = createContext<{ value: number; max: number } | null>(null);
+
 function defaultFormat(value: number, max: number): string {
-  return `${Math.round((value / max) * 100)}%`;
+  return `${max > 0 ? Math.round((value / max) * 100) : 0}%`;
 }
 
-export function Progress({
+function Value({ format = defaultFormat }: { format?: (value: number, max: number) => string }) {
+  const progress = useContext(ProgressValueContext);
+  if (!progress) return null;
+  return <Label.xs tone="muted" className="shrink-0 tabular-nums">{format(progress.value, progress.max)}</Label.xs>;
+}
+
+function Root({
   value,
   max = 100,
   tone = 'brand',
   size = 'md',
-  showValue = false,
-  formatValue = defaultFormat,
+  children,
   label,
   className,
 }: ProgressProps) {
@@ -71,9 +75,11 @@ export function Progress({
           <div className={cn(fill({ tone }), 'w-1/3 motion-safe:animate-pulse')} />
         )}
       </div>
-      {showValue && determinate ? (
-        <span className="label-xs shrink-0 tabular-nums text-tertiary">{formatValue(clamped, max)}</span>
+      {children && determinate ? (
+        <ProgressValueContext.Provider value={{ value: clamped, max }}>{children}</ProgressValueContext.Provider>
       ) : null}
     </div>
   );
 }
+
+export const Progress = Object.assign(Root, { Value });

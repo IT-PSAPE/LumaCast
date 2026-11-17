@@ -33,7 +33,7 @@ export interface ResizeHandleProps {
   step?: number;
   /** Flip the drag and key direction (a panel on the trailing edge). */
   reverse?: boolean;
-  variant?: 'rule' | 'hairline' | 'bar';
+  variant?: 'rule' | 'hairline' | 'bar' | 'panel';
   label?: string;
   /** Native hover tooltip, for a handle whose affordance is not obvious from its size. */
   title?: string;
@@ -42,7 +42,7 @@ export interface ResizeHandleProps {
   onResizeMove?: (delta: number) => void;
   onResizeEnd?: () => void;
   /** Enter, and double click: toggle collapse or restore a default. */
-  onReset?: () => void;
+  onReset?: (source: ResizeSource) => void;
   className?: string;
 }
 
@@ -57,6 +57,7 @@ const handleStyles = cv({
       rule: 'border-secondary hover:border-brand',
       hairline: 'border-secondary hover:border-brand',
       bar: 'border-transparent hover:border-brand',
+      panel: 'border-primary hover:border-brand focus-visible:border-brand data-[dragging=true]:border-brand',
     },
   },
   compoundVariants: [
@@ -66,6 +67,8 @@ const handleStyles = cv({
     { orientation: 'vertical', variant: 'hairline', class: 'h-px border-t' },
     { orientation: 'horizontal', variant: 'bar', class: 'w-0.5 border-l-2' },
     { orientation: 'vertical', variant: 'bar', class: 'h-0.5 border-t-2' },
+    { orientation: 'horizontal', variant: 'panel', class: 'w-1 border-l-4' },
+    { orientation: 'vertical', variant: 'panel', class: 'h-1 border-t-4' },
   ],
   defaultVariants: { orientation: 'horizontal', variant: 'rule' },
 });
@@ -75,7 +78,7 @@ const hitStyles = cv({
   base: 'absolute',
   variants: {
     orientation: { horizontal: 'inset-y-0', vertical: 'inset-x-0' },
-    variant: { rule: '', hairline: '', bar: '' },
+    variant: { rule: '', hairline: '', bar: '', panel: '' },
   },
   compoundVariants: [
     { orientation: 'horizontal', variant: 'rule', class: '-inset-x-0.5' },
@@ -84,6 +87,8 @@ const hitStyles = cv({
     { orientation: 'vertical', variant: 'hairline', class: '-inset-y-[7.5px]' },
     { orientation: 'horizontal', variant: 'bar', class: '-inset-x-0.5' },
     { orientation: 'vertical', variant: 'bar', class: '-inset-y-0.5' },
+    { orientation: 'horizontal', variant: 'panel', class: '-inset-x-0.5' },
+    { orientation: 'vertical', variant: 'panel', class: '-inset-y-0.5' },
   ],
 });
 
@@ -146,14 +151,14 @@ export function ResizeHandle({
       const base = value;
       const target = base === undefined ? undefined : clampValue(base + delta, min, max);
       keyGesture(target === undefined || base === undefined ? delta : target - base, base);
-    } else if ((e.key === 'Home' || e.key === 'End') && value !== undefined) {
+    } else if (variant !== 'panel' && (e.key === 'Home' || e.key === 'End') && value !== undefined) {
       const bound = e.key === 'Home' ? min : max;
       if (bound === undefined) return;
       e.preventDefault();
       keyGesture(bound - value, value);
     } else if (e.key === 'Enter' && onReset) {
       e.preventDefault();
-      onReset();
+      onReset('keyboard');
     }
   };
 
@@ -183,15 +188,15 @@ export function ResizeHandle({
       title={title}
       aria-orientation={isHorizontal ? 'vertical' : 'horizontal'}
       aria-valuenow={scalar ? value : undefined}
-      aria-valuemin={scalar ? min : undefined}
-      aria-valuemax={scalar ? max : undefined}
+      aria-valuemin={min}
+      aria-valuemax={max}
       data-dragging={dragging}
       className={cn(handleStyles({ orientation, variant }), className)}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={finish}
       onPointerCancel={finish}
-      onDoubleClick={onReset}
+      onDoubleClick={() => onReset?.('pointer')}
       onKeyDown={onKeyDown}
     >
       <span aria-hidden="true" className={hitStyles({ orientation, variant })} />

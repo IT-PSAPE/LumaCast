@@ -6,7 +6,7 @@ export const selectableRowStyles = cv({
   variants: {
     selected: {
       true: ['bg-tertiary text-primary'],
-      false: ['text-secondary hover:bg-tertiary/55'],
+      false: ['text-secondary hover:bg-surface-hover'],
     },
   },
   defaultVariants: {

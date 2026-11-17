@@ -62,6 +62,18 @@ describe('ResizeHandle', () => {
     expect(onValueChange).toHaveBeenLastCalledWith(110);
   });
 
+  it('panel variant keeps panel resize ranges and arrow-only keyboard behavior', () => {
+    const onValueChange = vi.fn();
+    render(<ResizeHandle orientation="horizontal" variant="panel" value={300} min={180} max={480} reverse onValueChange={onValueChange} />);
+    const h = screen.getByRole('separator');
+    expect(h).toHaveClass('w-1', 'border-primary');
+    fireEvent.keyDown(h, { key: 'ArrowRight' });
+    expect(onValueChange).toHaveBeenLastCalledWith(290);
+    onValueChange.mockClear();
+    for (const key of ['ArrowUp', 'ArrowDown', 'Home', 'End', 'Enter']) fireEvent.keyDown(h, { key });
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
   it('Home and End jump to min and max', () => {
     const onValueChange = vi.fn();
     render(<ResizeHandle orientation="horizontal" value={300} min={100} max={500} onValueChange={onValueChange} />);
@@ -76,9 +88,18 @@ describe('ResizeHandle', () => {
     const onReset = vi.fn();
     const { rerender } = render(<ResizeHandle orientation="horizontal" onReset={onReset} />);
     fireEvent.keyDown(screen.getByRole('separator'), { key: 'Enter' });
-    expect(onReset).toHaveBeenCalledTimes(1);
+    expect(onReset).toHaveBeenCalledWith('keyboard');
     rerender(<ResizeHandle orientation="horizontal" />);
     expect(fireEvent.keyDown(screen.getByRole('separator'), { key: 'Enter' })).toBe(true);
+  });
+
+  it('panel variant opts into Enter and double-click reset when onReset is provided', () => {
+    const onReset = vi.fn();
+    render(<ResizeHandle orientation="vertical" variant="panel" onReset={onReset} />);
+    const handle = screen.getByRole('separator');
+    fireEvent.keyDown(handle, { key: 'Enter' });
+    fireEvent.doubleClick(handle);
+    expect(onReset.mock.calls).toEqual([['keyboard'], ['pointer']]);
   });
 
   it('delta mode reports a start/move/end gesture per key press without value callbacks', () => {

@@ -1,7 +1,7 @@
-import { type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { Popover as BasePopover } from '@base-ui/react/popover';
 import { cn } from './cn';
-import { useOverlayContainer, useOverlayStackEntry } from './overlay';
+import { OVERLAY_SURFACE_CLASSES, useOverlayContainer, useOverlayStackEntry } from './overlay';
 
 type PopoverSide = 'top' | 'bottom' | 'left' | 'right';
 type PopoverAlign = 'start' | 'center' | 'end';
@@ -12,21 +12,43 @@ export type PopoverPlacement =
   | 'left' | 'left-start' | 'left-end'
   | 'right' | 'right-start' | 'right-end';
 
-interface PopoverProps {
-  anchor: HTMLElement | null;
-  open: boolean;
-  onClose: () => void;
+/** An external element or virtual rectangle for popovers opened from canvas/pointer state. */
+export type PopoverAnchor = HTMLElement | { getBoundingClientRect: () => DOMRect };
+
+export interface PopoverRootProps {
+  children: ReactNode;
+  /** Optional external anchor for virtual/canvas interactions that have no trigger element. */
+  anchor?: PopoverAnchor | null;
+  /** Controlled open state; omit to let Root manage it. */
+  open?: boolean;
+  defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}
+
+export interface PopoverContentProps {
+  children: ReactNode;
   placement?: PopoverPlacement;
   offset?: number;
   className?: string;
-  children: ReactNode;
-  // When true, only fall back along the main axis (e.g., bottom→top) and never
-  // to cross-axis sides. Dropdowns want this so the menu never appears beside
-  // its trigger — that's confusing for menu UX.
+  /** Restricts collision fallback to the main axis (e.g. bottom may flip to top). */
   axisLock?: boolean;
 }
 
+interface PopoverContextValue {
+  open: boolean;
+  anchor?: PopoverAnchor | null;
+  zIndex: number;
+  container: HTMLElement | undefined;
+}
+
+const PopoverContext = createContext<PopoverContextValue | null>(null);
 const VIEWPORT_PADDING = 8;
+
+function usePopoverContext() {
+  const value = useContext(PopoverContext);
+  if (!value) throw new Error('Popover.Trigger and Popover.Content must be used within Popover.Root');
+  return value;
+}
 
 function parsePlacement(placement: PopoverPlacement): { side: PopoverSide; align: PopoverAlign } {
   const idx = placement.indexOf('-');
@@ -34,59 +56,74 @@ function parsePlacement(placement: PopoverPlacement): { side: PopoverSide; align
   return { side: placement.slice(0, idx) as PopoverSide, align: placement.slice(idx + 1) as PopoverAlign };
 }
 
-export function Popover({ anchor, open, onClose, placement = 'bottom', offset = 4, className = '', children, axisLock = false }: PopoverProps) {
-  // Participate in the global overlay stack so nested popovers (e.g. a select
-  // opened inside a dialog) layer above whatever opened them. Without this the
-  // positioner has `z-index: auto` and gets painted behind any sibling overlay
-  // (like a Dialog) that has an explicit z-index.
-  const { zIndex } = useOverlayStackEntry(open);
+function Root({ children, anchor, open, defaultOpen = false, onOpenChange }: PopoverRootProps) {
+  const isControlled = open !== undefined;
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
+  const resolvedOpen = isControlled ? open : uncontrolledOpen;
+  const { zIndex } = useOverlayStackEntry(resolvedOpen);
   const container = useOverlayContainer();
-  const { side, align } = parsePlacement(placement);
 
-  function handleOpenChange(nextOpen: boolean, details: BasePopover.Root.ChangeEventDetails) {
-    if (nextOpen) return;
-    if (details.reason === 'outside-press') {
+  const handleOpenChange = useCallback((nextOpen: boolean, details: BasePopover.Root.ChangeEventDetails) => {
+    if (!nextOpen && details.reason === 'outside-press') {
       const target = details.event.target;
-      // The anchor is an external trigger that toggles this popover itself, so
-      // dismissing here would close and immediately reopen it. And a press
-      // inside another popover surface (a nested context-menu submenu) must not
-      // unmount its ancestors between pointerdown and click — the item would
-      // disappear before its click fires and the action would never run.
-      if (target instanceof Node && anchor?.contains(target)) return details.cancel();
+      // An external anchor commonly toggles its own popover; don't make that
+      // click close and then immediately reopen it. Keep nested popup actions
+      // alive while their item click is delivered.
+      if (target instanceof Node && anchor instanceof HTMLElement && anchor.contains(target)) return details.cancel();
       if (target instanceof Element && target.closest('[data-popover-content="true"],[data-context-menu-owned="true"]')) return details.cancel();
     }
-    onClose();
-  }
+    if (!isControlled) setUncontrolledOpen(nextOpen);
+    onOpenChange?.(nextOpen);
+  }, [anchor, isControlled, onOpenChange]);
+
+  const value = useMemo(() => ({ open: resolvedOpen, anchor, zIndex, container }), [anchor, container, resolvedOpen, zIndex]);
 
   return (
-    <BasePopover.Root open={open} onOpenChange={handleOpenChange}>
-      <BasePopover.Portal container={container}>
-        <BasePopover.Positioner
-          anchor={anchor}
-          side={side}
-          align={align}
-          sideOffset={offset}
-          positionMethod="fixed"
-          collisionPadding={VIEWPORT_PADDING}
-          collisionAvoidance={axisLock ? { side: 'flip', align: 'flip', fallbackAxisSide: 'none' } : undefined}
-          className="pointer-events-none"
-          style={{ zIndex }}
-        >
-          <BasePopover.Popup
-            // Consumers own focus inside the popup (a dropdown drives its list
-            // from the trigger's keydown, the colour picker keeps the caret put),
-            // so moving focus on open would take the keyboard away from them.
-            initialFocus={false}
-            data-popover-content="true"
-            className={cn('pointer-events-auto outline-none', className)}
-            render={(props, state) => (
-              <div {...props} data-popover-placement={state.align === 'center' ? state.side : `${state.side}-${state.align}`} />
-            )}
-          >
-            {children}
-          </BasePopover.Popup>
-        </BasePopover.Positioner>
-      </BasePopover.Portal>
-    </BasePopover.Root>
+    <PopoverContext.Provider value={value}>
+      <BasePopover.Root open={resolvedOpen} onOpenChange={handleOpenChange}>
+        {children}
+      </BasePopover.Root>
+    </PopoverContext.Provider>
   );
 }
+
+function Trigger(props: ComponentProps<typeof BasePopover.Trigger>) {
+  return <BasePopover.Trigger {...props} />;
+}
+
+function Content({ children, placement = 'bottom', offset = 4, className, axisLock = false }: PopoverContentProps) {
+  const { anchor, zIndex, container } = usePopoverContext();
+  const { side, align } = parsePlacement(placement);
+
+  return (
+    <BasePopover.Portal container={container}>
+      <BasePopover.Positioner
+        anchor={anchor}
+        side={side}
+        align={align}
+        sideOffset={offset}
+        positionMethod="fixed"
+        collisionPadding={VIEWPORT_PADDING}
+        collisionAvoidance={axisLock ? { side: 'flip', align: 'flip', fallbackAxisSide: 'none' } : undefined}
+        className="pointer-events-none"
+        style={{ zIndex }}
+      >
+        <BasePopover.Popup
+        // Callers own their popup's keyboard focus (for example a picker keeps
+        // focus in its search input), so opening the surface doesn't move it.
+        initialFocus={false}
+        data-popover-content="true"
+        className={cn(OVERLAY_SURFACE_CLASSES, 'pointer-events-auto p-3 outline-hidden', className)}
+        render={(props, state) => (
+          <div {...props} data-popover-placement={state.align === 'center' ? state.side : `${state.side}-${state.align}`} />
+        )}
+      >
+        {children}
+        </BasePopover.Popup>
+      </BasePopover.Positioner>
+    </BasePopover.Portal>
+  );
+}
+
+/** Non-modal floating surface. Compose `Root`, an optional `Trigger`, and `Content`. */
+export const Popover = Object.assign(Root, { Root, Trigger, Content });

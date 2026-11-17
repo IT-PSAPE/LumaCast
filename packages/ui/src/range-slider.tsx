@@ -1,8 +1,8 @@
-import { useRef } from 'react';
+import { useId, useRef } from 'react';
 import { Slider as BaseSlider } from '@base-ui/react/slider';
 import { cn } from './cn';
 import { cv } from './cv';
-import { Field, useFieldIds, type FieldLabelPlacement } from './field';
+import { useFieldContext } from './field';
 import { sliderThumbFocusStyles } from './use-slider-focus';
 import { normalizeRangeEdge, useRangeSliderPointer } from './use-range-slider-pointer';
 
@@ -22,23 +22,19 @@ export interface RangeSliderProps {
   step?: number;
   /** Smallest allowed distance between the handles, in value units. Defaults to one `step`. */
   minRange?: number;
-  /** Optional position marker. Decorative: it reports, it is not a control. */
-  playhead?: number;
   size?: 'sm' | 'md';
   /** Fill colour of the selected region. */
   tone?: 'brand' | 'neutral';
   /**
    * Makes the track itself a scrub surface: pressing or dragging on it reports a position here.
    * The handles keep their own gesture; inside the filled region a drag still moves the range and
-   * only a click seeks. The playhead stays decorative;
-   * keyboard seeking belongs to whatever transport owns the position.
+   * only a click seeks. A caller-owned position marker stays decorative;
+   * keyboard seeking belongs to the transport that owns the position.
    */
   onSeek?: (value: number) => void;
   /** Whether dragging the filled region moves the whole range. Defaults to true. */
   draggableRange?: boolean;
   disabled?: boolean;
-  label?: string;
-  labelPlacement?: FieldLabelPlacement;
   /** Full accessible names of the two handles (include what is being trimmed); default to `In`/`Out`. */
   startLabel?: string;
   endLabel?: string;
@@ -54,18 +50,13 @@ const trackStyles = cv({
 });
 
 const thumbStyles = cv({
-  base: 'block rounded-full bg-primary outline-none ring-1 ring-brand/60 data-dragging:ring-2 data-disabled:ring-0',
+  base: 'relative z-10 block rounded-full bg-primary outline-none ring-1 ring-focus-ring data-dragging:ring-2 data-disabled:ring-0',
   variants: { size: { sm: 'size-3', md: 'size-4' } },
 });
 
 const fillStyles = cv({
   base: 'absolute inset-y-0 rounded-full',
-  variants: { tone: { brand: 'bg-brand', neutral: 'bg-secondary' } },
-});
-
-const playheadStyles = cv({
-  base: 'pointer-events-none absolute top-1/2 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-current text-primary',
-  variants: { size: { sm: 'h-4', md: 'h-5' } },
+  variants: { tone: { brand: 'bg-brand', neutral: 'bg-current text-tertiary' } },
 });
 
 export function RangeSlider({
@@ -77,21 +68,20 @@ export function RangeSlider({
   max = 100,
   step = 1,
   minRange,
-  playhead,
   size = 'md',
   tone = 'brand',
   onSeek,
   draggableRange = true,
   disabled,
-  label,
-  labelPlacement,
   startLabel = 'In',
   endLabel = 'Out',
   formatValue,
   id,
   className,
 }: RangeSliderProps) {
-  const ids = useFieldIds(id);
+  const field = useFieldContext();
+  const generatedId = useId();
+  const ids = field ?? { id: id ?? generatedId, describedBy: undefined, invalid: false };
   const span = max - min || 1;
   const gap = Math.max(minRange ?? step, 0);
   const toPercent = (v: number) => Math.min(100, Math.max(0, ((v - min) / span) * 100));
@@ -112,13 +102,15 @@ export function RangeSlider({
     inputRef: pointer.inputs[index],
     onPointerDown: (event: Parameters<NonNullable<BaseSlider.Thumb.Props['onPointerDown']>>[0]) => event.preventBaseUIHandler(),
     'data-dragging': pointer.draggingThumb === index ? '' : undefined,
-    'aria-label': name,
+    'aria-label': field && index === 0 ? undefined : name,
+    'aria-labelledby': field && index === 0 ? field.labelledBy : undefined,
     'aria-describedby': ids.describedBy,
+    'aria-invalid': ids.invalid || undefined,
     getAriaValueText: formatValue ? (_formatted: string, v: number) => formatValue(v) : undefined,
     className: cn(thumbStyles({ size }), !pointer.pointerFocus && sliderThumbFocusStyles),
   });
 
-  const control = (
+  return (
     <div className={cn('flex w-full items-center gap-2', className)}>
       <BaseSlider.Root
         value={[start, end]}
@@ -159,20 +151,11 @@ export function RangeSlider({
                 style={{ left: `${pointer.direction === 'rtl' ? 100 - right : left}%`, width: `${Math.max(0, right - left)}%` }}
               />
             ) : null}
-            {playhead !== undefined ? (
-              <div data-playhead="" aria-hidden="true" className={playheadStyles({ size })} style={{ left: `${pointer.direction === 'rtl' ? 100 - toPercent(playhead) : toPercent(playhead)}%` }} />
-            ) : null}
             <BaseSlider.Thumb id={ids.id} {...thumbProps(0, startLabel)} />
             <BaseSlider.Thumb {...thumbProps(1, endLabel)} />
           </BaseSlider.Track>
         </BaseSlider.Control>
       </BaseSlider.Root>
     </div>
-  );
-
-  return (
-    <Field label={label} labelPlacement={labelPlacement} disabled={disabled} htmlFor={ids.id}>
-      {control}
-    </Field>
   );
 }

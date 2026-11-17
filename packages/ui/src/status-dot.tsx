@@ -19,6 +19,8 @@ const dotStyles = cv({
       success: 'bg-success',
       warning: 'bg-warning',
       error: 'bg-error',
+      primary: 'bg-current text-primary',
+      'on-solid': 'bg-on-solid',
     },
     size: {
       sm: 'size-1.5',
@@ -28,12 +30,11 @@ const dotStyles = cv({
   defaultVariants: { tone: 'neutral', size: 'sm' },
 });
 
-// The ring inherits the dot's own background (tone class, or bg-current on a
-// solid Badge), so it is never the same colour as the surface behind it.
+// The ring inherits the dot's background, including the on-solid tone.
 const ringClass = 'absolute inset-0 rounded-full bg-inherit opacity-60 motion-safe:animate-ping';
 
 export interface StatusDotProps {
-  tone?: StatusTone;
+  tone?: StatusTone | 'primary' | 'on-solid';
   size?: 'sm' | 'md';
   /** Attention pulse. Uses `motion-safe:`, so it never animates under prefers-reduced-motion. */
   pulse?: boolean;

@@ -3,7 +3,7 @@
 // AGENTS.md's UI Copy rules).
 import { useMemo, useState } from 'react';
 import { formatBytes } from '@lumacast/kernel';
-import { Checkbox, Modal, Progress, Button, SegmentedControl, Select } from '@lumacast/ui';
+import { Checkbox, Modal, Progress, Button, SegmentedControl, Select, Field } from '@lumacast/ui';
 import {
   EXPORT_CONTAINERS,
   defaultExportSettings,
@@ -165,7 +165,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   const showActions = !isBusy;
 
   return (
-    <Modal open={open} onClose={handleClose} title="Export" className="w-[min(32rem,95vw)]">
+    <Modal open={open} onClose={handleClose}  className="w-[min(32rem,95vw)]"><Modal.Header><Modal.Title>Export</Modal.Title></Modal.Header>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
         <SegmentedControl
           value={kind}
@@ -182,19 +182,23 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
 
         {kind === 'video' ? (
           <div className="flex flex-col gap-3">
-            <Select
+            <Field>
+              <Field.Label>Container</Field.Label>
+              <Select
                 value={video.container}
                 onValueChange={updateContainer}
                 options={EXPORT_CONTAINERS.map((entry) => ({ value: entry.id, label: entry.label }))}
-                label="Container"
               />
+            </Field>
 
-            <Select
+            <Field>
+              <Field.Label>Video codec</Field.Label>
+              <Select
                 value={video.videoCodec}
                 onValueChange={(videoCodec) => setVideo((current) => ({ ...current, videoCodec }))}
                 options={(containerInfo?.videoCodecs ?? []).map((codec) => ({ value: codec, label: VIDEO_CODEC_LABELS[codec] }))}
-                label="Video codec"
               />
+            </Field>
 
             <Checkbox
               checked={video.includeAudio}
@@ -203,15 +207,19 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
             />
 
             {video.includeAudio ? (
-              <Select
+              <Field>
+                <Field.Label>Audio codec</Field.Label>
+                <Select
                   value={video.audioCodec}
                   onValueChange={(audioCodec) => setVideo((current) => ({ ...current, audioCodec }))}
                   options={(containerInfo?.audioCodecs ?? []).map((codec) => ({ value: codec, label: AUDIO_CODEC_LABELS[codec] }))}
-                  label="Audio codec"
                 />
+              </Field>
             ) : null}
 
-            <Select
+            <Field>
+              <Field.Label>Resolution</Field.Label>
+              <Select
                 value={resolutionOptionId(video, project.composition.width, project.composition.height)}
                 onValueChange={updateResolution}
                 options={[
@@ -221,39 +229,47 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
                   },
                   ...RESOLUTION_PRESETS.map((preset) => ({ value: preset.id, label: preset.label })),
                 ]}
-                label="Resolution"
               />
+            </Field>
 
-            <Select
+            <Field>
+              <Field.Label>Frame rate</Field.Label>
+              <Select
                 value={String(video.fps)}
                 onValueChange={(value) => setVideo((current) => ({ ...current, fps: Number(value) as FrameRate }))}
                 options={FRAME_RATES.map((fps) => ({ value: String(fps), label: `${fps} fps` }))}
-                label="Frame rate"
               />
+            </Field>
 
-            <Select
+            <Field>
+              <Field.Label>Quality</Field.Label>
+              <Select
                 value={video.quality}
                 onValueChange={(quality) => setVideo((current) => ({ ...current, quality }))}
                 options={QUALITIES.map((quality) => ({ value: quality, label: QUALITY_LABELS[quality] }))}
-                label="Quality"
               />
+            </Field>
           </div>
         ) : null}
 
         {kind === 'audio' ? (
           <div className="flex flex-col gap-3">
-            <Select
+            <Field>
+              <Field.Label>Format</Field.Label>
+              <Select
                 value={audioFormat}
                 onValueChange={setAudioFormat}
                 options={AUDIO_FORMATS.map((format) => ({ value: format, label: format.toUpperCase() }))}
-                label="Format"
               />
-            <Select
+            </Field>
+            <Field>
+              <Field.Label>Quality</Field.Label>
+              <Select
                 value={audioQuality}
                 onValueChange={setAudioQuality}
                 options={QUALITIES.map((quality) => ({ value: quality, label: QUALITY_LABELS[quality] }))}
-                label="Quality"
               />
+            </Field>
           </div>
         ) : null}
 

@@ -132,12 +132,12 @@ export function LogViewerSection() {
                   key={session.path}
                   type="button"
                   onClick={() => { setSelected(session.path); userScrolledRef.current = false; }}
-                  className={`flex flex-col gap-0.5 border-b border-secondary/40 px-3 py-2 text-left text-xs last:border-b-0 ${active ? 'bg-tertiary text-primary' : 'text-secondary hover:bg-tertiary/40'}`}
+                  className={`flex flex-col gap-0.5 border-b border-secondary px-3 py-2 text-left text-xs last:border-b-0 ${active ? 'bg-tertiary text-primary' : 'text-secondary hover:bg-surface-hover'}`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate font-medium">{session.fileName}</span>
                     {session.isCurrent ? (
-                      <span className="rounded-control bg-success/20 px-1 text-[10px] uppercase tracking-wide text-success">live</span>
+                      <span className="rounded-control bg-success-soft px-1 text-[10px] uppercase tracking-wide text-success">live</span>
                     ) : null}
                   </div>
                   <div className="text-tertiary">{formatBytes(session.sizeBytes)} · {new Date(session.modifiedAtMs).toLocaleString()}</div>
@@ -160,7 +160,7 @@ export function LogViewerSection() {
           <div
             ref={lineContainerRef}
             onScroll={handleScroll}
-            className="h-72 overflow-y-auto rounded-control border border-secondary bg-primary/40 p-2 font-mono text-[11px] leading-snug text-secondary"
+            className="h-72 overflow-y-auto rounded-control border border-secondary bg-secondary p-2 font-mono text-[11px] leading-snug text-secondary"
           >
             {loading && filteredLines.length === 0 ? (
               <div className="text-tertiary">Loading…</div>

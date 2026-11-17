@@ -85,7 +85,7 @@ function Header() {
       <Button.Icon
         label={state.view === 'threads' ? 'Back to conversation' : 'Threads'}
         variant="ghost"
-        active={state.view === 'threads'}
+        pressed={state.view === 'threads'}
         onClick={() => actions.setView(state.view === 'threads' ? ('transcript' satisfies AgentChatView) : ('threads' satisfies AgentChatView))}
       >
         <List />

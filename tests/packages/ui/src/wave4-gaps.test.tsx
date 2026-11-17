@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
-  Accordion, Checkbox, ColorField, Input, ListRow, NumberField, ScrollArea, Slider, Switch, Tally, TextField, Textarea, Tile,
+  Accordion, Checkbox, ColorField, Field, Input, Label, ListRow, NumberField, ScrollArea, Slider, Switch, TextField, Textarea, Tile,
 } from '@lumacast/ui';
 import { a11yViolations } from './a11y';
 import './test-overlay-stack';
@@ -46,7 +46,7 @@ describe('Textarea focus and blur', () => {
     const onFocus = vi.fn();
     const onBlur = vi.fn();
     const onValueChange = vi.fn();
-    render(<Textarea label="Notes" value="a" onValueChange={onValueChange} commitOn="blur" onFocus={onFocus} onBlur={onBlur} />);
+    render(<Field><Field.Label>Notes</Field.Label><Textarea value="a" onValueChange={onValueChange} commitOn="blur" onFocus={onFocus} onBlur={onBlur} /></Field>);
     const area = screen.getByRole('textbox', { name: 'Notes' });
     fireEvent.focus(area);
     expect(onFocus).toHaveBeenCalledTimes(1);
@@ -60,7 +60,7 @@ describe('Textarea focus and blur', () => {
 
 describe('Input bare variant', () => {
   it('drops the box visuals but keeps the accessible input', () => {
-    const { container } = render(<Input variant="bare" aria-label="Rename" defaultValue="x" className="px-1" />);
+    const { container } = render(<Input chrome="none" aria-label="Rename" defaultValue="x" className="px-1" />);
     const input = screen.getByRole('textbox', { name: 'Rename' });
     expect(input.className).toContain('bg-transparent');
     expect(input.className).not.toMatch(/bg-tertiary|ring-brand|px-3/);
@@ -93,7 +93,7 @@ describe('ListRow description and surface ref', () => {
       <>
         <span id="row-date">Mar 3</span>
         <ListRow as="button" aria-describedby="row-date" surfaceRef={(node) => { surface = node; }}>
-          <ListRow.Label>Stream</ListRow.Label>
+          <ListRow.Content><Label.xs tone="primary">Stream</Label.xs></ListRow.Content>
         </ListRow>
       </>,
     );
@@ -130,31 +130,17 @@ describe('Tile click event', () => {
   });
 });
 
-describe('Tally warning', () => {
-  it('is amber, labelled, and only pulses on request', () => {
-    const { container, rerender } = render(<Tally state="warning" label="Reconnecting" />);
-    const chip = screen.getByText('Reconnecting');
-    expect(chip.className).toContain('text-warning');
-    expect(chip.className).not.toMatch(/error|success/);
-    expect(container.querySelector('[class*="animate"]')).toBeNull();
-    rerender(<Tally state="warning" label="Reconnecting" pulse />);
-    expect(container.querySelector('[class*="animate"]')).not.toBeNull();
-    rerender(<Tally state="warning" />);
-    expect(screen.getByText('Warning')).toBeTruthy();
-  });
-});
-
 describe('Field sizes', () => {
   it('lg TextField and NumberField use the roomier 32px box with 12px text', () => {
     const { container } = render(
       <>
-        <TextField size="lg" label="Name" value="a" onValueChange={() => undefined} />
-        <NumberField size="lg" label="Width" value={4} onValueChange={() => undefined} />
+        <Field><Field.Label>Name</Field.Label><TextField size="lg" value="a" onValueChange={() => undefined} /></Field>
+        <Field><Field.Label>Width</Field.Label><NumberField size="lg" value={4} onValueChange={() => undefined} /></Field>
       </>,
     );
     const boxes = Array.from(container.querySelectorAll('input')).map((input) => input.parentElement!);
     for (const box of boxes) {
-      expect(box.className).toContain('min-h-8');
+      expect(box.className).toContain('min-h-control-lg');
       expect(box.className).toContain('text-sm');
       expect(box.className).not.toContain('label-xs');
     }
@@ -165,8 +151,8 @@ describe('Field sizes', () => {
 
 describe('Switch label with a shorter inline label', () => {
   it('speaks the label while showing the inline text', () => {
-    render(<Switch native label="Audio sync" inlineLabel="Sync" checked={false} onCheckedChange={() => undefined} />);
-    expect(screen.getByRole('switch', { name: 'Audio sync' })).toBeTruthy();
+    render(<Field><Field.Label>Sync</Field.Label><Switch checked={false} onCheckedChange={() => undefined} /></Field>);
+    expect(screen.getByRole('switch', { name: 'Sync' })).toBeTruthy();
     expect(screen.getByText('Sync')).toBeTruthy();
   });
 });
@@ -188,7 +174,7 @@ describe('Slider overlay scrubber', () => {
     const [value, setValue] = useState(2);
     return (
       <div className="relative h-16">
-        <Slider overlay label="Audio scrubber" value={value} min={0} max={10} step={0.01} onValueChange={setValue} onCommit={onCommit} onScrubStart={onStart} onScrubEnd={onEnd} />
+        <Field labelPlacement="hidden"><Field.Label>Audio scrubber</Field.Label><Slider overlay value={value} min={0} max={10} step={0.01} onValueChange={setValue} onCommit={onCommit} onScrubStart={onStart} onScrubEnd={onEnd} /></Field>
       </div>
     );
   }
@@ -228,7 +214,7 @@ describe('Slider overlay scrubber', () => {
 
   it('does not start a scrub when disabled', () => {
     const onStart = vi.fn();
-    const { container } = render(<Slider overlay disabled label="Audio scrubber" value={1} onValueChange={() => undefined} onScrubStart={onStart} />);
+    const { container } = render(<Field labelPlacement="hidden"><Field.Label>Audio scrubber</Field.Label><Slider overlay disabled value={1} onValueChange={() => undefined} onScrubStart={onStart} /></Field>);
     const control = container.querySelector('.cursor-crosshair') as HTMLElement;
     fireEvent.pointerDown(control, { pointerId: 1, isPrimary: true, button: 0, clientX: 50, clientY: 5 });
     expect(onStart).not.toHaveBeenCalled();
@@ -242,7 +228,7 @@ describe('ColorField built-in picker', () => {
     const [value, setValue] = useState(initial);
     return (
       <>
-        <ColorField label="Fill" value={value} onValueChange={(next) => { setValue(next); onChange?.(next); }} {...props} />
+        <Field><Field.Label>Fill</Field.Label><ColorField value={value} onValueChange={(next) => { setValue(next); onChange?.(next); }} {...props} /></Field>
         <button type="button">after</button>
       </>
     );
@@ -254,7 +240,7 @@ describe('ColorField built-in picker', () => {
     expect(swatch).toHaveAttribute('aria-haspopup', 'dialog');
     expect(swatch).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(swatch);
-    const group = await screen.findByRole('group', { name: 'Fill picker' });
+    const group = await screen.findByRole('group', { name: 'Colour picker' });
     expect(swatch).toHaveAttribute('aria-expanded', 'true');
     expect(group.querySelector('[role="slider"][aria-label="Saturation and brightness"]')).not.toBeNull();
     expect(screen.getByRole('slider', { name: 'Hue' })).toBeTruthy();
@@ -279,7 +265,7 @@ describe('ColorField built-in picker', () => {
     expect(area).toHaveAttribute('aria-valuetext', 'Saturation 0 percent, brightness 90 percent');
     const [, grey] = /^#(..)(..)(..)$/.exec(onChange.mock.lastCall![0] as string)!;
     expect(onChange.mock.lastCall![0]).toBe(`#${grey}${grey}${grey}`);
-    expect(screen.getByRole('button', { name: /^Fill #/ }).getAttribute('aria-label')).toBe(`Fill #${grey}${grey}${grey}`);
+    expect(screen.getByRole('button', { name: `Fill #${grey}${grey}${grey}` })).toBeTruthy();
   });
 
   it('picks by pointer on the area and keeps the hue when dragged to grey', async () => {
@@ -294,6 +280,7 @@ describe('ColorField built-in picker', () => {
     // The hue survives a pass through grey.
     fireEvent.pointerMove(area, { pointerId: 1, clientX: 100, clientY: 0 });
     expect(onChange).toHaveBeenLastCalledWith('#00ff00');
+    expect(screen.getByRole('button', { name: 'Fill #00ff00' })).toBeTruthy();
     fireEvent.pointerUp(area, { pointerId: 1 });
     fireEvent.pointerMove(area, { pointerId: 1, clientX: 0, clientY: 100 });
     expect(onChange).toHaveBeenLastCalledWith('#00ff00');
@@ -346,7 +333,7 @@ describe('ColorField built-in picker', () => {
     fireEvent.click(swatch);
     const area = await screen.findByRole('slider', { name: 'Saturation and brightness' });
     fireEvent.keyDown(area, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('group', { name: 'Fill picker' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Colour picker' })).toBeNull());
     expect(swatch).toHaveAttribute('aria-expanded', 'false');
     expect(document.activeElement).toBe(swatch);
   });
@@ -374,9 +361,9 @@ describe('ColorField built-in picker', () => {
   });
 
   it('picker={false} keeps the swatch an inert preview; a custom node replaces the built-in', async () => {
-    const { rerender } = render(<ColorField label="Fill" value="#112233" onValueChange={() => undefined} picker={false} />);
+    const { rerender } = render(<Field><Field.Label>Fill</Field.Label><ColorField value="#112233" onValueChange={() => undefined} picker={false} /></Field>);
     expect(screen.getByRole('img', { name: 'Fill #112233' })).toBeTruthy();
-    rerender(<ColorField label="Fill" value="#112233" onValueChange={() => undefined} picker={<p>Custom</p>} />);
+    rerender(<Field><Field.Label>Fill</Field.Label><ColorField value="#112233" onValueChange={() => undefined} picker={<p>Custom</p>} /></Field>);
     fireEvent.click(screen.getByRole('button', { name: 'Fill #112233' }));
     expect(await screen.findByText('Custom')).toBeTruthy();
     expect(screen.queryByRole('slider', { name: 'Hue' })).toBeNull();

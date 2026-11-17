@@ -24,7 +24,7 @@ describe('TitleBar', () => {
       const trigger = screen.getByRole('button', { name: 'Menu' });
       expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
-      expect(trigger.className).toContain('p-1.5');
+      expect(trigger).toHaveClass('size-7');
       expect(trigger.className).toContain('text-tertiary');
       expect(document.querySelector('.title-bar-menubar')).toBeNull();
     });
@@ -36,7 +36,9 @@ describe('TitleBar', () => {
 
       expect(await screen.findByRole('menu')).toBeInTheDocument();
       expect(trigger).toHaveAttribute('aria-expanded', 'true');
-      expect(trigger).toHaveClass('bg-tertiary', 'text-primary');
+      expect(trigger).toHaveAttribute('data-popup-open');
+      expect(trigger).toHaveClass('data-popup-open:bg-surface-pressed');
+      expect(trigger).not.toHaveAttribute('aria-pressed');
       for (const label of ['File', 'Edit', 'View', 'Docks', 'Profile', 'Scene Collection', 'Help']) {
         expect(screen.getByRole('menuitem', { name: label })).toBeInTheDocument();
       }

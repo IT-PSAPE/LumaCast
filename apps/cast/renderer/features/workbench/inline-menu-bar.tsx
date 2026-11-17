@@ -64,8 +64,8 @@ export function InlineMenuBar() {
           data-menu-id={item.id}
           onClick={handleMenuButtonClick}
           className={cn(
-            'flex h-full items-center px-3 label-xs text-secondary transition-colors hover:bg-tertiary/60',
-            activeMenuId === item.id && 'bg-tertiary/60 text-primary',
+            'flex h-full items-center px-3 label-xs text-secondary transition-colors hover:bg-surface-hover',
+            activeMenuId === item.id && 'bg-tertiary text-primary',
           )}
         >
           {item.label}

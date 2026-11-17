@@ -25,8 +25,8 @@ export function UninstallDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title={`Remove ${descriptor.productName} ${installedVersion ?? ""}?`.trim()}
-    >
+
+    ><Modal.Header><Modal.Title>{`Remove ${descriptor.productName} ${installedVersion ?? ""}?`.trim()}</Modal.Title></Modal.Header>
       <p className="paragraph-sm text-secondary">This can&rsquo;t be undone.</p>
       <Checkbox
         className="mt-4"

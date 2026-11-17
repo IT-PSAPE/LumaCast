@@ -3,7 +3,7 @@
 // discarded for good. Restoring goes through document navigation, so a
 // document the user has already started editing is protected first.
 import { useEffect, useState } from 'react';
-import { Banner, PlainButton, useToast } from '@lumacast/ui';
+import { Banner, Button, useToast } from '@lumacast/ui';
 import type { RecoveryEntry } from '../../shared/desktop-api';
 import { getApi } from '../api';
 import { formatRecoveryTime } from '../utils/format-time';
@@ -36,19 +36,20 @@ export function RecoveryBanner({ navigation }: { navigation: Pick<DocumentNaviga
       <Banner
         tone="warning"
         size="sm"
-        title={`Restore unsaved changes from ${formatRecoveryTime(entry.savedAt)}?`}
-        action={(
-          <span className="flex gap-1">
-            <PlainButton onClick={() => { void navigation.restoreRecovery(entry.id).then((restored) => { if (restored) remove(); }); }}>
-              Restore
-            </PlainButton>
-            <PlainButton onClick={() => { void getApi().clearRecovery(entry.id).catch(() => toast({ description: "Couldn't discard the saved copy. It may be offered again next launch.", tone: 'warning' })); remove(); }}>
-              Discard
-            </PlainButton>
-          </span>
-        )}
       >
-        {entry.title || 'Untitled'}{rest > 0 ? ` (and ${rest} more)` : ''}. LumaChord closed before this was saved.
+        <Banner.Icon />
+        <Banner.Content>
+          <Banner.Title>Restore unsaved changes from {formatRecoveryTime(entry.savedAt)}?</Banner.Title>
+          <Banner.Description>{entry.title || 'Untitled'}{rest > 0 ? ` (and ${rest} more)` : ''}. LumaChord closed before this was saved.</Banner.Description>
+        </Banner.Content>
+        <Banner.Actions>
+            <Button variant="ghost" onClick={() => { void navigation.restoreRecovery(entry.id).then((restored) => { if (restored) remove(); }); }}>
+              Restore
+            </Button>
+            <Button variant="ghost" onClick={() => { void getApi().clearRecovery(entry.id).catch(() => toast({ description: "Couldn't discard the saved copy. It may be offered again next launch.", tone: 'warning' })); remove(); }}>
+              Discard
+            </Button>
+        </Banner.Actions>
       </Banner>
     </div>
   );

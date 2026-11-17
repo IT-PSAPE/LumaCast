@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { RangeSlider } from '@lumacast/ui';
+import { Field, RangeSlider } from '@lumacast/ui';
 
 afterEach(cleanup);
 
@@ -33,8 +33,9 @@ describe('RangeSlider', () => {
       const thumb = input.parentElement!;
       expect(thumb.tagName).toBe('DIV');
       expect(input).toHaveStyle({ clipPath: 'inset(50%)' });
-      expect(thumb.className).toContain('has-[input:focus-visible]:outline-2');
-      expect(thumb.className).toContain('has-[input:focus-visible]:outline-focus-ring');
+      expect(thumb.className).toContain('has-[input:focus-visible]:ring-3');
+      expect(thumb.className).toContain('has-[input:focus-visible]:ring-focus-ring');
+      expect(thumb.className).toContain('has-[input:focus-visible]:ring-offset-2');
       act(() => input.focus());
       expect(input).toHaveFocus();
     }
@@ -47,7 +48,7 @@ describe('RangeSlider', () => {
     const pointerPress = () => {
       pressThumb(document.activeElement === end ? end : start);
     };
-    const keyboardTreatment = () => start.parentElement!.className.includes('has-[input:focus-visible]:outline-2');
+    const keyboardTreatment = () => start.parentElement!.className.includes('has-[input:focus-visible]:ring-3');
 
     pointerPress();
     expect(keyboardTreatment()).toBe(false);
@@ -74,11 +75,11 @@ describe('RangeSlider', () => {
     const [start, end] = thumbs();
     act(() => start.focus());
     pressThumb(start);
-    expect(start.parentElement!.className).not.toContain('has-[input:focus-visible]:outline-2');
+    expect(start.parentElement!.className).not.toContain('has-[input:focus-visible]:ring-3');
 
     fireEvent.keyDown(start, { key: 'Tab' });
     act(() => end.focus());
-    expect(end.parentElement!.className).toContain('has-[input:focus-visible]:outline-2');
+    expect(end.parentElement!.className).toContain('has-[input:focus-visible]:ring-3');
     expect(end).toHaveFocus();
   });
 
@@ -99,7 +100,7 @@ describe('RangeSlider', () => {
     const input = thumbs()[backwards ? 1 : 0];
     act(() => input.focus());
     expect(input).toHaveFocus();
-    expect(input.parentElement!.className).toContain('has-[input:focus-visible]:outline-2');
+    expect(input.parentElement!.className).toContain('has-[input:focus-visible]:ring-3');
   });
 
   it('keeps the keyboard treatment available after rejected pointer buttons and disabled interactions', () => {
@@ -108,13 +109,13 @@ describe('RangeSlider', () => {
     const [start] = thumbs();
     const seekLayer = container.querySelector('[data-seek]')!;
     fireEvent.pointerDown(seekLayer, { button: 2, isPrimary: true, pointerId: 1 });
-    expect(start.parentElement!.className).toContain('has-[input:focus-visible]:outline-2');
+    expect(start.parentElement!.className).toContain('has-[input:focus-visible]:ring-3');
     expect(onSeek).not.toHaveBeenCalled();
 
     rerender(<Harness onSeek={onSeek} disabled />);
     fireEvent.pointerDown(seekLayer, { button: 0, isPrimary: true, pointerId: 1 });
     expect(start).toBeDisabled();
-    expect(start.parentElement!.className).toContain('has-[input:focus-visible]:outline-2');
+    expect(start.parentElement!.className).toContain('has-[input:focus-visible]:ring-3');
     expect(onSeek).not.toHaveBeenCalled();
   });
 
@@ -138,6 +139,13 @@ describe('RangeSlider', () => {
     render(<RangeSlider value={[1, 2]} onValueChange={() => undefined} />);
     expect(screen.getByRole('slider', { name: 'In' })).toBeInTheDocument();
     expect(screen.getByRole('slider', { name: 'Out' })).toBeInTheDocument();
+  });
+
+  it('uses a composed Field label and hint without adding a label API to RangeSlider', () => {
+    render(<Field><Field.Label>Clip range</Field.Label><RangeSlider value={[1, 2]} onValueChange={() => undefined} /><Field.Hint>Choose the clip in and out points.</Field.Hint></Field>);
+    expect(screen.getByRole('slider', { name: 'Clip range' })).toHaveAttribute('aria-describedby');
+    expect(screen.getByRole('slider', { name: 'Out' })).toHaveAttribute('aria-describedby');
+    expect(screen.getByRole('slider', { name: 'Clip range' }).getAttribute('aria-describedby')).toBe(screen.getByRole('slider', { name: 'Out' }).getAttribute('aria-describedby'));
   });
 
   it('steps with arrows, coarsely with Shift, and jumps with Home and End', () => {
@@ -183,19 +191,15 @@ describe('RangeSlider', () => {
     expect(a).toHaveAttribute('aria-valuenow', '58');
   });
 
-  it('renders the playhead as a decorative marker outside the accessibility tree', () => {
-    const { container } = render(<Harness playhead={30} />);
-    const marker = container.querySelector('[data-playhead]')!;
-    expect(marker).toHaveAttribute('aria-hidden', 'true');
-    expect(marker.hasAttribute('tabindex')).toBe(false);
-    expect(marker.getAttribute('role')).toBeNull();
-    expect(marker).toHaveStyle({ left: '30%' });
-    expect(screen.getAllByRole('slider')).toHaveLength(2);
-  });
-
-  it('omits the playhead when none is given', () => {
+  it('leaves decorative position markers to app-owned trim bars', () => {
     const { container } = render(<Harness />);
     expect(container.querySelector('[data-playhead]')).toBeNull();
+  });
+
+  it('uses muted foreground for the neutral selected region', () => {
+    const { container } = render(<RangeSlider value={[20, 60]} onValueChange={() => undefined} tone="neutral" />);
+    const fill = container.querySelector('.bg-current.text-tertiary');
+    expect(fill).toBeInTheDocument();
   });
 
   it('moves the whole range when the filled region is dragged', () => {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { SlideTimingModal } from './slide-timing-modal';
 import { LayoutGrid, List, SlidersHorizontal } from 'lucide-react';
-import { Button, DropdownMenu, Slider } from '@lumacast/ui';
+import { Button, DropdownMenu, Slider, Field } from '@lumacast/ui';
 import { useNavigation } from '../../contexts/navigation-context';
 import { useSlides } from '../../contexts/slide-context';
 import { useDeckBrowser } from './deck-browser-context';
@@ -33,7 +33,7 @@ export function DeckBrowserToolbar({ items, showPlaylistTabs }: DeckBrowserToolb
   }
 
   return (
-    <header className="flex h-9 shrink-0 items-center gap-2 border-b border-secondary bg-primary/80 px-2">
+    <header className="flex h-9 shrink-0 items-center gap-2 border-b border-secondary bg-surface-floating px-2">
         {/* Left: content info */}
         {showPlaylistTabs && (
           <div className="min-w-0 flex-1 overflow-x-auto overflow-y-hidden">
@@ -62,16 +62,18 @@ export function DeckBrowserToolbar({ items, showPlaylistTabs }: DeckBrowserToolb
               <>
                 <DropdownMenu.Separator />
                 <DropdownMenu.Row label="Grid size">
-                  <Slider
-                    value={gridItemSize}
-                    min={gridSizeMin}
-                    max={gridSizeMax}
-                    step={gridSizeStep}
-                    onValueChange={setGridItemSize}
-                    label="Size"
-                    labelPlacement="inline"
-                    showValue
-                  />
+                  <Field labelPlacement="inline">
+                    <Field.Label>Size</Field.Label>
+                    <Slider
+                      value={gridItemSize}
+                      min={gridSizeMin}
+                      max={gridSizeMax}
+                      step={gridSizeStep}
+                      onValueChange={setGridItemSize}
+                    >
+                      <Slider.Value>{gridItemSize}</Slider.Value>
+                    </Slider>
+                  </Field>
                 </DropdownMenu.Row>
               </>
             )}

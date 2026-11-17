@@ -1,9 +1,11 @@
 import {
   ListRow,
+  Label,
   Button,
   SegmentedControl,
   Switch,
   Title,
+  Field,
 } from "@lumacast/ui";
 import { suiteApp } from "@lumacast/suite";
 import type {
@@ -58,22 +60,24 @@ export function SettingsScreen({ overview, api }: SettingsScreenProps) {
 
       <section className="flex flex-col gap-3">
         <Title.h6>Updates</Title.h6>
-        <Switch
-          inlineLabel="Check for updates on launch"
-          checked={settings.checkOnLaunch}
-          disabled={busy}
-          onCheckedChange={(checked) => {
-            run({ kind: "settings", patch: { checkOnLaunch: checked } });
-          }}
-        />
-        <Switch
-          inlineLabel="Check for updates in background"
-          checked={settings.checkInBackground}
-          disabled={busy}
-          onCheckedChange={(checked) => {
-            run({ kind: "settings", patch: { checkInBackground: checked } });
-          }}
-        />
+        <Field labelPlacement="inline"><Field.Label>Check for updates on launch</Field.Label>
+          <Switch
+            checked={settings.checkOnLaunch}
+            disabled={busy}
+            onCheckedChange={(checked) => {
+              run({ kind: "settings", patch: { checkOnLaunch: checked } });
+            }}
+          />
+        </Field>
+        <Field labelPlacement="inline"><Field.Label>Check for updates in background</Field.Label>
+          <Switch
+            checked={settings.checkInBackground}
+            disabled={busy}
+            onCheckedChange={(checked) => {
+              run({ kind: "settings", patch: { checkInBackground: checked } });
+            }}
+          />
+        </Field>
       </section>
 
       <section className="flex flex-col gap-3">
@@ -84,9 +88,10 @@ export function SettingsScreen({ overview, api }: SettingsScreenProps) {
           <div className="flex flex-col gap-2">
             {settings.grants.map((grant) => (
               <ListRow key={grant.app} actions="always">
-                <ListRow.Label description={grant.bundleId}>
-                  {suiteApp(grant.app).productName}
-                </ListRow.Label>
+                <ListRow.Content className="py-1">
+                  <Label.sm tone="primary">{suiteApp(grant.app).productName}</Label.sm>
+                  <Label.xs tone="muted" className="w-full">{grant.bundleId}</Label.xs>
+                </ListRow.Content>
                 <ListRow.Actions>
                   <Button
                     variant="ghost"

@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { ChevronDown, ChevronUp, Pause, Play, Plus, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
-import { Checkbox, ColorField, NumberField, Button, Section, Select, Slider, Textarea, TextField, type SelectOption } from '@lumacast/ui';
+import { Field, Checkbox, ColorField, NumberField, Button, Section, Select, Slider, Textarea, TextField, Tooltip, type SelectOption  } from '@lumacast/ui';
 import { canReferenceScene } from '../../shared/scene-reference-graph';
 import { WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE, captureAudioApplicationName, captureAudioModeForSource } from '../../shared/capture-audio';
 import { supportsApplicationAudioCapture, textFontFamiliesForPlatform, type DesktopAudioCaptureMode, type StreamPlatform } from '../../shared/platform-capabilities';
@@ -196,7 +196,20 @@ export function SourceProperties({
   const patchChromaKey = (patch: Partial<ChromaKeyFilter>) => updateSourceChromaKey(selectedSource.id, patch);
   const patchSource = (patch: Partial<StreamSource>) => updateSource(selectedSource.id, (source) => ({ ...source, ...patch }));
   const cropField = (side: keyof SourceCrop, label: string) => (
-    <NumberField size="sm" label={label} labelPlacement="inline" suffix="px" min={0} max={16384} step={1} precision={0} value={selectedCrop[side]} onValueChange={(value) => updateSourceCrop(selectedSource.id, { [side]: clampInt(value, 0, 16384) })} />
+    <Field labelPlacement="inline">
+      <Field.Label>{label}</Field.Label>
+      <NumberField
+        size="sm"
+        min={0}
+        max={16384}
+        step={1}
+        precision={0}
+        value={selectedCrop[side]}
+        onValueChange={(value) => updateSourceCrop(selectedSource.id, { [side]: clampInt(value, 0, 16384) })}
+      >
+        <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">px</span>
+      </NumberField>
+    </Field>
   );
   const gateOff = !af?.noiseGate;
   const expanderOff = !af?.expander;
@@ -219,41 +232,105 @@ export function SourceProperties({
         <Button.Icon variant="ghost" size="sm" label="Remove source" onClick={onRemove}><Trash2 /></Button.Icon>
       </div>
       {hasSourceConfiguration(selectedSource) && <Section density="compact" className="source-property-section">
-        <Section.Header><Section.Title>Source</Section.Title></Section.Header>
+        <Section.Header>Source</Section.Header>
         <Section.Body className="source-property-section-body">
-      {selectedSource.kind === 'group' && <TextField size="sm" label="Group name" labelPlacement="inline" maxLength={120} commitOn="change" value={selectedSource.name} onValueChange={(name) => patchSource({ name })} />}
-      {selectedSource.kind === 'scene' && <Select size="sm" label="Scene" labelPlacement="inline" value={selectedSource.referencedSceneId ?? ''} onValueChange={(sceneId) => {
+      {selectedSource.kind === 'group' && <Field labelPlacement="inline">
+        <Field.Label>Group name</Field.Label>
+        <TextField
+          size="sm"
+          maxLength={120}
+          commitOn="change"
+          value={selectedSource.name}
+          onValueChange={(name) => patchSource({ name })}
+        />
+      </Field>}
+      {selectedSource.kind === 'scene' && <Field labelPlacement="inline">
+        <Field.Label>Scene</Field.Label>
+        <Select
+          size="sm"
+          value={selectedSource.referencedSceneId ?? ''}
+          onValueChange={(sceneId) => {
         const target = project.scenes.find((scene) => scene.id === sceneId);
         if (!target || !canReferenceScene(project.scenes, activeSceneId, target.id)) return;
         patchSource({ name: target.name, referencedSceneId: target.id });
-      }} options={referenceableScenes.map((scene) => ({ value: scene.id, label: scene.name }))} />}
-      {(selectedSource.kind === 'camera' || selectedSource.kind === 'microphone') && <Select size="sm" label="Device" labelPlacement="inline" disabled={working} value={selectedSource.deviceId ?? ''} onValueChange={(deviceId) => onSwitchInputDevice(selectedSource, deviceId || undefined)} options={[
+      }}
+          options={referenceableScenes.map((scene) => ({ value: scene.id, label: scene.name }))}
+        />
+      </Field>}
+      {(selectedSource.kind === 'camera' || selectedSource.kind === 'microphone') && <Field labelPlacement="inline" disabled={working}>
+        <Field.Label>Device</Field.Label>
+        <Select
+          size="sm"
+          disabled={working}
+          value={selectedSource.deviceId ?? ''}
+          onValueChange={(deviceId) => onSwitchInputDevice(selectedSource, deviceId || undefined)}
+          options={[
         ...(selectedSource.deviceId && !inputDeviceOptions[selectedSource.kind].some((device) => device.deviceId === selectedSource.deviceId) ? [{ value: selectedSource.deviceId, label: `${selectedSource.name} (Unavailable)` }] : []),
         { value: '', label: 'Default Device' },
         ...inputDeviceOptions[selectedSource.kind].map((device) => ({ value: device.deviceId, label: device.label })),
-      ]} />}
+      ]}
+        />
+      </Field>}
       {selectedSource.kind === 'camera' && <>
         <Checkbox label="Capture audio" checked={selectedSource.captureAudioEnabled === true} disabled={working} onCheckedChange={(captureAudioEnabled) => onUpdateCameraAudioSettings(selectedSource, { captureAudioEnabled, audioDeviceId: selectedSource.audioDeviceId })} />
-        {selectedSource.captureAudioEnabled === true && <Select size="sm" label="Audio input" labelPlacement="inline" disabled={working} value={selectedSource.audioDeviceId ?? ''} onValueChange={(audioDeviceId) => onUpdateCameraAudioSettings(selectedSource, { captureAudioEnabled: true, audioDeviceId: audioDeviceId || undefined })} options={[
+        {selectedSource.captureAudioEnabled === true && <Field labelPlacement="inline" disabled={working}>
+          <Field.Label>Audio input</Field.Label>
+          <Select
+            size="sm"
+            disabled={working}
+            value={selectedSource.audioDeviceId ?? ''}
+            onValueChange={(audioDeviceId) => onUpdateCameraAudioSettings(selectedSource, { captureAudioEnabled: true, audioDeviceId: audioDeviceId || undefined })}
+            options={[
           ...(selectedSource.audioDeviceId && !inputDeviceOptions.microphone.some((device) => device.deviceId === selectedSource.audioDeviceId) ? [{ value: selectedSource.audioDeviceId, label: 'Saved audio input (Unavailable)' }] : []),
           { value: '', label: 'Select an audio input' },
           ...explicitAudioInputDevices(inputDeviceOptions.microphone).map((device) => ({ value: device.deviceId, label: device.label })),
-        ]} />}
-        <Select size="sm" label="Resolution" labelPlacement="inline" disabled={working} value={selectedSource.cameraResolution ?? 'device-default'} onValueChange={(cameraResolution) => onUpdateCameraCaptureSettings(selectedSource, { cameraResolution })} options={CAMERA_RESOLUTION_OPTIONS} />
-        <Select size="sm" label="FPS" labelPlacement="inline" disabled={working} value={selectedSource.cameraFrameRate === undefined ? '' : String(selectedSource.cameraFrameRate)} onValueChange={(rate) => onUpdateCameraCaptureSettings(selectedSource, { cameraFrameRate: rate ? Number(rate) as CameraFrameRatePreset : undefined })} options={[
+        ]}
+          />
+        </Field>}
+        <Field labelPlacement="inline" disabled={working}>
+          <Field.Label>Resolution</Field.Label>
+          <Select
+            size="sm"
+            disabled={working}
+            value={selectedSource.cameraResolution ?? 'device-default'}
+            onValueChange={(cameraResolution) => onUpdateCameraCaptureSettings(selectedSource, { cameraResolution })}
+            options={CAMERA_RESOLUTION_OPTIONS}
+          />
+        </Field>
+        <Field labelPlacement="inline" disabled={working}>
+          <Field.Label>FPS</Field.Label>
+          <Select
+            size="sm"
+            disabled={working}
+            value={selectedSource.cameraFrameRate === undefined ? '' : String(selectedSource.cameraFrameRate)}
+            onValueChange={(rate) => onUpdateCameraCaptureSettings(selectedSource, { cameraFrameRate: rate ? Number(rate) as CameraFrameRatePreset : undefined })}
+            options={[
           { value: '', label: 'Device Default' },
           ...CAMERA_FRAME_RATE_OPTIONS.map((rate) => ({ value: String(rate), label: `${rate} FPS` })),
-        ]} />
+        ]}
+          />
+        </Field>
       </>}
       {selectedSource.kind === 'ndi' && <>
-        <TextField label="NDI source" value={selectedSource.ndiSourceName ?? ''} readOnly onValueChange={() => undefined} />
+        <Field>
+          <Field.Label>NDI source</Field.Label>
+          <TextField value={selectedSource.ndiSourceName ?? ''} readOnly onValueChange={() => undefined} />
+        </Field>
         <Checkbox label="Capture audio" checked={selectedSource.captureAudioEnabled !== false} onCheckedChange={(enabled) => updateSource(selectedSource.id, (current) => ({ ...current, captureAudioEnabled: enabled }))} />
         <Button onClick={() => onReconnectNdi?.(selectedSource)}>Reconnect NDI source</Button>
       </>}
       {selectedSource.kind === 'desktop-audio' && !runtimesSnapshot.has(selectedSource.id) && desktopAudioMode !== 'unavailable' && <Button size="sm" disabled={working} onClick={() => desktopAudioMode === 'system-tap' ? onAddSystemAudioCapture(selectedSource.id) : onOpenCapturePicker('audio', selectedSource.id)}>Start Capture</Button>}
       {selectedSource.kind === 'application-audio' && <>
         <Button size="sm" disabled={working} onClick={() => onOpenApplicationAudioPicker(selectedSource.id)}>{runtimesSnapshot.has(selectedSource.id) ? 'Change Application' : 'Reconnect Application'}</Button>
-        <TextField size="sm" label="Application path" labelPlacement="inline" readOnly value={selectedSource.applicationPath ?? ''} onValueChange={() => undefined} />
+        <Field labelPlacement="inline">
+          <Field.Label>Application path</Field.Label>
+          <TextField
+            size="sm"
+            readOnly
+            value={selectedSource.applicationPath ?? ''}
+            onValueChange={() => undefined}
+          />
+        </Field>
       </>}
       {(selectedSource.kind === 'display' || selectedSource.kind === 'window') && <>
         <Button size="sm" disabled={working} onClick={() => onOpenCapturePicker(selectedSource.kind === 'display' ? 'screen' : 'window', selectedSource.id)}>{runtimesSnapshot.has(selectedSource.id) ? 'Change Capture' : 'Reconnect Capture'}</Button>
@@ -278,10 +355,22 @@ export function SourceProperties({
             <Button size="sm" disabled={working} onClick={() => onOpenCapturePicker(selectedSource.kind === 'display' ? 'screen' : 'window', selectedSource.id)}>Change audio</Button>
           </div>}
         </>}
-        <Select size="sm" label="Capture Cursor" labelPlacement="inline" disabled={working} value={selectedSource.cursorMode ?? 'motion'} onValueChange={(cursorMode) => onUpdateCaptureCursorMode(selectedSource.id, cursorMode)} options={CURSOR_OPTIONS} />
+        <Field labelPlacement="inline" disabled={working}>
+          <Field.Label>Capture Cursor</Field.Label>
+          <Select
+            size="sm"
+            disabled={working}
+            value={selectedSource.cursorMode ?? 'motion'}
+            onValueChange={(cursorMode) => onUpdateCaptureCursorMode(selectedSource.id, cursorMode)}
+            options={CURSOR_OPTIONS}
+          />
+        </Field>
       </>}
       {selectedSource.kind === 'browser' && <>
-        <TextField size="sm" label="URL" labelPlacement="inline" readOnly value={selectedSource.url ?? ''} onValueChange={() => undefined} />
+        <Field labelPlacement="inline">
+          <Field.Label>URL</Field.Label>
+          <TextField size="sm" readOnly value={selectedSource.url ?? ''} onValueChange={() => undefined} />
+        </Field>
         <Checkbox label="Capture Audio" checked={selectedSource.browserAudioEnabled ?? false} onCheckedChange={(enabled) => updateBrowserAudio(selectedSource.id, enabled)} />
       </>}
         </Section.Body>
@@ -297,7 +386,7 @@ export function SourceProperties({
         onResetTransform={onResetTransform}
       />}
       {supportsChromaKey(selectedSource) && <Section density="compact" className="source-property-section">
-        <Section.Header><Section.Title>Crop</Section.Title></Section.Header>
+        <Section.Header>Crop</Section.Header>
         <Section.Body className="source-crop-grid">
           {cropField('top', 'Top')}
           {cropField('right', 'Right')}
@@ -306,38 +395,164 @@ export function SourceProperties({
         </Section.Body>
       </Section>}
       {selectedSource.kind === 'text' && textStyle && <Section density="compact" className="source-property-section">
-        <Section.Header><Section.Title>Text</Section.Title></Section.Header>
+        <Section.Header>Text</Section.Header>
         <Section.Body className="source-property-section-body">
-        <Textarea label="Text" rows={3} commitOn="change" value={selectedSource.text ?? ''} onValueChange={(text) => patchSource({ text })} />
-        <Select size="sm" label="Font" labelPlacement="inline" value={textStyle.fontFamily} onValueChange={(fontFamily) => patchTextStyle({ fontFamily })} options={[...new Set([textStyle.fontFamily, ...textFontFamiliesForPlatform(platform)])].map((font) => ({ value: font, label: font }))} />
-        <NumberField size="sm" label="Size" labelPlacement="inline" min={1} max={512} value={textStyle.fontSize} onValueChange={(fontSize) => patchTextStyle({ fontSize })} />
+        <Field>
+          <Field.Label>Text</Field.Label>
+          <Textarea
+            rows={3}
+            commitOn="change"
+            value={selectedSource.text ?? ''}
+            onValueChange={(text) => patchSource({ text })}
+          />
+        </Field>
+        <Field labelPlacement="inline">
+          <Field.Label>Font</Field.Label>
+          <Select
+            size="sm"
+            value={textStyle.fontFamily}
+            onValueChange={(fontFamily) => patchTextStyle({ fontFamily })}
+            options={[...new Set([textStyle.fontFamily, ...textFontFamiliesForPlatform(platform)])].map((font) => ({ value: font, label: font }))}
+          />
+        </Field>
+        <Field labelPlacement="inline">
+          <Field.Label>Size</Field.Label>
+          <NumberField
+            size="sm"
+            min={1}
+            max={512}
+            value={textStyle.fontSize}
+            onValueChange={(fontSize) => patchTextStyle({ fontSize })}
+          />
+        </Field>
         <div className="text-style-toggles">
           <Checkbox label="Bold" checked={textStyle.bold} onCheckedChange={(bold) => patchTextStyle({ bold })} />
           <Checkbox label="Italic" checked={textStyle.italic} onCheckedChange={(italic) => patchTextStyle({ italic })} />
         </div>
-        <Select size="sm" label="Align" labelPlacement="inline" value={textStyle.horizontalAlignment} onValueChange={(horizontalAlignment) => patchTextStyle({ horizontalAlignment })} options={HORIZONTAL_ALIGN_OPTIONS} />
-        <Select size="sm" label="Vertical" labelPlacement="inline" value={textStyle.verticalAlignment} onValueChange={(verticalAlignment) => patchTextStyle({ verticalAlignment })} options={VERTICAL_ALIGN_OPTIONS} />
-        <ColorField {...COLOR_FIELD} label="Text color" value={selectedSource.color ?? '#ffffff'} onValueChange={(color) => patchSource({ color })} />
+        <Field labelPlacement="inline">
+          <Field.Label>Align</Field.Label>
+          <Select
+            size="sm"
+            value={textStyle.horizontalAlignment}
+            onValueChange={(horizontalAlignment) => patchTextStyle({ horizontalAlignment })}
+            options={HORIZONTAL_ALIGN_OPTIONS}
+          />
+        </Field>
+        <Field labelPlacement="inline">
+          <Field.Label>Vertical</Field.Label>
+          <Select
+            size="sm"
+            value={textStyle.verticalAlignment}
+            onValueChange={(verticalAlignment) => patchTextStyle({ verticalAlignment })}
+            options={VERTICAL_ALIGN_OPTIONS}
+          />
+        </Field>
+        <Field>
+          <Field.Label>Text color</Field.Label>
+          <ColorField
+            {...COLOR_FIELD}
+            value={selectedSource.color ?? '#ffffff'}
+            onValueChange={(color) => patchSource({ color })}
+          />
+        </Field>
         <details className="filter-details text-style-details"><summary>Outline</summary>
           <Checkbox label="Enabled" checked={textStyle.outline.enabled} onCheckedChange={(enabled) => patchTextStyle({ outline: { ...textStyle.outline, enabled } })} />
-          <ColorField {...COLOR_FIELD} label="Text outline color" disabled={!textStyle.outline.enabled} value={textStyle.outline.color} onValueChange={(color) => patchTextStyle({ outline: { ...textStyle.outline, color } })} />
-          <Slider size="sm" label="Width" labelPlacement="inline" min={0} max={32} disabled={!textStyle.outline.enabled} value={textStyle.outline.width} onValueChange={(width) => patchTextStyle({ outline: { ...textStyle.outline, width } })} showValue formatValue={formatPx} />
+          <Field disabled={!textStyle.outline.enabled}>
+            <Field.Label>Text outline color</Field.Label>
+            <ColorField
+              {...COLOR_FIELD}
+              disabled={!textStyle.outline.enabled}
+              value={textStyle.outline.color}
+              onValueChange={(color) => patchTextStyle({ outline: { ...textStyle.outline, color } })}
+            />
+          </Field>
+          <Field labelPlacement="inline" disabled={!textStyle.outline.enabled}>
+            <Field.Label>Width</Field.Label>
+            <Slider
+              size="sm"
+              min={0}
+              max={32}
+              disabled={!textStyle.outline.enabled}
+              value={textStyle.outline.width}
+              onValueChange={(width) => patchTextStyle({ outline: { ...textStyle.outline, width } })}
+            >
+              <Slider.Value>{formatPx(textStyle.outline.width)}</Slider.Value>
+            </Slider>
+          </Field>
         </details>
         <details className="filter-details text-style-details"><summary>Drop Shadow</summary>
           <Checkbox label="Enabled" checked={textStyle.shadow.enabled} onCheckedChange={(enabled) => patchTextStyle({ shadow: { ...textStyle.shadow, enabled } })} />
-          <ColorField {...COLOR_FIELD} label="Text shadow color" disabled={!textStyle.shadow.enabled} value={textStyle.shadow.color} onValueChange={(color) => patchTextStyle({ shadow: { ...textStyle.shadow, color } })} />
-          <Slider size="sm" label="Blur" labelPlacement="inline" min={0} max={100} disabled={!textStyle.shadow.enabled} value={textStyle.shadow.blur} onValueChange={(blur) => patchTextStyle({ shadow: { ...textStyle.shadow, blur } })} showValue formatValue={formatPx} />
-          <NumberField size="sm" label="Offset X" labelPlacement="inline" min={-128} max={128} disabled={!textStyle.shadow.enabled} value={textStyle.shadow.offsetX} onValueChange={(offsetX) => patchTextStyle({ shadow: { ...textStyle.shadow, offsetX } })} />
-          <NumberField size="sm" label="Offset Y" labelPlacement="inline" min={-128} max={128} disabled={!textStyle.shadow.enabled} value={textStyle.shadow.offsetY} onValueChange={(offsetY) => patchTextStyle({ shadow: { ...textStyle.shadow, offsetY } })} />
+          <Field disabled={!textStyle.shadow.enabled}>
+            <Field.Label>Text shadow color</Field.Label>
+            <ColorField
+              {...COLOR_FIELD}
+              disabled={!textStyle.shadow.enabled}
+              value={textStyle.shadow.color}
+              onValueChange={(color) => patchTextStyle({ shadow: { ...textStyle.shadow, color } })}
+            />
+          </Field>
+          <Field labelPlacement="inline" disabled={!textStyle.shadow.enabled}>
+            <Field.Label>Blur</Field.Label>
+            <Slider
+              size="sm"
+              min={0}
+              max={100}
+              disabled={!textStyle.shadow.enabled}
+              value={textStyle.shadow.blur}
+              onValueChange={(blur) => patchTextStyle({ shadow: { ...textStyle.shadow, blur } })}
+            >
+              <Slider.Value>{formatPx(textStyle.shadow.blur)}</Slider.Value>
+            </Slider>
+          </Field>
+          <Field labelPlacement="inline" disabled={!textStyle.shadow.enabled}>
+            <Field.Label>Offset X</Field.Label>
+            <NumberField
+              size="sm"
+              min={-128}
+              max={128}
+              disabled={!textStyle.shadow.enabled}
+              value={textStyle.shadow.offsetX}
+              onValueChange={(offsetX) => patchTextStyle({ shadow: { ...textStyle.shadow, offsetX } })}
+            />
+          </Field>
+          <Field labelPlacement="inline" disabled={!textStyle.shadow.enabled}>
+            <Field.Label>Offset Y</Field.Label>
+            <NumberField
+              size="sm"
+              min={-128}
+              max={128}
+              disabled={!textStyle.shadow.enabled}
+              value={textStyle.shadow.offsetY}
+              onValueChange={(offsetY) => patchTextStyle({ shadow: { ...textStyle.shadow, offsetY } })}
+            />
+          </Field>
         </details>
         <details className="filter-details text-style-details"><summary>Background</summary>
-          <ColorField {...COLOR_FIELD} label="Text background color" value={textStyle.background.color} onValueChange={(color) => patchTextStyle({ background: { ...textStyle.background, color } })} />
-          <Slider size="sm" label="Opacity" labelPlacement="inline" min={0} max={100} value={Math.round(textStyle.background.opacity * 100)} onValueChange={(value) => patchTextStyle({ background: { ...textStyle.background, opacity: value / 100 } })} showValue formatValue={formatPercent} />
+          <Field>
+            <Field.Label>Text background color</Field.Label>
+            <ColorField
+              {...COLOR_FIELD}
+              value={textStyle.background.color}
+              onValueChange={(color) => patchTextStyle({ background: { ...textStyle.background, color } })}
+            />
+          </Field>
+          <Field labelPlacement="inline">
+            <Field.Label>Opacity</Field.Label>
+            <Slider
+              size="sm"
+              min={0}
+              max={100}
+              value={Math.round(textStyle.background.opacity * 100)}
+              onValueChange={(value) => patchTextStyle({ background: { ...textStyle.background, opacity: value / 100 } })}
+            >
+              <Slider.Value>{formatPercent(Math.round(textStyle.background.opacity * 100))}</Slider.Value>
+            </Slider>
+          </Field>
         </details>
         </Section.Body>
       </Section>}
       {supportsPlaybackRestart(selectedSource) && <Section density="compact" className="source-property-section playback-property-section">
-        <Section.Header><Section.Title>Playback</Section.Title></Section.Header>
+        <Section.Header>Playback</Section.Header>
         <Section.Body className="source-property-section-body">
       {selectedSource.kind === 'media' && <>
         <div className="media-playback-scope" role="status" aria-live="polite">
@@ -353,7 +568,18 @@ export function SourceProperties({
       </>}
       {selectedSource.kind === 'slideshow' && <div className="slideshow-properties">
         <SlideshowAutoAdvance source={selectedSource} onUpdate={updateSource} />
-        <NumberField size="sm" label="Slide duration" labelPlacement="inline" suffix="s" min={1} max={600} value={selectedSource.slideshowIntervalSeconds ?? 5} onValueChange={(seconds) => patchSource({ slideshowIntervalSeconds: clampInt(seconds, 1, 600) })} />
+        <Field labelPlacement="inline">
+          <Field.Label>Slide duration</Field.Label>
+          <NumberField
+            size="sm"
+            min={1}
+            max={600}
+            value={selectedSource.slideshowIntervalSeconds ?? 5}
+            onValueChange={(seconds) => patchSource({ slideshowIntervalSeconds: clampInt(seconds, 1, 600) })}
+          >
+            <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">s</span>
+          </NumberField>
+        </Field>
         <Checkbox label="Loop" checked={selectedSource.slideshowLoop ?? true} onCheckedChange={(slideshowLoop) => patchSource({ slideshowLoop })} />
         <div className="slideshow-list" aria-label="Slideshow images">{(selectedSource.slideshowImages ?? []).map((image, index) => <div className="slideshow-image-row" key={image.assetId}>
           <span title={image.name}>{index + 1}. {image.name}</span>
@@ -365,54 +591,326 @@ export function SourceProperties({
         </Section.Body>
       </Section>}
       {audioSettingsVisible && <Section density="compact" className="source-property-section">
-        <Section.Header><Section.Title>Audio</Section.Title></Section.Header>
+        <Section.Header>Audio</Section.Header>
         <Section.Body className="source-property-section-body">
       <div className="volume-property">
-        <Slider size="sm" label="Volume" labelPlacement="inline" min={0} max={200} value={Math.round(selectedSource.muted ? 0 : selectedSource.volume * 100)} onValueChange={(value) => updateSourceSettings(selectedSource.id, { volume: value / 100, muted: false })} />
-        <Button.Icon variant="ghost" size="sm" label="Mute source" pressed={selectedSource.muted} tooltip={selectedSource.muted ? 'Unmute source' : 'Mute source'} onClick={() => updateSourceSettings(selectedSource.id, { volume: selectedSource.volume, muted: !selectedSource.muted })}>{selectedSource.muted ? <VolumeX /> : <Volume2 />}</Button.Icon>
+        <Field labelPlacement="inline">
+          <Field.Label>Volume</Field.Label>
+          <Slider
+            size="sm"
+            min={0}
+            max={200}
+            value={Math.round(selectedSource.muted ? 0 : selectedSource.volume * 100)}
+            onValueChange={(value) => updateSourceSettings(selectedSource.id, { volume: value / 100, muted: false })}
+          />
+        </Field>
+        <Tooltip content={selectedSource.muted ? 'Unmute source' : 'Mute source'}><Button.Icon variant="ghost" size="sm" label="Mute source" pressed={selectedSource.muted} onClick={() => updateSourceSettings(selectedSource.id, { volume: selectedSource.volume, muted: !selectedSource.muted })}>{selectedSource.muted ? <VolumeX /> : <Volume2 />}</Button.Icon></Tooltip>
       </div>
-      <Slider size="sm" label="Balance" labelPlacement="inline" min={-100} max={100} fillFrom={0} value={Math.round((selectedSource.balance ?? 0) * 100)} onValueChange={(value) => patchSource({ balance: value / 100 })} showValue formatValue={formatBalance} />
-      <Select size="sm" label="Audio Monitoring" labelPlacement="inline" value={audioMonitoring} onValueChange={(monitoring) => updateSourceMonitoring(selectedSource.id, monitoring)} options={MONITORING_OPTIONS} />
+      <Field labelPlacement="inline">
+        <Field.Label>Balance</Field.Label>
+        <Slider
+          size="sm"
+          min={-100}
+          max={100}
+          fillFrom={0}
+          value={Math.round((selectedSource.balance ?? 0) * 100)}
+          onValueChange={(value) => patchSource({ balance: value / 100 })}
+        >
+          <Slider.Value>{formatBalance(Math.round((selectedSource.balance ?? 0) * 100))}</Slider.Value>
+        </Slider>
+      </Field>
+      <Field labelPlacement="inline">
+        <Field.Label>Audio Monitoring</Field.Label>
+        <Select
+          size="sm"
+          value={audioMonitoring}
+          onValueChange={(monitoring) => updateSourceMonitoring(selectedSource.id, monitoring)}
+          options={MONITORING_OPTIONS}
+        />
+      </Field>
       <details className="filter-details"><summary>Audio Tracks</summary>
         <div className="audio-track-grid">{AUDIO_TRACKS.map((track) => <Checkbox key={track} label={`Track ${track}`} checked={(selectedSource.audioTracks ?? [1]).includes(track)} onCheckedChange={(enabled) => updateSourceAudioTrack(selectedSource.id, track, enabled)} />)}</div>
       </details>
       <details className="filter-details"><summary>Audio Filters</summary>
-        <Slider size="sm" label="Gain" labelPlacement="inline" min={-30} max={30} step={0.5} fillFrom={0} value={af?.gainDb ?? 0} onValueChange={(gainDb) => patchAudioFilters({ gainDb })} showValue formatValue={formatDb} />
+        <Field labelPlacement="inline">
+          <Field.Label>Gain</Field.Label>
+          <Slider
+            size="sm"
+            min={-30}
+            max={30}
+            step={0.5}
+            fillFrom={0}
+            value={af?.gainDb ?? 0}
+            onValueChange={(gainDb) => patchAudioFilters({ gainDb })}
+          >
+            <Slider.Value>{formatDb(af?.gainDb ?? 0)}</Slider.Value>
+          </Slider>
+        </Field>
         {selectedSource.kind === 'microphone' && <Checkbox label="Neural Noise Suppression" checked={af?.noiseSuppression ?? false} onCheckedChange={(noiseSuppression) => patchAudioFilters({ noiseSuppression })} />}
         <Checkbox label="Noise Gate" checked={af?.noiseGate ?? false} onCheckedChange={(noiseGate) => patchAudioFilters({ noiseGate })} />
-        <Slider size="sm" label="Gate opens" labelPlacement="inline" min={-80} max={0} disabled={gateOff} value={gateOpen} onValueChange={(noiseGateOpenThresholdDb) => patchAudioFilters({ noiseGateOpenThresholdDb })} showValue formatValue={formatDb} />
-        <Slider size="sm" label="Gate closes" labelPlacement="inline" min={-80} max={gateOpen} disabled={gateOff} value={af?.noiseGateCloseThresholdDb ?? -32} onValueChange={(noiseGateCloseThresholdDb) => patchAudioFilters({ noiseGateCloseThresholdDb })} showValue formatValue={formatDb} />
-        <Slider size="sm" label="Attack" labelPlacement="inline" min={1} max={100} disabled={gateOff} value={af?.noiseGateAttackMs ?? 10} onValueChange={(noiseGateAttackMs) => patchAudioFilters({ noiseGateAttackMs })} showValue formatValue={formatMs} />
-        <Slider size="sm" label="Hold" labelPlacement="inline" min={0} max={1000} step={10} disabled={gateOff} value={af?.noiseGateHoldMs ?? 150} onValueChange={(noiseGateHoldMs) => patchAudioFilters({ noiseGateHoldMs })} showValue formatValue={formatMs} />
-        <Slider size="sm" label="Release" labelPlacement="inline" min={10} max={1000} step={10} disabled={gateOff} value={af?.noiseGateReleaseMs ?? 250} onValueChange={(noiseGateReleaseMs) => patchAudioFilters({ noiseGateReleaseMs })} showValue formatValue={formatMs} />
+        <Field labelPlacement="inline" disabled={gateOff}>
+          <Field.Label>Gate opens</Field.Label>
+          <Slider
+            size="sm"
+            min={-80}
+            max={0}
+            disabled={gateOff}
+            value={gateOpen}
+            onValueChange={(noiseGateOpenThresholdDb) => patchAudioFilters({ noiseGateOpenThresholdDb })}
+          >
+            <Slider.Value>{formatDb(gateOpen)}</Slider.Value>
+          </Slider>
+        </Field>
+        <Field labelPlacement="inline" disabled={gateOff}>
+          <Field.Label>Gate closes</Field.Label>
+          <Slider
+            size="sm"
+            min={-80}
+            max={gateOpen}
+            disabled={gateOff}
+            value={af?.noiseGateCloseThresholdDb ?? -32}
+            onValueChange={(noiseGateCloseThresholdDb) => patchAudioFilters({ noiseGateCloseThresholdDb })}
+          >
+            <Slider.Value>{formatDb(af?.noiseGateCloseThresholdDb ?? -32)}</Slider.Value>
+          </Slider>
+        </Field>
+        <Field labelPlacement="inline" disabled={gateOff}>
+          <Field.Label>Attack</Field.Label>
+          <Slider
+            size="sm"
+            min={1}
+            max={100}
+            disabled={gateOff}
+            value={af?.noiseGateAttackMs ?? 10}
+            onValueChange={(noiseGateAttackMs) => patchAudioFilters({ noiseGateAttackMs })}
+          >
+            <Slider.Value>{formatMs(af?.noiseGateAttackMs ?? 10)}</Slider.Value>
+          </Slider>
+        </Field>
+        <Field labelPlacement="inline" disabled={gateOff}>
+          <Field.Label>Hold</Field.Label>
+          <Slider
+            size="sm"
+            min={0}
+            max={1000}
+            step={10}
+            disabled={gateOff}
+            value={af?.noiseGateHoldMs ?? 150}
+            onValueChange={(noiseGateHoldMs) => patchAudioFilters({ noiseGateHoldMs })}
+          >
+            <Slider.Value>{formatMs(af?.noiseGateHoldMs ?? 150)}</Slider.Value>
+          </Slider>
+        </Field>
+        <Field labelPlacement="inline" disabled={gateOff}>
+          <Field.Label>Release</Field.Label>
+          <Slider
+            size="sm"
+            min={10}
+            max={1000}
+            step={10}
+            disabled={gateOff}
+            value={af?.noiseGateReleaseMs ?? 250}
+            onValueChange={(noiseGateReleaseMs) => patchAudioFilters({ noiseGateReleaseMs })}
+          >
+            <Slider.Value>{formatMs(af?.noiseGateReleaseMs ?? 250)}</Slider.Value>
+          </Slider>
+        </Field>
         <Checkbox label="Expander" checked={af?.expander ?? false} onCheckedChange={(expander) => patchAudioFilters({ expander })} />
-        <Slider size="sm" label="Threshold" labelPlacement="inline" min={-80} max={0} disabled={expanderOff} value={af?.expanderThresholdDb ?? -40} onValueChange={(expanderThresholdDb) => patchAudioFilters({ expanderThresholdDb })} showValue formatValue={formatDb} />
-        <Slider size="sm" label="Ratio" labelPlacement="inline" min={1} max={10} step={0.5} disabled={expanderOff} value={af?.expanderRatio ?? 2} onValueChange={(expanderRatio) => patchAudioFilters({ expanderRatio })} showValue formatValue={formatRatio} />
-        <Slider size="sm" label="Attack" labelPlacement="inline" min={1} max={100} disabled={expanderOff} value={af?.expanderAttackMs ?? 10} onValueChange={(expanderAttackMs) => patchAudioFilters({ expanderAttackMs })} showValue formatValue={formatMs} />
-        <Slider size="sm" label="Release" labelPlacement="inline" min={10} max={1000} step={10} disabled={expanderOff} value={af?.expanderReleaseMs ?? 150} onValueChange={(expanderReleaseMs) => patchAudioFilters({ expanderReleaseMs })} showValue formatValue={formatMs} />
+        <Field labelPlacement="inline" disabled={expanderOff}>
+          <Field.Label>Threshold</Field.Label>
+          <Slider
+            size="sm"
+            min={-80}
+            max={0}
+            disabled={expanderOff}
+            value={af?.expanderThresholdDb ?? -40}
+            onValueChange={(expanderThresholdDb) => patchAudioFilters({ expanderThresholdDb })}
+          >
+            <Slider.Value>{formatDb(af?.expanderThresholdDb ?? -40)}</Slider.Value>
+          </Slider>
+        </Field>
+        <Field labelPlacement="inline" disabled={expanderOff}>
+          <Field.Label>Ratio</Field.Label>
+          <Slider
+            size="sm"
+            min={1}
+            max={10}
+            step={0.5}
+            disabled={expanderOff}
+            value={af?.expanderRatio ?? 2}
+            onValueChange={(expanderRatio) => patchAudioFilters({ expanderRatio })}
+          >
+            <Slider.Value>{formatRatio(af?.expanderRatio ?? 2)}</Slider.Value>
+          </Slider>
+        </Field>
+        <Field labelPlacement="inline" disabled={expanderOff}>
+          <Field.Label>Attack</Field.Label>
+          <Slider
+            size="sm"
+            min={1}
+            max={100}
+            disabled={expanderOff}
+            value={af?.expanderAttackMs ?? 10}
+            onValueChange={(expanderAttackMs) => patchAudioFilters({ expanderAttackMs })}
+          >
+            <Slider.Value>{formatMs(af?.expanderAttackMs ?? 10)}</Slider.Value>
+          </Slider>
+        </Field>
+        <Field labelPlacement="inline" disabled={expanderOff}>
+          <Field.Label>Release</Field.Label>
+          <Slider
+            size="sm"
+            min={10}
+            max={1000}
+            step={10}
+            disabled={expanderOff}
+            value={af?.expanderReleaseMs ?? 150}
+            onValueChange={(expanderReleaseMs) => patchAudioFilters({ expanderReleaseMs })}
+          >
+            <Slider.Value>{formatMs(af?.expanderReleaseMs ?? 150)}</Slider.Value>
+          </Slider>
+        </Field>
         <Checkbox label="Compressor" checked={af?.compressor ?? false} onCheckedChange={(compressor) => patchAudioFilters({ compressor })} />
-        <Slider size="sm" label="Threshold" labelPlacement="inline" min={-60} max={0} disabled={compressorOff} value={af?.compressorThresholdDb ?? -18} onValueChange={(compressorThresholdDb) => patchAudioFilters({ compressorThresholdDb })} showValue formatValue={formatDb} />
-        <Slider size="sm" label="Ratio" labelPlacement="inline" min={1} max={20} step={1} disabled={compressorOff} value={af?.compressorRatio ?? 4} onValueChange={(compressorRatio) => patchAudioFilters({ compressorRatio })} showValue formatValue={formatRatio} />
+        <Field labelPlacement="inline" disabled={compressorOff}>
+          <Field.Label>Threshold</Field.Label>
+          <Slider
+            size="sm"
+            min={-60}
+            max={0}
+            disabled={compressorOff}
+            value={af?.compressorThresholdDb ?? -18}
+            onValueChange={(compressorThresholdDb) => patchAudioFilters({ compressorThresholdDb })}
+          >
+            <Slider.Value>{formatDb(af?.compressorThresholdDb ?? -18)}</Slider.Value>
+          </Slider>
+        </Field>
+        <Field labelPlacement="inline" disabled={compressorOff}>
+          <Field.Label>Ratio</Field.Label>
+          <Slider
+            size="sm"
+            min={1}
+            max={20}
+            step={1}
+            disabled={compressorOff}
+            value={af?.compressorRatio ?? 4}
+            onValueChange={(compressorRatio) => patchAudioFilters({ compressorRatio })}
+          >
+            <Slider.Value>{formatRatio(af?.compressorRatio ?? 4)}</Slider.Value>
+          </Slider>
+        </Field>
         <Checkbox label="Limiter" checked={af?.limiter ?? false} onCheckedChange={(limiter) => patchAudioFilters({ limiter })} />
       </details>
         </Section.Body>
       </Section>}
       {selectedSource.kind !== 'group' && selectedSource.kind !== 'scene' && <Section density="compact" className="source-property-section">
-        <Section.Header><Section.Title>Appearance</Section.Title></Section.Header>
+        <Section.Header>Appearance</Section.Header>
         <Section.Body className="source-property-section-body">
-      {selectedSource.kind === 'color' && <ColorField {...COLOR_FIELD} label="Color" value={selectedSource.color ?? '#ffffff'} onValueChange={(color) => patchSource({ color })} />}
+      {selectedSource.kind === 'color' && <Field>
+        <Field.Label>Color</Field.Label>
+        <ColorField
+          {...COLOR_FIELD}
+          value={selectedSource.color ?? '#ffffff'}
+          onValueChange={(color) => patchSource({ color })}
+        />
+      </Field>}
       <details className="filter-details"><summary>Color Correction</summary>
-        <Slider size="sm" label="Brightness" labelPlacement="inline" min={0} max={200} value={selectedFilters.brightness} onValueChange={(brightness) => patchFilters({ brightness })} showValue formatValue={formatPercent} />
-        <Slider size="sm" label="Contrast" labelPlacement="inline" min={0} max={200} value={selectedFilters.contrast} onValueChange={(contrast) => patchFilters({ contrast })} showValue formatValue={formatPercent} />
-        <Slider size="sm" label="Saturation" labelPlacement="inline" min={0} max={200} value={selectedFilters.saturation} onValueChange={(saturation) => patchFilters({ saturation })} showValue formatValue={formatPercent} />
-        <Slider size="sm" label="Opacity" labelPlacement="inline" min={0} max={100} value={selectedFilters.opacity} onValueChange={(opacity) => patchFilters({ opacity })} showValue formatValue={formatPercent} />
-        <Slider size="sm" label="Blur" labelPlacement="inline" min={0} max={20} value={selectedFilters.blur} onValueChange={(blur) => patchFilters({ blur })} showValue formatValue={formatPx} />
+        <Field labelPlacement="inline">
+          <Field.Label>Brightness</Field.Label>
+          <Slider
+            size="sm"
+            min={0}
+            max={200}
+            value={selectedFilters.brightness}
+            onValueChange={(brightness) => patchFilters({ brightness })}
+          >
+            <Slider.Value>{formatPercent(selectedFilters.brightness)}</Slider.Value>
+          </Slider>
+        </Field>
+        <Field labelPlacement="inline">
+          <Field.Label>Contrast</Field.Label>
+          <Slider
+            size="sm"
+            min={0}
+            max={200}
+            value={selectedFilters.contrast}
+            onValueChange={(contrast) => patchFilters({ contrast })}
+          >
+            <Slider.Value>{formatPercent(selectedFilters.contrast)}</Slider.Value>
+          </Slider>
+        </Field>
+        <Field labelPlacement="inline">
+          <Field.Label>Saturation</Field.Label>
+          <Slider
+            size="sm"
+            min={0}
+            max={200}
+            value={selectedFilters.saturation}
+            onValueChange={(saturation) => patchFilters({ saturation })}
+          >
+            <Slider.Value>{formatPercent(selectedFilters.saturation)}</Slider.Value>
+          </Slider>
+        </Field>
+        <Field labelPlacement="inline">
+          <Field.Label>Opacity</Field.Label>
+          <Slider
+            size="sm"
+            min={0}
+            max={100}
+            value={selectedFilters.opacity}
+            onValueChange={(opacity) => patchFilters({ opacity })}
+          >
+            <Slider.Value>{formatPercent(selectedFilters.opacity)}</Slider.Value>
+          </Slider>
+        </Field>
+        <Field labelPlacement="inline">
+          <Field.Label>Blur</Field.Label>
+          <Slider
+            size="sm"
+            min={0}
+            max={20}
+            value={selectedFilters.blur}
+            onValueChange={(blur) => patchFilters({ blur })}
+          >
+            <Slider.Value>{formatPx(selectedFilters.blur)}</Slider.Value>
+          </Slider>
+        </Field>
       </details>
       {supportsChromaKey(selectedSource) && <details className="filter-details"><summary>Chroma Key</summary>
         <Checkbox label="Enable" checked={selectedChromaKey.enabled} onCheckedChange={(enabled) => patchChromaKey({ enabled })} />
-        <ColorField {...COLOR_FIELD} label="Key Color" value={selectedChromaKey.keyColor} onValueChange={(keyColor) => patchChromaKey({ keyColor })} />
-        <Slider size="sm" label="Similarity" labelPlacement="inline" min={0} max={100} disabled={!selectedChromaKey.enabled} value={selectedChromaKey.similarity} onValueChange={(similarity) => patchChromaKey({ similarity })} showValue />
-        <Slider size="sm" label="Smoothness" labelPlacement="inline" min={0} max={100} disabled={!selectedChromaKey.enabled} value={selectedChromaKey.smoothness} onValueChange={(smoothness) => patchChromaKey({ smoothness })} showValue />
+        <Field>
+          <Field.Label>Key Color</Field.Label>
+          <ColorField
+            {...COLOR_FIELD}
+            value={selectedChromaKey.keyColor}
+            onValueChange={(keyColor) => patchChromaKey({ keyColor })}
+          />
+        </Field>
+        <Field labelPlacement="inline" disabled={!selectedChromaKey.enabled}>
+          <Field.Label>Similarity</Field.Label>
+          <Slider
+            size="sm"
+            min={0}
+            max={100}
+            disabled={!selectedChromaKey.enabled}
+            value={selectedChromaKey.similarity}
+            onValueChange={(similarity) => patchChromaKey({ similarity })}
+          >
+            <Slider.Value>{selectedChromaKey.similarity}</Slider.Value>
+          </Slider>
+        </Field>
+        <Field labelPlacement="inline" disabled={!selectedChromaKey.enabled}>
+          <Field.Label>Smoothness</Field.Label>
+          <Slider
+            size="sm"
+            min={0}
+            max={100}
+            disabled={!selectedChromaKey.enabled}
+            value={selectedChromaKey.smoothness}
+            onValueChange={(smoothness) => patchChromaKey({ smoothness })}
+          >
+            <Slider.Value>{selectedChromaKey.smoothness}</Slider.Value>
+          </Slider>
+        </Field>
       </details>}
         </Section.Body>
       </Section>}

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import type { MediaAsset, SlideBackground, SlideBackgroundFit, SlideGradient } from '@lumacast/composition';
 import { FieldInput } from '@renderer/components/form/field';
-import { Button, ColorField, Label, Select } from '@lumacast/ui';
+import { Button, ColorField, Label, Select, Field } from '@lumacast/ui';
 import { MediaPickerDialog, type MediaPickerAssetKind } from '@renderer/components/overlays/media-picker-dialog';
 import { useElements } from '@renderer/contexts/canvas/canvas-context';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
@@ -83,16 +83,38 @@ export function BackgroundControls({ title, background, onChange }: BackgroundCo
         <Label.xs>{title}</Label.xs>
       </Section.Header>
       <Section.Body>
-        <Select value={kind} onValueChange={handleKindChange} options={[{ value: 'none' satisfies BackgroundKind, label: 'None' }, { value: 'color' satisfies BackgroundKind, label: 'Solid color' }, { value: 'gradient' satisfies BackgroundKind, label: 'Gradient' }, { value: 'image' satisfies BackgroundKind, label: 'Image' }, { value: 'video' satisfies BackgroundKind, label: 'Video' }]} className="w-full" />
+        <Field labelPlacement="hidden">
+          <Field.Label>Background type</Field.Label>
+          <Select
+            value={kind}
+            onValueChange={handleKindChange}
+            options={[{ value: 'none' satisfies BackgroundKind, label: 'None' }, { value: 'color' satisfies BackgroundKind, label: 'Solid color' }, { value: 'gradient' satisfies BackgroundKind, label: 'Gradient' }, { value: 'image' satisfies BackgroundKind, label: 'Image' }, { value: 'video' satisfies BackgroundKind, label: 'Video' }]}
+            className="w-full"
+          />
+        </Field>
 
         {background?.type === 'color' ? (
-          <ColorField label="Background color" labelPlacement="hidden" value={background.color} onValueChange={(color) => onChange({ type: 'color', color })} />
+          <Field labelPlacement="hidden">
+            <Field.Label>Background color</Field.Label>
+            <ColorField
+              value={background.color}
+              onValueChange={(color) => onChange({ type: 'color', color })}
+            />
+          </Field>
         ) : null}
 
         {background?.type === 'gradient' ? (
           <>
             <Section.Row>
-              <Select value={background.gradient.kind} onValueChange={(value) => updateGradient({ kind: value as SlideGradient['kind'] })} options={[{ value: 'linear' satisfies SlideGradient['kind'], label: 'Linear' }, { value: 'radial' satisfies SlideGradient['kind'], label: 'Radial' }]} className="w-full" />
+              <Field labelPlacement="hidden">
+                <Field.Label>Gradient type</Field.Label>
+                <Select
+                  value={background.gradient.kind}
+                  onValueChange={(value) => updateGradient({ kind: value as SlideGradient['kind'] })}
+                  options={[{ value: 'linear' satisfies SlideGradient['kind'], label: 'Linear' }, { value: 'radial' satisfies SlideGradient['kind'], label: 'Radial' }]}
+                  className="w-full"
+                />
+              </Field>
               {background.gradient.kind === 'linear' ? (
                 <FieldInput
                   type="number"
@@ -103,7 +125,10 @@ export function BackgroundControls({ title, background, onChange }: BackgroundCo
             </Section.Row>
             {background.gradient.stops.map((stop, index) => (
               <Section.Row key={index}>
-                <ColorField label={`Gradient stop ${index + 1} color`} labelPlacement="hidden" value={stop.color} onValueChange={(color) => updateStop(index, { color })} />
+                <Field labelPlacement="hidden">
+                  <Field.Label>{`Gradient stop ${index + 1} color`}</Field.Label>
+                  <ColorField value={stop.color} onValueChange={(color) => updateStop(index, { color })} />
+                </Field>
                 <FieldInput
                   type="number"
                   value={stop.position}
@@ -126,7 +151,15 @@ export function BackgroundControls({ title, background, onChange }: BackgroundCo
 
         {background?.type === 'image' || background?.type === 'video' ? (
           <>
-            <Select value={background.fit} onValueChange={(value) => onChange({ ...background, fit: value as SlideBackgroundFit })} options={[{ value: 'cover' satisfies SlideBackgroundFit, label: 'Cover' }, { value: 'contain' satisfies SlideBackgroundFit, label: 'Contain' }, { value: 'fill' satisfies SlideBackgroundFit, label: 'Fill / Stretch' }]} className="w-full" />
+            <Field labelPlacement="hidden">
+              <Field.Label>Background fit</Field.Label>
+              <Select
+                value={background.fit}
+                onValueChange={(value) => onChange({ ...background, fit: value as SlideBackgroundFit })}
+                options={[{ value: 'cover' satisfies SlideBackgroundFit, label: 'Cover' }, { value: 'contain' satisfies SlideBackgroundFit, label: 'Contain' }, { value: 'fill' satisfies SlideBackgroundFit, label: 'Fill / Stretch' }]}
+                className="w-full"
+              />
+            </Field>
             <Button onClick={() => setPickerKind(background.type === 'image' ? 'image' : 'video')}>
               Replace {background.type}…
             </Button>

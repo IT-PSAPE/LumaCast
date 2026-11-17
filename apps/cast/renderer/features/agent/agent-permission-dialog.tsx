@@ -134,7 +134,7 @@ export function AgentPermissionDialog() {
   const fields = paramEntries(prompt.params);
 
   return (
-    <Modal open onClose={() => answer('deny')} title={prompt.title} dismissible={false} size="sm">
+    <Modal open onClose={() => answer('deny')}  dismissible={false} size="sm"><Modal.Header><Modal.Title>{prompt.title}</Modal.Title></Modal.Header>
       <div data-ui-region="agent-permission-dialog" className="flex min-h-0 flex-1 flex-col">
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
           <span
@@ -166,7 +166,7 @@ export function AgentPermissionDialog() {
             </Button>
           )}
           <Button
-            variant={isSevere(prompt.risk) ? 'danger' : 'take'}
+            variant={isSevere(prompt.risk) ? 'danger' : 'success'}
             onClick={() => answer('allow-once')}
           >
             Allow once

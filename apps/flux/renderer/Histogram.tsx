@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Toggle } from "@lumacast/ui";
+import { Button } from "@lumacast/ui";
 import type { Recipe, Photo } from "@lumacast/photo-model";
 import type { HistogramData, PixelReadout } from "./histogram-data";
 const zones = [
@@ -84,16 +84,16 @@ export function Histogram({
           onMouseLeave={() => onHover(null)}
           onBlur={() => onHover(null)}
         >
-          <Toggle
+          <Button.Icon
             size="sm"
             className="text-[inherit] hover:text-[inherit] data-[pressed]:text-[inherit]"
-            aria-label="Shadow clipping"
+            label="Shadow clipping"
             pressed={clipping.shadows}
-            onPressedChange={() => onClipping("shadows")}
+            onClick={() => onClipping("shadows")}
             title={`${data?.shadows ?? 0} sampled pixels have a channel at 0. Hover to preview; click to keep on.`}
           >
             ▲
-          </Toggle>
+          </Button.Icon>
         </span>
         <span>Histogram</span>
         <span
@@ -103,16 +103,16 @@ export function Histogram({
           onMouseLeave={() => onHover(null)}
           onBlur={() => onHover(null)}
         >
-          <Toggle
+          <Button.Icon
             size="sm"
             className="text-[inherit] hover:text-[inherit] data-[pressed]:text-[inherit]"
-            aria-label="Highlight clipping"
+            label="Highlight clipping"
             pressed={clipping.highlights}
-            onPressedChange={() => onClipping("highlights")}
+            onClick={() => onClipping("highlights")}
             title={`${data?.highlights ?? 0} sampled pixels have a channel at 255. Hover to preview; click to keep on.`}
           >
             ▲
-          </Toggle>
+          </Button.Icon>
         </span>
       </div>
       <div

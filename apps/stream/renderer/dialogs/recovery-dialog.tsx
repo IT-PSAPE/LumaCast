@@ -65,11 +65,11 @@ export function RecoveryDialog({ files, onRecover, onDiscard, onClose }: Recover
   return (
     <Modal
       open
-      title="Unfinished recordings found"
+
       className="scene-modal"
       onClose={onClose}
-      footer={<Button size="sm" data-decide-later onClick={onClose}>Decide later</Button>}
-    >
+
+    ><Modal.Header><Modal.Title>Unfinished recordings found</Modal.Title></Modal.Header>
       <div ref={bodyRef} className="stream-form-fields">
         <p>A previous recording could not be completed. Recover a file to save it as a normal recording, or discard it. Discarding permanently deletes the file.</p>
         <ul aria-label="Unfinished recordings" className="grid gap-1.5">
@@ -84,6 +84,7 @@ export function RecoveryDialog({ files, onRecover, onDiscard, onClose }: Recover
           ))}
         </ul>
       </div>
+          <Modal.Footer>{<Button size="sm" data-decide-later onClick={onClose}>Decide later</Button>}</Modal.Footer>
     </Modal>
   );
 }

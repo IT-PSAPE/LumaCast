@@ -1,9 +1,9 @@
 import { CSPProvider } from '@base-ui/react/csp-provider';
 import { Select as BaseSelect } from '@base-ui/react/select';
-import { useRef, useState, type FocusEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { cn } from './cn';
 import { cv } from './cv';
-import { Field, useFieldIds, type FieldLabelPlacement } from './field';
+import { useFieldContext } from './field';
 import { useOverlayContainer, useOverlayStackEntry } from './overlay';
 
 // The chevron and check glyphs are inlined rather than pulled from an icon
@@ -51,23 +51,23 @@ function CheckIcon() {
 }
 
 const triggerVariants = cv({
-  base: 'inline-flex min-w-0 cursor-pointer items-center justify-between gap-2 rounded-control bg-tertiary text-primary label-xs transition-colors focus:outline-none data-disabled:cursor-not-allowed data-disabled:pointer-events-none data-disabled:opacity-50',
+  base: 'inline-flex min-w-0 cursor-pointer items-center justify-between gap-2 rounded-control bg-tertiary text-primary label-xs transition-colors focus:outline-none data-popup-open:bg-surface-pressed data-disabled:cursor-not-allowed data-disabled:pointer-events-none data-disabled:opacity-50',
   variants: {
     size: {
-      sm: 'px-2 py-1',
-      md: 'px-3 py-1.5',
+      sm: 'min-h-control-sm px-2 py-1',
+      md: 'min-h-control-md px-3 py-1.5',
     },
     // Matches TextField: a persistent 1px `error` ring that replaces the brand
     // focus ring.
     invalid: {
       true: 'ring-1 ring-error',
-      false: 'hover:bg-brand/10 focus:ring-1 focus:ring-brand',
+      false: 'hover:bg-brand-subtle focus:ring-1 focus:ring-focus-ring',
     },
   },
   defaultVariants: { size: 'md', invalid: false },
 });
 
-const itemStyles = 'flex cursor-pointer select-none items-center justify-between gap-2 rounded-control label-xs px-2 py-1.5 text-secondary outline-none data-[highlighted]:bg-secondary data-[highlighted]:text-primary data-[selected]:text-brand data-disabled:cursor-not-allowed data-disabled:opacity-50';
+const itemStyles = 'flex cursor-pointer select-none items-center justify-between gap-2 rounded-control label-xs px-2 py-1.5 text-secondary outline-none data-[highlighted]:bg-surface-hover data-[highlighted]:text-primary data-[selected]:text-brand data-disabled:cursor-not-allowed data-disabled:opacity-50';
 
 /**
  * A plain-string label needs nothing more. A rich (non-string) label must also
@@ -91,14 +91,13 @@ export interface SelectProps<T = string> {
   disabled?: boolean;
   className?: string;
   size?: 'sm' | 'md';
-  /** Field label; with `labelPlacement="hidden"` it is only the accessible name. Without a label it is the trigger's aria-label. */
-  label?: string;
-  labelPlacement?: FieldLabelPlacement;
-  error?: string;
-  hint?: string;
+  /** Accessible name for a Select outside a Field. */
+  'aria-label'?: string;
   id?: string;
   /** Fires when focus genuinely leaves the closed Select; blurs caused by the popup opening are ignored. */
   onBlur?: (event: FocusEvent) => void;
+  /** Content composed in the trigger before the selected value. */
+  children?: ReactNode;
 }
 
 function isGroupList<T>(options: ReadonlyArray<SelectOption<T>> | ReadonlyArray<SelectGroup<T>>): options is ReadonlyArray<SelectGroup<T>> {
@@ -106,8 +105,10 @@ function isGroupList<T>(options: ReadonlyArray<SelectOption<T>> | ReadonlyArray<
   return first !== undefined && 'options' in first && Array.isArray(first.options);
 }
 
-export function Select<T = string>({ value, onValueChange, options, placeholder, disabled, className, size = 'md', label, labelPlacement, error, hint, id, onBlur }: SelectProps<T>) {
-  const ids = useFieldIds(id, { error, hint });
+export function Select<T = string>({ value, onValueChange, options, placeholder, disabled, className, size = 'md', id, onBlur, children, 'aria-label': ariaLabel }: SelectProps<T>) {
+  const field = useFieldContext();
+  const generatedId = useId();
+  const controlId = field?.id ?? id ?? generatedId;
   const [open, setOpen] = useState(false);
   // Synchronous mirror of `open`: the trigger blurs as the popup opens, before state commits.
   const openRef = useRef(false);
@@ -123,10 +124,9 @@ export function Select<T = string>({ value, onValueChange, options, placeholder,
   let cursor = 0;
 
   const control = (
-    <Field label={label} labelPlacement={labelPlacement} htmlFor={ids.id} error={error} hint={hint} disabled={disabled} className={className}>
       <BaseSelect.Root
         value={selectedIndex >= 0 ? String(selectedIndex) : null}
-        disabled={disabled}
+        disabled={disabled ?? field?.disabled}
         open={open}
         onOpenChange={(next) => {
           openRef.current = next;
@@ -138,13 +138,15 @@ export function Select<T = string>({ value, onValueChange, options, placeholder,
         }}
       >
         <BaseSelect.Trigger
-          id={ids.id}
-          aria-label={label && labelPlacement !== 'hidden' ? undefined : label}
+          id={controlId}
+          aria-label={ariaLabel}
+          aria-labelledby={ariaLabel ? undefined : field?.labelledBy}
           onBlur={onBlur ? (event) => { if (!openRef.current) onBlur(event); } : undefined}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={ids.describedBy}
-          className={cn(triggerVariants({ size, invalid: Boolean(error) }), 'w-full')}
+          aria-invalid={field?.invalid || undefined}
+          aria-describedby={field?.describedBy}
+          className={cn(triggerVariants({ size, invalid: Boolean(field?.invalid) }), 'w-full', className)}
         >
+          {children}
           <BaseSelect.Value className="flex-1 truncate text-left">{display}</BaseSelect.Value>
           <BaseSelect.Icon className="shrink-0 text-tertiary">
             <ChevronDownIcon />
@@ -177,7 +179,6 @@ export function Select<T = string>({ value, onValueChange, options, placeholder,
           </BaseSelect.Positioner>
         </BaseSelect.Portal>
       </BaseSelect.Root>
-    </Field>
   );
   return <CSPProvider disableStyleElements>{control}</CSPProvider>;
 }

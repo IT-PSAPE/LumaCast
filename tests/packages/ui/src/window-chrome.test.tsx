@@ -21,7 +21,7 @@ describe('WindowChrome', () => {
   it('darwin clears the traffic lights at the start only', () => {
     renderBar('darwin');
     expect(bar().style.paddingLeft).toBe(`${TITLE_BAR_INSET_LEFT_DARWIN}px`);
-    expect(bar().style.paddingRight).toBe('12px');
+    expect(bar().style.paddingRight).toBe('var(--space-3)');
   });
 
   it.each(['win32', 'linux'] as const)('%s clears the caption buttons at the end', (platform) => {
@@ -71,8 +71,7 @@ describe('WindowChrome', () => {
     const title = document.querySelector('[data-slot="title"]')!;
     expect(start.className).toContain('[-webkit-app-region:no-drag]');
     expect(title.className).toContain('[-webkit-app-region:drag]');
-    expect(title.tagName).toBe('STRONG');
-    expect(title.className).toContain('label-xs');
+    expect(title).toHaveClass('label-xs', 'font-semibold');
   });
 
   it('defaults and overrides height', () => {

@@ -1,5 +1,5 @@
 import { Children, isValidElement, type HTMLAttributes, type KeyboardEventHandler, type ReactNode, type Ref } from 'react';
-import { cn, NumberField, TextField } from '@lumacast/ui';
+import { cn, NumberField, TextField, Field } from '@lumacast/ui';
 
 function FieldLabel({ label, wide, children }: { label: string; wide?: boolean; children: ReactNode }) {
   return (
@@ -49,7 +49,7 @@ function FieldInput({ children, disabled = false, type = 'text', value, onChange
   const handleBlur = onBlur ? () => { onBlur(); } : undefined;
 
   if (type === 'number') {
-    return (
+    const control = (
       <NumberField
         raw
         value={String(value)}
@@ -57,8 +57,6 @@ function FieldInput({ children, disabled = false, type = 'text', value, onChange
         min={min}
         max={max}
         step={step}
-        icon={icon}
-        label={label}
         size="lg"
         aria-label={ariaLabel}
         placeholder={placeholder}
@@ -66,28 +64,28 @@ function FieldInput({ children, disabled = false, type = 'text', value, onChange
         onBlur={handleBlur}
         onKeyDown={onKeyDown}
         ref={inputRef}
-        className={rootClassName}
-      />
+        className={label ? 'w-full' : rootClassName}
+      >{icon ? <span className="order-first flex shrink-0 items-center text-tertiary">{icon}</span> : null}</NumberField>
     );
+    return label ? <Field className={rootClassName}><Field.Label>{label}</Field.Label>{control}</Field> : control;
   }
 
-  return (
+  const control = (
     <TextField
       value={String(value)}
       onValueChange={onChange}
       type={type}
       size="lg"
-      icon={icon}
-      label={label}
       aria-label={ariaLabel}
       placeholder={placeholder}
       disabled={disabled}
       onBlur={handleBlur}
       onKeyDown={onKeyDown}
       ref={inputRef}
-      className={rootClassName}
-    />
+      className={label ? 'w-full' : rootClassName}
+    >{icon ? <span className="order-first flex shrink-0 items-center text-tertiary">{icon}</span> : null}</TextField>
   );
+  return label ? <Field className={rootClassName}><Field.Label>{label}</Field.Label>{control}</Field> : control;
 }
 
 interface FieldTextareaProps {

@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
-import { ResizeHandle } from '@lumacast/ui';
+import { useEffect, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { ResizeHandle, type ResizeSource } from '@lumacast/ui';
 import {
   BOTTOM_PANEL_MIN_HEIGHT, clampBottomPanelHeight, DEFAULT_WORKBENCH_LAYOUT, DOCK_LABELS, DOCK_MIN_WIDTHS, isDefaultWorkbenchLayout,
   moveDockByStep, parseWorkbenchLayout, reorderDockOnDrop, resetWorkbenchLayout, resizeDockWidths, serializeWorkbenchLayout,
@@ -26,15 +26,14 @@ export interface UseWorkbenchLayoutResult {
   toggleDock: (id: DockId) => void;
   /** Keyboard equivalent of dragging a dock title: swaps the dock with its visible neighbour and announces the result. */
   moveDock: (id: DockId, direction: -1 | 1) => void;
-  /** Keyboard resize of the bottom panel: Arrow Up/Down (Shift = 10x), Enter resets. */
-  handlePanelResizeKeyDown: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
   /** Current bottom panel height in pixels, when measurable, for the separator's aria-valuenow. */
   bottomPanelHeight: number | null;
   resetUi: () => void;
   resizerForDock: (id: DockId) => ReactNode | undefined;
-  startPanelResize: (event: ReactPointerEvent<HTMLDivElement>) => void;
-  moveWorkbenchResize: (event: ReactPointerEvent<HTMLDivElement>) => void;
-  endWorkbenchResize: (event: ReactPointerEvent<HTMLDivElement>) => void;
+  startPanelResize: (source: ResizeSource) => void;
+  moveWorkbenchResize: (delta: number) => void;
+  endWorkbenchResize: () => void;
+  resetPanelResize: (source: ResizeSource) => void;
   resetWorkbenchDimension: (dimension: 'dockWeights' | 'bottomPanelHeight') => void;
   handleWorkbenchTitlePointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
   handleWorkbenchTitlePointerMove: (event: ReactPointerEvent<HTMLElement>) => void;
@@ -54,7 +53,7 @@ export function useWorkbenchLayout(): UseWorkbenchLayoutResult {
     try { return parseWorkbenchLayout(window.localStorage.getItem(WORKBENCH_LAYOUT_STORAGE_KEY)); } catch { return { ...DEFAULT_WORKBENCH_LAYOUT }; }
   });
   const [workbenchResizing, setWorkbenchResizing] = useState<'columns' | 'rows' | null>(null);
-  const workbenchDragRef = useRef<{ startY: number; height: number; workbenchHeight: number } | null>(null);
+  const workbenchDragRef = useRef<{ height: number; workbenchHeight: number; source: ResizeSource } | null>(null);
   // Dock widths measured when a column gesture starts; every move recomputes from this snapshot.
   const columnDragRef = useRef<{ boundary: number; widths: number[]; source: 'pointer' | 'keyboard' } | null>(null);
   // Two quick drags that end near the same spot also fire dblclick; only a click pair without movement resets a dimension.
@@ -116,50 +115,40 @@ export function useWorkbenchLayout(): UseWorkbenchLayoutResult {
     setWorkbenchResizing(null);
   };
 
-  const startPanelResize = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
+  const startPanelResize = (source: ResizeSource) => {
     const workbenchHeight = workbenchRef.current?.getBoundingClientRect().height ?? 0;
     const firstVisibleDock = visibleDocks(workbenchLayout)[0];
-    const height = firstVisibleDock ? (workbenchRef.current?.querySelector<HTMLElement>(DOCK_SELECTORS[firstVisibleDock])?.getBoundingClientRect().height ?? 0) : 0;
-    workbenchDragRef.current = { startY: event.clientY, height, workbenchHeight };
+    const measured = firstVisibleDock ? (workbenchRef.current?.querySelector<HTMLElement>(DOCK_SELECTORS[firstVisibleDock])?.getBoundingClientRect().height ?? 0) : 0;
+    const height = workbenchLayout.bottomPanelHeight ?? measured;
+    workbenchDragRef.current = { height, workbenchHeight, source };
     workbenchDragMovedRef.current = false;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setWorkbenchResizing('rows');
+    if (source === 'pointer') setWorkbenchResizing('rows');
   };
 
-  const moveWorkbenchResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const moveWorkbenchResize = (delta: number) => {
     const drag = workbenchDragRef.current;
-    if (!drag || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
-    if (Math.abs(event.clientY - drag.startY) > 3) workbenchDragMovedRef.current = true;
-    const bottomPanelHeight = clampBottomPanelHeight(drag.height - (event.clientY - drag.startY), drag.workbenchHeight);
+    if (!drag) return;
+    if (drag.source === 'pointer' && Math.abs(delta) > 3) workbenchDragMovedRef.current = true;
+    const bottomPanelHeight = clampBottomPanelHeight(drag.height + delta, drag.workbenchHeight);
     setWorkbenchLayout((current) => ({ ...current, bottomPanelHeight }));
+    if (drag.source === 'keyboard') {
+      announce(`Bottom panel ${bottomPanelHeight} pixels tall${bottomPanelHeight <= BOTTOM_PANEL_MIN_HEIGHT ? ', minimum' : ''}`);
+    }
   };
 
-  const endWorkbenchResize = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+  const endWorkbenchResize = () => {
+    const drag = workbenchDragRef.current;
     workbenchDragRef.current = null;
-    setWorkbenchResizing(null);
+    if (drag?.source === 'pointer') setWorkbenchResizing(null);
   };
 
-  const handlePanelResizeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
+  const resetPanelResize = (source: ResizeSource) => {
+    if (source === 'keyboard') {
       setWorkbenchLayout((current) => ({ ...current, bottomPanelHeight: null }));
       announce('Bottom panel height reset');
       return;
     }
-    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-    event.preventDefault();
-    const workbenchHeight = workbenchRef.current?.getBoundingClientRect().height ?? 0;
-    const firstVisibleDock = visibleDocks(workbenchLayout)[0];
-    const measured = firstVisibleDock ? (workbenchRef.current?.querySelector<HTMLElement>(DOCK_SELECTORS[firstVisibleDock])?.getBoundingClientRect().height ?? 0) : 0;
-    const current = workbenchLayout.bottomPanelHeight ?? measured;
-    const step = event.shiftKey ? 100 : 10;
-    // ArrowUp grows the bottom panel (the separator moves up), mirroring a drag upward.
-    const bottomPanelHeight = clampBottomPanelHeight(current + (event.key === 'ArrowUp' ? step : -step), workbenchHeight);
-    setWorkbenchLayout((layout) => ({ ...layout, bottomPanelHeight }));
-    announce(`Bottom panel ${bottomPanelHeight} pixels tall${bottomPanelHeight <= BOTTOM_PANEL_MIN_HEIGHT ? ', minimum' : ''}`);
+    resetWorkbenchDimension('bottomPanelHeight');
   };
 
   const resetWorkbenchDimension = (dimension: 'dockWeights' | 'bottomPanelHeight') => {
@@ -270,8 +259,8 @@ export function useWorkbenchLayout(): UseWorkbenchLayoutResult {
 
   return {
     workbenchRef, workbenchLayout, workbenchResizing, dockDrag, visibleDockIds: visibleDocks(workbenchLayout),
-    toggleDock, moveDock, handlePanelResizeKeyDown, bottomPanelHeight: workbenchLayout.bottomPanelHeight, resetUi, resizerForDock,
-    startPanelResize, moveWorkbenchResize, endWorkbenchResize, resetWorkbenchDimension,
+    toggleDock, moveDock, bottomPanelHeight: workbenchLayout.bottomPanelHeight, resetUi, resizerForDock,
+    startPanelResize, moveWorkbenchResize, endWorkbenchResize, resetPanelResize, resetWorkbenchDimension,
     handleWorkbenchTitlePointerDown, handleWorkbenchTitlePointerMove, endDockDrag, dockDragOpacity,
   };
 }

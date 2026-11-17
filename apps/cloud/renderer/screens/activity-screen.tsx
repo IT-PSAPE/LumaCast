@@ -64,9 +64,9 @@ export function ActivityScreen({ operations, api, actions }: ActivityScreenProps
                 fill={false}
               >
                 <Panel.Header divided={false}>
-                  <Panel.HeaderTitle>
+                  <Panel.HeaderContent>
                     {descriptor.productName}
-                  </Panel.HeaderTitle>
+                  </Panel.HeaderContent>
                   <Panel.HeaderActions className="label-xs text-tertiary">
                     {KIND_LABEL[operation.kind]} {operation.version} ·{" "}
                     {formatRelativeTime(
@@ -75,7 +75,7 @@ export function ActivityScreen({ operations, api, actions }: ActivityScreenProps
                     )}
                   </Panel.HeaderActions>
                 </Panel.Header>
-                <Panel.Body scroll={false} padded className="pt-0">
+                <Panel.Body padded className="pt-0">
                   {isActive ? (
                     <Progress
                       size="sm"

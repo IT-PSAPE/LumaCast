@@ -7,7 +7,7 @@ import { cv } from './cv';
 // SegmentedControl, which picks a value and has no panels. Keep them distinct.
 
 type Orientation = 'horizontal' | 'vertical';
-type Variant = 'underline' | 'pill' | 'plain';
+type Variant = 'underline' | 'plain';
 type Size = 'sm' | 'md';
 
 export interface TabsProps {
@@ -75,13 +75,12 @@ const listStyles = cv({
     },
     variant: {
       underline: '',
-      pill: 'gap-1',
       plain: 'gap-2',
     },
   },
   compoundVariants: [
-    { variant: 'underline', orientation: 'horizontal', class: 'border-b border-primary' },
-    { variant: 'underline', orientation: 'vertical', class: 'border-r border-primary' },
+    { variant: 'underline', orientation: 'horizontal', class: 'gap-0 border-b border-primary' },
+    { variant: 'underline', orientation: 'vertical', class: 'gap-0.5 border-r border-primary' },
   ],
   defaultVariants: { orientation: 'horizontal', variant: 'underline' },
 });
@@ -89,8 +88,8 @@ const listStyles = cv({
 const tabStyles = cv({
   base: [
     'flex cursor-pointer items-center gap-1.5 outline-none transition-colors',
-    'text-tertiary hover:text-secondary data-[active]:text-primary',
-    'focus-visible:ring-2 focus-visible:ring-brand/40',
+    'text-tertiary hover:bg-surface-hover hover:text-secondary data-[active]:text-primary',
+    'focus-visible:ring-2 focus-visible:ring-focus-ring',
     'data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
   ],
   variants: {
@@ -100,7 +99,6 @@ const tabStyles = cv({
     },
     variant: {
       underline: 'border-transparent data-[active]:border-brand data-[active]:text-brand',
-      pill: 'rounded-control hover:bg-tertiary data-[active]:bg-brand/10 data-[active]:text-brand',
       plain: 'data-[active]:text-primary',
     },
     size: {
@@ -110,7 +108,7 @@ const tabStyles = cv({
   },
   compoundVariants: [
     { variant: 'underline', orientation: 'horizontal', class: 'border-b-2 -mb-px' },
-    { variant: 'underline', orientation: 'vertical', class: 'border-r-2 -mr-px' },
+    { variant: 'underline', orientation: 'vertical', class: 'w-full justify-start border-r-2 -mr-px' },
   ],
   defaultVariants: { orientation: 'horizontal', variant: 'underline', size: 'md' },
 });

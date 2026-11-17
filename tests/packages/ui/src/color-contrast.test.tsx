@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import { Badge, ReacstButton } from '@lumacast/ui';
+import { Badge, Button } from '@lumacast/ui';
 
 afterEach(cleanup);
 
@@ -54,6 +54,10 @@ function utilityColor(utility: string, tokens: Record<string, string>, surface: 
   const [name, opacity = '100'] = utility.replace(/^(?:hover:|active:)?(?:bg|text)-/, '').split('/');
   const namespace = utility.includes('text-') ? '--text-color-' : '--background-color-';
   const token = tokens[`${namespace}${name}`] ? `${namespace}${name}` : `--color-${name}`;
+  const tint = tokens[token]?.match(/^color-mix\(in srgb,\s*var\((--[\w-]+)\)\s+(\d+(?:\.\d+)?)%,\s*transparent\)$/);
+  if (tint && namespace === '--background-color-') {
+    return mixColors(resolveColor(tint[1], tokens), surface, Number(tint[2]) / 100);
+  }
   const color = resolveColor(token, tokens);
   const alpha = Number(opacity) / 100;
   return mixColors(color, surface, alpha);
@@ -72,12 +76,12 @@ function componentContrast(element: HTMLElement, tokens: Record<string, string>,
 
 describe.each([['light', light], ['dark', dark]] as const)('%s shared control contrast', (_name, tokens) => {
   it.each(['primary', 'danger'] as const)('%s action labels meet 4.5:1 at rest, hover and while pressed', (variant) => {
-    const { rerender } = render(<ReacstButton variant={variant}>Action</ReacstButton>);
+    const { rerender } = render(<Button variant={variant}>Action</Button>);
     const button = screen.getByRole('button', { name: 'Action' });
     for (const state of ['', 'hover:', 'active:'] as const) {
       expect(componentContrast(button, tokens, state), `${variant} ${state || 'rest'}`).toBeGreaterThanOrEqual(4.5);
     }
-    rerender(<ReacstButton variant={variant} pressed>Action</ReacstButton>);
+    rerender(<Button variant={variant} pressed>Action</Button>);
     expect(componentContrast(button, tokens)).toBeGreaterThanOrEqual(4.5);
   });
 

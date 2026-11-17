@@ -37,7 +37,7 @@ export function ModelPicker() {
         <Button ref={triggerRef} label="Model" variant="ghost" size="xs" shape="pill" disabled={running} className="self-start">
           <ModelVendorLogo vendor={selectedModel?.vendor ?? null} className="size-3.5" />
           <span className="max-w-40 truncate">{label}</span>
-          {selectedModel?.isFree ? <span className="rounded-control bg-success/15 px-1 py-0.5 text-[10px] font-medium text-success">Free</span> : null}
+          {selectedModel?.isFree ? <span className="rounded-control bg-success-soft px-1 py-0.5 text-annotation font-medium text-success">Free</span> : null}
           <ChevronDown size={12} className="shrink-0 text-tertiary" />
         </Button>
       )}
@@ -86,7 +86,7 @@ function ProviderModelGroup({ label, models, loading, error, onRetry, shortlist,
         <ContextMenu.Item key={entry.id} disabled={disabled} onSelect={() => onSelect(entry.id)}>
           <ModelVendorLogo vendor={entry.vendor} className="size-3.5" />
           <span className="flex-1 truncate">{entry.label}</span>
-          {entry.isFree ? <span className="rounded-control bg-success/15 px-1 py-0.5 text-[10px] font-medium text-success">Free</span> : null}
+          {entry.isFree ? <span className="rounded-control bg-success-soft px-1 py-0.5 text-annotation font-medium text-success">Free</span> : null}
           {isOverride && activeModel === entry.id ? <Check size={14} /> : null}
         </ContextMenu.Item>
       ))}

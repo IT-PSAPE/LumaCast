@@ -1,5 +1,6 @@
 import type { HTMLAttributes } from 'react';
 import { cn } from './cn';
+import { Label, Paragraph } from './text';
 
 function Root({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
@@ -13,15 +14,15 @@ function Icon({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   );
 }
 
-function Title({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) {
+function Title({ className, ...props }: HTMLAttributes<HTMLSpanElement>) {
   return (
-    <p className={cn('max-w-[16rem] text-xs font-medium text-secondary', className)} {...props} />
+    <Label.sm tone="secondary" weight="strong" className={cn('max-w-[16rem] whitespace-normal text-center', className)} {...props} />
   );
 }
 
 function Description({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) {
   return (
-    <p className={cn('max-w-[16rem] text-xs text-tertiary', className)} {...props} />
+    <Paragraph.sm tone="muted" className={cn('max-w-[16rem] text-center', className)} {...props} />
   );
 }
 

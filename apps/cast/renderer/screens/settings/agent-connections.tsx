@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import { AGENT_PROVIDERS, agentProviderBaseUrl, inferModelVendor, prettifyModelId } from '@lumacast/protocol';
 import type { AgentConfig, AgentConfigUpdate, AgentCredentialStatus, AgentModelInfo, AgentProviderId } from '@lumacast/protocol';
-import { Button, Label, Select, TextField } from '@lumacast/ui';
+import { Button, Label, Select, TextField, Field } from '@lumacast/ui';
 import { FieldInput } from '@renderer/components/form/field';
 import { ModelVendorLogo } from '../../features/agent';
 import { Section } from '@renderer/components/layout/inspector-section';
@@ -117,8 +117,23 @@ function ConnectionRow({ provider, options, onProvider, config, credential, comm
   }
   return <div role="group" aria-label={`${info.label} connection`} className="flex flex-col gap-1.5">
     <div className="grid grid-cols-1 items-end gap-2 md:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_minmax(0,1.6fr)]">
-      <Select label="Provider" value={provider} onValueChange={(value) => { if (!busy) onProvider?.(value as AgentProviderId); }} options={options.map((entry) => ({ value: entry.id, label: entry.label }))} />
-      {editableUrl ? <TextField label="Base URL" value={url} onValueChange={setUrl} disabled={busy} placeholder={info.defaultBaseUrl ?? 'https://…/v1'} /> : <div className="min-h-8 truncate px-1 text-xs leading-8 text-tertiary" title={info.defaultBaseUrl ?? undefined}>{info.defaultBaseUrl ?? 'Default endpoint'}</div>}
+      <Field>
+        <Field.Label>Provider</Field.Label>
+        <Select
+          value={provider}
+          onValueChange={(value) => { if (!busy) onProvider?.(value as AgentProviderId); }}
+          options={options.map((entry) => ({ value: entry.id, label: entry.label }))}
+        />
+      </Field>
+      {editableUrl ? <Field>
+        <Field.Label>Base URL</Field.Label>
+        <TextField
+          value={url}
+          onValueChange={setUrl}
+          disabled={busy}
+          placeholder={info.defaultBaseUrl ?? 'https://…/v1'}
+        />
+      </Field> : <div className="min-h-8 truncate px-1 text-xs leading-8 text-tertiary" title={info.defaultBaseUrl ?? undefined}>{info.defaultBaseUrl ?? 'Default endpoint'}</div>}
       <div className="flex min-w-0 items-end gap-1">
         <div className="min-w-0 flex-1"><FieldInput label="API key" ariaLabel={`${info.label} API key`} type="text" value={key} onChange={setKey} disabled={busy} placeholder={credential?.hasKey ? `••••${credential.keyHint ?? ''}` : 'API key'} onKeyDown={(event) => { if (event.key === 'Enter' && (key.trim() || credential?.hasKey)) void save(); }} /></div>
         {dirty || !credential?.hasKey ? <Button disabled={busy || (!key.trim() && !credential?.hasKey)} onClick={() => void save()}>{busy ? 'Saving…' : 'Save'}</Button> : null}
@@ -169,11 +184,12 @@ function ProviderModels({ provider, label, config, commit, onToggle }: {
   }
   return <div role="group" aria-label={`${label} models`} className="flex flex-col gap-2 border-b border-secondary pb-4 last:border-0 last:pb-0">
     <div className="flex items-center justify-between gap-2"><span className="text-sm font-medium text-primary">{label}</span><Button variant="ghost" disabled={loading} onClick={() => setAttempt((value) => value + 1)}>{loading ? 'Loading…' : error ? 'Retry' : 'Refresh'}</Button></div>
-    <Select
-      label={`${label} default model`}
-      value={active ?? ''}
-      onValueChange={(model) => { if (model) void commit({ provider, model }).catch((failure) => setError(message(failure))); }}
-      options={[
+    <Field>
+      <Field.Label>{`${label} default model`}</Field.Label>
+      <Select
+        value={active ?? ''}
+        onValueChange={(model) => { if (model) void commit({ provider, model }).catch((failure) => setError(message(failure))); }}
+        options={[
         { value: '', label: 'Choose model' },
         ...choices.map((entry) => ({
           value: entry.id,
@@ -181,9 +197,13 @@ function ProviderModels({ provider, label, config, commit, onToggle }: {
           label: <span className="flex min-w-0 items-center gap-1.5"><ModelVendorLogo vendor={entry.vendor} className="size-4" /><span className="truncate">{entry.label}</span>{entry.isFree ? <span className="text-xs text-success">Free</span> : null}</span>,
         })),
       ]}
-    />
+      />
+    </Field>
     <div className="flex items-center justify-between gap-2"><Label.xs>Composer models</Label.xs><span className="text-xs text-tertiary">{shortlist.length ? `${shortlist.length} selected` : 'All models'}</span>{shortlist.length > 0 ? <Button variant="ghost" onClick={() => void commit({ composerModels: { ...config.composerModels, [provider]: [] } }).catch((failure) => setError(message(failure)))}>Clear</Button> : null}</div>
-    <TextField value={filter} onValueChange={setFilter} placeholder="Filter models" label={`Filter ${label} models`} labelPlacement="hidden" className="w-full" />
+    <Field labelPlacement="hidden">
+      <Field.Label>{`Filter ${label} models`}</Field.Label>
+      <TextField value={filter} onValueChange={setFilter} placeholder="Filter models" className="w-full" />
+    </Field>
     <div className="max-h-64 overflow-y-auto rounded-control border border-secondary">
       {filtered.map((entry) => <ComposerModelRow key={entry.id} model={entry} checked={shortlist.includes(entry.id)} onToggle={toggle} />)}
       {filtered.length === 0 ? <p className="px-2 py-1.5 text-sm text-tertiary">{filter ? 'No matches' : loading ? 'Loading…' : 'No models available.'}</p> : null}
@@ -195,11 +215,11 @@ function ProviderModels({ provider, label, config, commit, onToggle }: {
 
 const ComposerModelRow = memo(function ComposerModelRow({ model, checked, onToggle }: { model: AgentModelInfo; checked: boolean; onToggle: (id: string, checked: boolean) => void }) {
   const context = model.contextWindow === null ? null : model.contextWindow >= 1_000_000 ? `${Math.round(model.contextWindow / 10_000) / 100}M context` : model.contextWindow >= 1000 ? `${Math.round(model.contextWindow / 1000)}k context` : `${model.contextWindow} context`;
-  return <label className="flex cursor-pointer items-center gap-2 px-2 py-1.5 text-sm hover:bg-tertiary/60">
+  return <label className="flex cursor-pointer items-center gap-2 px-2 py-1.5 text-sm hover:bg-surface-hover">
     <input type="checkbox" checked={checked} onChange={(event) => onToggle(model.id, event.target.checked)} className="peer sr-only" />
-    <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center rounded-control border border-primary bg-primary text-transparent peer-checked:border-brand peer-checked:bg-brand/15 peer-checked:text-brand peer-focus-visible:ring-2 peer-focus-visible:ring-brand"><Check size={11} strokeWidth={2.5} /></span>
+    <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center rounded-control border border-primary bg-primary text-transparent peer-checked:border-brand peer-checked:bg-brand-soft peer-checked:text-brand peer-focus-visible:ring-2 peer-focus-visible:ring-brand"><Check size={11} strokeWidth={2.5} /></span>
     <ModelVendorLogo vendor={model.vendor} className="size-4" /><span className="min-w-0 flex-1 truncate text-primary">{model.label}</span>
-    {model.isFree ? <span className="rounded-control bg-success/15 px-1 py-0.5 text-[10px] font-medium text-success">Free</span> : null}
+    {model.isFree ? <span className="rounded-control bg-success-soft px-1 py-0.5 text-annotation font-medium text-success">Free</span> : null}
     {context ? <span className="shrink-0 text-tertiary">{context}</span> : null}
   </label>;
 });

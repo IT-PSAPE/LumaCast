@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { cn } from './cn';
 import { cv } from './cv';
-import { Field, useFieldIds, type FieldLabelPlacement } from './field';
+import { useFieldContext } from './field';
 
 // Built on a plain text input rather than Base UI's NumberField: Base UI fires
 // `onValueChange` on every keystroke and clamps while typing, which cannot
@@ -10,13 +10,13 @@ import { Field, useFieldIds, type FieldLabelPlacement } from './field';
 
 // Box metrics match Select's trigger: sm = px-2 py-1, md = px-3 py-1.5, label-xs.
 const boxVariants = cv({
-  base: 'flex min-w-0 items-center gap-1.5 rounded-control bg-tertiary text-primary transition-colors focus-within:ring-1 focus-within:ring-brand',
+  base: 'flex min-w-0 items-center gap-1.5 rounded-control bg-tertiary text-primary transition-colors focus-within:ring-1 focus-within:ring-focus-ring',
   variants: {
     size: {
-      sm: 'label-xs px-2 py-1',
-      md: 'label-xs px-3 py-1.5',
+      sm: 'min-h-control-sm label-xs px-2 py-1',
+      md: 'min-h-control-md label-xs px-3 py-1.5',
       // Roomier form box: 32px tall, 12px/1.25 text (the metrics inspector panels used before the UI-kit move).
-      lg: 'min-h-8 px-2 py-1 text-sm',
+      lg: 'min-h-control-lg px-2 py-1 text-sm',
     },
   },
   defaultVariants: { size: 'md' },
@@ -53,15 +53,8 @@ interface NumberFieldBaseProps {
   largeStep?: number;
   /** Decimal places to display. */
   precision?: number;
-  /** Unit shown inside the field, e.g. `px`, `kb/s`. */
-  suffix?: string;
-  icon?: ReactNode;
   /** `lg`: 32px-tall box with 12px/1.25 text, for dense inspector forms that need the roomier control. */
   size?: 'sm' | 'md' | 'lg';
-  label?: string;
-  labelPlacement?: FieldLabelPlacement;
-  error?: string;
-  hint?: string;
   disabled?: boolean;
   readOnly?: boolean;
   id?: string;
@@ -74,9 +67,13 @@ interface NumberFieldBaseProps {
   autoComplete?: string;
   /** Do not clamp to `min`/`max` on commit or stepping; the bounds stay advertised to assistive tech. */
   allowOutOfRange?: boolean;
-  /** Accessible name for fields with no visible `label`. */
+  /** Accessible name for a NumberField outside a Field. */
   'aria-label'?: string;
+  /** Spoken value with units, when the numeric value alone is unclear. */
+  valueText?: string;
   onBlur?: () => void;
+  /** Content composed inside the control box, such as a unit or action. */
+  children?: ReactNode;
 }
 
 /** Default mode: `value` is a number and edits commit (clamped) as numbers. */
@@ -111,13 +108,7 @@ function RawNumberField({
   step = 1,
   largeStep,
   precision,
-  suffix,
-  icon,
   size = 'md',
-  label,
-  labelPlacement,
-  error,
-  hint,
   disabled,
   readOnly,
   id,
@@ -129,9 +120,13 @@ function RawNumberField({
   autoComplete,
   allowOutOfRange = false,
   'aria-label': ariaLabel,
+  valueText,
   onBlur,
+  children,
 }: NumberFieldRawProps) {
-  const ids = useFieldIds(id, { error, hint });
+  const field = useFieldContext();
+  const generatedId = useId();
+  const controlId = field?.id ?? id ?? generatedId;
   const bound = (n: number) => (allowOutOfRange ? n : clamp(n, min, max));
   const stepTo = (next: number) => { onChange(format(bound(next), precision)); };
 
@@ -158,38 +153,37 @@ function RawNumberField({
   }
 
   const parsed = parse(value);
-  return (
-    <Field label={label} labelPlacement={labelPlacement} htmlFor={ids.id} error={error} hint={hint} required={required} disabled={disabled}>
-      <div className={cn(boxVariants({ size }), disabled && 'opacity-50', error && 'ring-1 ring-error', className)}>
-        {icon ? <span className="flex shrink-0 items-center text-tertiary">{icon}</span> : null}
+  const control = (
+      <div className={cn(boxVariants({ size }), (disabled ?? field?.disabled) && 'opacity-50', field?.invalid && 'ring-1 ring-error', className)}>
         <input
           ref={ref}
-          id={ids.id}
+          id={controlId}
           type="text"
           inputMode="decimal"
           role="spinbutton"
           aria-label={ariaLabel}
+          aria-labelledby={ariaLabel ? undefined : field?.labelledBy}
           aria-valuenow={parsed}
           aria-valuemin={min}
           aria-valuemax={max}
-          aria-valuetext={suffix && parsed !== undefined ? `${value} ${suffix}` : undefined}
-          required={required}
+          aria-valuetext={valueText}
+          required={required ?? field?.required}
           autoComplete={autoComplete}
           value={value}
           placeholder={placeholder}
-          disabled={disabled}
+          disabled={disabled ?? field?.disabled}
           readOnly={readOnly}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={ids.describedBy}
+          aria-invalid={field?.invalid || undefined}
+          aria-describedby={field?.describedBy}
           onChange={(event) => { onChange(event.target.value); }}
           onBlur={onBlur}
           onKeyDown={handleKeyDown}
           className={cn(inputText[size], 'w-full min-w-0 flex-1 bg-transparent text-primary outline-none disabled:cursor-not-allowed')}
         />
-        {suffix ? <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">{suffix}</span> : null}
+        {children}
       </div>
-    </Field>
   );
+  return control;
 }
 
 function CommittedNumberField({
@@ -201,13 +195,7 @@ function CommittedNumberField({
   step = 1,
   largeStep,
   precision,
-  suffix,
-  icon,
   size = 'md',
-  label,
-  labelPlacement,
-  error,
-  hint,
   disabled,
   readOnly,
   id,
@@ -219,9 +207,13 @@ function CommittedNumberField({
   autoComplete,
   allowOutOfRange = false,
   'aria-label': ariaLabel,
+  valueText,
   onBlur,
+  children,
 }: NumberFieldProps) {
-  const ids = useFieldIds(id, { error, hint });
+  const field = useFieldContext();
+  const generatedId = useId();
+  const controlId = field?.id ?? id ?? generatedId;
   const [draft, setDraft] = useState(() => format(value, precision));
   const focused = useRef(false);
   const skipBlurCommit = useRef(false);
@@ -290,29 +282,28 @@ function CommittedNumberField({
     }
   }
 
-  return (
-    <Field label={label} labelPlacement={labelPlacement} htmlFor={ids.id} error={error} hint={hint} required={required} disabled={disabled}>
-      <div className={cn(boxVariants({ size }), disabled && 'opacity-50', error && 'ring-1 ring-error', className)}>
-        {icon ? <span className="flex shrink-0 items-center text-tertiary">{icon}</span> : null}
+  const control = (
+      <div className={cn(boxVariants({ size }), (disabled ?? field?.disabled) && 'opacity-50', field?.invalid && 'ring-1 ring-error', className)}>
         <input
           ref={ref}
-          id={ids.id}
+          id={controlId}
           type="text"
           inputMode="decimal"
           role="spinbutton"
           aria-label={ariaLabel}
+          aria-labelledby={ariaLabel ? undefined : field?.labelledBy}
           aria-valuenow={parse(draft) === undefined ? undefined : value}
           aria-valuemin={min}
           aria-valuemax={max}
-          aria-valuetext={suffix ? `${format(value, precision)} ${suffix}` : undefined}
-          required={required}
+          aria-valuetext={valueText}
+          required={required ?? field?.required}
           autoComplete={autoComplete}
           value={draft}
           placeholder={placeholder}
-          disabled={disabled}
+          disabled={disabled ?? field?.disabled}
           readOnly={readOnly}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={ids.describedBy}
+          aria-invalid={field?.invalid || undefined}
+          aria-describedby={field?.describedBy}
           onFocus={() => {
             focused.current = true;
           }}
@@ -321,8 +312,8 @@ function CommittedNumberField({
           onKeyDown={handleKeyDown}
           className={cn(inputText[size], 'w-full min-w-0 flex-1 bg-transparent text-primary outline-none disabled:cursor-not-allowed')}
         />
-        {suffix ? <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">{suffix}</span> : null}
+        {children}
       </div>
-    </Field>
   );
+  return control;
 }

@@ -8,12 +8,13 @@ export function ActionErrors<Action>({ failures, onRetry, onDismiss, isBusy }: {
   isBusy: (failure: ActionFailure<Action>) => boolean;
 }) {
   return failures.map((failure) => (
-    <Banner key={failure.key} tone="error" onDismiss={() => onDismiss(failure)} action={
-      <Button variant="ghost" disabled={isBusy(failure)} onClick={() => onRetry(failure)}>
-        Retry
-      </Button>
-    }>
-      {failure.message}
+    <Banner key={failure.key} tone="error">
+      <Banner.Icon />
+      <Banner.Content>{failure.message}</Banner.Content>
+      <Banner.Actions>
+        <Button variant="ghost" disabled={isBusy(failure)} onClick={() => onRetry(failure)}>Retry</Button>
+        <Banner.Dismiss onClick={() => onDismiss(failure)} />
+      </Banner.Actions>
     </Banner>
   ));
 }

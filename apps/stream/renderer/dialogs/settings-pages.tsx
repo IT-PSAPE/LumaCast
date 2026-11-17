@@ -64,13 +64,15 @@ export function GeneralPage({ seconds, disabled, onChange }: { seconds: number; 
   return (
     <div className="settings-page">
       <div className="popover-heading"><strong>Replay Buffer</strong></div>
-      <Select
-        label="Replay buffer duration"
-        value={String(seconds)}
-        disabled={disabled}
-        onValueChange={(value) => onChange(Number(value))}
-        options={REPLAY_BUFFER_OPTIONS.map((value) => ({ value: String(value), label: `${value} seconds` }))}
-      />
+      <Field disabled={disabled}>
+        <Field.Label>Replay buffer duration</Field.Label>
+        <Select
+          value={String(seconds)}
+          disabled={disabled}
+          onValueChange={(value) => onChange(Number(value))}
+          options={REPLAY_BUFFER_OPTIONS.map((value) => ({ value: String(value), label: `${value} seconds` }))}
+        />
+      </Field>
     </div>
   );
 }
@@ -96,21 +98,32 @@ export function StreamPage({
     <fieldset className="settings-page settings-stream-fields" disabled={locked} aria-label="Streaming destinations">
       {locked && <Banner tone="info" size="sm">Streaming destinations are locked during setup or output.</Banner>}
       <div className="popover-heading"><strong>Service</strong></div>
-      <Select
-        label="Service"
-        value={settings.service}
-        onValueChange={onChangeService}
-        options={STREAM_SERVICES.map((service) => ({ value: service.id, label: service.label }))}
-      />
-      {settings.service === 'custom' ? (
-        <TextField label="Server URL" placeholder="RTMP(S), srt://, or rist:// URL" value={settings.customServer} onValueChange={(customServer) => onUpdate({ customServer })} />
-      ) : (
+      <Field>
+        <Field.Label>Service</Field.Label>
         <Select
-          label="Server"
-          value={settings.serverId}
-          onValueChange={(serverId) => onUpdate({ serverId })}
-          options={preset.servers.map((server) => ({ value: server.id, label: server.label }))}
+          value={settings.service}
+          onValueChange={onChangeService}
+          options={STREAM_SERVICES.map((service) => ({ value: service.id, label: service.label }))}
         />
+      </Field>
+      {settings.service === 'custom' ? (
+        <Field>
+          <Field.Label>Server URL</Field.Label>
+          <TextField
+            placeholder="RTMP(S), srt://, or rist:// URL"
+            value={settings.customServer}
+            onValueChange={(customServer) => onUpdate({ customServer })}
+          />
+        </Field>
+      ) : (
+        <Field>
+          <Field.Label>Server</Field.Label>
+          <Select
+            value={settings.serverId}
+            onValueChange={(serverId) => onUpdate({ serverId })}
+            options={preset.servers.map((server) => ({ value: server.id, label: server.label }))}
+          />
+        </Field>
       )}
       <StreamKeyField label={preset.keyLabel} value={settings.streamKey} onValueChange={(streamKey) => onUpdate({ streamKey })} />
       {validationMessage && <Banner tone="warning" size="sm">{validationMessage}</Banner>}
@@ -118,9 +131,25 @@ export function StreamPage({
       {settings.service === 'youtube' && (
         <>
           <div className="popover-heading video-heading"><strong>Broadcast</strong></div>
-          <TextField label="Title" maxLength={100} value={settings.youtube.title} onValueChange={(title) => onUpdateYoutube({ title })} />
-          <Textarea label="Description" rows={3} maxLength={5000} value={settings.youtube.description} onValueChange={(description) => onUpdateYoutube({ description })} />
-          <Field label="Privacy">
+          <Field>
+            <Field.Label>Title</Field.Label>
+            <TextField
+              maxLength={100}
+              value={settings.youtube.title}
+              onValueChange={(title) => onUpdateYoutube({ title })}
+            />
+          </Field>
+          <Field>
+            <Field.Label>Description</Field.Label>
+            <Textarea
+              rows={3}
+              maxLength={5000}
+              value={settings.youtube.description}
+              onValueChange={(description) => onUpdateYoutube({ description })}
+            />
+          </Field>
+          <Field>
+            <Field.Label>Privacy</Field.Label>
             <SegmentedControl
               label="Broadcast privacy"
               value={settings.youtube.privacy}
@@ -171,49 +200,115 @@ export function OutputPage({
     <div className="settings-page">
       <div className="popover-heading"><strong>Streaming</strong></div>
       <div className="settings-field-grid">
-        <NumberField label="Video bitrate" suffix="kb/s" min={250} max={50000} step={250} disabled={output.streamRateControl === 'quality'} value={output.streamVideoBitrateKbps} onValueChange={(streamVideoBitrateKbps) => updateOutput({ streamVideoBitrateKbps })} error={errors.streamVideoBitrateKbps} />
-        <NumberField label="Audio bitrate" suffix="kb/s" min={32} max={320} step={16} value={output.streamAudioBitrateKbps} onValueChange={(streamAudioBitrateKbps) => updateOutput({ streamAudioBitrateKbps })} error={errors.streamAudioBitrateKbps} />
+        <Field
+          disabled={output.streamRateControl === 'quality'}
+          invalid={Boolean(errors.streamVideoBitrateKbps)}
+        >
+          <Field.Label>Video bitrate</Field.Label>
+          <NumberField
+            min={250}
+            max={50000}
+            step={250}
+            disabled={output.streamRateControl === 'quality'}
+            value={output.streamVideoBitrateKbps}
+            onValueChange={(streamVideoBitrateKbps) => updateOutput({ streamVideoBitrateKbps })}
+          >
+            <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">kb/s</span>
+          </NumberField>
+          {errors.streamVideoBitrateKbps ? <Field.Error>{errors.streamVideoBitrateKbps}</Field.Error> : null}
+        </Field>
+        <Field invalid={Boolean(errors.streamAudioBitrateKbps)}>
+          <Field.Label>Audio bitrate</Field.Label>
+          <NumberField
+            min={32}
+            max={320}
+            step={16}
+            value={output.streamAudioBitrateKbps}
+            onValueChange={(streamAudioBitrateKbps) => updateOutput({ streamAudioBitrateKbps })}
+          >
+            <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">kb/s</span>
+          </NumberField>
+          {errors.streamAudioBitrateKbps ? <Field.Error>{errors.streamAudioBitrateKbps}</Field.Error> : null}
+        </Field>
       </div>
-      <Select
-        label="Audio track"
-        value={String(output.streamAudioTrack)}
-        onValueChange={(value) => updateOutput({ streamAudioTrack: Number(value) as AudioTrack })}
-        options={AUDIO_TRACKS.map((track) => ({ value: String(track), label: `Track ${track}` }))}
-      />
-      <Select
-        label="Video encoder"
-        value={output.streamVideoEncoder}
-        onValueChange={(value) => updateOutput({ streamVideoEncoder: value, streamRateControl: normalizeVideoRateControl(value, output.streamRateControl) })}
-        options={videoEncoderOptions}
-        error={errors.streamVideoEncoder}
-      />
-      <Select
-        label="Rate control"
-        value={output.streamRateControl}
-        onValueChange={(value) => updateOutput({ streamRateControl: value })}
-        options={VIDEO_RATE_CONTROL_OPTIONS.filter((option) => getVideoEncoderRateControlModes(output.streamVideoEncoder).includes(option.value))}
-      />
-      <Slider label="Encoder quality" showValue min={0} max={100} disabled={output.streamVideoEncoder === 'libopenh264'} value={output.streamEncoderQuality} onValueChange={(streamEncoderQuality) => updateOutput({ streamEncoderQuality })} />
-      <NumberField label="Keyframe interval" suffix="s" min={1} max={10} step={1} value={output.streamKeyframeIntervalSeconds} onValueChange={(streamKeyframeIntervalSeconds) => updateOutput({ streamKeyframeIntervalSeconds })} error={errors.streamKeyframeIntervalSeconds} />
-      <div className="settings-toggle-row">
-        <Switch checked={output.streamHardwareEncoding} disabled={output.streamVideoEncoder !== systemVideoEncoder} onCheckedChange={(checked) => updateOutput({ streamHardwareEncoding: checked })} label={hardwareLabel} />
-        <span>{hardwareLabel}</span>
-      </div>
+      <Field>
+        <Field.Label>Audio track</Field.Label>
+        <Select
+          value={String(output.streamAudioTrack)}
+          onValueChange={(value) => updateOutput({ streamAudioTrack: Number(value) as AudioTrack })}
+          options={AUDIO_TRACKS.map((track) => ({ value: String(track), label: `Track ${track}` }))}
+        />
+      </Field>
+      <Field invalid={Boolean(errors.streamVideoEncoder)}>
+        <Field.Label>Video encoder</Field.Label>
+        <Select
+          value={output.streamVideoEncoder}
+          onValueChange={(value) => updateOutput({ streamVideoEncoder: value, streamRateControl: normalizeVideoRateControl(value, output.streamRateControl) })}
+          options={videoEncoderOptions}
+        />
+        {errors.streamVideoEncoder ? <Field.Error>{errors.streamVideoEncoder}</Field.Error> : null}
+      </Field>
+      <Field>
+        <Field.Label>Rate control</Field.Label>
+        <Select
+          value={output.streamRateControl}
+          onValueChange={(value) => updateOutput({ streamRateControl: value })}
+          options={VIDEO_RATE_CONTROL_OPTIONS.filter((option) => getVideoEncoderRateControlModes(output.streamVideoEncoder).includes(option.value))}
+        />
+      </Field>
+      <Field disabled={output.streamVideoEncoder === 'libopenh264'}>
+        <Field.Label>Encoder quality</Field.Label>
+        <Slider
+          min={0}
+          max={100}
+          disabled={output.streamVideoEncoder === 'libopenh264'}
+          value={output.streamEncoderQuality}
+          onValueChange={(streamEncoderQuality) => updateOutput({ streamEncoderQuality })}
+        >
+          <Slider.Value>{output.streamEncoderQuality}</Slider.Value>
+        </Slider>
+      </Field>
+      <Field invalid={Boolean(errors.streamKeyframeIntervalSeconds)}>
+        <Field.Label>Keyframe interval</Field.Label>
+        <NumberField
+          min={1}
+          max={10}
+          step={1}
+          value={output.streamKeyframeIntervalSeconds}
+          onValueChange={(streamKeyframeIntervalSeconds) => updateOutput({ streamKeyframeIntervalSeconds })}
+        >
+          <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">s</span>
+        </NumberField>
+        {errors.streamKeyframeIntervalSeconds ? <Field.Error>{errors.streamKeyframeIntervalSeconds}</Field.Error> : null}
+      </Field>
+      <Field className="settings-toggle-row" labelPlacement="inline" disabled={output.streamVideoEncoder !== systemVideoEncoder}>
+        <Switch checked={output.streamHardwareEncoding} onCheckedChange={(checked) => updateOutput({ streamHardwareEncoding: checked })} />
+        <Field.Label>{hardwareLabel}</Field.Label>
+      </Field>
 
       <div className="popover-heading video-heading"><strong>Recording</strong></div>
-      <TextField
-        label="Recording folder"
-        readOnly
-        value={recording.recordingPreferences.directory || 'Videos'}
-        onValueChange={() => {}}
-        trailing={
+      <Field>
+        <Field.Label>Recording folder</Field.Label>
+        <TextField
+          readOnly
+          value={recording.recordingPreferences.directory || 'Videos'}
+          onValueChange={() => {}}
+        >
           <>
             <Button size="xs" variant="ghost" onClick={recording.onChooseDirectory}>Browse</Button>
             <Button size="xs" variant="ghost" onClick={recording.onUseDefaultDirectory}>Default</Button>
           </>
-        }
-      />
-      <TextField label="Filename format" maxLength={120} value={filenameFormat} onValueChange={(value) => updateRecordingPreferences({ filenameFormat: value })} error={errors.recordingFilenameFormat} />
+        </TextField>
+      </Field>
+      <Field invalid={Boolean(errors.recordingFilenameFormat)}>
+        <Field.Label>Filename format</Field.Label>
+        <TextField
+          maxLength={120}
+          value={filenameFormat}
+          onValueChange={(value) => updateRecordingPreferences({ filenameFormat: value })}
+        />
+        {errors.recordingFilenameFormat ? <Field.Error>{errors.recordingFilenameFormat}</Field.Error> : null}
+      </Field>
       {recording.recordingPreferencesError && <Banner tone="error" size="sm">{recording.recordingPreferencesError}</Banner>}
       <details className="filter-details settings-audio-tracks">
         <summary>Recording audio tracks</summary>
@@ -234,36 +329,98 @@ export function OutputPage({
         </div>
       </details>
       <div className="settings-field-grid">
-        <NumberField label="Recording video bitrate" suffix="kb/s" min={500} max={50000} step={500} disabled={output.recordingContainer === 'mp4' && output.recordingRateControl === 'quality'} value={output.recordingVideoBitrateKbps} onValueChange={(recordingVideoBitrateKbps) => updateOutput({ recordingVideoBitrateKbps })} error={errors.recordingVideoBitrateKbps} />
-        <NumberField label="Audio bitrate per track" suffix="kb/s" min={32} max={320} step={16} value={output.recordingAudioBitrateKbps} onValueChange={(recordingAudioBitrateKbps) => updateOutput({ recordingAudioBitrateKbps })} error={errors.recordingAudioBitrateKbps} />
+        <Field
+          disabled={output.recordingContainer === 'mp4' && output.recordingRateControl === 'quality'}
+          invalid={Boolean(errors.recordingVideoBitrateKbps)}
+        >
+          <Field.Label>Recording video bitrate</Field.Label>
+          <NumberField
+            min={500}
+            max={50000}
+            step={500}
+            disabled={output.recordingContainer === 'mp4' && output.recordingRateControl === 'quality'}
+            value={output.recordingVideoBitrateKbps}
+            onValueChange={(recordingVideoBitrateKbps) => updateOutput({ recordingVideoBitrateKbps })}
+          >
+            <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">kb/s</span>
+          </NumberField>
+          {errors.recordingVideoBitrateKbps ? <Field.Error>{errors.recordingVideoBitrateKbps}</Field.Error> : null}
+        </Field>
+        <Field invalid={Boolean(errors.recordingAudioBitrateKbps)}>
+          <Field.Label>Audio bitrate per track</Field.Label>
+          <NumberField
+            min={32}
+            max={320}
+            step={16}
+            value={output.recordingAudioBitrateKbps}
+            onValueChange={(recordingAudioBitrateKbps) => updateOutput({ recordingAudioBitrateKbps })}
+          >
+            <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">kb/s</span>
+          </NumberField>
+          {errors.recordingAudioBitrateKbps ? <Field.Error>{errors.recordingAudioBitrateKbps}</Field.Error> : null}
+        </Field>
       </div>
-      <Select label="Recording format" value={output.recordingContainer} disabled={recordingLocked} onValueChange={(value) => updateOutput({ recordingContainer: value })} options={RECORDING_CONTAINER_OPTIONS} />
-      <Select
-        label="MP4 encoder"
-        value={output.recordingVideoEncoder}
-        disabled={mp4Locked}
-        onValueChange={(value) => updateOutput({ recordingVideoEncoder: value, recordingRateControl: normalizeVideoRateControl(value, output.recordingRateControl) })}
-        options={videoEncoderOptions}
-        error={errors.recordingVideoEncoder}
-      />
-      <Select
-        label="MP4 rate control"
-        value={output.recordingRateControl}
-        disabled={mp4Locked}
-        onValueChange={(value) => updateOutput({ recordingRateControl: value })}
-        options={VIDEO_RATE_CONTROL_OPTIONS.filter((option) => getVideoEncoderRateControlModes(output.recordingVideoEncoder).includes(option.value))}
-      />
-      <Slider label="MP4 encoder quality" showValue min={0} max={100} disabled={mp4Locked || output.recordingVideoEncoder === 'libopenh264'} value={output.recordingEncoderQuality} onValueChange={(recordingEncoderQuality) => updateOutput({ recordingEncoderQuality })} />
-      <NumberField label="MP4 keyframe interval" suffix="s" min={1} max={10} step={1} disabled={mp4Locked} value={output.recordingKeyframeIntervalSeconds} onValueChange={(recordingKeyframeIntervalSeconds) => updateOutput({ recordingKeyframeIntervalSeconds })} error={errors.recordingKeyframeIntervalSeconds} />
-      <div className="settings-toggle-row">
+      <Field disabled={recordingLocked}>
+        <Field.Label>Recording format</Field.Label>
+        <Select
+          value={output.recordingContainer}
+          disabled={recordingLocked}
+          onValueChange={(value) => updateOutput({ recordingContainer: value })}
+          options={RECORDING_CONTAINER_OPTIONS}
+        />
+      </Field>
+      <Field disabled={mp4Locked} invalid={Boolean(errors.recordingVideoEncoder)}>
+        <Field.Label>MP4 encoder</Field.Label>
+        <Select
+          value={output.recordingVideoEncoder}
+          disabled={mp4Locked}
+          onValueChange={(value) => updateOutput({ recordingVideoEncoder: value, recordingRateControl: normalizeVideoRateControl(value, output.recordingRateControl) })}
+          options={videoEncoderOptions}
+        />
+        {errors.recordingVideoEncoder ? <Field.Error>{errors.recordingVideoEncoder}</Field.Error> : null}
+      </Field>
+      <Field disabled={mp4Locked}>
+        <Field.Label>MP4 rate control</Field.Label>
+        <Select
+          value={output.recordingRateControl}
+          disabled={mp4Locked}
+          onValueChange={(value) => updateOutput({ recordingRateControl: value })}
+          options={VIDEO_RATE_CONTROL_OPTIONS.filter((option) => getVideoEncoderRateControlModes(output.recordingVideoEncoder).includes(option.value))}
+        />
+      </Field>
+      <Field disabled={mp4Locked || output.recordingVideoEncoder === 'libopenh264'}>
+        <Field.Label>MP4 encoder quality</Field.Label>
+        <Slider
+          min={0}
+          max={100}
+          disabled={mp4Locked || output.recordingVideoEncoder === 'libopenh264'}
+          value={output.recordingEncoderQuality}
+          onValueChange={(recordingEncoderQuality) => updateOutput({ recordingEncoderQuality })}
+        >
+          <Slider.Value>{output.recordingEncoderQuality}</Slider.Value>
+        </Slider>
+      </Field>
+      <Field disabled={mp4Locked} invalid={Boolean(errors.recordingKeyframeIntervalSeconds)}>
+        <Field.Label>MP4 keyframe interval</Field.Label>
+        <NumberField
+          min={1}
+          max={10}
+          step={1}
+          disabled={mp4Locked}
+          value={output.recordingKeyframeIntervalSeconds}
+          onValueChange={(recordingKeyframeIntervalSeconds) => updateOutput({ recordingKeyframeIntervalSeconds })}
+        >
+          <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">s</span>
+        </NumberField>
+        {errors.recordingKeyframeIntervalSeconds ? <Field.Error>{errors.recordingKeyframeIntervalSeconds}</Field.Error> : null}
+      </Field>
+      <Field className="settings-toggle-row" labelPlacement="inline" disabled={mp4Locked || output.recordingVideoEncoder !== systemVideoEncoder}>
         <Switch
           checked={output.recordingHardwareEncoding}
-          disabled={mp4Locked || output.recordingVideoEncoder !== systemVideoEncoder}
           onCheckedChange={(checked) => updateOutput({ recordingHardwareEncoding: checked })}
-          label="MP4 hardware encoding"
         />
-        <span>MP4 hardware encoding</span>
-      </div>
+        <Field.Label>MP4 hardware encoding</Field.Label>
+      </Field>
     </div>
   );
 }
@@ -273,17 +430,19 @@ export function AudioPage({ audio, monitoringDeviceId, updateAudio }: { audio: A
   return (
     <div className="settings-page">
       <div className="popover-heading"><strong>Monitoring</strong></div>
-      <Select
-        label="Monitoring device"
-        disabled={!audio.monitorDeviceSelectionSupported}
-        value={monitoringDeviceId === '' ? DEFAULT_MONITORING_DEVICE : monitoringDeviceId}
-        onValueChange={(value) => updateAudio({ monitoringDeviceId: value === DEFAULT_MONITORING_DEVICE ? '' : value })}
-        options={[
+      <Field disabled={!audio.monitorDeviceSelectionSupported}>
+        <Field.Label>Monitoring device</Field.Label>
+        <Select
+          disabled={!audio.monitorDeviceSelectionSupported}
+          value={monitoringDeviceId === '' ? DEFAULT_MONITORING_DEVICE : monitoringDeviceId}
+          onValueChange={(value) => updateAudio({ monitoringDeviceId: value === DEFAULT_MONITORING_DEVICE ? '' : value })}
+          options={[
           { value: DEFAULT_MONITORING_DEVICE, label: 'System Default' },
           ...(savedDeviceMissing ? [{ value: monitoringDeviceId, label: 'Saved device unavailable' }] : []),
           ...audio.audioOutputDevices.map((device) => ({ value: device.deviceId, label: device.label })),
         ]}
-      />
+        />
+      </Field>
       {audio.audioSettingsError && <Banner tone="error" size="sm">{audio.audioSettingsError}</Banner>}
       {!audio.monitorDeviceSelectionSupported && <Banner tone="warning" size="sm">Audio output device selection is unavailable.</Banner>}
     </div>
@@ -295,12 +454,72 @@ export function VideoPage({ output, errors, updateOutput }: { output: StreamOutp
     <div className="settings-page">
       <div className="popover-heading"><strong>Canvas</strong></div>
       <div className="settings-field-grid">
-        <NumberField label="Base (Canvas) width" suffix="px" min={320} max={16384} step={1} value={output.baseWidth} onValueChange={(baseWidth) => updateOutput({ baseWidth })} error={errors.baseWidth} />
-        <NumberField label="Base (Canvas) height" suffix="px" min={180} max={16384} step={1} value={output.baseHeight} onValueChange={(baseHeight) => updateOutput({ baseHeight })} error={errors.baseHeight} />
-        <NumberField label="Output (Scaled) width" suffix="px" min={SCALED_OUTPUT_LIMITS.minWidth} max={SCALED_OUTPUT_LIMITS.maxWidth} step={2} value={output.width} onValueChange={(width) => updateOutput({ width })} error={errors.width} />
-        <NumberField label="Output (Scaled) height" suffix="px" min={SCALED_OUTPUT_LIMITS.minHeight} max={SCALED_OUTPUT_LIMITS.maxHeight} step={2} value={output.height} onValueChange={(height) => updateOutput({ height })} error={errors.height} />
+        <Field invalid={Boolean(errors.baseWidth)}>
+          <Field.Label>Base (Canvas) width</Field.Label>
+          <NumberField
+            min={320}
+            max={16384}
+            step={1}
+            value={output.baseWidth}
+            onValueChange={(baseWidth) => updateOutput({ baseWidth })}
+          >
+            <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">px</span>
+          </NumberField>
+          {errors.baseWidth ? <Field.Error>{errors.baseWidth}</Field.Error> : null}
+        </Field>
+        <Field invalid={Boolean(errors.baseHeight)}>
+          <Field.Label>Base (Canvas) height</Field.Label>
+          <NumberField
+            min={180}
+            max={16384}
+            step={1}
+            value={output.baseHeight}
+            onValueChange={(baseHeight) => updateOutput({ baseHeight })}
+          >
+            <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">px</span>
+          </NumberField>
+          {errors.baseHeight ? <Field.Error>{errors.baseHeight}</Field.Error> : null}
+        </Field>
+        <Field invalid={Boolean(errors.width)}>
+          <Field.Label>Output (Scaled) width</Field.Label>
+          <NumberField
+            min={SCALED_OUTPUT_LIMITS.minWidth}
+            max={SCALED_OUTPUT_LIMITS.maxWidth}
+            step={2}
+            value={output.width}
+            onValueChange={(width) => updateOutput({ width })}
+          >
+            <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">px</span>
+          </NumberField>
+          {errors.width ? <Field.Error>{errors.width}</Field.Error> : null}
+        </Field>
+        <Field invalid={Boolean(errors.height)}>
+          <Field.Label>Output (Scaled) height</Field.Label>
+          <NumberField
+            min={SCALED_OUTPUT_LIMITS.minHeight}
+            max={SCALED_OUTPUT_LIMITS.maxHeight}
+            step={2}
+            value={output.height}
+            onValueChange={(height) => updateOutput({ height })}
+          >
+            <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">px</span>
+          </NumberField>
+          {errors.height ? <Field.Error>{errors.height}</Field.Error> : null}
+        </Field>
       </div>
-      <NumberField label="Frame rate" suffix="FPS" min={1} max={240} step={0.01} value={output.frameRate} onValueChange={(frameRate) => updateOutput({ frameRate })} error={errors.frameRate} />
+      <Field invalid={Boolean(errors.frameRate)}>
+        <Field.Label>Frame rate</Field.Label>
+        <NumberField
+          min={1}
+          max={240}
+          step={0.01}
+          value={output.frameRate}
+          onValueChange={(frameRate) => updateOutput({ frameRate })}
+        >
+          <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">FPS</span>
+        </NumberField>
+        {errors.frameRate ? <Field.Error>{errors.frameRate}</Field.Error> : null}
+      </Field>
     </div>
   );
 }
@@ -319,15 +538,48 @@ export function HotkeysPage({ project, hotkeys }: { project: StreamProject; hotk
     <div className="settings-page">
       <div className="popover-heading"><strong>Global Hotkeys</strong></div>
       {globalRows.map((row) => (
-        <TextField key={row.action} size="sm" label={row.label} aria-label={row.ariaLabel} readOnly value={hotkeys.hotkeyDraft?.[row.action] ?? project.hotkeys[row.action]} onValueChange={noop} onKeyDown={(event) => hotkeys.onCaptureHotkey(row.action, event)} />
+        <Field>
+          <Field.Label>{row.label}</Field.Label>
+          <TextField
+            key={row.action}
+            size="sm"
+            aria-label={row.ariaLabel}
+            readOnly
+            value={hotkeys.hotkeyDraft?.[row.action] ?? project.hotkeys[row.action]}
+            onValueChange={noop}
+            onKeyDown={(event) => hotkeys.onCaptureHotkey(row.action, event)}
+          />
+        </Field>
       ))}
       <div className="popover-heading video-heading"><strong>Scene Switches</strong></div>
       {project.scenes.map((scene) => (
-        <TextField key={scene.id} size="sm" label={scene.name} aria-label={`Switch to ${scene.name} shortcut`} readOnly value={hotkeys.sceneSwitchHotkeyDraft[scene.id] ?? ''} onValueChange={noop} onKeyDown={(event) => hotkeys.onCaptureSceneSwitchHotkey(scene.id, event)} />
+        <Field>
+          <Field.Label>{scene.name}</Field.Label>
+          <TextField
+            key={scene.id}
+            size="sm"
+            aria-label={`Switch to ${scene.name} shortcut`}
+            readOnly
+            value={hotkeys.sceneSwitchHotkeyDraft[scene.id] ?? ''}
+            onValueChange={noop}
+            onKeyDown={(event) => hotkeys.onCaptureSceneSwitchHotkey(scene.id, event)}
+          />
+        </Field>
       ))}
       <div className="popover-heading video-heading"><strong>Source Visibility</strong></div>
       {project.scenes.flatMap((scene) => flattenSourceNodes(scene.sources).map((source) => (
-        <TextField key={source.id} size="sm" label={`${scene.name} · ${source.name}`} aria-label={`Toggle visibility for ${source.name} in ${scene.name} shortcut`} readOnly value={hotkeys.sourceVisibilityHotkeyDraft[source.id] ?? ''} onValueChange={noop} onKeyDown={(event) => hotkeys.onCaptureSourceVisibilityHotkey(source.id, event)} />
+        <Field>
+          <Field.Label>{`${scene.name} · ${source.name}`}</Field.Label>
+          <TextField
+            key={source.id}
+            size="sm"
+            aria-label={`Toggle visibility for ${source.name} in ${scene.name} shortcut`}
+            readOnly
+            value={hotkeys.sourceVisibilityHotkeyDraft[source.id] ?? ''}
+            onValueChange={noop}
+            onKeyDown={(event) => hotkeys.onCaptureSourceVisibilityHotkey(source.id, event)}
+          />
+        </Field>
       )))}
       {hotkeys.hotkeyError && <Banner tone="error" size="sm">{hotkeys.hotkeyError}</Banner>}
       <Button size="sm" variant="tinted" fullWidth disabled={hotkeys.hotkeysWorking || !hotkeys.hotkeyDraft} onClick={hotkeys.onApply}>{hotkeys.hotkeysWorking ? 'Applying…' : 'Apply Hotkeys'}</Button>

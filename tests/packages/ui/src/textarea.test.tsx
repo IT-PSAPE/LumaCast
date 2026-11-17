@@ -1,10 +1,17 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { Textarea, type TextareaProps } from '@lumacast/ui';
+import { Field, Textarea, type TextareaProps } from '@lumacast/ui';
 
-function setup(props: Partial<TextareaProps> = {}) {
+function setup(props: Partial<TextareaProps> & { error?: string; hint?: string; labelPlacement?: 'top' | 'inline' | 'hidden' } = {}) {
   const onValueChange = vi.fn();
-  render(<Textarea value="a" onValueChange={onValueChange} label="Name" {...props} />);
+  const { error, hint, labelPlacement, ...controlProps } = props;
+  render(
+    <Field labelPlacement={labelPlacement} invalid={Boolean(error)}>
+      <Field.Label>Name</Field.Label>
+      <Textarea value="a" onValueChange={onValueChange} {...controlProps} />
+      {error ? <Field.Error>{error}</Field.Error> : hint ? <Field.Hint>{hint}</Field.Hint> : null}
+    </Field>,
+  );
   return { input: screen.getByLabelText('Name') as HTMLTextAreaElement, onValueChange };
 }
 

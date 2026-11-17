@@ -1,5 +1,5 @@
 import { useId, type Dispatch, type SetStateAction } from 'react';
-import { Banner, Modal, Button, TextField } from '@lumacast/ui';
+import { Field, Banner, Modal, Button, TextField  } from '@lumacast/ui';
 
 export type NameDialogMode = 'new' | 'duplicate' | 'rename' | 'delete';
 
@@ -31,24 +31,29 @@ export function NameDialog({ noun, mode, name, setName, nameMaxLength, deleteCop
   return (
     <Modal
       open
-      title={`${MODE_VERB[mode]} ${noun}`}
+
       className="scene-modal"
       onClose={onClose}
       closeDisabled={working}
       initialFocus={deleting ? undefined : nameRef}
-      footer={<>
+
+    ><Modal.Header><Modal.Title>{`${MODE_VERB[mode]} ${noun}`}</Modal.Title></Modal.Header>
+      {deleting
+        ? <div className="scene-delete-copy">{deleteCopy}</div>
+        : <form id={formId} onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
+          <div className="stream-form-fields"><Field id={nameId} invalid={Boolean(error || undefined)}>
+            <Field.Label>Name</Field.Label>
+            <TextField maxLength={nameMaxLength} value={name} onValueChange={setName} />
+            {error || undefined ? <Field.Error>{error || undefined}</Field.Error> : null}
+          </Field></div>
+        </form>}
+      {deleting && error && <Banner tone="error" size="sm" className="mx-4 mb-4 w-auto">{error}</Banner>}
+          <Modal.Footer>{<>
         <Button size="sm" disabled={working} onClick={onClose}>Cancel</Button>
         {deleting
           ? <Button size="sm" variant="danger" disabled={working || deleteDisabled} onClick={onSubmit}>{working ? 'Deleting…' : `Delete ${noun}`}</Button>
           : <Button size="sm" variant="primary" type="submit" form={formId} disabled={working}>{working ? 'Saving…' : 'Save'}</Button>}
-      </>}
-    >
-      {deleting
-        ? <div className="scene-delete-copy">{deleteCopy}</div>
-        : <form id={formId} onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
-          <div className="stream-form-fields"><TextField id={nameId} label="Name" maxLength={nameMaxLength} value={name} onValueChange={setName} error={error || undefined} /></div>
-        </form>}
-      {deleting && error && <Banner tone="error" size="sm" className="mx-4 mb-4 w-auto">{error}</Banner>}
+      </>}</Modal.Footer>
     </Modal>
   );
 }

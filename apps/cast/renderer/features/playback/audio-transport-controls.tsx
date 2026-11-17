@@ -85,7 +85,7 @@ export function AudioTransportControls() {
   }
 
   return (
-    <div data-shortcuts-scope="audio-focus" className="flex flex-col gap-1.5 rounded-container bg-secondary/40 p-2 mt-2">
+    <div data-shortcuts-scope="audio-focus" className="flex flex-col gap-1.5 rounded-container bg-secondary p-2 mt-2">
       <div className="flex min-w-0 items-center gap-1">
         <Button.Icon variant="ghost" label="Previous track" disabled={!hasAudio} onClick={audio.playPrevious}>
           <SkipBack />

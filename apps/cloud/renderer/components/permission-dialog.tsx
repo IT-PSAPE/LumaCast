@@ -24,8 +24,8 @@ export function PermissionDialog({
     <Modal
       open={open}
       onClose={onNotNow}
-      title={`Allow LumaCloud to manage ${descriptor.productName}?`}
-    >
+
+    ><Modal.Header><Modal.Title>{`Allow LumaCloud to manage ${descriptor.productName}?`}</Modal.Title></Modal.Header>
       <p className="paragraph-sm text-secondary">{descriptor.bundleId}</p>
       <ul className="mt-3 list-disc space-y-1 pl-5 paragraph-sm text-secondary">
         {PERMITTED_ACTIONS.map((action) => (

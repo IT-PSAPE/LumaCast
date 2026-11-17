@@ -1,9 +1,9 @@
 import { useCallback, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import { cn } from './cn';
-import { ContextMenu, SURFACE_CLASSES } from './context-menu';
+import { ContextMenu } from './context-menu';
 import { MenuEntries, type MenuEntry, type MenuItem } from './menu-entries';
-import { useOverlayContainer, useOverlayStackEntry } from './overlay';
+import { OVERLAY_SURFACE_CLASSES, useOverlayContainer, useOverlayStackEntry } from './overlay';
 
 const VIEWPORT_PADDING = 8;
 
@@ -96,7 +96,7 @@ function Root({
         >
           <Menu.Popup
             {...(label !== undefined ? { 'aria-label': label, 'aria-labelledby': undefined } : {})}
-            className={cn(SURFACE_CLASSES, matchTriggerWidth && 'min-w-(--anchor-width) max-w-none', className)}
+            className={cn(OVERLAY_SURFACE_CLASSES, matchTriggerWidth && 'min-w-(--anchor-width) max-w-none', className)}
           >
             {entries
               ? <MenuEntries entries={entries} />

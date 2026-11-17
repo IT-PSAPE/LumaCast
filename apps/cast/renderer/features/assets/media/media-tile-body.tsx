@@ -59,7 +59,7 @@ export function MediaTileBody(props: MediaItemProps) {
           onClick={handleAssignLayer}
           selected={isActive || Boolean(props.isResourceSelected)}
           aspectRatio={asset.type === 'audio' ? 1 : undefined}
-          className={cn(isActive ? 'ring-1 ring-brand/35' : '')}
+          className={cn(isActive ? 'ring-1 ring-brand' : '')}
         >
           <Thumbnail.Body>
             <CheckerboardBackdrop size={16} />

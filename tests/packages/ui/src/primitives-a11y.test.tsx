@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import {
-  Accordion, useAccordionItem, ColorField, ConfirmProvider, EmptyState, Progress, Separator, Spinner, Tooltip, TooltipProvider,
+  Accordion, useAccordionItem, ColorField, ConfirmProvider, EmptyState, Field, Progress, Separator, Spinner, Tooltip, TooltipProvider,
   OverlayStackProvider, normalizeHex, useConfirm, useOverlayStackEntry,
 } from '@lumacast/ui';
 import { STATIC_OVERLAY_Z_INDEX, useToastZIndex } from '../../../../packages/ui/src/overlay';
@@ -51,9 +51,9 @@ describe('ColorField', () => {
 
   it('commits a typed hex on blur, preserving alpha, and names the swatch', () => {
     const onValueChange = vi.fn();
-    const { container } = render(<ColorField value="#112233cc" onValueChange={onValueChange} label="Fill" />);
+    const { container } = render(<Field><Field.Label>Fill</Field.Label><ColorField value="#112233cc" onValueChange={onValueChange} /></Field>);
     expect(screen.getByRole('button', { name: 'Fill #112233cc' })).toBeTruthy();
-    const input = screen.getByRole('textbox');
+    const input = screen.getByRole('textbox', { name: 'Fill' });
     fireEvent.change(input, { target: { value: '#445566' } });
     fireEvent.blur(input);
     expect(onValueChange).toHaveBeenCalledWith('#445566cc');
@@ -62,7 +62,7 @@ describe('ColorField', () => {
 
   it('reverts an invalid draft without emitting', () => {
     const onValueChange = vi.fn();
-    render(<ColorField value="#112233" onValueChange={onValueChange} label="Fill" />);
+    render(<Field><Field.Label>Fill</Field.Label><ColorField value="#112233" onValueChange={onValueChange} /></Field>);
     const input = screen.getByRole('textbox') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'nope' } });
     fireEvent.blur(input);
@@ -116,7 +116,7 @@ describe('EmptyState', () => {
 
 describe('Progress', () => {
   it('exposes determinate values clamped to the range', () => {
-    render(<Progress value={150} max={100} label="Export" showValue />);
+    render(<Progress value={150} max={100} label="Export"><Progress.Value /></Progress>);
     const bar = screen.getByRole('progressbar', { name: 'Export' });
     expect(bar.getAttribute('aria-valuenow')).toBe('100');
     expect(bar.getAttribute('aria-valuemax')).toBe('100');
@@ -124,7 +124,7 @@ describe('Progress', () => {
   });
 
   it('is indeterminate without a value', () => {
-    render(<Progress label="Loading" showValue />);
+    render(<Progress label="Loading"><Progress.Value /></Progress>);
     const bar = screen.getByRole('progressbar', { name: 'Loading' });
     expect(bar.hasAttribute('aria-valuenow')).toBe(false);
     expect(screen.queryByText('%')).toBeNull();
@@ -216,11 +216,10 @@ describe('a11yViolations helper', () => {
   });
 });
 
-describe('Button alias and theme tokens', () => {
-  it('Button and the deprecated ReacstButton are the same component', async () => {
+describe('Button exports and theme tokens', () => {
+  it('does not export the retired ReacstButton alias', async () => {
     const ui = await import('@lumacast/ui');
-    expect(ui.Button).toBe(ui.ReacstButton);
-    expect(ui.Button.Icon).toBe(ui.ReacstButton.Icon);
+    expect('ReacstButton' in ui).toBe(false);
   });
 
   it('theme.css declares the new z-index, shadow and motion tokens and uses the z token', async () => {
@@ -267,6 +266,27 @@ describe('Accordion composable API', () => {
     expect(a11yViolations(container)).toEqual([]);
   });
 
+  it('Header composes title content and actions into separate regions', () => {
+    const onAction = vi.fn();
+    render(
+      <Accordion>
+        <Accordion.Item value="a">
+          <Accordion.Header>
+            <span>Advanced settings</span>
+            <Accordion.Actions><button type="button" onClick={onAction}>Reset</button></Accordion.Actions>
+          </Accordion.Header>
+          <Accordion.Panel>Settings</Accordion.Panel>
+        </Accordion.Item>
+      </Accordion>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Advanced settings' });
+    const reset = screen.getByRole('button', { name: 'Reset' });
+    expect(reset.closest('[aria-expanded]')).toBeNull();
+    fireEvent.click(reset);
+    expect(onAction).toHaveBeenCalledOnce();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('useAccordionItem reports open/disabled/value and throws outside an item', () => {
     function Probe() {
       const { open, value, disabled } = useAccordionItem();
@@ -286,13 +306,13 @@ describe('Accordion composable API', () => {
     spy.mockRestore();
   });
 
-  it('Trigger can hide the chevron and take an aria-label', () => {
+  it('Trigger keeps its standard chevron and takes an aria-label without text content', () => {
     render(
       <Accordion>
-        <Accordion.Item value="a"><Accordion.Trigger hideChevron aria-label="Toggle section">⚙</Accordion.Trigger><Accordion.Content>x</Accordion.Content></Accordion.Item>
+        <Accordion.Item value="a"><Accordion.Trigger aria-label="Toggle section" /><Accordion.Content>x</Accordion.Content></Accordion.Item>
       </Accordion>,
     );
     const trigger = screen.getByRole('button', { name: 'Toggle section' });
-    expect(trigger.querySelector('svg')).toBeNull();
+    expect(trigger.querySelector('svg')).not.toBeNull();
   });
 });

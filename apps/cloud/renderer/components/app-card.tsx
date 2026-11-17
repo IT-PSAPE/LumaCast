@@ -8,6 +8,7 @@ import {
   PointContextMenu,
   Paragraph,
   Progress,
+  StatusDot,
   Button,
   usePointContextMenu,
   type MenuEntry,
@@ -182,7 +183,7 @@ export function AppCard({
       }}
     >
       <Panel.Header divided={false}>
-        <Panel.HeaderTitle>{descriptor.productName}</Panel.HeaderTitle>
+        <Panel.HeaderContent>{descriptor.productName}</Panel.HeaderContent>
         <Panel.HeaderActions>
           <Button.Icon
             label={`${selected ? "Deselect" : "Select"} ${descriptor.productName}`}
@@ -236,13 +237,14 @@ export function AppCard({
           ) : null}
         </Panel.HeaderActions>
       </Panel.Header>
-      <Panel.Body scroll={false} padded className="flex flex-col gap-3 pt-0">
+      <Panel.Body padded className="flex flex-col gap-3 pt-0">
         <Paragraph.xs className="text-tertiary">
           {descriptor.summary}
         </Paragraph.xs>
 
         {/* The tone lives in the dot; the words stay primary so the chip keeps AA contrast on its tint. */}
-        <Badge tone={STATUS_TONE[state.status]} dot className="text-primary">
+        <Badge tone={STATUS_TONE[state.status]} className="text-primary">
+          <StatusDot tone={STATUS_TONE[state.status]} />
           {statusLabel(state)}
         </Badge>
 
@@ -312,13 +314,13 @@ export function AppCard({
         )}
 
         {!activeOperation && outcome?.status === "failed" ? (
-          <Banner
-            tone="error"
-            size="sm"
-            title={failureHeadline(outcome, descriptor.productName)}
-            onDismiss={onDismissOutcome}
-            action={
-              <span className="flex gap-1">
+          <Banner tone="error" size="sm">
+            <Banner.Icon />
+            <Banner.Content>
+              <Banner.Title>{failureHeadline(outcome, descriptor.productName)}</Banner.Title>
+              <Banner.Description>{outcome.error ?? "The operation failed."} {failureAdvice(outcome)}</Banner.Description>
+            </Banner.Content>
+            <Banner.Actions>
                 <Button
                   variant="ghost"
                   size="xs"
@@ -340,10 +342,8 @@ export function AppCard({
                 >
                   Open logs
                 </Button>
-              </span>
-            }
-          >
-            {outcome.error ?? "The operation failed."} {failureAdvice(outcome)}
+                <Banner.Dismiss onClick={(event) => { event.stopPropagation(); onDismissOutcome?.(); }} />
+            </Banner.Actions>
           </Banner>
         ) : null}
         {!activeOperation && outcome?.status === "done" ? (

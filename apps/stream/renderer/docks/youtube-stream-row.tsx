@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Check } from 'lucide-react';
-import { ListRow } from '@lumacast/ui';
+import { Label, ListRow } from '@lumacast/ui';
 import type { YouTubeBroadcast } from '../../shared/desktop-api';
 
 export interface YouTubeStreamRowProps {
@@ -41,8 +41,11 @@ export function YouTubeStreamRow({ stream, selected = false, disabled = false, o
           )}
         </span>
       </ListRow.Leading>
-      <ListRow.Label description={scheduledStart}>{stream.title}</ListRow.Label>
-      {selected && <ListRow.Meta><Check className="youtube-stream-row__check text-brand" size={14} aria-hidden="true" /></ListRow.Meta>}
+      <ListRow.Content className="py-1">
+        <Label.xs tone="primary" weight={selected ? 'strong' : 'regular'}>{stream.title}</Label.xs>
+        <Label.xs tone="muted" className="w-full">{scheduledStart}</Label.xs>
+      </ListRow.Content>
+      {selected && <ListRow.Trailing><Check className="youtube-stream-row__check text-brand" size={14} aria-hidden="true" /></ListRow.Trailing>}
     </ListRow>
   );
 }

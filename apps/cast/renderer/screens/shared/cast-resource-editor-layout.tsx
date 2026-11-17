@@ -46,7 +46,7 @@ export function CastResourceEditorLayout({
             <SplitPanel.Segment id={listPaneId} defaultSize={440} minSize={180}>
               <Panel className="min-h-0">
                 <Panel.Header>
-                  <Panel.HeaderTitle>{listTitle}</Panel.HeaderTitle>
+                  <Panel.HeaderContent>{listTitle}</Panel.HeaderContent>
                   <Panel.HeaderActions>
                     <DropdownMenu
                       align="end"
@@ -76,7 +76,7 @@ export function CastResourceEditorLayout({
             <SplitPanel.Segment id={layersPaneId} fill defaultSize={220} minSize={160}>
               <Panel className="min-h-0">
                 <Panel.Header className="border-t">
-                  <Panel.HeaderTitle>Layers</Panel.HeaderTitle>
+                  <Panel.HeaderContent>Layers</Panel.HeaderContent>
                 </Panel.Header>
                 <Panel.Body padded className="scrollbar-hidden">
                   {layersContent}

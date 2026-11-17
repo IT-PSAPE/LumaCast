@@ -6,7 +6,7 @@ export function PipelineLatencyGroup({ pipeline }: { pipeline: NdiSenderPerforma
   // renderer-side state change to the native send call returning. Stage
   // breakdown helps localize which hop dominates when headline latency rises.
   return (
-    <div className="mt-3 border-t border-secondary/40 pt-2">
+    <div className="mt-3 border-t border-secondary pt-2">
       <div className="pb-1 text-xs font-semibold uppercase tracking-wide text-tertiary">
         Pipeline latency (ms · p50 / p95 · last)
       </div>

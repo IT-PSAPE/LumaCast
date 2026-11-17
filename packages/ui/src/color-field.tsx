@@ -1,6 +1,6 @@
-import { useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { useId, useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { cn } from './cn';
-import { Field, useFieldIds, type FieldLabelPlacement } from './field';
+import { useFieldContext } from './field';
 import { Popover } from './popover';
 import { TextField } from './text-field';
 import { ColorPickerPanel } from './color-picker-panel';
@@ -23,10 +23,6 @@ export interface ColorFieldProps {
    */
   picker?: ReactNode | false;
   size?: 'sm' | 'md' | 'lg';
-  label?: string;
-  labelPlacement?: FieldLabelPlacement;
-  error?: string;
-  hint?: string;
   disabled?: boolean;
   id?: string;
   className?: string;
@@ -46,15 +42,14 @@ export function ColorField({
   showInput = true,
   picker,
   size = 'md',
-  label,
-  labelPlacement,
-  error,
-  hint,
   disabled,
   id,
   className,
 }: ColorFieldProps): ReactElement {
-  const ids = useFieldIds(id, { error, hint });
+  const field = useFieldContext();
+  const generatedId = useId();
+  const controlId = field?.id ?? id ?? generatedId;
+  const valueId = `${controlId}-value`;
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
   // Bumped when an invalid draft is committed so TextField remounts and shows the last valid value.
@@ -85,35 +80,40 @@ export function ColorField({
   const fill = (
     <span aria-hidden="true" className="absolute inset-0" style={{ backgroundColor: rgb + (alphaSuffix || '') }} />
   );
-  const name = `${label ?? 'Colour'} ${current}`;
+  const name = `Colour ${current}`;
 
   const pickerContent = picker === false ? null : picker ?? (
-    <ColorPickerPanel value={current} onValueChange={onValueChange} allowAlpha={allowAlpha} label={label ?? 'Colour'} />
+    <ColorPickerPanel value={current} onValueChange={onValueChange} allowAlpha={allowAlpha} label="Colour" />
   );
 
   const swatch = pickerContent ? (
     <button
       type="button"
-      id={showInput ? undefined : ids.id}
+      id={showInput ? undefined : controlId}
       ref={setAnchor}
-      aria-label={name}
+      aria-label={field ? undefined : name}
+      aria-labelledby={field?.labelledBy ? `${field.labelledBy} ${valueId}` : undefined}
+      aria-describedby={field?.describedBy}
       aria-haspopup="dialog"
       aria-expanded={open}
-      disabled={disabled}
+      disabled={disabled ?? field?.disabled}
       onClick={() => setOpen((o) => !o)}
-      className={cn(swatchBase, 'cursor-pointer focus-visible:ring-1 focus-visible:ring-brand focus-visible:outline-none disabled:cursor-not-allowed')}
+      className={cn(swatchBase, 'cursor-pointer focus-visible:ring-1 focus-visible:ring-focus-ring focus-visible:outline-none disabled:cursor-not-allowed')}
       style={alpha < 1 ? CHECKER : undefined}
     >
       {fill}
+      <span id={valueId} className="sr-only">{current}</span>
     </button>
   ) : (
-    <span role="img" aria-label={name} className={swatchBase} style={alpha < 1 ? CHECKER : undefined}>
+    <span role="img" aria-label={field ? undefined : name} aria-labelledby={field?.labelledBy ? `${field.labelledBy} ${valueId}` : undefined} className={swatchBase} style={alpha < 1 ? CHECKER : undefined}>
       {fill}
+      <span id={valueId} className="sr-only">{current}</span>
     </span>
   );
 
   const popover = pickerContent ? (
-    <Popover anchor={anchor} open={open} onClose={() => setOpen(false)} placement="bottom-start" className="rounded-container border border-primary bg-secondary p-2 shadow-lg">
+    <Popover.Root anchor={anchor} open={open} onOpenChange={setOpen}>
+      <Popover.Content placement="bottom-start" className="rounded-container border border-primary bg-secondary p-2 shadow-lg">
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- listens for Escape bubbling from the picker content; not itself a control */}
       <div
         onKeyDown={(event) => {
@@ -126,7 +126,8 @@ export function ColorField({
       >
         {pickerContent}
       </div>
-    </Popover>
+      </Popover.Content>
+    </Popover.Root>
   ) : null;
 
   if (showInput) {
@@ -138,30 +139,21 @@ export function ColorField({
           onValueChange={commit}
           commitOn="blur"
           size={size}
-          icon={swatch}
-          label={label}
-          labelPlacement={labelPlacement}
-          error={error}
-          hint={hint}
           disabled={disabled}
           selectOnFocus
           maxLength={allowAlpha ? 9 : 7}
-          id={ids.id}
+          id={controlId}
           className={className}
-        />
+        ><span className="order-first inline-flex shrink-0 items-center">{swatch}</span></TextField>
         {popover}
       </>
     );
   }
 
-  return (
-    <>
-      <Field label={label} labelPlacement={labelPlacement} htmlFor={ids.id} error={error} hint={hint} disabled={disabled} className={className}>
-        <div className={cn('inline-flex', disabled && 'opacity-50')} aria-describedby={ids.describedBy}>
-          {swatch}
-        </div>
-      </Field>
-      {popover}
-    </>
+  const swatchControl = (
+    <div className={cn('inline-flex', (disabled ?? field?.disabled) && 'opacity-50', className)} aria-describedby={field?.describedBy}>
+      {swatch}
+    </div>
   );
+  return <>{swatchControl}{popover}</>;
 }

@@ -314,7 +314,7 @@ export function Viewer({
           )
         )}
         {loading && currentSrc && (
-          <span className="canvas-status pointer-events-none absolute bottom-3.5 right-3.5 rounded-control bg-secondary/90 px-2 py-1 text-secondary text-annotation">Rendering…</span>
+          <span className="canvas-status pointer-events-none absolute bottom-3.5 right-3.5 rounded-control bg-surface-floating px-2 py-1 text-secondary text-annotation">Rendering…</span>
         )}
         {currentFailure && (
           <div

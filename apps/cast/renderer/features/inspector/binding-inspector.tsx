@@ -1,5 +1,5 @@
 import type { ClockFormat, TextBinding, TextBindingKind, TextElementPayload } from '@lumacast/composition';
-import { Label, EmptyState, Button, Select } from '@lumacast/ui';
+import { Label, EmptyState, Button, Select, Field } from '@lumacast/ui';
 import { useElements } from '@renderer/contexts/canvas/canvas-context';
 import { useTimers } from '@renderer/contexts/timers/timers-context';
 import { Section } from '../../components/layout/inspector-section';
@@ -64,7 +64,15 @@ export function BindingInspector() {
           <Label.xs>Link to</Label.xs>
         </Section.Header>
         <Section.Body>
-          <Select value={selectedKind} onValueChange={handleKindChange} options={[{ value: 'none' satisfies TextBindingKind | 'none', label: 'None (static text)' }, { value: 'timer' satisfies TextBindingKind, label: 'Timer' }, { value: 'clock' satisfies TextBindingKind, label: 'Clock (system time)' }, { value: 'current-slide-text' satisfies TextBindingKind, label: 'Current slide text' }, { value: 'next-slide-text' satisfies TextBindingKind, label: 'Next slide text' }, { value: 'slide-notes' satisfies TextBindingKind, label: 'Slide notes' }]} className="w-full" />
+          <Field labelPlacement="hidden">
+            <Field.Label>Text binding</Field.Label>
+            <Select
+              value={selectedKind}
+              onValueChange={handleKindChange}
+              options={[{ value: 'none' satisfies TextBindingKind | 'none', label: 'None (static text)' }, { value: 'timer' satisfies TextBindingKind, label: 'Timer' }, { value: 'clock' satisfies TextBindingKind, label: 'Clock (system time)' }, { value: 'current-slide-text' satisfies TextBindingKind, label: 'Current slide text' }, { value: 'next-slide-text' satisfies TextBindingKind, label: 'Next slide text' }, { value: 'slide-notes' satisfies TextBindingKind, label: 'Slide notes' }]}
+              className="w-full"
+            />
+          </Field>
         </Section.Body>
       </Section.Root>
 
@@ -74,7 +82,15 @@ export function BindingInspector() {
             <Label.xs>Timer</Label.xs>
           </Section.Header>
           <Section.Body>
-            <Select value={binding.timerId ?? ''} onValueChange={handleTimerChange} options={[{ value: "", label: 'Choose a timer' }, ...timers.map((timer) => ({ value: timer.id, label: timer.name }))]} className="w-full" />
+            <Field labelPlacement="hidden">
+              <Field.Label>Timer</Field.Label>
+              <Select
+                value={binding.timerId ?? ''}
+                onValueChange={handleTimerChange}
+                options={[{ value: "", label: 'Choose a timer' }, ...timers.map((timer) => ({ value: timer.id, label: timer.name }))]}
+                className="w-full"
+              />
+            </Field>
             <Section.Row>
               {hasLinkedTimer && (
                 <span className="min-w-0 flex-1 truncate font-mono text-sm tabular-nums text-secondary">
@@ -95,7 +111,15 @@ export function BindingInspector() {
             <Label.xs>Clock format</Label.xs>
           </Section.Header>
           <Section.Body>
-            <Select value={binding.clockFormat ?? '12h'} onValueChange={handleClockFormatChange} options={[{ value: '12h' satisfies ClockFormat, label: '12-hour (1:23 PM)' }, { value: '12h-seconds' satisfies ClockFormat, label: '12-hour with seconds (1:23:45 PM)' }, { value: '24h' satisfies ClockFormat, label: '24-hour (13:23)' }, { value: '24h-seconds' satisfies ClockFormat, label: '24-hour with seconds (13:23:45)' }]} className="w-full" />
+            <Field labelPlacement="hidden">
+              <Field.Label>Clock format</Field.Label>
+              <Select
+                value={binding.clockFormat ?? '12h'}
+                onValueChange={handleClockFormatChange}
+                options={[{ value: '12h' satisfies ClockFormat, label: '12-hour (1:23 PM)' }, { value: '12h-seconds' satisfies ClockFormat, label: '12-hour with seconds (1:23:45 PM)' }, { value: '24h' satisfies ClockFormat, label: '24-hour (13:23)' }, { value: '24h-seconds' satisfies ClockFormat, label: '24-hour with seconds (13:23:45)' }]}
+                className="w-full"
+              />
+            </Field>
           </Section.Body>
         </Section.Root>
       )}

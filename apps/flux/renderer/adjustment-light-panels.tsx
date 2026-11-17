@@ -26,8 +26,9 @@ export function AdjustmentsPanel({ photo, controls, onAction }: ToolPanelProps) 
 function LightSection({ photo, controls, onAction }: ToolPanelProps) {
   return (
     <Accordion.Item value="Light">
-      <Accordion.Header
-        actions={
+      <Accordion.Header>
+        Light
+        <Accordion.Actions>
           <Button
             size="xs"
             variant="outline"
@@ -38,9 +39,7 @@ function LightSection({ photo, controls, onAction }: ToolPanelProps) {
           >
             Auto
           </Button>
-        }
-      >
-        Light
+        </Accordion.Actions>
       </Accordion.Header>
       <Accordion.Panel>
         <AdjustmentControls group="Light" controls={controls} />

@@ -6,8 +6,6 @@ import { overlayRoot, overlayStackStore, WithOverlayStack } from './test-overlay
 
 function Fixture({ onClose, placement }: { onClose: () => void; placement?: 'bottom' | 'top-start' }) {
   const triggerRef = useRef<HTMLButtonElement>(null);
-  // A first render without the anchor mirrors the real callers, which read
-  // `triggerRef.current` and only have it once the trigger has mounted.
   const [, forceAnchor] = useState(0);
   return (
     <WithOverlayStack>
@@ -16,9 +14,11 @@ function Fixture({ onClose, placement }: { onClose: () => void; placement?: 'bot
         <button type="button">Elsewhere</button>
         {/* Stands in for a nested menu surface portalled by another overlay. */}
         <div data-context-menu-owned="true"><button type="button">Submenu item</button></div>
-        <Popover anchor={triggerRef.current} open onClose={onClose} placement={placement} className="w-56">
-          <button type="button">Inside</button>
-        </Popover>
+        <Popover.Root anchor={triggerRef.current} open onOpenChange={(next) => { if (!next) onClose(); }}>
+          <Popover.Content placement={placement} className="w-56">
+            <button type="button">Inside</button>
+          </Popover.Content>
+        </Popover.Root>
       </div>
     </WithOverlayStack>
   );
@@ -51,8 +51,27 @@ describe('Popover', () => {
 
     expect(popup.className).toContain('w-56');
     expect(popup.className).toContain('pointer-events-auto');
+    expect(popup.className).toContain('rounded-surface');
+    expect(popup.className).toContain('border-primary');
     expect(screen.getByRole('button', { name: 'Inside' })).toBeTruthy();
     expect(overlayStackStore.entries).toHaveLength(1);
+  });
+
+  it('uses a Base UI trigger with menu state reflected in ARIA', async () => {
+    function TriggerFixture() {
+      return (
+        <Popover.Root>
+          <Popover.Trigger render={<button type="button">Trigger</button>} />
+          <Popover.Content><button type="button">Inside</button></Popover.Content>
+        </Popover.Root>
+      );
+    }
+    render(<TriggerFixture />);
+    const trigger = screen.getByRole('button', { name: 'Trigger' });
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(trigger);
+    await waitFor(() => expect(trigger.getAttribute('aria-expanded')).toBe('true'));
+    expect(trigger.getAttribute('aria-controls')).toBeTruthy();
   });
 
   it('maps a compound placement onto Base UI side and align', async () => {

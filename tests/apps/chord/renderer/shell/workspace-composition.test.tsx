@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@lumacast/ui', () => ({
-  PanelResize: () => null,
+  ResizeHandle: () => null,
   Button: {
     Icon: ({ label, onClick }: { label: string; onClick: () => void }) => (
       <button type="button" aria-label={label} onClick={onClick} />

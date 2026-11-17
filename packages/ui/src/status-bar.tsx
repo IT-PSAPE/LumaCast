@@ -1,7 +1,6 @@
 import type { HTMLAttributes, ReactNode } from 'react';
 import { cn } from './cn';
 import { cv } from './cv';
-import { Spinner } from './spinner';
 import type { StatusTone } from './status-dot';
 
 // Bottom-of-window status strip. The apps drifted between 28px and 21px; this
@@ -41,7 +40,7 @@ const itemStyles = cv({
       error: 'text-error',
     },
     interactive: {
-      true: 'cursor-pointer rounded-control px-1.5 py-0.5 outline-none transition-colors hover:bg-tertiary focus-visible:ring-2 focus-visible:ring-brand',
+      true: 'cursor-pointer rounded-control px-1.5 py-0.5 outline-none transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-focus-ring',
       false: '',
     },
   },
@@ -86,34 +85,25 @@ function End({ className, ...rest }: SegmentProps) {
 export interface StatusBarItemProps extends Omit<HTMLAttributes<HTMLElement>, 'onClick' | 'children'> {
   children: ReactNode;
   tone?: StatusTone;
-  /** Shows a spinner before the content. */
-  busy?: boolean;
-  icon?: ReactNode;
   /** Makes the item a real button. Omit for plain text. */
   onClick?: () => void;
   /** Announce changes politely (role="status"). Off by default; see note above. */
   live?: boolean;
 }
 
-function Item({ children, tone = 'neutral', busy = false, icon, onClick, live = false, className, ...rest }: StatusBarItemProps) {
-  const content = (
-    <>
-      {busy ? <Spinner size="xs" /> : icon}
-      {children}
-    </>
-  );
+function Item({ children, tone = 'neutral', onClick, live = false, className, ...rest }: StatusBarItemProps) {
   const styles = cn(itemStyles({ tone, interactive: Boolean(onClick) }), className);
 
   if (onClick) {
     return (
       <button {...(rest as HTMLAttributes<HTMLButtonElement>)} type="button" onClick={onClick} className={styles}>
-        {content}
+        {children}
       </button>
     );
   }
   return (
     <span {...rest} role={live ? 'status' : rest.role} className={styles}>
-      {content}
+      {children}
     </span>
   );
 }

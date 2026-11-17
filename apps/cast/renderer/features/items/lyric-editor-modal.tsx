@@ -114,25 +114,12 @@ export function LyricEditorModal({ isOpen, onClose }: LyricEditorModalProps) {
       <Modal
         open
         onClose={() => void requestClose()}
-        title="Lyric editor"
+
         size="full"
         className="max-w-4xl"
-        footer={(
-          <div className="flex w-full items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              {prePreviewBlocks !== null && (
-                <Button variant="ghost" onClick={handleRevert} disabled={isSaving}>Revert</Button>
-              )}
-              <Button variant="default" onClick={() => void handlePreview()} disabled={isSaving}>Preview</Button>
-            </div>
-            <div className="flex items-center gap-2">
-              <Button variant="ghost" onClick={() => void requestClose()} disabled={isSaving}>Cancel</Button>
-              <Button variant="take" onClick={handleSave} disabled={isSaving}>Save</Button>
-            </div>
-          </div>
-        )}
-      >
-        <div data-ui-region="lyric-editor-modal" className="min-h-0 flex-1 flex flex-col overflow-auto bg-primary/95">
+
+      ><Modal.Header><Modal.Title>Lyric editor</Modal.Title></Modal.Header>
+        <div data-ui-region="lyric-editor-modal" className="min-h-0 flex-1 flex flex-col overflow-auto bg-surface-floating">
           <div className="flex shrink-0 items-end justify-between gap-2 border-b border-secondary px-4 py-2">
             <fieldset disabled={isSaving} className="max-w-56 flex-1">
               <LyricBlankSlidesField value={blankSlideMode} onChange={setBlankSlideMode} />
@@ -145,6 +132,20 @@ export function LyricEditorModal({ isOpen, onClose }: LyricEditorModalProps) {
             <DocEditor key={editorEpoch} initialBlocks={editorBlocks} onChange={handleChange} />
           </div>
         </div>
+              <Modal.Footer>{(
+          <div className="flex w-full items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {prePreviewBlocks !== null && (
+                <Button variant="ghost" onClick={handleRevert} disabled={isSaving}>Revert</Button>
+              )}
+              <Button variant="default" onClick={() => void handlePreview()} disabled={isSaving}>Preview</Button>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button variant="ghost" onClick={() => void requestClose()} disabled={isSaving}>Cancel</Button>
+              <Button variant="success" onClick={handleSave} disabled={isSaving}>Save</Button>
+            </div>
+          </div>
+        )}</Modal.Footer>
       </Modal>
 
       <LyricLayoutConfigDialog

@@ -17,7 +17,7 @@ export function SettingsScreen() {
     <section data-ui-region="settings-layout" className="h-full min-h-0 overflow-hidden">
       <SplitPanel.Panel splitId="settings-main" orientation="horizontal" className="h-full">
         <SplitPanel.Segment id="settings-left" defaultSize={240} minSize={180}>
-          <LumaCastPanel.Root className="h-full border-r border-secondary bg-primary/35">
+          <LumaCastPanel.Root className="h-full border-r border-secondary bg-secondary">
             <LumaCastPanel.Content className="p-3">
               <div className="flex w-full flex-col gap-1">
                 <SelectableRow.Root selected={settingsTab === 'appearance'} onClick={() => setSettingsTab('appearance')}>

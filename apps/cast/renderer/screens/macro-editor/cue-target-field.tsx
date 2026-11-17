@@ -6,7 +6,7 @@ import type {
   LifecycleAction,
   LifecycleTarget,
 } from '@lumacast/automation';
-import { Select } from '@lumacast/ui';
+import { Select, Field } from '@lumacast/ui';
 
 interface CueTargetOptions {
   overlayOptions: Array<{ value: Id; label: string }>;
@@ -27,32 +27,80 @@ interface CueTargetFieldProps {
 export function CueTargetField({ kind, payload, options, onChange }: CueTargetFieldProps) {
   if (kind === 'overlay.activate' || kind === 'overlay.clear') {
     return (
-      <Select label="Overlay" value={String((payload as { overlayId?: Id }).overlayId ?? '')} onValueChange={(value) => onChange({ overlayId: value })} options={options.overlayOptions} className="col-span-full" />
+      <Field>
+        <Field.Label>Overlay</Field.Label>
+        <Select
+          value={String((payload as { overlayId?: Id }).overlayId ?? '')}
+          onValueChange={(value) => onChange({ overlayId: value })}
+          options={options.overlayOptions}
+          className="col-span-full"
+        />
+      </Field>
     );
   }
   if (kind === 'mediaLayer.set') {
     return (
-      <Select label="Asset" value={String((payload as { assetId?: Id }).assetId ?? '')} onValueChange={(value) => onChange({ assetId: value })} options={options.mediaLayerOptions} className="col-span-full" />
+      <Field>
+        <Field.Label>Asset</Field.Label>
+        <Select
+          value={String((payload as { assetId?: Id }).assetId ?? '')}
+          onValueChange={(value) => onChange({ assetId: value })}
+          options={options.mediaLayerOptions}
+          className="col-span-full"
+        />
+      </Field>
     );
   }
   if (kind === 'video.arm') {
     return (
-      <Select label="Video" value={String((payload as { assetId?: Id }).assetId ?? '')} onValueChange={(value) => onChange({ assetId: value })} options={options.videoOptions} className="col-span-full" />
+      <Field>
+        <Field.Label>Video</Field.Label>
+        <Select
+          value={String((payload as { assetId?: Id }).assetId ?? '')}
+          onValueChange={(value) => onChange({ assetId: value })}
+          options={options.videoOptions}
+          className="col-span-full"
+        />
+      </Field>
     );
   }
   if (kind === 'audio.arm') {
     return (
-      <Select label="Audio" value={String((payload as { assetId?: Id }).assetId ?? '')} onValueChange={(value) => onChange({ assetId: value })} options={options.audioOptions} className="col-span-full" />
+      <Field>
+        <Field.Label>Audio</Field.Label>
+        <Select
+          value={String((payload as { assetId?: Id }).assetId ?? '')}
+          onValueChange={(value) => onChange({ assetId: value })}
+          options={options.audioOptions}
+          className="col-span-full"
+        />
+      </Field>
     );
   }
   if (kind === 'stage.set') {
     return (
-      <Select label="Stage" value={String((payload as { stageId?: Id }).stageId ?? '')} onValueChange={(value) => onChange({ stageId: value })} options={options.stageOptions} className="col-span-full" />
+      <Field>
+        <Field.Label>Stage</Field.Label>
+        <Select
+          value={String((payload as { stageId?: Id }).stageId ?? '')}
+          onValueChange={(value) => onChange({ stageId: value })}
+          options={options.stageOptions}
+          className="col-span-full"
+        />
+      </Field>
     );
   }
   if (kind === 'layer.clear') {
     return (
-      <Select label="Layer" value={String((payload as { layer?: CueClearLayer }).layer ?? 'media')} onValueChange={(value) => onChange({ layer: value as CueClearLayer })} options={[{ value: 'media' satisfies CueClearLayer, label: 'Media' }, { value: 'video' satisfies CueClearLayer, label: 'Video' }, { value: 'content' satisfies CueClearLayer, label: 'Content' }, { value: 'overlay' satisfies CueClearLayer, label: 'Overlay' }]} className="col-span-full" />
+      <Field>
+        <Field.Label>Layer</Field.Label>
+        <Select
+          value={String((payload as { layer?: CueClearLayer }).layer ?? 'media')}
+          onValueChange={(value) => onChange({ layer: value as CueClearLayer })}
+          options={[{ value: 'media' satisfies CueClearLayer, label: 'Media' }, { value: 'video' satisfies CueClearLayer, label: 'Video' }, { value: 'content' satisfies CueClearLayer, label: 'Content' }, { value: 'overlay' satisfies CueClearLayer, label: 'Overlay' }]}
+          className="col-span-full"
+        />
+      </Field>
     );
   }
   if (kind === 'flow.lifecycle') {
@@ -61,8 +109,24 @@ export function CueTargetField({ kind, payload, options, onChange }: CueTargetFi
     const target = lifecycle.target ?? '*';
     return (
       <>
-        <Select label="Action" value={action} onValueChange={(value) => onChange({ action: value as LifecycleAction, target })} options={[{ value: 'cancel' satisfies LifecycleAction, label: 'Cancel (stop future work)' }, { value: 'revert' satisfies LifecycleAction, label: 'Revert (stop + undo effects)' }]} className="col-span-full" />
-        <Select label="Target" value={String(target)} onValueChange={(value) => onChange({ action, target: value as LifecycleTarget })} options={options.macroOptions} className="col-span-full" />
+        <Field>
+          <Field.Label>Action</Field.Label>
+          <Select
+            value={action}
+            onValueChange={(value) => onChange({ action: value as LifecycleAction, target })}
+            options={[{ value: 'cancel' satisfies LifecycleAction, label: 'Cancel (stop future work)' }, { value: 'revert' satisfies LifecycleAction, label: 'Revert (stop + undo effects)' }]}
+            className="col-span-full"
+          />
+        </Field>
+        <Field>
+          <Field.Label>Target</Field.Label>
+          <Select
+            value={String(target)}
+            onValueChange={(value) => onChange({ action, target: value as LifecycleTarget })}
+            options={options.macroOptions}
+            className="col-span-full"
+          />
+        </Field>
       </>
     );
   }

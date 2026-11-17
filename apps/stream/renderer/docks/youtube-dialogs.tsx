@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { ClipboardPaste, Eye, EyeOff } from 'lucide-react';
-import { Banner, Field, Input, Modal, Button, Select, Textarea, TextField } from '@lumacast/ui';
+import { Banner, Field, Input, Modal, Button, Select, Textarea, TextField, Tooltip } from '@lumacast/ui';
 import type { StreamServiceSettings, YouTubeAccount, YouTubeBroadcastDraft, YouTubePrivacy } from '../../shared/desktop-api';
 import { getStreamService } from '../../shared/stream-services';
 
@@ -87,7 +87,7 @@ export function YouTubeSettingsDialog({ open, account, busy, readOnly = false, r
   }
 
   return (
-    <Modal open={open} onClose={close} title="YouTube settings" className={DIALOG_MODAL}>
+    <Modal open={open} onClose={close}  className={DIALOG_MODAL}><Modal.Header><Modal.Title>YouTube settings</Modal.Title></Modal.Header>
       <div className={DIALOG}>
         <section className="flex min-w-0 flex-col gap-2" aria-labelledby="youtube-account-heading">
           <h3 id="youtube-account-heading" className={DIALOG_HEADING}>YouTube account</h3>
@@ -106,37 +106,40 @@ export function YouTubeSettingsDialog({ open, account, busy, readOnly = false, r
         <section className="flex min-w-0 flex-col gap-2" aria-labelledby="youtube-manual-heading">
           <h3 id="youtube-manual-heading" className={DIALOG_HEADING}>Manual streaming</h3>
           <p className={DIALOG_NOTE}>Used when no YouTube account is connected.</p>
-          <Select
-            label="YouTube ingest server"
-            size="sm"
-            value={settings.serverId}
-            disabled={readOnly}
-            onValueChange={(serverId) => update({ serverId })}
-            options={youtubePreset.servers.map((server) => ({ value: server.id, label: server.label }))}
-          />
-          <TextField
-            label={youtubePreset.keyLabel}
-            size="sm"
-            type={keyVisible ? 'text' : 'password'}
-            autoComplete="off"
-            autoCapitalize="off"
-            spellCheck={false}
-            maxLength={512}
-            disabled={readOnly}
-            value={settings.streamKey}
-            onValueChange={(streamKey) => {
+          <Field disabled={readOnly}>
+            <Field.Label>YouTube ingest server</Field.Label>
+            <Select
+              size="sm"
+              value={settings.serverId}
+              disabled={readOnly}
+              onValueChange={(serverId) => update({ serverId })}
+              options={youtubePreset.servers.map((server) => ({ value: server.id, label: server.label }))}
+            />
+          </Field>
+          <Field disabled={readOnly}>
+            <Field.Label>{youtubePreset.keyLabel}</Field.Label>
+            <TextField
+              size="sm"
+              type={keyVisible ? 'text' : 'password'}
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              maxLength={512}
+              disabled={readOnly}
+              value={settings.streamKey}
+              onValueChange={(streamKey) => {
               setPasteFailed(false);
               update({ streamKey });
             }}
-            trailing={<>
-              <Button.Icon variant="ghost" size="sm" label="Show stream key" pressed={keyVisible} disabled={readOnly} tooltip={keyVisible ? 'Hide stream key' : 'Show stream key'} onClick={() => setKeyVisible((visible) => !visible)}>
+            >
+              <Tooltip content={keyVisible ? 'Hide stream key' : 'Show stream key'}><Button.Icon variant="ghost" size="sm" label="Show stream key" pressed={keyVisible} disabled={readOnly} onClick={() => setKeyVisible((visible) => !visible)}>
                 {keyVisible ? <EyeOff /> : <Eye />}
-              </Button.Icon>
+              </Button.Icon></Tooltip>
               <Button.Icon variant="ghost" size="sm" label="Paste stream key" disabled={readOnly} onClick={() => void pasteStreamKey()}>
                 <ClipboardPaste />
               </Button.Icon>
-            </>}
-          />
+            </TextField>
+          </Field>
           {pasteFailed && <Banner tone="error" size="sm">Clipboard access was denied.</Banner>}
         </section>
 
@@ -175,7 +178,6 @@ export function CreateYouTubeStreamDialog({ open, initialDraft, busy, selectionL
   const formId = useId();
   const titleId = `${formId}-title`;
   const startTimeId = `${formId}-start-time`;
-  const startTimeErrorId = `${formId}-start-time-error`;
   const initialDraftRef = useRef(initialDraft);
   initialDraftRef.current = initialDraft;
   useEffect(() => {
@@ -202,37 +204,56 @@ export function CreateYouTubeStreamDialog({ open, initialDraft, busy, selectionL
   }
 
   return (
-    <Modal open={open} onClose={onClose} closeDisabled={busy} title="Create stream" className={DIALOG_MODAL}>
+    <Modal open={open} onClose={onClose} closeDisabled={busy}  className={DIALOG_MODAL}><Modal.Header><Modal.Title>Create stream</Modal.Title></Modal.Header>
       <div className={DIALOG}>
         <form className="flex min-w-0 flex-col gap-4" noValidate onSubmit={submit}>
-          <TextField
-            id={titleId}
-            label="Title"
-            size="sm"
-            maxLength={100}
-            required
-            disabled={busy || selectionLocked}
-            value={draft.title}
-            error={showTitleError ? 'Enter a title.' : undefined}
-            onBlur={() => setTouched((current) => ({ ...current, title: true }))}
-            onValueChange={(title) => update({ title })}
-          />
-          <Textarea label="Description" rows={3} maxLength={5000} disabled={busy || selectionLocked} commitOn="change" value={draft.description} onValueChange={(description) => update({ description })} />
-          <Select label="Stream privacy" size="sm" disabled={busy || selectionLocked} value={draft.privacy} onValueChange={(privacy) => update({ privacy })} options={PRIVACY_OPTIONS} />
-          <Field label="Start time" htmlFor={startTimeId} error={showStartTimeError ? 'Choose a future start time.' : undefined} disabled={busy || selectionLocked}>
+          <Field id={titleId} disabled={busy || selectionLocked} invalid={showTitleError} required={true}>
+            <Field.Label>Title</Field.Label>
+            <TextField
+              size="sm"
+              maxLength={100}
+              required
+              disabled={busy || selectionLocked}
+              value={draft.title}
+              onBlur={() => setTouched((current) => ({ ...current, title: true }))}
+              onValueChange={(title) => update({ title })}
+            />
+            {showTitleError ? <Field.Error>Enter a title.</Field.Error> : null}
+          </Field>
+          <Field disabled={busy || selectionLocked}>
+            <Field.Label>Description</Field.Label>
+            <Textarea
+              rows={3}
+              maxLength={5000}
+              disabled={busy || selectionLocked}
+              commitOn="change"
+              value={draft.description}
+              onValueChange={(description) => update({ description })}
+            />
+          </Field>
+          <Field disabled={busy || selectionLocked}>
+            <Field.Label>Stream privacy</Field.Label>
+            <Select
+              size="sm"
+              disabled={busy || selectionLocked}
+              value={draft.privacy}
+              onValueChange={(privacy) => update({ privacy })}
+              options={PRIVACY_OPTIONS}
+            />
+          </Field>
+          <Field id={startTimeId} disabled={busy || selectionLocked} invalid={showStartTimeError}>
+            <Field.Label>Start time</Field.Label>
             <Input
-              id={startTimeId}
               type="datetime-local"
               size="sm"
               className="w-full"
               required
               disabled={busy || selectionLocked}
               value={toLocalDateTimeValue(draft.scheduledStartTime)}
-              invalid={showStartTimeError}
-              aria-describedby={showStartTimeError ? startTimeErrorId : undefined}
               onBlur={() => setTouched((current) => ({ ...current, startTime: true }))}
               onChange={(event) => update({ scheduledStartTime: parseLocalDateTime(event.target.value) })}
             />
+            {showStartTimeError ? <Field.Error>Choose a future start time.</Field.Error> : null}
           </Field>
           <p className={DIALOG_NOTE}>The stream will be created and selected. It will not go live yet.</p>
           {error && <Banner tone="error" size="sm">{error}</Banner>}
@@ -255,7 +276,7 @@ export interface EndYouTubeStreamDialogProps {
 
 export function EndYouTubeStreamDialog({ open, busy = false, onCancel, onConfirm }: EndYouTubeStreamDialogProps) {
   return (
-    <Modal open={open} onClose={onCancel} closeDisabled={busy} title="End stream?" className={DIALOG_MODAL}>
+    <Modal open={open} onClose={onCancel} closeDisabled={busy}  className={DIALOG_MODAL}><Modal.Header><Modal.Title>End stream?</Modal.Title></Modal.Header>
       <div className={DIALOG}>
         <p className="label-xs m-0 text-secondary">This will stop your YouTube stream.</p>
         <div className={DIALOG_FOOTER}>

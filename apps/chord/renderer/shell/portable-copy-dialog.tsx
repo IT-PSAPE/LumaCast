@@ -23,7 +23,7 @@ export function PortableCopyDialog() {
   const title = copy?.status === 'success' ? 'Portable copy created' : copy?.status === 'failed' ? 'Could not collect media' : 'Collect Media';
 
   return (
-    <Modal open={copy !== null} onClose={handleClose} title={title} size="sm">
+    <Modal open={copy !== null} onClose={handleClose}  size="sm"><Modal.Header><Modal.Title>{title}</Modal.Title></Modal.Header>
       <div className="flex flex-col gap-4 p-4">
         {copy?.status === 'choosing' ? (
           <p className="paragraph-sm text-secondary">Choose where to save the project and its media.</p>

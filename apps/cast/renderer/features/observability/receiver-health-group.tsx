@@ -15,7 +15,7 @@ export function ReceiverHealthGroup({
     ? `${tally.onProgram ? 'PGM' : '—'} · ${tally.onPreview ? 'PVW' : '—'}`
     : 'unsupported';
   return (
-    <div className="mt-3 border-t border-secondary/40 pt-2">
+    <div className="mt-3 border-t border-secondary pt-2">
       <div className="pb-1 text-xs font-semibold uppercase tracking-wide text-tertiary">
         Receiver health
       </div>

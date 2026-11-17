@@ -1,13 +1,14 @@
 import { Accordion as BaseAccordion } from '@base-ui/react/accordion';
-import { createContext, useContext, type ReactNode } from 'react';
+import { Children, createContext, isValidElement, useContext, type ReactNode } from 'react';
 import { cn } from './cn';
 import { cv } from './cv';
+import { Label } from './text';
 
 // Built on Base UI's Accordion: it owns the animated-height CSS variable,
 // aria-expanded/aria-controls wiring, roving arrow-key/Home/End focus and
 // controlled/uncontrolled state.
 
-type Variant = 'plain' | 'bordered' | 'panel';
+type Variant = 'plain' | 'bordered';
 type Size = 'sm' | 'md';
 
 export interface AccordionProps {
@@ -27,9 +28,10 @@ export interface AccordionItemProps {
   children: ReactNode;
 }
 export interface AccordionHeaderProps {
-  icon?: ReactNode;
-  actions?: ReactNode;
   className?: string;
+  children: ReactNode;
+}
+export interface AccordionActionsProps {
   children: ReactNode;
 }
 export interface AccordionPanelProps {
@@ -40,17 +42,13 @@ export interface AccordionPanelProps {
 }
 
 export interface AccordionTriggerProps {
-  /** Leading glyph after the chevron. */
-  icon?: ReactNode;
-  /** Hide the built-in chevron (for callers that draw their own indicator). */
-  hideChevron?: boolean;
   /** Accessible name when the visible children are not text. */
   'aria-label'?: string;
   /** Classes for the trigger button. */
   className?: string;
   /** Classes for the heading that wraps the trigger (e.g. `flex-none` when the trigger must not stretch). */
   headerClassName?: string;
-  children: ReactNode;
+  children?: ReactNode;
 }
 export interface AccordionContentProps {
   className?: string;
@@ -77,7 +75,7 @@ const StyleContext = createContext<{ variant: Variant; size: Size }>({ variant: 
 const rootStyles = cv({
   base: 'flex flex-col',
   variants: {
-    variant: { plain: '', bordered: '', panel: 'gap-2' },
+    variant: { plain: '', bordered: '' },
   },
 });
 
@@ -86,7 +84,6 @@ const itemStyles = cv({
     variant: {
       plain: '',
       bordered: 'border-b border-secondary first:border-t',
-      panel: 'overflow-hidden rounded-container border border-primary bg-secondary',
     },
   },
 });
@@ -99,9 +96,9 @@ const headerRowStyles = cv({
 });
 
 const triggerStyles = cv({
-  base: 'group/trigger flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left text-primary outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50',
+  base: 'group/trigger flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left text-primary outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50',
   variants: {
-    size: { sm: 'label-xs py-1.5', md: 'label-sm py-2' },
+    size: { sm: 'py-1.5', md: 'py-2' },
   },
 });
 
@@ -174,32 +171,42 @@ function Chevron() {
   );
 }
 
-/**
- * Composable trigger for custom header rows: a heading wrapping the Base UI
- * trigger button. Render it inside your own row and put extra controls
- * (rename field, readout, buttons) as SIBLINGS of it, never children, so they
- * stay outside the button. `Accordion.Header` is this plus a standard row.
- */
-function Trigger({ icon, hideChevron = false, 'aria-label': ariaLabel, className, headerClassName, children }: AccordionTriggerProps) {
+/** A trigger for custom rows. Keep editable controls and actions as siblings. */
+function Trigger({ 'aria-label': ariaLabel, className, headerClassName, children }: AccordionTriggerProps) {
   const { size } = useContext(StyleContext);
+  const HeaderLabel = size === 'sm' ? Label.sm : Label.md;
   return (
     <BaseAccordion.Header className={cn('m-0 flex min-w-0 flex-1', headerClassName)}>
       <BaseAccordion.Trigger aria-label={ariaLabel} className={cn(triggerStyles({ size }), className)}>
-        {hideChevron ? null : <Chevron />}
-        {icon ? <span className="inline-flex shrink-0 text-secondary">{icon}</span> : null}
-        <span className="min-w-0 flex-1 truncate">{children}</span>
+        <Chevron />
+        {children !== undefined ? (
+          <span className="flex min-w-0 flex-1 items-center gap-2">
+            {Children.map(children, (child) => typeof child === 'string' || typeof child === 'number'
+              ? <HeaderLabel tone="primary">{child}</HeaderLabel>
+              : child)}
+          </span>
+        ) : null}
       </BaseAccordion.Trigger>
     </BaseAccordion.Header>
   );
 }
 
-function Header({ icon, actions, className, children }: AccordionHeaderProps) {
+function Actions(_props: AccordionActionsProps): null {
+  // Slot marker: Header renders this region beside its trigger, never inside it.
+  return null;
+}
+
+function Header({ className, children }: AccordionHeaderProps) {
   const { size } = useContext(StyleContext);
-  // `actions` is a sibling of the heading/trigger, not a descendant of the
-  // button, so clicks and key presses on it never reach the trigger.
+  const headerContent: ReactNode[] = [];
+  let actions: ReactNode = null;
+  for (const child of Children.toArray(children)) {
+    if (isValidElement<{ children: ReactNode }>(child) && child.type === Actions) actions = child.props.children;
+    else headerContent.push(child);
+  }
   return (
     <div className={headerRowStyles({ size, className })}>
-      <Trigger icon={icon}>{children}</Trigger>
+      <Trigger>{headerContent}</Trigger>
       {actions ? <div className="flex shrink-0 items-center gap-1">{actions}</div> : null}
     </div>
   );
@@ -215,4 +222,4 @@ function Panel({ className, keepMounted = false, children }: AccordionPanelProps
 }
 
 /** `Content` is the composable-API name for `Panel`. */
-export const Accordion = Object.assign(Root, { Item, Header, Panel, Trigger, Content: Panel });
+export const Accordion = Object.assign(Root, { Item, Header, Actions, Panel, Trigger, Content: Panel });

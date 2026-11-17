@@ -174,6 +174,6 @@ describe('BindingInspector', () => {
   it('keeps the clock format picker for kind "clock"', () => {
     selectText(textPayload({ binding: { kind: 'clock', clockFormat: '24h' } }));
     render(<BindingInspector />);
-    expect(screen.getByText('Clock format')).not.toBeNull();
+    expect((screen.getAllByRole('combobox')[1] as HTMLSelectElement).value).toBe('24h');
   });
 });

@@ -1,5 +1,5 @@
 import { adjustmentControls, type AdjustmentKey } from "@lumacast/photo-model";
-import { Button, Slider } from "@lumacast/ui";
+import { Button, Slider, Field } from "@lumacast/ui";
 import type { RecipeControls } from "./adjustment-types";
 
 export function formatted(key: AdjustmentKey, value: number): string {
@@ -32,22 +32,23 @@ export function AdjustmentControls({
             {formatted(key, recipe?.[key] ?? 0)}
           </Button>
         </div>
-        <Slider
-          size="sm"
-          label={label}
-          labelPlacement="hidden"
-          valueText={formatted(key, recipe?.[key] ?? 0)}
-          disabled={disabled}
-          readOnly={readOnly}
-          interactionKey={interactionKey}
-          onCancel={onCancel}
-          min={min}
-          max={max}
-          step={step}
-          value={recipe?.[key] ?? 0}
-          onValueChange={(value) => onChange(key, value)}
-          onCommit={(value) => onCommitValue(key, value)}
-        />
+        <Field labelPlacement="hidden">
+          <Field.Label>{label}</Field.Label>
+          <Slider
+            size="sm"
+            valueText={formatted(key, recipe?.[key] ?? 0)}
+            disabled={disabled}
+            readOnly={readOnly}
+            interactionKey={interactionKey}
+            onCancel={onCancel}
+            min={min}
+            max={max}
+            step={step}
+            value={recipe?.[key] ?? 0}
+            onValueChange={(value) => onChange(key, value)}
+            onCommit={(value) => onCommitValue(key, value)}
+          />
+        </Field>
       </div>
     ));
 }

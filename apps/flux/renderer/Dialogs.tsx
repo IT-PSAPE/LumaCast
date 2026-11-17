@@ -4,6 +4,7 @@ import type { AgentSettings, ExportOptions } from "@lumacast/photo-model";
 import type { DesktopAPI } from "../shared/desktop-api";
 import {
   Checkbox,
+  Field,
   Modal,
   NumberField,
   Button,
@@ -69,10 +70,97 @@ export function ExportDialog({
       open={open}
       onClose={() => close(onClose)}
       closeDisabled={busy}
-      title={`Export ${count} photo${count === 1 ? "" : "s"}`}
+
       className="w-[min(520px,95vw)]"
-      footer={
-        <>
+
+    ><Modal.Header><Modal.Title>{`Export ${count} photo${count === 1 ? "" : "s"}`}</Modal.Title></Modal.Header>
+      <div className="flex min-h-0 flex-col gap-4 overflow-auto p-4">
+        <p className="text-tertiary">
+          Create edited copies. Your originals stay untouched.
+        </p>
+        <div className="flex items-end gap-2">
+          <Field className="flex-1" disabled={busy}>
+            <Field.Label>Export destination</Field.Label>
+            <TextField
+              placeholder="Choose a folder"
+              value={directory}
+              disabled={busy}
+              onValueChange={setDirectory}
+            />
+          </Field>
+          <Button.Icon
+            aria-label="Choose export folder"
+            disabled={busy}
+            onClick={() => void run(async () => {
+              const p = await api.chooseDirectory();
+              if (p) setDirectory(p);
+            })}
+          >
+            <FolderOpen size={16} />
+          </Button.Icon>
+        </div>
+        <div className="grid grid-cols-2 gap-4">
+          <Field disabled={busy}>
+            <Field.Label>Format</Field.Label>
+            <Select
+              disabled={busy}
+              value={format}
+              onValueChange={setFormat}
+              options={[
+                { value: "jpeg", label: "JPEG" },
+                { value: "png", label: "PNG" },
+                { value: "webp", label: "WebP" },
+              ]}
+            />
+          </Field>
+          <Field disabled={busy || format === "png"}>
+            <Field.Label>Quality</Field.Label>
+            <NumberField
+              min={1}
+              max={100}
+              disabled={busy || format === "png"}
+              value={quality}
+              onValueChange={setQuality}
+            />
+          </Field>
+        </div>
+        <Field disabled={busy}>
+          <Field.Label>Filename suffix</Field.Label>
+          <TextField
+            disabled={busy}
+            value={suffix}
+            onValueChange={setSuffix}
+          />
+        </Field>
+        <Checkbox
+          label="Resize to maximum dimension"
+          disabled={busy}
+          checked={resize}
+          onCheckedChange={setResize}
+        />
+        {resize && (
+          <Field disabled={busy}>
+            <Field.Label>Longest edge (pixels)</Field.Label>
+            <NumberField
+              disabled={busy}
+              min={16}
+              max={20000}
+              value={size}
+              onValueChange={setSize}
+            />
+          </Field>
+        )}
+        <p className="text-tertiary label-xs">
+          sRGB output · Location metadata removed · Existing filenames get a
+          unique suffix
+        </p>
+        {error && (
+          <p role="alert" className="mt-2 text-error [overflow-wrap:anywhere]">
+            {error}
+          </p>
+        )}
+      </div>
+          <Modal.Footer>{<>
           <Button size="sm" disabled={busy} onClick={() => close(onClose)}>
             Cancel
           </Button>
@@ -93,86 +181,7 @@ export function ExportDialog({
           >
             {busy ? "Starting…" : "Export photos"}
           </Button>
-        </>
-      }
-    >
-      <div className="flex min-h-0 flex-col gap-4 overflow-auto p-4">
-        <p className="text-tertiary">
-          Create edited copies. Your originals stay untouched.
-        </p>
-        <div className="flex items-end gap-2">
-          <TextField
-            className="flex-1"
-            label="Export destination"
-            placeholder="Choose a folder"
-            value={directory}
-            disabled={busy}
-            onValueChange={setDirectory}
-          />
-          <Button.Icon
-            aria-label="Choose export folder"
-            disabled={busy}
-            onClick={() => void run(async () => {
-              const p = await api.chooseDirectory();
-              if (p) setDirectory(p);
-            })}
-          >
-            <FolderOpen size={16} />
-          </Button.Icon>
-        </div>
-        <div className="grid grid-cols-2 gap-4">
-          <Select
-            label="Format"
-            disabled={busy}
-            value={format}
-            onValueChange={setFormat}
-            options={[
-              { value: "jpeg", label: "JPEG" },
-              { value: "png", label: "PNG" },
-              { value: "webp", label: "WebP" },
-            ]}
-          />
-          <NumberField
-            label="Quality"
-            min={1}
-            max={100}
-            disabled={busy || format === "png"}
-            value={quality}
-            onValueChange={setQuality}
-          />
-        </div>
-        <TextField
-          label="Filename suffix"
-          disabled={busy}
-          value={suffix}
-          onValueChange={setSuffix}
-        />
-        <Checkbox
-          label="Resize to maximum dimension"
-          disabled={busy}
-          checked={resize}
-          onCheckedChange={setResize}
-        />
-        {resize && (
-          <NumberField
-            label="Longest edge (pixels)"
-            disabled={busy}
-            min={16}
-            max={20000}
-            value={size}
-            onValueChange={setSize}
-          />
-        )}
-        <p className="text-tertiary label-xs">
-          sRGB output · Location metadata removed · Existing filenames get a
-          unique suffix
-        </p>
-        {error && (
-          <p role="alert" className="mt-2 text-error [overflow-wrap:anywhere]">
-            {error}
-          </p>
-        )}
-      </div>
+        </>}</Modal.Footer>
     </Modal>
   );
 }
@@ -216,9 +225,9 @@ export function AgentDialog({
       open={open}
       onClose={() => close(onClose)}
       closeDisabled={busy}
-      title="Local agent access"
+
       className="w-[min(520px,95vw)]"
-    >
+    ><Modal.Header><Modal.Title>Local agent access</Modal.Title></Modal.Header>
       <div className="min-h-0 overflow-auto p-4">
       <p className="text-tertiary">
         Connect MCP-compatible agents to your library. Edits appear here, with
@@ -234,12 +243,14 @@ export function AgentDialog({
                 can read and edit your library while Lumaflux is open.
               </p>
             </div>
-            <Switch
-              checked={settings.enabled}
-              disabled={busy}
-              label="Allow agent access"
-              onCheckedChange={(checked) => void run(() => save(settings.roots, checked))}
-            />
+            <Field labelPlacement="hidden" disabled={busy}>
+              <Field.Label>Allow agent access</Field.Label>
+              <Switch
+                checked={settings.enabled}
+                disabled={busy}
+                onCheckedChange={(checked) => void run(() => save(settings.roots, checked))}
+              />
+            </Field>
           </div>
           {settings.enabled && (
             <>

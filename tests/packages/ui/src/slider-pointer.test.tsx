@@ -36,7 +36,7 @@ function Harness({ initial = 50, onChange, ...props }: Partial<PointerOptions> &
   initial?: number; onChange?: (value: number) => void;
 }) {
   const [value, setValue] = useState(initial);
-  return <Slider label="Prototype value" value={value} onValueChange={(next) => {
+  return <Slider aria-label="Prototype value" value={value} onValueChange={(next) => {
     setValue(next); onChange?.(next);
   }} {...props} />;
 }
@@ -158,10 +158,10 @@ describe('Slider pointer ownership', () => {
 
   it('cancels context replacement without remounting or restoring focus and accepts the new interaction', () => {
     const onChange = vi.fn(); const onCommit = vi.fn(); const onCancel = vi.fn();
-    const view = render(<Slider label="Prototype value" value={50} interactionKey="first:4" onValueChange={onChange} onCommit={onCommit} onCancel={onCancel} />);
+    const view = render(<Slider aria-label="Prototype value" value={50} interactionKey="first:4" onValueChange={onChange} onCommit={onCommit} onCancel={onCancel} />);
     const original = input();
     press(1, 70);
-    view.rerender(<Slider label="Prototype value" value={20} interactionKey="second:5" onValueChange={onChange} onCommit={onCommit} onCancel={onCancel} />);
+    view.rerender(<Slider aria-label="Prototype value" value={20} interactionKey="second:5" onValueChange={onChange} onCommit={onCommit} onCancel={onCancel} />);
     expect(onCancel).toHaveBeenCalledTimes(1);
     release(1, 80);
     expect(onCommit).not.toHaveBeenCalled();

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import { Button, TooltipProvider } from '@lumacast/ui';
+import { Button, Tooltip, TooltipProvider } from '@lumacast/ui';
 import { Clapperboard, ExternalLink, Radio, Settings } from 'lucide-react';
 import { CanvasComposition } from './canvas/canvas-composition';
 import { RuntimeVideoBank } from './canvas/runtime-video-bank';
@@ -347,8 +347,8 @@ export function App() {
           recording={recording.recordingFinalizing ? 'finalizing' : recording.recordingStartedAt === null ? 'off' : recording.recordingPausedAt === null ? 'recording' : 'paused'}
           recordingDuration={duration} />
         <Button variant="ghost" size="sm" pressed={project.studioMode} disabled={scenes.transition !== null} onClick={scenes.toggleStudioMode}><Clapperboard size={14} />Studio Mode</Button>
-        <Button.Icon variant="ghost" size="sm" label="Open program projector" tooltip="Open program projector" onClick={() => multiview.openProjector('program')}><ExternalLink /></Button.Icon>
-        <Button.Icon variant="ghost" size="sm" label="Open settings" tooltip="Settings" onClick={openSettings}><Settings /></Button.Icon>
+        <Tooltip content="Open program projector"><Button.Icon variant="ghost" size="sm" label="Open program projector" onClick={() => multiview.openProjector('program')}><ExternalLink /></Button.Icon></Tooltip>
+        <Tooltip content="Settings"><Button.Icon variant="ghost" size="sm" label="Open settings" onClick={openSettings}><Settings /></Button.Icon></Tooltip>
       </TitleBar>
 
       {settingsOpen && <SettingsDialogContainer

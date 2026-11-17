@@ -33,7 +33,7 @@ export function Composer() {
   const effectiveConfig = state.config ? { ...state.config, provider: state.activeThread?.provider ?? state.config.provider, model: state.activeThread?.model ?? state.config.model } : null;
   if (!isConfigured(effectiveConfig, state.credentialStatuses)) {
     return (
-      <div className="mx-3 mb-3 flex shrink-0 items-center justify-between gap-2 rounded-container border border-primary bg-secondary/60 px-3 py-2 text-sm text-secondary">
+      <div className="mx-3 mb-3 flex shrink-0 items-center justify-between gap-2 rounded-container border border-primary bg-secondary px-3 py-2 text-sm text-secondary">
         <span>Assistant isn&rsquo;t configured.</span>
         <Button
           variant="default"
@@ -81,7 +81,7 @@ export function Composer() {
   }
 
   return (
-    <div className="mx-3 mb-3 shrink-0 rounded-container border border-primary bg-secondary/60 transition-colors focus-within:border-brand">
+    <div className="mx-3 mb-3 shrink-0 rounded-container border border-primary bg-secondary transition-colors focus-within:border-brand">
       <textarea
         ref={textareaRef}
         value={text}

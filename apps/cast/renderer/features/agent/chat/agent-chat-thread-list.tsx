@@ -40,7 +40,7 @@ export function ThreadList() {
             event.preventDefault();
             void actions.selectThread(thread.id);
           }}
-          className="flex w-full items-center gap-2 border-b border-secondary/40 px-3 py-2 text-left text-sm last:border-b-0 hover:bg-tertiary/40 cursor-pointer"
+          className="flex w-full items-center gap-2 border-b border-secondary px-3 py-2 text-left text-sm last:border-b-0 hover:bg-surface-hover cursor-pointer"
         >
           <div className="min-w-0 flex-1">
             <div className="truncate text-primary">{thread.title}</div>

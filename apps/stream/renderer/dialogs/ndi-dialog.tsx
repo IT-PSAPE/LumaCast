@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Modal, Button, Select, TextField } from '@lumacast/ui';
+import { Field, Modal, Button, Select, TextField  } from '@lumacast/ui';
 import type { AudioTrack, StreamProject } from '../../shared/desktop-api';
 import type { NdiSource, StreamNdiAPI } from '../../shared/ndi';
 import { ndiOutputFrameRate, ndiOutputSize } from '../output/ndi-media';
@@ -48,16 +48,26 @@ export function NdiDialog({ api, mode, onClose, onSelect, sending, starting, sto
     return () => { generationCounter.current++; discoveryPending.current = false; };
   }, [api, mode]);
   const size = output ? ndiOutputSize(output.width, output.height) : null;
-  return <Modal open onClose={onClose} title={mode === 'input' ? 'Add NDI source' : 'NDI Program output'} size="sm">
+  return <Modal open onClose={onClose}  size="sm"><Modal.Header><Modal.Title>{mode === 'input' ? 'Add NDI source' : 'NDI Program output'}</Modal.Title></Modal.Header>
     <div className="flex min-h-0 flex-col gap-3 overflow-auto p-4">
       {!api ? <p role="alert">NDI is unavailable in this build.</p> : mode === 'input' ? <>
         <Button size="sm" disabled={busy} onClick={() => void discover()}>{busy ? 'Finding sources…' : 'Refresh sources'}</Button>
         {!busy && !error && sources.length === 0 && <p>No NDI sources found on this network.</p>}
         {sources.map((source) => <Button key={`${source.name}:${source.urlAddress ?? ''}`} onClick={() => onSelect(source)}>{source.name}</Button>)}
       </> : <>
-        <TextField label="NDI name" value={name} onValueChange={setName} disabled={sending || starting || stopping} />
-        <Select label="Audio track" value={track} onValueChange={setTrack} disabled={sending || starting || stopping}
-          options={([1, 2, 3, 4, 5, 6] as AudioTrack[]).map((value) => ({ value, label: `Track ${value}` }))} />
+        <Field disabled={sending || starting || stopping}>
+          <Field.Label>NDI name</Field.Label>
+          <TextField value={name} onValueChange={setName} disabled={sending || starting || stopping} />
+        </Field>
+        <Field disabled={sending || starting || stopping}>
+          <Field.Label>Audio track</Field.Label>
+          <Select
+            value={track}
+            onValueChange={setTrack}
+            disabled={sending || starting || stopping}
+            options={([1, 2, 3, 4, 5, 6] as AudioTrack[]).map((value) => ({ value, label: `Track ${value}` }))}
+          />
+        </Field>
         {size && output && <p>{size.width} × {size.height} · {ndiOutputFrameRate(output.frameRate)} FPS · Stereo</p>}
         <p role="status">{stopping ? 'Stopping NDI…' : sending ? 'Broadcasting Program over NDI' : starting ? 'Starting NDI…' : 'NDI output stopped'}</p>
         {sending || starting || stopping

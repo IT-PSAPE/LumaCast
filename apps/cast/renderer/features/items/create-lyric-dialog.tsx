@@ -22,12 +22,12 @@ export function CreateLyricDialog({ isBusy, isOpen, onClose, onCreateEditableLyr
     <Modal
       open
       onClose={handleClose}
-      title="Create lyric"
+
       size="md"
       className="max-w-2xl"
-    >
-      <div data-ui-region="create-lyric-dialog" className="min-h-0 flex-1 overflow-y-auto bg-primary/95 px-6 py-6">
-        <LumaCastPanel.Root className="justify-between rounded-container border border-primary bg-tertiary/20 p-6">
+    ><Modal.Header><Modal.Title>Create lyric</Modal.Title></Modal.Header>
+      <div data-ui-region="create-lyric-dialog" className="min-h-0 flex-1 overflow-y-auto bg-surface-floating px-6 py-6">
+        <LumaCastPanel.Root className="justify-between rounded-container border border-primary bg-secondary p-6">
           <div className="flex flex-col gap-5">
             <div className="flex h-12 w-12 items-center justify-center rounded-container border border-primary bg-primary text-secondary">
               <ItemIcon entity="lyric" size={22} strokeWidth={1.75} />
@@ -44,7 +44,7 @@ export function CreateLyricDialog({ isBusy, isOpen, onClose, onCreateEditableLyr
               <Button variant="ghost" onClick={onCreateEmptyLyric} disabled={isBusy} className="px-3 py-2 text-sm">
                 Empty
               </Button>
-              <Button variant="take" onClick={onCreateEditableLyric} disabled={isBusy} className="px-3 py-2 text-sm">
+              <Button variant="success" onClick={onCreateEditableLyric} disabled={isBusy} className="px-3 py-2 text-sm">
                 Edit
               </Button>
             </div>

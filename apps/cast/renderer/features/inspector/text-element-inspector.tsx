@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import type { StrokePosition, TextCaseTransform } from '@lumacast/composition';
-import { cn, Checkbox, ColorField, SegmentedControl, EmptyState, Label, Select, TextField } from '@lumacast/ui';
+import { cn, Checkbox, ColorField, SegmentedControl, ToggleGroup, EmptyState, Label, Select, TextField, Field } from '@lumacast/ui';
 import { FieldIcon, FieldInput } from '../../components/form/field';
 import { useTextInspector } from './use-text-inspector';
 
@@ -45,7 +45,10 @@ export function TextElementInspector() {
           <Label.xs>Content</Label.xs>
         </Section.Header>
         <Section.Body>
-          <TextField value={textPayload.text} onValueChange={handleTextChange} className="w-full" />
+          <Field labelPlacement="hidden">
+            <Field.Label>Text content</Field.Label>
+            <TextField value={textPayload.text} onValueChange={handleTextChange} className="w-full" />
+          </Field>
         </Section.Body>
       </Section.Root>
 
@@ -59,8 +62,19 @@ export function TextElementInspector() {
         </Section.Header>
         <Section.Body>
           <Section.Row>
-            <Select value={formatting.fontFamily} onValueChange={handleFontFamilyChange} options={fontOptions} className="w-full" />
-            <TextField value={formatting.weight} onValueChange={handleWeightChange} className="w-full" />
+            <Field labelPlacement="hidden">
+              <Field.Label>Font family</Field.Label>
+              <Select
+                value={formatting.fontFamily}
+                onValueChange={handleFontFamilyChange}
+                options={fontOptions}
+                className="w-full"
+              />
+            </Field>
+            <Field labelPlacement="hidden">
+              <Field.Label>Font weight</Field.Label>
+              <TextField value={formatting.weight} onValueChange={handleWeightChange} className="w-full" />
+            </Field>
           </Section.Row>
           <Section.Row>
             {formatting.autoFit ? (
@@ -89,23 +103,34 @@ export function TextElementInspector() {
           <Label.xs>Formatting</Label.xs>
         </Section.Header>
         <Section.Body>
-          <SegmentedControl label="Text formatting" selectionMode="multiple" value={activeFormattingStyles} onValueChange={handleTextStyleToggle} className="w-full [&>button]:flex-1">
-            <SegmentedControl.Icon value="bold" title="Bold" fill>
+          <ToggleGroup aria-label="Text formatting" value={activeFormattingStyles} onValueChange={handleTextStyleToggle} className="w-full">
+            <ToggleGroup.Icon value="bold" label="Bold" fullWidth>
               <Bold className="size-4" />
-            </SegmentedControl.Icon>
-            <SegmentedControl.Icon value="italic" title="Italic" fill>
+            </ToggleGroup.Icon>
+            <ToggleGroup.Icon value="italic" label="Italic" fullWidth>
               <Italic className="size-4" />
-            </SegmentedControl.Icon>
-            <SegmentedControl.Icon value="underline" title="Underline" fill>
+            </ToggleGroup.Icon>
+            <ToggleGroup.Icon value="underline" label="Underline" fullWidth>
               <Underline className="size-4" />
-            </SegmentedControl.Icon>
-            <SegmentedControl.Icon value="strikethrough" title="Strikethrough" fill>
+            </ToggleGroup.Icon>
+            <ToggleGroup.Icon value="strikethrough" label="Strikethrough" fullWidth>
               <Strikethrough className="size-4" />
-            </SegmentedControl.Icon>
-          </SegmentedControl>
+            </ToggleGroup.Icon>
+          </ToggleGroup>
           <Section.Row>
-            <Select value={formatting.caseTransform} onValueChange={handleCaseChange} options={[{ value: 'none' satisfies TextCaseTransform, label: 'None' }, { value: 'uppercase' satisfies TextCaseTransform, label: 'Uppercase' }, { value: 'sentence' satisfies TextCaseTransform, label: 'Sentence' }]} className="w-full" />
-            <ColorField label="Text color" labelPlacement="hidden" value={textVisual.color} onValueChange={handleTextColorChange} />
+            <Field labelPlacement="hidden">
+              <Field.Label>Text case</Field.Label>
+              <Select
+                value={formatting.caseTransform}
+                onValueChange={handleCaseChange}
+                options={[{ value: 'none' satisfies TextCaseTransform, label: 'None' }, { value: 'uppercase' satisfies TextCaseTransform, label: 'Uppercase' }, { value: 'sentence' satisfies TextCaseTransform, label: 'Sentence' }]}
+                className="w-full"
+              />
+            </Field>
+            <Field labelPlacement="hidden">
+              <Field.Label>Text color</Field.Label>
+              <ColorField value={textVisual.color} onValueChange={handleTextColorChange} />
+            </Field>
           </Section.Row>
         </Section.Body>
       </Section.Root>
@@ -154,10 +179,24 @@ export function TextElementInspector() {
         {textVisual.strokeEnabled ? (
           <Section.Body>
             <Section.Row>
-              <ColorField label="Stroke color" labelPlacement="hidden" value={textVisual.strokeColor} onValueChange={(value: string) => { updateTextVisual({ strokeColor: value }); }} />
+              <Field labelPlacement="hidden">
+                <Field.Label>Stroke color</Field.Label>
+                <ColorField
+                  value={textVisual.strokeColor}
+                  onValueChange={(value: string) => { updateTextVisual({ strokeColor: value }); }}
+                />
+              </Field>
             </Section.Row>
             <Section.Row>
-              <Select value={textVisual.strokePosition} onValueChange={(value: string) => { updateTextVisual({ strokePosition: value as StrokePosition }); }} options={[{ value: 'inside' satisfies StrokePosition, label: 'Inside' }, { value: 'center' satisfies StrokePosition, label: 'Center' }, { value: 'outside' satisfies StrokePosition, label: 'Outside' }]} className="w-full" />
+            <Field labelPlacement="hidden">
+              <Field.Label>Stroke position</Field.Label>
+              <Select
+                value={textVisual.strokePosition}
+                onValueChange={(value: string) => { updateTextVisual({ strokePosition: value as StrokePosition }); }}
+                options={[{ value: 'inside' satisfies StrokePosition, label: 'Inside' }, { value: 'center' satisfies StrokePosition, label: 'Center' }, { value: 'outside' satisfies StrokePosition, label: 'Outside' }]}
+                className="w-full"
+              />
+            </Field>
               <FieldInput type="number" value={textVisual.strokeWidth} onChange={(value: string) => { updateTextVisual({ strokeWidth: Math.max(0, parseNumber(value, textVisual.strokeWidth)) }); }}>
                 <FieldIcon><RulerDimensionLine size={14} /></FieldIcon>
               </FieldInput>
@@ -187,7 +226,13 @@ export function TextElementInspector() {
               </FieldInput>
             </Section.Row>
             <Section.Row>
-              <ColorField label="Shadow color" labelPlacement="hidden" value={textVisual.shadowColor} onValueChange={(value: string) => { updateTextVisual({ shadowColor: value }); }} />
+              <Field labelPlacement="hidden">
+                <Field.Label>Shadow color</Field.Label>
+                <ColorField
+                  value={textVisual.shadowColor}
+                  onValueChange={(value: string) => { updateTextVisual({ shadowColor: value }); }}
+                />
+              </Field>
             </Section.Row>
           </Section.Body>
         ) : null}

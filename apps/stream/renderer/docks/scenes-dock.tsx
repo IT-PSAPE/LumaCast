@@ -4,12 +4,13 @@ import {
   type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent,
   type ReactNode, type SetStateAction,
 } from 'react';
-import { Clapperboard, Layers2, Plus, Trash2 } from 'lucide-react';
-import { Input, Modal, PointContextMenu, Panel, Button, ScrollArea, Tally, cn, usePointContextMenu, type MenuEntry, type PointContextMenuTrigger } from '@lumacast/ui';
+import { Clapperboard, Layers2, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
+import { Input, Modal, PointContextMenu, Panel, Button, DropdownMenu, Label, ScrollArea, Tile, Tooltip, cn, usePointContextMenu, type MenuEntry, type PointContextMenuTrigger } from '@lumacast/ui';
 import { moveSelectedIds, useMultiSelection, useMultiSelectionKeyHandler, type SelectionModifiers } from '@lumacast/selection';
 import { reorderSelectionOnDrop } from '../scene/scene-order';
-import { DockHeader } from './dock-header';
+import { dockMenuEntries, STREAM_DOCK_ACTIONS_CLASS, STREAM_DOCK_HEADER_CLASS } from './dock-header';
 import { focusAndSelectOnMount } from '../shared/focus';
+import { Tally } from '../chrome/tally';
 import type { StreamPlatform } from '../../shared/platform-capabilities';
 import type { StreamScene } from '../../shared/desktop-api';
 
@@ -415,19 +416,22 @@ export function ScenesDock({
 
   return (
     <Panel density="compact" className="dock scenes-dock" style={style}>
-      <DockHeader
-        title="Scenes"
-        icon={<Clapperboard />}
-        onHide={onHide}
-        actions={<>
+      <Panel.Header data-dock-handle className={STREAM_DOCK_HEADER_CLASS}>
+        <Panel.HeaderContent className="stream-dock-header__title flex min-w-0 items-center gap-1 overflow-visible whitespace-normal">
+          <span aria-hidden="true" className="inline-flex size-6 shrink-0 items-center justify-center text-tertiary [&>svg]:size-4"><Clapperboard /></span>
+          <Label.xs className="stream-dock-header__title-text min-w-0 shrink truncate text-primary">Scenes</Label.xs>
+        </Panel.HeaderContent>
+        <Panel.HeaderActions className={STREAM_DOCK_ACTIONS_CLASS}>
           <Button.Icon className="stream-dock-header__action" variant="ghost" size="md" label="Add scene" onClick={onAddScene}><Plus /></Button.Icon>
-          {selectionCount > 1 && <Button.Icon className="stream-dock-header__action" variant="ghost" size="md" label={`Delete ${selectionCount} selected scenes`} tooltip={`Delete ${selectionCount} selected scenes`} onClick={() => {
+          {selectionCount > 1 && <Tooltip content={`Delete ${selectionCount} selected scenes`}><Button.Icon className="stream-dock-header__action" variant="ghost" size="md" label={`Delete ${selectionCount} selected scenes`} onClick={() => {
             const firstSelected = scenes.find((scene) => selection.selectedIds.has(scene.id));
             if (firstSelected) requestRemove(firstSelected);
-          }}><Trash2 /></Button.Icon>}
-        </>}
-      />
-      <ScrollArea className="flex-1">
+          }}><Trash2 /></Button.Icon></Tooltip>}
+          <DropdownMenu trigger={<Button.Icon variant="ghost" size="md" label="Scenes actions"><MoreHorizontal /></Button.Icon>} entries={dockMenuEntries('Scenes', [], onHide)} align="end" />
+        </Panel.HeaderActions>
+      </Panel.Header>
+      <Panel.Body>
+      <ScrollArea className="h-full">
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- delegated key handler: only reacts to Select All / Clear keys bubbling from the focusable scene rows inside */}
       <div className="dock-list-root px-1.5 py-2" role="group" aria-label="Scenes" onKeyDown={handleSelectionKeys}>
         {scenes.map((scene, index) => {
@@ -438,9 +442,9 @@ export function ScenesDock({
           const isRenaming = scene.id === renamingId;
           const isLast = index === scenes.length - 1;
           const classNames = cn(
-            'scene-row my-0.5 flex min-h-[66px] w-full cursor-grab select-none items-center justify-start gap-2 rounded-control border border-transparent bg-transparent p-1 text-left text-secondary hover:bg-tertiary hover:text-primary',
-            isActive && 'bg-tertiary text-primary',
-            isMultiSelected && 'multi-selected border-brand text-primary',
+            'scene-row my-0.5 w-full cursor-grab select-none rounded-control',
+            isActive && 'after:border-2 after:border-brand hover:after:border-brand',
+            isMultiSelected && 'multi-selected text-primary',
             dragId === scene.id && 'cursor-grabbing opacity-45',
             dropBeforeId === scene.id && 'drag-over-before border-t-brand',
             isLast && dropAtEnd && 'drag-over-after border-b-brand',
@@ -451,14 +455,14 @@ export function ScenesDock({
           ].filter((id): id is string => id !== null);
 
           return (
-            <button
+            <Tile
               key={scene.id}
               ref={(element) => registerRow(scene.id, element)}
-              type="button"
+              orientation="horizontal"
+              selected={isMultiSelected}
               className={classNames}
               aria-label={scene.name}
               aria-describedby={statusIds.length > 0 ? statusIds.join(' ') : undefined}
-              aria-pressed={isMultiSelected}
               aria-current={isActive ? 'true' : undefined}
               tabIndex={isActive ? 0 : -1}
               onClick={(event) => handleRowClick(event, scene)}
@@ -467,36 +471,38 @@ export function ScenesDock({
               onKeyDown={(event) => handleRowKeyDown(event, scene, index)}
               onPointerDown={(event) => handleRowPointerDown(event, scene)}
             >
-              <span className="scene-thumbnail-slot pointer-events-none grid aspect-video w-[42%] min-w-16 max-w-[104px] shrink-0 place-items-center overflow-hidden rounded-control border border-secondary bg-black [&>*]:size-full" title={`Preview of ${scene.name}`}>
+              <Tile.Media aspect="16 / 9" className="scene-thumbnail-slot pointer-events-none grid place-items-center border-r border-secondary bg-black [&>*]:size-full" title={`Preview of ${scene.name}`}>
                 {renderThumbnail?.(scene) ?? <span className="grid place-items-center text-tertiary" aria-hidden="true"><Layers2 size={16} /></span>}
-              </span>
-              <span className="flex min-h-0 min-w-0 flex-1 flex-col justify-center gap-1">
-                {isRenaming ? (
-                  <Input
-                    size="sm"
-                    className="flex-1 ring-1 ring-brand"
-                    aria-label={`Rename scene ${scene.name}`}
-                    value={renameDraft}
-                    ref={focusAndSelectOnMount}
-                    onChange={(event) => setRenameDraft(event.target.value)}
-                    onClick={(event) => event.stopPropagation()}
-                    onKeyDown={(event) => {
-                      event.stopPropagation();
-                      if (event.key === 'Enter') { event.preventDefault(); commitRename(scene); }
-                      else if (event.key === 'Escape') { event.preventDefault(); cancelRename(); }
-                    }}
-                    onBlur={() => commitRename(scene)}
-                  />
-                ) : <span className="label-xs min-w-0 truncate" title={scene.name}>{scene.name}</span>}
+              </Tile.Media>
+              <Tile.Caption className="flex-col items-start justify-center gap-1">
+                <Label.xs tone="primary" weight={isMultiSelected ? 'strong' : 'regular'} className="min-w-0 truncate" title={scene.name}>{scene.name}</Label.xs>
                 <span className="flex min-w-0 flex-wrap items-center gap-1">
                   {isPreview && <span id={`scene-preview-status-${scene.id}`} className="inline-flex"><Tally state="preview" label="PREVIEW" size="sm" /></span>}
                   {isLive && <span id={`scene-live-status-${scene.id}`} className="inline-flex"><Tally state="live" label="LIVE" size="sm" /></span>}
                 </span>
-              </span>
-            </button>
+              </Tile.Caption>
+              {isRenaming && <Tile.Overlay className="left-24 right-1 top-1 bottom-1 z-10 flex items-center">
+                <Input
+                  size="sm"
+                  className="w-full ring-1 ring-brand"
+                  aria-label={`Rename scene ${scene.name}`}
+                  value={renameDraft}
+                  ref={focusAndSelectOnMount}
+                  onChange={(event) => setRenameDraft(event.target.value)}
+                  onClick={(event) => event.stopPropagation()}
+                  onKeyDown={(event) => {
+                    event.stopPropagation();
+                    if (event.key === 'Enter') { event.preventDefault(); commitRename(scene); }
+                    else if (event.key === 'Escape') { event.preventDefault(); cancelRename(); }
+                  }}
+                  onBlur={() => commitRename(scene)}
+                />
+              </Tile.Overlay>}
+            </Tile>
           );
         })}
       </div></ScrollArea>
+      </Panel.Body>
       <PointContextMenu
         open={contextMenu.open}
         position={contextMenu.position}
@@ -507,17 +513,16 @@ export function ScenesDock({
       <Modal
         open={pendingDeleteIds !== null}
         onClose={() => setPendingDeleteIds(null)}
-        title={`Delete ${pendingDeleteIds?.length ?? 0} scenes?`}
         className="w-[min(430px,94vw)]"
-        footer={<>
-          <Button size="lg" onClick={() => setPendingDeleteIds(null)}>Cancel</Button>
-          <Button size="lg" variant="danger" onClick={confirmRemoveSelected}>Delete {pendingDeleteIds?.length ?? 0} scenes</Button>
-        </>}
-      >
+      ><Modal.Header><Modal.Title>{`Delete ${pendingDeleteIds?.length ?? 0} scenes?`}</Modal.Title></Modal.Header>
         <div className="label-xs px-4 py-5 leading-normal text-secondary">
           Delete {pendingDeleteIds?.length ?? 0} selected scenes and remove their sources and scene references from this collection?
           {pendingDeleteIds?.length === scenes.length - 1 ? ' One scene will remain in the collection.' : ''}
         </div>
+        <Modal.Footer>
+          <Button size="lg" onClick={() => setPendingDeleteIds(null)}>Cancel</Button>
+          <Button size="lg" variant="danger" onClick={confirmRemoveSelected}>Delete {pendingDeleteIds?.length ?? 0} scenes</Button>
+        </Modal.Footer>
       </Modal>
       {resizer}
     </Panel>

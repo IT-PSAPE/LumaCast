@@ -67,14 +67,16 @@ export function ConfirmHost() {
     <Modal
       open
       onClose={() => settle(pending, null)}
-      title={pending.title}
-      description={pending.message}
+
+
       size="sm"
-      footer={pending.choices.map((choice) => (
+    >
+      <Modal.Header><div className="min-w-0"><Modal.Title>{pending.title}</Modal.Title><Modal.Description>{pending.message}</Modal.Description></div></Modal.Header>
+      <Modal.Footer>{pending.choices.map((choice) => (
         <Button key={choice.value} variant={choice.variant ?? 'default'} onClick={() => settle(pending, choice.value)}>
           {choice.label}
         </Button>
-      ))}
-    />
+      ))}</Modal.Footer>
+    </Modal>
   );
 }

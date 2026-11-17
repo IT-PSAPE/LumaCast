@@ -63,7 +63,7 @@ vi.mock('../../../../../../apps/cast/renderer/components/layout/panel', async ()
 vi.mock('@lumacast/ui', async () => {
   const React = await import('react');
   const Wrapper = ({ children }: { children: React.ReactNode }) => React.createElement('div', null, children);
-  const Panel = Object.assign(Wrapper, { Header: Wrapper, HeaderTitle: Wrapper, HeaderActions: Wrapper, Body: Wrapper });
+  const Panel = Object.assign(Wrapper, { Header: Wrapper, HeaderContent: Wrapper, HeaderActions: Wrapper, Body: Wrapper });
   const Icon = ({ children, ...props }: { children: React.ReactNode }) => React.createElement('button', props, children);
   return {
     Panel,

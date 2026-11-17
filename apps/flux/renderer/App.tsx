@@ -121,16 +121,22 @@ function Shell() {
           <main className="main-area relative flex min-h-0 min-w-0 flex-1 flex-col bg-primary">
             {status === "ready" && error ? (
               <div className="shrink-0 p-2">
-                <Banner tone="error" action={<Button variant="ghost" aria-label="Retry library" onClick={() => void refresh().catch(() => {})}>Retry</Button>}>
-                  {error}
+                <Banner tone="error">
+                  <Banner.Icon /><Banner.Content>{error}</Banner.Content>
+                  <Banner.Actions><Button variant="ghost" aria-label="Retry library" onClick={() => void refresh().catch(() => {})}>Retry</Button></Banner.Actions>
                 </Banner>
               </div>
             ) : null}
             {restored ? (
               <div className="shrink-0 p-2">
-                <Banner tone="info" title="Catalog restored from backup" onDismiss={() => setRestored(null)}>
-                  Your photo catalog was damaged, so Flux restored the last backup. The most recent changes may be
-                  missing. The damaged file was kept at {restored}.
+                <Banner tone="info">
+                  <Banner.Icon />
+                  <Banner.Content>
+                    <Banner.Title>Catalog restored from backup</Banner.Title>
+                    <Banner.Description>Your photo catalog was damaged, so Flux restored the last backup. The most recent changes may be
+                      missing. The damaged file was kept at {restored}.</Banner.Description>
+                  </Banner.Content>
+                  <Banner.Actions><Banner.Dismiss onClick={() => setRestored(null)} /></Banner.Actions>
                 </Banner>
               </div>
             ) : null}
@@ -158,7 +164,8 @@ function Shell() {
         </div>
         <StatusBar label="Flux status">
           <StatusBar.Start>
-            <StatusBar.Item busy={busy} live>
+            <StatusBar.Item live>
+              {busy && <Spinner size="xs" />}
               {importProgress
                 ? `Importing ${Math.min(importProgress.done + 1, importProgress.total)} of ${importProgress.total}…`
                 : busy ? "Working…" : status === "ready" ? "Ready" : status === "error" ? "Library unavailable" : "Opening library…"}

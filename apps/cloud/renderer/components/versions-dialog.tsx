@@ -49,8 +49,8 @@ export function VersionsDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title={`${descriptor.productName} versions`}
-    >
+
+    ><Modal.Header><Modal.Title>{`${descriptor.productName} versions`}</Modal.Title></Modal.Header>
       {loading ? (
         <p className="paragraph-sm text-tertiary">Loading…</p>
       ) : releases.length === 0 ? (
@@ -89,7 +89,7 @@ export function VersionsDialog({
                 </div>
                 <div className="flex shrink-0 items-center gap-3">
                   <Button
-                    variant="link"
+                    variant="ghost"
                     size="xs"
                     onClick={() => {
                       void api.openReleaseNotes(descriptor.id, release.version);

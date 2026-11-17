@@ -1,14 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { Section } from '@lumacast/ui';
+import { Accordion, Label, Section } from '@lumacast/ui';
 
 afterEach(cleanup);
 
-function Fixture(props: { collapsible?: boolean; defaultOpen?: boolean; open?: boolean; onOpenChange?: (o: boolean) => void }) {
+function Fixture() {
   return (
-    <Section {...props}>
+    <Section>
       <Section.Header>
-        <Section.Title>Transform</Section.Title>
+        <svg aria-hidden="true" data-testid="section-icon" />
+        <Label.sm tone="primary">Transform</Label.sm>
         <Section.Actions>
           <button type="button">Reset</button>
         </Section.Actions>
@@ -23,17 +24,25 @@ function Fixture(props: { collapsible?: boolean; defaultOpen?: boolean; open?: b
 }
 
 describe('Section', () => {
-  it('non-collapsible renders title, actions and body without a disclosure button', () => {
+  it('renders title, actions and body as a static section', () => {
     render(<Fixture />);
-    expect(screen.getByRole('heading', { name: 'Transform' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Reset' })).toBeTruthy();
+    const heading = screen.getByRole('heading', { name: 'Transform' });
+    expect(heading).toContainElement(screen.getByTestId('section-icon'));
+    expect(heading).not.toContainElement(screen.getByRole('button', { name: 'Reset' }));
     expect(screen.queryByRole('button', { name: 'Transform' })).toBeNull();
     expect(screen.getByLabelText('Width')).toBeTruthy();
   });
 
-  it('collapsible toggles through the shared Accordion trigger', () => {
+  it('composes inside Accordion.Item when a disclosure is needed', () => {
     const onOpenChange = vi.fn();
-    render(<Fixture collapsible onOpenChange={onOpenChange} />);
+    render(
+      <Accordion defaultValue={['transform']} onValueChange={(next) => onOpenChange(next.length > 0)}>
+        <Accordion.Item value="transform">
+          <Accordion.Header>Transform</Accordion.Header>
+          <Accordion.Panel><Fixture /></Accordion.Panel>
+        </Accordion.Item>
+      </Accordion>,
+    );
     const trigger = screen.getByRole('button', { name: 'Transform' });
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
     fireEvent.click(trigger);
@@ -41,25 +50,6 @@ describe('Section', () => {
     expect(onOpenChange).toHaveBeenLastCalledWith(false);
   });
 
-  it('honours defaultOpen=false', () => {
-    render(<Fixture collapsible defaultOpen={false} />);
-    expect(screen.getByRole('button', { name: 'Transform' }).getAttribute('aria-expanded')).toBe('false');
-  });
-
-  it('controlled open wins until the parent changes it', () => {
-    const { rerender } = render(<Fixture collapsible open={false} />);
-    const trigger = screen.getByRole('button', { name: 'Transform' });
-    fireEvent.click(trigger);
-    expect(trigger.getAttribute('aria-expanded')).toBe('false');
-    rerender(<Fixture collapsible open />);
-    expect(screen.getByRole('button', { name: 'Transform' }).getAttribute('aria-expanded')).toBe('true');
-  });
-
-  it('actions are not inside the collapse trigger', () => {
-    render(<Fixture collapsible />);
-    const reset = screen.getByRole('button', { name: 'Reset' });
-    expect(reset.closest('[aria-expanded]')).toBeNull();
-  });
 });
 
 describe('Section.Row', () => {
@@ -92,6 +82,7 @@ describe('Section.Row', () => {
     );
     expect(screen.getByRole('alert').textContent).toBe('Required');
   });
+});
 
 describe('Section.Row columns and label-less', () => {
   it('default single-control row has no grid', () => {
@@ -122,5 +113,4 @@ describe('Section.Row columns and label-less', () => {
     expect(container.querySelector('.grid-cols-2')?.children.length).toBe(2);
     expect(container.firstElementChild?.className).toContain('extra');
   });
-});
 });

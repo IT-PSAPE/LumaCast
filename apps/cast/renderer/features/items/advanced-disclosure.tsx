@@ -13,7 +13,7 @@ export function AdvancedDisclosure({
   onChange: (flag: 'includeAllThemes' | 'includeOverlays' | 'includeStages', value: boolean) => void;
 }) {
   return (
-    <div className="rounded-control border border-primary bg-tertiary/15">
+    <div className="rounded-control border border-primary bg-secondary">
       <button
         type="button"
         onClick={onToggle}
@@ -23,7 +23,7 @@ export function AdvancedDisclosure({
         <ChevronDown size={14} className={`transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       {open ? (
-        <div className="flex flex-col gap-2 border-t border-primary/60 px-3 py-2">
+        <div className="flex flex-col gap-2 border-t border-secondary px-3 py-2">
           <p className="text-xs text-tertiary">
             By default, only themes used by selected items are bundled. Toggle on to include unused workspace assets.
           </p>

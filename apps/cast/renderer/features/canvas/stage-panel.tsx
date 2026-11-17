@@ -1,6 +1,6 @@
 import { Film, Image, Square, Type } from 'lucide-react';
 import { useStagePanelController } from '@lumacast/canvas';
-import { ReacstButtonGroup, EmptyState } from '@lumacast/ui';
+import { Toolbar, EmptyState } from '@lumacast/ui';
 import { MediaPickerDialog } from '../../components/overlays/media-picker-dialog';
 import { useElements } from '../../contexts/canvas/canvas-context';
 import { useActiveEditorSource } from '../../contexts/canvas/use-active-editor-source';
@@ -24,35 +24,35 @@ export function StagePanel() {
   return (
     <section
       data-ui-region="stage-panel"
-      className="grid h-full min-h-0 grid-rows-[1fr_auto] overflow-hidden bg-primary/50"
+      className="grid h-full min-h-0 grid-rows-[1fr_auto] overflow-hidden bg-primary"
     >
       <div className="relative min-h-0 overflow-hidden p-2">
         {state.hasCanvasSource ? (
           <>
             <StageViewport />
             <div className="pointer-events-none absolute inset-x-0 top-4 flex justify-center">
-              <ReacstButtonGroup.Root className="pointer-events-auto">
+              <Toolbar label="Canvas creation" variant="floating" className="pointer-events-auto">
                 {activeEditorSource.createCapabilities.text ? (
-                  <ReacstButtonGroup.Icon native label="Add text" onClick={createText}>
+                  <Toolbar.Button icon label="Add text" variant="ghost" onClick={createText}>
                     <Type strokeWidth={1.5} />
-                  </ReacstButtonGroup.Icon>
+                  </Toolbar.Button>
                 ) : null}
                 {activeEditorSource.createCapabilities.shape ? (
-                  <ReacstButtonGroup.Icon native label="Add shape" onClick={createShape}>
+                  <Toolbar.Button icon label="Add shape" variant="ghost" onClick={createShape}>
                     <Square strokeWidth={1.5} />
-                  </ReacstButtonGroup.Icon>
+                  </Toolbar.Button>
                 ) : null}
                 {activeEditorSource.createCapabilities.image ? (
-                  <ReacstButtonGroup.Icon native label="Add image" onClick={() => actions.openAssetPicker('image')}>
+                  <Toolbar.Button icon label="Add image" variant="ghost" onClick={() => actions.openAssetPicker('image')}>
                     <Image strokeWidth={1.5} />
-                  </ReacstButtonGroup.Icon>
+                  </Toolbar.Button>
                 ) : null}
                 {activeEditorSource.createCapabilities.video ? (
-                  <ReacstButtonGroup.Icon native label="Add video" onClick={() => actions.openAssetPicker('video')}>
+                  <Toolbar.Button icon label="Add video" variant="ghost" onClick={() => actions.openAssetPicker('video')}>
                     <Film strokeWidth={1.5} />
-                  </ReacstButtonGroup.Icon>
+                  </Toolbar.Button>
                 ) : null}
-              </ReacstButtonGroup.Root>
+              </Toolbar>
             </div>
             {state.pickerKind ? (
               <MediaPickerDialog
@@ -71,7 +71,7 @@ export function StagePanel() {
         )}
       </div>
 
-      <footer className="flex items-center gap-4 border-t border-primary bg-primary/80 px-3 py-1 text-sm text-secondary">
+      <footer className="flex items-center gap-4 border-t border-primary bg-surface-floating px-3 py-1 text-sm text-secondary">
         <span className="font-medium text-tertiary">Selection</span>
         <span>X: {formatMetric(x)}</span>
         <span>Y: {formatMetric(y)}</span>

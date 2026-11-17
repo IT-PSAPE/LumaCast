@@ -142,10 +142,9 @@ describe('RangeSlider pointer ownership', () => {
 
   it('maps RTL thumb, seek and range positions consistently with fill and playhead', () => {
     const onCommit = vi.fn(); const onSeek = vi.fn();
-    render(<DirectionProvider direction="rtl"><Harness onCommit={onCommit} onSeek={onSeek} playhead={30} /></DirectionProvider>);
+    render(<DirectionProvider direction="rtl"><Harness onCommit={onCommit} onSeek={onSeek} /></DirectionProvider>);
     placeThumbs(160, 80);
     expect(layer()).toHaveStyle({ left: '40%', width: '40%' });
-    expect(track().querySelector('[data-playhead]')).toHaveStyle({ left: '70%' });
     press(1, 20, 'seek'); release(1, 'seek');
     expect(onSeek).toHaveBeenLastCalledWith(90);
     press(); move(); release();
@@ -178,7 +177,7 @@ describe('RangeSlider pointer ownership', () => {
     track().getBoundingClientRect = () => ({ ...rect, width: 0 });
     fireEvent.pointerDown(input().parentElement!, pointer(1, 40));
     expect(outside).toHaveFocus();
-    expect(input().parentElement!.className).toContain('has-[input:focus-visible]:outline-2');
+    expect(input().parentElement!.className).toContain('has-[input:focus-visible]:ring-3');
   });
   it.each(['mouse', 'pen', 'touch'])('seeks with %s without moving or committing either native handle', (pointerType) => {
     const onSeek = vi.fn(); const onChange = vi.fn(); const onCommit = vi.fn();

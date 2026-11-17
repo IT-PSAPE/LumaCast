@@ -1,5 +1,5 @@
 import { Grid2x2, List } from 'lucide-react';
-import { DropdownMenu, Slider } from '@lumacast/ui';
+import { DropdownMenu, Slider, Field } from '@lumacast/ui';
 import { useBinControls } from './bin-controls-context';
 
 export function BinControlsViewOptions() {
@@ -17,16 +17,18 @@ export function BinControlsViewOptions() {
         <>
           <DropdownMenu.Separator />
           <DropdownMenu.Row label="Grid size">
-            <Slider
-              value={grid.value}
-              min={grid.min}
-              max={grid.max}
-              step={grid.step}
-              onValueChange={grid.onChange}
-              label="Size"
-              labelPlacement="inline"
-              showValue
-            />
+            <Field labelPlacement="inline">
+              <Field.Label>Size</Field.Label>
+              <Slider
+                value={grid.value}
+                min={grid.min}
+                max={grid.max}
+                step={grid.step}
+                onValueChange={grid.onChange}
+              >
+                <Slider.Value>{grid.value}</Slider.Value>
+              </Slider>
+            </Field>
           </DropdownMenu.Row>
         </>
       )}

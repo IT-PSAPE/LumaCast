@@ -662,7 +662,7 @@ body,
   .modal-backdrop {
     position: fixed;
     inset: 0;
-    background: color-mix(in srgb, var(--color-black) 60%, transparent);
+    background: var(--color-overlay-scrim);
     backdrop-filter: blur(5px);
   }
 
@@ -680,7 +680,7 @@ body,
     border-radius: var(--radius-surface);
     background: var(--background-color-primary);
     color: var(--text-color-primary);
-    box-shadow: 0 22px 70px color-mix(in srgb, var(--color-black) 60%, transparent);
+    box-shadow: var(--shadow-modal);
     outline: none;
   }
 
@@ -696,71 +696,8 @@ body,
 
   .modal > .modal-heading h2 {
     margin: 0;
-    color: var(--text-color-primary);
-    font-size: var(--text-lg);
-    font-weight: 600;
   }
 
-  /* BUTTON (plain-button.tsx, and the Modal close button)
-     Cloud and Chord agree on the bordered label button and the borderless
-     `.icon` variant, so those are the base. Stream's 29px square icon button
-     differs only in size; it is not carried over. */
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-1-5);
-    padding: var(--space-1-5) var(--space-3);
-    border: 1px solid var(--border-color-primary);
-    border-radius: var(--radius-control);
-    background: var(--background-color-tertiary);
-    color: var(--text-color-secondary);
-    font-size: var(--text-label-xs);
-    font-weight: var(--text-label-xs--font-weight);
-    letter-spacing: var(--text-label-xs--letter-spacing);
-    line-height: var(--text-label-xs--line-height);
-    cursor: pointer;
-    transition: color 150ms, background-color 150ms, border-color 150ms;
-  }
-
-  .btn:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--color-brand) 10%, transparent);
-    color: var(--text-color-primary);
-  }
-
-  .btn:disabled {
-    cursor: not-allowed;
-    opacity: 0.5;
-  }
-
-  .btn.icon {
-    padding: var(--space-1-5);
-    border: 0;
-    background: transparent;
-    color: var(--text-color-tertiary);
-  }
-
-  .btn.icon:hover:not(:disabled) {
-    background: var(--background-color-tertiary);
-    color: var(--text-color-primary);
-  }
-
-  /* PANEL RESIZER (panel-resize.tsx)
-     Flux's treatment is the default: a permanent 4px rule that turns brand on
-     hover/focus. Stream instead hides a 2px bar inside a 6px hit area until
-     hover; offer that later as a variant if wanted. */
-  .panel-resizer {
-    flex: 0 0 4px;
-    background: var(--border-color-primary);
-    cursor: col-resize;
-    touch-action: none;
-  }
-
-  .panel-resizer:hover,
-  .panel-resizer:focus-visible {
-    background: var(--color-brand);
-    outline: none;
-  }
 }
 
 .all-unset {

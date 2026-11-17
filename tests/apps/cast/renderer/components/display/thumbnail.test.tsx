@@ -34,8 +34,8 @@ describe('Thumbnail default appearance (deck bin, theme bin, theme editor, …)'
       </Thumbnail.Tile>,
     );
     const tile = getByTestId('tile');
-    expect(tile.className).toContain('border-brand/70');
-    expect(tile.className).toContain('bg-brand/15');
+    expect(classes(tile)).toContain('border-brand');
+    expect(tile.className).toContain('bg-brand-soft');
     expect(tile.className).not.toContain('ring-');
   });
 
@@ -91,8 +91,8 @@ describe('Thumbnail slide variant (opt-in, only slide components)', () => {
     expect(tile.className).toContain('ring-brand');
     expect(tile.className).toContain('border-transparent');
     expect(tile.className).toContain('bg-primary');
-    expect(tile.className).not.toContain('bg-brand/15');
-    expect(tile.className).not.toContain('border-brand/70');
+    expect(tile.className).not.toContain('bg-brand-soft');
+    expect(classes(tile)).not.toContain('border-brand');
   });
 
   it('applies the quiet caption override through the Caption className', () => {
@@ -120,7 +120,7 @@ describe('Thumbnail slide variant (opt-in, only slide components)', () => {
     const row = getByTestId('row');
     expect(row.className).toContain('ring-brand');
     expect(row.className).toContain('border-transparent');
-    expect(row.className).not.toContain('bg-brand/15');
+    expect(row.className).not.toContain('bg-brand-soft');
   });
 
   it('forwards caption and row-body styles for tag coloring', () => {

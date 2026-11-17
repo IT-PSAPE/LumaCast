@@ -2,9 +2,8 @@ import { useRef, useState } from 'react';
 import { Menubar as BaseMenubar } from '@base-ui/react/menubar';
 import { Menu } from '@base-ui/react/menu';
 import { cn } from './cn';
-import { SURFACE_CLASSES } from './context-menu';
 import { MenuEntries, type MenuEntry } from './menu-entries';
-import { useOverlayContainer } from './overlay';
+import { OVERLAY_SURFACE_CLASSES, useOverlayContainer } from './overlay';
 
 export interface MenubarMenu {
   id: string;
@@ -15,7 +14,7 @@ export interface MenubarMenu {
 const TRIGGER_CLASSES = cn(
   'flex h-full cursor-default select-none items-center rounded-control px-2.5 text-[13px] font-medium text-secondary outline-hidden',
   'data-popup-open:bg-tertiary data-popup-open:text-primary',
-  'data-highlighted:bg-tertiary data-highlighted:text-primary',
+  'data-highlighted:bg-surface-hover data-highlighted:text-primary',
   'data-disabled:cursor-not-allowed data-disabled:opacity-50',
 );
 
@@ -75,7 +74,7 @@ export function Menubar({ menus, className, label }: MenubarProps) {
                   shortcut hints), so the shared surface's context-menu width
                   cap is relaxed here. */}
               <Menu.Popup
-                className={cn(SURFACE_CLASSES, 'max-w-72 min-w-48')}
+                className={cn(OVERLAY_SURFACE_CLASSES, 'max-w-72 min-w-48')}
                 finalFocus={() => {
                   const displaced = displacedMenuId.current === menu.id;
                   if (displaced) displacedMenuId.current = null;

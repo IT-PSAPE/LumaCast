@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Pause, Play, RotateCcw, Square } from 'lucide-react';
-import { Select, Slider, StatusDot, Toolbar } from '@lumacast/ui';
+import { Field, Select, Slider, StatusDot, Toolbar  } from '@lumacast/ui';
 import { stopToolbarRovingForIndependentControl } from '../shared/toolbar-keyboard';
 import { runMediaPlaybackCommand, type MediaPlaybackCommand, type PreviewMediaPlaybackState } from './media-playback';
 import { SlideControls } from './slide-controls';
@@ -244,12 +244,20 @@ export function MediaControls({
 
   return <Toolbar.Group label="Stage source controls" className="min-w-0 max-w-full" data-testid="stage-source-controls">
     <div data-testid="stage-source-selector" role="presentation" className="min-w-0" onKeyDown={stopToolbarRovingForIndependentControl}>
-      <Select size="sm" className="w-52 max-w-[24vw]" label="Stage source" labelPlacement="hidden"
-        value={selectedChoice.key} onValueChange={(key) => {
+      <Field labelPlacement="hidden">
+        <Field.Label>Stage source</Field.Label>
+        <Select
+          size="sm"
+          className="w-52 max-w-[24vw]"
+          value={selectedChoice.key}
+          onValueChange={(key) => {
           setSelectedKey(key);
           const nextChoice = choices.find((choice) => choice.key === key);
           if (nextChoice && isSlideSource(nextChoice.source)) slides.onSelect(nextChoice.runtimeId);
-        }} options={sourceOptions} />
+        }}
+          options={sourceOptions}
+        />
+      </Field>
     </div>
     <Toolbar.Separator />
     <div data-testid="stage-source-transport" className="flex min-w-0 items-center gap-1">
@@ -285,14 +293,22 @@ export function MediaControls({
             </>}
           {isPreviewMedia && <>
             <div role="presentation" className="w-24" onKeyDown={stopToolbarRovingForIndependentControl}>
-              <Slider size="sm" className="w-full" label={`Preview ${selectedChoice.source.mediaKind} position`} labelPlacement="hidden"
-                min={0} max={previewDuration > 0 ? previewDuration : 1} step={0.1}
-                value={Math.min(previewCurrentTime, previewDuration || 1)}
-                disabled={!previewReady || previewDuration <= 0}
-                onValueChange={(currentTime) => {
+              <Field labelPlacement="hidden" disabled={!previewReady || previewDuration <= 0}>
+                <Field.Label>{`Preview ${selectedChoice.source.mediaKind} position`}</Field.Label>
+                <Slider
+                  size="sm"
+                  className="w-full"
+                  min={0}
+                  max={previewDuration > 0 ? previewDuration : 1}
+                  step={0.1}
+                  value={Math.min(previewCurrentTime, previewDuration || 1)}
+                  disabled={!previewReady || previewDuration <= 0}
+                  onValueChange={(currentTime) => {
                   if (!selectedPreviewElement) return;
                   selectedPreviewElement.currentTime = currentTime;
-                }} />
+                }}
+                />
+              </Field>
             </div>
             <span className="shrink-0 text-xs tabular-nums text-secondary" role="timer" data-testid="stage-media-time"
               aria-label={`Preview ${selectedChoice.source.mediaKind} ${formatMediaTime(previewCurrentTime)} of ${formatMediaTime(previewDuration)}`}>

@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import type { RefObject } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
-import { Checkbox, EmptyState, Modal, NumberField, Button, Select, Slider } from '@lumacast/ui';
+import { Field, Checkbox, EmptyState, Modal, NumberField, Button, Select, Slider  } from '@lumacast/ui';
 import { AUDIO_TRACKS, type AudioMonitoring, type AudioTrack, type StreamSource } from '../../shared/desktop-api';
 import './advanced-audio-dialog.css';
 
@@ -32,7 +32,7 @@ export function AdvancedAudioDialog({ sources, onUpdate, onClose, openerRef }: A
   useEffect(() => () => openerRef?.current?.focus(), [openerRef]);
 
   return (
-    <Modal open onClose={onClose} title="Advanced Audio Properties">
+    <Modal open onClose={onClose} ><Modal.Header><Modal.Title>Advanced Audio Properties</Modal.Title></Modal.Header>
       {sources.length === 0 ? (
         <EmptyState.Root>
           <EmptyState.Title>No audio sources</EmptyState.Title>
@@ -104,42 +104,47 @@ function AdvancedAudioRow({ source, onUpdate }: { source: StreamSource; onUpdate
       </td>
       <td className="advanced-audio-name" title={source.name}>{source.name}</td>
       <td>
-        <NumberField
-          size="sm"
-          className="w-[72px]"
-          label={`${source.name} volume`}
-          labelPlacement="hidden"
-          suffix="%"
-          min={0}
-          max={200}
-          step={1}
-          precision={0}
-          value={volumePercent}
-          onValueChange={setVolumePercent}
-        />
+        <Field labelPlacement="hidden">
+          <Field.Label>{`${source.name} volume`}</Field.Label>
+          <NumberField
+            size="sm"
+            className="w-[72px]"
+            min={0}
+            max={200}
+            step={1}
+            precision={0}
+            value={volumePercent}
+            onValueChange={setVolumePercent}
+          >
+            <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">%</span>
+          </NumberField>
+        </Field>
       </td>
       <td>
-        <Slider
-          size="sm"
-          className="w-[110px]"
-          label={`${source.name} balance`}
-          labelPlacement="hidden"
-          min={-100}
-          max={100}
-          step={1}
-          fillFrom={0}
-          value={balancePercent}
-          onValueChange={setBalancePercent}
-        />
+        <Field labelPlacement="hidden">
+          <Field.Label>{`${source.name} balance`}</Field.Label>
+          <Slider
+            size="sm"
+            className="w-[110px]"
+            min={-100}
+            max={100}
+            step={1}
+            fillFrom={0}
+            value={balancePercent}
+            onValueChange={setBalancePercent}
+          />
+        </Field>
       </td>
       <td>
-        <Select
-          size="sm"
-          label={`${source.name} audio monitoring`}
-          value={source.audioMonitoring ?? 'off'}
-          onValueChange={(value) => onUpdate(source.id, { audioMonitoring: value })}
-          options={MONITORING_OPTIONS}
-        />
+        <Field>
+          <Field.Label>{`${source.name} audio monitoring`}</Field.Label>
+          <Select
+            size="sm"
+            value={source.audioMonitoring ?? 'off'}
+            onValueChange={(value) => onUpdate(source.id, { audioMonitoring: value })}
+            options={MONITORING_OPTIONS}
+          />
+        </Field>
       </td>
       {AUDIO_TRACKS.map((track) => (
         <td key={track} className="advanced-audio-track-col">

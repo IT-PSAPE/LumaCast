@@ -5,7 +5,7 @@ import { useCast } from '../../contexts/app-context';
 import { useOverlayEditor } from '../../contexts/asset-editor/asset-editor-context';
 import { useWorkbench } from '../../contexts/workbench-context';
 import { Section } from '../../components/layout/inspector-section';
-import { Select } from '@lumacast/ui';
+import { Select, Field } from '@lumacast/ui';
 
 export function SlideInspector() {
   const { setStatusText } = useCast();
@@ -121,7 +121,14 @@ export function SlideInspector() {
           </Section.Header>
           <Section.Body>
             <Section.Row>
-              <Select value={transitionKindDraft} onValueChange={handleTransitionKindChange} label="Transition" options={[{ value: 'none' satisfies OverlayAnimation['kind'], label: 'Cut' }, { value: 'dissolve' satisfies OverlayAnimation['kind'], label: 'Dissolve' }]} />
+              <Field>
+                <Field.Label>Transition</Field.Label>
+                <Select
+                  value={transitionKindDraft}
+                  onValueChange={handleTransitionKindChange}
+                  options={[{ value: 'none' satisfies OverlayAnimation['kind'], label: 'Cut' }, { value: 'dissolve' satisfies OverlayAnimation['kind'], label: 'Dissolve' }]}
+                />
+              </Field>
               <FieldInput
                 type="number"
                 value={transitionDurationDraft}

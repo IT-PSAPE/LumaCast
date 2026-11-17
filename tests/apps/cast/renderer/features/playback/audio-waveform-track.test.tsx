@@ -5,9 +5,11 @@ import type { AudioSyncController } from '../../../../../../apps/cast/renderer/f
 vi.mock('../../../../../../apps/cast/renderer/features/playback/use-audio-waveform', () => ({ useAudioWaveform: () => ({ peaks: [.25, 1, .5], status: 'ready' }) }));
 vi.mock('@lumacast/ui', async () => {
   const actual = await vi.importActual<typeof import('@lumacast/ui')>('@lumacast/ui');
+  const Root = ({ open, children }: { open: boolean; children: React.ReactNode }) => open ? <div>{children}</div> : null;
+  const Content = ({ children }: { children: React.ReactNode }) => <div>{children}</div>;
   return {
     ...actual,
-    Popover: ({ open, children }: { open: boolean; children: React.ReactNode }) => open ? <div>{children}</div> : null,
+    Popover: Object.assign(Root, { Root, Content }),
   };
 });
 afterEach(() => {

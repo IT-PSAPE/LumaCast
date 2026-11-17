@@ -42,18 +42,19 @@ describe('Banner live region', () => {
     expect(el).not.toHaveAttribute('aria-atomic');
   });
 
-  it('names the dismiss control with dismissLabel and calls onDismiss', () => {
-    const onDismiss = vi.fn();
-    render(<Banner onDismiss={onDismiss} dismissLabel="Close update notice">Body</Banner>);
+  it('composes a dismiss control into the actions region', () => {
+    const onClick = vi.fn();
+    render(<Banner><Banner.Content>Body</Banner.Content><Banner.Actions><Banner.Dismiss onClick={onClick} label="Close update notice" /></Banner.Actions></Banner>);
     fireEvent.click(screen.getByRole('button', { name: 'Close update notice' }));
-    expect(onDismiss).toHaveBeenCalledOnce();
+    expect(onClick).toHaveBeenCalledOnce();
   });
 
-  it('defaults the dismiss name to "Dismiss" and omits it without onDismiss', () => {
-    const { unmount } = render(<Banner onDismiss={() => undefined}>Body</Banner>);
-    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
+  it('uses a default icon for simple content and lets composed content omit the icon', () => {
+    const { unmount } = render(<Banner>Body</Banner>);
+    expect(screen.getByText('Body').closest('[role="status"]')?.querySelector('svg')).toBeInTheDocument();
     unmount();
-    render(<Banner>Body</Banner>);
+    render(<Banner><Banner.Content>Body</Banner.Content></Banner>);
     expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.getByText('Body').closest('[role="status"]')?.querySelector('svg')).toBeNull();
   });
 });

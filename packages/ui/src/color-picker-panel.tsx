@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, typ
 import { ColorSlider } from './color-slider';
 import { normalizeHex } from './color-hex';
 import { TextField } from './text-field';
+import { Field } from './field';
 
 // The built-in popover content of `ColorField`: a saturation/value area, hue
 // and (optional) alpha sliders, a hex entry and, where the platform offers the
@@ -170,12 +171,12 @@ export function ColorPickerPanel({ value, onValueChange, allowAlpha, label }: Co
         onPointerUp={handlePointerEnd}
         onPointerCancel={handlePointerEnd}
         onKeyDown={handleKeyDown}
-        className="relative h-32 w-full cursor-crosshair touch-none rounded-control ring-1 ring-inset ring-primary outline-none focus-visible:ring-2 focus-visible:ring-brand forced-colors:forced-color-adjust-none"
+        className="relative h-32 w-full cursor-crosshair touch-none rounded-control ring-1 ring-inset ring-primary outline-none focus-visible:ring-2 focus-visible:ring-focus-ring forced-colors:forced-color-adjust-none"
         style={{ backgroundColor: `hsl(${hsv.h} 100% 50%)`, backgroundImage: 'linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent)' }}
       >
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-sm ring-1 ring-black/40"
+          className="pointer-events-none absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-primary shadow-sm ring-1 ring-overlay-scrim"
           style={{ left: `${hsv.s * 100}%`, top: `${(1 - hsv.v) * 100}%`, backgroundColor: rgbHex }}
         />
       </div>
@@ -186,7 +187,7 @@ export function ColorPickerPanel({ value, onValueChange, allowAlpha, label }: Co
             aria-label="Pick colour from screen"
             title="Pick colour from screen"
             onClick={() => { void pickFromScreen(); }}
-            className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-control text-tertiary transition-colors hover:bg-tertiary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+            className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-control text-tertiary transition-colors hover:bg-tertiary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-3.5">
               <path d="m2 22 1-1h3l9-9" />
@@ -202,23 +203,24 @@ export function ColorPickerPanel({ value, onValueChange, allowAlpha, label }: Co
           ) : null}
         </div>
       </div>
-      <TextField
-        key={hexRevision}
-        size="sm"
-        value={allowAlpha && alpha < 1 ? rgbHex + Math.round(alpha * 255).toString(16).padStart(2, '0') : rgbHex}
-        onValueChange={(draft) => {
-          const next = normalizeHex(draft, allowAlpha);
-          if (!next) { setHexRevision((n) => n + 1); return; }
-          emit(hexToHsv(next), allowAlpha && next.length === 9 ? parseInt(next.slice(7), 16) / 255 : next.length === 7 ? alpha : 1);
-        }}
-        commitOn="blur"
-        label="Hex"
-        labelPlacement="inline"
-        maxLength={allowAlpha ? 9 : 7}
-        selectOnFocus
-        spellCheck={false}
-        autoComplete="off"
-      />
+      <Field labelPlacement="inline">
+        <Field.Label>Hex</Field.Label>
+        <TextField
+          key={hexRevision}
+          size="sm"
+          value={allowAlpha && alpha < 1 ? rgbHex + Math.round(alpha * 255).toString(16).padStart(2, '0') : rgbHex}
+          onValueChange={(draft) => {
+            const next = normalizeHex(draft, allowAlpha);
+            if (!next) { setHexRevision((n) => n + 1); return; }
+            emit(hexToHsv(next), allowAlpha && next.length === 9 ? parseInt(next.slice(7), 16) / 255 : next.length === 7 ? alpha : 1);
+          }}
+          commitOn="blur"
+          maxLength={allowAlpha ? 9 : 7}
+          selectOnFocus
+          spellCheck={false}
+          autoComplete="off"
+        />
+      </Field>
     </div>
   );
 }

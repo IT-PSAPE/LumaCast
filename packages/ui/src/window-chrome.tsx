@@ -6,6 +6,7 @@ import {
   TITLE_BAR_INSET_RIGHT_OVERLAY,
 } from '@lumacast/kernel';
 import { cn } from './cn';
+import { Label } from './text';
 
 // Shared frame for a custom (frameless) window title bar. Only the invariant
 // parts live here: drag behaviour and the platform insets. The menu strategy
@@ -54,7 +55,7 @@ function Root({ children, platform, height = TITLE_BAR_HEIGHT, className, style,
         height,
         minHeight: height,
         paddingLeft: darwin ? TITLE_BAR_INSET_LEFT_DARWIN : TITLE_BAR_INSET_LEFT_OVERLAY,
-        paddingRight: darwin ? 12 : TITLE_BAR_INSET_RIGHT_OVERLAY,
+        paddingRight: darwin ? 'var(--space-3)' : TITLE_BAR_INSET_RIGHT_OVERLAY,
         ...style,
       }}
     >
@@ -81,7 +82,7 @@ function End({ className, draggable = false, ...rest }: EdgeSlotProps) {
 // a `draggable` Start and in a plain Start that also holds a button: the bar is
 // `drag`, Start carves out `no-drag`, and this carves `drag` back in.
 function Title({ className, ...rest }: HTMLAttributes<HTMLElement>) {
-  return <strong {...rest} data-slot="title" className={cn('label-xs whitespace-nowrap font-semibold text-secondary', DRAG, className)} />;
+  return <Label.xs {...rest} data-slot="title" tone="secondary" weight="strong" className={cn(DRAG, className)} />;
 }
 
 interface CenterProps extends HTMLAttributes<HTMLDivElement> {

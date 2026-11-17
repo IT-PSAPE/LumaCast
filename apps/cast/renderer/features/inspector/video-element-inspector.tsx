@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { SlideBackgroundFit, VideoElementPayload } from '@lumacast/composition';
 import { readMediaFit } from '@lumacast/composition';
 import { FieldInput } from '@renderer/components/form/field';
-import { EmptyState, Label, Select, Checkbox } from '@lumacast/ui';
+import { EmptyState, Label, Select, Checkbox, Field } from '@lumacast/ui';
 import { Section } from '../../components/layout/inspector-section';
 import { useElements } from '../../contexts/canvas/canvas-context';
 import { parseNumber } from '../../utils/slides';
@@ -92,7 +92,15 @@ export function VideoElementInspector() {
         </Section.Header>
         <Section.Body>
           <Section.Row>
-            <Select value={fit} onValueChange={(value) => updatePayload({ fit: value as SlideBackgroundFit })} options={[{ value: 'cover' satisfies SlideBackgroundFit, label: 'Cover' }, { value: 'contain' satisfies SlideBackgroundFit, label: 'Contain' }, { value: 'fill' satisfies SlideBackgroundFit, label: 'Fill / Stretch' }]} className="w-full" />
+            <Field labelPlacement="hidden">
+              <Field.Label>Video fit</Field.Label>
+              <Select
+                value={fit}
+                onValueChange={(value) => updatePayload({ fit: value as SlideBackgroundFit })}
+                options={[{ value: 'cover' satisfies SlideBackgroundFit, label: 'Cover' }, { value: 'contain' satisfies SlideBackgroundFit, label: 'Contain' }, { value: 'fill' satisfies SlideBackgroundFit, label: 'Fill / Stretch' }]}
+                className="w-full"
+              />
+            </Field>
           </Section.Row>
         </Section.Body>
       </Section.Root>

@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { cn } from './cn';
 import { cv } from './cv';
 import { useOverlayContainer, useToastZIndex } from './overlay';
+import { Button } from './button';
+import { Message, MessagePart } from './message';
 
 export type ToastTone = 'info' | 'success' | 'warning' | 'error';
 
@@ -126,15 +128,15 @@ function prefersReducedMotion(): boolean {
 
 const toastClass = cv({
   base: [
-    'pointer-events-auto flex items-start gap-2.5 rounded-container border bg-primary px-3 py-2.5 text-secondary shadow-lg',
+    'pointer-events-auto rounded-container border bg-primary px-3 py-2.5 text-secondary shadow-lg',
     'motion-safe:transition-[opacity,transform] motion-safe:duration-150 motion-safe:ease-out',
   ],
   variants: {
     tone: {
       info: 'border-primary',
-      success: 'border-success/40',
-      warning: 'border-warning/40',
-      error: 'border-error/40',
+      success: 'border-success-border',
+      warning: 'border-warning-border',
+      error: 'border-error-border',
     },
     shown: {
       true: 'translate-y-0 opacity-100',
@@ -143,62 +145,6 @@ const toastClass = cv({
   },
   defaultVariants: { tone: 'info', shown: 'false' },
 });
-
-const iconClass: Record<ToastTone, string> = {
-  info: 'text-brand',
-  success: 'text-success',
-  warning: 'text-warning',
-  error: 'text-error',
-};
-
-const iconPaths: Record<ToastTone, ReactElement> = {
-  info: (
-    <>
-      <circle cx="12" cy="12" r="10" />
-      <path d="M12 16v-4" />
-      <path d="M12 8h.01" />
-    </>
-  ),
-  success: (
-    <>
-      <circle cx="12" cy="12" r="10" />
-      <path d="m9 12 2 2 4-4" />
-    </>
-  ),
-  warning: (
-    <>
-      <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
-      <path d="M12 9v4" />
-      <path d="M12 17h.01" />
-    </>
-  ),
-  error: (
-    <>
-      <circle cx="12" cy="12" r="10" />
-      <path d="m15 9-6 6" />
-      <path d="m9 9 6 6" />
-    </>
-  ),
-};
-
-function ToastIcon({ paths, className }: { paths: ReactElement; className: string }): ReactElement {
-  return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className={className}
-    >
-      {paths}
-    </svg>
-  );
-}
 
 function ToastItem({ entry }: { entry: ToastEntry }): ReactElement {
   const [shown, setShown] = useState(false);
@@ -251,38 +197,22 @@ function ToastItem({ entry }: { entry: ToastEntry }): ReactElement {
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
     >
-      <ToastIcon paths={iconPaths[entry.tone]} className={cn('mt-0.5 shrink-0', iconClass[entry.tone])} />
-      <div className="min-w-0 flex-1">
-        {entry.title && <p className="label-sm text-primary">{entry.title}</p>}
-        {entry.description && (
-          <p className={cn('paragraph-sm whitespace-pre-wrap break-words', entry.title ? 'text-tertiary' : 'text-secondary')}>
-            {entry.description}
-          </p>
-        )}
-        {entry.action && (
-          <button
-            type="button"
-            onClick={() => {
-              entry.action?.onClick();
-              dismissToast(id);
-            }}
-            className="label-sm mt-1.5 cursor-pointer rounded-control text-brand hover:underline focus-visible:outline-2 focus-visible:outline-brand"
-          >
-            {entry.action.label}
-          </button>
-        )}
-      </div>
-      <button
-        type="button"
-        aria-label="Dismiss"
-        onClick={() => dismissToast(id)}
-        className="shrink-0 cursor-pointer rounded-control p-0.5 text-tertiary hover:bg-tertiary hover:text-primary focus-visible:outline-2 focus-visible:outline-brand"
-      >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M18 6 6 18" />
-          <path d="m6 6 12 12" />
-        </svg>
-      </button>
+      <Message>
+        <MessagePart.Icon tone={entry.tone} />
+        <MessagePart.Content>
+          {entry.title ? <MessagePart.Title>{entry.title}</MessagePart.Title> : null}
+          {entry.description ? <MessagePart.Description>{entry.description}</MessagePart.Description> : null}
+        </MessagePart.Content>
+        <MessagePart.Actions>
+          {entry.action ? <Button variant="ghost" size="sm" onClick={() => {
+            entry.action?.onClick();
+            dismissToast(id);
+          }}>{entry.action.label}</Button> : null}
+          <Button.Icon variant="ghost" size="sm" label="Dismiss" onClick={() => dismissToast(id)}>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
+          </Button.Icon>
+        </MessagePart.Actions>
+      </Message>
     </div>
   );
 }

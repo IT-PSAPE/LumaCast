@@ -62,7 +62,7 @@ const menuItemVariants = cv({
     base: ['w-full min-h-7 py-1 px-2 inline-flex justify-start items-center gap-2 overflow-hidden'],
     variants: {
         state: {
-            active: ['bg-brand/10 text-brand hover:bg-brand/15 active:bg-brand/20'],
+            active: ['bg-brand-subtle text-brand hover:bg-brand-soft active:bg-brand-soft-hover'],
             inactive: ['bg-transparent text-secondary hover:bg-tertiary active:bg-secondary'],
         },
     },

@@ -19,16 +19,12 @@ import {
 import { createPortal } from 'react-dom';
 import { Menu } from '@base-ui/react/menu';
 import { cn } from './cn';
-import { STATIC_OVERLAY_Z_INDEX, useOverlayContainer, useOverlayStackEntry } from './overlay';
+import { OVERLAY_SURFACE_CLASSES, STATIC_OVERLAY_Z_INDEX, useOverlayContainer, useOverlayStackEntry } from './overlay';
 
 // Domain-agnostic menu primitives: a point-anchored context menu (opened from
 // a pointer event or a keyboard trigger, not a Base UI `Menu.Trigger`) plus the
 // styled surface/item/separator/submenu parts every menu in the app shares.
 // Promoted from LumaCast so Stream, Cloud and Flux can reuse it unchanged.
-
-// Hide the native scrollbar while keeping wheel/trackpad scrolling. Used on
-// the menu flyouts where we want overflow scrolling without a visible thumb.
-const HIDE_NATIVE_SCROLLBAR = '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
 
 const DEFAULT_LONG_PRESS_DELAY = 500;
 const DEFAULT_VIEWPORT_PADDING = 8;
@@ -37,11 +33,6 @@ const DEFAULT_VIEWPORT_PADDING = 8;
 // Menubar's own `Menu.Root`) has no registered stack entry to inherit a
 // z-index from; this keeps it above ordinary page content in that case.
 const STANDALONE_PORTAL_Z_INDEX = STATIC_OVERLAY_Z_INDEX.popup;
-
-export const SURFACE_CLASSES = cn(
-  'pointer-events-auto min-w-30 max-w-64 max-h-80 overflow-y-auto rounded-surface border border-primary bg-primary p-1 shadow-lg outline-hidden',
-  HIDE_NATIVE_SCROLLBAR,
-);
 
 const ITEM_CLASSES = 'flex w-full min-w-0 select-none items-center gap-2 truncate rounded-control px-2 py-1.5 text-left text-sm outline-hidden';
 
@@ -441,7 +432,7 @@ interface MenuProps extends HTMLAttributes<HTMLDivElement> {
 
 function MenuSurface({ children, className, ...props }: MenuProps) {
   return (
-    <Positioner {...props} className={cn(SURFACE_CLASSES, className)}>
+    <Positioner {...props} className={cn(OVERLAY_SURFACE_CLASSES, className)}>
       {children}
     </Positioner>
   );
@@ -459,12 +450,12 @@ interface ItemProps extends Omit<HTMLAttributes<HTMLButtonElement>, 'onSelect'> 
   closeOnSelect?: boolean;
 }
 
-function itemVariantClasses(variant: ContextMenuItemVariant, disabled: boolean) {
+export function menuItemClasses(variant: ContextMenuItemVariant, disabled: boolean) {
   return cn(
     ITEM_CLASSES,
     variant === 'destructive'
-      ? 'text-error data-[highlighted]:bg-error/15'
-      : 'text-secondary data-[highlighted]:bg-tertiary data-[popup-open]:bg-tertiary',
+      ? 'text-error data-highlighted:bg-error-soft'
+      : 'text-secondary data-highlighted:bg-surface-hover data-popup-open:bg-surface-pressed',
     disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
   );
 }
@@ -500,7 +491,7 @@ const Item = forwardRef<HTMLButtonElement, ItemProps>(function Item({
 
         onSelect?.();
       }}
-      className={cn(itemVariantClasses(variant, disabled), className)}
+      className={cn(menuItemClasses(variant, disabled), className)}
     >
       {children}
     </Menu.Item>
@@ -510,7 +501,7 @@ const Item = forwardRef<HTMLButtonElement, ItemProps>(function Item({
 // ─── Separator ───────────────────────────────────────────
 
 function Separator() {
-  return <Menu.Separator className="my-1 h-px bg-tertiary" />;
+  return <Menu.Separator className="my-1 h-px border-t border-primary" />;
 }
 
 // ─── Submenu (flyout) ────────────────────────────────────
@@ -529,14 +520,14 @@ function Submenu({ label, children, disabled = false, className }: SubmenuProps)
         render={<button type="button" />}
         nativeButton
         disabled={disabled}
-        className={cn(itemVariantClasses('default', disabled), className)}
+        className={cn(menuItemClasses('default', disabled), className)}
       >
         <span className="min-w-0 flex-1 truncate">{label}</span>
         <ChevronRightIcon className="size-3.5 shrink-0 text-tertiary" />
       </Menu.SubmenuTrigger>
       <Portal>
         <Menu.Positioner className="outline-hidden" sideOffset={6}>
-          <Menu.Popup data-context-menu-owned="true" className={SURFACE_CLASSES}>
+          <Menu.Popup data-context-menu-owned="true" className={OVERLAY_SURFACE_CLASSES}>
             {children}
           </Menu.Popup>
         </Menu.Positioner>

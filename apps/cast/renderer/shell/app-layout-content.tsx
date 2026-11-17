@@ -19,7 +19,7 @@ export function AppLayoutContent() {
           <WorkbenchScreenRouter />
         ) : snapshotLoadError && !isLoadingSnapshot ? (
           <div className="flex h-full items-center justify-center p-6">
-            <div className="flex max-w-xl flex-col gap-3 rounded-container border border-secondary bg-secondary/30 p-5 text-left">
+            <div className="flex max-w-xl flex-col gap-3 rounded-container border border-secondary bg-secondary p-5 text-left">
               <div className="text-base font-semibold text-primary">LumaCast could not load its project data.</div>
               <div className="text-sm text-secondary">
                 {snapshotLoadError}

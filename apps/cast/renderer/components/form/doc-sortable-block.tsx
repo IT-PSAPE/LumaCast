@@ -199,7 +199,7 @@ export function SortableBlock({ index, block, isSelected, rowRef, contentRef, ac
             data-selected={isSelected ? 'true' : undefined}
             className={cn(
                 'flex w-full items-start gap-2 rounded-container px-1 transition-colors',
-                isSelected && 'bg-brand/15',
+                isSelected && 'bg-brand-soft',
             )}
         >
             <span className='w-3 pt-1 text-tertiary'>

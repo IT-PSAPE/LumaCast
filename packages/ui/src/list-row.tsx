@@ -1,4 +1,4 @@
-import { Children, createContext, isValidElement, useContext, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type Ref } from 'react';
+import { Children, isValidElement, type KeyboardEvent, type MouseEvent, type ReactElement, type ReactNode, type Ref } from 'react';
 import { cn } from './cn';
 import { cv } from './cv';
 
@@ -26,6 +26,8 @@ export interface ListRowProps {
   href?: string;
   onClick?: (event: MouseEvent<HTMLElement>) => void;
   'aria-label'?: string;
+  'aria-expanded'?: boolean;
+  title?: string;
   /** Id(s) of the element(s) describing the row, set on the clickable surface. */
   'aria-describedby'?: string;
   /** Ref to the clickable surface element (the button / link / role=button div). */
@@ -38,15 +40,13 @@ export interface ListRowPartProps {
   children: ReactNode;
 }
 
-const DensityContext = createContext<Density>('comfortable');
-
 const rowStyles = cv({
-  base: 'group/row relative flex min-w-0 items-center gap-1 rounded-control border-l-2 transition-colors motion-reduce:transition-none',
+  base: 'group/row relative flex min-w-0 items-center gap-1 rounded-control transition-colors motion-reduce:transition-none',
   variants: {
     density: { compact: 'min-h-6 pr-1', comfortable: 'min-h-8 pr-1.5' },
     selected: {
-      true: 'border-primary bg-tertiary text-primary',
-      false: 'border-transparent text-secondary hover:bg-tertiary/55',
+      true: 'bg-surface-selected text-primary',
+      false: 'text-secondary hover:bg-surface-hover',
     },
     disabled: { true: 'opacity-50', false: '' },
   },
@@ -66,30 +66,12 @@ function Leading({ className, children }: ListRowPartProps) {
   return <span className={cn('inline-flex shrink-0 items-center text-tertiary', className)}>{children}</span>;
 }
 
-export interface ListRowLabelProps extends ListRowPartProps {
-  /** Secondary line under the label, truncated. */
-  description?: ReactNode;
+function Content({ className, children }: ListRowPartProps) {
+  return <span className={cn('flex min-w-0 flex-1 flex-col justify-center', className)}>{children}</span>;
 }
 
-function Label({ className, description, children }: ListRowLabelProps) {
-  const density = useContext(DensityContext);
-  if (description !== undefined && description !== null && description !== false) {
-    return (
-      <span className="flex min-w-0 flex-1 flex-col py-1">
-        <span className={cn('min-w-0 truncate group-data-[selected]/row:font-semibold', density === 'compact' ? 'label-xs' : 'label-sm', className)}>{children}</span>
-        <span data-list-row-description="" className="min-w-0 truncate label-xs text-tertiary">{description}</span>
-      </span>
-    );
-  }
-  return (
-    <span className={cn('min-w-0 flex-1 truncate group-data-[selected]/row:font-semibold', density === 'compact' ? 'label-xs' : 'label-sm', className)}>
-      {children}
-    </span>
-  );
-}
-
-function Meta({ className, children }: ListRowPartProps) {
-  return <span className={cn('label-xs shrink-0 tabular-nums text-tertiary', className)}>{children}</span>;
+function Trailing({ className, children }: ListRowPartProps) {
+  return <span className={cn('inline-flex shrink-0 items-center text-tertiary', className)}>{children}</span>;
 }
 
 function Actions(_props: ListRowPartProps): ReactElement | null {
@@ -97,7 +79,7 @@ function Actions(_props: ListRowPartProps): ReactElement | null {
   return null;
 }
 
-function Root({ selected = false, disabled = false, density = 'comfortable', actions: actionsMode = 'hover', as = 'div', href, onClick, 'aria-label': ariaLabel, 'aria-describedby': describedBy, surfaceRef, className, children }: ListRowProps) {
+function Root({ selected = false, disabled = false, density = 'comfortable', actions: actionsMode = 'hover', as = 'div', href, onClick, 'aria-label': ariaLabel, 'aria-expanded': ariaExpanded, title, 'aria-describedby': describedBy, surfaceRef, className, children }: ListRowProps) {
   const surface: ReactNode[] = [];
   let actions: ReactNode = null;
   let actionsClassName: string | undefined;
@@ -111,7 +93,7 @@ function Root({ selected = false, disabled = false, density = 'comfortable', act
   }
 
   const surfaceClass = surfaceStyles({ density, interactive: Boolean(onClick) || as !== 'div', disabled });
-  const common = { ref: surfaceRef as Ref<never>, 'aria-label': ariaLabel, 'aria-describedby': describedBy, 'aria-current': selected ? ('true' as const) : undefined, className: surfaceClass };
+  const common = { ref: surfaceRef as Ref<never>, 'aria-label': ariaLabel, 'aria-expanded': ariaExpanded, title, 'aria-describedby': describedBy, 'aria-current': selected ? ('true' as const) : undefined, className: surfaceClass };
 
   let surfaceEl: ReactElement;
   if (as === 'button') {
@@ -156,23 +138,21 @@ function Root({ selected = false, disabled = false, density = 'comfortable', act
   }
 
   return (
-    <DensityContext.Provider value={density}>
-      <div data-selected={selected ? '' : undefined} data-disabled={disabled ? '' : undefined} className={rowStyles({ density, selected, disabled, className })}>
-        {surfaceEl}
-        {actions ? (
-          <div
-            className={cn(
-              'flex shrink-0 items-center gap-1',
-              actionsMode === 'hover' && 'opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 group-data-[selected]/row:opacity-100 motion-reduce:transition-none',
-              actionsClassName,
-            )}
-          >
-            {actions}
-          </div>
-        ) : null}
-      </div>
-    </DensityContext.Provider>
+    <div data-selected={selected ? '' : undefined} data-disabled={disabled ? '' : undefined} className={rowStyles({ density, selected, disabled, className })}>
+      {surfaceEl}
+      {actions ? (
+        <div
+          className={cn(
+            'flex shrink-0 items-center gap-1',
+            actionsMode === 'hover' && 'opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100 group-data-[selected]/row:opacity-100 motion-reduce:transition-none',
+            actionsClassName,
+          )}
+        >
+          {actions}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
-export const ListRow = Object.assign(Root, { Leading, Label, Meta, Actions });
+export const ListRow = Object.assign(Root, { Leading, Content, Trailing, Actions });

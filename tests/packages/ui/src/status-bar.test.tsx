@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { StatusBar } from '@lumacast/ui';
+import { Spinner, StatusBar } from '@lumacast/ui';
 
 afterEach(cleanup);
 
@@ -54,11 +54,11 @@ describe('StatusBar', () => {
     expect(screen.getByText('bad').className).toContain('text-error');
   });
 
-  it('shows a spinner only when busy, replacing the icon', () => {
-    const { container, rerender } = render(<StatusBar.Item icon={<i data-testid="ic" />}>work</StatusBar.Item>);
+  it('can compose an icon or a spinner alongside its label', () => {
+    const { container, rerender } = render(<StatusBar.Item><i data-testid="ic" />work</StatusBar.Item>);
     expect(container.querySelector('.animate-spin, [class*="animate-spin"]')).toBeNull();
     expect(screen.getByTestId('ic')).toBeTruthy();
-    rerender(<StatusBar.Item busy icon={<i data-testid="ic" />}>work</StatusBar.Item>);
+    rerender(<StatusBar.Item><Spinner size="xs" />work</StatusBar.Item>);
     expect(container.querySelector('[class*="animate-spin"]')).not.toBeNull();
     expect(screen.queryByTestId('ic')).toBeNull();
   });

@@ -3,7 +3,7 @@ import {
   Copy, FileAudio, FileVideo, Globe, Headphones, Image as ImageIcon, Images, Layers2, Mic, Monitor, MoreHorizontal, Move, Grid2X2,
   PanelsTopLeft, Plus, Presentation, Search, Type, Webcam, X,
 } from 'lucide-react';
-import { Button, ContextMenu, DropdownMenu, EmptyState, Input, Modal, ScrollArea, Select } from '@lumacast/ui';
+import { Button, ContextMenu, DropdownMenu, EmptyState, Field, Label, ListRow, Modal, ScrollArea, Select, TextField, Tile } from '@lumacast/ui';
 import { mediaAssetUrl, type StreamScene, type StreamSource } from '../../shared/desktop-api';
 import { sourceIcon, supportsSourceTransform } from '../source/source-ui';
 import { filterReusableSources, type AddSourceMenuActions, type ReusableSource, type ReusableSourceCategory, type SourceActions } from './sources-dock-model';
@@ -26,7 +26,7 @@ export function SourceActionsMenu({ open, onOpenChange, triggerRef, selectedSour
 }) {
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange} className="source-menu" side="top" align="end" sideOffset={6} label="Source actions"
-      trigger={<Button.Icon ref={triggerRef} variant="ghost" size="sm" label="More source actions"><MoreHorizontal size={16} /></Button.Icon>}>
+      trigger={<Button.Icon ref={triggerRef} variant="ghost" size="md" label="More source actions"><MoreHorizontal size={16} /></Button.Icon>}>
       <ContextMenu.Item disabled={!selectedSource} onSelect={() => { if (selectedSource) onProperties(selectedSource.id); }}>Properties</ContextMenu.Item>
       <ContextMenu.Item disabled={!selectedSource} onSelect={() => { if (selectedSource) onFilters(selectedSource.id); }}>Filters</ContextMenu.Item>
       <ContextMenu.Separator />
@@ -76,10 +76,10 @@ function sourceTypeName(source: StreamSource): string {
 
 function SourceCreateButton({ icon, label, onSelect, thumbnail }: { icon: ReactNode; label: string; onSelect: () => void; thumbnail?: ReactNode }) {
   return (
-    <button type="button" className="sources-add-modal__create-item" title={label} aria-label={label} onClick={onSelect}>
-      {thumbnail ?? <span className="sources-add-modal__create-icon" aria-hidden="true">{icon}</span>}
-      <span className="sources-add-modal__create-label">{label}</span>
-    </button>
+    <ListRow as="button" aria-label={label} title={label} onClick={onSelect}>
+      <ListRow.Leading>{thumbnail ?? <span aria-hidden="true">{icon}</span>}</ListRow.Leading>
+      <ListRow.Content><Label.xs tone="primary">{label}</Label.xs></ListRow.Content>
+    </ListRow>
   );
 }
 
@@ -361,31 +361,30 @@ export function AddSourceMenu({ open, onOpenChange, triggerRef, menu }: {
   };
 
   const sourceChoice = ({ source, sceneName }: ReusableSource) => (
-    <button
+    <Tile
       key={source.id}
-      type="button"
-      className="sources-add-modal__source"
       data-testid="source-gallery-card"
       title={`${source.name} · ${sourceTypeName(source)} · ${sceneName}`}
       aria-label={`${source.name}, ${sourceTypeName(source)}, ${sceneName}`}
       disabled={!menu.onReuseSource}
       onClick={() => { if (menu.onReuseSource) runCreate(() => menu.onReuseSource?.(source.id)); }}
     >
-      <SourcePreview source={source} menu={menu} />
-      <span className="sources-add-modal__source-copy">
-        <span className="sources-add-modal__source-name">{source.name}</span>
-        <span className="sources-add-modal__source-context">{sourceTypeName(source)} · {sceneName}</span>
-      </span>
-    </button>
+      <Tile.Media aspect="16 / 9"><SourcePreview source={source} menu={menu} /></Tile.Media>
+      <Tile.Caption className="flex-col items-stretch gap-0.5">
+        <Label.xs tone="primary">{source.name}</Label.xs>
+        <Label.xs tone="muted">{sourceTypeName(source)} · {sceneName}</Label.xs>
+      </Tile.Caption>
+    </Tile>
   );
 
   return (
     <>
-      <Button.Icon ref={triggerRef} variant="ghost" size="sm" label="Add source" onClick={() => onOpenChange(true)}>
+      <Button.Icon ref={triggerRef} variant="ghost" size="md" label="Add source" onClick={() => onOpenChange(true)}>
         <Plus size={16} />
       </Button.Icon>
-      <Modal open={open} onClose={closeByUser} title="Add Source" size="lg" className="sources-add-modal" initialFocus={filterRef}>
-        <div className="sources-add-modal__body">
+      <Modal open={open} onClose={closeByUser} size="lg" className="sources-add-modal" initialFocus={filterRef}>
+        <Modal.Header><Modal.Title>Add Source</Modal.Title></Modal.Header>
+        <Modal.Body className="sources-add-modal__body">
           <aside className="sources-add-modal__create" aria-label="Create new source">
             <div className="sources-add-modal__section-heading"><h3>Create new</h3></div>
             <ScrollArea className="sources-add-modal__create-scroll" aria-label="Create source types" viewportProps={{ tabIndex: 0 }}>
@@ -425,12 +424,23 @@ export function AddSourceMenu({ open, onOpenChange, triggerRef, menu }: {
               <h3 id="sources-add-modal-existing-title">Existing sources</h3>
             </div>
             <div className="sources-add-modal__filters">
-              <label className="sources-add-modal__search">
-                <Search size={15} aria-hidden="true" />
-                <Input ref={filterRef} variant="bare" type="search" aria-label="Filter existing sources" placeholder="Filter by name or scene" value={query} onChange={(event) => setQuery(event.target.value)} />
+              <TextField
+                ref={filterRef}
+                type="search"
+                size="lg"
+                className="w-full max-w-80"
+                aria-label="Filter existing sources"
+                placeholder="Filter by name or scene"
+                value={query}
+                onValueChange={setQuery}
+              >
+                <Search className="order-first size-3.5 shrink-0 text-tertiary" aria-hidden="true" />
                 {query && <Button.Icon size="xs" variant="ghost" label="Clear source filter" onClick={() => setQuery('')}><X /></Button.Icon>}
-              </label>
-              <Select<ReusableSourceCategory | 'all'> size="sm" label="Source type" labelPlacement="hidden" value={category} onValueChange={setCategory} options={SOURCE_FILTER_OPTIONS} />
+              </TextField>
+              <Field labelPlacement="hidden" className="w-28 shrink-0">
+                <Field.Label>Source type</Field.Label>
+                <Select<ReusableSourceCategory | 'all'> size="sm" value={category} onValueChange={setCategory} options={SOURCE_FILTER_OPTIONS} />
+              </Field>
             </div>
             <ScrollArea className="sources-add-modal__source-scroll" aria-label="Existing sources" viewportProps={{ tabIndex: 0 }}>
               {filteredSources.length > 0
@@ -441,7 +451,7 @@ export function AddSourceMenu({ open, onOpenChange, triggerRef, menu }: {
                 </EmptyState.Root>}
             </ScrollArea>
           </section>
-        </div>
+        </Modal.Body>
       </Modal>
     </>
   );

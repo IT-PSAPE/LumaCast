@@ -19,24 +19,32 @@ describe('Modal overlay container', () => {
   it('portals into #overlay-root, not body', () => {
     render(
       <OverlayStackProvider>
-        <Modal open onClose={() => undefined} title="Settings">
+        <Modal open onClose={() => undefined}>
+          <Modal.Header>
+            <div>
+              <Modal.Title>Settings</Modal.Title>
+              <Modal.Description>Configure your workspace.</Modal.Description>
+            </div>
+          </Modal.Header>
           content
         </Modal>
       </OverlayStackProvider>,
     );
     const root = document.getElementById('overlay-root');
     expect(root).not.toBeNull();
-    expect(root).toContainElement(screen.getByRole('dialog', { name: 'Settings' }));
+    expect(root).toContainElement(screen.getByRole('dialog', {
+      name: 'Settings', description: 'Configure your workspace.',
+    }));
   });
 
   it('keeps a Select popup inside a Modal reachable to assistive tech', async () => {
     render(
       <OverlayStackProvider>
-        <Modal open onClose={() => undefined} title="Settings">
+        <Modal open onClose={() => undefined} ><Modal.Header><Modal.Title>Settings</Modal.Title></Modal.Header>
           <Select
             value="a"
             onValueChange={() => undefined}
-            label="Choice"
+            aria-label="Choice"
             options={[
               { value: 'a', label: 'Alpha' },
               { value: 'b', label: 'Beta' },
@@ -45,7 +53,7 @@ describe('Modal overlay container', () => {
         </Modal>
       </OverlayStackProvider>,
     );
-    openSelect(screen.getByRole('combobox'));
+    openSelect(screen.getByRole('combobox', { name: 'Choice' }));
     const options = await screen.findAllByRole('option');
     expect(options.map((o) => o.textContent)).toEqual(expect.arrayContaining(['Alpha', 'Beta']));
     // The overlay root must not have been hidden by the dialog.
@@ -77,6 +85,45 @@ describe('ConfirmDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await vi_waitFor(() => expect(results).toEqual([true]));
   });
+
+  it('renders details and keeps the dialog open with an error when confirmation fails', async () => {
+    const action = vi.fn().mockRejectedValue(new Error('private failure'));
+    function Trigger() {
+      const confirm = useConfirm();
+      return <button type="button" onClick={() => void confirm({ title: 'Delete it?', details: <p>Related item</p>, onConfirm: action })}>ask</button>;
+    }
+    render(
+      <OverlayStackProvider>
+        <ConfirmProvider>
+          <Trigger />
+        </ConfirmProvider>
+      </OverlayStackProvider>,
+    );
+    fireEvent.click(screen.getByText('ask'));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete it?' });
+    expect(screen.getByText('Related item')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not complete this action. Try again.');
+    expect(dialog).toBeInTheDocument();
+    expect(action).toHaveBeenCalledOnce();
+  });
+
+  it('disables dismissal while the confirmation action is pending', async () => {
+    let finish: (() => void) | undefined;
+    const action = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const result = vi.fn();
+    function PendingTrigger() {
+      const confirm = useConfirm();
+      return <button type="button" onClick={() => void confirm({ title: 'Save?', onConfirm: action }).then(result)}>ask</button>;
+    }
+    render(<OverlayStackProvider><ConfirmProvider><PendingTrigger /></ConfirmProvider></OverlayStackProvider>);
+    fireEvent.click(screen.getByText('ask'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Close dialog' })).toBeDisabled();
+    finish?.();
+    await vi_waitFor(() => expect(result).toHaveBeenCalledWith(true));
+  });
 });
 
 async function vi_waitFor(assertion: () => void) {
@@ -87,7 +134,7 @@ async function vi_waitFor(assertion: () => void) {
 describe('Modal', () => {
   it('renders nothing while closed', () => {
     render(
-      <Modal open={false} onClose={vi.fn()} title="Cues">
+      <Modal open={false} onClose={vi.fn()} ><Modal.Header><Modal.Title>Cues</Modal.Title></Modal.Header>
         <p>body</p>
       </Modal>,
     );
@@ -96,7 +143,7 @@ describe('Modal', () => {
 
   it('exposes the app class names the stylesheet targets', () => {
     render(
-      <Modal open onClose={vi.fn()} title="Cues">
+      <Modal open onClose={vi.fn()} ><Modal.Header><Modal.Title>Cues</Modal.Title></Modal.Header>
         <p>body</p>
       </Modal>,
     );
@@ -111,17 +158,17 @@ describe('Modal', () => {
 
   it('labels the dialog with its title and gives the close control an accessible name', () => {
     render(
-      <Modal open onClose={vi.fn()} title="Cues">
+      <Modal open onClose={vi.fn()} ><Modal.Header><Modal.Title>Cues</Modal.Title></Modal.Header>
         <p>body</p>
       </Modal>,
     );
     expect(screen.getByRole('dialog', { name: 'Cues' })).not.toBeNull();
-    expect(screen.getByRole('button', { name: 'Close dialog' })).toHaveClass('btn');
+    expect(screen.getByRole('button', { name: 'Close dialog' })).toBeEnabled();
   });
 
   it('hides the close glyph from assistive tech while the button keeps its label', () => {
     render(
-      <Modal open onClose={vi.fn()} title="Cues">
+      <Modal open onClose={vi.fn()} ><Modal.Header><Modal.Title>Cues</Modal.Title></Modal.Header>
         <p>body</p>
       </Modal>,
     );
@@ -132,7 +179,7 @@ describe('Modal', () => {
   it('closes when the close control is clicked', () => {
     const onClose = vi.fn();
     render(
-      <Modal open onClose={onClose} title="Cues">
+      <Modal open onClose={onClose} ><Modal.Header><Modal.Title>Cues</Modal.Title></Modal.Header>
         <p>body</p>
       </Modal>,
     );
@@ -143,7 +190,7 @@ describe('Modal', () => {
   it('closes on Escape from inside the dialog', () => {
     const onClose = vi.fn();
     render(
-      <Modal open onClose={onClose} title="Cues">
+      <Modal open onClose={onClose} ><Modal.Header><Modal.Title>Cues</Modal.Title></Modal.Header>
         <p>body</p>
       </Modal>,
     );
@@ -153,7 +200,7 @@ describe('Modal', () => {
 
   it('does not hardcode a z-index on the popup or backdrop; the overlay stack owns stacking', () => {
     render(
-      <Modal open onClose={vi.fn()} title="Cues">
+      <Modal open onClose={vi.fn()} ><Modal.Header><Modal.Title>Cues</Modal.Title></Modal.Header>
         <p>body</p>
       </Modal>,
     );
@@ -164,7 +211,7 @@ describe('Modal', () => {
 
   it('renders children inside the popup', () => {
     render(
-      <Modal open onClose={vi.fn()} title="Cues">
+      <Modal open onClose={vi.fn()} ><Modal.Header><Modal.Title>Cues</Modal.Title></Modal.Header>
         <p>body copy</p>
       </Modal>,
     );
@@ -172,18 +219,18 @@ describe('Modal', () => {
   });
 });
 
-describe('Modal hideHeader and placement', () => {
-  it('hideHeader drops the heading and close button but names the dialog via aria-label', () => {
+describe('Modal composition and placement', () => {
+  it('allows a visually hidden title without a header or close button', () => {
     render(
       <OverlayStackProvider>
-        <Modal open onClose={() => undefined} title="Command palette" hideHeader>
+        <Modal open onClose={() => undefined} ><Modal.Title className="sr-only">Command palette</Modal.Title>
           <input aria-label="Search commands" />
         </Modal>
       </OverlayStackProvider>,
     );
     const dialog = screen.getByRole('dialog', { name: 'Command palette' });
     expect(dialog.querySelector('.modal-heading')).toBeNull();
-    expect(screen.queryByRole('heading')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Command palette' })).toHaveClass('sr-only');
     expect(screen.queryByRole('button', { name: 'Close dialog' })).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Search commands' })).toBeTruthy();
   });
@@ -192,7 +239,7 @@ describe('Modal hideHeader and placement', () => {
     const onClose = vi.fn();
     render(
       <OverlayStackProvider>
-        <Modal open onClose={onClose} title="Palette" hideHeader>
+        <Modal open onClose={onClose} ><Modal.Title className="sr-only">Palette</Modal.Title>
           <input aria-label="q" />
         </Modal>
       </OverlayStackProvider>,
@@ -203,15 +250,15 @@ describe('Modal hideHeader and placement', () => {
 
   it("placement='top' pins the popup to the top; default stays centred", () => {
     const { rerender } = render(
-      <OverlayStackProvider><Modal open onClose={() => undefined} title="A" placement="top">x</Modal></OverlayStackProvider>,
+      <OverlayStackProvider><Modal open onClose={() => undefined} placement="top"><Modal.Title className="sr-only">A</Modal.Title>x</Modal></OverlayStackProvider>,
     );
     expect(screen.getByRole('dialog', { name: 'A' }).className).toContain('top-[12vh]');
-    rerender(<OverlayStackProvider><Modal open onClose={() => undefined} title="A">x</Modal></OverlayStackProvider>);
+    rerender(<OverlayStackProvider><Modal open onClose={() => undefined}><Modal.Header><Modal.Title>A</Modal.Title></Modal.Header>x</Modal></OverlayStackProvider>);
     expect(screen.getByRole('dialog', { name: 'A' }).className).not.toContain('top-[12vh]');
   });
 
   it('the default modal is unchanged: heading with title and close button', () => {
-    render(<OverlayStackProvider><Modal open onClose={() => undefined} title="Settings">x</Modal></OverlayStackProvider>);
+    render(<OverlayStackProvider><Modal open onClose={() => undefined} ><Modal.Header><Modal.Title>Settings</Modal.Title></Modal.Header>x</Modal></OverlayStackProvider>);
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Close dialog' })).toBeTruthy();
   });

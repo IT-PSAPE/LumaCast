@@ -3,7 +3,7 @@
 // size at a glance (cue count, selection, timeline length). The title, dirty
 // dot, composition and playhead already live in the top bar and transport,
 // so they are deliberately not repeated here.
-import { StatusBar, StatusDot } from '@lumacast/ui';
+import { Spinner, StatusBar, StatusDot } from '@lumacast/ui';
 import { formatClock } from '../utils/format-time';
 import { timelineEndMs } from '../utils/timeline-end';
 import { useChordStore } from '../store';
@@ -21,11 +21,12 @@ export function ShellStatusBar() {
     <StatusBar label="LumaChord status">
       <StatusBar.Start>
         {exporting ? (
-          <StatusBar.Item busy tone="warning">
+          <StatusBar.Item tone="warning">
+            <Spinner size="xs" />
             {exportJob.status === 'finalizing' ? 'Finalizing export…' : `Exporting ${Math.round(exportJob.percent)}%`}
           </StatusBar.Item>
         ) : (
-          <StatusBar.Item icon={<StatusDot tone="success" />}>Ready</StatusBar.Item>
+          <StatusBar.Item><StatusDot tone="success" />Ready</StatusBar.Item>
         )}
         {tapIndex !== null && <StatusBar.Item tone="brand">Tap to mark: cue {tapIndex + 1}</StatusBar.Item>}
       </StatusBar.Start>

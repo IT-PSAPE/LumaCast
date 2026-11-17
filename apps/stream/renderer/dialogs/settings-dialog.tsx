@@ -238,8 +238,20 @@ export function SettingsDialog({
     <Modal
       open
       onClose={requestClose}
-      title="Settings"
-      footer={confirmingDiscard ? (
+
+
+    ><Modal.Header><Modal.Title>Settings</Modal.Title></Modal.Header>
+      <Tabs value={page} onValueChange={(next) => selectPage(next as SettingsPage)} orientation="vertical" variant="plain" className="settings-dialog-root">
+        <Tabs.List className="settings-nav">
+          {SETTINGS_PAGES.map((item) => <Tabs.Tab key={item.id} value={item.id}>{item.label}</Tabs.Tab>)}
+        </Tabs.List>
+        {SETTINGS_PAGES.map((item) => (
+          <Tabs.Panel key={item.id} value={item.id} className="settings-content">
+            {renderPage(item.id)}
+          </Tabs.Panel>
+        ))}
+      </Tabs>
+          <Modal.Footer>{confirmingDiscard ? (
         <div className="settings-dialog-footer">
           <span className="settings-discard-note label-xs text-tertiary">Discard unsaved changes?</span>
           <Button size="sm" onClick={keepEditing}>Keep Editing</Button>
@@ -253,18 +265,7 @@ export function SettingsDialog({
             <Button size="sm" variant="primary" disabled={hasErrors} onClick={handleOk}>OK</Button>
           </div>
         </>
-      )}
-    >
-      <Tabs value={page} onValueChange={(next) => selectPage(next as SettingsPage)} orientation="vertical" variant="pill" className="settings-dialog-root">
-        <Tabs.List className="settings-nav">
-          {SETTINGS_PAGES.map((item) => <Tabs.Tab key={item.id} value={item.id}>{item.label}</Tabs.Tab>)}
-        </Tabs.List>
-        {SETTINGS_PAGES.map((item) => (
-          <Tabs.Panel key={item.id} value={item.id} className="settings-content">
-            {renderPage(item.id)}
-          </Tabs.Panel>
-        ))}
-      </Tabs>
+      )}</Modal.Footer>
     </Modal>
   );
 }

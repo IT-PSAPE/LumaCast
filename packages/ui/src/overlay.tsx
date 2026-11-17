@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { cn } from './cn';
 
 // Domain-agnostic overlay stack: a shared portal root plus a FIFO of open
 // overlay ids, used to z-order concurrently open overlays (a dialog that opens
@@ -19,6 +20,12 @@ const OVERLAY_SLOT_STEP = 10;
 export type OverlayLayer = 'modal' | 'popup' | 'tooltip';
 const STATIC_LAYER_SLOT: Record<OverlayLayer, number> = { modal: 0, popup: 1, tooltip: 2 };
 const STATIC_TOAST_SLOT = 3;
+
+/** Shared neutral popup surface used by menus and non-modal popovers. */
+export const OVERLAY_SURFACE_CLASSES = cn(
+  'pointer-events-auto min-w-30 max-w-64 max-h-80 overflow-y-auto rounded-surface border border-primary bg-primary p-1 shadow-lg outline-hidden',
+  '[scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+);
 
 /** Popup-level z-index of an overlay layer when no provider orders it (modal 51, popup 61, tooltip 71). */
 export const STATIC_OVERLAY_Z_INDEX: Record<OverlayLayer, number> = {

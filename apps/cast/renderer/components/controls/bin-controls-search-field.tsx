@@ -11,7 +11,6 @@ export function BinControlsSearchField({ placeholder }: { placeholder: string })
       placeholder={placeholder}
       aria-label="Search"
       size="sm"
-      icon={<SearchIcon size={12} strokeWidth={1.75} className="shrink-0" />}
-    />
+    ><span className="order-first flex shrink-0 items-center text-tertiary"><SearchIcon size={12} strokeWidth={1.75} /></span></TextField>
   );
 }

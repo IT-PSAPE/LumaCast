@@ -24,7 +24,7 @@ export function CanvasCueCard({ row, index, isSelected, onClick }: CanvasCueCard
       type="button"
       onClick={onClick}
       className={cn(
-        'flex w-full items-center gap-3 rounded-container border bg-secondary/40 px-4 py-3 text-left transition-colors',
+        'flex w-full items-center gap-3 rounded-container border bg-secondary px-4 py-3 text-left transition-colors',
         isSelected ? 'border-brand bg-tertiary' : 'border-primary hover:border-secondary',
       )}
     >

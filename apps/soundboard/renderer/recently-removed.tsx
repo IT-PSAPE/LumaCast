@@ -1,6 +1,6 @@
 import { Disc3, Volume2 } from "lucide-react";
 import { formatRelativeAge } from "@lumacast/kernel";
-import { Button, EmptyState, ListRow, Modal } from "@lumacast/ui";
+import { Button, EmptyState, Label, ListRow, Modal } from "@lumacast/ui";
 import type { RemovedItem } from "../shared/desktop-api";
 
 function detail(item: RemovedItem): string {
@@ -14,7 +14,7 @@ export function RecentlyRemoved({ open, items, busy, now, onClose, onRestore }: 
   open: boolean; items: readonly RemovedItem[]; busy: boolean; now: number; onClose: () => void; onRestore: (item: RemovedItem) => void;
 }) {
   return (
-    <Modal open={open} onClose={onClose} title="Recently removed" description="Removed sounds and boards are kept for 30 days." size="sm">
+    <Modal open={open} onClose={onClose}   size="sm"><Modal.Header><Modal.Title>Recently removed</Modal.Title><Modal.Description>Removed sounds and boards are kept for 30 days.</Modal.Description></Modal.Header>
       {items.length === 0 ? (
         <EmptyState.Root>
           <EmptyState.Icon><Volume2 size={22} /></EmptyState.Icon>
@@ -28,9 +28,10 @@ export function RecentlyRemoved({ open, items, busy, now, onClose, onRestore }: 
                 <ListRow.Leading>
                   {item.kind === "board" ? <Disc3 size={17} /> : <Volume2 size={17} />}
                 </ListRow.Leading>
-                <ListRow.Label description={`${detail(item)} · ${formatRelativeAge(item.removedAt, now)}`}>
-                  <span title={item.name}>{item.name}</span>
-                </ListRow.Label>
+                <ListRow.Content className="py-1">
+                  <Label.sm tone="primary" title={item.name}>{item.name}</Label.sm>
+                  <Label.xs tone="muted" className="w-full">{detail(item)} · {formatRelativeAge(item.removedAt, now)}</Label.xs>
+                </ListRow.Content>
                 <ListRow.Actions>
                   <Button size="sm" label={`Restore ${item.name}`} disabled={busy} onClick={() => onRestore(item)}>Restore</Button>
                 </ListRow.Actions>

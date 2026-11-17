@@ -722,7 +722,10 @@ describe('SourcesDock', () => {
         const [open, setOpen] = useState(false);
         return <>
           <InteractiveMenus {...base} addSourceMenu={{ ...base.addSourceMenu, onAddCamera: () => { onAddCamera(); setOpen(true); } }} />
-          <Modal open={open} onClose={() => setOpen(false)} title="Video capture device"><button type="button">Choose camera</button></Modal>
+          <Modal open={open} onClose={() => setOpen(false)}>
+            <Modal.Header><Modal.Title>Video capture device</Modal.Title></Modal.Header>
+            <button type="button">Choose camera</button>
+          </Modal>
         </>;
       }
       render(<OverlayStackProvider><PickerJourney /></OverlayStackProvider>);

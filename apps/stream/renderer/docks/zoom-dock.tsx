@@ -1,12 +1,12 @@
 /// <reference types="vite/client" />
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
-import { RefreshCw } from 'lucide-react';
-import { Banner, EmptyState, ListRow, Panel, Button, ScrollArea, StatusDot, type MenuEntry, type StatusTone } from '@lumacast/ui';
+import { MoreHorizontal, RefreshCw } from 'lucide-react';
+import { Banner, EmptyState, ListRow, Panel, Button, DropdownMenu, Label, ScrollArea, StatusDot, type MenuEntry, type StatusTone } from '@lumacast/ui';
 import type { StreamAPI, StreamRuntimeStatus, StreamServiceSettings, ZoomAccount, ZoomMeeting } from '../../shared/desktop-api';
 import { formatElapsed } from '../shared/format-elapsed';
 import { providerErrorMessage } from '../shared/provider-error';
 import { CreateZoomMeetingDialog, ZoomSettingsDialog } from './zoom-dialogs';
-import { DOCK_BODY_VIEWPORT, DockHeader } from './dock-header';
+import { DOCK_BODY_VIEWPORT, dockMenuEntries, STREAM_DOCK_ACTIONS_CLASS, STREAM_DOCK_HEADER_CLASS } from './dock-header';
 import calendarIcon from '../assets/zoom/calendar-days.svg';
 import zoomWordmark from '../assets/zoom/brand-zoom.svg';
 
@@ -70,7 +70,10 @@ function ZoomMeetingRow({ meeting, selected, disabled, rowRef, onSelect }: {
       <ListRow.Leading>
         <span className="grid size-8 place-items-center rounded-control bg-tertiary" aria-hidden="true"><img className="block size-4" src={calendarIcon} alt="" width="16" height="16" /></span>
       </ListRow.Leading>
-      <ListRow.Label description={`${displayMeetingTime(meeting.startTime)} · ${meeting.durationMinutes} min`}>{meeting.topic}</ListRow.Label>
+      <ListRow.Content className="py-1">
+        <Label.xs tone="primary" weight={selected ? 'strong' : 'regular'}>{meeting.topic}</Label.xs>
+        <Label.xs tone="muted" className="w-full">{displayMeetingTime(meeting.startTime)} · {meeting.durationMinutes} min</Label.xs>
+      </ListRow.Content>
     </ListRow>
   </div>;
 }
@@ -402,19 +405,22 @@ export function ZoomDock({
   if (canManageMeetings) menuItems.push({ id: 'zoom.new-meeting', label: 'New meeting', onSelect: openCreate });
 
   return <Panel density="compact" className="dock zoom-dock @container/zoom min-w-0 overflow-hidden" style={style}>
-    <DockHeader
-      title="Zoom"
-      icon={<ZoomBrandIcon />}
-      actions={account ? <Button.Icon variant="ghost" size="sm" label="Refresh meetings" disabled={loading || accountBusy || accountLoading} onClick={() => void refreshMeetings()}><RefreshCw /></Button.Icon> : undefined}
-      menuItems={menuItems}
-      onHide={onHide}
-    />
+    <Panel.Header data-dock-handle className={STREAM_DOCK_HEADER_CLASS}>
+      <Panel.HeaderContent className="stream-dock-header__title flex min-w-0 items-center gap-1 overflow-visible whitespace-normal">
+        <ZoomBrandIcon />
+        <Label.xs className="stream-dock-header__title-text min-w-0 shrink truncate text-primary">Zoom</Label.xs>
+      </Panel.HeaderContent>
+      <Panel.HeaderActions className={STREAM_DOCK_ACTIONS_CLASS}>
+        {account && <Button.Icon variant="ghost" size="sm" label="Refresh meetings" disabled={loading || accountBusy || accountLoading} onClick={() => void refreshMeetings()}><RefreshCw /></Button.Icon>}
+        <DropdownMenu trigger={<Button.Icon variant="ghost" size="md" label="Zoom actions"><MoreHorizontal /></Button.Icon>} entries={dockMenuEntries('Zoom', menuItems, onHide)} align="end" />
+      </Panel.HeaderActions>
+    </Panel.Header>
 
-    <ScrollArea className="flex-1" viewportClassName={`${DOCK_BODY_VIEWPORT} [&>div]:max-w-full`}><div className="contents" aria-busy={accountLoading || loading}>
+    <Panel.Body><ScrollArea className="h-full" viewportClassName={`${DOCK_BODY_VIEWPORT} [&>div]:max-w-full`}><div className="contents" aria-busy={accountLoading || loading}>
       {status.state === 'error' && <Banner className="shrink-0" tone="error" size="sm">{safeStatusMessage}</Banner>}
-      {accountError && account && <Banner tone="warning" size="sm" action={<Button size="xs" disabled={meetingChangesLocked || interactionBusy} onClick={() => void retryAccountCheck()}>Retry</Button>}>{accountError}</Banner>}
-      {meetingsError && <Banner tone="warning" size="sm" action={<Button size="xs" disabled={loading || accountBusy || accountLoading} onClick={() => void refreshMeetings()}>Retry</Button>}>Could not load meetings: {meetingsError}</Banner>}
-      {selectedMeetingIsStale && visibleMeeting?.id === settings.zoom.selectedMeetingId && <Banner tone="warning" size="sm" action={<Button size="xs" disabled={loading || accountBusy} onClick={() => void refreshMeetings()}>Refresh</Button>}>The selected meeting is unavailable. Return to choose another meeting or refresh the list.</Banner>}
+      {accountError && account && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>{accountError}</Banner.Content><Banner.Actions><Button size="xs" disabled={meetingChangesLocked || interactionBusy} onClick={() => void retryAccountCheck()}>Retry</Button></Banner.Actions></Banner>}
+      {meetingsError && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>Could not load meetings: {meetingsError}</Banner.Content><Banner.Actions><Button size="xs" disabled={loading || accountBusy || accountLoading} onClick={() => void refreshMeetings()}>Retry</Button></Banner.Actions></Banner>}
+      {selectedMeetingIsStale && visibleMeeting?.id === settings.zoom.selectedMeetingId && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>The selected meeting is unavailable. Return to choose another meeting or refresh the list.</Banner.Content><Banner.Actions><Button size="xs" disabled={loading || accountBusy} onClick={() => void refreshMeetings()}>Refresh</Button></Banner.Actions></Banner>}
 
       {visibleMeeting ? <ZoomMeetingDetails
         meeting={visibleMeeting}
@@ -453,7 +459,7 @@ export function ZoomDock({
                       }}
                     />)}
                   </div>}
-    </div></ScrollArea>
+    </div></ScrollArea></Panel.Body>
 
     <ZoomSettingsDialog open={settingsOpen} account={account} busy={accountBusy} readOnly={meetingChangesLocked} error={accountError} onConnect={() => void connectAccount()} onDisconnect={() => void disconnectAccount()} onClose={() => setSettingsOpen(false)} />
     <CreateZoomMeetingDialog open={createOpen} initialDraft={settings.zoom} busy={createBusy} error={createError} onClose={() => setCreateOpen(false)} onSubmit={(draft) => void createMeeting(draft)} />

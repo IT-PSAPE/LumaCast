@@ -87,7 +87,7 @@ export function YouTubeStreamDetails({ title, details, loading = false, outputSt
       {notices.map((notice, index) => {
         const severity = getNoticeSeverity(notice.severity);
         return (
-          <Banner tone={severity} size="sm" title={notice.title} key={`${notice.type}-${notice.title}-${index}`}>{notice.description}</Banner>
+          <Banner tone={severity} size="sm" key={`${notice.type}-${notice.title}-${index}`}><Banner.Icon /><Banner.Content><Banner.Title>{notice.title}</Banner.Title><Banner.Description>{notice.description}</Banner.Description></Banner.Content></Banner>
         );
       })}
       {onReturn && <Button variant="default" className="mt-auto w-full shrink-0" onClick={onReturn}>Return</Button>}

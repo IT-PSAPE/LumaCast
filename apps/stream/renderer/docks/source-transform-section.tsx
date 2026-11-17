@@ -1,5 +1,5 @@
 import { useRef, type PointerEvent, type KeyboardEvent } from 'react';
-import { Button, NumberField, Section } from '@lumacast/ui';
+import { Field, Button, NumberField, Label, Section } from '@lumacast/ui';
 import { primaryShortcutLabel, type StreamPlatform } from '../../shared/platform-capabilities';
 import type { StreamSource } from '../../shared/desktop-api';
 
@@ -105,7 +105,7 @@ export function SourceTransformSection({
 
   return (
     <Section density="compact" className="source-property-section source-transform-section">
-      <Section.Header><Section.Title>Transform</Section.Title></Section.Header>
+      <Section.Header>Transform</Section.Header>
       <Section.Body className="source-transform-body">
         <div className="source-transform-preview-row">
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- A labelled 2D canvas control uses pointer drag and arrow keys; native slider semantics are one-dimensional. */}
@@ -125,7 +125,7 @@ export function SourceTransformSection({
             onKeyDown={onPreviewKeyDown}
           >
             <span
-              className="source-transform-preview-box"
+              className="source-transform-preview-box bg-brand-soft"
               aria-hidden="true"
               style={{
                 left: `${(transform.x / safeCanvasWidth) * 100}%`,
@@ -137,25 +137,36 @@ export function SourceTransformSection({
             />
           </div>
           <div className="source-transform-preview-info" aria-hidden="true">
-            <span className="source-transform-preview-label">Canvas</span>
-            <strong>{safeCanvasWidth} × {safeCanvasHeight}</strong>
-            <span className="source-transform-preview-hint">Drag to position · Shift + arrows = 10 px</span>
+            <Label.xs tone="muted">Canvas</Label.xs>
+            <Label.sm tone="primary">{safeCanvasWidth} × {safeCanvasHeight}</Label.sm>
+            <Label.xs tone="muted">Drag to position · Shift + arrows = 10 px</Label.xs>
           </div>
         </div>
         <div className="source-transform-grid">
-          {TRANSFORM_FIELDS.map(({ key, label, min }) => <NumberField
-            key={key}
-            size="sm"
-            label={label}
-            disabled={locked}
-            min={min}
-            max={32768}
-            step={1}
-            value={transform[key]}
-            onValueChange={(value) => onUpdateSourceTransform(source.id, key, String(value))}
-          />)}
-          <NumberField size="sm" label="Rotation" disabled={locked} min={-180} max={180} step={1} value={transform.rotation ?? 0}
-            onValueChange={(value) => onUpdateSourceTransform(source.id, 'rotation', String(value))} />
+          {TRANSFORM_FIELDS.map(({ key, label, min }) => <Field key={key} disabled={locked}>
+            <Field.Label>{label}</Field.Label>
+            <NumberField
+              size="sm"
+              disabled={locked}
+              min={min}
+              max={32768}
+              step={1}
+              value={transform[key]}
+              onValueChange={(value) => onUpdateSourceTransform(source.id, key, String(value))}
+            />
+          </Field>)}
+          <Field disabled={locked}>
+            <Field.Label>Rotation</Field.Label>
+            <NumberField
+              size="sm"
+              disabled={locked}
+              min={-180}
+              max={180}
+              step={1}
+              value={transform.rotation ?? 0}
+              onValueChange={(value) => onUpdateSourceTransform(source.id, 'rotation', String(value))}
+            />
+          </Field>
         </div>
         <div className="transform-actions">
           <Button size="xs" variant="outline" title={`Fit to Canvas (${primaryShortcutLabel(platform, 'F')})`} disabled={locked} onClick={() => onFitSource(source)}>Fit to Canvas</Button>

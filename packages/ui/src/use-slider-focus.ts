@@ -2,7 +2,7 @@ import { useState, type FocusEvent, type KeyboardEvent } from 'react';
 
 // Base UI focuses the visually hidden native input inside the visible thumb.
 // Draw the mark on that thumb, using the same focus role as other controls.
-export const sliderThumbFocusStyles = 'has-[input:focus-visible]:outline-solid has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-focus-ring has-[input:focus-visible]:-outline-offset-2 forced-colors:has-[input:focus-visible]:outline-[Highlight]';
+export const sliderThumbFocusStyles = 'has-[input:focus-visible]:ring-3 has-[input:focus-visible]:ring-focus-ring has-[input:focus-visible]:ring-offset-2 forced-colors:has-[input:focus-visible]:outline-[Highlight]';
 
 export function useSliderFocus() {
   // Programmatic pointer focus can match :focus-visible in Chromium. Keep it

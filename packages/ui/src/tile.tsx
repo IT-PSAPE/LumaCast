@@ -1,6 +1,7 @@
-import { Children, isValidElement, type MouseEvent, type ReactElement, type ReactNode } from 'react';
+import { Children, createContext, forwardRef, isValidElement, useContext, type ButtonHTMLAttributes, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import { cn } from './cn';
 import { cv } from './cv';
+import { Label as TextLabel } from './text';
 
 // A selectable card: a media area (thumbnail, preview) with an optional caption.
 // `ListRow` is the single-line sibling; both follow the same nested-interactive
@@ -13,9 +14,11 @@ import { cv } from './cv';
 // a photo in a grid), not as a listbox option; wrap tiles in your own
 // role="group" with a label when they form a set.
 
-export interface TileProps {
+export interface TileProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'className' | 'onClick'> {
+  /** When omitted, the button is an action and has no toggle state. */
   selected?: boolean;
   disabled?: boolean;
+  orientation?: 'vertical' | 'horizontal';
   /** Receives the click event, e.g. to read modifier keys for range/multi selection. */
   onClick?: (event: MouseEvent<HTMLButtonElement>) => void;
   /** Accessible name of the card. Defaults to the visible Caption text. */
@@ -30,6 +33,7 @@ export interface TileMediaProps {
   /** CSS aspect-ratio, e.g. `4 / 3`. Defaults to `1 / 1`. */
   aspect?: string;
   className?: string;
+  title?: string;
   children: ReactNode;
 }
 export interface TilePartProps {
@@ -38,27 +42,47 @@ export interface TilePartProps {
 }
 
 const tileStyles = cv({
-  base: 'group/tile relative flex min-w-0 flex-col overflow-hidden rounded-container border bg-secondary transition-colors motion-reduce:transition-none',
+  base: 'group/tile relative isolate flex min-w-0 overflow-hidden rounded-container bg-secondary transition-colors motion-reduce:transition-none after:pointer-events-none after:absolute after:inset-0 after:rounded-container after:content-[""]',
   variants: {
+    orientation: { vertical: 'flex-col', horizontal: 'flex-row' },
     selected: {
-      true: 'border-brand ring-1 ring-brand',
-      false: 'border-primary hover:border-secondary',
+      true: 'after:border-2 after:border-brand',
+      false: 'after:border after:border-primary hover:after:border-strong',
     },
     disabled: { true: 'opacity-50', false: '' },
   },
-  defaultVariants: { selected: false, disabled: false },
+  defaultVariants: { orientation: 'vertical', selected: false, disabled: false },
 });
 
-function Media({ aspect = '1 / 1', className, children }: TileMediaProps) {
+const OrientationContext = createContext<'vertical' | 'horizontal'>('vertical');
+const SelectedContext = createContext(false);
+
+const mediaStyles = cv({
+  base: 'relative block overflow-hidden bg-tertiary',
+  variants: {
+    orientation: { vertical: 'w-full', horizontal: 'w-24 shrink-0' },
+  },
+  defaultVariants: { orientation: 'vertical' },
+});
+
+function Media({ aspect = '1 / 1', className, title, children }: TileMediaProps) {
+  const orientation = useContext(OrientationContext);
   return (
-    <span className={cn('relative block w-full overflow-hidden bg-tertiary', className)} style={{ aspectRatio: aspect }}>
+    <span title={title} className={cn(mediaStyles({ orientation }), className)} style={{ aspectRatio: aspect }}>
       {children}
     </span>
   );
 }
 
 function Caption({ className, children }: TilePartProps) {
-  return <span className={cn('block min-w-0 truncate px-2 py-1.5 text-left label-xs text-secondary group-data-[selected]/tile:text-primary', className)}>{children}</span>;
+  const selected = useContext(SelectedContext);
+  return (
+    <div className={cn('flex min-w-0 flex-1 items-center px-2 py-1.5 text-left', className)}>
+      {typeof children === 'string' || typeof children === 'number'
+        ? <TextLabel.xs tone={selected ? 'primary' : 'secondary'} weight={selected ? 'strong' : 'regular'}>{children}</TextLabel.xs>
+        : children}
+    </div>
+  );
 }
 
 function Overlay(_props: TilePartProps): ReactElement | null {
@@ -66,7 +90,8 @@ function Overlay(_props: TilePartProps): ReactElement | null {
   return null;
 }
 
-function Root({ selected = false, disabled = false, onClick, 'aria-label': ariaLabel, tabIndex, className, children }: TileProps) {
+const Root = forwardRef<HTMLButtonElement, TileProps>(function Root({ selected, disabled = false, orientation = 'vertical', onClick, 'aria-label': ariaLabel, tabIndex, className, children, ...surfaceProps }, ref) {
+  const isSelected = selected === true;
   const surface: ReactNode[] = [];
   const overlays: ReactElement<TilePartProps>[] = [];
   for (const child of Children.toArray(children)) {
@@ -74,15 +99,19 @@ function Root({ selected = false, disabled = false, onClick, 'aria-label': ariaL
     else surface.push(child);
   }
   return (
-    <div data-selected={selected ? '' : undefined} data-disabled={disabled ? '' : undefined} className={tileStyles({ selected, disabled, className })}>
+    <OrientationContext.Provider value={orientation}>
+    <SelectedContext.Provider value={isSelected}>
+    <div data-orientation={orientation} data-selected={isSelected ? '' : undefined} data-disabled={disabled ? '' : undefined} className={tileStyles({ orientation, selected: isSelected, disabled, className })}>
       <button
         type="button"
         disabled={disabled}
         onClick={onClick}
-        aria-pressed={selected}
+        ref={ref}
+        aria-pressed={selected === undefined ? undefined : selected}
         aria-label={ariaLabel}
         tabIndex={tabIndex}
-        className="flex min-w-0 flex-col text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary enabled:cursor-pointer disabled:cursor-not-allowed"
+        className={cn('relative z-0 flex min-w-0 flex-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring enabled:cursor-pointer disabled:cursor-not-allowed', orientation === 'vertical' ? 'flex-col' : 'flex-row')}
+        {...surfaceProps}
       >
         {surface}
       </button>
@@ -92,7 +121,9 @@ function Root({ selected = false, disabled = false, onClick, 'aria-label': ariaL
         </div>
       ))}
     </div>
+    </SelectedContext.Provider>
+    </OrientationContext.Provider>
   );
-}
+});
 
 export const Tile = Object.assign(Root, { Media, Caption, Overlay });

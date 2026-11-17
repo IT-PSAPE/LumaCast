@@ -1,11 +1,18 @@
 import { useState } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NumberField, type NumberFieldProps } from '@lumacast/ui';
+import { Field, NumberField, type NumberFieldProps } from '@lumacast/ui';
 
-function setup(props: Partial<NumberFieldProps> = {}) {
+function setup(props: Partial<NumberFieldProps> & { error?: string; hint?: string } = {}) {
   const onValueChange = vi.fn();
-  render(<NumberField value={10} onValueChange={onValueChange} label="Size" {...props} />);
+  const { error, hint, ...controlProps } = props;
+  render(
+    <Field invalid={Boolean(error)}>
+      <Field.Label>Size</Field.Label>
+      <NumberField value={10} onValueChange={onValueChange} {...controlProps} />
+      {error ? <Field.Error>{error}</Field.Error> : hint ? <Field.Hint>{hint}</Field.Hint> : null}
+    </Field>,
+  );
   const input = screen.getByLabelText('Size') as HTMLInputElement;
   return { input, onValueChange };
 }
@@ -130,7 +137,7 @@ describe('NumberField', () => {
   it('commits normally after an Escape cancelled an earlier edit', () => {
     function Harness() {
       const [value, setValue] = useState(10);
-      return <NumberField value={value} onValueChange={setValue} label="Size" />;
+      return <Field><Field.Label>Size</Field.Label><NumberField value={value} onValueChange={setValue} /></Field>;
     }
     render(<Harness />);
     const input = screen.getByLabelText('Size') as HTMLInputElement;
@@ -171,7 +178,7 @@ describe('NumberField escape hatches', () => {
   });
 
   it('passes required and autoComplete to the control', () => {
-    render(<NumberField value={1} onValueChange={vi.fn()} label="Size" required autoComplete="off" />);
+    render(<Field required><Field.Label>Size</Field.Label><NumberField value={1} onValueChange={vi.fn()} autoComplete="off" /></Field>);
     const input = screen.getByRole('spinbutton');
     expect(input).toBeRequired();
     expect(input).toHaveAttribute('autocomplete', 'off');
@@ -194,7 +201,7 @@ describe('NumberField spinbutton contract', () => {
   });
 
   it('sets min, max and valuetext with a suffix', () => {
-    const { input } = setup({ value: 1920, min: 0, max: 4000, suffix: 'pixels' });
+    const { input } = setup({ value: 1920, min: 0, max: 4000, valueText: '1920 pixels' });
     expect(input).toHaveAttribute('aria-valuemin', '0');
     expect(input).toHaveAttribute('aria-valuemax', '4000');
     expect(input).toHaveAttribute('aria-valuetext', '1920 pixels');

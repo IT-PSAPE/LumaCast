@@ -1,51 +1,20 @@
 import { Toggle } from '@base-ui/react/toggle';
 import { ToggleGroup } from '@base-ui/react/toggle-group';
-import { createContext, useContext, type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ButtonHTMLAttributes, type HTMLAttributes, type ReactNode } from 'react';
 import { cn } from './cn';
-import { cv } from './cv';
 
-type SelectionMode = 'single' | 'multiple';
-type Value = string | string[];
-
-const rootStyles = cv({
-  base: 'flex items-center gap-px rounded-container bg-tertiary/40 p-0.5',
-  variants: {
-    fill: { true: 'w-full', false: 'w-fit' },
-  },
-  defaultVariants: { fill: false },
-});
-
-const itemStyles = cv({
-  base: 'inline-flex items-center justify-center rounded-control transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
-  variants: {
-    active: {
-      true: 'bg-primary text-primary',
-      false: 'text-tertiary hover:text-secondary',
-    },
-    fill: { true: 'w-full', false: 'w-fit' },
-    variant: {
-      icon: 'p-1',
-      label: 'px-3 py-1 label-xs',
-    },
-  },
-  defaultVariants: { active: false, fill: false, variant: 'label' },
-});
-
-// The only bit of our own state Base UI's ToggleGroup/Toggle don't carry —
-// pressed/group membership come straight from their own context.
+const rootStyles = 'flex items-center gap-0.5 rounded-container bg-surface-hover p-0.5';
+const itemStyles = {
+  label: 'min-h-6 rounded-control px-3 py-1 label-xs',
+  icon: 'size-6 rounded-control p-1 *:size-4',
+};
 const FillContext = createContext(false);
 
-function normalizeToArray(value: Value | undefined): string[] | undefined {
-  if (value === undefined) return undefined;
-  return Array.isArray(value) ? value : value ? [value] : [];
-}
-
-interface RootProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'onChange'> {
+interface RootProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'onChange' | 'onValueChange'> {
   children: ReactNode;
-  value?: Value;
-  defaultValue?: Value;
-  onValueChange?: (value: Value) => void;
-  selectionMode?: SelectionMode;
+  value?: string;
+  defaultValue?: string;
+  onValueChange?: (value: string) => void;
   fill?: boolean;
   label?: string;
 }
@@ -57,17 +26,23 @@ interface ItemProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'child
   onClick?: () => void;
 }
 
-function Root({ children, value, defaultValue, onValueChange, selectionMode = 'single', fill = false, label, className, 'aria-label': ariaLabelProp, ...rest }: RootProps) {
+function Root({ children, value, defaultValue, onValueChange, fill = false, label, className, 'aria-label': ariaLabel, ...props }: RootProps) {
+  const [uncontrolledValue, setUncontrolledValue] = useState(defaultValue ?? '');
+  const selected = value ?? uncontrolledValue;
   return (
     <FillContext.Provider value={fill}>
       <ToggleGroup
-        {...rest}
-        aria-label={ariaLabelProp ?? label}
-        multiple={selectionMode === 'multiple'}
-        value={normalizeToArray(value)}
-        defaultValue={normalizeToArray(defaultValue)}
-        onValueChange={(nextValues) => onValueChange?.(selectionMode === 'multiple' ? nextValues : (nextValues[0] ?? ''))}
-        className={cn(rootStyles({ fill }), className)}
+        {...props}
+        aria-label={ariaLabel ?? label}
+        multiple={false}
+        value={selected ? [selected] : []}
+        onValueChange={(values) => {
+          const next = values[0];
+          if (next === undefined || next === selected) return;
+          if (value === undefined) setUncontrolledValue(next);
+          onValueChange?.(next);
+        }}
+        className={cn(rootStyles, fill && 'w-full', className)}
       >
         {children}
       </ToggleGroup>
@@ -77,14 +52,19 @@ function Root({ children, value, defaultValue, onValueChange, selectionMode = 's
 
 function Item({ children, value, fill, onClick, className, disabled, variant, ...rest }: ItemProps & { variant: 'icon' | 'label' }) {
   const contextFill = useContext(FillContext);
-
   return (
     <Toggle
       {...rest}
       value={value}
       disabled={disabled}
       onPressedChange={() => onClick?.()}
-      className={(state) => cn(itemStyles({ active: state.pressed, fill: fill ?? contextFill, variant }), className)}
+      className={(state) => cn(
+        'inline-flex items-center justify-center transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
+        itemStyles[variant],
+        state.pressed ? 'bg-primary text-primary' : 'text-tertiary hover:text-secondary',
+        (fill ?? contextFill) && 'w-full',
+        className,
+      )}
     >
       {children}
     </Toggle>

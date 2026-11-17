@@ -55,7 +55,7 @@ export function OverlayEditorInspectorPanel() {
 
   return (
     <Panel className="border-l border-secondary" data-ui-region="inspector-panel">
-      <Panel.Body scroll={false} className="flex flex-col">
+      <Panel.Body className="flex flex-col">
         <Tabs value={activeInspectorTab} variant="plain" className="contents" onValueChange={handleTabChange}>
           <section className="flex min-h-0 flex-1 flex-col">
             <Tabs.List aria-label="Inspector" className="border-b border-primary min-w-0 overflow-x-auto [&>*]:shrink-0">

@@ -4,7 +4,7 @@ import { useWorkbench } from '../../contexts/workbench-context';
 import type { WorkbenchMode } from '../../types/ui';
 import type { PaneId, SplitId } from '@renderer/components/layout/panel-split/workbench-panel-layout';
 import { usePanelRoute } from '@renderer/components/layout/panel-split/split-panel';
-import { Button, SegmentedControl, StatusDot, WindowChrome, cv } from '@lumacast/ui';
+import { Button, SegmentedControl, StatusDot, ToggleGroup, WindowChrome, cv } from '@lumacast/ui';
 import type { NdiOutputName } from '@lumacast/protocol';
 import { useNdi, useNdiOutputStatus } from '@renderer/contexts/app-context';
 import { ndiOutputStatusLabel, ndiOutputTone, type NdiOutputStatus } from '@renderer/utils/ndi-output-status';
@@ -19,9 +19,9 @@ const outputBorderStyles = cv({
   base: 'border px-2',
   variants: {
     status: {
-      live: 'border-error/50',
-      ready: 'border-success/50',
-      unavailable: 'border-warning/50',
+      live: 'border-error-border',
+      ready: 'border-success-border',
+      unavailable: 'border-warning-border',
       off: 'border-primary',
     },
   },
@@ -166,8 +166,7 @@ function PanelTogglesRoot({ children }: { children: ReactNode }) {
     .filter((toggle) => panelRoute.meta.isPanelVisible(toggle.props.splitId, toggle.props.paneId))
     .map((toggle) => toggle.props.id);
 
-  function handleChange(nextValue: string | string[]) {
-    if (!Array.isArray(nextValue)) return;
+  function handleChange(nextValue: string[]) {
     for (const toggle of toggles) {
       const active = panelRoute.meta.isPanelVisible(toggle.props.splitId, toggle.props.paneId);
       if (nextValue.includes(toggle.props.id) !== active) {
@@ -177,9 +176,9 @@ function PanelTogglesRoot({ children }: { children: ReactNode }) {
   }
 
   return (
-    <SegmentedControl label="Panel visibility" selectionMode="multiple" value={activePanelIds} onValueChange={handleChange}>
+    <ToggleGroup aria-label="Panel visibility" value={activePanelIds} onValueChange={handleChange}>
       {toggles}
-    </SegmentedControl>
+    </ToggleGroup>
   );
 }
 
@@ -188,10 +187,10 @@ function PanelToggle({ id, label, splitId, paneId, children }: PanelToggleProps)
   const active = panelRoute.meta.isPanelVisible(splitId, paneId);
 
   return (
-    <SegmentedControl.Icon value={id} title={`${active ? 'Hide' : 'Show'} ${label} panel`}>
+    <ToggleGroup.Icon value={id} label={`${active ? 'Hide' : 'Show'} ${label} panel`}>
       {children}
       <span className="sr-only">{label}</span>
-    </SegmentedControl.Icon>
+    </ToggleGroup.Icon>
   );
 }
 

@@ -69,7 +69,7 @@ export function AudioTrack({ onImportAudio, onRelinkAudio }: { onImportAudio: ()
         {audio ? (
           <span className={audioMissing ? 'truncate paragraph-xs text-error' : 'truncate paragraph-xs text-tertiary'} title={audioName}>{audioName}</span>
         ) : (
-          <Button variant="link" size="xs" onClick={onImportAudio} className="w-fit">
+          <Button variant="ghost" size="xs" onClick={onImportAudio} className="w-fit">
             Import audio
           </Button>
         )}
@@ -78,7 +78,7 @@ export function AudioTrack({ onImportAudio, onRelinkAudio }: { onImportAudio: ()
         {audio && audioMissing ? (
           <div role="alert" className="absolute inset-0 flex items-center justify-center gap-2 px-2 paragraph-xs text-error" data-ui-region="audio-missing">
             <span className="min-w-0 truncate" title={describeMediaFailure('Audio', audioFailure)}>{describeMediaFailure('Audio', audioFailure)}</span>
-            <Button variant="link" size="xs" onClick={onRelinkAudio ?? onImportAudio}>
+            <Button variant="ghost" size="xs" onClick={onRelinkAudio ?? onImportAudio}>
               Relink…
             </Button>
           </div>

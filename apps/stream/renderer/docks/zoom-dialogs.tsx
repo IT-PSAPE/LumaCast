@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Banner, Field, Input, Modal, NumberField, Button, TextField } from '@lumacast/ui';
 import type { StreamServiceSettings, ZoomAccount } from '../../shared/desktop-api';
 
@@ -18,7 +18,7 @@ const DIALOG_FOOTER = 'mt-1 flex justify-end gap-2 border-t border-secondary pt-
 export function ZoomSettingsDialog({ open, account, busy, readOnly = false, error, onConnect, onDisconnect, onClose }: {
   open: boolean; account: ZoomAccount | null; busy: boolean; readOnly?: boolean; error: string; onConnect(): void; onDisconnect(): void; onClose(): void;
 }) {
-  return <Modal open={open} onClose={onClose} closeDisabled={busy} size="sm" title="Zoom settings">
+  return <Modal open={open} onClose={onClose} closeDisabled={busy} size="sm" ><Modal.Header><Modal.Title>Zoom settings</Modal.Title></Modal.Header>
     <div className={DIALOG}>
       <section className="flex min-w-0 items-center justify-between gap-2" aria-label="Zoom account">
         <div className="flex min-w-0 flex-col gap-0.5"><strong className="label-xs truncate text-primary">{account?.displayName ?? 'Not connected'}</strong>{account?.email && <span className="truncate text-sm text-tertiary">{account.email}</span>}</div>
@@ -35,7 +35,6 @@ export function CreateZoomMeetingDialog({ open, initialDraft, busy, error, onClo
 }) {
   const [draft, setDraft] = useState(() => ({ ...initialDraft }));
   const [attempted, setAttempted] = useState(false);
-  const timeId = useId();
   const initialDraftRef = useRef(initialDraft);
   initialDraftRef.current = initialDraft;
   useEffect(() => {
@@ -53,14 +52,41 @@ export function CreateZoomMeetingDialog({ open, initialDraft, busy, error, onClo
     event.preventDefault(); setAttempted(true);
     if (!busy && topicValid && timeValid && durationValid) onSubmit({ ...draft, topic: draft.topic.trim() });
   }
-  return <Modal open={open} onClose={onClose} closeDisabled={busy} size="sm" title="New Zoom meeting">
+  return <Modal open={open} onClose={onClose} closeDisabled={busy} size="sm" ><Modal.Header><Modal.Title>New Zoom meeting</Modal.Title></Modal.Header>
     <div className={DIALOG}>
       <form className="flex flex-col gap-2" noValidate onSubmit={submit}>
-        <TextField size="sm" label="Topic" maxLength={200} disabled={busy} value={draft.topic} error={attempted && !topicValid ? 'Enter a meeting topic.' : undefined} onValueChange={(topic) => setDraft((current) => ({ ...current, topic }))} />
-        <Field label="Start time" htmlFor={timeId} error={attempted && !timeValid ? 'Choose a future start time.' : undefined} disabled={busy}>
-          <Input id={timeId} type="datetime-local" size="sm" className="w-full" disabled={busy} value={toLocalDateTimeValue(draft.startTime)} invalid={attempted && !timeValid} aria-describedby={attempted && !timeValid ? `${timeId}-error` : undefined} onChange={(event) => setDraft((current) => ({ ...current, startTime: parseLocalDateTime(event.target.value) }))} />
+        <Field disabled={busy} invalid={attempted && !topicValid}>
+          <Field.Label>Topic</Field.Label>
+          <TextField
+            size="sm"
+            maxLength={200}
+            disabled={busy}
+            value={draft.topic}
+            onValueChange={(topic) => setDraft((current) => ({ ...current, topic }))}
+          />
+          {attempted && !topicValid ? <Field.Error>Enter a meeting topic.</Field.Error> : null}
         </Field>
-        <NumberField size="sm" label="Duration" suffix="min" min={1} max={1440} step={1} precision={0} disabled={busy} value={draft.durationMinutes} error={attempted && !durationValid ? 'Duration must be 1–1440 minutes.' : undefined} onValueChange={(durationMinutes) => setDraft((current) => ({ ...current, durationMinutes }))} />
+        <Field disabled={busy} invalid={attempted && !timeValid}>
+          <Field.Label>Start time</Field.Label>
+          <Input type="datetime-local" size="sm" className="w-full" disabled={busy} value={toLocalDateTimeValue(draft.startTime)} onChange={(event) => setDraft((current) => ({ ...current, startTime: parseLocalDateTime(event.target.value) }))} />
+          {attempted && !timeValid ? <Field.Error>Choose a future start time.</Field.Error> : null}
+        </Field>
+        <Field disabled={busy} invalid={attempted && !durationValid}>
+          <Field.Label>Duration</Field.Label>
+          <NumberField
+            size="sm"
+            min={1}
+            max={1440}
+            step={1}
+            precision={0}
+            disabled={busy}
+            value={draft.durationMinutes}
+            onValueChange={(durationMinutes) => setDraft((current) => ({ ...current, durationMinutes }))}
+          >
+            <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">min</span>
+          </NumberField>
+          {attempted && !durationValid ? <Field.Error>Duration must be 1–1440 minutes.</Field.Error> : null}
+        </Field>
         {error && <Banner tone="error" size="sm">{error}</Banner>}
         <div className={DIALOG_FOOTER}><Button variant="default" disabled={busy} onClick={onClose}>Cancel</Button><Button variant="primary" type="submit" disabled={busy}>{busy ? 'Creating…' : 'Create meeting'}</Button></div>
       </form>

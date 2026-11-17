@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Badge, Tally } from '@lumacast/ui';
+import { Badge, StatusDot } from '@lumacast/ui';
+import { Tally } from './tally';
 import type { StreamRuntimeStatus } from '../../shared/desktop-api';
 
 export type LiveIndicatorModel =
@@ -119,7 +120,7 @@ export function LiveIndicator(state: LiveIndicatorState) {
           ? <Tally state="recording" label={recording} />
           : state.recording === 'paused'
             ? <Tally state="warning" label={recording} />
-            : <Badge variant="soft" tone="error" dot>{recording}</Badge>)}
+            : <Badge variant="soft" tone="error"><StatusDot tone="error" />{recording}</Badge>)}
         {stream.kind === 'idle' && !failed && !recording && <Tally state="idle" label="OFF AIR" />}
       </div>
     </div>

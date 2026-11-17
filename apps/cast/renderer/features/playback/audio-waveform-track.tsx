@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Popover, Slider } from '@lumacast/ui';
+import { Popover, Slider, Field } from '@lumacast/ui';
 import { MarkerRow, type AudioSyncController } from './audio-sync-editor';
 import { useAudioWaveform } from './use-audio-waveform';
 import { formatPlaybackTime } from './format-playback-time';
@@ -27,26 +27,28 @@ export function AudioWaveformTrack({ src, duration, currentTime, disabled, contr
   }).join(' '), [waveform.peaks]);
   return (
     <div className="relative">
-      <div className="relative h-16 overflow-hidden rounded-control border border-brand-solid/30 bg-brand/10" data-ui-region="audio-waveform">
-        <div className="pointer-events-none absolute inset-y-0 left-0 bg-brand/10" style={{ width: `${progress}%` }} />
+      <div className="relative h-16 overflow-hidden rounded-control border border-brand-solid/30 bg-brand-subtle" data-ui-region="audio-waveform">
+        <div className="pointer-events-none absolute inset-y-0 left-0 bg-brand-subtle" style={{ width: `${progress}%` }} />
         <svg aria-hidden="true" viewBox="0 0 1200 58" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full" style={{ color: 'var(--color-brand)' }}>
           {path ? <path d={path} stroke="currentColor" strokeWidth="1.5" /> : <path d="M0 29H1200" stroke="currentColor" strokeOpacity="0.3" />}
         </svg>
         {waveform.status !== 'ready' && src ? <span className="pointer-events-none absolute bottom-1 left-2 text-[10px] text-tertiary">{waveform.status === 'loading' ? 'Loading waveform…' : 'Waveform unavailable'}</span> : null}
         {/* Invisible overlay Slider: slider semantics (role, name, arrows/Home/End/Page keys)
             with click-anywhere-to-seek over the content; a faint wash marks keyboard focus. */}
-        <Slider
-          overlay
-          label="Audio scrubber"
-          value={Math.min(currentTime, duration)}
-          min={0}
-          max={duration > 0 ? duration : 0.01}
-          step={0.01}
-          disabled={disabled || duration <= 0}
-          onValueChange={onSeek}
-          onScrubStart={onScrubStart}
-          onScrubEnd={onScrubEnd}
-        />
+        <Field labelPlacement="hidden">
+          <Field.Label>Audio scrubber</Field.Label>
+          <Slider
+            overlay
+            value={Math.min(currentTime, duration)}
+            min={0}
+            max={duration > 0 ? duration : 0.01}
+            step={0.01}
+            disabled={disabled || duration <= 0}
+            onValueChange={onSeek}
+            onScrubStart={onScrubStart}
+            onScrubEnd={onScrubEnd}
+          />
+        </Field>
         <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-white" style={{ left: `${progress}%` }} />
         {duration > 0 ? controller.markers.map((entry, index) => {
           const slideIndex = controller.boundSlides.findIndex((slide) => slide.id === entry.slideId);
@@ -60,9 +62,11 @@ export function AudioWaveformTrack({ src, duration, currentTime, disabled, contr
         }) : null}
       </div>
       <div className="mt-0.5 flex justify-between text-[10px] tabular-nums text-tertiary"><span>{formatPlaybackTime(currentTime)}</span><span>{formatPlaybackTime(duration)}</span></div>
-      <Popover anchor={selection?.anchor ?? null} open={Boolean(marker)} onClose={() => setSelection(null)} placement="top" className="w-80 rounded-container border border-secondary bg-primary p-2 shadow-lg">
+      <Popover.Root anchor={selection?.anchor ?? null} open={Boolean(marker)} onOpenChange={(nextOpen) => { if (!nextOpen) setSelection(null); }}>
+      <Popover.Content placement="top" className="w-80 max-w-none p-2">
         {marker ? <div data-shortcuts-scope="ignore"><MarkerRow marker={marker} index={controller.markers.indexOf(marker)} controller={controller} /></div> : null}
-      </Popover>
+      </Popover.Content>
+      </Popover.Root>
     </div>
   );
 }

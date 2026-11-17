@@ -1,36 +1,10 @@
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { ColorSlider, Input, Rating, ScrollArea, Tally, Tile, Toggle } from '@lumacast/ui';
+import { Input, Rating, ScrollArea, Tile } from '@lumacast/ui';
 import { a11yViolations } from './a11y';
 
 afterEach(cleanup);
-
-describe('Toggle', () => {
-  it('is a button exposing aria-pressed, uncontrolled by default', () => {
-    const onPressedChange = vi.fn();
-    const { container } = render(<Toggle aria-label="Mute" onPressedChange={onPressedChange}>M</Toggle>);
-    const toggle = screen.getByRole('button', { name: 'Mute' });
-    expect(toggle).toHaveAttribute('aria-pressed', 'false');
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-pressed', 'true');
-    expect(onPressedChange).toHaveBeenCalledWith(true);
-    expect(a11yViolations(container)).toEqual([]);
-  });
-
-  it('is controlled when `pressed` is supplied and blocks clicks while disabled', () => {
-    const onPressedChange = vi.fn();
-    const { rerender } = render(<Toggle pressed aria-label="Solo" onPressedChange={onPressedChange}>S</Toggle>);
-    const toggle = screen.getByRole('button', { name: 'Solo' });
-    fireEvent.click(toggle);
-    expect(onPressedChange).toHaveBeenCalledWith(false);
-    expect(toggle).toHaveAttribute('aria-pressed', 'true');
-    rerender(<Toggle pressed disabled aria-label="Solo" onPressedChange={onPressedChange}>S</Toggle>);
-    onPressedChange.mockClear();
-    fireEvent.click(toggle);
-    expect(onPressedChange).not.toHaveBeenCalled();
-  });
-});
 
 describe('Input', () => {
   it('forwards native props and the ref, and marks invalid', () => {
@@ -61,28 +35,6 @@ describe('ScrollArea', () => {
   it('has no region role without a label', () => {
     render(<ScrollArea orientation="both"><p>Row</p></ScrollArea>);
     expect(screen.queryByRole('region')).toBeNull();
-  });
-});
-
-describe('Tally', () => {
-  it.each([
-    ['live', 'Live'],
-    ['recording', 'Rec'],
-    ['preview', 'Preview'],
-    ['idle', 'Off air'],
-  ] as const)('state %s shows its text', (state, text) => {
-    render(<Tally state={state} />);
-    expect(screen.getByText(text)).toBeTruthy();
-  });
-
-  it('uses red for on-air states, green for preview, and allows a custom label', () => {
-    const { rerender } = render(<Tally state="live" label="PGM" />);
-    const chip = screen.getByText('PGM');
-    expect(chip.className).toContain('bg-error-solid');
-    rerender(<Tally state="preview" label="PVW" />);
-    expect(screen.getByText('PVW').className).toContain('text-success');
-    rerender(<Tally state="idle" />);
-    expect(screen.getByText('Off air').className).not.toMatch(/error|success/);
   });
 });
 
@@ -202,44 +154,5 @@ describe('Rating', () => {
     render(<Harness />);
     fireEvent.click(screen.getAllByRole('radio')[2]!);
     expect(screen.getByRole('status').textContent).toBe('3');
-  });
-});
-
-describe('ColorSlider', () => {
-  function hue(props = {}) {
-    const onValueChange = vi.fn();
-    const onCommit = vi.fn();
-    const utils = render(<ColorSlider channel="hue" label="Hue" value={120} onValueChange={onValueChange} onCommit={onCommit} {...props} />);
-    return { ...utils, onValueChange, onCommit };
-  }
-
-  it('exposes a named slider with degree value text', () => {
-    const { container } = hue();
-    const slider = screen.getByRole('slider', { name: 'Hue' });
-    expect(slider).toHaveAttribute('min', '0');
-    expect(slider).toHaveAttribute('max', '360');
-    expect(slider).toHaveValue('120');
-    expect(slider).toHaveAttribute('aria-valuetext', '120 degrees');
-    expect(a11yViolations(container)).toEqual([]);
-  });
-
-  it('alpha ranges 0-1 and speaks a percentage', () => {
-    render(<ColorSlider channel="alpha" label="Opacity" color="#ff0000" value={0.5} onValueChange={() => undefined} />);
-    const slider = screen.getByRole('slider', { name: 'Opacity' });
-    expect(slider).toHaveAttribute('max', '1');
-    expect(slider).toHaveAttribute('aria-valuetext', '50 percent');
-  });
-
-  it('steps with the keyboard', () => {
-    const { onValueChange } = hue();
-    const slider = screen.getByRole('slider', { name: 'Hue' });
-    fireEvent.keyDown(slider, { key: 'ArrowRight' });
-    expect(onValueChange).toHaveBeenCalledWith(121);
-  });
-
-  it('does not change when disabled', () => {
-    const { onValueChange } = hue({ disabled: true });
-    fireEvent.keyDown(screen.getByRole('slider', { name: 'Hue' }), { key: 'ArrowRight' });
-    expect(onValueChange).not.toHaveBeenCalled();
   });
 });

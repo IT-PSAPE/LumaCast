@@ -70,23 +70,12 @@ export function UploadMediaDialog({
     <Modal
       open
       onClose={onClose}
-      title={`Upload ${kind === 'image' ? 'Images' : 'Videos'}`}
+
       size="md"
       closeDisabled={isUploading}
       className="max-w-[520px]"
-      footer={(
-        <div className="flex w-full items-center justify-between gap-2">
-          <span className="text-sm text-tertiary">
-            Imported assets will appear in this picker automatically.
-          </span>
-          <div className="flex gap-2">
-            <Button variant="ghost" onClick={onClose} disabled={isUploading}>
-              Close
-            </Button>
-          </div>
-        </div>
-      )}
-    >
+
+    ><Modal.Header><Modal.Title>{`Upload ${kind === 'image' ? 'Images' : 'Videos'}`}</Modal.Title></Modal.Header>
       <div data-ui-region="upload-media-dialog" className="min-h-0 flex-1 overflow-y-auto p-4">
         <FileTrigger.Root
           hidden
@@ -104,12 +93,12 @@ export function UploadMediaDialog({
           disabled={isUploading}
           className={cn(
             'flex h-64 w-full flex-col items-center justify-center gap-3 rounded-container border border-dashed px-6 text-center transition-colors',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand',
-            isDragOver ? 'border-brand bg-brand/10' : 'border-secondary bg-secondary/30 hover:bg-secondary/50',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+            isDragOver ? 'border-brand bg-brand-subtle' : 'border-secondary bg-secondary hover:bg-surface-hover',
             isUploading ? 'cursor-progress opacity-70' : 'cursor-pointer',
           )}
         >
-          <div className="rounded-full bg-tertiary/80 p-3 text-tertiary">
+          <div className="rounded-full bg-tertiary p-3 text-tertiary">
             {isUploading && <Upload className="size-5 animate-pulse" />}
             {!isUploading && kind === 'image' && <ImageIcon className="size-5" />}
             {!isUploading && kind === 'video' && <Film className="size-5" />}
@@ -124,6 +113,18 @@ export function UploadMediaDialog({
           </div>
         </button>
       </div>
+          <Modal.Footer>{(
+        <div className="flex w-full items-center justify-between gap-2">
+          <span className="text-sm text-tertiary">
+            Imported assets will appear in this picker automatically.
+          </span>
+          <div className="flex gap-2">
+            <Button variant="ghost" onClick={onClose} disabled={isUploading}>
+              Close
+            </Button>
+          </div>
+        </div>
+      )}</Modal.Footer>
     </Modal>
   );
 }

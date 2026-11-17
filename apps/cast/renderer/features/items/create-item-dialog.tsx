@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { ItemType, LyricBlankSlideMode, PlaylistRow } from '@lumacast/composition';
 import { getPlaylistEntryItemRef } from '@lumacast/composition';
-import { Button, Select, Modal } from '@lumacast/ui';
+import { Button, Select, Modal, Field } from '@lumacast/ui';
 import { FieldInput } from '../../components/form/field';
 import { useCast } from '../../contexts/app-context';
 import { useProjectContent } from '../../contexts/use-project-content';
@@ -125,29 +125,11 @@ export function CreateItemDialog({ isOpen, type, onClose }: CreateItemDialogProp
     <Modal
       open
       onClose={onClose}
-      title={title}
+
       size="md"
       className="max-w-md"
-      footer={(
-        <div className="flex w-full items-center justify-between gap-2">
-          <Button variant="ghost" onClick={onClose} disabled={busy}>Close</Button>
-          {type === 'lyric' ? (
-            <div className="flex items-center gap-2">
-              <Button variant="take" onClick={() => handleCreate()} disabled={busy}>
-                {busy ? 'Saving…' : 'Save'}
-              </Button>
-              <Button variant="take" onClick={() => handleCreate({ thenOpenEditor: true })} disabled={busy}>
-                {busy ? 'Saving…' : 'Save and edit'}
-              </Button>
-            </div>
-          ) : (
-            <Button variant="take" onClick={() => handleCreate()} disabled={busy}>
-              {busy ? 'Creating…' : 'New'}
-            </Button>
-          )}
-        </div>
-      )}
-    >
+
+    ><Modal.Header><Modal.Title>{title}</Modal.Title></Modal.Header>
       <div data-ui-region="create-item-dialog" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
         <FieldInput
           label="Name"
@@ -159,18 +141,58 @@ export function CreateItemDialog({ isOpen, type, onClose }: CreateItemDialogProp
           inputRef={inputRef}
         />
         {compatibleThemes.length > 0 ? (
-          <Select label="Theme" value={themeId} onValueChange={setThemeId} options={[{ value: "", label: 'No theme' }, ...compatibleThemes.map((theme) => ({ value: theme.id, label: theme.name }))]} />
+          <Field>
+            <Field.Label>Theme</Field.Label>
+            <Select
+              value={themeId}
+              onValueChange={setThemeId}
+              options={[{ value: "", label: 'No theme' }, ...compatibleThemes.map((theme) => ({ value: theme.id, label: theme.name }))]}
+            />
+          </Field>
         ) : null}
         {type === 'lyric' ? (
           <LyricBlankSlidesField value={blankSlideMode} onChange={setBlankSlideMode} />
         ) : null}
         {playlistOptions.length > 0 ? (
-          <Select label="Add to playlist" value={playlistId} onValueChange={handlePlaylistChange} options={[{ value: "", label: "Don't add to a playlist" }, ...playlistOptions]} />
+          <Field>
+            <Field.Label>Add to playlist</Field.Label>
+            <Select
+              value={playlistId}
+              onValueChange={handlePlaylistChange}
+              options={[{ value: "", label: "Don't add to a playlist" }, ...playlistOptions]}
+            />
+          </Field>
         ) : null}
         {playlistId && positionOptions.length > 0 ? (
-          <Select label="Position" value={position || String(selectedPlaylistRows.length)} onValueChange={setPosition} options={positionOptions} />
+          <Field>
+            <Field.Label>Position</Field.Label>
+            <Select
+              value={position || String(selectedPlaylistRows.length)}
+              onValueChange={setPosition}
+              options={positionOptions}
+            />
+          </Field>
         ) : null}
       </div>
+          <Modal.Footer>{(
+        <div className="flex w-full items-center justify-between gap-2">
+          <Button variant="ghost" onClick={onClose} disabled={busy}>Close</Button>
+          {type === 'lyric' ? (
+            <div className="flex items-center gap-2">
+              <Button variant="success" onClick={() => handleCreate()} disabled={busy}>
+                {busy ? 'Saving…' : 'Save'}
+              </Button>
+              <Button variant="success" onClick={() => handleCreate({ thenOpenEditor: true })} disabled={busy}>
+                {busy ? 'Saving…' : 'Save and edit'}
+              </Button>
+            </div>
+          ) : (
+            <Button variant="success" onClick={() => handleCreate()} disabled={busy}>
+              {busy ? 'Creating…' : 'New'}
+            </Button>
+          )}
+        </div>
+      )}</Modal.Footer>
     </Modal>
   );
 }

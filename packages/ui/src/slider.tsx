@@ -1,20 +1,18 @@
 import { Slider as BaseSlider } from '@base-ui/react/slider';
-import { useRef } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import { cn } from './cn';
 import { cv } from './cv';
-import { Field, useFieldIds, type FieldLabelPlacement } from './field';
+import { useFieldContext } from './field';
 import { useSliderInteraction, type SliderInteractionOptions } from './use-slider-interaction';
 
 export interface SliderProps extends Omit<SliderInteractionOptions, 'largeStep' | 'focusRing'> {
   size?: 'sm' | 'md';
   /** Fill colour of the active track. */
   tone?: 'brand' | 'neutral';
-  showValue?: boolean;
-  formatValue?: (value: number) => string;
   /** Origin the fill grows from; defaults to `min`. Use 0 for bipolar controls such as pan. */
   fillFrom?: number;
-  label?: string;
-  labelPlacement?: FieldLabelPlacement;
+  /** Accessible name for a Slider outside a Field. */
+  'aria-label'?: string;
   /** Spoken value (`aria-valuetext`), e.g. "-6 dB" or "Muted". Defaults to the plain number. */
   valueText?: string;
   /** Native tooltip on the control. */
@@ -24,10 +22,11 @@ export interface SliderProps extends Omit<SliderInteractionOptions, 'largeStep' 
   /**
    * Overlay-scrubber mode: no visible track, fill, thumb or Field chrome. The slider fills
    * its (positioned) parent as an invisible, click-anywhere-to-seek surface drawn over custom
-   * content such as a waveform or filmstrip; the caller draws the playhead. `label` is required
-   * (it names the slider). Keyboard focus shows a faint wash over the whole surface.
+   * content such as a waveform or filmstrip; the caller draws the playhead. Keyboard focus shows
+   * a faint wash over the whole surface.
    */
   overlay?: boolean;
+  children?: ReactNode;
   /** Fires when a pointer gesture begins (e.g. pause playback while scrubbing). */
   onScrubStart?: () => void;
   /** Fires once when that gesture ends, is cancelled, or the slider loses focus mid-gesture. */
@@ -49,7 +48,7 @@ const trackStyles = cv({
 });
 
 const thumbStyles = cv({
-  base: 'block rounded-full bg-primary outline-none ring-1 ring-brand/60 data-dragging:ring-2 data-disabled:ring-0',
+  base: 'block rounded-full bg-primary outline-none ring-1 ring-strong data-dragging:ring-2 data-dragging:ring-focus-ring data-disabled:ring-0',
   variants: {
     size: { sm: 'size-2.5', md: 'size-3.5' },
   },
@@ -62,7 +61,7 @@ const fillStyles = cv({
   },
 });
 
-export function Slider({
+function SliderRoot({
   value,
   onValueChange,
   onCommit,
@@ -73,23 +72,23 @@ export function Slider({
   orientation = 'horizontal',
   size = 'md',
   tone = 'brand',
-  showValue,
-  formatValue,
   fillFrom,
   disabled,
   readOnly = false,
   interactionKey,
-  label,
-  labelPlacement,
   valueText,
   title,
   id,
   className,
   overlay = false,
+  children,
   onScrubStart,
   onScrubEnd,
+  'aria-label': ariaLabel,
 }: SliderProps) {
-  const ids = useFieldIds(id);
+  const field = useFieldContext();
+  const generatedId = useId();
+  const controlId = field?.id ?? id ?? generatedId;
   const scrubbing = useRef(false);
   const interaction = useSliderInteraction({
     value, min, max, step, orientation, disabled, readOnly, interactionKey,
@@ -123,13 +122,16 @@ export function Slider({
           ref={interaction.measurementRef}
           className={cn(
             'absolute inset-0 cursor-crosshair touch-none data-disabled:cursor-not-allowed',
-            interaction.focusClassName ? 'has-[input:focus-visible]:bg-white/20' : undefined,
+            interaction.focusClassName ? 'has-[input:focus-visible]:bg-overlay-scrim/20' : undefined,
           )}
           {...controlProps}
         >
           <BaseSlider.Thumb
-            id={ids.id}
-            aria-label={label}
+            id={controlId}
+            aria-label={ariaLabel}
+            aria-labelledby={ariaLabel ? undefined : field?.labelledBy}
+            aria-describedby={field?.describedBy}
+            aria-invalid={field?.invalid || undefined}
             aria-valuetext={valueText}
             className="size-0 opacity-0 outline-none"
             {...interaction.thumbProps}
@@ -168,30 +170,26 @@ export function Slider({
           <BaseSlider.Track ref={interaction.measurementRef} className={trackStyles({ orientation, size })}>
             <div className={fillStyles({ tone })} style={fillPosition} />
             <BaseSlider.Thumb
-              id={ids.id}
-              aria-label={label}
+              id={controlId}
+              aria-label={ariaLabel}
+              aria-labelledby={ariaLabel ? undefined : field?.labelledBy}
+              aria-invalid={field?.invalid || undefined}
               aria-valuetext={valueText}
-              aria-describedby={ids.describedBy}
+              aria-describedby={field?.describedBy}
               className={cn(thumbStyles({ size }), interaction.focusClassName)}
               {...interaction.thumbProps}
             />
           </BaseSlider.Track>
         </BaseSlider.Control>
       </BaseSlider.Root>
-      {showValue ? (
-        <output
-          htmlFor={ids.id}
-          className="min-w-10 shrink-0 text-right text-sm tabular-nums text-secondary"
-        >
-          {formatValue ? formatValue(value) : value}
-        </output>
-      ) : null}
+      {children}
     </div>
   );
-
-  return (
-    <Field label={label} labelPlacement={labelPlacement} disabled={disabled} htmlFor={ids.id}>
-      {control}
-    </Field>
-  );
+  return control;
 }
+
+function SliderValue({ children, className }: { children: ReactNode; className?: string }) {
+  return <output className={cn('min-w-10 shrink-0 text-right text-sm tabular-nums text-secondary', className)}>{children}</output>;
+}
+
+export const Slider = Object.assign(SliderRoot, { Value: SliderValue });

@@ -42,4 +42,21 @@ describe('Tabs aria passthrough', () => {
     );
     expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe('custom');
   });
+
+  it('lays out vertical tabs as a full-width side rail', () => {
+    const { container } = render(
+      <Tabs value="a" onValueChange={() => {}} orientation="vertical">
+        <Tabs.List aria-label="Pages">
+          <Tabs.Tab value="a">A</Tabs.Tab>
+          <Tabs.Tab value="b">B</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="a">Panel</Tabs.Panel>
+      </Tabs>,
+    );
+    expect(container.firstElementChild?.className).toContain('flex-row');
+    const list = screen.getByRole('tablist', { name: 'Pages' });
+    expect(list.className).toContain('flex-col');
+    expect(list.className).toContain('border-r');
+    expect(screen.getByRole('tab', { name: 'A' }).className).toContain('w-full');
+  });
 });

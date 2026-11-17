@@ -1,5 +1,5 @@
 import { RotateCcw, RotateCw, FlipHorizontal2, FlipVertical2 } from "lucide-react";
-import { Accordion, Checkbox, Button, Select, Slider, Tabs } from "@lumacast/ui";
+import { Accordion, Checkbox, Button, Field, Select, Slider, Tabs } from "@lumacast/ui";
 import type { AdjustmentsProps, ToolPanelProps } from "./adjustment-types";
 import { AdjustmentControls } from "./adjustment-controls";
 import { PhotoSelectionHint } from "./adjustment-light-panels";
@@ -93,41 +93,43 @@ function CropCompositionSection({
           </Button.Icon>
         </div>
         <div className="adjustment my-1">
-          <Slider
-            size="sm"
-            label="Straighten"
-            showValue
-            formatValue={(value) => `${value.toFixed(1)}°`}
-            min={-45}
-            max={45}
-            step={0.1}
-            disabled={disabled}
-            readOnly={readOnly}
-            interactionKey={interactionKey}
-            onCancel={onCancel}
-            value={recipe?.straighten ?? 0}
-            onValueChange={(value) => onChange("straighten", value)}
-            onCommit={(value) => onCommitValue("straighten", value)}
-          />
+          <Field disabled={disabled}>
+            <Field.Label>Straighten</Field.Label>
+            <Slider
+              size="sm"
+              min={-45}
+              max={45}
+              step={0.1}
+              disabled={disabled}
+              readOnly={readOnly}
+              interactionKey={interactionKey}
+              onCancel={onCancel}
+              value={recipe?.straighten ?? 0}
+              onValueChange={(value) => onChange("straighten", value)}
+              onCommit={(value) => onCommitValue("straighten", value)}
+            >
+              <Slider.Value>{(recipe?.straighten ?? 0).toFixed(1)}°</Slider.Value>
+            </Slider>
+          </Field>
         </div>
-        <Select
-          size="sm"
-          className="mb-2.5"
-          label="Crop ratio"
-          labelPlacement="inline"
-          disabled={off}
-          value={aspect}
-          onValueChange={onAspect}
-          options={[
-            { value: "free", label: "Free" },
-            { value: "original", label: "Original" },
-            { value: "1", label: "1:1" },
-            { value: "1.5", label: "3:2" },
-            { value: "1.333333333", label: "4:3" },
-            { value: "1.777777778", label: "16:9" },
-            { value: "0.8", label: "4:5" },
-          ]}
-        />
+        <Field labelPlacement="inline" disabled={off} className="mb-2.5">
+          <Field.Label>Crop ratio</Field.Label>
+          <Select
+            size="sm"
+            disabled={off}
+            value={aspect}
+            onValueChange={onAspect}
+            options={[
+              { value: "free", label: "Free" },
+              { value: "original", label: "Original" },
+              { value: "1", label: "1:1" },
+              { value: "1.5", label: "3:2" },
+              { value: "1.333333333", label: "4:3" },
+              { value: "1.777777778", label: "16:9" },
+              { value: "0.8", label: "4:5" },
+            ]}
+          />
+        </Field>
         <Checkbox
           className="my-2.5"
           label="Lock aspect ratio"
@@ -155,8 +157,9 @@ function LensCorrectionSection({ photo, controls, onAction }: ToolPanelProps) {
   const { recipe, disabled, readOnly, onCommit } = controls;
   return (
     <Accordion.Item value="Lens correction">
-      <Accordion.Header
-        actions={
+      <Accordion.Header>
+        Lens correction
+        <Accordion.Actions>
           <Button
             size="xs"
             variant="outline"
@@ -167,9 +170,7 @@ function LensCorrectionSection({ photo, controls, onAction }: ToolPanelProps) {
           >
             Auto
           </Button>
-        }
-      >
-        Lens correction
+        </Accordion.Actions>
       </Accordion.Header>
       <Accordion.Panel>
         {recipe?.lensProfile ? (

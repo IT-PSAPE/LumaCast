@@ -101,7 +101,7 @@ features without moving that orchestration into a shared primitive.
 ## 6. Shared Components
 
 `packages/ui/src/index.ts` exports suite-wide controls and behavior:
-`ReacstButton`, `SegmentedControl`, fields, sliders, selection controls,
+`Button`, `Link`, `ToggleGroup`, `SegmentedControl`, `Field`, bare form controls, sliders,
 `Tabs`, `Accordion`, dialogs/menus/popovers, confirmations, feedback,
 `Panel`, `Sidebar`, `StatusBar`, `Split`, and `WindowChrome`.
 

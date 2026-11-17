@@ -78,26 +78,11 @@ export function MediaPickerDialog({ assets, kind, onConfirm, onClose, onImportAs
     <Modal
       open
       onClose={onClose}
-      title={kind === 'image' ? 'Add Image Element' : 'Add Video Element'}
+
       size="md"
       className="max-h-[min(560px,calc(100vh-6rem))] max-w-[560px]"
-      footer={(
-        <div className="flex w-full items-center justify-between gap-2">
-          <span className="text-sm text-tertiary">
-            {selectedIds.size > 0 ? `${selectedIds.size} selected` : `Select ${kind === 'image' ? 'images' : 'videos'} to add`}
-          </span>
-          <div className="flex gap-2">
-            <Button variant="ghost" onClick={() => setShowUploadDialog(true)}>
-              Upload
-            </Button>
-            <Button variant="ghost" onClick={onClose}>Cancel</Button>
-            <Button onClick={handleConfirm} disabled={selectedIds.size === 0}>
-              Add{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
-            </Button>
-          </div>
-        </div>
-      )}
-    >
+
+    ><Modal.Header><Modal.Title>{kind === 'image' ? 'Add Image Element' : 'Add Video Element'}</Modal.Title></Modal.Header>
       {/* A single grid track gives the scroll area a definite height; a flex/block body
           sized by the dialog's max-height leaves `size-full` nothing to resolve against. */}
       <div data-ui-region="media-picker-dialog" className="min-h-0 flex-1 grid grid-rows-[minmax(0,1fr)] overflow-hidden">
@@ -131,6 +116,22 @@ export function MediaPickerDialog({ assets, kind, onConfirm, onClose, onImportAs
           onImport={handleImport}
         />
       ) : null}
+          <Modal.Footer>{(
+        <div className="flex w-full items-center justify-between gap-2">
+          <span className="text-sm text-tertiary">
+            {selectedIds.size > 0 ? `${selectedIds.size} selected` : `Select ${kind === 'image' ? 'images' : 'videos'} to add`}
+          </span>
+          <div className="flex gap-2">
+            <Button variant="ghost" onClick={() => setShowUploadDialog(true)}>
+              Upload
+            </Button>
+            <Button variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button onClick={handleConfirm} disabled={selectedIds.size === 0}>
+              Add{selectedIds.size > 0 ? ` (${selectedIds.size})` : ''}
+            </Button>
+          </div>
+        </div>
+      )}</Modal.Footer>
     </Modal>
   );
 }

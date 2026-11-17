@@ -302,7 +302,9 @@ describe("Cloud Settings hierarchy", () => {
     render(<SettingsScreen overview={overview} api={api} />);
     expect(screen.getByRole("heading", { name: "Updates" })).toBeInTheDocument();
     const launch = screen.getByRole("switch", { name: "Check for updates on launch" });
-    expect(launch.closest("label")?.className).toContain("label-sm");
+    const caption = screen.getByText("Check for updates on launch");
+    expect(caption.className).toContain("label-sm");
+    expect(launch).toHaveAccessibleName("Check for updates on launch");
     expect(screen.queryByRole("heading", { name: "Check for updates on launch" })).toBeNull();
   });
 });

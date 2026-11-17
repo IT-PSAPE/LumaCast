@@ -17,7 +17,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { Slider, Toolbar } from '@lumacast/ui';
+import { Slider, Toolbar, Field } from '@lumacast/ui';
 import { nextCueStart, previousCueStart } from '../../../shared/cue-model';
 import { useChordStore } from '../../store';
 import { formatClock, formatTimecode } from '../../utils/format-time';
@@ -73,7 +73,7 @@ export function TransportBar() {
       >
         <Toolbar.Group label="Playback">
           <Toolbar.Button icon label="Previous cue" onClick={goToPreviousCue}><SkipBack /></Toolbar.Button>
-          <Toolbar.Button icon label={playing ? 'Pause' : 'Play'} variant="take" active={playing} onClick={togglePlay}>
+          <Toolbar.Button icon label={playing ? 'Pause' : 'Play'} variant="success" pressed={playing} onClick={togglePlay}>
             {playing ? <Pause /> : <Play />}
           </Toolbar.Button>
           <Toolbar.Button icon label="Next cue" onClick={goToNextCue}><SkipForward /></Toolbar.Button>
@@ -104,7 +104,7 @@ export function TransportBar() {
 
         <Toolbar.Button
           variant="ghost"
-          active={tool === 'tap'}
+          pressed={tool === 'tap'}
           title="Tap tool — T, then M to mark"
           onClick={() => setTool(tool === 'tap' ? 'select' : 'tap')}
         >
@@ -118,17 +118,18 @@ export function TransportBar() {
 
       {/* Keep the range input between the two roving toolbars in DOM and Tab
           order. Its arrow/Home/End keys belong to the slider itself. */}
-      <Slider
-        label="Zoom"
-        labelPlacement="hidden"
-        size="sm"
-        min={ZOOM_MIN_PX_PER_SEC}
-        max={ZOOM_MAX_PX_PER_SEC}
-        value={Math.min(ZOOM_MAX_PX_PER_SEC, Math.max(ZOOM_MIN_PX_PER_SEC, zoom))}
-        valueText={`${Math.round(zoom)} pixels per second`}
-        onValueChange={(value) => setTimelineView({ zoom: value })}
-        className="w-24 shrink-0"
-      />
+      <Field labelPlacement="hidden">
+        <Field.Label>Zoom</Field.Label>
+        <Slider
+          size="sm"
+          min={ZOOM_MIN_PX_PER_SEC}
+          max={ZOOM_MAX_PX_PER_SEC}
+          value={Math.min(ZOOM_MAX_PX_PER_SEC, Math.max(ZOOM_MIN_PX_PER_SEC, zoom))}
+          valueText={`${Math.round(zoom)} pixels per second`}
+          onValueChange={(value) => setTimelineView({ zoom: value })}
+          className="w-24 shrink-0"
+        />
+      </Field>
 
       <Toolbar
         size="sm"

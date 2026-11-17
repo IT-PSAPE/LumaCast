@@ -67,7 +67,7 @@ export function ItemEditorScreenContent() {
             <SplitPanel.Segment id={"slide-objects"} fill defaultSize={220} minSize={160}>
               <Panel className="min-h-0">
                 <Panel.Header className="border-t">
-                  <Panel.HeaderTitle>Layers</Panel.HeaderTitle>
+                  <Panel.HeaderContent>Layers</Panel.HeaderContent>
                 </Panel.Header>
                 <Panel.Body padded className="scrollbar-hidden">
                   <ItemEditorLayersPanel />
@@ -89,7 +89,7 @@ export function ItemEditorScreenContent() {
           <SplitPanel.Segment id="edit-bottom" defaultSize={220} minSize={120} collapsible>
             <section data-ui-region="slide-notes-panel" className="relative h-full min-h-0 overflow-hidden border-t border-primary bg-secondary">
               {/* <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex justify-end">
-                <div className="pointer-events-auto flex items-center gap-2 rounded-surface border border-primary bg-primary/95 p-1 shadow-sm backdrop-blur-sm">
+                <div className="pointer-events-auto flex items-center gap-2 rounded-surface border border-primary bg-surface-floating p-1 shadow-sm backdrop-blur-sm">
                   <Button onClick={state.notesPanel.handleResetNotes} disabled={!state.notesPanel.hasSlide || !state.notesPanel.isDirty} variant="ghost">
                     Reset
                   </Button>

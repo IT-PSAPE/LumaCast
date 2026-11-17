@@ -325,7 +325,7 @@ async function inspectPage(page) {
     const sourceRows = Array.from(document.querySelectorAll('.source-row'))
       .filter((row) => row.textContent?.includes(expectedSourceName))
       .map((row) => ({ text: row.textContent?.trim(), status: row.querySelector('.source-availability')?.getAttribute('aria-label') ?? null }));
-    const stageNames = Array.from(document.querySelectorAll('.stage-panel .stage-label b')).map((item) => item.textContent?.trim() ?? '');
+    const stageNames = Array.from(document.querySelectorAll('.stage-panel [data-stage-scene]')).map((item) => item.textContent?.trim() ?? '');
     return {
       title: document.title,
       studioMode: document.querySelector('.monitor-stage')?.classList.contains('studio') ?? false,

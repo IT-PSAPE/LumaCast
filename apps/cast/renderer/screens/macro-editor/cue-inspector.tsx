@@ -1,5 +1,5 @@
 import { Trash2 } from 'lucide-react';
-import { Button, Label, Select } from '@lumacast/ui';
+import { Button, Label, Select, Field } from '@lumacast/ui';
 import { FieldInput } from '@renderer/components/form/field';
 import { Section } from '@renderer/components/layout/inspector-section';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
@@ -39,7 +39,15 @@ export function CueInspector({ row }: { row: MacroEditorCueRow }) {
       <Section.Root>
         <Section.Header><Label.xs>Cue</Label.xs></Section.Header>
         <Section.Body>
-          <Select label="Cue type" value={kind ?? ''} onValueChange={(value) => { if (value) updateRowKind(row.localId, value as CueKind); }} options={[...(!kind ? [{ value: "", label: 'Pick a cue type…' }] : []), ...CUE_KIND_OPTIONS]} className="col-span-full" />
+          <Field>
+            <Field.Label>Cue type</Field.Label>
+            <Select
+              value={kind ?? ''}
+              onValueChange={(value) => { if (value) updateRowKind(row.localId, value as CueKind); }}
+              options={[...(!kind ? [{ value: "", label: 'Pick a cue type…' }] : []), ...CUE_KIND_OPTIONS]}
+              className="col-span-full"
+            />
+          </Field>
           {kind ? (
             <CueTargetField
               kind={kind}
@@ -48,7 +56,15 @@ export function CueInspector({ row }: { row: MacroEditorCueRow }) {
               onChange={(next) => updateRowPayload(row.localId, next)}
             />
           ) : null}
-          <Select label="On failure" value={failurePolicy} onValueChange={(value) => updateRowFailurePolicy(row.localId, value as CueFailurePolicy)} options={[{ value: 'continue' satisfies CueFailurePolicy, label: 'Continue' }, { value: 'abort' satisfies CueFailurePolicy, label: 'Abort' }]} className="col-span-full" />
+          <Field>
+            <Field.Label>On failure</Field.Label>
+            <Select
+              value={failurePolicy}
+              onValueChange={(value) => updateRowFailurePolicy(row.localId, value as CueFailurePolicy)}
+              options={[{ value: 'continue' satisfies CueFailurePolicy, label: 'Continue' }, { value: 'abort' satisfies CueFailurePolicy, label: 'Abort' }]}
+              className="col-span-full"
+            />
+          </Field>
         </Section.Body>
       </Section.Root>
       <Section.Root>

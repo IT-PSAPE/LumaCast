@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Unlink } from 'lucide-react';
 import { getItemTypeLabel } from '@lumacast/composition';
-import { Button, Label, Select, useConfirm } from '@lumacast/ui';
+import { Button, Label, Select, useConfirm, Field } from '@lumacast/ui';
 import { FieldInput } from '../../components/form/field';
 import { useCast } from '../../contexts/app-context';
 import { useNavigation } from '../../contexts/navigation-context';
@@ -146,7 +146,15 @@ export function ItemInspector() {
               <p className="m-0 text-sm text-tertiary">Assigned theme unavailable.</p>
               <div className="flex gap-2">
                 <div className="flex-1 min-w-0">
-                  <Select value={NO_TEMPLATE_VALUE} onValueChange={handleApplyTheme} options={themeOptions} className="w-full" />
+                  <Field labelPlacement="hidden">
+                    <Field.Label>Apply theme</Field.Label>
+                    <Select
+                      value={NO_TEMPLATE_VALUE}
+                      onValueChange={handleApplyTheme}
+                      options={themeOptions}
+                      className="w-full"
+                    />
+                  </Field>
                 </div>
                 <Button.Icon label="Remove theme" onClick={handleDetachTheme}>
                   <Unlink size={14} />
@@ -156,7 +164,15 @@ export function ItemInspector() {
           ) : compatibleThemes.length === 0 ? (
             <p className="m-0 text-sm text-tertiary">No compatible themes available.</p>
           ) : (
-            <Select value={NO_TEMPLATE_VALUE} onValueChange={handleApplyTheme} options={themeOptions} className="w-full" />
+            <Field labelPlacement="hidden">
+              <Field.Label>Apply theme</Field.Label>
+              <Select
+                value={NO_TEMPLATE_VALUE}
+                onValueChange={handleApplyTheme}
+                options={themeOptions}
+                className="w-full"
+              />
+            </Field>
           )}
         </Section.Body>
       </Section.Root>

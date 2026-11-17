@@ -1,6 +1,6 @@
 import { formatRelativeAge } from "@lumacast/kernel";
 import { useEffect, useRef, useState } from "react";
-import { Banner, Button, EmptyState, ListRow, Modal } from "@lumacast/ui";
+import { Banner, Button, EmptyState, Label, ListRow, Modal } from "@lumacast/ui";
 import type { RemovedBatch } from "@lumacast/photo-model";
 
 const NAMES_SHOWN = 3;
@@ -51,10 +51,8 @@ export function RecentlyRemovedDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title="Recently removed"
-      description="Photos removed from the library are kept, with their edits, for 30 days. Original files are never deleted."
       size="sm"
-    >
+    ><Modal.Header><Modal.Title>Recently removed</Modal.Title><Modal.Description>Photos removed from the library are kept, with their edits, for 30 days. Original files are never deleted.</Modal.Description></Modal.Header>
       {restoreError ? <Banner tone="error" size="sm">{restoreError}</Banner> : null}
       {batches.length === 0 ? (
         <EmptyState.Root>
@@ -65,11 +63,10 @@ export function RecentlyRemovedDialog({
           {batches.map((batch) => (
             <li key={batch.id}>
               <ListRow actions="always">
-                <ListRow.Label description={`${summary(batch)} · ${formatRelativeAge(Date.parse(batch.removedAt), now)}`}>
-                  <span title={summary(batch)}>
-                    {batch.photoIds.length} photo{batch.photoIds.length === 1 ? "" : "s"}
-                  </span>
-                </ListRow.Label>
+                <ListRow.Content className="py-1">
+                  <Label.sm tone="primary" title={summary(batch)}>{batch.photoIds.length} photo{batch.photoIds.length === 1 ? "" : "s"}</Label.sm>
+                  <Label.xs tone="muted" className="w-full">{summary(batch)} · {formatRelativeAge(Date.parse(batch.removedAt), now)}</Label.xs>
+                </ListRow.Content>
                 <ListRow.Actions>
                   <Button
                     size="sm"

@@ -1,71 +1,19 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { Clapperboard } from 'lucide-react';
-import { DockHeader } from '../../../../apps/stream/renderer/docks/dock-header';
+import { describe, expect, it, vi } from 'vitest';
+import { dockMenuEntries } from '../../../../apps/stream/renderer/docks/dock-header';
 
-afterEach(cleanup);
-
-describe('DockHeader', () => {
-  it('renders the shared icon, title suffix, action slot, drag handle, and ellipsis menu', () => {
-    render(
-      <DockHeader
-        title="Scenes"
-        icon={<Clapperboard data-testid="scenes-icon" />}
-        titleSuffix={<span data-testid="title-suffix">STAGED</span>}
-        actions={<button type="button" aria-label="Add scene">Add</button>}
-        onHide={vi.fn()}
-      />,
-    );
-
-    const header = screen.getByRole('banner');
-    expect(header).toHaveAttribute('data-dock-handle');
-    expect(screen.getByRole('heading', { name: 'ScenesSTAGED' })).toBeInTheDocument();
-    expect(screen.getByTestId('scenes-icon')).toBeInTheDocument();
-    expect(screen.getByTestId('title-suffix')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add scene' })).toBeInTheDocument();
-
-    const menuTrigger = screen.getByRole('button', { name: 'Scenes actions' });
-    expect(menuTrigger).toHaveAttribute('aria-haspopup', 'menu');
-    expect(menuTrigger).toHaveAttribute('aria-expanded', 'false');
-    const actionContainer = document.querySelector('.stream-dock-header__actions');
-    expect(actionContainer?.children[0]).toBe(screen.getByRole('button', { name: 'Add scene' }));
-    expect(actionContainer?.children[1]).toBe(menuTrigger);
+describe('Stream dock menu entries', () => {
+  it('adds Hide without a leading separator when no extra entries exist', () => {
+    const entries = dockMenuEntries('Controls', [], vi.fn());
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ id: 'dock.hide', label: 'Hide Controls' });
   });
 
-  it('does not show an empty divider before Hide when there are no extra menu items', async () => {
-    render(<DockHeader title="Controls" onHide={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Controls actions' }));
-    expect(await screen.findByRole('menuitem', { name: 'Hide Controls' })).toBeInTheDocument();
-    expect(screen.queryByRole('separator')).toBeNull();
-  });
-
-  it('opens and selects Hide by keyboard from the default actions menu', async () => {
+  it('separates Hide from custom actions', () => {
     const onHide = vi.fn();
-    render(<DockHeader title="Sources" menuItems={[{ id: 'source.settings', label: 'Settings' }]} onHide={onHide} />);
-
-    const trigger = screen.getByRole('button', { name: 'Sources actions' });
-    act(() => {
-      trigger.focus();
-      fireEvent.keyDown(trigger, { key: 'ArrowDown' });
-    });
-
-    expect(await screen.findByRole('menuitem', { name: 'Settings' })).toBeInTheDocument();
-    const hideItem = screen.getByRole('menuitem', { name: 'Hide Sources' });
-    expect(hideItem).toBeInTheDocument();
-
-    act(() => {
-      hideItem.focus();
-      fireEvent.keyDown(hideItem, { key: ' ' });
-    });
-
+    const entries = dockMenuEntries('Sources', [{ id: 'source.settings', label: 'Settings' }], onHide);
+    expect(entries.map((entry) => 'separator' in entry ? 'separator' : 'label' in entry ? entry.label : entry.heading)).toEqual(['Settings', 'separator', 'Hide Sources']);
+    const hideEntry = entries.at(-1);
+    if (hideEntry && 'onSelect' in hideEntry) hideEntry.onSelect?.();
     expect(onHide).toHaveBeenCalledOnce();
-    await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'Hide Sources' })).toBeNull());
-  });
-
-  it('uses the supplied complex-menu trigger instead of adding a second menu', () => {
-    render(<DockHeader title="Audio Mixer" menuTrigger={<button type="button" aria-label="Mixer actions">More</button>} onHide={vi.fn()} />);
-
-    expect(screen.getByRole('button', { name: 'Mixer actions' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Audio Mixer actions' })).toBeNull();
   });
 });

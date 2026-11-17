@@ -1,8 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ChevronRight, Copy, Ellipsis, Pause, Play, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Copy, Ellipsis, Pause, Play, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { createId, type Id } from '@lumacast/kernel';
 import type { Timer, TimerFormat, TimerKind, TimerReading, TimerRunState, TimerThreshold } from '@lumacast/composition';
-import { Accordion, ColorField, EmptyState, Button, cn, useAccordionItem, ContextMenu, DropdownMenu, useContextMenuTrigger, Select, Checkbox, Input, useConfirm } from '@lumacast/ui';
+import { Accordion, ColorField, EmptyState, Button, cn, ContextMenu, DropdownMenu, useContextMenuTrigger, Select, Checkbox, Input, useConfirm, Field } from '@lumacast/ui';
 import { useBinControls } from '@renderer/components/controls/bin-controls';
 import { BinShell } from '@renderer/components/layout/bin-shell';
 import { FieldInput } from '@renderer/components/form/field';
@@ -103,7 +103,7 @@ function TimerRow({ timer, runStatus, reading, onToggle, onReset, onRename, onUp
 
   return (
     <>
-      <Accordion.Item value={timer.id} className="border-b border-secondary/60 last:border-b-0">
+      <Accordion.Item value={timer.id} className="border-b border-secondary last:border-b-0">
         <div
           {...triggerHandlers}
           ref={triggerRef}
@@ -111,12 +111,9 @@ function TimerRow({ timer, runStatus, reading, onToggle, onReset, onRename, onUp
         >
           <Accordion.Trigger
             aria-label="Toggle timer settings"
-            hideChevron
             headerClassName="flex-none"
             className="flex-none rounded-control p-1 text-tertiary transition-colors hover:bg-tertiary hover:text-primary"
-          >
-            <DisclosureChevron />
-          </Accordion.Trigger>
+          />
           <div className="min-w-0 flex-1">
             <RenameField ref={renameRef} value={timer.name} onValueChange={onRename} label="Timer name" className="label-xs" />
           </div>
@@ -133,7 +130,7 @@ function TimerRow({ timer, runStatus, reading, onToggle, onReset, onRename, onUp
           </span>
           <Button.Icon
             label={runStatus === 'running' ? 'Pause' : 'Start'}
-            variant={runStatus === 'running' ? 'default' : 'take'}
+            variant={runStatus === 'running' ? 'default' : 'success'}
             disabled={isCountdownToTime}
             onClick={onToggle}
           >
@@ -161,11 +158,6 @@ function TimerRow({ timer, runStatus, reading, onToggle, onReset, onRename, onUp
       </ContextMenu.Portal>
     </>
   );
-}
-
-function DisclosureChevron() {
-  const { open } = useAccordionItem();
-  return <ChevronRight className={cn('size-4 transition-transform', open && 'rotate-90')} />;
 }
 
 // Persisted data, not chrome: a new threshold is stored with this explicit hex
@@ -199,7 +191,14 @@ function TimerConfig({ timer, onUpdate }: { timer: Timer; onUpdate: (patch: Time
 
   return (
     <div className="flex flex-col gap-2 px-1.5 pb-2 pt-1">
-      <Select value={timer.kind} onValueChange={(value) => onUpdate({ kind: value as TimerKind })} label="Kind" options={[{ value: 'countdown' satisfies TimerKind, label: 'Countdown' }, { value: 'countdown-to-time' satisfies TimerKind, label: 'Countdown to time' }, { value: 'elapsed' satisfies TimerKind, label: 'Elapsed' }]} />
+      <Field>
+        <Field.Label>Kind</Field.Label>
+        <Select
+          value={timer.kind}
+          onValueChange={(value) => onUpdate({ kind: value as TimerKind })}
+          options={[{ value: 'countdown' satisfies TimerKind, label: 'Countdown' }, { value: 'countdown-to-time' satisfies TimerKind, label: 'Countdown to time' }, { value: 'elapsed' satisfies TimerKind, label: 'Elapsed' }]}
+        />
+      </Field>
 
       {timer.kind === 'countdown' && (
         <FieldInput
@@ -245,11 +244,18 @@ function TimerConfig({ timer, onUpdate }: { timer: Timer; onUpdate: (patch: Time
         </div>
       )}
 
-      <Select value={timer.format} onValueChange={(value) => onUpdate({ format: value as TimerFormat })} label="Format" options={[{ value: 'mm:ss' satisfies TimerFormat, label: 'MM:SS' }, { value: 'hh:mm:ss' satisfies TimerFormat, label: 'HH:MM:SS' }]} />
+      <Field>
+        <Field.Label>Format</Field.Label>
+        <Select
+          value={timer.format}
+          onValueChange={(value) => onUpdate({ format: value as TimerFormat })}
+          options={[{ value: 'mm:ss' satisfies TimerFormat, label: 'MM:SS' }, { value: 'hh:mm:ss' satisfies TimerFormat, label: 'HH:MM:SS' }]}
+        />
+      </Field>
 
       <Checkbox checked={timer.allowOverrun} label="Allow overrun" onCheckedChange={(checked) => onUpdate({ allowOverrun: checked })} />
 
-      <div className="flex flex-col gap-1.5 border-t border-secondary/60 pt-2">
+      <div className="flex flex-col gap-1.5 border-t border-secondary pt-2">
         {timer.thresholds.map((threshold) => (
           <ThresholdRow
             key={threshold.id}
@@ -284,7 +290,16 @@ function ThresholdRow({ threshold, onCommitSeconds, onColorChange, onRemove }: {
         onBlur={draft.commit}
         onKeyDown={draft.handleKeyDown}
       />
-      <ColorField value={threshold.color} onValueChange={onColorChange} allowAlpha={false} label="Threshold colour" labelPlacement="hidden" size="lg" className="w-28 shrink-0" />
+      <Field labelPlacement="hidden">
+        <Field.Label>Threshold colour</Field.Label>
+        <ColorField
+          value={threshold.color}
+          onValueChange={onColorChange}
+          allowAlpha={false}
+          size="lg"
+          className="w-28 shrink-0"
+        />
+      </Field>
       <Button.Icon label="Remove threshold" variant="ghost" onClick={onRemove}>
         <Trash2 />
       </Button.Icon>

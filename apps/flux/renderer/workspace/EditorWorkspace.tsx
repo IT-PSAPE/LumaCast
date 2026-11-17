@@ -1,5 +1,5 @@
 import { useCallback } from "react";
-import { PanelResize } from "@lumacast/ui";
+import { ResizeHandle } from "@lumacast/ui";
 import type { Recipe } from "@lumacast/photo-model";
 import { Adjustments } from "../Adjustments";
 import { PhotoFilmstrip } from "../PhotoFilmstrip";
@@ -80,7 +80,7 @@ export function EditorInspector() {
   const copied = useUi((s) => !!s.clipboard);
   return (
     <>
-      <PanelResize side="right" width={rightWidth} onChange={(w) => ui.set({ rightWidth: Math.max(240, w) })} />
+      <ResizeHandle orientation="horizontal" variant="panel" label="Resize right panel" value={rightWidth} min={240} max={480} reverse onValueChange={(width) => ui.set({ rightWidth: width })} />
       <div className="inspector-shell flex min-w-0 flex-none" style={{ width: rightWidth }}>
         <Adjustments
           histogramData={histogramFrame?.id === photo?.id ? (histogramFrame?.data ?? null) : null}

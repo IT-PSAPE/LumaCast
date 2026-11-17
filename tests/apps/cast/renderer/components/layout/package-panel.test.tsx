@@ -37,11 +37,11 @@ describe('package Panel as used by cast', () => {
     expect(node?.classList.contains('custom-footer')).toBe(true);
   });
 
-  it('HeaderTitle and HeaderActions forward className', () => {
+  it('HeaderContent and HeaderActions forward className', () => {
     render(
       <Panel>
         <Panel.Header>
-          <Panel.HeaderTitle data-ui-marker="title" className="custom-title">Title</Panel.HeaderTitle>
+          <Panel.HeaderContent data-ui-marker="title" className="custom-title">Title</Panel.HeaderContent>
           <Panel.HeaderActions data-ui-marker="actions" className="custom-actions">x</Panel.HeaderActions>
         </Panel.Header>
       </Panel>,

@@ -1,18 +1,18 @@
-/* Audio Mixer dock: channel strips plus the title-row options menu and
- * per-channel gear menu (rendered by mixer-dock.tsx via packages/ui's
- * PointContextMenu, styled there). Component-local — only selectors under
- * `.mixer-strip*` live here — using Cast's shared semantic theme. `.mixer-dock` and `.mixer-empty` are
- * already styled there and left alone. */
+/* Stream's compact channel cards. Menus and dock chrome use shared UI styles. */
+
+.mixer-dock {
+  --size-stream-mixer-strip-width: 64px;
+  --size-stream-mixer-strip-height: 68px;
+  --size-stream-mixer-fader: 20px;
+}
 
 .mixer-strips {
-  min-height: 0;
-  flex: 1;
   display: flex;
-  align-items: stretch;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  overflow-x: auto;
-  overflow-y: hidden;
+  flex: 1;
+  min-height: 0;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  overflow: auto;
 }
 
 .mixer-strips--horizontal {
@@ -23,109 +23,106 @@
 }
 
 .mixer-strip {
-  flex: 0 0 auto;
   display: flex;
+  min-width: 0;
+  flex: 0 0 auto;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  border: 1px solid var(--border-color-secondary);
-  border-radius: var(--radius-control);
+  gap: var(--space-1);
+  padding: var(--space-1-5);
+  border: 1px solid var(--border-color-primary);
+  border-radius: var(--radius-container);
   background: var(--background-color-secondary);
 }
 
 .mixer-strip--horizontal {
   width: 100%;
-  min-width: 0;
-  flex: 0 0 auto;
-  gap: var(--space-1-5);
-  padding: var(--space-2) var(--space-2);
+  min-height: var(--size-stream-mixer-strip-height);
 }
 
 .mixer-strip--vertical {
-  width: 86px;
-  min-width: 78px;
+  width: var(--size-stream-mixer-strip-width);
+  height: 100%;
+  min-height: 0;
+  flex: 0 0 var(--size-stream-mixer-strip-width);
   align-items: center;
 }
 
 .mixer-strip-head {
-  min-width: 0;
   display: flex;
+  width: 100%;
+  min-width: 0;
   align-items: center;
   gap: var(--space-1);
 }
 
-.mixer-strip-icon { display: grid; color: var(--text-color-tertiary); }
+.mixer-strip-icon {
+  display: grid;
+  flex: 0 0 auto;
+  color: var(--text-color-tertiary);
+}
 
 .mixer-strip-name {
   min-width: 0;
   flex: 1;
-  overflow: hidden;
-  color: var(--text-color-secondary);
-  font-size: var(--text-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.mixer-stage-badge { vertical-align: middle; }
+.mixer-strip-db {
+  flex: 0 0 auto;
+  margin-left: auto;
+}
 
-.mixer-strip--horizontal .mixer-strip-head { width: 100%; }
-.mixer-strip--horizontal .mixer-strip-db { flex: 0 0 auto; margin-left: auto; color: var(--text-color-secondary); }
-.mixer-strip--vertical .mixer-strip-head { width: 100%; gap: var(--space-1); }
-.mixer-strip--vertical .mixer-strip-name { font-size: var(--text-sm); }
-.mixer-strip--vertical .mixer-strip-db { align-self: flex-start; }
+.mixer-strip-controls {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-1);
+}
 
-.mixer-strip-controls { display: flex; gap: var(--space-1); }
+.mixer-strip--vertical .mixer-strip-db {
+  width: 100%;
+  margin-left: 0;
+  text-align: center;
+}
 
-.mixer-strip-fader-row { width: 100%; min-width: 0; display: flex; align-items: center; gap: var(--space-1); }
-.mixer-strip-fader-row .mixer-fader { min-width: 0; flex: 1; }
+.mixer-strip--vertical .mixer-strip-controls {
+  justify-content: center;
+}
+
+.mixer-strip--vertical .mixer-strip-name {
+  width: 100%;
+  flex: 0 1 auto;
+  text-align: center;
+}
 
 .mixer-strip-visual {
   display: flex;
+  width: 100%;
+  min-height: 0;
+  flex: 1;
   align-items: stretch;
   justify-content: center;
-  gap: var(--space-1-5);
-  height: 110px;
+  gap: var(--space-1);
 }
 
-/* The vertical Slider fills its fader column: its Field wrapper adds three
- * nested divs between this box and the slider control, which must all inherit
- * the column height. */
-.mixer-fader--vertical { width: 20px; height: 100%; }
-.mixer-fader--vertical > div,
-.mixer-fader--vertical > div > div,
-.mixer-fader--vertical > div > div > div { height: 100%; }
-
-.mixer-strip-db { flex: 0 0 auto; margin-left: auto; color: var(--text-color-secondary); }
-.mixer-strip--vertical .mixer-strip-head { width: 100%; gap: var(--space-1); }
-.mixer-strip--vertical .mixer-strip-name { font-size: var(--text-sm); }
-.mixer-strip--vertical .mixer-strip-db { align-self: flex-start; }
-
-.mixer-strip-controls { display: flex; gap: var(--space-1); }
-
-.mixer-strip-fader-row { width: 100%; min-width: 0; display: flex; align-items: center; gap: var(--space-1); }
-.mixer-strip-fader-row .mixer-fader { min-width: 0; flex: 1; }
-
-.mixer-strip-visual {
-  display: flex;
-  align-items: stretch;
-  justify-content: center;
-  gap: var(--space-1-5);
-  height: 110px;
+.mixer-fader--vertical {
+  width: var(--size-stream-mixer-fader);
+  height: 100%;
+  min-height: 0;
 }
 
-/* Rotates a standard horizontal range into a vertical fader. `direction: rtl`
- * keeps the minimum at the bottom and the maximum at the top, matching a
- * physical fader's "up = louder" convention. */
-input.mixer-fader--vertical {
-  writing-mode: vertical-lr;
-  direction: rtl;
-  width: 20px;
+.mixer-fader--vertical > div {
   height: 100%;
 }
 
-.mixer-strip-db { color: var(--text-color-tertiary); font: var(--text-sm)/1.4 var(--font-family-sans); }
+.mixer-strip-fader-row {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-1);
+}
 
-@media (max-width: 1100px) {
-  .mixer-strips { gap: var(--space-1); }
-  .mixer-strip--horizontal { gap: var(--space-1); padding: var(--space-2); }
+.mixer-fader-control > div {
+  min-width: 0;
+  flex: 1;
 }

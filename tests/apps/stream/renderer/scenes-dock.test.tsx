@@ -216,9 +216,9 @@ describe('ScenesDock', () => {
     fireEvent.click(rowFor('Scene 2'), { ctrlKey: true });
     fireEvent.click(rowFor('Scene 4'), { shiftKey: true });
 
-    expect(rowFor('Scene 2')).toHaveClass('multi-selected');
-    expect(rowFor('Scene 3')).toHaveClass('multi-selected');
-    expect(rowFor('Scene 4')).toHaveClass('multi-selected');
+    expect(rowFor('Scene 2').parentElement).toHaveClass('multi-selected');
+    expect(rowFor('Scene 3').parentElement).toHaveClass('multi-selected');
+    expect(rowFor('Scene 4').parentElement).toHaveClass('multi-selected');
     expect(rowFor('Scene 1')).toHaveAttribute('aria-current', 'true');
     expect(rowFor('Scene 1')).toHaveAttribute('aria-pressed', 'false');
     expect(rowFor('Scene 2')).toHaveAttribute('aria-pressed', 'true');
@@ -233,6 +233,19 @@ describe('ScenesDock', () => {
 
     expect(onChooseScene).toHaveBeenCalledOnce();
     expect(onChooseScene).toHaveBeenCalledWith('scene-2');
+  });
+
+  it('renders the inline rename control as a Tile overlay outside the scene button', () => {
+    const onRenameScene = vi.fn();
+    renderDock({ onRenameScene });
+
+    fireEvent.doubleClick(rowFor('Scene 2'));
+    const input = screen.getByRole('textbox', { name: 'Rename scene Scene 2' });
+    expect(input.closest('button')).toBeNull();
+    fireEvent.change(input, { target: { value: 'Renamed scene' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    expect(onRenameScene).toHaveBeenCalledWith('scene-2', 'Renamed scene');
   });
 
   it('clears transient selection and a pending group delete when the scene collection changes', () => {

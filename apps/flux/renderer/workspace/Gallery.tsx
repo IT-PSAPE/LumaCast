@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 import { Check, Heart, ImageOff, Images, Plus, Trash2 } from "lucide-react";
-import { Button, cn, EmptyState, Rating, ScrollArea, Slider, Tile, Toggle } from "@lumacast/ui";
+import { Button, cn, EmptyState, Rating, ScrollArea, Slider, Tile, Field } from "@lumacast/ui";
 import { useUi, useUiStore } from "../store/ui-store";
 import { useApp } from "./app-context";
 import { gridWindow, useViewportMetrics } from "./virtual-window";
@@ -226,7 +226,7 @@ export function Gallery() {
                     />
                   )}
                   {p.missing && (
-                    <span className="absolute bottom-1 left-1 rounded-control bg-error/20 px-1.5 py-1 text-primary label-xs">
+                    <span className="absolute bottom-1 left-1 rounded-control bg-error-soft px-1.5 py-1 text-primary label-xs">
                       Original missing
                     </span>
                   )}
@@ -242,17 +242,18 @@ export function Gallery() {
                   </Tile.Overlay>
                 )}
                 <Tile.Overlay className="right-1 top-1">
-                  <Toggle
+                  <Button.Icon
+                    variant="ghost"
                     size="sm"
-                    aria-label={`Favorite ${p.name}`}
+                    label={`Favorite ${p.name}`}
                     tabIndex={-1}
                     pressed={p.favorite}
                     disabled={busy}
                     className={cn(revealClasses, p.favorite ? "text-brand opacity-100" : "text-tertiary")}
-                    onPressedChange={(favorite) => safe(() => actions.updateMetadata([p], { favorite }))}
+                    onClick={() => safe(() => actions.updateMetadata([p], { favorite: !p.favorite }))}
                   >
                     <Heart size={14} fill={p.favorite ? "currentColor" : "none"} />
-                  </Toggle>
+                  </Button.Icon>
                 </Tile.Overlay>
                 <Tile.Overlay className="bottom-8 right-1">
                   <Rating
@@ -288,16 +289,17 @@ export function Gallery() {
           </Button>
         )}
         <span className="flex-1" />
-        <Slider
-          className="w-40"
-          size="sm"
-          label="Thumbnail size"
-          labelPlacement="inline"
-          min={140}
-          max={280}
-          value={thumbSize}
-          onValueChange={(value) => ui.set({ thumbSize: value })}
-        />
+        <Field labelPlacement="inline">
+          <Field.Label>Thumbnail size</Field.Label>
+          <Slider
+            className="w-40"
+            size="sm"
+            min={140}
+            max={280}
+            value={thumbSize}
+            onValueChange={(value) => ui.set({ thumbSize: value })}
+          />
+        </Field>
       </div>
     </>
   );

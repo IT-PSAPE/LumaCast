@@ -12,21 +12,20 @@ import { Button, type ButtonRootProps } from './button';
 //
 // Built on Base UI's Toolbar. Only Toolbar.Button items join its roving-focus
 // sequence; ordinary Button descendants remain independent tab stops. The
-// `floating` treatment mirrors ReacstButtonGroup's pill so that component can
-// later fold into this one.
+// `floating` treatment replaces the retired button-group surface.
 //
 // Deferred: `Overflow`. The apps solve overflow in different ways and it does
 // not yet generalise.
 
 const rootStyles = cv({
-  base: 'flex items-center gap-2',
+  base: 'group flex items-center gap-2',
   variants: {
     size: { sm: 'h-9', md: 'h-12', lg: 'h-16' },
     variant: {
       plain: 'shrink-0 px-3',
       bordered: 'shrink-0 border-b border-primary bg-secondary px-3',
       surface: 'shrink-0 bg-secondary px-3',
-      floating: 'w-fit gap-0.5 rounded-surface border border-primary bg-tertiary/90 p-1 shadow-lg backdrop-blur-sm',
+      floating: 'w-fit gap-0.5 rounded-surface border border-primary bg-surface-floating p-1 shadow-popover backdrop-blur-sm',
     },
   },
   compoundVariants: [{ variant: 'floating', class: 'h-auto' }],
@@ -52,7 +51,7 @@ export interface ToolbarProps extends Omit<HTMLAttributes<HTMLDivElement>, 'chil
 
 function Root({ children, size = 'md', variant = 'plain', label, className, ...rest }: ToolbarProps) {
   return (
-    <BaseToolbar.Root aria-label={label} {...rest} className={cn(rootStyles({ size, variant }), className)}>
+    <BaseToolbar.Root aria-label={label} data-variant={variant} {...rest} className={cn(rootStyles({ size, variant }), className)}>
       {children}
     </BaseToolbar.Root>
   );
@@ -72,11 +71,11 @@ export interface ToolbarButtonProps extends ButtonRootProps {
  * actions use the native disabled-button behavior and are skipped by roving
  * focus, matching the actual rendered element.
  */
-function Action({ icon = false, ref, children, disabled = false, loading = false, ...buttonProps }: ToolbarButtonProps) {
+function Action({ icon = false, ref, children, disabled = false, loading = false, className, ...buttonProps }: ToolbarButtonProps) {
   const unavailable = disabled || loading;
   const button = icon
-    ? <Button.Icon {...buttonProps} disabled={disabled} loading={loading}>{children}</Button.Icon>
-    : <Button {...buttonProps} disabled={disabled} loading={loading}>{children}</Button>;
+    ? <Button.Icon {...buttonProps} className={cn('group-data-[variant=floating]:size-(--size-toolbar-floating-icon)', className)} disabled={disabled} loading={loading}>{children}</Button.Icon>
+    : <Button {...buttonProps} className={className} disabled={disabled} loading={loading}>{children}</Button>;
 
   return (
     <BaseToolbar.Button

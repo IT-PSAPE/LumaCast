@@ -7,10 +7,10 @@ vi.mock('@lumacast/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@lumacast/ui')>();
   return {
     ...actual,
-    Modal: (props: ModalProps) => {
+    Modal: Object.assign((props: ModalProps) => {
       callbacks.dismissals.push(props.onClose);
       return <actual.Modal {...props} />;
-    },
+    }, actual.Modal),
   };
 });
 import { confirmChoice, ConfirmHost } from '../../../../../apps/chord/renderer/components/confirm-dialog';

@@ -1,20 +1,20 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import { Panel } from '@lumacast/ui';
+import { Label, Panel } from '@lumacast/ui';
 
 afterEach(cleanup);
 
 const full = (density?: 'compact' | 'comfortable') => (
   <Panel aria-label="Scenes" density={density}>
     <Panel.Header>
-      <Panel.HeaderTitle icon={<svg data-testid="icon" />}>Scenes</Panel.HeaderTitle>
+      <Panel.HeaderContent><span aria-hidden="true"><svg data-testid="icon" /></span><Label.sm tone="primary">Scenes</Label.sm></Panel.HeaderContent>
       <Panel.HeaderActions><button>Add</button></Panel.HeaderActions>
     </Panel.Header>
     <Panel.Subheader>Filters</Panel.Subheader>
     <Panel.Body>Content</Panel.Body>
     <Panel.Footer>
-      <Panel.Footer.Start>Left</Panel.Footer.Start>
-      <Panel.Footer.End>Right</Panel.Footer.End>
+      <Label.xs tone="muted">Left</Label.xs>
+      <span className="ml-auto">Right</span>
     </Panel.Footer>
   </Panel>
 );
@@ -42,16 +42,16 @@ describe('Panel', () => {
     expect(root.className).toMatch(/\bh-full\b/);
   });
 
-  it('Body shrinks and scrolls in a flex column by default', () => {
+  it('Body shrinks and keeps scrolling composed inside the body slot', () => {
     render(full());
     const body = screen.getByText('Content');
     expect(body.className).toMatch(/\bmin-h-0\b/);
     expect(body.className).toMatch(/\bflex-1\b/);
-    expect(body.className).toMatch(/\boverflow-y-auto\b/);
+    expect(body.className).toMatch(/\boverflow-hidden\b/);
   });
 
-  it('Body can opt out of scrolling and add padding', () => {
-    render(<Panel><Panel.Body scroll={false} padded>X</Panel.Body></Panel>);
+  it('Body supports padding without a scroll toggle', () => {
+    render(<Panel><Panel.Body padded>X</Panel.Body></Panel>);
     const body = screen.getByText('X');
     expect(body.className).not.toMatch(/overflow-y-auto/);
     expect(body.className).toMatch(/\boverflow-hidden\b/);
@@ -85,15 +85,15 @@ describe('Panel', () => {
   });
 
   it('header border is optional', () => {
-    render(<Panel><Panel.Header divided={false}><Panel.HeaderTitle>T</Panel.HeaderTitle></Panel.Header></Panel>);
+    render(<Panel><Panel.Header divided={false}><Panel.HeaderContent>T</Panel.HeaderContent></Panel.Header></Panel>);
     expect(screen.getByRole('heading').closest('header')?.className).not.toMatch(/border-b/);
   });
 
-  // HeaderTitle deliberately has no `count`. A tally beside a title restates
+  // HeaderContent deliberately has no `count`. A tally beside a title restates
   // the list below it, and once the prop existed it spread — soundboard showed
   // the same number four times on one screen.
   it('renders no count badge beside the title', () => {
-    render(<Panel><Panel.Header><Panel.HeaderTitle>Scenes</Panel.HeaderTitle></Panel.Header></Panel>);
+    render(<Panel><Panel.Header><Panel.HeaderContent>Scenes</Panel.HeaderContent></Panel.Header></Panel>);
     const header = screen.getByRole('heading', { name: 'Scenes' }).closest('header')!;
     expect(header.textContent).toBe('Scenes');
   });

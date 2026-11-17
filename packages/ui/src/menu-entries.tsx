@@ -1,7 +1,6 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { Menu } from '@base-ui/react/menu';
-import { cn } from './cn';
-import { ContextMenu } from './context-menu';
+import { ContextMenu, menuItemClasses } from './context-menu';
 
 // A data-driven menu description shared by every point-anchored context menu
 // and the app menu bar: both render the same `MenuEntry[]` shape through
@@ -53,20 +52,8 @@ function CheckIcon() {
   );
 }
 
-// Mirrors the row styling `ContextMenu.Item` applies in context-menu.tsx. A
-// checked entry has to render `Menu.CheckboxItem` directly (it supplies the
-// `menuitemcheckbox` role/`aria-checked` that `ContextMenu.Item` doesn't), so
-// its row classes are restated here to keep every entry's row identical.
-const ITEM_ROW_CLASSES = 'flex w-full min-w-0 select-none items-center gap-2 truncate rounded-control px-2 py-1.5 text-left text-sm outline-hidden';
-
 function entryRowClassName(danger: boolean | undefined, disabled: boolean | undefined) {
-  return cn(
-    ITEM_ROW_CLASSES,
-    danger
-      ? 'text-error data-[highlighted]:bg-error/15'
-      : 'text-secondary data-[highlighted]:bg-tertiary data-[popup-open]:bg-tertiary',
-    disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
-  );
+  return menuItemClasses(danger ? 'destructive' : 'default', disabled ?? false);
 }
 
 function EntryLabel({ item }: { item: MenuItem }) {

@@ -5,7 +5,7 @@ const thumbnailStyles = cv({
   base: 'group relative w-full min-w-0 overflow-hidden rounded-container border bg-primary text-left transition-colors',
   variants: {
     selected: {
-      true: ['border-brand/70 bg-brand/15'],
+      true: ['border-brand bg-brand-soft'],
       false: ['border-primary hover:border-secondary'],
     },
     variant: {

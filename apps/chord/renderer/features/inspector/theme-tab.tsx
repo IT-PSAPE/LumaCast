@@ -7,7 +7,7 @@ import {
   AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart,
   Italic, Underline, X,
 } from 'lucide-react';
-import { Banner, Label, Panel, PlainButton, Button, Section, SegmentedControl, Select, Switch, ColorField, NumberField, Tile } from '@lumacast/ui';
+import { Field, Banner, Panel, Button, ScrollArea, Section, SegmentedControl, ToggleGroup, Select, Switch, ColorField, NumberField, Tile, Label } from '@lumacast/ui';
 import type { TextCaseTransform, TextHorizontalAlign, TextVerticalAlign } from '@lumacast/composition';
 import { THEME_PRESETS } from '../../../shared/theme-presets';
 import type { MediaFit, TextStyle, TransitionKind } from '../../../shared/project';
@@ -84,9 +84,10 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
   );
 
   return (
-    <Panel.Body className="flex flex-col divide-y divide-primary">
+    <Panel.Body>
+      <ScrollArea className="size-full" viewportClassName="[&>div]:flex [&>div]:flex-col [&>div]:divide-y [&>div]:divide-primary">
       <Section density="compact" className="px-3 py-3">
-        <Section.Header><Section.Title>Preset</Section.Title></Section.Header>
+        <Section.Header>Preset</Section.Header>
         <Section.Body>
           <div className="grid grid-cols-3 gap-2">
             {THEME_PRESETS.map((preset) => (
@@ -102,39 +103,86 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
       </Section>
 
       <Section density="compact" className="px-3 py-3">
-        <Section.Header><Section.Title>Text</Section.Title></Section.Header>
+        <Section.Header>Text</Section.Header>
         <Section.Body>
           <Section.Row columns={2}>
-            <Select value={theme.text.fontFamily} options={fontOptions} onValueChange={(value) => patchText({ fontFamily: value })} label="Font family" labelPlacement="hidden" />
-            <Select value={theme.text.weight ?? '400'} options={WEIGHT_OPTIONS} onValueChange={(value) => patchText({ weight: value })} label="Weight" labelPlacement="hidden" />
+            <Field labelPlacement="hidden">
+              <Field.Label>Font family</Field.Label>
+              <Select
+                value={theme.text.fontFamily}
+                options={fontOptions}
+                onValueChange={(value) => patchText({ fontFamily: value })}
+              />
+            </Field>
+            <Field labelPlacement="hidden">
+              <Field.Label>Weight</Field.Label>
+              <Select
+                value={theme.text.weight ?? '400'}
+                options={WEIGHT_OPTIONS}
+                onValueChange={(value) => patchText({ weight: value })}
+              />
+            </Field>
           </Section.Row>
           <Section.Row columns={2}>
-            <NumberField value={theme.text.fontSize} min={1} onValueChange={(value) => patchText({ fontSize: value })} label="Font size" labelPlacement="hidden" suffix="px" />
-            <NumberField value={theme.text.lineHeight ?? 1.2} step={0.05} min={0.5} max={4} onValueChange={(value) => patchText({ lineHeight: value })} label="Line height" labelPlacement="hidden" />
+            <Field labelPlacement="hidden">
+              <Field.Label>Font size</Field.Label>
+              <NumberField
+                value={theme.text.fontSize}
+                min={1}
+                onValueChange={(value) => patchText({ fontSize: value })}
+              >
+                <Label.xs tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.xs>
+              </NumberField>
+            </Field>
+            <Field labelPlacement="hidden">
+              <Field.Label>Line height</Field.Label>
+              <NumberField
+                value={theme.text.lineHeight ?? 1.2}
+                step={0.05}
+                min={0.5}
+                max={4}
+                onValueChange={(value) => patchText({ lineHeight: value })}
+              />
+            </Field>
           </Section.Row>
           <Section.Row columns={2}>
-            <NumberField value={theme.text.letterSpacing ?? 0} step={0.5} onValueChange={(value) => patchText({ letterSpacing: value })} label="Letter spacing" labelPlacement="hidden" />
-            <ColorField value={theme.text.color} onValueChange={(value) => patchText({ color: value })} label="Text colour" labelPlacement="hidden" />
+            <Field labelPlacement="hidden">
+              <Field.Label>Letter spacing</Field.Label>
+              <NumberField
+                value={theme.text.letterSpacing ?? 0}
+                step={0.5}
+                onValueChange={(value) => patchText({ letterSpacing: value })}
+              />
+            </Field>
+            <Field labelPlacement="hidden">
+              <Field.Label>Text colour</Field.Label>
+              <ColorField value={theme.text.color} onValueChange={(value) => patchText({ color: value })} />
+            </Field>
           </Section.Row>
           <Section.Row columns={2}>
-            <SegmentedControl
+            <ToggleGroup
               aria-label="Text style"
-              selectionMode="multiple"
-              fill
+              className="w-full"
               value={styleToggles}
-              onValueChange={(values) => {
-                const list = values as string[];
+              onValueChange={(list) => {
                 patchText({ italic: list.includes('italic'), underline: list.includes('underline') });
               }}
             >
-              <SegmentedControl.Icon fill value="italic" title="Italic" aria-label="Italic">
+              <ToggleGroup.Icon value="italic" label="Italic" fullWidth>
                 <Italic size={14} />
-              </SegmentedControl.Icon>
-              <SegmentedControl.Icon fill value="underline" title="Underline" aria-label="Underline">
+              </ToggleGroup.Icon>
+              <ToggleGroup.Icon value="underline" label="Underline" fullWidth>
                 <Underline size={14} />
-              </SegmentedControl.Icon>
-            </SegmentedControl>
-            <Select value={theme.text.caseTransform ?? 'none'} options={CASE_OPTIONS} onValueChange={(value) => patchText({ caseTransform: value })} label="Case" labelPlacement="hidden" />
+              </ToggleGroup.Icon>
+            </ToggleGroup>
+            <Field labelPlacement="hidden">
+              <Field.Label>Case</Field.Label>
+              <Select
+                value={theme.text.caseTransform ?? 'none'}
+                options={CASE_OPTIONS}
+                onValueChange={(value) => patchText({ caseTransform: value })}
+              />
+            </Field>
           </Section.Row>
           <div className="flex gap-1.5">
             <SegmentedControl
@@ -161,30 +209,76 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
               <SegmentedControl.Icon fill value="bottom" title="Align bottom" aria-label="Align bottom"><AlignVerticalJustifyEnd size={14} /></SegmentedControl.Icon>
             </SegmentedControl>
           </div>
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <Label.xs className="text-tertiary">Auto-fit</Label.xs>
-            <Switch checked={theme.text.autoFit ?? false} onCheckedChange={(checked) => patchText({ autoFit: checked })} label="Auto-fit text" />
-          </div>
+          <Field labelPlacement="inline">
+            <Field.Label>Auto-fit</Field.Label>
+            <Switch
+              checked={theme.text.autoFit ?? false}
+              onCheckedChange={(checked) => patchText({ autoFit: checked })}
+            />
+          </Field>
           {theme.text.autoFit ? (
-            <NumberField value={theme.text.autoFitMaxFontSize ?? theme.text.fontSize} min={1} onValueChange={(value) => patchText({ autoFitMaxFontSize: value })} label="Max font size" labelPlacement="hidden" suffix="px" />
+            <Field labelPlacement="hidden">
+              <Field.Label>Max font size</Field.Label>
+              <NumberField
+                value={theme.text.autoFitMaxFontSize ?? theme.text.fontSize}
+                min={1}
+                onValueChange={(value) => patchText({ autoFitMaxFontSize: value })}
+              >
+                <Label.xs tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.xs>
+              </NumberField>
+            </Field>
           ) : null}
         </Section.Body>
       </Section>
 
       <Section density="compact" className="px-3 py-3">
-        <Section.Header><Section.Title>Position</Section.Title></Section.Header>
+        <Section.Header>Position</Section.Header>
         <Section.Body>
           <Section.Row columns={2}>
-            <NumberField value={theme.box.x} onValueChange={(value) => patchBox({ x: value })} label="X" labelPlacement="hidden" />
-            <NumberField value={theme.box.y} onValueChange={(value) => patchBox({ y: value })} label="Y" labelPlacement="hidden" />
+            <Field labelPlacement="hidden">
+              <Field.Label>X</Field.Label>
+              <NumberField value={theme.box.x} onValueChange={(value) => patchBox({ x: value })} />
+            </Field>
+            <Field labelPlacement="hidden">
+              <Field.Label>Y</Field.Label>
+              <NumberField value={theme.box.y} onValueChange={(value) => patchBox({ y: value })} />
+            </Field>
           </Section.Row>
           <Section.Row columns={2}>
-            <NumberField value={theme.box.width} min={0} onValueChange={(value) => patchBox({ width: value })} label="Width" labelPlacement="hidden" />
-            <NumberField value={theme.box.height} min={0} onValueChange={(value) => patchBox({ height: value })} label="Height" labelPlacement="hidden" />
+            <Field labelPlacement="hidden">
+              <Field.Label>Width</Field.Label>
+              <NumberField
+                value={theme.box.width}
+                min={0}
+                onValueChange={(value) => patchBox({ width: value })}
+              />
+            </Field>
+            <Field labelPlacement="hidden">
+              <Field.Label>Height</Field.Label>
+              <NumberField
+                value={theme.box.height}
+                min={0}
+                onValueChange={(value) => patchBox({ height: value })}
+              />
+            </Field>
           </Section.Row>
           <Section.Row columns={2}>
-            <NumberField value={theme.box.rotation} onValueChange={(value) => patchBox({ rotation: value })} label="Rotation" labelPlacement="hidden" suffix="°" />
-            <NumberField value={theme.box.opacity} min={0} max={1} step={0.05} onValueChange={(value) => patchBox({ opacity: value })} label="Opacity" labelPlacement="hidden" />
+            <Field labelPlacement="hidden">
+              <Field.Label>Rotation</Field.Label>
+              <NumberField value={theme.box.rotation} onValueChange={(value) => patchBox({ rotation: value })}>
+                <Label.xs tone="muted" className="pointer-events-none shrink-0 select-none text-right">°</Label.xs>
+              </NumberField>
+            </Field>
+            <Field labelPlacement="hidden">
+              <Field.Label>Opacity</Field.Label>
+              <NumberField
+                value={theme.box.opacity}
+                min={0}
+                max={1}
+                step={0.05}
+                onValueChange={(value) => patchBox({ opacity: value })}
+              />
+            </Field>
           </Section.Row>
           <div className="flex gap-1.5">
             <Button onClick={centerHorizontally}>Center horizontally</Button>
@@ -194,32 +288,80 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
       </Section>
 
       <Section density="compact" className="px-3 py-3">
-        <Section.Header><Section.Title>Effects</Section.Title></Section.Header>
+        <Section.Header>Effects</Section.Header>
         <Section.Body>
-          <div className="flex items-center justify-between gap-2">
-            <Label.xs className="text-tertiary">Stroke</Label.xs>
-            <Switch checked={theme.text.textStrokeEnabled ?? false} onCheckedChange={(checked) => patchText({ textStrokeEnabled: checked })} label="Enable stroke" />
-          </div>
+          <Field labelPlacement="inline">
+            <Field.Label>Stroke</Field.Label>
+            <Switch
+              checked={theme.text.textStrokeEnabled ?? false}
+              onCheckedChange={(checked) => patchText({ textStrokeEnabled: checked })}
+            />
+          </Field>
           {theme.text.textStrokeEnabled ? (
             <Section.Row columns={2}>
-              <ColorField value={theme.text.textStrokeColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchText({ textStrokeColor: value })} label="Stroke colour" labelPlacement="hidden" />
-              <NumberField value={theme.text.textStrokeWidth ?? 2} min={0} onValueChange={(value) => patchText({ textStrokeWidth: value })} label="Stroke width" labelPlacement="hidden" suffix="px" />
+              <Field labelPlacement="hidden">
+                <Field.Label>Stroke colour</Field.Label>
+                <ColorField
+                  value={theme.text.textStrokeColor ?? DEFAULT_CONTENT_BLACK}
+                  onValueChange={(value) => patchText({ textStrokeColor: value })}
+                />
+              </Field>
+              <Field labelPlacement="hidden">
+                <Field.Label>Stroke width</Field.Label>
+                <NumberField
+                  value={theme.text.textStrokeWidth ?? 2}
+                  min={0}
+                  onValueChange={(value) => patchText({ textStrokeWidth: value })}
+                >
+                  <Label.xs tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.xs>
+                </NumberField>
+              </Field>
             </Section.Row>
           ) : null}
 
-          <div className="flex items-center justify-between gap-2 pt-1">
-            <Label.xs className="text-tertiary">Shadow</Label.xs>
-            <Switch checked={theme.text.textShadowEnabled ?? false} onCheckedChange={(checked) => patchText({ textShadowEnabled: checked })} label="Enable shadow" />
-          </div>
+          <Field labelPlacement="inline">
+            <Field.Label>Shadow</Field.Label>
+            <Switch
+              checked={theme.text.textShadowEnabled ?? false}
+              onCheckedChange={(checked) => patchText({ textShadowEnabled: checked })}
+            />
+          </Field>
           {theme.text.textShadowEnabled ? (
             <>
               <Section.Row columns={2}>
-                <ColorField value={theme.text.textShadowColor ?? DEFAULT_CONTENT_BLACK} onValueChange={(value) => patchText({ textShadowColor: value })} label="Shadow colour" labelPlacement="hidden" />
-                <NumberField value={theme.text.textShadowBlur ?? 0} min={0} onValueChange={(value) => patchText({ textShadowBlur: value })} label="Shadow blur" labelPlacement="hidden" suffix="px" />
+                <Field labelPlacement="hidden">
+                  <Field.Label>Shadow colour</Field.Label>
+                  <ColorField
+                    value={theme.text.textShadowColor ?? DEFAULT_CONTENT_BLACK}
+                    onValueChange={(value) => patchText({ textShadowColor: value })}
+                  />
+                </Field>
+                <Field labelPlacement="hidden">
+                  <Field.Label>Shadow blur</Field.Label>
+                  <NumberField
+                    value={theme.text.textShadowBlur ?? 0}
+                    min={0}
+                    onValueChange={(value) => patchText({ textShadowBlur: value })}
+                  >
+                    <Label.xs tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.xs>
+                  </NumberField>
+                </Field>
               </Section.Row>
               <Section.Row columns={2}>
-                <NumberField value={theme.text.textShadowOffsetX ?? 0} onValueChange={(value) => patchText({ textShadowOffsetX: value })} label="Shadow offset X" labelPlacement="hidden" />
-                <NumberField value={theme.text.textShadowOffsetY ?? 0} onValueChange={(value) => patchText({ textShadowOffsetY: value })} label="Shadow offset Y" labelPlacement="hidden" />
+                <Field labelPlacement="hidden">
+                  <Field.Label>Shadow offset X</Field.Label>
+                  <NumberField
+                    value={theme.text.textShadowOffsetX ?? 0}
+                    onValueChange={(value) => patchText({ textShadowOffsetX: value })}
+                  />
+                </Field>
+                <Field labelPlacement="hidden">
+                  <Field.Label>Shadow offset Y</Field.Label>
+                  <NumberField
+                    value={theme.text.textShadowOffsetY ?? 0}
+                    onValueChange={(value) => patchText({ textShadowOffsetY: value })}
+                  />
+                </Field>
               </Section.Row>
             </>
           ) : null}
@@ -227,18 +369,42 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
       </Section>
 
       <Section density="compact" className="px-3 py-3">
-        <Section.Header><Section.Title>Transition</Section.Title></Section.Header>
+        <Section.Header>Transition</Section.Header>
         <Section.Body>
           <Section.Row columns={2}>
-            <Select value={theme.transition.in} options={TRANSITION_OPTIONS} onValueChange={(value) => patchTransition({ in: value })} label="Transition in" labelPlacement="hidden" />
-            <Select value={theme.transition.out} options={TRANSITION_OPTIONS} onValueChange={(value) => patchTransition({ out: value })} label="Transition out" labelPlacement="hidden" />
+            <Field labelPlacement="hidden">
+              <Field.Label>Transition in</Field.Label>
+              <Select
+                value={theme.transition.in}
+                options={TRANSITION_OPTIONS}
+                onValueChange={(value) => patchTransition({ in: value })}
+              />
+            </Field>
+            <Field labelPlacement="hidden">
+              <Field.Label>Transition out</Field.Label>
+              <Select
+                value={theme.transition.out}
+                options={TRANSITION_OPTIONS}
+                onValueChange={(value) => patchTransition({ out: value })}
+              />
+            </Field>
           </Section.Row>
-          <NumberField value={theme.transition.durationMs} min={0} step={50} onValueChange={(value) => patchTransition({ durationMs: value })} label="Transition duration" labelPlacement="hidden" suffix="ms" />
+          <Field labelPlacement="hidden">
+            <Field.Label>Transition duration</Field.Label>
+            <NumberField
+              value={theme.transition.durationMs}
+              min={0}
+              step={50}
+              onValueChange={(value) => patchTransition({ durationMs: value })}
+            >
+              <Label.xs tone="muted" className="pointer-events-none shrink-0 select-none text-right">ms</Label.xs>
+            </NumberField>
+          </Field>
         </Section.Body>
       </Section>
 
       <Section density="compact" className="px-3 py-3">
-        <Section.Header><Section.Title>Background</Section.Title></Section.Header>
+        <Section.Header>Background</Section.Header>
         <Section.Body>
           <SegmentedControl
             aria-label="Background kind"
@@ -255,13 +421,19 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
           </SegmentedControl>
 
           {background.kind === 'color' ? (
-            <ColorField value={background.color} onValueChange={(value) => setBackground({ kind: 'color', color: value }, null)} label="Background colour" labelPlacement="hidden" />
+            <Field labelPlacement="hidden">
+              <Field.Label>Background colour</Field.Label>
+              <ColorField
+                value={background.color}
+                onValueChange={(value) => setBackground({ kind: 'color', color: value }, null)}
+              />
+            </Field>
           ) : (
             <>
               <div className="flex items-center justify-between gap-2">
                 <span className="label-xs min-w-0 flex-1 truncate text-secondary">{background.media.name}</span>
                 <div className="flex shrink-0 gap-1">
-                  <PlainButton onClick={onImportBackground}>Choose…</PlainButton>
+                  <Button variant="ghost" onClick={onImportBackground}>Choose…</Button>
                   <Button.Icon
                     label="Remove background"
                     onClick={() => setBackground({ kind: 'color', color: DEFAULT_CONTENT_BLACK }, null)}
@@ -271,29 +443,55 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
                 </div>
               </div>
               {backgroundMissing ? (
-                <Banner tone="error" size="sm" action={<PlainButton onClick={onRelinkBackground}>Relink…</PlainButton>}>
-                  <span className="break-all">{describeMediaFailure('Background', backgroundFailure)}</span>
+                <Banner tone="error" size="sm">
+                  <Banner.Icon />
+                  <Banner.Content><span className="break-all">{describeMediaFailure('Background', backgroundFailure)}</span></Banner.Content>
+                  <Banner.Actions><Button variant="ghost" onClick={onRelinkBackground}>Relink…</Button></Banner.Actions>
                 </Banner>
               ) : null}
-              <Select
-                value={background.fit}
-                options={FIT_OPTIONS}
-                onValueChange={(value) => patchBackgroundMedia({ fit: value })}
-                label="Background fit"
-                labelPlacement="hidden"
-              />
-              <NumberField value={background.dim} min={0} max={1} step={0.05} onValueChange={(value) => patchBackgroundMedia({ dim: value })} label="Dim" />
-              <NumberField value={background.blur} min={0} max={40} onValueChange={(value) => patchBackgroundMedia({ blur: value })} label="Blur" suffix="px" />
+              <Field labelPlacement="hidden">
+                <Field.Label>Background fit</Field.Label>
+                <Select
+                  value={background.fit}
+                  options={FIT_OPTIONS}
+                  onValueChange={(value) => patchBackgroundMedia({ fit: value })}
+                />
+              </Field>
+              <Field>
+                <Field.Label>Dim</Field.Label>
+                <NumberField
+                  value={background.dim}
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  onValueChange={(value) => patchBackgroundMedia({ dim: value })}
+                />
+              </Field>
+              <Field>
+                <Field.Label>Blur</Field.Label>
+                <NumberField
+                  value={background.blur}
+                  min={0}
+                  max={40}
+                  onValueChange={(value) => patchBackgroundMedia({ blur: value })}
+                >
+                  <Label.xs tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.xs>
+                </NumberField>
+              </Field>
               {background.kind === 'video' ? (
-                <div className="flex items-center justify-between gap-2">
-                  <Label.xs className="text-tertiary">Loop</Label.xs>
-                  <Switch checked={background.loop} onCheckedChange={(checked) => patchBackgroundMedia({ loop: checked })} label="Loop video" />
-                </div>
+                <Field labelPlacement="inline">
+                  <Field.Label>Loop</Field.Label>
+                  <Switch
+                    checked={background.loop}
+                    onCheckedChange={(checked) => patchBackgroundMedia({ loop: checked })}
+                  />
+                </Field>
               ) : null}
             </>
           )}
         </Section.Body>
       </Section>
+      </ScrollArea>
     </Panel.Body>
   );
 }

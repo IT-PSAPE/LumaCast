@@ -1,8 +1,8 @@
 import { useRef, type CSSProperties, type ReactNode } from 'react';
-import { Copy, Network, Pause, Play, Radio, SlidersHorizontal, Square } from 'lucide-react';
-import { Panel, Button, StatusDot } from '@lumacast/ui';
+import { Copy, MoreHorizontal, Network, Pause, Play, Radio, SlidersHorizontal, Square } from 'lucide-react';
+import { Panel, Button, DropdownMenu, Label, StatusDot } from '@lumacast/ui';
 import { DATA_LOSS_LABEL } from '../chrome/live-indicator';
-import { DockHeader } from './dock-header';
+import { dockMenuEntries, STREAM_DOCK_ACTIONS_CLASS, STREAM_DOCK_HEADER_CLASS } from './dock-header';
 import { useFocusHandoff } from '../shared/use-focus-handoff';
 import type { StreamRuntimeStatus } from '../../shared/desktop-api';
 import './controls-dock.css';
@@ -80,9 +80,17 @@ export function ControlsDock({
 
   return (
     <Panel density="compact" className="dock controls-dock" style={style}>
-      <DockHeader title="Controls" icon={<SlidersHorizontal />} onHide={onHide} />
+      <Panel.Header data-dock-handle className={STREAM_DOCK_HEADER_CLASS}>
+        <Panel.HeaderContent className="stream-dock-header__title flex min-w-0 items-center gap-1 overflow-visible whitespace-normal">
+          <span aria-hidden="true" className="inline-flex size-6 shrink-0 items-center justify-center text-tertiary [&>svg]:size-4"><SlidersHorizontal /></span>
+          <Label.xs className="stream-dock-header__title-text min-w-0 shrink truncate text-primary">Controls</Label.xs>
+        </Panel.HeaderContent>
+        <Panel.HeaderActions className={STREAM_DOCK_ACTIONS_CLASS}>
+          <DropdownMenu trigger={<Button.Icon variant="ghost" size="md" label="Controls actions"><MoreHorizontal /></Button.Icon>} entries={dockMenuEntries('Controls', [], onHide)} align="end" />
+        </Panel.HeaderActions>
+      </Panel.Header>
 
-      <div className="control-body">
+      <Panel.Body className="flex flex-col"><div className="control-body">
         <div className="control-rows">
           <div ref={streamSlotRef} tabIndex={-1} className="control-slot" {...streamSlot}>
             {activeOutputs.length === 0
@@ -144,7 +152,7 @@ export function ControlsDock({
           </Button>
           <Button className="control-row control-action" disabled={!canSaveReplay || working} onClick={onSaveReplay}><Copy size={13} />Save Replay</Button>
         </div>
-      </div>
+      </div></Panel.Body>
       {resizer}
     </Panel>
   );

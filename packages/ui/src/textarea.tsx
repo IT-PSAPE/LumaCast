@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type Ref } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type Ref } from 'react';
+import { cn } from './cn';
 import { cv } from './cv';
-import { Field, useFieldIds, type FieldLabelPlacement } from './field';
+import { useFieldContext } from './field';
 
 // Same box metrics and focus treatment as `TextField`/`Select` (md: px-3 py-1.5).
 // `label-xs` carries a 1.1 line-height that is too tight for multiple lines,
@@ -10,7 +11,7 @@ const textareaVariants = cv({
   variants: {
     invalid: {
       true: 'ring-1 ring-error',
-      false: 'hover:bg-brand/10 focus:ring-1 focus:ring-brand',
+      false: 'hover:bg-brand-subtle focus:ring-1 focus:ring-focus-ring',
     },
     resize: {
       true: 'resize-none overflow-y-hidden',
@@ -30,10 +31,6 @@ export interface TextareaProps {
   autoResize?: boolean;
   maxRows?: number;
   placeholder?: string;
-  label?: string;
-  labelPlacement?: FieldLabelPlacement;
-  error?: string;
-  hint?: string;
   disabled?: boolean;
   readOnly?: boolean;
   maxLength?: number;
@@ -43,6 +40,8 @@ export interface TextareaProps {
   /** Runs before internal key handling; `preventDefault()` skips the internal handling. */
   onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   required?: boolean;
+  /** Accessible name for a Textarea outside a Field. */
+  'aria-label'?: string;
   autoComplete?: string;
   spellCheck?: boolean;
   autoCapitalize?: string;
@@ -60,10 +59,6 @@ export function Textarea({
   autoResize = false,
   maxRows,
   placeholder,
-  label,
-  labelPlacement,
-  error,
-  hint,
   disabled,
   readOnly,
   maxLength,
@@ -72,13 +67,16 @@ export function Textarea({
   ref,
   onKeyDown,
   required,
+  'aria-label': ariaLabel,
   autoComplete,
   spellCheck,
   autoCapitalize,
   onFocus,
   onBlur,
 }: TextareaProps) {
-  const ids = useFieldIds(id, { error, hint });
+  const field = useFieldContext();
+  const generatedId = useId();
+  const controlId = field?.id ?? id ?? generatedId;
   const [draft, setDraft] = useState(value);
   const focused = useRef(false);
   const reverting = useRef(false);
@@ -118,34 +116,25 @@ export function Textarea({
     }
   }
 
-  return (
-    <Field
-      label={label}
-      labelPlacement={labelPlacement}
-      htmlFor={ids.id}
-      error={error}
-      hint={hint}
-      required={required}
-      disabled={disabled}
-      className={className}
-    >
+  const control = (
       <textarea
         ref={setElement}
-        id={ids.id}
-        required={required}
+        id={controlId}
+        required={required ?? field?.required}
         autoComplete={autoComplete}
         spellCheck={spellCheck}
         autoCapitalize={autoCapitalize}
         rows={rows}
         value={shown}
         placeholder={placeholder}
-        disabled={disabled}
+        disabled={disabled ?? field?.disabled}
         readOnly={readOnly}
         maxLength={maxLength}
-        aria-label={labelPlacement === 'hidden' ? label : undefined}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={ids.describedBy}
-        className={textareaVariants({ invalid: Boolean(error), resize: autoResize })}
+        aria-label={ariaLabel}
+        aria-labelledby={ariaLabel ? undefined : field?.labelledBy}
+        aria-invalid={field?.invalid || undefined}
+        aria-describedby={field?.describedBy}
+        className={cn(textareaVariants({ invalid: Boolean(field?.invalid), resize: autoResize }), !autoResize && rows >= 3 && 'min-h-textarea-min', className)}
         onChange={(event) => {
           if (deferred) setDraft(event.target.value);
           else onValueChange(event.target.value);
@@ -164,6 +153,6 @@ export function Textarea({
         }}
         onKeyDown={handleKeyDown}
       />
-    </Field>
   );
+  return control;
 }

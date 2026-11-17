@@ -52,7 +52,7 @@ export function ThemeEditorInspectorPanel() {
 
   return (
     <Panel className="border-l border-secondary" data-ui-region="inspector-panel">
-      <Panel.Body scroll={false} className="flex flex-col">
+      <Panel.Body className="flex flex-col">
         <Tabs value={activeInspectorTab} variant="plain" className="contents" onValueChange={handleTabChange}>
           <section className="flex min-h-0 flex-1 flex-col">
             <div className="border-b border-primary">

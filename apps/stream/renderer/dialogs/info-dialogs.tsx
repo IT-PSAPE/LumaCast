@@ -28,7 +28,7 @@ export function shortcutRows(platform: StreamPlatform): Array<[string, string]> 
 }
 
 export function ShortcutsDialog({ platform, onClose }: { platform: StreamPlatform; onClose: () => void }) {
-  return <Modal open title="Keyboard Shortcuts" className="scene-modal" onClose={onClose}>
+  return <Modal open  className="scene-modal" onClose={onClose}><Modal.Header><Modal.Title>Keyboard Shortcuts</Modal.Title></Modal.Header>
     <dl className="settings-token-legend max-h-[60vh] overflow-y-auto p-4">
       {shortcutRows(platform).map(([action, keys]) => <div key={action} className="settings-token-row"><dt>{action}</dt><dd>{keys}</dd></div>)}
     </dl>
@@ -36,7 +36,7 @@ export function ShortcutsDialog({ platform, onClose }: { platform: StreamPlatfor
 }
 
 export function AboutDialog({ version, onClose }: { version?: string; onClose: () => void }) {
-  return <Modal open title="About LumaStream" className="scene-modal" onClose={onClose}>
+  return <Modal open  className="scene-modal" onClose={onClose}><Modal.Header><Modal.Title>About LumaStream</Modal.Title></Modal.Header>
     <div className="scene-delete-copy">LumaStream{version ? ` ${version}` : ''}</div>
   </Modal>;
 }

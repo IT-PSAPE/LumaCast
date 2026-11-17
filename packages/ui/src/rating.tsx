@@ -104,7 +104,7 @@ export function Rating({
             onClick={() => { select(checked && allowClear ? 0 : star, false); }}
             onKeyDown={(event) => { onKeyDown(event, star); }}
             className={cn(
-              'inline-flex items-center justify-center rounded-control p-0.5 outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50',
+              'inline-flex items-center justify-center rounded-control p-0.5 outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50',
               star <= current ? 'text-warning' : 'text-tertiary',
               inactive ? 'cursor-default' : 'cursor-pointer hover:text-warning',
             )}

@@ -4,7 +4,7 @@
 // that's shell chrome, not any one feature's concern.
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { PanelResize, Button } from '@lumacast/ui';
+import { ResizeHandle, Button } from '@lumacast/ui';
 import { AudioElement } from '../features/playback';
 import { PreviewCanvas } from '../features/canvas';
 import { Timeline } from '../features/timeline';
@@ -62,7 +62,7 @@ export function Workspace({ onSave }: { onSave: () => void }) {
           </Button.Icon>
         ) : (
           <>
-            <PanelResize width={inspectorWidth} onChange={setInspectorWidth} side="right" />
+            <ResizeHandle orientation="horizontal" variant="panel" label="Resize right panel" value={inspectorWidth} min={180} max={480} reverse onValueChange={setInspectorWidth} />
             <div className="relative shrink-0 border-l border-primary" style={{ width: inspectorWidth }}>
               <Button.Icon
                 label="Collapse inspector"

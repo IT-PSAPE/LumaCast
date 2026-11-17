@@ -179,7 +179,8 @@ describe('AppToolbar "Application views" switcher', () => {
     const { getByRole } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} />);
     const group = within(getByRole('group', { name: 'Panel visibility' }));
 
-    fireEvent.click(group.getByRole('button', { name: 'Left' }));
+    const leftPanel = group.getByRole('button', { name: 'Hide Left panel', pressed: true });
+    fireEvent.click(leftPanel);
 
     expect(mocks.togglePanel).toHaveBeenCalledWith('show-main', 'show-left');
   });

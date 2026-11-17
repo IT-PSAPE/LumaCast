@@ -233,7 +233,7 @@ export const LyricTrack = memo(function LyricTrack() {
               className={cn(
                 'absolute top-1 bottom-1 flex cursor-grab items-center overflow-hidden rounded-control border px-1.5 label-xs text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2',
                 selected
-                  ? 'border-brand bg-brand/25 forced-colors:forced-color-adjust-none forced-colors:border-[Highlight] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText] forced-colors:ring-0 forced-colors:outline-[Highlight] forced-colors:focus-visible:outline-[HighlightText]!'
+                  ? 'border-brand bg-brand-soft-hover forced-colors:forced-color-adjust-none forced-colors:border-[Highlight] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText] forced-colors:ring-0 forced-colors:outline-[Highlight] forced-colors:focus-visible:outline-[HighlightText]!'
                   : 'border-secondary bg-tertiary',
                 active ? 'ring-1 ring-brand' : null,
                 tapTarget ? 'outline outline-2 outline-offset-1 outline-warning' : null,
@@ -268,7 +268,7 @@ export const LyricTrack = memo(function LyricTrack() {
         })}
         {gestures.marqueeRange ? (
           <div
-            className="pointer-events-none absolute top-0 h-full border border-brand bg-brand/10"
+            className="pointer-events-none absolute top-0 h-full border border-brand bg-brand-subtle"
             style={{
               left: msToPx(gestures.marqueeRange.startMs - view.scrollMs, view.zoom),
               width: msToPx(gestures.marqueeRange.endMs - gestures.marqueeRange.startMs, view.zoom),

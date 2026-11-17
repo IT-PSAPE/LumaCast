@@ -35,7 +35,7 @@ export function AppStatusBar({ output, working, streamStatus, streamDuration, re
           : recording.startedAt !== null
             ? <StatusBar.Item>{recording.pausedAt === null ? 'REC' : 'REC Paused'} {recording.duration}</StatusBar.Item>
             : null}
-        {idle && <StatusBar.Item icon={<StatusDot tone="success" />}>Ready</StatusBar.Item>}
+        {idle && <StatusBar.Item><StatusDot tone="success" />Ready</StatusBar.Item>}
       </StatusBar.Start>
       <StatusBar.End>
         {scaled ? <>

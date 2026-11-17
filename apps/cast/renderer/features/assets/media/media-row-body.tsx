@@ -56,7 +56,7 @@ export function MediaRowBody(props: MediaItemProps) {
         className="h-12 focus-visible:ring-2 focus-visible:ring-brand"
       >
         <SelectableRow.Leading>
-          <div className="relative h-10 w-10 overflow-hidden rounded-control bg-tertiary/40">
+          <div className="relative h-10 w-10 overflow-hidden rounded-control bg-secondary">
             <MediaThumbnail asset={asset} />
           </div>
         </SelectableRow.Leading>

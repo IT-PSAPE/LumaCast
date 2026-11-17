@@ -1,10 +1,17 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { TextField, type TextFieldProps } from '@lumacast/ui';
+import { Field, TextField, type TextFieldProps } from '@lumacast/ui';
 
-function setup(props: Partial<TextFieldProps> = {}) {
+function setup(props: Partial<TextFieldProps> & { error?: string; hint?: string; labelPlacement?: 'top' | 'inline' | 'hidden' } = {}) {
   const onValueChange = vi.fn();
-  render(<TextField value="a" onValueChange={onValueChange} label="Name" {...props} />);
+  const { error, hint, labelPlacement, ...controlProps } = props;
+  render(
+    <Field labelPlacement={labelPlacement} invalid={Boolean(error)}>
+      <Field.Label>Name</Field.Label>
+      <TextField value="a" onValueChange={onValueChange} {...controlProps} />
+      {error ? <Field.Error>{error}</Field.Error> : hint ? <Field.Hint>{hint}</Field.Hint> : null}
+    </Field>,
+  );
   return { input: screen.getByLabelText('Name') as HTMLInputElement, onValueChange };
 }
 

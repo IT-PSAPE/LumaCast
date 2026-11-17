@@ -180,13 +180,13 @@ describe('AudioSyncEditor', () => {
   it('keeps an empty schedule compact without a permanent marker list', () => {
     render(<AudioSyncEditor controller={makeController()} />);
     expect(screen.queryByText('No markers')).toBeNull();
-    expect(screen.getByRole('switch', { name: 'Audio sync' })).not.toBeNull();
+    expect(screen.getByRole('switch', { name: 'Sync' })).not.toBeNull();
   });
 
   it('toggles the sync switch and reflects aria-checked, as a real focusable button', () => {
     const controller = makeController({ enabled: false });
     const { rerender } = render(<AudioSyncEditor controller={controller} />);
-    const toggle = screen.getByRole('switch', { name: 'Audio sync' });
+    const toggle = screen.getByRole('switch', { name: 'Sync' });
     // A native <button> gets Space/Enter activation for free from the browser
     // (jsdom does not simulate that default action), so this confirms the
     // element keyboard users would actually operate is a real, focusable button.
@@ -199,7 +199,7 @@ describe('AudioSyncEditor', () => {
 
     const enabledController = makeController({ enabled: true });
     rerender(<AudioSyncEditor controller={enabledController} />);
-    const enabledToggle = screen.getByRole('switch', { name: 'Audio sync' });
+    const enabledToggle = screen.getByRole('switch', { name: 'Sync' });
     expect(enabledToggle.getAttribute('aria-checked')).toBe('true');
     fireEvent.click(enabledToggle);
     expect(enabledController.setEnabled).toHaveBeenCalledWith(false);

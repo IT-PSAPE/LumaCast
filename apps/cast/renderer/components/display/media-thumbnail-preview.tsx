@@ -53,7 +53,7 @@ export function MediaThumbnailPreview({ asset, surface }: { asset: MediaAsset; s
       {showMissingSource && (
         <div
           className={[
-            'flex flex-col items-center justify-center gap-1 border border-error/50 bg-error/15 text-error',
+            'flex flex-col items-center justify-center gap-1 border border-error-border bg-error-soft text-error',
             isAssetBin ? 'absolute inset-0 z-10' : 'h-full w-full',
           ].join(' ')}
         >
@@ -76,7 +76,7 @@ export function MediaThumbnailPreview({ asset, surface }: { asset: MediaAsset; s
       )}
       {!showMissingSource && !displaySrc && (resolvedAsset.type === 'video' || resolvedAsset.type === 'image') && (
         isAssetBin ? (
-          <div className="absolute inset-0 flex items-center justify-center bg-tertiary/45 text-tertiary">
+          <div className="absolute inset-0 flex items-center justify-center bg-secondary text-tertiary">
             <MediaAssetIcon
               asset={resolvedAsset}
               size={20}
@@ -85,7 +85,7 @@ export function MediaThumbnailPreview({ asset, surface }: { asset: MediaAsset; s
             />
           </div>
         ) : (
-          <div className="flex h-full w-full items-center justify-center bg-secondary/40 text-tertiary">
+          <div className="flex h-full w-full items-center justify-center bg-secondary text-tertiary">
             <Film className={status === 'generating' || status === 'uploading' ? 'size-6 animate-pulse' : 'size-6'} />
           </div>
         )

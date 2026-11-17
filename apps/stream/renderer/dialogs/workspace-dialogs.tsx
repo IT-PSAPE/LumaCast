@@ -1,5 +1,5 @@
 import { useId, type Dispatch, type SetStateAction } from 'react';
-import { Modal, Button, TextField } from '@lumacast/ui';
+import { Field, Modal, Button, TextField  } from '@lumacast/ui';
 
 export interface BrowserSourceDialogProps {
   url: string;
@@ -16,18 +16,22 @@ export function BrowserSourceDialog({ url, setUrl, onSubmit, onClose }: BrowserS
   return (
     <Modal
       open
-      title="Browser Source"
+
       className="stream-modal"
       onClose={onClose}
       initialFocus={urlRef}
-      footer={<>
+
+    ><Modal.Header><Modal.Title>Browser Source</Modal.Title></Modal.Header>
+      <form id={formId} onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
+        <div className="stream-form-fields"><Field id={urlId}>
+          <Field.Label>URL</Field.Label>
+          <TextField type="url" placeholder="https://example.com" value={url} onValueChange={setUrl} />
+        </Field></div>
+      </form>
+          <Modal.Footer>{<>
         <Button size="sm" onClick={onClose}>Cancel</Button>
         <Button size="sm" variant="primary" type="submit" form={formId}>Add Source</Button>
-      </>}
-    >
-      <form id={formId} onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
-        <div className="stream-form-fields"><TextField id={urlId} label="URL" type="url" placeholder="https://example.com" value={url} onValueChange={setUrl} /></div>
-      </form>
+      </>}</Modal.Footer>
     </Modal>
   );
 }

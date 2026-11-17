@@ -452,13 +452,13 @@ async function inspectBrowserFixture(app, browserUrl) {
 
 async function selectScene(page, name) {
   await page.getByRole('button', { name, exact: true }).click();
-  await expect(page.locator('.stage-panel:not(.program-panel) .stage-label b')).toHaveText(name);
+  await expect(page.locator('.stage-panel:not(.program-panel) [data-stage-scene]')).toHaveText(name);
 }
 
 async function takePreview(page, preview, program) {
   await page.getByRole('button', { name: 'Transition scene', exact: true }).click();
-  await expect(page.locator('.stage-panel:not(.program-panel) .stage-label b')).toHaveText(preview);
-  await expect(page.locator('.program-panel .stage-label b')).toHaveText(program);
+  await expect(page.locator('.stage-panel:not(.program-panel) [data-stage-scene]')).toHaveText(preview);
+  await expect(page.locator('.program-panel [data-stage-scene]')).toHaveText(program);
   await expect(page.getByRole('button', { name: 'Studio Mode', exact: true })).toBeEnabled();
 }
 

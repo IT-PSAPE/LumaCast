@@ -268,7 +268,7 @@ async function main() {
     page.on('pageerror', (error) => rendererErrors.push(error.message));
     await page.locator('.program-panel .stage-surface').waitFor({ timeout: 60000 });
     await expect(page.getByRole('button', { name: 'Studio Mode', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('.program-panel .stage-label b')).toHaveText('Scene A');
+    await expect(page.locator('.program-panel [data-stage-scene]')).toHaveText('Scene A');
 
     // The Add Source dialog keeps source types on a narrow left rail and centered at common window sizes.
     await resizeWindow(app, page, 1440, 900);
@@ -285,7 +285,7 @@ async function main() {
     await assertCentered(addSource, page);
     const existingHeading = await addSource.getByRole('heading', { name: 'Existing sources', exact: true }).boundingBox();
     assert.ok(existingHeading && typeRail.x < existingHeading.x, 'Create types sit to the left of the existing-source gallery');
-    assert.equal(await addSource.locator('.source-transform-preview-hint').count(), 0, 'Canvas placement guidance stays out of the Add Source dialog');
+    assert.equal(await addSource.getByText(/Drag to position/).count(), 0, 'Canvas placement guidance stays out of the Add Source dialog');
     screenshots.push(await screenshot(page, 'add-source-normal.png'));
     await resizeWindow(app, page, 1120, 760);
     await assertCentered(addSource, page);
@@ -297,7 +297,7 @@ async function main() {
 
     // Add an isolated fake camera in the inactive scene so reusing it exercises shared input config without hardware.
     await page.getByRole('button', { name: 'Scene B', exact: true }).click();
-    await expect(page.locator('.stage-panel:not(.program-panel) .stage-label b')).toHaveText('Scene B');
+    await expect(page.locator('.stage-panel:not(.program-panel) [data-stage-scene]')).toHaveText('Scene B');
     addSource = await addDialog(page);
     await addSource.getByRole('button', { name: 'Video Capture Device', exact: true }).click();
     const cameraPicker = page.getByRole('dialog', { name: 'Select a camera', exact: true });
@@ -312,7 +312,7 @@ async function main() {
     const cameraProperties = await openProperties(page, cameraName);
     const placement = cameraProperties.getByRole('group', { name: new RegExp(`^Canvas placement for ${cameraName}`) });
     await expect(placement).toBeVisible();
-    await expect(cameraProperties.locator('.source-transform-preview-hint')).toContainText('Drag to position');
+    await expect(cameraProperties.getByText(/Drag to position/)).toBeVisible();
     await setPositionX(cameraProperties, 41);
     const cameraEditedProject = await waitForProject(page, (value) => value.scenes.find((scene) => scene.name === 'Scene B')?.sources.find((source) => source.id === cameraOriginal.id)?.transform.x === 41, 'camera placement edit reaches the saved project');
     const cameraEdited = cameraEditedProject.scenes.find((scene) => scene.name === 'Scene B').sources.find((source) => source.id === cameraOriginal.id);
@@ -324,8 +324,8 @@ async function main() {
     await page.getByRole('combobox', { name: 'Scene transition', exact: true }).click();
     await page.getByRole('option', { name: 'Cut', exact: true }).click();
     await page.getByRole('button', { name: 'Transition scene', exact: true }).click();
-    await expect(page.locator('.program-panel .stage-label b')).toHaveText('Scene B');
-    await expect(page.locator('.stage-panel:not(.program-panel) .stage-label b')).toHaveText('Scene A');
+    await expect(page.locator('.program-panel [data-stage-scene]')).toHaveText('Scene B');
+    await expect(page.locator('.stage-panel:not(.program-panel) [data-stage-scene]')).toHaveText('Scene A');
     screenshots.push(await screenshot(page, 'studio-cut-swap.png'));
     checks.push('Studio Cut promotes the selected Preview scene and swaps the former Program scene into Preview');
 
@@ -439,8 +439,8 @@ async function main() {
     await page.getByRole('combobox', { name: 'Scene transition', exact: true }).click();
     await page.getByRole('option', { name: 'Fade', exact: true }).click();
     await page.getByRole('button', { name: 'Transition scene', exact: true }).click();
-    await expect(page.locator('.program-panel .stage-label b')).toHaveText('Scene A');
-    await expect(page.locator('.stage-panel:not(.program-panel) .stage-label b')).toHaveText('Scene B');
+    await expect(page.locator('.program-panel [data-stage-scene]')).toHaveText('Scene A');
+    await expect(page.locator('.stage-panel:not(.program-panel) [data-stage-scene]')).toHaveText('Scene B');
     screenshots.push(await screenshot(page, 'studio-fade-swap.png'));
     checks.push('Studio Fade promotes the selected Preview scene and swaps the former Program scene into Preview');
 
@@ -558,8 +558,8 @@ async function main() {
     await expect.poll(async () => (await mediaState()).find((entry) => entry.kind === 'program' && entry.tag === 'video' && entry.runtimeId === programRuntimeId)?.currentTime ?? 0, { timeout: 5000 }).toBeGreaterThan(0.1);
     checks.push('Program Replay media restarts the live video separately from Preview audition');
 
-    await expect(page.locator('.program-panel .stage-label b')).toHaveText('Scene A');
-    await expect(page.locator('.stage-panel:not(.program-panel) .stage-label b')).toHaveText('Scene B');
+    await expect(page.locator('.program-panel [data-stage-scene]')).toHaveText('Scene A');
+    await expect(page.locator('.stage-panel:not(.program-panel) [data-stage-scene]')).toHaveText('Scene B');
     screenshots.push(await screenshot(page, 'studio-scene-swap.png'));
 
     assert.deepEqual(rendererErrors, [], 'The renderer reported no uncaught page errors');

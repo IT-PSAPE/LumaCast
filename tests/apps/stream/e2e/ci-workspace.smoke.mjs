@@ -37,16 +37,16 @@ async function main() {
 
     // Scene switching: choosing a scene in the Scenes dock puts it on Program.
     const scenes = page.locator('.scenes-dock');
-    await expect(page.locator('.program-panel .stage-label b')).toHaveText('Scene A');
+    await expect(page.locator('.program-panel [data-stage-scene]')).toHaveText('Scene A');
     await scenes.getByRole('button', { name: 'Scene B', exact: true }).click();
-    await expect(page.locator('.program-panel .stage-label b')).toHaveText('Scene B', { timeout: 15000 });
+    await expect(page.locator('.program-panel [data-stage-scene]')).toHaveText('Scene B', { timeout: 15000 });
     await expect(scenes.getByRole('button', { name: 'Scene B', exact: true })).toHaveAttribute('aria-current', 'true');
     await expect(page.locator('[role="treeitem"]').filter({ hasText: 'Banner' })).toBeVisible();
     await expect(page.locator('[role="treeitem"]').filter({ hasText: 'Left Panel' })).toHaveCount(0);
     await shot(page, 'workspace-scene-b');
     await page.waitForTimeout(1000); // let the 350 ms fade finish; a Program switch is ignored mid-transition
     await scenes.getByRole('button', { name: 'Scene A', exact: true }).click();
-    await expect(page.locator('.program-panel .stage-label b')).toHaveText('Scene A', { timeout: 15000 });
+    await expect(page.locator('.program-panel [data-stage-scene]')).toHaveText('Scene A', { timeout: 15000 });
 
     // Source add and remove through the Sources dock.
     const sources = page.locator('.sources-dock');

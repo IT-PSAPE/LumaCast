@@ -34,60 +34,38 @@ function setup(initialBottomPanelHeight: number | null = null) {
     x: 0, y: 700 - dockHeight, left: 0, top: 700 - dockHeight, right: 1000, bottom: 700, width: 1000, height: dockHeight, toJSON: () => ({}),
   });
 
-  const capturedPointers = new Set<number>();
-  const resizer = document.createElement('div');
-  resizer.setPointerCapture = vi.fn((pointerId: number) => { capturedPointers.add(pointerId); });
-  resizer.hasPointerCapture = vi.fn((pointerId: number) => capturedPointers.has(pointerId));
-  resizer.releasePointerCapture = vi.fn((pointerId: number) => { capturedPointers.delete(pointerId); });
-
-  const pointer = (clientY: number, button = 0, pointerId = 7) => ({
-    button,
-    clientY,
-    pointerId,
-    currentTarget: resizer,
-    preventDefault: vi.fn(),
-  }) as unknown as Parameters<UseWorkbenchLayoutResult['startPanelResize']>[0];
-
-  return { result, resizer, pointer, unmount };
+  return { result, unmount };
 }
 
 describe('useWorkbenchLayout bottom panel resizing', () => {
-  it('captures the pointer, clamps the resized height, and releases on end', () => {
-    const { result, resizer, pointer } = setup();
-    const start = pointer(100);
-
-    act(() => result.current.startPanelResize(start));
-
-    expect(start.preventDefault).toHaveBeenCalledOnce();
-    expect(resizer.setPointerCapture).toHaveBeenCalledWith(7);
+  it('clamps a shared-handle pointer delta against the available workbench height', () => {
+    const { result } = setup();
+    act(() => result.current.startPanelResize('pointer'));
     expect(result.current.workbenchResizing).toBe('rows');
-
-    act(() => result.current.moveWorkbenchResize(pointer(1100)));
-
+    // A large downward drag reduces bottom-panel height; ResizeHandle sends
+    // this signed cumulative delta after applying its reverse direction.
+    act(() => result.current.moveWorkbenchResize(-1000));
     expect(result.current.workbenchLayout.bottomPanelHeight).toBe(BOTTOM_PANEL_MIN_HEIGHT);
-
-    act(() => result.current.endWorkbenchResize(pointer(1100)));
-
-    expect(resizer.releasePointerCapture).toHaveBeenCalledWith(7);
+    act(() => result.current.endWorkbenchResize());
     expect(result.current.workbenchResizing).toBeNull();
   });
 
   it('resets after an unmoved gesture but preserves the height after a moved gesture', () => {
     const idleGesture = setup(300);
     act(() => {
-      idleGesture.result.current.startPanelResize(idleGesture.pointer(500));
-      idleGesture.result.current.endWorkbenchResize(idleGesture.pointer(500));
-      idleGesture.result.current.resetWorkbenchDimension('bottomPanelHeight');
+      idleGesture.result.current.startPanelResize('pointer');
+      idleGesture.result.current.endWorkbenchResize();
+      idleGesture.result.current.resetPanelResize('pointer');
     });
     expect(idleGesture.result.current.workbenchLayout.bottomPanelHeight).toBeNull();
     idleGesture.unmount();
 
     const movedGesture = setup(300);
     act(() => {
-      movedGesture.result.current.startPanelResize(movedGesture.pointer(500));
-      movedGesture.result.current.moveWorkbenchResize(movedGesture.pointer(510));
-      movedGesture.result.current.endWorkbenchResize(movedGesture.pointer(510));
-      movedGesture.result.current.resetWorkbenchDimension('bottomPanelHeight');
+      movedGesture.result.current.startPanelResize('pointer');
+      movedGesture.result.current.moveWorkbenchResize(-10);
+      movedGesture.result.current.endWorkbenchResize();
+      movedGesture.result.current.resetPanelResize('pointer');
     });
 
     expect(movedGesture.result.current.workbenchLayout.bottomPanelHeight).toBe(290);
@@ -178,25 +156,32 @@ describe('useWorkbenchLayout dock reordering in a scrolled dock row', () => {
 });
 
 describe('useWorkbenchLayout keyboard operation', () => {
-  const key = (name: string, shiftKey = false) => ({ key: name, shiftKey, preventDefault: vi.fn() }) as unknown as Parameters<UseWorkbenchLayoutResult['handlePanelResizeKeyDown']>[0];
-
-  it('resizes the bottom panel with Up/Down (Shift = 100px), clamps, announces and resets with Enter', () => {
+  it('resizes the bottom panel with shared-handle deltas, clamps, announces and resets with Enter', () => {
     const { result } = setup(300);
     const messages: string[] = [];
     const stop = subscribeToAnnouncements((message) => messages.push(message));
-    act(() => result.current.handlePanelResizeKeyDown(key('ArrowUp')));
+    act(() => {
+      result.current.startPanelResize('keyboard');
+      result.current.moveWorkbenchResize(10);
+      result.current.endWorkbenchResize();
+    });
     expect(result.current.workbenchLayout.bottomPanelHeight).toBe(310);
-    act(() => result.current.handlePanelResizeKeyDown(key('ArrowDown', true)));
+    act(() => {
+      result.current.startPanelResize('keyboard');
+      result.current.moveWorkbenchResize(-100);
+      result.current.endWorkbenchResize();
+    });
     expect(result.current.workbenchLayout.bottomPanelHeight).toBe(210);
-    for (let index = 0; index < 5; index += 1) act(() => result.current.handlePanelResizeKeyDown(key('ArrowDown', true)));
+    for (let index = 0; index < 5; index += 1) act(() => {
+      result.current.startPanelResize('keyboard');
+      result.current.moveWorkbenchResize(-100);
+      result.current.endWorkbenchResize();
+    });
     expect(result.current.workbenchLayout.bottomPanelHeight).toBe(BOTTOM_PANEL_MIN_HEIGHT);
     expect(messages.at(-1)).toMatch(/minimum/);
-    act(() => result.current.handlePanelResizeKeyDown(key('Enter')));
+    act(() => result.current.resetPanelResize('keyboard'));
     expect(result.current.workbenchLayout.bottomPanelHeight).toBeNull();
     expect(messages.at(-1)).toBe('Bottom panel height reset');
-    const ignored = key('a');
-    act(() => result.current.handlePanelResizeKeyDown(ignored));
-    expect(ignored.preventDefault).not.toHaveBeenCalled();
     stop();
   });
 
