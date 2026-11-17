@@ -84,7 +84,8 @@ export { Tooltip, TooltipProvider, type TooltipProps, type TooltipProviderProps 
 export { Toaster, useToast, type ToastOptions, type ToastTone, type ToasterProps } from './toast';
 export { Banner, type BannerProps, type BannerTone } from './banner';
 export { Progress, type ProgressProps } from './progress';
-export { Meter, type MeterProps, type MeterZone, type MeterTick } from './meter';
+export { AudioMeter, type AudioMeterProps, type MeterZone, type MeterTick } from './meter';
+export { VolumeMeter, gainToDb, dbToGain, type VolumeMeterProps } from './volume-meter';
 export { Spinner, type SpinnerProps } from './spinner';
 export { ConfirmProvider, useConfirm, type ConfirmOptions } from './confirm-dialog';
 export {

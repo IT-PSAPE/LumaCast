@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { AudioLines, MoreHorizontal, Settings2, Volume2, VolumeX } from 'lucide-react';
-import { Badge, EmptyState, Meter, PointContextMenu, Panel, Button, Slider, usePointContextMenu, type MenuEntry } from '@lumacast/ui';
+import { Badge, EmptyState, AudioMeter, PointContextMenu, Panel, Button, Slider, usePointContextMenu, type MenuEntry } from '@lumacast/ui';
 import { sourceIcon } from '../source/source-ui';
 import { METER_FLOOR_DB, METER_ZONES, linearToDb, updatePeakHold, type MeterZoneTone, type PeakHoldState } from '../audio/audio-meter-model';
 import { AdvancedAudioDialog } from '../dialogs/advanced-audio-dialog';
@@ -9,7 +9,7 @@ import { DockHeader } from './dock-header';
 import { AUDIO_TRACKS, type AudioMonitoring, type AudioTrack, type StreamSource } from '../../shared/desktop-api';
 import './mixer-dock.css';
 
-// `Meter` is memoised, so these live at module scope: an inline array would be a new reference
+// `AudioMeter` is memoised, so these live at module scope: an inline array would be a new reference
 // on every render and make every channel re-render at the 80ms capture rate.
 const ZONE_TONES: Record<MeterZoneTone, 'success' | 'warning' | 'error'> = { ok: 'success', warn: 'warning', hot: 'error' };
 const METER_BANDS = METER_ZONES.map((zone) => ({ from: zone.fromDb, tone: ZONE_TONES[zone.tone] }));
@@ -241,7 +241,7 @@ export function MixerDock({
                 </div>
                 <span className="mixer-strip-db">{dbLabel}</span>
                 <div className="mixer-strip-visual">
-                  <Meter orientation="vertical" fill="banded" smoothing={80} zoneGap={1} min={METER_FLOOR_DB} max={0} zones={METER_BANDS} ticks={VERTICAL_METER_TICKS} value={levelDb} peak={peak.peakDb} label={`${source.name} level`} />
+                  <AudioMeter orientation="vertical" fill="banded" smoothing={80} zoneGap={1} min={METER_FLOOR_DB} max={0} zones={METER_BANDS} ticks={VERTICAL_METER_TICKS} value={levelDb} peak={peak.peakDb} label={`${source.name} level`} />
                   <div className="mixer-fader mixer-fader--vertical">
                     <Slider
                       orientation="vertical"
@@ -267,7 +267,7 @@ export function MixerDock({
                 <span className="mixer-strip-name" title={source.name}>{source.name}</span>
                 <span className="mixer-strip-db">{dbLabel}</span>
               </div>
-              <Meter fill="banded" smoothing={80} zoneGap={1} min={METER_FLOOR_DB} max={0} zones={METER_BANDS} ticks={HORIZONTAL_METER_TICKS} value={levelDb} peak={peak.peakDb} label={`${source.name} level`} />
+              <AudioMeter fill="banded" smoothing={80} zoneGap={1} min={METER_FLOOR_DB} max={0} zones={METER_BANDS} ticks={HORIZONTAL_METER_TICKS} value={levelDb} peak={peak.peakDb} label={`${source.name} level`} />
               <div className="mixer-strip-fader-row">
                 <div className="mixer-fader">
                   <Slider

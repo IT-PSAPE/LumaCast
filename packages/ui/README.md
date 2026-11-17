@@ -17,5 +17,5 @@ Rules: use tokens, not raw hex/radius values; new exports are additive (`Button`
 | Overlays | `Modal` (`hideHeader`, `placement="top"`), `ConfirmProvider`/`useConfirm`, `Popover`, `Tooltip`, `Toaster`/`useToast`, `DropdownMenu` (`Item`/`Separator`/`Submenu`/`Row`, `matchTriggerWidth`), `ContextMenu`, `Menubar` |
 | Layout | `Panel`, `Section`, `Sidebar`, `Toolbar` (`Button` for roving actions, `Group`, `Start`/`Center`/`End`, `Separator`, `Spacer`), `StatusBar`, `Split`, `PanelResize`, `ResizeHandle`, `WindowChrome`, `ScrollArea`, `Separator`, `Tabs`, `Accordion` (`Trigger`/`Content`, `keepMounted`, `useAccordionItem`) |
 | Collections | `ListRow` (single-line), `Tile` (selectable card with `Media`/`Caption`/`Overlay`) |
-| Status | `Badge`, `StatusDot`, `Tally` (red = on air, amber `warning`), `Banner`, `Progress`, `Meter`, `Spinner`, `EmptyState` |
+| Status | `Badge`, `StatusDot`, `Tally` (red = on air, amber `warning`), `Banner`, `Progress`, `AudioMeter`, `VolumeMeter`, `Spinner`, `EmptyState` |
 | Text and utilities | `Title`, `Paragraph`, `Label`, `TextBlock`, `cn`, `clsx`, `cv` |

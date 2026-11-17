@@ -23,13 +23,13 @@ export interface MeterTick {
   label?: string;
 }
 
-export interface MeterProps {
+export interface AudioMeterProps {
   value: number;
   min?: number;
   max?: number;
   /**
    * Coloured bands, ascending by `from`.
-   * PERFORMANCE: `Meter` is memo'd for frame-rate updates. Hoist `zones` (and `ticks`) to module
+   * PERFORMANCE: `AudioMeter` is memo'd for frame-rate updates. Hoist `zones` (and `ticks`) to module
    * scope or useMemo them; an inline array is a new reference every render and defeats the memo.
    */
   zones?: MeterZone[];
@@ -41,6 +41,10 @@ export interface MeterProps {
   fill?: 'solid' | 'banded';
   /** Scale marks outside the bar. Decorative: hidden from assistive tech. Hoist this array. */
   ticks?: MeterTick[];
+  /** Show or hide the scale marks (and their labels). Defaults to true when ticks are supplied. */
+  tickMarks?: boolean;
+  /** Hide only tick labels while retaining marks. Defaults to true when ticks are supplied. */
+  tickLabels?: boolean;
   /** `banded` only: hairline gap in px between zone bands. */
   zoneGap?: number;
   /**
@@ -119,15 +123,19 @@ const Ticks = memo(function Ticks({
   min,
   max,
   vertical,
+  tickMarks,
+  tickLabels,
 }: {
   ticks: MeterTick[];
   min: number;
   max: number;
   vertical: boolean;
+  tickMarks: boolean;
+  tickLabels: boolean;
 }) {
   return (
-    <div aria-hidden="true" className={cn('relative shrink-0', vertical ? 'w-6' : 'h-4 w-full')}>
-      {ticks.map((tick) => {
+      <div aria-hidden="true" className={cn('relative shrink-0', vertical ? 'w-8' : 'h-4 w-full')}>
+      {tickMarks ? ticks.map((tick) => {
         const pos = `${fractionOf(tick.value, min, max) * 100}%`;
         return (
           <span
@@ -139,17 +147,16 @@ const Ticks = memo(function Ticks({
             style={vertical ? { bottom: pos } : { left: pos }}
           >
             <span className={cn('bg-[var(--border-color-primary)]', vertical ? 'h-px w-1' : 'h-1 w-px')} />
-            {tick.label}
+            {tickLabels ? tick.label : null}
           </span>
         );
-      })}
+      }) : null}
     </div>
   );
 });
-
 // memo: audio meters re-render at frame rate; props are primitives (plus a hoisted `zones`).
 // The fill is a single element driven by transform, with no React state or CSS transition.
-export const Meter = memo(function Meter({
+export const AudioMeter = memo(function AudioMeter({
   value,
   min = 0,
   max = 100,
@@ -162,9 +169,11 @@ export const Meter = memo(function Meter({
   className,
   fill = 'solid',
   ticks,
+  tickMarks = true,
+  tickLabels = true,
   zoneGap = 0,
   smoothing = false,
-}: MeterProps) {
+}: AudioMeterProps) {
   const vertical = orientation === 'vertical';
   const fraction = fractionOf(value, min, max);
   const clamped = Math.min(max, Math.max(min, value));
@@ -244,11 +253,11 @@ export const Meter = memo(function Meter({
     </div>
   );
 
-  if (!ticks || ticks.length === 0) return meter;
+  if (!ticks || ticks.length === 0 || !tickMarks) return meter;
   return (
     <div className={cn('flex gap-1', vertical ? 'h-full flex-row' : 'w-full flex-col')}>
       {meter}
-      <Ticks ticks={ticks} min={min} max={max} vertical={vertical} />
+      <Ticks ticks={ticks} min={min} max={max} vertical={vertical} tickMarks={tickMarks} tickLabels={tickLabels} />
     </div>
   );
 });

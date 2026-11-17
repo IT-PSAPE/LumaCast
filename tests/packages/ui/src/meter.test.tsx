@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import { Meter, type MeterProps, type MeterZone } from '@lumacast/ui';
+import { AudioMeter, type AudioMeterProps, type MeterZone } from '@lumacast/ui';
 
 afterEach(cleanup);
 
-type MeterTick = NonNullable<MeterProps['ticks']>[number];
+type MeterTick = NonNullable<AudioMeterProps['ticks']>[number];
 
 const ZONES: MeterZone[] = [
   { from: -60, tone: 'success' },
@@ -14,9 +14,9 @@ const ZONES: MeterZone[] = [
 const TICKS: MeterTick[] = [{ value: -60, label: '-60' }, { value: -20, label: '-20' }, { value: 0, label: '0' }];
 const fillOf = () => screen.getByRole('meter').firstElementChild as HTMLElement;
 
-describe('Meter ARIA contract', () => {
+describe('AudioMeter ARIA contract', () => {
   it('exposes role=meter with value bounds and label', () => {
-    render(<Meter value={-30} min={-60} max={0} label="Audio level" zones={ZONES} fill="banded" ticks={TICKS} />);
+    render(<AudioMeter value={-30} min={-60} max={0} label="Audio level" zones={ZONES} fill="banded" ticks={TICKS} />);
     const m = screen.getByRole('meter', { name: 'Audio level' });
     expect(m.getAttribute('aria-valuemin')).toBe('-60');
     expect(m.getAttribute('aria-valuemax')).toBe('0');
@@ -24,14 +24,14 @@ describe('Meter ARIA contract', () => {
   });
 
   it('clamps aria-valuenow', () => {
-    render(<Meter value={500} />);
+    render(<AudioMeter value={500} />);
     expect(screen.getByRole('meter').getAttribute('aria-valuenow')).toBe('100');
   });
 });
 
-describe('Meter solid (default)', () => {
+describe('AudioMeter solid (default)', () => {
   it('colours the whole fill by the current zone and scales it', () => {
-    render(<Meter value={-30} min={-60} max={0} zones={ZONES} />);
+    render(<AudioMeter value={-30} min={-60} max={0} zones={ZONES} />);
     const fill = fillOf();
     expect(fill.className).toContain('bg-success');
     expect(fill.style.transform).toBe('scaleX(0.5)');
@@ -40,20 +40,20 @@ describe('Meter solid (default)', () => {
   });
 
   it('switches colour with the zone', () => {
-    render(<Meter value={-5} min={-60} max={0} zones={ZONES} />);
+    render(<AudioMeter value={-5} min={-60} max={0} zones={ZONES} />);
     expect(fillOf().className).toContain('bg-error');
   });
 
   it('has no transition by default', () => {
-    render(<Meter value={10} />);
+    render(<AudioMeter value={10} />);
     expect(fillOf().className).not.toContain('transition');
     expect(fillOf().style.transitionDuration).toBe('');
   });
 });
 
-describe('Meter banded', () => {
-  const renderBanded = (value: number, extra: Partial<MeterProps> = {}) => {
-    render(<Meter value={value} min={-60} max={0} zones={ZONES} fill="banded" {...extra} />);
+describe('AudioMeter banded', () => {
+  const renderBanded = (value: number, extra: Partial<AudioMeterProps> = {}) => {
+    render(<AudioMeter value={value} min={-60} max={0} zones={ZONES} fill="banded" {...extra} />);
     return fillOf();
   };
 
@@ -93,21 +93,21 @@ describe('Meter banded', () => {
   });
 });
 
-describe('Meter zoneGap', () => {
+describe('AudioMeter zoneGap', () => {
   it('adds transparent gaps at interior zone boundaries only when set', () => {
-    render(<Meter value={-5} min={-60} max={0} zones={ZONES} fill="banded" />);
+    render(<AudioMeter value={-5} min={-60} max={0} zones={ZONES} fill="banded" />);
     expect(fillOf().style.backgroundImage).not.toContain('transparent');
     cleanup();
-    render(<Meter value={-5} min={-60} max={0} zones={ZONES} fill="banded" zoneGap={2} />);
+    render(<AudioMeter value={-5} min={-60} max={0} zones={ZONES} fill="banded" zoneGap={2} />);
     const bg = fillOf().style.backgroundImage;
     expect(bg.match(/transparent/g)?.length).toBe(2);
     expect(bg).toContain('1px');
   });
 });
 
-describe('Meter ticks', () => {
+describe('AudioMeter ticks', () => {
   it('renders labels hidden from the accessibility tree', () => {
-    const { container } = render(<Meter value={-30} min={-60} max={0} ticks={TICKS} label="L" />);
+    const { container } = render(<AudioMeter value={-30} min={-60} max={0} ticks={TICKS} label="L" />);
     const hidden = container.querySelector('[aria-hidden="true"]');
     expect(hidden?.textContent).toContain('-60');
     expect(hidden?.textContent).toContain('-20');
@@ -118,41 +118,41 @@ describe('Meter ticks', () => {
   });
 
   it('positions ticks along the axis', () => {
-    const { container } = render(<Meter value={0} min={-60} max={0} ticks={TICKS} />);
+    const { container } = render(<AudioMeter value={0} min={-60} max={0} ticks={TICKS} />);
     const spans = container.querySelectorAll<HTMLElement>('[aria-hidden="true"] > span');
     expect(spans[0]?.style.left).toBe('0%');
     expect(spans[2]?.style.left).toBe('100%');
   });
 
   it('renders no tick container without ticks', () => {
-    const { container } = render(<Meter value={0} />);
+    const { container } = render(<AudioMeter value={0} />);
     expect(container.querySelector('[aria-hidden="true"]')).toBeNull();
   });
 });
 
-describe('Meter smoothing', () => {
+describe('AudioMeter smoothing', () => {
   it('is on only when asked, with a default and custom duration', () => {
-    render(<Meter value={10} smoothing />);
+    render(<AudioMeter value={10} smoothing />);
     expect(fillOf().style.transitionDuration).toBe('80ms');
     cleanup();
-    render(<Meter value={10} fill="banded" smoothing={200} />);
+    render(<AudioMeter value={10} fill="banded" smoothing={200} />);
     expect(fillOf().style.transitionDuration).toBe('200ms');
   });
 
   it('is disabled under prefers-reduced-motion via motion-reduce', () => {
-    render(<Meter value={10} smoothing />);
+    render(<AudioMeter value={10} smoothing />);
     expect(fillOf().className).toContain('motion-reduce:transition-none');
   });
 
   it('treats 0 and false as off', () => {
-    render(<Meter value={10} smoothing={0} />);
+    render(<AudioMeter value={10} smoothing={0} />);
     expect(fillOf().className).not.toContain('transition');
   });
 });
 
-describe('Meter segments', () => {
+describe('AudioMeter segments', () => {
   it('lights half the blocks at the midpoint', () => {
-    render(<Meter value={50} segments={10} />);
+    render(<AudioMeter value={50} segments={10} />);
     const blocks = Array.from(screen.getByRole('meter').firstElementChild?.children ?? []);
     expect(blocks).toHaveLength(10);
     expect(blocks.filter((b) => b.className.includes('bg-brand'))).toHaveLength(5);
@@ -160,7 +160,7 @@ describe('Meter segments', () => {
   });
 
   it('ignores fill=banded', () => {
-    render(<Meter value={100} min={-60} max={0} segments={4} zones={ZONES} fill="banded" />);
+    render(<AudioMeter value={100} min={-60} max={0} segments={4} zones={ZONES} fill="banded" />);
     const first = screen.getByRole('meter').firstElementChild as HTMLElement;
     expect(first.style.clipPath).toBe('');
     expect(first.children).toHaveLength(4);

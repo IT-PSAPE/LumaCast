@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Layers2 } from 'lucide-react';
-import { Meter, type MeterZone } from '@lumacast/ui';
+import { AudioMeter, type MeterZone } from '@lumacast/ui';
 import type { StreamProject, StreamScene } from '../../shared/desktop-api';
 import { getVisibleSourceIdsForScenes } from '../../shared/scene-reference-graph';
 import { CanvasComposition } from '../canvas/canvas-composition';
@@ -96,7 +96,7 @@ export function SceneThumbnail({ project, scene, videoElements, imageElements, m
         {renderEnabled && scene.sources.length === 0 && <span className="scene-thumbnail-empty">Empty</span>}
       </div>
       {showMeter && <div className="scene-thumbnail-meter">
-        <Meter
+        <AudioMeter
           value={level}
           min={0}
           max={1}
