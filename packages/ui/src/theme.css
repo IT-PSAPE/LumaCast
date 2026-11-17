@@ -83,12 +83,19 @@
     --space-1: calc(var(--spacing) * 1);      /*  4px */
     --space-1-5: calc(var(--spacing) * 1.5);  /*  6px */
     --space-2: calc(var(--spacing) * 2);      /*  8px */
+    --space-2-5: calc(var(--spacing) * 2.5);  /* 10px */
     --space-3: calc(var(--spacing) * 3);      /* 12px */
+    --space-3-5: calc(var(--spacing) * 3.5);  /* 14px */
     --space-4: calc(var(--spacing) * 4);      /* 16px */
     --space-5: calc(var(--spacing) * 5);      /* 20px */
     --space-6: calc(var(--spacing) * 6);      /* 24px */
     --space-8: calc(var(--spacing) * 8);      /* 32px */
     --space-12: calc(var(--spacing) * 12);    /* 48px */
+
+    /* Floating toolbar icon button target. */
+    --size-toolbar-floating-icon: 30px;
+    /* Sidebar minimum height, bounded by the available parent height. */
+    --size-sidebar-min-height: 360px;
 
     /* FONT SIZE */
     /* 12px. Was 2.875 (11.5px), which made `text-sm` SMALLER than Tailwind's
@@ -214,21 +221,34 @@
     --color-gray-900: #1A1A1A;
     --color-gray-950: #171717;
 
+    --color-brand-50: #E5F2FF;
     --color-brand-400: #33A7FF;
     --color-brand-500: #0091FF;
     --color-brand-600: #0074CC;
+    --color-brand-700: #0066B3;
+    --color-brand-800: #005599;
+    --color-brand-900: #102C42;
 
+    --color-red-100: #FDECEE;
     --color-red-400: #FD5F6A;
     --color-red-500: #F83341;
     --color-red-600: #E4313D;
+    --color-red-700: #B42332;
+    --color-red-900: #481E22;
 
+    --color-orange-100: #FFF2E6;
     --color-orange-400: #FF9960;
     --color-orange-500: #F86721;
     --color-orange-600: #DC5B1C;
+    --color-orange-700: #A8440A;
+    --color-orange-900: #3B281E;
 
+    --color-green-100: #E9F6EE;
     --color-green-400: #43D981;
     --color-green-500: #2CB763;
     --color-green-600: #28A459;
+    --color-green-700: #116B36;
+    --color-green-900: #173525;
 
     /* SEMANTIC TOKENS (light; dark overrides live in the @layer base block below)
        Neutral surfaces/text and semantic colours carry the UI's meaning:
@@ -236,26 +256,41 @@
          text-primary / text-secondary / text-tertiary
          border-primary / border-secondary
          brand, error, warning, success           usable in any namespace:
-                                                  bg-brand, text-error, ring-brand,
-                                                  border-success/40, bg-error/15 …
-       Tinted surfaces use opacity modifiers (bg-error/15). Solid fills have
+                                                  bg-brand, text-error …
+       Tinted surfaces use named roles (bg-error-soft). Solid fills have
        separate contrast-safe roles below: the brighter dark-theme semantic
        colours are suitable for text, but not behind small white labels. */
     --background-color-primary: var(--color-white);
     --background-color-secondary: var(--color-gray-50);
     --background-color-tertiary: var(--color-gray-100);
+    --background-color-surface-hover: var(--color-gray-100);
+    --background-color-surface-pressed: var(--color-gray-200);
+    --background-color-surface-selected: var(--color-brand-50);
+    --background-color-surface-disabled: var(--color-gray-50);
+    --background-color-surface-floating: color-mix(in srgb, var(--color-white) 90%, transparent);
 
     --text-color-primary: var(--color-gray-900);
     --text-color-secondary: var(--color-gray-700);
     --text-color-tertiary: var(--color-gray-600);
+    --text-color-inverse: var(--color-white);
 
     --border-color-primary: var(--color-gray-300);
     --border-color-secondary: var(--color-gray-200);
+    --border-color-strong: var(--color-gray-600);
 
     --color-brand: var(--color-brand-600);
     --color-error: var(--color-red-600);
     --color-warning: var(--color-orange-600);
     --color-success: var(--color-green-600);
+    --color-overlay-scrim: color-mix(in srgb, var(--color-black) 60%, transparent);
+    --spacing-scrollbar: calc(var(--spacing) * 2.5);
+    --spacing-control-sm: calc(var(--spacing) * 6);
+    --spacing-control-md: calc(var(--spacing) * 7);
+    --spacing-control-lg: calc(var(--spacing) * 8);
+    --spacing-textarea-min: 62px;
+    --spacing-button-xs: 22px;
+    --spacing-button-xl: 34px;
+    --spacing-button-glyph-xl: 18px;
 
     /* SOLID FILLS
        Keep white labels at >= 4.5:1 in both themes. These opaque roles do not
@@ -263,6 +298,7 @@
        state darkens the fill rather than exposing the underlying surface. */
     --color-brand-solid: var(--color-brand-600);
     --color-brand-solid-hover: color-mix(in srgb, var(--color-brand-solid) 90%, var(--color-black));
+    --color-brand-solid-pressed: var(--color-brand-800);
     --color-error-solid: color-mix(in srgb, var(--color-red-600) 90%, var(--color-black));
     --color-success-solid: color-mix(in srgb, var(--color-green-600) 80%, var(--color-black));
     --color-warning-solid: color-mix(in srgb, var(--color-orange-600) 80%, var(--color-black));
@@ -313,6 +349,23 @@
         0%, 49% { opacity: 1; }
         50%, 100% { opacity: 0; }
     }
+}
+
+/* Resolve tint mixes at the point of use so a nested theme can override the
+   semantic hue without having to redeclare the tint roles. */
+@theme static inline {
+    --color-brand-subtle: color-mix(in srgb, var(--color-brand) 10%, transparent);
+    --color-brand-soft: color-mix(in srgb, var(--color-brand) 15%, transparent);
+    --color-brand-soft-hover: color-mix(in srgb, var(--color-brand) 25%, transparent);
+    --color-success-soft: color-mix(in srgb, var(--color-success) 15%, transparent);
+    --color-success-soft-hover: color-mix(in srgb, var(--color-success) 25%, transparent);
+    --color-success-border: color-mix(in srgb, var(--color-success) 40%, transparent);
+    --color-warning-soft: color-mix(in srgb, var(--color-warning) 15%, transparent);
+    --color-warning-soft-hover: color-mix(in srgb, var(--color-warning) 25%, transparent);
+    --color-warning-border: color-mix(in srgb, var(--color-warning) 40%, transparent);
+    --color-error-soft: color-mix(in srgb, var(--color-error) 15%, transparent);
+    --color-error-soft-hover: color-mix(in srgb, var(--color-error) 25%, transparent);
+    --color-error-border: color-mix(in srgb, var(--color-error) 40%, transparent);
 }
 
 /* BASE STYLES */
@@ -405,13 +458,21 @@ body,
         --background-color-primary: var(--color-gray-950);
         --background-color-secondary: var(--color-gray-900);
         --background-color-tertiary: var(--color-gray-800);
+        --background-color-surface-hover: var(--color-gray-800);
+        --background-color-surface-pressed: var(--color-gray-700);
+        --background-color-surface-selected: var(--color-brand-900);
+        --background-color-surface-disabled: var(--color-gray-800);
+        --background-color-surface-floating: color-mix(in srgb, var(--color-gray-800) 90%, transparent);
 
         --text-color-primary: var(--color-gray-50);
         --text-color-secondary: var(--color-gray-300);
         --text-color-tertiary: var(--color-gray-400);
+        --text-color-inverse: var(--color-gray-900);
 
         --border-color-primary: var(--color-gray-700);
         --border-color-secondary: var(--color-gray-800);
+        --border-color-strong: var(--color-gray-400);
+        --color-focus-ring: var(--text-color-primary);
 
         --color-brand: var(--color-brand-500);
         --color-error: var(--color-red-500);

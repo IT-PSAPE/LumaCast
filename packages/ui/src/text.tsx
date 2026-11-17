@@ -1,25 +1,37 @@
 import { cn } from './cn'
-import type { ComponentPropsWithoutRef, ReactNode } from "react"
+import type { ComponentPropsWithoutRef } from "react"
 
-type ParagraphProps = { children?: ReactNode; className?: string }
+export type TextTone = 'primary' | 'secondary' | 'muted' | 'error';
+export type LabelWeight = 'regular' | 'strong';
+
+const toneClasses: Record<TextTone, string> = {
+    primary: 'text-primary',
+    secondary: 'text-secondary',
+    muted: 'text-tertiary',
+    error: 'text-error',
+};
+
+type ToneProps = { tone?: TextTone };
+type ParagraphProps = ComponentPropsWithoutRef<'p'> & ToneProps;
+type LabelProps = ComponentPropsWithoutRef<'span'> & ToneProps & { weight?: LabelWeight };
 type HeadingTag = "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
 
 function createHeading(tag: HeadingTag, baseClass: string) {
-    return ({ children, className, ...props }: ComponentPropsWithoutRef<typeof tag>) => {
+    return ({ children, className, tone, ...props }: ComponentPropsWithoutRef<typeof tag> & ToneProps) => {
         const Tag = tag
-        return <Tag className={cn(baseClass, className)} {...props}>{children}</Tag>
+        return <Tag className={cn(baseClass, tone && toneClasses[tone], className)} {...props}>{children}</Tag>
     }
 }
 
 function createParagraph(baseClass: string) {
-    return ({ children, className }: ParagraphProps) => (
-        <p className={cn(baseClass, className)}>{children}</p>
+    return ({ children, className, tone, ...props }: ParagraphProps) => (
+        <p className={cn(baseClass, 'min-w-0', tone && toneClasses[tone], className)} {...props}>{children}</p>
     )
 }
 
 function createLabel(baseClass: string) {
-    return ({ children, className, ...props }: ComponentPropsWithoutRef<'span'>) => (
-        <span className={cn(baseClass, className)} {...props}>{children}</span>
+    return ({ children, className, tone, weight, ...props }: LabelProps) => (
+        <span className={cn(baseClass, 'inline-block min-w-0 max-w-full truncate align-bottom', tone && toneClasses[tone], weight === 'strong' && 'font-semibold', className)} {...props}>{children}</span>
     )
 }
 

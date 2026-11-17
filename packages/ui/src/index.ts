@@ -13,7 +13,7 @@ export { cv } from './cv';
 export { Button, ReacstButton, type ButtonVariant, type ButtonSize, type ButtonShape, type ButtonRootProps, type IconButtonProps } from './button';
 export { ReacstButtonGroup } from './button-group';
 export { SegmentedControl } from './segmented-control';
-export { TextBlock, Title, Paragraph, Label } from './text';
+export { TextBlock, Title, Paragraph, Label, type TextTone, type LabelWeight } from './text';
 export { EmptyState } from './empty-state';
 export { PlainButton } from './plain-button';
 export { Modal, type ModalProps, type ModalSize, type ModalPlacement } from './modal';

@@ -104,7 +104,7 @@ describe('spacing scale', () => {
   it('the scale and the radius steps are declared exactly once, in the theme', () => {
     const theme = fs.readFileSync(path.join(ROOT, 'packages/ui/src/theme.css'), 'utf8');
     const declared = (name: string) => new RegExp(`^\\s*--${name}:`, 'm').test(theme);
-    for (const step of ['space-0-5', 'space-1', 'space-1-5', 'space-2', 'space-3', 'space-4', 'space-5', 'space-6', 'space-8', 'space-12']) {
+    for (const step of ['space-0-5', 'space-1', 'space-1-5', 'space-2', 'space-2-5', 'space-3', 'space-3-5', 'space-4', 'space-5', 'space-6', 'space-8', 'space-12']) {
       expect(declared(step), `--${step} missing`).toBe(true);
     }
     for (const step of ['radius-hairline', 'radius-control', 'radius-container', 'radius-surface', 'radius-full']) {

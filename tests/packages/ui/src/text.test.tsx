@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { render } from '@testing-library/react';
-import { Label, TextBlock, Title } from '@lumacast/ui';
+import { Label, Paragraph, TextBlock, Title } from '@lumacast/ui';
 
 // Covers #218: TextBlock destructured only { children, className } and
 // silently dropped every other prop before rendering its <span>, so a
@@ -8,10 +8,20 @@ import { Label, TextBlock, Title } from '@lumacast/ui';
 // DOM. Each case renders an export with a forwarded data-* attribute (used
 // as the lookup key, since it must itself survive) plus className, and
 // asserts both land on the actual rendered element. Title and Label already
-// spread their props; these are control cases. Paragraph is a deliberate
-// fixed contract ({ children, className } only) and is not covered here.
+// spread their props; these are control cases.
 
 describe('text primitives', () => {
+  it('applies semantic tone and label weight to text parts', () => {
+    const { getByText } = render(<>
+      <Title.h6 tone="secondary">Inspector</Title.h6>
+      <Paragraph.sm tone="error" id="hint">Enter a valid name</Paragraph.sm>
+      <Label.xs tone="muted" weight="strong">Selected</Label.xs>
+    </>);
+    expect(getByText('Inspector')).toHaveClass('text-secondary');
+    expect(getByText('Enter a valid name')).toHaveClass('text-error');
+    expect(getByText('Enter a valid name')).toHaveAttribute('id', 'hint');
+    expect(getByText('Selected')).toHaveClass('text-tertiary', 'font-semibold', 'truncate');
+  });
   it('TextBlock forwards a data-* attribute and className to the rendered <span>', () => {
     render(
       <TextBlock data-ui-region="text-block" className="custom-block">
