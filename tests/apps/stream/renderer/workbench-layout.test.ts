@@ -37,7 +37,7 @@ describe('dock visibility', () => {
 
   it('lists visible docks in column order, excluding hidden ones', () => {
     expect(visibleDocks(defaultLayout())).toEqual(['scenes', 'sources', 'mixer', 'controls']);
-    expect(visibleDocks({ ...defaultLayout(), hiddenDocks: ['mixer', 'scenes'] })).toEqual(['sources', 'youtube', 'controls', 'zoom']);
+    expect(visibleDocks({ ...defaultLayout(), hiddenDocks: ['mixer', 'scenes'] })).toEqual(['sources', 'youtube', 'zoom', 'controls']);
     expect(visibleDocks({ ...defaultLayout(), hiddenDocks: [] })).toEqual([...DOCK_ORDER]);
     expect(visibleDocks({ ...defaultLayout(), hiddenDocks: [...DOCK_ORDER] })).toEqual([]);
     expect(visibleDocks({ ...defaultLayout(), dockOrder: ['controls', 'mixer', 'sources', 'scenes', 'youtube'], hiddenDocks: ['youtube'] }))
@@ -46,13 +46,13 @@ describe('dock visibility', () => {
 
   it('toggles a dock hidden and back, keeping hiddenDocks in column order', () => {
     const hideControls = toggleDockVisibility(defaultLayout(), 'controls');
-    expect(hideControls.hiddenDocks).toEqual(['youtube', 'controls', 'zoom']);
+    expect(hideControls.hiddenDocks).toEqual(['youtube', 'zoom', 'controls']);
 
     const alsoHideScenes = toggleDockVisibility(hideControls, 'scenes');
-    expect(alsoHideScenes.hiddenDocks).toEqual(['scenes', 'youtube', 'controls', 'zoom']);
+    expect(alsoHideScenes.hiddenDocks).toEqual(['scenes', 'youtube', 'zoom', 'controls']);
 
     const showYoutube = toggleDockVisibility(alsoHideScenes, 'youtube');
-    expect(showYoutube.hiddenDocks).toEqual(['scenes', 'controls', 'zoom']);
+    expect(showYoutube.hiddenDocks).toEqual(['scenes', 'zoom', 'controls']);
   });
 
   it('does not mutate the layout passed in', () => {
@@ -98,21 +98,21 @@ describe('dock visibility', () => {
 });
 
 describe('dock order', () => {
-  it('defaults the dock order to DOCK_ORDER', () => {
-    expect(defaultLayout().dockOrder).toEqual([...DOCK_ORDER]);
+  it('places the opt-in provider docks before Controls in the default order', () => {
+    expect(defaultLayout().dockOrder).toEqual(['scenes', 'sources', 'mixer', 'youtube', 'zoom', 'controls']);
   });
 
   describe('moveDock', () => {
     it('moves a dock to a new index within the full order', () => {
       const layout = defaultLayout();
       expect(moveDock(layout, 'controls', 0).dockOrder).toEqual(['controls', 'scenes', 'sources', 'mixer', 'youtube', 'zoom']);
-      expect(moveDock(layout, 'scenes', 4).dockOrder).toEqual(['sources', 'mixer', 'youtube', 'controls', 'scenes', 'zoom']);
-      expect(moveDock(layout, 'mixer', 1).dockOrder).toEqual(['scenes', 'mixer', 'sources', 'youtube', 'controls', 'zoom']);
+      expect(moveDock(layout, 'scenes', 4).dockOrder).toEqual(['sources', 'mixer', 'youtube', 'zoom', 'scenes', 'controls']);
+      expect(moveDock(layout, 'mixer', 1).dockOrder).toEqual(['scenes', 'mixer', 'sources', 'youtube', 'zoom', 'controls']);
     });
 
     it('clamps an out-of-range target index', () => {
       const layout = defaultLayout();
-      expect(moveDock(layout, 'scenes', 99).dockOrder).toEqual(['sources', 'mixer', 'youtube', 'controls', 'zoom', 'scenes']);
+      expect(moveDock(layout, 'scenes', 99).dockOrder).toEqual(['sources', 'mixer', 'youtube', 'zoom', 'controls', 'scenes']);
       expect(moveDock(layout, 'controls', -5).dockOrder).toEqual(['controls', 'scenes', 'sources', 'mixer', 'youtube', 'zoom']);
     });
 
@@ -133,12 +133,12 @@ describe('dock order', () => {
     it('drops a dock before another, independent of drag direction', () => {
       const layout = defaultLayout();
       expect(reorderDockOnDrop(layout, 'controls', 'scenes').dockOrder).toEqual(['controls', 'scenes', 'sources', 'mixer', 'youtube', 'zoom']);
-      expect(reorderDockOnDrop(layout, 'scenes', 'controls').dockOrder).toEqual(['sources', 'mixer', 'youtube', 'scenes', 'controls', 'zoom']);
+      expect(reorderDockOnDrop(layout, 'scenes', 'controls').dockOrder).toEqual(['sources', 'mixer', 'youtube', 'zoom', 'scenes', 'controls']);
     });
 
     it('drops at the end when beforeId is null', () => {
       const layout = defaultLayout();
-      expect(reorderDockOnDrop(layout, 'scenes', null).dockOrder).toEqual(['sources', 'mixer', 'youtube', 'controls', 'zoom', 'scenes']);
+      expect(reorderDockOnDrop(layout, 'scenes', null).dockOrder).toEqual(['sources', 'mixer', 'youtube', 'zoom', 'controls', 'scenes']);
     });
 
     it('keeps a hidden dock in its relative position when a visible dock is reordered around it', () => {
@@ -193,7 +193,7 @@ describe('dock column templates', () => {
     const layout: WorkbenchLayout = { dockWeights: null, bottomPanelHeight: null, hiddenDocks: [], dockOrder: [...DOCK_ORDER] };
     expect(visibleDocks(layout)).toEqual([...DOCK_ORDER]);
     expect(dockColumnsTemplate(layout)).toBe(
-      'minmax(200px, 0.9fr) minmax(185px, 1fr) minmax(225px, 1.2fr) minmax(240px, 1fr) minmax(180px, 0.95fr) minmax(240px, 1fr)',
+      'minmax(200px, 0.9fr) minmax(185px, 1fr) minmax(225px, 1.2fr) minmax(240px, 1fr) minmax(240px, 1fr) minmax(180px, 0.95fr)',
     );
   });
 

@@ -1,6 +1,6 @@
 /**
  * Resizable workbench geometry: the bottom docks (Scenes, Sources, Audio
- * Mixer, YouTube Live, Controls, Zoom) and the height of the bottom
+ * Mixer, YouTube Live, Zoom, Controls) and the height of the bottom
  * panel that holds them. Widths are kept as grid weights so the docks still
  * share any spare width when the window changes size; the panel height is a
  * fixed pixel value. Docks can be individually hidden; hidden docks keep
@@ -9,7 +9,7 @@
 
 export type DockId = 'scenes' | 'sources' | 'mixer' | 'youtube' | 'zoom' | 'controls';
 
-export const DOCK_ORDER: readonly DockId[] = ['scenes', 'sources', 'mixer', 'youtube', 'controls', 'zoom'];
+export const DOCK_ORDER: readonly DockId[] = ['scenes', 'sources', 'mixer', 'youtube', 'zoom', 'controls'];
 
 export const DOCK_LABELS: Record<DockId, string> = {
   scenes: 'Scenes',

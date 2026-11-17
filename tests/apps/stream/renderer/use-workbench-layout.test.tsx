@@ -96,9 +96,11 @@ describe('useWorkbenchLayout bottom panel resizing', () => {
 
 describe('useWorkbenchLayout dock reordering in a scrolled dock row', () => {
   it('targets the visible boundary and clamps an offscreen end indicator to the viewport', () => {
+    const dockOrder: [...typeof DOCK_ORDER] = ['scenes', 'sources', 'mixer', 'youtube', 'controls', 'zoom'];
     window.localStorage.setItem(WORKBENCH_LAYOUT_STORAGE_KEY, serializeWorkbenchLayout({
       ...DEFAULT_WORKBENCH_LAYOUT,
       hiddenDocks: [],
+      dockOrder,
     }));
     const { result, unmount } = renderHook(() => useWorkbenchLayout());
     const workbench = document.createElement('section');
@@ -118,11 +120,11 @@ describe('useWorkbenchLayout dock reordering in a scrolled dock row', () => {
       x: 0, y: 490, left: 0, top: 490, right: 1100, bottom: 700, width: 1100, height: 210, toJSON: () => ({}),
     });
 
-    const initialScroll = DOCK_ORDER.slice(0, -1).reduce((width, id) => width + DOCK_MIN_WIDTHS[id], 0) - 985;
+    const initialScroll = dockOrder.slice(0, -1).reduce((width, id) => width + DOCK_MIN_WIDTHS[id], 0) - 985;
     viewport.scrollLeft = initialScroll;
     let left = -initialScroll;
     const setDockRect = new Map<(typeof DOCK_ORDER)[number], { left: number; update: (nextLeft: number) => void }>();
-    for (const id of DOCK_ORDER) {
+    for (const id of dockOrder) {
       const dock = document.createElement('section');
       dock.className = `dock ${id}-dock`;
       const title = document.createElement('div');
