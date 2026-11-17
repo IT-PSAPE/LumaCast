@@ -48,7 +48,8 @@ async function launch(profile, fixture, runtime, initialDialogResponses = [fixtu
     shell.showItemInFolder = () => {};
   }, initialDialogResponses);
   const page = await app.firstWindow();
-  await page.evaluate(() => {
+  function installPlaybackProbe() {
+    if (globalThis.soundboardPlayedSources) return;
     const mediaElement = globalThis.HTMLMediaElement.prototype;
     const nativePlay = mediaElement.play;
     const playedSources = new Set();
@@ -57,7 +58,9 @@ async function launch(profile, fixture, runtime, initialDialogResponses = [fixtu
       this.addEventListener('playing', () => playedSources.add(this.currentSrc), { once: true });
       return nativePlay.call(this);
     };
-  });
+  }
+  await page.addInitScript(installPlaybackProbe);
+  await page.evaluate(installPlaybackProbe);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });

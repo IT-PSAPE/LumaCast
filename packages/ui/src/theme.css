@@ -430,6 +430,16 @@ body,
   height: 6px;
 }
 
+/* ScrollArea and Select supply Base UI's scrollbar rule here so the packaged
+   Electron apps can keep their strict style-src policies. */
+.base-ui-disable-scrollbar {
+  scrollbar-width: none;
+}
+
+.base-ui-disable-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 ::-webkit-scrollbar-track {
   background: transparent;
 }

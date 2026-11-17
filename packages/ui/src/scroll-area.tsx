@@ -1,4 +1,5 @@
 import type { HTMLAttributes, KeyboardEvent, ReactNode, Ref } from 'react';
+import { CSPProvider } from '@base-ui/react/csp-provider';
 import { ScrollArea as BaseScrollArea } from '@base-ui/react/scroll-area';
 import { cn } from './cn';
 
@@ -28,7 +29,7 @@ export interface ScrollAreaProps {
   children: ReactNode;
 }
 
-const barClasses = 'flex touch-none select-none p-0.5 opacity-0 transition-opacity data-[hovering]:opacity-100 data-[scrolling]:opacity-100 data-[orientation=vertical]:w-2.5 data-[orientation=horizontal]:h-2.5 data-[orientation=horizontal]:flex-col motion-reduce:transition-none forced-colors:opacity-100';
+const barClasses = 'flex touch-none select-none p-0.5 opacity-0 transition-opacity data-[hovering]:opacity-100 data-[scrolling]:opacity-100 data-[orientation=vertical]:w-scrollbar data-[orientation=horizontal]:h-scrollbar data-[orientation=horizontal]:flex-col motion-reduce:transition-none forced-colors:opacity-100';
 const thumbClasses = 'flex-1 rounded-full bg-tertiary hover:bg-secondary data-[orientation=vertical]:w-full data-[orientation=horizontal]:h-full forced-colors:bg-[ButtonText]';
 
 export function ScrollArea({
@@ -44,7 +45,7 @@ export function ScrollArea({
 }: ScrollAreaProps) {
   const vertical = orientation !== 'horizontal';
   const horizontal = orientation !== 'vertical';
-  return (
+  const area = (
     <BaseScrollArea.Root className={cn('relative min-h-0 min-w-0 overflow-hidden', className)}>
       <BaseScrollArea.Viewport
         {...viewportProps}
@@ -52,7 +53,7 @@ export function ScrollArea({
         role={viewportRole ?? (ariaLabel ? 'region' : undefined)}
         aria-label={ariaLabel}
         onKeyDown={onViewportKeyDown}
-        className={cn('size-full overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary', viewportClassName)}
+        className={cn('size-full overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring', viewportClassName)}
       >
         <BaseScrollArea.Content>{children}</BaseScrollArea.Content>
       </BaseScrollArea.Viewport>
@@ -68,4 +69,5 @@ export function ScrollArea({
       ) : null}
     </BaseScrollArea.Root>
   );
+  return <CSPProvider disableStyleElements>{area}</CSPProvider>;
 }

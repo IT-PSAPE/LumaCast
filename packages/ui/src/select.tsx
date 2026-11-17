@@ -1,3 +1,4 @@
+import { CSPProvider } from '@base-ui/react/csp-provider';
 import { Select as BaseSelect } from '@base-ui/react/select';
 import { useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { cn } from './cn';
@@ -121,7 +122,7 @@ export function Select<T = string>({ value, onValueChange, options, placeholder,
   const display = selected?.label ?? placeholder ?? (typeof value === 'string' ? value : '');
   let cursor = 0;
 
-  return (
+  const control = (
     <Field label={label} labelPlacement={labelPlacement} htmlFor={ids.id} error={error} hint={hint} disabled={disabled} className={className}>
       <BaseSelect.Root
         value={selectedIndex >= 0 ? String(selectedIndex) : null}
@@ -178,4 +179,5 @@ export function Select<T = string>({ value, onValueChange, options, placeholder,
       </BaseSelect.Root>
     </Field>
   );
+  return <CSPProvider disableStyleElements>{control}</CSPProvider>;
 }
