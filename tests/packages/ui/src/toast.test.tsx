@@ -43,6 +43,36 @@ describe('Toast', () => {
     expect(screen.getByRole('region', { name: 'Notifications' })).toBeInTheDocument();
   });
 
+  it('keeps the message above the action and dismiss buttons', () => {
+    const onClick = vi.fn();
+    render(<Toaster />);
+    act(() => {
+      useToast().toast({
+        tone: 'error',
+        title: 'NDI runtime not found',
+        description: 'Install NDI Tools, then turn the output on again. The output has been switched off.',
+        action: { label: 'Get NDI Tools', onClick },
+      });
+    });
+
+    const alert = screen.getByRole('alert');
+    const title = screen.getByText('NDI runtime not found');
+    const content = title.parentElement;
+    const action = screen.getByRole('button', { name: 'Get NDI Tools' });
+    const controls = action.parentElement;
+    expect(content).toContainElement(screen.getByText(/Install NDI Tools/));
+    expect(content).toHaveClass('row-start-1');
+    expect(content?.previousElementSibling).toHaveClass('row-start-1');
+    expect(content?.nextElementSibling).toBe(controls);
+    expect(controls).toHaveClass('col-span-full', 'flex-wrap');
+    expect(controls).toContainElement(screen.getByRole('button', { name: 'Dismiss' }));
+
+    act(() => action.click());
+    expect(onClick).toHaveBeenCalledOnce();
+    advance(0);
+    expect(alert).not.toBeInTheDocument();
+  });
+
   it.each(['info', 'success', 'warning'] as const)('auto-dismisses %s after its duration', (tone) => {
     render(<Toaster />);
     act(() => {

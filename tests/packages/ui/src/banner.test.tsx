@@ -49,6 +49,24 @@ describe('Banner live region', () => {
     expect(onClick).toHaveBeenCalledOnce();
   });
 
+  it('puts composed actions below the icon, title, and description', () => {
+    render(<Banner tone="warning" size="sm">
+      <Banner.Icon />
+      <Banner.Content>
+        <Banner.Title>Could not refresh</Banner.Title>
+        <Banner.Description>The account could not be reached.</Banner.Description>
+      </Banner.Content>
+      <Banner.Actions><button type="button">Retry</button></Banner.Actions>
+    </Banner>);
+
+    const content = screen.getByText('Could not refresh').parentElement;
+    expect(content).toContainElement(screen.getByText('The account could not be reached.'));
+    expect(content).toHaveClass('row-start-1');
+    expect(content?.previousElementSibling).toHaveClass('row-start-1');
+    expect(content?.nextElementSibling).toBe(screen.getByRole('button', { name: 'Retry' }).parentElement);
+    expect(content?.nextElementSibling).toHaveClass('col-span-full', 'flex-wrap');
+  });
+
   it('uses a default icon for simple content and lets composed content omit the icon', () => {
     const { unmount } = render(<Banner>Body</Banner>);
     expect(screen.getByText('Body').closest('[role="status"]')?.querySelector('svg')).toBeInTheDocument();

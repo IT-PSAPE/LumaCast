@@ -21,3 +21,5 @@ Compose form labels, hints, and errors with `Field.Label`, `Field.Hint`, and `Fi
 | Collections | `ListRow` with leading/content/trailing/actions regions and `Tile` with vertical or horizontal orientation and `Media`/`Caption`/`Overlay` parts |
 | Status | `Badge`, `StatusDot`, `Banner`, `Progress`, `AudioMeter`, `VolumeMeter`, `Spinner`, `EmptyState` |
 | Text and utilities | `Title`, `Paragraph`, `Label`, `TextBlock`, `cn`, `clsx`, `cv` |
+
+Banners and toasts place the icon and message above the controls. Action rows wrap when space is limited.

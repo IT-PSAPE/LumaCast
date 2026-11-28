@@ -31,19 +31,21 @@ export interface MessageProps {
   className?: string;
 }
 
-/** Shared message row. Containers such as Banner and Toast own their surfaces. */
+/** Shared notification layout with a message row and an optional action footer. */
 export function Message({ size = 'md', children, className }: MessageProps) {
   return (
-    <div className={cn('flex w-full min-w-0 items-start', size === 'sm' ? 'gap-2' : 'gap-3', className)}>{children}</div>
+    <div className={cn('grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start', size === 'sm' ? 'gap-y-2' : 'gap-y-3', className)}>{children}</div>
   );
 }
 
 function Icon({ tone, size = 'md', children }: { tone: MessageTone; size?: MessageSize; children?: ReactNode }) {
-  return <span className="mt-0.5 flex shrink-0">{children ?? <ToneIcon tone={tone} size={size} />}</span>;
+  return <span className={cn('col-start-1 row-start-1 mt-0.5 flex', size === 'sm' ? 'me-2' : 'me-3')}>
+    {children ?? <ToneIcon tone={tone} size={size} />}
+  </span>;
 }
 
 function Content({ children }: { children?: ReactNode }) {
-  return <div className="flex min-w-0 flex-1 flex-col gap-0.5 self-center">{children}</div>;
+  return <div className="col-start-2 row-start-1 flex min-w-0 flex-col gap-0.5 self-center wrap-anywhere">{children}</div>;
 }
 
 function Title({ size = 'md', children }: { size?: MessageSize; children?: ReactNode }) {
@@ -57,7 +59,9 @@ function Description({ size = 'md', children }: { size?: MessageSize; children?:
 }
 
 function Actions({ children }: { children?: ReactNode }) {
-  return <div className="ml-auto flex shrink-0 items-center self-center gap-1">{children}</div>;
+  return <div data-shortcuts-scope="ignore" className="col-span-full flex min-w-0 flex-wrap items-center justify-end gap-1">
+    {children}
+  </div>;
 }
 
 export const MessagePart = { Icon, Content, Title, Description, Actions };
