@@ -15,6 +15,8 @@ export interface MenuItem {
   disabled?: boolean;
   danger?: boolean;
   checked?: boolean;
+  /** Whether selecting this item dismisses the menu. Defaults to true. */
+  closeOnSelect?: boolean;
   onSelect?: () => void;
   children?: MenuEntry[];
 }
@@ -36,6 +38,7 @@ function CheckIcon() {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
+      className="shrink-0"
       width={12}
       height={12}
       viewBox="0 0 24 24"
@@ -59,12 +62,10 @@ function entryRowClassName(danger: boolean | undefined, disabled: boolean | unde
 function EntryLabel({ item }: { item: MenuItem }) {
   return (
     <>
-      <span className="flex size-3.5 shrink-0 items-center justify-center">
-        {item.checked ? <CheckIcon /> : null}
-      </span>
       {item.icon ? <span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center [&>svg]:size-4">{item.icon}</span> : null}
       <span className="min-w-0 flex-1 truncate">{item.label}</span>
       {item.shortcut ? <span className="ml-3 shrink-0 whitespace-nowrap text-[11px] tracking-wide text-tertiary">{item.shortcut}</span> : null}
+      {item.checked ? <CheckIcon /> : null}
     </>
   );
 }
@@ -108,6 +109,8 @@ export function MenuEntries({ entries, onClose }: MenuEntriesProps) {
           );
         }
 
+        const closeOnSelect = entry.closeOnSelect ?? true;
+
         if (entry.checked !== undefined) {
           // A checked item owns its state externally (the `checked` prop), so
           // `onCheckedChange` only reports the toggle upward — it never
@@ -118,13 +121,13 @@ export function MenuEntries({ entries, onClose }: MenuEntriesProps) {
               key={entry.id}
               checked={entry.checked}
               disabled={entry.disabled}
-              closeOnClick
+              closeOnClick={closeOnSelect}
               render={<button type="button" />}
               nativeButton
               className={entryRowClassName(entry.danger, entry.disabled)}
               onCheckedChange={() => {
                 entry.onSelect?.();
-                onClose?.();
+                if (closeOnSelect) onClose?.();
               }}
             >
               <EntryLabel item={entry} />
@@ -135,11 +138,12 @@ export function MenuEntries({ entries, onClose }: MenuEntriesProps) {
         return (
           <ContextMenu.Item
             key={entry.id}
+            closeOnSelect={closeOnSelect}
             disabled={entry.disabled}
             variant={entry.danger ? 'destructive' : 'default'}
             onSelect={() => {
               entry.onSelect?.();
-              onClose?.();
+              if (closeOnSelect) onClose?.();
             }}
           >
             <EntryLabel item={entry} />

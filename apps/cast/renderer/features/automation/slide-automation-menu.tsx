@@ -1,10 +1,15 @@
 import { useState } from 'react';
-import { Check } from 'lucide-react';
 import type { Id } from '@lumacast/kernel';
 import type { CueKind, CuePayload, TriggerType } from '@lumacast/automation';
-import { ContextMenu } from '@lumacast/ui';
+import { ContextMenu, MenuEntries } from '@lumacast/ui';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
 import { useAutomation } from './automation-context';
+
+const TRIGGER_OPTIONS = [
+  { id: 'slide.activate', label: 'Activate' },
+  { id: 'slide.take', label: 'Take' },
+  { id: 'slide.exit', label: 'Exit' },
+] as const;
 
 export function SlideAutomationMenu({ slideId, slideIds }: { slideId?: Id; slideIds?: Id[] }) {
   const {
@@ -42,24 +47,13 @@ export function SlideAutomationMenu({ slideId, slideIds }: { slideId?: Id; slide
   return (
     <ContextMenu.Submenu label="Automation">
       <ContextMenu.Submenu label="When">
-        <ContextMenu.Item closeOnSelect={false} onSelect={() => setTriggerType('slide.activate')}>
-          <span className="inline-flex items-center gap-1.5">
-            {triggerType === 'slide.activate' ? <Check className="size-3.5" /> : <span className="inline-block size-3.5" />}
-            Activate
-          </span>
-        </ContextMenu.Item>
-        <ContextMenu.Item closeOnSelect={false} onSelect={() => setTriggerType('slide.take')}>
-          <span className="inline-flex items-center gap-1.5">
-            {triggerType === 'slide.take' ? <Check className="size-3.5" /> : <span className="inline-block size-3.5" />}
-            Take
-          </span>
-        </ContextMenu.Item>
-        <ContextMenu.Item closeOnSelect={false} onSelect={() => setTriggerType('slide.exit')}>
-          <span className="inline-flex items-center gap-1.5">
-            {triggerType === 'slide.exit' ? <Check className="size-3.5" /> : <span className="inline-block size-3.5" />}
-            Exit
-          </span>
-        </ContextMenu.Item>
+        <MenuEntries entries={TRIGGER_OPTIONS.map(({ id, label }) => ({
+          id,
+          label,
+          checked: triggerType === id,
+          closeOnSelect: false,
+          onSelect: () => setTriggerType(id),
+        }))} />
       </ContextMenu.Submenu>
       <ContextMenu.Separator />
 

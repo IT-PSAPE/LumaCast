@@ -47,9 +47,9 @@ describe('LyricItemBlankSlidesMenu', () => {
     window.castApi = { setLyricBlankSlides } as unknown as Window['castApi'];
     await openMenu();
 
-    expect(screen.getByRole('menuitem', { name: 'At beginning Selected' })).not.toBeNull();
+    expect(screen.getByRole('menuitemcheckbox', { name: 'At beginning', checked: true })).toBeInTheDocument();
     await act(async () => {
-      fireEvent.click(screen.getByRole('menuitem', { name: new RegExp(`^${label}( Selected)?$`) }));
+      fireEvent.click(screen.getByRole('menuitemcheckbox', { name: label }));
     });
     expect(setLyricBlankSlides).toHaveBeenCalledWith({ lyricId: 'target-lyric', mode });
     expect(mocks.setStatusText).toHaveBeenCalledWith('Updated blank slides');
@@ -60,7 +60,7 @@ describe('LyricItemBlankSlidesMenu', () => {
     window.castApi = { setLyricBlankSlides } as unknown as Window['castApi'];
     await openMenu();
 
-    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'None' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'None', checked: false })); });
     expect(mocks.setStatusText).toHaveBeenCalledWith('Lyric no longer exists');
     expect(mocks.setStatusText).not.toHaveBeenCalledWith('Updated blank slides');
   });

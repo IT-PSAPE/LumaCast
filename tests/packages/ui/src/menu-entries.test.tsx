@@ -53,7 +53,6 @@ describe('PointContextMenu / MenuEntries', () => {
 
     const fit = screen.getByText('Fit to Screen').closest('[role="menuitem"]') as HTMLElement;
     expect(fit.textContent).toContain('⌘F');
-    // The unchecked item's checkmark slot stays empty.
     expect(fit.querySelector('svg')).toBeNull();
 
     const disabledItem = screen.getByText('Center').closest('[role="menuitem"]') as HTMLElement;
@@ -108,6 +107,32 @@ describe('PointContextMenu / MenuEntries', () => {
 
     expect(handlers.moveUp).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('keeps a submenu open for entries with closeOnSelect disabled', async () => {
+    const onClose = vi.fn();
+    const selections = [
+      { id: 'activate', label: 'Activate', checked: true, onSelect: vi.fn() },
+      { id: 'take', label: 'Take', checked: false, onSelect: vi.fn() },
+      { id: 'preview', label: 'Preview', onSelect: vi.fn() },
+    ];
+    const entries: MenuEntry[] = [
+      { id: 'when', label: 'When', children: selections.map((selection) => ({ ...selection, closeOnSelect: false })) },
+    ];
+    render(<PointContextMenu open position={{ x: 10, y: 10 }} entries={entries} label="Test menu" onClose={onClose} />);
+    await settle();
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'When' }));
+    await settle();
+
+    for (const { label, checked, onSelect } of selections) {
+      const item = screen.getByRole(checked === undefined ? 'menuitem' : 'menuitemcheckbox', { name: label });
+      fireEvent.click(item);
+      await settle();
+      expect(onSelect).toHaveBeenCalledOnce();
+      expect(item).toBeVisible();
+      expect(onClose).not.toHaveBeenCalled();
+    }
   });
 
   it('does not select a disabled item', async () => {

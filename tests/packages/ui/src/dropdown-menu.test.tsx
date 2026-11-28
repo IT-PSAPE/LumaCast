@@ -24,7 +24,9 @@ describe('DropdownMenu', () => {
     expect(trigger.getAttribute('data-popup-open')).toBe('');
     expect(trigger.hasAttribute('aria-pressed')).toBe(false);
     expect(screen.getByRole('menu', { name: 'Open' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: 'Alpha' })).toBeTruthy();
+    const item = screen.getByRole('menuitem', { name: 'Alpha' });
+    expect(item.firstElementChild).toBe(screen.getByText('Alpha'));
+    expect(item.children).toHaveLength(1);
   });
 
   it('uses an explicit popup label while preserving the trigger name', async () => {
@@ -75,21 +77,39 @@ describe('DropdownMenu compound parts', () => {
     );
     await openMenu();
     expect(screen.getByRole('separator')).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: /Move to/ })).toBeTruthy();
+    const submenu = screen.getByRole('menuitem', { name: 'Move to' });
+    expect(submenu).toHaveAttribute('aria-haspopup', 'menu');
+    expect(submenu.firstElementChild).toBe(screen.getByText('Move to'));
+    expect(submenu.lastElementChild).toBe(submenu.querySelector('svg'));
     fireEvent.click(screen.getByRole('menuitem', { name: /Rename/ }));
     expect(onSelect).toHaveBeenCalledTimes(1);
     await settle();
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
-  it('Item supports checked state', async () => {
+  it('keeps the leading icon and places a decorative check after the shortcut', async () => {
     render(
       <DropdownMenu trigger={<button type="button">Open</button>}>
-        <DropdownMenu.Item label="Grid" checked />
+        <DropdownMenu.Item label="Grid" icon={<svg data-testid="grid-icon" />} shortcut="G" checked />
+        <DropdownMenu.Item label="List" checked={false} />
       </DropdownMenu>,
     );
     await openMenu();
-    expect(screen.getByRole('menuitemcheckbox', { name: 'Grid' }).getAttribute('aria-checked')).toBe('true');
+    const grid = screen.getByRole('menuitemcheckbox', { name: /^Grid\s*G$/ });
+    const [icon, label, shortcut, check] = grid.children;
+    expect(grid).toBeChecked();
+    expect(icon).toContainElement(screen.getByTestId('grid-icon'));
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
+    expect(label).toBe(screen.getByText('Grid'));
+    expect(shortcut).toBe(screen.getByText('G'));
+    expect(check?.tagName).toBe('svg');
+    expect(check).toBe(grid.lastElementChild);
+    expect(check).toHaveAttribute('aria-hidden', 'true');
+
+    const list = screen.getByRole('menuitemcheckbox', { name: 'List' });
+    expect(list).not.toBeChecked();
+    expect(list.firstElementChild).toBe(screen.getByText('List'));
+    expect(list.children).toHaveLength(1);
   });
 
   it('Row hosts a labelled control whose arrow keys do not move menu focus; Escape still closes', async () => {

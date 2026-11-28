@@ -1,7 +1,6 @@
-import { Check } from 'lucide-react';
 import type { Id } from '@lumacast/kernel';
 import type { LyricBlankSlideMode } from '@lumacast/composition';
-import { ContextMenu, Select, Field } from '@lumacast/ui';
+import { ContextMenu, Select, Field, MenuEntries } from '@lumacast/ui';
 import { useCast } from '../../contexts/app-context';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
@@ -33,14 +32,12 @@ export function LyricBlankSlidesMenu({ mode, onChange }: {
 }) {
   return (
     <ContextMenu.Submenu label="Blank slides">
-      {BLANK_SLIDE_OPTIONS.map((option) => {
-        const label = <>
-          <Check aria-hidden className={`size-3.5 shrink-0 ${mode === option.value ? '' : 'invisible'}`} />
-          {option.label}
-          {mode === option.value ? <>{' '}<span className="sr-only">Selected</span></> : null}
-        </>;
-        return <ContextMenu.Item key={option.value} onSelect={() => onChange(option.value)}>{label}</ContextMenu.Item>;
-      })}
+      <MenuEntries entries={BLANK_SLIDE_OPTIONS.map(({ value, label }) => ({
+        id: value,
+        label,
+        checked: mode === value,
+        onSelect: () => onChange(value),
+      }))} />
     </ContextMenu.Submenu>
   );
 }

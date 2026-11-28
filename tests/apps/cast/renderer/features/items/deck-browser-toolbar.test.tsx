@@ -130,8 +130,10 @@ describe('DeckBrowserToolbar — item-dependent actions', () => {
 
     fireEvent.click(screen.getByRole('menuitem', { name: 'Blank slides' }));
     await settle();
-    expect(screen.getByRole('menuitem', { name: 'At end Selected' })).not.toBeNull();
-    fireEvent.click(screen.getByRole('menuitem', { name: new RegExp(`^${label}( Selected)?$`) }));
+    expect(screen.getByRole('menuitemcheckbox', { name: 'At end', checked: true })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: label }));
     expect(mocks.setLyricBlankSlides).toHaveBeenCalledWith(mode);
+    await settle();
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
   });
 });

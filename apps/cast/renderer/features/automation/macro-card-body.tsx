@@ -1,8 +1,8 @@
 import { useRef } from 'react';
-import { Check, Play, Workflow } from 'lucide-react';
+import { Play, Workflow } from 'lucide-react';
 import type { Id } from '@lumacast/kernel';
 import type { Macro } from '@lumacast/automation';
-import { ContextMenu, useContextMenuTrigger } from '@lumacast/ui';
+import { ContextMenu, MenuEntries, useContextMenuTrigger } from '@lumacast/ui';
 import { RenameField, type RenameFieldHandle } from '../../components/form/rename-field';
 import { Thumbnail } from '../../components/display/thumbnail';
 import type { SelectionModifiers } from '@lumacast/selection';
@@ -84,12 +84,12 @@ export function MacroCardBody({ macro, isSelected, isResourceSelected, runsOnSta
               <Play className="size-3.5" />Run now
             </span>
           </ContextMenu.Item>
-          <ContextMenu.Item onSelect={() => { void onToggleRunOnStartup(macro.id); }}>
-            <span className="inline-flex items-center gap-1.5">
-              {runsOnStartup ? <Check className="size-3.5" /> : <span className="inline-block size-3.5" />}
-              Run on startup
-            </span>
-          </ContextMenu.Item>
+          <MenuEntries entries={[{
+            id: 'run-on-startup',
+            label: 'Run on startup',
+            checked: runsOnStartup,
+            onSelect: () => { void onToggleRunOnStartup(macro.id); },
+          }]} />
           <ContextMenu.Separator />
           <ContextMenu.Item variant="destructive" onSelect={() => { void handleDelete().catch(() => undefined); }}>Delete</ContextMenu.Item>
         </ContextMenu.Menu>

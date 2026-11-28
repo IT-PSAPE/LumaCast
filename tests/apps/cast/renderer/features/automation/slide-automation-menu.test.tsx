@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { MenuItem } from '@lumacast/ui';
 import { SlideAutomationMenu } from '../../../../../../apps/cast/renderer/features/automation/slide-automation-menu';
 
 const mocks = vi.hoisted(() => ({
@@ -20,6 +21,9 @@ vi.mock('@lumacast/ui', async () => {
       ),
       Separator: () => <hr />,
     },
+    MenuEntries: ({ entries }: { entries: MenuItem[] }) => entries.map(({ id, label, checked, onSelect }) => (
+      <button key={id} type="button" role="menuitemcheckbox" aria-checked={checked} onClick={onSelect}>{label}</button>
+    )),
   };
 });
 
@@ -50,7 +54,7 @@ describe('SlideAutomationMenu', () => {
   it('binds cues and macros to Exit for each selected slide', async () => {
     mocks.ensureCue.mockResolvedValue({ id: 'cue-exit' });
     render(<SlideAutomationMenu slideIds={['slide-1', 'slide-2']} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Exit' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Exit', checked: false }));
     fireEvent.click(screen.getByRole('button', { name: 'All Layers' }));
     await waitFor(() => expect(mocks.createBinding).toHaveBeenCalledTimes(2));
     for (const sourceId of ['slide-1', 'slide-2']) {
@@ -99,7 +103,8 @@ describe('SlideAutomationMenu', () => {
     expect(mocks.createBinding).toHaveBeenNthCalledWith(1, expect.objectContaining({ triggerType: 'slide.activate' }));
 
     // Choosing "Take" changes the trigger type used by every subsequent bind.
-    fireEvent.click(screen.getByRole('button', { name: 'Take' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Take', checked: false }));
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Take', checked: true })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Intro Clip' }));
     await waitFor(() => expect(mocks.createBinding).toHaveBeenCalledTimes(2));
     expect(mocks.createBinding).toHaveBeenNthCalledWith(2, expect.objectContaining({ triggerType: 'slide.take' }));
@@ -108,7 +113,7 @@ describe('SlideAutomationMenu', () => {
   it('also applies the chosen "When" trigger type to macro bindings', async () => {
     render(<SlideAutomationMenu slideId="slide-1" />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Take' }));
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Take', checked: false }));
     fireEvent.click(screen.getByRole('button', { name: 'Fade macro' }));
 
     await waitFor(() => expect(mocks.createBinding).toHaveBeenCalledWith({
