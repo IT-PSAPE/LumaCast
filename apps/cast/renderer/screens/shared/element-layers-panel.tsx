@@ -57,7 +57,7 @@ export function ElementLayersPanel({ emptyMessage }: { emptyMessage: string }) {
 
   if (orderedElements.length === 0) {
     return (
-      <EmptyState.Root data-ui-region="object-list-panel">
+      <EmptyState.Root fill data-ui-region="object-list-panel">
         <EmptyState.Title>{emptyMessage}</EmptyState.Title>
       </EmptyState.Root>
     );

@@ -41,7 +41,7 @@ export function UpdatesScreen({ overview, operations, api, actions, cancellation
   }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex grow flex-col gap-6">
       <Toolbar label="Updates" className="px-0">
         <Toolbar.Start>
           <Title.h4>Updates</Title.h4>
@@ -65,7 +65,7 @@ export function UpdatesScreen({ overview, operations, api, actions, cancellation
       ) : null}
 
       {!hasUpdates ? (
-        <EmptyState.Root>
+        <EmptyState.Root fill>
           <EmptyState.Title>Everything is up to date</EmptyState.Title>
           <EmptyState.Description>
             Last checked{" "}

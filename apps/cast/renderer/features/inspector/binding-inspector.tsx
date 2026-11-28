@@ -10,7 +10,7 @@ export function BindingInspector() {
 
   if (!selectedElement || !elementPayloadDraft || selectedElement.type !== 'text') {
     return (
-      <EmptyState.Root>
+      <EmptyState.Root fill>
         <EmptyState.Title>Select a text element to bind it to a live source.</EmptyState.Title>
       </EmptyState.Root>
     );

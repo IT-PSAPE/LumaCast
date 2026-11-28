@@ -25,3 +25,5 @@ Compose form labels, hints, and errors with `Field.Label`, `Field.Hint`, and `Fi
 Banners and toasts place the icon and message above the controls. Action rows wrap when space is limited.
 
 Set `distribution="equal"` to give a toolbar's direct buttons equal width. Set `iconTone="brand"` to use the brand color for enabled toolbar icons.
+
+Use `<EmptyState.Root fill>` when the empty state occupies an entire bounded pane. Section-level placeholders retain their default sizing.

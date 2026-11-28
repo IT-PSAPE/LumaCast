@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { EmptyState } from '@lumacast/ui';
 import type { SlideBackground } from '@lumacast/composition';
 import { FieldInput } from '../../components/form/field';
 import { useCast } from '../../contexts/app-context';
@@ -44,7 +45,11 @@ export function ThemeInspector() {
   }
 
   if (!currentTheme) {
-    return <div className="text-sm text-tertiary p-2">No theme selected.</div>;
+    return (
+      <EmptyState.Root fill>
+        <EmptyState.Title>No theme selected.</EmptyState.Title>
+      </EmptyState.Root>
+    );
   }
 
   return (

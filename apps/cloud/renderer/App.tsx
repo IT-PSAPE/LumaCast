@@ -16,6 +16,7 @@ import {
   StatusBar,
   StatusDot,
   WindowChrome,
+  cn,
   type StatusTone,
 } from "@lumacast/ui";
 import { useSuite } from "./hooks/use-suite";
@@ -130,6 +131,7 @@ export function App() {
   const selfUpdateEntry = SELF_UPDATE_STATUS[overview.selfUpdate.status];
   const { companionUpdates, selfUpdateListed } = listedUpdates(overview);
   const hasUpdates = companionUpdates.length > 0 || selfUpdateListed;
+  const showEmptyPane = (screen === "activity" && operations.length === 0) || (screen === "updates" && !hasUpdates);
 
   return (
     <div className="flex h-screen flex-col bg-primary text-primary">
@@ -159,7 +161,7 @@ export function App() {
           </Sidebar.Nav>
         </Sidebar>
 
-        <main className="flex-1 overflow-y-auto p-8" aria-busy={refreshing || (screen === "activity" && operationsLoading)}>
+        <main className={cn("flex-1 overflow-y-auto p-8", showEmptyPane && "flex flex-col")} aria-busy={refreshing || (screen === "activity" && operationsLoading)}>
           <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
             {announcement}
           </div>
@@ -201,12 +203,12 @@ export function App() {
           ) : null}
           {screen === "activity" ? (
             operationsLoading && operations.length === 0 ? (
-              <EmptyState.Root role="status">
+              <EmptyState.Root fill role="status">
                 <EmptyState.Icon><Spinner /></EmptyState.Icon>
                 <EmptyState.Title>Loading activity…</EmptyState.Title>
               </EmptyState.Root>
             ) : operationsError && operations.length === 0 ? (
-              <EmptyState.Root>
+              <EmptyState.Root fill>
                 <EmptyState.Title>Activity unavailable</EmptyState.Title>
               </EmptyState.Root>
             ) : (

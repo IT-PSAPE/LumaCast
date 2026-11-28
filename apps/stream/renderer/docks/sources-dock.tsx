@@ -6,11 +6,11 @@ import {
 import {
   ChevronDown, ChevronRight, CircleAlert, Eye, EyeOff, Layers, Layers2, Lock, LockOpen, TriangleAlert,
 } from 'lucide-react';
-import { EmptyState, Input, Label, Modal, PointContextMenu, Panel, Button, ScrollArea, Tooltip, usePointContextMenu, type MenuEntry } from '@lumacast/ui';
+import { EmptyState, Input, Label, Modal, PointContextMenu, Panel, Button, ScrollArea, Tooltip, cn, usePointContextMenu, type MenuEntry } from '@lumacast/ui';
 import { moveSelectedIds, useMultiSelectionKeyHandler, type SelectionModifiers } from '@lumacast/selection';
 import { sourceIcon } from '../source/source-ui';
 import { SourceProperties, type SourcePropertiesProps } from './source-properties';
-import { STREAM_DOCK_ACTIONS_CLASS, STREAM_DOCK_HEADER_CLASS } from './dock-header';
+import { DOCK_BODY_VIEWPORT, STREAM_DOCK_ACTIONS_CLASS, STREAM_DOCK_HEADER_CLASS } from './dock-header';
 import { AddSourceMenu, SourceActionsMenu } from './sources-dock-menus';
 import { buildSourceMenuEntries, clampSourceName, isInteractiveTarget, locateSource, visibleSourceIds, type AddSourceMenuActions, type SourceActions } from './sources-dock-model';
 import { useSourceDrag } from './use-source-drag';
@@ -317,6 +317,8 @@ export function SourcesDock({
     });
   };
 
+  const isEmpty = sources.length === 0;
+
   return (
     <Panel density="compact" className="dock sources-dock" style={style}>
       <Panel.Header data-dock-handle className={STREAM_DOCK_HEADER_CLASS}>
@@ -331,11 +333,11 @@ export function SourcesDock({
         </Panel.HeaderActions>
       </Panel.Header>
       <Panel.Body>
-      <ScrollArea className="h-full">
+      <ScrollArea className="h-full" viewportClassName={isEmpty ? DOCK_BODY_VIEWPORT : undefined}>
       {/* eslint-disable-next-line jsx-a11y/interactive-supports-focus -- roving tabindex: the focusable treeitem rows own focus; this handler only handles Select All / Clear keys bubbling from them */}
-      <div className="dock-list-root px-1.5 py-1" role="tree" aria-label="Sources" aria-multiselectable="true" onKeyDown={handleSelectionKeys}>
-        {sources.length === 0 && (
-          <EmptyState.Root>
+      <div className={cn('dock-list-root px-1.5 py-1', isEmpty && 'flex grow flex-col')} role="tree" aria-label="Sources" aria-multiselectable="true" onKeyDown={handleSelectionKeys}>
+        {isEmpty && (
+          <EmptyState.Root fill className="min-h-fit">
             <EmptyState.Icon><Layers2 size={18} /></EmptyState.Icon>
             <EmptyState.Title>No sources yet</EmptyState.Title>
             <EmptyState.Description>Add a source to this scene.</EmptyState.Description>

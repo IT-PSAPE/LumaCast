@@ -73,7 +73,7 @@ export function MacroEditorScreenContent() {
                 </Panel.Header>
                 <Panel.Body className="flex flex-col items-start scrollbar-hidden">
                   {macros.length === 0 ? (
-                    <EmptyState.Root>
+                    <EmptyState.Root fill>
                       <EmptyState.Title>No macros yet</EmptyState.Title>
                       <EmptyState.Description>Click the + button to create your first macro.</EmptyState.Description>
                     </EmptyState.Root>

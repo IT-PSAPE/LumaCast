@@ -65,7 +65,7 @@ export function CastResourceEditorLayout({
                       {listContent}
                     </ScrollArea>
                   ) : (
-                    <EmptyState.Root>
+                    <EmptyState.Root fill>
                       <EmptyState.Title>{emptyTitle}</EmptyState.Title>
                       <EmptyState.Description>{emptyDescription}</EmptyState.Description>
                     </EmptyState.Root>

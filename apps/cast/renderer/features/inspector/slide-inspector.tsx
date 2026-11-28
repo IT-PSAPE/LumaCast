@@ -5,7 +5,7 @@ import { useCast } from '../../contexts/app-context';
 import { useOverlayEditor } from '../../contexts/asset-editor/asset-editor-context';
 import { useWorkbench } from '../../contexts/workbench-context';
 import { Section } from '../../components/layout/inspector-section';
-import { Select, Field } from '@lumacast/ui';
+import { EmptyState, Select, Field } from '@lumacast/ui';
 
 export function SlideInspector() {
   const { setStatusText } = useCast();
@@ -95,7 +95,11 @@ export function SlideInspector() {
   }
 
   if (isOverlayEdit && !currentOverlay) {
-    return <div className="text-sm text-tertiary p-2">No overlay selected.</div>;
+    return (
+      <EmptyState.Root fill>
+        <EmptyState.Title>No overlay selected.</EmptyState.Title>
+      </EmptyState.Root>
+    );
   }
 
   return (

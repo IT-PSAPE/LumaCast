@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { _electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 
 // Launch the Cast package so Electron reads its version and main entry from
 // apps/cast/package.json. Playwright runs from the workspace root, so the
@@ -159,6 +159,144 @@ test('collapsed Show panes keep the workbench inside the viewport and edge handl
     await expect(left).toBeVisible();
     await expect.poll(async () => (await left.boundingBox())?.width).toBe(leftWidth);
     await expect.poll(documentOverflow).toEqual([0, 0]);
+  } finally {
+    await app.close();
+  }
+});
+
+async function expectCenteredEmptyStates(messages: Locator[]) {
+  for (const message of messages) {
+    await expect(message).toBeVisible();
+    await expect.poll(() => message.evaluate((part) => {
+      const empty = part.parentElement!;
+      const pane = empty.parentElement!.getBoundingClientRect();
+      const content = Array.from(empty.children, (child) => child.getBoundingClientRect());
+      const left = Math.min(...content.map((rect) => rect.left));
+      const right = Math.max(...content.map((rect) => rect.right));
+      const top = Math.min(...content.map((rect) => rect.top));
+      const bottom = Math.max(...content.map((rect) => rect.bottom));
+      return Math.max(
+        Math.abs((left + right - pane.left - pane.right) / 2),
+        Math.abs((top + bottom - pane.top - pane.bottom) / 2),
+      );
+    })).toBeLessThanOrEqual(1);
+  }
+}
+
+test('Edit centers each empty state inside its own pane and keeps the editor controls available', async () => {
+  const { app, page } = await launchApp();
+  try {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.getByRole('group', { name: 'Application views' }).getByRole('button', { name: 'Edit', exact: true }).click();
+    const editor = page.locator('[data-ui-region="item-editor-layout"]');
+    const browser = editor.locator('[data-pane-id="slide-list"]');
+    const canvas = editor.locator('[data-ui-region="stage-panel"]');
+    const layers = editor.locator('[data-pane-id="slide-objects"]');
+    const inspector = editor.locator('[data-ui-region="inspector-panel"]');
+    await expectCenteredEmptyStates([
+      browser.getByText('Pick a presentation or lyric from the menu above to start editing.'),
+      canvas.getByText('No slide selected.', { exact: true }),
+      layers.getByText('No objects on this slide.', { exact: true }),
+      inspector.getByText('No item selected.', { exact: true }),
+    ]);
+
+    const selectItem = browser.getByRole('button', { name: 'Select item' });
+    await expect(browser.getByRole('button', { name: 'Add', exact: true })).toBeVisible();
+    await expect(layers.getByRole('heading', { name: 'Layers' })).toBeVisible();
+    await expect(canvas.getByText('Selection', { exact: true })).toBeVisible();
+    await expect(editor.locator('[data-ui-region="slide-notes-panel"]').getByRole('textbox')).toBeVisible();
+    await expect(inspector.getByRole('tab', { name: 'Item' })).toBeVisible();
+
+    await selectItem.click();
+    await page.getByRole('option', { name: 'Welcome Slides', exact: true }).click();
+    await browser.getByRole('grid', { name: 'Current slides' }).getByText('1', { exact: true }).click();
+    await expect(canvas.locator('canvas').first()).toBeVisible();
+    await expect(inspector.getByText('Slide Background', { exact: true })).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
+test('Resource editors share centered full-pane empty states and preserve local creation controls', async () => {
+  const { app, page } = await launchApp();
+  try {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const views = page.getByRole('button', { name: 'More views' });
+    const editor = page.locator('[data-ui-region="editor-layout"]');
+    async function openView(name: string) {
+      await views.click();
+      await page.getByRole('menuitem', { name, exact: true }).click();
+    }
+
+    await openView('Macros');
+    const macroList = editor.locator('[data-pane-id="macro-list"]');
+    const macroLayers = editor.locator('[data-pane-id="macro-cues"]');
+    const macroCanvas = editor.locator('[data-pane-id="editor-center"]');
+    const macroInspector = editor.locator('[data-ui-region="macro-inspector-panel"]');
+    await expectCenteredEmptyStates([
+      macroList.getByText('No macros yet', { exact: true }),
+      macroLayers.getByText('No macro selected.', { exact: true }),
+      macroCanvas.getByText('Select a macro to edit', { exact: true }),
+      macroInspector.getByText('No macro selected', { exact: true }),
+    ]);
+    await macroList.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'New macro', exact: true }).click();
+    await expect(macroCanvas.getByRole('button', { name: 'Add cue' })).toBeVisible();
+    await expectCenteredEmptyStates([macroLayers.getByText('No cues yet.', { exact: true })]);
+    await macroInspector.getByRole('tab', { name: 'Triggers' }).click();
+    await expectCenteredEmptyStates([macroInspector.getByText('No triggers attached', { exact: true })]);
+
+    // At its minimum pane sizes, the cue state must keep its title and allow the instruction to scroll into view.
+    const leftResize = page.getByRole('separator', { name: 'Resize editor-left', exact: true });
+    for (let attempt = 0; attempt < 10 && (await macroLayers.boundingBox())!.width > 140; attempt += 1) {
+      await leftResize.press('Shift+ArrowLeft');
+    }
+    const layersResize = page.getByRole('separator', { name: 'Resize macro-list', exact: true });
+    for (let attempt = 0; attempt < 10 && (await macroLayers.boundingBox())!.height > 160; attempt += 1) {
+      await layersResize.press('Shift+ArrowDown');
+    }
+    await expect.poll(async () => (await macroLayers.boundingBox())?.width).toBeLessThanOrEqual(140);
+    await expect.poll(async () => (await macroLayers.boundingBox())?.height).toBeLessThanOrEqual(160);
+    await expect.poll(() => macroLayers.getByText('No cues yet.', { exact: true }).evaluate((title) => {
+      const state = title.parentElement!;
+      state.scrollTop = 0;
+      const bounds = title.getBoundingClientRect();
+      return bounds.height > 0 && bounds.top >= state.getBoundingClientRect().top - 1;
+    })).toBe(true);
+    await expect.poll(() => macroLayers.getByText(/Use the canvas's Add cue button/).evaluate((guidance) => {
+      const state = guidance.parentElement!;
+      state.scrollTop = state.scrollHeight;
+      return guidance.getBoundingClientRect().bottom <= state.getBoundingClientRect().bottom + 1;
+    })).toBe(true);
+
+    await openView('Stage');
+    const stageList = editor.locator('[data-pane-id="stage-list"]');
+    const stageLayers = editor.locator('[data-pane-id="stage-objects"]');
+    const stageCanvas = editor.locator('[data-ui-region="stage-panel"]');
+    const stageInspector = editor.locator('[data-ui-region="inspector-panel"]');
+    await expectCenteredEmptyStates([
+      stageList.getByText('No stages yet', { exact: true }),
+      stageLayers.getByText('No objects on this stage.', { exact: true }),
+      stageCanvas.getByText('No stage selected.', { exact: true }),
+      stageInspector.getByText('No stage selected.', { exact: true }),
+    ]);
+    await expect(stageList.getByRole('button', { name: 'Add', exact: true })).toBeVisible();
+    await expect(stageLayers.getByRole('heading', { name: 'Layers' })).toBeVisible();
+    await expect(stageInspector.getByRole('tab', { name: 'Stage' })).toBeVisible();
+
+    await openView('Overlay');
+    await expect(editor.locator('[data-pane-id="overlay-list"]').getByText('Watermark', { exact: true })).toBeVisible();
+    await expect(editor.locator('[data-ui-region="stage-panel"] canvas').first()).toBeVisible();
+
+    await page.getByRole('group', { name: 'Application views' }).getByRole('button', { name: 'Themes', exact: true }).click();
+    const themeList = editor.locator('[data-pane-id="theme-list"]');
+    await expect(themeList.getByRole('button', { name: 'Create lyric theme', exact: true })).toBeVisible();
+    await expect(themeList.getByRole('button', { name: 'Create presentation theme', exact: true })).toBeVisible();
+    await expectCenteredEmptyStates([
+      editor.locator('[data-pane-id="theme-objects"]').getByText('No objects in this theme.', { exact: true }),
+      editor.locator('[data-ui-region="stage-panel"]').getByText('No theme selected.', { exact: true }),
+      editor.locator('[data-ui-region="inspector-panel"]').getByText('No theme selected.', { exact: true }),
+    ]);
   } finally {
     await app.close();
   }

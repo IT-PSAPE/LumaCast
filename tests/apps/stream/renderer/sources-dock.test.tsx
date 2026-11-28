@@ -141,6 +141,17 @@ function mockRowRect(row: HTMLElement, top: number, height = 30) {
 }
 
 describe('SourcesDock', () => {
+  it('keeps the Sources tree when the empty scene gains a source', () => {
+    const { rerender } = renderDock({ sources: [] });
+    const tree = screen.getByRole('tree', { name: 'Sources' });
+    expect(within(tree).getByText('No sources yet')).toBeInTheDocument();
+
+    rerender({ sources: [makeSource('display', { name: 'Display Capture' })] });
+    expect(screen.getByRole('tree', { name: 'Sources' })).toBe(tree);
+    expect(within(tree).queryByText('No sources yet')).not.toBeInTheDocument();
+    expect(within(tree).getByRole('treeitem', { name: 'Display Capture' })).toBeInTheDocument();
+  });
+
   it('places status, visibility and lock after the source name, with lock furthest right', () => {
     renderDock({ sourceStatuses: { 'src-2': { state: 'unavailable' } } });
     const row = rowFor('Webcam');
@@ -470,7 +481,13 @@ describe('SourcesDock', () => {
       await settle();
 
       const dialog = screen.getByRole('dialog', { name: 'Add Source' });
-      fireEvent.change(within(dialog).getByRole('searchbox', { name: 'Filter existing sources' }), { target: { value: 'Opening' } });
+      const filter = within(dialog).getByRole('searchbox', { name: 'Filter existing sources' });
+      const results = within(dialog).getByLabelText('Existing sources', { selector: 'div' });
+      fireEvent.change(filter, { target: { value: 'Missing source' } });
+      expect(within(results).getByText('No matches')).toBeInTheDocument();
+
+      fireEvent.change(filter, { target: { value: 'Opening' } });
+      expect(within(results).queryByText('No matches')).not.toBeInTheDocument();
       const poster = within(dialog).getByRole('button', { name: 'Poster, Image, Opening' });
       expect(poster).toBeInTheDocument();
       expect(poster).not.toHaveAttribute('aria-pressed');

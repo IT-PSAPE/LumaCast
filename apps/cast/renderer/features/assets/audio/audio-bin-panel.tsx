@@ -62,7 +62,7 @@ export function AudioBinPanel() {
     <BinShell>
       <BinShell.Content data-shortcuts-scope="ignore" onKeyDown={handleSelectionKeys}>
         {audioAssets.length === 0 ? (
-          <EmptyState.Root>
+          <EmptyState.Root fill>
             <EmptyState.Title>No audio files</EmptyState.Title>
             <EmptyState.Description>Import audio to build a reusable app-wide audio list.</EmptyState.Description>
           </EmptyState.Root>

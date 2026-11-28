@@ -32,7 +32,7 @@ export function MacroEditorLayersPanel() {
 
   if (!currentMacro) {
     return (
-      <EmptyState.Root data-ui-region="cue-list-panel">
+      <EmptyState.Root fill data-ui-region="cue-list-panel">
         <EmptyState.Title>No macro selected.</EmptyState.Title>
       </EmptyState.Root>
     );
@@ -40,7 +40,7 @@ export function MacroEditorLayersPanel() {
 
   if (rows.length === 0) {
     return (
-      <EmptyState.Root data-ui-region="cue-list-panel">
+      <EmptyState.Root fill data-ui-region="cue-list-panel">
         <EmptyState.Title>No cues yet.</EmptyState.Title>
         <EmptyState.Description>Use the canvas's Add cue button to start the sequence.</EmptyState.Description>
       </EmptyState.Root>

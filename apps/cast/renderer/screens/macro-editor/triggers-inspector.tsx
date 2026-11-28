@@ -14,12 +14,10 @@ export function TriggersInspector() {
 
   if (triggerBindings.length === 0) {
     return (
-      <div className="flex h-full items-center justify-center p-6">
-        <EmptyState.Root>
-          <EmptyState.Title>No triggers attached</EmptyState.Title>
-          <EmptyState.Description>Right-click a slide and choose Automation → Macros to bind this macro to a slide, or right-click the macro in the bin and toggle Run on startup.</EmptyState.Description>
-        </EmptyState.Root>
-      </div>
+      <EmptyState.Root fill>
+        <EmptyState.Title>No triggers attached</EmptyState.Title>
+        <EmptyState.Description>Right-click a slide and choose Automation → Macros to bind this macro to a slide, or right-click the macro in the bin and toggle Run on startup.</EmptyState.Description>
+      </EmptyState.Root>
     );
   }
 

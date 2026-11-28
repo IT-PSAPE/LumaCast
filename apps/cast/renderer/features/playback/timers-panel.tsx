@@ -108,7 +108,7 @@ export function TimersPanel() {
       </Panel.Subheader>
       <BinShell.Content>
         {timers.length === 0 ? (
-          <EmptyState.Root>
+          <EmptyState.Root fill>
             <EmptyState.Title>No timers yet.</EmptyState.Title>
           </EmptyState.Root>
         ) : (

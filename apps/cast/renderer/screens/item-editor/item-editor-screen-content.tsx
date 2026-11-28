@@ -47,12 +47,12 @@ export function ItemEditorScreenContent() {
                 </Panel.Header>
                 <Panel.Body className="flex flex-col items-start scrollbar-hidden">
                   {!state.currentItem ? (
-                    <EmptyState.Root>
+                    <EmptyState.Root fill>
                       <EmptyState.Title>No item selected</EmptyState.Title>
                       <EmptyState.Description>Pick a presentation or lyric from the menu above to start editing.</EmptyState.Description>
                     </EmptyState.Root>
                   ) : state.slides.length === 0 ? (
-                    <EmptyState.Root>
+                    <EmptyState.Root fill>
                       <EmptyState.Title>No slides yet</EmptyState.Title>
                       <EmptyState.Description>Click the + button to add your first slide.</EmptyState.Description>
                     </EmptyState.Root>

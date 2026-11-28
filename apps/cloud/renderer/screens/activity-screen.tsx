@@ -39,7 +39,7 @@ interface ActivityScreenProps {
 export function ActivityScreen({ operations, api, actions }: ActivityScreenProps) {
   const recovery = useOperationRecovery(api, actions);
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex grow flex-col gap-6">
       <Title.h4>Activity</Title.h4>
       {recovery.error ? (
         <p role="alert" className="paragraph-xs text-error">
@@ -48,7 +48,7 @@ export function ActivityScreen({ operations, api, actions }: ActivityScreenProps
       ) : null}
 
       {operations.length === 0 ? (
-        <EmptyState.Root>
+        <EmptyState.Root fill>
           <EmptyState.Title>No activity yet</EmptyState.Title>
         </EmptyState.Root>
       ) : (

@@ -27,11 +27,9 @@ export function MacroEditorInspectorPanel() {
   if (!currentMacro) {
     return (
       <Panel className="border-l border-secondary" data-ui-region="macro-inspector-panel">
-        <div className="flex h-full items-center justify-center p-6">
-          <EmptyState.Root>
-            <EmptyState.Title>No macro selected</EmptyState.Title>
-          </EmptyState.Root>
-        </div>
+        <EmptyState.Root fill>
+          <EmptyState.Title>No macro selected</EmptyState.Title>
+        </EmptyState.Root>
       </Panel>
     );
   }

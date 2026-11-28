@@ -17,7 +17,7 @@ export function PlaylistRowsBrowser() {
   function handleNewSeparator() { void createSeparator(); }
 
   if (!currentPlaylistId) {
-    return <EmptyState.Root><EmptyState.Title>Select a playlist</EmptyState.Title></EmptyState.Root>;
+    return <EmptyState.Root fill><EmptyState.Title>Select a playlist</EmptyState.Title></EmptyState.Root>;
   }
 
   return (

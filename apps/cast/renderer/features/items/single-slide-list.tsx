@@ -87,7 +87,7 @@ export function SingleSlideList({ integrations }: { integrations: SlideBrowserIn
 
   if (rows.length === 0) {
     return (
-      <EmptyState.Root>
+      <EmptyState.Root fill>
         <EmptyState.Title>No slides available.</EmptyState.Title>
       </EmptyState.Root>
     );

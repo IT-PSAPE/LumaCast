@@ -38,7 +38,7 @@ export function VideoElementInspector() {
   }, [draft]);
 
   if (!draft) {
-    return <EmptyState.Root><EmptyState.Title>Select a video element to edit playback settings.</EmptyState.Title></EmptyState.Root>;
+    return <EmptyState.Root fill><EmptyState.Title>Select a video element to edit playback settings.</EmptyState.Title></EmptyState.Root>;
   }
 
   const payload = draft;

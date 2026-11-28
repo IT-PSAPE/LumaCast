@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { EmptyState } from '@lumacast/ui';
 import { FieldInput } from '../../components/form/field';
 import { useCast } from '../../contexts/app-context';
 import { useStageEditor } from '../../contexts/asset-editor/asset-editor-context';
@@ -40,7 +41,11 @@ export function StageInspector() {
   }
 
   if (!currentStage) {
-    return <div className="text-sm text-tertiary p-2">No stage selected.</div>;
+    return (
+      <EmptyState.Root fill>
+        <EmptyState.Title>No stage selected.</EmptyState.Title>
+      </EmptyState.Root>
+    );
   }
 
   return (

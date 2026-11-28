@@ -20,12 +20,10 @@ export function MacroEditorCanvasPanel() {
 
   if (!currentMacro) {
     return (
-      <div className="flex h-full items-center justify-center p-12">
-        <EmptyState.Root>
-          <EmptyState.Title>Select a macro to edit</EmptyState.Title>
-          <EmptyState.Description>Pick one from the Macros list, or create a new macro from the Macros tab in the show panel.</EmptyState.Description>
-        </EmptyState.Root>
-      </div>
+      <EmptyState.Root fill>
+        <EmptyState.Title>Select a macro to edit</EmptyState.Title>
+        <EmptyState.Description>Pick one from the Macros list, or create a new macro from the Macros tab in the show panel.</EmptyState.Description>
+      </EmptyState.Root>
     );
   }
 

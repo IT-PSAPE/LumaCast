@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Unlink } from 'lucide-react';
 import { getItemTypeLabel } from '@lumacast/composition';
-import { Button, Label, Select, useConfirm, Field } from '@lumacast/ui';
+import { Button, EmptyState, Label, Select, useConfirm, Field } from '@lumacast/ui';
 import { FieldInput } from '../../components/form/field';
 import { useCast } from '../../contexts/app-context';
 import { useNavigation } from '../../contexts/navigation-context';
@@ -106,7 +106,11 @@ export function ItemInspector() {
   }
 
   if (!currentItemRef || !currentItem) {
-    return <div className="text-sm text-tertiary">No item selected.</div>;
+    return (
+      <EmptyState.Root fill>
+        <EmptyState.Title>No item selected.</EmptyState.Title>
+      </EmptyState.Root>
+    );
   }
 
   const itemLabel = getItemTypeLabel(currentItemRef.type);

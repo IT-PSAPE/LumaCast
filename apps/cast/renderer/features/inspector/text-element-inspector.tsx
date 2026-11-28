@@ -25,7 +25,7 @@ export function TextElementInspector() {
   const result = useTextInspector();
 
   if (!result) {
-    return <EmptyState.Root><EmptyState.Title>Select an object to edit text properties.</EmptyState.Title></EmptyState.Root>;
+    return <EmptyState.Root fill><EmptyState.Title>Select an object to edit text properties.</EmptyState.Title></EmptyState.Root>;
   }
 
   const { state, actions } = result;

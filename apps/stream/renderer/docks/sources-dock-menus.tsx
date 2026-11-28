@@ -10,6 +10,7 @@ import { filterReusableSources, type AddSourceMenuActions, type ReusableSource, 
 import { getSourceRuntimeId } from '../source/source-runtime';
 import { currentSourceSlideIndex, slideshowImageElementKey, sourceSlideImages } from '../source/slideshow';
 import { SceneThumbnail } from './scene-thumbnail';
+import { DOCK_BODY_VIEWPORT } from './dock-header';
 
 type TriggerRef = { current: HTMLButtonElement | null };
 
@@ -335,6 +336,7 @@ export function AddSourceMenu({ open, onOpenChange, triggerRef, menu }: {
   const wasOpenRef = useRef(open);
   const skipRestoreFocusRef = useRef(false);
   const filteredSources = useMemo(() => filterReusableSources(menu.reusableSources ?? [], query, category), [menu.reusableSources, query, category]);
+  const hasFilteredSources = filteredSources.length > 0;
 
   useEffect(() => {
     if (!open && wasOpenRef.current && !skipRestoreFocusRef.current) triggerRef.current?.focus();
@@ -442,10 +444,10 @@ export function AddSourceMenu({ open, onOpenChange, triggerRef, menu }: {
                 <Select<ReusableSourceCategory | 'all'> size="sm" value={category} onValueChange={setCategory} options={SOURCE_FILTER_OPTIONS} />
               </Field>
             </div>
-            <ScrollArea className="sources-add-modal__source-scroll" aria-label="Existing sources" viewportProps={{ tabIndex: 0 }}>
-              {filteredSources.length > 0
+            <ScrollArea className="sources-add-modal__source-scroll" viewportClassName={hasFilteredSources ? undefined : DOCK_BODY_VIEWPORT} aria-label="Existing sources" viewportProps={{ tabIndex: 0 }}>
+              {hasFilteredSources
                 ? <div className="sources-add-modal__source-list">{filteredSources.map(sourceChoice)}</div>
-                : <EmptyState.Root>
+                : <EmptyState.Root fill className="min-h-fit">
                   <EmptyState.Icon><Layers2 size={18} /></EmptyState.Icon>
                   <EmptyState.Title>{query ? 'No matches' : 'No reusable sources'}</EmptyState.Title>
                 </EmptyState.Root>}

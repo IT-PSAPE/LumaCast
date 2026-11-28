@@ -2,9 +2,18 @@ import type { HTMLAttributes } from 'react';
 import { cn } from './cn';
 import { Label, Paragraph } from './text';
 
-function Root({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+interface EmptyStateRootProps extends HTMLAttributes<HTMLDivElement> {
+  /** Fills a bounded content area so the message centers across the entire pane. */
+  fill?: boolean;
+}
+
+function Root({ fill, className, ...props }: EmptyStateRootProps) {
   return (
-    <div className={cn('flex flex-1 flex-col items-center justify-center gap-2 p-4 text-center', className)} {...props} />
+    <div className={cn(
+      'flex flex-1 flex-col items-center justify-center gap-2 p-4 text-center',
+      fill && 'size-full min-h-0 min-w-0 justify-center-safe overflow-y-auto *:shrink-0',
+      className,
+    )} {...props} />
   );
 }
 

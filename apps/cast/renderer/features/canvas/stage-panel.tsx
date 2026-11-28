@@ -65,7 +65,7 @@ export function StagePanel() {
             ) : null}
           </>
         ) : (
-          <EmptyState.Root>
+          <EmptyState.Root fill>
             <EmptyState.Title>{state.emptyStateLabel}</EmptyState.Title>
           </EmptyState.Root>
         )}

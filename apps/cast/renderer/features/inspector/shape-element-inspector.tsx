@@ -21,7 +21,7 @@ export function ShapeElementInspector() {
   const result = useShapeInspector();
 
   if (!result) {
-    return <EmptyState.Root><EmptyState.Title>Select an object to edit shape properties.</EmptyState.Title></EmptyState.Root>;
+    return <EmptyState.Root fill><EmptyState.Title>Select an object to edit shape properties.</EmptyState.Title></EmptyState.Root>;
   }
 
   const { state, actions } = result;
