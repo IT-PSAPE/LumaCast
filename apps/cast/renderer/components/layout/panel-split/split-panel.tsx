@@ -85,7 +85,16 @@ function Panel({ splitId, orientation, className = '', children, ...props }: Pan
 
   return (
     <div {...props} className={className}>
-      <Split orientation={orientation} layout={toSplitLayout(layout)} onLayoutChange={handleLayoutChange} resize="cascade" fitToContainer>
+      <Split
+        orientation={orientation}
+        layout={toSplitLayout(layout)}
+        onLayoutChange={handleLayoutChange}
+        resize="cascade"
+        fitToContainer
+        // Collapsing a pane can leave a resize handle against the window edge.
+        // Confine its expanded hit target to the split without adding a scroll container.
+        className="overflow-clip"
+      >
         {panels.map((panel, index) => (
           <Split.Pane key={panel.id} {...splitPanes[index]} className={panel.className}>
             {panel.children}

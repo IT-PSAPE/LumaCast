@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render as renderFixture, screen, waitFor, within } from '@testing-library/react';
 import type { Timer } from '@lumacast/composition';
+import { BinControlsProvider } from '@renderer/components/controls/bin-controls';
 
 const mocks = vi.hoisted(() => ({
   timers: [] as Timer[],
@@ -35,13 +36,6 @@ vi.mock('@renderer/contexts/timers/timers-context', () => ({
     startAll: vi.fn(),
     pauseAll: mocks.pauseAll,
     resetAll: mocks.resetAll,
-  }),
-}));
-
-vi.mock('@renderer/components/controls/bin-controls', () => ({
-  useBinControls: () => ({
-    state: { searchValue: '', viewMode: 'list', grid: null },
-    actions: { onSearchChange: vi.fn(), onViewModeChange: vi.fn() },
   }),
 }));
 
@@ -91,6 +85,19 @@ vi.mock('@lumacast/ui', async () => {
 });
 
 import { TimersPanel } from '@renderer/features/playback/timers-panel';
+
+function BinControlsFixture({ children }: { children: ReactNode }) {
+  const [searchValue, setSearchValue] = useState('');
+  return (
+    <BinControlsProvider searchValue={searchValue} onSearchChange={setSearchValue} viewMode="list" onViewModeChange={() => {}} grid={null}>
+      {children}
+    </BinControlsProvider>
+  );
+}
+
+function render(component: ReactElement) {
+  return renderFixture(component, { wrapper: BinControlsFixture });
+}
 
 function makeTimer(overrides: Partial<Timer> = {}): Timer {
   return {
@@ -216,10 +223,85 @@ describe('TimersPanel start/pause + reset', () => {
 });
 
 describe('TimersPanel header', () => {
-  it('calls createTimer from the add button', () => {
+  it('places search, add, and more actions in the same row', () => {
     render(<TimersPanel />);
-    fireEvent.click(screen.getByLabelText('Add timer'));
+    const add = screen.getByRole('button', { name: 'Add timer' });
+    const more = screen.getByRole('button', { name: 'More timer actions' });
+    const search = screen.getByRole('textbox', { name: 'Search' });
+    const row = add.parentElement?.parentElement;
+    expect(row).toContainElement(search);
+    expect(row).toContainElement(more);
+    fireEvent.click(add);
     expect(mocks.createTimer).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the matching timer settings from More actions without collapsing another timer', async () => {
+    mocks.timers = [makeTimer({ id: 'intro', name: 'Introduction' }), makeTimer({ id: 'end', name: 'Closing' })];
+    render(<TimersPanel />);
+    const [intro, closing] = screen.getAllByRole('button', { name: 'Toggle timer settings' });
+    const row = closing.closest('[id$="-end"]');
+    const scrollIntoView = vi.fn(() => expect(closing).toHaveAttribute('aria-expanded', 'true'));
+    let finishAnimation!: () => void;
+    const animation = new Promise<void>((resolve) => { finishAnimation = resolve; });
+    Object.defineProperty(row, 'scrollIntoView', { value: scrollIntoView });
+    fireEvent.click(intro);
+    fireEvent.click(screen.getByRole('button', { name: 'More timer actions' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit timer' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Closing' }));
+    expect(closing).toHaveAttribute('aria-expanded', 'true');
+    expect(intro).toHaveAttribute('aria-expanded', 'true');
+    const panel = document.getElementById(closing.getAttribute('aria-controls') ?? '');
+    Object.defineProperty(panel, 'getAnimations', { value: () => [{ finished: animation }] });
+    await waitFor(() => expect(closing).toHaveFocus());
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: 'start' });
+    finishAnimation();
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledTimes(2));
+    expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'start' });
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('distinguishes equally named timers by their visible row order', async () => {
+    mocks.timers = [
+      makeTimer({ id: 'intro', name: 'Introduction' }),
+      makeTimer({ id: 'break', name: 'Intermission' }),
+      makeTimer({ id: 'resume', name: 'Introduction' }),
+    ];
+    render(<TimersPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'More timer actions' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit timer' }));
+
+    expect(await screen.findByRole('menuitem', { name: 'Row 1 · Introduction' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Intermission' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Row 3 · Introduction' }));
+    const [intro, , resume] = screen.getAllByRole('button', { name: 'Toggle timer settings' });
+    expect(intro).toHaveAttribute('aria-expanded', 'false');
+    expect(resume).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('offers visible timers for editing and keeps bulk actions available without matches', async () => {
+    mocks.timers = [makeTimer({ id: 'intro', name: 'Introduction' }), makeTimer({ id: 'end', name: 'Closing' })];
+    render(<TimersPanel />);
+    const more = screen.getByRole('button', { name: 'More timer actions' });
+    const search = screen.getByRole('textbox', { name: 'Search' });
+
+    fireEvent.change(search, { target: { value: 'Closing' } });
+    fireEvent.click(more);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit timer' }));
+    expect(await screen.findByRole('menuitem', { name: 'Closing' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Introduction' })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Closing' }));
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+
+    fireEvent.change(search, { target: { value: 'missing timer' } });
+    fireEvent.click(more);
+    expect(await screen.findByRole('menuitem', { name: 'Edit timer' })).toHaveAttribute('data-disabled');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Reset all' }));
+    expect(mocks.resetAll).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+
+    fireEvent.click(more);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Pause all' }));
+    expect(mocks.pauseAll).toHaveBeenCalledTimes(1);
   });
 });
 

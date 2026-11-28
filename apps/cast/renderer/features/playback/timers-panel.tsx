@@ -2,8 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 
 import { Copy, Ellipsis, Pause, Play, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { createId, type Id } from '@lumacast/kernel';
 import type { Timer, TimerFormat, TimerKind, TimerReading, TimerRunState, TimerThreshold } from '@lumacast/composition';
-import { Accordion, ColorField, EmptyState, Button, cn, ContextMenu, DropdownMenu, useContextMenuTrigger, Select, Checkbox, Input, useConfirm, Field } from '@lumacast/ui';
-import { useBinControls } from '@renderer/components/controls/bin-controls';
+import { Accordion, ColorField, EmptyState, Button, cn, ContextMenu, DropdownMenu, useContextMenuTrigger, Select, Checkbox, Input, useConfirm, Field, Panel } from '@lumacast/ui';
+import { BinControlsSearchField, useBinControls } from '@renderer/components/controls/bin-controls';
 import { BinShell } from '@renderer/components/layout/bin-shell';
 import { FieldInput } from '@renderer/components/form/field';
 import { RenameField, type RenameFieldHandle } from '@renderer/components/form/rename-field';
@@ -17,12 +17,47 @@ export function TimersPanel() {
   const { timers, runStates, readings, createTimer, updateTimer, deleteTimer, duplicateTimer, toggle, reset, pauseAll, resetAll } = useTimers();
   const { state: { searchValue } } = useBinControls();
   const [openIds, setOpenIds] = useState<string[]>([]);
+  const [editTarget, setEditTarget] = useState<{ id: Id } | null>(null);
+  const rowIdPrefix = useId();
   const confirm = useConfirm();
 
   const filtered = useMemo(
     () => filterByText(timers, searchValue, (timer: Timer) => [timer.name]),
     [timers, searchValue],
   );
+  const timerNameCounts = new Map<string, number>();
+  for (const { name } of filtered) {
+    timerNameCounts.set(name, (timerNameCounts.get(name) ?? 0) + 1);
+  }
+
+  useEffect(() => {
+    if (!editTarget) return;
+    let cancelled = false;
+    let frame = requestAnimationFrame(() => {
+      const row = document.getElementById(`${rowIdPrefix}-${editTarget.id}`);
+      const trigger = row?.querySelector<HTMLButtonElement>('button[aria-expanded="true"]');
+      if (!row || !trigger) return;
+      const reveal = () => row.scrollIntoView?.({ block: 'start' });
+      trigger.focus({ preventScroll: true });
+      reveal();
+
+      // A row at the bottom can move farther up once its settings finish expanding.
+      const panelId = trigger.getAttribute('aria-controls');
+      const panel = panelId ? document.getElementById(panelId) : null;
+      frame = requestAnimationFrame(() => {
+        const animations = panel?.getAnimations?.() ?? [];
+        void Promise.allSettled(animations.map((animation) => animation.finished)).then(() => {
+          if (!cancelled && document.activeElement === trigger && trigger.getAttribute('aria-expanded') === 'true') {
+            reveal();
+          }
+        });
+      });
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+    };
+  }, [editTarget, rowIdPrefix]);
 
   async function handleDelete(timer: Timer) {
     const ok = await confirm({
@@ -36,22 +71,42 @@ export function TimersPanel() {
     if (ok) await deleteTimer(timer.id).catch(() => undefined);
   }
 
+  function handleEditTimer(timerId: Id) {
+    setOpenIds((ids) => ids.includes(timerId) ? ids : [...ids, timerId]);
+    setEditTarget({ id: timerId });
+  }
+
   return (
     <BinShell>
-      <div className="flex w-full shrink-0 items-center justify-end gap-1 border-b border-secondary px-1.5 py-1">
-        <DropdownMenu
-          align="end"
-          trigger={<Button.Icon label="More timer actions" variant="ghost" size="sm" className="*:size-4"><Ellipsis /></Button.Icon>}
-          entries={[
-            { id: 'reset-all', label: 'Reset all', icon: <RotateCcw size={14} strokeWidth={1.5} />, onSelect: resetAll },
-            { id: 'pause-all', label: 'Pause all', icon: <Pause size={14} strokeWidth={1.5} />, onSelect: pauseAll },
-          ]}
-        />
-        <Button.Icon label="Add timer" onClick={() => { void createTimer(); }}>
-          <Plus />
-        </Button.Icon>
-      </div>
-      <BinShell.Content className={timers.length === 0 ? undefined : 'px-0 py-0'}>
+      <Panel.Subheader>
+        <div className="ml-auto w-full min-w-0 max-w-xs">
+          <BinControlsSearchField placeholder="Search timers…" />
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button.Icon label="Add timer" onClick={() => { void createTimer(); }}>
+            <Plus />
+          </Button.Icon>
+          <DropdownMenu
+            align="end"
+            trigger={<Button.Icon label="More timer actions" variant="ghost" size="sm" className="*:size-4"><Ellipsis /></Button.Icon>}
+          >
+            <DropdownMenu.Submenu label="Edit timer" disabled={filtered.length === 0}>
+              {filtered.map((timer, index) => (
+                <DropdownMenu.Item
+                  key={timer.id}
+                  id={timer.id}
+                  label={(timerNameCounts.get(timer.name) ?? 0) > 1 ? `Row ${index + 1} · ${timer.name}` : timer.name}
+                  onSelect={() => handleEditTimer(timer.id)}
+                />
+              ))}
+            </DropdownMenu.Submenu>
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item label="Reset all" icon={<RotateCcw />} onSelect={resetAll} />
+            <DropdownMenu.Item label="Pause all" icon={<Pause />} onSelect={pauseAll} />
+          </DropdownMenu>
+        </div>
+      </Panel.Subheader>
+      <BinShell.Content>
         {timers.length === 0 ? (
           <EmptyState.Root>
             <EmptyState.Title>No timers yet.</EmptyState.Title>
@@ -61,6 +116,7 @@ export function TimersPanel() {
             {filtered.map((timer) => (
               <ContextMenu.Root key={timer.id}>
                 <TimerRow
+                  rowId={`${rowIdPrefix}-${timer.id}`}
                   timer={timer}
                   runStatus={runStates[timer.id]?.status ?? 'idle'}
                   reading={readings[timer.id] ?? null}
@@ -83,6 +139,7 @@ export function TimersPanel() {
 // ─── Row ─────────────────────────────────────────────────
 
 interface TimerRowProps {
+  rowId: string;
   timer: Timer;
   runStatus: TimerRunState['status'];
   reading: TimerReading | null;
@@ -94,7 +151,7 @@ interface TimerRowProps {
   onDelete: () => void;
 }
 
-function TimerRow({ timer, runStatus, reading, onToggle, onReset, onRename, onUpdate, onDuplicate, onDelete }: TimerRowProps) {
+function TimerRow({ rowId, timer, runStatus, reading, onToggle, onReset, onRename, onUpdate, onDuplicate, onDelete }: TimerRowProps) {
   const renameRef = useRef<RenameFieldHandle>(null);
   const { ref: triggerRef, ...triggerHandlers } = useContextMenuTrigger({ onDelete });
   const isCountdownToTime = timer.kind === 'countdown-to-time';
@@ -106,6 +163,7 @@ function TimerRow({ timer, runStatus, reading, onToggle, onReset, onRename, onUp
       <Accordion.Item value={timer.id} className="border-b border-secondary last:border-b-0">
         <div
           {...triggerHandlers}
+          id={rowId}
           ref={triggerRef}
           className="flex items-center gap-1.5 px-1.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >

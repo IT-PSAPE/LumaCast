@@ -182,12 +182,12 @@ export function PlaylistRowList({
     return (
       <div
         data-testid="playlist-row-drop-surface"
-        className="h-full min-h-0 p-1"
+        className="h-full min-h-0 p-2"
         onDragOver={handleContainerDragOver}
         onDrop={handleDrop}
         onDragLeave={handleDragLeave}
       >
-        <EmptyState.Root>
+          <EmptyState.Root>
           <EmptyState.Title>No items yet</EmptyState.Title>
           <EmptyState.Description>Drag an item from the bin to add it here.</EmptyState.Description>
         </EmptyState.Root>
@@ -210,13 +210,13 @@ export function PlaylistRowList({
           : <PlaylistItemRow row={activeRow} onDragOver={() => undefined} onDrop={() => undefined} overlay />
       ) : null}
     >
-      {/* Delegation surface: selection keys and drag/drop bubble up from the rows,
-          which are the focusable, named controls. */}
+      {/* Padding the drop surface keeps the gutters droppable while insetting
+          the virtualized stack, whose rows are absolutely positioned. */}
       <div
         role="presentation"
         data-testid="playlist-row-drop-surface"
         data-shortcuts-scope="ignore"
-        className="h-full min-h-0 w-full"
+        className="h-full min-h-0 w-full p-2"
         onKeyDown={handleSelectionKeys}
         onDragOver={handleContainerDragOver}
         onDrop={handleDrop}
@@ -228,7 +228,6 @@ export function PlaylistRowList({
           retainedIndexes={activeRowIndex === -1 ? [] : [activeRowIndex]}
           itemGap={2}
           scrollToIndexRef={virtualScrollToIndexRef}
-          className="p-1"
         >
           {rows.map((row, index) => (
             <PlaylistRowSlot

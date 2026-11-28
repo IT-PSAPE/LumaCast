@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlignLeft, Ellipsis, Film, Image, Layers, Layers2, Pencil, Plus, Square, VolumeX, XCircle } from 'lucide-react';
-import { Button, DropdownMenu, Tabs } from '@lumacast/ui';
+import { AlignLeft, Ellipsis, Film, Image, Layers2, Pencil, Plus, Square, VolumeX, XCircle } from 'lucide-react';
+import { Button, DropdownMenu, Panel, Tabs, Toolbar } from '@lumacast/ui';
 import { LumaCastPanel } from '@renderer/components/layout/panel';
-import { IconGroup } from '@renderer/components/icon-group';
 import { useNavigation } from '../../contexts/navigation-context';
 import { useOverlayEditor, useStageEditor } from '../../contexts/asset-editor/asset-editor-context';
 import { useAudio, usePresentationLayers, useStagePlayback } from '../../contexts/playback/playback-context';
@@ -22,6 +21,12 @@ import { TimersPanel } from '../../features/playback';
 
 type BottomTab = 'overlays' | 'stage' | 'macros' | 'timers';
 
+const ASSET_TAB_CONTROLS = {
+  overlays: { search: 'Search overlays…', addLabel: 'Add overlay', editLabel: 'Edit overlays', editor: 'overlay-editor' },
+  stage: { search: 'Search stages…', addLabel: 'Add stage', editLabel: 'Edit stages', editor: 'stage-editor' },
+  macros: { search: 'Search macros…', addLabel: 'Add macro', editLabel: 'Edit macros', editor: 'macro-editor' },
+} as const;
+
 export function ProgramPanel() {
   const { clearLayer, mediaLayerAsset, videoLayerAsset, contentLayerVisible, activeOverlays, overlayMode, setOverlayMode } = usePresentationLayers();
   const { currentOutputItemRef } = useNavigation();
@@ -36,7 +41,8 @@ export function ProgramPanel() {
   const videoActive = Boolean(videoLayerAsset);
   const contentActive = contentLayerVisible && Boolean(currentOutputItemRef);
   const overlayActive = activeOverlays.length > 0;
-  const audioActive = audio.isPlaying || audio.currentTime > 0;
+  const audioActive = Boolean(audio.currentAudioAssetId);
+  const canClearAll = mediaActive || videoActive || contentActive || overlayActive || audioActive;
 
   // Bin-controls state: per-bottom-tab view mode plus transient search that clears on tab switch.
   // Each grid key is read exactly once here, mirroring resource-drawer's pattern.
@@ -111,49 +117,39 @@ export function ProgramPanel() {
     });
   }
 
-  function handleEditOverlays() {
-    setWorkbenchMode('overlay-editor');
-  }
-
-  function handleEditStages() {
-    setWorkbenchMode('stage-editor');
-  }
-
-  function handleEditMacros() {
-    setWorkbenchMode('macro-editor');
-  }
-
   function handleTabChange(value: string) {
     if (value === 'overlays' || value === 'stage' || value === 'macros' || value === 'timers') setBottomTab(value);
   }
 
+  const createAsset = { overlays: handleCreateOverlay, stage: handleCreateStage, macros: handleCreateMacro };
+
   return (
-    <LumaCastPanel.Root className='h-full border-l border-secondary' >
+    <LumaCastPanel.Root className="h-full border-l border-secondary">
       <LumaCastPanel.Group>
         <ProgramModeHeader />
         <SurfacesArea />
-        <IconGroup.Root fill className='rounded-none' >
-          <IconGroup.Item aria-label="Clear all layers" title="Clear all layers" onClick={handleClearAll}>
-            <XCircle className="size-4" />
-          </IconGroup.Item>
-          <IconGroup.Item active={mediaActive} aria-label="Clear media layer" title="Clear media layer" onClick={handleClearMedia}>
-            <Image className="size-4" />
-          </IconGroup.Item>
-          <IconGroup.Item active={videoActive} aria-label="Clear video layer" title="Clear video layer" onClick={handleClearVideo}>
-            <Film className="size-4" />
-          </IconGroup.Item>
-          <IconGroup.Item active={contentActive} aria-label="Clear content layer" title="Clear content layer" onClick={handleClearContent}>
-            <AlignLeft className="size-4" />
-          </IconGroup.Item>
-          <IconGroup.Item active={overlayActive} aria-label="Clear overlays" title="Clear overlays" onClick={handleClearOverlay}>
-            <Layers2 className="size-4" />
-          </IconGroup.Item>
-          <IconGroup.Item active={audioActive} aria-label="Clear audio" title="Clear audio" onClick={handleClearAudio}>
-            <VolumeX className="size-4" />
-          </IconGroup.Item>
-        </IconGroup.Root>
+        <Toolbar label="Clear layers" size="sm" variant="surface" distribution="equal" iconTone="brand" data-shortcuts-scope="ignore">
+          <Toolbar.Button icon size="sm" variant="ghost" disabled={!canClearAll} label="Clear all layers" title="Clear all layers" onClick={handleClearAll}>
+            <XCircle />
+          </Toolbar.Button>
+          <Toolbar.Button icon size="sm" variant="ghost" disabled={!mediaActive} label="Clear media layer" title="Clear media layer" onClick={handleClearMedia}>
+            <Image />
+          </Toolbar.Button>
+          <Toolbar.Button icon size="sm" variant="ghost" disabled={!videoActive} label="Clear video layer" title="Clear video layer" onClick={handleClearVideo}>
+            <Film />
+          </Toolbar.Button>
+          <Toolbar.Button icon size="sm" variant="ghost" disabled={!contentActive} label="Clear content layer" title="Clear content layer" onClick={handleClearContent}>
+            <AlignLeft />
+          </Toolbar.Button>
+          <Toolbar.Button icon size="sm" variant="ghost" disabled={!overlayActive} label="Clear overlays" title="Clear overlays" onClick={handleClearOverlay}>
+            <Layers2 />
+          </Toolbar.Button>
+          <Toolbar.Button icon size="sm" variant="ghost" disabled={!audioActive} label="Clear audio" title="Clear audio" onClick={handleClearAudio}>
+            <VolumeX />
+          </Toolbar.Button>
+        </Toolbar>
       </LumaCastPanel.Group>
-      <LumaCastPanel.Group className='flex-1 min-h-0' >
+      <LumaCastPanel.Group className="min-h-0 flex-1">
         <Tabs value={bottomTab} variant="plain" className="contents" onValueChange={handleTabChange}>
           <BinControlsProvider
             searchValue={searchValue}
@@ -162,82 +158,66 @@ export function ProgramPanel() {
             onViewModeChange={setViewMode}
             grid={grid}
           >
-            <LumaCastPanel.GroupTitle>
+            <Panel.Subheader className="w-full">
               <Tabs.List aria-label="Bottom panel" className="mr-auto gap-2 min-w-0 overflow-x-auto [&>*]:shrink-0">
                 <Tabs.Tab value="overlays">Overlays</Tabs.Tab>
                 <Tabs.Tab value="stage">Stage</Tabs.Tab>
                 <Tabs.Tab value="macros">Macros</Tabs.Tab>
                 <Tabs.Tab value="timers">Timers</Tabs.Tab>
               </Tabs.List>
-            </LumaCastPanel.GroupTitle>
-            <div className="w-full flex shrink-0 items-center gap-1.5 border-b border-secondary px-1.5 py-1">
-              <div className="ml-auto min-w-0 w-full max-w-xs">
-                <BottomTabSearchField tab={bottomTab} />
-              </div>
-              <div className="flex shrink-0 items-center gap-1">
-                <Tabs.Panel value="overlays" className="flex items-center gap-1">
-                  <Button.Icon
-                    label={overlayMode === 'single' ? 'Single overlay mode — click to allow multiple' : 'Multiple overlay mode — click for single'}
-                    variant="ghost"
-                    onClick={handleOverlayModeToggle}
-                  >
-                    {overlayMode === 'single' ? <Layers /> : <Layers2 />}
-                  </Button.Icon>
-                  <span aria-hidden className="mx-1 h-5 w-px bg-secondary" />
-                  <Button.Icon label="Edit overlays" variant="ghost" onClick={handleEditOverlays}>
-                    <Pencil />
-                  </Button.Icon>
-                  <Button.Icon label="Add overlay" onClick={handleCreateOverlay}>
+            </Panel.Subheader>
+            {bottomTab !== 'timers' && (
+              <Panel.Subheader className="w-full">
+                <div className="ml-auto w-full min-w-0 max-w-xs">
+                  <BinControlsSearchField placeholder={ASSET_TAB_CONTROLS[bottomTab].search} />
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button.Icon label={ASSET_TAB_CONTROLS[bottomTab].addLabel} onClick={createAsset[bottomTab]}>
                     <Plus />
                   </Button.Icon>
-                </Tabs.Panel>
-                <Tabs.Panel value="stage" className="flex items-center gap-1">
-                  <Button.Icon label="Edit stages" variant="ghost" onClick={handleEditStages}>
-                    <Pencil />
-                  </Button.Icon>
-                  <Button.Icon label="Add stage" onClick={handleCreateStage}>
-                    <Plus />
-                  </Button.Icon>
-                </Tabs.Panel>
-                <Tabs.Panel value="macros" className="flex items-center gap-1">
-                  <Button.Icon label="Cancel active macros" variant="ghost" onClick={cancelActiveMacros}>
-                    <Square />
-                  </Button.Icon>
-                  <Button.Icon label="Edit macros" variant="ghost" onClick={handleEditMacros}>
-                    <Pencil />
-                  </Button.Icon>
-                  <Button.Icon label="Add macro" onClick={handleCreateMacro}>
-                    <Plus />
-                  </Button.Icon>
-                </Tabs.Panel>
-                {bottomTab !== 'timers' && (
                   <DropdownMenu
                     align="end"
                     className="min-w-64"
                     trigger={<Button.Icon label="More actions" variant="ghost" size="sm" className="*:size-4"><Ellipsis /></Button.Icon>}
                   >
+                    <DropdownMenu.Item
+                      label={ASSET_TAB_CONTROLS[bottomTab].editLabel}
+                      icon={<Pencil />}
+                      onSelect={() => setWorkbenchMode(ASSET_TAB_CONTROLS[bottomTab].editor)}
+                    />
+                    {bottomTab === 'overlays' && (
+                      <DropdownMenu.Item
+                        label="Allow multiple overlays"
+                        checked={overlayMode === 'multiple'}
+                        onSelect={handleOverlayModeToggle}
+                      />
+                    )}
+                    {bottomTab === 'macros' && (
+                      <DropdownMenu.Item label="Cancel active macros" icon={<Square />} onSelect={cancelActiveMacros} />
+                    )}
+                    <DropdownMenu.Separator />
                     <BinControlsViewOptions />
                   </DropdownMenu>
-                )}
-              </div>
-            </div>
+                </div>
+              </Panel.Subheader>
+            )}
             <Tabs.Panel value="overlays" className="flex flex-1 min-h-0 w-full">
-              <LumaCastPanel.Content className='flex flex-1 min-h-0 w-full'>
+              <LumaCastPanel.Content className="flex min-h-0 flex-1">
                 <OverlayBinPanel />
               </LumaCastPanel.Content>
             </Tabs.Panel>
             <Tabs.Panel value="stage" className="flex flex-1 min-h-0 w-full">
-              <LumaCastPanel.Content className='flex flex-1 min-h-0 w-full'>
+              <LumaCastPanel.Content className="flex min-h-0 flex-1">
                 <StageBinPanel />
               </LumaCastPanel.Content>
             </Tabs.Panel>
             <Tabs.Panel value="macros" className="flex flex-1 min-h-0 w-full">
-              <LumaCastPanel.Content className='flex flex-1 min-h-0 w-full'>
+              <LumaCastPanel.Content className="flex min-h-0 flex-1">
                 <MacroBinPanel />
               </LumaCastPanel.Content>
             </Tabs.Panel>
             <Tabs.Panel value="timers" className="flex flex-1 min-h-0 w-full">
-              <LumaCastPanel.Content className='flex flex-1 min-h-0 w-full'>
+              <LumaCastPanel.Content className="flex min-h-0 flex-1">
                 <TimersPanel />
               </LumaCastPanel.Content>
             </Tabs.Panel>
@@ -246,19 +226,4 @@ export function ProgramPanel() {
       </LumaCastPanel.Group>
     </LumaCastPanel.Root>
   );
-}
-
-function BottomTabSearchField({ tab }: { tab: BottomTab }) {
-  switch (tab) {
-    case 'overlays': return <BinControlsSearchField placeholder="Search overlays…" />;
-    case 'stage': return <BinControlsSearchField placeholder="Search stages…" />;
-    case 'macros': return <BinControlsSearchField placeholder="Search macros…" />;
-    case 'timers': return <BinControlsSearchField placeholder="Search timers…" />;
-  }
-
-  return assertNever(tab);
-}
-
-function assertNever(value: never): never {
-  throw new Error(`Unhandled program panel tab: ${String(value)}`);
 }

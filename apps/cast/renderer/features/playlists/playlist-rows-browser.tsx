@@ -32,7 +32,7 @@ export function PlaylistRowsBrowser() {
       </LumaCastPanel.Group>
 
       <LumaCastPanel.Group className="flex-1 min-h-0">
-        <ScrollArea className="size-full" viewportRef={viewportRef}>
+        <ScrollArea className="size-full" viewportClassName="scroll-p-2" viewportRef={viewportRef}>
             <PlaylistRowList rows={currentPlaylistRows} playlistId={currentPlaylistId} getScrollElement={getScrollElement} />
         </ScrollArea>
       </LumaCastPanel.Group>

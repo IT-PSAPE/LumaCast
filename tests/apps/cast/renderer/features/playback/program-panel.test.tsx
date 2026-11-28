@@ -26,6 +26,11 @@ const mocks = vi.hoisted(() => {
       createMacro: vi.fn().mockResolvedValue({}),
       cancelActiveMacros: vi.fn(),
     },
+    overlayMode: 'single' as 'single' | 'multiple',
+    overlayActive: false,
+    currentAudioAssetId: null as string | null,
+    clearAudio: vi.fn(),
+    setOverlayMode: vi.fn(),
     programBackground: 'black',
     audienceWithAlpha: false,
     stageWithAlpha: false,
@@ -65,11 +70,16 @@ vi.mock('../../../../../../apps/cast/renderer/contexts/playback/playback-context
     mediaLayerAsset: null,
     videoLayerAsset: null,
     contentLayerVisible: false,
-    activeOverlays: [],
-    overlayMode: 'single',
-    setOverlayMode: vi.fn(),
+    activeOverlays: mocks.overlayActive ? [{}] : [],
+    overlayMode: mocks.overlayMode,
+    setOverlayMode: mocks.setOverlayMode,
   }),
-  useAudio: () => ({ isPlaying: false, currentTime: 0, clearAudio: vi.fn() }),
+  useAudio: () => ({
+    currentAudioAssetId: mocks.currentAudioAssetId,
+    isPlaying: false,
+    currentTime: 0,
+    clearAudio: mocks.clearAudio,
+  }),
   useStagePlayback: () => ({ setCurrentStageId: vi.fn() }),
 }));
 
@@ -182,6 +192,9 @@ beforeEach(() => {
   mocks.workbenchState.programMode = 'single';
   mocks.workbenchState.programSingleSurface = 'program';
   mocks.workbenchState.programGridDensity = 1;
+  mocks.overlayMode = 'single';
+  mocks.overlayActive = false;
+  mocks.currentAudioAssetId = null;
   mocks.programBackground = 'black';
   mocks.audienceWithAlpha = false;
   mocks.stageWithAlpha = false;
@@ -189,6 +202,34 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+});
+
+it('enables Clear all only while an individual clear action is available', () => {
+  const { getByRole, rerender } = render(<ProgramPanel />);
+  const clearAll = getByRole('button', { name: 'Clear all layers' });
+  const clearOverlay = getByRole('button', { name: 'Clear overlays' });
+  expect(clearAll).toBeDisabled();
+  expect(clearOverlay).toBeDisabled();
+
+  mocks.overlayActive = true;
+  rerender(<ProgramPanel />);
+  expect(clearOverlay).toBeEnabled();
+  expect(clearAll).toBeEnabled();
+
+  mocks.overlayActive = false;
+  rerender(<ProgramPanel />);
+  expect(clearAll).toBeDisabled();
+});
+
+it('can clear an armed audio track at the start before it plays', () => {
+  mocks.currentAudioAssetId = 'armed-audio';
+  const { getByRole } = render(<ProgramPanel />);
+  const clearAudio = getByRole('button', { name: 'Clear audio' });
+  expect(clearAudio).toBeEnabled();
+  expect(getByRole('button', { name: 'Clear all layers' })).toBeEnabled();
+
+  fireEvent.click(clearAudio);
+  expect(mocks.clearAudio).toHaveBeenCalledOnce();
 });
 
 describe('ProgramPanel surface composition', () => {
@@ -269,7 +310,7 @@ describe('ProgramPanel bottom tabs', () => {
     const { getByLabelText, getByTestId, queryByLabelText, queryByTestId } = render(<ProgramPanel />);
 
     expect(getByLabelText('Add overlay')).not.toBeNull();
-    expect(getByLabelText('Edit overlays')).not.toBeNull();
+    expect(queryByLabelText('Edit overlays')).toBeNull();
     expect(queryByLabelText('Add stage')).toBeNull();
     expect(queryByLabelText('Add macro')).toBeNull();
     expect(getByTestId('overlay-bin')).not.toBeNull();
@@ -282,17 +323,15 @@ describe('ProgramPanel bottom tabs', () => {
 
     fireEvent.click(getByRole('tab', { name: 'Stage' }));
     expect(getByLabelText('Add stage')).not.toBeNull();
-    expect(getByLabelText('Edit stages')).not.toBeNull();
+    expect(queryByLabelText('Edit stages')).toBeNull();
     await waitFor(() => expect(queryByLabelText('Add overlay')).toBeNull());
     expect(getByTestId('stage-bin')).not.toBeNull();
     await waitFor(() => expect(queryByTestId('overlay-bin')).toBeNull());
 
     fireEvent.click(getByRole('tab', { name: 'Macros' }));
     expect(getByLabelText('Add macro')).not.toBeNull();
-    expect(getByLabelText('Edit macros')).not.toBeNull();
-    expect(getByLabelText('Cancel active macros')).not.toBeNull();
-    fireEvent.click(getByLabelText('Cancel active macros'));
-    expect(mocks.automationActions.cancelActiveMacros).toHaveBeenCalledTimes(1);
+    expect(queryByLabelText('Edit macros')).toBeNull();
+    expect(queryByLabelText('Cancel active macros')).toBeNull();
     await waitFor(() => expect(queryByLabelText('Add stage')).toBeNull());
     expect(getByTestId('macro-bin')).not.toBeNull();
     await waitFor(() => expect(queryByTestId('stage-bin')).toBeNull());
@@ -300,13 +339,53 @@ describe('ProgramPanel bottom tabs', () => {
     fireEvent.click(getByRole('tab', { name: 'Timers' }));
     expect(getByTestId('timers-bin')).not.toBeNull();
     await waitFor(() => expect(queryByTestId('macro-bin')).toBeNull());
-    // Timers is a flat list, not a card grid — the shared view-options dropdown
-    // (Grid/List toggle) doesn't apply to it and is hidden on this tab.
+    // Timers renders its own toolbar without the asset bin's view options.
     await waitFor(() => expect(queryByLabelText('More actions')).toBeNull());
 
     fireEvent.click(getByRole('tab', { name: 'Overlays' }));
     expect(getByLabelText('Add overlay')).not.toBeNull();
     expect(getByTestId('overlay-bin')).not.toBeNull();
     await waitFor(() => expect(queryByTestId('macro-bin')).toBeNull());
+  });
+
+  it.each([
+    ['Overlays', 'Edit overlays', 'overlay-editor'],
+    ['Stage', 'Edit stages', 'stage-editor'],
+    ['Macros', 'Edit macros', 'macro-editor'],
+  ])('opens the %s editor from More actions alongside view controls', async (tab, editLabel, mode) => {
+    const { getByRole, findByRole, queryByRole } = render(<ProgramPanel />);
+    fireEvent.click(getByRole('tab', { name: tab }));
+
+    expect(queryByRole('button', { name: editLabel })).toBeNull();
+    fireEvent.click(getByRole('button', { name: 'More actions' }));
+    const editItem = await findByRole('menuitem', { name: editLabel });
+    expect(getByRole('menuitem', { name: 'Grid' })).toBeInTheDocument();
+    expect(getByRole('menuitem', { name: 'List' })).toBeInTheDocument();
+    expect(getByRole('group', { name: 'Grid size' })).toBeInTheDocument();
+
+    fireEvent.click(editItem);
+    expect(mocks.workbenchActions.setWorkbenchMode).toHaveBeenCalledWith(mode);
+  });
+
+  it.each([
+    ['single', 'multiple'],
+    ['multiple', 'single'],
+  ] as const)('shows %s overlay mode in More actions and toggles to %s', async (initial, next) => {
+    mocks.overlayMode = initial;
+    const { getByRole, findByRole, queryByRole } = render(<ProgramPanel />);
+    expect(queryByRole('button', { name: /overlay mode/ })).toBeNull();
+    fireEvent.click(getByRole('button', { name: 'More actions' }));
+    const option = await findByRole('menuitemcheckbox', { name: 'Allow multiple overlays', checked: initial === 'multiple' });
+    fireEvent.click(option);
+    expect(mocks.setOverlayMode).toHaveBeenCalledWith(next);
+  });
+
+  it('cancels active macros from More actions and removes the standalone control', async () => {
+    const { getByRole, findByRole, queryByRole } = render(<ProgramPanel />);
+    fireEvent.click(getByRole('tab', { name: 'Macros' }));
+    expect(queryByRole('button', { name: 'Cancel active macros' })).toBeNull();
+    fireEvent.click(getByRole('button', { name: 'More actions' }));
+    fireEvent.click(await findByRole('menuitem', { name: 'Cancel active macros' }));
+    expect(mocks.automationActions.cancelActiveMacros).toHaveBeenCalledOnce();
   });
 });

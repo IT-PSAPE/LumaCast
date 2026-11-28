@@ -115,3 +115,51 @@ test('app starts and persists a playlist, item, and slide across a relaunch on t
     await second.app.close();
   }
 });
+
+test('collapsed Show panes keep the workbench inside the viewport and edge handles still restore them', async () => {
+  const { app, page } = await launchApp();
+  try {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const panels = page.getByRole('group', { name: 'Panel visibility' });
+    const left = page.locator('[data-pane-id="show-left"]');
+    const right = page.locator('[data-pane-id="show-right"]');
+    const deck = page.getByRole('tab', { name: 'Deck', exact: true });
+    await expect(deck).toBeVisible();
+    const leftWidth = (await left.boundingBox())!.width;
+    const rightWidth = (await right.boundingBox())!.width;
+    const documentOverflow = () => page.evaluate(() => {
+      const root = document.documentElement;
+      return [root.scrollWidth - root.clientWidth, root.scrollHeight - root.clientHeight];
+    });
+
+    await panels.getByRole('button', { name: 'Hide Left panel' }).click();
+    await panels.getByRole('button', { name: 'Hide Right panel' }).click();
+    await expect(left).toHaveCount(0);
+    await expect(right).toHaveCount(0);
+    await expect(deck).toBeVisible();
+    await expect.poll(documentOverflow).toEqual([0, 0]);
+
+    await panels.getByRole('button', { name: 'Hide Bottom panel' }).click();
+    await expect(deck).toHaveCount(0);
+    await expect.poll(documentOverflow).toEqual([0, 0]);
+    await panels.getByRole('button', { name: 'Show Bottom panel' }).click();
+    await expect(deck).toBeVisible();
+
+    // Double-click inside the expanded hit target, just off the one-pixel rule.
+    const rightHandle = page.getByRole('separator', { name: 'Resize show-center', exact: true });
+    const handleBounds = (await rightHandle.boundingBox())!;
+    await page.mouse.dblclick(handleBounds.x - 4, handleBounds.y + handleBounds.height / 2);
+    await expect(right).toBeVisible();
+    await expect.poll(async () => (await right.boundingBox())?.width).toBe(rightWidth);
+
+    const leftHandle = page.getByRole('separator', { name: 'Resize show-left', exact: true });
+    await leftHandle.focus();
+    await expect(leftHandle).toBeFocused();
+    await leftHandle.press('Enter');
+    await expect(left).toBeVisible();
+    await expect.poll(async () => (await left.boundingBox())?.width).toBe(leftWidth);
+    await expect.poll(documentOverflow).toEqual([0, 0]);
+  } finally {
+    await app.close();
+  }
+});

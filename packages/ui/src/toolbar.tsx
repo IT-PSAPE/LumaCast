@@ -1,4 +1,4 @@
-import type { HTMLAttributes, ReactNode } from 'react';
+import { createContext, useContext, type HTMLAttributes, type ReactNode } from 'react';
 import { Toolbar as BaseToolbar } from '@base-ui/react/toolbar';
 import { cn } from './cn';
 import { cv } from './cv';
@@ -27,9 +27,13 @@ const rootStyles = cv({
       surface: 'shrink-0 bg-secondary px-3',
       floating: 'w-fit gap-0.5 rounded-surface border border-primary bg-surface-floating p-1 shadow-popover backdrop-blur-sm',
     },
+    distribution: {
+      packed: null,
+      equal: 'w-full [&>button]:min-w-0 [&>button]:flex-1',
+    },
   },
   compoundVariants: [{ variant: 'floating', class: 'h-auto' }],
-  defaultVariants: { size: 'md', variant: 'plain' },
+  defaultVariants: { size: 'md', variant: 'plain', distribution: 'packed' },
 });
 
 const segmentStyles = cv({
@@ -47,13 +51,23 @@ export interface ToolbarProps extends Omit<HTMLAttributes<HTMLDivElement>, 'chil
   variant?: 'plain' | 'surface' | 'bordered' | 'floating';
   /** Accessible name of the toolbar. */
   label?: string;
+  /** Opt into equal width for direct toolbar buttons. */
+  distribution?: 'packed' | 'equal';
+  /** Accents enabled icon buttons without changing their background. */
+  iconTone?: 'default' | 'brand';
 }
 
-function Root({ children, size = 'md', variant = 'plain', label, className, ...rest }: ToolbarProps) {
+const ToolbarIconTone = createContext<NonNullable<ToolbarProps['iconTone']>>('default');
+
+function Root({
+  children, size = 'md', variant = 'plain', distribution = 'packed', iconTone = 'default', label, className, ...rest
+}: ToolbarProps) {
   return (
-    <BaseToolbar.Root aria-label={label} data-variant={variant} {...rest} className={cn(rootStyles({ size, variant }), className)}>
-      {children}
-    </BaseToolbar.Root>
+    <ToolbarIconTone.Provider value={iconTone}>
+      <BaseToolbar.Root aria-label={label} data-variant={variant} {...rest} className={cn(rootStyles({ size, variant, distribution }), className)}>
+        {children}
+      </BaseToolbar.Root>
+    </ToolbarIconTone.Provider>
   );
 }
 
@@ -73,8 +87,14 @@ export interface ToolbarButtonProps extends ButtonRootProps {
  */
 function Action({ icon = false, ref, children, disabled = false, loading = false, className, ...buttonProps }: ToolbarButtonProps) {
   const unavailable = disabled || loading;
+  const iconTone = useContext(ToolbarIconTone);
+  const iconClassName = cn(
+    'group-data-[variant=floating]:size-(--size-toolbar-floating-icon)',
+    iconTone === 'brand' && !unavailable && '[&>svg]:text-brand',
+    className,
+  );
   const button = icon
-    ? <Button.Icon {...buttonProps} className={cn('group-data-[variant=floating]:size-(--size-toolbar-floating-icon)', className)} disabled={disabled} loading={loading}>{children}</Button.Icon>
+    ? <Button.Icon {...buttonProps} className={iconClassName} disabled={disabled} loading={loading}>{children}</Button.Icon>
     : <Button {...buttonProps} className={className} disabled={disabled} loading={loading}>{children}</Button>;
 
   return (

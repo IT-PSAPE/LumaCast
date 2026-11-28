@@ -86,6 +86,38 @@ describe('Toolbar', () => {
     expect(screen.getByRole('button', { name: 'Add' }).className).toContain('group-data-[variant=floating]:size-(--size-toolbar-floating-icon)');
   });
 
+  it('opts direct buttons into equal width while preserving their size and disabled state', () => {
+    const buttons = <>
+      <Toolbar.Button icon size="sm" label="Clear media"><svg aria-hidden="true" /></Toolbar.Button>
+      <Toolbar.Button icon size="sm" label="Clear audio" disabled><svg aria-hidden="true" /></Toolbar.Button>
+    </>;
+    const { rerender } = render(<Toolbar size="sm" label="Clear layers">{buttons}</Toolbar>);
+    expect(screen.getByRole('toolbar')).not.toHaveClass('[&>button]:flex-1');
+
+    rerender(<Toolbar size="sm" label="Clear layers" distribution="equal">{buttons}</Toolbar>);
+    expect(screen.getByRole('toolbar')).toHaveClass('w-full', '[&>button]:flex-1', '[&>button]:min-w-0');
+    expect(screen.getByRole('button', { name: 'Clear media' })).toHaveClass('size-6', 'justify-center');
+    expect(screen.getByRole('button', { name: 'Clear audio' })).toBeDisabled();
+  });
+
+  it('can accent enabled icon glyphs while keeping unavailable icons and text buttons neutral', () => {
+    const buttons = <>
+      <Toolbar.Button icon variant="ghost" label="Clear media"><svg aria-hidden="true" /></Toolbar.Button>
+      <Toolbar.Button icon variant="ghost" label="Clear audio" disabled><svg aria-hidden="true" /></Toolbar.Button>
+      <Toolbar.Button icon variant="ghost" label="Clear overlays" loading><svg aria-hidden="true" /></Toolbar.Button>
+      <Toolbar.Button>Details</Toolbar.Button>
+    </>;
+    const { rerender } = render(<Toolbar label="Clear layers">{buttons}</Toolbar>);
+    const media = screen.getByRole('button', { name: 'Clear media' });
+    expect(media).not.toHaveClass('[&>svg]:text-brand');
+
+    rerender(<Toolbar label="Clear layers" iconTone="brand">{buttons}</Toolbar>);
+    expect(media).toHaveClass('[&>svg]:text-brand', 'bg-transparent');
+    for (const name of ['Clear audio', 'Clear overlays', 'Details']) {
+      expect(screen.getByRole('button', { name })).not.toHaveClass('[&>svg]:text-brand');
+    }
+  });
+
   it('places start, center and end segments', () => {
     render(
       <Toolbar label="t">

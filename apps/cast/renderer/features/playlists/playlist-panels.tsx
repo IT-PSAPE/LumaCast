@@ -102,7 +102,7 @@ export function PlaylistPanels() {
 
   return (
     <LumaCastPanel.Root className='h-full'>
-      <SplitPanel.Panel splitId="playlist-panel" orientation="vertical" className="flex-1">
+      <SplitPanel.Panel splitId="playlist-panel" orientation="vertical" className="min-h-0 flex-1">
         <SplitPanel.Segment id="playlist-list" defaultSize={200} minSize={120}>
           <Panel>
             <Panel.Header>
@@ -116,6 +116,7 @@ export function PlaylistPanels() {
             <Panel.Body>
               <ScrollArea
                 className="size-full"
+                viewportClassName="p-2 scroll-p-2"
                 aria-label="Playlists"
                 viewportRole="list"
                 viewportProps={{ 'data-shortcuts-scope': 'ignore' }}
