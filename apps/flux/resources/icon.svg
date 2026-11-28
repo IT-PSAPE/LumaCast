@@ -21,8 +21,8 @@
 <feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_0_4" result="shape"/>
 </filter>
 <linearGradient id="paint0_linear_0_4" x1="16" y1="-1.93715e-07" x2="16" y2="32" gradientUnits="userSpaceOnUse">
-<stop stop-color="#237CFA"/>
-<stop offset="1" stop-color="#0055D4"/>
+<stop stop-color="#FDB842"/>
+<stop offset="1" stop-color="#FD5703"/>
 </linearGradient>
 <linearGradient id="paint1_linear_0_4" x1="4.83339" y1="4.33254" x2="27.4748" y2="27.233" gradientUnits="userSpaceOnUse">
 <stop offset="0.350962" stop-color="white"/>

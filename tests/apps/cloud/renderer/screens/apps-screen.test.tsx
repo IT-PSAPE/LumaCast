@@ -64,28 +64,33 @@ function completedOperation(
 }
 
 describe("AppsScreen", () => {
-  it("shows every app's card with its derived status", async () => {
-    const api = createMockApi();
-    render(<Harness api={api} />);
+  it("communicates app availability through the primary actions without status badges", async () => {
+    render(<Harness api={createMockApi()} />);
+    const grid = await screen.findByRole("group", { name: "Apps" });
+    const card = (name: string) => within(within(grid).getByRole("group", { name }));
 
-    expect(await screen.findByText("LumaCast")).toBeInTheDocument();
-    expect(
-      screen.getByText("Update available 0.1.26 → 0.1.27"),
-    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(card("LumaCast").getByRole("button", { name: "Update" })).toBeEnabled();
+      expect(card("Lumaflux").getByRole("button", { name: "Install" })).toBeEnabled();
+      expect(card("LumaCloud").getByRole("button", { name: "Check for Updates" })).toBeEnabled();
+    });
+    for (const name of ["LumaChord", "LumaStream", "LumaSoundboard"]) {
+      expect(card(name).getByRole("button", { name: "Not available" })).toBeDisabled();
+    }
 
-    expect(screen.getByText("Lumaflux")).toBeInTheDocument();
-    // Chord also ships no releases and isn't installed, so 'Not installed'
-    // renders on two cards (Lumaflux and LumaChord) — scope to Lumaflux's
-    // own card instead of asserting on the ambiguous shared text.
-    const fluxCard = screen
-      .getByText("Lumaflux")
-      .closest("section") as HTMLElement;
-    expect(fluxCard).not.toBeNull();
-    expect(within(fluxCard).getByText("Not installed")).toBeInTheDocument();
-    expect(screen.getAllByText("Not installed")).toHaveLength(2);
+    expect(within(grid).queryByText(/^(?:Not installed|Installed |Update available)/)).not.toBeInTheDocument();
+  });
 
-    expect(screen.getByText("LumaCloud")).toBeInTheDocument();
-    expect(screen.getByText("Installed 0.1.0")).toBeInTheDocument();
+  it("fills the icon slot with a placeholder when custom artwork fails to load", async () => {
+    render(<Harness api={createMockApi()} />);
+
+    const heading = await screen.findByRole("heading", { name: "Lumaflux" });
+    const icon = within(heading).getByAltText("");
+    fireEvent.error(icon);
+
+    expect(icon).not.toBeInTheDocument();
+    expect(heading.querySelector('[data-app-icon="placeholder"]')).toBeVisible();
+    expect(heading).toHaveAccessibleName("Lumaflux");
   });
 
   it("opens the permission dialog when an ungranted app's Install is clicked", async () => {
@@ -154,7 +159,7 @@ describe("AppsScreen", () => {
     expect(screen.getByText("2 selected")).toBeInTheDocument();
 
     fireEvent.keyDown(cast, { key: "a", ctrlKey: true });
-    expect(screen.getByText("4 selected")).toBeInTheDocument();
+    expect(screen.getByText("6 selected")).toBeInTheDocument();
     fireEvent.keyDown(cast, { key: "Escape" });
     expect(screen.queryByText(/selected$/)).not.toBeInTheDocument();
     expect(installSpy).not.toHaveBeenCalled();

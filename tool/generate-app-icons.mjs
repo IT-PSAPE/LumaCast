@@ -1,12 +1,12 @@
-// Regenerate the checked-in desktop icons from the unmodified Figma SVGs.
+// Regenerate the checked-in app icons from the unmodified Figma SVGs.
 // Uses the suite's existing Sharp dependency; no platform-specific tools needed.
-import { mkdir, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const apps = ['cast', 'stream', 'flux'];
+const apps = ['cast', 'stream', 'flux', 'cloud'];
 const sizes = [16, 32, 48, 64, 128, 256, 512, 1024];
 const macTypes = [
   ['icp4', 16], ['icp5', 32], ['icp6', 64], ['ic07', 128],
@@ -46,11 +46,15 @@ function encodeIcns(images) {
   return Buffer.concat([header, ...chunks]);
 }
 
+const cloudIcons = path.join(root, 'apps/cloud/renderer/assets/app-icons');
+await mkdir(cloudIcons, { recursive: true });
+
 for (const app of apps) {
   const resources = path.join(root, 'apps', app, 'resources');
+  const source = path.join(resources, 'icon.svg');
   // Figma's 32px frames are vector artwork: rasterize at the largest size
   // before downsampling, preserving the SVG's own geometry and colors.
-  const master = await sharp(path.join(resources, 'icon.svg'), { density: 2304 }).png().toBuffer();
+  const master = await sharp(source, { density: 2304 }).png().toBuffer();
   // Legacy macOS ICNS icons need their own outer transparent canvas. Keep
   // the 824px artwork centered in 1024px for every app and every resolution.
   // Windows/Linux and browser favicons use the original Figma frame.
@@ -71,6 +75,7 @@ for (const app of apps) {
   const publicDir = path.join(root, 'apps', app, 'renderer', 'public');
   await mkdir(publicDir, { recursive: true });
   await writeFile(path.join(publicDir, 'favicon.png'), images.get(32));
+  await copyFile(source, path.join(cloudIcons, `${app}.svg`));
   // Keep Cast's existing size-specific exports in sync.
   if (app === 'cast') {
     for (const [size, png] of images) {

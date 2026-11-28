@@ -1,4 +1,4 @@
-import { type BrowserWindow } from 'electron';
+import { app, type BrowserWindow } from 'electron';
 import path from 'node:path';
 import { createAppWindow, windowChromeOptions } from '@lumacast/desktop';
 import { APP_IDENTITY } from './app-identity';
@@ -26,6 +26,7 @@ export function createMainWindow(): BrowserWindow {
     minWidth: 960,
     minHeight: 600,
     backgroundColor: '#171717',
+    icon: path.join(app.getAppPath(), 'resources', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     // Custom title bar (renderer/App.tsx, WindowChrome) replaces the native one
     // while keeping native window controls.
     chrome: windowChromeOptions(process.platform),

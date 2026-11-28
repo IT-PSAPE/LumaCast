@@ -1,29 +1,31 @@
-import type { KeyboardEvent } from "react";
-import { Check, Circle, MoreHorizontal } from "lucide-react";
+import { useState, type KeyboardEvent } from "react";
+import { AppWindow, Check, Circle, MoreHorizontal } from "lucide-react";
 import type { SelectionModifiers } from "@lumacast/selection";
 import {
-  Badge,
   Banner,
+  Label,
   Panel,
   PointContextMenu,
   Paragraph,
   Progress,
-  StatusDot,
   Button,
   usePointContextMenu,
   type MenuEntry,
-  type StatusTone,
 } from "@lumacast/ui";
 import type {
   AppState,
-  AppStatus,
   HostPlatform,
   SuiteAppDescriptor,
+  SuiteAppId,
 } from "@lumacast/suite";
 import type {
   OperationSnapshot,
   SelfUpdateState,
 } from "../../shared/desktop-api";
+import castIcon from "../assets/app-icons/cast.svg";
+import cloudIcon from "../assets/app-icons/cloud.svg";
+import fluxIcon from "../assets/app-icons/flux.svg";
+import streamIcon from "../assets/app-icons/stream.svg";
 import {
   failureAdvice,
   failureHeadline,
@@ -31,18 +33,33 @@ import {
   operationStatusLabel,
   primaryAction,
   revealLabel,
-  statusLabel,
   unavailableReason,
   type PrimaryActionKind,
 } from "../presentation";
 
-const STATUS_TONE: Record<AppStatus, StatusTone> = {
-  "not-installed": "neutral",
-  "up-to-date": "success",
-  "update-available": "brand",
-  ahead: "neutral",
-  unknown: "neutral",
+const APP_ICONS: Partial<Record<SuiteAppId, string>> = {
+  cast: castIcon,
+  cloud: cloudIcon,
+  flux: fluxIcon,
+  stream: streamIcon,
 };
+
+function AppIcon({ src }: { src: string | undefined }) {
+  const [failed, setFailed] = useState(false);
+  if (src && !failed) {
+    return <img src={src} alt="" className="size-6 shrink-0" onError={() => setFailed(true)} />;
+  }
+
+  return (
+    <span
+      aria-hidden="true"
+      data-app-icon="placeholder"
+      className="flex size-6 shrink-0 items-center justify-center rounded-control bg-tertiary text-secondary"
+    >
+      <AppWindow className="size-4" />
+    </span>
+  );
+}
 
 interface AppCardProps {
   descriptor: SuiteAppDescriptor;
@@ -107,6 +124,7 @@ export function AppCard({
   onOpenLogs,
   onDismissOutcome,
 }: AppCardProps) {
+  const icon = APP_ICONS[descriptor.id];
   const primary = primaryAction(
     state,
     activeOperation ? [activeOperation] : [],
@@ -183,7 +201,10 @@ export function AppCard({
       }}
     >
       <Panel.Header divided={false}>
-        <Panel.HeaderContent>{descriptor.productName}</Panel.HeaderContent>
+        <Panel.HeaderContent>
+          <AppIcon key={icon} src={icon} />
+          <Label.sm tone="primary" className="min-w-0 flex-1">{descriptor.productName}</Label.sm>
+        </Panel.HeaderContent>
         <Panel.HeaderActions>
           <Button.Icon
             label={`${selected ? "Deselect" : "Select"} ${descriptor.productName}`}
@@ -241,12 +262,6 @@ export function AppCard({
         <Paragraph.xs className="text-tertiary">
           {descriptor.summary}
         </Paragraph.xs>
-
-        {/* The tone lives in the dot; the words stay primary so the chip keeps AA contrast on its tint. */}
-        <Badge tone={STATUS_TONE[state.status]} className="text-primary">
-          <StatusDot tone={STATUS_TONE[state.status]} />
-          {statusLabel(state)}
-        </Badge>
 
         {state.installed ? (
           <p className="paragraph-xs truncate text-tertiary" title={isSelf && !packaged ? undefined : state.installed.location}>

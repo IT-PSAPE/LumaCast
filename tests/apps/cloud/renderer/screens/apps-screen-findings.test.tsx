@@ -285,14 +285,6 @@ describe("Cloud rendered findings", () => {
     fireEvent.keyDown(await screen.findByRole("button", { name: "Deselect LumaCast" }), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("toolbar", { name: "Selected apps" })).toBeNull());
   });
-
-  it("keeps the status chip's words on the primary text colour (AA on its tint) with the tone in a dot", async () => {
-    render(<Harness api={createMockApi()} />);
-    const lumacast = await screen.findByRole("group", { name: "LumaCast" });
-    const chip = within(lumacast).getByText(/^Update available/);
-    expect(chip.className).toContain("text-primary");
-    expect(chip.className).not.toMatch(/text-brand\b/);
-  });
 });
 
 describe("Cloud Settings hierarchy", () => {

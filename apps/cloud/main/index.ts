@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Notification, shell, type Tray } from 'electron';
+import { app, BrowserWindow, dialog, nativeImage, Notification, shell, type Tray } from 'electron';
 import { mkdir } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import path from 'node:path';
@@ -98,6 +98,8 @@ if (!app.requestSingleInstanceLock()) {
     .then(async () => {
       if (PLATFORM === 'win32') {
         app.setAppUserModelId(APP_IDENTITY.id);
+      } else if (PLATFORM === 'darwin' && !app.isPackaged) {
+        app.dock?.setIcon(nativeImage.createFromPath(path.join(app.getAppPath(), 'resources', 'icon-mac.png')));
       }
       app.setAboutPanelOptions({
         applicationName: APP_IDENTITY.name,

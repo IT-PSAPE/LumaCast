@@ -92,7 +92,7 @@ describe('Cloud startup and recovery', () => {
     expect(screen.getByText('Activity unavailable')).toBeInTheDocument();
     expect(screen.queryByText('No activity yet')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Apps' }));
-    expect(screen.getByText('Installed 0.1.0')).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'LumaCloud' })).getByRole('button', { name: 'Check for Updates' })).toBeInTheDocument();
   });
 
   it('distinguishes pending activity history from an empty history', async () => {
@@ -175,7 +175,7 @@ describe('Cloud startup and recovery', () => {
     const error = await screen.findByRole('alert');
     expect(error).toHaveTextContent('Could not refresh apps. Network unavailable');
     expect(screen.getByRole('heading', { name: 'Apps' })).toBeInTheDocument();
-    expect(screen.getByText('Installed 0.1.0')).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'LumaCloud' })).getByRole('button', { name: 'Check for Updates' })).toBeInTheDocument();
     fireEvent.click(within(error).getByRole('button', { name: 'Retry' }));
 
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());

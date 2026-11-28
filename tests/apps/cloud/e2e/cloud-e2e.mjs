@@ -33,8 +33,33 @@ async function run() {
 
     // Browse the catalog fixture.
     await page.getByRole('heading', { name: 'Apps' }).waitFor({ timeout: 60_000 });
+    const iconSources = new Set();
+    for (const name of ['LumaCast', 'Lumaflux', 'LumaStream', 'LumaCloud']) {
+      const heading = page.getByRole('heading', { name, exact: true });
+      const icon = heading.locator('img[alt=""]');
+      assert.equal(await icon.isVisible(), true, `${name} must display its app icon by its name`);
+      const { src, width, height } = await icon.evaluate(async (image) => {
+        await image.decode();
+        const { width, height } = image.getBoundingClientRect();
+        return { src: image.currentSrc, width, height };
+      });
+      assert.deepEqual([width, height], [24, 24], `${name} app icon must fit the shared icon slot`);
+      iconSources.add(src);
+    }
+    assert.equal(iconSources.size, 4, 'each branded card must have its own icon');
+    for (const name of ['LumaChord', 'LumaSoundboard']) {
+      const heading = page.getByRole('heading', { name, exact: true });
+      assert.equal(await heading.locator('img').count(), 0, `${name} has no custom app icon`);
+      const placeholder = heading.locator('[data-app-icon="placeholder"]');
+      assert.equal(await placeholder.isVisible(), true, `${name} must display a placeholder icon`);
+      assert.equal(await placeholder.getAttribute('aria-hidden'), 'true');
+      const { width, height } = await placeholder.boundingBox();
+      assert.deepEqual([width, height], [24, 24], `${name} placeholder must fit the shared icon slot`);
+    }
+
     const castCard = page.getByRole('group', { name: 'LumaCast' });
-    await castCard.getByText('Update available 0.1.26 → 0.1.27').waitFor();
+    const fluxCard = page.getByRole('group', { name: 'Lumaflux' });
+    await fluxCard.getByRole('button', { name: 'Install' }).waitFor();
     const chordCard = page.getByRole('group', { name: 'LumaChord' });
     await chordCard.getByText('Not released for macOS yet.').waitFor();
     assert.equal(await chordCard.getByRole('button', { name: 'Not available' }).isDisabled(), true, 'an unreleased app must not be installable');

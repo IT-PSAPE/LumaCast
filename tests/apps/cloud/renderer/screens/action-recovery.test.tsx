@@ -64,7 +64,7 @@ describe("Cloud action recovery", () => {
     fireEvent.click(within(await screen.findByRole("group", { name: "Lumaflux" })).getByRole("button", { name: "Install" }));
     const error = await screen.findByRole("alert");
     expect(error).toHaveTextContent("Could not install Lumaflux. disk full");
-    expect(within(card("Lumaflux")).getByText("Not installed")).toBeInTheDocument();
+    expect(within(card("Lumaflux")).getByRole("button", { name: "Install" })).toBeEnabled();
     fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
     fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(install).toHaveBeenCalledTimes(2));
@@ -82,7 +82,7 @@ describe("Cloud action recovery", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     const error = await screen.findByRole("alert");
     expect(error).toHaveTextContent("Could not remove LumaCast and its data. access denied");
-    expect(within(card("LumaCast")).getByText(/Update available/)).toBeInTheDocument();
+    expect(within(card("LumaCast")).getByRole("button", { name: "Update" })).toBeEnabled();
     fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(uninstall).toHaveBeenCalledTimes(2));
     expect(uninstall.mock.calls).toEqual([["cast", { removeUserData: true }], ["cast", { removeUserData: true }]]);

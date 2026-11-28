@@ -155,6 +155,8 @@ export function createMockApi(): CloudDesktopAPI {
       buildInitialAppState("cast", "0.1.26", host),
       buildInitialAppState("flux", null, host),
       buildInitialAppState("chord", null, host),
+      buildInitialAppState("stream", null, host),
+      buildInitialAppState("soundboard", null, host),
       buildInitialAppState("cloud", host.cloudVersion, host),
     ],
     selfUpdate: {

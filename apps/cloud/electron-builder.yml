@@ -7,6 +7,7 @@ productName: LumaCloud
 copyright: Copyright © 2026 LumaCast
 
 directories:
+  buildResources: resources
   output: dist
 
 publish:
@@ -23,10 +24,9 @@ deb:
 
 electronUpdaterCompatibility: ">=2.16"
 
-# No `icon:` and no buildResources: LumaCloud deliberately uses the generic
-# Electron icon rather than copying LumaCast brand assets.
 files:
   - out/**/*
+  - resources/**/*
 
 extraResources:
   - from: resources/tray-icon.png
@@ -35,6 +35,7 @@ extraResources:
     to: tray-iconTemplate.png
 
 mac:
+  icon: resources/icon.icns
   category: public.app-category.productivity
   target:
     - dmg
@@ -44,6 +45,7 @@ mac:
   artifactName: "${productName}-${version}-${arch}-mac.${ext}"
 
 win:
+  icon: resources/icon.ico
   target:
     - nsis
   artifactName: "${productName}-${version}-${arch}-win.${ext}"
@@ -55,6 +57,7 @@ nsis:
   deleteAppDataOnUninstall: false
 
 linux:
+  icon: resources/icon.png
   # Pins the Linux executable: the scoped npm name would otherwise derive it
   # from the package name.
   executableName: lumacloud

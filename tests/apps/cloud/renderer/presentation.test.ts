@@ -15,7 +15,6 @@ import {
   operationStatusLabel,
   primaryAction,
   revealLabel,
-  statusLabel,
   platformName,
   unavailableReason,
   versionActionLabel,
@@ -64,60 +63,6 @@ function makeSelfUpdate(overrides: Partial<SelfUpdateState> = {}): SelfUpdateSta
     ...overrides,
   };
 }
-
-describe('statusLabel', () => {
-  it('labels a not-installed app', () => {
-    expect(statusLabel(makeAppState({ status: 'not-installed', installed: null }))).toBe('Not installed');
-  });
-
-  it('labels an up-to-date app with its installed version', () => {
-    const state = makeAppState({
-      status: 'up-to-date',
-      installed: { app: 'cast', version: '0.1.27', location: '/Applications/LumaCast.app', scope: 'user' },
-    });
-    expect(statusLabel(state)).toBe('Installed 0.1.27');
-  });
-
-  it('labels an app with an available update, from -> to', () => {
-    const state = makeAppState({
-      status: 'update-available',
-      installed: { app: 'cast', version: '0.1.26', location: '/Applications/LumaCast.app', scope: 'user' },
-      latest: makeRelease({ version: '0.1.27' }),
-    });
-    expect(statusLabel(state)).toBe('Update available 0.1.26 → 0.1.27');
-  });
-
-  it('says an app with an unreadable version is still installed', () => {
-    // A found-on-disk app whose version could not be read carries version "".
-    // The old label rendered a bare "Installed ", which reads as not installed
-    // and invites a re-download of something already present.
-    const state = makeAppState({
-      status: 'unknown',
-      installed: { app: 'cast', version: '', location: '/Applications/LumaCast.app', scope: 'user' },
-    });
-    expect(statusLabel(state)).toBe('Installed (version unknown)');
-  });
-
-  it('says Unknown only when nothing is installed', () => {
-    expect(statusLabel(makeAppState({ status: 'unknown', installed: null }))).toBe('Unknown');
-  });
-
-  it('labels an app ahead of the catalog', () => {
-    expect(statusLabel(makeAppState({ status: 'ahead' }))).toBe('Newer than published');
-  });
-
-  it('labels an unknown status', () => {
-    expect(statusLabel(makeAppState({ status: 'unknown', installed: null }))).toBe('Unknown');
-  });
-
-  it('shows the installed version when the status is unknown but a copy is on disk', () => {
-    const state = makeAppState({
-      status: 'unknown',
-      installed: { app: 'cast', version: '0.1.27', location: '/Applications/LumaCast.app', scope: 'user' },
-    });
-    expect(statusLabel(state)).toBe('Installed 0.1.27');
-  });
-});
 
 describe('activeOperationFor / isCancellable', () => {
   it('finds the newest non-terminal operation for an app', () => {

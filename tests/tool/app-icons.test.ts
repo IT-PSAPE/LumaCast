@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const require = createRequire(import.meta.url);
 const yaml = require('js-yaml') as { load(text: string): unknown };
-const apps = ['cast', 'stream', 'flux'];
+const apps = ['cast', 'stream', 'flux', 'cloud'];
 
 async function bounds(png: Buffer) {
   const { data, info } = await sharp(png).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -29,6 +29,11 @@ async function bounds(png: Buffer) {
 describe.each(apps)('%s application icons', (app) => {
   const appDir = path.join(root, 'apps', app);
   const resource = (name: string) => readFileSync(path.join(appDir, 'resources', name));
+
+  it('uses the same original artwork on the LumaCloud app card', () => {
+    const cloudIcon = readFileSync(path.join(root, 'apps/cloud/renderer/assets/app-icons', `${app}.svg`));
+    expect(cloudIcon.equals(resource('icon.svg'))).toBe(true);
+  });
 
   it('keeps the Dock artwork centered with the same transparent margin', async () => {
     expect(await bounds(resource('icon-mac.png'))).toEqual({

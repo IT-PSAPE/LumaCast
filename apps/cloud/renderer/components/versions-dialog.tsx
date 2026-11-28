@@ -45,12 +45,20 @@ export function VersionsDialog({
 
   if (!descriptor) return null;
 
+  const showInstalledVersion = !loading && installedVersion !== null
+    && !releases.some((release) => release.version === installedVersion);
+
   return (
     <Modal
       open={open}
       onClose={onClose}
 
     ><Modal.Header><Modal.Title>{`${descriptor.productName} versions`}</Modal.Title></Modal.Header>
+      {showInstalledVersion ? (
+        <p className="mb-2 paragraph-xs text-tertiary">
+          {installedVersion ? `Installed version ${installedVersion}` : "Installed version unknown"}
+        </p>
+      ) : null}
       {loading ? (
         <p className="paragraph-sm text-tertiary">Loading…</p>
       ) : releases.length === 0 ? (
