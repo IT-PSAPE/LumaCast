@@ -83,8 +83,8 @@ const hitStyles = cv({
   compoundVariants: [
     { orientation: 'horizontal', variant: 'rule', class: '-inset-x-0.5' },
     { orientation: 'vertical', variant: 'rule', class: '-inset-y-0.5' },
-    { orientation: 'horizontal', variant: 'hairline', class: '-inset-x-[7.5px]' },
-    { orientation: 'vertical', variant: 'hairline', class: '-inset-y-[7.5px]' },
+    { orientation: 'horizontal', variant: 'hairline', class: '-inset-x-2' },
+    { orientation: 'vertical', variant: 'hairline', class: '-inset-y-2' },
     { orientation: 'horizontal', variant: 'bar', class: '-inset-x-0.5' },
     { orientation: 'vertical', variant: 'bar', class: '-inset-y-0.5' },
     { orientation: 'horizontal', variant: 'panel', class: '-inset-x-0.5' },

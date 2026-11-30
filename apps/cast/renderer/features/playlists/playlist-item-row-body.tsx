@@ -5,10 +5,9 @@ import { getPlaylistEntryItemRef } from '@lumacast/composition';
 import { useNavigation } from '../../contexts/navigation-context';
 import { useSlides } from '../../contexts/slide-context';
 import { useProjectContent } from '../../contexts/use-project-content';
-import { ContextMenu, useContextMenuTrigger, useConfirm } from '@lumacast/ui';
+import { ContextMenu, ListRow, useContextMenuTrigger, useConfirm } from '@lumacast/ui';
 import { RenameField, type RenameFieldHandle } from '../../components/form/rename-field';
 import { ItemIcon } from '../../components/display/entity-icon';
-import { LumaCastPanel } from '@renderer/components/layout/panel';
 import type { RowDragProps } from './row-drag-props';
 import type { PlaylistRowSelectionProps } from './row-selection-props';
 
@@ -87,25 +86,30 @@ export function PlaylistItemRowBody({
 
   return (
     <>
-      <div
-        ref={containerRef}
-        style={containerStyle}
-      >
-        <LumaCastPanel.MenuItem
-          {...triggerHandlers}
-          {...dragHandleProps}
-          ref={triggerRef}
-          active={isSelected || isMultiSelected}
+      {/* The wrapper only positions the row for dnd-kit; the ListRow surface is the single tab stop and carries every handler. */}
+      <div ref={containerRef} style={containerStyle}>
+        <ListRow
+          density="compact"
+          selected={isSelected || isMultiSelected}
           onClick={overlay ? undefined : handleSelect}
-          onDragOver={onDragOver}
-          onDrop={onDrop}
-          className={dragging
-            ? 'cursor-grabbing shadow-lg focus-visible:ring-2 focus-visible:ring-brand'
-            : 'cursor-grab focus-visible:ring-2 focus-visible:ring-brand active:cursor-grabbing'}
+          className={dragging ? 'shadow-popover' : undefined}
+          surfaceRef={triggerRef}
+          surfaceProps={{
+            ...dragHandleProps,
+            ...triggerHandlers,
+            onKeyDown: (event) => {
+              // Space lifts the row (dnd-kit); Enter stays the ListRow's select.
+              if (event.key !== 'Enter' && event.target === event.currentTarget) dragHandleProps?.onKeyDown?.(event);
+              triggerHandlers.onKeyDown(event);
+            },
+            onDragOver,
+            onDrop,
+            className: dragging ? 'cursor-grabbing' : 'cursor-grab active:cursor-grabbing',
+          }}
         >
-          <ItemIcon entity={itemRef} className="shrink-0" />
-          <RenameField ref={renameRef} value={item.title} onValueChange={handleRename} className="label-xs" />
-        </LumaCastPanel.MenuItem>
+          <ListRow.Leading><ItemIcon entity={itemRef} className="shrink-0" /></ListRow.Leading>
+          <ListRow.Content><RenameField ref={renameRef} value={item.title} onValueChange={handleRename} className="label-xs" /></ListRow.Content>
+        </ListRow>
       </div>
       {!overlay ? (
         <ContextMenu.Portal>

@@ -40,24 +40,24 @@ const trackStyles = cv({
     size: { sm: '', md: '' },
   },
   compoundVariants: [
-    { orientation: 'horizontal', size: 'sm', class: 'h-0.5' },
-    { orientation: 'horizontal', size: 'md', class: 'h-1' },
-    { orientation: 'vertical', size: 'sm', class: 'w-0.5' },
-    { orientation: 'vertical', size: 'md', class: 'w-1' },
+    { orientation: 'horizontal', size: 'sm', class: 'h-indicator-sm' },
+    { orientation: 'horizontal', size: 'md', class: 'h-indicator-md' },
+    { orientation: 'vertical', size: 'sm', class: 'w-indicator-sm' },
+    { orientation: 'vertical', size: 'md', class: 'w-indicator-md' },
   ],
 });
 
 const thumbStyles = cv({
   base: 'block rounded-full bg-primary outline-none ring-1 ring-strong data-dragging:ring-2 data-dragging:ring-focus-ring data-disabled:ring-0',
   variants: {
-    size: { sm: 'size-2.5', md: 'size-3.5' },
+    size: { sm: 'size-icon-xs', md: 'size-icon-sm' },
   },
 });
 
 const fillStyles = cv({
   base: 'absolute rounded-full',
   variants: {
-    tone: { brand: 'bg-brand', neutral: 'bg-secondary' },
+    tone: { brand: 'bg-brand', neutral: 'bg-(--text-color-tertiary)' },
   },
 });
 

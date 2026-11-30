@@ -1,5 +1,5 @@
+import { MagnifyingGlass, Playlist } from '@phosphor-icons/react';
 import { useMemo, useState } from 'react';
-import { ListMusic, Search } from 'lucide-react';
 import { Button, SegmentedControl, EmptyState, Tabs, TextField } from '@lumacast/ui';
 import { BrokenReferenceReviewList } from './broken-reference-review-list';
 import { useDeckImportExport } from './use-deck-import-export';
@@ -97,7 +97,7 @@ export function ImportExportPanel() {
               onValueChange={actions.setFilterText}
               placeholder="Filter by name…"
               aria-label="Filter by name"
-            ><span className="order-first flex shrink-0 items-center text-tertiary"><Search size={14} /></span></TextField>
+            ><span className="order-first flex shrink-0 items-center text-tertiary"><MagnifyingGlass className="size-icon-sm" /></span></TextField>
 
             <RowList
               rows={filteredRows}
@@ -140,7 +140,7 @@ export function ImportExportPanel() {
           </div>
 
           {!hasInspection ? (
-            <EmptyState.Root className="rounded-control border border-dashed border-primary bg-secondary py-8">
+            <EmptyState.Root variant="dropzone">
               <EmptyState.Title>No bundle loaded</EmptyState.Title>
               <EmptyState.Description>
                 Choose a .cst file to preview its items, themes, and media references before importing.
@@ -180,7 +180,7 @@ export function ImportExportPanel() {
                   {inspection.playlists.map((playlist) => (
                     <div key={playlist.id} className="flex items-center justify-between gap-3 border-b border-secondary px-3 py-1.5 text-sm last:border-b-0">
                       <span className="flex items-center gap-2 truncate text-primary">
-                        <ListMusic size={14} className="text-tertiary" />
+                        <Playlist className="size-icon-sm text-tertiary" />
                         {playlist.name}
                       </span>
                       <span className="shrink-0 text-xs uppercase tracking-wide text-tertiary">
@@ -200,7 +200,7 @@ export function ImportExportPanel() {
                   onChooseReplacement={actions.chooseReplacementPath}
                 />
               ) : (
-                <EmptyState.Root className="rounded-control border border-primary bg-secondary py-4">
+                <EmptyState.Root variant="dropzone">
                   <EmptyState.Description>No broken local media references in this bundle.</EmptyState.Description>
                 </EmptyState.Root>
               )}

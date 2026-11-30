@@ -62,10 +62,12 @@
        Rule: a parent's radius must be >= its child's radius + the padding
        between them, or the corners visibly disagree. */
     --radius-*: initial;
+    --radius-none: 0px;
     --radius-hairline: 2px;
     --radius-control: 4px;
     --radius-container: 6px;
     --radius-surface: 8px;
+    --radius-xl: 12px;
     --radius-full: calc(infinity * 1px);
 
     /* SPACING SCALE
@@ -92,10 +94,71 @@
     --space-8: calc(var(--spacing) * 8);      /* 32px */
     --space-12: calc(var(--spacing) * 12);    /* 48px */
 
-    /* Floating toolbar icon button target. */
-    --size-toolbar-floating-icon: 30px;
     /* Sidebar minimum height, bounded by the available parent height. */
     --size-sidebar-min-height: 360px;
+
+    /* SIZE TOKENS (mirror the Figma Size and Layout collections)
+       They live in the `--spacing-*` namespace so `size-*`, `w-*`, `h-*`,
+       `min-*`, `max-*` and `translate-*` utilities accept them, e.g.
+       `size-icon-sm`, `max-w-overlay-md`, `h-chrome-title`. */
+    --spacing-icon-xs: 12px;
+    --spacing-icon-sm: 16px;
+    --spacing-icon-md: 20px;
+    --spacing-icon-lg: 24px;
+    --spacing-icon-xl: 32px;
+
+    --spacing-width-xs: 160px;
+    --spacing-width-sm: 240px;
+    --spacing-width-md: 320px;
+    --spacing-width-lg: 480px;
+    --spacing-width-xl: 640px;
+    --spacing-width-2xl: 960px;
+    --spacing-empty-state-copy: 16rem;
+
+    --spacing-overlay-sm: 440px;
+    --spacing-overlay-md: 860px;
+    --spacing-overlay-lg: 1100px;
+    --spacing-modal-full: 1368px;
+    /* Tallest a dialog grows before its body scrolls, per size (before the vh cap). */
+    --spacing-overlay-height-sm: 520px;
+    --spacing-overlay-height-md: 620px;
+    --spacing-overlay-height-lg: 780px;
+
+    --spacing-chrome-title: 36px;
+    --spacing-chrome-status: 28px;
+
+    --spacing-toolbar-sm: 36px;
+    --spacing-toolbar-md: 48px;
+    --spacing-toolbar-lg: 64px;
+
+    --spacing-row-sm: 24px;
+    --spacing-row-md: 32px;
+    --spacing-row-lg: 40px;
+
+    --spacing-rating-sm: 14px;
+    --spacing-rating-md: 16px;
+    --spacing-menu-check: 14px;
+
+    --spacing-badge-sm: 17px;
+    --spacing-badge-md: 21px;
+
+    --spacing-switch-track-width: 36px;
+    --spacing-switch-track-height: 20px;
+    --spacing-switch-thumb: 16px;
+
+    --spacing-sidebar-min: 160px;
+    --spacing-sidebar-default: 220px;
+    --spacing-sidebar-max: 400px;
+
+    --spacing-indicator-sm: 4px;
+    --spacing-indicator-md: 6px;
+    --spacing-indicator-thumb: 12px;
+    --spacing-indicator-min: 48px;
+
+    /* STROKE WEIGHTS: `border-(length:--stroke-regular)`, `stroke-(--stroke-strong)`. */
+    --stroke-hairline: 1px;
+    --stroke-regular: 2px;
+    --stroke-strong: 4px;
 
     /* FONT SIZE */
     /* 12px. Was 2.875 (11.5px), which made `text-sm` SMALLER than Tailwind's
@@ -118,54 +181,54 @@
     --text-annotation--line-height: 1.4;
 
     /* FIGMA TEXT STYLES */
-    --text-title-h1: 56px;
-    --text-title-h1--line-height: 1.1;
-    --text-title-h1--letter-spacing: -0.56px;
-    --text-title-h1--font-weight: 500;
+    --text-title-h1: var(--text-title-h4);
+    --text-title-h1--line-height: var(--text-title-h4--line-height);
+    --text-title-h1--letter-spacing: var(--text-title-h4--letter-spacing);
+    --text-title-h1--font-weight: var(--text-title-h4--font-weight);
 
-    --text-title-h2: 48px;
-    --text-title-h2--line-height: 1.1;
-    --text-title-h2--letter-spacing: -0.48px;
-    --text-title-h2--font-weight: 500;
+    --text-title-h2: var(--text-title-h4);
+    --text-title-h2--line-height: var(--text-title-h4--line-height);
+    --text-title-h2--letter-spacing: var(--text-title-h4--letter-spacing);
+    --text-title-h2--font-weight: var(--text-title-h4--font-weight);
 
-    --text-title-h3: 40px;
-    --text-title-h3--line-height: 1.1;
-    --text-title-h3--letter-spacing: -0.4px;
-    --text-title-h3--font-weight: 500;
+    --text-title-h3: var(--text-title-h4);
+    --text-title-h3--line-height: var(--text-title-h4--line-height);
+    --text-title-h3--letter-spacing: var(--text-title-h4--letter-spacing);
+    --text-title-h3--font-weight: var(--text-title-h4--font-weight);
 
     --text-title-h4: 32px;
-    --text-title-h4--line-height: 1.1;
-    --text-title-h4--letter-spacing: -0.16px;
+    --text-title-h4--line-height: 1.25;
+    --text-title-h4--letter-spacing: 0px;
     --text-title-h4--font-weight: 500;
 
     --text-title-h5: 24px;
-    --text-title-h5--line-height: 1.1;
+    --text-title-h5--line-height: calc(4 / 3);
     --text-title-h5--letter-spacing: 0px;
     --text-title-h5--font-weight: 500;
 
     --text-title-h6: 20px;
-    --text-title-h6--line-height: 1.1;
+    --text-title-h6--line-height: 1.4;
     --text-title-h6--letter-spacing: 0px;
     --text-title-h6--font-weight: 500;
 
-    --text-label-lg: 24px;
-    --text-label-lg--line-height: 1.1;
-    --text-label-lg--letter-spacing: 0.36px;
-    --text-label-lg--font-weight: 500;
+    --text-label-lg: var(--text-label-sm);
+    --text-label-lg--line-height: var(--text-label-sm--line-height);
+    --text-label-lg--letter-spacing: var(--text-label-sm--letter-spacing);
+    --text-label-lg--font-weight: var(--text-label-sm--font-weight);
 
-    --text-label-bg: 18px;
-    --text-label-bg--line-height: 1.1;
-    --text-label-bg--letter-spacing: 0.27px;
-    --text-label-bg--font-weight: 500;
+    --text-label-bg: var(--text-label-sm);
+    --text-label-bg--line-height: var(--text-label-sm--line-height);
+    --text-label-bg--letter-spacing: var(--text-label-sm--letter-spacing);
+    --text-label-bg--font-weight: var(--text-label-sm--font-weight);
 
-    --text-label-md: 16px;
-    --text-label-md--line-height: 1.1;
-    --text-label-md--letter-spacing: 0.176px;
-    --text-label-md--font-weight: 500;
+    --text-label-md: var(--text-label-sm);
+    --text-label-md--line-height: var(--text-label-sm--line-height);
+    --text-label-md--letter-spacing: var(--text-label-sm--letter-spacing);
+    --text-label-md--font-weight: var(--text-label-sm--font-weight);
 
     --text-label-sm: 14px;
-    --text-label-sm--line-height: 1.1;
-    --text-label-sm--letter-spacing: 0.084px;
+    --text-label-sm--line-height: calc(10 / 7);
+    --text-label-sm--letter-spacing: 0px;
     --text-label-sm--font-weight: 500;
 
     --text-label-xs: 12px;
@@ -173,28 +236,28 @@
     --text-label-xs--letter-spacing: 0px;
     --text-label-xs--font-weight: 500;
 
-    --text-paragraph-lg: 24px;
-    --text-paragraph-lg--line-height: 1.4;
-    --text-paragraph-lg--letter-spacing: -0.36px;
-    --text-paragraph-lg--font-weight: 400;
+    --text-paragraph-lg: var(--text-paragraph-md);
+    --text-paragraph-lg--line-height: var(--text-paragraph-md--line-height);
+    --text-paragraph-lg--letter-spacing: var(--text-paragraph-md--letter-spacing);
+    --text-paragraph-lg--font-weight: var(--text-paragraph-md--font-weight);
 
-    --text-paragraph-bg: 18px;
-    --text-paragraph-bg--line-height: 1.4;
-    --text-paragraph-bg--letter-spacing: -0.27px;
-    --text-paragraph-bg--font-weight: 400;
+    --text-paragraph-bg: var(--text-paragraph-md);
+    --text-paragraph-bg--line-height: var(--text-paragraph-md--line-height);
+    --text-paragraph-bg--letter-spacing: var(--text-paragraph-md--letter-spacing);
+    --text-paragraph-bg--font-weight: var(--text-paragraph-md--font-weight);
 
     --text-paragraph-md: 16px;
-    --text-paragraph-md--line-height: 1.4;
-    --text-paragraph-md--letter-spacing: -0.176px;
+    --text-paragraph-md--line-height: 1.5;
+    --text-paragraph-md--letter-spacing: 0px;
     --text-paragraph-md--font-weight: 400;
 
     --text-paragraph-sm: 14px;
-    --text-paragraph-sm--line-height: 1.4;
-    --text-paragraph-sm--letter-spacing: -0.084px;
+    --text-paragraph-sm--line-height: calc(10 / 7);
+    --text-paragraph-sm--letter-spacing: 0px;
     --text-paragraph-sm--font-weight: 400;
 
     --text-paragraph-xs: 12px;
-    --text-paragraph-xs--line-height: 1.4;
+    --text-paragraph-xs--line-height: calc(4 / 3);
     --text-paragraph-xs--letter-spacing: 0px;
     --text-paragraph-xs--font-weight: 400;
 
@@ -249,6 +312,8 @@
     --color-green-600: #28A459;
     --color-green-700: #116B36;
     --color-green-900: #173525;
+    --color-yellow-500: #FFF759;
+    --color-yellow-700: #999100;
 
     /* SEMANTIC TOKENS (light; dark overrides live in the @layer base block below)
        Neutral surfaces/text and semantic colours carry the UI's meaning:
@@ -277,12 +342,22 @@
     --border-color-primary: var(--color-gray-300);
     --border-color-secondary: var(--color-gray-200);
     --border-color-strong: var(--color-gray-600);
+    --border-color-hover: var(--color-gray-600);
 
-    --color-brand: var(--color-brand-600);
-    --color-error: var(--color-red-600);
-    --color-warning: var(--color-orange-600);
-    --color-success: var(--color-green-600);
+    --background-color-surface-raised: var(--color-white);
+    --background-color-surface-inset: var(--color-gray-50);
+    --text-color-disabled: var(--color-gray-600);
+
+    /* Third-party provider brand colour (Zoom), not a theme colour. */
+    --color-provider-zoom: #2d8cff;
+
+    --color-brand: var(--color-brand-700);
+    --color-error: var(--color-red-700);
+    --color-warning: var(--color-orange-700);
+    --color-success: var(--color-green-700);
+    --color-meter-warning: var(--color-yellow-700);
     --color-overlay-scrim: color-mix(in srgb, var(--color-black) 60%, transparent);
+    --color-meter-post-fader: color-mix(in srgb, var(--color-overlay-scrim) 40%, transparent);
     --spacing-scrollbar: calc(var(--spacing) * 2.5);
     --spacing-control-sm: calc(var(--spacing) * 6);
     --spacing-control-md: calc(var(--spacing) * 7);
@@ -291,17 +366,19 @@
     --spacing-button-xs: 22px;
     --spacing-button-xl: 34px;
     --spacing-button-glyph-xl: 18px;
+    --spacing-button-glyph-sm: 14px;
+    --spacing-button-icon-xs: 20px;
 
     /* SOLID FILLS
        Keep white labels at >= 4.5:1 in both themes. These opaque roles do not
        follow the brighter semantic text colours in dark mode; their hover
        state darkens the fill rather than exposing the underlying surface. */
-    --color-brand-solid: var(--color-brand-600);
-    --color-brand-solid-hover: color-mix(in srgb, var(--color-brand-solid) 90%, var(--color-black));
-    --color-brand-solid-pressed: var(--color-brand-800);
-    --color-error-solid: color-mix(in srgb, var(--color-red-600) 90%, var(--color-black));
-    --color-success-solid: color-mix(in srgb, var(--color-green-600) 80%, var(--color-black));
-    --color-warning-solid: color-mix(in srgb, var(--color-orange-600) 80%, var(--color-black));
+    --color-brand-solid: var(--color-brand-700);
+    --color-brand-solid-hover: var(--color-brand-800);
+    --color-brand-solid-pressed: color-mix(in srgb, var(--color-brand-800) 80%, var(--color-black));
+    --color-error-solid: var(--color-red-700);
+    --color-success-solid: var(--color-green-700);
+    --color-warning-solid: var(--color-orange-700);
     --color-on-solid: var(--color-white);
 
     /* A foreground-derived focus mark stays distinct on neutral controls and
@@ -482,12 +559,17 @@ body,
         --border-color-primary: var(--color-gray-700);
         --border-color-secondary: var(--color-gray-800);
         --border-color-strong: var(--color-gray-400);
+        --border-color-hover: var(--color-gray-400);
+        --background-color-surface-raised: var(--color-gray-800);
+        --background-color-surface-inset: var(--color-gray-950);
+        --text-color-disabled: var(--color-gray-400);
         --color-focus-ring: var(--text-color-primary);
 
-        --color-brand: var(--color-brand-500);
-        --color-error: var(--color-red-500);
-        --color-warning: var(--color-orange-500);
-        --color-success: var(--color-green-500);
+        --color-brand: var(--color-brand-400);
+        --color-error: var(--color-red-400);
+        --color-warning: var(--color-orange-400);
+        --color-success: var(--color-green-400);
+        --color-meter-warning: var(--color-yellow-500);
     }
 }
 
@@ -673,8 +755,8 @@ body,
     transform: translate(-50%, -50%);
     display: flex;
     flex-direction: column;
-    width: min(860px, 95vw);
-    max-height: min(620px, 88vh);
+    width: min(var(--spacing-overlay-md), 95vw);
+    max-height: min(var(--spacing-overlay-height-md), 88vh);
     overflow: hidden;
     border: 1px solid var(--border-color-primary);
     border-radius: var(--radius-surface);

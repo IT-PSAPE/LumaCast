@@ -11,9 +11,9 @@ export function ActionErrors<Action>({ failures, onRetry, onDismiss, isBusy }: {
     <Banner key={failure.key} tone="error">
       <Banner.Icon />
       <Banner.Content>{failure.message}</Banner.Content>
+      <Banner.Dismiss onClick={() => onDismiss(failure)} />
       <Banner.Actions>
         <Button variant="ghost" disabled={isBusy(failure)} onClick={() => onRetry(failure)}>Retry</Button>
-        <Banner.Dismiss onClick={() => onDismiss(failure)} />
       </Banner.Actions>
     </Banner>
   ));

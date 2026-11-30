@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react';
+import { Plus } from '@phosphor-icons/react';
 import { Button, EmptyState } from '@lumacast/ui';
 import { useInspector } from '../../features/inspector';
 import { useMacroEditorScreen } from './screen-context';
@@ -47,12 +47,12 @@ export function MacroEditorCanvasPanel() {
           ))
         )}
         <Button
-          variant="ghost"
+          variant="outline"
+          fullWidth
           onClick={handleAddCue}
-          className="mt-2 w-full justify-center border border-dashed border-secondary py-3"
         >
           <span className="inline-flex items-center gap-1.5">
-            <Plus className="size-4" />
+            <Plus className="size-icon-sm" />
             Add cue
           </span>
         </Button>

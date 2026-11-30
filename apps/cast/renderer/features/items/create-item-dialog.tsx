@@ -146,8 +146,9 @@ export function CreateItemDialog({ isOpen, type, onClose }: CreateItemDialogProp
             <Select
               value={themeId}
               onValueChange={setThemeId}
-              options={[{ value: "", label: 'No theme' }, ...compatibleThemes.map((theme) => ({ value: theme.id, label: theme.name }))]}
-            />
+            >
+              {[{ value: "", label: 'No theme' }, ...compatibleThemes.map((theme) => ({ value: theme.id, label: theme.name }))].map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+            </Select>
           </Field>
         ) : null}
         {type === 'lyric' ? (
@@ -159,8 +160,9 @@ export function CreateItemDialog({ isOpen, type, onClose }: CreateItemDialogProp
             <Select
               value={playlistId}
               onValueChange={handlePlaylistChange}
-              options={[{ value: "", label: "Don't add to a playlist" }, ...playlistOptions]}
-            />
+            >
+              {[{ value: "", label: "Don't add to a playlist" }, ...playlistOptions].map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+            </Select>
           </Field>
         ) : null}
         {playlistId && positionOptions.length > 0 ? (
@@ -169,8 +171,9 @@ export function CreateItemDialog({ isOpen, type, onClose }: CreateItemDialogProp
             <Select
               value={position || String(selectedPlaylistRows.length)}
               onValueChange={setPosition}
-              options={positionOptions}
-            />
+            >
+              {positionOptions.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+            </Select>
           </Field>
         ) : null}
       </div>

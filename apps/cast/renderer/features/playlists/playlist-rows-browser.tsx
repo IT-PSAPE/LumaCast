@@ -1,7 +1,6 @@
+import { Plus } from '@phosphor-icons/react';
 import { useCallback, useRef } from 'react';
-import { Plus } from 'lucide-react';
-import { Button, EmptyState, Label, ScrollArea } from '@lumacast/ui';
-import { LumaCastPanel } from '@renderer/components/layout/panel';
+import { Button, EmptyState, Panel, ScrollArea } from '@lumacast/ui';
 import { useNavigation } from '../../contexts/navigation-context';
 import { PlaylistRowList } from './playlist-row-list';
 
@@ -21,21 +20,20 @@ export function PlaylistRowsBrowser() {
   }
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col">
-      <LumaCastPanel.Group>
-        <LumaCastPanel.GroupTitle className='border-t'>
-          <Label.xs className='mr-auto'>Items</Label.xs>
+    <Panel>
+      <Panel.Header>
+        <Panel.HeaderContent>Items</Panel.HeaderContent>
+        <Panel.HeaderActions>
           <Button.Icon onClick={handleNewSeparator} aria-label="New separator" title="New separator">
             <Plus />
           </Button.Icon>
-        </LumaCastPanel.GroupTitle>
-      </LumaCastPanel.Group>
-
-      <LumaCastPanel.Group className="flex-1 min-h-0">
+        </Panel.HeaderActions>
+      </Panel.Header>
+      <Panel.Body>
         <ScrollArea className="size-full" viewportClassName="scroll-p-2" viewportRef={viewportRef}>
-            <PlaylistRowList rows={currentPlaylistRows} playlistId={currentPlaylistId} getScrollElement={getScrollElement} />
+          <PlaylistRowList rows={currentPlaylistRows} playlistId={currentPlaylistId} getScrollElement={getScrollElement} />
         </ScrollArea>
-      </LumaCastPanel.Group>
-    </div>
+      </Panel.Body>
+    </Panel>
   );
 }

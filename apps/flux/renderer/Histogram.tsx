@@ -76,7 +76,7 @@ export function Histogram({
       aria-label="Histogram"
       title="RGB distribution of the rendered sRGB preview. Left: shadows. Right: highlights."
     >
-      <div className="flex h-5 items-center justify-between text-tertiary text-annotation">
+      <div className="flex h-icon-md items-center justify-between text-tertiary text-annotation">
         <span
           className="flex"
           style={{ color: color(data?.shadowChannels ?? 0) }}
@@ -265,7 +265,7 @@ export function Histogram({
           />
         ))}
       </div>
-      <div className="flex h-[22px] items-center justify-between text-tertiary tabular-nums text-annotation" aria-live="off">
+      <div className="flex h-5.5 items-center justify-between text-tertiary tabular-nums text-annotation" aria-live="off">
         {active ? (
           <>
             <span>{active[1]}</span>

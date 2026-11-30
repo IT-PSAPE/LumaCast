@@ -3,7 +3,7 @@
 // route (dropping a file anywhere admits it and routes it by kind), since
 // that's shell chrome, not any one feature's concern.
 import { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { CaretLeft, CaretRight } from '@phosphor-icons/react';
 import { ResizeHandle, Button } from '@lumacast/ui';
 import { AudioElement } from '../features/playback';
 import { PreviewCanvas } from '../features/canvas';
@@ -58,18 +58,18 @@ export function Workspace({ onSave }: { onSave: () => void }) {
             onClick={() => setInspectorCollapsed(false)}
             className="my-2 mr-2 h-fit shrink-0 self-center"
           >
-            <ChevronLeft size={16} />
+            <CaretLeft size={16} />
           </Button.Icon>
         ) : (
           <>
             <ResizeHandle orientation="horizontal" variant="panel" label="Resize right panel" value={inspectorWidth} min={180} max={480} reverse onValueChange={setInspectorWidth} />
-            <div className="relative shrink-0 border-l border-primary" style={{ width: inspectorWidth }}>
+            <div className="relative shrink-0" style={{ width: inspectorWidth }}>
               <Button.Icon
                 label="Collapse inspector"
                 onClick={() => setInspectorCollapsed(true)}
                 className="absolute left-0 top-2 z-10 -translate-x-1/2"
               >
-                <ChevronRight size={16} />
+                <CaretRight size={16} />
               </Button.Icon>
               <ErrorBoundary region="Inspector">
                 <Inspector onImportBackground={importBackground} onRelinkBackground={relinkBackground} />

@@ -1,4 +1,4 @@
-import { Sparkles } from 'lucide-react';
+import { Sparkle } from '@phosphor-icons/react';
 import { Button } from '@lumacast/ui';
 import { useAgentChat } from './agent-chat-context';
 
@@ -9,8 +9,8 @@ export function AgentChatTrigger() {
   const { state, actions } = useAgentChat();
 
   return (
-    <Button variant="ghost" pressed={state.open} onClick={actions.toggle} className="px-1.5 py-0.5">
-      <Sparkles size={13} />
+    <Button variant="ghost" size="sm" pressed={state.open} onClick={actions.toggle}>
+      <Sparkle className="size-icon-xs" />
       <span>Assistant</span>
       {state.hasActiveRun ? <span className="size-1.5 shrink-0 rounded-full bg-brand animate-pulse" aria-hidden="true" /> : null}
     </Button>

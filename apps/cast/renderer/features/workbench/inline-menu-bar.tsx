@@ -1,6 +1,7 @@
 import { useEffect, useState, type MouseEventHandler } from 'react';
+import { List } from '@phosphor-icons/react';
 import type { InlineWindowMenuItem } from '@lumacast/protocol';
-import { cn } from '@lumacast/ui';
+import { Button } from '@lumacast/ui';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
 // Windows and Linux hide the native menu bar with the custom title bar, so menus render inline there.
@@ -31,12 +32,12 @@ export function InlineMenuBar() {
 
   const hasMenuItems = needsInlineMenu && items.length > 0;
 
-  async function handleOpenMenu(item: InlineWindowMenuItem, button: HTMLButtonElement) {
+  async function handleOpenMenu(menuId: string, button: HTMLButtonElement) {
     const rect = button.getBoundingClientRect();
 
-    setActiveMenuId(item.id);
+    setActiveMenuId(menuId);
     try {
-      await castApi.popupInlineWindowMenu(item.id, {
+      await castApi.popupInlineWindowMenu(menuId, {
         x: rect.left,
         y: rect.bottom + WINDOW_MENU_POPUP_OFFSET,
       });
@@ -47,30 +48,26 @@ export function InlineMenuBar() {
 
   const handleMenuButtonClick: MouseEventHandler<HTMLButtonElement> = (event) => {
     const itemId = event.currentTarget.dataset.menuId;
-    if (!itemId) return;
-    const item = items.find((menuItem) => menuItem.id === itemId);
-    if (!item) return;
-    void handleOpenMenu(item, event.currentTarget);
+    if (itemId) void handleOpenMenu(itemId, event.currentTarget);
   };
 
   if (!hasMenuItems) return null;
 
   return (
-    <div data-ui-region="inline-menu-bar" className="flex h-full shrink-0 items-stretch">
-      {items.map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          data-menu-id={item.id}
-          onClick={handleMenuButtonClick}
-          className={cn(
-            'flex h-full items-center px-3 label-xs text-secondary transition-colors hover:bg-surface-hover',
-            activeMenuId === item.id && 'bg-tertiary text-primary',
-          )}
-        >
-          {item.label}
-        </button>
-      ))}
+    <div data-ui-region="inline-menu-bar" data-shortcuts-scope="ignore" className="flex h-full shrink-0 items-stretch">
+      <Button.Icon variant="ghost" size="sm" label="Application menu" aria-haspopup="menu" aria-expanded={activeMenuId === 'application-menu'}
+        data-menu-id="application-menu"
+        onClick={handleMenuButtonClick} className="self-center min-[1100px]:hidden">
+        <List aria-hidden="true" />
+      </Button.Icon>
+      <div className="hidden items-stretch min-[1100px]:flex">
+        {items.map((item) => (
+          <Button key={item.id} variant="ghost" size="sm" data-menu-id={item.id}
+            pressed={activeMenuId === item.id} onClick={handleMenuButtonClick}>
+            {item.label}
+          </Button>
+        ))}
+      </div>
     </div>
   );
 }

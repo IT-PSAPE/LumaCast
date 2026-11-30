@@ -97,9 +97,12 @@ export function VideoElementInspector() {
               <Select
                 value={fit}
                 onValueChange={(value) => updatePayload({ fit: value as SlideBackgroundFit })}
-                options={[{ value: 'cover' satisfies SlideBackgroundFit, label: 'Cover' }, { value: 'contain' satisfies SlideBackgroundFit, label: 'Contain' }, { value: 'fill' satisfies SlideBackgroundFit, label: 'Fill / Stretch' }]}
                 className="w-full"
-              />
+              >
+                <Select.Option value="cover">Cover</Select.Option>
+                <Select.Option value="contain">Contain</Select.Option>
+                <Select.Option value="fill">Fill / Stretch</Select.Option>
+              </Select>
             </Field>
           </Section.Row>
         </Section.Body>

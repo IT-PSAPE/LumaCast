@@ -165,7 +165,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
   const showActions = !isBusy;
 
   return (
-    <Modal open={open} onClose={handleClose}  className="w-[min(32rem,95vw)]"><Modal.Header><Modal.Title>Export</Modal.Title></Modal.Header>
+    <Modal open={open} onClose={handleClose} size="sm"><Modal.Header><Modal.Title>Export</Modal.Title></Modal.Header>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
         <SegmentedControl
           value={kind}
@@ -187,8 +187,9 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
               <Select
                 value={video.container}
                 onValueChange={updateContainer}
-                options={EXPORT_CONTAINERS.map((entry) => ({ value: entry.id, label: entry.label }))}
-              />
+              >
+                {EXPORT_CONTAINERS.map((entry) => <Select.Option key={entry.id} value={entry.id}>{entry.label}</Select.Option>)}
+              </Select>
             </Field>
 
             <Field>
@@ -196,8 +197,9 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
               <Select
                 value={video.videoCodec}
                 onValueChange={(videoCodec) => setVideo((current) => ({ ...current, videoCodec }))}
-                options={(containerInfo?.videoCodecs ?? []).map((codec) => ({ value: codec, label: VIDEO_CODEC_LABELS[codec] }))}
-              />
+              >
+                {(containerInfo?.videoCodecs ?? []).map((codec) => <Select.Option key={codec} value={codec}>{VIDEO_CODEC_LABELS[codec]}</Select.Option>)}
+              </Select>
             </Field>
 
             <Checkbox
@@ -212,8 +214,9 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
                 <Select
                   value={video.audioCodec}
                   onValueChange={(audioCodec) => setVideo((current) => ({ ...current, audioCodec }))}
-                  options={(containerInfo?.audioCodecs ?? []).map((codec) => ({ value: codec, label: AUDIO_CODEC_LABELS[codec] }))}
-                />
+                >
+                  {(containerInfo?.audioCodecs ?? []).map((codec) => <Select.Option key={codec} value={codec}>{AUDIO_CODEC_LABELS[codec]}</Select.Option>)}
+                </Select>
               </Field>
             ) : null}
 
@@ -222,14 +225,15 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
               <Select
                 value={resolutionOptionId(video, project.composition.width, project.composition.height)}
                 onValueChange={updateResolution}
-                options={[
+              >
+                {[
                   {
                     value: 'composition',
                     label: `${COMPOSITION_PRESETS.find((preset) => preset.size.width === project.composition.width && preset.size.height === project.composition.height)?.label ?? 'Composition'} (${project.composition.width}×${project.composition.height})`,
                   },
                   ...RESOLUTION_PRESETS.map((preset) => ({ value: preset.id, label: preset.label })),
-                ]}
-              />
+                ].map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+              </Select>
             </Field>
 
             <Field>
@@ -237,8 +241,9 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
               <Select
                 value={String(video.fps)}
                 onValueChange={(value) => setVideo((current) => ({ ...current, fps: Number(value) as FrameRate }))}
-                options={FRAME_RATES.map((fps) => ({ value: String(fps), label: `${fps} fps` }))}
-              />
+              >
+                {FRAME_RATES.map((fps) => <Select.Option key={String(fps)} value={String(fps)}>{`${fps} fps`}</Select.Option>)}
+              </Select>
             </Field>
 
             <Field>
@@ -246,8 +251,9 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
               <Select
                 value={video.quality}
                 onValueChange={(quality) => setVideo((current) => ({ ...current, quality }))}
-                options={QUALITIES.map((quality) => ({ value: quality, label: QUALITY_LABELS[quality] }))}
-              />
+              >
+                {QUALITIES.map((quality) => <Select.Option key={quality} value={quality}>{QUALITY_LABELS[quality]}</Select.Option>)}
+              </Select>
             </Field>
           </div>
         ) : null}
@@ -259,16 +265,18 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
               <Select
                 value={audioFormat}
                 onValueChange={setAudioFormat}
-                options={AUDIO_FORMATS.map((format) => ({ value: format, label: format.toUpperCase() }))}
-              />
+              >
+                {AUDIO_FORMATS.map((format) => <Select.Option key={format} value={format}>{format.toUpperCase()}</Select.Option>)}
+              </Select>
             </Field>
             <Field>
               <Field.Label>Quality</Field.Label>
               <Select
                 value={audioQuality}
                 onValueChange={setAudioQuality}
-                options={QUALITIES.map((quality) => ({ value: quality, label: QUALITY_LABELS[quality] }))}
-              />
+              >
+                {QUALITIES.map((quality) => <Select.Option key={quality} value={quality}>{QUALITY_LABELS[quality]}</Select.Option>)}
+              </Select>
             </Field>
           </div>
         ) : null}

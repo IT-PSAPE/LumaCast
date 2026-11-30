@@ -1,12 +1,12 @@
 /// <reference types="vite/client" />
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
-import { MoreHorizontal, RefreshCw } from 'lucide-react';
+import { ArrowsClockwise, DotsThree } from '@phosphor-icons/react';
 import { Banner, EmptyState, ListRow, Panel, Button, DropdownMenu, Label, ScrollArea, StatusDot, type MenuEntry, type StatusTone } from '@lumacast/ui';
 import type { StreamAPI, StreamRuntimeStatus, StreamServiceSettings, ZoomAccount, ZoomMeeting } from '../../shared/desktop-api';
 import { formatElapsed } from '../shared/format-elapsed';
 import { providerErrorMessage } from '../shared/provider-error';
 import { CreateZoomMeetingDialog, ZoomSettingsDialog } from './zoom-dialogs';
-import { DOCK_BODY_VIEWPORT, dockMenuEntries, STREAM_DOCK_ACTIONS_CLASS, STREAM_DOCK_HEADER_CLASS } from './dock-header';
+import { DOCK_BODY_VIEWPORT, dockMenuEntries } from './dock-header';
 import calendarIcon from '../assets/zoom/calendar-days.svg';
 import zoomWordmark from '../assets/zoom/brand-zoom.svg';
 
@@ -27,6 +27,8 @@ export interface ZoomDockProps {
   streamingStartedAt?: number | null;
   now?: number;
   style?: CSSProperties;
+  /** Rule on the trailing edge between neighbouring docks. Default `end`; the last dock passes `none`. */
+  divider?: 'none' | 'end';
   resizer?: ReactNode;
 }
 
@@ -53,8 +55,8 @@ function displayMeetingTime(value: string): string {
 }
 
 function ZoomBrandIcon() {
-  return <span className="grid size-6 shrink-0 place-items-center overflow-hidden rounded-container bg-[var(--provider-zoom-brand)]" aria-hidden="true">
-    <img className="block" src={zoomWordmark} alt="" width="18.1339" height="4.07512" />
+  return <span className="grid size-icon-lg shrink-0 place-items-center overflow-hidden rounded-container bg-provider-zoom" aria-hidden="true">
+    <img className="block h-auto w-3/4" src={zoomWordmark} alt="" />
   </span>;
 }
 
@@ -116,8 +118,8 @@ function ZoomMeetingDetails({ meeting, status, elapsed, canReturn, onReturn }: {
 
 function Metric({ label, value, title }: { label: string; value: string; title?: string }) {
   return <div className="flex min-w-0 flex-1 flex-col gap-2">
-    <span className="label-xs truncate text-tertiary">{label}</span>
-    <span className="label-sm truncate font-semibold leading-[22px] tabular-nums text-primary" title={title}>{value}</span>
+    <Label.xs tone="muted">{label}</Label.xs>
+    <Label.sm tone="primary" weight="strong" className="tabular-nums" title={title}>{value}</Label.sm>
   </div>;
 }
 
@@ -132,6 +134,7 @@ export function ZoomDock({
   streamingStartedAt = null,
   now = Date.now(),
   style,
+  divider = 'end',
   resizer,
 }: ZoomDockProps) {
   const [account, setAccount] = useState<ZoomAccount | null>(null);
@@ -404,15 +407,15 @@ export function ZoomDock({
   const menuItems: MenuEntry[] = [{ id: 'zoom.settings', label: 'Settings', onSelect: openSettings }];
   if (canManageMeetings) menuItems.push({ id: 'zoom.new-meeting', label: 'New meeting', onSelect: openCreate });
 
-  return <Panel density="compact" className="dock zoom-dock @container/zoom min-w-0 overflow-hidden" style={style}>
-    <Panel.Header data-dock-handle className={STREAM_DOCK_HEADER_CLASS}>
-      <Panel.HeaderContent className="stream-dock-header__title flex min-w-0 items-center gap-1 overflow-visible whitespace-normal">
+  return <Panel density="compact" divider={divider} className="relative row-start-1 zoom-dock @container/zoom min-w-0 overflow-hidden" style={style}>
+    <Panel.Header data-dock-handle className="cursor-grab select-none">
+      <Panel.HeaderContent>
         <ZoomBrandIcon />
-        <Label.xs className="stream-dock-header__title-text min-w-0 shrink truncate text-primary">Zoom</Label.xs>
+        <Label.sm tone="primary">Zoom</Label.sm>
       </Panel.HeaderContent>
-      <Panel.HeaderActions className={STREAM_DOCK_ACTIONS_CLASS}>
-        {account && <Button.Icon variant="ghost" size="sm" label="Refresh meetings" disabled={loading || accountBusy || accountLoading} onClick={() => void refreshMeetings()}><RefreshCw /></Button.Icon>}
-        <DropdownMenu trigger={<Button.Icon variant="ghost" size="md" label="Zoom actions"><MoreHorizontal /></Button.Icon>} entries={dockMenuEntries('Zoom', menuItems, onHide)} align="end" />
+      <Panel.HeaderActions>
+        {account && <Button.Icon variant="ghost" size="sm" label="Refresh meetings" disabled={loading || accountBusy || accountLoading} onClick={() => void refreshMeetings()}><ArrowsClockwise /></Button.Icon>}
+        <DropdownMenu trigger={<Button.Icon variant="ghost" size="md" label="Zoom actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('Zoom', menuItems, onHide)} align="end" />
       </Panel.HeaderActions>
     </Panel.Header>
 

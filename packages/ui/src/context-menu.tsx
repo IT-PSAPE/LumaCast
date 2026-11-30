@@ -1,3 +1,4 @@
+import { CaretRight } from '@phosphor-icons/react';
 import {
   createContext,
   forwardRef,
@@ -35,28 +36,6 @@ const DEFAULT_VIEWPORT_PADDING = 8;
 const STANDALONE_PORTAL_Z_INDEX = STATIC_OVERLAY_Z_INDEX.popup;
 
 const ITEM_CLASSES = 'flex w-full min-w-0 select-none items-center gap-2 truncate rounded-control px-2 py-1.5 text-left text-sm outline-hidden';
-
-// Matches lucide's `ChevronRight` at 24x24 / stroke-width 2: @lumacast/ui may
-// depend only on `@lumacast/kernel`, so the glyph is inlined rather than
-// pulled from an icon package.
-function ChevronRightIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="m9 18 6-6-6-6" />
-    </svg>
-  );
-}
 
 export interface ContextMenuPoint {
   x: number;
@@ -523,7 +502,7 @@ function Submenu({ label, children, disabled = false, className }: SubmenuProps)
         className={cn(menuItemClasses('default', disabled), className)}
       >
         <span className="min-w-0 flex-1 truncate">{label}</span>
-        <ChevronRightIcon className="size-3.5 shrink-0 text-tertiary" />
+        <CaretRight aria-hidden="true" className="size-icon-xs shrink-0 text-tertiary" />
       </Menu.SubmenuTrigger>
       <Portal>
         <Menu.Positioner className="outline-hidden" sideOffset={6}>

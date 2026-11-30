@@ -1,6 +1,6 @@
+import { FilmStrip, Warning } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import type { MediaAsset } from '@lumacast/composition';
-import { AlertTriangle, Film } from 'lucide-react';
 import { useBinScrollRoot } from '@renderer/components/layout/bin-shell';
 import { useMediaDerivative } from '../../hooks/use-media-derivative';
 import { MediaAssetIcon } from './entity-icon';
@@ -57,7 +57,7 @@ export function MediaThumbnailPreview({ asset, surface }: { asset: MediaAsset; s
             isAssetBin ? 'absolute inset-0 z-10' : 'h-full w-full',
           ].join(' ')}
         >
-          <AlertTriangle size={16} strokeWidth={1.75} />
+          <Warning className="size-icon-sm" />
           <span className="px-2 text-center text-xs uppercase tracking-wider">Missing media</span>
         </div>
       )}
@@ -79,14 +79,12 @@ export function MediaThumbnailPreview({ asset, surface }: { asset: MediaAsset; s
           <div className="absolute inset-0 flex items-center justify-center bg-secondary text-tertiary">
             <MediaAssetIcon
               asset={resolvedAsset}
-              size={20}
-              strokeWidth={1.75}
-              className={status === 'generating' || status === 'uploading' ? 'animate-pulse' : undefined}
+              className={status === 'generating' || status === 'uploading' ? 'size-icon-md animate-pulse' : 'size-icon-md'}
             />
           </div>
         ) : (
           <div className="flex h-full w-full items-center justify-center bg-secondary text-tertiary">
-            <Film className={status === 'generating' || status === 'uploading' ? 'size-6 animate-pulse' : 'size-6'} />
+            <FilmStrip className={status === 'generating' || status === 'uploading' ? 'size-icon-lg animate-pulse' : 'size-icon-lg'} />
           </div>
         )
       )}

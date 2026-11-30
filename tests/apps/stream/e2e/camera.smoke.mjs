@@ -21,7 +21,7 @@ const fs=require('node:fs/promises');const os=require('node:os');const path=requ
   await click(page.getByRole('combobox',{name:'Audio input',exact:true}));
   const option=page.getByRole('option').filter({hasNotText:'Select an audio input'}).first();
   await click(option);
-  await click(page.locator('.device-picker-list button').first());
+  await click(page.locator('[data-device-picker-list] button').first());
   const tracks=()=>page.evaluate(()=>Array.from(document.querySelectorAll('video')).filter(v=>v.srcObject instanceof MediaStream).map(v=>v.srcObject.getTracks().filter(t=>t.readyState==='live').map(t=>t.kind)));
   await expect.poll(tracks,{timeout:15000}).toContainEqual(expect.arrayContaining(['audio','video']));
   await page.getByRole('treeitem').first().dispatchEvent('contextmenu',{button:2});

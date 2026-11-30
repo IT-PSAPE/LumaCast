@@ -85,3 +85,13 @@ describe('TextField onBlur and aria-label', () => {
     expect(calls).toEqual(['commit:b', 'blur']);
   });
 });
+
+describe('TextField inputProps', () => {
+  it('spreads combobox attributes onto the input without overriding the field own props', () => {
+    render(<TextField value="a" aria-label="n" onValueChange={() => undefined} inputProps={{ role: 'combobox', 'aria-expanded': true, 'aria-controls': 'list', 'data-shortcuts-scope': 'ignore' }} />);
+    const input = screen.getByRole('combobox', { name: 'n' });
+    expect(input.getAttribute('aria-expanded')).toBe('true');
+    expect(input.getAttribute('aria-controls')).toBe('list');
+    expect(input.getAttribute('data-shortcuts-scope')).toBe('ignore');
+  });
+});

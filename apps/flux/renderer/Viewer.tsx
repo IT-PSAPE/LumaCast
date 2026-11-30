@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import type { Photo, Recipe } from "@lumacast/photo-model";
 import { usePreviewPipeline } from "./hooks/use-preview-pipeline";
-import { Button } from "@lumacast/ui";
+import { Banner, Button } from "@lumacast/ui";
 import { samplePixel, type HistogramData, type PixelReadout } from "./histogram-data";
 import { fullCrop, resizeCrop, sameCrop, type CropBox } from "./crop";
 import { CropOverlay } from "./crop-overlay";
@@ -317,28 +317,26 @@ export function Viewer({
           <span className="canvas-status pointer-events-none absolute bottom-3.5 right-3.5 rounded-control bg-surface-floating px-2 py-1 text-secondary text-annotation">Rendering…</span>
         )}
         {currentFailure && (
-          <div
-            role="alert"
-            className="absolute inset-x-4 top-4 z-10 flex items-center justify-between gap-3 rounded-control border border-primary bg-secondary px-3 py-2 text-sm text-primary shadow-md"
-            title={currentFailure.message}
-          >
-            <span className="min-w-0 truncate">
-              {currentSrc
-                ? "Preview update failed."
-                : "Couldn’t render this preview."}
-            </span>
-            <Button
-              size="sm"
-              onClick={retryPreview}
-            >
-              Retry preview
-            </Button>
-            {!photo.missing && (
-              <Button size="sm" disabled={busy} onClick={() => onAction("relink")}>
-                Relink original
+          <Banner tone="error" size="sm" live="assertive" className="absolute inset-x-4 top-4 z-10 w-auto">
+            <Banner.Icon />
+            <Banner.Content>
+              <span title={currentFailure.message}>
+                {currentSrc
+                  ? "Preview update failed."
+                  : "Couldn’t render this preview."}
+              </span>
+            </Banner.Content>
+            <Banner.Actions>
+              <Button size="sm" onClick={retryPreview}>
+                Retry preview
               </Button>
-            )}
-          </div>
+              {!photo.missing && (
+                <Button size="sm" disabled={busy} onClick={() => onAction("relink")}>
+                  Relink original
+                </Button>
+              )}
+            </Banner.Actions>
+          </Banner>
         )}
       </div>
     </div>

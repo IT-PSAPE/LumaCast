@@ -11,8 +11,7 @@ import type {
   AgentPermissionMatrix,
   AgentPermissionTier,
 } from '@lumacast/protocol';
-import { Button, SegmentedControl, Label, Select, Checkbox, TextField, useConfirm, Field } from '@lumacast/ui';
-import { FieldTextarea } from '@renderer/components/form/field';
+import { Button, SegmentedControl, Label, Select, Checkbox, TextField, Textarea, useConfirm, Field } from '@lumacast/ui';
 import { AgentConnections } from './agent-connections';
 import { Section } from '@renderer/components/layout/inspector-section';
 import { castApi } from '@renderer/runtime/cast-gateway';
@@ -238,9 +237,10 @@ export function AgentSettingsPanel() {
       <Section.Root>
         <Section.Header><Label.xs>Custom instructions</Label.xs></Section.Header>
         <Section.Body>
-          <FieldTextarea
+          <Textarea
+            aria-label="Custom instructions"
             value={instructionsDraft}
-            onChange={setInstructionsDraft}
+            onValueChange={setInstructionsDraft}
             onBlur={handleInstructionsBlur}
             placeholder="e.g. Keep playlist names in Title Case."
             rows={6}
@@ -257,8 +257,9 @@ export function AgentSettingsPanel() {
             <Select
               value={tierValue}
               onValueChange={handleTierChange}
-              options={[...AGENT_PERMISSION_TIERS.map((tier) => ({ value: tier.id, label: tier.label })), ...(currentTier === null ? [{ value: CUSTOM_TIER, label: 'Custom' }] : [])]}
-            />
+            >
+              {[...AGENT_PERMISSION_TIERS.map((tier) => ({ value: tier.id, label: tier.label })), ...(currentTier === null ? [{ value: CUSTOM_TIER, label: 'Custom' }] : [])].map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+            </Select>
           </Field>
 
           <div className="flex flex-col gap-2">
@@ -354,9 +355,10 @@ export function AgentSettingsPanel() {
                           <Select
                             value={clientTier ?? CUSTOM_TIER}
                             onValueChange={(value) => handleClientTierChange(client, value)}
-                            options={[...AGENT_PERMISSION_TIERS.map((tier) => ({ value: tier.id, label: tier.label })), ...(clientTier === null ? [{ value: CUSTOM_TIER, label: 'Custom' }] : [])]}
                             className="w-full"
-                          />
+                          >
+                            {[...AGENT_PERMISSION_TIERS.map((tier) => ({ value: tier.id, label: tier.label })), ...(clientTier === null ? [{ value: CUSTOM_TIER, label: 'Custom' }] : [])].map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+                          </Select>
                         </Field>
                       </td>
                       <td className="py-1.5 text-secondary">{formatTimestamp(client.createdAt)}</td>
@@ -400,9 +402,10 @@ export function AgentSettingsPanel() {
                 <Select
                   value={newClientTier}
                   onValueChange={(value) => setNewClientTier(value as AgentPermissionTier)}
-                  options={[...AGENT_PERMISSION_TIERS.map((tier) => ({ value: tier.id, label: tier.label }))]}
                   className="w-full"
-                />
+                >
+                  {[...AGENT_PERMISSION_TIERS.map((tier) => ({ value: tier.id, label: tier.label }))].map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+                </Select>
               </Field>
               <Button onClick={() => void handleCreateClient()} disabled={!newClientName.trim() || creatingClient}>
                 {creatingClient ? 'Creating…' : 'Create'}

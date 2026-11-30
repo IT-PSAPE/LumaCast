@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { MoreHorizontal, RefreshCw } from 'lucide-react';
+import { ArrowsClockwise, DotsThree } from '@phosphor-icons/react';
 import { Banner, EmptyState, Panel, ScrollArea, Button, DropdownMenu, Label } from '@lumacast/ui';
 import type {
   StreamAPI,
@@ -13,7 +13,7 @@ import type {
 } from '../../shared/desktop-api';
 import { getStreamService, validateStreamServiceSettings } from '../../shared/stream-services';
 import { providerErrorMessage } from '../shared/provider-error';
-import { DOCK_BODY_VIEWPORT, dockMenuEntries, STREAM_DOCK_ACTIONS_CLASS, STREAM_DOCK_HEADER_CLASS } from './dock-header';
+import { DOCK_BODY_VIEWPORT, dockMenuEntries } from './dock-header';
 import { YouTubeSettingsDialog, CreateYouTubeStreamDialog } from './youtube-dialogs';
 import { YouTubeStreamDetails } from './youtube-stream-details';
 import { YouTubeStreamRow } from './youtube-stream-row';
@@ -37,6 +37,8 @@ export interface YouTubeDockProps {
   selectionLocked?: boolean;
   onOperationStart?: () => () => void;
   style?: CSSProperties;
+  /** Rule on the trailing edge between neighbouring docks. Default `end`; the last dock passes `none`. */
+  divider?: 'none' | 'end';
   resizer?: ReactNode;
 }
 
@@ -81,6 +83,7 @@ export function YouTubeDock({
   selectionLocked: selectionLockedProp,
   onOperationStart,
   style,
+  divider = 'end',
   resizer,
 }: YouTubeDockProps) {
   const [account, setAccount] = useState<YouTubeAccount | null>(null);
@@ -391,15 +394,15 @@ export function YouTubeDock({
   }
 
   return (
-    <Panel density="compact" className="dock youtube-dock min-w-0 overflow-hidden" style={style}>
-      <Panel.Header data-dock-handle className={STREAM_DOCK_HEADER_CLASS}>
-        <Panel.HeaderContent className="stream-dock-header__title flex min-w-0 items-center gap-1 overflow-visible whitespace-normal">
-          <span aria-hidden="true" className="inline-flex size-6 shrink-0 items-center justify-center text-tertiary"><img src={youtubeIcon} alt="" width={24} height={24} draggable={false} /></span>
-          <Label.xs className="stream-dock-header__title-text min-w-0 shrink truncate text-primary">YouTube Live</Label.xs>
+    <Panel density="compact" divider={divider} className="relative row-start-1 youtube-dock min-w-0 overflow-hidden" style={style}>
+      <Panel.Header data-dock-handle className="cursor-grab select-none">
+        <Panel.HeaderContent>
+          <img src={youtubeIcon} alt="" className="size-icon-lg shrink-0" draggable={false} />
+          <Label.sm tone="primary">YouTube Live</Label.sm>
         </Panel.HeaderContent>
-        <Panel.HeaderActions className={STREAM_DOCK_ACTIONS_CLASS}>
-          {account && <Button.Icon variant="ghost" size="sm" label="Refresh streams" disabled={refreshBusy} onClick={() => { void refreshStreams(); setDetailsReload((current) => current + 1); }}><RefreshCw /></Button.Icon>}
-          <DropdownMenu trigger={<Button.Icon variant="ghost" size="md" label="YouTube Live actions"><MoreHorizontal /></Button.Icon>} entries={dockMenuEntries('YouTube Live', headerMenuItems, onHide)} align="end" />
+        <Panel.HeaderActions>
+          {account && <Button.Icon variant="ghost" size="sm" label="Refresh streams" disabled={refreshBusy} onClick={() => { void refreshStreams(); setDetailsReload((current) => current + 1); }}><ArrowsClockwise /></Button.Icon>}
+          <DropdownMenu trigger={<Button.Icon variant="ghost" size="md" label="YouTube Live actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('YouTube Live', headerMenuItems, onHide)} align="end" />
         </Panel.HeaderActions>
       </Panel.Header>
 

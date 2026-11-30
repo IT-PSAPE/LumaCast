@@ -1,52 +1,10 @@
-.source-row:focus-visible {
-  outline: 2px solid var(--color-brand);
-  outline-offset: -2px;
-}
-
-/* Rows are draggable anywhere on the row body: `.source-row` already reserves
-   a 1px transparent border (style.css), so the drop-indicator line just
-   recolors that border rather than adding layout-shifting space (matches
-   scenes-dock.css). */
-.sources-dock .source-row {
-  cursor: grab;
-  user-select: none;
-}
-
-.sources-dock .source-row.source-dragging {
-  cursor: grabbing;
-  opacity: .45;
-}
-
-.sources-dock .source-row.drag-over-before {
-  border-top-color: var(--color-brand);
-}
-
-.sources-dock .source-row.drag-over-after {
-  border-bottom-color: var(--color-brand);
-}
-
-.sources-dock .source-availability {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-}
-
-.sources-dock .source-availability svg {
-  width: 11px;
-  height: 11px;
-  flex: 0 0 11px;
-}
-
-.sources-dock .source-availability--unavailable { color: var(--color-error); }
-.sources-dock .source-availability--warning { color: var(--color-warning); }
-
 .source-properties .media-playback-scope {
   color: var(--text-color-secondary);
   font-size: var(--text-sm);
 }
 
 .source-properties-modal {
-  width: min(560px, 94vw);
+  width: min(var(--spacing-width-xl), 94vw);
   max-height: 90vh;
 }
 
@@ -58,13 +16,13 @@
 }
 
 .sources-add-modal {
-  height: min(740px, 90vh);
+  height: min(var(--spacing-overlay-height-lg), 90vh);
   max-height: 90vh;
 }
 
 .sources-add-modal__body {
   display: grid;
-  grid-template-columns: 160px minmax(0, 1fr);
+  grid-template-columns: var(--spacing-width-xs) minmax(0, 1fr);
   grid-template-areas: "create existing";
   min-height: 0;
   flex: 1;
@@ -82,27 +40,17 @@
 
 .sources-add-modal__create {
   grid-area: create;
-  border-right: 1px solid var(--border-color-primary);
+  border-right: var(--stroke-hairline) solid var(--border-color-primary);
 }
 
 .sources-add-modal__section-heading {
   display: flex;
-  min-height: 68px;
+  min-height: var(--spacing-indicator-min);
   flex: none;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
-}
-
-.sources-add-modal__section-heading h3 {
-  overflow: hidden;
-  margin: 0;
-  color: var(--text-color-primary);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .sources-add-modal__filters {
@@ -117,7 +65,7 @@
 .sources-add-modal__create-scroll {
   min-height: 0;
   flex: 1;
-  border-top: 1px solid var(--border-color-primary);
+  border-top: var(--stroke-hairline) solid var(--border-color-primary);
 }
 
 .sources-add-modal__create-scroll [data-orientation="vertical"] {
@@ -131,7 +79,7 @@
 
 .sources-add-modal__source-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(152px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--spacing-width-xs), 1fr));
   align-content: start;
   gap: var(--space-2);
   padding: var(--space-3);
@@ -156,8 +104,8 @@
 
 .sources-add-modal__video-decoder {
   position: absolute;
-  width: 1px;
-  height: 1px;
+  width: var(--stroke-hairline);
+  height: var(--stroke-hairline);
   opacity: 0;
   pointer-events: none;
 }
@@ -167,8 +115,8 @@
 }
 
 .sources-add-modal__preview-fallback svg {
-  width: 18px;
-  height: 18px;
+  width: var(--spacing-icon-sm);
+  height: var(--spacing-icon-sm);
 }
 
 .sources-add-modal__preview-text {
@@ -192,28 +140,16 @@
 }
 
 .sources-add-modal__create-group + .sources-add-modal__create-group {
-  border-top: 1px solid var(--border-color-primary);
-}
-
-.sources-add-modal__create-group h4 {
-  overflow: hidden;
-  margin: 0 0 var(--space-1) var(--space-2);
-  color: var(--text-color-tertiary);
-  font-size: var(--text-caption);
-  font-weight: 600;
-  letter-spacing: .04em;
-  text-overflow: ellipsis;
-  text-transform: uppercase;
-  white-space: nowrap;
+  border-top: var(--stroke-hairline) solid var(--border-color-primary);
 }
 
 .sources-add-modal__composition-thumb {
   display: block;
-  width: 42px;
-  height: 24px;
-  flex: 0 0 42px;
+  width: calc(var(--spacing-icon-xl) + var(--space-2-5));
+  height: var(--spacing-icon-lg);
+  flex: 0 0 auto;
   overflow: hidden;
-  border: 1px solid var(--border-color-primary);
+  border: var(--stroke-hairline) solid var(--border-color-primary);
   border-radius: var(--radius-hairline);
   background: var(--color-black);
 }
@@ -238,11 +174,11 @@
 
   .sources-add-modal__create {
     border-right: 0;
-    border-bottom: 1px solid var(--border-color-primary);
+    border-bottom: var(--stroke-hairline) solid var(--border-color-primary);
   }
 
   .sources-add-modal__section-heading {
-    min-height: 56px;
+    min-height: var(--spacing-toolbar-sm);
     padding: var(--space-2) var(--space-3);
   }
 
@@ -264,7 +200,7 @@
   }
 
   .sources-add-modal__source-list {
-    grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(var(--spacing-width-xs), 1fr));
     padding: var(--space-2);
   }
 }
@@ -275,5 +211,5 @@
    slider filling the row beside its mute button. */
 :where(.source-properties) > :not(.property-heading),
 :where(.filter-details) > :not(summary) { margin-top: var(--space-1); }
-.source-properties label[for] { min-width: 62px; }
+.source-properties label[for] { min-width: calc(var(--spacing-icon-xl) * 2); }
 .volume-property > :first-child { min-width: 0; flex: 1; }

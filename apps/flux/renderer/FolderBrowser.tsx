@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { FolderOpen, ChevronUp, FileImage } from "lucide-react";
+import { FolderOpen, CaretUp, FileImage } from '@phosphor-icons/react';
 import { Label, ListRow, Button } from "@lumacast/ui";
 import type { FolderListing } from "../shared/photo-command";
 export function FolderBrowser({
@@ -54,7 +54,7 @@ export function FolderBrowser({
               disabled={listing.parent === listing.path || loading}
               onClick={() => void browse(listing.parent)}
             >
-              <ChevronUp size={14} />
+              <CaretUp size={14} />
             </Button.Icon>
             <span>{listing.path}</span>
           </div>

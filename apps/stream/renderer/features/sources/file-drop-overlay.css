@@ -1,7 +1,7 @@
 .file-drop-overlay {
   position: fixed;
   z-index: 80;
-  inset: 36px 0 28px;
+  inset: var(--spacing-chrome-title) 0 var(--spacing-chrome-status);
   display: grid;
   place-items: center;
   padding: var(--space-6);
@@ -13,13 +13,13 @@
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  max-width: min(480px, 100%);
+  max-width: min(var(--spacing-width-lg), 100%);
   padding: var(--space-5) var(--space-6);
-  border: 1px dashed var(--color-brand);
+  border: var(--stroke-hairline) dashed var(--color-brand);
   border-radius: var(--radius-container);
   color: var(--text-color-primary);
   background: var(--background-color-secondary);
-  box-shadow: 0 12px 36px rgb(0 0 0 / 24%);
+  box-shadow: var(--shadow-popover);
 }
 
 .file-drop-overlay__card > svg {

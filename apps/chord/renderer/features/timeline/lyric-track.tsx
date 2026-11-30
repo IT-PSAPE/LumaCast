@@ -4,7 +4,7 @@
 // a visible guide line) against cue boundaries and the playhead.
 import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Link2Off } from 'lucide-react';
+import { LinkBreak } from '@phosphor-icons/react';
 import { cn } from '@lumacast/ui';
 import { activeCueIndexAt, cueEndMs } from '../../../shared/cue-model';
 import type { ChordCue } from '../../../shared/project';
@@ -251,7 +251,7 @@ export const LyricTrack = memo(function LyricTrack() {
             >
               <span className="min-w-0 flex-1 truncate">{cue.text || 'Empty cue'}</span>
               {cue.override !== null ? (
-                <Link2Off className="ml-1 size-3 shrink-0 text-tertiary forced-colors:text-current" aria-label="Detached from theme" />
+                <LinkBreak className="ml-1 size-3 shrink-0 text-tertiary forced-colors:text-current" aria-label="Detached from theme" />
               ) : null}
               <div
                 className="absolute left-0 top-0 h-full cursor-ew-resize"

@@ -2,13 +2,14 @@ import { createContext, useContext, type HTMLAttributes, type ReactNode } from '
 import { Toolbar as BaseToolbar } from '@base-ui/react/toolbar';
 import { cn } from './cn';
 import { cv } from './cv';
-import { Button, type ButtonRootProps } from './button';
+import { Button, type ButtonRootProps, type ButtonSize } from './button';
 
 // One height scale for action rows. The apps used 36/40/48/64 with no reason:
 //   sm = 36px (h-9)  flux viewer toolbar (36) and flux header (40, rounded down)
 //   md = 48px (h-12) chord bar (48) and cast/soundboard action rows
 //   lg = 64px (h-16) stream's tall control strip (64)
 // The `floating` variant is content-sized and ignores `size`.
+// Heights come from the toolbar size tokens (--spacing-toolbar-*).
 //
 // Built on Base UI's Toolbar. Only Toolbar.Button items join its roving-focus
 // sequence; ordinary Button descendants remain independent tab stops. The
@@ -20,11 +21,14 @@ import { Button, type ButtonRootProps } from './button';
 const rootStyles = cv({
   base: 'group flex items-center gap-2',
   variants: {
-    size: { sm: 'h-9', md: 'h-12', lg: 'h-16' },
+    size: { sm: 'h-toolbar-sm', md: 'h-toolbar-md', lg: 'h-toolbar-lg' },
+    // `padded` insets the row by the container padding; `flush` runs the
+    // content to the edges (for rows inside a Panel that supplies its own inset).
+    inset: { padded: '', flush: '' },
     variant: {
-      plain: 'shrink-0 px-3',
-      bordered: 'shrink-0 border-b border-primary bg-secondary px-3',
-      surface: 'shrink-0 bg-secondary px-3',
+      plain: 'shrink-0',
+      bordered: 'shrink-0 border-b border-primary bg-secondary',
+      surface: 'shrink-0 bg-secondary',
       floating: 'w-fit gap-0.5 rounded-surface border border-primary bg-surface-floating p-1 shadow-popover backdrop-blur-sm',
     },
     distribution: {
@@ -32,8 +36,11 @@ const rootStyles = cv({
       equal: 'w-full [&>button]:min-w-0 [&>button]:flex-1',
     },
   },
-  compoundVariants: [{ variant: 'floating', class: 'h-auto' }],
-  defaultVariants: { size: 'md', variant: 'plain', distribution: 'packed' },
+  compoundVariants: [
+    { variant: 'floating', class: 'h-auto' },
+    { variant: ['plain', 'bordered', 'surface'], inset: 'padded', class: 'px-3' },
+  ],
+  defaultVariants: { size: 'md', variant: 'plain', inset: 'padded', distribution: 'packed' },
 });
 
 const segmentStyles = cv({
@@ -51,23 +58,31 @@ export interface ToolbarProps extends Omit<HTMLAttributes<HTMLDivElement>, 'chil
   variant?: 'plain' | 'surface' | 'bordered' | 'floating';
   /** Accessible name of the toolbar. */
   label?: string;
-  /** Opt into equal width for direct toolbar buttons. */
+  /** `flush` removes the inline padding. Ignored by `floating`, which always pads. Default `padded`. */
+  inset?: 'padded' | 'flush';
+  /** `equal` shares the row's width evenly among its direct buttons. Default `packed`. */
   distribution?: 'packed' | 'equal';
-  /** Accents enabled icon buttons without changing their background. */
+  /** `brand` accents enabled icon button glyphs. Default `default`. */
   iconTone?: 'default' | 'brand';
 }
 
-const ToolbarIconTone = createContext<NonNullable<ToolbarProps['iconTone']>>('default');
+// Toolbar.Button follows the toolbar's size: sm 24, md 28, lg 34 (Figma Toolbar card).
+const ToolbarContext = createContext<{
+  size: 'sm' | 'md' | 'lg';
+  variant: NonNullable<ToolbarProps['variant']>;
+  iconTone: NonNullable<ToolbarProps['iconTone']>;
+}>({ size: 'md', variant: 'plain', iconTone: 'default' });
+const BUTTON_SIZE: Record<'sm' | 'md' | 'lg', ButtonSize> = { sm: 'sm', md: 'lg', lg: 'xl' };
 
 function Root({
-  children, size = 'md', variant = 'plain', distribution = 'packed', iconTone = 'default', label, className, ...rest
+  children, size = 'md', variant = 'plain', inset = 'padded', distribution = 'packed', iconTone = 'default', label, className, ...rest
 }: ToolbarProps) {
   return (
-    <ToolbarIconTone.Provider value={iconTone}>
-      <BaseToolbar.Root aria-label={label} data-variant={variant} {...rest} className={cn(rootStyles({ size, variant, distribution }), className)}>
+    <ToolbarContext.Provider value={{ size, variant, iconTone }}>
+      <BaseToolbar.Root aria-label={label} data-variant={variant} {...rest} className={cn(rootStyles({ size, variant, inset, distribution }), className)}>
         {children}
       </BaseToolbar.Root>
-    </ToolbarIconTone.Provider>
+    </ToolbarContext.Provider>
   );
 }
 
@@ -85,17 +100,14 @@ export interface ToolbarButtonProps extends ButtonRootProps {
  * actions use the native disabled-button behavior and are skipped by roving
  * focus, matching the actual rendered element.
  */
-function Action({ icon = false, ref, children, disabled = false, loading = false, className, ...buttonProps }: ToolbarButtonProps) {
+function Action({ icon = false, ref, children, disabled = false, loading = false, size, className, ...buttonProps }: ToolbarButtonProps) {
+  const toolbar = useContext(ToolbarContext);
   const unavailable = disabled || loading;
-  const iconTone = useContext(ToolbarIconTone);
-  const iconClassName = cn(
-    'group-data-[variant=floating]:size-(--size-toolbar-floating-icon)',
-    iconTone === 'brand' && !unavailable && '[&>svg]:text-brand',
-    className,
-  );
+  const resolvedSize = size ?? (toolbar.variant === 'floating' ? 'lg' : BUTTON_SIZE[toolbar.size]);
+  const iconClassName = cn(toolbar.iconTone === 'brand' && !unavailable && '[&>svg]:text-brand', className);
   const button = icon
-    ? <Button.Icon {...buttonProps} className={iconClassName} disabled={disabled} loading={loading}>{children}</Button.Icon>
-    : <Button {...buttonProps} className={className} disabled={disabled} loading={loading}>{children}</Button>;
+    ? <Button.Icon {...buttonProps} className={iconClassName} size={resolvedSize} disabled={disabled} loading={loading}>{children}</Button.Icon>
+    : <Button {...buttonProps} className={className} size={resolvedSize} disabled={disabled} loading={loading}>{children}</Button>;
 
   return (
     <BaseToolbar.Button
@@ -138,7 +150,7 @@ function Group({ children, label, className, ...rest }: ToolbarGroupProps) {
 }
 
 function Separator({ className }: { className?: string }) {
-  return <BaseToolbar.Separator className={cn('h-5 w-px shrink-0 border-l border-primary', className)} />;
+  return <BaseToolbar.Separator className={cn('h-icon-md w-px shrink-0 border-l border-primary', className)} />;
 }
 
 function Spacer({ className }: { className?: string }) {

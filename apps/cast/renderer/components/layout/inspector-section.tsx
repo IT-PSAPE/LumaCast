@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Label } from '@lumacast/ui';
 
 function Root({ children }: { children: ReactNode }) {
   return (
@@ -10,9 +11,9 @@ function Root({ children }: { children: ReactNode }) {
 
 function Header({ children }: { children: ReactNode }) {
   return (
-    <div className="h-10 px-2 flex items-center text-lg font-medium">
-      {children}
-    </div>
+    <h3 className="m-0 flex h-row-lg items-center px-2">
+      {typeof children === 'string' ? <Label.sm tone="primary">{children}</Label.sm> : children}
+    </h3>
   );
 }
 

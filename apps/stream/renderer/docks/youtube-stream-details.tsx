@@ -1,5 +1,5 @@
-import { Radio } from 'lucide-react';
-import { Banner, Button, StatusDot, cn, type BannerTone, type StatusTone } from '@lumacast/ui';
+import { Broadcast } from '@phosphor-icons/react';
+import { Banner, Button, Label, StatusDot, cn, type BannerTone, type StatusTone } from '@lumacast/ui';
 import type { YouTubeLiveDetails } from '../../shared/desktop-api';
 
 export interface YouTubeStreamDetailsProps {
@@ -59,7 +59,7 @@ export function YouTubeStreamDetails({ title, details, loading = false, outputSt
   const providerHealth = details && providerHealthFresh ? details.health : null;
   const providerHealthLabel = providerHealth ? getHealthLabel(providerHealth) : null;
   const notices = details?.notices ?? [];
-  const titleContent = <><Radio size={16} className="shrink-0" aria-hidden="true" /><span className="min-w-0 truncate">{streamTitle || 'Stream details'}</span></>;
+  const titleContent = <><Broadcast className="size-icon-sm shrink-0" aria-hidden="true" /><span className="min-w-0 truncate">{streamTitle || 'Stream details'}</span></>;
   const titleClass = 'label-sm m-0 flex min-w-0 items-center gap-2 text-primary';
 
   return (
@@ -98,8 +98,8 @@ export function YouTubeStreamDetails({ title, details, loading = false, outputSt
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-2">
-      <span className="label-xs truncate text-tertiary">{label}</span>
-      <span className="label-sm truncate font-semibold leading-[22px] tabular-nums text-primary">{value}</span>
+      <Label.xs tone="muted">{label}</Label.xs>
+      <Label.sm tone="primary" weight="strong" className="tabular-nums">{value}</Label.sm>
     </div>
   );
 }

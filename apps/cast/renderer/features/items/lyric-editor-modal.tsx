@@ -1,6 +1,6 @@
+import { Gear } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { useLatest } from '@renderer/hooks/use-latest';
-import { Settings } from 'lucide-react';
 import { Button, useConfirm, Modal } from '@lumacast/ui';
 import type { LyricBlankSlideMode } from '@lumacast/composition';
 import DocEditor, { type Block } from '../../components/form/doc-editor';
@@ -125,7 +125,7 @@ export function LyricEditorModal({ isOpen, onClose }: LyricEditorModalProps) {
               <LyricBlankSlidesField value={blankSlideMode} onChange={setBlankSlideMode} />
             </fieldset>
             <Button.Icon label="Layout settings" variant="ghost" onClick={() => setIsConfigOpen(true)}>
-              <Settings />
+              <Gear />
             </Button.Icon>
           </div>
           <div className="min-h-0 flex-1">

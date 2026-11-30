@@ -1,5 +1,5 @@
+import { CaretDown, CaretRight, Check, Circle, CircleNotch, Clock, Minus, Prohibit, Warning, X } from '@phosphor-icons/react';
 import { useState } from 'react';
-import { Ban, Check, ChevronDown, ChevronRight, Circle, Clock, LoaderCircle, Minus, TriangleAlert, X } from 'lucide-react';
 import type { AgentToolCallStatus } from '@lumacast/protocol';
 import { cn, Label, ListRow } from '@lumacast/ui';
 import { isToolCallSettled, summarizeToolCall, toolCallLabel, type ToolCallPart } from './tool-call-summary';
@@ -34,11 +34,11 @@ export function ActivityGroup({ parts }: { parts: ToolCallPart[] }) {
   const firstUnsettled = parts.find((part) => !isToolCallSettled(part.status)) ?? null;
 
   const glyph = !allSettled && firstUnsettled ? (
-    <LoaderCircle className="size-3.5 shrink-0 animate-spin text-brand" />
+    <CircleNotch className="size-icon-sm shrink-0 animate-spin text-brand" />
   ) : anyUnsuccessful ? (
-    <TriangleAlert className="size-3.5 shrink-0 text-warning" />
+    <Warning className="size-icon-sm shrink-0 text-warning" />
   ) : (
-    <Check className="size-3.5 shrink-0 text-success" />
+    <Check className="size-icon-sm shrink-0 text-success" />
   );
   const label = !allSettled && firstUnsettled ? toolCallLabel(firstUnsettled) : summarizeActivityGroup(parts);
 
@@ -53,7 +53,7 @@ export function ActivityGroup({ parts }: { parts: ToolCallPart[] }) {
       >
         <ListRow.Leading>{glyph}</ListRow.Leading>
         <ListRow.Content><Label.xs tone="primary">{label}</Label.xs></ListRow.Content>
-        <ListRow.Trailing>{expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}</ListRow.Trailing>
+        <ListRow.Trailing>{expanded ? <CaretDown className="size-icon-xs" /> : <CaretRight className="size-icon-xs" />}</ListRow.Trailing>
       </ListRow>
       {expanded ? (
         <div className="ml-1.5 flex flex-col gap-1 border-l border-secondary pl-3">
@@ -67,19 +67,19 @@ export function ActivityGroup({ parts }: { parts: ToolCallPart[] }) {
 function ActivityStepGlyph({ status }: { status: AgentToolCallStatus }) {
   switch (status) {
     case 'running':
-      return <LoaderCircle className="size-3.5 shrink-0 animate-spin text-brand" />;
+      return <CircleNotch className="size-icon-sm shrink-0 animate-spin text-brand" />;
     case 'awaiting_permission':
-      return <Clock className="size-3.5 shrink-0 text-warning" />;
+      return <Clock className="size-icon-sm shrink-0 text-warning" />;
     case 'pending':
-      return <Circle className="size-3.5 shrink-0 text-tertiary" />;
+      return <Circle className="size-icon-sm shrink-0 text-tertiary" />;
     case 'succeeded':
-      return <Check className="size-3.5 shrink-0 text-success" />;
+      return <Check className="size-icon-sm shrink-0 text-success" />;
     case 'failed':
-      return <X className="size-3.5 shrink-0 text-error" />;
+      return <X className="size-icon-sm shrink-0 text-error" />;
     case 'denied':
-      return <Ban className="size-3.5 shrink-0 text-warning" />;
+      return <Prohibit className="size-icon-sm shrink-0 text-warning" />;
     case 'cancelled':
-      return <Minus className="size-3.5 shrink-0 text-tertiary" />;
+      return <Minus className="size-icon-sm shrink-0 text-tertiary" />;
     default:
       return null;
   }

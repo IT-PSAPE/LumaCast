@@ -67,7 +67,7 @@ export function MediaTileBody(props: MediaItemProps) {
           </Thumbnail.Body>
           <Thumbnail.Caption>
             <div className="flex min-w-0 items-center gap-1 text-sm text-secondary">
-              <MediaAssetIcon asset={asset} size={12} strokeWidth={1.75} className="shrink-0 text-tertiary" />
+              <MediaAssetIcon asset={asset} className="size-icon-xs shrink-0 text-tertiary" />
               <Paragraph.xs className="truncate">{asset.name}</Paragraph.xs>
             </div>
           </Thumbnail.Caption>

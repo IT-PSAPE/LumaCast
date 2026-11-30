@@ -29,7 +29,8 @@ describe('Sidebar', () => {
 
   it('defaults to 220px and honours an override', () => {
     const { rerender } = render(<Sidebar>x</Sidebar>);
-    expect(screen.getByRole('complementary').style.width).toBe('220px');
+    expect(screen.getByRole('complementary').style.width).toBe('');
+    expect(screen.getByRole('complementary').className).toContain('w-sidebar-default');
     rerender(<Sidebar width={258}>x</Sidebar>);
     expect(screen.getByRole('complementary').style.width).toBe('258px');
   });

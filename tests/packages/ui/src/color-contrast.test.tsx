@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import { Badge, Button } from '@lumacast/ui';
+import { Badge, Button, Checkbox } from '@lumacast/ui';
 
 afterEach(cleanup);
 
@@ -75,7 +75,7 @@ function componentContrast(element: HTMLElement, tokens: Record<string, string>,
 }
 
 describe.each([['light', light], ['dark', dark]] as const)('%s shared control contrast', (_name, tokens) => {
-  it.each(['primary', 'danger'] as const)('%s action labels meet 4.5:1 at rest, hover and while pressed', (variant) => {
+  it.each(['primary', 'danger', 'tinted'] as const)('%s action labels meet 4.5:1 at rest, hover and while pressed', (variant) => {
     const { rerender } = render(<Button variant={variant}>Action</Button>);
     const button = screen.getByRole('button', { name: 'Action' });
     for (const state of ['', 'hover:', 'active:'] as const) {
@@ -90,10 +90,31 @@ describe.each([['light', light], ['dark', dark]] as const)('%s shared control co
     expect(componentContrast(screen.getByText('Status'), tokens)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('the fallback focus mark contrasts with neutral controls and solid actions', () => {
+  it('the fallback focus mark contrasts with surrounding neutral surfaces', () => {
     const focus = resolveColor('--color-focus-ring', tokens);
-    for (const fill of ['--background-color-primary', '--background-color-secondary', '--background-color-tertiary', '--color-brand-solid']) {
+    for (const fill of ['--background-color-primary', '--background-color-secondary', '--background-color-tertiary']) {
       expect(contrast(focus, resolveColor(fill, tokens)), fill).toBeGreaterThanOrEqual(3);
     }
+  });
+
+  it('uses an additional focus line against solid primary actions', () => {
+    render(<Button variant="primary">Action</Button>);
+    expect(screen.getByRole('button')).toHaveClass('focus-visible:ring-focus-ring', 'focus-visible:outline-on-solid');
+    const line = resolveColor('--color-on-solid', tokens);
+    for (const fill of ['--color-brand-solid', '--color-brand-solid-hover', '--color-brand-solid-pressed']) {
+      expect(contrast(line, resolveColor(fill, tokens)), fill).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it.each(['brand', 'success', 'warning', 'error'])('%s text contrasts with its own soft tint', (tone) => {
+    const surface = resolveColor('--background-color-primary', tokens);
+    const tint = utilityColor(`bg-${tone}-soft`, tokens, surface);
+    expect(contrast(resolveColor(`--color-${tone}`, tokens), tint)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('keeps the selected checkbox glyph legible on its fill', () => {
+    render(<Checkbox checked onCheckedChange={() => undefined} label="Selected" />);
+    expect(screen.getByRole('checkbox')).toHaveClass('data-[checked]:bg-brand-solid', 'data-[checked]:text-on-solid');
+    expect(contrast(resolveColor('--color-on-solid', tokens), resolveColor('--color-brand-solid', tokens))).toBeGreaterThanOrEqual(3);
   });
 });

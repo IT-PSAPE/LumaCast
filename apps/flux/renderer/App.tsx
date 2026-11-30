@@ -136,7 +136,7 @@ function Shell() {
                     <Banner.Description>Your photo catalog was damaged, so Flux restored the last backup. The most recent changes may be
                       missing. The damaged file was kept at {restored}.</Banner.Description>
                   </Banner.Content>
-                  <Banner.Actions><Banner.Dismiss onClick={() => setRestored(null)} /></Banner.Actions>
+                  <Banner.Dismiss onClick={() => setRestored(null)} />
                 </Banner>
               </div>
             ) : null}
@@ -198,7 +198,7 @@ function Shell() {
           onRestore={(batch) => actions.restorePhotos(batch.photoIds)}
         />
         {/* Lifted above the selection bar (Library) or the filmstrip (Edit) so a toast never covers them. */}
-        <Toaster position="bottom-center" className={view === "editor" ? "bottom-[7.5rem]" : "bottom-[5rem]"} />
+        <Toaster position="bottom-center" className={view === "editor" ? "bottom-30" : "bottom-20"} />
         <AgentDialog open={agentOpen} onClose={() => ui.set({ agentOpen: false })} api={api} />
       </div>
     </AppContext.Provider>

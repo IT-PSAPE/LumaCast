@@ -22,6 +22,7 @@ import {
   applicationMenuDescriptorsEqual,
   createApplicationMenu,
   getApplicationMenuDiagnostics,
+  popupInlineWindowMenu,
   resetApplicationMenuState,
   updateApplicationMenu,
   type ApplicationMenuDescriptor,
@@ -97,9 +98,20 @@ function flattenMenuItems(items: MenuItemConstructorOptions[]): MenuItemConstruc
 beforeEach(() => {
   resetApplicationMenuState();
   vi.mocked(Menu.setApplicationMenu).mockClear();
+  vi.mocked(Menu.getApplicationMenu).mockReset();
   vi.mocked(Menu.buildFromTemplate).mockClear();
   vi.mocked(BrowserWindow.getFocusedWindow).mockReset();
   vi.mocked(shell.openExternal).mockClear();
+});
+
+it('opens the native application menu from the compact window control', async () => {
+  const popup = vi.fn(({ callback }: { callback: () => void }) => callback());
+  const submenu = vi.fn();
+  vi.mocked(Menu.getApplicationMenu).mockReturnValue({ popup, items: [{ id: 'file', submenu: { popup: submenu } }] } as unknown as Menu);
+  const window = makeWindow();
+  await popupInlineWindowMenu('application-menu', window, { x: 8.2, y: 32.7 });
+  expect(popup).toHaveBeenCalledWith({ window, x: 8, y: 33, callback: expect.any(Function) });
+  expect(submenu).not.toHaveBeenCalled();
 });
 
 afterEach(() => {

@@ -3,20 +3,7 @@
 // holds no playback or view state of its own beyond the timecode/clock
 // display toggle.
 import { useState } from 'react';
-import {
-  ChevronFirst,
-  ChevronLast,
-  Pause,
-  Play,
-  Plus,
-  Repeat,
-  SkipBack,
-  SkipForward,
-  StepBack,
-  StepForward,
-  ZoomIn,
-  ZoomOut,
-} from 'lucide-react';
+import { CaretLineLeft, CaretLineRight, Pause, Play, Plus, Repeat, SkipBack, SkipForward, CaretLeft, CaretRight, MagnifyingGlassPlus, MagnifyingGlassMinus } from '@phosphor-icons/react';
 import { Slider, Toolbar, Field } from '@lumacast/ui';
 import { nextCueStart, previousCueStart } from '../../../shared/cue-model';
 import { useChordStore } from '../../store';
@@ -63,13 +50,14 @@ export function TransportBar() {
 
   return (
     <div
-      className="group flex h-9 shrink-0 items-center gap-1 border-b border-secondary bg-primary px-2"
+      className="group flex h-toolbar-sm shrink-0 items-center gap-1 border-b border-secondary bg-primary px-2"
       data-ui-region="transport-bar"
     >
       <Toolbar
         size="sm"
         label="Timeline transport"
-        className="min-w-0 flex-1 shrink gap-1 px-0"
+        inset="flush"
+        className="min-w-0 flex-1 shrink gap-1"
       >
         <Toolbar.Group label="Playback">
           <Toolbar.Button icon label="Previous cue" onClick={goToPreviousCue}><SkipBack /></Toolbar.Button>
@@ -86,10 +74,10 @@ export function TransportBar() {
           label="Frame navigation"
           className="opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100"
         >
-          <Toolbar.Button icon label="Go to start" onClick={() => seek(0)}><ChevronFirst /></Toolbar.Button>
-          <Toolbar.Button icon label="Step back one frame" onClick={() => stepFrames(-1)}><StepBack /></Toolbar.Button>
-          <Toolbar.Button icon label="Step forward one frame" onClick={() => stepFrames(1)}><StepForward /></Toolbar.Button>
-          <Toolbar.Button icon label="Go to end" onClick={() => seek(totalMs)}><ChevronLast /></Toolbar.Button>
+          <Toolbar.Button icon label="Go to start" onClick={() => seek(0)}><CaretLineLeft /></Toolbar.Button>
+          <Toolbar.Button icon label="Step back one frame" onClick={() => stepFrames(-1)}><CaretLeft /></Toolbar.Button>
+          <Toolbar.Button icon label="Step forward one frame" onClick={() => stepFrames(1)}><CaretRight /></Toolbar.Button>
+          <Toolbar.Button icon label="Go to end" onClick={() => seek(totalMs)}><CaretLineRight /></Toolbar.Button>
         </Toolbar.Group>
 
         <Toolbar.Button
@@ -113,7 +101,7 @@ export function TransportBar() {
         {tool === 'tap' ? <span className="shrink-0 label-xs text-tertiary">Tap M to mark</span> : null}
 
         <Toolbar.Spacer />
-        <Toolbar.Button icon label="Zoom out" onClick={() => zoomBy(1 / ZOOM_WHEEL_FACTOR)}><ZoomOut /></Toolbar.Button>
+        <Toolbar.Button icon label="Zoom out" onClick={() => zoomBy(1 / ZOOM_WHEEL_FACTOR)}><MagnifyingGlassMinus /></Toolbar.Button>
       </Toolbar>
 
       {/* Keep the range input between the two roving toolbars in DOM and Tab
@@ -134,10 +122,11 @@ export function TransportBar() {
       <Toolbar
         size="sm"
         label="Timeline zoom and cue actions"
-        className="w-fit shrink-0 gap-1 px-0"
+        inset="flush"
+        className="w-fit shrink-0 gap-1"
       >
         <Toolbar.Group label="Timeline zoom">
-          <Toolbar.Button icon label="Zoom in" onClick={() => zoomBy(ZOOM_WHEEL_FACTOR)}><ZoomIn /></Toolbar.Button>
+          <Toolbar.Button icon label="Zoom in" onClick={() => zoomBy(ZOOM_WHEEL_FACTOR)}><MagnifyingGlassPlus /></Toolbar.Button>
           <Toolbar.Button variant="ghost" onClick={zoomToFit}>Fit</Toolbar.Button>
         </Toolbar.Group>
         <Toolbar.Button onClick={() => addCue(timeMs)}>

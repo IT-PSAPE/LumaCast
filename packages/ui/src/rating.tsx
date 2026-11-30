@@ -1,3 +1,4 @@
+import { Star as PhosphorStar } from '@phosphor-icons/react';
 import { useRef, type KeyboardEvent } from 'react';
 import { cn } from './cn';
 import { useControllableValue } from './use-controllable-value';
@@ -28,18 +29,12 @@ export interface RatingProps {
 
 function Star({ filled, size }: { filled: boolean; size: 'sm' | 'md' }) {
   return (
-    <svg
+    <PhosphorStar
       aria-hidden="true"
       focusable="false"
-      viewBox="0 0 24 24"
-      strokeWidth="2"
-      strokeLinejoin="round"
-      stroke="currentColor"
-      fill={filled ? 'currentColor' : 'none'}
-      className={size === 'sm' ? 'size-3.5' : 'size-4'}
-    >
-      <path d="m12 2.5 2.9 6.2 6.6.8-4.9 4.6 1.3 6.7L12 17.5l-5.9 3.3 1.3-6.7L2.5 9.5l6.6-.8Z" />
-    </svg>
+      weight={filled ? 'fill' : 'regular'}
+      className={size === 'sm' ? 'size-rating-sm' : 'size-rating-md'}
+    />
   );
 }
 

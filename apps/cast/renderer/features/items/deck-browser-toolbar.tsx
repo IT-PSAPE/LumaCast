@@ -1,6 +1,6 @@
+import { List, SlidersHorizontal, SquaresFour } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { SlideTimingModal } from './slide-timing-modal';
-import { LayoutGrid, List, SlidersHorizontal } from 'lucide-react';
 import { Button, DropdownMenu, Slider, Field } from '@lumacast/ui';
 import { useNavigation } from '../../contexts/navigation-context';
 import { useSlides } from '../../contexts/slide-context';
@@ -47,7 +47,7 @@ export function DeckBrowserToolbar({ items, showPlaylistTabs }: DeckBrowserToolb
           <DropdownMenu
             align="end"
             className="min-w-64"
-            trigger={<Button.Icon label="View options" variant="default" size="md"><SlidersHorizontal size={14} strokeWidth={1.75} /></Button.Icon>}
+            trigger={<Button.Icon label="View options" variant="default" size="md"><SlidersHorizontal className="size-icon-sm" /></Button.Icon>}
           >
             <DropdownMenu.Item label="Add slide" disabled={!currentItem} onSelect={handleAddSlide} />
             {currentItemRef?.type === 'lyric' && currentItem ? (
@@ -78,8 +78,8 @@ export function DeckBrowserToolbar({ items, showPlaylistTabs }: DeckBrowserToolb
               </>
             )}
             <DropdownMenu.Separator />
-            <DropdownMenu.Item label="Grid" icon={<LayoutGrid className="size-4" />} onSelect={() => setSlideBrowserMode('grid')} />
-            <DropdownMenu.Item label="List" icon={<List className="size-4" />} onSelect={() => setSlideBrowserMode('list')} />
+            <DropdownMenu.Item label="Grid" icon={<SquaresFour className="size-icon-sm" />} onSelect={() => setSlideBrowserMode('grid')} />
+            <DropdownMenu.Item label="List" icon={<List className="size-icon-sm" />} onSelect={() => setSlideBrowserMode('list')} />
           </DropdownMenu>
         </div>
       <SlideTimingModal isOpen={timingOpen} onClose={() => setTimingOpen(false)} />

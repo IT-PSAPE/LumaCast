@@ -102,7 +102,7 @@ p {
 .image-wrap img {
   display: block;
   max-width: 100%;
-  max-height: calc(100vh - 260px);
+  max-height: calc(100vh - calc(var(--spacing) * 65));
   object-fit: contain;
   pointer-events: none;
   user-select: none;
@@ -121,7 +121,7 @@ p {
 }
 .compare-pane img {
   max-width: 100%;
-  max-height: calc(100vh - 220px);
+  max-height: calc(100vh - calc(var(--spacing) * 55));
   object-fit: contain;
   min-height: 0;
 }
@@ -143,7 +143,7 @@ p {
 .crop-rectangle {
   position: absolute;
   z-index: 2;
-  border: 1px solid var(--color-white);
+  border: var(--stroke-hairline) solid var(--color-white);
   box-shadow: 0 0 0 2000px color-mix(in oklab, var(--color-black) 53%, transparent);
   pointer-events: auto;
   cursor: move;
@@ -153,7 +153,7 @@ p {
   position: absolute;
   left: 33.333%;
   height: 100%;
-  border-left: 1px solid color-mix(in oklab, var(--color-white) 40%, transparent);
+  border-left: var(--stroke-hairline) solid color-mix(in oklab, var(--color-white) 40%, transparent);
   pointer-events: none;
 }
 .crop-rectangle i + i {
@@ -166,7 +166,7 @@ p {
   left: 0;
   width: 100%;
   top: 33.333%;
-  border-top: 1px solid color-mix(in oklab, var(--color-white) 40%, transparent);
+  border-top: var(--stroke-hairline) solid color-mix(in oklab, var(--color-white) 40%, transparent);
 }
 .crop-rectangle:after {
   top: 66.666%;
@@ -176,17 +176,17 @@ p {
   left: var(--x);
   top: var(--y);
   transform: translate(-50%, -50%);
-  width: 10px;
-  height: 10px;
+  width: calc(var(--spacing) * 2.5);
+  height: calc(var(--spacing) * 2.5);
   padding: 0;
   background: var(--color-white);
-  border: 1px solid var(--background-color-secondary);
+  border: var(--stroke-hairline) solid var(--background-color-secondary);
   touch-action: none;
   cursor: var(--cursor);
 }
 .crop-handle:focus-visible {
-  outline: 2px solid var(--color-brand);
-  outline-offset: 3px;
+  outline: var(--stroke-regular) solid var(--color-brand);
+  outline-offset: calc(var(--stroke-hairline) * 3);
 }
 .handle-n { --x: 50%; --y: 0%; --cursor: ns-resize; }
 .handle-s { --x: 50%; --y: 100%; --cursor: ns-resize; }
@@ -200,7 +200,7 @@ p {
 /* Histogram plot: SVG with five invisible drag zones laid over it. */
 .histogram-plot {
   position: relative;
-  height: 80px;
+  height: calc(var(--spacing) * 20);
   background: var(--background-color-primary);
   overflow: hidden;
   isolation: isolate;
@@ -228,8 +228,8 @@ p {
 .histogram-zone.hovered,
 .histogram-zone:focus-visible {
   background: color-mix(in oklab, var(--text-color-primary) 7%, transparent);
-  outline: 1px solid color-mix(in oklab, var(--text-color-primary) 19%, transparent);
-  outline-offset: -1px;
+  outline: var(--stroke-hairline) solid color-mix(in oklab, var(--text-color-primary) 19%, transparent);
+  outline-offset: calc(var(--stroke-hairline) * -1);
 }
 .histogram-zone:disabled {
   cursor: default;

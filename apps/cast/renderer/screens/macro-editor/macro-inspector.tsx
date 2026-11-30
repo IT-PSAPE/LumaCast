@@ -1,4 +1,4 @@
-import { Trash2 } from 'lucide-react';
+import { Trash } from '@phosphor-icons/react';
 import { Button, Label, Select, TextField, Textarea, Field } from '@lumacast/ui';
 import { FieldInput } from '@renderer/components/form/field';
 import { Section } from '@renderer/components/layout/inspector-section';
@@ -47,9 +47,12 @@ export function MacroInspector() {
   <Select
     value={currentMacro.scopeLevel}
     onValueChange={(value) => { void updateMacroFields(macroId, { scopeLevel: value as ScopeLevel }).catch(() => undefined); }}
-    options={[{ value: 'global' satisfies ScopeLevel, label: 'Global (runs until cancelled)' }, { value: 'item' satisfies ScopeLevel, label: 'Item (stops when leaving the item)' }, { value: 'slide' satisfies ScopeLevel, label: 'Slide (stops when leaving the slide)' }]}
     className="col-span-full"
-  />
+  >
+    <Select.Option value="global">Global (runs until cancelled)</Select.Option>
+    <Select.Option value="item">Item (stops when leaving the item)</Select.Option>
+    <Select.Option value="slide">Slide (stops when leaving the slide)</Select.Option>
+  </Select>
 </Field>
           {currentMacro.scopeLevel !== 'global' && (
             <Field>
@@ -57,9 +60,12 @@ export function MacroInspector() {
               <Select
                 value={currentMacro.onScopeExit}
                 onValueChange={(value) => { void updateMacroFields(macroId, { onScopeExit: value as OnScopeExit }).catch(() => undefined); }}
-                options={[{ value: 'cancel' satisfies OnScopeExit, label: 'Cancel pending work' }, { value: 'revert' satisfies OnScopeExit, label: 'Revert (undo effects)' }, { value: 'none' satisfies OnScopeExit, label: 'Keep running' }]}
                 className="col-span-full"
-              />
+              >
+                <Select.Option value="cancel">Cancel pending work</Select.Option>
+                <Select.Option value="revert">Revert (undo effects)</Select.Option>
+                <Select.Option value="none">Keep running</Select.Option>
+              </Select>
             </Field>
           )}
         </Section.Body>
@@ -73,9 +79,11 @@ export function MacroInspector() {
   <Select
     value={loopEnabled ? 'on' : 'off'}
     onValueChange={(value) => { void updateMacroFields(macroId, { loopEnabled: value === 'on' }).catch(() => undefined); }}
-    options={[{ value: "off", label: 'Run once' }, { value: "on", label: 'Repeat' }]}
     className="col-span-full"
-  />
+  >
+    <Select.Option value="off">Run once</Select.Option>
+    <Select.Option value="on">Repeat</Select.Option>
+  </Select>
 </Field>
           {loopEnabled && (
             <FieldInput
@@ -100,7 +108,7 @@ export function MacroInspector() {
             mutatePatch has already reported the failure, so absorb the rethrow
             here. */}
         <Button variant="danger" onClick={() => { void deleteCurrentMacro().catch(() => undefined); }} className="w-full">
-          <span className="inline-flex items-center gap-1.5"><Trash2 className="size-4" />Delete macro</span>
+          <span className="inline-flex items-center gap-1.5"><Trash className="size-icon-sm" />Delete macro</span>
         </Button>
       </div>
     </div>

@@ -1,5 +1,5 @@
+import { CaretDown, Check } from '@phosphor-icons/react';
 import { useEffect, useRef } from 'react';
-import { Check, ChevronDown } from 'lucide-react';
 import type { AgentModelInfo } from '@lumacast/protocol';
 import { Button, ContextMenu, DropdownMenu } from '@lumacast/ui';
 import { ModelVendorLogo } from '@renderer/features/agent/model-vendor-logo';
@@ -38,13 +38,13 @@ export function ModelPicker() {
           <ModelVendorLogo vendor={selectedModel?.vendor ?? null} className="size-3.5" />
           <span className="max-w-40 truncate">{label}</span>
           {selectedModel?.isFree ? <span className="rounded-control bg-success-soft px-1 py-0.5 text-annotation font-medium text-success">Free</span> : null}
-          <ChevronDown size={12} className="shrink-0 text-tertiary" />
+          <CaretDown className="size-icon-xs shrink-0 text-tertiary" />
         </Button>
       )}
     >
       <ContextMenu.Item disabled={running} onSelect={() => void actions.setThreadModel(thread.id, null, null)}>
         <span className="flex-1">Default</span>
-        {!isOverride ? <Check size={14} /> : null}
+        {!isOverride ? <Check className="size-icon-sm" /> : null}
       </ContextMenu.Item>
       <DropdownMenu.Separator />
       {connections.map((connection) => (
@@ -87,7 +87,7 @@ function ProviderModelGroup({ label, models, loading, error, onRetry, shortlist,
           <ModelVendorLogo vendor={entry.vendor} className="size-3.5" />
           <span className="flex-1 truncate">{entry.label}</span>
           {entry.isFree ? <span className="rounded-control bg-success-soft px-1 py-0.5 text-annotation font-medium text-success">Free</span> : null}
-          {isOverride && activeModel === entry.id ? <Check size={14} /> : null}
+          {isOverride && activeModel === entry.id ? <Check className="size-icon-sm" /> : null}
         </ContextMenu.Item>
       ))}
     </div>

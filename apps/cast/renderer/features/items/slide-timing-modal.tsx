@@ -1,5 +1,5 @@
+import { DotsSixVertical } from '@phosphor-icons/react';
 import { useCallback, useMemo, useState } from 'react';
-import { GripVertical } from 'lucide-react';
 import type { ItemRef } from '@lumacast/composition';
 import type { PlaybackSchedule } from '@lumacast/automation';
 import { Button, Checkbox, Input, useConfirm, Modal } from '@lumacast/ui';
@@ -22,7 +22,7 @@ function TimingRow({ step, index, disabled, onChange }: {
   const scene = getThumbnailScene(step.slideId, 'list');
   return (
     <div ref={containerRef} style={containerStyle} className="flex items-center gap-3 rounded-container border border-secondary bg-primary p-3">
-      <Button.Icon {...handleProps} variant="ghost" size="sm" disabled={disabled} label={`Reorder slide ${index + 1}`} className="cursor-grab"><GripVertical size={16} /></Button.Icon>
+      <Button.Icon {...handleProps} variant="ghost" size="sm" disabled={disabled} label={`Reorder slide ${index + 1}`} className="cursor-grab"><DotsSixVertical className="size-icon-sm" /></Button.Icon>
       <div className="w-28 shrink-0" aria-label={`Slide ${index + 1} thumbnail`}>
         {scene ? <SceneFrame width={scene.width} height={scene.height} className="bg-tertiary" stageClassName="absolute inset-0" checkerboard>
           <LazySceneStage scene={scene} surface="list" className="absolute inset-0" />

@@ -36,11 +36,11 @@ function Harness({ onChange, onCancel, ...props }: Partial<Props> & { onChange?:
 const input = (name = 'Start') => screen.getByRole('slider', { name });
 const track = () => input().parentElement!.parentElement!;
 const control = () => track().parentElement!;
-const layer = (kind: 'range' | 'seek' = 'range') => track().querySelector<HTMLDivElement>(kind === 'range' ? '[data-range-drag]' : '[data-seek]')!;
+const layer = () => track().querySelector<HTMLDivElement>('[data-range-drag]')!;
 const pointer = (id = 1, x = 80, extra = {}) => ({ button: 0, buttons: 1, pointerId: id, pointerType: 'mouse', isPrimary: true, clientX: x, ...extra });
-function press(id = 1, x = 80, kind: 'range' | 'seek' = 'range', extra = {}) { fireEvent.pointerDown(layer(kind), pointer(id, x, extra)); }
-function move(id = 1, x = 100, kind: 'range' | 'seek' = 'range', extra = {}) { fireEvent.pointerMove(layer(kind), pointer(id, x, extra)); }
-function release(id = 1, kind: 'range' | 'seek' = 'range') { fireEvent.pointerUp(layer(kind), pointer(id, 100, { buttons: 0 })); }
+function press(id = 1, x = 80, extra = {}) { fireEvent.pointerDown(layer(), pointer(id, x, extra)); }
+function move(id = 1, x = 100, extra = {}) { fireEvent.pointerMove(layer(), pointer(id, x, extra)); }
+function release(id = 1) { fireEvent.pointerUp(layer(), pointer(id, 100, { buttons: 0 })); }
 function placeThumbs(start = 40, end = 120) {
   for (const [name, center] of [['Start', start], ['End', end]] as const) {
     input(name).parentElement!.getBoundingClientRect = () => ({ ...rect, left: center - 6, right: center + 6, width: 12, height: 12 });
@@ -140,13 +140,11 @@ describe('RangeSlider pointer ownership', () => {
     expect(onCommit).toHaveBeenCalledOnce();
   });
 
-  it('maps RTL thumb, seek and range positions consistently with fill and playhead', () => {
-    const onCommit = vi.fn(); const onSeek = vi.fn();
-    render(<DirectionProvider direction="rtl"><Harness onCommit={onCommit} onSeek={onSeek} /></DirectionProvider>);
+  it('maps RTL thumb and range positions consistently with fill and playhead', () => {
+    const onCommit = vi.fn();
+    render(<DirectionProvider direction="rtl"><Harness onCommit={onCommit} /></DirectionProvider>);
     placeThumbs(160, 80);
     expect(layer()).toHaveStyle({ left: '40%', width: '40%' });
-    press(1, 20, 'seek'); release(1, 'seek');
-    expect(onSeek).toHaveBeenLastCalledWith(90);
     press(); move(); release();
     expect(onCommit).toHaveBeenLastCalledWith([10, 50]);
     fireEvent.pointerDown(input().parentElement!, pointer(1, 160));
@@ -179,57 +177,37 @@ describe('RangeSlider pointer ownership', () => {
     expect(outside).toHaveFocus();
     expect(input().parentElement!.className).toContain('has-[input:focus-visible]:ring-3');
   });
-  it.each(['mouse', 'pen', 'touch'])('seeks with %s without moving or committing either native handle', (pointerType) => {
-    const onSeek = vi.fn(); const onChange = vi.fn(); const onCommit = vi.fn();
-    render(<Harness onSeek={onSeek} onChange={onChange} onCommit={onCommit} />);
-    press(1, 10, 'seek', { pointerType });
-    if (pointerType === 'touch') {
-      fireEvent.touchStart(layer('seek'), { changedTouches: [{ identifier: 1, clientX: 10, clientY: 0 }] });
-      fireEvent.touchMove(document, { changedTouches: [{ identifier: 1, clientX: 30, clientY: 0 }] });
-      fireEvent.touchEnd(document, { changedTouches: [{ identifier: 1, clientX: 30, clientY: 0 }] });
-    }
-    move(1, 30, 'seek', { pointerType });
-    release(1, 'seek');
-    expect(onSeek.mock.calls.map(([value]) => value)).toEqual([5, 15]);
-    expect(onChange).not.toHaveBeenCalled();
-    expect(onCommit).not.toHaveBeenCalled();
-    expect(input()).toHaveValue('20');
-  });
-
   it.each(['mouse', 'pen', 'touch'])('owns one immutable %s range origin through feedback and releases capture before committing once', (pointerType) => {
     const onChange = vi.fn();
     const onCommit = vi.fn(() => expect(control().hasPointerCapture(1)).toBe(false));
     const onCancel = vi.fn();
     render(<Harness onChange={onChange} onCommit={onCommit} onCancel={onCancel} />);
     const original = input();
-    press(1, 80, 'range', { pointerType });
+    press(1, 80, { pointerType });
     if (pointerType === 'touch') fireEvent.touchStart(layer(), { changedTouches: [{ identifier: 1, clientX: 80, clientY: 0 }] });
-    move(1, 100, 'range', { pointerType }); move(1, 120, 'range', { pointerType }); release(); release();
+    move(1, 100, { pointerType }); move(1, 120, { pointerType }); release(); release();
     expect(onChange.mock.calls.map(([value]) => value)).toEqual([[30, 70], [40, 80]]);
     expect(onCommit).toHaveBeenCalledExactlyOnceWith([40, 80]);
     expect(onCancel).not.toHaveBeenCalled();
     expect(input()).toBe(original);
   });
 
-  it('seeks once for a filled click and never seeks on a canceled click', () => {
-    const onSeek = vi.fn(); const onCommit = vi.fn();
-    render(<Harness onSeek={onSeek} onCommit={onCommit} />);
+  it('a click on the filled region changes and commits nothing', () => {
+    const onChange = vi.fn(); const onCommit = vi.fn();
+    render(<Harness onChange={onChange} onCommit={onCommit} />);
     press(); move(1, 82); release();
-    expect(onSeek).toHaveBeenCalledExactlyOnceWith(40);
+    expect(onChange).not.toHaveBeenCalled();
     expect(onCommit).not.toHaveBeenCalled();
-    press(); fireEvent.pointerCancel(layer(), pointer()); release();
-    expect(onSeek).toHaveBeenCalledOnce();
   });
 
-  it.each(['pointerCancel', 'lostPointerCapture'] as const)('cancels %s without persisting the preview or seeking', (termination) => {
-    const onCommit = vi.fn(); const onCancel = vi.fn(); const onSeek = vi.fn();
-    render(<Harness onCommit={onCommit} onCancel={onCancel} onSeek={onSeek} />);
+  it.each(['pointerCancel', 'lostPointerCapture'] as const)('cancels %s without persisting the preview', (termination) => {
+    const onCommit = vi.fn(); const onCancel = vi.fn();
+    render(<Harness onCommit={onCommit} onCancel={onCancel} />);
     press(); move();
     fireEvent[termination](layer(), pointer());
     move(1, 120); release();
     expect(onCancel).toHaveBeenCalledOnce();
     expect(onCommit).not.toHaveBeenCalled();
-    expect(onSeek).not.toHaveBeenCalled();
     expect(input()).toHaveValue('20');
     expect(control().hasPointerCapture(1)).toBe(false);
   });
@@ -249,7 +227,7 @@ describe('RangeSlider pointer ownership', () => {
   });
 
   it.each([
-    { disabled: true }, { min: 1 }, { max: 120 }, { step: 2 }, { minRange: 2 }, { draggableRange: false }, { onSeek: () => {} },
+    { disabled: true }, { min: 1 }, { max: 120 }, { step: 2 }, { minRange: 2 }, { draggableRange: false },
   ])('invalidates the old range gesture when constraints or mode change: %o', (changed) => {
     const onCommit = vi.fn(); const onCancel = vi.fn();
     const view = render(<Harness onCommit={onCommit} onCancel={onCancel} />);
@@ -300,7 +278,7 @@ describe('RangeSlider pointer ownership', () => {
   it('recovers a lost release from a matching no-buttons move without applying its new coordinate', () => {
     const onCommit = vi.fn();
     render(<Harness onCommit={onCommit} />);
-    press(); move(); move(1, 180, 'range', { buttons: 0 }); release();
+    press(); move(); move(1, 180, { buttons: 0 }); release();
     expect(onCommit).toHaveBeenCalledExactlyOnceWith([30, 70]);
   });
 
@@ -315,8 +293,8 @@ describe('RangeSlider pointer ownership', () => {
   it('rejects nonprimary presses and invalid geometry without capture or callbacks', () => {
     const onChange = vi.fn(); const onCancel = vi.fn();
     render(<Harness onChange={onChange} onCancel={onCancel} />);
-    press(1, 80, 'range', { button: 2 });
-    press(1, 80, 'range', { isPrimary: false });
+    press(1, 80, { button: 2 });
+    press(1, 80, { isPrimary: false });
     track().getBoundingClientRect = () => ({ ...rect, width: 0 });
     press(); move(); release();
     expect(control().hasPointerCapture(1)).toBe(false);
@@ -348,8 +326,8 @@ describe('RangeSlider pointer ownership', () => {
   });
 
   it('keeps a native thumb owner live when a competing custom pointer ends outside the control', () => {
-    const onChange = vi.fn(); const onCommit = vi.fn(); const onSeek = vi.fn();
-    render(<Harness onChange={onChange} onCommit={onCommit} onSeek={onSeek} />);
+    const onChange = vi.fn(); const onCommit = vi.fn();
+    render(<Harness onChange={onChange} onCommit={onCommit} />);
     const thumb = input().parentElement!;
     thumb.getBoundingClientRect = () => ({ ...rect, left: 34, right: 46, width: 12 });
     fireEvent.pointerDown(thumb, pointer(1, 40));
@@ -362,7 +340,6 @@ describe('RangeSlider pointer ownership', () => {
     expect(onChange).toHaveBeenLastCalledWith([40, 60]);
     fireEvent.pointerUp(control(), pointer(1, 80, { buttons: 0 }));
     expect(onCommit).toHaveBeenCalledExactlyOnceWith([40, 60]);
-    expect(onSeek).not.toHaveBeenCalled();
   });
 
   it.each(['pointerCancel', 'lostPointerCapture'] as const)('cancels a native thumb on %s without persisting or retaining its dragging marker', (termination) => {
@@ -378,16 +355,6 @@ describe('RangeSlider pointer ownership', () => {
     expect(onCommit).not.toHaveBeenCalled();
     expect(input()).toHaveValue('20');
     expect(thumb).not.toHaveAttribute('data-dragging');
-  });
-
-  it('uses the replacement seek callback for an existing press', () => {
-    const before = vi.fn(); const after = vi.fn();
-    const view = render(<Harness onSeek={before} />);
-    press(1, 10, 'seek');
-    view.rerender(<Harness onSeek={after} />);
-    move(1, 30, 'seek'); release(1, 'seek');
-    expect(before).toHaveBeenCalledExactlyOnceWith(5);
-    expect(after).toHaveBeenCalledExactlyOnceWith(15);
   });
 
   it('keeps two controls independent when their different owning pointers end', () => {

@@ -50,7 +50,7 @@ function Root({ children, platform, height = TITLE_BAR_HEIGHT, className, style,
     <header
       {...rest}
       data-platform={resolved}
-      className={cn('relative z-10 flex shrink-0 select-none items-center border-b border-secondary bg-primary', DRAG, className)}
+      className={cn('relative z-10 flex min-w-0 shrink-0 select-none items-center border-b border-secondary bg-primary', DRAG, className)}
       style={{
         height,
         minHeight: height,
@@ -90,13 +90,15 @@ interface CenterProps extends HTMLAttributes<HTMLDivElement> {
   interactive?: boolean;
 }
 
-function Center({ className, interactive = false, ...rest }: CenterProps) {
+function Center({ className, children, interactive = false, ...rest }: CenterProps) {
   return (
     <div
       {...rest}
       data-slot="center"
-      className={cn('flex h-full min-w-0 flex-1 items-center justify-center truncate label-xs text-tertiary', interactive ? NO_DRAG : DRAG, className)}
-    />
+      className={cn('flex h-full min-w-0 flex-1 items-center justify-center overflow-hidden label-xs text-tertiary', interactive ? NO_DRAG : DRAG, className)}
+    >
+      {typeof children === 'string' || typeof children === 'number' ? <span className="min-w-0 truncate">{children}</span> : children}
+    </div>
   );
 }
 

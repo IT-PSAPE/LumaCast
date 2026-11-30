@@ -1,3 +1,4 @@
+import { Eyedropper } from '@phosphor-icons/react';
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
 import { ColorSlider } from './color-slider';
 import { normalizeHex } from './color-hex';
@@ -156,7 +157,7 @@ export function ColorPickerPanel({ value, onValueChange, allowAlpha, label }: Co
   const rgbHex = hsvToHex(hsv);
 
   return (
-    <div role="group" aria-label={`${label} picker`} className="flex w-56 flex-col gap-2">
+    <div role="group" aria-label={`${label} picker`} className="flex w-56 min-w-0 max-w-full flex-col gap-2">
       <div
         ref={area}
         role="slider"
@@ -189,11 +190,7 @@ export function ColorPickerPanel({ value, onValueChange, allowAlpha, label }: Co
             onClick={() => { void pickFromScreen(); }}
             className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-control text-tertiary transition-colors hover:bg-tertiary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-3.5">
-              <path d="m2 22 1-1h3l9-9" />
-              <path d="M3 21v-3l9-9" />
-              <path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z" />
-            </svg>
+            <Eyedropper aria-hidden="true" className="size-icon-xs" />
           </button>
         ) : null}
         <div className="flex min-w-0 flex-1 flex-col gap-1">

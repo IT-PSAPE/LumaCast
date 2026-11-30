@@ -1,5 +1,5 @@
-import { Search } from "lucide-react";
-import { Select, TextField, Toolbar, Field } from "@lumacast/ui";
+import { MagnifyingGlass } from '@phosphor-icons/react';
+import { Select, TextField, Toolbar, Field, Label } from "@lumacast/ui";
 import { useUi, useUiStore } from "../store/ui-store";
 import { useApp } from "./app-context";
 
@@ -16,8 +16,10 @@ export function LibraryToolbar() {
     <Toolbar size="sm" label="Library" variant="bordered" className="max-[1200px]:gap-1.5">
       <Toolbar.Start>
         <div>
-          <h1 className="max-w-[350px] truncate text-xs font-medium max-[1000px]:max-w-[160px]">
-            {section === "all" ? "All photos" : section === "favorites" ? "Favorites" : section.split(/[\\/]/).pop()}
+          <h1>
+            <Label.xs tone="primary" className="max-w-width-md max-[1000px]:max-w-width-xs">
+              {section === "all" ? "All photos" : section === "favorites" ? "Favorites" : section.split(/[\\/]/).pop()}
+            </Label.xs>
           </h1>
           <span className="text-tertiary label-xs">
             {count} photo{count === 1 ? "" : "s"}
@@ -30,14 +32,14 @@ export function LibraryToolbar() {
         <Field labelPlacement="hidden">
           <Field.Label>Search photos</Field.Label>
           <TextField
-            className="w-40 max-[1200px]:w-28"
+            className="w-width-xs max-[1200px]:w-28"
             size="sm"
             type="search"
             placeholder="Search photos"
             value={query}
             onValueChange={(value) => ui.set({ query: value })}
           >
-            <span className="order-first flex shrink-0 items-center text-tertiary"><Search size={13} /></span>
+            <span className="order-first flex shrink-0 items-center text-tertiary"><MagnifyingGlass size={13} /></span>
           </TextField>
         </Field>
         <Field labelPlacement="hidden">
@@ -47,12 +49,11 @@ export function LibraryToolbar() {
             size="sm"
             value={sort}
             onValueChange={(value) => ui.set({ sort: value })}
-            options={[
-            { value: "name", label: "Name" },
-            { value: "date", label: "Newest" },
-            { value: "rating", label: "Rating" },
-          ]}
-          />
+          >
+            <Select.Option value="name">Name</Select.Option>
+            <Select.Option value="date">Newest</Select.Option>
+            <Select.Option value="rating">Rating</Select.Option>
+          </Select>
         </Field>
         <Field labelPlacement="hidden">
           <Field.Label>Minimum rating</Field.Label>
@@ -61,11 +62,12 @@ export function LibraryToolbar() {
             size="sm"
             value={minRating}
             onValueChange={(value) => ui.set({ minRating: value })}
-            options={[
+          >
+            {[
             { value: 0, label: "All ratings" },
             ...[1, 2, 3, 4, 5].map((n) => ({ value: n, label: `${n}+ stars` })),
-          ]}
-          />
+          ].map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+          </Select>
         </Field>
       </Toolbar.End>
     </Toolbar>

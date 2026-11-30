@@ -322,9 +322,9 @@ async function inspectPage(page) {
       return { readyState: video.readyState, videoWidth: video.videoWidth, videoHeight: video.videoHeight, currentTime: video.currentTime, paused: video.paused, samplePixel, tracks };
     });
     const programVideoTracks = videos.flatMap((video) => video.tracks);
-    const sourceRows = Array.from(document.querySelectorAll('.source-row'))
+    const sourceRows = Array.from(document.querySelectorAll('[role="treeitem"]'))
       .filter((row) => row.textContent?.includes(expectedSourceName))
-      .map((row) => ({ text: row.textContent?.trim(), status: row.querySelector('.source-availability')?.getAttribute('aria-label') ?? null }));
+      .map((row) => ({ text: row.textContent?.trim(), status: row.querySelector('[data-source-availability]')?.getAttribute('aria-label') ?? null }));
     const stageNames = Array.from(document.querySelectorAll('.stage-panel [data-stage-scene]')).map((item) => item.textContent?.trim() ?? '');
     return {
       title: document.title,
@@ -373,9 +373,9 @@ async function assertNoWarningRow(page) {
   await page.locator('button.scene-row[aria-label="Program Fixture"]').evaluate((button) => button.click());
   const row = page.getByRole('treeitem', { name: new RegExp(SOURCE_NAME) });
   await row.waitFor({ state: 'visible', timeout: 10000 });
-  const warningCount = await row.locator('.source-availability').count();
+  const warningCount = await row.locator('[data-source-availability]').count();
   if (warningCount !== 0) {
-    const label = await row.locator('.source-availability').first().getAttribute('aria-label');
+    const label = await row.locator('[data-source-availability]').first().getAttribute('aria-label');
     throw new Error(`Restored source still shows a status icon: ${label}`);
   }
   return { sourceRowText: (await row.innerText()).trim(), statusIndicatorCount: warningCount };

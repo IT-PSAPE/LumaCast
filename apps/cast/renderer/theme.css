@@ -27,8 +27,8 @@
 }
 .rt-editor::selection,
 .rt-editor ::selection {
-  background: var(--rt-selection-color, rgba(77, 163, 255, 0.35));
+  background: var(--rt-selection-color, var(--color-brand-soft));
 }
 .rt-editor::highlight(rt-editor-selection) {
-  background: var(--rt-selection-color, rgba(77, 163, 255, 0.35));
+  background: var(--rt-selection-color, var(--color-brand-soft));
 }

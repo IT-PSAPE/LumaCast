@@ -65,8 +65,9 @@ export function NdiDialog({ api, mode, onClose, onSelect, sending, starting, sto
             value={track}
             onValueChange={setTrack}
             disabled={sending || starting || stopping}
-            options={([1, 2, 3, 4, 5, 6] as AudioTrack[]).map((value) => ({ value, label: `Track ${value}` }))}
-          />
+          >
+            {([1, 2, 3, 4, 5, 6] as AudioTrack[]).map((value) => ({ value, label: `Track ${value}` })).map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+          </Select>
         </Field>
         {size && output && <p>{size.width} × {size.height} · {ndiOutputFrameRate(output.frameRate)} FPS · Stereo</p>}
         <p role="status">{stopping ? 'Stopping NDI…' : sending ? 'Broadcasting Program over NDI' : starting ? 'Starting NDI…' : 'NDI output stopped'}</p>

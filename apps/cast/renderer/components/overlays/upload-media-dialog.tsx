@@ -1,7 +1,7 @@
+import { FilmStrip, Image as ImageIcon, UploadSimple } from '@phosphor-icons/react';
 import { useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent } from 'react';
-import { Film, Image as ImageIcon, Upload } from 'lucide-react';
-import { cn, Button, Modal } from '@lumacast/ui';
+import { Button, EmptyState, Modal } from '@lumacast/ui';
 import { FileTrigger } from '../form/file-trigger';
 import { typeFromFile } from '../../utils/slides';
 import { type MediaPickerAssetKind } from './media-picker-types';
@@ -47,19 +47,19 @@ export function UploadMediaDialog({
     event.target.value = '';
   }
 
-  function handleDrop(event: DragEvent<HTMLButtonElement>) {
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setIsDragOver(false);
     void importAcceptedFiles(buildAcceptedFileList(Array.from(event.dataTransfer.files), kind));
   }
 
-  function handleDragOver(event: DragEvent<HTMLButtonElement>) {
+  function handleDragOver(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     event.dataTransfer.dropEffect = 'copy';
     setIsDragOver(true);
   }
 
-  function handleDragLeave(event: DragEvent<HTMLButtonElement>) {
+  function handleDragLeave(event: DragEvent<HTMLDivElement>) {
     if (event.currentTarget.contains(event.relatedTarget as Node)) return;
     setIsDragOver(false);
   }
@@ -73,7 +73,6 @@ export function UploadMediaDialog({
 
       size="md"
       closeDisabled={isUploading}
-      className="max-w-[520px]"
 
     ><Modal.Header><Modal.Title>{`Upload ${kind === 'image' ? 'Images' : 'Videos'}`}</Modal.Title></Modal.Header>
       <div data-ui-region="upload-media-dialog" className="min-h-0 flex-1 overflow-y-auto p-4">
@@ -84,34 +83,30 @@ export function UploadMediaDialog({
           multiple
           onSelect={handleFileSelect}
         />
-        <button
-          type="button"
-          onClick={() => inputRef.current?.click()}
+        <EmptyState.Root
+          variant="dropzone"
+          className="h-full"
           onDrop={handleDrop}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
-          disabled={isUploading}
-          className={cn(
-            'flex h-64 w-full flex-col items-center justify-center gap-3 rounded-container border border-dashed px-6 text-center transition-colors',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
-            isDragOver ? 'border-brand bg-brand-subtle' : 'border-secondary bg-secondary hover:bg-surface-hover',
-            isUploading ? 'cursor-progress opacity-70' : 'cursor-pointer',
-          )}
         >
-          <div className="rounded-full bg-tertiary p-3 text-tertiary">
-            {isUploading && <Upload className="size-5 animate-pulse" />}
-            {!isUploading && kind === 'image' && <ImageIcon className="size-5" />}
-            {!isUploading && kind === 'video' && <Film className="size-5" />}
-          </div>
-          <div className="space-y-1">
-            <div className="text-sm font-medium text-primary">
-              {isUploading ? `Importing ${noun}…` : `Drop ${noun} here or click to browse`}
-            </div>
-            <div className="text-xs text-tertiary">
-              {kind === 'image' ? 'PNG, JPG, GIF, WEBP and other image formats' : 'MP4, MOV, WEBM, M4V and other video formats'}
-            </div>
-          </div>
-        </button>
+          <EmptyState.Icon>
+            {isUploading && <UploadSimple className="size-icon-md animate-pulse" />}
+            {!isUploading && kind === 'image' && <ImageIcon className="size-icon-md" />}
+            {!isUploading && kind === 'video' && <FilmStrip className="size-icon-md" />}
+          </EmptyState.Icon>
+          <EmptyState.Title>
+            {isUploading ? `Importing ${noun}…` : isDragOver ? `Release to import ${noun}` : `Drop ${noun} here`}
+          </EmptyState.Title>
+          <EmptyState.Description>
+            {kind === 'image' ? 'PNG, JPG, GIF, WEBP and other image formats' : 'MP4, MOV, WEBM, M4V and other video formats'}
+          </EmptyState.Description>
+          <EmptyState.Action>
+            <Button variant="outline" onClick={() => inputRef.current?.click()} disabled={isUploading}>
+              Browse
+            </Button>
+          </EmptyState.Action>
+        </EmptyState.Root>
       </div>
           <Modal.Footer>{(
         <div className="flex w-full items-center justify-between gap-2">

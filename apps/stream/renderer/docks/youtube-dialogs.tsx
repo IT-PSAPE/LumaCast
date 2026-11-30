@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
-import { ClipboardPaste, Eye, EyeOff } from 'lucide-react';
+import { ClipboardText, Eye, EyeSlash } from '@phosphor-icons/react';
 import { Banner, Field, Input, Modal, Button, Select, Textarea, TextField, Tooltip } from '@lumacast/ui';
 import type { StreamServiceSettings, YouTubeAccount, YouTubeBroadcastDraft, YouTubePrivacy } from '../../shared/desktop-api';
 import { getStreamService } from '../../shared/stream-services';
@@ -13,7 +13,7 @@ const PRIVACY_OPTIONS: ReadonlyArray<{ value: YouTubePrivacy; label: string }> =
 const DIALOG = 'flex min-w-0 flex-col gap-4 overflow-auto p-4';
 const DIALOG_FOOTER = 'flex items-center justify-end gap-2 border-t border-secondary pt-3';
 const DIALOG_NOTE = 'label-xs m-0 text-tertiary';
-const DIALOG_MODAL = 'w-[min(440px,95vw)] max-h-[min(620px,88vh)]';
+const DIALOG_MODAL = 'max-h-[min(var(--spacing-overlay-height-md),88vh)]';
 const DIALOG_HEADING = 'label-sm m-0 text-primary';
 
 export interface YouTubeSettingsDialogProps {
@@ -87,7 +87,7 @@ export function YouTubeSettingsDialog({ open, account, busy, readOnly = false, r
   }
 
   return (
-    <Modal open={open} onClose={close}  className={DIALOG_MODAL}><Modal.Header><Modal.Title>YouTube settings</Modal.Title></Modal.Header>
+    <Modal open={open} onClose={close} size="sm" className={DIALOG_MODAL}><Modal.Header><Modal.Title>YouTube settings</Modal.Title></Modal.Header>
       <div className={DIALOG}>
         <section className="flex min-w-0 flex-col gap-2" aria-labelledby="youtube-account-heading">
           <h3 id="youtube-account-heading" className={DIALOG_HEADING}>YouTube account</h3>
@@ -113,8 +113,9 @@ export function YouTubeSettingsDialog({ open, account, busy, readOnly = false, r
               value={settings.serverId}
               disabled={readOnly}
               onValueChange={(serverId) => update({ serverId })}
-              options={youtubePreset.servers.map((server) => ({ value: server.id, label: server.label }))}
-            />
+            >
+              {youtubePreset.servers.map((server) => <Select.Option key={server.id} value={server.id}>{server.label}</Select.Option>)}
+            </Select>
           </Field>
           <Field disabled={readOnly}>
             <Field.Label>{youtubePreset.keyLabel}</Field.Label>
@@ -133,10 +134,10 @@ export function YouTubeSettingsDialog({ open, account, busy, readOnly = false, r
             }}
             >
               <Tooltip content={keyVisible ? 'Hide stream key' : 'Show stream key'}><Button.Icon variant="ghost" size="sm" label="Show stream key" pressed={keyVisible} disabled={readOnly} onClick={() => setKeyVisible((visible) => !visible)}>
-                {keyVisible ? <EyeOff /> : <Eye />}
+                {keyVisible ? <EyeSlash /> : <Eye />}
               </Button.Icon></Tooltip>
               <Button.Icon variant="ghost" size="sm" label="Paste stream key" disabled={readOnly} onClick={() => void pasteStreamKey()}>
-                <ClipboardPaste />
+                <ClipboardText />
               </Button.Icon>
             </TextField>
           </Field>
@@ -204,7 +205,7 @@ export function CreateYouTubeStreamDialog({ open, initialDraft, busy, selectionL
   }
 
   return (
-    <Modal open={open} onClose={onClose} closeDisabled={busy}  className={DIALOG_MODAL}><Modal.Header><Modal.Title>Create stream</Modal.Title></Modal.Header>
+    <Modal open={open} onClose={onClose} closeDisabled={busy} size="sm" className={DIALOG_MODAL}><Modal.Header><Modal.Title>Create stream</Modal.Title></Modal.Header>
       <div className={DIALOG}>
         <form className="flex min-w-0 flex-col gap-4" noValidate onSubmit={submit}>
           <Field id={titleId} disabled={busy || selectionLocked} invalid={showTitleError} required={true}>
@@ -238,8 +239,9 @@ export function CreateYouTubeStreamDialog({ open, initialDraft, busy, selectionL
               disabled={busy || selectionLocked}
               value={draft.privacy}
               onValueChange={(privacy) => update({ privacy })}
-              options={PRIVACY_OPTIONS}
-            />
+            >
+              {PRIVACY_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+            </Select>
           </Field>
           <Field id={startTimeId} disabled={busy || selectionLocked} invalid={showStartTimeError}>
             <Field.Label>Start time</Field.Label>
@@ -276,7 +278,7 @@ export interface EndYouTubeStreamDialogProps {
 
 export function EndYouTubeStreamDialog({ open, busy = false, onCancel, onConfirm }: EndYouTubeStreamDialogProps) {
   return (
-    <Modal open={open} onClose={onCancel} closeDisabled={busy}  className={DIALOG_MODAL}><Modal.Header><Modal.Title>End stream?</Modal.Title></Modal.Header>
+    <Modal open={open} onClose={onCancel} closeDisabled={busy} size="sm" className={DIALOG_MODAL}><Modal.Header><Modal.Title>End stream?</Modal.Title></Modal.Header>
       <div className={DIALOG}>
         <p className="label-xs m-0 text-secondary">This will stop your YouTube stream.</p>
         <div className={DIALOG_FOOTER}>

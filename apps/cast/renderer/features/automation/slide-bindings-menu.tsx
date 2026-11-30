@@ -89,7 +89,7 @@ function MacroBindingMenuItem({ binding, cue, macro, onEdit, onRemove }: Paramet
     <ContextMenu.Submenu
       label={(
         <span className="inline-flex min-w-0 items-center gap-2">
-          <MacroIcon className="size-3.5 shrink-0 text-tertiary" />
+          <MacroIcon className="size-icon-sm shrink-0 text-tertiary" />
           <span className="min-w-0 truncate">
             {macro?.name ?? 'Unknown macro'}
             {binding.triggerType === 'slide.take' ? ' · take' : ''}
@@ -110,7 +110,7 @@ function CueBindingMenuItem({ binding, cue, overlays, stages, mediaAssets, macro
     <ContextMenu.Submenu
       label={(
         <span className="inline-flex min-w-0 items-center gap-2">
-          {cue && <CueIcon cue={cue} mediaAssets={mediaAssets} className="size-3.5 shrink-0 text-tertiary" />}
+          {cue && <CueIcon cue={cue} mediaAssets={mediaAssets} className="size-icon-sm shrink-0 text-tertiary" />}
           <span className="min-w-0 truncate">
             {describeCue(cue, { overlays, stages, mediaAssets, macros })}
             {binding.triggerType === 'slide.take' ? ' · take' : ''}

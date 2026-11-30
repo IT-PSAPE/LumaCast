@@ -118,6 +118,16 @@ describe('Checkbox compact selection box', () => {
     render(<Checkbox aria-label="Select all" checked onCheckedChange={vi.fn()} />);
     expect(screen.getByRole('checkbox', { name: 'Select all' })).toHaveAttribute('aria-checked', 'true');
   });
+
+  it('names and toggles the checkbox through a composed label', () => {
+    const onCheckedChange = vi.fn();
+    render(<Checkbox checked={false} onCheckedChange={onCheckedChange} label={<span>Composer model <span>Free</span></span>} />);
+
+    expect(screen.getByRole('checkbox', { name: 'Composer model Free' })).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Free'));
+    expect(onCheckedChange).toHaveBeenCalledTimes(1);
+    expect(onCheckedChange.mock.calls[0]?.[0]).toBe(true);
+  });
 });
 
 describe('Tile click event', () => {
@@ -336,6 +346,23 @@ describe('ColorField built-in picker', () => {
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Colour picker' })).toBeNull());
     expect(swatch).toHaveAttribute('aria-expanded', 'false');
     expect(document.activeElement).toBe(swatch);
+  });
+
+  it('closes when the field is disabled and stays closed when re-enabled', async () => {
+    const { rerender } = render(<Harness />);
+    const swatch = screen.getByRole('button', { name: /^Fill #/ });
+    fireEvent.click(swatch);
+    expect(await screen.findByRole('slider', { name: 'Saturation and brightness' })).toBeInTheDocument();
+    expect(swatch).toHaveAttribute('aria-expanded', 'true');
+
+    rerender(<Harness disabled />);
+    expect(swatch).toBeDisabled();
+    expect(swatch).toHaveAttribute('aria-expanded', 'false');
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Colour picker' })).toBeNull());
+
+    rerender(<Harness />);
+    expect(swatch).not.toBeDisabled();
+    expect(swatch).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('shows an eyedropper only where the EyeDropper API exists and applies its colour', async () => {

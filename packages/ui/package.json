@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@lumacast/kernel": "file:../kernel",
+    "@phosphor-icons/react": "2.1.10",
     "tailwind-merge": "^3.5.0"
   }
 }

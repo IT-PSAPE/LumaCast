@@ -144,7 +144,7 @@ function rendererManualChunks(id: string): string | undefined {
     return 'vendor-react';
   }
 
-  if (normalizedId.includes('/node_modules/lucide-react/')) {
+  if (normalizedId.includes('/node_modules/@phosphor-icons/react/')) {
     return 'vendor-ui';
   }
 

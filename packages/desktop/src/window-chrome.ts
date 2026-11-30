@@ -26,11 +26,11 @@ export type OverlayTheme = 'light' | 'dark';
 // Re-resolve these if the tokens change.
 export const OVERLAY_COLORS: Record<OverlayTheme, CaptionOverlayColors> = {
   light: {
-    color: '#F6F6F6', // --background-color-secondary -> --color-gray-50
+    color: '#FFFFFF', // --background-color-primary -> --color-white
     symbolColor: '#2D2D2D', // --text-color-secondary -> --color-gray-700
   },
   dark: {
-    color: '#1A1A1A', // [data-theme="dark"] --background-color-secondary -> --color-gray-900
+    color: '#171717', // [data-theme="dark"] --background-color-primary -> --color-gray-950
     symbolColor: '#CBCBCB', // [data-theme="dark"] --text-color-secondary -> --color-gray-300
   },
 };

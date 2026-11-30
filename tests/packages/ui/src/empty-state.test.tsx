@@ -14,8 +14,15 @@ describe('EmptyState', () => {
     expect(screen.getByText('No items yet')).toBeVisible();
   });
 
-  it('requires an explicit fill option to take up the entire pane', () => {
-    render(<EmptyState.Root aria-label="Empty section"><EmptyState.Title>No results</EmptyState.Title></EmptyState.Root>);
-    expect(screen.getByLabelText('Empty section')).not.toHaveClass('size-full');
+  it('keeps a section drop zone at its default size', () => {
+    render(
+      <EmptyState.Root variant="dropzone" aria-label="Drop zone">
+        <EmptyState.Title>Drop files here</EmptyState.Title>
+      </EmptyState.Root>,
+    );
+
+    const dropZone = screen.getByLabelText('Drop zone');
+    expect(dropZone).toHaveClass('border-dashed');
+    expect(dropZone).not.toHaveClass('size-full');
   });
 });

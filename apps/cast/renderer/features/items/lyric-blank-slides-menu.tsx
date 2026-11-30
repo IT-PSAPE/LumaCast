@@ -1,6 +1,6 @@
 import type { Id } from '@lumacast/kernel';
 import type { LyricBlankSlideMode } from '@lumacast/composition';
-import { ContextMenu, Select, Field, MenuEntries } from '@lumacast/ui';
+import { ContextMenu, Field, MenuEntries, Select } from '@lumacast/ui';
 import { useCast } from '../../contexts/app-context';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
@@ -20,8 +20,9 @@ export function LyricBlankSlidesField({ value, onChange }: {
     <Select
       value={value}
       onValueChange={(mode) => onChange(mode as LyricBlankSlideMode)}
-      options={BLANK_SLIDE_OPTIONS}
-    />
+    >
+      {BLANK_SLIDE_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+    </Select>
   </Field>;
 }
 

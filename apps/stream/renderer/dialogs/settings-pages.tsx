@@ -70,8 +70,9 @@ export function GeneralPage({ seconds, disabled, onChange }: { seconds: number; 
           value={String(seconds)}
           disabled={disabled}
           onValueChange={(value) => onChange(Number(value))}
-          options={REPLAY_BUFFER_OPTIONS.map((value) => ({ value: String(value), label: `${value} seconds` }))}
-        />
+        >
+          {REPLAY_BUFFER_OPTIONS.map((value) => <Select.Option key={String(value)} value={String(value)}>{`${value} seconds`}</Select.Option>)}
+        </Select>
       </Field>
     </div>
   );
@@ -103,8 +104,9 @@ export function StreamPage({
         <Select
           value={settings.service}
           onValueChange={onChangeService}
-          options={STREAM_SERVICES.map((service) => ({ value: service.id, label: service.label }))}
-        />
+        >
+          {STREAM_SERVICES.map((service) => <Select.Option key={service.id} value={service.id}>{service.label}</Select.Option>)}
+        </Select>
       </Field>
       {settings.service === 'custom' ? (
         <Field>
@@ -121,8 +123,9 @@ export function StreamPage({
           <Select
             value={settings.serverId}
             onValueChange={(serverId) => onUpdate({ serverId })}
-            options={preset.servers.map((server) => ({ value: server.id, label: server.label }))}
-          />
+          >
+            {preset.servers.map((server) => <Select.Option key={server.id} value={server.id}>{server.label}</Select.Option>)}
+          </Select>
         </Field>
       )}
       <StreamKeyField label={preset.keyLabel} value={settings.streamKey} onValueChange={(streamKey) => onUpdate({ streamKey })} />
@@ -236,16 +239,18 @@ export function OutputPage({
         <Select
           value={String(output.streamAudioTrack)}
           onValueChange={(value) => updateOutput({ streamAudioTrack: Number(value) as AudioTrack })}
-          options={AUDIO_TRACKS.map((track) => ({ value: String(track), label: `Track ${track}` }))}
-        />
+        >
+          {AUDIO_TRACKS.map((track) => <Select.Option key={String(track)} value={String(track)}>{`Track ${track}`}</Select.Option>)}
+        </Select>
       </Field>
       <Field invalid={Boolean(errors.streamVideoEncoder)}>
         <Field.Label>Video encoder</Field.Label>
         <Select
           value={output.streamVideoEncoder}
           onValueChange={(value) => updateOutput({ streamVideoEncoder: value, streamRateControl: normalizeVideoRateControl(value, output.streamRateControl) })}
-          options={videoEncoderOptions}
-        />
+        >
+          {videoEncoderOptions.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+        </Select>
         {errors.streamVideoEncoder ? <Field.Error>{errors.streamVideoEncoder}</Field.Error> : null}
       </Field>
       <Field>
@@ -253,8 +258,9 @@ export function OutputPage({
         <Select
           value={output.streamRateControl}
           onValueChange={(value) => updateOutput({ streamRateControl: value })}
-          options={VIDEO_RATE_CONTROL_OPTIONS.filter((option) => getVideoEncoderRateControlModes(output.streamVideoEncoder).includes(option.value))}
-        />
+        >
+          {VIDEO_RATE_CONTROL_OPTIONS.filter((option) => getVideoEncoderRateControlModes(output.streamVideoEncoder).includes(option.value)).map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+        </Select>
       </Field>
       <Field disabled={output.streamVideoEncoder === 'libopenh264'}>
         <Field.Label>Encoder quality</Field.Label>
@@ -366,8 +372,9 @@ export function OutputPage({
           value={output.recordingContainer}
           disabled={recordingLocked}
           onValueChange={(value) => updateOutput({ recordingContainer: value })}
-          options={RECORDING_CONTAINER_OPTIONS}
-        />
+        >
+          {RECORDING_CONTAINER_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+        </Select>
       </Field>
       <Field disabled={mp4Locked} invalid={Boolean(errors.recordingVideoEncoder)}>
         <Field.Label>MP4 encoder</Field.Label>
@@ -375,8 +382,9 @@ export function OutputPage({
           value={output.recordingVideoEncoder}
           disabled={mp4Locked}
           onValueChange={(value) => updateOutput({ recordingVideoEncoder: value, recordingRateControl: normalizeVideoRateControl(value, output.recordingRateControl) })}
-          options={videoEncoderOptions}
-        />
+        >
+          {videoEncoderOptions.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+        </Select>
         {errors.recordingVideoEncoder ? <Field.Error>{errors.recordingVideoEncoder}</Field.Error> : null}
       </Field>
       <Field disabled={mp4Locked}>
@@ -385,8 +393,9 @@ export function OutputPage({
           value={output.recordingRateControl}
           disabled={mp4Locked}
           onValueChange={(value) => updateOutput({ recordingRateControl: value })}
-          options={VIDEO_RATE_CONTROL_OPTIONS.filter((option) => getVideoEncoderRateControlModes(output.recordingVideoEncoder).includes(option.value))}
-        />
+        >
+          {VIDEO_RATE_CONTROL_OPTIONS.filter((option) => getVideoEncoderRateControlModes(output.recordingVideoEncoder).includes(option.value)).map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+        </Select>
       </Field>
       <Field disabled={mp4Locked || output.recordingVideoEncoder === 'libopenh264'}>
         <Field.Label>MP4 encoder quality</Field.Label>
@@ -436,12 +445,13 @@ export function AudioPage({ audio, monitoringDeviceId, updateAudio }: { audio: A
           disabled={!audio.monitorDeviceSelectionSupported}
           value={monitoringDeviceId === '' ? DEFAULT_MONITORING_DEVICE : monitoringDeviceId}
           onValueChange={(value) => updateAudio({ monitoringDeviceId: value === DEFAULT_MONITORING_DEVICE ? '' : value })}
-          options={[
+        >
+          {[
           { value: DEFAULT_MONITORING_DEVICE, label: 'System Default' },
           ...(savedDeviceMissing ? [{ value: monitoringDeviceId, label: 'Saved device unavailable' }] : []),
           ...audio.audioOutputDevices.map((device) => ({ value: device.deviceId, label: device.label })),
-        ]}
-        />
+        ].map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+        </Select>
       </Field>
       {audio.audioSettingsError && <Banner tone="error" size="sm">{audio.audioSettingsError}</Banner>}
       {!audio.monitorDeviceSelectionSupported && <Banner tone="warning" size="sm">Audio output device selection is unavailable.</Banner>}

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import type { OverlayAnimation } from '@lumacast/composition';
 import { FieldInput } from '../../components/form/field';
 import { useCast } from '../../contexts/app-context';
 import { useOverlayEditor } from '../../contexts/asset-editor/asset-editor-context';
@@ -130,8 +129,10 @@ export function SlideInspector() {
                 <Select
                   value={transitionKindDraft}
                   onValueChange={handleTransitionKindChange}
-                  options={[{ value: 'none' satisfies OverlayAnimation['kind'], label: 'Cut' }, { value: 'dissolve' satisfies OverlayAnimation['kind'], label: 'Dissolve' }]}
-                />
+                >
+                  <Select.Option value="none">Cut</Select.Option>
+                  <Select.Option value="dissolve">Dissolve</Select.Option>
+                </Select>
               </Field>
               <FieldInput
                 type="number"

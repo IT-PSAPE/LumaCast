@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { Children, type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SlideElement, VideoElementPayload } from '@lumacast/composition';
 
@@ -18,13 +19,13 @@ vi.mock('@renderer/contexts/canvas/canvas-context', () => ({
 // overlay stack, so only it is swapped for a native <select>.
 vi.mock('@lumacast/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@lumacast/ui')>();
-  type Option = { value: string; label: string };
-  function SelectStub({ value, onValueChange, options, label }: { value: string; onValueChange: (value: string) => void; options: ReadonlyArray<Option>; label?: string }) {
+  function SelectStub({ value, onValueChange, children, label }: { value: string; onValueChange: (value: string) => void; children?: ReactNode; label?: string }) {
+    const options = Children.toArray(children).map((child) => (child as ReactElement<{ value: string; children: ReactNode }>).props);
     return (
       <select aria-label={label} value={value} onChange={(event) => onValueChange(event.target.value)}>
         {options.map((option) => (
           <option key={option.value} value={option.value}>
-            {option.label}
+            {option.children}
           </option>
         ))}
       </select>

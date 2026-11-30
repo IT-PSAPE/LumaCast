@@ -152,8 +152,8 @@ describe('MediaBinPanel selection', () => {
     fireEvent.click(second, { shiftKey: true });
 
     expect(mocks.assignLayer).not.toHaveBeenCalled();
-    expect(first.className).toContain('bg-tertiary');
-    expect(second.className).toContain('bg-tertiary');
+    expect(first).toHaveAttribute('aria-current', 'true');
+    expect(second).toHaveAttribute('aria-current', 'true');
   });
 
   it('confirms once and deletes selected resources in visible order from the keyboard action', async () => {
@@ -162,6 +162,8 @@ describe('MediaBinPanel selection', () => {
 
     fireEvent.click(first, { ctrlKey: true });
     fireEvent.click(second, { ctrlKey: true });
+    // The ListRow surface is the single focus stop and owns the Delete key.
+    second.focus();
     fireEvent.keyDown(second, { key: 'Delete' });
 
     await waitFor(() => expect(mocks.deleteMedia).toHaveBeenCalledTimes(2));

@@ -14,7 +14,7 @@ type PhotoFilmstripProps = {
   onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
 };
 
-// Item width (w-[70px]), gap (gap-1) and padding (p-2) of the strip, in px.
+// Item width (w-17.5), gap (gap-1) and padding (p-2) of the strip, in px.
 const ITEM_SIZE = 70;
 const ITEM_GAP = 4;
 const STRIP_PADDING = 8;
@@ -44,7 +44,7 @@ const PhotoFilmstripRow = memo(function PhotoFilmstripRow({
 }: PhotoFilmstripRowProps) {
   return (
     // role="presentation": key delegation for the tile button inside, which is the keyboard control.
-    <div role="presentation" data-photo-id={id} data-active={active ? "" : undefined} title={name} className="w-[70px] shrink-0" onKeyDown={onKeyDown}>
+    <div role="presentation" data-photo-id={id} data-active={active ? "" : undefined} title={name} className="w-17.5 shrink-0" onKeyDown={onKeyDown}>
       <Tile
         selected={selected}
         aria-label={name}
@@ -52,7 +52,7 @@ const PhotoFilmstripRow = memo(function PhotoFilmstripRow({
         className={active ? "ring-2 ring-brand" : undefined}
         onClick={(event) => onSelect(id, event)}
       >
-        <Tile.Media aspect="70 / 54" className="bg-black">
+        <Tile.Media aspect="70 / 54">
           <img src={assetUrl(id, revision)} alt="" loading="lazy" className="size-full object-contain p-1" />
         </Tile.Media>
       </Tile>
@@ -92,11 +92,11 @@ export const PhotoFilmstrip = memo(function PhotoFilmstrip({
   const tabStopId = activeIndex >= 0 ? activeId : photos[0]?.id;
   const rendered = photos.slice(visible.start, visible.end);
   return (
-    <ScrollArea orientation="horizontal" viewportRef={setViewport} className="h-[72px] shrink-0 border-t border-primary">
+    <ScrollArea orientation="horizontal" viewportRef={setViewport} className="h-18 shrink-0 border-t border-primary">
       <div
         role="group"
         aria-label="Filmstrip"
-        className="filmstrip flex h-[70px] items-center gap-1 p-2"
+        className="filmstrip flex h-17.5 items-center gap-1 p-2"
       >
         {visible.padStart > 0 && <div aria-hidden="true" className="shrink-0" style={{ width: visible.padStart - ITEM_GAP }} />}
         {rendered.map((photo) => (

@@ -5,7 +5,6 @@ import { Panel } from '@lumacast/ui';
 // Cast's inspector panels and list columns use the package Panel. The #217
 // contract (data-* and className survive on every part, e.g. the
 // data-ui-region="inspector-panel" the UI specs rely on) must hold for it too.
-// Root is a <section> here, where LumaCastPanel.Root is an <aside>.
 
 describe('package Panel as used by cast', () => {
   it('Root forwards a data-* attribute and className to the rendered <section>', () => {

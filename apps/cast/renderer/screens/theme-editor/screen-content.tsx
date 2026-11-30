@@ -1,6 +1,5 @@
+import { Plus } from '@phosphor-icons/react';
 import { PanelErrorBoundary } from '@renderer/components/feedback/panel-error-boundary';
-import { Plus } from 'lucide-react';
-import { LumaCastPanel } from '@renderer/components/layout/panel';
 import { StagePanel } from '../../features/canvas';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
 import { Button, DropdownMenu, Panel, ScrollArea } from '@lumacast/ui';
@@ -16,7 +15,7 @@ export function ThemeEditorScreenContent() {
   return (
     <SplitPanel.Panel splitId="editor-main" orientation="horizontal" className="h-full" data-ui-region="editor-layout">
       <SplitPanel.Segment id="editor-left" defaultSize={280} minSize={140} collapsible>
-        <LumaCastPanel.Root className="h-full border-r border-secondary">
+        <Panel divider="end">
           <SplitPanel.Panel splitId="theme-list-panel" orientation="vertical" className="h-full">
             <SplitPanel.Segment id="theme-list" defaultSize={440} minSize={180}>
               <Panel className="min-h-0">
@@ -50,7 +49,7 @@ export function ThemeEditorScreenContent() {
             </SplitPanel.Segment>
             <SplitPanel.Segment id="theme-objects" fill defaultSize={220} minSize={160}>
               <Panel className="min-h-0">
-                <Panel.Header className="border-t">
+                <Panel.Header>
                   <Panel.HeaderContent>Layers</Panel.HeaderContent>
                 </Panel.Header>
                 <Panel.Body padded className="scrollbar-hidden">
@@ -59,7 +58,7 @@ export function ThemeEditorScreenContent() {
               </Panel>
             </SplitPanel.Segment>
           </SplitPanel.Panel>
-        </LumaCastPanel.Root>
+        </Panel>
       </SplitPanel.Segment>
       <SplitPanel.Segment id="editor-center" fill defaultSize={840} minSize={360}>
         <PanelErrorBoundary region="Canvas">

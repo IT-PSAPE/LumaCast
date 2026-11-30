@@ -12,7 +12,7 @@ describe('StatusBar', () => {
       </StatusBar>,
     );
     const bar = screen.getByRole('contentinfo', { name: 'Status' });
-    expect(bar.className).toContain('h-7');
+    expect(bar.className).toContain('h-chrome-status');
     expect(bar.className).toContain('border-t');
     expect(bar.className).toContain('bg-secondary');
   });

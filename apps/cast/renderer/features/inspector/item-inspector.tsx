@@ -1,5 +1,5 @@
+import { LinkBreak } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
-import { Unlink } from 'lucide-react';
 import { getItemTypeLabel } from '@lumacast/composition';
 import { Button, EmptyState, Label, Select, useConfirm, Field } from '@lumacast/ui';
 import { FieldInput } from '../../components/form/field';
@@ -141,7 +141,7 @@ export function ItemInspector() {
               <div className="flex gap-2">
                 <Button onClick={() => { void handleResetToTheme(); }} className="flex-1">Reset To Theme</Button>
                 <Button.Icon label="Remove theme" onClick={handleDetachTheme}>
-                  <Unlink size={14} />
+                  <LinkBreak className="size-icon-sm" />
                 </Button.Icon>
               </div>
             </>
@@ -155,13 +155,14 @@ export function ItemInspector() {
                     <Select
                       value={NO_TEMPLATE_VALUE}
                       onValueChange={handleApplyTheme}
-                      options={themeOptions}
                       className="w-full"
-                    />
+                    >
+                      {themeOptions.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+                    </Select>
                   </Field>
                 </div>
                 <Button.Icon label="Remove theme" onClick={handleDetachTheme}>
-                  <Unlink size={14} />
+                  <LinkBreak className="size-icon-sm" />
                 </Button.Icon>
               </div>
             </>
@@ -173,9 +174,10 @@ export function ItemInspector() {
               <Select
                 value={NO_TEMPLATE_VALUE}
                 onValueChange={handleApplyTheme}
-                options={themeOptions}
                 className="w-full"
-              />
+              >
+                {themeOptions.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+              </Select>
             </Field>
           )}
         </Section.Body>

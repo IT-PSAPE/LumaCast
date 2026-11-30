@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Children, type ReactElement, type ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { SlideElement, TextElementPayload, Timer } from '@lumacast/composition';
 
@@ -42,13 +43,13 @@ vi.mock('@renderer/contexts/timers/timers-context', () => ({
 // same substitution): stub it to a native <select> for plain fireEvent.change.
 vi.mock('@lumacast/ui', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@lumacast/ui')>();
-  type Option = { value: string; label: string };
-  function SelectStub({ value, onValueChange, options, label }: { value: string; onValueChange: (value: string) => void; options: ReadonlyArray<Option>; label?: string }) {
+  function SelectStub({ value, onValueChange, children, label }: { value: string; onValueChange: (value: string) => void; children?: ReactNode; label?: string }) {
+    const options = Children.toArray(children).map((child) => (child as ReactElement<{ value: string; children: ReactNode }>).props);
     return (
       <select aria-label={label} value={value} onChange={(event) => onValueChange(event.target.value)}>
         {options.map((option) => (
           <option key={option.value} value={option.value}>
-            {option.label}
+            {option.children}
           </option>
         ))}
       </select>

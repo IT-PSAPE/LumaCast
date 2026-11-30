@@ -24,7 +24,7 @@ interface ColorSliderProps extends Omit<SliderInteractionOptions, 'min' | 'max' 
 }
 
 const HUE_RAMP = 'linear-gradient(to right, #f00 0%, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00 100%)';
-const CHECKER = 'repeating-conic-gradient(#808080 0% 25%, #c8c8c8 0% 50%) 0 0 / 8px 8px';
+const CHECKER = 'repeating-conic-gradient(var(--text-color-secondary) 0% 25%, var(--text-color-tertiary) 0% 50%) 0 0 / var(--space-3) var(--space-3)';
 
 export function ColorSlider({
   channel,

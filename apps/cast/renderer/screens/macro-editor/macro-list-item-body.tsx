@@ -1,4 +1,4 @@
-import { Workflow } from 'lucide-react';
+import { FlowArrow } from '@phosphor-icons/react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import type { Id } from '@lumacast/kernel';
 import { Thumbnail } from '@renderer/components/display/thumbnail';
@@ -62,7 +62,7 @@ export function MacroListItemBody({ macro, isActive, selection, onSelect, onCont
       >
         <Thumbnail.Body>
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-tertiary text-secondary">
-            <Workflow className="size-6" strokeWidth={1.5} />
+            <FlowArrow className="size-icon-lg" />
           </div>
         </Thumbnail.Body>
         <Thumbnail.Caption>

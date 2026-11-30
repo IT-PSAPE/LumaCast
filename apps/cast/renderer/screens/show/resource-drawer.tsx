@@ -1,5 +1,5 @@
+import { ArrowDown, ArrowUp, DotsThree } from '@phosphor-icons/react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, Ellipsis } from 'lucide-react';
 import type { ThemeOwnerType } from '@lumacast/composition';
 import { FileTrigger } from '../../components/form/file-trigger';
 import { useThemeEditor } from '../../contexts/asset-editor/asset-editor-context';
@@ -260,7 +260,7 @@ function MoreActionsMenu({ onImportClick }: { onImportClick: () => void }) {
     <DropdownMenu
       align="end"
       className="min-w-64"
-      trigger={<Button.Icon label="More actions" variant="ghost" size="sm" className="*:size-4"><Ellipsis /></Button.Icon>}
+      trigger={<Button.Icon label="More actions" variant="ghost" size="sm" className="*:size-4"><DotsThree /></Button.Icon>}
     >
       <MoreActionsMenuContent onImportClick={onImportClick} />
       <DropdownMenu.Separator />
@@ -464,8 +464,8 @@ function SortMenuItem<K extends string>({
   return (
     <ContextMenu.Item onSelect={handleClick}>
       <span className="flex-1">{label}</span>
-      {active && sort.direction === 'asc' && <ArrowUp size={14} />}
-      {active && sort.direction === 'desc' && <ArrowDown size={14} />}
+      {active && sort.direction === 'asc' && <ArrowUp className="size-icon-sm" />}
+      {active && sort.direction === 'desc' && <ArrowDown className="size-icon-sm" />}
     </ContextMenu.Item>
   );
 }

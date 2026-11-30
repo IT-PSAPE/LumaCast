@@ -3,11 +3,9 @@
 // single-use, so each stays a local function in this one file rather than
 // being split into separate wrapper-component files.
 import { useEffect, useRef, useState } from 'react';
+import { CaretDown, Playlist, ArrowUUpRight, FloppyDisk, SlidersHorizontal, ArrowUUpLeft } from '@phosphor-icons/react';
 import {
-  ChevronDown, ListMusic, Redo2, Save, SlidersHorizontal, Undo2,
-} from 'lucide-react';
-import {
-  DropdownMenu, Field, Modal, Popover, PointContextMenu, Button, Select, TextField, Tile, Toolbar,
+  DropdownMenu, Field, Label, Modal, Popover, PointContextMenu, Button, Select, TextField, Tile, Toolbar,
   usePointContextMenu, type MenuEntry,
 } from '@lumacast/ui';
 import type { CueFileFormat } from '../../shared/desktop-api';
@@ -65,7 +63,7 @@ function TitleControl() {
 function SaveControl({ onSave }: { onSave: () => void }) {
   return (
     <Toolbar.Button icon label="Save" onClick={onSave}>
-      <Save size={16} />
+      <FloppyDisk size={16} />
     </Toolbar.Button>
   );
 }
@@ -84,7 +82,7 @@ function ImportMenu() {
       entries={IMPORT_ENTRIES}
       trigger={(
         <Button>
-          Import… <ChevronDown size={12} />
+          Import… <CaretDown size={12} />
         </Button>
       )}
     />
@@ -111,20 +109,22 @@ function CompositionFields() {
         <Field.Label>Composition</Field.Label>
         <Select
           value={activePreset?.id ?? 'custom'}
-          options={COMPOSITION_OPTIONS}
           onValueChange={(value) => {
             const preset = COMPOSITION_PRESETS.find((p) => p.id === value);
             if (preset) setComposition({ width: preset.size.width, height: preset.size.height });
           }}
-        />
+        >
+          {COMPOSITION_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+        </Select>
       </Field>
       <Field>
         <Field.Label>Frame rate</Field.Label>
         <Select
           value={String(composition.fps)}
-          options={FPS_OPTIONS}
           onValueChange={(value) => setComposition({ fps: Number(value) as FrameRate })}
-        />
+        >
+          {FPS_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+        </Select>
       </Field>
     </div>
   );
@@ -144,17 +144,17 @@ function ProjectSettingsPopover() {
         <Popover.Trigger render={<Button variant="ghost" label="Project settings">
           <SlidersHorizontal size={14} />
           <span>Project</span>
-          <ChevronDown size={12} />
+          <CaretDown size={12} />
         </Button>} />
         <Popover.Content placement="bottom-start" offset={6} className="flex w-64 flex-col gap-3">
         <CompositionFields />
         <div role="group" aria-label={`Theme preset, ${current?.label ?? 'Custom'}`} className="grid grid-cols-3 gap-2">
           {THEME_PRESETS.map((preset) => (
             <Tile key={preset.id} selected={presetId === preset.id} aria-label={preset.label} onClick={() => applyPreset(preset.id)}>
-              <Tile.Media aspect="3 / 1" className="flex items-center justify-center label-xs font-semibold">
-                <span className="flex size-full items-center justify-center" style={{ backgroundColor: preset.swatch.background, color: preset.swatch.text }}>Aa</span>
+              <Tile.Media aspect="3 / 1">
+                <Label.xs weight="strong" className="flex size-full items-center justify-center" style={{ backgroundColor: preset.swatch.background, color: preset.swatch.text }}>Aa</Label.xs>
               </Tile.Media>
-              <Tile.Caption className="text-center">{preset.label}</Tile.Caption>
+              <Tile.Caption>{preset.label}</Tile.Caption>
             </Tile>
           ))}
         </div>
@@ -173,10 +173,10 @@ function HistoryControls() {
   return (
     <>
       <Toolbar.Button icon label="Undo" disabled={!canUndo} onClick={undo}>
-        <Undo2 size={16} />
+        <ArrowUUpLeft size={16} />
       </Toolbar.Button>
       <Toolbar.Button icon label="Redo" disabled={!canRedo} onClick={redo}>
-        <Redo2 size={16} />
+        <ArrowUUpRight size={16} />
       </Toolbar.Button>
     </>
   );
@@ -207,7 +207,7 @@ function LyricsExportMenu() {
           menu.show({ clientX: rect.left, clientY: rect.bottom + 4, preventDefault() {} });
         }}
       >
-        Lyrics <ChevronDown size={12} />
+        Lyrics <CaretDown size={12} />
       </Button>
       <PointContextMenu open={menu.open} position={menu.position} entries={entries} label="Export lyrics" onClose={menu.close} />
     </>
@@ -230,7 +230,7 @@ function CueFormatChooserDialog() {
               closeCueFormatChooser();
             }}
           >
-            <ListMusic size={14} /> {format.label}
+            <Playlist size={14} /> {format.label}
           </Button>
         ))}
       </div>
@@ -243,7 +243,7 @@ export function TopBar({ onSave }: { onSave: () => void }) {
   const exportDialogOpen = useShellUiState((s) => s.exportDialogOpen);
 
   return (
-    <Toolbar size="md" variant="bordered" label="Project" className="bg-primary">
+    <Toolbar size="md" variant="bordered" label="Project">
       <Toolbar.Start>
         <TitleControl />
       </Toolbar.Start>

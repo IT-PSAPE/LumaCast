@@ -26,7 +26,7 @@ export function MacroEditorInspectorPanel() {
 
   if (!currentMacro) {
     return (
-      <Panel className="border-l border-secondary" data-ui-region="macro-inspector-panel">
+      <Panel divider="start" data-ui-region="macro-inspector-panel">
         <EmptyState.Root fill>
           <EmptyState.Title>No macro selected</EmptyState.Title>
         </EmptyState.Root>
@@ -35,7 +35,7 @@ export function MacroEditorInspectorPanel() {
   }
 
   return (
-    <Panel className="border-l border-secondary" data-ui-region="macro-inspector-panel">
+    <Panel divider="start" data-ui-region="macro-inspector-panel">
       <Panel.Body className="flex flex-col">
         <Tabs value={effectiveTab} variant="plain" className="contents" onValueChange={handleTabChange}>
           <section className="flex min-h-0 flex-1 flex-col">
@@ -55,7 +55,7 @@ export function MacroEditorInspectorPanel() {
         </Tabs>
       </Panel.Body>
       {hasPendingChanges && (
-        <Panel.Footer className="py-2">
+        <Panel.Footer>
           {/* saveChanges → updateMacroFields/setMacroCues → updateMacro rejects when
               the macro no longer exists (#214); mutatePatch has already reported the
               failure (#221), so absorb the rethrow here. */}

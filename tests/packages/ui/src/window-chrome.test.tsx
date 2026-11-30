@@ -37,7 +37,9 @@ describe('WindowChrome', () => {
     expect(bar().className).not.toContain('no-drag');
     expect(screen.getByRole('button', { name: 'Menu' }).parentElement?.className).toContain('no-drag');
     expect(screen.getByRole('button', { name: 'Chip' }).parentElement?.className).toContain('no-drag');
-    expect(screen.getByText('Title').className).toContain('[-webkit-app-region:drag]');
+    const title = screen.getByText('Title');
+    expect(title.closest('[data-slot="center"]')).toHaveClass('[-webkit-app-region:drag]');
+    expect(title).toHaveClass('truncate');
   });
 
   it('offers escape hatches per slot', () => {
@@ -48,7 +50,7 @@ describe('WindowChrome', () => {
       </WindowChrome>,
     );
     expect(screen.getByText('Text').className).not.toContain('no-drag');
-    expect(screen.getByText('Search').className).toContain('no-drag');
+    expect(screen.getByText('Search').closest('[data-slot="center"]')).toHaveClass('[-webkit-app-region:no-drag]');
   });
 
   it('places Start, Center, End in order', () => {

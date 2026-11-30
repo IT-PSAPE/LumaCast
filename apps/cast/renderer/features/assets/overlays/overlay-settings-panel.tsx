@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import type { OverlayAnimation } from '@lumacast/composition';
 import { FieldInput } from '../../../components/form/field';
 import { useWorkbench } from '../../../contexts/workbench-context';
 import { Select, Field } from '@lumacast/ui';
@@ -55,8 +54,12 @@ export function OverlaySettingsPanel() {
           <Select
             value={overlayDefaults.animationKind}
             onValueChange={handleAnimationKindChange}
-            options={[{ value: 'none' satisfies OverlayAnimation['kind'], label: 'None' }, { value: 'dissolve' satisfies OverlayAnimation['kind'], label: 'Dissolve' }, { value: 'fade' satisfies OverlayAnimation['kind'], label: 'Fade' }, { value: 'pulse' satisfies OverlayAnimation['kind'], label: 'Pulse' }]}
-          />
+          >
+            <Select.Option value="none">None</Select.Option>
+            <Select.Option value="dissolve">Dissolve</Select.Option>
+            <Select.Option value="fade">Fade</Select.Option>
+            <Select.Option value="pulse">Pulse</Select.Option>
+          </Select>
         </Field>
         <FieldInput type="number" label="Transition duration (ms)" value={durationDraft} onChange={setDurationDraft} onBlur={handleDurationBlur} />
         <FieldInput type="number" label="Auto-clear after (ms)" value={autoClearDraft} onChange={setAutoClearDraft} onBlur={handleAutoClearBlur} wide />

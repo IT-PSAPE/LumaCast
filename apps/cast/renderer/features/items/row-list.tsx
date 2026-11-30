@@ -1,7 +1,6 @@
-import { Check, ListMusic } from 'lucide-react';
+import { Check, Playlist } from '@phosphor-icons/react';
 import { ItemIcon } from '@renderer/components/display/entity-icon';
-import { EmptyState } from '@lumacast/ui';
-import { SelectableRow } from '@renderer/components/display/selectable-row';
+import { EmptyState, Label, ListRow } from '@lumacast/ui';
 import type { Row } from './import-export-shared';
 
 export function RowList({
@@ -17,7 +16,7 @@ export function RowList({
 }) {
   if (rows.length === 0) {
     return (
-      <EmptyState.Root className="rounded-control border border-dashed border-primary bg-secondary py-8">
+      <EmptyState.Root variant="dropzone">
         <EmptyState.Title>{emptyMessage}</EmptyState.Title>
       </EmptyState.Root>
     );
@@ -26,26 +25,23 @@ export function RowList({
   return (
     <div className="flex max-h-96 flex-col gap-0.5 overflow-y-auto rounded-control border border-primary bg-secondary p-1">
       {rows.map((row) => (
-        <SelectableRow.Root
+        <ListRow
           key={`${row.kind}:${row.id}`}
+          density="compact"
           selected={isSelected(row)}
           onClick={() => onToggle(row)}
         >
-          <SelectableRow.Leading>
-            {row.kind === 'playlist' ? (
-              <ListMusic size={14} strokeWidth={1.75} className="text-tertiary" />
-            ) : (
-              <ItemIcon entity={row.item.type} size={14} strokeWidth={1.75} className="text-tertiary" />
-            )}
-          </SelectableRow.Leading>
-          <SelectableRow.Label>{row.title}</SelectableRow.Label>
-          <SelectableRow.Trailing>
-            <span className="text-xs uppercase tracking-wide text-tertiary">
+          <ListRow.Leading>
+            {row.kind === 'playlist' ? <Playlist className="size-icon-sm" /> : <ItemIcon entity={row.item.type} />}
+          </ListRow.Leading>
+          <ListRow.Content><Label.sm>{row.title}</Label.sm></ListRow.Content>
+          <ListRow.Trailing>
+            <Label.xs tone="muted" className="uppercase">
               {row.kind === 'item' ? row.item.type : 'playlist'}
-            </span>
-            {isSelected(row) ? <Check size={12} strokeWidth={2.5} className="text-brand" /> : null}
-          </SelectableRow.Trailing>
-        </SelectableRow.Root>
+            </Label.xs>
+          </ListRow.Trailing>
+          {isSelected(row) ? <ListRow.Trailing><Check className="size-icon-xs text-brand" /></ListRow.Trailing> : null}
+        </ListRow>
       ))}
     </div>
   );

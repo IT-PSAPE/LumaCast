@@ -1,5 +1,5 @@
+import { CaretDown, Crosshair, Trash } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, LocateFixed, Trash2 } from 'lucide-react';
 import type { Id } from '@lumacast/kernel';
 import type { ItemRef, Slide, SlideElement } from '@lumacast/composition';
 import { createAudioSlideMarker, roundToMs, type AudioSlideMarker, type PlaybackSchedule } from '@lumacast/automation';
@@ -470,7 +470,7 @@ export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
 
   return (
     <div className="flex min-w-0 items-center gap-1.5 rounded-control bg-secondary px-1.5 py-1">
-      <span className="w-4 shrink-0 text-right text-[10px] tabular-nums text-tertiary">{index + 1}</span>
+      <span className="w-4 shrink-0 text-right text-annotation tabular-nums text-tertiary">{index + 1}</span>
       <FieldInput
         type="number"
         min={0}
@@ -485,7 +485,7 @@ export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
         className="w-20"
         ariaLabel={`Marker ${index + 1} time in seconds`}
       />
-      <span className="shrink-0 text-[10px] tabular-nums text-tertiary">{formatPlaybackTime(seconds)}</span>
+      <span className="shrink-0 text-annotation tabular-nums text-tertiary">{formatPlaybackTime(seconds)}</span>
       <div className="min-w-0 flex-1">
         {hasSlides ? (
           <DropdownMenu
@@ -496,7 +496,7 @@ export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
                 className="flex h-7 w-full min-w-0 items-center gap-1 rounded-control bg-tertiary px-1.5 text-xs text-secondary"
               >
                 <span className="flex-1 truncate text-left">{label}</span>
-                <ChevronDown className="size-3 shrink-0 text-tertiary" />
+                <CaretDown className="size-icon-xs shrink-0 text-tertiary" />
               </button>
             )}
             entries={controller.boundSlides.map((slide, slideIndex) => ({
@@ -512,10 +512,10 @@ export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
         )}
       </div>
       <Button.Icon variant="ghost" label="Seek to marker" onClick={() => controller.seekToMarker(marker.timeMs)}>
-        <LocateFixed />
+        <Crosshair />
       </Button.Icon>
       <Button.Icon variant="ghost" label="Remove marker" onClick={() => controller.removeMarker(marker.id)}>
-        <Trash2 />
+        <Trash />
       </Button.Icon>
     </div>
   );
@@ -570,7 +570,7 @@ export function AudioSyncEditor({ controller }: AudioSyncEditorProps) {
         trigger={(
           <button type="button" aria-label="Bind item" className="flex h-7 w-44 min-w-0 shrink-0 items-center gap-1 rounded-control bg-tertiary px-2 text-xs text-primary">
             <span className="min-w-0 flex-1 truncate text-left">{itemTriggerLabel(controller)}</span>
-            <ChevronDown className="size-3 shrink-0 text-tertiary" />
+            <CaretDown className="size-icon-xs shrink-0 text-tertiary" />
           </button>
         )}
         entries={[
@@ -592,7 +592,7 @@ export function AudioSyncEditor({ controller }: AudioSyncEditorProps) {
             className="flex h-7 w-32 min-w-0 shrink-0 items-center gap-1 rounded-control bg-tertiary px-2 text-xs text-primary disabled:opacity-50"
           >
             <span className="min-w-0 flex-1 truncate text-left">Export lyrics</span>
-            <ChevronDown className="size-3 shrink-0 text-tertiary" />
+            <CaretDown className="size-icon-xs shrink-0 text-tertiary" />
           </button>
         )}
         entries={EXPORT_CUE_FORMATS.map(({ format, label }) => ({
@@ -601,7 +601,7 @@ export function AudioSyncEditor({ controller }: AudioSyncEditorProps) {
           onSelect: () => void handleExport(format),
         }))}
       />
-      {exportError ? <span role="alert" className="text-[10px] text-error">{exportError}</span> : null}
+      {exportError ? <span role="alert" className="text-annotation text-error">{exportError}</span> : null}
     </div>
   );
 }

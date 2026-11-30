@@ -21,7 +21,7 @@ export function Tally({ state, label, size, pulse, className }: TallyProps) {
   const onAir = state === 'live' || state === 'recording';
   const tone = TONE[state];
   return (
-    <Badge tone={tone} variant={onAir ? 'solid' : 'soft'} size={size} className={className}>
+    <Badge tone={tone} variant={onAir ? 'solid' : 'soft'} size={size} shape="pill" className={className}>
       <StatusDot tone={onAir ? 'on-solid' : tone} pulse={pulse ?? onAir} />
       {label ?? TEXT[state]}
     </Badge>

@@ -539,11 +539,11 @@ export function popupInlineWindowMenu(
   bounds: InlineWindowMenuBounds,
 ): Promise<void> {
   const menu = Menu.getApplicationMenu();
-  const submenu = menu?.items.find((item) => item.id === menuId)?.submenu;
-  if (!submenu) return Promise.resolve();
+  const popup = menuId === 'application-menu' ? menu : menu?.items.find((item) => item.id === menuId)?.submenu;
+  if (!popup) return Promise.resolve();
 
   return new Promise((resolve) => {
-    submenu.popup({
+    popup.popup({
       window: browserWindow,
       x: Math.round(bounds.x),
       y: Math.round(bounds.y),

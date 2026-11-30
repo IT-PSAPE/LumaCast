@@ -1,4 +1,4 @@
-import { ArrowDownToLine, FolderOpen, Heart, History, Images, Plus } from "lucide-react";
+import { ArrowLineDown, FolderOpen, Heart, ClockCounterClockwise, Images, Plus } from '@phosphor-icons/react';
 import { Label, ListRow, Button, ResizeHandle, Sidebar } from "@lumacast/ui";
 import { FolderBrowser } from "../FolderBrowser";
 import { useUi, useUiStore } from "../store/ui-store";
@@ -8,7 +8,7 @@ import { notify } from "./work";
 const SECTIONS = [
   ["all", Images, "All photos"],
   ["favorites", Heart, "Favorites"],
-  ["jobs", ArrowDownToLine, "Exports"],
+  ["jobs", ArrowLineDown, "Exports"],
 ] as const;
 
 export function LibrarySidebar() {
@@ -31,7 +31,7 @@ export function LibrarySidebar() {
           ))}
           <ListRow as="button" density="compact" onClick={() => ui.set({ removedOpen: true })}>
             <ListRow.Leading>
-              <History size={13} />
+              <ClockCounterClockwise size={13} />
             </ListRow.Leading>
             <ListRow.Content><Label.xs tone="primary">Recently removed{removed.length ? ` (${removed.length})` : ""}</Label.xs></ListRow.Content>
           </ListRow>

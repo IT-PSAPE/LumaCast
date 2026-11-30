@@ -15,7 +15,7 @@
 
 .advanced-audio-table {
   width: 100%;
-  min-width: 620px;
+  min-width: var(--spacing-width-xl);
   border-collapse: collapse;
   font: var(--text-label-xs)/1.4 var(--font-family-sans);
   color: var(--text-color-primary);
@@ -26,7 +26,7 @@
   top: 0;
   z-index: 1;
   padding: var(--space-2) var(--space-2);
-  border-bottom: 1px solid var(--border-color-secondary);
+  border-bottom: var(--stroke-hairline) solid var(--border-color-secondary);
   background: var(--background-color-primary);
   color: var(--text-color-tertiary);
   font-weight: 600;
@@ -36,7 +36,7 @@
 
 .advanced-audio-table td {
   padding: var(--space-1-5) var(--space-2);
-  border-bottom: 1px solid var(--border-color-secondary);
+  border-bottom: var(--stroke-hairline) solid var(--border-color-secondary);
   vertical-align: middle;
 }
 
@@ -45,12 +45,12 @@
 }
 
 .advanced-audio-mute-col {
-  width: 34px;
+  width: var(--spacing-icon-xl);
   text-align: center;
 }
 
 .advanced-audio-name {
-  max-width: 200px;
+  max-width: var(--spacing-width-sm);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

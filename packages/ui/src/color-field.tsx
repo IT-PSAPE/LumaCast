@@ -52,6 +52,8 @@ export function ColorField({
   const valueId = `${controlId}-value`;
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
+  const isDisabled = disabled ?? field?.disabled ?? false;
+  if (isDisabled && open) setOpen(false);
   // Bumped when an invalid draft is committed so TextField remounts and shows the last valid value.
   const [revision, setRevision] = useState(0);
 
@@ -75,7 +77,8 @@ export function ColorField({
     else setRevision((n) => n + 1);
   }
 
-  const swatchSize = size === 'sm' ? 'size-3.5' : 'size-4';
+  const swatchSize = size === 'sm' ? 'size-icon-sm' : size === 'md' ? 'size-icon-md' : 'size-icon-lg';
+  const targetSize = size === 'sm' ? 'size-control-sm' : size === 'md' ? 'size-control-md' : 'size-control-lg';
   const swatchBase = cn('relative block shrink-0 overflow-hidden rounded-control border border-primary', swatchSize);
   const fill = (
     <span aria-hidden="true" className="absolute inset-0" style={{ backgroundColor: rgb + (alphaSuffix || '') }} />
@@ -95,13 +98,12 @@ export function ColorField({
       aria-labelledby={field?.labelledBy ? `${field.labelledBy} ${valueId}` : undefined}
       aria-describedby={field?.describedBy}
       aria-haspopup="dialog"
-      aria-expanded={open}
-      disabled={disabled ?? field?.disabled}
+      aria-expanded={open && !isDisabled}
+      disabled={isDisabled}
       onClick={() => setOpen((o) => !o)}
-      className={cn(swatchBase, 'cursor-pointer focus-visible:ring-1 focus-visible:ring-focus-ring focus-visible:outline-none disabled:cursor-not-allowed')}
-      style={alpha < 1 ? CHECKER : undefined}
+      className={cn('grid shrink-0 cursor-pointer place-items-center rounded-control focus-visible:ring-1 focus-visible:ring-focus-ring focus-visible:outline-none disabled:cursor-not-allowed', targetSize)}
     >
-      {fill}
+      <span className={swatchBase} style={alpha < 1 ? CHECKER : undefined}>{fill}</span>
       <span id={valueId} className="sr-only">{current}</span>
     </button>
   ) : (
@@ -112,8 +114,8 @@ export function ColorField({
   );
 
   const popover = pickerContent ? (
-    <Popover.Root anchor={anchor} open={open} onOpenChange={setOpen}>
-      <Popover.Content placement="bottom-start" className="rounded-container border border-primary bg-secondary p-2 shadow-lg">
+    <Popover.Root anchor={anchor} open={open && !isDisabled} onOpenChange={setOpen}>
+      <Popover.Content placement="bottom-start" className="min-w-0 max-w-[var(--available-width,100vw)] rounded-container border border-primary bg-secondary p-2 shadow-lg">
       {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions -- listens for Escape bubbling from the picker content; not itself a control */}
       <div
         onKeyDown={(event) => {
@@ -151,7 +153,7 @@ export function ColorField({
   }
 
   const swatchControl = (
-    <div className={cn('inline-flex', (disabled ?? field?.disabled) && 'opacity-50', className)} aria-describedby={field?.describedBy}>
+    <div className={cn('inline-flex', isDisabled && 'opacity-50', className)} aria-describedby={field?.describedBy}>
       {swatch}
     </div>
   );

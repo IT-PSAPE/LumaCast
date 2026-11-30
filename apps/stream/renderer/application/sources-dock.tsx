@@ -96,8 +96,8 @@ export function createSourcesDockProps({
     style: {
       gridColumn: dockGridColumn(workbench.workbenchLayout, 'sources') ?? undefined,
       opacity: workbench.dockDragOpacity('sources'),
-      borderRight: lastDockId === 'sources' ? 0 : undefined,
     } satisfies CSSProperties,
+    divider: lastDockId === 'sources' ? 'none' : 'end',
     resizer: workbench.resizerForDock('sources'),
     onHide: () => workbench.toggleDock('sources'),
     sources: activeScene.sources,

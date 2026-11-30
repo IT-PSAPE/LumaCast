@@ -1,7 +1,6 @@
+import { Rectangle, SquaresFour } from '@phosphor-icons/react';
 import { useWorkbench } from '../../contexts/workbench-context';
-import { Button } from '@lumacast/ui';
-import { LumaCastPanel } from '@renderer/components/layout/panel';
-import { RectangleHorizontal, LayoutGrid } from 'lucide-react';
+import { Button, Panel } from '@lumacast/ui';
 import { SingleSurfacePicker } from './single-surface-picker';
 import { GridDensityControl } from './grid-density-control';
 
@@ -18,15 +17,15 @@ export function ProgramModeHeader() {
   }
 
   return (
-    <LumaCastPanel.GroupTitle>
+    <Panel.Subheader>
       <Button.Icon
         variant="ghost"
         label={programMode === 'single' ? 'Switch to all program views' : 'Switch to single program view'}
         onClick={handleModeToggle}
       >
-        {programMode === 'single' ? <RectangleHorizontal /> : <LayoutGrid />}
+        {programMode === 'single' ? <Rectangle /> : <SquaresFour />}
       </Button.Icon>
       {programMode === 'single' ? <SingleSurfacePicker /> : <GridDensityControl />}
-    </LumaCastPanel.GroupTitle>
+    </Panel.Subheader>
   );
 }

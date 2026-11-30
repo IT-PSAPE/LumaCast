@@ -17,10 +17,8 @@ import { ResizeHandle } from './resize-handle';
 // labelled section whose label is a real heading, quiet and sentence case (no
 // all-caps eyebrow).
 
-const SIDEBAR_WIDTH = 220;
-
 const rootStyles = cv({
-  base: 'relative flex min-h-[min(100%,var(--size-sidebar-min-height))] min-w-0 shrink-0 flex-col border-r border-primary bg-secondary text-primary',
+  base: 'relative flex min-h-[min(100%,var(--size-sidebar-min-height))] w-sidebar-default min-w-sidebar-min max-w-sidebar-max shrink-0 flex-col border-r border-primary bg-secondary text-primary',
 });
 
 const bodyStyles = cv({
@@ -35,7 +33,7 @@ const footerStyles = cv({
 
 export interface SidebarProps extends Omit<HTMLAttributes<HTMLElement>, 'children'> {
   children: ReactNode;
-  /** Width in pixels. Default 220. */
+  /** Width in pixels, held between the sidebar min (160) and max (400) tokens. Default is the sidebar default token (220). */
   width?: number;
 }
 
@@ -55,7 +53,7 @@ export interface SidebarFooterProps extends HTMLAttributes<HTMLDivElement> {
   children: ReactNode;
 }
 
-function Root({ children, width = SIDEBAR_WIDTH, className, style, ...rest }: SidebarProps) {
+function Root({ children, width, className, style, ...rest }: SidebarProps) {
   const body: ReactNode[] = [];
   const footer: ReactNode[] = [];
   let resizeHandle: ReactElement | undefined;
@@ -66,7 +64,7 @@ function Root({ children, width = SIDEBAR_WIDTH, className, style, ...rest }: Si
   }
 
   return (
-    <aside {...rest} style={{ ...style, width }} className={cn(rootStyles(), className)}>
+    <aside {...rest} style={width === undefined ? style : { ...style, width }} className={cn(rootStyles(), className)}>
       <div className={bodyStyles()}>{body}</div>
       {footer}
       {resizeHandle ? (

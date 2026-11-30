@@ -217,15 +217,14 @@ export function useWorkbenchLayout(): UseWorkbenchLayoutResult {
 
   // Delegated on the workbench container (rather than on each dock's title row)
   // so no dock component needs to know about reordering: the dock id comes
-  // from matching the ancestor `.dock` element against DOCK_SELECTORS.
+  // from the nearest ancestor matching one of DOCK_SELECTORS.
   const handleWorkbenchTitlePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (event.button !== 0) return;
     const target = event.target as HTMLElement;
     if (target.closest('button, input, select, a')) return;
     const titleElement = target.closest<HTMLElement>('[data-dock-handle]');
     if (!titleElement) return;
-    const dockElement = titleElement.closest<HTMLElement>('.dock');
-    const id = dockElement && (Object.keys(DOCK_SELECTORS) as DockId[]).find((candidate) => dockElement.matches(DOCK_SELECTORS[candidate]));
+    const id = (Object.keys(DOCK_SELECTORS) as DockId[]).find((candidate) => titleElement.closest(DOCK_SELECTORS[candidate]));
     if (!id) return;
     event.preventDefault();
     dockDragRef.current = { id, startX: event.clientX, pointerId: event.pointerId, active: false, titleElement, before: 'end' };

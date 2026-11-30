@@ -1,7 +1,7 @@
+import { FlowArrow } from '@phosphor-icons/react';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
 import { CUE_KIND_LABELS, describeCue } from '@lumacast/automation';
 import { cn } from '@lumacast/ui';
-import { Workflow } from 'lucide-react';
 import type { MacroEditorCueRow } from './screen-context';
 
 interface CanvasCueCardProps {
@@ -29,7 +29,7 @@ export function CanvasCueCard({ row, index, isSelected, onClick }: CanvasCueCard
       )}
     >
       <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-tertiary text-secondary">
-        <Workflow size={14} strokeWidth={1.75} />
+        <FlowArrow className="size-icon-sm" />
       </span>
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="text-xs uppercase tracking-wide text-tertiary">Cue {index + 1}</span>

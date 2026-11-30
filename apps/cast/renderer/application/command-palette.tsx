@@ -1,4 +1,4 @@
-import { Layers2, LayoutTemplate, ListMusic, Monitor, Search, Workflow } from 'lucide-react';
+import { FlowArrow, Layout, MagnifyingGlass, Monitor, Playlist, Stack } from '@phosphor-icons/react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { getItemTypeLabel } from '@lumacast/composition';
 import type { ItemRef, ItemType, MediaAsset, Overlay, Stage } from '@lumacast/composition';
@@ -13,7 +13,7 @@ import {
   useStageEditor,
   useThemeEditor,
 } from '@renderer/contexts/asset-editor/asset-editor-context';
-import { Modal, cn } from '@lumacast/ui';
+import { Label, ListRow, Modal, TextField } from '@lumacast/ui';
 import { useCommandPalette } from '../contexts/command-palette-context';
 import { useAutomation } from '../features/automation';
 
@@ -282,25 +282,27 @@ export function CommandPalette() {
   }
 
   return (
-    <Modal open={isOpen} onClose={close} placement="top" size="sm" className="w-[min(36rem,95vw)]"><Modal.Title className="sr-only">Command palette</Modal.Title>
-            <div className="flex items-center gap-2 border-b border-primary px-4 py-3 focus-within:ring-2 focus-within:ring-inset focus-within:ring-brand">
-              <Search size={16} className="text-secondary shrink-0" />
-              <input
+    <Modal open={isOpen} onClose={close} placement="top" size="sm"><Modal.Title className="sr-only">Command palette</Modal.Title>
+            <div className="p-2">
+              <TextField
                 ref={inputRef}
-                role="combobox"
                 aria-label="Search commands"
-                aria-expanded={results.length > 0}
-                aria-controls={`${listId}-listbox`}
-                aria-autocomplete="list"
-                aria-activedescendant={results.length > 0 ? `${listId}-option-${activeIndex}` : undefined}
                 value={query}
-                onChange={(event) => { setQuery(event.target.value); setActiveIndex(0); }}
+                onValueChange={(next) => { setQuery(next); setActiveIndex(0); }}
                 onKeyDown={handleKeyDown}
                 placeholder="Search playlists, items, overlays, themes, stages, media…"
-                className="w-full bg-transparent text-sm text-primary placeholder:text-tertiary outline-none"
                 autoComplete="off"
                 spellCheck={false}
-              />
+                inputProps={{
+                  role: 'combobox',
+                  'aria-expanded': results.length > 0,
+                  'aria-controls': `${listId}-listbox`,
+                  'aria-autocomplete': 'list',
+                  'aria-activedescendant': results.length > 0 ? `${listId}-option-${activeIndex}` : undefined,
+                }}
+              >
+                <span className="order-first flex shrink-0 items-center text-secondary"><MagnifyingGlass className="size-icon-sm" /></span>
+              </TextField>
             </div>
             <div className="overflow-y-auto px-1 py-1 max-h-[50vh]">
               {results.length === 0 ? (
@@ -311,7 +313,7 @@ export function CommandPalette() {
                 <div role="listbox" id={`${listId}-listbox`} aria-label="Results" className="flex flex-col">
                   {sectionedResults.map(({ kind, title, items }) => (
                     <div key={kind} role="group" aria-label={title} className="flex flex-col">
-                      <h3 className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-tertiary">
+                      <h3 className="px-3 pt-2 pb-1 text-annotation font-semibold uppercase tracking-wide text-tertiary">
                         {title}
                       </h3>
                       <ul role="presentation" className="flex flex-col">
@@ -320,25 +322,23 @@ export function CommandPalette() {
                           const isActive = flatIndex === activeIndex;
                           return (
                             <li key={item.id} role="presentation">
-                              <button
-                                type="button"
-                                role="option"
-                                id={`${listId}-option-${flatIndex}`}
-                                tabIndex={-1}
-                                aria-selected={isActive}
-                                onMouseEnter={() => setActiveIndex(flatIndex)}
+                              <ListRow
+                                as="button"
+                                density="compact"
+                                selected={isActive}
                                 onClick={() => { item.onSelect(); close(); }}
-                                className={cn(
-                                  'w-full flex items-center gap-3 rounded-control px-3 py-2 text-left text-sm',
-                                  isActive ? 'bg-secondary text-primary' : 'text-primary',
-                                )}
+                                surfaceProps={{
+                                  role: 'option',
+                                  id: `${listId}-option-${flatIndex}`,
+                                  tabIndex: -1,
+                                  'aria-selected': isActive,
+                                  onMouseEnter: () => setActiveIndex(flatIndex),
+                                }}
                               >
-                                <span className="text-secondary shrink-0"><ResultIconView icon={item.icon} /></span>
-                                <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                                {item.subtitle && (
-                                  <span className="text-xs text-tertiary shrink-0">{item.subtitle}</span>
-                                )}
-                              </button>
+                                <ListRow.Leading><ResultIconView icon={item.icon} /></ListRow.Leading>
+                                <ListRow.Content><Label.sm className="truncate">{item.label}</Label.sm></ListRow.Content>
+                                {item.subtitle ? <ListRow.Trailing><Label.xs tone="muted">{item.subtitle}</Label.xs></ListRow.Trailing> : null}
+                              </ListRow>
                             </li>
                           );
                         })}
@@ -354,13 +354,13 @@ export function CommandPalette() {
 
 function ResultIconView({ icon }: { icon: ResultIcon }) {
   switch (icon.kind) {
-    case 'item': return <ItemIcon entity={icon.entity} size={16} />;
-    case 'media': return <MediaAssetIcon asset={icon.asset} size={16} />;
-    case 'playlist': return <ListMusic size={16} />;
-    case 'overlay': return <Layers2 size={16} />;
-    case 'theme': return <LayoutTemplate size={16} />;
-    case 'stage': return <Monitor size={16} />;
-    case 'macro': return <Workflow size={16} />;
+    case 'item': return <ItemIcon entity={icon.entity} className="size-icon-sm" />;
+    case 'media': return <MediaAssetIcon asset={icon.asset} className="size-icon-sm" />;
+    case 'playlist': return <Playlist className="size-icon-sm" />;
+    case 'overlay': return <Stack className="size-icon-sm" />;
+    case 'theme': return <Layout className="size-icon-sm" />;
+    case 'stage': return <Monitor className="size-icon-sm" />;
+    case 'macro': return <FlowArrow className="size-icon-sm" />;
   }
 
   return assertNever(icon);

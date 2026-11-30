@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { DropdownMenu } from '@lumacast/ui';
+import { Button, DropdownMenu } from '@lumacast/ui';
 
 async function settle() {
   await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
@@ -14,6 +14,16 @@ async function openMenu() {
 }
 
 describe('DropdownMenu', () => {
+  it('a Button trigger shows its pressed state while the menu is open', async () => {
+    render(<DropdownMenu trigger={<Button variant="ghost">Open</Button>} entries={[{ id: 'a', label: 'Alpha' }]} />);
+    const trigger = screen.getByRole('button', { name: 'Open' });
+    expect(trigger.hasAttribute('data-popup-open')).toBe(false);
+    await openMenu();
+    // The Button variant styles `data-popup-open:` as its pressed treatment.
+    expect(trigger.hasAttribute('data-popup-open')).toBe(true);
+    expect(trigger.className).toContain('data-popup-open:bg-surface-pressed');
+  });
+
   it('renders entries as a normal menu and keeps the trigger ARIA', async () => {
     render(<DropdownMenu trigger={<button type="button">Open</button>} entries={[{ id: 'a', label: 'Alpha' }]} />);
     const trigger = screen.getByRole('button', { name: 'Open' });

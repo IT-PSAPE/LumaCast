@@ -1,4 +1,4 @@
-import { Film, Image, Square, Type } from 'lucide-react';
+import { FilmStrip, Image, Square, TextT } from '@phosphor-icons/react';
 import { useStagePanelController } from '@lumacast/canvas';
 import { Toolbar, EmptyState } from '@lumacast/ui';
 import { MediaPickerDialog } from '../../components/overlays/media-picker-dialog';
@@ -34,22 +34,22 @@ export function StagePanel() {
               <Toolbar label="Canvas creation" variant="floating" className="pointer-events-auto">
                 {activeEditorSource.createCapabilities.text ? (
                   <Toolbar.Button icon label="Add text" variant="ghost" onClick={createText}>
-                    <Type strokeWidth={1.5} />
+                    <TextT />
                   </Toolbar.Button>
                 ) : null}
                 {activeEditorSource.createCapabilities.shape ? (
                   <Toolbar.Button icon label="Add shape" variant="ghost" onClick={createShape}>
-                    <Square strokeWidth={1.5} />
+                    <Square />
                   </Toolbar.Button>
                 ) : null}
                 {activeEditorSource.createCapabilities.image ? (
                   <Toolbar.Button icon label="Add image" variant="ghost" onClick={() => actions.openAssetPicker('image')}>
-                    <Image strokeWidth={1.5} />
+                    <Image />
                   </Toolbar.Button>
                 ) : null}
                 {activeEditorSource.createCapabilities.video ? (
                   <Toolbar.Button icon label="Add video" variant="ghost" onClick={() => actions.openAssetPicker('video')}>
-                    <Film strokeWidth={1.5} />
+                    <FilmStrip />
                   </Toolbar.Button>
                 ) : null}
               </Toolbar>

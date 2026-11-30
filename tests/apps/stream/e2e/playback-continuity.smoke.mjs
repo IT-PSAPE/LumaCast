@@ -643,8 +643,8 @@ async function main() {
     const mediaAfterCollectionSwitch = await mediaTimes(page);
     assert.equal(mediaAfterCollectionSwitch[videoKey].runtimeId, mediaBeforeCollectionSwitch[videoKey].runtimeId, 'Video runtime ID changed across a duplicate workspace switch despite matching asset configuration.');
     assert.equal(mediaAfterCollectionSwitch[audioKey].runtimeId, mediaBeforeCollectionSwitch[audioKey].runtimeId, 'Audio runtime ID changed across a duplicate workspace switch despite matching asset configuration.');
-    await expect(page.locator('.mixer-strip-name', { hasText: 'Audio Bed A' })).toBeVisible();
-    await expect(page.locator('.mixer-strip-name', { hasText: 'Moving Video A' })).toBeVisible();
+    await expect(page.locator('[data-orientation]', { hasText: 'Audio Bed A' }).first()).toBeVisible();
+    await expect(page.locator('[data-orientation]', { hasText: 'Moving Video A' }).first()).toBeVisible();
     await expect.poll(() => mediaTimes(page).then((times) => hasAdvanced(
       times[audioKey]?.currentTime ?? 0,
       mediaAfterCollectionSwitch[audioKey].currentTime,

@@ -1,11 +1,10 @@
+import { List } from '@phosphor-icons/react';
 import { useEffect, useRef } from 'react';
-import { List } from 'lucide-react';
 import type { Playlist } from '@lumacast/composition';
 import { useNavigation } from '@renderer/contexts/navigation-context';
 import { usePlaylistPanelManagement } from './use-playlist-panel-management';
-import { LumaCastPanel } from '@renderer/components/layout/panel';
 import { RenameField, type RenameFieldHandle } from '@renderer/components/form/rename-field';
-import { ContextMenu, useContextMenuTrigger, useConfirm } from '@lumacast/ui';
+import { ContextMenu, ListRow, useContextMenuTrigger, useConfirm, type ListRowSurfaceProps } from '@lumacast/ui';
 import { useSortableItem } from '@renderer/components/layout/sortable-list';
 import type { PlaylistSelectionProps } from './row-selection-props';
 
@@ -63,18 +62,27 @@ export function PlaylistRowBody({
 
   return (
     <>
+      {/* The wrapper only positions the row for dnd-kit; the ListRow surface is the single tab stop and carries every handler. */}
       <div ref={containerRef} style={containerStyle}>
-        <LumaCastPanel.MenuItem
-          {...triggerHandlers}
-          {...handleProps}
-          ref={triggerRef}
-          active={isSelected || isMultiSelected}
+        <ListRow
+          density="compact"
+          selected={isSelected || isMultiSelected}
           onClick={handleSelect}
-          className="cursor-grab focus-visible:ring-2 focus-visible:ring-brand active:cursor-grabbing"
+          surfaceRef={triggerRef}
+          surfaceProps={{
+            ...(handleProps as ListRowSurfaceProps),
+            ...triggerHandlers,
+            onKeyDown: (event) => {
+              // Space lifts the row (dnd-kit); Enter stays the ListRow's select.
+              if (event.key !== 'Enter' && event.target === event.currentTarget) (handleProps.onKeyDown as ListRowSurfaceProps['onKeyDown'])?.(event);
+              triggerHandlers.onKeyDown(event);
+            },
+            className: 'cursor-grab active:cursor-grabbing',
+          }}
         >
-          <List className='size-4' />
-          <RenameField ref={renameRef} value={playlist.name} onValueChange={handleRename} className="label-xs" />
-        </LumaCastPanel.MenuItem>
+          <ListRow.Leading><List className="size-icon-sm" /></ListRow.Leading>
+          <ListRow.Content><RenameField ref={renameRef} value={playlist.name} onValueChange={handleRename} className="label-xs" /></ListRow.Content>
+        </ListRow>
       </div>
       <ContextMenu.Portal>
         <ContextMenu.Menu>

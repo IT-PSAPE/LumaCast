@@ -54,7 +54,7 @@ export function OverlayEditorInspectorPanel() {
   }
 
   return (
-    <Panel className="border-l border-secondary" data-ui-region="inspector-panel">
+    <Panel divider="start" data-ui-region="inspector-panel">
       <Panel.Body className="flex flex-col">
         <Tabs value={activeInspectorTab} variant="plain" className="contents" onValueChange={handleTabChange}>
           <section className="flex min-h-0 flex-1 flex-col">
@@ -90,7 +90,7 @@ export function OverlayEditorInspectorPanel() {
         </Tabs>
       </Panel.Body>
       {state.hasPendingChanges && (
-        <Panel.Footer className="py-3">
+        <Panel.Footer>
           {/* saveChanges → pushChanges → updateOverlay rejects when the overlay no
               longer exists (#214); mutatePatch has already reported the failure
               (#221), so absorb the rethrow here. */}

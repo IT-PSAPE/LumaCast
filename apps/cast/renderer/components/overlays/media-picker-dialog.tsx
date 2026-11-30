@@ -80,7 +80,6 @@ export function MediaPickerDialog({ assets, kind, onConfirm, onClose, onImportAs
       onClose={onClose}
 
       size="md"
-      className="max-h-[min(560px,calc(100vh-6rem))] max-w-[560px]"
 
     ><Modal.Header><Modal.Title>{kind === 'image' ? 'Add Image Element' : 'Add Video Element'}</Modal.Title></Modal.Header>
       {/* A single grid track gives the scroll area a definite height; a flex/block body

@@ -118,7 +118,7 @@ function Row({ children, className, onClick, onDoubleClick, selected = false, va
         {slots.preview?.props.children ?? null}
       </div>
       <div
-        className={cn('grid min-h-[84px] min-w-0 content-center gap-1 px-2.5 py-2', slots.body?.props.className)}
+        className={cn('grid min-h-21 min-w-0 content-center gap-1 px-2.5 py-2', slots.body?.props.className)}
         style={slots.body?.props.style}
       >
         {slots.body?.props.children ?? null}

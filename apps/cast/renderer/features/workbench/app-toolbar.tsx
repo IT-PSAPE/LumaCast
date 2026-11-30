@@ -1,10 +1,10 @@
+import { Gear, MagnifyingGlass, SidebarSimple, SquareHalfBottom } from '@phosphor-icons/react';
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
-import { PanelBottom, PanelLeft, PanelRight, Search, Settings } from 'lucide-react';
 import { useWorkbench } from '../../contexts/workbench-context';
 import type { WorkbenchMode } from '../../types/ui';
 import type { PaneId, SplitId } from '@renderer/components/layout/panel-split/workbench-panel-layout';
 import { usePanelRoute } from '@renderer/components/layout/panel-split/split-panel';
-import { Button, SegmentedControl, StatusDot, ToggleGroup, WindowChrome, cv } from '@lumacast/ui';
+import { Button, Label, SegmentedControl, StatusDot, ToggleGroup, WindowChrome, cv } from '@lumacast/ui';
 import type { NdiOutputName } from '@lumacast/protocol';
 import { useNdi, useNdiOutputStatus } from '@renderer/contexts/app-context';
 import { ndiOutputStatusLabel, ndiOutputTone, type NdiOutputStatus } from '@renderer/utils/ndi-output-status';
@@ -13,7 +13,7 @@ import { OverflowViewMenu } from './overflow-view-menu';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
 const isMac = castApi?.platform === 'darwin';
-const isLinux = castApi?.platform === 'linux';
+const hasNativeCaption = castApi?.platform === 'win32' || castApi?.platform === 'linux';
 
 const outputBorderStyles = cv({
   base: 'border px-2',
@@ -77,12 +77,11 @@ export function AppToolbar({ onOpenCommandPalette }: { onOpenCommandPalette: () 
   }
 
   return (
-    // Linux keeps its native frame (no hidden title bar), so the bar drops the
-    // overlay insets there.
-    <WindowChrome data-ui-region="app-toolbar" style={isLinux ? { paddingLeft: 12, paddingRight: 12 } : undefined}>
+    <WindowChrome data-ui-region="app-toolbar">
       <WindowChrome.Start>
         <InlineMenuBar />
-        <SegmentedControl value={workbenchMode} onValueChange={handleWorkbenchModeChange} label="Application views">
+        {hasNativeCaption ? <OverflowViewMenu compact value={workbenchMode} onSelect={handleWorkbenchModeChange} className="min-[760px]:hidden" /> : null}
+        <SegmentedControl value={workbenchMode} onValueChange={handleWorkbenchModeChange} label="Application views" className={hasNativeCaption ? 'max-[760px]:hidden' : undefined}>
           <SegmentedControl.Label value="show">Show</SegmentedControl.Label>
           <SegmentedControl.Label value="item-editor">Edit</SegmentedControl.Label>
           <SegmentedControl.Label value="theme-editor">Themes</SegmentedControl.Label>
@@ -92,19 +91,19 @@ export function AppToolbar({ onOpenCommandPalette }: { onOpenCommandPalette: () 
 
       <WindowChrome.Center>
         <div className="min-w-0 max-w-md flex-1 [-webkit-app-region:no-drag]">
-          <button
-            type="button"
+          <Button
+            variant="outline"
+            size="sm"
+            fullWidth
             onClick={onOpenCommandPalette}
-            aria-label="Open command palette"
+            label="Open command palette"
             title={`Search commands (${isMac ? '⌘' : 'Ctrl+'}K)`}
-            className="group flex h-7 w-full min-w-0 items-center gap-2 rounded-control border border-primary bg-tertiary px-2 text-left text-sm text-tertiary transition-colors hover:border-secondary hover:bg-tertiary hover:text-secondary"
+            className="justify-start max-[899px]:mx-auto max-[899px]:max-w-8 max-[899px]:justify-center max-[899px]:px-1"
           >
-            <Search className="size-3.5 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">Search commands</span>
-            <kbd className="shrink-0 rounded-control border border-primary bg-primary px-1.5 py-0.5 text-[10px] font-medium tracking-wide text-tertiary">
-              {isMac ? '⌘K' : 'Ctrl+K'}
-            </kbd>
-          </button>
+            <MagnifyingGlass className="size-icon-sm shrink-0" />
+            <span className="min-w-0 flex-1 truncate text-left max-[899px]:hidden">Search commands</span>
+            <Label.xs tone="muted" className="shrink-0 max-[899px]:hidden">{isMac ? '⌘K' : 'Ctrl+K'}</Label.xs>
+          </Button>
         </div>
       </WindowChrome.Center>
 
@@ -115,7 +114,7 @@ export function AppToolbar({ onOpenCommandPalette }: { onOpenCommandPalette: () 
         <PanelVisibilityControls mode={workbenchMode} />
 
         <Button.Icon label="Settings" onClick={handleOpenSettings}>
-          <Settings />
+          <Gear />
         </Button.Icon>
       </WindowChrome.End>
     </WindowChrome>
@@ -127,17 +126,17 @@ function PanelVisibilityControls({ mode }: { mode: WorkbenchMode }) {
     case 'show':
       return (
         <PanelToggles.Root>
-          <PanelToggles.Toggle id="left" label="Left" splitId="show-main" paneId="show-left"><PanelLeft size={14} strokeWidth={1.5} /></PanelToggles.Toggle>
-          <PanelToggles.Toggle id="bottom" label="Bottom" splitId="show-center" paneId="show-bottom"><PanelBottom size={14} strokeWidth={1.5} /></PanelToggles.Toggle>
-          <PanelToggles.Toggle id="right" label="Right" splitId="show-main" paneId="show-right"><PanelRight size={14} strokeWidth={1.5} /></PanelToggles.Toggle>
+          <PanelToggles.Toggle id="left" label="Left" splitId="show-main" paneId="show-left"><SidebarSimple className="size-icon-sm" /></PanelToggles.Toggle>
+          <PanelToggles.Toggle id="bottom" label="Bottom" splitId="show-center" paneId="show-bottom"><SquareHalfBottom className="size-icon-sm" /></PanelToggles.Toggle>
+          <PanelToggles.Toggle id="right" label="Right" splitId="show-main" paneId="show-right"><SidebarSimple className="size-icon-sm" mirrored/></PanelToggles.Toggle>
         </PanelToggles.Root>
       );
     case 'item-editor':
       return (
         <PanelToggles.Root>
-          <PanelToggles.Toggle id="left" label="Left" splitId="edit-main" paneId="edit-left"><PanelLeft size={14} strokeWidth={1.5} /></PanelToggles.Toggle>
-          <PanelToggles.Toggle id="bottom" label="Bottom" splitId="edit-center" paneId="edit-bottom"><PanelBottom size={14} strokeWidth={1.5} /></PanelToggles.Toggle>
-          <PanelToggles.Toggle id="right" label="Right" splitId="edit-main" paneId="edit-right"><PanelRight size={14} strokeWidth={1.5} /></PanelToggles.Toggle>
+          <PanelToggles.Toggle id="left" label="Left" splitId="edit-main" paneId="edit-left"><SidebarSimple className="size-icon-sm" /></PanelToggles.Toggle>
+          <PanelToggles.Toggle id="bottom" label="Bottom" splitId="edit-center" paneId="edit-bottom"><SquareHalfBottom className="size-icon-sm" /></PanelToggles.Toggle>
+          <PanelToggles.Toggle id="right" label="Right" splitId="edit-main" paneId="edit-right"><SidebarSimple className="size-icon-sm" mirrored/></PanelToggles.Toggle>
         </PanelToggles.Root>
       );
     case 'overlay-editor':
@@ -146,8 +145,8 @@ function PanelVisibilityControls({ mode }: { mode: WorkbenchMode }) {
     case 'macro-editor':
       return (
         <PanelToggles.Root>
-          <PanelToggles.Toggle id="left" label="Left" splitId="editor-main" paneId="editor-left"><PanelLeft size={14} strokeWidth={1.5} /></PanelToggles.Toggle>
-          <PanelToggles.Toggle id="right" label="Right" splitId="editor-main" paneId="editor-right"><PanelRight size={14} strokeWidth={1.5} /></PanelToggles.Toggle>
+          <PanelToggles.Toggle id="left" label="Left" splitId="editor-main" paneId="editor-left"><SidebarSimple className="size-icon-sm" /></PanelToggles.Toggle>
+          <PanelToggles.Toggle id="right" label="Right" splitId="editor-main" paneId="editor-right"><SidebarSimple className="size-icon-sm" mirrored/></PanelToggles.Toggle>
         </PanelToggles.Root>
       );
     case 'settings':

@@ -1,11 +1,12 @@
 import { createContext, memo, use, useEffect, type KeyboardEvent, type ReactNode } from "react";
-import { AudioLines, CircleStop, Ellipsis, Pause, Play, Repeat } from "lucide-react";
-import { Banner, Checkbox, ContextMenu, DropdownMenu, RangeSlider, Button, StatusDot, useContextMenuTrigger, type MenuEntry } from "@lumacast/ui";
+import { Waveform, StopCircle, DotsThree, Pause, Play, Repeat } from '@phosphor-icons/react';
+import { Banner, Checkbox, ContextMenu, DropdownMenu, Button, StatusDot, useContextMenuTrigger, type MenuEntry } from "@lumacast/ui";
 import { defaultPlaybackSettings, type Sound, type SoundPlaybackSettings } from "../shared/desktop-api";
 import { useBoardController } from "./board-controller";
 import { isTextEntryTarget, shortcutLabel, useShortcutRecording } from "./sound-shortcuts";
 import { useSoundPlayer } from "./use-sound-player";
 import { MIN_RANGE, useSoundRange } from "./use-sound-range";
+import { TrimBar } from "./trim-bar";
 
 type SoundTileProps = { sound: Sound; index: number };
 
@@ -160,11 +161,11 @@ function SoundTileHeader({ onRemove }: { onRemove: () => void }) {
   ];
   return <div className="card-head">
     <Checkbox label={`Select sound ${sound.name}`} hideLabel data-sound-selection="" className="shrink-0" checked={selected} disabled={busy} onCheckedChange={(checked) => toggleSoundSelection(sound.id, checked)} />
-    <div className="sound-art"><AudioLines size={16} /></div>
+    <div className="sound-art"><Waveform size={16} /></div>
     <div className="sound-copy"><h2 title={sound.name}>{sound.name}</h2><p>{recording
       ? <Button size="xs" variant="success" label={`Cancel shortcut recording for ${sound.name}`} onClick={() => actions.setRecording(false)}>Press a key · Esc</Button>
       : <>{playing && <StatusDot tone="success" />} {audioType(sound.fileName)}{shortcutText && <> · <kbd>{shortcutText}</kbd></>}</>}<span role="status" className="sr-only">{playing ? "Playing" : ""}</span></p></div>
-    <DropdownMenu align="end" entries={menuEntries} trigger={<Button.Icon label={`More actions for ${sound.name}`} variant="ghost" size="sm"><Ellipsis /></Button.Icon>} />
+    <DropdownMenu align="end" entries={menuEntries} trigger={<Button.Icon label={`More actions for ${sound.name}`} variant="ghost" size="sm"><DotsThree /></Button.Icon>} />
   </div>;
 }
 
@@ -172,15 +173,7 @@ function SoundTileRange() {
   const { state: { sound, busy, settings, range, trackMax, canEdit, current, duration }, actions } = useSoundTile();
   return <>
     <div className="range-row">
-      <div className="relative h-6 min-w-0 flex-1">
-        <RangeSlider className="absolute inset-0" size="sm" startLabel={`Start of ${sound.name}`} endLabel={`End of ${sound.name}`} min={0} max={trackMax} step={0.01} minRange={MIN_RANGE} value={range} disabled={!canEdit} formatValue={formatTimestamp} onValueChange={actions.changeRange} onCommit={actions.commitRange} onCancel={actions.cancelRangePreview} onSeek={actions.seek} />
-        {canEdit && Number.isFinite(current) && trackMax > 0 ? <span
-          data-trim-playhead=""
-          aria-hidden="true"
-          className="pointer-events-none absolute left-0 top-1/2 z-0 h-4 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-current text-primary"
-          style={{ left: `${Math.min(100, Math.max(0, current / trackMax * 100))}%` }}
-        /> : null}
-      </div>
+      <TrimBar size="sm" startLabel={`Start of ${sound.name}`} endLabel={`End of ${sound.name}`} min={0} max={trackMax} step={0.01} minRange={MIN_RANGE} value={range} disabled={!canEdit} formatValue={formatTimestamp} onValueChange={actions.changeRange} onCommit={actions.commitRange} onCancel={actions.cancelRangePreview} onSeek={actions.seek} position={canEdit && Number.isFinite(current) && trackMax > 0 ? current : null} />
       <Button.Icon size="sm" variant="ghost" pressed={settings.loop} label={`Loop ${sound.name}`} onClick={() => actions.changeLoop(!settings.loop)} disabled={busy}><Repeat /></Button.Icon>
     </div>
     <div className="time-row"><span>{formatTimestamp(range[0]) || "0:00"}</span><span>{formatTime(current)}</span><span>{duration > 0 ? formatTimestamp(range[1]) || "0:00" : "--:--"}</span></div>
@@ -190,8 +183,8 @@ function SoundTileRange() {
 function SoundTileTransport() {
   const { state: { sound, busy, settings, playing, current, canPlay, canEdit }, actions } = useSoundTile();
   return <div className="card-controls">
-    <Button.Icon data-transport="" variant="primary" size="xl" shape="pill" label={playing ? `Pause ${sound.name}` : current > settings.startTime ? `Resume ${sound.name}` : `Play ${sound.name}`} onClick={actions.toggle} disabled={busy || !canPlay}>{playing ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}</Button.Icon>
-    <Button.Icon data-transport="" label={`Stop ${sound.name}`} variant="ghost" size="xl" onClick={actions.stop} disabled={busy || !playing && current === settings.startTime}><CircleStop /></Button.Icon>
+    <Button.Icon data-transport="" variant="primary" size="xl" shape="pill" label={playing ? `Pause ${sound.name}` : current > settings.startTime ? `Resume ${sound.name}` : `Play ${sound.name}`} onClick={actions.toggle} disabled={busy || !canPlay}>{playing ? <Pause weight="fill" /> : <Play weight="fill" />}</Button.Icon>
+    <Button.Icon data-transport="" label={`Stop ${sound.name}`} variant="ghost" size="xl" onClick={actions.stop} disabled={busy || !playing && current === settings.startTime}><StopCircle /></Button.Icon>
     <div className={`mark-buttons ${reveal}`}>
       <Button size="xs" variant="ghost" label={`Set in for ${sound.name}`} onClick={actions.markIn} disabled={!canEdit}>Set in <kbd>I</kbd></Button>
       <Button size="xs" variant="ghost" label={`Set out for ${sound.name}`} onClick={actions.markOut} disabled={!canEdit}>Set out <kbd>O</kbd></Button>

@@ -120,3 +120,22 @@ describe('Panel', () => {
     expect(cls).not.toMatch(/(^|\s)h-8/);
   });
 });
+
+describe('Panel divider and HeaderContent composition', () => {
+  it('draws a rule on one inline edge only when asked', () => {
+    const { rerender } = render(<Panel aria-label="P">x</Panel>);
+    expect(screen.getByRole('region', { name: 'P' }).className).not.toMatch(/border-[se]\b/);
+    rerender(<Panel aria-label="P" divider="start">x</Panel>);
+    expect(screen.getByRole('region', { name: 'P' }).className).toContain('border-s');
+    rerender(<Panel aria-label="P" divider="end">x</Panel>);
+    expect(screen.getByRole('region', { name: 'P' }).className).toContain('border-e');
+  });
+
+  it('HeaderContent sizes an icon part from the Icon token and truncates the Label with no caller classes', () => {
+    render(<Panel aria-label="P"><Panel.Header><Panel.HeaderContent><svg data-testid="g" /><Label.xs>Scenes</Label.xs></Panel.HeaderContent></Panel.Header></Panel>);
+    const heading = screen.getByRole('heading');
+    expect(heading.className).toContain('[&>svg]:size-icon-sm');
+    expect(heading.className).toContain('gap-2');
+    expect(screen.getByText('Scenes').className).toContain('truncate');
+  });
+});

@@ -1,18 +1,18 @@
 import type { ItemRef, ItemType } from '@lumacast/composition';
-import { Music, Presentation } from 'lucide-react';
+import { MusicNote, PresentationChart } from '@phosphor-icons/react';
+import { cn } from '@lumacast/ui';
 
 interface ItemIconProps {
   entity: Pick<ItemRef, 'type'> | ItemType;
-  size?: number;
-  strokeWidth?: number;
   className?: string;
 }
 
-export function ItemIcon({ entity, size = 14, strokeWidth = 1.75, className = '' }: ItemIconProps) {
+export function ItemIcon({ entity, className }: ItemIconProps) {
   const entityType = typeof entity === 'string' ? entity : entity.type;
+  const iconClassName = cn('size-icon-sm', className);
 
   if (entityType === 'lyric') {
-    return <Music size={size} strokeWidth={strokeWidth} className={className} />;
+    return <MusicNote className={iconClassName} />;
   }
-  return <Presentation size={size} strokeWidth={strokeWidth} className={className} />;
+  return <PresentationChart className={iconClassName} />;
 }

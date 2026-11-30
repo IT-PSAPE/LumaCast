@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from './cn';
 
 // Meter vs Progress: Meter measures a live level that fluctuates (role="meter",
@@ -55,27 +55,39 @@ export interface AudioMeterProps {
   orientation?: 'horizontal' | 'vertical';
   /** Render N discrete blocks (LED look) instead of a continuous bar. */
   segments?: number;
-  /** Peak-hold marker position, same units as `value`. */
+  /** Peak-hold marker position, same units as `value`. Takes precedence over `peakHold`. */
   peak?: number;
+  /**
+   * Opt-in lagging peak hold: the marker latches the highest `value`, holds for `peakHoldMs`, then
+   * falls at `peakDecayPerSecond` (value units per second) toward the live level. The meter animates
+   * the fall itself, so callers only pass `value`. Ignored while an explicit `peak` is supplied.
+   */
+  peakHold?: boolean;
+  /** Hold time before the marker falls, in ms. Default 1500. */
+  peakHoldMs?: number;
+  /** Fall rate after the hold, in value units per second. Default 20 (dB/s on a dB scale). */
+  peakDecayPerSecond?: number;
   size?: 'sm' | 'md';
   label?: string;
+  /** An inactive meter uses a neutral track and signal, distinct from a muted channel. */
+  disabled?: boolean;
   className?: string;
 }
 
 // Hoisted lookups: no per-render object/class-string allocation.
 const TONE_BG: Record<Tone, string> = {
   success: 'bg-success',
-  warning: 'bg-warning',
+  warning: 'bg-meter-warning',
   error: 'bg-error',
   brand: 'bg-brand',
 };
 const THICKNESS = {
-  horizontal: { sm: 'h-1.5 w-full', md: 'h-2.5 w-full' },
-  vertical: { sm: 'w-1.5 h-full', md: 'w-2.5 h-full' },
+  horizontal: { sm: 'h-indicator-md w-full', md: 'h-2.5 w-full' },
+  vertical: { sm: 'w-indicator-md h-full', md: 'w-2.5 h-full' },
 } as const;
 const TONE_VAR: Record<Tone, string> = {
   success: 'var(--color-success)',
-  warning: 'var(--color-warning)',
+  warning: 'var(--color-meter-warning)',
   error: 'var(--color-error)',
   brand: 'var(--color-brand)',
 };
@@ -100,7 +112,8 @@ function fractionOf(value: number, min: number, max: number): number {
 
 // One static hard-stop gradient over the whole bar. Built once per (zones, min, max, gap, axis),
 // never per level change; the level only moves a clip-path inset on it.
-function bandGradient(zones: MeterZone[], min: number, max: number, vertical: boolean, gap: number): string {
+function bandGradient(zones: MeterZone[], min: number, max: number, vertical: boolean, gap: number, dimmed: boolean): string | undefined {
+  if (zones.length === 0) return undefined;
   const stops: string[] = [];
   for (let i = 0; i < zones.length; i++) {
     const zone = zones[i];
@@ -108,13 +121,52 @@ function bandGradient(zones: MeterZone[], min: number, max: number, vertical: bo
     const start = fractionOf(zone.from, min, max) * 100;
     const next = zones[i + 1];
     const end = next ? fractionOf(next.from, min, max) * 100 : 100;
-    const c = TONE_VAR[zone.tone];
+    const color = TONE_VAR[zone.tone];
+    const c = dimmed ? `color-mix(in srgb, ${color} 40%, transparent)` : color;
     const a = i > 0 && gap > 0 ? `calc(${start}% + ${gap / 2}px)` : `${start}%`;
     const b = next && gap > 0 && end < 100 ? `calc(${end}% - ${gap / 2}px)` : `${end}%`;
     stops.push(`${c} ${a} ${b}`);
     if (next && gap > 0 && end < 100) stops.push(`transparent ${b} calc(${end}% + ${gap / 2}px)`);
   }
   return `linear-gradient(${vertical ? 'to top' : 'to right'}, ${stops.join(', ')})`;
+}
+
+interface PeakHoldState { peak: number; heldUntil: number }
+
+/** Advances a hold-then-fall marker from the live level; frame-rate independent (decay uses elapsed time). */
+function usePeakHold(value: number, min: number, enabled: boolean, holdMs: number, decayPerSecond: number): number | undefined {
+  const state = useRef<PeakHoldState | null>(null);
+  const latest = useRef(value);
+  const [, tick] = useState(0);
+  latest.current = value;
+
+  if (!enabled) state.current = null;
+  else {
+    const now = performance.now();
+    const held = state.current;
+    if (!held || value >= held.peak) state.current = { peak: value, heldUntil: now + holdMs };
+    else if (now >= held.heldUntil) {
+      const fallen = held.peak - (decayPerSecond * (now - held.heldUntil)) / 1000;
+      state.current = { peak: Math.max(value, min, fallen), heldUntil: now };
+    }
+  }
+
+  // Keep the marker falling while the level itself is no longer changing.
+  const peak = state.current?.peak;
+  const settled = peak === undefined || peak <= value;
+  useEffect(() => {
+    if (!enabled || settled) return undefined;
+    let frame = 0;
+    const step = () => {
+      const held = state.current;
+      if (!held || held.peak <= latest.current) return;
+      tick((n) => n + 1);
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [enabled, settled]);
+  return peak;
 }
 
 // Ticks only re-render when their own props change, not on every level update.
@@ -136,18 +188,20 @@ const Ticks = memo(function Ticks({
   return (
       <div aria-hidden="true" className={cn('relative shrink-0', vertical ? 'w-8' : 'h-4 w-full')}>
       {tickMarks ? ticks.map((tick) => {
-        const pos = `${fractionOf(tick.value, min, max) * 100}%`;
+        const fraction = fractionOf(tick.value, min, max);
+        const pos = `${fraction * 100}%`;
+        const align = fraction === 0 ? 'items-start' : fraction === 1 ? 'items-end -translate-x-full' : 'items-center -translate-x-1/2';
         return (
           <span
             key={tick.value}
             className={cn(
-              'absolute flex items-center text-xs leading-none text-tertiary whitespace-nowrap',
-              vertical ? 'left-0 translate-y-1/2 flex-row gap-1' : 'top-0 -translate-x-1/2 flex-col gap-0.5',
+              'absolute flex text-xs leading-none text-tertiary whitespace-nowrap',
+              vertical ? 'left-0 translate-y-1/2 flex-row items-center gap-1' : cn('top-0 flex-col gap-0.5', align),
             )}
             style={vertical ? { bottom: pos } : { left: pos }}
           >
-            <span className={cn('bg-[var(--border-color-primary)]', vertical ? 'h-px w-1' : 'h-1 w-px')} />
-            {tickLabels ? tick.label : null}
+            <span className={cn('bg-(--border-color-primary)', vertical ? 'h-px w-1' : 'h-1 w-px')} />
+            {tickLabels && tick.label ? <span className={cn(vertical && (fraction === 0 ? '-translate-y-1/2' : fraction === 1 && 'translate-y-1/2'))}>{tick.label}</span> : null}
           </span>
         );
       }) : null}
@@ -163,9 +217,13 @@ export const AudioMeter = memo(function AudioMeter({
   zones = DEFAULT_ZONES,
   orientation = 'horizontal',
   segments,
-  peak,
+  peak: explicitPeak,
+  peakHold = false,
+  peakHoldMs = 1500,
+  peakDecayPerSecond = 20,
   size = 'md',
   label,
+  disabled = false,
   className,
   fill = 'solid',
   ticks,
@@ -175,13 +233,22 @@ export const AudioMeter = memo(function AudioMeter({
   smoothing = false,
 }: AudioMeterProps) {
   const vertical = orientation === 'vertical';
+  const heldPeak = usePeakHold(value, min, !disabled && peakHold && explicitPeak === undefined, peakHoldMs, peakDecayPerSecond);
+  const peak = explicitPeak ?? heldPeak;
+  const peakPosition = peak === undefined ? undefined : fractionOf(peak, min, max) >= 1
+    ? 'calc(100% - var(--stroke-hairline))' : `${fractionOf(peak, min, max) * 100}%`;
   const fraction = fractionOf(value, min, max);
   const clamped = Math.min(max, Math.max(min, value));
 
-  const banded = fill === 'banded';
+  const banded = fill === 'banded' && !disabled;
+  const segmented = Boolean(segments && segments > 0);
   const gradient = useMemo(
-    () => (banded ? bandGradient(zones, min, max, vertical, zoneGap) : undefined),
+    () => (banded ? bandGradient(zones, min, max, vertical, zoneGap, false) : undefined),
     [banded, zones, min, max, vertical, zoneGap],
+  );
+  const track = useMemo(
+    () => disabled || segmented ? undefined : bandGradient(zones, min, max, vertical, zoneGap, true),
+    [disabled, segmented, zones, min, max, vertical, zoneGap],
   );
   const smoothMs = smoothing === true ? SMOOTH_MS : smoothing === false ? 0 : Math.max(0, smoothing);
 
@@ -191,10 +258,16 @@ export const AudioMeter = memo(function AudioMeter({
     const blocks = [];
     for (let i = 0; i < segments; i++) {
       const at = min + ((i + 0.5) / segments) * (max - min);
+      const tone = toneAt(zones, at);
+      const isLit = i < lit;
       blocks.push(
         <div
           key={i}
-          className={cn('min-h-0 min-w-0 flex-1 rounded-hairline', i < lit ? TONE_BG[toneAt(zones, at)] : 'bg-tertiary')}
+          className={cn('min-h-0 min-w-0 flex-1 rounded-hairline',
+            isLit && (disabled ? 'bg-(--text-color-disabled)' : TONE_BG[tone]),
+            !isLit && (disabled ? 'bg-surface-pressed' : 'bg-tertiary'),
+          )}
+          style={isLit || disabled ? undefined : { backgroundColor: `color-mix(in srgb, ${TONE_VAR[tone]} 40%, var(--background-color-tertiary))` }}
         />,
       );
     }
@@ -217,7 +290,7 @@ export const AudioMeter = memo(function AudioMeter({
       <div
         className={cn(
           'h-full w-full',
-          TONE_BG[toneAt(zones, clamped)],
+          disabled ? 'bg-(--text-color-disabled)' : TONE_BG[toneAt(zones, clamped)],
           vertical ? 'origin-bottom' : 'origin-left',
           smoothMs > 0 ? SMOOTH_CLASS : null,
         )}
@@ -233,21 +306,23 @@ export const AudioMeter = memo(function AudioMeter({
     <div
       role="meter"
       aria-label={label}
+      aria-valuetext={disabled ? 'Inactive' : undefined}
       aria-valuemin={min}
       aria-valuemax={max}
       aria-valuenow={clamped}
       className={cn(
         'relative overflow-hidden rounded-hairline',
-        segments ? null : 'bg-tertiary',
+        !segmented && (disabled ? 'bg-surface-pressed' : 'bg-tertiary'),
         THICKNESS[orientation][size],
         className,
       )}
+      style={{ backgroundImage: track }}
     >
       {body}
-      {peak !== undefined ? (
+      {peakPosition !== undefined ? (
         <div
-          className={cn('absolute bg-[var(--text-color-primary)]', vertical ? 'inset-x-0 h-px' : 'inset-y-0 w-px')}
-          style={vertical ? { bottom: `${fractionOf(peak, min, max) * 100}%` } : { left: `${fractionOf(peak, min, max) * 100}%` }}
+          className={cn('absolute bg-(--text-color-primary)', vertical ? 'inset-x-0 h-px' : 'inset-y-0 w-px')}
+          style={vertical ? { bottom: peakPosition } : { left: peakPosition }}
         />
       ) : null}
     </div>

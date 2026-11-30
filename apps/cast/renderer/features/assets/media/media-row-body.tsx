@@ -1,7 +1,6 @@
 import type { MediaItemProps } from './media-bin-types';
 import { useMediaContextActions } from './use-media-context-actions';
-import { useContextMenuTrigger } from '@lumacast/ui';
-import { SelectableRow } from '../../../components/display/selectable-row';
+import { Label, ListRow, useContextMenuTrigger } from '@lumacast/ui';
 import { MediaThumbnail } from './media-thumbnail';
 import { MediaContextMenuItems } from './media-context-menu-items';
 import { useWorkbench } from '../../../contexts/workbench-context';
@@ -23,7 +22,7 @@ export function MediaRowBody(props: MediaItemProps) {
     await handleDeleteSingle();
   }
 
-  function handleAssignLayer(event: React.MouseEvent<HTMLButtonElement>) {
+  function handleAssignLayer(event: React.MouseEvent<HTMLElement>) {
     const modifiers = { shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey };
     const selectionOnly = props.onSelectionClick?.(asset.id, modifiers) ?? false;
     if (selectionOnly) {
@@ -43,28 +42,29 @@ export function MediaRowBody(props: MediaItemProps) {
 
   return (
     <>
-      <SelectableRow.Root
-        {...triggerHandlers}
-        onContextMenuCapture={() => props.onContextMenuTarget?.(asset.id)}
-        onKeyDownCapture={(event) => {
-          if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) props.onContextMenuTarget?.(asset.id);
-        }}
-        onTouchStartCapture={() => props.onContextMenuTarget?.(asset.id)}
-        ref={triggerRef}
+      <ListRow
         selected={isActive || Boolean(props.isResourceSelected)}
         onClick={handleAssignLayer}
-        className="h-12 focus-visible:ring-2 focus-visible:ring-brand"
+        surfaceRef={triggerRef}
+        surfaceProps={{
+          ...triggerHandlers,
+          onContextMenuCapture: () => props.onContextMenuTarget?.(asset.id),
+          onKeyDownCapture: (event) => {
+            if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) props.onContextMenuTarget?.(asset.id);
+          },
+          onTouchStartCapture: () => props.onContextMenuTarget?.(asset.id),
+        }}
       >
-        <SelectableRow.Leading>
-          <div className="relative h-10 w-10 overflow-hidden rounded-control bg-secondary">
+        <ListRow.Leading>
+          <div className="relative size-icon-xl overflow-hidden rounded-control bg-secondary">
             <MediaThumbnail asset={asset} />
           </div>
-        </SelectableRow.Leading>
-        <div className="flex min-w-0 flex-1 flex-col text-left">
-          <span className="truncate text-sm font-medium">{asset.name}</span>
-          <span className="truncate text-xs uppercase tracking-wide text-tertiary">{asset.type}</span>
-        </div>
-      </SelectableRow.Root>
+        </ListRow.Leading>
+        <ListRow.Content>
+          <Label.sm>{asset.name}</Label.sm>
+          <Label.xs tone="muted" className="uppercase">{asset.type}</Label.xs>
+        </ListRow.Content>
+      </ListRow>
       <MediaContextMenuItems
         onReplaceSource={() => { void handleReplaceSource().catch(() => undefined); }}
         onDelete={() => { void handleDelete().catch(() => undefined); }}

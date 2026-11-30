@@ -49,7 +49,7 @@ export function VideoFilmstripTrack({
         </div>
         <div className="pointer-events-none absolute inset-y-0 left-0 bg-brand-soft" style={{ width: `${progress}%` }} />
         {src && filmstrip.status !== 'ready' ? (
-          <span className="pointer-events-none absolute bottom-1 left-2 rounded-control bg-surface-floating px-1 text-[10px] text-tertiary">
+          <span className="pointer-events-none absolute bottom-1 left-2 rounded-control bg-surface-floating px-1 text-annotation text-tertiary">
             {filmstrip.status === 'loading' ? 'Loading preview…' : 'Preview unavailable'}
           </span>
         ) : null}
@@ -71,7 +71,7 @@ export function VideoFilmstripTrack({
         </Field>
         <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-white shadow-sm" style={{ left: `${progress}%` }} />
       </div>
-      <div className="mt-0.5 flex justify-between text-[10px] tabular-nums text-tertiary">
+      <div className="mt-0.5 flex justify-between text-annotation tabular-nums text-tertiary">
         <span>{formatPlaybackTime(safeTime)}</span>
         <span>{formatPlaybackTime(duration)}</span>
       </div>

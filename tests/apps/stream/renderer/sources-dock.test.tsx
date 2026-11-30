@@ -130,7 +130,7 @@ function descriptionOf(row: HTMLElement): string | null {
 }
 
 function rowFor(name: string): HTMLElement {
-  return screen.getByText(name).closest('.source-row') as HTMLElement;
+  return screen.getByText(name).closest('[role="treeitem"]') as HTMLElement;
 }
 
 /** Stubs a row's layout geometry for the drag position math (jsdom reports all-zero rects otherwise). */
@@ -157,12 +157,26 @@ describe('SourcesDock', () => {
     const row = rowFor('Webcam');
     const name = within(row).getByText('Webcam');
     const status = within(row).getByRole('img');
-    const visible = within(row).getByRole('button', { name: 'Visible Webcam' });
-    const lock = within(row).getByRole('button', { name: 'Lock Webcam' });
+    // Actions render beside the treeitem surface (never inside it), in the same row container.
+    const container = row.parentElement!;
+    const visible = within(container).getByRole('button', { name: 'Visible Webcam' });
+    const lock = within(container).getByRole('button', { name: 'Lock Webcam' });
     expect(name.compareDocumentPosition(status) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(status.compareDocumentPosition(visible) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(visible.compareDocumentPosition(lock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(lock.parentElement?.lastElementChild).toBe(lock);
+  });
+
+  it('makes the treeitem surface the single tab stop and keeps the nested indent inside it', () => {
+    const group = makeSource('group-1', { name: 'Group', kind: 'group', children: [makeSource('child-1', { name: 'Child' })] });
+    renderDock({ sources: [group], selectedSourceIds: ['child-1'] });
+    const child = rowFor('Child');
+    // Selected fill (ListRow container) wraps the indent spacer; no wrapper carries role/tabIndex.
+    expect(child.parentElement).toHaveAttribute('data-selected');
+    expect(child.querySelector('span[aria-hidden="true"][style*="width"]')).not.toBeNull();
+    expect(child.hasAttribute('aria-current')).toBe(false);
+    expect(child).toHaveAttribute('aria-selected', 'true');
+    expect(child.parentElement?.parentElement?.hasAttribute('tabindex')).toBe(false);
   });
 
   it('exposes multi-selection and hierarchy through tree accessibility state', () => {
@@ -189,7 +203,7 @@ describe('SourcesDock', () => {
       sourceStatuses: { 'mic-1': { state: 'unavailable', message: 'Device disconnected' } },
     });
 
-    const status = rowFor('Room mic').querySelector('.source-availability');
+    const status = rowFor('Room mic').querySelector('[data-source-availability]');
     expect(status?.textContent).toBe('');
     expect(screen.getByRole('img', { name: 'Room mic: Unavailable — Device disconnected' })).toBe(status);
     expect(status).toHaveAttribute('title', 'Room mic: Unavailable — Device disconnected');
@@ -205,16 +219,17 @@ describe('SourcesDock', () => {
       },
     });
 
-    expect(rowFor('Display Capture').querySelector('.source-availability')).toBeNull();
+    expect(rowFor('Display Capture').querySelector('[data-source-availability]')).toBeNull();
     expect(descriptionOf(rowFor('Display Capture'))).toBe('Display Capture: Starting');
-    expect(rowFor('Webcam').querySelector('.source-availability')).toBeNull();
+    expect(rowFor('Webcam').querySelector('[data-source-availability]')).toBeNull();
   });
 
   it('shows a compact warning icon for partial capture failures', () => {
     renderDock({ sourceStatuses: { 'src-2': { state: 'warning', message: 'Video is live; audio could not start.' } } });
     const warning = screen.getByRole('img', { name: 'Webcam: Warning — Video is live; audio could not start.' });
     expect(warning.textContent).toBe('');
-    expect(warning.querySelector('svg')).toHaveClass('lucide-triangle-alert');
+    expect(warning).toHaveAttribute('data-source-availability', 'warning');
+    expect(warning.querySelector('svg')).toBeInTheDocument();
     expect(warning).toHaveAttribute('title', 'Webcam: Warning — Video is live; audio could not start.');
   });
 
@@ -222,15 +237,17 @@ describe('SourcesDock', () => {
     const { rerender } = renderDock({
       sourceStatuses: { 'src-1': { state: 'unavailable', message: 'Display disconnected' } },
     });
-    expect(screen.getByRole('img', { name: 'Display Capture: Unavailable — Display disconnected' }).querySelector('svg')).toHaveClass('lucide-circle-alert');
+    const unavailable = screen.getByRole('img', { name: 'Display Capture: Unavailable — Display disconnected' });
+    expect(unavailable).toHaveAttribute('data-source-availability', 'unavailable');
+    expect(unavailable.querySelector('svg')).toBeInTheDocument();
 
     rerender({ sourceStatuses: { 'src-1': { state: 'starting' } } });
-    expect(rowFor('Display Capture').querySelector('.source-availability')).toBeNull();
+    expect(rowFor('Display Capture').querySelector('[data-source-availability]')).toBeNull();
     expect(descriptionOf(rowFor('Display Capture'))).toBe('Display Capture: Starting');
     expect(screen.queryByTitle(/Display disconnected/)).toBeNull();
 
     rerender({ sourceStatuses: { 'src-1': { state: 'ready' } } });
-    expect(rowFor('Display Capture').querySelector('.source-availability')).toBeNull();
+    expect(rowFor('Display Capture').querySelector('[data-source-availability]')).toBeNull();
     expect(descriptionOf(rowFor('Display Capture'))).toBeNull();
   });
 
@@ -1032,7 +1049,7 @@ describe('SourcesDock', () => {
 
       expect(onReorderSources).not.toHaveBeenCalled();
       expect(onMoveSource).not.toHaveBeenCalled();
-      expect(document.querySelector('.drag-over-before, .drag-over-after')).toBeNull();
+      expect(document.querySelector('[data-drop]')).toBeNull();
     });
   });
 });

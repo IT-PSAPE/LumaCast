@@ -1,7 +1,7 @@
+import { Play } from '@phosphor-icons/react';
 import type { CSSProperties, HTMLAttributes, Ref } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { RenderScene } from '@lumacast/composition';
-import { Play } from 'lucide-react';
 import { cn, ContextMenu, useContextMenuTrigger } from '@lumacast/ui';
 import { LazySceneStage } from '@renderer/components/display/lazy-scene-stage';
 import { SceneFrame } from '@renderer/components/display/scene-frame';
@@ -74,7 +74,7 @@ export function SlideOutlineRowBody({ row, scene, isFocused, isSelected, onSelec
         </Thumbnail.Body>
         {row.state === 'live' ? (
           <Thumbnail.Overlay position="top-right" className="right-2 top-2">
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-hairline bg-brand-solid text-on-solid shadow-sm"><Play size={12} strokeWidth={1.9} /></span>
+            <span className="inline-flex h-5 w-5 items-center justify-center rounded-hairline bg-brand-solid text-on-solid shadow-sm"><Play className="size-icon-xs" /></span>
           </Thumbnail.Overlay>
         ) : null}
         <Thumbnail.Overlay position="bottom-left" className="bottom-2 left-2">{renderBindingsBadge(row.slide.id)}</Thumbnail.Overlay>

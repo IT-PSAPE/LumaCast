@@ -154,7 +154,6 @@ describe('AppToolbar "Application views" switcher', () => {
     const group = within(applicationViewsGroup());
     const trigger = group.getByRole('button', { name: 'More views' });
     expect(trigger.getAttribute('aria-pressed')).toBe('true');
-    expect(trigger.className).toContain('bg-primary');
   });
 
   it('lists the hidden screens in the overflow menu and switching from it moves the pressed state to the trigger', () => {

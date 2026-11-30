@@ -1,54 +1,11 @@
 import { CSPProvider } from '@base-ui/react/csp-provider';
 import { Select as BaseSelect } from '@base-ui/react/select';
-import { useId, useRef, useState, type FocusEvent, type ReactNode } from 'react';
+import { CaretDown, Check } from '@phosphor-icons/react';
+import { Children, Fragment, isValidElement, useId, useRef, useState, type FocusEvent, type ReactElement, type ReactNode } from 'react';
 import { cn } from './cn';
 import { cv } from './cv';
 import { useFieldContext } from './field';
 import { useOverlayContainer, useOverlayStackEntry } from './overlay';
-
-// The chevron and check glyphs are inlined rather than pulled from an icon
-// package: @lumacast/ui may depend only on `@lumacast/kernel`. The paths and
-// stroke geometry match lucide's `ChevronDown`/`Check` at 24x24 / stroke-width
-// 2, so they render identically to icons the apps already draw from lucide.
-function ChevronDownIcon() {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      width={14}
-      height={14}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="m6 9 6 6 6-6" />
-    </svg>
-  );
-}
-
-function CheckIcon() {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      width={12}
-      height={12}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="M20 6 9 17l-5-5" />
-    </svg>
-  );
-}
 
 const triggerVariants = cv({
   base: 'inline-flex min-w-0 cursor-pointer items-center justify-between gap-2 rounded-control bg-tertiary text-primary label-xs transition-colors focus:outline-none data-popup-open:bg-surface-pressed data-disabled:cursor-not-allowed data-disabled:pointer-events-none data-disabled:opacity-50',
@@ -69,24 +26,42 @@ const triggerVariants = cv({
 
 const itemStyles = 'flex cursor-pointer select-none items-center justify-between gap-2 rounded-control label-xs px-2 py-1.5 text-secondary outline-none data-[highlighted]:bg-surface-hover data-[highlighted]:text-primary data-[selected]:text-brand data-disabled:cursor-not-allowed data-disabled:opacity-50';
 
-/**
- * A plain-string label needs nothing more. A rich (non-string) label must also
- * supply `textValue`: typeahead and the option's accessible name use real text.
- */
-export type SelectOption<T = string> =
-  | { value: T; label: string; textValue?: undefined; disabled?: boolean }
-  | { value: T; label: ReactNode; textValue: string; disabled?: boolean };
+interface OptionEntry {
+  value: unknown;
+  label: ReactNode;
+}
 
-export interface SelectGroup<T = string> {
-  label: string;
-  options: ReadonlyArray<SelectOption<T>>;
+export interface SelectOptionProps<T = string> {
+  value: T;
+  disabled?: boolean;
+  /** Required when the label is rich (non-string): typeahead and the accessible name use real text. */
+  textValue?: string;
+  children: ReactNode;
+}
+
+/** One selectable row in the popup's Options region. Its children are the label shown in the row and in the trigger. */
+function SelectOption<T = string>(_: SelectOptionProps<T>): ReactNode {
+  return null;
+}
+
+/** A labelled run of options (the heading row is not selectable). */
+function SelectGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <BaseSelect.Group>
+      <BaseSelect.GroupLabel className="px-2 py-1 label-xs text-tertiary">{label}</BaseSelect.GroupLabel>
+      {children}
+    </BaseSelect.Group>
+  );
+}
+
+/** The Content region: composed in the trigger before the selected value. */
+function SelectContent({ children }: { children: ReactNode }) {
+  return <>{children}</>;
 }
 
 export interface SelectProps<T = string> {
   value: T;
   onValueChange: (value: T) => void;
-  /** Flat options, or labelled groups (heading rows are not selectable). */
-  options: ReadonlyArray<SelectOption<T>> | ReadonlyArray<SelectGroup<T>>;
   placeholder?: string;
   disabled?: boolean;
   className?: string;
@@ -96,16 +71,77 @@ export interface SelectProps<T = string> {
   id?: string;
   /** Fires when focus genuinely leaves the closed Select; blurs caused by the popup opening are ignored. */
   onBlur?: (event: FocusEvent) => void;
-  /** Content composed in the trigger before the selected value. */
+  /** `Select.Option` / `Select.Group` rows form the popup's Options region; an optional `Select.Content` is composed in the trigger. */
   children?: ReactNode;
 }
 
-function isGroupList<T>(options: ReadonlyArray<SelectOption<T>> | ReadonlyArray<SelectGroup<T>>): options is ReadonlyArray<SelectGroup<T>> {
-  const first = options[0];
-  return first !== undefined && 'options' in first && Array.isArray(first.options);
+function isElementOf(node: ReactNode, type: unknown): node is ReactElement<{ children?: ReactNode }> {
+  return isValidElement(node) && node.type === type;
 }
 
-export function Select<T = string>({ value, onValueChange, options, placeholder, disabled, className, size = 'md', id, onBlur, children, 'aria-label': ariaLabel }: SelectProps<T>) {
+const warnedChildren = new Set<unknown>();
+
+// Options are read off the element tree, so a wrapper component around
+// `Select.Option` is invisible to the Select; say so once per type in dev.
+function warnUnrecognisedChild(child: ReactNode) {
+  if (typeof process === 'undefined' || process.env?.NODE_ENV === 'production') return;
+  const key = isValidElement(child) ? child.type : typeof child;
+  if (warnedChildren.has(key)) return;
+  warnedChildren.add(key);
+  const name = isValidElement(child) && typeof child.type !== 'string'
+    ? (child.type as { displayName?: string; name?: string }).displayName ?? (child.type as { name?: string }).name ?? 'a component'
+    : isValidElement(child) ? `<${String(child.type)}>` : `a ${typeof child}`;
+  console.error(`[ui] Select ignores ${name}: only Select.Option, Select.Group and Fragments of them are read as options. Wrapper components are not expanded.`);
+}
+
+// Reads the declared options off the element tree (without rendering) so the
+// trigger can show the selected label and Base UI can key items by index.
+function collectOptions(children: ReactNode, out: Array<OptionEntry & { option: ReactElement<SelectOptionProps<unknown>> }> = []) {
+  for (const child of Children.toArray(children)) {
+    if (isElementOf(child, SelectOption)) {
+      const option = child as unknown as ReactElement<SelectOptionProps<unknown>>;
+      out.push({ value: option.props.value, label: option.props.children, option });
+    } else if (isElementOf(child, SelectGroup) || (isValidElement(child) && child.type === Fragment)) {
+      collectOptions((child as ReactElement<{ children?: ReactNode }>).props.children, out);
+    } else {
+      warnUnrecognisedChild(child);
+    }
+  }
+  return out;
+}
+
+function SelectRow({ option, index }: { option: SelectOptionProps<unknown>; index: number }) {
+  const label = option.textValue ?? (typeof option.children === 'string' ? option.children : undefined);
+  return (
+    <BaseSelect.Item value={String(index)} label={label} aria-label={option.textValue} disabled={option.disabled} className={itemStyles}>
+      <BaseSelect.ItemText className="flex-1 truncate">{option.children}</BaseSelect.ItemText>
+      <BaseSelect.ItemIndicator className="shrink-0">
+        <Check className="size-icon-xs" aria-hidden="true" />
+      </BaseSelect.ItemIndicator>
+    </BaseSelect.Item>
+  );
+}
+
+// Option elements are swapped for rows carrying their flat index; groups and
+// fragments are rebuilt around their converted children.
+function renderOptions(children: ReactNode, cursor: { next: number }): ReactNode {
+  return Children.toArray(children).map((child) => {
+    if (isElementOf(child, SelectOption)) {
+      const option = child as unknown as ReactElement<SelectOptionProps<unknown>>;
+      return <SelectRow key={child.key} option={option.props} index={cursor.next++} />;
+    }
+    if (isElementOf(child, SelectGroup)) {
+      const group = child as unknown as ReactElement<{ label: string; children: ReactNode }>;
+      return <SelectGroup key={child.key} label={group.props.label}>{renderOptions(group.props.children, cursor)}</SelectGroup>;
+    }
+    if (isValidElement(child) && child.type === Fragment) {
+      return <Fragment key={child.key}>{renderOptions((child as ReactElement<{ children?: ReactNode }>).props.children, cursor)}</Fragment>;
+    }
+    return child;
+  });
+}
+
+function SelectRoot<T = string>({ value, onValueChange, placeholder, disabled, className, size = 'md', id, onBlur, children, 'aria-label': ariaLabel }: SelectProps<T>) {
   const field = useFieldContext();
   const generatedId = useId();
   const controlId = field?.id ?? id ?? generatedId;
@@ -116,12 +152,13 @@ export function Select<T = string>({ value, onValueChange, options, placeholder,
   const container = useOverlayContainer();
 
   // Base UI keys items by string, so any T is mapped through its flat index.
-  const groups: ReadonlyArray<{ label?: string; options: ReadonlyArray<SelectOption<T>> }> = isGroupList(options) ? options : [{ options }];
-  const flat = groups.flatMap((group) => group.options);
+  const all = Children.toArray(children);
+  const content = all.filter((child) => isElementOf(child, SelectContent));
+  const optionChildren = all.filter((child) => !isElementOf(child, SelectContent));
+  const flat = collectOptions(optionChildren);
   const selectedIndex = flat.findIndex((option) => Object.is(option.value, value));
   const selected = flat[selectedIndex];
   const display = selected?.label ?? placeholder ?? (typeof value === 'string' ? value : '');
-  let cursor = 0;
 
   const control = (
       <BaseSelect.Root
@@ -134,7 +171,7 @@ export function Select<T = string>({ value, onValueChange, options, placeholder,
         }}
         onValueChange={(next) => {
           const option = typeof next === 'string' ? flat[Number(next)] : undefined;
-          if (option) onValueChange(option.value);
+          if (option) onValueChange(option.value as T);
         }}
       >
         <BaseSelect.Trigger
@@ -146,35 +183,16 @@ export function Select<T = string>({ value, onValueChange, options, placeholder,
           aria-describedby={field?.describedBy}
           className={cn(triggerVariants({ size, invalid: Boolean(field?.invalid) }), 'w-full', className)}
         >
-          {children}
+          {content}
           <BaseSelect.Value className="flex-1 truncate text-left">{display}</BaseSelect.Value>
           <BaseSelect.Icon className="shrink-0 text-tertiary">
-            <ChevronDownIcon />
+            <CaretDown className="size-icon-xs" aria-hidden="true" />
           </BaseSelect.Icon>
         </BaseSelect.Trigger>
         <BaseSelect.Portal container={container}>
           <BaseSelect.Positioner sideOffset={4} className="pointer-events-auto outline-none" style={{ zIndex }}>
-            <BaseSelect.Popup className="max-h-80 min-w-[var(--anchor-width)] overflow-y-auto rounded-surface border border-primary bg-primary p-1 shadow-lg">
-              {groups.map((group, groupIndex) => {
-                const items = group.options.map((option) => {
-                  const index = cursor++;
-                  return (
-                    <BaseSelect.Item key={index} value={String(index)} label={option.textValue ?? (typeof option.label === 'string' ? option.label : undefined)} aria-label={option.textValue} disabled={option.disabled} className={itemStyles}>
-                      <BaseSelect.ItemText className="flex-1 truncate">{option.label}</BaseSelect.ItemText>
-                      <BaseSelect.ItemIndicator className="shrink-0">
-                        <CheckIcon />
-                      </BaseSelect.ItemIndicator>
-                    </BaseSelect.Item>
-                  );
-                });
-                if (group.label === undefined) return items;
-                return (
-                  <BaseSelect.Group key={groupIndex}>
-                    <BaseSelect.GroupLabel className="px-2 py-1 label-xs text-tertiary">{group.label}</BaseSelect.GroupLabel>
-                    {items}
-                  </BaseSelect.Group>
-                );
-              })}
+            <BaseSelect.Popup className="max-h-80 min-w-[var(--anchor-width)] overflow-y-auto rounded-surface border border-primary bg-primary p-1 shadow-popover">
+              {renderOptions(optionChildren, { next: 0 })}
             </BaseSelect.Popup>
           </BaseSelect.Positioner>
         </BaseSelect.Portal>
@@ -182,3 +200,5 @@ export function Select<T = string>({ value, onValueChange, options, placeholder,
   );
   return <CSPProvider disableStyleElements>{control}</CSPProvider>;
 }
+
+export const Select = Object.assign(SelectRoot, { Option: SelectOption, Group: SelectGroup, Content: SelectContent });

@@ -68,8 +68,10 @@ export function SeparatorRowBody({
   // keyboard reordering and mark the event handled); otherwise Enter or Space
   // selects, like a click.
   function handleKeyDown(event: React.KeyboardEvent<HTMLElement>) {
+    // Keys typed in the nested rename field must neither lift nor select the row.
+    if (overlay || event.target !== event.currentTarget) return;
     dragHandleProps?.onKeyDown?.(event);
-    if (overlay || event.defaultPrevented || event.target !== event.currentTarget) return;
+    if (event.defaultPrevented) return;
     if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
     onSelectionClick?.(row.id, event as unknown as React.MouseEvent<HTMLElement>);

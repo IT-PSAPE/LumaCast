@@ -1,7 +1,7 @@
+import { Pause, Play, Repeat, SkipBack, SkipForward, SpeakerHigh, SpeakerX } from '@phosphor-icons/react';
 import { VolumeControl } from './volume-control';
 import { useEffect, useRef, useState } from 'react';
 import { useLatest } from '@renderer/hooks/use-latest';
-import { Pause, Play, Repeat, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@lumacast/ui';
 import { useAudio } from '../../contexts/playback/playback-context';
 import { useWorkbench } from '../../contexts/workbench-context';
@@ -94,7 +94,7 @@ export function AudioTransportControls() {
           {audio.isPlaying ? <Pause /> : <Play />}
         </Button.Icon>
         <Button.Icon variant="ghost" label={audio.muted ? 'Unmute audio' : 'Mute audio'} disabled={!hasAudio} onClick={audio.toggleMuted}>
-          {audio.muted ? <VolumeX /> : <Volume2 />}
+          {audio.muted ? <SpeakerX /> : <SpeakerHigh />}
         </Button.Icon>
         <VolumeControl kind="Audio" volume={audio.volume} disabled={!hasAudio} onChange={audio.setVolume} />
         <Button.Icon

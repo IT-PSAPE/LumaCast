@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { Button } from '@lumacast/ui';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
 interface Props {
@@ -44,13 +45,7 @@ export class ErrorBoundary extends Component<Props, State> {
           <p className="text-sm text-secondary">
             {this.state.error?.message ?? 'An unexpected error occurred.'}
           </p>
-          <button
-            type="button"
-            onClick={this.handleReload}
-            className="justify-self-center rounded-control border border-brand bg-brand-soft px-4 py-2 text-sm text-primary transition-colors hover:bg-brand-soft-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-          >
-            Reload
-          </button>
+          <Button variant="tinted" onClick={this.handleReload}>Reload</Button>
         </div>
       </div>
     );

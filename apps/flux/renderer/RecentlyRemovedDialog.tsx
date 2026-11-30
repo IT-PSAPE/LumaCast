@@ -63,7 +63,7 @@ export function RecentlyRemovedDialog({
           {batches.map((batch) => (
             <li key={batch.id}>
               <ListRow actions="always">
-                <ListRow.Content className="py-1">
+                <ListRow.Content>
                   <Label.sm tone="primary" title={summary(batch)}>{batch.photoIds.length} photo{batch.photoIds.length === 1 ? "" : "s"}</Label.sm>
                   <Label.xs tone="muted" className="w-full">{summary(batch)} · {formatRelativeAge(Date.parse(batch.removedAt), now)}</Label.xs>
                 </ListRow.Content>

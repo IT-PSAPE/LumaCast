@@ -1,5 +1,5 @@
+import { ArrowUp, Square } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Square } from 'lucide-react';
 import { Button } from '@lumacast/ui';
 import { useWorkbench } from '@renderer/contexts/workbench-context';
 import { useAgentChat } from './agent-chat-context';
@@ -103,7 +103,7 @@ export function Composer() {
           disabled={!running && text.trim().length === 0}
           className={running ? 'shrink-0 bg-primary hover:bg-tertiary' : 'shrink-0 data-disabled:opacity-40'}
         >
-          {running ? <Square size={12} className="fill-current" /> : <ArrowUp size={14} />}
+          {running ? <Square className="size-icon-xs fill-current" /> : <ArrowUp className="size-icon-sm" />}
         </Button.Icon>
       </div>
     </div>

@@ -1,7 +1,6 @@
+import { Plus } from '@phosphor-icons/react';
 import { PanelErrorBoundary } from '@renderer/components/feedback/panel-error-boundary';
 import { useEffect } from 'react';
-import { Plus } from 'lucide-react';
-import { LumaCastPanel } from '@renderer/components/layout/panel';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
 import { Button, EmptyState, DropdownMenu, useConfirm, Panel, ScrollArea } from '@lumacast/ui';
 import { useInspector } from '../../features/inspector';
@@ -53,7 +52,7 @@ export function MacroEditorScreenContent() {
   return (
     <SplitPanel.Panel splitId="editor-main" orientation="horizontal" className="h-full" data-ui-region="editor-layout">
       <SplitPanel.Segment id="editor-left" defaultSize={280} minSize={140} collapsible>
-        <LumaCastPanel.Root className="h-full border-r border-secondary">
+        <Panel divider="end">
           <SplitPanel.Panel splitId="macro-list-panel" orientation="vertical" className="h-full">
             <SplitPanel.Segment id="macro-list" defaultSize={440} minSize={180}>
               <Panel className="min-h-0">
@@ -93,7 +92,7 @@ export function MacroEditorScreenContent() {
             </SplitPanel.Segment>
             <SplitPanel.Segment id="macro-cues" fill defaultSize={220} minSize={160}>
               <Panel className="min-h-0">
-                <Panel.Header className="border-t">
+                <Panel.Header>
                   <Panel.HeaderContent>Layers</Panel.HeaderContent>
                 </Panel.Header>
                 <Panel.Body padded className="scrollbar-hidden">
@@ -102,7 +101,7 @@ export function MacroEditorScreenContent() {
               </Panel>
             </SplitPanel.Segment>
           </SplitPanel.Panel>
-        </LumaCastPanel.Root>
+        </Panel>
       </SplitPanel.Segment>
       <SplitPanel.Segment id="editor-center" fill defaultSize={840} minSize={360}>
         <PanelErrorBoundary region="Canvas">

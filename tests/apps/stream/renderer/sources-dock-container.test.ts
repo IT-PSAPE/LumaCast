@@ -86,7 +86,7 @@ describe('SourcesDockContainer composition', () => {
     expect(openSourceProperties).toHaveBeenCalledWith(source.id);
     expect(props.properties.playbackInProgram).toBe(true);
     expect(props.sourceStatuses?.[source.id]).toEqual({ state: 'unavailable', message: 'NDI disconnected' });
-    expect(props.style?.borderRight).toBe(0);
+    expect(props.divider).toBe('none');
     expect(props.onHide).toBeTypeOf('function');
   });
 });

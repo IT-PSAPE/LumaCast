@@ -1,5 +1,4 @@
-import { LumaCastPanel } from '@renderer/components/layout/panel';
-import { SelectableRow } from '../../components/display/selectable-row';
+import { Label, ListRow, Panel } from '@lumacast/ui';
 import { AppearanceSettingsPanel } from './appearance-settings-panel';
 import { MediaLibrarySettingsPanel } from './media-library-settings-panel';
 import { AgentSettingsPanel } from './agent-settings-panel';
@@ -17,33 +16,33 @@ export function SettingsScreen() {
     <section data-ui-region="settings-layout" className="h-full min-h-0 overflow-hidden">
       <SplitPanel.Panel splitId="settings-main" orientation="horizontal" className="h-full">
         <SplitPanel.Segment id="settings-left" defaultSize={240} minSize={180}>
-          <LumaCastPanel.Root className="h-full border-r border-secondary bg-secondary">
-            <LumaCastPanel.Content className="p-3">
-              <div className="flex w-full flex-col gap-1">
-                <SelectableRow.Root selected={settingsTab === 'appearance'} onClick={() => setSettingsTab('appearance')}>
-                  <SelectableRow.Label>Appearance</SelectableRow.Label>
-                </SelectableRow.Root>
-                <SelectableRow.Root selected={settingsTab === 'output'} onClick={() => setSettingsTab('output')}>
-                  <SelectableRow.Label>Output</SelectableRow.Label>
-                </SelectableRow.Root>
-                <SelectableRow.Root selected={settingsTab === 'overlays'} onClick={() => setSettingsTab('overlays')}>
-                  <SelectableRow.Label>Overlays</SelectableRow.Label>
-                </SelectableRow.Root>
-                <SelectableRow.Root selected={settingsTab === 'media'} onClick={() => setSettingsTab('media')}>
-                  <SelectableRow.Label>Media</SelectableRow.Label>
-                </SelectableRow.Root>
-                <SelectableRow.Root selected={settingsTab === 'assistant'} onClick={() => setSettingsTab('assistant')}>
-                  <SelectableRow.Label>Assistant</SelectableRow.Label>
-                </SelectableRow.Root>
-                <SelectableRow.Root selected={settingsTab === 'observability'} onClick={() => setSettingsTab('observability')}>
-                  <SelectableRow.Label>Observability</SelectableRow.Label>
-                </SelectableRow.Root>
-                <SelectableRow.Root selected={settingsTab === 'transfer'} onClick={() => setSettingsTab('transfer')}>
-                  <SelectableRow.Label>Import &amp; Export</SelectableRow.Label>
-                </SelectableRow.Root>
-              </div>
-            </LumaCastPanel.Content>
-          </LumaCastPanel.Root>
+          <Panel divider="end">
+            <Panel.Body padded>
+              <nav aria-label="Settings" className="flex w-full flex-col gap-1">
+                <ListRow as="button" density="compact" selected={settingsTab === 'appearance'} onClick={() => setSettingsTab('appearance')}>
+                  <ListRow.Content><Label.sm>Appearance</Label.sm></ListRow.Content>
+                </ListRow>
+                <ListRow as="button" density="compact" selected={settingsTab === 'output'} onClick={() => setSettingsTab('output')}>
+                  <ListRow.Content><Label.sm>Output</Label.sm></ListRow.Content>
+                </ListRow>
+                <ListRow as="button" density="compact" selected={settingsTab === 'overlays'} onClick={() => setSettingsTab('overlays')}>
+                  <ListRow.Content><Label.sm>Overlays</Label.sm></ListRow.Content>
+                </ListRow>
+                <ListRow as="button" density="compact" selected={settingsTab === 'media'} onClick={() => setSettingsTab('media')}>
+                  <ListRow.Content><Label.sm>Media</Label.sm></ListRow.Content>
+                </ListRow>
+                <ListRow as="button" density="compact" selected={settingsTab === 'assistant'} onClick={() => setSettingsTab('assistant')}>
+                  <ListRow.Content><Label.sm>Assistant</Label.sm></ListRow.Content>
+                </ListRow>
+                <ListRow as="button" density="compact" selected={settingsTab === 'observability'} onClick={() => setSettingsTab('observability')}>
+                  <ListRow.Content><Label.sm>Observability</Label.sm></ListRow.Content>
+                </ListRow>
+                <ListRow as="button" density="compact" selected={settingsTab === 'transfer'} onClick={() => setSettingsTab('transfer')}>
+                  <ListRow.Content><Label.sm>Import &amp; Export</Label.sm></ListRow.Content>
+                </ListRow>
+              </nav>
+            </Panel.Body>
+          </Panel>
         </SplitPanel.Segment>
 
         <SplitPanel.Segment id="settings-right" fill defaultSize={960} minSize={320}>

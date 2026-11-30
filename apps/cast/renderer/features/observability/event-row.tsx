@@ -11,7 +11,7 @@ export function EventRow({ event }: { event: ObsEvent }) {
       <td className={`px-2 py-1 align-top ${color}`}>
         <div>{event.message}</div>
         {event.details ? (
-          <div className="font-mono text-[10px] text-tertiary">{JSON.stringify(event.details)}</div>
+          <div className="font-mono text-annotation text-tertiary">{JSON.stringify(event.details)}</div>
         ) : null}
       </td>
     </tr>

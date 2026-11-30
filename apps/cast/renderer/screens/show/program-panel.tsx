@@ -1,7 +1,6 @@
+import { DotsThree, FilmStrip, Image, PencilSimple, Plus, SpeakerX, Square, Stack, TextAlignLeft, XCircle } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlignLeft, Ellipsis, Film, Image, Layers2, Pencil, Plus, Square, VolumeX, XCircle } from 'lucide-react';
 import { Button, DropdownMenu, Panel, Tabs, Toolbar } from '@lumacast/ui';
-import { LumaCastPanel } from '@renderer/components/layout/panel';
 import { useNavigation } from '../../contexts/navigation-context';
 import { useOverlayEditor, useStageEditor } from '../../contexts/asset-editor/asset-editor-context';
 import { useAudio, usePresentationLayers, useStagePlayback } from '../../contexts/playback/playback-context';
@@ -124,106 +123,102 @@ export function ProgramPanel() {
   const createAsset = { overlays: handleCreateOverlay, stage: handleCreateStage, macros: handleCreateMacro };
 
   return (
-    <LumaCastPanel.Root className="h-full border-l border-secondary">
-      <LumaCastPanel.Group>
-        <ProgramModeHeader />
-        <SurfacesArea />
-        <Toolbar label="Clear layers" size="sm" variant="surface" distribution="equal" iconTone="brand" data-shortcuts-scope="ignore">
-          <Toolbar.Button icon size="sm" variant="ghost" disabled={!canClearAll} label="Clear all layers" title="Clear all layers" onClick={handleClearAll}>
-            <XCircle />
-          </Toolbar.Button>
-          <Toolbar.Button icon size="sm" variant="ghost" disabled={!mediaActive} label="Clear media layer" title="Clear media layer" onClick={handleClearMedia}>
-            <Image />
-          </Toolbar.Button>
-          <Toolbar.Button icon size="sm" variant="ghost" disabled={!videoActive} label="Clear video layer" title="Clear video layer" onClick={handleClearVideo}>
-            <Film />
-          </Toolbar.Button>
-          <Toolbar.Button icon size="sm" variant="ghost" disabled={!contentActive} label="Clear content layer" title="Clear content layer" onClick={handleClearContent}>
-            <AlignLeft />
-          </Toolbar.Button>
-          <Toolbar.Button icon size="sm" variant="ghost" disabled={!overlayActive} label="Clear overlays" title="Clear overlays" onClick={handleClearOverlay}>
-            <Layers2 />
-          </Toolbar.Button>
-          <Toolbar.Button icon size="sm" variant="ghost" disabled={!audioActive} label="Clear audio" title="Clear audio" onClick={handleClearAudio}>
-            <VolumeX />
-          </Toolbar.Button>
-        </Toolbar>
-      </LumaCastPanel.Group>
-      <LumaCastPanel.Group className="min-h-0 flex-1">
-        <Tabs value={bottomTab} variant="plain" className="contents" onValueChange={handleTabChange}>
-          <BinControlsProvider
-            searchValue={searchValue}
-            onSearchChange={setSearchValue}
-            viewMode={viewMode}
-            onViewModeChange={setViewMode}
-            grid={grid}
-          >
-            <Panel.Subheader className="w-full">
-              <Tabs.List aria-label="Bottom panel" className="mr-auto gap-2 min-w-0 overflow-x-auto [&>*]:shrink-0">
-                <Tabs.Tab value="overlays">Overlays</Tabs.Tab>
-                <Tabs.Tab value="stage">Stage</Tabs.Tab>
-                <Tabs.Tab value="macros">Macros</Tabs.Tab>
-                <Tabs.Tab value="timers">Timers</Tabs.Tab>
-              </Tabs.List>
-            </Panel.Subheader>
-            {bottomTab !== 'timers' && (
-              <Panel.Subheader className="w-full">
-                <div className="ml-auto w-full min-w-0 max-w-xs">
-                  <BinControlsSearchField placeholder={ASSET_TAB_CONTROLS[bottomTab].search} />
-                </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <Button.Icon label={ASSET_TAB_CONTROLS[bottomTab].addLabel} onClick={createAsset[bottomTab]}>
-                    <Plus />
-                  </Button.Icon>
-                  <DropdownMenu
-                    align="end"
-                    className="min-w-64"
-                    trigger={<Button.Icon label="More actions" variant="ghost" size="sm" className="*:size-4"><Ellipsis /></Button.Icon>}
-                  >
+    <Panel divider="start">
+      <ProgramModeHeader />
+      <SurfacesArea />
+      <Toolbar label="Clear layers" size="sm" variant="surface" distribution="equal" iconTone="brand" data-shortcuts-scope="ignore">
+        <Toolbar.Button icon variant="ghost" disabled={!canClearAll} label="Clear all layers" title="Clear all layers" onClick={handleClearAll}>
+          <XCircle />
+        </Toolbar.Button>
+        <Toolbar.Button icon variant="ghost" disabled={!mediaActive} label="Clear media layer" title="Clear media layer" onClick={handleClearMedia}>
+          <Image />
+        </Toolbar.Button>
+        <Toolbar.Button icon variant="ghost" disabled={!videoActive} label="Clear video layer" title="Clear video layer" onClick={handleClearVideo}>
+          <FilmStrip />
+        </Toolbar.Button>
+        <Toolbar.Button icon variant="ghost" disabled={!contentActive} label="Clear content layer" title="Clear content layer" onClick={handleClearContent}>
+          <TextAlignLeft />
+        </Toolbar.Button>
+        <Toolbar.Button icon variant="ghost" disabled={!overlayActive} label="Clear overlays" title="Clear overlays" onClick={handleClearOverlay}>
+          <Stack />
+        </Toolbar.Button>
+        <Toolbar.Button icon variant="ghost" disabled={!audioActive} label="Clear audio" title="Clear audio" onClick={handleClearAudio}>
+          <SpeakerX />
+        </Toolbar.Button>
+      </Toolbar>
+      <Tabs value={bottomTab} variant="plain" className="contents" onValueChange={handleTabChange}>
+        <BinControlsProvider
+          searchValue={searchValue}
+          onSearchChange={setSearchValue}
+          viewMode={viewMode}
+          onViewModeChange={setViewMode}
+          grid={grid}
+        >
+          <Panel.Subheader>
+            <Tabs.List aria-label="Bottom panel" className="mr-auto gap-2 min-w-0 overflow-x-auto">
+              <Tabs.Tab value="overlays">Overlays</Tabs.Tab>
+              <Tabs.Tab value="stage">Stage</Tabs.Tab>
+              <Tabs.Tab value="macros">Macros</Tabs.Tab>
+              <Tabs.Tab value="timers">Timers</Tabs.Tab>
+            </Tabs.List>
+          </Panel.Subheader>
+          {bottomTab !== 'timers' && (
+            <Panel.Subheader>
+              <div className="ml-auto w-full min-w-0 max-w-width-md">
+                <BinControlsSearchField placeholder={ASSET_TAB_CONTROLS[bottomTab].search} />
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <Button.Icon label={ASSET_TAB_CONTROLS[bottomTab].addLabel} onClick={createAsset[bottomTab]}>
+                  <Plus />
+                </Button.Icon>
+                <DropdownMenu
+                  align="end"
+                  className="min-w-64"
+                  trigger={<Button.Icon label="More actions" variant="ghost" size="sm"><DotsThree /></Button.Icon>}
+                >
+                  <DropdownMenu.Item
+                    label={ASSET_TAB_CONTROLS[bottomTab].editLabel}
+                    icon={<PencilSimple />}
+                    onSelect={() => setWorkbenchMode(ASSET_TAB_CONTROLS[bottomTab].editor)}
+                  />
+                  {bottomTab === 'overlays' && (
                     <DropdownMenu.Item
-                      label={ASSET_TAB_CONTROLS[bottomTab].editLabel}
-                      icon={<Pencil />}
-                      onSelect={() => setWorkbenchMode(ASSET_TAB_CONTROLS[bottomTab].editor)}
+                      label="Allow multiple overlays"
+                      checked={overlayMode === 'multiple'}
+                      onSelect={handleOverlayModeToggle}
                     />
-                    {bottomTab === 'overlays' && (
-                      <DropdownMenu.Item
-                        label="Allow multiple overlays"
-                        checked={overlayMode === 'multiple'}
-                        onSelect={handleOverlayModeToggle}
-                      />
-                    )}
-                    {bottomTab === 'macros' && (
-                      <DropdownMenu.Item label="Cancel active macros" icon={<Square />} onSelect={cancelActiveMacros} />
-                    )}
-                    <DropdownMenu.Separator />
-                    <BinControlsViewOptions />
-                  </DropdownMenu>
-                </div>
-              </Panel.Subheader>
-            )}
-            <Tabs.Panel value="overlays" className="flex flex-1 min-h-0 w-full">
-              <LumaCastPanel.Content className="flex min-h-0 flex-1">
-                <OverlayBinPanel />
-              </LumaCastPanel.Content>
-            </Tabs.Panel>
-            <Tabs.Panel value="stage" className="flex flex-1 min-h-0 w-full">
-              <LumaCastPanel.Content className="flex min-h-0 flex-1">
-                <StageBinPanel />
-              </LumaCastPanel.Content>
-            </Tabs.Panel>
-            <Tabs.Panel value="macros" className="flex flex-1 min-h-0 w-full">
-              <LumaCastPanel.Content className="flex min-h-0 flex-1">
-                <MacroBinPanel />
-              </LumaCastPanel.Content>
-            </Tabs.Panel>
-            <Tabs.Panel value="timers" className="flex flex-1 min-h-0 w-full">
-              <LumaCastPanel.Content className="flex min-h-0 flex-1">
-                <TimersPanel />
-              </LumaCastPanel.Content>
-            </Tabs.Panel>
-          </BinControlsProvider>
-        </Tabs>
-      </LumaCastPanel.Group>
-    </LumaCastPanel.Root>
+                  )}
+                  {bottomTab === 'macros' && (
+                    <DropdownMenu.Item label="Cancel active macros" icon={<Square />} onSelect={cancelActiveMacros} />
+                  )}
+                  <DropdownMenu.Separator />
+                  <BinControlsViewOptions />
+                </DropdownMenu>
+              </div>
+            </Panel.Subheader>
+          )}
+          <Tabs.Panel value="overlays" className="flex flex-1 min-h-0 w-full">
+            <Panel.Body className="flex flex-col scrollbar-hidden">
+              <OverlayBinPanel />
+            </Panel.Body>
+          </Tabs.Panel>
+          <Tabs.Panel value="stage" className="flex flex-1 min-h-0 w-full">
+            <Panel.Body className="flex flex-col scrollbar-hidden">
+              <StageBinPanel />
+            </Panel.Body>
+          </Tabs.Panel>
+          <Tabs.Panel value="macros" className="flex flex-1 min-h-0 w-full">
+            <Panel.Body className="flex flex-col scrollbar-hidden">
+              <MacroBinPanel />
+            </Panel.Body>
+          </Tabs.Panel>
+          <Tabs.Panel value="timers" className="flex flex-1 min-h-0 w-full">
+            <Panel.Body className="flex flex-col scrollbar-hidden">
+              <TimersPanel />
+            </Panel.Body>
+          </Tabs.Panel>
+        </BinControlsProvider>
+      </Tabs>
+    </Panel>
   );
 }

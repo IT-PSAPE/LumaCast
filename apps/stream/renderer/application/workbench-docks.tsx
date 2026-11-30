@@ -15,12 +15,15 @@ import { ControlsDock } from '../docks/controls-dock';
 import type { UseWorkbenchLayoutResult } from '../features/workbench';
 import { useWorkbenchContext } from './workbench-context';
 
-function dockStyle(workbench: UseWorkbenchLayoutResult, dockId: Parameters<typeof dockGridColumn>[1], lastDockId: string | undefined) {
+function dockStyle(workbench: UseWorkbenchLayoutResult, dockId: Parameters<typeof dockGridColumn>[1]) {
   return {
     gridColumn: dockGridColumn(workbench.workbenchLayout, dockId) ?? undefined,
     opacity: workbench.dockDragOpacity(dockId),
-    borderRight: lastDockId === dockId ? 0 : undefined,
   };
+}
+
+function dockDivider(dockId: string, lastDockId: string | undefined) {
+  return lastDockId === dockId ? 'none' as const : 'end' as const;
 }
 
 export function WorkbenchDocks() {
@@ -50,7 +53,8 @@ export function WorkbenchDocks() {
     <div className="workbench-docks">
       <div className="workbench-docks-grid" style={{ gridTemplateColumns: dockColumnsTemplate(workbench.workbenchLayout) ?? undefined, minWidth: dockColumnsMinWidth(workbench.workbenchLayout) }}>
         {visibleDockIds.includes('scenes') && <ScenesDock
-          style={dockStyle(workbench, 'scenes', lastDockId)}
+          style={dockStyle(workbench, 'scenes')}
+          divider={dockDivider('scenes', lastDockId)}
           resizer={workbench.resizerForDock('scenes')}
           onHide={() => workbench.toggleDock('scenes')}
           platform={platform}
@@ -109,7 +113,8 @@ export function WorkbenchDocks() {
         />}
 
         {visibleDockIds.includes('mixer') && <MixerDock
-          style={dockStyle(workbench, 'mixer', lastDockId)}
+          style={dockStyle(workbench, 'mixer')}
+          divider={dockDivider('mixer', lastDockId)}
           resizer={workbench.resizerForDock('mixer')}
           onHide={() => workbench.toggleDock('mixer')}
           onOpenSettings={actions.openSettings}
@@ -125,7 +130,8 @@ export function WorkbenchDocks() {
 
         {visibleDockIds.includes('youtube') && <YouTubeDock
           api={api}
-          style={dockStyle(workbench, 'youtube', lastDockId)}
+          style={dockStyle(workbench, 'youtube')}
+          divider={dockDivider('youtube', lastDockId)}
           resizer={workbench.resizerForDock('youtube')}
           onHide={() => workbench.toggleDock('youtube')}
           settings={streaming.streamServiceSettings}
@@ -148,7 +154,8 @@ export function WorkbenchDocks() {
 
         {visibleDockIds.includes('zoom') && <ZoomDock
           api={api}
-          style={dockStyle(workbench, 'zoom', lastDockId)}
+          style={dockStyle(workbench, 'zoom')}
+          divider={dockDivider('zoom', lastDockId)}
           resizer={workbench.resizerForDock('zoom')}
           onHide={() => workbench.toggleDock('zoom')}
           settings={streaming.streamServiceSettings}
@@ -169,7 +176,8 @@ export function WorkbenchDocks() {
           ndiStarting={ndi.starting}
           ndiStopping={ndi.stopping}
           onOpenNdiOutput={actions.openNdiOutput}
-          style={dockStyle(workbench, 'controls', lastDockId)}
+          style={dockStyle(workbench, 'controls')}
+          divider={dockDivider('controls', lastDockId)}
           resizer={workbench.resizerForDock('controls')}
           onHide={() => workbench.toggleDock('controls')}
           working={working}

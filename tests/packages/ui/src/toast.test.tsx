@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Toaster, useToast } from '@lumacast/ui';
 
@@ -43,7 +43,7 @@ describe('Toast', () => {
     expect(screen.getByRole('region', { name: 'Notifications' })).toBeInTheDocument();
   });
 
-  it('keeps the message above the action and dismiss buttons', () => {
+  it('keeps dismiss on the message row and puts the action below the copy', () => {
     const onClick = vi.fn();
     render(<Toaster />);
     act(() => {
@@ -63,9 +63,11 @@ describe('Toast', () => {
     expect(content).toContainElement(screen.getByText(/Install NDI Tools/));
     expect(content).toHaveClass('row-start-1');
     expect(content?.previousElementSibling).toHaveClass('row-start-1');
-    expect(content?.nextElementSibling).toBe(controls);
-    expect(controls).toHaveClass('col-span-full', 'flex-wrap');
-    expect(controls).toContainElement(screen.getByRole('button', { name: 'Dismiss' }));
+    const dismiss = screen.getByRole('button', { name: 'Dismiss' });
+    expect(content?.nextElementSibling).toBe(dismiss);
+    expect(dismiss).toHaveClass('col-start-3', 'row-start-1');
+    expect(dismiss.nextElementSibling).toBe(controls);
+    expect(controls).toHaveClass('col-start-2', 'row-start-2', 'flex-wrap');
 
     act(() => action.click());
     expect(onClick).toHaveBeenCalledOnce();
@@ -94,6 +96,32 @@ describe('Toast', () => {
     expect(screen.getByText('Default')).toBeInTheDocument();
     advance(1000);
     expect(screen.queryByText('Default')).toBeNull();
+  });
+
+  it('stays visible until both pointer and keyboard focus leave', () => {
+    render(<Toaster />);
+    act(() => {
+      useToast().toast({ title: 'Saved', duration: 1000, action: { label: 'View', onClick: vi.fn() } });
+    });
+    const status = screen.getByRole('status');
+    const dismiss = screen.getByRole('button', { name: 'Dismiss' });
+    const action = screen.getByRole('button', { name: 'View' });
+    fireEvent.mouseEnter(status);
+    fireEvent.focus(dismiss);
+    fireEvent.mouseLeave(status);
+    advance(2000);
+    expect(status).toBeInTheDocument();
+
+    fireEvent.blur(dismiss, { relatedTarget: action });
+    fireEvent.focus(action);
+    fireEvent.mouseEnter(status);
+    fireEvent.blur(action, { relatedTarget: null });
+    advance(2000);
+    expect(status).toBeInTheDocument();
+
+    fireEvent.mouseLeave(status);
+    advance(1000);
+    expect(status).not.toBeInTheDocument();
   });
 
   it('does not auto-dismiss errors by default', () => {
@@ -127,6 +155,19 @@ describe('Toast', () => {
     expect(screen.queryByText('Uploading 1/3')).toBeNull();
     expect(screen.getByText('Uploading 2/3')).toBeInTheDocument();
     expect(screen.getAllByRole('status')).toHaveLength(1);
+  });
+
+  it('restarts expiration when replacement removes the focused action', () => {
+    render(<Toaster />);
+    act(() => {
+      useToast().toast({ id: 'file', title: 'Saved', action: { label: 'Open', onClick: vi.fn() } });
+    });
+    act(() => screen.getByRole('button', { name: 'Open' }).focus());
+    act(() => {
+      useToast().toast({ id: 'file', title: 'Updated', duration: 1000 });
+    });
+    advance(1000);
+    expect(screen.queryByText('Updated')).toBeNull();
   });
 
   it('caps the stack at max and drops the oldest', () => {

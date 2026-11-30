@@ -1,5 +1,5 @@
+import { FlowArrow, Play } from '@phosphor-icons/react';
 import { useRef } from 'react';
-import { Play, Workflow } from 'lucide-react';
 import type { Id } from '@lumacast/kernel';
 import type { Macro } from '@lumacast/automation';
 import { ContextMenu, MenuEntries, useContextMenuTrigger } from '@lumacast/ui';
@@ -66,7 +66,7 @@ export function MacroCardBody({ macro, isSelected, isResourceSelected, runsOnSta
         >
           <Thumbnail.Body>
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-tertiary text-secondary">
-              <Workflow className="size-7" strokeWidth={1.5} />
+              <FlowArrow className="size-icon-xl" />
             </div>
           </Thumbnail.Body>
           <Thumbnail.Caption>
@@ -81,7 +81,7 @@ export function MacroCardBody({ macro, isSelected, isResourceSelected, runsOnSta
           <ContextMenu.Item onSelect={() => { void onDuplicateMacro(macro.id); }}>Duplicate</ContextMenu.Item>
           <ContextMenu.Item onSelect={() => { void onRunMacro(macro.id); }}>
             <span className="inline-flex items-center gap-1.5">
-              <Play className="size-3.5" />Run now
+              <Play className="size-icon-sm" />Run now
             </span>
           </ContextMenu.Item>
           <MenuEntries entries={[{

@@ -1,3 +1,4 @@
+import { X } from '@phosphor-icons/react';
 import { createContext, useContext, type ReactNode, type RefObject } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
 import { cn } from './cn';
@@ -9,8 +10,8 @@ export type ModalSize = 'sm' | 'md' | 'lg' | 'full';
 export type ModalPlacement = 'center' | 'top';
 
 const SIZE_CLASS: Record<ModalSize, string | undefined> = {
-  sm: 'w-[min(440px,95vw)] max-h-[min(520px,88vh)]', md: undefined,
-  lg: 'w-[min(1100px,95vw)] max-h-[min(780px,92vh)]', full: 'w-[95vw] h-[92vh] max-h-[92vh]',
+  sm: 'w-[min(var(--spacing-overlay-sm),95vw)] max-h-[min(var(--spacing-overlay-height-sm),88vh)]', md: undefined,
+  lg: 'w-[min(var(--spacing-overlay-lg),95vw)] max-h-[min(var(--spacing-overlay-height-lg),92vh)]', full: 'w-[min(var(--spacing-modal-full),95vw)] h-[92vh] max-h-[92vh]',
 };
 const PLACEMENT_CLASS: Record<ModalPlacement, string | undefined> = {
   center: undefined, top: 'top-[12vh] [transform:translate(-50%,0)]',
@@ -32,15 +33,11 @@ export interface ModalProps {
 interface ModalConfig { dismissible: boolean; closeDisabled: boolean }
 const ModalContext = createContext<ModalConfig>({ dismissible: true, closeDisabled: false });
 
-function CloseIcon() {
-  return <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>;
-}
-
 function Header({ children }: { children: ReactNode }) {
   const { dismissible, closeDisabled } = useContext(ModalContext);
   return <div className="modal-heading">
     <div className="flex min-w-0 flex-1 items-center gap-2">{children}</div>
-    {dismissible ? <Dialog.Close render={<Button.Icon variant="ghost" size="sm" label="Close dialog" disabled={closeDisabled}><CloseIcon /></Button.Icon>} /> : null}
+    {dismissible ? <Dialog.Close render={<Button.Icon variant="ghost" size="sm" label="Close dialog" disabled={closeDisabled}><X aria-hidden="true" className="size-icon-xs" /></Button.Icon>} /> : null}
   </div>;
 }
 

@@ -1,33 +1,12 @@
+import { Check } from '@phosphor-icons/react';
 import { Checkbox as BaseCheckbox } from '@base-ui/react/checkbox';
+import type { ReactNode } from 'react';
 import { cn } from './cn';
-
-// The check glyph is inlined rather than pulled from an icon package:
-// @lumacast/ui may depend only on `@lumacast/kernel`. The path and stroke
-// geometry match lucide's `Check` at 24x24 / stroke-width 2.
-function CheckIcon() {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      width={11}
-      height={11}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={3}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="M20 6 9 17l-5-5" />
-    </svg>
-  );
-}
 
 export interface CheckboxProps {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
-  label?: string;
+  label?: ReactNode;
   /** Visually hide `label` (it still names the checkbox). For compact selection boxes. */
   hideLabel?: boolean;
   /** Accessible name when there is no `label` text. */
@@ -64,13 +43,13 @@ export function Checkbox({ checked, onCheckedChange, label, hideLabel = false, '
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledby}
         {...dataAttrs}
-        className="flex size-4 shrink-0 items-center justify-center rounded-control border border-primary bg-tertiary text-transparent transition-colors data-[checked]:border-brand data-[checked]:bg-brand data-[checked]:text-white data-disabled:cursor-not-allowed"
+        className="flex size-4 shrink-0 items-center justify-center rounded-control border border-primary bg-tertiary text-transparent transition-colors data-[checked]:border-brand data-[checked]:bg-brand-solid data-[checked]:text-on-solid data-disabled:cursor-not-allowed"
       >
         <BaseCheckbox.Indicator keepMounted={false} className="flex items-center justify-center">
-          <CheckIcon />
+          <Check aria-hidden="true" weight="bold" className="size-icon-xs" />
         </BaseCheckbox.Indicator>
       </BaseCheckbox.Root>
-      {label ? <span className={hideLabel ? 'sr-only' : undefined}>{label}</span> : null}
+      {label ? <span className={hideLabel ? 'sr-only' : 'min-w-0 flex-1'}>{label}</span> : null}
     </label>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { EmptyState } from '@lumacast/ui';
 import type { SlideBackground } from '@lumacast/composition';
+import { EmptyState } from '@lumacast/ui';
 import { FieldInput } from '../../components/form/field';
 import { useCast } from '../../contexts/app-context';
 import { useThemeEditor } from '../../contexts/asset-editor/asset-editor-context';

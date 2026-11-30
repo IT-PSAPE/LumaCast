@@ -16,7 +16,7 @@ export function BrowserSourceDialog({ url, setUrl, onSubmit, onClose }: BrowserS
   return (
     <Modal
       open
-
+      size="sm"
       className="stream-modal"
       onClose={onClose}
       initialFocus={urlRef}

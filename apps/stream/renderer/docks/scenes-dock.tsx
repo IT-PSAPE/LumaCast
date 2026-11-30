@@ -4,11 +4,11 @@ import {
   type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent,
   type ReactNode, type SetStateAction,
 } from 'react';
-import { Clapperboard, Layers2, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
+import { DotsThree, FilmSlate, Plus, StackSimple, Trash } from '@phosphor-icons/react';
 import { Input, Modal, PointContextMenu, Panel, Button, DropdownMenu, Label, ScrollArea, Tile, Tooltip, cn, usePointContextMenu, type MenuEntry, type PointContextMenuTrigger } from '@lumacast/ui';
 import { moveSelectedIds, useMultiSelection, useMultiSelectionKeyHandler, type SelectionModifiers } from '@lumacast/selection';
 import { reorderSelectionOnDrop } from '../scene/scene-order';
-import { dockMenuEntries, STREAM_DOCK_ACTIONS_CLASS, STREAM_DOCK_HEADER_CLASS } from './dock-header';
+import { dockMenuEntries } from './dock-header';
 import { focusAndSelectOnMount } from '../shared/focus';
 import { Tally } from '../chrome/tally';
 import type { StreamPlatform } from '../../shared/platform-capabilities';
@@ -20,6 +20,8 @@ const DRAG_THRESHOLD = 4;
 
 export interface ScenesDockProps {
   style?: CSSProperties;
+  /** Rule on the trailing edge between neighbouring docks. Default `end`; the last dock passes `none`. */
+  divider?: 'none' | 'end';
   resizer?: ReactNode;
   onHide: () => void;
   platform: StreamPlatform;
@@ -65,6 +67,7 @@ interface DragState {
 
 export function ScenesDock({
   style,
+  divider = 'end',
   resizer,
   onHide,
   platform,
@@ -415,19 +418,19 @@ export function ScenesDock({
   const dropAtEnd = dropIndex !== null && dropIndex === scenes.length && scenes.length > 0;
 
   return (
-    <Panel density="compact" className="dock scenes-dock" style={style}>
-      <Panel.Header data-dock-handle className={STREAM_DOCK_HEADER_CLASS}>
-        <Panel.HeaderContent className="stream-dock-header__title flex min-w-0 items-center gap-1 overflow-visible whitespace-normal">
-          <span aria-hidden="true" className="inline-flex size-6 shrink-0 items-center justify-center text-tertiary [&>svg]:size-4"><Clapperboard /></span>
-          <Label.xs className="stream-dock-header__title-text min-w-0 shrink truncate text-primary">Scenes</Label.xs>
+    <Panel density="compact" divider={divider} className="relative row-start-1 scenes-dock" style={style}>
+      <Panel.Header data-dock-handle className="cursor-grab select-none">
+        <Panel.HeaderContent>
+          <FilmSlate />
+          <Label.sm tone="primary">Scenes</Label.sm>
         </Panel.HeaderContent>
-        <Panel.HeaderActions className={STREAM_DOCK_ACTIONS_CLASS}>
-          <Button.Icon className="stream-dock-header__action" variant="ghost" size="md" label="Add scene" onClick={onAddScene}><Plus /></Button.Icon>
-          {selectionCount > 1 && <Tooltip content={`Delete ${selectionCount} selected scenes`}><Button.Icon className="stream-dock-header__action" variant="ghost" size="md" label={`Delete ${selectionCount} selected scenes`} onClick={() => {
+        <Panel.HeaderActions>
+          <Button.Icon variant="ghost" size="md" label="Add scene" onClick={onAddScene}><Plus /></Button.Icon>
+          {selectionCount > 1 && <Tooltip content={`Delete ${selectionCount} selected scenes`}><Button.Icon variant="ghost" size="md" label={`Delete ${selectionCount} selected scenes`} onClick={() => {
             const firstSelected = scenes.find((scene) => selection.selectedIds.has(scene.id));
             if (firstSelected) requestRemove(firstSelected);
-          }}><Trash2 /></Button.Icon></Tooltip>}
-          <DropdownMenu trigger={<Button.Icon variant="ghost" size="md" label="Scenes actions"><MoreHorizontal /></Button.Icon>} entries={dockMenuEntries('Scenes', [], onHide)} align="end" />
+          }}><Trash /></Button.Icon></Tooltip>}
+          <DropdownMenu trigger={<Button.Icon variant="ghost" size="md" label="Scenes actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('Scenes', [], onHide)} align="end" />
         </Panel.HeaderActions>
       </Panel.Header>
       <Panel.Body>
@@ -437,15 +440,15 @@ export function ScenesDock({
         {scenes.map((scene, index) => {
           const isActive = scene.id === activeSceneId;
           const isMultiSelected = selection.selectedIds.has(scene.id);
+          const isSelected = isActive || isMultiSelected;
           const isLive = scene.id === liveSceneId;
           const isPreview = scene.id === activeSceneId && (studioMode || !isLive);
           const isRenaming = scene.id === renamingId;
           const isLast = index === scenes.length - 1;
           const classNames = cn(
             'scene-row my-0.5 w-full cursor-grab select-none rounded-control',
-            isActive && 'after:border-2 after:border-brand hover:after:border-brand',
             isMultiSelected && 'multi-selected text-primary',
-            dragId === scene.id && 'cursor-grabbing opacity-45',
+            dragId === scene.id && 'cursor-grabbing opacity-50',
             dropBeforeId === scene.id && 'drag-over-before border-t-brand',
             isLast && dropAtEnd && 'drag-over-after border-b-brand',
           );
@@ -459,7 +462,9 @@ export function ScenesDock({
               key={scene.id}
               ref={(element) => registerRow(scene.id, element)}
               orientation="horizontal"
-              selected={isMultiSelected}
+              // The active scene wears the selected treatment; only the multi-selection is announced as pressed.
+              selected={isSelected}
+              aria-pressed={isMultiSelected}
               className={classNames}
               aria-label={scene.name}
               aria-describedby={statusIds.length > 0 ? statusIds.join(' ') : undefined}
@@ -471,11 +476,11 @@ export function ScenesDock({
               onKeyDown={(event) => handleRowKeyDown(event, scene, index)}
               onPointerDown={(event) => handleRowPointerDown(event, scene)}
             >
-              <Tile.Media aspect="16 / 9" className="scene-thumbnail-slot pointer-events-none grid place-items-center border-r border-secondary bg-black [&>*]:size-full" title={`Preview of ${scene.name}`}>
-                {renderThumbnail?.(scene) ?? <span className="grid place-items-center text-tertiary" aria-hidden="true"><Layers2 size={16} /></span>}
+              <Tile.Media aspect="16 / 9" className="scene-thumbnail-slot pointer-events-none grid place-items-center [&>*]:size-full" title={`Preview of ${scene.name}`}>
+                {renderThumbnail?.(scene) ?? <span className="grid place-items-center text-tertiary" aria-hidden="true"><StackSimple className="size-icon-sm" /></span>}
               </Tile.Media>
               <Tile.Caption className="flex-col items-start justify-center gap-1">
-                <Label.xs tone="primary" weight={isMultiSelected ? 'strong' : 'regular'} className="min-w-0 truncate" title={scene.name}>{scene.name}</Label.xs>
+                <Label.xs tone="primary" weight={isSelected ? 'strong' : 'regular'} className="min-w-0 truncate" title={scene.name}>{scene.name}</Label.xs>
                 <span className="flex min-w-0 flex-wrap items-center gap-1">
                   {isPreview && <span id={`scene-preview-status-${scene.id}`} className="inline-flex"><Tally state="preview" label="PREVIEW" size="sm" /></span>}
                   {isLive && <span id={`scene-live-status-${scene.id}`} className="inline-flex"><Tally state="live" label="LIVE" size="sm" /></span>}
@@ -513,7 +518,7 @@ export function ScenesDock({
       <Modal
         open={pendingDeleteIds !== null}
         onClose={() => setPendingDeleteIds(null)}
-        className="w-[min(430px,94vw)]"
+        size="sm"
       ><Modal.Header><Modal.Title>{`Delete ${pendingDeleteIds?.length ?? 0} scenes?`}</Modal.Title></Modal.Header>
         <div className="label-xs px-4 py-5 leading-normal text-secondary">
           Delete {pendingDeleteIds?.length ?? 0} selected scenes and remove their sources and scene references from this collection?

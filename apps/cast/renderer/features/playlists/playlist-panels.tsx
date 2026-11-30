@@ -1,5 +1,5 @@
+import { Plus } from '@phosphor-icons/react';
 import { useCallback } from 'react';
-import { Plus } from 'lucide-react';
 import type { Id } from '@lumacast/kernel';
 import type { Playlist } from '@lumacast/composition';
 import { useNavigation } from '@renderer/contexts/navigation-context';
@@ -7,7 +7,6 @@ import { useProjectContent } from '@renderer/contexts/use-project-content';
 import { useCast } from '@renderer/contexts/app-context';
 import { Panel, Button, useConfirm, ScrollArea } from '@lumacast/ui';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
-import { LumaCastPanel } from '@renderer/components/layout/panel';
 import { SortableList, useSortableOrder } from '@renderer/components/layout/sortable-list';
 import { commitSelectedReorder } from '@lumacast/selection';
 import type { SortableOrderCommit } from '@renderer/components/layout/sortable-list';
@@ -101,7 +100,7 @@ export function PlaylistPanels() {
   if (!snapshot) return null;
 
   return (
-    <LumaCastPanel.Root className='h-full'>
+    <Panel divider="end">
       <SplitPanel.Panel splitId="playlist-panel" orientation="vertical" className="min-h-0 flex-1">
         <SplitPanel.Segment id="playlist-list" defaultSize={200} minSize={120}>
           <Panel>
@@ -148,6 +147,6 @@ export function PlaylistPanels() {
           <PlaylistRowsBrowser />
         </SplitPanel.Segment>
       </SplitPanel.Panel>
-    </LumaCastPanel.Root>
+    </Panel>
   );
 }

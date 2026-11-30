@@ -1,5 +1,5 @@
+import { ArrowsHorizontal, ArrowsVertical, Stack, TextAa, TextT } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
-import { Baseline, Layers, MoveHorizontal, MoveVertical, Type } from 'lucide-react';
 import { Button, Label, Select, Modal, Field } from '@lumacast/ui';
 import { FieldIcon, FieldInput } from '../../components/form/field';
 import { Section } from '../../components/layout/inspector-section';
@@ -61,10 +61,10 @@ export function LyricLayoutConfigDialog({ isOpen, onClose, config, onSave }: Lyr
           <Section.Body>
             <Section.Row>
               <FieldInput type="number" value={draft.boxWidth} min={LYRIC_LAYOUT_CONFIG_LIMITS.boxWidth.min} max={LYRIC_LAYOUT_CONFIG_LIMITS.boxWidth.max} onChange={(v) => numericPatch('boxWidth', v, DEFAULT_LYRIC_LAYOUT_CONFIG.boxWidth)}>
-                <FieldIcon><MoveHorizontal className="size-4" /></FieldIcon>
+                <FieldIcon><ArrowsHorizontal className="size-icon-sm" /></FieldIcon>
               </FieldInput>
               <FieldInput type="number" value={draft.boxHeight} min={LYRIC_LAYOUT_CONFIG_LIMITS.boxHeight.min} max={LYRIC_LAYOUT_CONFIG_LIMITS.boxHeight.max} onChange={(v) => numericPatch('boxHeight', v, DEFAULT_LYRIC_LAYOUT_CONFIG.boxHeight)}>
-                <FieldIcon><MoveVertical className="size-4" /></FieldIcon>
+                <FieldIcon><ArrowsVertical className="size-icon-sm" /></FieldIcon>
               </FieldInput>
             </Section.Row>
           </Section.Body>
@@ -79,26 +79,36 @@ export function LyricLayoutConfigDialog({ isOpen, onClose, config, onSave }: Lyr
                 <Select
                   value={draft.fontFamily}
                   onValueChange={(v) => patch('fontFamily', v)}
-                  options={fontOptions}
                   className="w-full"
-                />
+                >
+                  {fontOptions.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+                </Select>
               </Field>
               <Field labelPlacement="hidden">
                 <Field.Label>Font weight</Field.Label>
                 <Select
                   value={draft.fontWeight}
                   onValueChange={(v) => patch('fontWeight', v)}
-                  options={[{ value: "100", label: '100' }, { value: "200", label: '200' }, { value: "300", label: '300' }, { value: "400", label: '400' }, { value: "500", label: '500' }, { value: "600", label: '600' }, { value: "700", label: '700' }, { value: "800", label: '800' }, { value: "900", label: '900' }]}
                   className="w-full"
-                />
+                >
+                  <Select.Option value="100">100</Select.Option>
+                  <Select.Option value="200">200</Select.Option>
+                  <Select.Option value="300">300</Select.Option>
+                  <Select.Option value="400">400</Select.Option>
+                  <Select.Option value="500">500</Select.Option>
+                  <Select.Option value="600">600</Select.Option>
+                  <Select.Option value="700">700</Select.Option>
+                  <Select.Option value="800">800</Select.Option>
+                  <Select.Option value="900">900</Select.Option>
+                </Select>
               </Field>
             </Section.Row>
             <Section.Row>
               <FieldInput type="number" value={draft.fontSize} min={LYRIC_LAYOUT_CONFIG_LIMITS.fontSize.min} max={LYRIC_LAYOUT_CONFIG_LIMITS.fontSize.max} onChange={(v) => numericPatch('fontSize', v, DEFAULT_LYRIC_LAYOUT_CONFIG.fontSize)}>
-                <FieldIcon><Type className="size-4" /></FieldIcon>
+                <FieldIcon><TextT className="size-icon-sm" /></FieldIcon>
               </FieldInput>
               <FieldInput type="number" value={draft.lineHeight} min={LYRIC_LAYOUT_CONFIG_LIMITS.lineHeight.min} max={LYRIC_LAYOUT_CONFIG_LIMITS.lineHeight.max} step={0.1} onChange={(v) => numericPatch('lineHeight', v, DEFAULT_LYRIC_LAYOUT_CONFIG.lineHeight)}>
-                <FieldIcon><Baseline className="size-4" /></FieldIcon>
+                <FieldIcon><TextAa className="size-icon-sm" /></FieldIcon>
               </FieldInput>
             </Section.Row>
           </Section.Body>
@@ -109,7 +119,7 @@ export function LyricLayoutConfigDialog({ isOpen, onClose, config, onSave }: Lyr
           <Section.Body>
             <Section.Row>
               <FieldInput type="number" value={draft.segmentsPerSlide} min={LYRIC_LAYOUT_CONFIG_LIMITS.segmentsPerSlide.min} max={LYRIC_LAYOUT_CONFIG_LIMITS.segmentsPerSlide.max} onChange={(v) => numericPatch('segmentsPerSlide', v, DEFAULT_LYRIC_LAYOUT_CONFIG.segmentsPerSlide)}>
-                <FieldIcon><Layers className="size-4" /></FieldIcon>
+                <FieldIcon><Stack className="size-icon-sm" /></FieldIcon>
               </FieldInput>
             </Section.Row>
           </Section.Body>

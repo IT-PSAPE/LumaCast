@@ -1,6 +1,6 @@
+import { Pause, Play, Repeat, SkipBack, SkipForward, SpeakerHigh, SpeakerX } from '@phosphor-icons/react';
 import { VolumeControl } from './volume-control';
 import { useRef, useState } from 'react';
-import { Pause, Play, Repeat, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@lumacast/ui';
 import { useVideo } from '../../contexts/playback/playback-context';
 import { VideoFilmstripTrack } from './video-filmstrip-track';
@@ -50,7 +50,7 @@ export function VideoTransportControls() {
           {video.isPlaying ? <Pause /> : <Play />}
         </Button.Icon>
         <Button.Icon variant="ghost" label={video.muted ? 'Unmute video' : 'Mute video'} disabled={!hasVideo} onClick={video.toggleMuted}>
-          {video.muted ? <VolumeX /> : <Volume2 />}
+          {video.muted ? <SpeakerX /> : <SpeakerHigh />}
         </Button.Icon>
         <VolumeControl kind="Video" volume={video.volume} disabled={!hasVideo} onChange={video.setVolume} />
         <Button.Icon

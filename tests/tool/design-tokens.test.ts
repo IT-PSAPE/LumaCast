@@ -16,7 +16,7 @@ import { describe, expect, it } from 'vitest';
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 /** The only radius names that survive `--radius-*: initial`. */
-const RADIUS_NAMES = new Set(['hairline', 'control', 'container', 'surface', 'full', 'none']);
+const RADIUS_NAMES = new Set(['hairline', 'control', 'container', 'surface', 'xl', 'full', 'none']);
 /** Tailwind's per-corner and logical-property segments, which sit before the name. */
 const SIDES = new Set(['t', 'b', 'l', 'r', 'tl', 'tr', 'bl', 'br', 's', 'e', 'ss', 'se', 'es', 'ee']);
 
@@ -113,6 +113,53 @@ describe('spacing scale', () => {
     // The flip itself. Without it the stock scale is still live and every
     // class the first test rejects would silently keep working.
     expect(theme).toMatch(/--radius-\*:\s*initial;/);
+  });
+});
+
+describe('size, stroke and semantic tokens', () => {
+  const theme = fs.readFileSync(path.join(ROOT, 'packages/ui/src/theme.css'), 'utf8');
+  const declared = (name: string) => new RegExp(`^\\s*--${name}:`, 'm').test(theme);
+
+  it('declares every Figma size, stroke, overlay and chrome token', () => {
+    const names = [
+      'stroke-hairline', 'stroke-regular', 'stroke-strong', 'radius-none', 'radius-xl',
+      'spacing-chrome-title', 'spacing-chrome-status',
+      ...['xs', 'sm', 'md', 'lg', 'xl'].map((step) => `spacing-icon-${step}`),
+      ...['xs', 'sm', 'md', 'lg', 'xl', '2xl'].map((step) => `spacing-width-${step}`),
+      'spacing-overlay-sm', 'spacing-overlay-md', 'spacing-overlay-lg', 'spacing-modal-full',
+      'spacing-switch-track-width', 'spacing-switch-track-height', 'spacing-switch-thumb',
+      'spacing-toolbar-sm', 'spacing-toolbar-md', 'spacing-toolbar-lg',
+      'spacing-row-sm', 'spacing-row-md', 'spacing-row-lg',
+      'spacing-badge-sm', 'spacing-badge-md',
+      'spacing-sidebar-min', 'spacing-sidebar-default', 'spacing-sidebar-max',
+    ];
+    for (const name of names) expect(declared(name), `--${name} missing`).toBe(true);
+  });
+
+  it('declares the semantic roles and gives each a dark value', () => {
+    for (const name of ['background-color-surface-raised', 'background-color-surface-inset', 'border-color-hover', 'text-color-disabled']) {
+      expect(declared(name), `--${name} missing`).toBe(true);
+      expect(theme.match(new RegExp(`^\\s*--${name}:`, 'gm'))?.length, `--${name} needs a [data-theme="dark"] override`).toBe(2);
+    }
+    expect(declared('color-provider-zoom')).toBe(true);
+  });
+
+  it('keeps the retired floating-icon size token out', () => {
+    expect(theme).not.toContain('size-toolbar-floating-icon');
+  });
+
+  it('shared components use no raw pixel, hex or rgba arbitrary values', () => {
+    const dir = path.join(ROOT, 'packages/ui/src');
+    const offenders: string[] = [];
+    for (const file of fs.readdirSync(dir).filter((name) => name.endsWith('.tsx'))) {
+      for (const text of classStrings(fs.readFileSync(path.join(dir, file), 'utf8'))) {
+        for (const [match] of text.matchAll(/[\w:-]+-\[[^\]]*(?:\d(?:px|rem)|#[0-9a-fA-F]{3,}|rgba?\()[^\]]*\]/g)) {
+          // Layout math over tokens (min(var(--x), 95vw)) is allowed; a bare literal is not.
+          if (!/var\(--/.test(match)) offenders.push(`${file}: ${match}`);
+        }
+      }
+    }
+    expect(offenders, 'use a --spacing-*, --text-* or --stroke-* token').toEqual([]);
   });
 });
 

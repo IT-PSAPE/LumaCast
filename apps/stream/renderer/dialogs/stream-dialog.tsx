@@ -50,7 +50,7 @@ export function StreamDialog({ project, setProjectValue, platform, working, sett
   return (
     <Modal
       open
-
+      size="sm"
       className="stream-modal"
       onClose={onClose}
       closeDisabled={working}
@@ -63,16 +63,18 @@ export function StreamDialog({ project, setProjectValue, platform, working, sett
               <Select
                 value={settings.service}
                 onValueChange={updateService}
-                options={STREAM_SERVICES.map((service) => ({ value: service.id, label: service.label }))}
-              />
+              >
+                {STREAM_SERVICES.map((service) => <Select.Option key={service.id} value={service.id}>{service.label}</Select.Option>)}
+              </Select>
             </Field>
             {preset.servers.length > 0 && <Field>
               <Field.Label>Server</Field.Label>
               <Select
                 value={settings.serverId}
                 onValueChange={(serverId) => update({ serverId })}
-                options={preset.servers.map((server) => ({ value: server.id, label: server.label }))}
-              />
+              >
+                {preset.servers.map((server) => <Select.Option key={server.id} value={server.id}>{server.label}</Select.Option>)}
+              </Select>
             </Field>}
             <StreamKeyField label={preset.keyLabel} value={settings.streamKey} onValueChange={(streamKey) => update({ streamKey })} />
             {settings.service === 'custom' && <Field>
@@ -117,8 +119,9 @@ export function StreamDialog({ project, setProjectValue, platform, working, sett
               <Select
                 value={String(project.output.streamAudioTrack)}
                 onValueChange={(value) => updateOutput({ streamAudioTrack: Number(value) as AudioTrack })}
-                options={AUDIO_TRACKS.map((track) => ({ value: String(track), label: `Track ${track}` }))}
-              />
+              >
+                {AUDIO_TRACKS.map((track) => <Select.Option key={String(track)} value={String(track)}>{`Track ${track}`}</Select.Option>)}
+              </Select>
             </Field>
             <Field>
               <Field.Label>Video encoder</Field.Label>
@@ -129,16 +132,18 @@ export function StreamDialog({ project, setProjectValue, platform, working, sett
                 streamVideoEncoder: encoder,
                 streamRateControl: normalizeVideoRateControl(encoder, current.output.streamRateControl),
               } }))}
-                options={videoEncoderOptions}
-              />
+              >
+                {videoEncoderOptions.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+              </Select>
             </Field>
             <Field>
               <Field.Label>Rate control</Field.Label>
               <Select
                 value={project.output.streamRateControl}
                 onValueChange={(streamRateControl) => updateOutput({ streamRateControl })}
-                options={VIDEO_RATE_CONTROL_OPTIONS.filter((option) => getVideoEncoderRateControlModes(project.output.streamVideoEncoder).includes(option.value))}
-              />
+              >
+                {VIDEO_RATE_CONTROL_OPTIONS.filter((option) => getVideoEncoderRateControlModes(project.output.streamVideoEncoder).includes(option.value)).map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+              </Select>
             </Field>
             <Field disabled={project.output.streamVideoEncoder === 'libopenh264'}>
               <Field.Label>Encoder quality</Field.Label>

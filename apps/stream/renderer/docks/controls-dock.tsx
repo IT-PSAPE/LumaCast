@@ -1,8 +1,8 @@
 import { useRef, type CSSProperties, type ReactNode } from 'react';
-import { Copy, MoreHorizontal, Network, Pause, Play, Radio, SlidersHorizontal, Square } from 'lucide-react';
+import { DotsThree, Network, Pause, Play, Broadcast, SlidersHorizontal, Square, FloppyDisk } from '@phosphor-icons/react';
 import { Panel, Button, DropdownMenu, Label, StatusDot } from '@lumacast/ui';
 import { DATA_LOSS_LABEL } from '../chrome/live-indicator';
-import { dockMenuEntries, STREAM_DOCK_ACTIONS_CLASS, STREAM_DOCK_HEADER_CLASS } from './dock-header';
+import { dockMenuEntries } from './dock-header';
 import { useFocusHandoff } from '../shared/use-focus-handoff';
 import type { StreamRuntimeStatus } from '../../shared/desktop-api';
 import './controls-dock.css';
@@ -13,6 +13,8 @@ export interface ControlsDockProps {
   ndiStopping?: boolean;
   onOpenNdiOutput: () => void;
   style?: CSSProperties;
+  /** Rule on the trailing edge between neighbouring docks. Default `end`; the last dock passes `none`. */
+  divider?: 'none' | 'end';
   resizer?: ReactNode;
   onHide: () => void;
   working: boolean;
@@ -47,6 +49,7 @@ export function ControlsDock({
   ndiStopping = false,
   onOpenNdiOutput,
   style,
+  divider = 'end',
   resizer,
   onHide,
   working,
@@ -79,14 +82,14 @@ export function ControlsDock({
   const ndiState = ndiStopping ? 'Stopping' : ndiStarting ? 'Starting' : ndiSending ? 'Active' : '';
 
   return (
-    <Panel density="compact" className="dock controls-dock" style={style}>
-      <Panel.Header data-dock-handle className={STREAM_DOCK_HEADER_CLASS}>
-        <Panel.HeaderContent className="stream-dock-header__title flex min-w-0 items-center gap-1 overflow-visible whitespace-normal">
-          <span aria-hidden="true" className="inline-flex size-6 shrink-0 items-center justify-center text-tertiary [&>svg]:size-4"><SlidersHorizontal /></span>
-          <Label.xs className="stream-dock-header__title-text min-w-0 shrink truncate text-primary">Controls</Label.xs>
+    <Panel density="compact" divider={divider} className="relative row-start-1 controls-dock" style={style}>
+      <Panel.Header data-dock-handle className="cursor-grab select-none">
+        <Panel.HeaderContent>
+          <SlidersHorizontal />
+          <Label.sm tone="primary">Controls</Label.sm>
         </Panel.HeaderContent>
-        <Panel.HeaderActions className={STREAM_DOCK_ACTIONS_CLASS}>
-          <DropdownMenu trigger={<Button.Icon variant="ghost" size="md" label="Controls actions"><MoreHorizontal /></Button.Icon>} entries={dockMenuEntries('Controls', [], onHide)} align="end" />
+        <Panel.HeaderActions>
+          <DropdownMenu trigger={<Button.Icon variant="ghost" size="md" label="Controls actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('Controls', [], onHide)} align="end" />
         </Panel.HeaderActions>
       </Panel.Header>
 
@@ -94,7 +97,7 @@ export function ControlsDock({
         <div className="control-rows">
           <div ref={streamSlotRef} tabIndex={-1} className="control-slot" {...streamSlot}>
             {activeOutputs.length === 0
-              ? <Button className="control-row control-action control-primary" variant="success" disabled={working || streamingStartDisabled} onClick={onGoLive}><Radio size={13} />Start Streaming</Button>
+              ? <Button className="control-row control-action control-primary" variant="success" disabled={working || streamingStartDisabled} onClick={onGoLive}><Broadcast className="size-icon-sm" />Start Streaming</Button>
               : activeOutputs.map(({ id, label, status, duration }) => {
                 const connecting = status.state === 'connecting';
                 // A dropped established stream is stopped, not cancelled; Cancel is only for a first connect.
@@ -105,7 +108,7 @@ export function ControlsDock({
                     <span className="control-output-state"><StatusDot tone={connecting ? 'warning' : 'error'} />{outputStateLabel(label, status)}</span>
                     {!connecting && <span className="control-duration" aria-label={`${label} duration`}>{duration}</span>}
                     <Button className="control-row-action control-output-action" variant="danger" size="sm" aria-label={actionLabel} onClick={() => onStopStreaming(id)}>
-                      <Square size={11} fill="currentColor" />{firstConnect ? 'Cancel' : 'Stop'}
+                      <Square weight="fill" className="size-icon-xs" />{firstConnect ? 'Cancel' : 'Stop'}
                     </Button>
                   </div>
                 );
@@ -136,21 +139,21 @@ export function ControlsDock({
                 <span className="control-output-state"><StatusDot tone={recordingPausedAt === null ? 'error' : 'warning'} />{recordingPausedAt === null ? 'Recording' : 'Paused'}</span>
                 <span className="control-duration" aria-label="Recording duration">{recordingDuration}</span>
                 {recordingPausedAt === null
-                  ? <Button className="control-row-action control-recording-action" size="sm" aria-label="Pause recording" onClick={onPauseRecording}><Pause size={12} fill="currentColor" />Pause</Button>
-                  : <Button className="control-row-action control-recording-action" size="sm" aria-label="Resume recording" onClick={onResumeRecording}><Play size={12} fill="currentColor" />Resume</Button>}
-                <Button className="control-row-action control-recording-stop" variant="danger" size="sm" aria-label="Stop recording" onClick={onStopRecording}><Square size={11} fill="currentColor" />Stop</Button>
+                  ? <Button className="control-row-action control-recording-action" size="sm" aria-label="Pause recording" onClick={onPauseRecording}><Pause weight="fill" className="size-icon-xs" />Pause</Button>
+                  : <Button className="control-row-action control-recording-action" size="sm" aria-label="Resume recording" onClick={onResumeRecording}><Play weight="fill" className="size-icon-xs" />Resume</Button>}
+                <Button className="control-row-action control-recording-stop" variant="danger" size="sm" aria-label="Stop recording" onClick={onStopRecording}><Square weight="fill" className="size-icon-xs" />Stop</Button>
               </div>
             )}
           </div>
 
           <Button className="control-row control-action" aria-haspopup="dialog" onClick={onOpenNdiOutput}>
-            <Network size={13} />NDI output{ndiState ? ` · ${ndiState}` : ''}
+            <Network className="size-icon-sm" />NDI output{ndiState ? ` · ${ndiState}` : ''}
           </Button>
 
           <Button className="control-row control-action" variant={replayBufferStartedAt === null ? 'default' : 'danger'} disabled={replayBufferStartedAt === null ? working : false} onClick={replayBufferStartedAt === null ? onStartReplayBuffer : onStopReplayBuffer}>
-            {replayBufferStartedAt === null ? <><Radio size={13} />Start Replay Buffer</> : <><Square size={11} fill="currentColor" />Stop Replay Buffer</>}
+            {replayBufferStartedAt === null ? <><Broadcast className="size-icon-sm" />Start Replay Buffer</> : <><Square weight="fill" className="size-icon-xs" />Stop Replay Buffer</>}
           </Button>
-          <Button className="control-row control-action" disabled={!canSaveReplay || working} onClick={onSaveReplay}><Copy size={13} />Save Replay</Button>
+          <Button className="control-row control-action" disabled={!canSaveReplay || working} onClick={onSaveReplay}><FloppyDisk className="size-icon-sm" />Save Replay</Button>
         </div>
       </div></Panel.Body>
       {resizer}

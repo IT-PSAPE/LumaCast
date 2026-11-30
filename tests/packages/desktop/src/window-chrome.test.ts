@@ -53,6 +53,11 @@ describe('applyTitleBarOverlay', () => {
     expect(w.setTitleBarOverlay).toHaveBeenCalledWith({ ...OVERLAY_COLORS.light, height: TITLE_BAR_HEIGHT });
   });
 
+  it('matches the renderer title bar’s primary surface in each theme', () => {
+    expect(OVERLAY_COLORS.light.color).toBe('#FFFFFF');
+    expect(OVERLAY_COLORS.dark.color).toBe('#171717');
+  });
+
   it('no-ops on darwin', () => {
     const w = win();
     applyTitleBarOverlay(w, 'dark', 'darwin');

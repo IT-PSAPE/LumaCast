@@ -55,7 +55,7 @@ describe('Toolbar', () => {
   });
 
   it('maps each size to one height', () => {
-    const heights = { sm: 'h-9', md: 'h-12', lg: 'h-16' } as const;
+    const heights = { sm: 'h-toolbar-sm', md: 'h-toolbar-md', lg: 'h-toolbar-lg' } as const;
     for (const size of ['sm', 'md', 'lg'] as const) {
       const { unmount } = render(<Toolbar label="t" size={size}>x</Toolbar>);
       expect(screen.getByRole('toolbar').className).toContain(heights[size]);
@@ -66,7 +66,7 @@ describe('Toolbar', () => {
   it('defaults to md plain; bordered adds a bottom border', () => {
     const { rerender } = render(<Toolbar label="t">x</Toolbar>);
     const bar = () => screen.getByRole('toolbar');
-    expect(bar().className).toContain('h-12');
+    expect(bar().className).toContain('h-toolbar-md');
     expect(bar().className).not.toContain('border-b');
     rerender(<Toolbar label="t" variant="bordered">x</Toolbar>);
     expect(bar().className).toContain('border-b');
@@ -78,25 +78,43 @@ describe('Toolbar', () => {
     for (const c of ['p-1', 'gap-0.5', 'rounded-surface', 'border', 'bg-surface-floating', 'backdrop-blur-sm', 'shadow-popover']) {
       expect(cls).toContain(c);
     }
-    expect(cls).not.toContain('h-16');
+    expect(cls).not.toContain('h-toolbar-lg');
   });
 
-  it('uses the floating icon button size token', () => {
+  it('floating icon buttons use the lg Button size (28)', () => {
     render(<Toolbar label="t" variant="floating"><Toolbar.Button icon label="Add">+</Toolbar.Button></Toolbar>);
-    expect(screen.getByRole('button', { name: 'Add' }).className).toContain('group-data-[variant=floating]:size-(--size-toolbar-floating-icon)');
+    expect(screen.getByRole('button', { name: 'Add' }).className).toContain('size-control-md');
+  });
+
+  it('Toolbar.Button follows the toolbar size: sm 24, md 28, lg 34', () => {
+    const { rerender } = render(<Toolbar label="t" size="sm"><Toolbar.Button label="Go">Go</Toolbar.Button></Toolbar>);
+    expect(screen.getByRole('button', { name: 'Go' }).className).toContain('h-control-sm');
+    rerender(<Toolbar label="t" size="md"><Toolbar.Button label="Go">Go</Toolbar.Button></Toolbar>);
+    expect(screen.getByRole('button', { name: 'Go' }).className).toContain('h-control-md');
+    rerender(<Toolbar label="t" size="lg"><Toolbar.Button label="Go">Go</Toolbar.Button></Toolbar>);
+    expect(screen.getByRole('button', { name: 'Go' }).className).toContain('h-button-xl');
+    rerender(<Toolbar label="t" size="lg"><Toolbar.Button label="Go" size="xs">Go</Toolbar.Button></Toolbar>);
+    expect(screen.getByRole('button', { name: 'Go' }).className).toContain('h-button-xs');
+  });
+
+  it('flush drops the inline padding', () => {
+    const { rerender } = render(<Toolbar label="t">x</Toolbar>);
+    expect(screen.getByRole('toolbar').className).toContain('px-3');
+    rerender(<Toolbar label="t" inset="flush">x</Toolbar>);
+    expect(screen.getByRole('toolbar').className).not.toContain('px-3');
   });
 
   it('opts direct buttons into equal width while preserving their size and disabled state', () => {
     const buttons = <>
-      <Toolbar.Button icon size="sm" label="Clear media"><svg aria-hidden="true" /></Toolbar.Button>
-      <Toolbar.Button icon size="sm" label="Clear audio" disabled><svg aria-hidden="true" /></Toolbar.Button>
+      <Toolbar.Button icon label="Clear media"><svg aria-hidden="true" /></Toolbar.Button>
+      <Toolbar.Button icon label="Clear audio" disabled><svg aria-hidden="true" /></Toolbar.Button>
     </>;
     const { rerender } = render(<Toolbar size="sm" label="Clear layers">{buttons}</Toolbar>);
     expect(screen.getByRole('toolbar')).not.toHaveClass('[&>button]:flex-1');
 
     rerender(<Toolbar size="sm" label="Clear layers" distribution="equal">{buttons}</Toolbar>);
     expect(screen.getByRole('toolbar')).toHaveClass('w-full', '[&>button]:flex-1', '[&>button]:min-w-0');
-    expect(screen.getByRole('button', { name: 'Clear media' })).toHaveClass('size-6', 'justify-center');
+    expect(screen.getByRole('button', { name: 'Clear media' })).toHaveClass('size-control-sm', 'justify-center');
     expect(screen.getByRole('button', { name: 'Clear audio' })).toBeDisabled();
   });
 

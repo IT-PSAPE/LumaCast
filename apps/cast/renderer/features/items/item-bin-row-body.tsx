@@ -1,8 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { ItemIcon } from '../../components/display/entity-icon';
-import { SelectableRow } from '../../components/display/selectable-row';
 import { RenameField, type RenameFieldHandle } from '../../components/form/rename-field';
-import { useContextMenuTrigger } from '@lumacast/ui';
+import { ListRow, useContextMenuTrigger } from '@lumacast/ui';
 import { writeItemDragData } from '../../utils/item-drag';
 import type { ItemLike, ItemProps } from './item-bin-types';
 import { ItemContextMenuItems } from './item-context-menu-items';
@@ -39,22 +38,17 @@ export function ItemBinRowBody<T extends ItemLike>({ item, itemRef, isSelected, 
 
   return (
     <>
-      <SelectableRow.Root
-        {...triggerHandlers}
-        ref={triggerRef}
+      <ListRow
         selected={isSelected || isMultiSelected}
         onClick={handleOpen}
-        className="h-9 cursor-grab focus-visible:ring-2 focus-visible:ring-brand"
-        draggable
-        onDragStart={handleDragStart}
+        surfaceRef={triggerRef}
+        surfaceProps={{ ...triggerHandlers, draggable: true, onDragStart: handleDragStart, className: 'cursor-grab' }}
       >
-        <SelectableRow.Leading>
-          <ItemIcon entity={itemRef} size={14} strokeWidth={1.75} />
-        </SelectableRow.Leading>
-        <SelectableRow.Label>
+        <ListRow.Leading><ItemIcon entity={itemRef} /></ListRow.Leading>
+        <ListRow.Content>
           <RenameField ref={renameRef} value={item.title} onValueChange={handleRename} className="label-xs" />
-        </SelectableRow.Label>
-      </SelectableRow.Root>
+        </ListRow.Content>
+      </ListRow>
       <ItemContextMenuItems
         itemRef={itemRef}
         renameRef={renameRef}

@@ -1,10 +1,9 @@
+import { AlignBottom, AlignCenterHorizontal, AlignCenterVertical, AlignLeft, AlignRight, AlignTop } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical } from 'lucide-react';
 import type { SlideElement } from '@lumacast/composition';
-import { Label, Button } from '@lumacast/ui';
+import { Label, Button, Toolbar } from '@lumacast/ui';
 import { useElements } from '../../contexts/canvas/canvas-context';
 import { FieldInput } from '../../components/form/field';
-import { IconGroup } from '../../components/icon-group';
 import { parseNumber } from '../../utils/slides';
 import { Section } from '../../components/layout/inspector-section';
 
@@ -136,28 +135,28 @@ export function MultiSelectionInspector() {
         <Section.Header><Label.xs>Align</Label.xs></Section.Header>
         <Section.Body>
           <Section.Row>
-            <IconGroup.Root fill>
-              <IconGroup.Item disabled={!canAlign} onClick={() => { void alignSelection('left', 'selection').catch(() => undefined); }} title="Align left" aria-label="Align left">
-                <AlignStartVertical className="size-4" />
-              </IconGroup.Item>
-              <IconGroup.Item disabled={!canAlign} onClick={() => { void alignSelection('centerX', 'selection').catch(() => undefined); }} title="Align center" aria-label="Align center">
-                <AlignCenterVertical className="size-4" />
-              </IconGroup.Item>
-              <IconGroup.Item disabled={!canAlign} onClick={() => { void alignSelection('right', 'selection').catch(() => undefined); }} title="Align right" aria-label="Align right">
-                <AlignEndVertical className="size-4" />
-              </IconGroup.Item>
-            </IconGroup.Root>
-            <IconGroup.Root fill>
-              <IconGroup.Item disabled={!canAlign} onClick={() => { void alignSelection('top', 'selection').catch(() => undefined); }} title="Align top" aria-label="Align top">
-                <AlignStartHorizontal className="size-4" />
-              </IconGroup.Item>
-              <IconGroup.Item disabled={!canAlign} onClick={() => { void alignSelection('centerY', 'selection').catch(() => undefined); }} title="Align middle" aria-label="Align middle">
-                <AlignCenterHorizontal className="size-4" />
-              </IconGroup.Item>
-              <IconGroup.Item disabled={!canAlign} onClick={() => { void alignSelection('bottom', 'selection').catch(() => undefined); }} title="Align bottom" aria-label="Align bottom">
-                <AlignEndHorizontal className="size-4" />
-              </IconGroup.Item>
-            </IconGroup.Root>
+            <Toolbar variant="floating" label="Align horizontally">
+              <Toolbar.Button icon variant="ghost" disabled={!canAlign} onClick={() => { void alignSelection('left', 'selection').catch(() => undefined); }} title="Align left" aria-label="Align left">
+                <AlignLeft className="size-icon-sm" />
+              </Toolbar.Button>
+              <Toolbar.Button icon variant="ghost" disabled={!canAlign} onClick={() => { void alignSelection('centerX', 'selection').catch(() => undefined); }} title="Align center" aria-label="Align center">
+                <AlignCenterHorizontal className="size-icon-sm" />
+              </Toolbar.Button>
+              <Toolbar.Button icon variant="ghost" disabled={!canAlign} onClick={() => { void alignSelection('right', 'selection').catch(() => undefined); }} title="Align right" aria-label="Align right">
+                <AlignRight className="size-icon-sm" />
+              </Toolbar.Button>
+            </Toolbar>
+            <Toolbar variant="floating" label="Align vertically">
+              <Toolbar.Button icon variant="ghost" disabled={!canAlign} onClick={() => { void alignSelection('top', 'selection').catch(() => undefined); }} title="Align top" aria-label="Align top">
+                <AlignTop className="size-icon-sm" />
+              </Toolbar.Button>
+              <Toolbar.Button icon variant="ghost" disabled={!canAlign} onClick={() => { void alignSelection('centerY', 'selection').catch(() => undefined); }} title="Align middle" aria-label="Align middle">
+                <AlignCenterVertical className="size-icon-sm" />
+              </Toolbar.Button>
+              <Toolbar.Button icon variant="ghost" disabled={!canAlign} onClick={() => { void alignSelection('bottom', 'selection').catch(() => undefined); }} title="Align bottom" aria-label="Align bottom">
+                <AlignBottom className="size-icon-sm" />
+              </Toolbar.Button>
+            </Toolbar>
           </Section.Row>
           <Section.Row>
             <Button variant="ghost" className="flex-1" disabled={!canDistribute} onClick={() => { void distributeSelection('horizontal').catch(() => undefined); }}>

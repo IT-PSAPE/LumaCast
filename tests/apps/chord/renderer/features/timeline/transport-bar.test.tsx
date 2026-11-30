@@ -36,7 +36,7 @@ describe('TransportBar', () => {
     const { container } = render(<Harness />);
     const row = container.querySelector('[data-ui-region="transport-bar"]')!;
 
-    expect(row.className).toContain('h-9');
+    expect(row.className).toContain('h-toolbar-sm');
     expect(row.className).toContain('gap-1');
     expect(row.className).toContain('px-2');
     expect(screen.getAllByRole('toolbar')).toHaveLength(2);

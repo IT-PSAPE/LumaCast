@@ -102,8 +102,8 @@ describe('Button', () => {
 
   it.each([
     ['xs', 'h-button-xs'],
-    ['sm', 'h-6'],
-    ['lg', 'h-7'],
+    ['sm', 'h-control-sm'],
+    ['lg', 'h-control-md'],
     ['xl', 'h-button-xl'],
   ] as const)('text size %s renders %s', (size, cls) => {
     render(<Button size={size} label="S">S</Button>);
@@ -120,11 +120,11 @@ describe('Button', () => {
   });
 
   it.each([
-    ['xs', 'size-5'],
-    ['sm', 'size-6'],
-    ['md', 'size-7'],
-    ['lg', 'size-7'],
-    ['xl', 'size-8'],
+    ['xs', 'size-button-icon-xs'],
+    ['sm', 'size-control-sm'],
+    ['md', 'size-control-md'],
+    ['lg', 'size-control-md'],
+    ['xl', 'size-control-lg'],
   ] as const)('icon size %s renders %s', (size, cls) => {
     render(<Button.Icon size={size} label="I"><svg aria-hidden /></Button.Icon>);
     expect(screen.getByRole('button', { name: 'I' }).className.split(/\s+/)).toContain(cls);
@@ -148,5 +148,14 @@ describe('Button', () => {
       render(<Button.Icon label="Close" disabled><svg aria-hidden /></Button.Icon>);
       expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
     });
+  });
+});
+
+describe('Button icon position', () => {
+  it('follows child order and has no iconPosition prop', () => {
+    render(<Button><span data-testid="icon" />Label</Button>);
+    const button = screen.getByRole('button');
+    expect(button.firstElementChild?.getAttribute('data-testid')).toBe('icon');
+    expect(button.className).not.toContain('flex-row-reverse');
   });
 });

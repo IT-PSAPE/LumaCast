@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { useEffect, useId, useRef, useState, type FocusEvent, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { cn } from './cn';
 import { cv } from './cv';
 import { useFieldContext } from './field';
@@ -69,6 +69,8 @@ export interface TextFieldProps {
   autoComplete?: string;
   spellCheck?: boolean;
   autoCapitalize?: string;
+  /** Extra attributes for the `<input>` (combobox roles/aria, data-*). The field's own props and handlers win. */
+  inputProps?: Omit<InputHTMLAttributes<HTMLInputElement>, keyof TextFieldProps> & { [key: `data-${string}`]: string | undefined };
   /** Content composed inside the control box after the text input. */
   children?: ReactNode;
 }
@@ -95,6 +97,7 @@ export function TextField({
   autoComplete,
   spellCheck,
   autoCapitalize,
+  inputProps,
   children,
 }: TextFieldProps) {
   const field = useFieldContext();
@@ -125,6 +128,7 @@ export function TextField({
   const control = (
       <div className={cn(boxVariants({ size, invalid: Boolean(field?.invalid), disabled: Boolean(disabled ?? field?.disabled) }), className)}>
         <input
+          {...inputProps}
           ref={ref}
           id={controlId}
           required={required ?? field?.required}

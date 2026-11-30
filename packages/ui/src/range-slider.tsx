@@ -25,13 +25,6 @@ export interface RangeSliderProps {
   size?: 'sm' | 'md';
   /** Fill colour of the selected region. */
   tone?: 'brand' | 'neutral';
-  /**
-   * Makes the track itself a scrub surface: pressing or dragging on it reports a position here.
-   * The handles keep their own gesture; inside the filled region a drag still moves the range and
-   * only a click seeks. A caller-owned position marker stays decorative;
-   * keyboard seeking belongs to the transport that owns the position.
-   */
-  onSeek?: (value: number) => void;
   /** Whether dragging the filled region moves the whole range. Defaults to true. */
   draggableRange?: boolean;
   disabled?: boolean;
@@ -70,7 +63,6 @@ export function RangeSlider({
   minRange,
   size = 'md',
   tone = 'brand',
-  onSeek,
   draggableRange = true,
   disabled,
   startLabel = 'In',
@@ -89,7 +81,7 @@ export function RangeSlider({
   const left = toPercent(start);
   const right = toPercent(end);
 
-  const pointer = useRangeSliderPointer({ value, min, max, step, gap, disabled, draggableRange, onValueChange, onCommit, onCancel, onSeek });
+  const pointer = useRangeSliderPointer({ value, min, max, step, gap, disabled, draggableRange, onValueChange, onCommit, onCancel });
   const settled = useRef<[number, number] | null>(null);
   const normalize = (next: readonly number[], activeIndex?: number): [number, number] | null => {
     const index = activeIndex === 0 || activeIndex === 1 ? activeIndex : next[0] !== start ? 0 : 1;
@@ -143,7 +135,6 @@ export function RangeSlider({
         >
           <BaseSlider.Track ref={pointer.trackRef} className={trackStyles({ size })}>
             <div className={fillStyles({ tone })} style={{ left: `${pointer.direction === 'rtl' ? 100 - right : left}%`, width: `${Math.max(0, right - left)}%` }} />
-            {onSeek ? <div data-seek="" className="absolute -inset-y-2 inset-x-0 cursor-pointer" /> : null}
             {draggableRange ? (
               <div
                 data-range-drag=""

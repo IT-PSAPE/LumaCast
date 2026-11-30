@@ -204,7 +204,7 @@ test('Edit centers each empty state inside its own pane and keeps the editor con
     await expect(browser.getByRole('button', { name: 'Add', exact: true })).toBeVisible();
     await expect(layers.getByRole('heading', { name: 'Layers' })).toBeVisible();
     await expect(canvas.getByText('Selection', { exact: true })).toBeVisible();
-    await expect(editor.locator('[data-ui-region="slide-notes-panel"]').getByRole('textbox')).toBeVisible();
+    await expect(editor.getByRole('textbox', { name: 'Slide notes' })).toBeVisible();
     await expect(inspector.getByRole('tab', { name: 'Item' })).toBeVisible();
 
     await selectItem.click();

@@ -1,3 +1,4 @@
+import { Check } from '@phosphor-icons/react';
 import { useCallback, useState, type ReactNode } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import { ContextMenu, menuItemClasses } from './context-menu';
@@ -31,30 +32,6 @@ function isHeadingEntry(entry: MenuEntry): entry is { heading: string } {
   return 'heading' in entry;
 }
 
-// Matches lucide's `Check` at 24x24 / stroke-width 2: @lumacast/ui may depend
-// only on `@lumacast/kernel`, so the glyph is inlined rather than pulled from
-// an icon package.
-function CheckIcon() {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      className="shrink-0"
-      width={12}
-      height={12}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="M20 6 9 17l-5-5" />
-    </svg>
-  );
-}
-
 function entryRowClassName(danger: boolean | undefined, disabled: boolean | undefined) {
   return menuItemClasses(danger ? 'destructive' : 'default', disabled ?? false);
 }
@@ -62,10 +39,10 @@ function entryRowClassName(danger: boolean | undefined, disabled: boolean | unde
 function EntryLabel({ item }: { item: MenuItem }) {
   return (
     <>
-      {item.icon ? <span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center [&>svg]:size-4">{item.icon}</span> : null}
+      {item.icon ? <span aria-hidden="true" className="flex size-icon-sm shrink-0 items-center justify-center [&>svg]:size-icon-sm">{item.icon}</span> : null}
       <span className="min-w-0 flex-1 truncate">{item.label}</span>
-      {item.shortcut ? <span className="ml-3 shrink-0 whitespace-nowrap text-[11px] tracking-wide text-tertiary">{item.shortcut}</span> : null}
-      {item.checked ? <CheckIcon /> : null}
+      {item.shortcut ? <span className="ml-3 shrink-0 whitespace-nowrap text-caption tracking-wide text-tertiary">{item.shortcut}</span> : null}
+      {item.checked ? <Check aria-hidden="true" className="size-icon-xs shrink-0" /> : null}
     </>
   );
 }
@@ -94,7 +71,7 @@ export function MenuEntries({ entries, onClose }: MenuEntriesProps) {
           return (
             <div
               key={`heading-${index}`}
-              className="select-none px-2 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-tertiary"
+              className="select-none px-2 pb-1 pt-1.5 text-annotation font-semibold uppercase tracking-wide text-tertiary"
             >
               {entry.heading}
             </div>

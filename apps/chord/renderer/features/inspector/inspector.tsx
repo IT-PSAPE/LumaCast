@@ -17,7 +17,7 @@ export function Inspector({ onImportBackground, onRelinkBackground }: InspectorP
   const setInspectorTab = useChordStore((s) => s.setInspectorTab);
 
   return (
-    <Panel className="bg-secondary">
+    <Panel divider="start">
     <Tabs
       value={inspectorTab}
       onValueChange={(value) => setInspectorTab(value as 'cue' | 'theme')}

@@ -54,12 +54,6 @@ vi.mock('../../../../../../apps/cast/renderer/components/layout/panel-split/spli
   return { SplitPanel: { Panel: Wrapper, Segment: Wrapper } };
 });
 
-vi.mock('../../../../../../apps/cast/renderer/components/layout/panel', async () => {
-  const React = await import('react');
-  const Wrapper = ({ children }: { children: React.ReactNode }) => React.createElement('div', null, children);
-  return { LumaCastPanel: { Root: Wrapper } };
-});
-
 vi.mock('@lumacast/ui', async () => {
   const React = await import('react');
   const Wrapper = ({ children }: { children: React.ReactNode }) => React.createElement('div', null, children);

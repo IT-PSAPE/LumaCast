@@ -1,11 +1,9 @@
+import { Plus } from '@phosphor-icons/react';
 import { PanelErrorBoundary } from '@renderer/components/feedback/panel-error-boundary';
 import { SlideTimingModal } from '../../features/items';
 import { useCallback, useRef, useState } from 'react';
-import { Plus } from 'lucide-react';
-import { LumaCastPanel } from '@renderer/components/layout/panel';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
-import { Button, EmptyState, DropdownMenu, Panel, ScrollArea } from '@lumacast/ui';
-import { FieldTextarea } from '../../components/form/field';
+import { Button, EmptyState, DropdownMenu, Panel, ScrollArea, Textarea } from '@lumacast/ui';
 import { StagePanel } from '../../features/canvas';
 import { useItemEditorScreen } from './screen-context';
 import { ItemPicker } from './item-picker';
@@ -23,7 +21,7 @@ export function ItemEditorScreenContent() {
     <SplitPanel.Panel splitId="edit-main" orientation="horizontal" className="h-full" data-ui-region="item-editor-layout">
       {/* LEFT PANEL: LAYERS PANEL */}
       <SplitPanel.Segment id="edit-left" defaultSize={280} minSize={140} collapsible>
-        <LumaCastPanel.Root className="h-full border-r border-secondary">
+        <Panel divider="end">
           <SplitPanel.Panel splitId={'slide-list-panel'} orientation="vertical" className="h-full">
             <SplitPanel.Segment id={'slide-list'} defaultSize={440} minSize={180}>
               <Panel className="min-h-0">
@@ -66,7 +64,7 @@ export function ItemEditorScreenContent() {
             </SplitPanel.Segment>
             <SplitPanel.Segment id={"slide-objects"} fill defaultSize={220} minSize={160}>
               <Panel className="min-h-0">
-                <Panel.Header className="border-t">
+                <Panel.Header>
                   <Panel.HeaderContent>Layers</Panel.HeaderContent>
                 </Panel.Header>
                 <Panel.Body padded className="scrollbar-hidden">
@@ -75,7 +73,7 @@ export function ItemEditorScreenContent() {
               </Panel>
             </SplitPanel.Segment>
           </SplitPanel.Panel>
-        </LumaCastPanel.Root>
+        </Panel>
       </SplitPanel.Segment>
 
       {/* CENTER PANEL: CANVAS & NOTES PANEL */}
@@ -98,13 +96,13 @@ export function ItemEditorScreenContent() {
                   </Button>
                 </div>
               </div> */}
-              <FieldTextarea
+              <Textarea
+                aria-label="Slide notes"
                 value={state.notesPanel.notesDraft}
-                onChange={state.notesPanel.handleNotesChange}
+                onValueChange={state.notesPanel.handleNotesChange}
                 onBlur={state.notesPanel.handleSaveNotes}
                 placeholder={state.notesPanel.placeholder}
-                resize="none"
-                className="h-full min-h-0 w-full resize-none rounded-none border-none bg-transparent p-4 focus:border-0 paragraph-sm"
+                className="h-full"
               />
             </section>
           </SplitPanel.Segment>

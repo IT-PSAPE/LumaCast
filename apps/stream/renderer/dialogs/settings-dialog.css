@@ -9,16 +9,16 @@
  */
 
 .modal:has(.settings-dialog-root) {
-  width: min(900px, 92vw);
+  width: min(var(--spacing-overlay-md), 92vw);
   /* Fixed (not max) height so the dialog does not jump when switching between short and long pages. */
-  height: min(620px, 88vh);
+  height: min(var(--spacing-overlay-height-md), 88vh);
 }
 
 .settings-dialog-root {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 180px minmax(0, 1fr);
+  grid-template-columns: var(--spacing-sidebar-min) minmax(0, 1fr);
   overflow: hidden;
 }
 
@@ -32,14 +32,14 @@
 
 .settings-discard-note {
   flex: 1 1 auto;
-  min-width: 120px;
+  min-width: var(--spacing-sidebar-min);
 }
 
 .settings-nav {
   min-width: 0;
   padding: var(--space-2) var(--space-2);
   overflow-y: auto;
-  border-right: 1px solid var(--border-color-secondary);
+  border-right: var(--stroke-hairline) solid var(--border-color-secondary);
   background: var(--background-color-primary);
 }
 
@@ -124,7 +124,7 @@
 
 @media (max-width: 620px) {
   .modal:has(.settings-dialog-root) {
-    width: min(900px, 96vw);
+    width: min(var(--spacing-overlay-md), 96vw);
     max-height: 92vh;
   }
 
@@ -138,7 +138,7 @@
     overflow-x: auto;
     overflow-y: hidden;
     border-right: 0;
-    border-bottom: 1px solid var(--border-color-secondary);
+    border-bottom: var(--stroke-hairline) solid var(--border-color-secondary);
     padding: var(--space-1) var(--space-2);
   }
 

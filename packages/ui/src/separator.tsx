@@ -21,7 +21,7 @@ const ruleStyles = cv({
       // `self-stretch` + `w-px` lets a vertical rule take the cross-axis height
       // of a flex row instead of collapsing to zero; `min-h-4` is the floor.
       horizontal: 'h-px w-full border-t',
-      vertical: 'min-h-4 w-px self-stretch border-l',
+      vertical: 'min-h-icon-sm w-px self-stretch border-l',
     },
     tone: {
       primary: 'border-primary',

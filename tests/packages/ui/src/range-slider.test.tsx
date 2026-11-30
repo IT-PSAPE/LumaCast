@@ -84,10 +84,9 @@ describe('RangeSlider', () => {
   });
 
   it.each([
-    ['seek', 'Tab'], ['seek', 'Shift+Tab'],
     ['range-drag', 'Tab'], ['range-drag', 'Shift+Tab'],
   ])('keeps keyboard entry visible after pointer %s from outside then %s', (surface, key) => {
-    const { container } = render(<><button>Before</button><Harness onSeek={() => undefined} /><button>After</button></>);
+    const { container } = render(<><button>Before</button><Harness /><button>After</button></>);
     const backwards = key === 'Shift+Tab';
     const outside = screen.getByRole('button', { name: backwards ? 'After' : 'Before' });
     act(() => outside.focus());
@@ -104,19 +103,16 @@ describe('RangeSlider', () => {
   });
 
   it('keeps the keyboard treatment available after rejected pointer buttons and disabled interactions', () => {
-    const onSeek = vi.fn();
-    const { container, rerender } = render(<Harness onSeek={onSeek} />);
+    const { container, rerender } = render(<Harness />);
     const [start] = thumbs();
-    const seekLayer = container.querySelector('[data-seek]')!;
-    fireEvent.pointerDown(seekLayer, { button: 2, isPrimary: true, pointerId: 1 });
+    const dragLayer = container.querySelector('[data-range-drag]')!;
+    fireEvent.pointerDown(dragLayer, { button: 2, isPrimary: true, pointerId: 1 });
     expect(start.parentElement!.className).toContain('has-[input:focus-visible]:ring-3');
-    expect(onSeek).not.toHaveBeenCalled();
 
-    rerender(<Harness onSeek={onSeek} disabled />);
-    fireEvent.pointerDown(seekLayer, { button: 0, isPrimary: true, pointerId: 1 });
+    rerender(<Harness disabled />);
+    fireEvent.pointerDown(dragLayer, { button: 0, isPrimary: true, pointerId: 1 });
     expect(start).toBeDisabled();
     expect(start.parentElement!.className).toContain('has-[input:focus-visible]:ring-3');
-    expect(onSeek).not.toHaveBeenCalled();
   });
 
   it('exposes two named, focusable sliders with their own value bounds', () => {
@@ -218,32 +214,16 @@ describe('RangeSlider', () => {
     expect(onCommit).toHaveBeenLastCalledWith([60, 100]);
   });
 
-  it('reports a seek position when the track is pressed and dragged, without moving a handle', () => {
-    const onSeek = vi.fn();
+  it('a click on the filled region changes and commits nothing', () => {
     const onChange = vi.fn();
-    const { container } = render(<RangeSlider value={[20, 60]} onValueChange={onChange} onSeek={onSeek} />);
-    const trackEl = Array.from(container.querySelectorAll('div')).find((el) => el.className.includes('bg-tertiary'))!;
-    trackEl.getBoundingClientRect = () => ({ width: 200, left: 100, right: 300, top: 0, bottom: 4, height: 4, x: 100, y: 0, toJSON: () => ({}) });
-    const layer = container.querySelector('[data-seek]')!;
-    fireEvent.pointerDown(layer, { button: 0, buttons: 1, isPrimary: true, clientX: 150, pointerId: 1 });
-    expect(onSeek).toHaveBeenLastCalledWith(25);
-    fireEvent.pointerMove(layer, { buttons: 1, clientX: 1000, pointerId: 1 });
-    expect(onSeek).toHaveBeenLastCalledWith(100);
-    fireEvent.pointerUp(layer, { pointerId: 1 });
-    expect(onChange).not.toHaveBeenCalled();
-    expect(container.querySelector('[data-seek]')).not.toBeNull();
-  });
-
-  it('treats a click on the filled region as a seek and does not commit a range change', () => {
-    const onSeek = vi.fn();
     const onCommit = vi.fn();
-    const { container } = render(<RangeSlider value={[20, 60]} onValueChange={() => undefined} onCommit={onCommit} onSeek={onSeek} />);
+    const { container } = render(<RangeSlider value={[20, 60]} onValueChange={onChange} onCommit={onCommit} />);
     const trackEl = Array.from(container.querySelectorAll('div')).find((el) => el.className.includes('bg-tertiary'))!;
     trackEl.getBoundingClientRect = () => ({ width: 200, left: 0, right: 200, top: 0, bottom: 4, height: 4, x: 0, y: 0, toJSON: () => ({}) });
     const handle = container.querySelector('[data-range-drag]')!;
     fireEvent.pointerDown(handle, { button: 0, buttons: 1, isPrimary: true, clientX: 80, pointerId: 1 });
     fireEvent.pointerUp(handle, { pointerId: 1 });
-    expect(onSeek).toHaveBeenCalledWith(40);
+    expect(onChange).not.toHaveBeenCalled();
     expect(onCommit).not.toHaveBeenCalled();
   });
 

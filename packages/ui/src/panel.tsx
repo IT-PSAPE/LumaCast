@@ -15,8 +15,10 @@ const rootStyles = cv({
       bordered: 'border border-secondary bg-primary',
       raised: 'rounded-container border border-secondary bg-secondary',
     },
+    // A rule on one inline edge, for panels that sit beside a neighbour in a split.
+    divider: { none: '', start: 'border-s border-secondary', end: 'border-e border-secondary' },
   },
-  defaultVariants: { variant: 'plain', fill: true },
+  defaultVariants: { variant: 'plain', fill: true, divider: 'none' },
 });
 
 const headerStyles = cv({
@@ -68,6 +70,8 @@ export interface PanelProps extends HTMLAttributes<HTMLElement> {
   density?: PanelDensity;
   /** `false` sizes the panel to its content instead of filling its container. Default true. */
   fill?: boolean;
+  /** Rule on the leading (`start`) or trailing (`end`) inline edge. Default `none`. */
+  divider?: 'none' | 'start' | 'end';
 }
 
 export interface PanelHeaderProps extends HTMLAttributes<HTMLElement> {
@@ -101,10 +105,10 @@ export interface PanelFooterProps extends HTMLAttributes<HTMLElement> {
   children: ReactNode;
 }
 
-function Root({ children, variant, fill, density = 'comfortable', className, ...rest }: PanelProps) {
+function Root({ children, variant, fill, divider, density = 'comfortable', className, ...rest }: PanelProps) {
   return (
     <DensityContext.Provider value={density}>
-      <section {...rest} className={cn(rootStyles({ variant, fill }), className)}>
+      <section {...rest} className={cn(rootStyles({ variant, fill, divider }), className)}>
         {children}
       </section>
     </DensityContext.Provider>
@@ -128,7 +132,9 @@ function Header({ children, divided, height, className, ...rest }: PanelHeaderPr
 // as a sentence.
 function HeaderContent({ children, className, ...rest }: PanelHeaderContentProps) {
   return (
-    <h2 {...rest} className={cn('flex min-w-0 items-center gap-2 text-primary', className)}>
+    // Icon + Label parts compose with no caller classes: the icon takes the
+    // Icon/sm size and never shrinks, the label truncates.
+    <h2 {...rest} className={cn('flex min-w-0 items-center gap-2 text-primary [&>svg]:size-icon-sm [&>svg]:shrink-0 [&>[class*=label-]]:min-w-0 [&>[class*=label-]]:flex-1', className)}>
       {typeof children === 'string' || typeof children === 'number'
         ? <Label.sm tone="primary" className="min-w-0 flex-1">{children}</Label.sm>
         : children}

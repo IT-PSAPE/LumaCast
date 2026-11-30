@@ -1,5 +1,5 @@
+import { Plus, Trash } from '@phosphor-icons/react';
 import { useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
 import type { MediaAsset, SlideBackground, SlideBackgroundFit, SlideGradient } from '@lumacast/composition';
 import { FieldInput } from '@renderer/components/form/field';
 import { Button, ColorField, Label, Select, Field } from '@lumacast/ui';
@@ -88,9 +88,14 @@ export function BackgroundControls({ title, background, onChange }: BackgroundCo
           <Select
             value={kind}
             onValueChange={handleKindChange}
-            options={[{ value: 'none' satisfies BackgroundKind, label: 'None' }, { value: 'color' satisfies BackgroundKind, label: 'Solid color' }, { value: 'gradient' satisfies BackgroundKind, label: 'Gradient' }, { value: 'image' satisfies BackgroundKind, label: 'Image' }, { value: 'video' satisfies BackgroundKind, label: 'Video' }]}
             className="w-full"
-          />
+          >
+            <Select.Option value="none">None</Select.Option>
+            <Select.Option value="color">Solid color</Select.Option>
+            <Select.Option value="gradient">Gradient</Select.Option>
+            <Select.Option value="image">Image</Select.Option>
+            <Select.Option value="video">Video</Select.Option>
+          </Select>
         </Field>
 
         {background?.type === 'color' ? (
@@ -111,9 +116,11 @@ export function BackgroundControls({ title, background, onChange }: BackgroundCo
                 <Select
                   value={background.gradient.kind}
                   onValueChange={(value) => updateGradient({ kind: value as SlideGradient['kind'] })}
-                  options={[{ value: 'linear' satisfies SlideGradient['kind'], label: 'Linear' }, { value: 'radial' satisfies SlideGradient['kind'], label: 'Radial' }]}
                   className="w-full"
-                />
+                >
+                  <Select.Option value="linear">Linear</Select.Option>
+                  <Select.Option value="radial">Radial</Select.Option>
+                </Select>
               </Field>
               {background.gradient.kind === 'linear' ? (
                 <FieldInput
@@ -139,12 +146,12 @@ export function BackgroundControls({ title, background, onChange }: BackgroundCo
                   onClick={() => removeStop(index)}
                   disabled={background.gradient.stops.length <= 2}
                 >
-                  <Trash2 size={14} />
+                  <Trash className="size-icon-sm" />
                 </Button.Icon>
               </Section.Row>
             ))}
             <Button onClick={addStop}>
-              <Plus size={14} /> Add stop
+              <Plus className="size-icon-sm" /> Add stop
             </Button>
           </>
         ) : null}
@@ -156,9 +163,12 @@ export function BackgroundControls({ title, background, onChange }: BackgroundCo
               <Select
                 value={background.fit}
                 onValueChange={(value) => onChange({ ...background, fit: value as SlideBackgroundFit })}
-                options={[{ value: 'cover' satisfies SlideBackgroundFit, label: 'Cover' }, { value: 'contain' satisfies SlideBackgroundFit, label: 'Contain' }, { value: 'fill' satisfies SlideBackgroundFit, label: 'Fill / Stretch' }]}
                 className="w-full"
-              />
+              >
+                <Select.Option value="cover">Cover</Select.Option>
+                <Select.Option value="contain">Contain</Select.Option>
+                <Select.Option value="fill">Fill / Stretch</Select.Option>
+              </Select>
             </Field>
             <Button onClick={() => setPickerKind(background.type === 'image' ? 'image' : 'video')}>
               Replace {background.type}…

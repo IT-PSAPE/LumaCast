@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import { ChevronDown, ChevronUp, Pause, Play, Plus, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react';
-import { Field, Checkbox, ColorField, NumberField, Button, Section, Select, Slider, Textarea, TextField, Tooltip, type SelectOption  } from '@lumacast/ui';
+import { CaretDown, CaretUp, Pause, Play, Plus, SpeakerHigh, SpeakerSlash, Square, Trash, X } from '@phosphor-icons/react';
+import { Field, Checkbox, ColorField, NumberField, Button, Section, Select, Slider, Textarea, TextField, Tooltip } from '@lumacast/ui';
 import { canReferenceScene } from '../../shared/scene-reference-graph';
 import { WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE, captureAudioApplicationName, captureAudioModeForSource } from '../../shared/capture-audio';
 import { supportsApplicationAudioCapture, textFontFamiliesForPlatform, type DesktopAudioCaptureMode, type StreamPlatform } from '../../shared/platform-capabilities';
@@ -30,22 +30,22 @@ import {
 /** Shared props of every colour row: compact, inline label, opaque hex. */
 const COLOR_FIELD = { size: 'sm', labelPlacement: 'inline', allowAlpha: false } as const;
 
-const CURSOR_OPTIONS: ReadonlyArray<SelectOption<CaptureCursorMode>> = [
+const CURSOR_OPTIONS: ReadonlyArray<{ value: CaptureCursorMode; label: string }> = [
   { value: 'always', label: 'Always' },
   { value: 'motion', label: 'Only when moving' },
   { value: 'never', label: 'Never' },
 ];
-const HORIZONTAL_ALIGN_OPTIONS: ReadonlyArray<SelectOption<StreamTextStyle['horizontalAlignment']>> = [
+const HORIZONTAL_ALIGN_OPTIONS: ReadonlyArray<{ value: StreamTextStyle['horizontalAlignment']; label: string }> = [
   { value: 'left', label: 'Left' },
   { value: 'center', label: 'Center' },
   { value: 'right', label: 'Right' },
 ];
-const VERTICAL_ALIGN_OPTIONS: ReadonlyArray<SelectOption<StreamTextStyle['verticalAlignment']>> = [
+const VERTICAL_ALIGN_OPTIONS: ReadonlyArray<{ value: StreamTextStyle['verticalAlignment']; label: string }> = [
   { value: 'top', label: 'Top' },
   { value: 'center', label: 'Center' },
   { value: 'bottom', label: 'Bottom' },
 ];
-const MONITORING_OPTIONS: ReadonlyArray<SelectOption<AudioMonitoring>> = [
+const MONITORING_OPTIONS: ReadonlyArray<{ value: AudioMonitoring; label: string }> = [
   { value: 'off', label: 'Off' },
   { value: 'monitor-only', label: 'Monitor Only' },
   { value: 'monitor-and-output', label: 'Monitor and Output' },
@@ -229,7 +229,7 @@ export function SourceProperties({
             <strong className="property-heading-name" title={selectedSource.name}>{selectedSource.name}</strong>
           </span>
         </div>
-        <Button.Icon variant="ghost" size="sm" label="Remove source" onClick={onRemove}><Trash2 /></Button.Icon>
+        <Button.Icon variant="ghost" size="sm" label="Remove source" onClick={onRemove}><Trash /></Button.Icon>
       </div>
       {hasSourceConfiguration(selectedSource) && <Section density="compact" className="source-property-section">
         <Section.Header>Source</Section.Header>
@@ -254,8 +254,9 @@ export function SourceProperties({
         if (!target || !canReferenceScene(project.scenes, activeSceneId, target.id)) return;
         patchSource({ name: target.name, referencedSceneId: target.id });
       }}
-          options={referenceableScenes.map((scene) => ({ value: scene.id, label: scene.name }))}
-        />
+        >
+          {referenceableScenes.map((scene) => <Select.Option key={scene.id} value={scene.id}>{scene.name}</Select.Option>)}
+        </Select>
       </Field>}
       {(selectedSource.kind === 'camera' || selectedSource.kind === 'microphone') && <Field labelPlacement="inline" disabled={working}>
         <Field.Label>Device</Field.Label>
@@ -264,12 +265,13 @@ export function SourceProperties({
           disabled={working}
           value={selectedSource.deviceId ?? ''}
           onValueChange={(deviceId) => onSwitchInputDevice(selectedSource, deviceId || undefined)}
-          options={[
+        >
+          {[
         ...(selectedSource.deviceId && !inputDeviceOptions[selectedSource.kind].some((device) => device.deviceId === selectedSource.deviceId) ? [{ value: selectedSource.deviceId, label: `${selectedSource.name} (Unavailable)` }] : []),
         { value: '', label: 'Default Device' },
         ...inputDeviceOptions[selectedSource.kind].map((device) => ({ value: device.deviceId, label: device.label })),
-      ]}
-        />
+      ].map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+        </Select>
       </Field>}
       {selectedSource.kind === 'camera' && <>
         <Checkbox label="Capture audio" checked={selectedSource.captureAudioEnabled === true} disabled={working} onCheckedChange={(captureAudioEnabled) => onUpdateCameraAudioSettings(selectedSource, { captureAudioEnabled, audioDeviceId: selectedSource.audioDeviceId })} />
@@ -280,12 +282,13 @@ export function SourceProperties({
             disabled={working}
             value={selectedSource.audioDeviceId ?? ''}
             onValueChange={(audioDeviceId) => onUpdateCameraAudioSettings(selectedSource, { captureAudioEnabled: true, audioDeviceId: audioDeviceId || undefined })}
-            options={[
+          >
+            {[
           ...(selectedSource.audioDeviceId && !inputDeviceOptions.microphone.some((device) => device.deviceId === selectedSource.audioDeviceId) ? [{ value: selectedSource.audioDeviceId, label: 'Saved audio input (Unavailable)' }] : []),
           { value: '', label: 'Select an audio input' },
           ...explicitAudioInputDevices(inputDeviceOptions.microphone).map((device) => ({ value: device.deviceId, label: device.label })),
-        ]}
-          />
+        ].map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+          </Select>
         </Field>}
         <Field labelPlacement="inline" disabled={working}>
           <Field.Label>Resolution</Field.Label>
@@ -294,8 +297,9 @@ export function SourceProperties({
             disabled={working}
             value={selectedSource.cameraResolution ?? 'device-default'}
             onValueChange={(cameraResolution) => onUpdateCameraCaptureSettings(selectedSource, { cameraResolution })}
-            options={CAMERA_RESOLUTION_OPTIONS}
-          />
+          >
+            {CAMERA_RESOLUTION_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+          </Select>
         </Field>
         <Field labelPlacement="inline" disabled={working}>
           <Field.Label>FPS</Field.Label>
@@ -304,11 +308,12 @@ export function SourceProperties({
             disabled={working}
             value={selectedSource.cameraFrameRate === undefined ? '' : String(selectedSource.cameraFrameRate)}
             onValueChange={(rate) => onUpdateCameraCaptureSettings(selectedSource, { cameraFrameRate: rate ? Number(rate) as CameraFrameRatePreset : undefined })}
-            options={[
+          >
+            {[
           { value: '', label: 'Device Default' },
           ...CAMERA_FRAME_RATE_OPTIONS.map((rate) => ({ value: String(rate), label: `${rate} FPS` })),
-        ]}
-          />
+        ].map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+          </Select>
         </Field>
       </>}
       {selectedSource.kind === 'ndi' && <>
@@ -362,8 +367,9 @@ export function SourceProperties({
             disabled={working}
             value={selectedSource.cursorMode ?? 'motion'}
             onValueChange={(cursorMode) => onUpdateCaptureCursorMode(selectedSource.id, cursorMode)}
-            options={CURSOR_OPTIONS}
-          />
+          >
+            {CURSOR_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+          </Select>
         </Field>
       </>}
       {selectedSource.kind === 'browser' && <>
@@ -412,8 +418,9 @@ export function SourceProperties({
             size="sm"
             value={textStyle.fontFamily}
             onValueChange={(fontFamily) => patchTextStyle({ fontFamily })}
-            options={[...new Set([textStyle.fontFamily, ...textFontFamiliesForPlatform(platform)])].map((font) => ({ value: font, label: font }))}
-          />
+          >
+            {[...new Set([textStyle.fontFamily, ...textFontFamiliesForPlatform(platform)])].map((font) => <Select.Option key={font} value={font}>{font}</Select.Option>)}
+          </Select>
         </Field>
         <Field labelPlacement="inline">
           <Field.Label>Size</Field.Label>
@@ -435,8 +442,9 @@ export function SourceProperties({
             size="sm"
             value={textStyle.horizontalAlignment}
             onValueChange={(horizontalAlignment) => patchTextStyle({ horizontalAlignment })}
-            options={HORIZONTAL_ALIGN_OPTIONS}
-          />
+          >
+            {HORIZONTAL_ALIGN_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+          </Select>
         </Field>
         <Field labelPlacement="inline">
           <Field.Label>Vertical</Field.Label>
@@ -444,8 +452,9 @@ export function SourceProperties({
             size="sm"
             value={textStyle.verticalAlignment}
             onValueChange={(verticalAlignment) => patchTextStyle({ verticalAlignment })}
-            options={VERTICAL_ALIGN_OPTIONS}
-          />
+          >
+            {VERTICAL_ALIGN_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+          </Select>
         </Field>
         <Field>
           <Field.Label>Text color</Field.Label>
@@ -559,9 +568,9 @@ export function SourceProperties({
           {playbackInProgram ? 'Program playback' : 'Starts in Program'}
         </div>
         <div className="media-playback-controls">
-          <Button size="sm" disabled={!playbackInProgram || !mediaElements.has(selectedSource.id)} onClick={() => onTogglePlayback(selectedSource.id)}>{programPlaybackPaused ? <Play size={12} /> : <Pause size={12} />}{programPlaybackToggleLabel}</Button>
-          <Button size="sm" disabled={!playbackInProgram || !mediaElements.has(selectedSource.id)} onClick={() => onRestartPlayback(selectedSource.id)}><Play size={12} />Restart</Button>
-          <Button size="sm" disabled={!playbackInProgram || !mediaElements.has(selectedSource.id)} onClick={() => onStopPlayback(selectedSource.id)}><Square size={11} />Stop</Button>
+          <Button size="sm" disabled={!playbackInProgram || !mediaElements.has(selectedSource.id)} onClick={() => onTogglePlayback(selectedSource.id)}>{programPlaybackPaused ? <Play className="size-icon-xs" /> : <Pause className="size-icon-xs" />}{programPlaybackToggleLabel}</Button>
+          <Button size="sm" disabled={!playbackInProgram || !mediaElements.has(selectedSource.id)} onClick={() => onRestartPlayback(selectedSource.id)}><Play className="size-icon-xs" />Restart</Button>
+          <Button size="sm" disabled={!playbackInProgram || !mediaElements.has(selectedSource.id)} onClick={() => onStopPlayback(selectedSource.id)}><Square className="size-icon-xs" />Stop</Button>
         </div>
         <Checkbox label="Loop" checked={selectedSource.loop ?? false} onCheckedChange={(loop) => patchSource({ loop })} />
         <Checkbox label="Show nothing when playback ends" checked={selectedSource.showNothingWhenPlaybackEnds ?? true} onCheckedChange={(showNothingWhenPlaybackEnds) => patchSource({ showNothingWhenPlaybackEnds })} />
@@ -583,9 +592,9 @@ export function SourceProperties({
         <Checkbox label="Loop" checked={selectedSource.slideshowLoop ?? true} onCheckedChange={(slideshowLoop) => patchSource({ slideshowLoop })} />
         <div className="slideshow-list" aria-label="Slideshow images">{(selectedSource.slideshowImages ?? []).map((image, index) => <div className="slideshow-image-row" key={image.assetId}>
           <span title={image.name}>{index + 1}. {image.name}</span>
-          <div><Button.Icon variant="ghost" size="xs" label={`Move ${image.name} up`} disabled={index === 0} onClick={() => moveSlideshowImage(selectedSource.id, index, -1)}><ChevronUp /></Button.Icon><Button.Icon variant="ghost" size="xs" label={`Move ${image.name} down`} disabled={index === (selectedSource.slideshowImages?.length ?? 0) - 1} onClick={() => moveSlideshowImage(selectedSource.id, index, 1)}><ChevronDown /></Button.Icon><Button.Icon variant="ghost" size="xs" label={`Remove ${image.name}`} disabled={(selectedSource.slideshowImages?.length ?? 0) <= 1} onClick={() => removeSlideshowImage(selectedSource.id, index)}><X /></Button.Icon></div>
+          <div><Button.Icon variant="ghost" size="xs" label={`Move ${image.name} up`} disabled={index === 0} onClick={() => moveSlideshowImage(selectedSource.id, index, -1)}><CaretUp /></Button.Icon><Button.Icon variant="ghost" size="xs" label={`Move ${image.name} down`} disabled={index === (selectedSource.slideshowImages?.length ?? 0) - 1} onClick={() => moveSlideshowImage(selectedSource.id, index, 1)}><CaretDown /></Button.Icon><Button.Icon variant="ghost" size="xs" label={`Remove ${image.name}`} disabled={(selectedSource.slideshowImages?.length ?? 0) <= 1} onClick={() => removeSlideshowImage(selectedSource.id, index)}><X /></Button.Icon></div>
         </div>)}</div>
-        <Button size="sm" fullWidth disabled={working || (selectedSource.slideshowImages?.length ?? 0) >= 100} onClick={() => addSlideshowImage(selectedSource.id)}><Plus size={12} />Add Images</Button>
+        <Button size="sm" fullWidth disabled={working || (selectedSource.slideshowImages?.length ?? 0) >= 100} onClick={() => addSlideshowImage(selectedSource.id)}><Plus className="size-icon-xs" />Add Images</Button>
       </div>}
       {supportsPlaybackRestart(selectedSource) && <Checkbox label="Reset when entering Program" checked={selectedSource.restartPlaybackWhenActive === true} onCheckedChange={(restartPlaybackWhenActive) => patchSource({ restartPlaybackWhenActive })} />}
         </Section.Body>
@@ -604,7 +613,7 @@ export function SourceProperties({
             onValueChange={(value) => updateSourceSettings(selectedSource.id, { volume: value / 100, muted: false })}
           />
         </Field>
-        <Tooltip content={selectedSource.muted ? 'Unmute source' : 'Mute source'}><Button.Icon variant="ghost" size="sm" label="Mute source" pressed={selectedSource.muted} onClick={() => updateSourceSettings(selectedSource.id, { volume: selectedSource.volume, muted: !selectedSource.muted })}>{selectedSource.muted ? <VolumeX /> : <Volume2 />}</Button.Icon></Tooltip>
+        <Tooltip content={selectedSource.muted ? 'Unmute source' : 'Mute source'}><Button.Icon variant="ghost" size="sm" label="Mute source" pressed={selectedSource.muted} onClick={() => updateSourceSettings(selectedSource.id, { volume: selectedSource.volume, muted: !selectedSource.muted })}>{selectedSource.muted ? <SpeakerSlash /> : <SpeakerHigh />}</Button.Icon></Tooltip>
       </div>
       <Field labelPlacement="inline">
         <Field.Label>Balance</Field.Label>
@@ -625,8 +634,9 @@ export function SourceProperties({
           size="sm"
           value={audioMonitoring}
           onValueChange={(monitoring) => updateSourceMonitoring(selectedSource.id, monitoring)}
-          options={MONITORING_OPTIONS}
-        />
+        >
+          {MONITORING_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+        </Select>
       </Field>
       <details className="filter-details"><summary>Audio Tracks</summary>
         <div className="audio-track-grid">{AUDIO_TRACKS.map((track) => <Checkbox key={track} label={`Track ${track}`} checked={(selectedSource.audioTracks ?? [1]).includes(track)} onCheckedChange={(enabled) => updateSourceAudioTrack(selectedSource.id, track, enabled)} />)}</div>

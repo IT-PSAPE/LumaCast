@@ -2,11 +2,7 @@
 // Position / Effects / Transition / Background sections. Every field commits
 // straight to `setTheme`/`setBackground` — there is no local draft state at
 // this level (the number/text/colour fields below own their own).
-import {
-  AlignCenter, AlignJustify, AlignLeft, AlignRight,
-  AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart,
-  Italic, Underline, X,
-} from 'lucide-react';
+import { TextAlignCenter, TextAlignJustify, TextAlignLeft, TextAlignRight, AlignCenterVertical, AlignBottom, AlignTop, TextItalic, TextUnderline, X } from '@phosphor-icons/react';
 import { Field, Banner, Panel, Button, ScrollArea, Section, SegmentedControl, ToggleGroup, Select, Switch, ColorField, NumberField, Tile, Label } from '@lumacast/ui';
 import type { TextCaseTransform, TextHorizontalAlign, TextVerticalAlign } from '@lumacast/composition';
 import { THEME_PRESETS } from '../../../shared/theme-presets';
@@ -92,10 +88,10 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
           <div className="grid grid-cols-3 gap-2">
             {THEME_PRESETS.map((preset) => (
               <Tile key={preset.id} selected={theme.presetId === preset.id} aria-label={preset.label} onClick={() => applyPreset(preset.id)}>
-                <Tile.Media aspect="3 / 1" className="flex items-center justify-center label-xs font-semibold">
-                  <span className="flex size-full items-center justify-center" style={{ backgroundColor: preset.swatch.background, color: preset.swatch.text }}>Aa</span>
+                <Tile.Media aspect="3 / 1">
+                  <Label.xs weight="strong" className="flex size-full items-center justify-center" style={{ backgroundColor: preset.swatch.background, color: preset.swatch.text }}>Aa</Label.xs>
                 </Tile.Media>
-                <Tile.Caption className="text-center">{preset.label}</Tile.Caption>
+                <Tile.Caption>{preset.label}</Tile.Caption>
               </Tile>
             ))}
           </div>
@@ -110,17 +106,19 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
               <Field.Label>Font family</Field.Label>
               <Select
                 value={theme.text.fontFamily}
-                options={fontOptions}
                 onValueChange={(value) => patchText({ fontFamily: value })}
-              />
+              >
+                {fontOptions.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+              </Select>
             </Field>
             <Field labelPlacement="hidden">
               <Field.Label>Weight</Field.Label>
               <Select
                 value={theme.text.weight ?? '400'}
-                options={WEIGHT_OPTIONS}
                 onValueChange={(value) => patchText({ weight: value })}
-              />
+              >
+                {WEIGHT_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+              </Select>
             </Field>
           </Section.Row>
           <Section.Row columns={2}>
@@ -169,19 +167,20 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
               }}
             >
               <ToggleGroup.Icon value="italic" label="Italic" fullWidth>
-                <Italic size={14} />
+                <TextItalic size={14} />
               </ToggleGroup.Icon>
               <ToggleGroup.Icon value="underline" label="Underline" fullWidth>
-                <Underline size={14} />
+                <TextUnderline size={14} />
               </ToggleGroup.Icon>
             </ToggleGroup>
             <Field labelPlacement="hidden">
               <Field.Label>Case</Field.Label>
               <Select
                 value={theme.text.caseTransform ?? 'none'}
-                options={CASE_OPTIONS}
                 onValueChange={(value) => patchText({ caseTransform: value })}
-              />
+              >
+                {CASE_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+              </Select>
             </Field>
           </Section.Row>
           <div className="flex gap-1.5">
@@ -192,10 +191,10 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
               value={theme.text.alignment}
               onValueChange={(value) => patchText({ alignment: value as TextHorizontalAlign })}
             >
-              <SegmentedControl.Icon fill value="left" title="Align left" aria-label="Align left"><AlignLeft size={14} /></SegmentedControl.Icon>
-              <SegmentedControl.Icon fill value="center" title="Align centre" aria-label="Align centre"><AlignCenter size={14} /></SegmentedControl.Icon>
-              <SegmentedControl.Icon fill value="right" title="Align right" aria-label="Align right"><AlignRight size={14} /></SegmentedControl.Icon>
-              <SegmentedControl.Icon fill value="justify" title="Justify" aria-label="Justify"><AlignJustify size={14} /></SegmentedControl.Icon>
+              <SegmentedControl.Icon fill value="left" title="Align left" aria-label="Align left"><TextAlignLeft size={14} /></SegmentedControl.Icon>
+              <SegmentedControl.Icon fill value="center" title="Align centre" aria-label="Align centre"><TextAlignCenter size={14} /></SegmentedControl.Icon>
+              <SegmentedControl.Icon fill value="right" title="Align right" aria-label="Align right"><TextAlignRight size={14} /></SegmentedControl.Icon>
+              <SegmentedControl.Icon fill value="justify" title="Justify" aria-label="Justify"><TextAlignJustify size={14} /></SegmentedControl.Icon>
             </SegmentedControl>
             <SegmentedControl
               aria-label="Vertical alignment"
@@ -204,9 +203,9 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
               value={theme.text.verticalAlign ?? 'middle'}
               onValueChange={(value) => patchText({ verticalAlign: value as TextVerticalAlign })}
             >
-              <SegmentedControl.Icon fill value="top" title="Align top" aria-label="Align top"><AlignVerticalJustifyStart size={14} /></SegmentedControl.Icon>
-              <SegmentedControl.Icon fill value="middle" title="Align middle" aria-label="Align middle"><AlignVerticalJustifyCenter size={14} /></SegmentedControl.Icon>
-              <SegmentedControl.Icon fill value="bottom" title="Align bottom" aria-label="Align bottom"><AlignVerticalJustifyEnd size={14} /></SegmentedControl.Icon>
+              <SegmentedControl.Icon fill value="top" title="Align top" aria-label="Align top"><AlignTop size={14} /></SegmentedControl.Icon>
+              <SegmentedControl.Icon fill value="middle" title="Align middle" aria-label="Align middle"><AlignCenterVertical size={14} /></SegmentedControl.Icon>
+              <SegmentedControl.Icon fill value="bottom" title="Align bottom" aria-label="Align bottom"><AlignBottom size={14} /></SegmentedControl.Icon>
             </SegmentedControl>
           </div>
           <Field labelPlacement="inline">
@@ -376,17 +375,19 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
               <Field.Label>Transition in</Field.Label>
               <Select
                 value={theme.transition.in}
-                options={TRANSITION_OPTIONS}
                 onValueChange={(value) => patchTransition({ in: value })}
-              />
+              >
+                {TRANSITION_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+              </Select>
             </Field>
             <Field labelPlacement="hidden">
               <Field.Label>Transition out</Field.Label>
               <Select
                 value={theme.transition.out}
-                options={TRANSITION_OPTIONS}
                 onValueChange={(value) => patchTransition({ out: value })}
-              />
+              >
+                {TRANSITION_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+              </Select>
             </Field>
           </Section.Row>
           <Field labelPlacement="hidden">
@@ -453,9 +454,10 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
                 <Field.Label>Background fit</Field.Label>
                 <Select
                   value={background.fit}
-                  options={FIT_OPTIONS}
                   onValueChange={(value) => patchBackgroundMedia({ fit: value })}
-                />
+                >
+                  {FIT_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+                </Select>
               </Field>
               <Field>
                 <Field.Label>Dim</Field.Label>

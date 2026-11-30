@@ -1,7 +1,7 @@
+import { XCircle } from '@phosphor-icons/react';
 import { useMemo } from 'react';
-import { XCircle } from 'lucide-react';
 import type { Stage } from '@lumacast/composition';
-import { useConfirm } from '@lumacast/ui';
+import { Toolbar, useConfirm } from '@lumacast/ui';
 import { useStagePlayback } from '../../../contexts/playback/playback-context';
 import { useStageEditor } from '../../../contexts/asset-editor/asset-editor-context';
 import { useWorkbench } from '../../../contexts/workbench-context';
@@ -10,7 +10,6 @@ import { useMultiSelection } from '@lumacast/selection';
 import { filterByText } from '../../../utils/filter-by-text';
 import { BinPanelLayout } from '@renderer/components/layout/collection-layout';
 import { BinShell } from '@renderer/components/layout/bin-shell';
-import { IconGroup } from '@renderer/components/icon-group';
 import { useBinControls } from '@renderer/components/controls/bin-controls';
 import { StageCard } from './stage-card';
 import { runSelectionActions, useMultiSelectionKeyHandler } from '@lumacast/selection';
@@ -66,16 +65,18 @@ export function StageBinPanel() {
 
   return (
     <BinShell>
-      <IconGroup.Root fill className="rounded-none">
-        <IconGroup.Item
-          active={Boolean(currentStageId)}
-          aria-label="Clear stage"
+      <Toolbar label="Stage" size="sm" variant="surface" inset="flush" className="justify-center">
+        <Toolbar.Button
+          icon
+          variant="ghost"
+          disabled={!currentStageId}
+          label="Clear stage"
           title="Clear stage"
           onClick={() => setCurrentStageId(null)}
         >
-          <XCircle className="size-4" />
-        </IconGroup.Item>
-      </IconGroup.Root>
+          <XCircle />
+        </Toolbar.Button>
+      </Toolbar>
       <BinShell.Content data-shortcuts-scope="ignore" onKeyDown={handleSelectionKeys}>
         <BinPanelLayout gridItemSize={gridSize} mode={viewMode} virtualize>
           {stages.map((stage) => (

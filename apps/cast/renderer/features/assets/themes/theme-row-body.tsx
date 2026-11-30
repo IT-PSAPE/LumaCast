@@ -1,7 +1,6 @@
 import { useRef } from 'react';
-import { SelectableRow } from '../../../components/display/selectable-row';
 import { RenameField, type RenameFieldHandle } from '../../../components/form/rename-field';
-import { useContextMenuTrigger } from '@lumacast/ui';
+import { ListRow, useContextMenuTrigger } from '@lumacast/ui';
 import { useThemeEditor } from '../../../contexts/asset-editor/asset-editor-context';
 import type { ThemeItemProps } from './theme-bin-types';
 import { ThemeContextMenuItems } from './theme-context-menu-items';
@@ -16,7 +15,7 @@ export function ThemeRowBody(props: ThemeItemProps) {
   const handleDuplicate = () => onDuplicateResource ? Promise.resolve(onDuplicateResource(theme)) : Promise.resolve(duplicateTheme(theme.id));
   const { ref: triggerRef, ...triggerHandlers } = useContextMenuTrigger({ onDelete: () => { void handleDelete().catch(() => undefined); } });
 
-  function handleClick(event: React.MouseEvent<HTMLButtonElement>) {
+  function handleClick(event: React.MouseEvent<HTMLElement>) {
     const modifiers = { shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey };
     if (onSelectionClick?.(theme.id, modifiers)) {
       event.preventDefault();
@@ -32,22 +31,23 @@ export function ThemeRowBody(props: ThemeItemProps) {
 
   return (
     <>
-      <SelectableRow.Root
-        {...triggerHandlers}
-        onContextMenuCapture={() => onContextMenuTarget?.(theme.id)}
-        onKeyDownCapture={(event) => {
-          if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) onContextMenuTarget?.(theme.id);
-        }}
-        onTouchStartCapture={() => onContextMenuTarget?.(theme.id)}
-        ref={triggerRef}
+      <ListRow
         selected={Boolean(isResourceSelected)}
         onClick={handleClick}
-        className="h-9 focus-visible:ring-2 focus-visible:ring-brand"
+        surfaceRef={triggerRef}
+        surfaceProps={{
+          ...triggerHandlers,
+          onContextMenuCapture: () => onContextMenuTarget?.(theme.id),
+          onKeyDownCapture: (event) => {
+            if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) onContextMenuTarget?.(theme.id);
+          },
+          onTouchStartCapture: () => onContextMenuTarget?.(theme.id),
+        }}
       >
-        <SelectableRow.Label>
+        <ListRow.Content>
           <RenameField ref={renameRef} value={theme.name} onValueChange={handleRename} className="label-xs" />
-        </SelectableRow.Label>
-      </SelectableRow.Root>
+        </ListRow.Content>
+      </ListRow>
       <ThemeContextMenuItems
         theme={theme}
         themeType={themeType}

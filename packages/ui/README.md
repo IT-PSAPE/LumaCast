@@ -22,8 +22,10 @@ Compose form labels, hints, and errors with `Field.Label`, `Field.Hint`, and `Fi
 | Status | `Badge`, `StatusDot`, `Banner`, `Progress`, `AudioMeter`, `VolumeMeter`, `Spinner`, `EmptyState` |
 | Text and utilities | `Title`, `Paragraph`, `Label`, `TextBlock`, `cn`, `clsx`, `cv` |
 
-Banners and toasts place the icon and message above the controls. Action rows wrap when space is limited.
+Banners and toasts place dismiss at the trailing edge of the message row. Compose `Banner.Dismiss` beside `Banner.Content`; put recovery or follow-up buttons in `Banner.Actions` below the copy. Action rows wrap when space is limited.
 
 Set `distribution="equal"` to give a toolbar's direct buttons equal width. Set `iconTone="brand"` to use the brand color for enabled toolbar icons.
 
 Use `<EmptyState.Root fill>` when the empty state occupies an entire bounded pane. Section-level placeholders retain their default sizing.
+
+Audio meters retain the dim zone bands at silence. Use `disabled` for an inactive signal. A muted `VolumeMeter` retains its gain and colored bands, while a disabled meter uses neutral colors and prevents editing.

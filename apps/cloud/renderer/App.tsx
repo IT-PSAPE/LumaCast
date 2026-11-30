@@ -1,10 +1,5 @@
 import { useEffect, useState, type ComponentType } from "react";
-import {
-  Activity,
-  Download,
-  Package,
-  Settings as SettingsIcon,
-} from "lucide-react";
+import { Pulse, DownloadSimple, Package, GearSix as SettingsIcon } from '@phosphor-icons/react';
 import {
   Banner,
   EmptyState,
@@ -40,8 +35,8 @@ const NAV_ITEMS: Array<{
   icon: ComponentType<{ size?: number }>;
 }> = [
   { id: "apps", label: "Apps", icon: Package },
-  { id: "updates", label: "Updates", icon: Download },
-  { id: "activity", label: "Activity", icon: Activity },
+  { id: "updates", label: "Updates", icon: DownloadSimple },
+  { id: "activity", label: "Activity", icon: Pulse },
   { id: "settings", label: "Settings", icon: SettingsIcon },
 ];
 
@@ -153,7 +148,7 @@ export function App() {
                   <ListRow.Leading>
                     <Icon size={16} />
                   </ListRow.Leading>
-                  <ListRow.Content><Label.sm tone="primary" weight={screen === id ? "strong" : "regular"}>{label}</Label.sm></ListRow.Content>
+                  <ListRow.Content><Label.sm tone="primary">{label}</Label.sm></ListRow.Content>
                   {pending ? <ListRow.Trailing><StatusDot tone="brand" label="Updates available" /></ListRow.Trailing> : null}
                 </ListRow>
               );

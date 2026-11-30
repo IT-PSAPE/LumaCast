@@ -17,7 +17,7 @@ export { Link, type LinkProps } from './link';
 export { TextBlock, Title, Paragraph, Label, type TextTone, type LabelWeight } from './text';
 export { EmptyState } from './empty-state';
 export { Modal, type ModalProps, type ModalSize, type ModalPlacement } from './modal';
-export { Select, type SelectProps, type SelectOption, type SelectGroup } from './select';
+export { Select, type SelectProps, type SelectOptionProps } from './select';
 export { Checkbox, type CheckboxProps } from './checkbox';
 export { Switch, type SwitchProps } from './switch';
 export { Input, type InputProps } from './input';
@@ -107,7 +107,7 @@ export {
   type SectionBodyProps,
   type SectionRowProps,
 } from './section';
-export { ListRow, type ListRowProps, type ListRowPartProps } from './list-row';
+export { ListRow, type ListRowProps, type ListRowSurfaceProps, type ListRowPartProps } from './list-row';
 export {
   Split,
   useSplitController,

@@ -1,22 +1,17 @@
 import { useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { AudioLines, MoreHorizontal, Settings2, Volume2, VolumeX } from 'lucide-react';
-import { Badge, EmptyState, AudioMeter, VolumeMeter, Label, Field, PointContextMenu, Panel, Button, Slider, Tooltip, usePointContextMenu, type MenuEntry } from '@lumacast/ui';
-import { sourceIcon } from '../source/source-ui';
-import { METER_FLOOR_DB, METER_ZONES, linearToDb, updatePeakHold, type MeterZoneTone, type PeakHoldState } from '../audio/audio-meter-model';
+import { DotsThree, Waveform } from '@phosphor-icons/react';
+import { Badge, EmptyState, Label, PointContextMenu, Panel, Button, cn, usePointContextMenu, type MenuEntry } from '@lumacast/ui';
+import { MixerChannel } from './mixer-channel';
 import { AdvancedAudioDialog } from '../dialogs/advanced-audio-dialog';
 import { buildMixerMenu, parseMixerLayout, MIXER_LAYOUT_STORAGE_KEY, type MixerLayout } from './mixer-menu';
-import { STREAM_DOCK_ACTIONS_CLASS, STREAM_DOCK_HEADER_CLASS } from './dock-header';
 import { AUDIO_TRACKS, type AudioMonitoring, type AudioTrack, type StreamSource } from '../../shared/desktop-api';
-import './mixer-dock.css';
 
-// `AudioMeter` is memoised, so these live at module scope: an inline array would be a new reference
-// on every render and make every channel re-render at the 80ms capture rate.
-const ZONE_TONES: Record<MeterZoneTone, 'success' | 'warning' | 'error'> = { ok: 'success', warn: 'warning', hot: 'error' };
-const METER_BANDS = METER_ZONES.map((zone) => ({ from: zone.fromDb, tone: ZONE_TONES[zone.tone] }));
 type AudioPatch = Partial<Pick<StreamSource, 'volume' | 'muted' | 'balance' | 'audioMonitoring' | 'audioTracks'>>;
 
 export interface MixerDockProps {
   style?: CSSProperties;
+  /** Rule on the trailing edge between neighbouring docks. Default `end`; the last dock passes `none`. */
+  divider?: 'none' | 'end';
   resizer?: ReactNode;
   onHide: () => void;
   /** No longer called by this dock — the title-row button now opens a mixer options menu instead of global settings. Kept so callers can pass their existing handler unchanged. */
@@ -98,6 +93,7 @@ function readStoredLayout(): MixerLayout | null {
 
 export function MixerDock({
   style,
+  divider = 'end',
   resizer,
   onHide,
   sources,
@@ -112,12 +108,13 @@ export function MixerDock({
 }: MixerDockProps) {
   const [layoutPreference, setLayoutPreference] = useState<MixerLayout | null>(readStoredLayout);
   const layout = layoutPreference ?? (studioMode ? 'horizontal' : 'vertical');
+  // Studio keeps the fader separate and Live integrates it into the meter, in either orientation.
+  const fader = studioMode ? 'separate' : 'on-meter';
   const [advancedAudioOpen, setAdvancedAudioOpen] = useState(false);
   const [activeChannelId, setActiveChannelId] = useState<string | null>(null);
   const titleMenu = usePointContextMenu();
   const channelMenu = usePointContextMenu();
   const titleMenuButtonRef = useRef<HTMLButtonElement | null>(null);
-  const peakHoldsRef = useRef<Record<string, PeakHoldState>>({});
 
   const meteredSources = sources.filter((source) => meterLevels[source.id] !== undefined);
   const audioSourcesForDialog = allAudioSources ?? sources;
@@ -175,113 +172,40 @@ export function MixerDock({
     onHide: onHideSource ? () => onHideSource(activeChannelSource.id) : undefined,
   }) : [];
 
-  // Frame-rate independent: safe to recompute every render (see `updatePeakHold`'s doc comment).
-  const now = performance.now();
-  const meteredSourceIds = new Set(meteredSources.map((source) => source.id));
-  for (const id of Object.keys(peakHoldsRef.current)) {
-    if (!meteredSourceIds.has(id)) delete peakHoldsRef.current[id];
-  }
-  for (const source of meteredSources) {
-    const levelDb = linearToDb(meterLevels[source.id] ?? 0);
-    peakHoldsRef.current[source.id] = updatePeakHold(peakHoldsRef.current[source.id] ?? null, levelDb, now);
-  }
-
   return (
-    <Panel density="compact" className="dock mixer-dock" style={style}>
-      <Panel.Header data-dock-handle className={STREAM_DOCK_HEADER_CLASS}>
-        <Panel.HeaderContent className="stream-dock-header__title flex min-w-0 items-center gap-1 overflow-visible whitespace-normal">
-          <span aria-hidden="true" className="inline-flex size-6 shrink-0 items-center justify-center text-tertiary [&>svg]:size-4"><AudioLines /></span>
-          <Label.xs className="stream-dock-header__title-text min-w-0 shrink truncate text-primary">Audio Mixer</Label.xs>
-          {staged && <span className="stream-dock-header__title-suffix shrink-0" title="Mixer changes are staged until this scene transitions to Program"><Badge size="sm" tone="brand" shape="box">STAGED</Badge></span>}
+    <Panel density="compact" divider={divider} className="relative row-start-1 mixer-dock" style={style}>
+      <Panel.Header data-dock-handle className="cursor-grab select-none">
+        <Panel.HeaderContent>
+          <Waveform />
+          <Label.sm tone="primary">Audio Mixer</Label.sm>
+          {staged && <span className="shrink-0" title="Mixer changes are staged until this scene transitions to Program"><Badge size="sm" tone="brand" shape="box">STAGED</Badge></span>}
         </Panel.HeaderContent>
-        <Panel.HeaderActions className={STREAM_DOCK_ACTIONS_CLASS}>
+        <Panel.HeaderActions>
           <Button.Icon ref={titleMenuButtonRef} variant="ghost" size="md" label="Audio Mixer actions" aria-haspopup="menu" aria-expanded={titleMenu.open} onClick={openTitleMenu}>
-          <MoreHorizontal size={16} />
+          <DotsThree className="size-icon-sm" />
           </Button.Icon>
         </Panel.HeaderActions>
       </Panel.Header>
       <Panel.Body className="flex flex-col">{meteredSources.length === 0
         ? (
           <EmptyState.Root>
-            <EmptyState.Icon><AudioLines size={20} /></EmptyState.Icon>
+            <EmptyState.Icon><Waveform className="size-icon-md" /></EmptyState.Icon>
             <EmptyState.Description>Add a microphone or capture source with system audio.</EmptyState.Description>
           </EmptyState.Root>
         )
-        : <div className={`mixer-strips mixer-strips--${layout}`}>{meteredSources.map((source) => {
-          const peak = peakHoldsRef.current[source.id] ?? { peakDb: METER_FLOOR_DB, heldUntil: 0 };
-          const levelDb = linearToDb(meterLevels[source.id] ?? 0);
-          const volumePercent = Math.round(source.volume * 100);
-          const displayedVolume = source.muted ? 0 : volumePercent;
-          const dbLabel = source.muted ? 'Muted' : `${Math.round(linearToDb(source.volume) * 10) / 10} dB`;
-          // Live while dragging; the parent applies and persists each step (no separate commit hook).
-          const onVolumeChange = (value: number) => {
-            updateAudio(source.id, { volume: value / 100, muted: false });
-          };
-          const muteButton = (
-            <Tooltip content={source.muted ? 'Unmute' : 'Mute'}><Button.Icon
-              variant="ghost"
-              size="xs"
-              pressed={source.muted}
-              label={`Mute ${source.name}`}
-              onClick={() => updateAudio(source.id, { volume: source.volume, muted: !source.muted })}
-            >
-              {source.muted ? <VolumeX /> : <Volume2 />}
-            </Button.Icon></Tooltip>
-          );
-          const gearButton = (
-            <Button.Icon variant="ghost" size="xs" label={`${source.name} options`} onClick={(event) => openChannelMenu(event, source.id)}>
-              <Settings2 />
-            </Button.Icon>
-          );
-          const channelActions = <div className="mixer-strip-controls">{muteButton}{gearButton}</div>;
-
-          if (layout === 'vertical') {
-            return (
-              <div className="mixer-strip mixer-strip--vertical" key={source.id}>
-                <Label.xs className="mixer-strip-db" tone="muted">{dbLabel}</Label.xs>
-                <div className="mixer-strip-visual">
-                  {studioMode ? (
-                    <>
-                      <AudioMeter orientation="vertical" size="sm" fill="banded" smoothing={80} zoneGap={1} min={METER_FLOOR_DB} max={0} zones={METER_BANDS} value={levelDb} peak={peak.peakDb} label={`${source.name} level`} />
-                      <Field className="mixer-fader mixer-fader--vertical" labelPlacement="hidden">
-                        <Field.Label>{source.name} volume</Field.Label>
-                        <Slider orientation="vertical" size="sm" min={0} max={200} value={displayedVolume} onValueChange={onVolumeChange} />
-                      </Field>
-                    </>
-                  ) : (
-                    <VolumeMeter orientation="vertical" size="sm" fill="banded" smoothing={80} zoneGap={1} min={METER_FLOOR_DB} max={0} zones={METER_BANDS} value={levelDb} peak={peak.peakDb} gain={source.volume} muted={source.muted} label={`${source.name} level`} onGainChange={(gain) => updateAudio(source.id, { volume: gain, muted: false })} />
-                  )}
-                </div>
-                {channelActions}
-                <Label.xs className="mixer-strip-name" title={source.name} tone="secondary">{source.name}</Label.xs>
-              </div>
-            );
-          }
-
-          return (
-            <div className="mixer-strip mixer-strip--horizontal" key={source.id}>
-              <div className="mixer-strip-head">
-                <span className="mixer-strip-icon">{sourceIcon(source.kind, source.mediaKind)}</span>
-                <Label.xs className="mixer-strip-name" title={source.name} tone="secondary">{source.name}</Label.xs>
-                <Label.xs className="mixer-strip-db" tone="muted">{dbLabel}</Label.xs>
-                {channelActions}
-              </div>
-              {studioMode ? (
-                <>
-                  <AudioMeter size="sm" fill="banded" smoothing={80} zoneGap={1} min={METER_FLOOR_DB} max={0} zones={METER_BANDS} value={levelDb} peak={peak.peakDb} label={`${source.name} level`} />
-                  <Field className="mixer-strip-fader-row mixer-fader-control" labelPlacement="hidden">
-                    <Field.Label>{source.name} volume</Field.Label>
-                    <Slider size="sm" min={0} max={200} value={displayedVolume} onValueChange={onVolumeChange} />
-                  </Field>
-                </>
-              ) : (
-                <div className="mixer-strip-fader-row">
-                  <VolumeMeter className="flex-1" size="sm" fill="banded" smoothing={80} zoneGap={1} min={METER_FLOOR_DB} max={0} zones={METER_BANDS} value={levelDb} peak={peak.peakDb} gain={source.volume} muted={source.muted} label={`${source.name} level`} onGainChange={(gain) => updateAudio(source.id, { volume: gain, muted: false })} />
-                </div>
-              )}
-            </div>
-          );
-        })}</div>}</Panel.Body>
+        : <div data-layout={layout} className={cn('flex min-h-0 flex-1 gap-1 overflow-auto p-1', layout === 'horizontal' && 'flex-col items-stretch overflow-x-hidden overflow-y-auto')}>{meteredSources.map((source) => (
+          <MixerChannel
+            key={source.id}
+            source={source}
+            level={meterLevels[source.id] ?? 0}
+            orientation={layout}
+            fader={fader}
+            // Live while dragging; the parent applies and persists each step (no separate commit hook).
+            onVolumeChange={(volume) => updateAudio(source.id, { volume, muted: false })}
+            onToggleMute={() => updateAudio(source.id, { volume: source.volume, muted: !source.muted })}
+            onOpenMenu={(event) => openChannelMenu(event, source.id)}
+          />
+        ))}</div>}</Panel.Body>
       <PointContextMenu
         open={titleMenu.open}
         position={titleMenu.position}

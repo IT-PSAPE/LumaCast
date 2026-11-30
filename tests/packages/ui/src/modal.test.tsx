@@ -45,11 +45,10 @@ describe('Modal overlay container', () => {
             value="a"
             onValueChange={() => undefined}
             aria-label="Choice"
-            options={[
-              { value: 'a', label: 'Alpha' },
-              { value: 'b', label: 'Beta' },
-            ]}
-          />
+          >
+            <Select.Option value="a">Alpha</Select.Option>
+            <Select.Option value="b">Beta</Select.Option>
+          </Select>
         </Modal>
       </OverlayStackProvider>,
     );

@@ -37,10 +37,21 @@ describe('ElementLayersPanel selection', () => {
     expect(mocks.elements.selectElement).toHaveBeenCalledWith('b');
   });
 
+  it('keeps the row surface the only drag activator: Space on a lock button toggles lock without lifting the row', () => {
+    const { container } = render(<ElementLayersPanel emptyMessage="Empty" />);
+    const lock = screen.getAllByRole('button', { name: 'Lock layer' })[0]!;
+    fireEvent.keyDown(lock, { key: ' ' });
+    expect(mocks.dragKeyDown).not.toHaveBeenCalled();
+    fireEvent.click(lock);
+    expect(mocks.elements.toggleElementLock).toHaveBeenCalledOnce();
+    // Per layer: the surface plus its two actions; no focusable wrapper (3 layers).
+    expect(container.querySelectorAll('[tabindex="0"]').length).toBe(9);
+  });
+
   it('highlights every selected layer and toggles with mouse or keyboard modifiers', () => {
     render(<ElementLayersPanel emptyMessage="Empty" />);
-    expect(screen.getByRole('button', { name: 'a' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: 'c' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'a' }).getAttribute('aria-current')).toBe('true');
+    expect(screen.getByRole('button', { name: 'c' }).getAttribute('aria-current')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'a' }), { metaKey: true });
     expect(mocks.elements.selectElements).toHaveBeenLastCalledWith(['c']);
     fireEvent.keyDown(screen.getByRole('button', { name: 'b' }), { key: 'Enter', ctrlKey: true });

@@ -1,5 +1,5 @@
 import { useState, type KeyboardEvent } from "react";
-import { AppWindow, Check, Circle, MoreHorizontal } from "lucide-react";
+import { AppWindow, Check, Circle, DotsThree } from '@phosphor-icons/react';
 import type { SelectionModifiers } from "@lumacast/selection";
 import {
   Banner,
@@ -47,16 +47,16 @@ const APP_ICONS: Partial<Record<SuiteAppId, string>> = {
 function AppIcon({ src }: { src: string | undefined }) {
   const [failed, setFailed] = useState(false);
   if (src && !failed) {
-    return <img src={src} alt="" className="size-6 shrink-0" onError={() => setFailed(true)} />;
+    return <img src={src} alt="" className="size-icon-lg shrink-0" onError={() => setFailed(true)} />;
   }
 
   return (
     <span
       aria-hidden="true"
       data-app-icon="placeholder"
-      className="flex size-6 shrink-0 items-center justify-center rounded-control bg-tertiary text-secondary"
+      className="flex size-icon-lg shrink-0 items-center justify-center rounded-control bg-tertiary text-secondary"
     >
-      <AppWindow className="size-4" />
+      <AppWindow className="size-icon-sm" />
     </span>
   );
 }
@@ -245,7 +245,7 @@ export function AppCard({
                   });
                 }}
               >
-                <MoreHorizontal />
+                <DotsThree />
               </Button.Icon>
               <PointContextMenu
                 open={menu.open}
@@ -335,6 +335,7 @@ export function AppCard({
               <Banner.Title>{failureHeadline(outcome, descriptor.productName)}</Banner.Title>
               <Banner.Description>{outcome.error ?? "The operation failed."} {failureAdvice(outcome)}</Banner.Description>
             </Banner.Content>
+            <Banner.Dismiss onClick={(event) => { event.stopPropagation(); onDismissOutcome?.(); }} />
             <Banner.Actions>
                 <Button
                   variant="ghost"
@@ -357,7 +358,6 @@ export function AppCard({
                 >
                   Open logs
                 </Button>
-                <Banner.Dismiss onClick={(event) => { event.stopPropagation(); onDismissOutcome?.(); }} />
             </Banner.Actions>
           </Banner>
         ) : null}

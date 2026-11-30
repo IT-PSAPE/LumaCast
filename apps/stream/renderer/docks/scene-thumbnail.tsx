@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Layers2 } from 'lucide-react';
+import { StackSimple } from '@phosphor-icons/react';
 import { AudioMeter, type MeterZone } from '@lumacast/ui';
 import type { StreamProject, StreamScene } from '../../shared/desktop-api';
 import { getVisibleSourceIdsForScenes } from '../../shared/scene-reference-graph';
@@ -91,7 +91,7 @@ export function SceneThumbnail({ project, scene, videoElements, imageElements, m
         ) : scene.sources.length === 0 ? (
           <span className="scene-thumbnail-empty">Empty</span>
         ) : (
-          <span className="scene-thumbnail-pending"><Layers2 size={16} /><span>Preview</span></span>
+          <span className="scene-thumbnail-pending"><StackSimple className="size-icon-sm" /><span>Preview</span></span>
         )}
         {renderEnabled && scene.sources.length === 0 && <span className="scene-thumbnail-empty">Empty</span>}
       </div>

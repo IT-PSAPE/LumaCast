@@ -1,11 +1,7 @@
 // Editing for the selected cue(s): empty state, a single cue's text/timing/
 // detach controls (plus the full Text/Position/Transition override editor
 // once detached), or a bulk summary for several cues.
-import {
-  AlignCenter, AlignJustify, AlignLeft, AlignRight,
-  AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart,
-  Italic, RotateCcw, Trash2, Underline,
-} from 'lucide-react';
+import { TextAlignCenter, TextAlignJustify, TextAlignLeft, TextAlignRight, AlignCenterVertical, AlignBottom, AlignTop, TextItalic, ArrowCounterClockwise, Trash, TextUnderline } from '@phosphor-icons/react';
 import { Field, ColorField, EmptyState, Label, NumberField, Panel, Button, ScrollArea, Section, SegmentedControl, ToggleGroup, Select, Switch, Textarea } from '@lumacast/ui';
 import type { TextCaseTransform, TextHorizontalAlign, TextVerticalAlign } from '@lumacast/composition';
 import { resolveCueStyle } from '../../../shared/cue-model';
@@ -45,7 +41,7 @@ const CASE_OPTIONS: Array<{ value: TextCaseTransform; label: string }> = [
 function ResetButton({ onClick }: { onClick: () => void }) {
   return (
     <Button.Icon label="Reset to theme" onClick={onClick} className="ml-auto">
-      <RotateCcw size={12} />
+      <ArrowCounterClockwise size={12} />
     </Button.Icon>
   );
 }
@@ -82,7 +78,7 @@ export function CueTab() {
               {anyDetached ? <Button onClick={() => selected.forEach((cue) => relinkCue(cue.id))}>Relink</Button> : null}
             </div>
             <Button variant="danger" onClick={() => deleteCues(selected.map((cue) => cue.id))}>
-              <Trash2 size={14} /> Delete {selected.length} cues
+              <Trash size={14} /> Delete {selected.length} cues
             </Button>
           </Section.Body>
         </Section>
@@ -183,17 +179,19 @@ function SingleCueEditor({ cue }: { cue: ChordCue }) {
                   <Field.Label>Font family</Field.Label>
                   <Select
                     value={resolved.text.fontFamily}
-                    options={fontOptions}
                     onValueChange={(value) => patchOverrideText({ fontFamily: value })}
-                  />
+                  >
+                    {fontOptions.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+                  </Select>
                 </Field>
                 <Field labelPlacement="hidden">
                   <Field.Label>Weight</Field.Label>
                   <Select
                     value={resolved.text.weight ?? '400'}
-                    options={WEIGHT_OPTIONS}
                     onValueChange={(value) => patchOverrideText({ weight: value })}
-                  />
+                  >
+                    {WEIGHT_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+                  </Select>
                 </Field>
               </Section.Row>
               <Section.Row columns={2}>
@@ -240,9 +238,10 @@ function SingleCueEditor({ cue }: { cue: ChordCue }) {
                   <Field.Label>Case</Field.Label>
                   <Select
                     value={resolved.text.caseTransform ?? 'none'}
-                    options={CASE_OPTIONS}
                     onValueChange={(value) => patchOverrideText({ caseTransform: value })}
-                  />
+                  >
+                    {CASE_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+                  </Select>
                 </Field>
               </Section.Row>
               <div className="flex gap-1.5">
@@ -254,21 +253,21 @@ function SingleCueEditor({ cue }: { cue: ChordCue }) {
                     patchOverrideText({ italic: list.includes('italic'), underline: list.includes('underline') });
                   }}
                 >
-                  <ToggleGroup.Icon value="italic" label="Italic" fullWidth><Italic size={14} /></ToggleGroup.Icon>
-                  <ToggleGroup.Icon value="underline" label="Underline" fullWidth><Underline size={14} /></ToggleGroup.Icon>
+                  <ToggleGroup.Icon value="italic" label="Italic" fullWidth><TextItalic size={14} /></ToggleGroup.Icon>
+                  <ToggleGroup.Icon value="underline" label="Underline" fullWidth><TextUnderline size={14} /></ToggleGroup.Icon>
                 </ToggleGroup>
               </div>
               <div className="flex gap-1.5">
                 <SegmentedControl aria-label="Horizontal alignment" fill className="w-full" value={resolved.text.alignment} onValueChange={(value) => patchOverrideText({ alignment: value as TextHorizontalAlign })}>
-                  <SegmentedControl.Icon fill value="left" title="Align left" aria-label="Align left"><AlignLeft size={14} /></SegmentedControl.Icon>
-                  <SegmentedControl.Icon fill value="center" title="Align centre" aria-label="Align centre"><AlignCenter size={14} /></SegmentedControl.Icon>
-                  <SegmentedControl.Icon fill value="right" title="Align right" aria-label="Align right"><AlignRight size={14} /></SegmentedControl.Icon>
-                  <SegmentedControl.Icon fill value="justify" title="Justify" aria-label="Justify"><AlignJustify size={14} /></SegmentedControl.Icon>
+                  <SegmentedControl.Icon fill value="left" title="Align left" aria-label="Align left"><TextAlignLeft size={14} /></SegmentedControl.Icon>
+                  <SegmentedControl.Icon fill value="center" title="Align centre" aria-label="Align centre"><TextAlignCenter size={14} /></SegmentedControl.Icon>
+                  <SegmentedControl.Icon fill value="right" title="Align right" aria-label="Align right"><TextAlignRight size={14} /></SegmentedControl.Icon>
+                  <SegmentedControl.Icon fill value="justify" title="Justify" aria-label="Justify"><TextAlignJustify size={14} /></SegmentedControl.Icon>
                 </SegmentedControl>
                 <SegmentedControl aria-label="Vertical alignment" fill className="w-full" value={resolved.text.verticalAlign ?? 'middle'} onValueChange={(value) => patchOverrideText({ verticalAlign: value as TextVerticalAlign })}>
-                  <SegmentedControl.Icon fill value="top" title="Align top" aria-label="Align top"><AlignVerticalJustifyStart size={14} /></SegmentedControl.Icon>
-                  <SegmentedControl.Icon fill value="middle" title="Align middle" aria-label="Align middle"><AlignVerticalJustifyCenter size={14} /></SegmentedControl.Icon>
-                  <SegmentedControl.Icon fill value="bottom" title="Align bottom" aria-label="Align bottom"><AlignVerticalJustifyEnd size={14} /></SegmentedControl.Icon>
+                  <SegmentedControl.Icon fill value="top" title="Align top" aria-label="Align top"><AlignTop size={14} /></SegmentedControl.Icon>
+                  <SegmentedControl.Icon fill value="middle" title="Align middle" aria-label="Align middle"><AlignCenterVertical size={14} /></SegmentedControl.Icon>
+                  <SegmentedControl.Icon fill value="bottom" title="Align bottom" aria-label="Align bottom"><AlignBottom size={14} /></SegmentedControl.Icon>
                 </SegmentedControl>
               </div>
               <Field labelPlacement="inline">
@@ -436,17 +435,19 @@ function SingleCueEditor({ cue }: { cue: ChordCue }) {
                   <Field.Label>Transition in</Field.Label>
                   <Select
                     value={resolved.transition.in}
-                    options={TRANSITION_OPTIONS}
                     onValueChange={(value) => patchOverrideTransition({ in: value })}
-                  />
+                  >
+                    {TRANSITION_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+                  </Select>
                 </Field>
                 <Field labelPlacement="hidden">
                   <Field.Label>Transition out</Field.Label>
                   <Select
                     value={resolved.transition.out}
-                    options={TRANSITION_OPTIONS}
                     onValueChange={(value) => patchOverrideTransition({ out: value })}
-                  />
+                  >
+                    {TRANSITION_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+                  </Select>
                 </Field>
               </Section.Row>
               <Field labelPlacement="hidden">
@@ -468,7 +469,7 @@ function SingleCueEditor({ cue }: { cue: ChordCue }) {
       <Section density="compact" className="px-3 py-3">
         <Section.Body>
           <Button variant="danger" onClick={() => deleteCues([cue.id])}>
-            <Trash2 size={14} /> Delete cue
+            <Trash size={14} /> Delete cue
           </Button>
         </Section.Body>
       </Section>

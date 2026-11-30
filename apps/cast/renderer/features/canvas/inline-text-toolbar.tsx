@@ -1,6 +1,6 @@
+import { List, ListNumbers, TextB, TextItalic, TextStrikethrough, TextUnderline } from '@phosphor-icons/react';
 import type { Ref } from 'react';
 import type { RichBoxStyle, RangeStyle } from '@lumacast/composition';
-import { Bold, Italic, List, ListOrdered, Strikethrough, Underline } from 'lucide-react';
 import { ColorField, ToggleGroup, Field } from '@lumacast/ui';
 import { FieldInput } from '@renderer/components/form/field';
 import type { InlineFontSizeField } from './inline-text-font-size';
@@ -41,10 +41,10 @@ export function InlineTextToolbar({ toolbarRef, left, top, rangeStyle, box, font
       onMouseDown={(event) => event.preventDefault()}
     >
       <ToggleGroup aria-label="Text formatting" value={activeFormatting} onValueChange={handleFormattingToggle}>
-        <ToggleGroup.Icon value="bold" label="Bold"><Bold className="size-4" /></ToggleGroup.Icon>
-        <ToggleGroup.Icon value="italic" label="Italic"><Italic className="size-4" /></ToggleGroup.Icon>
-        <ToggleGroup.Icon value="underline" label="Underline"><Underline className="size-4" /></ToggleGroup.Icon>
-        <ToggleGroup.Icon value="strikethrough" label="Strikethrough"><Strikethrough className="size-4" /></ToggleGroup.Icon>
+        <ToggleGroup.Icon value="bold" label="Bold"><TextB className="size-icon-sm" /></ToggleGroup.Icon>
+        <ToggleGroup.Icon value="italic" label="Italic"><TextItalic className="size-icon-sm" /></ToggleGroup.Icon>
+        <ToggleGroup.Icon value="underline" label="Underline"><TextUnderline className="size-icon-sm" /></ToggleGroup.Icon>
+        <ToggleGroup.Icon value="strikethrough" label="Strikethrough"><TextStrikethrough className="size-icon-sm" /></ToggleGroup.Icon>
       </ToggleGroup>
       <ToggleGroup
         aria-label="List type"
@@ -55,8 +55,8 @@ export function InlineTextToolbar({ toolbarRef, left, top, rangeStyle, box, font
           onListChange(next === 'bullet' ? 'bullet' : next === 'number' ? 'number' : null);
         }}
       >
-        <ToggleGroup.Icon value="bullet" label="Bullet list"><List className="size-4" /></ToggleGroup.Icon>
-        <ToggleGroup.Icon value="number" label="Numbered list"><ListOrdered className="size-4" /></ToggleGroup.Icon>
+        <ToggleGroup.Icon value="bullet" label="Bullet list"><List className="size-icon-sm" /></ToggleGroup.Icon>
+        <ToggleGroup.Icon value="number" label="Numbered list"><ListNumbers className="size-icon-sm" /></ToggleGroup.Icon>
       </ToggleGroup>
       {/* The wrapper stops the toolbar's `onMouseDown preventDefault` (which
           protects the editor selection for the buttons) from firing on the

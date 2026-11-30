@@ -980,7 +980,7 @@ describe('Lumaflux photo selection', () => {
       renderApp();
       await screen.findByRole('button', { name: 'Select One.jpg' });
       const region = document.querySelector('section[aria-label="Notifications"]')!;
-      expect(region.className).toContain('bottom-[5rem]');
+      expect(region.className).toContain('bottom-20');
       expect(region.className).not.toMatch(/(^| )bottom-4( |$)/);
     });
 

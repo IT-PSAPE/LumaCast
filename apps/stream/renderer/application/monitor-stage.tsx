@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Button, Label, ResizeHandle, StatusDot, Tooltip } from '@lumacast/ui';
-import { ExternalLink, MousePointer2 } from 'lucide-react';
+import { ArrowSquareOut, Cursor } from '@phosphor-icons/react';
 import { BrowserInteractionOverlay } from '../canvas/browser-interaction';
 import { CanvasComposition } from '../canvas/canvas-composition';
 import { friendlyError } from '../shared/friendly-error';
@@ -119,7 +119,7 @@ export function MonitorStage({
   const browserInteractionSourceId = selectedSource?.kind === 'browser' && activeSceneVisibleSourceIds.has(selectedSource.id)
     ? getSourceRuntimeId(selectedSource, { width: project.output.baseWidth, height: project.output.baseHeight }) : null;
   const browserInteractionControl = browserInteractionSourceId && <Tooltip content="Interact with browser · Esc to exit"><Button.Icon ref={browserInteractionButtonRef} variant="ghost" size="xs"
-    label="Interact with browser" pressed={browserInteract} onClick={() => setBrowserInteract((value) => !value)}><MousePointer2 /></Button.Icon></Tooltip>;
+    label="Interact with browser" pressed={browserInteract} onClick={() => setBrowserInteract((value) => !value)}><Cursor /></Button.Icon></Tooltip>;
   const exitBrowserInteraction = () => {
     setBrowserInteract(false);
     browserInteractionButtonRef.current?.focus();
@@ -137,7 +137,7 @@ export function MonitorStage({
           <div className="flex shrink-0 items-center gap-1"><StatusDot tone="brand" /><Label.xs tone="muted">PREVIEW</Label.xs></div>
           <Label.xs tone="secondary" className="ml-auto" data-stage-scene="">{activeScene.name}</Label.xs>
           {browserInteractionControl}
-          <Tooltip content="Open preview projector"><Button.Icon variant="ghost" size="xs" label="Open preview projector" onClick={() => multiview.openProjector('preview')}><ExternalLink /></Button.Icon></Tooltip>
+          <Tooltip content="Open preview projector"><Button.Icon variant="ghost" size="xs" label="Open preview projector" onClick={() => multiview.openProjector('preview')}><ArrowSquareOut /></Button.Icon></Tooltip>
         </div>
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- role=application canvas: pointer direct manipulation plus the global Arrow / Alt+Arrow nudge and resize keys */}
           <div className="stage-surface" role="application" tabIndex={0} aria-label={STAGE_LABEL('Preview', activeScene.name)} style={previewSize} onPointerDown={(event) => sources.handleStagePointerDown(event, activeScene)} onPointerMove={sources.handleStagePointerMove} onPointerUp={sources.handleStagePointerUp} onPointerCancel={sources.handleStagePointerUp}>

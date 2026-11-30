@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { Button, Tooltip, TooltipProvider } from '@lumacast/ui';
-import { Clapperboard, ExternalLink, Radio, Settings } from 'lucide-react';
+import { ArrowSquareOut, FilmSlate, GearSix, Broadcast } from '@phosphor-icons/react';
 import { CanvasComposition } from './canvas/canvas-composition';
 import { RuntimeVideoBank } from './canvas/runtime-video-bank';
 import { resetSlidePlaybackStore } from './source/slideshow';
@@ -254,12 +254,12 @@ export function App() {
     <main className="app-shell app-shell--loading">
       <TitleBar platform={platform} menuMode={platform === 'darwin' ? 'native' : 'hamburger'} title="LumaStream" menus={appMenus} />
       {workspace.loadingError ? <section className="fatal" aria-labelledby="workspace-load-error">
-        <div className="fatal-mark"><Radio size={24} /></div>
+        <div className="fatal-mark"><Broadcast className="size-icon-lg" /></div>
         <h1 id="workspace-load-error">Stream could not start</h1>
         <p role="alert">{workspace.loadingError}</p>
         <Button onClick={workspace.retryLoad}>Retry</Button>
       </section> : <section className="loading" aria-live="polite">
-        <div className="brand-pulse"><Radio size={22} /></div><span>Starting Stream</span>
+        <div className="brand-pulse"><Broadcast className="size-icon-lg" /></div><span>Starting Stream</span>
       </section>}
     </main>
   </TooltipProvider>;
@@ -346,9 +346,9 @@ export function App() {
         <LiveIndicator streamStatus={streaming.streamStatus} streamDuration={streamDuration} reconnectCount={streaming.reconnectCount}
           recording={recording.recordingFinalizing ? 'finalizing' : recording.recordingStartedAt === null ? 'off' : recording.recordingPausedAt === null ? 'recording' : 'paused'}
           recordingDuration={duration} />
-        <Button variant="ghost" size="sm" pressed={project.studioMode} disabled={scenes.transition !== null} onClick={scenes.toggleStudioMode}><Clapperboard size={14} />Studio Mode</Button>
-        <Tooltip content="Open program projector"><Button.Icon variant="ghost" size="sm" label="Open program projector" onClick={() => multiview.openProjector('program')}><ExternalLink /></Button.Icon></Tooltip>
-        <Tooltip content="Settings"><Button.Icon variant="ghost" size="sm" label="Open settings" onClick={openSettings}><Settings /></Button.Icon></Tooltip>
+        <Button variant="ghost" size="sm" pressed={project.studioMode} disabled={scenes.transition !== null} onClick={scenes.toggleStudioMode}><FilmSlate className="size-icon-sm" />Studio Mode</Button>
+        <Tooltip content="Open program projector"><Button.Icon variant="ghost" size="sm" label="Open program projector" onClick={() => multiview.openProjector('program')}><ArrowSquareOut /></Button.Icon></Tooltip>
+        <Tooltip content="Settings"><Button.Icon variant="ghost" size="sm" label="Open settings" onClick={openSettings}><GearSix /></Button.Icon></Tooltip>
       </TitleBar>
 
       {settingsOpen && <SettingsDialogContainer

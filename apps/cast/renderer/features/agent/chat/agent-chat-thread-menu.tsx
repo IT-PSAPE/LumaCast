@@ -1,4 +1,4 @@
-import { Ellipsis } from 'lucide-react';
+import { DotsThree } from '@phosphor-icons/react';
 import type { Id } from '@lumacast/kernel';
 import { Button, DropdownMenu, useConfirm } from '@lumacast/ui';
 import { useAgentChat } from './agent-chat-context';
@@ -18,7 +18,7 @@ export function HeaderMenu({ threadId, title, onRequestRename }: { threadId: Id;
       align="end"
       trigger={(
         <Button.Icon label="Thread options" variant="ghost">
-          <Ellipsis />
+          <DotsThree />
         </Button.Icon>
       )}
       entries={[

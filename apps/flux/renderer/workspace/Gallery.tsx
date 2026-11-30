@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
-import { Check, Heart, ImageOff, Images, Plus, Trash2 } from "lucide-react";
-import { Button, cn, EmptyState, Rating, ScrollArea, Slider, Tile, Field } from "@lumacast/ui";
+import { Check, Heart, ImageBroken, Images, Plus, Trash } from '@phosphor-icons/react';
+import { Button, cn, EmptyState, Label, Rating, ScrollArea, Slider, Tile, Field } from "@lumacast/ui";
 import { useUi, useUiStore } from "../store/ui-store";
 import { useApp } from "./app-context";
 import { gridWindow, useViewportMetrics } from "./virtual-window";
@@ -142,14 +142,14 @@ export function Gallery() {
 
   if (!photos.length) {
     return (
-      <EmptyState.Root className="p-9">
+      <EmptyState.Root>
         <EmptyState.Icon>
-          <Images size={42} strokeWidth={1} />
+          <Images size={42} weight="thin" />
         </EmptyState.Icon>
-        <EmptyState.Title className="max-w-none text-sm text-primary">
+        <EmptyState.Title>
           {state.photos.length ? "No matching photos" : "A little room for your photos."}
         </EmptyState.Title>
-        <EmptyState.Description className="max-w-none">
+        <EmptyState.Description>
           {state.photos.length ? "Try another search or folder." : "Import photos or drop a folder here to start editing."}
         </EmptyState.Description>
         {!state.photos.length && (
@@ -160,7 +160,7 @@ export function Gallery() {
             </Button>
           </EmptyState.Action>
         )}
-        <span className="text-tertiary label-xs">JPEG · PNG · WebP · TIFF · RAW</span>
+        <Label.xs tone="muted">JPEG · PNG · WebP · TIFF · RAW</Label.xs>
       </EmptyState.Root>
     );
   }
@@ -211,10 +211,10 @@ export function Gallery() {
                 className={p.id === activeId ? "ring-2 ring-brand" : undefined}
                 onClick={(event) => selection.select(p.id, event)}
               >
-                <Tile.Media aspect={String(TILE_ASPECT)} className="bg-black">
+                <Tile.Media aspect={String(TILE_ASPECT)}>
                   {p.missing ? (
                     <span className="flex size-full items-center justify-center text-tertiary" aria-hidden="true">
-                      <ImageOff size={28} strokeWidth={1.25} />
+                      <ImageBroken size={28} weight="light" />
                     </span>
                   ) : (
                     // The tile button carries the name; a broken image must not paint its alt text over the badges.
@@ -236,7 +236,7 @@ export function Gallery() {
                 </Tile.Caption>
                 {selected.has(p.id) && (
                   <Tile.Overlay className="left-1.5 top-1.5 pointer-events-none">
-                    <span className="flex size-5 items-center justify-center rounded-control bg-brand-solid text-on-solid">
+                    <span className="flex size-icon-md items-center justify-center rounded-control bg-brand-solid text-on-solid">
                       <Check size={13} />
                     </span>
                   </Tile.Overlay>
@@ -252,7 +252,7 @@ export function Gallery() {
                     className={cn(revealClasses, p.favorite ? "text-brand opacity-100" : "text-tertiary")}
                     onClick={() => safe(() => actions.updateMetadata([p], { favorite: !p.favorite }))}
                   >
-                    <Heart size={14} fill={p.favorite ? "currentColor" : "none"} />
+                    <Heart size={14} weight={p.favorite ? "fill" : "regular"} />
                   </Button.Icon>
                 </Tile.Overlay>
                 <Tile.Overlay className="bottom-8 right-1">
@@ -271,7 +271,7 @@ export function Gallery() {
           ))}
         </div>
       </ScrollArea>
-      <div className="flex h-8 shrink-0 items-center gap-1 border-t border-primary px-4 max-[1200px]:px-2">
+      <div className="flex h-row-md shrink-0 items-center gap-1 border-t border-primary px-4 max-[1200px]:px-2">
         {library.selection.length > 0 && (
           <>
             <Button size="sm" variant="ghost" onClick={selection.selectAllVisible}>
@@ -284,7 +284,7 @@ export function Gallery() {
         )}
         {selectedVisibleIds.length > 0 && (
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => void actions.removePhotosFromLibrary()}>
-            <Trash2 size={13} />
+            <Trash size={13} />
             Remove from library
           </Button>
         )}
@@ -292,7 +292,7 @@ export function Gallery() {
         <Field labelPlacement="inline">
           <Field.Label>Thumbnail size</Field.Label>
           <Slider
-            className="w-40"
+            className="w-width-xs"
             size="sm"
             min={140}
             max={280}

@@ -781,7 +781,7 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
             {findOpen && (
                 <div
                     data-testid="doc-find-bar"
-                    className="mx-auto mb-2 flex w-full max-w-[680px] items-center gap-1 rounded-container border border-secondary bg-primary px-2 py-1"
+                    className="mx-auto mb-2 flex w-full max-w-width-xl items-center gap-1 rounded-container border border-secondary bg-primary px-2 py-1"
                 >
                     <Input
                         size="sm"
@@ -828,7 +828,7 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
                     <Button variant="ghost" size="xs" aria-label="Close find" data-testid="doc-find-close" onClick={closeFind}>×</Button>
                 </div>
             )}
-            <div className="mx-auto w-full max-w-[680px] space-y-0.5">
+            <div className="mx-auto w-full max-w-width-xl space-y-0.5">
                 {blocks.map((block, index) => (
                     <SortableBlock
                         index={index}

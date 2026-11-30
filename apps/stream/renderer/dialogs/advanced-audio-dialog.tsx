@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import type { RefObject } from 'react';
-import { Volume2, VolumeX } from 'lucide-react';
-import { Field, Checkbox, EmptyState, Modal, NumberField, Button, Select, Slider  } from '@lumacast/ui';
+import { SpeakerHigh, SpeakerSlash } from '@phosphor-icons/react';
+import { Field, Checkbox, EmptyState, Modal, NumberField, Button, Select, Slider } from '@lumacast/ui';
 import { AUDIO_TRACKS, type AudioMonitoring, type AudioTrack, type StreamSource } from '../../shared/desktop-api';
 import './advanced-audio-dialog.css';
 
@@ -99,7 +99,7 @@ function AdvancedAudioRow({ source, onUpdate }: { source: StreamSource; onUpdate
           title={source.muted ? `Unmute ${source.name}` : `Mute ${source.name}`}
           onClick={() => onUpdate(source.id, { muted: !source.muted })}
         >
-          {source.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
+          {source.muted ? <SpeakerSlash className="size-icon-sm" /> : <SpeakerHigh className="size-icon-sm" />}
         </Button.Icon>
       </td>
       <td className="advanced-audio-name" title={source.name}>{source.name}</td>
@@ -108,7 +108,7 @@ function AdvancedAudioRow({ source, onUpdate }: { source: StreamSource; onUpdate
           <Field.Label>{`${source.name} volume`}</Field.Label>
           <NumberField
             size="sm"
-            className="w-[72px]"
+            className="w-20"
             min={0}
             max={200}
             step={1}
@@ -125,7 +125,7 @@ function AdvancedAudioRow({ source, onUpdate }: { source: StreamSource; onUpdate
           <Field.Label>{`${source.name} balance`}</Field.Label>
           <Slider
             size="sm"
-            className="w-[110px]"
+            className="w-28"
             min={-100}
             max={100}
             step={1}
@@ -142,8 +142,9 @@ function AdvancedAudioRow({ source, onUpdate }: { source: StreamSource; onUpdate
             size="sm"
             value={source.audioMonitoring ?? 'off'}
             onValueChange={(value) => onUpdate(source.id, { audioMonitoring: value })}
-            options={MONITORING_OPTIONS}
-          />
+          >
+            {MONITORING_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+          </Select>
         </Field>
       </td>
       {AUDIO_TRACKS.map((track) => (

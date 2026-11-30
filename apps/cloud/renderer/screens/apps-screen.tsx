@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
-import { RefreshCw } from "lucide-react";
+import { ArrowsClockwise } from '@phosphor-icons/react';
 import {
   Banner,
   Checkbox,
@@ -299,11 +299,11 @@ export function AppsScreen({
     <div className="flex flex-col gap-6">
       <Title.h4>Apps</Title.h4>
       {recovery.error ? (
-        <Banner tone="error"><Banner.Icon /><Banner.Content>{recovery.error}</Banner.Content><Banner.Actions><Banner.Dismiss onClick={recovery.dismissError} /></Banner.Actions></Banner>
+        <Banner tone="error"><Banner.Icon /><Banner.Content>{recovery.error}</Banner.Content><Banner.Dismiss onClick={recovery.dismissError} /></Banner>
       ) : null}
       <ActionErrors failures={managed.failures} onRetry={managed.retry} onDismiss={managed.dismiss} isBusy={(failure) => actions.busyApps.has(failure.action.action.app)} />
 
-      <Toolbar label="Catalog" size="sm" className="px-0">
+      <Toolbar label="Catalog" size="sm" inset="flush">
         <Toolbar.Start>
           <span className="label-xs text-tertiary">
             Last checked{" "}
@@ -317,7 +317,7 @@ export function AppsScreen({
               void refresh();
             }}
           >
-            <RefreshCw size={14} />
+            <ArrowsClockwise size={14} />
             Refresh
           </Toolbar.Button>
         </Toolbar.End>
@@ -326,7 +326,7 @@ export function AppsScreen({
       {bulkError ? (
         <Banner tone="error">
           <Banner.Icon /><Banner.Content>{bulkError}</Banner.Content>
-          <Banner.Actions><Button variant="ghost" onClick={() => setBulkError(null)}>Dismiss</Button></Banner.Actions>
+          <Banner.Dismiss onClick={() => setBulkError(null)} />
         </Banner>
       ) : null}
 
@@ -425,8 +425,8 @@ export function AppsScreen({
 
       {selectedAppIds.length > 0 ? (
         // After the grid and sticky, so selecting never moves a card.
-        <div className="sticky bottom-0 z-10 -mx-2 rounded-control bg-secondary shadow-popover">
-          <Toolbar label="Selected apps" size="sm" className="px-3">
+        <div className="sticky bottom-0 z-10 -mx-2 overflow-hidden rounded-control shadow-popover">
+          <Toolbar label="Selected apps" size="sm" variant="surface">
           <Toolbar.Start>
             <span className="label-xs text-secondary">
               {selectedAppIds.length} selected

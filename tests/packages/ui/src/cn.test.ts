@@ -24,3 +24,13 @@ describe('cn', () => {
     expect(cn('text-primary', 'text-secondary')).toBe('text-secondary');
   });
 });
+
+describe('cn size tokens', () => {
+  it('knows every --spacing-* token in the theme, so a later size overrides an earlier one', async () => {
+    const { readFileSync } = await import('node:fs');
+    const theme = readFileSync('packages/ui/src/theme.css', 'utf8');
+    const names = [...theme.matchAll(/^\s*--spacing-([a-z0-9-]+):/gm)].map((m) => m[1] as string);
+    expect(names.length).toBeGreaterThan(40);
+    for (const name of names) expect(cn(`h-${name}`, 'h-auto'), `--spacing-${name}`).toBe('h-auto');
+  });
+});

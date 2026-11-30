@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { MixerChannel } from '../../../../apps/stream/renderer/docks/mixer-channel';
 import { MixerDock, type MixerDockProps } from '../../../../apps/stream/renderer/docks/mixer-dock';
 import { MIXER_LAYOUT_STORAGE_KEY } from '../../../../apps/stream/renderer/docks/mixer-menu';
 import type { StreamSource } from '../../../../apps/stream/shared/desktop-api';
@@ -57,7 +58,7 @@ async function openTitleMenu() {
 describe('MixerDock', () => {
   it('marks mixer changes as staged only in Preview mode', () => {
     renderDock({ staged: true });
-    expect(screen.getByText('STAGED').closest('.stream-dock-header__title-suffix')).toHaveAttribute('title', 'Mixer changes are staged until this scene transitions to Program');
+    expect(screen.getByText('STAGED').closest('[title]')).toHaveAttribute('title', 'Mixer changes are staged until this scene transitions to Program');
 
     cleanup();
     renderDock({ staged: false });
@@ -74,7 +75,8 @@ describe('MixerDock', () => {
     expect(screen.getByRole('meter', { name: 'Mic level' })).toBeInTheDocument();
     expect(screen.getByRole('slider', { name: 'Mic volume' })).toBeInTheDocument();
     expect(screen.queryByRole('slider', { name: 'Mic gain' })).toBeNull();
-    const studioStrip = document.querySelector('.mixer-strip--horizontal');
+    const studioStrip = document.querySelector('[data-orientation="horizontal"]');
+    expect(studioStrip).toHaveAttribute('data-fader', 'separate');
     expect(studioStrip).not.toHaveTextContent('100%');
     expect(studioStrip?.querySelector('[aria-hidden="true"] span')).toBeNull();
 
@@ -83,17 +85,18 @@ describe('MixerDock', () => {
     expect(screen.getByRole('meter', { name: 'Mic level signal' })).toBeInTheDocument();
     expect(screen.getByRole('slider', { name: 'Mic level gain' })).toBeInTheDocument();
     expect(screen.queryByRole('slider', { name: 'Mic volume' })).toBeNull();
-    const liveStrip = document.querySelector('.mixer-strip--vertical');
-    expect(liveStrip?.querySelector('.mixer-strip-visual [aria-hidden="true"] span')).toBeNull();
+    const liveStrip = document.querySelector('[data-orientation="vertical"]');
+    expect(liveStrip).toHaveAttribute('data-fader', 'on-meter');
+    expect(liveStrip?.querySelector('[aria-hidden="true"] span')).toBeNull();
   });
 
   it('defaults to horizontal in Studio and vertical in Live when no layout is saved', () => {
     renderDock({ studioMode: true });
-    expect(document.querySelector('.mixer-strips--horizontal')).not.toBeNull();
+    expect(document.querySelector('[data-layout="horizontal"]')).not.toBeNull();
 
     cleanup();
     renderDock({ studioMode: false });
-    expect(document.querySelector('.mixer-strips--vertical')).not.toBeNull();
+    expect(document.querySelector('[data-layout="vertical"]')).not.toBeNull();
   });
 
   it('skips sources with no entry in meterLevels', () => {
@@ -157,26 +160,26 @@ describe('MixerDock', () => {
     await settle();
 
     expect(window.localStorage.getItem(MIXER_LAYOUT_STORAGE_KEY)).toBe('vertical');
-    expect(document.querySelector('.mixer-strips--vertical')).not.toBeNull();
+    expect(document.querySelector('[data-layout="vertical"]')).not.toBeNull();
 
     await openTitleMenu();
     fireEvent.click(screen.getByText('Vertical Layout'));
     await settle();
 
     expect(window.localStorage.getItem(MIXER_LAYOUT_STORAGE_KEY)).toBe('horizontal');
-    expect(document.querySelector('.mixer-strips--horizontal')).not.toBeNull();
+    expect(document.querySelector('[data-layout="horizontal"]')).not.toBeNull();
   });
 
   it('restores a persisted vertical layout on mount', () => {
     window.localStorage.setItem(MIXER_LAYOUT_STORAGE_KEY, 'vertical');
     renderDock({ studioMode: true });
-    expect(document.querySelector('.mixer-strips--vertical')).not.toBeNull();
+    expect(document.querySelector('[data-layout="vertical"]')).not.toBeNull();
   });
 
   it('keeps an explicit horizontal layout in Live mode', () => {
     window.localStorage.setItem(MIXER_LAYOUT_STORAGE_KEY, 'horizontal');
     renderDock({ studioMode: false });
-    expect(document.querySelector('.mixer-strips--horizontal')).not.toBeNull();
+    expect(document.querySelector('[data-layout="horizontal"]')).not.toBeNull();
   });
 
   it('toggles mute through onUpdateSourceSettings when onUpdateSourceAudio is absent', () => {
@@ -234,5 +237,30 @@ describe('MixerDock', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mic options' }));
     await settle();
     expect(screen.queryByText('Hide')).not.toBeInTheDocument();
+  });
+});
+
+describe('MixerChannel', () => {
+  it.each([
+    ['horizontal', 'separate'],
+    ['horizontal', 'on-meter'],
+    ['vertical', 'separate'],
+    ['vertical', 'on-meter'],
+  ] as const)('renders the %s channel with a %s fader independent of studio mode', (orientation, fader) => {
+    render(
+      <MixerChannel
+        source={makeSource('mic', { name: 'Mic' })}
+        level={0.5}
+        orientation={orientation}
+        fader={fader}
+        onVolumeChange={vi.fn()}
+        onToggleMute={vi.fn()}
+        onOpenMenu={vi.fn()}
+      />,
+    );
+    expect(document.querySelector('[data-orientation]')).toHaveAttribute('data-orientation', orientation);
+    expect(document.querySelector('[data-orientation]')).toHaveAttribute('data-fader', fader);
+    expect(screen.queryByRole('slider', { name: 'Mic volume' }) !== null).toBe(fader === 'separate');
+    expect(screen.queryByRole('slider', { name: 'Mic level gain' }) !== null).toBe(fader === 'on-meter');
   });
 });

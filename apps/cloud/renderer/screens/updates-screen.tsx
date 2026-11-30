@@ -42,7 +42,7 @@ export function UpdatesScreen({ overview, operations, api, actions, cancellation
 
   return (
     <div className="flex grow flex-col gap-6">
-      <Toolbar label="Updates" className="px-0">
+      <Toolbar label="Updates" inset="flush">
         <Toolbar.Start>
           <Title.h4>Updates</Title.h4>
         </Toolbar.Start>
@@ -79,7 +79,7 @@ export function UpdatesScreen({ overview, operations, api, actions, cancellation
         <div className="flex flex-col gap-2">
           {selfUpdateListed ? (
             <ListRow actions="always">
-              <ListRow.Content className="py-1">
+              <ListRow.Content>
                 <Label.sm tone="primary">LumaCloud</Label.sm>
                 <Label.xs tone="muted" className="w-full">{overview.host.cloudVersion} → {overview.selfUpdate.availableVersion ?? "—"}</Label.xs>
               </ListRow.Content>
@@ -125,11 +125,11 @@ export function UpdatesScreen({ overview, operations, api, actions, cancellation
                 : operationLabel;
             return (
               <ListRow key={state.app} actions="always">
-                <ListRow.Content className="py-1">
+                <ListRow.Content>
                   <Label.sm tone="primary">{descriptor.productName}</Label.sm>
                   <Label.xs tone="muted" className="w-full">{state.installed?.version ?? "—"} → {state.latest?.version ?? "—"}</Label.xs>
                 </ListRow.Content>
-                <ListRow.Actions className="flex items-center gap-2">
+                <ListRow.Actions>
                   {operation ? (
                     <div className="flex w-44 items-center gap-2">
                       <div className="flex min-w-0 flex-1 flex-col gap-1">

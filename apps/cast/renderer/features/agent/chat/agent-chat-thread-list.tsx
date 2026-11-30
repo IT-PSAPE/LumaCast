@@ -1,4 +1,4 @@
-import { MessageSquare, Trash2 } from 'lucide-react';
+import { ChatText, Trash } from '@phosphor-icons/react';
 import type { AgentThreadSummary } from '@lumacast/protocol';
 import { Button, EmptyState, useConfirm } from '@lumacast/ui';
 import { useAgentChat } from './agent-chat-context';
@@ -18,7 +18,7 @@ export function ThreadList() {
   if (state.threads.length === 0) {
     return (
       <EmptyState.Root className="flex-1">
-        <EmptyState.Icon><MessageSquare size={24} /></EmptyState.Icon>
+        <EmptyState.Icon><ChatText className="size-icon-lg" /></EmptyState.Icon>
         <EmptyState.Title>No conversations yet</EmptyState.Title>
       </EmptyState.Root>
     );
@@ -47,7 +47,7 @@ export function ThreadList() {
             <div className="text-xs text-tertiary">{formatRelativeTime(thread.updatedAt)} · {thread.messageCount} messages</div>
           </div>
           <Button.Icon label="Delete thread" variant="ghost" onClick={(event) => void handleDelete(thread, event)}>
-            <Trash2 size={14} />
+            <Trash className="size-icon-sm" />
           </Button.Icon>
         </div>
       ))}

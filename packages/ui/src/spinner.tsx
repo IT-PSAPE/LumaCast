@@ -12,7 +12,7 @@ export interface SpinnerProps {
 const spinner = cv({
   base: 'inline-block shrink-0 rounded-full border-solid border-current border-r-transparent motion-safe:animate-spin',
   variants: {
-    size: { xs: 'size-3 border', sm: 'size-4 border-2', md: 'size-5 border-2', lg: 'size-8 border-[3px]' },
+    size: { xs: 'size-icon-xs border-(length:--stroke-hairline)', sm: 'size-icon-sm border-(length:--stroke-regular)', md: 'size-icon-md border-(length:--stroke-regular)', lg: 'size-icon-xl border-(length:--stroke-strong)' },
     tone: { current: 'text-current', brand: 'text-brand', neutral: 'text-tertiary' },
   },
   defaultVariants: { size: 'md', tone: 'current' },

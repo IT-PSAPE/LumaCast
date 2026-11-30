@@ -1,5 +1,5 @@
-import { X } from 'lucide-react';
-import { EmptyState, Label } from '@lumacast/ui';
+import { X } from '@phosphor-icons/react';
+import { Button, EmptyState, Label } from '@lumacast/ui';
 import { Section } from '@renderer/components/layout/inspector-section';
 import { useSlides } from '@renderer/contexts/slide-context';
 import { useAutomation } from '../../features/automation';
@@ -42,14 +42,9 @@ export function TriggersInspector() {
                 <div className="truncate font-medium">{label}</div>
                 <div className="text-xs text-tertiary">{triggerLabel}</div>
               </div>
-              <button
-                type="button"
-                aria-label="Remove trigger"
-                onClick={() => { void deleteBinding(binding.id); }}
-                className="shrink-0 rounded-control p-1 text-tertiary hover:bg-tertiary hover:text-primary"
-              >
-                <X className="size-3.5" />
-              </button>
+              <Button.Icon variant="ghost" size="sm" label="Remove trigger" onClick={() => { void deleteBinding(binding.id); }}>
+                <X />
+              </Button.Icon>
             </div>
           );
         })}

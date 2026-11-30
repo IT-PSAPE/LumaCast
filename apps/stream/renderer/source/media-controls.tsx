@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pause, Play, RotateCcw, Square } from 'lucide-react';
+import { ArrowCounterClockwise, Pause, Play, Square } from '@phosphor-icons/react';
 import { Field, Select, Slider, StatusDot, Toolbar  } from '@lumacast/ui';
 import { stopToolbarRovingForIndependentControl } from '../shared/toolbar-keyboard';
 import { runMediaPlaybackCommand, type MediaPlaybackCommand, type PreviewMediaPlaybackState } from './media-playback';
@@ -232,16 +232,6 @@ export function MediaControls({
     else onStopPreview(selectedOriginId);
   };
 
-  const sourceOptions = choices.map((choice) => ({
-    value: choice.key,
-    textValue: `${sourceName(choice)}, ${choice.kindLabel}, ${scopeLabel(choice.scope)}`,
-    label: <span className="flex min-w-0 w-full items-center gap-2">
-      <span className="shrink-0 text-tertiary" aria-hidden="true">{sourceIcon(choice.source.kind, choice.source.mediaKind)}</span>
-      <span className="min-w-0 flex-1 truncate">{sourceName(choice)}</span>
-      <ScopeIndicator scope={choice.scope} />
-    </span>,
-  }));
-
   return <Toolbar.Group label="Stage source controls" className="min-w-0 max-w-full" data-testid="stage-source-controls">
     <div data-testid="stage-source-selector" role="presentation" className="min-w-0" onKeyDown={stopToolbarRovingForIndependentControl}>
       <Field labelPlacement="hidden">
@@ -255,8 +245,17 @@ export function MediaControls({
           const nextChoice = choices.find((choice) => choice.key === key);
           if (nextChoice && isSlideSource(nextChoice.source)) slides.onSelect(nextChoice.runtimeId);
         }}
-          options={sourceOptions}
-        />
+        >
+          {choices.map((choice) => (
+            <Select.Option key={choice.key} value={choice.key} textValue={`${sourceName(choice)}, ${choice.kindLabel}, ${scopeLabel(choice.scope)}`}>
+              <span className="flex min-w-0 w-full items-center gap-2">
+                <span className="shrink-0 text-tertiary" aria-hidden="true">{sourceIcon(choice.source.kind, choice.source.mediaKind)}</span>
+                <span className="min-w-0 flex-1 truncate">{sourceName(choice)}</span>
+                <ScopeIndicator scope={choice.scope} />
+              </span>
+            </Select.Option>
+          ))}
+        </Select>
       </Field>
     </div>
     <Toolbar.Separator />
@@ -269,7 +268,7 @@ export function MediaControls({
             {paused ? <Play /> : <Pause />}
           </Toolbar.Button>
           <Toolbar.Button icon variant="ghost" size="sm" label="Restart media" disabled={!programReady}
-            onClick={() => runProgramCommand('restart')}><RotateCcw /></Toolbar.Button>
+            onClick={() => runProgramCommand('restart')}><ArrowCounterClockwise /></Toolbar.Button>
           <Toolbar.Button icon variant="ghost" size="sm" label="Stop media" disabled={!programReady}
             onClick={() => runProgramCommand('stop')}><Square /></Toolbar.Button>
           <span className="shrink-0 text-xs tabular-nums text-secondary" role="timer" data-testid="stage-media-time"
@@ -287,7 +286,7 @@ export function MediaControls({
                 {paused ? <Play /> : <Pause />}
               </Toolbar.Button>
               <Toolbar.Button icon variant="ghost" size="sm" label="Restart Preview" disabled={!previewReady}
-                onClick={() => runPreviewCommand('restart')}><RotateCcw /></Toolbar.Button>
+                onClick={() => runPreviewCommand('restart')}><ArrowCounterClockwise /></Toolbar.Button>
               <Toolbar.Button icon variant="ghost" size="sm" label="Stop Preview" disabled={!previewReady}
                 onClick={() => runPreviewCommand('stop')}><Square /></Toolbar.Button>
             </>}

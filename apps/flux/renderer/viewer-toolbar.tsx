@@ -1,4 +1,4 @@
-import { Maximize, ZoomIn, ZoomOut, Columns2, ChevronLeft, ChevronRight, Undo2, Redo2, RefreshCcw } from "lucide-react";
+import { ArrowsOut, MagnifyingGlassPlus, MagnifyingGlassMinus, Columns, CaretLeft, CaretRight, ArrowUUpLeft, ArrowUUpRight, ArrowsCounterClockwise } from '@phosphor-icons/react';
 import type { Photo } from "@lumacast/photo-model";
 import { Toolbar } from "@lumacast/ui";
 import { primaryShortcutLabel } from "./shortcuts";
@@ -38,7 +38,7 @@ export function ViewerToolbar({
           disabled={!photo.history.length || busy}
           onClick={() => onAction("undo")}
         >
-          <Undo2 size={14} />
+          <ArrowUUpLeft size={14} />
         </Toolbar.Button>
         <Toolbar.Button
           icon
@@ -48,7 +48,7 @@ export function ViewerToolbar({
           disabled={!photo.future.length || busy}
           onClick={() => onAction("redo")}
         >
-          <Redo2 size={14} />
+          <ArrowUUpRight size={14} />
         </Toolbar.Button>
         <Toolbar.Button
           icon
@@ -58,7 +58,7 @@ export function ViewerToolbar({
           disabled={busy}
           onClick={() => onAction("reset_edits")}
         >
-          <RefreshCcw size={14} />
+          <ArrowsCounterClockwise size={14} />
         </Toolbar.Button>
       </Toolbar.Group>
       <Toolbar.Button
@@ -68,28 +68,28 @@ export function ViewerToolbar({
         disabled={!canPrevious}
         onClick={previous}
       >
-        <ChevronLeft size={14} />
+        <CaretLeft size={14} />
       </Toolbar.Button>
       <Toolbar.Button icon size="sm" aria-label="Next photo" disabled={!canNext} onClick={next}>
-        <ChevronRight size={14} />
+        <CaretRight size={14} />
       </Toolbar.Button>
       <Toolbar.Spacer />
       <Toolbar.Button size="sm" pressed={compare} onClick={onToggleCompare}>
-        <Columns2 size={13} />
+        <Columns size={13} />
         Compare
       </Toolbar.Button>
       <Toolbar.Button icon size="sm" aria-label="Zoom out" disabled={zoomDisabled} onClick={onZoomOut}>
-        <ZoomOut size={14} />
+        <MagnifyingGlassMinus size={14} />
       </Toolbar.Button>
       <span className="min-w-9 text-center text-tertiary tabular-nums text-annotation">{Math.round(zoom * 100)}%</span>
       <Toolbar.Button icon size="sm" aria-label="Zoom in" disabled={zoomDisabled} onClick={onZoomIn}>
-        <ZoomIn size={14} />
+        <MagnifyingGlassPlus size={14} />
       </Toolbar.Button>
       <Toolbar.Button size="sm" disabled={zoomDisabled} onClick={onActualSize}>
         1:1
       </Toolbar.Button>
       <Toolbar.Button size="sm" onClick={onFit}>
-        <Maximize size={13} />
+        <ArrowsOut size={13} />
         Fit
       </Toolbar.Button>
     </Toolbar>

@@ -47,7 +47,7 @@ export function StageEditorInspectorPanel() {
   }
 
   return (
-    <Panel className="border-l border-secondary" data-ui-region="inspector-panel">
+    <Panel divider="start" data-ui-region="inspector-panel">
       <Panel.Body className="flex flex-col">
         <Tabs value={activeInspectorTab} variant="plain" className="contents" onValueChange={handleTabChange}>
           <section className="flex min-h-0 flex-1 flex-col">
@@ -71,7 +71,7 @@ export function StageEditorInspectorPanel() {
         </Tabs>
       </Panel.Body>
       {state.hasPendingChanges && (
-        <Panel.Footer className="py-3">
+        <Panel.Footer>
           {/* saveChanges → pushChanges → updateStage rejects when the stage no
               longer exists (#214); mutatePatch has already reported the failure
               (#221), so absorb the rethrow here. */}

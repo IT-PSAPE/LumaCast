@@ -51,7 +51,7 @@ export function ThemeEditorInspectorPanel() {
   }
 
   return (
-    <Panel className="border-l border-secondary" data-ui-region="inspector-panel">
+    <Panel divider="start" data-ui-region="inspector-panel">
       <Panel.Body className="flex flex-col">
         <Tabs value={activeInspectorTab} variant="plain" className="contents" onValueChange={handleTabChange}>
           <section className="flex min-h-0 flex-1 flex-col">
@@ -73,7 +73,7 @@ export function ThemeEditorInspectorPanel() {
         </Tabs>
       </Panel.Body>
       {state.currentTheme && (
-        <Panel.Footer className="py-3">
+        <Panel.Footer>
           <div className="flex flex-1 flex-col gap-2">
             {state.hasPendingChanges && (
               // saveChanges → pushChanges → updateTheme rejects when the theme no

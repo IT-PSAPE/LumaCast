@@ -1,4 +1,4 @@
-import { useState, type ReactElement, type ReactNode } from 'react';
+import { Children, useState, type ReactElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render as renderFixture, screen, waitFor, within } from '@testing-library/react';
 import type { Timer } from '@lumacast/composition';
@@ -50,12 +50,13 @@ vi.mock('@renderer/contexts/workbench-context', () => ({
 // The package Select's popup needs the overlay stack and floating-ui
 // positioning; stubbed to a native <select> so kind/format changes are plain
 // fireEvent.change, matching the inspector tests' approach.
-function SelectStub({ value, onValueChange, options, label }: { value: string; onValueChange: (value: string) => void; options: ReadonlyArray<{ value: string; label: string }>; label?: string }) {
+function SelectStub({ value, onValueChange, children, label }: { value: string; onValueChange: (value: string) => void; children?: ReactNode; label?: string }) {
+  const options = Children.toArray(children).map((child) => (child as ReactElement<{ value: string; children: ReactNode }>).props);
   return (
     <label>
       {label}
       <select aria-label={label} value={value} onChange={(event) => onValueChange(event.target.value)}>
-        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        {options.map((option) => <option key={option.value} value={option.value}>{option.children}</option>)}
       </select>
     </label>
   );

@@ -1,20 +1,10 @@
+import { AlignBottomSimple, AlignCenterVerticalSimple, AlignTopSimple, ArrowsHorizontal, ArrowsOut, ArrowsVertical, Ruler, Sun, TextAa, TextAlignCenter, TextAlignJustify, TextAlignLeft, TextAlignRight, TextB, TextItalic, TextStrikethrough, TextT, TextUnderline } from '@phosphor-icons/react';
 import { useId } from 'react';
-import type { StrokePosition, TextCaseTransform } from '@lumacast/composition';
+import type { StrokePosition } from '@lumacast/composition';
 import { cn, Checkbox, ColorField, SegmentedControl, ToggleGroup, EmptyState, Label, Select, TextField, Field } from '@lumacast/ui';
 import { FieldIcon, FieldInput } from '../../components/form/field';
 import { useTextInspector } from './use-text-inspector';
 
-import {
-  AlignCenter, AlignJustify, AlignLeft, AlignRight,
-  AlignHorizontalSpaceBetween,
-  AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart,
-  Baseline, Bold, Italic,
-  MoveHorizontal,
-  MoveVertical,
-  Maximize2,
-  RulerDimensionLine,
-  Strikethrough, Sun, Type, Underline,
-} from 'lucide-react';
 import { Section } from '../../components/layout/inspector-section';
 import { parseNumber } from '@renderer/utils/slides';
 
@@ -67,9 +57,10 @@ export function TextElementInspector() {
               <Select
                 value={formatting.fontFamily}
                 onValueChange={handleFontFamilyChange}
-                options={fontOptions}
                 className="w-full"
-              />
+              >
+                {fontOptions.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+              </Select>
             </Field>
             <Field labelPlacement="hidden">
               <Field.Label>Font weight</Field.Label>
@@ -79,20 +70,20 @@ export function TextElementInspector() {
           <Section.Row>
             {formatting.autoFit ? (
               <FieldInput type="number" value={formatting.autoFitMaxFontSize} onChange={handleMaxFontSizeChange}>
-                <FieldIcon><Maximize2 className="size-4" /></FieldIcon>
+                <FieldIcon><ArrowsOut className="size-icon-sm" /></FieldIcon>
               </FieldInput>
             ) : (
               <FieldInput type="number" value={formatting.fontSize} onChange={handleFontSizeChange}>
-                <FieldIcon><Type className="size-4" /></FieldIcon>
+                <FieldIcon><TextT className="size-icon-sm" /></FieldIcon>
               </FieldInput>
             )}
             <FieldInput type="number" value={formatting.lineHeight} onChange={handleLineHeightChange}>
-              <FieldIcon><Baseline className="size-4" /></FieldIcon>
+              <FieldIcon><TextAa className="size-icon-sm" /></FieldIcon>
             </FieldInput>
           </Section.Row>
           <Section.Row>
             <FieldInput type="number" value={formatting.letterSpacing} onChange={handleLetterSpacingChange} step={0.5} ariaLabel="Letter spacing">
-              <FieldIcon><AlignHorizontalSpaceBetween className="size-4" /></FieldIcon>
+              <FieldIcon><ArrowsHorizontal className="size-icon-sm" /></FieldIcon>
             </FieldInput>
           </Section.Row>
         </Section.Body>
@@ -105,16 +96,16 @@ export function TextElementInspector() {
         <Section.Body>
           <ToggleGroup aria-label="Text formatting" value={activeFormattingStyles} onValueChange={handleTextStyleToggle} className="w-full">
             <ToggleGroup.Icon value="bold" label="Bold" fullWidth>
-              <Bold className="size-4" />
+              <TextB className="size-icon-sm" />
             </ToggleGroup.Icon>
             <ToggleGroup.Icon value="italic" label="Italic" fullWidth>
-              <Italic className="size-4" />
+              <TextItalic className="size-icon-sm" />
             </ToggleGroup.Icon>
             <ToggleGroup.Icon value="underline" label="Underline" fullWidth>
-              <Underline className="size-4" />
+              <TextUnderline className="size-icon-sm" />
             </ToggleGroup.Icon>
             <ToggleGroup.Icon value="strikethrough" label="Strikethrough" fullWidth>
-              <Strikethrough className="size-4" />
+              <TextStrikethrough className="size-icon-sm" />
             </ToggleGroup.Icon>
           </ToggleGroup>
           <Section.Row>
@@ -123,9 +114,12 @@ export function TextElementInspector() {
               <Select
                 value={formatting.caseTransform}
                 onValueChange={handleCaseChange}
-                options={[{ value: 'none' satisfies TextCaseTransform, label: 'None' }, { value: 'uppercase' satisfies TextCaseTransform, label: 'Uppercase' }, { value: 'sentence' satisfies TextCaseTransform, label: 'Sentence' }]}
                 className="w-full"
-              />
+              >
+                <Select.Option value="none">None</Select.Option>
+                <Select.Option value="uppercase">Uppercase</Select.Option>
+                <Select.Option value="sentence">Sentence</Select.Option>
+              </Select>
             </Field>
             <Field labelPlacement="hidden">
               <Field.Label>Text color</Field.Label>
@@ -143,28 +137,28 @@ export function TextElementInspector() {
           <div className="flex gap-2">
             <SegmentedControl fill className="w-full" value={formatting.alignment} onValueChange={handleHorizontalAlighmentChange} aria-label="Horizontal text alignment">
               <SegmentedControl.Icon fill value="left" title="Align left" aria-label="Align left">
-                <AlignLeft className="size-4" />
+                <TextAlignLeft className="size-icon-sm" />
               </SegmentedControl.Icon>
               <SegmentedControl.Icon fill value="center" title="Align center" aria-label="Align center">
-                <AlignCenter className="size-4" />
+                <TextAlignCenter className="size-icon-sm" />
               </SegmentedControl.Icon>
               <SegmentedControl.Icon fill value="right" title="Align right" aria-label="Align right">
-                <AlignRight className="size-4" />
+                <TextAlignRight className="size-icon-sm" />
               </SegmentedControl.Icon>
               <SegmentedControl.Icon fill value="justify" title="Justify text" aria-label="Justify text">
-                <AlignJustify className="size-4" />
+                <TextAlignJustify className="size-icon-sm" />
               </SegmentedControl.Icon>
             </SegmentedControl>
 
             <SegmentedControl fill className="w-full" value={formatting.verticalAlign} onValueChange={handleVerticalAlighmentChange} aria-label="Vertical text alignment">
               <SegmentedControl.Icon fill value="top" title="Align top" aria-label="Align top">
-                <AlignVerticalJustifyStart className="size-4" />
+                <AlignTopSimple className="size-icon-sm" />
               </SegmentedControl.Icon>
               <SegmentedControl.Icon fill value="middle" title="Align middle" aria-label="Align middle">
-                <AlignVerticalJustifyCenter className="size-4" />
+                <AlignCenterVerticalSimple className="size-icon-sm" />
               </SegmentedControl.Icon>
               <SegmentedControl.Icon fill value="bottom" title="Align bottom" aria-label="Align bottom">
-                <AlignVerticalJustifyEnd className="size-4" />
+                <AlignBottomSimple className="size-icon-sm" />
               </SegmentedControl.Icon>
             </SegmentedControl>
           </div>
@@ -193,12 +187,15 @@ export function TextElementInspector() {
               <Select
                 value={textVisual.strokePosition}
                 onValueChange={(value: string) => { updateTextVisual({ strokePosition: value as StrokePosition }); }}
-                options={[{ value: 'inside' satisfies StrokePosition, label: 'Inside' }, { value: 'center' satisfies StrokePosition, label: 'Center' }, { value: 'outside' satisfies StrokePosition, label: 'Outside' }]}
                 className="w-full"
-              />
+              >
+                <Select.Option value="inside">Inside</Select.Option>
+                <Select.Option value="center">Center</Select.Option>
+                <Select.Option value="outside">Outside</Select.Option>
+              </Select>
             </Field>
               <FieldInput type="number" value={textVisual.strokeWidth} onChange={(value: string) => { updateTextVisual({ strokeWidth: Math.max(0, parseNumber(value, textVisual.strokeWidth)) }); }}>
-                <FieldIcon><RulerDimensionLine size={14} /></FieldIcon>
+                <FieldIcon><Ruler className="size-icon-sm" /></FieldIcon>
               </FieldInput>
             </Section.Row>
           </Section.Body>
@@ -214,15 +211,15 @@ export function TextElementInspector() {
           <Section.Body>
             <Section.Row>
               <FieldInput type="number" value={textVisual.shadowOffsetX} onChange={(value: string) => { updateTextVisual({ shadowOffsetX: parseNumber(value, textVisual.shadowOffsetX) }); }}>
-                <FieldIcon><MoveHorizontal size={14} /></FieldIcon>
+                <FieldIcon><ArrowsHorizontal className="size-icon-sm" /></FieldIcon>
               </FieldInput>
               <FieldInput type="number" value={textVisual.shadowOffsetY} onChange={(value: string) => { updateTextVisual({ shadowOffsetY: parseNumber(value, textVisual.shadowOffsetY) }); }}>
-                <FieldIcon><MoveVertical size={14} /></FieldIcon>
+                <FieldIcon><ArrowsVertical className="size-icon-sm" /></FieldIcon>
               </FieldInput>
             </Section.Row>
             <Section.Row>
               <FieldInput type="number" value={textVisual.shadowBlur} onChange={(value: string) => { updateTextVisual({ shadowBlur: Math.max(0, parseNumber(value, textVisual.shadowBlur)) }); }}>
-                <FieldIcon><Sun size={14} /></FieldIcon>
+                <FieldIcon><Sun className="size-icon-sm" /></FieldIcon>
               </FieldInput>
             </Section.Row>
             <Section.Row>

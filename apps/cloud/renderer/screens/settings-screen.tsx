@@ -88,7 +88,7 @@ export function SettingsScreen({ overview, api }: SettingsScreenProps) {
           <div className="flex flex-col gap-2">
             {settings.grants.map((grant) => (
               <ListRow key={grant.app} actions="always">
-                <ListRow.Content className="py-1">
+                <ListRow.Content>
                   <Label.sm tone="primary">{suiteApp(grant.app).productName}</Label.sm>
                   <Label.xs tone="muted" className="w-full">{grant.bundleId}</Label.xs>
                 </ListRow.Content>

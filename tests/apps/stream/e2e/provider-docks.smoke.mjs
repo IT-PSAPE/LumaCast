@@ -417,8 +417,8 @@ async function main() {
     await expect(youtubeDock).toBeVisible();
     await expect(zoomDock).toBeVisible();
     await expect(controlsDock).toBeVisible();
-    await expect(youtubeDock.locator('.youtube-dock-body')).toContainText('Loading streams');
-    await expect(zoomDock.locator('.zoom-dock-body')).toContainText('Loading meetings');
+    await expect(youtubeDock).toContainText('Loading streams');
+    await expect(zoomDock).toContainText('Loading meetings');
     await fixture(({ BrowserWindow, MessageChannelMain }, values) => {
       const fixture = globalThis.__providerDockFixture;
       const window = BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
@@ -454,8 +454,8 @@ async function main() {
     record('Loading states render at the 280 × 320 reference size', 'youtube-loading-280.png; zoom-loading-280.png');
 
     await fixture(() => globalThis.__providerDockFixture.releaseAccountLookups());
-    await expect(youtubeDock.locator('.youtube-dock-body')).toContainText('Not connected');
-    await expect(zoomDock.locator('.zoom-dock-body')).toContainText('Connect Zoom');
+    await expect(youtubeDock).toContainText('Not connected');
+    await expect(zoomDock).toContainText('Connect Zoom');
     await snapshotDock('.youtube-dock', 'youtube-disconnected-280.png');
     await snapshotDock('.zoom-dock', 'zoom-disconnected-280.png');
     record('Disconnected states provide an actionable connect path', 'youtube-disconnected-280.png; zoom-disconnected-280.png');
@@ -466,7 +466,7 @@ async function main() {
     await youtubeSettings.getByRole('button', { name: 'Connect YouTube', exact: true }).click();
     await expect(youtubeSettings.getByText('Fixture Channel')).toBeVisible();
     await youtubeSettings.getByRole('button', { name: 'Done', exact: true }).click();
-    await expect(youtubeDock.locator('.youtube-dock-body')).toContainText('No scheduled stream');
+    await expect(youtubeDock).toContainText('No scheduled stream');
 
     await page.getByRole('button', { name: 'Connect Zoom', exact: true }).click();
     const zoomSettings = page.getByRole('dialog', { name: 'Zoom settings' });
@@ -474,7 +474,7 @@ async function main() {
     await zoomSettings.getByRole('button', { name: 'Connect Zoom', exact: true }).click();
     await expect(zoomSettings.getByText('Fixture Host')).toBeVisible();
     await zoomSettings.getByRole('button', { name: 'Done', exact: true }).click();
-    await expect(zoomDock.locator('.zoom-dock-body')).toContainText('No scheduled meetings');
+    await expect(zoomDock).toContainText('No scheduled meetings');
     await snapshotDock('.youtube-dock', 'youtube-empty-280.png');
     await snapshotDock('.zoom-dock', 'zoom-empty-280.png');
     record('Connected empty states offer a create action; account connect remains fixture-local', 'youtube-empty-280.png; zoom-empty-280.png');
@@ -520,7 +520,7 @@ async function main() {
           naturalHeight: image.naturalHeight, rect: rect(image),
         }));
         return {
-          panel: rect(dock), header: rect(header), title: header?.querySelector('.stream-dock-header__title-text')?.textContent?.trim(),
+          panel: rect(dock), header: rect(header), title: header?.querySelector('h2')?.textContent?.trim(),
           refresh: rect([...header.querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === refresh)),
           menu: rect([...header.querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === `${title} actions`)),
           images,
@@ -541,18 +541,17 @@ async function main() {
     assert.equal(headerGeometry.youtube.title, 'YouTube Live');
     assert.equal(headerGeometry.zoom.title, 'Zoom');
     const controlsHeaderIcon = await controlsDock.locator('[data-dock-handle]').evaluate((header) => {
-      const slot = header.querySelector('span[aria-hidden="true"]');
-      const icon = slot?.querySelector('svg.lucide');
+      const slot = header.querySelector('h2');
+      const icon = slot?.querySelector(':scope > svg');
       const rect = (element) => {
         if (!element) return null;
         const bounds = element.getBoundingClientRect();
         return { width: bounds.width, height: bounds.height };
       };
-      return { slot: rect(slot), glyph: rect(icon), title: header.querySelector('.stream-dock-header__title-text')?.textContent?.trim() };
+      return { slot: rect(slot), glyph: rect(icon), title: slot?.textContent?.trim() };
     });
     measurements.controlsHeaderIcon = controlsHeaderIcon;
-    assert.deepEqual(controlsHeaderIcon.slot, { width: 24, height: 24 }, 'Lucide title icons must use a 24 × 24px slot.');
-    assert.deepEqual(controlsHeaderIcon.glyph, { width: 16, height: 16 }, 'Lucide title glyphs must render at 16 × 16px.');
+    assert.deepEqual(controlsHeaderIcon.glyph, { width: 16, height: 16 }, 'Panel header icons must render at the 16 × 16px Icon/sm size.');
     const youtubeBrand = headerGeometry.youtube.images[0]?.rect;
     assert.deepEqual(youtubeBrand && { width: youtubeBrand.width, height: youtubeBrand.height }, { width: 24, height: 24 }, 'YouTube brand asset must retain its 24 × 24px size.');
     const zoomBrand = await zoomDock.locator('.zoom-brand-icon').evaluate((element) => {
@@ -564,7 +563,7 @@ async function main() {
     measurements.zoomBrandGeometry = zoomBrand;
     assert.deepEqual(zoomBrand.wrapper, { width: 24, height: 24 }, 'Zoom brand slot must remain 24 × 24px.');
     assert.ok(zoomBrand.loaded && Math.abs(zoomBrand.wordmark.width - 18.1339) < 0.1 && Math.abs(zoomBrand.wordmark.height - 4.07512) < 0.1, 'Zoom wordmark asset geometry must match its 18.13 × 4.08px slot.');
-    record('Lucide title glyph is 16px inside a 24px frame; both provider brand assets retain their intended sizes', JSON.stringify({ controlsHeaderIcon, youtubeBrand, zoomBrand }));
+    record('Panel header glyph is 16px; both provider brand assets retain their intended sizes', JSON.stringify({ controlsHeaderIcon, youtubeBrand, zoomBrand }));
 
     const callsBeforeRefresh = await fixture(() => globalThis.__providerDockFixture.calls.filter((call) => call === 'listYouTubeBroadcasts' || call === 'listZoomMeetings'));
     const lateBroadcast = { id: 'fixture-added-later', title: 'Added after refresh', description: '', scheduledStartTime, status: 'ready', privacy: 'unlisted', thumbnailUrl: '' };
@@ -609,8 +608,13 @@ async function main() {
     await expect(youtubeDock).toContainText('Scheduled stream 18');
     await expect(zoomDock).toContainText('Scheduled meeting 18');
     const listMetrics = await page.evaluate(() => {
-      const youtube = document.querySelector('.youtube-stream-list');
-      const zoom = document.querySelector('.zoom-dock-body');
+      const scroller = (dock) => {
+        let node = document.querySelector(dock + ' [role="list"]');
+        while (node && !/(auto|scroll)/.test(getComputedStyle(node).overflowY)) node = node.parentElement;
+        return node;
+      };
+      const youtube = scroller('.youtube-dock');
+      const zoom = scroller('.zoom-dock');
       return {
         youtube: { clientHeight: youtube.clientHeight, scrollHeight: youtube.scrollHeight, scrollWidth: youtube.scrollWidth, clientWidth: youtube.clientWidth },
         zoom: { clientHeight: zoom.clientHeight, scrollHeight: zoom.scrollHeight, scrollWidth: zoom.scrollWidth, clientWidth: zoom.clientWidth },

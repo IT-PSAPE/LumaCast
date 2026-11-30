@@ -1,4 +1,4 @@
-import { Grid2x2, List } from 'lucide-react';
+import { List, SquaresFour } from '@phosphor-icons/react';
 import { DropdownMenu, Slider, Field } from '@lumacast/ui';
 import { useBinControls } from './bin-controls-context';
 
@@ -11,8 +11,8 @@ export function BinControlsViewOptions() {
   // the resource drawer.
   return (
     <>
-      <DropdownMenu.Item label="Grid" icon={<Grid2x2 size={14} strokeWidth={1.5} />} onSelect={() => actions.onViewModeChange('grid')} />
-      <DropdownMenu.Item label="List" icon={<List size={14} strokeWidth={1.5} />} onSelect={() => actions.onViewModeChange('list')} />
+      <DropdownMenu.Item label="Grid" icon={<SquaresFour className="size-icon-sm" />} onSelect={() => actions.onViewModeChange('grid')} />
+      <DropdownMenu.Item label="List" icon={<List className="size-icon-sm" />} onSelect={() => actions.onViewModeChange('list')} />
       {grid && (
         <>
           <DropdownMenu.Separator />

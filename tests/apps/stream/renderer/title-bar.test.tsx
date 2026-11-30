@@ -24,7 +24,7 @@ describe('TitleBar', () => {
       const trigger = screen.getByRole('button', { name: 'Menu' });
       expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
       expect(trigger).toHaveAttribute('aria-expanded', 'false');
-      expect(trigger).toHaveClass('size-7');
+      expect(trigger).toHaveClass('size-control-md');
       expect(trigger.className).toContain('text-tertiary');
       expect(document.querySelector('.title-bar-menubar')).toBeNull();
     });

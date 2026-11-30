@@ -187,7 +187,7 @@ export function PlaylistRowList({
         onDrop={handleDrop}
         onDragLeave={handleDragLeave}
       >
-          <EmptyState.Root fill>
+        <EmptyState.Root fill>
           <EmptyState.Title>No items yet</EmptyState.Title>
           <EmptyState.Description>Drag an item from the bin to add it here.</EmptyState.Description>
         </EmptyState.Root>

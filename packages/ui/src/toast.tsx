@@ -129,7 +129,7 @@ function prefersReducedMotion(): boolean {
 const toastClass = cv({
   base: [
     'pointer-events-auto rounded-container border bg-primary px-3 py-2.5 text-secondary shadow-lg',
-    'motion-safe:transition-[opacity,transform] motion-safe:duration-150 motion-safe:ease-out',
+    'motion-safe:transition-[opacity,transform] motion-safe:duration-(--motion-duration-fast) motion-safe:ease-out',
   ],
   variants: {
     tone: {
@@ -148,7 +148,10 @@ const toastClass = cv({
 
 function ToastItem({ entry }: { entry: ToastEntry }): ReactElement {
   const [shown, setShown] = useState(false);
-  const [paused, setPaused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [hasFocus, setHasFocus] = useState(false);
+  const paused = hovered || hasFocus;
+  const rootRef = useRef<HTMLDivElement>(null);
   const remainingRef = useRef<number | null>(entry.duration);
   const { id, duration, revision, closing } = entry;
 
@@ -164,6 +167,8 @@ function ToastItem({ entry }: { entry: ToastEntry }): ReactElement {
   // A replace (new revision) restarts the full duration.
   useEffect(() => {
     remainingRef.current = duration;
+    const root = rootRef.current;
+    setHasFocus(Boolean(root?.contains(root.ownerDocument.activeElement)));
   }, [duration, revision]);
 
   useEffect(() => {
@@ -188,14 +193,17 @@ function ToastItem({ entry }: { entry: ToastEntry }): ReactElement {
 
   return (
     <div
+      ref={rootRef}
       role={urgent ? 'alert' : 'status'}
       aria-live={urgent ? 'assertive' : 'polite'}
       aria-atomic="true"
       className={toastClass({ tone: entry.tone, shown: shown && !closing })}
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      onFocus={() => setPaused(true)}
-      onBlur={() => setPaused(false)}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setHasFocus(true)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setHasFocus(false);
+      }}
     >
       <Message>
         <MessagePart.Icon tone={entry.tone} />
@@ -203,15 +211,13 @@ function ToastItem({ entry }: { entry: ToastEntry }): ReactElement {
           {entry.title ? <MessagePart.Title>{entry.title}</MessagePart.Title> : null}
           {entry.description ? <MessagePart.Description>{entry.description}</MessagePart.Description> : null}
         </MessagePart.Content>
-        <MessagePart.Actions>
-          {entry.action ? <Button variant="ghost" size="sm" onClick={() => {
+        <MessagePart.Dismiss onClick={() => dismissToast(id)} />
+        {entry.action ? <MessagePart.Actions>
+          <Button variant="ghost" size="sm" className="max-w-full whitespace-normal wrap-anywhere" onClick={() => {
             entry.action?.onClick();
             dismissToast(id);
-          }}>{entry.action.label}</Button> : null}
-          <Button.Icon variant="ghost" size="sm" label="Dismiss" onClick={() => dismissToast(id)}>
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
-          </Button.Icon>
-        </MessagePart.Actions>
+          }}>{entry.action.label}</Button>
+        </MessagePart.Actions> : null}
       </Message>
     </div>
   );
@@ -248,7 +254,7 @@ export function Toaster({ position = 'bottom-right', max = 4, className }: Toast
       aria-label="Notifications"
       style={{ zIndex }}
       className={cn(
-        'pointer-events-none fixed flex w-80 max-w-[calc(100vw-2rem)] gap-2',
+        'pointer-events-none fixed flex w-80 max-w-[calc(100vw-var(--space-8))] gap-2',
         positionClass[position],
         className,
       )}

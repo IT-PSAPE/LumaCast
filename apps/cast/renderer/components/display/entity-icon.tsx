@@ -1,27 +1,27 @@
 import type { MediaAsset, MediaAssetType } from '@lumacast/composition';
-import { Film, Image, Mic } from 'lucide-react';
+import { FilmStrip, Image, Microphone } from '@phosphor-icons/react';
+import { cn } from '@lumacast/ui';
 
 // ─── Media Asset Icon ────────────────────────────────
 
 interface MediaAssetIconProps {
   asset: Pick<MediaAsset, 'type'> | MediaAssetType;
-  size?: number;
-  strokeWidth?: number;
   className?: string;
 }
 
-export function MediaAssetIcon({ asset, size = 14, strokeWidth = 1.75, className = '' }: MediaAssetIconProps) {
+export function MediaAssetIcon({ asset, className }: MediaAssetIconProps) {
   const type = typeof asset === 'string' ? asset : asset.type;
+  const iconClassName = cn('size-icon-sm', className);
 
   if (type === 'image') {
-    return <Image size={size} strokeWidth={strokeWidth} className={className} />;
+    return <Image className={iconClassName} />;
   }
 
   if (type === 'audio') {
-    return <Mic size={size} strokeWidth={strokeWidth} className={className} />;
+    return <Microphone className={iconClassName} />;
   }
 
-  return <Film size={size} strokeWidth={strokeWidth} className={className} />;
+  return <FilmStrip className={iconClassName} />;
 }
 
 // ─── Content Item Icon ───────────────────────────────

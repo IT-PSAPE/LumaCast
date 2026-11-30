@@ -2,9 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useBinScrollRoot } from '@renderer/components/layout/bin-shell';
 import { useMediaDerivative } from '../../../hooks/use-media-derivative';
 import { useElements } from '../../../contexts/canvas/canvas-context';
-import { useContextMenuTrigger, ContextMenu, useConfirm } from '@lumacast/ui';
+import { useContextMenuTrigger, ContextMenu, Label, ListRow, useConfirm } from '@lumacast/ui';
 import { MediaAssetIcon } from '../../../components/display/entity-icon';
-import { SelectableRow } from '../../../components/display/selectable-row';
 import type { AudioRowProps } from './audio-bin-types';
 
 export function AudioRowBody(props: AudioRowProps) {
@@ -62,7 +61,7 @@ export function AudioRowBody(props: AudioRowProps) {
     if (ok) await deleteMedia(asset.id);
   }
 
-  function handleArm(event: React.MouseEvent<HTMLButtonElement>) {
+  function handleArm(event: React.MouseEvent<HTMLElement>) {
     const modifiers = { shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey };
     const selectionOnly = props.onSelectionClick?.(asset.id, modifiers) ?? false;
     if (selectionOnly) {
@@ -75,32 +74,31 @@ export function AudioRowBody(props: AudioRowProps) {
 
   return (
     <>
-      <SelectableRow.Root
-        {...triggerHandlers}
-        onContextMenuCapture={() => props.onContextMenuTarget?.(asset.id)}
-        onKeyDownCapture={(event) => {
-          if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) props.onContextMenuTarget?.(asset.id);
-        }}
-        onTouchStartCapture={() => props.onContextMenuTarget?.(asset.id)}
-        ref={setRowHostRef}
+      <ListRow
         selected={isActive || Boolean(props.isResourceSelected)}
         onClick={handleArm}
-        className="h-9 focus-visible:ring-2 focus-visible:ring-brand"
+        surfaceRef={setRowHostRef}
+        surfaceProps={{
+          ...triggerHandlers,
+          onContextMenuCapture: () => props.onContextMenuTarget?.(asset.id),
+          onKeyDownCapture: (event) => {
+            if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) props.onContextMenuTarget?.(asset.id);
+          },
+          onTouchStartCapture: () => props.onContextMenuTarget?.(asset.id),
+        }}
       >
-        <SelectableRow.Leading>
+        <ListRow.Leading>
           {displaySrc ? (
-            <img src={displaySrc} alt="" className="h-6 w-6 rounded-control object-cover" />
+            <img src={displaySrc} alt="" className="size-icon-lg rounded-control object-cover" />
           ) : (
             <MediaAssetIcon
               asset={resolvedAsset}
-              size={14}
-              strokeWidth={1.75}
-              className={status === 'generating' || status === 'uploading' ? 'shrink-0 animate-pulse text-tertiary' : 'shrink-0 text-tertiary'}
+              className={status === 'generating' || status === 'uploading' ? 'shrink-0 animate-pulse' : 'shrink-0'}
             />
           )}
-        </SelectableRow.Leading>
-        <SelectableRow.Label>{asset.name}</SelectableRow.Label>
-      </SelectableRow.Root>
+        </ListRow.Leading>
+        <ListRow.Content><Label.sm>{asset.name}</Label.sm></ListRow.Content>
+      </ListRow>
       <ContextMenu.Portal>
         <ContextMenu.Menu>
           <ContextMenu.Item variant="destructive" onSelect={() => { void handleDelete().catch(() => undefined); }}>Delete</ContextMenu.Item>

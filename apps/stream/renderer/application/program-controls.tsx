@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import { Clapperboard } from 'lucide-react';
-import { ColorField, Field, NumberField, Select, Toolbar } from '@lumacast/ui';
+import { FilmSlate } from '@phosphor-icons/react';
+import { ColorField, Field, NumberField, Select, Separator, Toolbar } from '@lumacast/ui';
 import { stopToolbarRovingForIndependentControl } from '../shared/toolbar-keyboard';
 import { MediaControls } from '../source/media-controls';
 import type { StreamSource } from '../../shared/desktop-api';
@@ -54,8 +54,9 @@ export function ProgramControls({ studioMode, transition, media, slides }: Progr
   }), [runtime.visibleEditorSources, runtime.previewOriginSourceIds, media.previewSourceIds]);
 
   return (
-    <Toolbar size="sm" label="Program controls" data-testid="stage-toolbar"
-      className="w-full min-w-0 justify-between border-t border-primary px-2 text-sm text-tertiary">
+    <>
+    <Separator />
+    <Toolbar size="sm" label="Program controls" data-testid="stage-toolbar" className="min-w-0">
       <Toolbar.Group label="Transition" className="shrink-0">
         <div role="presentation" onKeyDown={stopToolbarRovingForIndependentControl}>
           <Field labelPlacement="hidden">
@@ -65,8 +66,9 @@ export function ProgramControls({ studioMode, transition, media, slides }: Progr
               className="w-28"
               value={transition.type}
               onValueChange={transition.setType}
-              options={transitionOptions}
-            />
+            >
+              {transitionOptions.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+            </Select>
           </Field>
         </div>
         {transition.type === 'FadeToColor' && (
@@ -98,7 +100,7 @@ export function ProgramControls({ studioMode, transition, media, slides }: Progr
             <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">ms</span>
           </NumberField>
         </Field>
-        {studioMode && <Toolbar.Button data-testid="stage-take" variant="success" size="sm" aria-label="Transition scene" title="Transition scene" disabled={!transition.canTransition} onClick={() => transition.onTransition()}>Transition <Clapperboard size={13} /></Toolbar.Button>}
+        {studioMode && <Toolbar.Button data-testid="stage-take" variant="success" size="sm" aria-label="Transition scene" title="Transition scene" disabled={!transition.canTransition} onClick={() => transition.onTransition()}>Transition <FilmSlate className="size-icon-sm" /></Toolbar.Button>}
       </Toolbar.Group>
       <Toolbar.Spacer />
       <MediaControls
@@ -120,5 +122,7 @@ export function ProgramControls({ studioMode, transition, media, slides }: Progr
         slides={slides}
       />
     </Toolbar>
+    <Separator />
+    </>
   );
 }

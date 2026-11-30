@@ -1,5 +1,4 @@
-import { Children, createContext, isValidElement, useContext, type MouseEventHandler, type ReactElement, type ReactNode } from 'react';
-import { Button } from './button';
+import { Children, createContext, isValidElement, useContext, type ReactElement, type ReactNode } from 'react';
 import { cn } from './cn';
 import { cv } from './cv';
 import { Message, MessagePart, ToneIcon, type MessageSize, type MessageTone } from './message';
@@ -61,11 +60,7 @@ function Actions({ children }: { children?: ReactNode }) {
   return <MessagePart.Actions>{children}</MessagePart.Actions>;
 }
 
-function Dismiss({ onClick, label = 'Dismiss' }: { onClick: MouseEventHandler<HTMLButtonElement>; label?: string }) {
-  return <Button.Icon variant="ghost" size="sm" label={label} onClick={onClick}>
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" /></svg>
-  </Button.Icon>;
-}
+const { Dismiss } = MessagePart;
 
 const composedParts = new Set([Icon, Content, Actions]);
 
@@ -76,7 +71,8 @@ function BannerRoot({ tone = 'info', children, live = tone === 'error' ? 'assert
   const isComposed = childList.some((child) => isValidElement(child) && composedParts.has(child.type as typeof Icon));
   const messageChildren = isComposed
     ? childList
-    : <><Icon /><Content>{children}</Content></>;
+    : <><Icon /><Content>{childList.filter((child) => !isValidElement(child) || child.type !== Dismiss)}</Content>
+        {childList.find((child) => isValidElement(child) && child.type === Dismiss)}</>;
 
   return <div role={live === 'assertive' ? 'alert' : live === 'polite' ? 'status' : undefined}
     aria-live={live} aria-atomic={live === 'off' ? undefined : true}

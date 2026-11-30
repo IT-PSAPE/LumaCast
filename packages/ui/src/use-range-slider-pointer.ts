@@ -12,13 +12,12 @@ type Options = {
   onValueChange: (value: [number, number]) => void;
   onCommit?: (value: [number, number]) => void;
   onCancel?: () => void;
-  onSeek?: (value: number) => void;
 };
 type Geometry = { left: number; top: number; width: number; height: number };
 type Gesture = {
   pointerId: number;
   control: HTMLDivElement;
-  kind: 'seek' | 'range' | 'thumb';
+  kind: 'range' | 'thumb';
   index: 0 | 1;
   offset: number;
   originX: number;
@@ -26,7 +25,7 @@ type Gesture = {
   latest: [number, number];
   geometry: Geometry;
   thumbSize?: { width: number; height: number };
-  constraints: { min: number; max: number; step: number; gap: number; draggableRange: boolean; seek: boolean; direction: string };
+  constraints: { min: number; max: number; step: number; gap: number; draggableRange: boolean; direction: string };
   moved: boolean;
   previewed: boolean;
 };
@@ -93,14 +92,13 @@ export function useRangeSliderPointer(options: Options) {
     const now = latest.current;
     const before = current.constraints;
     if (now.disabled || now.min !== before.min || now.max !== before.max || now.step !== before.step || now.gap !== before.gap
-      || now.draggableRange !== before.draggableRange || Boolean(now.onSeek) !== before.seek || now.direction !== before.direction || !validGeometry(current)) {
+      || now.draggableRange !== before.draggableRange || now.direction !== before.direction || !validGeometry(current)) {
       cancel(); return null;
     }
     return current;
   }
 
-  const seekable = Boolean(options.onSeek);
-  useLayoutEffect(() => { cancel(); }, [options.disabled, options.min, options.max, options.step, options.gap, options.draggableRange, seekable, direction, cancel]);
+  useLayoutEffect(() => { cancel(); }, [options.disabled, options.min, options.max, options.step, options.gap, options.draggableRange, direction, cancel]);
   useLayoutEffect(() => { if (owner.current && !validGeometry(owner.current)) cancel(); });
   useEffect(() => () => {
     const current = release(false);
@@ -116,13 +114,9 @@ export function useRangeSliderPointer(options: Options) {
   function finish(current: Gesture) {
     release();
     if (current.previewed) latest.current.onCommit?.([...current.latest]);
-    else if (current.kind === 'range' && !current.moved) {
-      latest.current.onSeek?.(Math.min(current.origin[1], Math.max(current.origin[0], pointValue(current, current.originX))));
-    }
   }
   function place(current: Gesture, clientX: number) {
     const { min, max, step, gap, direction: originDirection } = current.constraints;
-    if (current.kind === 'seek') { latest.current.onSeek?.(pointValue(current, clientX)); return; }
     let next: [number, number] | null;
     if (current.kind === 'thumb') next = normalizeRangeEdge(pointValue(current, clientX), current.origin, current.index, min, max, step, gap);
     else {
@@ -158,7 +152,6 @@ export function useRangeSliderPointer(options: Options) {
       let kind: Gesture['kind'] = 'thumb';
       if (direct >= 0) index = direct as 0 | 1;
       else if (target instanceof Element && target.closest('[data-range-drag]')) kind = 'range';
-      else if (target instanceof Element && target.closest('[data-seek]')) kind = 'seek';
       else {
         let closest = Infinity;
         for (const candidate of [0, 1] as const) {
@@ -169,7 +162,7 @@ export function useRangeSliderPointer(options: Options) {
         }
         if (!Number.isFinite(closest)) return;
       }
-      if ((kind === 'range' && !now.draggableRange) || (kind === 'seek' && !now.onSeek)) return;
+      if (kind === 'range' && !now.draggableRange) return;
       if (kind === 'thumb' && direct >= 0 && now.value[0] === now.max && now.value[1] === now.max) index = 0;
       const thumbBox = kind === 'thumb' ? thumbs[index].current?.getBoundingClientRect() : null;
       if (kind === 'thumb' && (!thumbBox || ![thumbBox.left, thumbBox.top, thumbBox.width, thumbBox.height].every(Number.isFinite) || thumbBox.width <= 0 || thumbBox.height <= 0)) return;
@@ -179,7 +172,7 @@ export function useRangeSliderPointer(options: Options) {
         originX: event.clientX, origin: [now.value[0], now.value[1]], latest: [now.value[0], now.value[1]],
         geometry: { left: box.left, top: box.top, width: box.width, height: box.height },
         thumbSize: thumbBox ? { width: thumbBox.width, height: thumbBox.height } : undefined,
-        constraints: { min: now.min, max: now.max, step: now.step, gap: now.gap, draggableRange: now.draggableRange, seek: Boolean(now.onSeek), direction: now.direction },
+        constraints: { min: now.min, max: now.max, step: now.step, gap: now.gap, draggableRange: now.draggableRange, direction: now.direction },
         moved: false, previewed: false,
       };
       owner.current = current;
@@ -189,7 +182,7 @@ export function useRangeSliderPointer(options: Options) {
         inputs[index].current?.focus({ preventScroll: true });
         setDraggingThumb(index);
         if (direct < 0) place(current, event.clientX);
-      } else if (kind === 'seek') place(current, event.clientX);
+      }
     },
     onPointerMove(event) {
       event.preventBaseUIHandler();

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Badge, EmptyState, Modal, Button } from "@lumacast/ui";
+import { Badge, EmptyState, Label, ListRow, Modal, Button } from "@lumacast/ui";
 import type { AppRelease, SuiteAppDescriptor } from "@lumacast/suite";
 import type { CloudDesktopAPI } from "../../shared/desktop-api";
 import { versionActionLabel } from "../presentation";
@@ -70,52 +70,47 @@ export function VersionsDialog({
         {offline ? (
           <p className="paragraph-xs mb-2 text-tertiary">Offline. Reconnect to install or change versions.</p>
         ) : null}
-        <ul className="flex flex-col gap-1">
+        <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {releases.map((release, index) => {
             const isInstalled = release.version === installedVersion;
             return (
-              <li
-                key={release.tag}
-                className="flex items-center justify-between gap-3 rounded-control px-2 py-2 hover:bg-secondary"
-              >
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="label-sm text-primary">
-                      {release.version}
+              <li key={release.tag}>
+                <ListRow actions="always">
+                  <ListRow.Content>
+                    <span className="flex items-center gap-2">
+                      <Label.sm tone="primary">{release.version}</Label.sm>
+                      {index === 0 ? <Badge tone="brand">Latest</Badge> : null}
+                      {release.legacy ? <Badge>Legacy</Badge> : null}
+                      {isInstalled ? <Badge tone="success">Installed</Badge> : null}
                     </span>
-                    {index === 0 ? <Badge tone="brand">Latest</Badge> : null}
-                    {release.legacy ? <Badge>Legacy</Badge> : null}
-                    {isInstalled ? (
-                      <Badge tone="success">Installed</Badge>
-                    ) : null}
-                  </div>
-                  <span className="paragraph-xs text-tertiary">
-                    {release.publishedAt
-                      ? new Date(release.publishedAt).toLocaleDateString()
-                      : "Unknown date"}
-                  </span>
-                </div>
-                <div className="flex shrink-0 items-center gap-3">
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => {
-                      void api.openReleaseNotes(descriptor.id, release.version);
-                    }}
-                  >
-                    Notes
-                  </Button>
-                  <Button
-                    disabled={offline}
-                    onClick={() => onSelectVersion(release.version)}
-                  >
-                    {versionActionLabel(
-                      release,
-                      installedVersion,
-                      descriptor.versionScheme,
-                    )}
-                  </Button>
-                </div>
+                    <Label.xs tone="muted">
+                      {release.publishedAt
+                        ? new Date(release.publishedAt).toLocaleDateString()
+                        : "Unknown date"}
+                    </Label.xs>
+                  </ListRow.Content>
+                  <ListRow.Actions>
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => {
+                        void api.openReleaseNotes(descriptor.id, release.version);
+                      }}
+                    >
+                      Notes
+                    </Button>
+                    <Button
+                      disabled={offline}
+                      onClick={() => onSelectVersion(release.version)}
+                    >
+                      {versionActionLabel(
+                        release,
+                        installedVersion,
+                        descriptor.versionScheme,
+                      )}
+                    </Button>
+                  </ListRow.Actions>
+                </ListRow>
               </li>
             );
           })}

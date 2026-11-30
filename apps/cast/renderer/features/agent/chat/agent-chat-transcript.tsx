@@ -1,5 +1,5 @@
+import { Sparkle } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef } from 'react';
-import { Sparkles } from 'lucide-react';
 import type { AgentMessage, AgentMessagePart } from '@lumacast/protocol';
 import { EmptyState, cn } from '@lumacast/ui';
 import { ActivityGroup } from './agent-chat-activity';
@@ -52,7 +52,7 @@ export function Transcript() {
       >
         {messages.length === 0 ? (
           <EmptyState.Root className="flex-1">
-            <EmptyState.Icon><Sparkles size={24} /></EmptyState.Icon>
+            <EmptyState.Icon><Sparkle className="size-icon-lg" /></EmptyState.Icon>
             <EmptyState.Title>Ask the assistant anything</EmptyState.Title>
           </EmptyState.Root>
         ) : (

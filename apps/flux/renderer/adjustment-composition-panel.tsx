@@ -1,4 +1,4 @@
-import { RotateCcw, RotateCw, FlipHorizontal2, FlipVertical2 } from "lucide-react";
+import { ArrowCounterClockwise, ArrowClockwise, FlipHorizontal, FlipVertical } from '@phosphor-icons/react';
 import { Accordion, Checkbox, Button, Field, Select, Slider, Tabs } from "@lumacast/ui";
 import type { AdjustmentsProps, ToolPanelProps } from "./adjustment-types";
 import { AdjustmentControls } from "./adjustment-controls";
@@ -60,7 +60,7 @@ function CropCompositionSection({
               onCommit({ rotation: ((recipe?.rotation ?? 0) + 3) % 4 })
             }
           >
-            <RotateCcw size={16} />
+            <ArrowCounterClockwise size={16} />
           </Button.Icon>
           <Button.Icon
             size="sm"
@@ -71,7 +71,7 @@ function CropCompositionSection({
               onCommit({ rotation: ((recipe?.rotation ?? 0) + 1) % 4 })
             }
           >
-            <RotateCw size={16} />
+            <ArrowClockwise size={16} />
           </Button.Icon>
           <Button.Icon
             size="sm"
@@ -80,7 +80,7 @@ function CropCompositionSection({
             disabled={off}
             onClick={() => onCommit({ flipX: !recipe?.flipX })}
           >
-            <FlipHorizontal2 size={16} />
+            <FlipHorizontal size={16} />
           </Button.Icon>
           <Button.Icon
             size="sm"
@@ -89,7 +89,7 @@ function CropCompositionSection({
             disabled={off}
             onClick={() => onCommit({ flipY: !recipe?.flipY })}
           >
-            <FlipVertical2 size={16} />
+            <FlipVertical size={16} />
           </Button.Icon>
         </div>
         <div className="adjustment my-1">
@@ -119,16 +119,15 @@ function CropCompositionSection({
             disabled={off}
             value={aspect}
             onValueChange={onAspect}
-            options={[
-              { value: "free", label: "Free" },
-              { value: "original", label: "Original" },
-              { value: "1", label: "1:1" },
-              { value: "1.5", label: "3:2" },
-              { value: "1.333333333", label: "4:3" },
-              { value: "1.777777778", label: "16:9" },
-              { value: "0.8", label: "4:5" },
-            ]}
-          />
+          >
+            <Select.Option value="free">Free</Select.Option>
+            <Select.Option value="original">Original</Select.Option>
+            <Select.Option value="1">1:1</Select.Option>
+            <Select.Option value="1.5">3:2</Select.Option>
+            <Select.Option value="1.333333333">4:3</Select.Option>
+            <Select.Option value="1.777777778">16:9</Select.Option>
+            <Select.Option value="0.8">4:5</Select.Option>
+          </Select>
         </Field>
         <Checkbox
           className="my-2.5"

@@ -4,7 +4,6 @@ import {
   METER_ZONES,
   dbToFraction,
   linearToDb,
-  updatePeakHold,
 } from '../../../../apps/stream/renderer/audio/audio-meter-model';
 
 describe('linearToDb', () => {
@@ -59,63 +58,5 @@ describe('METER_ZONES', () => {
     expect(METER_ZONES[0]).toEqual({ fromDb: -60, toDb: -20, tone: 'ok' });
     expect(METER_ZONES[1]).toEqual({ fromDb: -20, toDb: -9, tone: 'warn' });
     expect(METER_ZONES[2]).toEqual({ fromDb: -9, toDb: 0, tone: 'hot' });
-  });
-});
-
-describe('updatePeakHold', () => {
-  it('latches a brand new peak from a null state', () => {
-    const state = updatePeakHold(null, -10, 1000);
-    expect(state).toEqual({ peakDb: -10, heldUntil: 1000 + 1500 });
-  });
-
-  it('latches a louder level and restarts the hold window', () => {
-    const first = updatePeakHold(null, -20, 0);
-    const louder = updatePeakHold(first, -5, 100, 1500, 20);
-    expect(louder).toEqual({ peakDb: -5, heldUntil: 100 + 1500 });
-  });
-
-  it('holds the peak flat while quieter levels arrive within the hold window', () => {
-    const first = updatePeakHold(null, -5, 0, 1500, 20);
-    const held = updatePeakHold(first, -40, 1000, 1500, 20);
-    expect(held).toEqual(first);
-  });
-
-  it('keeps holding right up to (but not past) the hold deadline', () => {
-    const first = updatePeakHold(null, -5, 0, 1500, 20);
-    const stillHeld = updatePeakHold(first, -40, 1500, 1500, 20);
-    expect(stillHeld).toEqual(first);
-  });
-
-  it('decays linearly at decayDbPerSecond once the hold window has elapsed', () => {
-    const first = updatePeakHold(null, -5, 0, 1500, 20);
-    // 1 full second past the hold deadline (which itself is at t=1500).
-    const decayed = updatePeakHold(first, -40, 1500 + 1000, 1500, 20);
-    expect(decayed.peakDb).toBeCloseTo(-25, 5); // -5 - 20*1 = -25
-    expect(decayed.heldUntil).toBe(1500 + 1000);
-  });
-
-  it('never decays below the current level', () => {
-    const first = updatePeakHold(null, -5, 0, 1500, 20);
-    // A long time later: decay would mathematically go to -205dB, but the
-    // current level (-18) should act as a floor for the marker.
-    const decayed = updatePeakHold(first, -18, 1500 + 10_000, 1500, 20);
-    expect(decayed.peakDb).toBe(-18);
-  });
-
-  it('never decays below the meter floor even with a silent current level', () => {
-    const first = updatePeakHold(null, 0, 0, 1500, 20);
-    const decayed = updatePeakHold(first, METER_FLOOR_DB, 1500 + 10_000, 1500, 20);
-    expect(decayed.peakDb).toBe(METER_FLOOR_DB);
-  });
-
-  it('re-latches once a rising level overtakes an already-decaying marker', () => {
-    const first = updatePeakHold(null, -5, 0, 1500, 20);
-    // Decay a bit (hold window is [0,1500]; this call is 500ms past it).
-    const decaying = updatePeakHold(first, -40, 2000, 1500, 20);
-    expect(decaying.peakDb).toBeCloseTo(-15, 5); // -5 - 20*0.5
-
-    // A level that now exceeds the decaying marker re-latches and restarts the hold.
-    const relatched = updatePeakHold(decaying, -10, 2100, 1500, 20);
-    expect(relatched).toEqual({ peakDb: -10, heldUntil: 2100 + 1500 });
   });
 });

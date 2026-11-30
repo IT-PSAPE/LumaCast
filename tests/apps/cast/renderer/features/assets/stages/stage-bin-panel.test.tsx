@@ -56,11 +56,11 @@ describe('StageBinPanel — clear armed stage', () => {
     mocks.currentStageId = null;
     const { rerender } = render(<StageBinPanel />);
     let clearButton = screen.getByRole('button', { name: 'Clear stage' });
-    expect(clearButton.className).not.toContain('text-brand');
+    expect(clearButton).toBeDisabled();
 
     mocks.currentStageId = 'stage-1';
     rerender(<StageBinPanel />);
     clearButton = screen.getByRole('button', { name: 'Clear stage' });
-    expect(clearButton.className).toContain('text-brand');
+    expect(clearButton).toBeEnabled();
   });
 });

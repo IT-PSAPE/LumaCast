@@ -1,7 +1,7 @@
+import { Play } from '@phosphor-icons/react';
 import type { CSSProperties, HTMLAttributes, Ref } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { RenderScene } from '@lumacast/composition';
-import { Play } from 'lucide-react';
 import { ContextMenu, useContextMenuTrigger } from '@lumacast/ui';
 import { Thumbnail } from '../../components/display/thumbnail';
 import { SceneFrame } from '@renderer/components/display/scene-frame';
@@ -60,7 +60,7 @@ export function SlideTileBody({ slideId, scene, index, isActive, isSelected, isL
         </Thumbnail.Body>
         {isLive ? (
           <Thumbnail.Overlay position="top-left">
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-hairline bg-brand-solid text-on-solid shadow-sm"><Play size={12} strokeWidth={1.9} /></span>
+            <span className="inline-flex h-5 w-5 items-center justify-center rounded-hairline bg-brand-solid text-on-solid shadow-sm"><Play className="size-icon-xs" /></span>
           </Thumbnail.Overlay>
         ) : null}
         <Thumbnail.Caption style={tagColors ?? undefined}>

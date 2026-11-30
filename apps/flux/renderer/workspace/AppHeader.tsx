@@ -1,4 +1,4 @@
-import { Bot, Download, Grid2X2, Image as ImageIcon, SlidersHorizontal } from "lucide-react";
+import { Robot, DownloadSimple, SquaresFour, Image as ImageIcon, SlidersHorizontal } from '@phosphor-icons/react';
 import { Button, SegmentedControl, WindowChrome } from "@lumacast/ui";
 import { useUi, useUiStore } from "../store/ui-store";
 import { useApp } from "./app-context";
@@ -29,7 +29,7 @@ export function AppHeader() {
             }}
           >
             <SegmentedControl.Label value="gallery" className="gap-1.5">
-              <Grid2X2 size={13} />
+              <SquaresFour size={13} />
               Library
             </SegmentedControl.Label>
             <SegmentedControl.Label value="editor" className="gap-1.5" disabled={!library.photo}>
@@ -41,7 +41,7 @@ export function AppHeader() {
       </WindowChrome.Center>
       <WindowChrome.End>
         <Button size="sm" onClick={() => ui.set({ agentOpen: true })}>
-          <Bot size={13} />
+          <Robot size={13} />
           Agents
         </Button>
         <Button
@@ -50,7 +50,7 @@ export function AppHeader() {
           disabled={!selectionCount}
           onClick={() => ui.set({ exportIds: [...ui.get().selection] })}
         >
-          <Download size={13} />
+          <DownloadSimple size={13} />
           Export
           {selectionCount > 0 ? ` (${selectionCount})` : ""}
         </Button>

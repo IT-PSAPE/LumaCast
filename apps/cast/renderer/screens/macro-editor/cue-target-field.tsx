@@ -32,9 +32,10 @@ export function CueTargetField({ kind, payload, options, onChange }: CueTargetFi
         <Select
           value={String((payload as { overlayId?: Id }).overlayId ?? '')}
           onValueChange={(value) => onChange({ overlayId: value })}
-          options={options.overlayOptions}
           className="col-span-full"
-        />
+        >
+          {options.overlayOptions.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+        </Select>
       </Field>
     );
   }
@@ -45,9 +46,10 @@ export function CueTargetField({ kind, payload, options, onChange }: CueTargetFi
         <Select
           value={String((payload as { assetId?: Id }).assetId ?? '')}
           onValueChange={(value) => onChange({ assetId: value })}
-          options={options.mediaLayerOptions}
           className="col-span-full"
-        />
+        >
+          {options.mediaLayerOptions.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+        </Select>
       </Field>
     );
   }
@@ -58,9 +60,10 @@ export function CueTargetField({ kind, payload, options, onChange }: CueTargetFi
         <Select
           value={String((payload as { assetId?: Id }).assetId ?? '')}
           onValueChange={(value) => onChange({ assetId: value })}
-          options={options.videoOptions}
           className="col-span-full"
-        />
+        >
+          {options.videoOptions.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+        </Select>
       </Field>
     );
   }
@@ -71,9 +74,10 @@ export function CueTargetField({ kind, payload, options, onChange }: CueTargetFi
         <Select
           value={String((payload as { assetId?: Id }).assetId ?? '')}
           onValueChange={(value) => onChange({ assetId: value })}
-          options={options.audioOptions}
           className="col-span-full"
-        />
+        >
+          {options.audioOptions.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+        </Select>
       </Field>
     );
   }
@@ -84,9 +88,10 @@ export function CueTargetField({ kind, payload, options, onChange }: CueTargetFi
         <Select
           value={String((payload as { stageId?: Id }).stageId ?? '')}
           onValueChange={(value) => onChange({ stageId: value })}
-          options={options.stageOptions}
           className="col-span-full"
-        />
+        >
+          {options.stageOptions.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+        </Select>
       </Field>
     );
   }
@@ -97,9 +102,13 @@ export function CueTargetField({ kind, payload, options, onChange }: CueTargetFi
         <Select
           value={String((payload as { layer?: CueClearLayer }).layer ?? 'media')}
           onValueChange={(value) => onChange({ layer: value as CueClearLayer })}
-          options={[{ value: 'media' satisfies CueClearLayer, label: 'Media' }, { value: 'video' satisfies CueClearLayer, label: 'Video' }, { value: 'content' satisfies CueClearLayer, label: 'Content' }, { value: 'overlay' satisfies CueClearLayer, label: 'Overlay' }]}
           className="col-span-full"
-        />
+        >
+          <Select.Option value="media">Media</Select.Option>
+          <Select.Option value="video">Video</Select.Option>
+          <Select.Option value="content">Content</Select.Option>
+          <Select.Option value="overlay">Overlay</Select.Option>
+        </Select>
       </Field>
     );
   }
@@ -114,18 +123,21 @@ export function CueTargetField({ kind, payload, options, onChange }: CueTargetFi
           <Select
             value={action}
             onValueChange={(value) => onChange({ action: value as LifecycleAction, target })}
-            options={[{ value: 'cancel' satisfies LifecycleAction, label: 'Cancel (stop future work)' }, { value: 'revert' satisfies LifecycleAction, label: 'Revert (stop + undo effects)' }]}
             className="col-span-full"
-          />
+          >
+            <Select.Option value="cancel">Cancel (stop future work)</Select.Option>
+            <Select.Option value="revert">Revert (stop + undo effects)</Select.Option>
+          </Select>
         </Field>
         <Field>
           <Field.Label>Target</Field.Label>
           <Select
             value={String(target)}
             onValueChange={(value) => onChange({ action, target: value as LifecycleTarget })}
-            options={options.macroOptions}
             className="col-span-full"
-          />
+          >
+            {options.macroOptions.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+          </Select>
         </Field>
       </>
     );

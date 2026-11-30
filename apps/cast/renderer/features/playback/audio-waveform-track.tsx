@@ -32,7 +32,7 @@ export function AudioWaveformTrack({ src, duration, currentTime, disabled, contr
         <svg aria-hidden="true" viewBox="0 0 1200 58" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 h-full w-full" style={{ color: 'var(--color-brand)' }}>
           {path ? <path d={path} stroke="currentColor" strokeWidth="1.5" /> : <path d="M0 29H1200" stroke="currentColor" strokeOpacity="0.3" />}
         </svg>
-        {waveform.status !== 'ready' && src ? <span className="pointer-events-none absolute bottom-1 left-2 text-[10px] text-tertiary">{waveform.status === 'loading' ? 'Loading waveform…' : 'Waveform unavailable'}</span> : null}
+        {waveform.status !== 'ready' && src ? <span className="pointer-events-none absolute bottom-1 left-2 text-annotation text-tertiary">{waveform.status === 'loading' ? 'Loading waveform…' : 'Waveform unavailable'}</span> : null}
         {/* Invisible overlay Slider: slider semantics (role, name, arrows/Home/End/Page keys)
             with click-anywhere-to-seek over the content; a faint wash marks keyboard focus. */}
         <Field labelPlacement="hidden">
@@ -57,11 +57,11 @@ export function AudioWaveformTrack({ src, duration, currentTime, disabled, contr
             onClick={(event) => { controller.seekToMarker(entry.timeMs); setSelection({ id: entry.id, anchor: event.currentTarget }); }}
             className="absolute top-0 h-full w-5 border-l border-brand-solid text-left"
             style={{ left: `clamp(0px, ${Math.min(100, entry.timeMs / 1000 / duration * 100)}%, calc(100% - 20px))` }}>
-            <span className="absolute left-0 top-0 rounded-br-hairline bg-brand-solid px-1 text-[10px] leading-4 text-on-solid">{slideIndex >= 0 ? slideIndex + 1 : '•'}</span>
+            <span className="absolute left-0 top-0 rounded-br-hairline bg-brand-solid px-1 text-annotation leading-4 text-on-solid">{slideIndex >= 0 ? slideIndex + 1 : '•'}</span>
           </button>;
         }) : null}
       </div>
-      <div className="mt-0.5 flex justify-between text-[10px] tabular-nums text-tertiary"><span>{formatPlaybackTime(currentTime)}</span><span>{formatPlaybackTime(duration)}</span></div>
+      <div className="mt-0.5 flex justify-between text-annotation tabular-nums text-tertiary"><span>{formatPlaybackTime(currentTime)}</span><span>{formatPlaybackTime(duration)}</span></div>
       <Popover.Root anchor={selection?.anchor ?? null} open={Boolean(marker)} onOpenChange={(nextOpen) => { if (!nextOpen) setSelection(null); }}>
       <Popover.Content placement="top" className="w-80 max-w-none p-2">
         {marker ? <div data-shortcuts-scope="ignore"><MarkerRow marker={marker} index={controller.markers.indexOf(marker)} controller={controller} /></div> : null}

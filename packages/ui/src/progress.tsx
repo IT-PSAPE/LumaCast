@@ -67,7 +67,7 @@ function Root({
       >
         {determinate ? (
           <div
-            className={cn(fill({ tone }), 'origin-left transition-transform duration-200 motion-reduce:transition-none')}
+            className={cn(fill({ tone }), 'origin-left transition-transform duration-(--motion-duration-base) motion-reduce:transition-none')}
             style={{ width: '100%', transform: `scaleX(${fraction})` }}
           />
         ) : (

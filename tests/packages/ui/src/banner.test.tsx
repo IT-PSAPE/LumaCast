@@ -42,10 +42,13 @@ describe('Banner live region', () => {
     expect(el).not.toHaveAttribute('aria-atomic');
   });
 
-  it('composes a dismiss control into the actions region', () => {
+  it('places dismiss beside an implicit message with its own accessible name', () => {
     const onClick = vi.fn();
-    render(<Banner><Banner.Content>Body</Banner.Content><Banner.Actions><Banner.Dismiss onClick={onClick} label="Close update notice" /></Banner.Actions></Banner>);
-    fireEvent.click(screen.getByRole('button', { name: 'Close update notice' }));
+    render(<Banner>Body<Banner.Dismiss onClick={onClick} label="Close update notice" /></Banner>);
+    const dismiss = screen.getByRole('button', { name: 'Close update notice' });
+    expect(dismiss).toHaveClass('col-start-3', 'row-start-1');
+    expect(dismiss.previousElementSibling).toHaveTextContent('Body');
+    fireEvent.click(dismiss);
     expect(onClick).toHaveBeenCalledOnce();
   });
 
@@ -64,7 +67,7 @@ describe('Banner live region', () => {
     expect(content).toHaveClass('row-start-1');
     expect(content?.previousElementSibling).toHaveClass('row-start-1');
     expect(content?.nextElementSibling).toBe(screen.getByRole('button', { name: 'Retry' }).parentElement);
-    expect(content?.nextElementSibling).toHaveClass('col-span-full', 'flex-wrap');
+    expect(content?.nextElementSibling).toHaveClass('col-start-2', 'row-start-2', 'flex-wrap');
   });
 
   it('uses a default icon for simple content and lets composed content omit the icon', () => {

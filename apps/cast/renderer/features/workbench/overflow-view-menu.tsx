@@ -1,41 +1,24 @@
-import { Ellipsis } from 'lucide-react';
+import { DotsThree, SquaresFour } from '@phosphor-icons/react';
 import type { WorkbenchMode } from '../../types/ui';
-import { cv, DropdownMenu } from '@lumacast/ui';
+import { Button, DropdownMenu } from '@lumacast/ui';
 
-// Matches the SegmentedControl label-segment treatment so the overflow trigger
-// is indistinguishable from a real segment.
-const overflowTriggerStyles = cv({
-  base: 'inline-flex items-center justify-center rounded-control transition-colors px-3 py-1 label-xs',
-  variants: {
-    active: {
-      true: 'bg-primary text-primary',
-      false: 'text-tertiary hover:text-secondary',
-    },
-  },
-  defaultVariants: { active: false },
-});
+const mainViews = [['show', 'Show'], ['item-editor', 'Edit'], ['theme-editor', 'Themes']] as const;
+const extraViews = [['overlay-editor', 'Overlay'], ['stage-editor', 'Stage'], ['macro-editor', 'Macros']] as const;
 
-export function OverflowViewMenu({ value, onSelect }: { value: WorkbenchMode; onSelect: (mode: WorkbenchMode) => void }) {
+export function OverflowViewMenu({ value, onSelect, compact = false, className }: { value: WorkbenchMode; onSelect: (mode: WorkbenchMode) => void; compact?: boolean; className?: string }) {
   const isActive = value === 'overlay-editor' || value === 'stage-editor' || value === 'macro-editor';
+  const views = compact ? [...mainViews, ...extraViews] : extraViews;
 
   return (
     <DropdownMenu
-      align="end"
+      align={compact ? 'start' : 'end'}
       trigger={(
-        <button
-          type="button"
-          aria-label="More views"
-          aria-pressed={isActive}
-          className={overflowTriggerStyles({ active: isActive })}
-        >
-          <Ellipsis className="size-3.5" aria-hidden="true" />
-        </button>
+        <Button.Icon variant="ghost" size="sm" label={compact ? 'Application views' : 'More views'}
+          pressed={compact ? undefined : isActive} className={className} data-shortcuts-scope="ignore">
+          {compact ? <SquaresFour aria-hidden="true" /> : <DotsThree aria-hidden="true" />}
+        </Button.Icon>
       )}
-      entries={[
-        { id: 'overlay-editor', label: 'Overlay', onSelect: () => onSelect('overlay-editor') },
-        { id: 'stage-editor', label: 'Stage', onSelect: () => onSelect('stage-editor') },
-        { id: 'macro-editor', label: 'Macros', onSelect: () => onSelect('macro-editor') },
-      ]}
+      entries={views.map(([id, label]) => ({ id, label, onSelect: () => onSelect(id), checked: compact ? value === id : undefined }))}
     />
   );
 }

@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { AudioLines, CircleStop, Disc3, FolderInput, FolderPlus, History, Plus, RotateCcw, Volume2 } from "lucide-react";
+import { Waveform, StopCircle, VinylRecord, FolderOpen, FolderSimplePlus, ClockCounterClockwise, Plus, ArrowCounterClockwise, SpeakerHigh } from '@phosphor-icons/react';
 import {
-  Banner, ContextMenu, EmptyState, Checkbox, Label, ListRow, Panel, Button, Sidebar, StatusBar, StatusDot,
+  Banner, ContextMenu, EmptyState, Checkbox, Label, ListRow, Panel, Paragraph, Title, Button, Sidebar, StatusBar, StatusDot,
   TextField, Toaster, WindowChrome, ScrollArea, useConfirm, useContextMenuTrigger, useToast, Field,
 } from "@lumacast/ui";
 import { useMultiSelection, useMultiSelectionKeyHandler } from "@lumacast/selection";
@@ -432,18 +432,18 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
   const chrome = <WindowChrome><WindowChrome.Start draggable><WindowChrome.Title>LumaSoundboard</WindowChrome.Title></WindowChrome.Start></WindowChrome>;
 
   if (loading && !library) {
-    return <div className="app-frame">{chrome}<main className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-tertiary"><AudioLines size={26} className="text-brand" /><p className="text-xs" role="status">Loading your sound library</p></main></div>;
+    return <div className="app-frame">{chrome}<main className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 text-tertiary"><Waveform size={26} className="text-brand" /><p className="text-xs" role="status">Loading your sound library</p></main></div>;
   }
   if (loadError && !library) {
     const damaged = recovery === "damaged";
     return (
       <div className="app-frame">{chrome}
         <main className="flex min-h-0 flex-1 flex-col items-center justify-center">
-          <div className="w-[min(440px,90vw)] rounded-surface border border-primary bg-secondary p-8 text-center">
-            <h1 className="mb-2 text-xl font-bold text-primary">{damaged ? "Your library file is damaged" : "Couldn’t open your boards"}</h1>
-            <p className="mb-5 text-xs leading-relaxed text-secondary">{loadError}</p>
+          <div className="w-[min(var(--spacing-overlay-sm),90vw)] rounded-surface border border-primary bg-secondary p-8 text-center">
+            <Title.h6 className="mb-2">{damaged ? "Your library file is damaged" : "Couldn’t open your boards"}</Title.h6>
+            <Paragraph.xs tone="secondary" className="mb-5">{loadError}</Paragraph.xs>
             <div className="flex flex-wrap items-center justify-center gap-2">
-              <Button variant="primary" size="xl" label="Try again" onClick={() => void load()}><RotateCcw size={16} /> Try again</Button>
+              <Button variant="primary" size="xl" label="Try again" onClick={() => void load()}><ArrowCounterClockwise size={16} /> Try again</Button>
               {damaged && <Button size="xl" label="Start fresh (keeps a copy of the damaged file)" onClick={() => void startFresh()}>Start fresh (keeps a copy of the damaged file)</Button>}
             </div>
           </div>
@@ -465,7 +465,7 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
           className={fieldClassName}
         />
       </Field>
-      <Button variant="primary" size="xl" label="Create board" type="submit" disabled={busy || !newBoardName.trim()}><FolderPlus size={16} /> Create board</Button>
+      <Button variant="primary" size="xl" label="Create board" type="submit" disabled={busy || !newBoardName.trim()}><FolderSimplePlus size={16} /> Create board</Button>
     </form>
   );
 
@@ -503,25 +503,28 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
             )}
           </Sidebar.Group>
           <Sidebar.Footer>
-            <Button variant="ghost" size="md" label="Import board…" className="w-full justify-start" onClick={() => void importBoard()} disabled={busy || transferState !== null}>
-              <FolderInput size={16} /><span>Import board…</span>
-            </Button>
-            <Button variant="ghost" size="md" label={`Recently removed (${removed.length})`} className="w-full justify-start" onClick={() => setRemovedOpen(true)}>
-              <History size={16} /><span>Recently removed</span>{removed.length > 0 && <span className="ml-auto text-tertiary">{removed.length}</span>}
-            </Button>
+            <ListRow as="button" aria-label="Import board…" onClick={() => void importBoard()} disabled={busy || transferState !== null}>
+              <ListRow.Leading><FolderOpen size={16} /></ListRow.Leading>
+              <ListRow.Content><Label.sm tone="primary">Import board…</Label.sm></ListRow.Content>
+            </ListRow>
+            <ListRow as="button" aria-label={`Recently removed (${removed.length})`} onClick={() => setRemovedOpen(true)}>
+              <ListRow.Leading><ClockCounterClockwise size={16} /></ListRow.Leading>
+              <ListRow.Content><Label.sm tone="primary">Recently removed</Label.sm></ListRow.Content>
+              {removed.length > 0 ? <ListRow.Trailing>{removed.length}</ListRow.Trailing> : null}
+            </ListRow>
           </Sidebar.Footer>
         </Sidebar>
 
         <Panel className="min-w-0">
           <Panel.Header>
             <Panel.HeaderContent>
-              <span aria-hidden="true" className="inline-flex shrink-0 text-tertiary"><Volume2 size={16} /></span>
+              <span aria-hidden="true" className="inline-flex shrink-0 text-tertiary"><SpeakerHigh size={16} /></span>
               <Label.sm tone="primary" className="min-w-0 flex-1">{activeBoard?.name ?? "Boards"}</Label.sm>
             </Panel.HeaderContent>
             {activeBoard && (
               <Panel.HeaderActions>
                 <Button size="md" label="Add sounds" onClick={importSounds} disabled={busy}><Plus size={16} /><span>Add sounds</span></Button>
-                {activeBoard.sounds.length > 0 && <Button variant="ghost" size="md" label="Stop all" onClick={stopAll}><CircleStop size={16} /><span>Stop all</span></Button>}
+                {activeBoard.sounds.length > 0 && <Button variant="ghost" size="md" label="Stop all" onClick={stopAll}><StopCircle size={16} /><span>Stop all</span></Button>}
               </Panel.HeaderActions>
             )}
           </Panel.Header>
@@ -532,24 +535,24 @@ export function App({ api = window.soundboard, audioFactory = browserAudio, prob
                 <Banner tone="warning" size="sm" className="mb-6">
                   <Banner.Icon />
                   <Banner.Content>Your library file was damaged, so it was restored from the last backup. Changes from your most recent edit may be missing. The damaged file was kept in the app data folder.</Banner.Content>
-                  <Banner.Actions><Banner.Dismiss onClick={() => setRecovery("none")} /></Banner.Actions>
+                  <Banner.Dismiss onClick={() => setRecovery("none")} />
                 </Banner>
               )}
-              {actionError && <Banner tone="error" size="sm" className="mb-6"><Banner.Icon /><Banner.Content>{actionError}</Banner.Content><Banner.Actions><Banner.Dismiss onClick={() => setActionError("")} /></Banner.Actions></Banner>}
+              {actionError && <Banner tone="error" size="sm" className="mb-6"><Banner.Icon /><Banner.Content>{actionError}</Banner.Content><Banner.Dismiss onClick={() => setActionError("")} /></Banner>}
               {boardCount === 0 ? (
-                <EmptyState.Root className="min-h-[calc(100vh-196px)]">
-                  <EmptyState.Icon><AudioLines size={32} /></EmptyState.Icon>
+                <EmptyState.Root className="content-fill">
+                  <EmptyState.Icon><Waveform size={32} /></EmptyState.Icon>
                   <EmptyState.Title>Your soundboard begins here</EmptyState.Title>
                   <EmptyState.Description>Create a board to keep your sounds organized and ready to play.</EmptyState.Description>
                   <EmptyState.Action>{createBoardForm("flex items-center gap-2", "w-52", "e.g. Studio cues", "Board name")}</EmptyState.Action>
                 </EmptyState.Root>
               ) : activeBoard && removingBoardIds.has(activeBoard.id) ? (
-                <div className="grid min-h-[calc(100vh-196px)] place-items-center text-sm text-secondary" role="status">Removing boards…</div>
+                <div className="content-fill grid place-items-center" role="status"><Label.sm tone="secondary">Removing boards…</Label.sm></div>
               ) : activeBoard ? (
                 <BoardControllerContext value={controller}><BoardContent key={activeBoard.id} board={activeBoard} /></BoardControllerContext>
               ) : (
-                <EmptyState.Root className="min-h-[calc(100vh-196px)]">
-                  <EmptyState.Icon><AudioLines size={32} /></EmptyState.Icon>
+                <EmptyState.Root className="content-fill">
+                  <EmptyState.Icon><Waveform size={32} /></EmptyState.Icon>
                   <EmptyState.Title>No board selected</EmptyState.Title>
                 </EmptyState.Root>
               )}
@@ -609,11 +612,11 @@ function SoundBoardRowBody({ board, busy, active, selected, transferBusy, onClic
       }
       if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) onContextMenuTarget(board.id);
     }}>
-      <ListRow as="button" selected={active} className={selected ? "outline outline-1 outline-brand" : undefined} disabled={busy} onClick={(event) => {
+      <ListRow as="button" selected={active} actions={selected ? "always" : "hover"} disabled={busy} onClick={(event) => {
         const selectionOnly = onClick(board.id, { shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey });
         if (selectionOnly) { event.preventDefault(); event.stopPropagation(); }
       }} aria-label={board.name}>
-        <ListRow.Leading><Disc3 size={17} /></ListRow.Leading><ListRow.Content><Label.sm tone="primary" weight={active ? "strong" : "regular"}>{board.name}</Label.sm></ListRow.Content>
+        <ListRow.Leading><VinylRecord size={17} /></ListRow.Leading><ListRow.Content><Label.sm tone="primary">{board.name}</Label.sm></ListRow.Content>
         <ListRow.Actions><Checkbox label={`Select board ${board.name}`} hideLabel data-board-selection="" checked={selected} disabled={busy} onCheckedChange={(checked) => onSelectionToggle(board.id, checked)} /></ListRow.Actions>
       </ListRow>
     <ContextMenu.Portal><ContextMenu.Menu aria-label={`Actions for ${board.name}`}>
@@ -637,15 +640,15 @@ const BoardContent = memo(function BoardContent({ board }: { board: SoundBoard }
             onValueChange={setRenameValue}
             maxLength={48}
             disabled={busy}
-            className="w-[min(100%,360px)]"
+            className="w-[min(100%,var(--spacing-width-md))]"
           />
         </Field>
         <Button variant="success" size="sm" label="Save" type="submit" disabled={busy || unchanged}>Save</Button>
       </form>
     </div>
     {board.sounds.length === 0 ? (
-      <EmptyState.Root className="min-h-[375px] rounded-surface border border-dashed border-primary">
-        <EmptyState.Icon><Volume2 size={22} /></EmptyState.Icon>
+      <EmptyState.Root variant="dropzone" className="min-h-width-md">
+        <EmptyState.Icon><SpeakerHigh size={22} /></EmptyState.Icon>
         <EmptyState.Title>No sounds in this board</EmptyState.Title>
         <EmptyState.Description>Add audio files, or drop them here, to start building your collection.</EmptyState.Description>
         <EmptyState.Action><Button variant="primary" size="xl" label="Add sounds" data-empty-add="" onClick={importSounds} disabled={busy}><Plus size={16} /> Add sounds</Button></EmptyState.Action>

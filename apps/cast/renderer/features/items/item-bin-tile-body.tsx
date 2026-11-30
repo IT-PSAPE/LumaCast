@@ -61,7 +61,7 @@ export function ItemBinTileBody<T extends ItemLike>({ item, itemRef, slides, isS
           </Thumbnail.Body>
           <Thumbnail.Caption>
             <div className="flex items-center gap-2">
-              <ItemIcon entity={itemRef} className="shrink-0 text-tertiary" size={14} strokeWidth={1.75} />
+              <ItemIcon entity={itemRef} className="size-icon-sm shrink-0 text-tertiary" />
               <RenameField
                 ref={renameRef}
                 value={item.title}

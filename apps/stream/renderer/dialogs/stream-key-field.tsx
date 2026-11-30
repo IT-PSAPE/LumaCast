@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeSlash } from '@phosphor-icons/react';
 import { Field, Button, TextField  } from '@lumacast/ui';
 
 export interface StreamKeyFieldProps {
@@ -22,7 +22,7 @@ export function StreamKeyField({ label, value, onValueChange }: StreamKeyFieldPr
         onValueChange={onValueChange}
       >
         <Button.Icon size="xs" variant="ghost" label={visible ? 'Hide stream key' : 'Show stream key'} onClick={() => setVisible((current) => !current)}>
-          {visible ? <EyeOff /> : <Eye />}
+          {visible ? <EyeSlash /> : <Eye />}
         </Button.Icon>
       </TextField>
     </Field>

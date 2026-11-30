@@ -44,6 +44,16 @@ describe('VolumeMeter gain mapping', () => {
     expect(thumb).toHaveAttribute('aria-valuenow', '0');
   });
 
+  it('prevents gain changes on an inactive channel', () => {
+    const onGainChange = vi.fn();
+    render(<VolumeMeter value={-60} gain={1} disabled label="Microphone" onGainChange={onGainChange} />);
+    expect(screen.getByRole('meter')).toHaveAttribute('aria-valuetext', 'Inactive');
+    const slider = screen.getByRole('slider', { name: 'Microphone gain' });
+    expect(slider).toBeDisabled();
+    fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    expect(onGainChange).not.toHaveBeenCalled();
+  });
+
   it('dims the live signal while muted and keeps the gain handle visible', () => {
     const { container } = render(<VolumeMeter value={-12} gain={1} muted label="Microphone" onGainChange={() => undefined} />);
     expect(screen.getByRole('meter').parentElement).toHaveClass('opacity-50');
@@ -52,12 +62,26 @@ describe('VolumeMeter gain mapping', () => {
 
   it('applies the selected size to the horizontal and vertical bar and handle track', () => {
     const { container, rerender } = render(<VolumeMeter value={-12} gain={1} size="sm" label="Microphone" onGainChange={() => undefined} />);
-    expect(container.querySelector('.cursor-ew-resize')).toHaveClass('h-1.5');
-    expect(screen.getByRole('meter')).toHaveClass('h-1.5');
+    expect(container.querySelector('.cursor-ew-resize')).toHaveClass('h-indicator-md');
+    expect(screen.getByRole('meter')).toHaveClass('h-indicator-md');
     expect(Array.from(container.querySelectorAll<HTMLElement>('*')).some((element) => element.className.toString().includes('hover:ring-(--border-color-strong)'))).toBe(true);
 
     rerender(<VolumeMeter value={-12} gain={1} size="md" orientation="vertical" label="Microphone" onGainChange={() => undefined} />);
     expect(container.querySelector('.cursor-ns-resize')).toHaveClass('w-2.5');
     expect(screen.getByRole('meter')).toHaveClass('w-2.5');
+  });
+});
+
+describe('VolumeMeter thumb', () => {
+  it('is a pill whose long axis spans the meter: wide on vertical, tall on horizontal', () => {
+    const { rerender } = render(<VolumeMeter value={-12} gain={1} orientation="vertical" label="Mic" onGainChange={() => undefined} />);
+    const vertical = screen.getByRole('slider', { name: 'Mic gain' }).parentElement;
+    expect(vertical?.className).toContain('rounded-full');
+    expect(vertical?.className).toContain('w-5');
+    expect(vertical?.className).toContain('h-indicator-md');
+    rerender(<VolumeMeter value={-12} gain={1} label="Mic" onGainChange={() => undefined} />);
+    const horizontal = screen.getByRole('slider', { name: 'Mic gain' }).parentElement;
+    expect(horizontal?.className).toContain('h-5');
+    expect(horizontal?.className).toContain('w-indicator-md');
   });
 });

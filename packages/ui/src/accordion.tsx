@@ -1,3 +1,4 @@
+import { CaretRight } from '@phosphor-icons/react';
 import { Accordion as BaseAccordion } from '@base-ui/react/accordion';
 import { Children, createContext, isValidElement, useContext, type ReactNode } from 'react';
 import { cn } from './cn';
@@ -156,18 +157,10 @@ function Item({ value, disabled, className, children }: AccordionItemProps) {
 
 function Chevron() {
   return (
-    <svg
+    <CaretRight
       aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="size-4 shrink-0 text-tertiary transition-transform motion-reduce:transition-none group-data-[panel-open]/trigger:rotate-90"
-    >
-      <path d="m9 18 6-6-6-6" />
-    </svg>
+      className="size-icon-sm shrink-0 text-tertiary transition-transform motion-reduce:transition-none group-data-[panel-open]/trigger:rotate-90"
+    />
   );
 }
 
@@ -215,7 +208,7 @@ function Header({ className, children }: AccordionHeaderProps) {
 function Panel({ className, keepMounted = false, children }: AccordionPanelProps) {
   const { size } = useContext(StyleContext);
   return (
-    <BaseAccordion.Panel keepMounted={keepMounted} className="h-(--accordion-panel-height) overflow-hidden transition-[height] duration-200 ease-out data-[ending-style]:h-0 data-[starting-style]:h-0 motion-reduce:transition-none">
+    <BaseAccordion.Panel keepMounted={keepMounted} className="h-(--accordion-panel-height) overflow-hidden transition-[height] duration-(--motion-duration-base) ease-out data-[ending-style]:h-0 data-[starting-style]:h-0 motion-reduce:transition-none">
       <div className={cn(panelContentStyles({ size }), className)}>{children}</div>
     </BaseAccordion.Panel>
   );

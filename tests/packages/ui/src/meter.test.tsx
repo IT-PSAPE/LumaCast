@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { AudioMeter, type AudioMeterProps, type MeterZone } from '@lumacast/ui';
 
 afterEach(cleanup);
@@ -61,7 +61,7 @@ describe('AudioMeter banded', () => {
     const fill = renderBanded(-30);
     const bg = fill.style.backgroundImage;
     expect(bg).toContain('var(--color-success)');
-    expect(bg).toContain('var(--color-warning)');
+    expect(bg).toContain('var(--color-meter-warning)');
     expect(bg).toContain('var(--color-error)');
     // -20 is 2/3 of the way up the -60..0 axis, -9 is 85%.
     expect(bg).toContain('66.666');
@@ -90,6 +90,19 @@ describe('AudioMeter banded', () => {
     const fill = renderBanded(-30, { orientation: 'vertical' });
     expect(fill.style.clipPath).toBe('inset(50% 0 0 0)');
     expect(fill.style.backgroundImage).toContain('to top');
+  });
+
+  it('retains dim zone bands at silence, with neutral colors for inactive meters', () => {
+    const { rerender } = render(<AudioMeter value={-60} min={-60} max={0} zones={ZONES} fill="banded" />);
+    const meter = screen.getByRole('meter');
+    expect(meter.style.backgroundImage).toContain('var(--color-meter-warning) 40%');
+    expect(fillOf().style.clipPath).toBe('inset(0 100% 0 0)');
+
+    rerender(<AudioMeter value={-12} min={-60} max={0} zones={ZONES} fill="banded" disabled />);
+    expect(meter).toHaveAttribute('aria-valuetext', 'Inactive');
+    expect(meter).toHaveClass('bg-surface-pressed');
+    expect(meter.style.backgroundImage).toBe('');
+    expect(fillOf()).toHaveClass('bg-(--text-color-disabled)');
   });
 });
 
@@ -164,5 +177,31 @@ describe('AudioMeter segments', () => {
     const first = screen.getByRole('meter').firstElementChild as HTMLElement;
     expect(first.style.clipPath).toBe('');
     expect(first.children).toHaveLength(4);
+  });
+});
+
+describe('AudioMeter built-in peak hold', () => {
+  const marker = () => screen.getByRole('meter').lastElementChild as HTMLElement;
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('latches the highest level, holds, then falls toward the live level', () => {
+    vi.useFakeTimers({ toFake: ['performance', 'requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout'] });
+    const { rerender } = render(<AudioMeter value={-10} min={-60} max={0} peakHold />);
+    expect(marker().style.left).toBe('83.33333333333334%');
+    rerender(<AudioMeter value={-40} min={-60} max={0} peakHold />);
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(marker().style.left).toBe('83.33333333333334%');
+    act(() => { vi.advanceTimersByTime(1500); });
+    // 1 s past the 1.5 s hold at 20 units/s: -10 - 20 = -30.
+    expect(parseFloat(marker().style.left)).toBeCloseTo((30 / 60) * 100, 0);
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(parseFloat(marker().style.left)).toBeCloseTo((20 / 60) * 100, 5);
+  });
+
+  it('is off by default and yields to an explicit peak', () => {
+    const { rerender } = render(<AudioMeter value={-10} min={-60} max={0} />);
+    expect(screen.getByRole('meter').children).toHaveLength(1);
+    rerender(<AudioMeter value={-10} min={-60} max={0} peakHold peak={-5} />);
+    expect(marker().style.left).toBe('91.66666666666666%');
   });
 });

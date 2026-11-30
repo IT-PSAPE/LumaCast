@@ -1,8 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { Check } from 'lucide-react';
 import { AGENT_PROVIDERS, agentProviderBaseUrl, inferModelVendor, prettifyModelId } from '@lumacast/protocol';
 import type { AgentConfig, AgentConfigUpdate, AgentCredentialStatus, AgentModelInfo, AgentProviderId } from '@lumacast/protocol';
-import { Button, Label, Select, TextField, Field } from '@lumacast/ui';
+import { Badge, Button, Checkbox, Label, Select, TextField, Field } from '@lumacast/ui';
 import { FieldInput } from '@renderer/components/form/field';
 import { ModelVendorLogo } from '../../features/agent';
 import { Section } from '@renderer/components/layout/inspector-section';
@@ -122,8 +121,9 @@ function ConnectionRow({ provider, options, onProvider, config, credential, comm
         <Select
           value={provider}
           onValueChange={(value) => { if (!busy) onProvider?.(value as AgentProviderId); }}
-          options={options.map((entry) => ({ value: entry.id, label: entry.label }))}
-        />
+        >
+          {options.map((entry) => <Select.Option key={entry.id} value={entry.id}>{entry.label}</Select.Option>)}
+        </Select>
       </Field>
       {editableUrl ? <Field>
         <Field.Label>Base URL</Field.Label>
@@ -189,15 +189,14 @@ function ProviderModels({ provider, label, config, commit, onToggle }: {
       <Select
         value={active ?? ''}
         onValueChange={(model) => { if (model) void commit({ provider, model }).catch((failure) => setError(message(failure))); }}
-        options={[
-        { value: '', label: 'Choose model' },
-        ...choices.map((entry) => ({
-          value: entry.id,
-          textValue: entry.label,
-          label: <span className="flex min-w-0 items-center gap-1.5"><ModelVendorLogo vendor={entry.vendor} className="size-4" /><span className="truncate">{entry.label}</span>{entry.isFree ? <span className="text-xs text-success">Free</span> : null}</span>,
-        })),
-      ]}
-      />
+      >
+        <Select.Option value="">Choose model</Select.Option>
+        {choices.map((entry) => (
+          <Select.Option key={entry.id} value={entry.id} textValue={entry.label}>
+            <span className="flex min-w-0 items-center gap-1.5"><ModelVendorLogo vendor={entry.vendor} className="size-4" /><span className="truncate">{entry.label}</span>{entry.isFree ? <span className="text-xs text-success">Free</span> : null}</span>
+          </Select.Option>
+        ))}
+      </Select>
     </Field>
     <div className="flex items-center justify-between gap-2"><Label.xs>Composer models</Label.xs><span className="text-xs text-tertiary">{shortlist.length ? `${shortlist.length} selected` : 'All models'}</span>{shortlist.length > 0 ? <Button variant="ghost" onClick={() => void commit({ composerModels: { ...config.composerModels, [provider]: [] } }).catch((failure) => setError(message(failure)))}>Clear</Button> : null}</div>
     <Field labelPlacement="hidden">
@@ -215,11 +214,15 @@ function ProviderModels({ provider, label, config, commit, onToggle }: {
 
 const ComposerModelRow = memo(function ComposerModelRow({ model, checked, onToggle }: { model: AgentModelInfo; checked: boolean; onToggle: (id: string, checked: boolean) => void }) {
   const context = model.contextWindow === null ? null : model.contextWindow >= 1_000_000 ? `${Math.round(model.contextWindow / 10_000) / 100}M context` : model.contextWindow >= 1000 ? `${Math.round(model.contextWindow / 1000)}k context` : `${model.contextWindow} context`;
-  return <label className="flex cursor-pointer items-center gap-2 px-2 py-1.5 text-sm hover:bg-surface-hover">
-    <input type="checkbox" checked={checked} onChange={(event) => onToggle(model.id, event.target.checked)} className="peer sr-only" />
-    <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center rounded-control border border-primary bg-primary text-transparent peer-checked:border-brand peer-checked:bg-brand-soft peer-checked:text-brand peer-focus-visible:ring-2 peer-focus-visible:ring-brand"><Check size={11} strokeWidth={2.5} /></span>
-    <ModelVendorLogo vendor={model.vendor} className="size-4" /><span className="min-w-0 flex-1 truncate text-primary">{model.label}</span>
-    {model.isFree ? <span className="rounded-control bg-success-soft px-1 py-0.5 text-annotation font-medium text-success">Free</span> : null}
-    {context ? <span className="shrink-0 text-tertiary">{context}</span> : null}
-  </label>;
+  return <Checkbox
+    checked={checked}
+    onCheckedChange={(next) => onToggle(model.id, next)}
+    className="flex w-full items-center gap-2 px-2 py-1.5 hover:bg-surface-hover"
+    label={<span className="flex min-w-0 items-center gap-2">
+      <ModelVendorLogo vendor={model.vendor} className="size-icon-sm" />
+      <Label.sm className="flex-1">{model.label}</Label.sm>
+      {model.isFree ? <Badge tone="success">Free</Badge> : null}
+      {context ? <Label.xs tone="muted" className="shrink-0">{context}</Label.xs> : null}
+    </span>}
+  />;
 });

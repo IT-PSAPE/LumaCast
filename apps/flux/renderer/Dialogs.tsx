@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { FolderOpen, Plus, Trash2, Copy, Check } from "lucide-react";
+import { FolderOpen, Plus, Trash, Copy, Check } from '@phosphor-icons/react';
 import type { AgentSettings, ExportOptions } from "@lumacast/photo-model";
 import type { DesktopAPI } from "../shared/desktop-api";
 import {
@@ -71,7 +71,7 @@ export function ExportDialog({
       onClose={() => close(onClose)}
       closeDisabled={busy}
 
-      className="w-[min(520px,95vw)]"
+      size="sm"
 
     ><Modal.Header><Modal.Title>{`Export ${count} photo${count === 1 ? "" : "s"}`}</Modal.Title></Modal.Header>
       <div className="flex min-h-0 flex-col gap-4 overflow-auto p-4">
@@ -106,12 +106,11 @@ export function ExportDialog({
               disabled={busy}
               value={format}
               onValueChange={setFormat}
-              options={[
-                { value: "jpeg", label: "JPEG" },
-                { value: "png", label: "PNG" },
-                { value: "webp", label: "WebP" },
-              ]}
-            />
+            >
+              <Select.Option value="jpeg">JPEG</Select.Option>
+              <Select.Option value="png">PNG</Select.Option>
+              <Select.Option value="webp">WebP</Select.Option>
+            </Select>
           </Field>
           <Field disabled={busy || format === "png"}>
             <Field.Label>Quality</Field.Label>
@@ -226,7 +225,7 @@ export function AgentDialog({
       onClose={() => close(onClose)}
       closeDisabled={busy}
 
-      className="w-[min(520px,95vw)]"
+      size="sm"
     ><Modal.Header><Modal.Title>Local agent access</Modal.Title></Modal.Header>
       <div className="min-h-0 overflow-auto p-4">
       <p className="text-tertiary">
@@ -269,7 +268,7 @@ export function AgentDialog({
                   disabled={busy}
                   onClick={() => void run(() => save(settings.roots.filter((r) => r !== root)))}
                 >
-                  <Trash2 size={14} />
+                  <Trash size={14} />
                 </Button.Icon>
               </div>
             ))}
@@ -291,7 +290,7 @@ export function AgentDialog({
             Requires Node.js. Keep Lumaflux running. Add this to your agent’s
             MCP configuration.
           </p>
-          <pre className="my-3 max-h-60 select-text overflow-auto rounded-container border border-primary bg-primary p-3 text-annotation">{settings.clientConfig}</pre>
+          <pre className="my-3 max-h-width-sm select-text overflow-auto rounded-container border border-primary bg-primary p-3 text-annotation">{settings.clientConfig}</pre>
           <Button
             size="sm"
             onClick={async () => {

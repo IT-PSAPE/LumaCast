@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Menu as MenuIcon } from 'lucide-react';
+import { List as MenuIcon } from '@phosphor-icons/react';
 import { Button, DropdownMenu, WindowChrome, type MenuEntry, type MenubarMenu } from '@lumacast/ui';
 import type { StreamPlatform } from '../../shared/platform-capabilities';
 
@@ -45,7 +45,7 @@ export function TitleBar({ platform, menuMode, menus, title, children }: TitleBa
             onOpenChange={setHamburgerMenuOpen}
             trigger={(
               <Button.Icon variant="ghost" size="md" label="Menu">
-                <MenuIcon size={16} aria-hidden="true" />
+                <MenuIcon aria-hidden="true" className="size-icon-sm" />
               </Button.Icon>
             )}
           />

@@ -1,4 +1,4 @@
-import { Trash2 } from 'lucide-react';
+import { Trash } from '@phosphor-icons/react';
 import { Button, Label, Select, Field } from '@lumacast/ui';
 import { FieldInput } from '@renderer/components/form/field';
 import { Section } from '@renderer/components/layout/inspector-section';
@@ -44,9 +44,10 @@ export function CueInspector({ row }: { row: MacroEditorCueRow }) {
             <Select
               value={kind ?? ''}
               onValueChange={(value) => { if (value) updateRowKind(row.localId, value as CueKind); }}
-              options={[...(!kind ? [{ value: "", label: 'Pick a cue type…' }] : []), ...CUE_KIND_OPTIONS]}
               className="col-span-full"
-            />
+            >
+              {[...(!kind ? [{ value: "", label: 'Pick a cue type…' }] : []), ...CUE_KIND_OPTIONS].map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
+            </Select>
           </Field>
           {kind ? (
             <CueTargetField
@@ -61,9 +62,11 @@ export function CueInspector({ row }: { row: MacroEditorCueRow }) {
             <Select
               value={failurePolicy}
               onValueChange={(value) => updateRowFailurePolicy(row.localId, value as CueFailurePolicy)}
-              options={[{ value: 'continue' satisfies CueFailurePolicy, label: 'Continue' }, { value: 'abort' satisfies CueFailurePolicy, label: 'Abort' }]}
               className="col-span-full"
-            />
+            >
+              <Select.Option value="continue">Continue</Select.Option>
+              <Select.Option value="abort">Abort</Select.Option>
+            </Select>
           </Field>
         </Section.Body>
       </Section.Root>
@@ -90,7 +93,7 @@ export function CueInspector({ row }: { row: MacroEditorCueRow }) {
       </Section.Root>
       <div className="mt-auto p-2">
         <Button variant="danger" onClick={handleDelete} className="w-full">
-          <span className="inline-flex items-center gap-1.5"><Trash2 className="size-4" />Remove cue</span>
+          <span className="inline-flex items-center gap-1.5"><Trash className="size-icon-sm" />Remove cue</span>
         </Button>
       </div>
     </div>

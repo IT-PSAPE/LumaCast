@@ -1,7 +1,7 @@
 import { Histogram } from "./Histogram";
 import { useCallback, useEffect, useRef } from "react";
 import { type Recipe } from "@lumacast/photo-model";
-import { Copy, ClipboardPaste, Layers } from "lucide-react";
+import { Copy, ClipboardText, Stack } from '@phosphor-icons/react';
 import { Button, Panel, Tabs } from "@lumacast/ui";
 import type { AdjustmentsProps, NumericAdjustmentKey, RecipeControls } from "./adjustment-types";
 import { AdjustmentsPanel } from "./adjustment-light-panels";
@@ -88,7 +88,7 @@ export function Adjustments({
     onCommit,
   };
   return (
-    <Panel className="border-l border-primary bg-secondary">
+    <Panel divider="start">
       <Histogram
         data={histogramData}
         sample={pixelSample}
@@ -127,7 +127,7 @@ export function Adjustments({
         />
         <InfoPanel photo={photo} onAction={onAction} />
       </Tabs>
-      <Panel.Footer className="gap-1 py-2">
+      <Panel.Footer>
         <Button.Icon
           size="sm"
           aria-label="Copy"
@@ -146,7 +146,7 @@ export function Adjustments({
           disabled={!photo || !copied || busy}
           onClick={() => onAction("paste")}
         >
-          <ClipboardPaste size={14} />
+          <ClipboardText size={14} />
         </Button.Icon>
         <Button
           size="sm"
@@ -154,7 +154,7 @@ export function Adjustments({
           disabled={off}
           onClick={() => onAction("sync")}
         >
-          <Layers size={13} />
+          <Stack size={13} />
           Apply to selected
         </Button>
       </Panel.Footer>

@@ -383,14 +383,15 @@ describe("AppsScreen", () => {
 
     const unselected = screen.getByRole("button", { name: "Select LumaCast" });
     expect(unselected).toHaveAttribute("aria-pressed", "false");
-    expect(unselected.querySelector("svg.lucide-check")).toBeNull();
-    expect(unselected.querySelector("svg.lucide-circle")).not.toBeNull();
+    const glyph = (button: HTMLElement) => button.querySelector("svg")?.innerHTML;
+    const emptyGlyph = glyph(unselected);
+    expect(emptyGlyph).toBeTruthy();
 
     fireEvent.click(unselected);
     const selected = await screen.findByRole("button", { name: "Deselect LumaCast" });
     expect(selected).toHaveAttribute("aria-pressed", "true");
-    expect(selected.querySelector("svg.lucide-check")).not.toBeNull();
-    expect(selected.querySelector("svg.lucide-circle")).toBeNull();
+    expect(glyph(selected)).toBeTruthy();
+    expect(glyph(selected)).not.toBe(emptyGlyph);
 
     // The call to action is solid; an inert button never shares its look.
     const update = screen.getByRole("button", { name: "Update" });

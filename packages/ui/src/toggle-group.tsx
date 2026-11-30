@@ -22,7 +22,6 @@ export interface ToggleGroupItemProps extends Omit<ButtonHTMLAttributes<HTMLButt
   size?: ButtonSize;
   shape?: ButtonShape;
   fullWidth?: boolean;
-  iconPosition?: 'leading' | 'trailing';
 }
 
 function Root({ children, value, defaultValue, onValueChange, multiple = true, className, ...props }: ToggleGroupProps) {
@@ -40,14 +39,14 @@ function Root({ children, value, defaultValue, onValueChange, multiple = true, c
   );
 }
 
-function Item({ children, value, label, variant = 'ghost', size = 'md', shape = 'box', fullWidth = false, iconPosition = 'leading', className, disabled, kind, ...buttonProps }: ToggleGroupItemProps & { kind: 'text' | 'icon' }) {
+function Item({ children, value, label, variant = 'ghost', size = 'md', shape = 'box', fullWidth = false, className, disabled, kind, ...buttonProps }: ToggleGroupItemProps & { kind: 'text' | 'icon' }) {
   return (
     <Toggle
       {...buttonProps}
       value={value}
       disabled={disabled}
       aria-label={label}
-      className={(state) => cn(buttonVariants({ kind, variant, size, shape, fullWidth, iconPosition, on: state.pressed }), className)}
+      className={(state) => cn(buttonVariants({ kind, variant, size, shape, fullWidth, on: state.pressed }), className)}
     >
       {children}
     </Toggle>

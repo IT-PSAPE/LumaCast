@@ -63,7 +63,7 @@ if (process.env.NDI_LOCAL_LOOPBACK_TEST !== '1') { console.log('NDI UI smoke ski
     return p[0]>200&&p[1]<40&&p[2]<40;
   })),{timeout:20000}).toBe(true);
   await expect.poll(()=>page.evaluate(()=>Array.from(document.querySelectorAll('video')).some(video=>video.srcObject instanceof MediaStream&&video.srcObject.getAudioTracks().some(track=>track.readyState==='live'))),{timeout:15000}).toBe(true);
-  await expect.poll(()=>page.locator('.source-level-mini i').evaluateAll(elements=>elements.some(el=>parseFloat(el.style.width)>0)),{timeout:15000}).toBe(true);
+  await expect.poll(()=>page.locator('[role="tree"] [role="meter"]').evaluateAll(elements=>elements.some(el=>parseFloat(el.getAttribute('aria-valuenow')??'0')>0)),{timeout:15000}).toBe(true);
   const before=await page.evaluate(()=>window.__audio.reduce((sum,ctx)=>sum+ctx.debug.starts,0));
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].minimize());
   await page.waitForTimeout(4000);
@@ -71,7 +71,7 @@ if (process.env.NDI_LOCAL_LOOPBACK_TEST !== '1') { console.log('NDI UI smoke ski
   if(after-before<40)throw new Error(`Audio did not continue while minimized: ${after-before} buffers in 4s`);
   await app.evaluate(({BrowserWindow})=>{const win=BrowserWindow.getAllWindows()[0];win.restore();win.show();});
   fixture.stdin.write('pause\n');
-  await expect(page.locator('.source-availability')).toContainText('Unavailable',{timeout:10000});
+  await expect(page.locator('[data-source-availability]')).toContainText('Unavailable',{timeout:10000});
   await expect.poll(()=>page.evaluate(()=>Array.from(document.querySelectorAll('canvas.composition-canvas')).every(canvas=>{const p=canvas.getContext('2d').getImageData(Math.floor(canvas.width/2),Math.floor(canvas.height/2),1,1).data;return !(p[0]>200&&p[1]<40&&p[2]<40);})),{timeout:10000}).toBe(true);
   fixture.stdin.write('resume\n');
   await expect.poll(()=>page.evaluate(()=>Array.from(document.querySelectorAll('canvas.composition-canvas')).some(canvas=>{const p=canvas.getContext('2d').getImageData(Math.floor(canvas.width/2),Math.floor(canvas.height/2),1,1).data;return p[0]>200&&p[1]<40&&p[2]<40;})),{timeout:10000}).toBe(true);
@@ -81,7 +81,7 @@ if (process.env.NDI_LOCAL_LOOPBACK_TEST !== '1') { console.log('NDI UI smoke ski
   await page.getByRole('checkbox',{name:'Capture audio',exact:true}).focus();await page.keyboard.press('Space');
   await expect.poll(()=>page.evaluate(()=>Array.from(document.querySelectorAll('video')).filter(video=>video.srcObject instanceof MediaStream).every(video=>!video.srcObject.getAudioTracks().some(track=>track.readyState==='live'))),{timeout:15000}).toBe(true);
   await page.getByRole('checkbox',{name:'Capture audio',exact:true}).focus();await page.keyboard.press('Space');
-  await expect.poll(()=>page.locator('.source-level-mini i').evaluateAll(elements=>elements.some(el=>parseFloat(el.style.width)>0)),{timeout:15000}).toBe(true);
+  await expect.poll(()=>page.locator('[role="tree"] [role="meter"]').evaluateAll(elements=>elements.some(el=>parseFloat(el.getAttribute('aria-valuenow')??'0')>0)),{timeout:15000}).toBe(true);
   if(errors.length) throw new Error(errors.join('\n'));
   await click(page.getByRole('button',{name:'Close properties',exact:true}));
   await click(page.getByRole('button',{name:'NDI output',exact:true}));
@@ -99,7 +99,7 @@ if (process.env.NDI_LOCAL_LOOPBACK_TEST !== '1') { console.log('NDI UI smoke ski
  } catch(error) {
   const page = (await app.windows())[0];
 
-  if(page) { await page.screenshot({path:path.join(root,'failure.png')}); console.error((await page.locator('body').innerText()).slice(-12000)); console.log('AUDIO',JSON.stringify(await page.evaluate(()=>({contexts:window.__audio?.map(ctx=>({state:ctx.state,time:ctx.currentTime,sampleRate:ctx.sampleRate,debug:ctx.debug})),meters:Array.from(document.querySelectorAll('.source-level-mini')).map(el=>el.outerHTML)})))); }
+  if(page) { await page.screenshot({path:path.join(root,'failure.png')}); console.error((await page.locator('body').innerText()).slice(-12000)); console.log('AUDIO',JSON.stringify(await page.evaluate(()=>({contexts:window.__audio?.map(ctx=>({state:ctx.state,time:ctx.currentTime,sampleRate:ctx.sampleRate,debug:ctx.debug})),meters:Array.from(document.querySelectorAll('[role="tree"] [role="meter"]')).map(el=>el.outerHTML)})))); }
   console.log('NDI IPC TRACE',await fs.readFile(path.join(root,'ndi-ipc.log'),'utf8').catch(()=>'<none>'));
   console.error({root,errors,error:String(error)}); throw error;
  } finally { fixture.stdin.end('stop');const child=app.process();let timer;await Promise.race([app.close(),new Promise(resolve=>{timer=setTimeout(()=>{child.kill();resolve();},5000);})]);clearTimeout(timer); }

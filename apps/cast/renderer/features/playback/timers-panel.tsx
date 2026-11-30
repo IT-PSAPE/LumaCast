@@ -1,5 +1,5 @@
+import { ArrowCounterClockwise, Copy, DotsThree, Pause, Play, Plus, Trash } from '@phosphor-icons/react';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Copy, Ellipsis, Pause, Play, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { createId, type Id } from '@lumacast/kernel';
 import type { Timer, TimerFormat, TimerKind, TimerReading, TimerRunState, TimerThreshold } from '@lumacast/composition';
 import { Accordion, ColorField, EmptyState, Button, cn, ContextMenu, DropdownMenu, useContextMenuTrigger, Select, Checkbox, Input, useConfirm, Field, Panel } from '@lumacast/ui';
@@ -79,7 +79,7 @@ export function TimersPanel() {
   return (
     <BinShell>
       <Panel.Subheader>
-        <div className="ml-auto w-full min-w-0 max-w-xs">
+        <div className="ml-auto w-full min-w-0 max-w-width-md">
           <BinControlsSearchField placeholder="Search timers…" />
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -88,7 +88,7 @@ export function TimersPanel() {
           </Button.Icon>
           <DropdownMenu
             align="end"
-            trigger={<Button.Icon label="More timer actions" variant="ghost" size="sm" className="*:size-4"><Ellipsis /></Button.Icon>}
+            trigger={<Button.Icon label="More timer actions" variant="ghost" size="sm"><DotsThree /></Button.Icon>}
           >
             <DropdownMenu.Submenu label="Edit timer" disabled={filtered.length === 0}>
               {filtered.map((timer, index) => (
@@ -101,7 +101,7 @@ export function TimersPanel() {
               ))}
             </DropdownMenu.Submenu>
             <DropdownMenu.Separator />
-            <DropdownMenu.Item label="Reset all" icon={<RotateCcw />} onSelect={resetAll} />
+            <DropdownMenu.Item label="Reset all" icon={<ArrowCounterClockwise />} onSelect={resetAll} />
             <DropdownMenu.Item label="Pause all" icon={<Pause />} onSelect={pauseAll} />
           </DropdownMenu>
         </div>
@@ -195,7 +195,7 @@ function TimerRow({ rowId, timer, runStatus, reading, onToggle, onReset, onRenam
             {runStatus === 'running' ? <Pause /> : <Play />}
           </Button.Icon>
           <Button.Icon label="Reset" variant="ghost" onClick={onReset}>
-            <RotateCcw />
+            <ArrowCounterClockwise />
           </Button.Icon>
         </div>
         <Accordion.Content keepMounted className="p-0">
@@ -206,11 +206,11 @@ function TimerRow({ rowId, timer, runStatus, reading, onToggle, onReset, onRenam
         <ContextMenu.Menu>
           <ContextMenu.Item onSelect={() => { renameRef.current?.startEditing(); }}>Rename</ContextMenu.Item>
           <ContextMenu.Item onSelect={onDuplicate}>
-            <span className="inline-flex items-center gap-1.5"><Copy className="size-3.5" />Duplicate</span>
+            <span className="inline-flex items-center gap-1.5"><Copy className="size-icon-sm" />Duplicate</span>
           </ContextMenu.Item>
           <ContextMenu.Separator />
           <ContextMenu.Item variant="destructive" onSelect={onDelete}>
-            <span className="inline-flex items-center gap-1.5"><Trash2 className="size-3.5" />Delete</span>
+            <span className="inline-flex items-center gap-1.5"><Trash className="size-icon-sm" />Delete</span>
           </ContextMenu.Item>
         </ContextMenu.Menu>
       </ContextMenu.Portal>
@@ -254,8 +254,11 @@ function TimerConfig({ timer, onUpdate }: { timer: Timer; onUpdate: (patch: Time
         <Select
           value={timer.kind}
           onValueChange={(value) => onUpdate({ kind: value as TimerKind })}
-          options={[{ value: 'countdown' satisfies TimerKind, label: 'Countdown' }, { value: 'countdown-to-time' satisfies TimerKind, label: 'Countdown to time' }, { value: 'elapsed' satisfies TimerKind, label: 'Elapsed' }]}
-        />
+        >
+          <Select.Option value="countdown">Countdown</Select.Option>
+          <Select.Option value="countdown-to-time">Countdown to time</Select.Option>
+          <Select.Option value="elapsed">Elapsed</Select.Option>
+        </Select>
       </Field>
 
       {timer.kind === 'countdown' && (
@@ -307,8 +310,10 @@ function TimerConfig({ timer, onUpdate }: { timer: Timer; onUpdate: (patch: Time
         <Select
           value={timer.format}
           onValueChange={(value) => onUpdate({ format: value as TimerFormat })}
-          options={[{ value: 'mm:ss' satisfies TimerFormat, label: 'MM:SS' }, { value: 'hh:mm:ss' satisfies TimerFormat, label: 'HH:MM:SS' }]}
-        />
+        >
+          <Select.Option value="mm:ss">MM:SS</Select.Option>
+          <Select.Option value="hh:mm:ss">HH:MM:SS</Select.Option>
+        </Select>
       </Field>
 
       <Checkbox checked={timer.allowOverrun} label="Allow overrun" onCheckedChange={(checked) => onUpdate({ allowOverrun: checked })} />
@@ -324,7 +329,7 @@ function TimerConfig({ timer, onUpdate }: { timer: Timer; onUpdate: (patch: Time
           />
         ))}
         <Button variant="ghost" className="self-start" onClick={handleAddThreshold}>
-          <span className="inline-flex items-center gap-1.5"><Plus className="size-3.5" />Add threshold</span>
+          <span className="inline-flex items-center gap-1.5"><Plus className="size-icon-sm" />Add threshold</span>
         </Button>
       </div>
     </div>
@@ -359,7 +364,7 @@ function ThresholdRow({ threshold, onCommitSeconds, onColorChange, onRemove }: {
         />
       </Field>
       <Button.Icon label="Remove threshold" variant="ghost" onClick={onRemove}>
-        <Trash2 />
+        <Trash />
       </Button.Icon>
     </div>
   );

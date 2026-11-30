@@ -59,7 +59,7 @@ function Root({ children, label = 'Status', className, ...rest }: StatusBarProps
       role="contentinfo"
       aria-label={label}
       {...rest}
-      className={cn('flex h-7 shrink-0 items-center gap-3 border-t border-primary bg-secondary px-3', className)}
+      className={cn('flex h-chrome-status shrink-0 items-center gap-3 border-t border-primary bg-secondary px-3', className)}
     >
       {children}
     </footer>

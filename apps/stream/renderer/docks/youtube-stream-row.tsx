@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check } from '@phosphor-icons/react';
 import { Label, ListRow } from '@lumacast/ui';
 import type { YouTubeBroadcast } from '../../shared/desktop-api';
 
@@ -26,9 +26,9 @@ export function YouTubeStreamRow({ stream, selected = false, disabled = false, o
   const thumbnailAvailable = Boolean(stream.thumbnailUrl) && failedThumbnail !== thumbnailKey;
 
   return (
-    <ListRow as="button" selected={selected} disabled={disabled} className="min-h-[49px]" onClick={() => onSelect(stream)}>
+    <ListRow as="button" selected={selected} disabled={disabled} onClick={() => onSelect(stream)}>
       <ListRow.Leading>
-        <span className="youtube-stream-row__thumbnail grid h-[45px] w-20 shrink-0 place-items-center overflow-hidden rounded-hairline bg-tertiary" aria-hidden="true">
+        <span className="youtube-stream-row__thumbnail grid aspect-video w-20 shrink-0 place-items-center overflow-hidden rounded-hairline bg-tertiary" aria-hidden="true">
           {thumbnailAvailable && (
             <img
               key={stream.thumbnailUrl}
@@ -41,11 +41,11 @@ export function YouTubeStreamRow({ stream, selected = false, disabled = false, o
           )}
         </span>
       </ListRow.Leading>
-      <ListRow.Content className="py-1">
-        <Label.xs tone="primary" weight={selected ? 'strong' : 'regular'}>{stream.title}</Label.xs>
+      <ListRow.Content>
+        <Label.xs tone="primary">{stream.title}</Label.xs>
         <Label.xs tone="muted" className="w-full">{scheduledStart}</Label.xs>
       </ListRow.Content>
-      {selected && <ListRow.Trailing><Check className="youtube-stream-row__check text-brand" size={14} aria-hidden="true" /></ListRow.Trailing>}
+      {selected && <ListRow.Trailing><Check className="youtube-stream-row__check size-icon-sm text-brand" aria-hidden="true" /></ListRow.Trailing>}
     </ListRow>
   );
 }

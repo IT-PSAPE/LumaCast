@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { Label, ListRow } from '@lumacast/ui';
+import { ContextMenu, Label, ListRow, useContextMenuTrigger } from '@lumacast/ui';
 
 afterEach(cleanup);
 
@@ -24,6 +24,15 @@ describe('ListRow', () => {
     expect(row.className).toContain('bg-surface-selected');
     expect(row.className).not.toContain('border-primary');
     expect(screen.getByText('One').className).toContain('font-semibold');
+  });
+
+  it('Content strengthens its Label parts only while the row is selected', () => {
+    const { container, rerender } = render(<ListRow as="button" selected><ListRow.Content><Label.xs tone="primary">One</Label.xs></ListRow.Content></ListRow>);
+    const strong = 'group-data-[selected]/row:[&_[class*=label-]]:font-semibold';
+    expect(screen.getByText('One').parentElement?.className).toContain(strong);
+    expect((container.firstElementChild as HTMLElement).hasAttribute('data-selected')).toBe(true);
+    rerender(<ListRow as="button"><ListRow.Content><Label.xs tone="primary">One</Label.xs></ListRow.Content></ListRow>);
+    expect((container.firstElementChild as HTMLElement).hasAttribute('data-selected')).toBe(false);
   });
 
   it('unselected has no aria-current', () => {
@@ -108,5 +117,75 @@ describe('ListRow', () => {
     rerender(<ListRow><ListRow.Content><Label.sm tone="primary">Name</Label.sm><Label.xs tone="muted" className="w-full">v1.2 installed</Label.xs></ListRow.Content></ListRow>);
     expect(screen.getByText('v1.2 installed').className).toContain('truncate');
     expect(screen.getByText('Name').className).toContain('truncate');
+  });
+
+  describe('surfaceProps', () => {
+    const label = <ListRow.Content><Label.xs tone="primary">Row</Label.xs></ListRow.Content>;
+
+    it('puts role, aria, data and handlers on the single focusable surface', () => {
+      const onContextMenu = vi.fn();
+      const { container } = render(
+        <ListRow
+          onClick={() => {}}
+          surfaceProps={{ role: 'treeitem', 'aria-level': 2, 'data-x': '1', draggable: true, onContextMenu }}
+        >
+          {label}
+          <ListRow.Actions><button>Act</button></ListRow.Actions>
+        </ListRow>,
+      );
+      const surface = screen.getByRole('treeitem');
+      expect(surface.getAttribute('aria-level')).toBe('2');
+      expect(surface.getAttribute('data-x')).toBe('1');
+      expect(surface.getAttribute('draggable')).toBe('true');
+      fireEvent.contextMenu(surface);
+      expect(onContextMenu).toHaveBeenCalledTimes(1);
+      expect(container.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
+    });
+
+    it('ignores undefined values so a hook cannot clear the row tab stop', () => {
+      render(<ListRow onClick={() => {}} surfaceProps={{ tabIndex: undefined }}>{label}</ListRow>);
+      expect(screen.getByRole('button', { name: 'Row' }).tabIndex).toBe(0);
+    });
+
+    it('merges className and lets aria-current be replaced', () => {
+      render(<ListRow selected onClick={() => {}} surfaceProps={{ className: 'cursor-grab', 'aria-current': undefined, 'aria-selected': true }}>{label}</ListRow>);
+      const surface = screen.getByRole('button', { name: 'Row' });
+      expect(surface.className).toContain('cursor-grab');
+      expect(surface.className).toContain('flex');
+      expect(surface.hasAttribute('aria-current')).toBe(false);
+      expect(surface.getAttribute('aria-selected')).toBe('true');
+    });
+
+    it('runs surfaceProps.onKeyDown before Enter/Space and lets it suppress activation', () => {
+      const onClick = vi.fn();
+      render(<ListRow onClick={onClick} surfaceProps={{ onKeyDown: (event) => { if (event.key === ' ') event.preventDefault(); } }}>{label}</ListRow>);
+      const surface = screen.getByRole('button', { name: 'Row' });
+      fireEvent.keyDown(surface, { key: ' ' });
+      expect(onClick).not.toHaveBeenCalled();
+      fireEvent.keyDown(surface, { key: 'Enter' });
+      expect(onClick).toHaveBeenCalledTimes(1);
+    });
+
+    it('keys pressed on an Actions button never reach the surface handler', () => {
+      const onKeyDown = vi.fn();
+      render(<ListRow onClick={() => {}} surfaceProps={{ onKeyDown }}>{label}<ListRow.Actions><button>Lock</button></ListRow.Actions></ListRow>);
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Lock' }), { key: ' ' });
+      expect(onKeyDown).not.toHaveBeenCalled();
+    });
+
+    function HookRow({ onDelete }: { onDelete: () => void }) {
+      const { ref, ...handlers } = useContextMenuTrigger({ onDelete });
+      return <ListRow onClick={() => {}} surfaceRef={ref} surfaceProps={handlers}>{label}</ListRow>;
+    }
+
+    it('Delete fires from the focused ListRow surface bound to useContextMenuTrigger', () => {
+      const onDelete = vi.fn();
+      const { container } = render(<ContextMenu.Root><HookRow onDelete={onDelete} /></ContextMenu.Root>);
+      expect(container.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
+      const surface = screen.getByRole('button', { name: 'Row' });
+      surface.focus();
+      fireEvent.keyDown(surface, { key: 'Delete' });
+      expect(onDelete).toHaveBeenCalledTimes(1);
+    });
   });
 });
