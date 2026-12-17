@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { BrowserWindow } from 'electron';
 import { createDefaultStreamRecordingPreferences, isAudioTrack, isVideoEncoderFamily, supportsVideoRateControl, type AudioTrack, type RecordingContainer, type RecordingOutputSettings, type RecoveryFile, type RecordingTrackId, type VideoRateControlMode, formatRecordingFilenameBase } from '@lumacast/stream-model';
-import { publishRecordingFileWithoutReplacing, RecordingFinalizer } from './recording-finalizer';
+import { FINALIZER_IDLE_TIMEOUT_MS, publishRecordingFileWithoutReplacing, RecordingFinalizer } from './recording-finalizer';
 import type { RecordingPreferencesStore } from './recording-preferences-store';
 import { discardRecoveryFile, listRecoveryFiles, recoverRecoveryFile } from './recovery-files';
 
@@ -12,6 +12,7 @@ interface RecordingFile {
   path: string;
   handle: FileHandle;
   writeQueue: Promise<void>;
+  writeError: Error | null;
   offset: number;
 }
 
@@ -21,6 +22,9 @@ interface RecordingSession {
   files: Map<RecordingTrackId, RecordingFile>;
   closing: boolean;
   closePromise: Promise<string> | null;
+  abortPromise: Promise<void> | null;
+  finalization: AbortController | null;
+  lastCopyProgress?: number;
 }
 
 const EXTENSIONS: Record<RecordingContainer, string> = { webm: 'webm', mkv: 'mkv', mp4: 'mp4' };
@@ -58,6 +62,9 @@ function decodeRecordingSettings(value: unknown): RecordingOutputSettings {
 
 export class RecordingStore {
   private readonly sessions = new Map<string, RecordingSession>();
+  private openGeneration = 0;
+  private closingAll = 0;
+  private terminating = false;
 
   constructor(
     private readonly getWindow: () => BrowserWindow | null,
@@ -70,18 +77,23 @@ export class RecordingStore {
 
   async open(settingsValue: unknown): Promise<{ id: string; name: string } | null> {
     const settings = decodeRecordingSettings(settingsValue);
+    if (this.closingAll) throw new Error('The recording store is closing.');
+    const generation = this.openGeneration;
     const window = this.getWindow();
     if (!window || window.isDestroyed()) throw new Error('The Stream window is not available.');
     const preferences = await this.preferences.load();
     const directory = await this.resolveDirectory(preferences.directory);
+    if (generation !== this.openGeneration) throw new Error('The recording store closed before the recording opened.');
     const baseName = formatRecordingFilenameBase(preferences.filenameFormat, new Date());
     const extension = EXTENSIONS[settings.container];
     const finalPath = await this.reserveFinalPath(directory, baseName, extension);
     const id = randomUUID();
     const files = new Map<RecordingTrackId, RecordingFile>();
     try {
+      if (generation !== this.openGeneration) throw new Error('The recording store closed before the recording opened.');
       files.set(0, await this.createFile(finalPath, id, 0));
       for (const track of settings.audioTracks) files.set(track, await this.createFile(finalPath, id, track));
+      if (generation !== this.openGeneration) throw new Error('The recording store closed before the recording opened.');
     } catch (error) {
       await Promise.all([...files.values()].map(async (file) => {
         await file.handle.close().catch(() => undefined);
@@ -90,7 +102,7 @@ export class RecordingStore {
       this.reservedFinalPaths.delete(this.finalPathKey(finalPath));
       throw error;
     }
-    this.sessions.set(id, { finalPath, settings, files, closing: false, closePromise: null });
+    this.sessions.set(id, { finalPath, settings, files, closing: false, closePromise: null, abortPromise: null, finalization: null });
     return { id, name: path.basename(finalPath) };
   }
 
@@ -108,6 +120,7 @@ export class RecordingStore {
     if (bytes.byteLength > 16 * 1024 * 1024) throw new Error('Recording chunk is too large.');
     const chunk = Buffer.from(bytes);
     const operation = file.writeQueue.then(async () => {
+      if (file.writeError) throw file.writeError;
       let written = 0;
       while (written < chunk.byteLength) {
         const result = await file.handle.write(chunk, written, chunk.byteLength - written, file.offset + written);
@@ -116,13 +129,18 @@ export class RecordingStore {
       }
       file.offset += written;
     });
-    file.writeQueue = operation.then(() => undefined);
+    // Keep the queue handled even when the caller handles the separate operation.
+    // Retain the first failure so close cannot publish an incomplete recording.
+    file.writeQueue = operation.then(() => undefined, (error: unknown) => {
+      file.writeError ??= error instanceof Error ? error : new Error('Recording write failed.', { cause: error });
+    });
     await operation;
   }
 
   close(id: string): Promise<string> {
     const session = this.sessions.get(id);
     if (!session) return Promise.reject(new Error('Recording session was not found.'));
+    if (session.abortPromise) return Promise.reject(new Error('Recording session was aborted.'));
     if (session.closePromise) return session.closePromise;
     session.closing = true;
     session.closePromise = this.finish(id, session);
@@ -141,24 +159,55 @@ export class RecordingStore {
   }
 
   async closeAll(): Promise<void> {
-    await Promise.all([...this.sessions.keys()].map((id) => this.close(id).catch(() => undefined)));
+    this.openGeneration += 1;
+    this.closingAll += 1;
+    try {
+      const results = await Promise.allSettled([...this.sessions.entries()].map(async ([id, session]) => {
+        if (session.abortPromise) await session.abortPromise;
+        else await this.close(id);
+      }));
+      const errors = results.flatMap((result) => result.status === 'rejected' ? [result.reason] : []);
+      if (errors.length) throw new AggregateError(errors, errors.map((error: unknown) => error instanceof Error ? error.message : String(error)).join('\n'));
+    } finally {
+      this.closingAll -= 1;
+    }
+  }
+
+  get isExporting(): boolean {
+    return this.finalizer.isEncoding || [...this.sessions.values()].some((session) =>
+      session.lastCopyProgress !== undefined && Date.now() - session.lastCopyProgress < FINALIZER_IDLE_TIMEOUT_MS);
+  }
+
+  /** Cancel current exports, retaining their source tracks as recovery files. */
+  cancelFinalizations(): void {
+    for (const session of this.sessions.values()) session.finalization?.abort();
+  }
+
+  /** Session end can interrupt a long transcode. Drain accepted data into recoverable WebM tracks instead. */
+  prepareForTermination(): void {
+    this.terminating = true;
+    this.cancelFinalizations();
   }
 
   async abort(id: string): Promise<void> {
     const session = this.sessions.get(id);
     if (!session) return;
+    if (session.abortPromise) return session.abortPromise;
     if (session.closePromise) {
       await session.closePromise.catch(() => undefined);
       return;
     }
     session.closing = true;
-    await Promise.all([...session.files.values()].map(async (file) => {
-      await file.writeQueue.catch(() => undefined);
-      await file.handle.close().catch(() => undefined);
-      await rm(file.path, { force: true }).catch(() => undefined);
-    }));
-    this.reservedFinalPaths.delete(this.finalPathKey(session.finalPath));
-    this.sessions.delete(id);
+    session.abortPromise = (async () => {
+      await Promise.all([...session.files.values()].map(async (file) => {
+        await file.writeQueue;
+        await file.handle.close().catch(() => undefined);
+        await rm(file.path, { force: true }).catch(() => undefined);
+      }));
+      this.reservedFinalPaths.delete(this.finalPathKey(session.finalPath));
+      this.sessions.delete(id);
+    })();
+    return session.abortPromise;
   }
 
   private async recoveryDirectory(): Promise<string> {
@@ -220,24 +269,33 @@ export class RecordingStore {
     const label = track === 0 ? 'video' : `audio-${track}`;
     const temporaryPath = path.join(path.dirname(finalPath), `.lumastream-${id}-${label}.webm`);
     const handle = await open(temporaryPath, 'wx');
-    return { path: temporaryPath, handle, writeQueue: Promise.resolve(), offset: 0 };
+    return { path: temporaryPath, handle, writeQueue: Promise.resolve(), writeError: null, offset: 0 };
   }
 
   private async finish(id: string, session: RecordingSession): Promise<string> {
     const files = [...session.files.entries()];
     try {
       await Promise.all(files.map(([, file]) => file.writeQueue));
+      const writeError = files.find(([, file]) => file.writeError)?.[1].writeError;
+      if (writeError) throw writeError;
       await Promise.all(files.map(async ([, file]) => {
         await file.handle.sync();
         await file.handle.close();
       }));
       const video = session.files.get(0)!;
       const audioTracks = session.settings.audioTracks.map((track) => ({ track, path: session.files.get(track)!.path }));
-      if (session.settings.container === 'webm' && audioTracks.length === 0) {
-        await publishRecordingFileWithoutReplacing(video.path, session.finalPath);
+      const direct = session.settings.container === 'webm' && audioTracks.length === 0;
+      if (!direct && this.terminating) throw new Error('System shutdown interrupted the recording export.');
+      session.finalization = new AbortController();
+      // A hard link can still complete immediately at session end. In that
+      // case avoid falling back to a long copy on an incompatible disk.
+      if (this.terminating) session.finalization.abort();
+      const progress = () => { session.lastCopyProgress = Date.now(); };
+      if (direct) {
+        await publishRecordingFileWithoutReplacing(video.path, session.finalPath, session.finalization.signal, progress);
         return path.basename(session.finalPath);
       }
-      return await this.finalizer.finalize({ videoPath: video.path, audioTracks }, session.finalPath, session.settings);
+      return await this.finalizer.finalize({ videoPath: video.path, audioTracks }, session.finalPath, session.settings, session.finalization.signal, progress);
     } catch (error) {
       await Promise.all(files.map(([, file]) => file.handle.close().catch(() => undefined)));
       const recoveryNames: string[] = [];
@@ -248,7 +306,8 @@ export class RecordingStore {
           await rename(file.path, recoveryPath);
           recoveryNames.push(path.basename(recoveryPath));
         } catch {
-          await rm(file.path, { force: true }).catch(() => undefined);
+          // Leave the source in place if it cannot be renamed. Never discard it.
+          recoveryNames.push(path.basename(file.path));
         }
       }
       const detail = error instanceof Error ? error.message : 'Recording could not be completed.';
