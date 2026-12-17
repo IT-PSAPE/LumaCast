@@ -39,6 +39,11 @@ export interface UseHotkeysParams {
   saveReplay: () => Promise<void>;
   isReplayBufferActive: () => boolean;
   openSettings: () => void;
+  /**
+   * Gate for the in-window keyboard shortcuts, read on every key press. Global (operating system) hotkeys are not
+   * affected. Omitted: the shortcuts are always on.
+   */
+  windowShortcutsEnabled?: { readonly current: boolean };
 }
 
 export interface UseHotkeysResult {
@@ -67,6 +72,7 @@ export function useHotkeys(params: UseHotkeysParams): UseHotkeysResult {
     undoSceneEdit, redoSceneEdit, pasteSource, removeSelectedSource, copySelectedSource,
     sourceClipboardAvailable, chooseScene, startRecording, stopRecording, isRecording, isActivelyRecording, stopStreaming,
     isStreaming, openStreamDialog, startReplayBuffer, stopReplayBuffer, saveReplay, isReplayBufferActive, openSettings,
+    windowShortcutsEnabled,
   } = params;
 
   const [hotkeyDraft, setHotkeyDraft] = useState<StreamGlobalHotkeys | null>(null);
@@ -216,6 +222,7 @@ export function useHotkeys(params: UseHotkeysParams): UseHotkeysResult {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (windowShortcutsEnabled && !windowShortcutsEnabled.current) return;
       if (event.repeat || event.isComposing || event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || event.target instanceof HTMLTextAreaElement || (event.target instanceof HTMLElement && event.target.isContentEditable)) return;
       // A menu, menubar, or another dialog is open and should own keyboard
       // input (e.g. arrow-key navigation, Delete inside a text field) instead
@@ -296,6 +303,8 @@ export function useHotkeys(params: UseHotkeysParams): UseHotkeysResult {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
+    // The gate is a ref object with a stable identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return {

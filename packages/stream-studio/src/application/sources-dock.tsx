@@ -1,5 +1,5 @@
 import { SourcesDock, type SourcesDockProps } from '../docks/sources-dock';
-import { canReferenceScene, flattenSourceLeaves, createDefaultTextStyle } from '@lumacast/stream-model';
+import { canReferenceScene, flattenSourceLeaves, createDefaultTextStyle, desktopAudioCaptureModeForPlatform, supportsApplicationAudioCapture } from '@lumacast/stream-model';
 import type { DesktopAudioCaptureMode, StreamPlatform, StreamProject, StreamScene, StreamSource } from '@lumacast/stream-model';
 import { DEFAULT_CHROMA_KEY, DEFAULT_SOURCE_CROP, DEFAULT_SOURCE_FILTERS } from '../shared/source-factory';
 import { getSourceRuntimeId, toRuntimeSource } from '../source/source-runtime';
@@ -11,6 +11,7 @@ import type { UseSourcesResult } from '../features/sources';
 import type { useNdi } from './use-ndi';
 import type { useWorkbenchLayout } from '../features/workbench';
 import type { CSSProperties } from 'react';
+import { useWorkbenchContext } from './workbench-context';
 
 type CaptureDockActions = Pick<UseCaptureResult,
   | 'inputDeviceOptions'
@@ -60,6 +61,8 @@ export interface SourcesDockContainerProps {
   workbench: WorkbenchDockState;
   onOpenNdiInput: () => void;
   onOpenSourceProperties: (sourceId: string) => void;
+  /** Draws the dock in the host's own panels; see `SourcesDockProps.chrome`. */
+  chrome?: SourcesDockProps['chrome'];
 }
 
 export function createSourcesDockProps({
@@ -76,6 +79,7 @@ export function createSourcesDockProps({
   workbench,
   onOpenNdiInput,
   onOpenSourceProperties,
+  chrome,
 }: SourcesDockContainerProps): SourcesDockProps {
   const selectedSource = sourceFeature.selectedSource;
   const referenceableScenes = project.scenes.filter((scene) => canReferenceScene(project.scenes, activeScene.id, scene.id));
@@ -90,6 +94,7 @@ export function createSourcesDockProps({
   const selectedChromaKey = { ...DEFAULT_CHROMA_KEY, ...selectedSource?.chromaKey };
 
   return {
+    chrome,
     style: {
       gridColumn: dockGridColumn(workbench.workbenchLayout, 'sources') ?? undefined,
       opacity: workbench.dockDragOpacity('sources'),
@@ -211,4 +216,39 @@ export function createSourcesDockProps({
 
 export function SourcesDockContainer(props: SourcesDockContainerProps) {
   return <SourcesDock {...createSourcesDockProps(props)} />;
+}
+
+/** The sources dock wired to the workbench context. Pass `chrome` to draw it in an app's own panels. */
+export function ConnectedSourcesDock({ chrome }: { chrome?: SourcesDockProps['chrome'] }) {
+  const { platform, working, workbench, features, runtime, actions } = useWorkbenchContext();
+  const { project, activeScene, runtimeDraftProject, visibleEditorSources, visibleDraftSourceIds, programSourceIds,
+    editorRuntimes, editorMediaElements, editorMeterLevels, editorMediaPlaybackStates, resourceStatuses, videoElements, imageElements } = runtime;
+  const { sources, capture, ndi } = features;
+  return <SourcesDockContainer
+    project={project}
+    activeScene={activeScene}
+    platform={platform}
+    desktopAudioMode={desktopAudioCaptureModeForPlatform(platform)}
+    applicationAudioSupported={supportsApplicationAudioCapture(platform)}
+    working={working}
+    sourceFeature={sources}
+    capture={capture}
+    ndi={ndi}
+    runtime={{
+      visibleEditorSources,
+      visibleDraftSourceIds,
+      programSourceIds,
+      runtimes: editorRuntimes,
+      mediaElements: editorMediaElements,
+      galleryPreview: { project: runtimeDraftProject, videoElements, imageElements },
+      meterLevels: editorMeterLevels,
+      mediaPlaybackStates: editorMediaPlaybackStates,
+      captureStatuses: capture.sourceStatuses,
+      resourceStatuses,
+    }}
+    workbench={workbench}
+    onOpenNdiInput={actions.openNdiInput}
+    onOpenSourceProperties={actions.openSourceProperties}
+    chrome={chrome}
+  />;
 }

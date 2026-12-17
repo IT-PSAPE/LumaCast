@@ -11,3 +11,8 @@ export const RECOVERY_CHANNELS = {
 export const PATH_GRANT_CHANNELS = {
   grantDroppedPath: 'cast:path-grants:dropped',
 } as const;
+
+export const STREAM_CHANNELS = {
+  /** Starts the stream runtime in main. Resolves once its IPC handlers exist. */
+  start: 'cast:stream:start',
+} as const;

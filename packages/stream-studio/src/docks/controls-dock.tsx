@@ -21,6 +21,8 @@ export interface ControlsDockProps {
   streamingStartDisabled?: boolean;
   streamOutputs: Array<{ id: string; label: string; status: StreamRuntimeStatus; duration: string }>;
   onGoLive: () => void;
+  /** A selected destination is not running yet: keep Start Streaming available beside the outputs that are. */
+  canStartMore?: boolean;
   onStopStreaming: (outputId: string) => void;
   recordingFinalizing: boolean;
   recordingStartedAt: number | null;
@@ -56,6 +58,7 @@ export function ControlsDock({
   streamingStartDisabled = false,
   streamOutputs,
   onGoLive,
+  canStartMore = false,
   onStopStreaming,
   recordingFinalizing,
   recordingStartedAt,
@@ -98,7 +101,7 @@ export function ControlsDock({
           <div ref={streamSlotRef} tabIndex={-1} className="control-slot" {...streamSlot}>
             {activeOutputs.length === 0
               ? <Button className="control-row control-action control-primary" variant="success" disabled={working || streamingStartDisabled} onClick={onGoLive}><Broadcast className="size-icon-sm" />Start Streaming</Button>
-              : activeOutputs.map(({ id, label, status, duration }) => {
+              : <>{activeOutputs.map(({ id, label, status, duration }) => {
                 const connecting = status.state === 'connecting';
                 // A dropped established stream is stopped, not cancelled; Cancel is only for a first connect.
                 const firstConnect = connecting && status.reconnectAttempt === undefined;
@@ -113,6 +116,7 @@ export function ControlsDock({
                   </div>
                 );
               })}
+              {canStartMore && <Button className="control-row control-action control-primary" variant="success" disabled={working || streamingStartDisabled} onClick={onGoLive}><Broadcast className="size-icon-sm" />Start Streaming</Button>}</>}
           </div>
 
           {activeOutputs.some(({ status }) => status.dataLoss) && (

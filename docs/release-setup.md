@@ -106,6 +106,16 @@ Each platform uploads its installer, archive, blockmap, and `latest*.yml`
 metadata under an app-specific artifact name (`release-<app>-<platform>`). The
 version job combines them into one `<app>-v<version>` release.
 
+**Cast's Stream mode needs binaries this workflow does not prepare yet.**
+Packaging copies a media engine (FFmpeg), an application-audio helper, and the
+Zoom SDK from `packages/stream-host`, and silently leaves out what is missing.
+An installer built here would open Stream but could not record, stream, or
+capture application audio. Before releasing Cast with Stream, run
+`prepare:media-engine` and `prepare:application-audio` (and
+`prepare:zoom-native` for Zoom) before "Package application". The Windows
+engine downloads itself; macOS needs a hosted static LGPL FFmpeg passed as
+`LUMASTREAM_MEDIA_ENGINE`.
+
 Only Cast builds the native NDI addon (`npm run build:ndi-native`). Installer
 names and the Cast product ID (`com.lumacast.app`, `LumaCast-<version>-<mac|win|linux>.<ext>`)
 are unchanged.

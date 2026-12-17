@@ -18,6 +18,8 @@ interface ActiveRecording {
 
 export interface UseRecordingParams {
   api: StreamAPI;
+  /** Names the default filename format shown until the saved preferences load. */
+  appName?: string;
   project: StreamProject | null;
   programCanvasRef: RefObject<HTMLCanvasElement | null>;
   ensureMixer: () => AudioMixerEngine;
@@ -27,6 +29,8 @@ export interface UseRecordingParams {
 }
 
 export interface UseRecordingResult {
+  /** Why the last recording could not start, stopped, or ended partial; null until the next start attempt or after a clean save. */
+  recordingError: string | null;
   recordingStartedAt: number | null;
   recordingPausedAt: number | null;
   recordingAccumulatedPauseMs: number;
@@ -56,13 +60,16 @@ export interface UseRecordingResult {
 
 /** Program-output recording: start/pause/resume/stop, the recordings folder/remux actions, and recording preferences. Mirrors the former inline App.tsx implementation exactly. */
 export function useRecording(params: UseRecordingParams): UseRecordingResult {
-  const { api, project, programCanvasRef, ensureMixer, setActionError, working, setWorking } = params;
+  const { api, appName, project, programCanvasRef, ensureMixer, setActionError, working, setWorking } = params;
+  const [recordingError, setRecordingError] = useState<string | null>(null);
+  /** The notification stays; the channel card shows the same failure until the next attempt. */
+  const fail = (message: string) => { setRecordingError(message); setActionError(message); };
 
   const [recordingStartedAt, setRecordingStartedAt] = useState<number | null>(null);
   const [recordingPausedAt, setRecordingPausedAt] = useState<number | null>(null);
   const [recordingAccumulatedPauseMs, setRecordingAccumulatedPauseMs] = useState(0);
   const [recordingFinalizing, setRecordingFinalizing] = useState(false);
-  const [recordingPreferences, setRecordingPreferences] = useState<StreamRecordingPreferences>(createDefaultStreamRecordingPreferences);
+  const [recordingPreferences, setRecordingPreferences] = useState<StreamRecordingPreferences>(() => createDefaultStreamRecordingPreferences(appName));
   const [recordingPreferencesError, setRecordingPreferencesError] = useState('');
 
   const [recoveryFiles, setRecoveryFiles] = useState<RecoveryFile[]>([]);
@@ -140,9 +147,10 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
   const startRecording = async () => {
     if (!project || recording.current || working) return;
     const canvas = programCanvasRef.current;
-    if (!canvas) { setActionError('Program output is not ready.'); return; }
+    if (!canvas) { fail('Program output is not ready.'); return; }
     setWorking(true);
     setActionError('');
+    setRecordingError(null);
     let file: { id: string; name: string } | null = null;
     const captureStreams: MediaStream[] = [];
     let activeSession: ActiveRecording | null = null;
@@ -196,13 +204,14 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
             await active.writeQueue;
             if (active.failure) throw active.failure;
             const name = await api.closeRecording(active.id);
+            setRecordingError(null);
             setActionError(`Saved ${name}`);
           } catch (error) {
             try {
               const name = await api.closeRecording(active.id);
-              setActionError(`Saved partial recording ${name}. ${friendlyError(active.failure ?? error)}`);
+              fail(`Saved partial recording ${name}. ${friendlyError(active.failure ?? error)}`);
             } catch (closeError) {
-              setActionError(`Recording could not be completed: ${friendlyError(active.failure ?? closeError)}`);
+              fail(`Recording could not be completed: ${friendlyError(active.failure ?? closeError)}`);
             }
           } finally {
             active.channels.forEach((channel) => channel.captureStream.getTracks().forEach((track) => track.stop()));
@@ -221,7 +230,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
             await api.writeRecordingChunk(active.id, channel.track, await event.data.arrayBuffer());
           }).catch((error) => {
             active.failure = error;
-            setActionError(`Recording write failed: ${friendlyError(error)}`);
+            fail(`Recording write failed: ${friendlyError(error)}`);
             stopAll();
           });
         });
@@ -246,13 +255,13 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
         setRecordingStartedAt(activeSession.startedAt);
         setRecordingPausedAt(null);
         setRecordingAccumulatedPauseMs(0);
-        setActionError(`Could not start every recording track: ${friendlyError(error)}`);
+        fail(`Could not start every recording track: ${friendlyError(error)}`);
         return;
       }
       if (activeSession && recording.current === activeSession) recording.current = null;
       captureStreams.forEach((stream) => stream.getTracks().forEach((track) => track.stop()));
       if (file) await api.abortRecording(file.id).catch(() => undefined);
-      setActionError(`Could not start recording: ${friendlyError(error)}`);
+      fail(`Could not start recording: ${friendlyError(error)}`);
     } finally { setWorking(false); }
   };
 
@@ -324,7 +333,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
 
   return {
     recordingStartedAt, recordingPausedAt, recordingAccumulatedPauseMs, recordingFinalizing,
-    recordingPreferences, setRecordingPreferences, recordingPreferencesError,
+    recordingPreferences, setRecordingPreferences, recordingPreferencesError, recordingError,
     startRecording, stopRecording, pauseRecording, resumeRecording,
     showRecordingsFolder, recoveryFiles, recoverRecordingFile, discardRecoveryFile, dismissRecoveryFiles: () => setRecoveryFiles([]), remuxRecording, chooseRecordingDirectory, useDefaultRecordingDirectory,
     handleRecordingFilenameBlur,

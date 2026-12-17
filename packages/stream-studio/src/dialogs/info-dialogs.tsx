@@ -1,5 +1,5 @@
 import { Modal } from '@lumacast/ui';
-import { primaryShortcutLabel, type StreamPlatform } from '@lumacast/stream-model';
+import { DEFAULT_STREAM_APP_NAME, primaryShortcutLabel, type StreamPlatform } from '@lumacast/stream-model';
 
 /** [action, key combination] rows shown in the Keyboard Shortcuts dialog. */
 export function shortcutRows(platform: StreamPlatform): Array<[string, string]> {
@@ -35,8 +35,8 @@ export function ShortcutsDialog({ platform, onClose }: { platform: StreamPlatfor
   </Modal>;
 }
 
-export function AboutDialog({ version, onClose }: { version?: string; onClose: () => void }) {
-  return <Modal open  className="scene-modal" onClose={onClose}><Modal.Header><Modal.Title>About LumaStream</Modal.Title></Modal.Header>
-    <div className="scene-delete-copy">LumaStream{version ? ` ${version}` : ''}</div>
+export function AboutDialog({ appName = DEFAULT_STREAM_APP_NAME, version, onClose }: { appName?: string; version?: string; onClose: () => void }) {
+  return <Modal open  className="scene-modal" onClose={onClose}><Modal.Header><Modal.Title>About {appName}</Modal.Title></Modal.Header>
+    <div className="scene-delete-copy">{appName}{version ? ` ${version}` : ''}</div>
   </Modal>;
 }

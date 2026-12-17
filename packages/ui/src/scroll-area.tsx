@@ -55,7 +55,8 @@ export function ScrollArea({
         onKeyDown={onViewportKeyDown}
         className={cn('size-full overscroll-contain outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring', viewportClassName)}
       >
-        <BaseScrollArea.Content>{children}</BaseScrollArea.Content>
+        {/* Base UI grows the content to fit; without a horizontal bar it must wrap to the viewport instead. */}
+        <BaseScrollArea.Content style={horizontal ? undefined : { minWidth: 0 }}>{children}</BaseScrollArea.Content>
       </BaseScrollArea.Viewport>
       {vertical ? (
         <BaseScrollArea.Scrollbar orientation="vertical" className={cn(barClasses, 'absolute inset-y-0 right-0')}>

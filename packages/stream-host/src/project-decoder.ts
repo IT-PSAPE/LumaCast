@@ -1,4 +1,4 @@
-import { defaultVideoEncoderForPlatform, isVideoEncoderAvailableOnPlatform, type StreamPlatform, DEFAULT_STREAM_GLOBAL_HOTKEYS, isAudioTrack, isVideoEncoderFamily, normalizeAudioTracks, supportsVideoRateControl, type RecordingContainer, type StreamProject, type StreamScene, type VideoEncoderFamily, type VideoRateControlMode, flattenSourceNodes, getSceneReferenceValidationError } from '@lumacast/stream-model';
+import { defaultVideoEncoderForPlatform, isVideoEncoderAvailableOnPlatform, type StreamPlatform, DEFAULT_STREAM_GLOBAL_HOTKEYS, isAudioTrack, isVideoEncoderFamily, normalizeAudioTracks, supportsVideoRateControl, type RecordingContainer, type StreamPlaylist, type StreamProject, type StreamScene, MAX_PLAYLISTS, MAX_PLAYLIST_NAME_LENGTH, type VideoEncoderFamily, type VideoRateControlMode, flattenSourceNodes, getSceneReferenceValidationError } from '@lumacast/stream-model';
 import { VIDEO_RATE_CONTROLS, finiteNumber, isAudioTrackList, isRecord } from './project-validation';
 import { decodeSource } from './source-decoder';
 
@@ -94,6 +94,24 @@ export function decodeProject(value: unknown, platform: StreamPlatform): StreamP
   const sourceVisibilityHotkeys = isRecord(sourceVisibilityHotkeysValue)
     ? Object.fromEntries(Object.entries(sourceVisibilityHotkeysValue) as Array<[string, string]>)
     : {};
+  const playlistsValue = value.playlists;
+  const activePlaylistIdValue = value.activePlaylistId;
+  if (playlistsValue === undefined ? activePlaylistIdValue !== undefined : (!Array.isArray(playlistsValue)
+    || playlistsValue.length === 0 || playlistsValue.length > MAX_PLAYLISTS || typeof activePlaylistIdValue !== 'string')) {
+    throw new Error('Project contains invalid playlists.');
+  }
+  const playlists = playlistsValue === undefined ? undefined : (playlistsValue as unknown[]).map((playlistValue): StreamPlaylist => {
+    if (!isRecord(playlistValue) || typeof playlistValue.id !== 'string' || playlistValue.id.length === 0 || playlistValue.id.length > 128
+      || typeof playlistValue.name !== 'string' || playlistValue.name.length > MAX_PLAYLIST_NAME_LENGTH
+      || !Array.isArray(playlistValue.sceneIds) || playlistValue.sceneIds.length > 1000
+      || playlistValue.sceneIds.some((sceneId) => typeof sceneId !== 'string' || !sceneIds.has(sceneId))
+      || new Set(playlistValue.sceneIds).size !== playlistValue.sceneIds.length) throw new Error('Project contains an invalid playlist.');
+    return { id: playlistValue.id, name: playlistValue.name, sceneIds: [...playlistValue.sceneIds] as string[] };
+  });
+  if (playlists && (new Set(playlists.map((playlist) => playlist.id)).size !== playlists.length
+    || !playlists.some((playlist) => playlist.id === activePlaylistIdValue))) {
+    throw new Error('Project refers to a playlist that does not exist.');
+  }
   // A project saved on another platform may name an encoder family that does not exist here
   // (Media Foundation on macOS, VideoToolbox on Windows). Fall back to this platform's default
   // and keep the rate control only when the replacement supports it.
@@ -132,5 +150,6 @@ export function decodeProject(value: unknown, platform: StreamPlatform): StreamP
     sceneSwitchHotkeys,
     sourceVisibilityHotkeys,
     scenes,
+    ...(playlists ? { playlists, activePlaylistId: activePlaylistIdValue as string } : {}),
   };
 }

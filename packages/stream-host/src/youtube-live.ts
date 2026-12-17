@@ -149,7 +149,7 @@ export function createYouTubePkce(): { verifier: string; challenge: string } {
 
 function writeOAuthResponse(response: ServerResponse, statusCode: number, message: string): void {
   response.writeHead(statusCode, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-  response.end(`<!doctype html><html><head><meta charset="utf-8"><title>LumaStream</title></head><body><p>${message}</p><p>You can return to LumaStream.</p></body></html>`);
+  response.end(`<!doctype html><html><head><meta charset="utf-8"><title>Sign-in</title></head><body><p>${message}</p><p>You can return to the app.</p></body></html>`);
 }
 
 function secureEquals(left: string, right: string): boolean {
@@ -371,7 +371,7 @@ export class YouTubeLiveService {
   }
 
   private async authorize(): Promise<YouTubeAccount> {
-    if (!this.clientId) throw new Error('YouTube account connection is not configured. Set LUMASTREAM_GOOGLE_CLIENT_ID and rebuild LumaStream.');
+    if (!this.clientId) throw new Error('YouTube account connection is not configured. Set LUMASTREAM_GOOGLE_CLIENT_ID and rebuild the app.');
     if (!this.secureStorage.isEncryptionAvailable()) throw new Error('Secure credential storage is unavailable on this device, so YouTube cannot be connected safely.');
     const { verifier, challenge } = createYouTubePkce();
     const state = base64Url(randomBytes(32));
@@ -435,7 +435,7 @@ export class YouTubeLiveService {
     const state = callbackUrl.searchParams.get('state') ?? '';
     const code = callbackUrl.searchParams.get('code') ?? '';
     if (!secureEquals(state, expectedState)) {
-      writeOAuthResponse(response, 400, 'Sign-in could not be verified. Return to LumaStream and try again.');
+      writeOAuthResponse(response, 400, 'Sign-in could not be verified. Return to the app and try again.');
       complete({ error: new Error('YouTube sign-in could not be verified. Try connecting again.') });
       return;
     }

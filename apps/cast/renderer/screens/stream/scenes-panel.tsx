@@ -1,0 +1,131 @@
+import { Plus } from '@phosphor-icons/react';
+import { useState, type DragEvent } from 'react';
+import { InlineRenameInput, SceneTile, useWorkbenchContext, type SceneTileProps, type SceneTileStatus } from '@lumacast/stream-studio';
+import { Button, EmptyState, Panel, ScrollArea, useConfirm } from '@lumacast/ui';
+import type { StreamScene } from '@lumacast/stream-model';
+import { SortableList, useSortableItem, useSortableOrder, type SortableOrderCommit } from '@renderer/components/layout/sortable-list';
+import { hasSceneDragData, readSceneDragData } from './scene-drag';
+import { playlistSceneMenu } from './scene-menu';
+import { StreamSceneThumbnail } from './stream-thumbnails';
+
+const sceneId = (scene: StreamScene) => scene.id;
+
+function PlaylistScene({ scene }: { scene: StreamScene }) {
+  const { features, runtime } = useWorkbenchContext();
+  const { scenes, program, playlists } = features;
+  const confirm = useConfirm();
+  const [renaming, setRenaming] = useState(false);
+  const { containerRef, containerStyle, handleProps } = useSortableItem(scene.id);
+
+  const statuses: SceneTileStatus[] = [];
+  if (scene.id === runtime.project.activeSceneId) statuses.push('preview');
+  if (scene.id === runtime.liveScene.id) statuses.push('program');
+
+  async function requestDelete() {
+    const confirmed = await confirm({
+      title: `Delete "${scene.name}"?`,
+      description: 'The scene and its sources are removed from the project and from every playlist.',
+      confirmLabel: 'Delete',
+      tone: 'danger',
+    });
+    if (confirmed) scenes.deleteScenes([scene.id]);
+  }
+
+  const menuEntries = playlistSceneMenu({
+    otherPlaylists: playlists.playlists.filter((playlist) => playlist.id !== playlists.activePlaylistId && !playlist.sceneIds.includes(scene.id)),
+    canTransition: program.canTransition(scene.id),
+    canDelete: runtime.project.scenes.length > 1,
+    onTransition: () => scenes.transitionScene(scene.id),
+    onRename: () => setRenaming(true),
+    onDuplicate: () => void scenes.duplicateActiveScene(scene.id),
+    onAddToPlaylist: (playlistId) => playlists.addSceneToPlaylist(scene.id, playlistId),
+    onRemoveFromPlaylist: () => playlists.removeSceneFromPlaylist(scene.id),
+    onDelete: () => { void requestDelete(); },
+  });
+
+  const dragProps = handleProps as NonNullable<SceneTileProps['surfaceProps']>;
+  return (
+    <div ref={containerRef} style={containerStyle}>
+      <SceneTile
+        name={scene.name}
+        thumbnail={<StreamSceneThumbnail sceneId={scene.id} />}
+        statuses={statuses}
+        selected={scene.id === runtime.project.activeSceneId}
+        menuEntries={menuEntries}
+        surfaceProps={renaming ? undefined : {
+          ...dragProps,
+          // Space lifts the tile; Enter stays its click, which previews the scene.
+          onKeyDown: (event) => { if (event.key !== 'Enter') dragProps.onKeyDown?.(event); },
+        }}
+        onSelect={() => scenes.chooseScene(scene.id)}
+        onActivate={() => scenes.transitionScene(scene.id)}
+        nameSlot={renaming
+          ? <InlineRenameInput
+            value={scene.name}
+            label={`Rename scene ${scene.name}`}
+            onCommit={(name) => { setRenaming(false); if (name && name !== scene.name) scenes.renameScene(scene.id, name); }}
+            onCancel={() => setRenaming(false)}
+          />
+          : undefined}
+      />
+    </div>
+  );
+}
+
+/** The active playlist's scenes in air order. Click previews a scene, double-click transitions to it, drag reorders. */
+export function ScenesPanel() {
+  const { features } = useWorkbenchContext();
+  const { scenes, playlists } = features;
+  const { items, dnd } = useSortableOrder({
+    items: playlists.activeScenes,
+    getId: sceneId,
+    commit: (change: SortableOrderCommit) => {
+      for (const id of change.movedIds) playlists.reorderPlaylistScene(id, change.toIndex);
+    },
+  });
+
+  // A scene dragged from the Scene library joins this playlist.
+  const [dropActive, setDropActive] = useState(false);
+  function handleDragOver(event: DragEvent<HTMLElement>) {
+    if (!hasSceneDragData(event.dataTransfer)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    setDropActive(true);
+  }
+  function handleDrop(event: DragEvent<HTMLElement>) {
+    setDropActive(false);
+    const droppedId = readSceneDragData(event.dataTransfer);
+    if (!droppedId) return;
+    event.preventDefault();
+    if (!playlists.activePlaylist.sceneIds.includes(droppedId)) playlists.addSceneToPlaylist(droppedId);
+  }
+
+  return (
+    <Panel divider="end">
+      <Panel.Header>
+        <Panel.HeaderContent>Scenes</Panel.HeaderContent>
+        <Panel.HeaderActions>
+          <Button.Icon label="New scene" onClick={() => scenes.addScene()}><Plus /></Button.Icon>
+        </Panel.HeaderActions>
+      </Panel.Header>
+      <Panel.Body
+        className={dropActive ? 'ring-2 ring-inset ring-brand' : undefined}
+        onDragOver={handleDragOver}
+        onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropActive(false); }}
+        onDrop={handleDrop}
+      >
+        <ScrollArea className="size-full" viewportClassName="p-2 scroll-p-2" aria-label="Scenes" viewportRole="list">
+          {items.length === 0
+            ? <EmptyState.Root fill><EmptyState.Title>No scenes in this playlist</EmptyState.Title></EmptyState.Root>
+            : (
+              <SortableList.Root {...dnd}>
+                <div className="flex flex-col gap-1">
+                  {items.map((scene) => <PlaylistScene key={scene.id} scene={scene} />)}
+                </div>
+              </SortableList.Root>
+            )}
+        </ScrollArea>
+      </Panel.Body>
+    </Panel>
+  );
+}

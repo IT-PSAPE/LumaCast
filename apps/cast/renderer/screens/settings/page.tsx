@@ -8,6 +8,26 @@ import { OverlaySettingsPanel } from '../../features/assets';
 import { ImportExportPanel } from '../../features/items';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
 import { useWorkbench } from '@renderer/contexts/workbench-context';
+import type { SettingsTabId } from '@renderer/types/ui';
+import { STREAM_SETTINGS_ENTRIES, StreamSettingsOutlet, streamSettingsPageFor } from '../../features/stream-settings';
+
+const CAST_ENTRIES: ReadonlyArray<{ tab: SettingsTabId; label: string }> = [
+  { tab: 'appearance', label: 'Appearance' },
+  { tab: 'output', label: 'Output' },
+  { tab: 'overlays', label: 'Overlays' },
+  { tab: 'media', label: 'Media' },
+  { tab: 'assistant', label: 'Assistant' },
+  { tab: 'observability', label: 'Observability' },
+  { tab: 'transfer', label: 'Import & Export' },
+];
+
+function SettingsNavRow({ label, selected, onSelect }: { label: string; selected: boolean; onSelect: () => void }) {
+  return (
+    <ListRow as="button" density="compact" selected={selected} onClick={onSelect}>
+      <ListRow.Content><Label.sm>{label}</Label.sm></ListRow.Content>
+    </ListRow>
+  );
+}
 
 export function SettingsScreen() {
   const { state: { settingsTab }, actions: { setSettingsTab } } = useWorkbench();
@@ -19,27 +39,15 @@ export function SettingsScreen() {
           <Panel divider="end">
             <Panel.Body padded>
               <nav aria-label="Settings" className="flex w-full flex-col gap-1">
-                <ListRow as="button" density="compact" selected={settingsTab === 'appearance'} onClick={() => setSettingsTab('appearance')}>
-                  <ListRow.Content><Label.sm>Appearance</Label.sm></ListRow.Content>
-                </ListRow>
-                <ListRow as="button" density="compact" selected={settingsTab === 'output'} onClick={() => setSettingsTab('output')}>
-                  <ListRow.Content><Label.sm>Output</Label.sm></ListRow.Content>
-                </ListRow>
-                <ListRow as="button" density="compact" selected={settingsTab === 'overlays'} onClick={() => setSettingsTab('overlays')}>
-                  <ListRow.Content><Label.sm>Overlays</Label.sm></ListRow.Content>
-                </ListRow>
-                <ListRow as="button" density="compact" selected={settingsTab === 'media'} onClick={() => setSettingsTab('media')}>
-                  <ListRow.Content><Label.sm>Media</Label.sm></ListRow.Content>
-                </ListRow>
-                <ListRow as="button" density="compact" selected={settingsTab === 'assistant'} onClick={() => setSettingsTab('assistant')}>
-                  <ListRow.Content><Label.sm>Assistant</Label.sm></ListRow.Content>
-                </ListRow>
-                <ListRow as="button" density="compact" selected={settingsTab === 'observability'} onClick={() => setSettingsTab('observability')}>
-                  <ListRow.Content><Label.sm>Observability</Label.sm></ListRow.Content>
-                </ListRow>
-                <ListRow as="button" density="compact" selected={settingsTab === 'transfer'} onClick={() => setSettingsTab('transfer')}>
-                  <ListRow.Content><Label.sm>Import &amp; Export</Label.sm></ListRow.Content>
-                </ListRow>
+                {CAST_ENTRIES.map((entry) => (
+                  <SettingsNavRow key={entry.tab} label={entry.label} selected={settingsTab === entry.tab} onSelect={() => setSettingsTab(entry.tab)} />
+                ))}
+                <div role="group" aria-labelledby="settings-stream-group" className="flex flex-col gap-1">
+                  <Label.xs id="settings-stream-group" tone="muted" className="px-2 pt-3 pb-1">Stream</Label.xs>
+                  {STREAM_SETTINGS_ENTRIES.map((entry) => (
+                    <SettingsNavRow key={entry.tab} label={entry.label} selected={settingsTab === entry.tab} onSelect={() => setSettingsTab(entry.tab)} />
+                  ))}
+                </div>
               </nav>
             </Panel.Body>
           </Panel>
@@ -58,6 +66,7 @@ export function SettingsScreen() {
               {settingsTab === 'assistant' && <AgentSettingsPanel />}
               {settingsTab === 'observability' && <ObservabilityPanel />}
               {settingsTab === 'transfer' && <ImportExportPanel />}
+              {streamSettingsPageFor(settingsTab) !== null && <StreamSettingsOutlet />}
             </div>
           </main>
         </SplitPanel.Segment>

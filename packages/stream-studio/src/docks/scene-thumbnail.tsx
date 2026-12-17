@@ -52,7 +52,8 @@ export function SceneThumbnail({ project, scene, videoElements, imageElements, m
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    let lastVisible: boolean | null = null;
+    // Reports only changes, so each thumbnail adds one and takes one away however many show the same scene.
+    let lastVisible = false;
     const reportVisibility = (visible: boolean) => {
       setRenderEnabled(visible);
       if (lastVisible === visible) return;
@@ -61,7 +62,7 @@ export function SceneThumbnail({ project, scene, videoElements, imageElements, m
     };
     if (typeof IntersectionObserver === 'undefined') {
       reportVisibility(true);
-      return () => visibilityCallbackRef.current?.(scene.id, false);
+      return () => reportVisibility(false);
     }
     const observer = new IntersectionObserver(([entry]) => {
       reportVisibility(entry?.isIntersecting ?? false);
@@ -69,7 +70,7 @@ export function SceneThumbnail({ project, scene, videoElements, imageElements, m
     observer.observe(container);
     return () => {
       observer.disconnect();
-      visibilityCallbackRef.current?.(scene.id, false);
+      reportVisibility(false);
     };
   }, [scene.id]);
 

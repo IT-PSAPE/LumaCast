@@ -10,7 +10,7 @@ function deferred() {
   const promise = new Promise<void>((done) => { resolve = done; });
   return { promise, resolve };
 }
-function fixture() {
+function fixture({ mounted = true } = {}) {
   const ipc = new EventEmitter();
   const contents = Object.assign(new EventEmitter(), { isDestroyed: () => false, isCrashed: (): boolean => false, mainFrame: { url: 'app://trusted' }, send: vi.fn() });
   const drain = vi.fn().mockResolvedValue(undefined);
@@ -18,7 +18,11 @@ function fixture() {
   const ack = (saved = true, id = contents.send.mock.calls[0]?.[1], sender = contents, frame = contents.mainFrame) => {
     ipc.emit(IPC_CHANNELS.projectFlushed, { sender, senderFrame: frame } as unknown as IpcMainEvent, id, saved);
   };
-  return { ipc, contents, drain, shutdown, ack };
+  const listen = (listening: boolean, sender = contents) => {
+    ipc.emit(IPC_CHANNELS.projectFlushListening, { sender, senderFrame: sender.mainFrame } as unknown as IpcMainEvent, listening);
+  };
+  if (mounted) listen(true);
+  return { ipc, contents, drain, shutdown, ack, listen };
 }
 afterEach(() => vi.useRealTimers());
 
@@ -71,6 +75,33 @@ describe('Stream graceful workspace shutdown', () => {
     f.contents.mainFrame.url = 'app://trusted';
     f.ack();
     await closing;
+  });
+
+  it('has nothing to wait for while no studio is mounted, and waits again once one is', async () => {
+    const f = fixture({ mounted: false });
+    await f.shutdown.flush();
+    expect(f.contents.send).not.toHaveBeenCalled();
+    expect(f.drain).toHaveBeenCalledTimes(1);
+    f.listen(true, {} as typeof f.contents);
+    await f.shutdown.flush();
+    expect(f.contents.send).not.toHaveBeenCalled();
+    f.listen(true);
+    const closing = f.shutdown.flush();
+    expect(f.contents.send).toHaveBeenCalledExactlyOnceWith(IPC_CHANNELS.flushProject, 1);
+    f.ack();
+    await closing;
+    f.listen(false);
+    await f.shutdown.flush();
+    expect(f.contents.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('forgets a page that reloaded or crashed, and stops tracking when disposed', async () => {
+    const f = fixture();
+    f.shutdown.pageLost();
+    await f.shutdown.flush();
+    expect(f.contents.send).not.toHaveBeenCalled();
+    f.shutdown.dispose();
+    expect(f.ipc.listenerCount(IPC_CHANNELS.projectFlushListening)).toBe(0);
   });
 
   it('times out an unresponsive renderer without treating its revision as saved', async () => {

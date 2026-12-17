@@ -10,6 +10,7 @@ import { AboutDialog, ShortcutsDialog } from '../dialogs/info-dialogs';
 import { useWorkbenchContext } from './workbench-context';
 
 export interface AppDialogsProps {
+  appName: string;
   ndiDialog: 'input' | 'output' | null;
   setNdiDialog: Dispatch<SetStateAction<'input' | 'output' | null>>;
   shortcutsDialogOpen: boolean;
@@ -23,14 +24,14 @@ export interface AppDialogsProps {
 
 /** Every modal the shell can open: NDI, scene/collection/profile names, browser source, stream, pickers, shortcuts and About. */
 export function AppDialogs({
-  ndiDialog, setNdiDialog, shortcutsDialogOpen, setShortcutsDialogOpen, aboutDialogOpen, setAboutDialogOpen,
+  appName, ndiDialog, setNdiDialog, shortcutsDialogOpen, setShortcutsDialogOpen, aboutDialogOpen, setAboutDialogOpen,
   appVersion, videoEncoderOptions, systemVideoEncoder,
 }: AppDialogsProps) {
   const { api, platform, working, features, runtime } = useWorkbenchContext();
   const { workspace, scenes, sources, streaming, capture, ndi, program } = features;
   const { project, activeScene, providerOperationCount, editorRuntimes } = runtime;
   return <>
-    {ndiDialog && <NdiDialog api={api.ndi} mode={ndiDialog} onClose={() => setNdiDialog(null)}
+    {ndiDialog && <NdiDialog api={api.ndi} appName={appName} mode={ndiDialog} onClose={() => setNdiDialog(null)}
       sending={ndi.sending} starting={ndi.starting} stopping={ndi.stopping} onStart={ndi.startSending} onStop={ndi.stopSending}
       output={program.programProject?.output} onSelect={(choice) => {
         sources.addToActiveScene(createSource('ndi', project.output, choice.name.slice(0, 120),
@@ -145,6 +146,6 @@ export function AppDialogs({
 
     {shortcutsDialogOpen && <ShortcutsDialog platform={platform} onClose={() => setShortcutsDialogOpen(false)} />}
 
-    {aboutDialogOpen && <AboutDialog version={appVersion} onClose={() => setAboutDialogOpen(false)} />}
+    {aboutDialogOpen && <AboutDialog appName={appName} version={appVersion} onClose={() => setAboutDialogOpen(false)} />}
   </>;
 }

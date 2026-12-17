@@ -1,11 +1,11 @@
-import { captureAudioModeForSource, getVisibleSourceIdsForScenes, desktopAudioCaptureModeForPlatform, supportsApplicationAudioCapture, getStreamService } from '@lumacast/stream-model';
+import { getStreamService } from '@lumacast/stream-model';
 import { dockColumnsMinWidth, dockColumnsTemplate, dockGridColumn } from '../layout/workbench-layout';
 import { formatElapsed } from '../shared/format-elapsed';
 import { friendlyError } from '../shared/friendly-error';
 import { ScenesDock } from '../docks/scenes-dock';
 import { SceneThumbnail } from '../docks/scene-thumbnail';
-import { MixerDock } from '../docks/mixer-dock';
-import { SourcesDockContainer } from './sources-dock';
+import { ConnectedMixerDock } from './mixer-panel';
+import { ConnectedSourcesDock } from './sources-dock';
 import { YouTubeDock } from '../docks/youtube-dock';
 import { ZoomDock } from '../docks/zoom-dock';
 import { ControlsDock } from '../docks/controls-dock';
@@ -25,26 +25,11 @@ function dockDivider(dockId: string, lastDockId: string | undefined) {
 
 export function WorkbenchDocks() {
   const { api, platform, working, workbench, features, runtime, actions } = useWorkbenchContext();
-  const desktopAudioMode = desktopAudioCaptureModeForPlatform(platform);
-  const applicationAudioSupported = supportsApplicationAudioCapture(platform);
-  const { project, activeScene, liveScene, allSources, runtimeDraftProject, visibleEditorSources, visibleDraftSourceIds,
-    programSourceIds, editorRuntimes, editorMediaElements, editorMeterLevels, editorMediaPlaybackStates,
-    resourceStatuses, videoElements, imageElements, clockNow, recordingDuration, providerOperationCount,
+  const { project, liveScene, runtimeDraftProject, videoElements, imageElements, clockNow, recordingDuration, providerOperationCount,
     onThumbnailVisibilityChange } = runtime;
-  const { workspace, sources, capture, scenes, program, multiview, recording, streaming, replayBuffer, ndi } = features;
+  const { workspace, capture, scenes, program, multiview, recording, streaming, replayBuffer, ndi } = features;
   const visibleDockIds = workbench.visibleDockIds;
   const lastDockId = visibleDockIds[visibleDockIds.length - 1];
-  const activeSceneVisibleSourceIds = getVisibleSourceIdsForScenes(project.scenes, [activeScene.id]);
-  const activeSceneLeafSources = allSources.filter((source) => activeSceneVisibleSourceIds.has(source.id)
-    && source.kind !== 'group' && source.kind !== 'scene');
-  const allAudioSources = allSources.filter((source) => visibleDraftSourceIds.has(source.id) && (source.kind === 'microphone'
-    || source.kind === 'desktop-audio'
-    || source.kind === 'application-audio'
-    || source.kind === 'media'
-    || (source.kind === 'camera' && source.captureAudioEnabled === true)
-    || ((source.kind === 'display' || source.kind === 'window') && captureAudioModeForSource(source, platform) !== 'off')
-    || (source.kind === 'ndi' && source.captureAudioEnabled !== false)
-    || (source.kind === 'browser' && source.browserAudioEnabled === true)));
 
   return <>
     <div className="workbench-docks">
@@ -82,47 +67,13 @@ export function WorkbenchDocks() {
           onRequestDeleteScenes={scenes.deleteScenes}
         />}
 
-        {visibleDockIds.includes('sources') && <SourcesDockContainer
-          project={project}
-          activeScene={activeScene}
-          platform={platform}
-          desktopAudioMode={desktopAudioMode}
-          applicationAudioSupported={applicationAudioSupported}
-          working={working}
-          sourceFeature={sources}
-          capture={capture}
-          ndi={ndi}
-          runtime={{
-            visibleEditorSources: visibleEditorSources,
-            visibleDraftSourceIds,
-            programSourceIds,
-            runtimes: editorRuntimes,
-            mediaElements: editorMediaElements,
-            galleryPreview: { project: runtimeDraftProject, videoElements, imageElements },
-            meterLevels: editorMeterLevels,
-            mediaPlaybackStates: editorMediaPlaybackStates,
-            captureStatuses: capture.sourceStatuses,
-            resourceStatuses,
-          }}
-          workbench={workbench}
-          onOpenNdiInput={actions.openNdiInput}
-          onOpenSourceProperties={actions.openSourceProperties}
-        />}
+        {visibleDockIds.includes('sources') && <ConnectedSourcesDock />}
 
-        {visibleDockIds.includes('mixer') && <MixerDock
+        {visibleDockIds.includes('mixer') && <ConnectedMixerDock
           style={dockStyle(workbench, 'mixer')}
           divider={dockDivider('mixer', lastDockId)}
           resizer={workbench.resizerForDock('mixer')}
           onHide={() => workbench.toggleDock('mixer')}
-          onOpenSettings={actions.openSettings}
-          staged={project.studioMode}
-          studioMode={project.studioMode}
-          sources={activeSceneLeafSources}
-          meterLevels={editorMeterLevels}
-          onUpdateSourceSettings={sources.updateSourceSettings}
-          allAudioSources={allAudioSources}
-          onUpdateSourceAudio={sources.updateSourceAudio}
-          onOpenSourceProperties={actions.openSourceProperties}
         />}
 
         {visibleDockIds.includes('youtube') && <YouTubeDock
@@ -133,10 +84,10 @@ export function WorkbenchDocks() {
           onHide={() => workbench.toggleDock('youtube')}
           settings={streaming.streamServiceSettings}
           onChange={(next) => {
-            if (!streaming.isActive()) streaming.setStreamServiceSettings((current) => ({ ...next, zoom: current.zoom }));
+            if (!streaming.isOutputActive('youtube')) streaming.setStreamServiceSettings((current) => ({ ...next, zoom: current.zoom }));
           }}
           status={streaming.outputStatuses.youtube ?? { state: 'stopped' }}
-          selectionLocked={streaming.isActive()}
+          selectionLocked={streaming.isOutputActive('youtube')}
           onOperationStart={actions.beginProviderOperation}
           activeOutputs={streaming.activeOutputIds.map((id) => ({ id, status: streaming.outputStatuses[id] ?? { state: 'connecting' } }))}
           streamingStartedAt={streaming.outputStartedAt.youtube ?? null}
@@ -157,10 +108,10 @@ export function WorkbenchDocks() {
           onHide={() => workbench.toggleDock('zoom')}
           settings={streaming.streamServiceSettings}
           onChange={(next) => {
-            if (!streaming.isActive()) streaming.setStreamServiceSettings((current) => ({ ...current, zoom: next.zoom }));
+            if (!streaming.isOutputActive('zoom')) streaming.setStreamServiceSettings((current) => ({ ...current, zoom: next.zoom }));
           }}
           status={streaming.outputStatuses.zoom ?? { state: 'stopped' }}
-          selectionLocked={streaming.isActive()}
+          selectionLocked={streaming.isOutputActive('zoom')}
           onOperationStart={actions.beginProviderOperation}
           streamingStartedAt={streaming.outputStartedAt.zoom ?? null}
           now={clockNow}
@@ -188,6 +139,8 @@ export function WorkbenchDocks() {
               duration: formatElapsed(streaming.outputStartedAt[id] === undefined ? 0 : clockNow - streaming.outputStartedAt[id], 'full'),
             }))}
           onGoLive={actions.startSelectedDestinations}
+          canStartMore={(Boolean(streaming.streamServiceSettings.youtube.broadcastId) && !streaming.isOutputActive('youtube'))
+            || (Boolean(streaming.streamServiceSettings.zoom.selectedMeetingId) && !streaming.isOutputActive('zoom'))}
           onStopStreaming={(outputId) => streaming.stopStreaming(outputId)}
           recordingFinalizing={recording.recordingFinalizing}
           recordingStartedAt={recording.recordingStartedAt}

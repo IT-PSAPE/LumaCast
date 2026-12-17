@@ -5,6 +5,8 @@ import type { StreamProject } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
 
 export interface UseMultiviewParams {
+  /** Prefixes the popout window titles. */
+  appName?: string;
   project: StreamProject | null;
   projectRef: RefObject<StreamProject | null>;
   /** Actual on-air identity can differ from the draft after undo or deletion. */
@@ -43,7 +45,7 @@ function prepareCanvasForOutput(canvas: HTMLCanvasElement, output: { width: numb
  */
 export function useMultiview(params: UseMultiviewParams): UseMultiviewResult {
   const {
-    project, projectRef, programSceneId, programFrameRate,
+    appName, project, projectRef, programSceneId, programFrameRate,
     previewCanvasRef, programCanvasRef, chooseScene, transitionToScene, setActionError,
     multiviewWindowOpen, setMultiviewWindowOpen,
   } = params;
@@ -86,8 +88,8 @@ export function useMultiview(params: UseMultiviewParams): UseMultiviewResult {
     setActionError('');
     if (kind === 'preview') {
       prepareCanvasForOutput(canvas, project.output);
-      openCanvasProjector(kind, canvas, frameRate, projectorSessions[kind], setActionError, setPreviewProjectorOpen);
-    } else openCanvasProjector(kind, canvas, frameRate, projectorSessions[kind], setActionError);
+      openCanvasProjector(kind, canvas, frameRate, projectorSessions[kind], setActionError, setPreviewProjectorOpen, appName);
+    } else openCanvasProjector(kind, canvas, frameRate, projectorSessions[kind], setActionError, undefined, appName);
   };
 
   // App derives capture scope from popup/dock visibility. The capture owner
@@ -127,7 +129,7 @@ export function useMultiview(params: UseMultiviewParams): UseMultiviewResult {
             setMultiviewWindowOpen(false);
           },
         },
-        { maxScenes: multiviewTileCapacityFor(project.scenes.length) },
+        { maxScenes: multiviewTileCapacityFor(project.scenes.length), appName },
       );
       multiviewWindowRef.current = control;
       setMultiviewWindowOpen(true);

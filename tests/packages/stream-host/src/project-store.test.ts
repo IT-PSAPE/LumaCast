@@ -796,6 +796,22 @@ describe('LumaStream presentation and manual slide persistence', () => {
     transform: { x: 0, y: 0, width: 1920, height: 1080 }, presentationSlides: images.map((image) => ({ ...image })), slideIndex: 1,
   });
 
+  it('points a duplicated collection\'s playlists at the copied scenes', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-playlist-copy-'));
+    temporaryDirectories.push(directory);
+    const store = new ProjectStore(directory);
+    const workspace = await store.load();
+    const sceneId = workspace.project.scenes[0]!.id;
+    const project = { ...workspace.project, playlists: [{ id: 'sunday', name: 'Sunday', sceneIds: [sceneId] }], activePlaylistId: 'sunday' };
+    await store.save(workspace.activeCollectionId, workspace.activeProfileId, project);
+
+    const duplicate = await store.create('Playlist copy', true);
+
+    expect(duplicate.project.scenes[0]!.id).not.toBe(sceneId);
+    expect(duplicate.project.playlists).toEqual([{ id: 'sunday', name: 'Sunday', sceneIds: [duplicate.project.scenes[0]!.id] }]);
+    await expect(new ProjectStore(directory).load()).resolves.toMatchObject({ project: { activePlaylistId: 'sunday' } });
+  });
+
   it('round-trips presentation pages and manual position through save and collection duplication', async () => {
     const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-presentation-'));
     temporaryDirectories.push(directory);
@@ -1462,7 +1478,7 @@ describe('LumaStream output profile persistence', () => {
     expect(renamedDuplicate.profiles.find((profile) => profile.id === renamedDuplicate.activeProfileId)?.name).toBe('Portable Setup (2)');
 
     await expect(store.importProfile({ ...exported, format: 'obs-profile' }))
-      .rejects.toThrow('This file is not a supported LumaStream profile.');
+      .rejects.toThrow('This file is not a supported profile.');
     await expect(store.importProfile({ ...exported, output: { ...exported.output, width: 128 } }))
       .rejects.toThrow('Project contains invalid video settings.');
   });

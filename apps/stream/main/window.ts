@@ -1,21 +1,16 @@
 import { app, BrowserWindow, nativeTheme, type BrowserWindowConstructorOptions } from 'electron';
 import path from 'node:path';
-import { projectorTitleForFrameName, toStreamPlatform } from '@lumacast/stream-model';
-import { hardenPopupWebContents } from '@lumacast/stream-host';
+import { toStreamPlatform } from '@lumacast/stream-model';
+import type { StreamHost } from '@lumacast/stream-host';
 import {
   applyTitleBarOverlay,
-  createNavigationPolicy,
   createSecureWebPreferences,
   isTrustedRendererUrl,
   resolveDevServerOrigin,
   windowChromeOptions,
 } from '@lumacast/desktop';
 
-// The only in-app window the renderer may open is the projector/multiview
-// popup, created from an inherited-origin blank document.
-const navigationPolicy = createNavigationPolicy({ allowedPopupUrls: ['about:blank'] });
-
-export function createMainWindow(): BrowserWindow {
+export function createMainWindow(streamHost: StreamHost): BrowserWindow {
   const preload = path.join(__dirname, '../preload/preload.js');
   const rendererFile = path.join(__dirname, '../renderer/index.html');
   const devUrl = process.env.ELECTRON_RENDERER_URL;
@@ -50,26 +45,10 @@ export function createMainWindow(): BrowserWindow {
   const trusted = (url: string) => isTrustedRendererUrl(url, navigationOptions);
   window.once('ready-to-show', () => window.show());
   window.webContents.on('will-navigate', (event, url) => { if (!trusted(url)) event.preventDefault(); });
-  // Projector/multiview popups below get no further navigation policy of
-  // their own once Electron creates them; harden each one as it's created.
-  window.webContents.on('did-create-window', (popup) => { hardenPopupWebContents(popup.webContents); });
-  window.webContents.setWindowOpenHandler(({ url, frameName }) => {
-    if (!navigationPolicy.isAllowedPopupUrl(url)) return { action: 'deny' };
-    return {
-      action: 'allow',
-      overrideBrowserWindowOptions: {
-        title: projectorTitleForFrameName(frameName),
-        width: 1280,
-        height: 720,
-        minWidth: 480,
-        minHeight: 270,
-        show: true,
-        backgroundColor: '#000000',
-        icon: path.join(app.getAppPath(), 'resources', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
-        webPreferences: createSecureWebPreferences(),
-      },
-    };
-  });
+  // The only in-app window the renderer may open is the projector/multiview popup, created from an
+  // inherited-origin blank document; the host decides, and hardens each popup it creates.
+  streamHost.attachWindow(window);
+  window.webContents.setWindowOpenHandler((details) => streamHost.windowOpenPolicy(details));
   if (devUrl) void window.loadURL(devUrl); else void window.loadFile(rendererFile);
   return window;
 }

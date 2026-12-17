@@ -85,7 +85,9 @@ function renderStreaming({
   startYouTubeStreaming = vi.fn().mockResolvedValue('youtube-session'),
   startZoomStreaming = vi.fn().mockResolvedValue('zoom-session'),
   resume = vi.fn().mockResolvedValue(undefined),
+  suppressOutputErrorNotification,
 }: {
+  suppressOutputErrorNotification?: (outputId: string) => boolean;
   settings?: StreamServiceSettings;
   startYouTubeStreaming?: ReturnType<typeof vi.fn>;
   startZoomStreaming?: ReturnType<typeof vi.fn>;
@@ -121,6 +123,7 @@ function renderStreaming({
     programCanvasRef: { current: canvas },
     ensureMixer: () => mixer,
     setActionError,
+    suppressOutputErrorNotification,
   }));
   return { ...result, api, canvas, mixer, setActionError, emitStatus: (status: StreamRuntimeStatus) => onStatus?.(status) };
 }
@@ -237,5 +240,76 @@ describe('useStreaming selected destinations', () => {
     expect(result.current.outputStatuses.youtube?.state).toBe('connecting');
     expect(result.current.activeOutputIds).toContain('youtube');
     expect(result.current.activeOutputIds).not.toContain('zoom');
+  });
+});
+
+describe('useStreaming independent outputs', () => {
+  const youtubeAndCustom = () => makeSettings({
+    customServer: 'rtmp://live.example.com/app',
+    streamKey: 'key',
+    youtube: { ...createDefaultStreamServiceSettings().youtube, broadcastId: 'broadcast-1' },
+    zoom: { ...createDefaultStreamServiceSettings().zoom, selectedMeetingId: 'meeting-1' },
+  });
+
+  it('starts and stops each output on its own while another keeps running', async () => {
+    const { result, api, emitStatus } = renderStreaming({ settings: youtubeAndCustom() });
+    await waitFor(() => expect(result.current.streamServiceSettings.customServer).toBe('rtmp://live.example.com/app'));
+
+    act(() => result.current.goLiveForService('youtube'));
+    await waitFor(() => expect(api.startYouTubeStreaming).toHaveBeenCalledOnce());
+    act(() => emitStatus({ outputId: 'youtube', state: 'live' }));
+    expect(result.current.isOutputActive('youtube')).toBe(true);
+    expect(result.current.isOutputActive('custom')).toBe(false);
+
+    act(() => result.current.goLiveForService('custom'));
+    await waitFor(() => expect(api.startStreaming).toHaveBeenCalledWith('rtmp://live.example.com/app/key', expect.anything(), 'custom'));
+    await waitFor(() => expect(result.current.isOutputActive('custom')).toBe(true));
+    expect(result.current.isOutputActive('youtube')).toBe(true);
+
+    act(() => result.current.stopStreaming('youtube'));
+    await waitFor(() => expect(result.current.isOutputActive('youtube')).toBe(false));
+    expect(result.current.isOutputActive('custom')).toBe(true);
+    expect(api.stopStreaming).not.toHaveBeenCalledWith('manual-session');
+
+    act(() => result.current.stopStreaming('custom'));
+    await waitFor(() => expect(api.stopStreaming).toHaveBeenCalledWith('manual-session'));
+    await waitFor(() => expect(result.current.isOutputActive('custom')).toBe(false));
+  });
+
+  it('starts a selected destination that is not running without restarting the one that is', async () => {
+    const { result, api, emitStatus } = renderStreaming({ settings: youtubeAndCustom() });
+    await waitFor(() => expect(result.current.streamServiceSettings.zoom.selectedMeetingId).toBe('meeting-1'));
+
+    act(() => result.current.goLiveForService('youtube'));
+    await waitFor(() => expect(api.startYouTubeStreaming).toHaveBeenCalledOnce());
+    act(() => emitStatus({ outputId: 'youtube', state: 'live' }));
+
+    act(() => result.current.startSelectedDestinations());
+    await waitFor(() => expect(api.startZoomStreaming).toHaveBeenCalledOnce());
+    expect(api.startYouTubeStreaming).toHaveBeenCalledOnce();
+    expect(result.current.isOutputActive('zoom')).toBe(true);
+  });
+
+  it('keeps one output failing from touching another and raises each failure unless the app shows it', async () => {
+    const { result, api, setActionError, emitStatus } = renderStreaming({
+      settings: youtubeAndCustom(),
+      suppressOutputErrorNotification: (outputId) => outputId === 'youtube',
+    });
+    await waitFor(() => expect(result.current.streamServiceSettings.customServer).toBe('rtmp://live.example.com/app'));
+
+    act(() => result.current.goLiveForService('youtube'));
+    await waitFor(() => expect(api.startYouTubeStreaming).toHaveBeenCalledOnce());
+    act(() => result.current.goLiveForService('custom'));
+    await waitFor(() => expect(result.current.isOutputActive('custom')).toBe(true));
+    act(() => emitStatus({ outputId: 'custom', state: 'live' }));
+
+    act(() => emitStatus({ outputId: 'youtube', state: 'error', message: 'YouTube refused the stream.' }));
+    expect(result.current.outputStatuses.youtube?.state).toBe('error');
+    expect(result.current.outputStatuses.custom?.state).toBe('live');
+    expect(setActionError).not.toHaveBeenCalledWith(expect.stringContaining('refused'));
+
+    act(() => emitStatus({ outputId: 'custom', state: 'error', message: 'Server closed the connection.' }));
+    expect(setActionError).toHaveBeenCalledWith('Server closed the connection.');
+    expect(result.current.outputStatuses.youtube?.state).toBe('error');
   });
 });

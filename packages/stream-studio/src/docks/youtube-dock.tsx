@@ -1,17 +1,10 @@
 /// <reference types="vite/client" />
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowsClockwise, DotsThree } from '@phosphor-icons/react';
 import { Banner, EmptyState, Panel, ScrollArea, Button, DropdownMenu, Label } from '@lumacast/ui';
-import type {
-  StreamAPI,
-  StreamRuntimeStatus,
-  StreamServiceSettings,
-  YouTubeAccount,
-  YouTubeBroadcast,
-  YouTubeBroadcastDraft,
-  YouTubeLiveDetails,
-} from '@lumacast/stream-model';
-import { getStreamService, validateStreamServiceSettings } from '@lumacast/stream-model';
+import type { StreamAPI, StreamRuntimeStatus, StreamServiceSettings } from '@lumacast/stream-model';
+import { getStreamService } from '@lumacast/stream-model';
+import { defaultScheduledStartTime, useYouTubeChannel } from '../features/channels';
 import { providerErrorMessage } from '../shared/provider-error';
 import { DOCK_BODY_VIEWPORT, dockMenuEntries } from './dock-header';
 import { YouTubeSettingsDialog, CreateYouTubeStreamDialog } from './youtube-dialogs';
@@ -19,7 +12,6 @@ import { YouTubeStreamDetails } from './youtube-stream-details';
 import { YouTubeStreamRow } from './youtube-stream-row';
 import youtubeIcon from '../assets/youtube/youtube-icon.svg';
 
-const DETAILS_POLL_INTERVAL_MS = 30_000;
 const MANUAL_METRICS_UNAVAILABLE_MESSAGE = 'Viewer counts require a connected YouTube account and a selected stream.';
 
 export interface YouTubeDockProps {
@@ -40,12 +32,6 @@ export interface YouTubeDockProps {
   /** Rule on the trailing edge between neighbouring docks. Default `end`; the last dock passes `none`. */
   divider?: 'none' | 'end';
   resizer?: ReactNode;
-}
-
-function makeDefaultScheduledStartTime(savedTime?: string): string {
-  const savedTimestamp = savedTime ? Date.parse(savedTime) : Number.NaN;
-  if (Number.isFinite(savedTimestamp) && savedTimestamp > Date.now()) return new Date(savedTimestamp).toISOString();
-  return new Date(Date.now() + 5 * 60 * 1000).toISOString();
 }
 
 /** Problems and warnings are in-flow Banners; neutral states (loading, empty, not connected) are EmptyStates. */
@@ -86,229 +72,21 @@ export function YouTubeDock({
   divider = 'end',
   resizer,
 }: YouTubeDockProps) {
-  const [account, setAccount] = useState<YouTubeAccount | null>(null);
-  const [accountLoading, setAccountLoading] = useState(true);
-  const [accountBusy, setAccountBusy] = useState(false);
-  const [broadcasts, setBroadcasts] = useState<YouTubeBroadcast[]>([]);
-  const [broadcastsLoading, setBroadcastsLoading] = useState(false);
-  const [broadcastsError, setBroadcastsError] = useState('');
-  const [settingsError, setSettingsError] = useState('');
-  const [createError, setCreateError] = useState('');
-  const [createBusy, setCreateBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [detailsResult, setDetailsResult] = useState<{ broadcastId: string; details: YouTubeLiveDetails; outputState: StreamRuntimeStatus['state'] } | null>(null);
-  const [detailsLoading, setDetailsLoading] = useState(false);
-  const [detailsError, setDetailsError] = useState('');
-  const [detailsReload, setDetailsReload] = useState(0);
-  const broadcastRequestId = useRef(0);
-  const knownBroadcastRef = useRef<YouTubeBroadcast | null>(null);
-  const detailsRequestInFlight = useRef(false);
-  const [pageVisible, setPageVisible] = useState(() => typeof document === 'undefined' || document.visibilityState === 'visible');
-
-  useEffect(() => {
-    const updateVisibility = () => setPageVisible(document.visibilityState === 'visible');
-    document.addEventListener('visibilitychange', updateVisibility);
-    return () => document.removeEventListener('visibilitychange', updateVisibility);
-  }, []);
-
-  const refreshStreams = useCallback(async () => {
-    const requestId = ++broadcastRequestId.current;
-    setAccountLoading(true);
-    setBroadcastsLoading(true);
-    setBroadcastsError('');
-    setSettingsError('');
-    try {
-      const connectedAccount = await api.getYouTubeAccount();
-      if (requestId !== broadcastRequestId.current) return;
-      setAccount(connectedAccount);
-      if (!connectedAccount) {
-        setBroadcasts([]);
-        return;
-      }
-      const nextBroadcasts = await api.listYouTubeBroadcasts();
-      if (requestId === broadcastRequestId.current) setBroadcasts(nextBroadcasts);
-    } catch (error) {
-      if (requestId === broadcastRequestId.current) {
-        const message = providerErrorMessage('YouTube', error, 'Could not load YouTube streams.');
-        setBroadcastsError(message);
-        setSettingsError(message);
-      }
-    } finally {
-      if (requestId === broadcastRequestId.current) {
-        setAccountLoading(false);
-        setBroadcastsLoading(false);
-      }
-    }
-  }, [api]);
-
-  useEffect(() => {
-    void refreshStreams();
-    return () => { broadcastRequestId.current += 1; };
-  }, [refreshStreams]);
-
-  const youtubeSettings: StreamServiceSettings = settings.service === 'youtube' ? settings : { ...settings, service: 'youtube' };
-  const accountChannelId = account?.channelId ?? '';
-  const details = detailsResult?.broadcastId === settings.youtube.broadcastId ? detailsResult.details : null;
-  const validationMessage = validateStreamServiceSettings(youtubeSettings);
-  const scheduledBroadcasts = broadcasts.filter((broadcast) => broadcast.status !== 'complete');
-  const selectedBroadcast = scheduledBroadcasts.find((broadcast) => broadcast.id === settings.youtube.broadcastId);
-  useEffect(() => {
-    const latestSelectedBroadcast = broadcasts.find((broadcast) => broadcast.id === settings.youtube.broadcastId);
-    if (latestSelectedBroadcast) knownBroadcastRef.current = latestSelectedBroadcast;
-  }, [broadcasts, settings.youtube.broadcastId]);
-  const cachedSelectedBroadcast = knownBroadcastRef.current?.id === settings.youtube.broadcastId ? knownBroadcastRef.current : null;
-  const displayedBroadcast = selectedBroadcast ?? cachedSelectedBroadcast;
-  const outputIsRunning = status.state === 'connecting' || status.state === 'live';
-  const youtubeOutputStillActive = activeOutputs.some((output) => output.id === 'youtube');
-  const hasManagedSelection = Boolean(settings.youtube.broadcastId);
-  const canUseManualOutput = !account && validationMessage === null;
-  const activeOutputExists = activeOutputs.some((output) => output.status.state === 'connecting' || output.status.state === 'live');
-  const globallyLocked = Boolean(selectionLockedProp || outputIsRunning || activeOutputExists);
-  const selectionLocked = globallyLocked || youtubeOutputStillActive;
-  const hasStaleSelection = Boolean(settings.youtube.broadcastId && !selectedBroadcast);
-
-  useEffect(() => {
-    const broadcastId = accountChannelId && pageVisible ? settings.youtube.broadcastId : '';
-    let active = true;
-    let timer: number | undefined;
-
-    if (!broadcastId) {
-      setDetailsLoading(false);
-      return;
-    }
-
-    setDetailsError('');
-    setDetailsLoading(true);
-
-    const poll = async () => {
-      if (!active) return;
-      if (detailsRequestInFlight.current) {
-        timer = window.setTimeout(poll, 250);
-        return;
-      }
-      detailsRequestInFlight.current = true;
-      setDetailsLoading(true);
-      try {
-        const nextDetails = await api.getYouTubeLiveDetails(broadcastId);
-        if (active) {
-          setDetailsResult({ broadcastId, details: nextDetails, outputState: status.state });
-          setDetailsError('');
-        }
-      } catch (error) {
-        if (active) setDetailsError(providerErrorMessage('YouTube', error, 'Could not load YouTube live details.'));
-      } finally {
-        detailsRequestInFlight.current = false;
-        if (active) {
-          setDetailsLoading(false);
-          timer = window.setTimeout(poll, outputIsRunning ? DETAILS_POLL_INTERVAL_MS : 60_000);
-        }
-      }
-    };
-
-    void poll();
-    return () => {
-      active = false;
-      if (timer !== undefined) window.clearTimeout(timer);
-    };
-  }, [accountChannelId, api, detailsReload, outputIsRunning, pageVisible, settings.youtube.broadcastId, status.state]);
-
-  useEffect(() => {
-    if (settings.youtube.broadcastId) return;
-    knownBroadcastRef.current = null;
-    setDetailsResult(null);
-    setDetailsError('');
-  }, [settings.youtube.broadcastId]);
-
-  function update(patch: Partial<StreamServiceSettings>): void {
-    onChange({ ...settings, service: 'youtube', ...patch });
-  }
-
-  function updateYoutubeDraft(patch: Partial<StreamServiceSettings['youtube']>): void {
-    update({ youtube: { ...settings.youtube, ...patch } });
-  }
-
-  async function connectAccount(): Promise<void> {
-    if (selectionLocked) return;
-    const finishOperation = onOperationStart?.();
-    setAccountBusy(true);
-    setSettingsError('');
-    try {
-      const connectedAccount = await api.connectYouTubeAccount();
-      setAccount(connectedAccount);
-      setBroadcastsLoading(true);
-      const nextBroadcasts = await api.listYouTubeBroadcasts();
-      setBroadcasts(nextBroadcasts);
-      setBroadcastsError('');
-    } catch (error) {
-      setSettingsError(providerErrorMessage('YouTube', error, 'Could not connect YouTube account.'));
-    } finally {
-      setAccountBusy(false);
-      setAccountLoading(false);
-      setBroadcastsLoading(false);
-      finishOperation?.();
-    }
-  }
-
-  async function disconnectAccount(): Promise<void> {
-    if (selectionLocked) return;
-    const finishOperation = onOperationStart?.();
-    setAccountBusy(true);
-    setSettingsError('');
-    try {
-      await api.disconnectYouTubeAccount();
-      setAccount(null);
-      setBroadcasts([]);
-      setBroadcastsError('');
-      updateYoutubeDraft({ broadcastId: '' });
-    } catch (error) {
-      setSettingsError(providerErrorMessage('YouTube', error, 'Could not disconnect YouTube account.'));
-    } finally {
-      setAccountBusy(false);
-      finishOperation?.();
-    }
-  }
-
-  async function createStream(draft: YouTubeBroadcastDraft): Promise<void> {
-    if (selectionLocked) return;
-    const finishOperation = onOperationStart?.();
-    setCreateBusy(true);
-    setCreateError('');
-    try {
-      const created = await api.createYouTubeBroadcast({ ...draft, broadcastId: '' });
-      knownBroadcastRef.current = created;
-      setBroadcasts((previous) => [created, ...previous.filter((broadcast) => broadcast.id !== created.id)]);
-      updateYoutubeDraft({
-        title: draft.title,
-        description: draft.description,
-        privacy: draft.privacy,
-        scheduledStartTime: draft.scheduledStartTime,
-        broadcastId: created.id,
-      });
-      setCreateOpen(false);
-    } catch (error) {
-      setCreateError(providerErrorMessage('YouTube', error, 'Could not create YouTube stream.'));
-    } finally {
-      setCreateBusy(false);
-      finishOperation?.();
-    }
-  }
-
-  function selectBroadcast(broadcast: YouTubeBroadcast): void {
-    if (selectionLocked) return;
-    knownBroadcastRef.current = broadcast;
-    updateYoutubeDraft({
-      broadcastId: broadcast.id,
-      title: broadcast.title,
-      description: broadcast.description,
-      scheduledStartTime: broadcast.scheduledStartTime,
-    });
-  }
-
-  function returnToStreamList(): void {
-    if (selectionLocked || (status.state !== 'stopped' && status.state !== 'error')) return;
-    updateYoutubeDraft({ broadcastId: '' });
-  }
+  const channel = useYouTubeChannel({
+    api,
+    settings,
+    onChange,
+    status,
+    outputActive: activeOutputs.some((output) => output.id === 'youtube'),
+    selectionLocked: selectionLockedProp,
+    onOperationStart,
+  });
+  const {
+    account, accountLoading, accountBusy, scheduledBroadcasts, broadcastsLoading, broadcastsError, settingsError,
+    createError, createBusy, createOpen, youtubeSettings, details, detailsResult, detailsLoading, detailsError,
+    displayedBroadcast, hasManagedSelection, hasStaleSelection, canUseManualOutput, selectionLocked, refreshBusy,
+  } = channel;
 
   const manualServer = getStreamService('youtube').servers.find((server) => server.id === settings.serverId);
   const manualTitle = manualServer?.url.startsWith('rtmp:') ? 'Manual RTMP' : 'Manual RTMPS';
@@ -317,22 +95,16 @@ export function YouTubeDock({
   const showDetails = (hasManagedSelection || showManualDetails)
     && (selectionLocked || hasManualOutputState || (!accountLoading && !broadcastsLoading));
   const selectedTitle = details?.title ?? displayedBroadcast?.title ?? (showManualDetails ? settings.youtube.title || manualTitle : 'Selected stream unavailable');
-  const refreshBusy = accountLoading || broadcastsLoading || accountBusy;
 
   const canReturn = hasManagedSelection && !selectionLocked && (status.state === 'stopped' || status.state === 'error');
   const openSettings = () => {
     if (selectionLocked) return;
-    setSettingsError('');
+    channel.resetSettingsError();
     setSettingsOpen(true);
-  };
-  const openCreate = () => {
-    if (selectionLocked) return;
-    setCreateError('');
-    setCreateOpen(true);
   };
   const headerMenuItems = [
     { id: 'youtube.settings', label: 'YouTube settings', disabled: selectionLocked, onSelect: openSettings },
-    { id: 'youtube.new-stream', label: 'New stream', disabled: !account || selectionLocked, onSelect: openCreate },
+    { id: 'youtube.new-stream', label: 'New stream', disabled: !account || selectionLocked, onSelect: channel.openCreate },
     { id: 'youtube.studio', label: 'Open YouTube Studio', disabled: selectionLocked, onSelect: onOpenDashboard },
   ];
 
@@ -341,9 +113,9 @@ export function YouTubeDock({
     body = (
       <>
         {hasStaleSelection && account && !selectionLocked && <Banner tone="warning" size="sm">Selected stream is unavailable.</Banner>}
-        {broadcastsError && account && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>Streams could not be refreshed: {broadcastsError}</Banner.Content><Banner.Actions><Button size="xs" onClick={() => void refreshStreams()}>Retry</Button></Banner.Actions></Banner>}
+        {broadcastsError && account && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>Streams could not be refreshed: {broadcastsError}</Banner.Content><Banner.Actions><Button size="xs" onClick={() => void channel.refreshStreams()}>Retry</Button></Banner.Actions></Banner>}
         {detailsError && account && hasManagedSelection && (
-          <Banner tone="error" size="sm"><Banner.Icon /><Banner.Content>Stream details could not be refreshed: {detailsError}</Banner.Content><Banner.Actions><Button size="xs" onClick={() => setDetailsReload((current) => current + 1)}>Retry details</Button></Banner.Actions></Banner>
+          <Banner tone="error" size="sm"><Banner.Icon /><Banner.Content>Stream details could not be refreshed: {detailsError}</Banner.Content><Banner.Actions><Button size="xs" onClick={channel.reloadDetails}>Retry details</Button></Banner.Actions></Banner>
         )}
         <YouTubeStreamDetails
           title={selectedTitle}
@@ -352,14 +124,14 @@ export function YouTubeDock({
           outputState={status.state}
           providerHealthFresh={detailsResult?.broadcastId === settings.youtube.broadcastId && detailsResult.outputState === status.state}
           metricsUnavailableMessage={showManualDetails ? MANUAL_METRICS_UNAVAILABLE_MESSAGE : undefined}
-          onReturn={canReturn ? returnToStreamList : undefined}
+          onReturn={canReturn ? channel.clearSelection : undefined}
         />
       </>
     );
   } else if (accountLoading || broadcastsLoading) {
     body = <StreamNotice title="Loading streams…" description="Fetching upcoming streams." />;
   } else if (broadcastsError && !account) {
-    body = <StreamNotice title="Could not check YouTube connection" description={broadcastsError} tone="error"><Button variant="default" onClick={() => void refreshStreams()}>Try again</Button></StreamNotice>;
+    body = <StreamNotice title="Could not check YouTube connection" description={broadcastsError} tone="error"><Button variant="default" onClick={() => void channel.refreshStreams()}>Try again</Button></StreamNotice>;
   } else if (!account && !canUseManualOutput) {
     body = (
       <StreamNotice title="Not connected" description="Connect YouTube in Settings to manage streams.">
@@ -367,21 +139,21 @@ export function YouTubeDock({
       </StreamNotice>
     );
   } else if (broadcastsError && scheduledBroadcasts.length === 0) {
-    body = <StreamNotice title="Could not load streams" description={broadcastsError} tone="error"><Button variant="default" onClick={() => void refreshStreams()}>Try again</Button></StreamNotice>;
+    body = <StreamNotice title="Could not load streams" description={broadcastsError} tone="error"><Button variant="default" onClick={() => void channel.refreshStreams()}>Try again</Button></StreamNotice>;
   } else if (account && scheduledBroadcasts.length === 0) {
     body = (
       <StreamNotice title="No scheduled stream" description="Create a stream to use YouTube output.">
-        <Button variant="default" disabled={selectionLocked} onClick={openCreate}>New stream</Button>
+        <Button variant="default" disabled={selectionLocked} onClick={channel.openCreate}>New stream</Button>
       </StreamNotice>
     );
   } else {
     body = (
       <>
-        {broadcastsError && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>Streams could not be refreshed: {broadcastsError}</Banner.Content><Banner.Actions><Button size="xs" onClick={() => void refreshStreams()}>Retry</Button></Banner.Actions></Banner>}
+        {broadcastsError && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>Streams could not be refreshed: {broadcastsError}</Banner.Content><Banner.Actions><Button size="xs" onClick={() => void channel.refreshStreams()}>Retry</Button></Banner.Actions></Banner>}
         <div className="flex min-w-0 flex-col gap-1" role="list" aria-label="Scheduled YouTube streams">
           {scheduledBroadcasts.map((broadcast) => (
             <div role="listitem" key={broadcast.id}>
-              <YouTubeStreamRow stream={broadcast} disabled={selectionLocked} onSelect={selectBroadcast} />
+              <YouTubeStreamRow stream={broadcast} disabled={selectionLocked} onSelect={channel.selectBroadcast} />
             </div>
           ))}
         </div>
@@ -401,7 +173,7 @@ export function YouTubeDock({
           <Label.sm tone="primary">YouTube Live</Label.sm>
         </Panel.HeaderContent>
         <Panel.HeaderActions>
-          {account && <Button.Icon variant="ghost" size="sm" label="Refresh streams" disabled={refreshBusy} onClick={() => { void refreshStreams(); setDetailsReload((current) => current + 1); }}><ArrowsClockwise /></Button.Icon>}
+          {account && <Button.Icon variant="ghost" size="sm" label="Refresh streams" disabled={refreshBusy} onClick={channel.refresh}><ArrowsClockwise /></Button.Icon>}
           <DropdownMenu trigger={<Button.Icon variant="ghost" size="md" label="YouTube Live actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('YouTube Live', headerMenuItems, onHide)} align="end" />
         </Panel.HeaderActions>
       </Panel.Header>
@@ -417,18 +189,18 @@ export function YouTubeDock({
         error={settingsError}
         settings={youtubeSettings}
         onChange={(nextSettings) => onChange({ ...nextSettings, service: 'youtube' })}
-        onConnect={() => { void connectAccount(); }}
-        onDisconnect={() => { void disconnectAccount(); }}
+        onConnect={() => { void channel.connectAccount(); }}
+        onDisconnect={() => { void channel.disconnectAccount(); }}
         onClose={() => setSettingsOpen(false)}
       />
       <CreateYouTubeStreamDialog
         open={createOpen}
-        initialDraft={{ ...settings.youtube, broadcastId: '', scheduledStartTime: makeDefaultScheduledStartTime(settings.youtube.scheduledStartTime) }}
+        initialDraft={{ ...settings.youtube, broadcastId: '', scheduledStartTime: defaultScheduledStartTime(settings.youtube.scheduledStartTime) }}
         busy={createBusy}
         selectionLocked={selectionLocked}
         error={createError}
-        onClose={() => setCreateOpen(false)}
-        onSubmit={(draft) => { void createStream(draft); }}
+        onClose={channel.closeCreate}
+        onSubmit={(draft) => { void channel.createStream(draft); }}
       />
       {resizer}
     </Panel>

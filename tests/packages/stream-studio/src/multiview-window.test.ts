@@ -78,7 +78,7 @@ describe('Stream multiview window', () => {
     callback?.(performance.now());
   }
 
-  function open(source: MultiviewWindowSource, options?: { width?: number; height?: number; frameRate?: number }) {
+  function open(source: MultiviewWindowSource, options?: { width?: number; height?: number; frameRate?: number; appName?: string }) {
     const popup = createPopup();
     vi.spyOn(window, 'open').mockReturnValue(popup.window);
     const onSelectScene = vi.fn();
@@ -88,6 +88,11 @@ describe('Stream multiview window', () => {
     controls.push(control);
     return { control, popup, onSelectScene, onTransitionToScene, onClosed };
   }
+
+  it('titles the popup with the name of the hosting app', () => {
+    const { popup } = open(createSource(['scene-1']), { appName: 'LumaCast' });
+    expect(popup.document.title).toBe('LumaCast Multiview');
+  });
 
   it('opens an about:blank popup named for multiview and wires a video feed from the composite canvas', () => {
     const { popup } = open(createSource(['scene-1', 'scene-2']));

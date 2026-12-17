@@ -97,6 +97,15 @@ describe('SettingsDialog', () => {
     expect(screen.getByRole('tab', { name: 'Video' })).toBeEnabled();
   });
 
+  it('locks only the running service and keeps the rest of the Stream page editable', () => {
+    const settings = { ...createDefaultStreamServiceSettings(), streamKey: 'k' };
+    const { props, rerender } = renderDialog({ initialPage: 'stream', streamServiceSettings: settings });
+    rerender(<SettingsDialog {...props} lockedStreamServices={['zoom']} />);
+    expect(screen.getByRole('combobox', { name: 'Service' })).toBeEnabled();
+    rerender(<SettingsDialog {...props} lockedStreamServices={[settings.service]} />);
+    expect(screen.getByRole('combobox', { name: 'Service' })).toBeDisabled();
+  });
+
   it('renders every settings page in the left nav and switches the visible page content', async () => {
     renderDialog();
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();

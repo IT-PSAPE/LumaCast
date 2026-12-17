@@ -275,7 +275,7 @@ describe('slide.jumpTo', () => {
 
 describe('workbench.setMode', () => {
   it('accepts every documented mode', () => {
-    for (const mode of ['show', 'item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'macro-editor', 'settings']) {
+    for (const mode of ['show', 'stream', 'item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'macro-editor', 'settings']) {
       expect(decode('workbench.setMode', { mode })).toEqual({ mode });
     }
   });

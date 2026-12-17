@@ -59,6 +59,8 @@ export default defineConfig({
     dedupe: ['react', 'react-dom', 'konva', 'react-konva'],
     alias: {
       '@renderer': path.resolve(__dirname, 'apps/cast/renderer'),
+      // The studio's stylesheet subpath must match before the package-root alias below (alias keys match by prefix).
+      '@lumacast/stream-studio/styles.css': path.resolve(__dirname, 'packages/stream-studio/src/styles.css'),
       // @generated-start lumacast-paths (tool/sync-tsconfig-paths.mjs; edit packages/, not this block)
       '@lumacast/automation': path.resolve(__dirname, 'packages/automation/src/index.ts'),
       '@lumacast/canvas': path.resolve(__dirname, 'packages/canvas/src/index.ts'),

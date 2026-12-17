@@ -202,7 +202,7 @@ function describeSlideRenderError(error: unknown): string {
 
 // ─── Shared resolution ──────────────────────────────────────────────
 
-const WORKBENCH_MODES = ['show', 'item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'macro-editor', 'settings'] as const;
+const WORKBENCH_MODES = ['show', 'stream', 'item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'macro-editor', 'settings'] as const;
 
 /** Resolves a `{ slideId?, index? }` addressing pair against the loaded item. */
 function resolveSlideIndex(contexts: RendererActionContexts, params: Record<string, unknown>): number {

@@ -165,6 +165,14 @@ describe('NDI utility bridge', () => {
     await h.registration.close();
   });
 
+  it('refuses a second sender with a message that names no app', async () => {
+    const h = harness();
+    const settings = { senderName: 'Program', width: 2, height: 2, frameRateN: 30, frameRateD: 1 };
+    await h.invoke(IPC_CHANNELS.ndiStartSend, settings);
+    await expect(h.invoke(IPC_CHANNELS.ndiStartSend, { ...settings, senderName: 'Second' })).rejects.toThrow('Only one NDI sender can run at a time.');
+    await h.registration.close();
+  });
+
   it('bounds sender dimensions and prevents concurrent reads from one receiver', async () => {
     const h = harness();
     await expect(h.invoke(IPC_CHANNELS.ndiStartReceive, { name: 'Camera A' }, 'false')).rejects.toThrow(/must be a boolean/);

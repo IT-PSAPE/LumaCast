@@ -193,6 +193,8 @@ export function useWorkspace(params: UseWorkspaceParams): UseWorkspaceResult {
   const projectLiveSceneId = project?.liveSceneId;
   const projectSceneSwitchHotkeys = project?.sceneSwitchHotkeys;
   const projectSourceVisibilityHotkeys = project?.sourceVisibilityHotkeys;
+  const projectPlaylists = project?.playlists;
+  const projectActivePlaylistId = project?.activePlaylistId;
   useEffect(() => {
     if (!projectScenes || projectActiveSceneId === undefined || projectLiveSceneId === undefined || !projectSceneSwitchHotkeys || !projectSourceVisibilityHotkeys) return;
     const snapshot = sceneEditorState({
@@ -201,16 +203,19 @@ export function useWorkspace(params: UseWorkspaceParams): UseWorkspaceResult {
       liveSceneId: projectLiveSceneId,
       sceneSwitchHotkeys: projectSceneSwitchHotkeys,
       sourceVisibilityHotkeys: projectSourceVisibilityHotkeys,
+      playlists: projectPlaylists,
+      activePlaylistId: projectActivePlaylistId,
     });
     const previous = sceneHistorySnapshotRef.current;
     sceneHistorySnapshotRef.current = snapshot;
     if (sceneHistoryResetPendingRef.current) sceneHistoryResetPendingRef.current = false;
-    else if (previous && (previous.scenes !== snapshot.scenes || previous.activeSceneId !== snapshot.activeSceneId || previous.liveSceneId !== snapshot.liveSceneId || previous.sceneSwitchHotkeys !== snapshot.sceneSwitchHotkeys || previous.sourceVisibilityHotkeys !== snapshot.sourceVisibilityHotkeys)) {
+    else if (previous && (previous.scenes !== snapshot.scenes || previous.activeSceneId !== snapshot.activeSceneId || previous.liveSceneId !== snapshot.liveSceneId || previous.sceneSwitchHotkeys !== snapshot.sceneSwitchHotkeys || previous.sourceVisibilityHotkeys !== snapshot.sourceVisibilityHotkeys
+      || previous.playlists !== snapshot.playlists || previous.activePlaylistId !== snapshot.activePlaylistId)) {
       sceneHistoryRef.current?.record(previous, performance.now());
     }
     setUndoAvailable(sceneHistoryRef.current?.canUndo ?? false);
     setRedoAvailable(sceneHistoryRef.current?.canRedo ?? false);
-  }, [projectScenes, projectActiveSceneId, projectLiveSceneId, projectSceneSwitchHotkeys, projectSourceVisibilityHotkeys]);
+  }, [projectScenes, projectActiveSceneId, projectLiveSceneId, projectSceneSwitchHotkeys, projectSourceVisibilityHotkeys, projectPlaylists, projectActivePlaylistId]);
 
   const setProjectValue = useCallback((update: (current: StreamProject) => StreamProject) => {
     const owner = ownerRef.current;

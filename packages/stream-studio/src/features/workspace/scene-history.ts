@@ -1,4 +1,4 @@
-import type { StreamProject, StreamScene } from '@lumacast/stream-model';
+import type { StreamPlaylist, StreamProject, StreamScene } from '@lumacast/stream-model';
 
 export interface SceneEditorState {
   scenes: StreamScene[];
@@ -6,19 +6,24 @@ export interface SceneEditorState {
   liveSceneId: string;
   sceneSwitchHotkeys: Record<string, string>;
   sourceVisibilityHotkeys: Record<string, string>;
+  /** Playlist edits undo with scene edits, so a restored scene list never disagrees with them. */
+  playlists?: StreamPlaylist[];
+  activePlaylistId?: string;
 }
 
 function copyState(state: SceneEditorState): SceneEditorState {
   return structuredClone(state);
 }
 
-export function sceneEditorState(project: Pick<StreamProject, 'scenes' | 'activeSceneId' | 'liveSceneId' | 'sceneSwitchHotkeys' | 'sourceVisibilityHotkeys'>): SceneEditorState {
+export function sceneEditorState(project: Pick<StreamProject, 'scenes' | 'activeSceneId' | 'liveSceneId' | 'sceneSwitchHotkeys' | 'sourceVisibilityHotkeys' | 'playlists' | 'activePlaylistId'>): SceneEditorState {
   return {
     scenes: project.scenes,
     activeSceneId: project.activeSceneId,
     liveSceneId: project.liveSceneId,
     sceneSwitchHotkeys: project.sceneSwitchHotkeys,
     sourceVisibilityHotkeys: project.sourceVisibilityHotkeys,
+    playlists: project.playlists,
+    activePlaylistId: project.activePlaylistId,
   };
 }
 

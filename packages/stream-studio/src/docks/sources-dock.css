@@ -212,4 +212,5 @@
 :where(.source-properties) > :not(.property-heading),
 :where(.filter-details) > :not(summary) { margin-top: var(--space-1); }
 .source-properties label[for] { min-width: calc(var(--spacing-icon-xl) * 2); }
+.source-properties label[for] + div { min-width: 0; flex-grow: 1; }
 .volume-property > :first-child { min-width: 0; flex: 1; }

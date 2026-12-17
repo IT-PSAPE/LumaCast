@@ -1,8 +1,9 @@
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { build as viteBuild, type Plugin } from 'vite';
+import { build as viteBuild, loadEnv, type Plugin } from 'vite';
 import { devCspPlugin } from './script/dev-csp';
 
 // Every path in this config is app-local: sources live in apps/cast/main and
@@ -32,6 +33,10 @@ const BUNDLED_WORKSPACE_PACKAGES = [
   '@lumacast/selection',
   '@lumacast/ui',
   '@lumacast/desktop',
+  // The stream runtime. stream-model is also bundled into the sandboxed preload, which may require only `electron`.
+  '@lumacast/stream-model',
+  '@lumacast/stream-host',
+  '@lumacast/stream-studio',
 ] as const;
 
 function workspaceAlias(): Record<string, string> {
@@ -41,6 +46,20 @@ function workspaceAlias(): Record<string, string> {
       path.resolve(__dirname, '../../packages', name.replace('@lumacast/', ''), 'src/index.ts'),
     ]),
   );
+}
+
+// Inlines `*.wasm?inline` as a data URI so the strict CSP never has to allow a fetch for it (the noise suppressor).
+function inlineWasmDataUris(): Plugin {
+  return {
+    name: 'cast-inline-wasm-data-uris',
+    enforce: 'pre',
+    load(id) {
+      const [filePath, query] = id.split('?', 2);
+      if (!filePath.endsWith('.wasm') || !query?.split('&').includes('inline')) return null;
+      const dataUri = `data:application/wasm;base64,${readFileSync(filePath).toString('base64')}`;
+      return `export default ${JSON.stringify(dataUri)};`;
+    },
+  };
 }
 
 // Builds utility-process entry points as separate CJS bundles alongside the
@@ -59,6 +78,9 @@ function buildUtilityHostBundlesPlugin(): Plugin {
           { source: 'main/ndi/ndi-host.ts', output: 'ndi-host.js' },
           { source: 'main/persistence/persistence-host.ts', output: 'persistence-host.js' },
           { source: 'main/mcp/mcp-host.ts', output: 'mcp-host.js' },
+          // The stream runtime's programs carry a `stream-` prefix: `ndi-host.js` above is Cast's own NDI host.
+          { source: '../../packages/stream-host/src/ndi-host.ts', output: 'stream-ndi-host.js' },
+          { source: '../../packages/stream-host/src/presentation-worker.ts', output: 'stream-presentation-worker.js' },
         ]) {
           await viteBuild({
             configFile: false,
@@ -70,7 +92,9 @@ function buildUtilityHostBundlesPlugin(): Plugin {
               target: 'node22',
               sourcemap: true,
               lib: {
-                entry: path.resolve(__dirname, host.source),
+                // SSR library builds name the file after the entry, so the entry is keyed by its output name: the stream
+                // runtime's ndi-host.ts would otherwise overwrite Cast's own ndi-host.js.
+                entry: { [host.output.replace(/\.js$/, '')]: path.resolve(__dirname, host.source) },
                 fileName: () => host.output,
                 formats: ['cjs']
               },
@@ -108,12 +132,20 @@ function rendererManualChunks(id: string): string | undefined {
   return undefined;
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  // Public client IDs are baked into the main bundle at build time, like LumaStream's.
+  const appEnvironment = loadEnv(mode, path.resolve(__dirname, '../..'), '');
+  const publicIdDefine = (name: string) => JSON.stringify(appEnvironment[name] ?? process.env[name] ?? '');
+  return {
   main: {
     plugins: [
       externalizeDepsPlugin({ exclude: [...BUNDLED_WORKSPACE_PACKAGES] }),
       buildUtilityHostBundlesPlugin()
     ],
+    define: {
+      'process.env.LUMASTREAM_GOOGLE_CLIENT_ID': publicIdDefine('LUMASTREAM_GOOGLE_CLIENT_ID'),
+      'process.env.LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID': publicIdDefine('LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID'),
+    },
     build: {
       outDir: 'out/main',
       lib: {
@@ -140,6 +172,8 @@ export default defineConfig({
     root: path.resolve(__dirname, 'renderer'),
     build: {
       outDir: path.resolve(__dirname, 'out/renderer'),
+      // Audio worklets load through `?url` and must stay files: a data: URL is not an allowed script source.
+      assetsInlineLimit: (filePath) => (filePath.endsWith('.js') ? false : undefined),
       rollupOptions: {
         input: path.resolve(__dirname, 'renderer/index.html'),
         output: {
@@ -148,7 +182,7 @@ export default defineConfig({
       }
     },
     resolve: {
-      dedupe: ['react', 'react-dom', 'konva', 'react-konva'],
+      dedupe: ['react', 'react-dom', 'konva', 'react-konva', '@base-ui/react'],
       alias: [
         // Exact match first: the shared stylesheet is consumed through its
         // public `@lumacast/ui/theme.css` subpath (mapped in the package's
@@ -159,10 +193,12 @@ export default defineConfig({
           find: '@lumacast/ui/theme.css',
           replacement: path.resolve(__dirname, '../../packages/ui/src/theme.css'),
         },
+        { find: '@lumacast/stream-studio/styles.css', replacement: path.resolve(__dirname, '../../packages/stream-studio/src/styles.css') },
         { find: '@renderer', replacement: path.resolve(__dirname, 'renderer') },
         ...Object.entries(workspaceAlias()).map(([find, replacement]) => ({ find, replacement })),
       ],
     },
-    plugins: [tailwindcss(), react(), devCspPlugin()]
+    plugins: [inlineWasmDataUris(), tailwindcss(), react(), devCspPlugin()]
   }
+  };
 });

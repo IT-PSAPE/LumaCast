@@ -188,4 +188,14 @@ describe('ControlsDock tally and reconnect wording', () => {
     expect(order.every((index) => index >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
+
+  it('offers Start Streaming beside a running output only when another destination can start', () => {
+    const running = [{ id: 'youtube', label: 'YouTube', status: { state: 'live' as const }, duration: '00:10:00' }];
+    const props = renderDock({ streamOutputs: running, canStartMore: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Start Streaming' }));
+    expect(props.onGoLive).toHaveBeenCalledOnce();
+    cleanup();
+    renderDock({ streamOutputs: running });
+    expect(screen.queryByRole('button', { name: 'Start Streaming' })).toBeNull();
+  });
 });

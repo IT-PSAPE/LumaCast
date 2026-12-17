@@ -25,7 +25,7 @@ function safeMessage(provider: StreamProvider, rawMessage: string): string | nul
   const canonicalMessages = [
     `Could not reach ${provider}. Check your internet connection and try again.`,
     `Secure credential storage is unavailable. Enable it on this device, then reconnect ${provider}.`,
-    `${provider} sign-in is not available in this version of LumaStream. Contact your administrator to enable it.`,
+    `${provider} sign-in is not available in this version of the app. Contact your administrator to enable it.`,
     `${provider} sign-in was cancelled.`,
     `${provider} sign-in timed out. Try connecting again.`,
     `${provider} sign-in could not be verified. Try connecting again.`,
@@ -81,7 +81,7 @@ function safeMessage(provider: StreamProvider, rawMessage: string): string | nul
 
   const clientEnvironmentKey = provider === 'Zoom' ? 'LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID' : 'LUMASTREAM_GOOGLE_CLIENT_ID';
   if (lower.includes(clientEnvironmentKey.toLowerCase()) || /account connection is not configured/i.test(message)) {
-    return `${provider} sign-in is not available in this version of LumaStream. Contact your administrator to enable it.`;
+    return `${provider} sign-in is not available in this version of the app. Contact your administrator to enable it.`;
   }
 
   if (/sign-in (?:was )?cancelled/i.test(message)) return `${provider} sign-in was cancelled.`;

@@ -47,6 +47,8 @@ export interface OutputTracking {
   setReconnectCounts: Dispatch<SetStateAction<Record<string, number>>>;
   refreshStreamingStartedAt: () => void;
   setActionError: (message: string) => void;
+  /** Raises a Zoom failure to the app; the app may skip it when the Zoom card already shows it. */
+  reportFailure: (outputId: string, message: string) => void;
   /** The active Zoom session, shared so `refreshStreamingStartedAt` can see it. */
   zoomStreaming: RefObject<ActiveZoomStreaming | null>;
 }
@@ -60,7 +62,7 @@ export interface ZoomOutputParams {
 
 /** The Zoom output pipeline: canvas frames and mixer audio over a MessagePort to the main-process Zoom SDK session. */
 export function useZoomOutput(tracking: OutputTracking, params: ZoomOutputParams) {
-  const { api, mountedRef, startingOutputs, cancelledStartingOutputs, outputsEverLive, outputStatusRef, setOutputStatuses, setReconnectCounts, refreshStreamingStartedAt, setActionError, zoomStreaming } = tracking;
+  const { api, mountedRef, startingOutputs, cancelledStartingOutputs, outputsEverLive, outputStatusRef, setOutputStatuses, setReconnectCounts, refreshStreamingStartedAt, setActionError, reportFailure, zoomStreaming } = tracking;
   const { project, programCanvasRef, ensureMixer, setStreamDialogOpen } = params;
   const startZoomMediaRef = useRef<(active: ActiveZoomStreaming) => void>(() => undefined);
 
@@ -90,7 +92,7 @@ export function useZoomOutput(tracking: OutputTracking, params: ZoomOutputParams
     const failed = { state: 'error' as const, outputId: 'zoom', message: safeMessage };
     outputStatusRef.current.zoom = failed;
     setOutputStatuses((previous) => ({ ...previous, zoom: failed }));
-    setActionError(`Zoom output failed: ${safeMessage}`);
+    reportFailure('zoom', `Zoom output failed: ${safeMessage}`);
     disposeZoomStreaming(active, true);
   };
 
@@ -266,7 +268,7 @@ export function useZoomOutput(tracking: OutputTracking, params: ZoomOutputParams
       outputStatusRef.current[outputId] = failed;
       if (mountedRef.current) {
         setOutputStatuses((previous) => ({ ...previous, [outputId]: failed }));
-        setActionError(`Could not start Zoom output: ${failureMessage}`);
+        reportFailure('zoom', `Could not start Zoom output: ${failureMessage}`);
       }
     } finally {
       startingOutputs.current.delete(outputId);

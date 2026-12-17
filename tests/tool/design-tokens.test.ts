@@ -116,6 +116,26 @@ describe('spacing scale', () => {
   });
 });
 
+describe('package stylesheets', () => {
+  // Tailwind only emits the theme variables it finds in a scanned file. An app that imports a package's stylesheet
+  // without scanning its CSS builds cleanly and loses every `var(--space-*)` only that stylesheet uses.
+  it('an app that imports a package stylesheet scans that package for CSS', () => {
+    const offenders: string[] = [];
+    const importing = sourceFiles(['.ts', '.tsx']).filter((file) => file.startsWith('apps/'));
+    for (const file of importing) {
+      for (const [, name] of fs.readFileSync(path.join(ROOT, file), 'utf8').matchAll(/^import '@lumacast\/([a-z-]+)\/[\w-]+\.css';/gm)) {
+        if (name === 'ui') continue; // theme.css is imported by the entry stylesheet itself.
+        const app = file.split('/')[1];
+        const scanned = sourceFiles(['.css'])
+          .filter((css) => css.startsWith(`apps/${app}/`))
+          .some((css) => new RegExp(`@source ['"][^'"]*packages/${name}/src/[^'"]*\\bcss\\b`).test(fs.readFileSync(path.join(ROOT, css), 'utf8')));
+        if (!scanned) offenders.push(`${file}: apps/${app} needs an @source covering packages/${name}/src css`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+});
+
 describe('size, stroke and semantic tokens', () => {
   const theme = fs.readFileSync(path.join(ROOT, 'packages/ui/src/theme.css'), 'utf8');
   const declared = (name: string) => new RegExp(`^\\s*--${name}:`, 'm').test(theme);

@@ -103,6 +103,7 @@ export const elementDistributeSchema = s.object({
 const overlayModeSchema = s.enum(['single', 'multiple'] as const satisfies readonly ActionOverlayMode[]);
 const workbenchModeSchema = s.enum([
   'show',
+  'stream',
   'item-editor',
   'overlay-editor',
   'theme-editor',

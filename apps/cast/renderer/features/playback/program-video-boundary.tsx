@@ -7,7 +7,8 @@ import { retainNdiAudioElement } from '../../runtime/ndi-audio-capture';
 export function ProgramVideoBoundary({ children }: { children: ReactNode }) {
   const scene = useProgramScene();
   const { state: { workbenchMode, programMode, programSingleSurface } } = useWorkbench();
-  const audible = workbenchMode === 'show' && (programMode === 'all' || programSingleSurface === 'program');
+  // Stream leaves LumaCast's program running and audible, as in Show.
+  const audible = (workbenchMode === 'show' || workbenchMode === 'stream') && (programMode === 'all' || programSingleSurface === 'program');
   const retainAudioElement = useCallback((element: HTMLVideoElement, onCaptureConnected: () => void) => (
     retainNdiAudioElement(element, { onCaptureConnected })
   ), []);

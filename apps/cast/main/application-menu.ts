@@ -229,6 +229,11 @@ function buildViewMenu(state: AppMenuState): SerializableMenuItem[] {
       type: 'radio',
       checked: state.workbenchMode === 'show',
     }),
+    commandDescriptor('view.mode.stream', {
+      label: 'Stream',
+      type: 'radio',
+      checked: state.workbenchMode === 'stream',
+    }),
     commandDescriptor('view.mode.deckEditor', {
       label: 'Slides',
       type: 'radio',
@@ -313,6 +318,8 @@ function buildPlaybackMenu(state: AppMenuState): SerializableMenuItem[] {
       label: 'Clear All Layers',
       accelerator: 'CmdOrCtrl+Shift+Backspace',
       registerAccelerator: false,
+      // Stream mode owns the keyboard: nothing here may act on Show's output.
+      enabled: state.workbenchMode !== 'stream',
     }),
     { type: 'separator' },
     commandDescriptor('playback.toggleAudienceOutput', {

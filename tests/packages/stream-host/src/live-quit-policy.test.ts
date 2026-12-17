@@ -22,6 +22,14 @@ describe('live quit policy', () => {
     expect(prompt.detail).toContain('Recordings will be finalized');
   });
 
+  it('names the reload that would end them', async () => {
+    const show = vi.fn(async () => ({ response: 0 }));
+    await expect(confirmLiveQuit({ streamOutputs: 1, recordings: 0 }, show, 'reload')).resolves.toBe(true);
+    expect(show).toHaveBeenCalledWith(expect.objectContaining({
+      message: 'Stop a live stream and reload?', detail: 'Reloading ends it immediately.', buttons: ['Stop and reload', 'Cancel'],
+    }));
+  });
+
   it('skips the dialog when not live', async () => {
     const show = vi.fn();
     await expect(confirmLiveQuit({ streamOutputs: 0, recordings: 0 }, show)).resolves.toBe(true);

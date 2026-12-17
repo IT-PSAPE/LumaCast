@@ -28,7 +28,7 @@ export function createNdiHostRuntime(loadNative: () => NdiNativeApi) {
       case 'discover':
         return getNative().discoverSources(2000);
       case 'startReceive': {
-        if (receivers.size >= MAX_RECEIVERS) throw new Error('LumaStream supports up to eight NDI receivers at a time.');
+        if (receivers.size >= MAX_RECEIVERS) throw new Error('Up to eight NDI receivers can run at a time.');
         const receiverId = await getNative().createReceiver(command.source, { includeAudio: command.includeAudio });
         receivers.add(receiverId);
         return receiverId;
@@ -44,7 +44,7 @@ export function createNdiHostRuntime(loadNative: () => NdiNativeApi) {
         return undefined;
       }
       case 'startSend': {
-        if (senders.size > 0) throw new Error('LumaStream supports one NDI sender at a time.');
+        if (senders.size > 0) throw new Error('Only one NDI sender can run at a time.');
         const senderName = command.settings.senderName;
         getNative().initializeSender({ ...command.settings, withAlpha: false });
         senders.add(senderName);

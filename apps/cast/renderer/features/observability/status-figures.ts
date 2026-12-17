@@ -41,6 +41,25 @@ export function publishStreamFigures(figures: PublishedStreamFigures | null): vo
   usePublishedFigures.getState().publish(figures);
 }
 
+/** Stream's own summary for the start of the status bar: what is running (or failed) right now. */
+export interface StreamSummary {
+  text: string;
+  tone: 'success' | 'warning' | 'error';
+}
+
+const useStreamSummaryStore = create<{ summary: StreamSummary | null }>()(() => ({ summary: null }));
+
+/** Supplies (or, with `null`, clears) Stream's live, recording or failed summary. */
+export function publishStreamSummary(summary: StreamSummary | null): void {
+  const current = useStreamSummaryStore.getState().summary;
+  if (current === summary || (current && summary && current.text === summary.text && current.tone === summary.tone)) return;
+  useStreamSummaryStore.setState({ summary });
+}
+
+export function useStreamSummary(): StreamSummary | null {
+  return useStreamSummaryStore((state) => state.summary);
+}
+
 /** Resolves with frames per second counted over one burst of animation frames. */
 export function measureFrameRate(durationMs: number, isCancelled: () => boolean = () => false): Promise<number | null> {
   return new Promise((resolve) => {

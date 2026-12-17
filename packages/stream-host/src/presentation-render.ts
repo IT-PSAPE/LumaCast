@@ -76,7 +76,7 @@ async function renderPowerPoint(bytes: Buffer, request: PresentationRenderReques
   const fontFiles = request.fontDirectory
     ? (await readdir(request.fontDirectory)).filter((file) => /\.(ttf|otf)$/i.test(file)).map((file) => path.join(request.fontDirectory!, file))
     : undefined;
-  if (fontFiles && fontFiles.length === 0) throw new PresentationRenderError('Presentation fonts are unavailable. Reinstall LumaStream and try again.');
+  if (fontFiles && fontFiles.length === 0) throw new PresentationRenderError('Presentation fonts are unavailable. Reinstall the app and try again.');
   const result: RenderedPresentationSlide[] = [];
   for (const [index, slide] of slides.entries()) {
     const svg = preview.renderSlideToSvg(presentation, slide, { textLayout: 'svg' });

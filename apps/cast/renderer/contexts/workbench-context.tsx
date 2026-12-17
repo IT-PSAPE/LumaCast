@@ -57,7 +57,9 @@ const OVERLAY_DEFAULTS_STORAGE_KEY = 'lumacast.overlay-defaults.v1';
 const PROGRAM_MODE_STORAGE_KEY = 'lumacast.program-mode.v1';
 const PROGRAM_SINGLE_SURFACE_STORAGE_KEY = 'lumacast.program-single-surface.v1';
 const PROGRAM_GRID_DENSITY_STORAGE_KEY = 'lumacast.program-grid-density.v1';
-const VALID_MODES = new Set<WorkbenchMode>(['show', 'item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'macro-editor', 'settings']);
+// `stream` is deliberately absent: it is valid to enter, never to restore. Opening Stream starts the stream runtime
+// (cameras, microphones), so a stored `stream` mode launches as Show.
+const RESTORABLE_MODES = new Set<WorkbenchMode>(['show', 'item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'macro-editor', 'settings']);
 const DEFAULT_OVERLAY_DEFAULTS: OverlayDefaultsState = {
   animationKind: 'dissolve',
   durationMs: 400,
@@ -210,7 +212,7 @@ export function useWorkbench(): WorkbenchContextValue {
 }
 
 function parseWorkbenchMode(raw: string): WorkbenchMode | null {
-  return VALID_MODES.has(raw as WorkbenchMode) ? (raw as WorkbenchMode) : null;
+  return RESTORABLE_MODES.has(raw as WorkbenchMode) ? (raw as WorkbenchMode) : null;
 }
 
 function isValidViewMode(value: unknown): value is ResourceDrawerViewMode {

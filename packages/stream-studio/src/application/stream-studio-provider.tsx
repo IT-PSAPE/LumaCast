@@ -1,0 +1,449 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  getVisibleSourceIdsForScenes, isVideoEncoderAvailableOnPlatform, supportsDisplayCaptureSystemAudio, systemVideoEncoderForPlatform,
+  DEFAULT_STREAM_APP_NAME, VIDEO_ENCODER_OPTIONS, type StreamAPI, type StreamProject,
+} from '@lumacast/stream-model';
+import { ActionNotifications } from '../action-notifications';
+import { supportsAudioOutputSelection } from '../audio/monitor-device-routing';
+import { CanvasComposition } from '../canvas/canvas-composition';
+import { RuntimeVideoBank } from '../canvas/runtime-video-bank';
+import { OperatorAnnouncer } from '../chrome/operator-announcer';
+import { RecoveryDialog } from '../dialogs/recovery-dialog';
+import { useCapture } from '../features/capture';
+import { usePreviewAudition } from '../features/media';
+import { useMultiview } from '../features/multiview';
+import { usePlaylists } from '../features/playlists';
+import { useRecording } from '../features/recording';
+import { useReplayBuffer } from '../features/replay-buffer';
+import { useProgram, useRuntimeScopes, useScenes } from '../features/scenes';
+import { useFileDrop, useSources } from '../features/sources';
+import { computeStreamFigures, useRuntimeStats } from '../features/status';
+import { useStreaming } from '../features/streaming';
+import { useWorkbenchLayout } from '../features/workbench';
+import { useWorkspace } from '../features/workspace';
+import { recordingElapsedTime } from '../output/recording-controls';
+import { formatElapsed } from '../shared/format-elapsed';
+import { multiviewTileCapacityFor } from '../popout/multiview-window';
+import { resolveSlideControlSource, slideControlSources } from '../source/slide-control-sources';
+import { resetSlidePlaybackStore } from '../source/slideshow';
+import type { SourceStatus } from '../source/source-availability';
+import { getSourceRuntimeId } from '../source/source-runtime';
+import { AppDialogs } from './app-dialogs';
+import { ProgramHostPortal, useProgramHost } from './program-host';
+import { StreamStudioContext, type StreamStudioContextValue, type StudioModeOption } from './stream-studio-context';
+import { useAppCommands } from './use-app-commands';
+import { useEditorRuntimes } from './use-editor-runtimes';
+import { useNdi } from './use-ndi';
+import { useProviderOperations } from './use-provider-operations';
+import { WorkbenchProvider, type WorkbenchContextValue } from './workbench-context';
+
+export interface StreamStudioProviderProps {
+  api: StreamAPI;
+  /** The name of the app hosting the studio. Shown in About and used for the default NDI sender name and popout window titles. Default `LumaStream`. */
+  appName?: string;
+  /** Shown in the About dialog; the dialog falls back to the product name alone when absent. */
+  appVersion?: string;
+  /**
+   * `toggle` (default) follows the project's stored Studio Mode. `always` shows Preview and Program regardless and
+   * never writes that preference back, so a host app can force it without changing LumaStream's stored choice.
+   */
+  studioMode?: StudioModeOption;
+  /** Called instead of the provider's own Settings state when an app shows settings itself. */
+  onOpenSettings?: () => void;
+  /** Return true for an output whose failure is already shown on its own card, so no global notification is raised for it. Default: none suppressed. */
+  suppressOutputErrorNotification?: (outputId: string) => boolean;
+  /**
+   * `always` (default) polls the runtime stats for as long as the provider is mounted. `on-demand` polls only while
+   * something shows them: a mounted channel list or a recording in progress. For a host that has its own poller of
+   * the same process counters.
+   */
+  runtimeStatsPolling?: 'always' | 'on-demand';
+  children: ReactNode;
+}
+
+const FORCED_STUDIO_MODE = new WeakMap<StreamProject, StreamProject>();
+
+/** The same project with Studio Mode on, one object per stored project so memoised consumers keep their identity. */
+function forceStudioMode(project: StreamProject): StreamProject {
+  if (project.studioMode) return project;
+  let forced = FORCED_STUDIO_MODE.get(project);
+  if (!forced) {
+    forced = { ...project, studioMode: true };
+    FORCED_STUDIO_MODE.set(project, forced);
+  }
+  return forced;
+}
+
+/**
+ * Everything a Stream surface needs to run, owned in one place: the project, scenes, sources, playlists, capture,
+ * Program and Preview runtimes, recording, streaming, replay buffer, NDI, notifications and the dialogs. It provides
+ * the workbench context to its children and the studio context (`useStreamStudio`) for loading state and shell data.
+ *
+ * The Program canvas is rendered here, once, into a stable host element (see `program-host.tsx`); monitors only
+ * show it. Window-level behaviour is opt-in: `useStreamShortcuts` for keyboard shortcuts and
+ * `useStreamApplicationMenu` for the native application menu. Operating-system hotkeys stay here. Render it inside
+ * the app's `TooltipProvider` and `OverlayStackProvider`.
+ */
+export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, appVersion, studioMode: studioModeOption = 'toggle', onOpenSettings, suppressOutputErrorNotification, runtimeStatsPolling = 'always', children }: StreamStudioProviderProps) {
+  const platform = api.platform;
+  const displayCaptureSystemAudio = supportsDisplayCaptureSystemAudio(platform);
+  const systemVideoEncoder = systemVideoEncoderForPlatform(platform);
+  const videoEncoderOptions = VIDEO_ENCODER_OPTIONS.filter((option) => isVideoEncoderAvailableOnPlatform(platform, option.value));
+  const monitorDeviceSelectionSupported = typeof AudioContext !== 'undefined' && supportsAudioOutputSelection(AudioContext.prototype);
+
+  const [actionFeedback, setActionFeedback] = useState({ message: '', sequence: 0 });
+  const setActionError = useCallback((message: string) => {
+    setActionFeedback((current) => ({ message, sequence: current.sequence + 1 }));
+  }, []);
+  const [working, setWorking] = useState(false);
+  const providerOperations = useProviderOperations();
+  const [clockNow, setClockNow] = useState(Date.now());
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const windowShortcutsEnabled = useRef(false);
+  const [shortcutsDialogOpen, setShortcutsDialogOpen] = useState(false);
+  const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
+  const [ndiDialog, setNdiDialog] = useState<'input' | 'output' | null>(null);
+  const [slideTargetSessionId, setSlideTargetSessionId] = useState<string | null>(null);
+
+  const settingsOpenerRef = useRef<HTMLButtonElement | null>(null);
+  const programHost = useProgramHost();
+  const programCanvasRef = useRef<HTMLCanvasElement>(null);
+  const previewCanvasRef = useRef<HTMLCanvasElement>(null);
+  const videoElements = useRef(new Map<string, HTMLVideoElement>());
+  const mediaElements = useRef(new Map<string, HTMLMediaElement>());
+  const imageElements = useRef(new Map<string, HTMLImageElement>());
+  // Async capture restoration reads the latest owner scope before attaching.
+  const activeSourceIdsRef = useRef<Set<string>>(new Set());
+
+  const [multiviewWindowOpen, setMultiviewWindowOpen] = useState(false);
+  const [resourceStatuses, setResourceStatuses] = useState<Record<string, SourceStatus>>({});
+  // Counted, because one scene can have several thumbnails on screen (a playlist and the scene library).
+  const [visibleThumbnails, setVisibleThumbnails] = useState<ReadonlyMap<string, number>>(new Map());
+  const reportThumbnailVisibility = useCallback((sceneId: string, visible: boolean) => {
+    setVisibleThumbnails((current) => {
+      const count = Math.max(0, (current.get(sceneId) ?? 0) + (visible ? 1 : -1));
+      const next = new Map(current);
+      if (count > 0) next.set(sceneId, count); else next.delete(sceneId);
+      return next;
+    });
+  }, []);
+  const workbench = useWorkbenchLayout();
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockNow(Date.now()), 500);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const baseWorkspace = useWorkspace({
+    api,
+    setActionError,
+    working,
+    setWorking,
+    isOutputActive: () => recording.isActive() || streaming.isActive() || replayBuffer.isActive(),
+    onWorkspaceChanging: () => {
+      capture.resetForWorkspaceChange();
+      program.resetForWorkspaceChange();
+      resetSlidePlaybackStore();
+      setSlideTargetSessionId(null);
+      setResourceStatuses({});
+      sources.resetForWorkspaceChange();
+      scenes.resetForWorkspaceChange();
+      streaming.setStreamDialogOpen(false);
+    },
+  });
+  // "Always" shows Preview and Program without ever writing the stored Studio Mode preference back.
+  const alwaysStudio = studioModeOption === 'always';
+  const baseProjectRef = baseWorkspace.projectRef;
+  const forcedProjectRef = useMemo(() => ({ get current() { const stored = baseProjectRef.current; return stored ? forceStudioMode(stored) : null; } }) as RefObject<StreamProject | null>, [baseProjectRef]);
+  const baseSetProjectValue = baseWorkspace.setProjectValue;
+  const forcedSetProjectValue = useCallback((update: (current: StreamProject) => StreamProject) => {
+    baseSetProjectValue((current) => {
+      const view = forceStudioMode(current);
+      const next = update(view);
+      if (next === view) return current;
+      return next.studioMode === current.studioMode ? next : { ...next, studioMode: current.studioMode };
+    });
+  }, [baseSetProjectValue]);
+  const workspace = alwaysStudio
+    ? { ...baseWorkspace, project: baseWorkspace.project && forceStudioMode(baseWorkspace.project), projectRef: forcedProjectRef, setProjectValue: forcedSetProjectValue }
+    : baseWorkspace;
+  const { project, setProjectValue, allSources, projectRef } = workspace;
+  const workspaceKey = `${workspace.activeCollectionId ?? ''}:${workspace.activeProfileId ?? ''}`;
+
+  const playlists = usePlaylists({ project, setProjectValue });
+
+  const program = useProgram({ project, workspaceKey });
+  const {
+    activeScene, liveScene, runtimeDraftProject, runtimeProgramProject, runtimeOutgoingProject,
+    draftOriginIds, programOriginIds, runtimeSources, referencedSourceIds,
+    visibleDraftSourceIds, visibleEditorRuntimeSources, programSourceIds, previewMediaSourceIds,
+    retainedSourceIds, slideshowPlaybackSources,
+  } = useRuntimeScopes(project, program);
+  const runtimeSourcesRef = useRef(runtimeSources);
+  runtimeSourcesRef.current = runtimeSources;
+  useEffect(() => {
+    const ownedIds = new Set(runtimeSources.map((source) => source.id));
+    setResourceStatuses((current) => Object.keys(current).some((id) => !ownedIds.has(id))
+      ? Object.fromEntries(Object.entries(current).filter(([id]) => ownedIds.has(id))) : current);
+  }, [runtimeSources]);
+  const runtimeProjectRef = useRef(runtimeDraftProject);
+  runtimeProjectRef.current = runtimeDraftProject;
+  const reportResourceStatus = useCallback((sourceId: string, status: SourceStatus) => {
+    setResourceStatuses((current) => current[sourceId]?.state === status.state && current[sourceId]?.message === status.message
+      ? current : { ...current, [sourceId]: status });
+  }, []);
+
+  // Thumbnail capture, Program playback, and audio output have distinct scopes.
+  const activeSourceIds = useMemo(() => {
+    const ids = new Set(retainedSourceIds);
+    if (runtimeDraftProject) {
+      const sceneIds = [runtimeDraftProject.activeSceneId];
+      if (multiviewWindowOpen) sceneIds.push(...runtimeDraftProject.scenes.slice(0, multiviewTileCapacityFor(runtimeDraftProject.scenes.length)).map((scene) => scene.id));
+      sceneIds.push(...visibleThumbnails.keys());
+      for (const id of getVisibleSourceIdsForScenes(runtimeDraftProject.scenes, sceneIds)) ids.add(id);
+    }
+    return ids;
+  }, [runtimeDraftProject, retainedSourceIds, multiviewWindowOpen, visibleThumbnails]);
+  activeSourceIdsRef.current = activeSourceIds;
+
+  const capture = useCapture({
+    api, project: runtimeDraftProject, projectRef: runtimeProjectRef,
+    allSources: runtimeSources, allSourcesRef: runtimeSourcesRef,
+    liveScene: runtimeProgramProject?.scenes.find((scene) => scene.id === liveScene?.id) ?? null,
+    programProject: runtimeProgramProject, programSourceIds, programSourceOriginIds: programOriginIds, retainedSourceIds, activeSourceIds, activeSourceIdsRef,
+    setActionError, working, setWorking, displayCaptureSystemAudio, imageElements,
+    closeSourceMenu: () => sources.setSourceMenuOpen(false),
+    addToActiveScene: (source) => sources.addToActiveScene(source),
+    updateSource: (sourceId, update) => {
+      const originId = runtimeSourcesRef.current.find((source) => source.id === sourceId)?.originSourceId ?? sourceId;
+      sources.updateSource(originId, (current) => {
+        const updated = { ...update(current) } as typeof current & { originSourceId?: string };
+        delete updated.originSourceId;
+        return { ...updated, id: originId };
+      });
+    },
+  });
+  const ndiActiveIds = useMemo(() => new Set([...activeSourceIds, ...retainedSourceIds]), [activeSourceIds, retainedSourceIds]);
+  const ndi = useNdi({ api: api.ndi, sources: runtimeSources, activeIds: ndiActiveIds, capture,
+    programCanvas: programCanvasRef, project: program.programProject, onError: setActionError });
+  const previewAudition = usePreviewAudition({
+    sources: visibleEditorRuntimeSources, previewSourceIds: previewMediaSourceIds,
+    previewOriginSourceIds: draftOriginIds, scopeKey: workspaceKey, onError: setActionError,
+  });
+  const editor = useEditorRuntimes(visibleEditorRuntimeSources, capture, {
+    videoElements, mediaElements, imageElements,
+    previewMediaElements: previewAudition.elements, previewMediaPlaybackStates: previewAudition.playbackStates,
+  });
+
+  const sources = useSources({
+    api, project, projectRef, workspaceKey, allSources, activeScene, liveScene, setProjectValue, setActionError, working, setWorking,
+    videoElements: editor.videoElements, imageElements: editor.imageElements, mediaElements: editor.mediaElements, programSourceIds,
+    runtimes: editor.runtimes, mixer: capture.mixer, applicationAudioInputs: editor.applicationAudioInputs,
+    applicationAudioSessions: editor.applicationAudioSessions, attachRuntime: capture.attachRuntime, stopRuntime: capture.stopRuntime,
+    startApplicationAudioRuntime: capture.startApplicationAudioRuntime, startSystemAudioRuntime: capture.startSystemAudioRuntime,
+    clearNoiseSuppressionPreference: capture.clearNoiseSuppressionPreference,
+  });
+  const { isDragActive, ...fileDropHandlers } = useFileDrop({
+    target: activeScene ? { sceneId: activeScene.id, workspaceKey } : null,
+    onDropFiles: sources.addDroppedFiles,
+    disabled: working,
+  });
+  const availableSlideSources = useMemo(() => slideControlSources(project, program.programProject, program.programSceneId),
+    [project, program.programProject, program.programSceneId]);
+  const slideControlSource = resolveSlideControlSource(availableSlideSources, slideTargetSessionId);
+  useEffect(() => {
+    if (slideControlSource) setSlideTargetSessionId(getSourceRuntimeId(slideControlSource));
+  }, [slideControlSource]);
+  useEffect(() => () => resetSlidePlaybackStore(), []);
+
+  const scenes = useScenes({
+    project, setProjectValue, setActionError, working, setWorking, selectSource: sources.selectSource,
+    programSceneId: program.programSceneId, canTransition: program.canTransition, commitProgram: program.commitProgram, finishProgramTransition: program.finishOutgoingProgram,
+    sceneRuntimePort: capture.createSceneRuntimePort(visibleDraftSourceIds),
+  });
+
+  const multiview = useMultiview({
+    project, projectRef, programSceneId: program.programSceneId, programFrameRate: program.programProject?.output.frameRate ?? null,
+    previewCanvasRef, programCanvasRef, chooseScene: scenes.chooseScene, transitionToScene: scenes.transitionToScene, setActionError,
+    multiviewWindowOpen, setMultiviewWindowOpen, appName,
+  });
+
+  // A channel card shows its own output's failure, so the host's suppression applies only while a list is mounted.
+  const channelListMounts = useRef(0);
+  const [channelListMounted, setChannelListMounted] = useState(false);
+  const registerChannelList = useCallback(() => {
+    channelListMounts.current += 1;
+    setChannelListMounted(true);
+    return () => {
+      channelListMounts.current -= 1;
+      setChannelListMounted(channelListMounts.current > 0);
+    };
+  }, []);
+  const suppressWhenCardMounted = useCallback(
+    (outputId: string) => channelListMounts.current > 0 && suppressOutputErrorNotification?.(outputId) === true,
+    [suppressOutputErrorNotification],
+  );
+  const recording = useRecording({ api, appName, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, working, setWorking });
+  const streaming = useStreaming({ api, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, suppressOutputErrorNotification: suppressWhenCardMounted });
+  const startSelectedDestinations = () => {
+    if (providerOperations.hasOperations()) {
+      setActionError('Finish connecting or creating destinations before starting.');
+      return;
+    }
+    streaming.startSelectedDestinations();
+  };
+  const replayBuffer = useReplayBuffer({ api, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, working, setWorking });
+
+  const runtimeStats = useRuntimeStats({ api, enabled: runtimeStatsPolling === 'always' || channelListMounted || recording.recordingStartedAt !== null });
+
+  const openSettings = (opener?: HTMLButtonElement | null) => {
+    if (opener) settingsOpenerRef.current = opener;
+    if (onOpenSettings) onOpenSettings(); else setSettingsOpen(true);
+    void capture.refreshAudioOutputDevices();
+  };
+
+  // Shared by the Mixer and Sources docks' "Properties"/gear actions: select
+  // the source, and reveal the Sources dock (which hosts the properties
+  // panel) if hidden.
+  const openSourceProperties = (sourceId: string) => {
+    sources.selectSource(sourceId);
+    if (!workbench.visibleDockIds.includes('sources')) workbench.toggleDock('sources');
+  };
+
+  const { hotkeys, appMenus } = useAppCommands({
+    api, appName, platform, workbench, multiviewWindowOpen, setActionError, openSettings: () => openSettings(), startSelectedDestinations,
+    setAboutDialogOpen, setShortcutsDialogOpen, windowShortcutsEnabled,
+    features: { workspace, sources, scenes, multiview, recording, streaming, replayBuffer },
+  });
+
+  const loaded = project && activeScene && liveScene ? { project, activeScene, liveScene } : null;
+  const ready = loaded !== null;
+  const duration = formatElapsed(recording.recordingStartedAt === null ? 0 : recordingElapsedTime(clockNow, recording.recordingPausedAt, recording.recordingAccumulatedPauseMs) - recording.recordingStartedAt, 'full');
+  const streamDuration = formatElapsed(streaming.streamingStartedAt === null ? 0 : clockNow - streaming.streamingStartedAt, 'full');
+  const figures = computeStreamFigures({
+    streamStatus: streaming.streamStatus, streamingStartedAt: streaming.streamingStartedAt,
+    frameRate: program.programProject?.output.frameRate ?? project?.output.frameRate ?? 30,
+    recordingActive: recording.recordingStartedAt !== null, runtimeStats: runtimeStats.runtimeStats, now: clockNow,
+  });
+
+  const workbenchContext: WorkbenchContextValue | null = loaded ? {
+    api, platform, working, workbench,
+    features: { workspace, sources, capture, scenes, program, multiview, recording, streaming, replayBuffer, ndi, playlists },
+    runtime: {
+      project: loaded.project,
+      activeScene: loaded.activeScene,
+      liveScene: loaded.liveScene,
+      allSources,
+      runtimeDraftProject: runtimeDraftProject!,
+      visibleEditorSources: visibleEditorRuntimeSources,
+      visibleDraftSourceIds,
+      programSourceIds,
+      editorRuntimes: editor.runtimes.current,
+      editorMediaElements: editor.mediaElements.current,
+      editorMeterLevels: editor.meterLevels,
+      editorMediaPlaybackStates: editor.mediaPlaybackStates,
+      previewVideoElements: previewAudition.renderElements,
+      previewOriginSourceIds: draftOriginIds,
+      editorPreviewMediaElements: editor.previewMediaElements.current,
+      editorPreviewMediaPlaybackStates: editor.previewMediaPlaybackStates,
+      resourceStatuses,
+      videoElements: videoElements.current,
+      imageElements: imageElements.current,
+      clockNow,
+      recordingDuration: duration,
+      providerOperationCount: providerOperations.count,
+      onThumbnailVisibilityChange: reportThumbnailVisibility,
+    },
+    actions: {
+      openSettings: (event) => openSettings(event.currentTarget),
+      openNdiInput: () => setNdiDialog('input'),
+      openNdiOutput: () => setNdiDialog('output'),
+      openSourceProperties,
+      startSelectedDestinations,
+      beginProviderOperation: providerOperations.begin,
+      hasProviderOperations: providerOperations.hasOperations,
+      setActionError,
+      startPreviewPlayback: previewAudition.start,
+      togglePreviewPlayback: previewAudition.toggle,
+      restartPreviewPlayback: previewAudition.restart,
+      stopPreviewPlayback: previewAudition.stop,
+    },
+  } : null;
+
+  const studio: StreamStudioContextValue = {
+    api, appName, platform, ready, loadingError: workspace.loadingError, retryLoad: workspace.retryLoad,
+    studioMode: studioModeOption, appMenus, hotkeys,
+    settings: {
+      open: settingsOpen, openerRef: settingsOpenerRef, close: () => setSettingsOpen(false),
+      videoEncoderOptions, systemVideoEncoder, monitorDeviceSelectionSupported,
+    },
+    fileDrop: { isDragActive, handlers: fileDropHandlers },
+    programCanvasRef,
+    monitor: loaded ? {
+      previewCanvasRef, programHost, runtimeProgramProject: runtimeProgramProject!, runtimeOutgoingProject, runtimeSources,
+      previewMediaSourceIds, mediaElements: mediaElements.current,
+      slides: { sources: availableSlideSources, selected: slideControlSource, onSelect: setSlideTargetSessionId },
+      modifierLabel: platform === 'darwin' ? '⌘' : 'Ctrl',
+    } : null,
+    streamDuration, runtimeStats: runtimeStats.runtimeStats, figures,
+    openSettings,
+    registerChannelList,
+    setWindowShortcutsEnabled: (enabled) => { windowShortcutsEnabled.current = enabled; },
+  };
+
+  return (
+    <StreamStudioContext.Provider value={studio}>
+      <WorkbenchProvider value={workbenchContext}>
+        <ActionNotifications message={actionFeedback.message} sequence={actionFeedback.sequence} />
+        {/* Where the Program canvas rests while no monitor shows it. Off the visible page, not hidden: it keeps painting at full size. */}
+        <div ref={programHost.parkingRef} className="program-offscreen" aria-hidden="true" />
+        {loaded && <>
+          <ProgramHostPortal host={programHost}>
+            <CanvasComposition ref={programCanvasRef} project={runtimeProgramProject!}
+              scene={runtimeProgramProject!.scenes.find((scene) => scene.id === loaded.liveScene.id)!}
+              outgoingProject={runtimeOutgoingProject ?? undefined}
+              outgoingScene={runtimeOutgoingProject?.scenes.find((scene) => scene.id === program.outgoingScene?.id)}
+              videoElements={videoElements.current} imageElements={imageElements.current}
+              transition={scenes.transition} onTransitionEnd={scenes.finishTransition} />
+          </ProgramHostPortal>
+          <RuntimeVideoBank key={workspace.activeCollectionId} sources={runtimeSources} referencedSourceIds={referencedSourceIds}
+            runtimes={capture.runtimesSnapshot} elements={videoElements.current} mediaElements={mediaElements.current}
+            images={imageElements.current} activeSourceIds={activeSourceIds} programSourceIds={programSourceIds}
+            playbackSourceIds={retainedSourceIds} slideshowPlaybackSources={slideshowPlaybackSources}
+            previewSourceIds={previewMediaSourceIds} previewAuditionSourceIds={previewAudition.auditionSourceIds}
+            previewElements={previewAudition.elements} onPreviewMediaElement={previewAudition.registerElement}
+            onPreviewMediaPlaybackState={previewAudition.updatePlaybackState}
+            onSourceStatus={reportResourceStatus} onMediaElement={capture.connectMediaElement}
+            onMediaPlaybackState={capture.onMediaPlaybackState} onBrowserElement={capture.onBrowserElement} />
+          {multiviewWindowOpen && <div className="multiview-offscreen" aria-hidden="true">
+            {loaded.project.scenes.slice(0, multiviewTileCapacityFor(loaded.project.scenes.length)).map((scene) => <CanvasComposition
+              key={scene.id}
+              ref={(canvas) => {
+                if (canvas) multiview.multiviewCanvasesRef.current.set(scene.id, canvas);
+                else multiview.multiviewCanvasesRef.current.delete(scene.id);
+              }}
+              project={runtimeDraftProject!}
+              scene={runtimeDraftProject!.scenes.find((item) => item.id === scene.id)!}
+              maxFrameRate={10}
+              videoElements={videoElements.current}
+              imageElements={imageElements.current}
+              renderScale={0.2}
+            />)}
+          </div>}
+          <OperatorAnnouncer project={loaded.project} />
+          {recording.recoveryFiles.length > 0 && <RecoveryDialog files={recording.recoveryFiles}
+            onRecover={(name) => void recording.recoverRecordingFile(name)} onDiscard={(name) => void recording.discardRecoveryFile(name)} onClose={recording.dismissRecoveryFiles} />}
+          <AppDialogs
+            appName={appName} ndiDialog={ndiDialog} setNdiDialog={setNdiDialog}
+            shortcutsDialogOpen={shortcutsDialogOpen} setShortcutsDialogOpen={setShortcutsDialogOpen}
+            aboutDialogOpen={aboutDialogOpen} setAboutDialogOpen={setAboutDialogOpen}
+            appVersion={appVersion}
+            videoEncoderOptions={videoEncoderOptions}
+            systemVideoEncoder={systemVideoEncoder}
+          />
+        </>}
+        {children}
+      </WorkbenchProvider>
+    </StreamStudioContext.Provider>
+  );
+}

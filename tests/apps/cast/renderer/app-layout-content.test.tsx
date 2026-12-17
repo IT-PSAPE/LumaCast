@@ -35,6 +35,10 @@ vi.mock('../../../../apps/cast/renderer/shell/status-bar', () => ({
   StatusBar: () => <div data-testid="status-bar" />,
 }));
 
+vi.mock('../../../../apps/cast/renderer/application/stream', () => ({
+  StreamHost: () => <div data-testid="stream-host" />,
+}));
+
 vi.mock('../../../../apps/cast/renderer/workbench-screen-router', () => ({
   WorkbenchScreenRouter: () => <div data-testid="workbench-screen" />,
 }));
@@ -77,6 +81,7 @@ describe('AppLayoutContent startup shell', () => {
     expect(view.getByTestId('app-toolbar')).not.toBeNull();
     expect(view.getByTestId('status-bar')).not.toBeNull();
     expect(view.getByTestId('workbench-screen')).not.toBeNull();
+    expect(view.getByTestId('stream-host')).not.toBeNull();
     expect(view.queryByText('Loading LumaCast App')).toBeNull();
   });
 

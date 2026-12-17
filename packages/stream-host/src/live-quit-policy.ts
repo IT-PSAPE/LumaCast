@@ -7,6 +7,9 @@ export interface LiveActivity {
   recordings: number;
 }
 
+/** What ends the live outputs: leaving the app, or reloading the page that draws them. */
+export type LiveStopAction = 'quit' | 'reload';
+
 export interface LiveQuitPrompt {
   type: 'warning';
   message: string;
@@ -34,14 +37,14 @@ export function describeLiveActivity(activity: LiveActivity): string {
   return parts.join(' and ');
 }
 
-export function buildLiveQuitPrompt(activity: LiveActivity): LiveQuitPrompt {
+export function buildLiveQuitPrompt(activity: LiveActivity, action: LiveStopAction = 'quit'): LiveQuitPrompt {
   const description = describeLiveActivity(activity);
   const ending = activity.recordings > 0 ? ' Recordings will be finalized.' : '';
   return {
     type: 'warning',
-    message: `Stop ${description} and quit?`,
-    detail: `Quitting ends ${plural(activity.streamOutputs + activity.recordings, 'it', 'them')} immediately.${ending}`,
-    buttons: ['Stop and quit', 'Cancel'],
+    message: `Stop ${description} and ${action}?`,
+    detail: `${action === 'quit' ? 'Quitting' : 'Reloading'} ends ${plural(activity.streamOutputs + activity.recordings, 'it', 'them')} immediately.${ending}`,
+    buttons: [`Stop and ${action}`, 'Cancel'],
     defaultId: 1,
     cancelId: 1,
     noLink: true,
@@ -55,11 +58,11 @@ export function isStopAndQuit(response: number): boolean {
 
 export type ShowMessageBox = (options: LiveQuitPrompt) => Promise<{ response: number }>;
 
-/** Resolves true when quitting may proceed (not live, or the operator confirmed). */
-export async function confirmLiveQuit(activity: LiveActivity, showMessageBox: ShowMessageBox): Promise<boolean> {
+/** Resolves true when quitting or reloading may proceed (not live, or the operator confirmed). */
+export async function confirmLiveQuit(activity: LiveActivity, showMessageBox: ShowMessageBox, action: LiveStopAction = 'quit'): Promise<boolean> {
   if (!isLive(activity)) return true;
   try {
-    const { response } = await showMessageBox(buildLiveQuitPrompt(activity));
+    const { response } = await showMessageBox(buildLiveQuitPrompt(activity, action));
     return isStopAndQuit(response);
   } catch {
     // If the dialog cannot be shown, err on the side of keeping the broadcast alive.

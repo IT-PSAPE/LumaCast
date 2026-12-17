@@ -1,106 +1,58 @@
-import { app, dialog, ipcMain, nativeImage, protocol, session, shell, type BrowserWindow } from 'electron';
+import { app, dialog, nativeImage, protocol, session, type BrowserWindow } from 'electron';
 import path from 'node:path';
-import {
-  DesktopCaptureController, BrowserSourceManager, registerStreamIpc, MediaAssetStore, MEDIA_SCHEME,
-  MEDIA_SCHEME_PRIVILEGES, ProjectStore, RecordingStore, RecordingRemuxer, StreamOutput, GlobalHotkeyManager,
-  CollectionBundleStore, ApplicationAudioCapture, AudioSettingsStore, RecordingPreferencesStore, StreamSettingsStore,
-  YouTubeLiveService, ZoomLiveService, ZoomSdkStreaming, allowsSpeakerSelection, applyApplicationMenu,
-  registerNdiIpc, configureMediaEngine, PresentationImporter, WorkspaceShutdown, confirmLiveQuit, ShutdownCoordinator,
-  killActiveRecordingFinalizers,
-} from '@lumacast/stream-host';
-import { IPC_CHANNELS, applicationAudioHelperFilename, toStreamPlatform } from '@lumacast/stream-model';
+import { STREAM_HOST_SCHEMES, ShutdownCoordinator, applyApplicationMenu, attachUnloadGate, createStreamHost, resolveStreamHostResources } from '@lumacast/stream-host';
+import { IPC_CHANNELS, toStreamPlatform } from '@lumacast/stream-model';
 import { isTrustedRendererUrl, resolveDevServerOrigin } from '@lumacast/desktop';
 import { createMainWindow } from './window';
 import { resolveDataDirectory } from './data-directory';
 
-protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: MEDIA_SCHEME_PRIVILEGES }]);
+protocol.registerSchemesAsPrivileged([...STREAM_HOST_SCHEMES]);
 app.setName('LumaStream');
 const dataDirectory = resolveDataDirectory({ appData: app.getPath('appData'), env: process.env, argv: process.argv });
 app.setPath('userData', path.join(dataDirectory, 'user-data'));
 
 let mainWindow: BrowserWindow | null = null;
-const platform = toStreamPlatform(process.platform);
-// The host package owns the native helpers, media engine and notices; unpackaged runs read them from its directory.
-const streamHostRoot = path.resolve(app.getAppPath(), '../../packages/stream-host');
 const rendererFile = path.join(__dirname, '../renderer/index.html');
-configureMediaEngine({ vendorDirectory: path.join(streamHostRoot, 'vendor') });
-const projectStore = new ProjectStore(dataDirectory, { platform });
-const audioSettings = new AudioSettingsStore(dataDirectory);
-const recordingPreferences = new RecordingPreferencesStore(dataDirectory);
-const streamSettings = new StreamSettingsStore(dataDirectory);
-const capture = new DesktopCaptureController(() => mainWindow, rendererFile);
-const mediaAssets = new MediaAssetStore(dataDirectory, () => mainWindow);
-const presentations = new PresentationImporter(mediaAssets, () => mainWindow, path.join(__dirname, 'presentation-worker.js'), {
-  fontDirectory: app.isPackaged ? path.join(process.resourcesPath, 'presentation-fonts') : undefined,
-});
-const recordings = new RecordingStore(() => mainWindow, app.getPath('videos'), recordingPreferences);
-const recordingRemuxer = new RecordingRemuxer(() => mainWindow);
-const streamOutput = new StreamOutput(() => mainWindow?.webContents ?? null);
-const youtubeLive = new YouTubeLiveService(dataDirectory, streamOutput, process.env.LUMASTREAM_GOOGLE_CLIENT_ID ?? '', (url) => shell.openExternal(url));
-const zoomLive = new ZoomLiveService(
-  dataDirectory,
-  process.env.LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID ?? '',
-  (url) => shell.openExternal(url),
-  undefined,
-  undefined,
-  process.env.LUMASTREAM_ZOOM_CLIENT_ID ?? '',
-  process.env.LUMASTREAM_ZOOM_CLIENT_SECRET ?? '',
-);
-const zoomStreaming = new ZoomSdkStreaming(zoomLive, () => mainWindow?.webContents ?? null, {
-  developmentAddonDirectory: path.join(streamHostRoot, 'native', 'zoom', 'build', 'Release'),
-});
-const browserSources = new BrowserSourceManager(() => mainWindow?.webContents ?? null);
-const globalHotkeys = new GlobalHotkeyManager(() => mainWindow?.webContents ?? null);
-// Windows ships the .NET WASAPI process-loopback helper; macOS ships the Objective-C Core Audio tap helper.
-// Other platforms get a path that never exists, so the helper reports a clear spawn failure instead of crashing startup.
-const applicationAudioHelperName = applicationAudioHelperFilename(platform) ?? 'unsupported-audio-helper';
-const applicationAudioHelperPath = app.isPackaged
-  ? path.join(process.resourcesPath, 'application-audio', applicationAudioHelperName)
-  : path.join(streamHostRoot, 'native', platform === 'darwin' ? path.join('audio-tap', 'build') : path.join('audio-loopback', 'publish'), applicationAudioHelperName);
-const applicationAudio = new ApplicationAudioCapture(applicationAudioHelperPath);
-const collectionBundles = new CollectionBundleStore(projectStore, mediaAssets, () => mainWindow);
 const devServerOrigin = resolveDevServerOrigin(process.env.ELECTRON_RENDERER_URL);
 const isTrustedUrl = (url: string) => isTrustedRendererUrl(url, { packagedRendererFile: rendererFile, devServerOrigin });
-const unregisterIpc = registerStreamIpc({
-  projectStore, audioSettings, recordingPreferences, capture, mediaAssets, presentations, collectionBundles,
-  recordings, recordingRemuxer, streamOutput, browserSources, globalHotkeys, applicationAudio, streamSettings,
-  youtubeLive, zoomLive, zoomStreaming,
-  getContents: () => mainWindow?.webContents ?? null,
+const iconFile = path.join(app.getAppPath(), 'resources', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
+const streamHost = createStreamHost({
+  dataDirectory,
+  // The host package owns the native helpers, media engine and notices; unpackaged runs read them from its directory.
+  resources: resolveStreamHostResources({
+    packaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    hostRoot: path.resolve(app.getAppPath(), '../../packages/stream-host'),
+    platform: toStreamPlatform(process.platform),
+    bundleDirectory: __dirname,
+    ndiHostFile: 'ndi-host.js',
+    presentationWorkerFile: 'presentation-worker.js',
+    rendererEntry: rendererFile,
+  }),
+  getWindow: () => mainWindow,
   isTrustedUrl,
+  // Literal `process.env.X` reads, so the build can replace the public client IDs.
+  env: {
+    LUMASTREAM_GOOGLE_CLIENT_ID: process.env.LUMASTREAM_GOOGLE_CLIENT_ID,
+    LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID: process.env.LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID,
+    LUMASTREAM_ZOOM_CLIENT_ID: process.env.LUMASTREAM_ZOOM_CLIENT_ID,
+    LUMASTREAM_ZOOM_CLIENT_SECRET: process.env.LUMASTREAM_ZOOM_CLIENT_SECRET,
+  },
+  windowIcon: iconFile,
 });
-const ndiIpc = registerNdiIpc(
-  () => mainWindow?.webContents ?? null,
-  isTrustedUrl,
-  path.join(__dirname, 'ndi-host.js'),
-);
+streamHost.start();
 
-const workspaceShutdown = new WorkspaceShutdown(ipcMain, () => mainWindow?.webContents ?? null, isTrustedUrl, () => projectStore.flush());
 let closeTask: Promise<void> | null = null;
-let reloadTask: Promise<void> | null = null;
 let closeApproved = false;
-let reloadApproved = false;
 const showSaveError = (error: unknown) => {
   dialog.showErrorBox('Stream could not save project settings', error instanceof Error ? error.message : 'Project settings could not be saved. Try closing Stream again.');
 };
 const shutdown = new ShutdownCoordinator({
-  liveActivity: () => ({ streamOutputs: streamOutput.activeCount, recordings: recordings.activeCount }),
-  confirmLive: (activity) => confirmLiveQuit(activity, (options) => {
-    const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
-    return window ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
-  }),
-  flush: () => workspaceShutdown.flush(),
-  teardown: async () => {
-    browserSources.closeAll();
-    applicationAudio.stopAll();
-    await Promise.allSettled([youtubeLive.stopAll(), streamOutput.stopAll(), recordings.closeAll(), ndiIpc.close()]);
-    zoomStreaming.stopAll();
-  },
-  killAll: () => {
-    streamOutput.killAll();
-    recordingRemuxer.killAll();
-    killActiveRecordingFinalizers();
-    applicationAudio.stopAll();
-  },
+  liveActivity: () => streamHost.liveActivity(),
+  confirmLive: (activity) => streamHost.confirmQuit(activity),
+  flush: () => streamHost.flush(),
+  teardown: () => streamHost.teardown(),
+  killAll: () => streamHost.killAll(),
   quit: () => app.quit(),
   onError: showSaveError,
 });
@@ -114,45 +66,16 @@ if (app.requestSingleInstanceLock()) {
     if (process.platform === 'darwin') {
       app.dock?.setIcon(nativeImage.createFromPath(path.join(app.getAppPath(), 'resources/icon-mac.png')));
     }
-    return protocol.handle(MEDIA_SCHEME, mediaAssets.handler());
+    streamHost.registerMediaProtocol();
   }).then(() => {
     session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
-      const trusted = webContents === mainWindow?.webContents && webContents.mainFrame.url !== '' && isTrustedUrl(webContents.mainFrame.url);
-      const mediaTypes = 'mediaTypes' in details ? details.mediaTypes : undefined;
-      const emptyMediaPreflight = mediaTypes === undefined || mediaTypes.length === 0;
-      const allowedMedia = permission === 'media' && trusted
-        && ((mediaTypes !== undefined && mediaTypes.length > 0 && mediaTypes.every((type) => type === 'audio' || type === 'video'))
-          || (emptyMediaPreflight && (capture.authorizeEmptyMediaTypesPermissionRequest(webContents.id)
-            || browserSources.isAudioCaptureAuthorized(webContents.id))));
-      const allowedDisplayCapture = (permission as string) === 'display-capture' && trusted
-        && (capture.isCaptureAuthorized(webContents.id) || browserSources.isAudioCaptureAuthorized(webContents.id));
-      const allowedSpeakerSelection = allowsSpeakerSelection(
-        permission,
-        trusted,
-        details.isMainFrame,
-        isTrustedUrl(details.requestingUrl),
-      );
-      const allowed = allowedMedia || allowedDisplayCapture || allowedSpeakerSelection;
-      callback(allowed);
+      callback(streamHost.permissions.request(webContents, permission, details));
     });
-    session.defaultSession.setPermissionCheckHandler((webContents, permission, _origin, details) => {
-      const trusted = webContents === mainWindow?.webContents && isTrustedUrl(webContents.mainFrame.url);
-      const allowedMedia = permission === 'media' && trusted
-        && (details.mediaType === 'audio' || details.mediaType === 'video'
-          || (details.mediaType === undefined && (capture.isCaptureAuthorized(webContents.id)
-            || capture.isAutomaticCaptureAuthorized(webContents.id)
-            || browserSources.isAudioCaptureAuthorized(webContents.id))));
-      const allowedDisplayCapture = (permission as string) === 'display-capture' && trusted
-        && (capture.isCaptureAuthorized(webContents.id) || browserSources.isAudioCaptureAuthorized(webContents.id));
-      return allowedMedia || allowedDisplayCapture || allowsSpeakerSelection(
-        permission,
-        trusted,
-        details.isMainFrame,
-        details.requestingUrl !== undefined && isTrustedUrl(details.requestingUrl),
-      );
-    });
-    capture.register();
-    mainWindow = createMainWindow();
+    session.defaultSession.setPermissionCheckHandler((webContents, permission, _origin, details) => (
+      webContents !== null && streamHost.permissions.check(webContents, permission, details)
+    ));
+    session.defaultSession.setDisplayMediaRequestHandler(streamHost.displayMediaHandler);
+    mainWindow = createMainWindow(streamHost);
     mainWindow.on('close', (event) => {
       if (closeApproved || shutdown.isComplete) return;
       event.preventDefault();
@@ -166,21 +89,10 @@ if (app.requestSingleInstanceLock()) {
     // Windows session shutdown skips app's before-quit; cancel the session
     // close and enter the same graceful persistence/output teardown path.
     mainWindow.on('query-session-end', (event) => { event.preventDefault(); shutdown.forceQuit(); });
-    mainWindow.webContents.on('will-prevent-unload', (event) => {
-      // Ignore the renderer's app-owned beforeunload prevention only after
-      // persistence has approved this close, quit, or one reload.
-      if (closeApproved || shutdown.isComplete || reloadApproved) {
-        reloadApproved = false;
-        event.preventDefault();
-        return;
-      }
-      if (reloadTask || closeTask || shutdown.isShuttingDown) return;
-      const contents = mainWindow?.webContents;
-      reloadTask = workspaceShutdown.flush().then(() => {
-        if (closeTask || shutdown.isShuttingDown || !contents || contents.isDestroyed() || contents !== mainWindow?.webContents) return;
-        reloadApproved = true;
-        contents.reload();
-      }).catch(showSaveError).finally(() => { reloadTask = null; });
+    attachUnloadGate(mainWindow.webContents, streamHost, {
+      isApproved: () => closeApproved || shutdown.isComplete,
+      isClosing: () => closeTask !== null || shutdown.isShuttingDown,
+      onError: showSaveError,
     });
     mainWindow.on('closed', () => { mainWindow = null; });
     // Replaces Electron's generic default application menu immediately; the
@@ -203,9 +115,5 @@ if (app.requestSingleInstanceLock()) {
 app.on('will-quit', (event) => {
   shutdown.handleWillQuit(event);
   if (!shutdown.isComplete) return;
-  unregisterIpc();
-  ndiIpc.unregister();
-  browserSources.closeAll();
-  applicationAudio.stopAll();
-  globalHotkeys.unregisterAll();
+  streamHost.unregister();
 });

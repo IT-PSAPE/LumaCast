@@ -24,7 +24,7 @@ describe('schema migration', () => {
     expect(migrateDocument(doc, set)).toEqual({ document: doc, fromVersion: 3, migrated: false });
   });
   it('rejects future versions with a clear error', () => {
-    expect(() => migrateDocument({ version: 4 }, set)).toThrow(/newer version of LumaStream/);
+    expect(() => migrateDocument({ version: 4 }, set)).toThrow(/saved by a newer version \(format \d+\)\. Update the app to open it\./);
   });
   it('rejects malformed and unmigratable documents', () => {
     expect(() => migrateDocument(null, set)).toThrow(/not in a supported format/);

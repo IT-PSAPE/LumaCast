@@ -14,7 +14,7 @@ describe('ProjectStore schema versioning', () => {
     const full = path.join(collections, projectFile);
     const future = JSON.stringify({ ...JSON.parse(await readFile(full, 'utf8')), version: 99 });
     await writeFile(full, future);
-    await expect(new ProjectStore(directory).load()).rejects.toThrow(/newer version of LumaStream/);
+    await expect(new ProjectStore(directory).load()).rejects.toThrow(/saved by a newer version \(format \d+\)\. Update the app to open it\./);
     expect(await readFile(full, 'utf8')).toBe(future);
   });
 
@@ -23,7 +23,7 @@ describe('ProjectStore schema versioning', () => {
     await new ProjectStore(directory).load();
     const profiles = path.join(directory, 'scene-collections', 'profiles.json');
     await writeFile(profiles, JSON.stringify({ ...JSON.parse(await readFile(profiles, 'utf8')), version: 2 }));
-    await expect(new ProjectStore(directory).load()).rejects.toThrow(/newer version of LumaStream/);
+    await expect(new ProjectStore(directory).load()).rejects.toThrow(/saved by a newer version \(format \d+\)\. Update the app to open it\./);
   });
 
   it('rejects an unversioned index file', async () => {

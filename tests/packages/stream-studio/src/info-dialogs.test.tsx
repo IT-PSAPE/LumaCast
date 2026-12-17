@@ -25,4 +25,11 @@ describe('info dialogs', () => {
     rerender(<AboutDialog version="1.2.3" onClose={() => undefined} />);
     expect(screen.getByText('LumaStream 1.2.3')).toBeInTheDocument();
   });
+
+  it('names the hosting app in the title and body', () => {
+    render(<AboutDialog appName="LumaCast" version="1.2.3" onClose={() => undefined} />);
+    expect(screen.getByRole('dialog', { name: 'About LumaCast' })).toBeInTheDocument();
+    expect(screen.getByText('LumaCast 1.2.3')).toBeInTheDocument();
+    expect(screen.queryByText(/LumaStream/)).not.toBeInTheDocument();
+  });
 });

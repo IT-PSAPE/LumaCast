@@ -88,13 +88,19 @@ export class DesktopCaptureController {
     return true;
   }
 
-  register(): void {
-    session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
-      void this.grant(request, callback).catch((error) => {
-        console.warn('[capture] could not grant desktop capture', error);
-        callback({});
-      });
+  /** The display-media handler. An app that composes handlers installs this itself; `register()` installs it directly. */
+  readonly handleDisplayMediaRequest = (
+    request: Electron.DisplayMediaRequestHandlerHandlerRequest,
+    callback: (streams: Electron.Streams) => void,
+  ): void => {
+    void this.grant(request, callback).catch((error) => {
+      console.warn('[capture] could not grant desktop capture', error);
+      callback({});
     });
+  };
+
+  register(): void {
+    session.defaultSession.setDisplayMediaRequestHandler(this.handleDisplayMediaRequest);
   }
 
   private async grant(

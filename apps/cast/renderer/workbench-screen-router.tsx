@@ -29,7 +29,7 @@ const SettingsScreen = lazy(() =>
   import('./screens/settings/page').then((m) => ({ default: m.SettingsScreen })),
 );
 
-type EditorWorkbenchMode = Exclude<WorkbenchMode, 'show'>;
+type EditorWorkbenchMode = Exclude<WorkbenchMode, 'show' | 'stream'>;
 
 export function WorkbenchScreenRouter() {
   const { state: { workbenchMode } } = useWorkbench();
@@ -39,6 +39,10 @@ export function WorkbenchScreenRouter() {
   switch (workbenchMode) {
     case 'show':
       return <ShowScreen />;
+    case 'stream':
+      // The Stream screen is rendered by StreamHost, a sibling of this router: the stream runtime must outlive mode
+      // changes, so it cannot live in a screen that unmounts with them.
+      return null;
     default:
       return (
         <Suspense fallback={null}>

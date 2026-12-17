@@ -67,8 +67,11 @@ export class ZoomSdkStreaming {
     private readonly paths: ZoomSdkPaths,
   ) {}
 
+  /** A Zoom output is running or being started. */
+  get isActive(): boolean { return this.active !== null || this.starting !== null; }
+
   async start(meetingId: string, settings: StreamOutputSettings): Promise<string> {
-    if (this.active || this.starting) throw new Error('A Zoom output is already active.');
+    if (this.isActive) throw new Error('A Zoom output is already active.');
     if (!/^\d{9,11}$/.test(meetingId)) throw new Error('Select a valid scheduled Zoom meeting.');
     if (!validSettings(settings)) throw new Error('Zoom output must be between 320×240 and 3840×2160 with even dimensions.');
     const contents = this.getContents();
@@ -159,7 +162,7 @@ export class ZoomSdkStreaming {
       return addon;
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'native module unavailable';
-      throw new Error(`Zoom Meeting SDK is not built or its runtime files are missing. Prepare the SDK for this platform, then restart LumaStream. (${reason})`, { cause: error });
+      throw new Error(`Zoom Meeting SDK is not built or its runtime files are missing. Prepare the SDK for this platform, then restart the app. (${reason})`, { cause: error });
     }
   }
 

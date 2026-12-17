@@ -71,7 +71,7 @@ export function decodeProfileIndex(value: unknown, platform: StreamPlatform): Pr
 
 export function decodeProfileDocument(value: unknown, platform: StreamPlatform): StreamProfileDocument {
   if (!isRecord(value) || value.format !== 'lumastream-profile') {
-    throw new Error('This file is not a supported LumaStream profile.');
+    throw new Error('This file is not a supported profile.');
   }
   const document = migrateDocument(value, PROFILE_DOCUMENT_MIGRATIONS).document;
   const name = validateProfileName(document.name);

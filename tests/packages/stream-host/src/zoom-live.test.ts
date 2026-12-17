@@ -62,18 +62,24 @@ describe('Zoom Meeting integration', () => {
       throw new Error(`Unexpected request: ${url}`);
     }) as typeof fetch;
     // Assigned inside the openExternal callback; a holder keeps TypeScript from narrowing a bare `let` to null.
-    const captured: { authorizationUrl?: URL } = {};
+    const captured: { authorizationUrl?: URL; returnPage?: string } = {};
     const openExternal = vi.fn(async (rawUrl: string) => {
       const url = new URL(rawUrl);
       captured.authorizationUrl = url;
       const callback = new URL(url.searchParams.get('redirect_uri')!);
       callback.search = new URLSearchParams({ code: 'authorization-code', state: url.searchParams.get('state')! }).toString();
-      expect((await fetch(callback)).ok).toBe(true);
+      const response = await fetch(callback);
+      expect(response.ok).toBe(true);
+      captured.returnPage = await response.text();
     });
     const { directory, service } = await createService(fetcher, openExternal);
 
     await expect(service.connect()).resolves.toEqual(account);
     const authorizationUrl = captured.authorizationUrl;
+    // The return page belongs to whichever app opened the browser, so it names none.
+    expect(captured.returnPage).toContain('<title>Sign-in</title>');
+    expect(captured.returnPage).toContain('You can return to the app.');
+    expect(captured.returnPage).not.toContain('LumaStream');
 
     expect(authorizationUrl?.searchParams.get('code_challenge_method')).toBe('S256');
     expect(authorizationUrl?.searchParams.get('scope')).toContain('user:read:zak');

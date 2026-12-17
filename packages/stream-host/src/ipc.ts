@@ -3,6 +3,7 @@ import { clipboard, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'e
 import { app, BrowserWindow, dialog, shell } from 'electron';
 import { mkdir, open, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { createSystemFiguresReader } from '@lumacast/desktop';
 import type { CaptureKind, DesktopCaptureTarget, MediaKind, RecordingOutputSettings, StreamAPI, StreamAudioSettings, StreamGlobalHotkeys, StreamOutputSettings, StreamProject, StreamServiceSettings, YouTubeBroadcastDraft, ZoomMeetingDraft, BrowserSourceActivity, BrowserSourceInput } from '@lumacast/stream-model';
 import type { AudioSettingsStore } from './audio-settings-store';
 import type { RecordingPreferencesStore } from './recording-preferences-store';
@@ -81,6 +82,10 @@ export interface StreamIpcDependencies {
   zoomStreaming: ZoomSdkStreaming;
   getContents: () => WebContents | null;
   isTrustedUrl: (url: string) => boolean;
+  /** Channels another host owns (an embedding app's quit and native menu). They are not registered here. */
+  excludeChannels?: readonly string[];
+  /** The folder recordings go to, for its free space. Null while unknown. */
+  recordingDirectory?: () => string | null;
 }
 
 function requireWindow(contents: WebContents): BrowserWindow {
@@ -98,8 +103,9 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
   const {
     projectStore, audioSettings, recordingPreferences, capture, mediaAssets, presentations, collectionBundles,
     recordings, recordingRemuxer, streamOutput, browserSources, globalHotkeys, applicationAudio, streamSettings,
-    youtubeLive, zoomLive, zoomStreaming, getContents, isTrustedUrl,
+    youtubeLive, zoomLive, zoomStreaming, getContents, isTrustedUrl, excludeChannels = [], recordingDirectory,
   } = dependencies;
+  const readSystemFigures = createSystemFiguresReader({ app, diskPath: recordingDirectory });
   const authorize = (event: IpcMainInvokeEvent): WebContents => {
     const contents = getContents();
     if (!contents || !isTrustedInvocation(event, contents, isTrustedUrl)) throw new Error('Untrusted renderer invocation.');
@@ -119,16 +125,9 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
       if (!isAllowedExternalStreamUrl(url)) throw new Error('This link cannot be opened.');
       return shell.openExternal(url);
     }],
-    [IPC_CHANNELS.runtimeStats, () => {
-      const mainCpu = process.getCPUUsage().percentCPUUsage;
-      const metrics = app.getAppMetrics();
-      // `process.getCPUUsage()` covers the main process; add the renderer ("Tab")
-      // and GPU processes from `getAppMetrics()` to get the app's full footprint.
-      const otherCpu = metrics
-        .filter((metric) => metric.type === 'Tab' || metric.type === 'GPU')
-        .reduce((sum, metric) => sum + metric.cpu.percentCPUUsage, 0);
-      const memoryMb = metrics.reduce((sum, metric) => sum + metric.memory.workingSetSize, 0) / 1024;
-      return { cpuPercent: Math.round((mainCpu + otherCpu) * 10) / 10, memoryMb: Math.round(memoryMb) };
+    [IPC_CHANNELS.runtimeStats, async () => {
+      const { cpuPercent, memoryBytes, diskFreeBytes } = await readSystemFigures();
+      return { cpuPercent, memoryMb: Math.round(memoryBytes / (1024 * 1024)), diskFreeBytes, recordingBytes: recordings.writtenBytes };
     }],
     [IPC_CHANNELS.setApplicationMenu, (contents, template: unknown) => {
       applyApplicationMenu(validateSerializedMenu(template), (id) => {
@@ -269,7 +268,7 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
     [IPC_CHANNELS.getBrowserSourceAudioCaptureId, (contents, id: string) => browserSources.getAudioCaptureId(id, contents)],
     [IPC_CHANNELS.closeBrowserSource, (_, id: string) => { browserSources.close(requireId(id, 'Invalid browser source.')); }],
   ];
-  const handlers: Array<[string, IpcHandler]> = table.map(([channel, run]) => [channel, (event, ...args) => run(authorize(event), ...args)]);
+  const handlers: Array<[string, IpcHandler]> = table.filter(([channel]) => !excludeChannels.includes(channel)).map(([channel, run]) => [channel, (event, ...args) => run(authorize(event), ...args)]);
   for (const [channel, handler] of handlers) ipcMain.handle(channel, handler);
   return () => { for (const [channel] of handlers) ipcMain.removeHandler(channel); };
 }

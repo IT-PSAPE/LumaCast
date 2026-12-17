@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { Spinner, StatusBar } from '@lumacast/ui';
+import { Spinner, StatusBar, StatusFigures } from '@lumacast/ui';
 
 afterEach(cleanup);
 
@@ -33,6 +33,19 @@ describe('StatusBar', () => {
     expect(screen.getByText('s').className).toContain('justify-start');
     expect(screen.getByText('c').className).toContain('justify-center');
     expect(screen.getByText('e').className).toContain('justify-end');
+  });
+
+  it('keeps the end figures whole in a narrow bar and lets the start text give way', () => {
+    render(
+      <StatusBar>
+        <StatusBar.Start>s</StatusBar.Start>
+        <StatusBar.End><StatusFigures network="online" fps={60} /></StatusBar.End>
+      </StatusBar>,
+    );
+    expect(screen.getByText('s')).toHaveClass('min-w-0', 'overflow-clip');
+    const fps = screen.getByText('60 FPS');
+    expect(fps).toHaveClass('shrink-0');
+    expect(fps.parentElement).toHaveClass('min-w-fit');
   });
 
   it('renders plain text when static and a real button when onClick is given', () => {

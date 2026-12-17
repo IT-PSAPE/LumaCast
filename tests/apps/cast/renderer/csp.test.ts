@@ -16,8 +16,14 @@ describe('packaged renderer CSP', () => {
 
   it('has no loopback origin in connect-src', () => {
     const connect = directive(csp, 'connect-src');
-    expect(connect).toBe("connect-src 'self' cast-media:");
+    expect(connect).toBe("connect-src 'self' cast-media: lumastream:");
     expect(csp).not.toMatch(/localhost|127\.0\.0\.1/);
+  });
+
+  it("lets Stream's managed media and YouTube thumbnails load, and nothing else remote", () => {
+    expect(directive(csp, 'img-src')).toBe("img-src 'self' data: blob: cast-media: lumastream: https://i.ytimg.com");
+    expect(directive(csp, 'media-src')).toBe("media-src 'self' data: blob: cast-media: lumastream:");
+    expect(csp.match(/https?:\/\/[^\s;"]+/g)).toEqual(['https://i.ytimg.com']);
   });
 
   it('keeps scripts and objects locked down', () => {

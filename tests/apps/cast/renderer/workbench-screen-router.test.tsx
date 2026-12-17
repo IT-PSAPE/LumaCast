@@ -54,6 +54,12 @@ afterEach(() => {
 });
 
 describe('WorkbenchScreenRouter', () => {
+  it('renders no screen for stream mode: the Stream host, a sibling, draws it', () => {
+    mocks.workbenchMode = 'stream';
+    const { container } = render(<WorkbenchScreenRouter />);
+    expect(container.innerHTML).toBe('');
+  });
+
   it('renders ShowScreen eagerly and no editor screen for show mode', () => {
     const { getByTestId, queryByTestId } = render(<WorkbenchScreenRouter />);
     expect(getByTestId('screen-show')).not.toBeNull();

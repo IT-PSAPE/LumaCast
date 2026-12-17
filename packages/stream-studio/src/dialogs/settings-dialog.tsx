@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from 'react';
+import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import { Banner, Modal, Button, Tabs } from '@lumacast/ui';
-import { type StreamAudioSettings, type StreamOutputConfiguration, type StreamProject, type StreamRecordingPreferences, type StreamServiceSettings, type VideoEncoderFamily, type YouTubeBroadcastDraft, type StreamPlatform, getStreamService, type StreamServiceId } from '@lumacast/stream-model';
-import { applySettingsDraft, cloneStreamServiceSettings, createSettingsDraft, hasSettingsDraftErrors, isSettingsDraftDirty, validateSettingsDraft, type SettingsDraft, type SettingsDraftErrors, type SettingsPage } from './settings-draft';
+import { type StreamProject, type StreamServiceSettings, type VideoEncoderFamily, type StreamPlatform } from '@lumacast/stream-model';
+import type { SettingsPage } from './settings-draft';
+import { useSettingsDraft } from './use-settings-draft';
 import { AdvancedPage, AudioPage, GeneralPage, HotkeysPage, OutputPage, StreamPage, VideoPage, type AudioSettingsBundle, type HotkeysDraftBundle, type RecordingPreferencesBundle } from './settings-pages';
 import './settings-dialog.css';
 
@@ -26,6 +27,8 @@ export interface SettingsDialogProps {
   streamServiceSettings?: StreamServiceSettings;
   onSaveStreamServiceSettings?: (settings: StreamServiceSettings) => void;
   streamDestinationsLocked?: boolean;
+  /** Stream services whose output is running (service ids such as `youtube` or `custom`); the Stream page is read-only while its service is one of them. */
+  lockedStreamServices?: readonly string[];
   /** Why the stream service settings (typically the key) could not be saved, if the last save failed. */
   streamSettingsSaveError?: string | null;
   /** Page to open on first render; defaults to the last page visited this session. */
@@ -66,14 +69,13 @@ export function SettingsDialog({
   streamServiceSettings,
   onSaveStreamServiceSettings,
   streamDestinationsLocked = false,
+  lockedStreamServices = [],
   streamSettingsSaveError = null,
   initialPage,
   onRemuxRecording,
 }: SettingsDialogProps) {
   const platformValue = platform ?? 'win32';
   const [page, setPage] = useState<SettingsPage>(() => initialPage ?? lastSettingsPage);
-  const [baseline, setBaseline] = useState<SettingsDraft>(() => createSettingsDraft(project.output, audio.audioSettings, recording.recordingPreferences, replayBufferDurationSeconds, streamServiceSettings));
-  const [draft, setDraft] = useState<SettingsDraft>(() => createSettingsDraft(project.output, audio.audioSettings, recording.recordingPreferences, replayBufferDurationSeconds, streamServiceSettings));
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
 
   useEffect(() => {
@@ -88,76 +90,26 @@ export function SettingsDialog({
     if (opener?.isConnected) opener.focus();
   }, [settingsOpenerRef]);
 
-  // The recording folder has no text field of its own (only the Browse/Default
-  // actions below, which already persist on the main-process side the moment
-  // they resolve), so its result is mirrored into the draft rather than
-  // buffered like every other field.
-  useEffect(() => {
-    const directory = recording.recordingPreferences.directory;
-    setDraft((current) => (current.recordingPreferences.directory === directory ? current : { ...current, recordingPreferences: { ...current.recordingPreferences, directory } }));
-    setBaseline((current) => (current.recordingPreferences.directory === directory ? current : { ...current, recordingPreferences: { ...current.recordingPreferences, directory } }));
-  }, [recording.recordingPreferences.directory]);
-
-  // `streamServiceSettings` often finishes its async load slightly after the
-  // dialog opens; adopt it once, as long as the user hasn't started editing it.
-  useEffect(() => {
-    if (!streamServiceSettings) return;
-    setDraft((current) => (current.streamServiceSettings ? current : { ...current, streamServiceSettings: cloneStreamServiceSettings(streamServiceSettings) }));
-    setBaseline((current) => (current.streamServiceSettings ? current : { ...current, streamServiceSettings: cloneStreamServiceSettings(streamServiceSettings) }));
-  }, [streamServiceSettings]);
-
-  useEffect(() => {
-    if (!streamDestinationsLocked || !streamServiceSettings) return;
-    setDraft((current) => ({ ...current, streamServiceSettings: cloneStreamServiceSettings(streamServiceSettings) }));
-    setBaseline((current) => ({ ...current, streamServiceSettings: cloneStreamServiceSettings(streamServiceSettings) }));
-  }, [streamDestinationsLocked, streamServiceSettings]);
-
-  const errors: SettingsDraftErrors = useMemo(() => validateSettingsDraft(draft, platformValue), [draft, platformValue]);
-  const hasErrors = hasSettingsDraftErrors(errors);
-  const dirty = useMemo(() => isSettingsDraftDirty(draft, baseline), [draft, baseline]);
-
-  const updateOutput = (patch: Partial<StreamOutputConfiguration>) => {
-    setDraft((current) => ({ ...current, output: { ...current.output, ...patch } }));
-  };
-  const updateAudioSettings = (patch: Partial<StreamAudioSettings>) => {
-    setDraft((current) => ({ ...current, audioSettings: { ...current.audioSettings, ...patch } }));
-  };
-  const updateRecordingPreferences = (patch: Partial<StreamRecordingPreferences>) => {
-    setDraft((current) => ({ ...current, recordingPreferences: { ...current.recordingPreferences, ...patch } }));
-  };
-  const updateStreamService = (patch: Partial<StreamServiceSettings>) => {
-    if (streamDestinationsLocked) return;
-    setDraft((current) => (current.streamServiceSettings ? { ...current, streamServiceSettings: { ...current.streamServiceSettings, ...patch } } : current));
-  };
-  const updateYoutubeDraft = (patch: Partial<YouTubeBroadcastDraft>) => {
-    if (streamDestinationsLocked) return;
-    setDraft((current) => (current.streamServiceSettings ? { ...current, streamServiceSettings: { ...current.streamServiceSettings, youtube: { ...current.streamServiceSettings.youtube, ...patch } } } : current));
-  };
-  const changeStreamService = (serviceId: StreamServiceId) => {
-    const preset = getStreamService(serviceId);
-    updateStreamService({ service: serviceId, serverId: preset.servers[0]?.id ?? '' });
-  };
-
-  const applyChanges = () => {
-    const patches = applySettingsDraft(draft, baseline);
-    if (patches.outputPatch) {
-      const outputPatch = patches.outputPatch;
-      setProjectValue((current) => ({ ...current, output: { ...current.output, ...outputPatch } }));
-    }
-    if (patches.audioSettingsPatch?.monitoringDeviceId !== undefined) {
-      audio.onUpdateMonitoringDevice(patches.audioSettingsPatch.monitoringDeviceId);
-    }
-    if (patches.recordingPreferencesPatch?.filenameFormat !== undefined) {
-      recording.onFilenameBlur(patches.recordingPreferencesPatch.filenameFormat);
-    }
-    if (patches.replayBufferDurationSeconds !== undefined) {
-      setReplayBufferDurationSeconds(patches.replayBufferDurationSeconds);
-    }
-    if (patches.streamServiceSettings && !streamDestinationsLocked) {
-      onSaveStreamServiceSettings?.(patches.streamServiceSettings);
-    }
-    setBaseline(draft);
-  };
+  // Only the output that is running locks its own destination; the others stay editable.
+  const streamLocked = streamDestinationsLocked || (streamServiceSettings ? lockedStreamServices.includes(streamServiceSettings.service) : false);
+  const {
+    draft, setDraft, errors, hasErrors, dirty,
+    updateOutput, updateAudioSettings, updateRecordingPreferences, updateStreamService, updateYoutubeDraft, changeStreamService, apply: applyChanges,
+  } = useSettingsDraft({
+    output: project.output,
+    audioSettings: audio.audioSettings,
+    recordingPreferences: recording.recordingPreferences,
+    replayBufferDurationSeconds,
+    streamServiceSettings,
+    streamLocked,
+    platform: platformValue,
+  }, {
+    setProjectValue,
+    onUpdateMonitoringDevice: audio.onUpdateMonitoringDevice,
+    onFilenameBlur: recording.onFilenameBlur,
+    setReplayBufferDurationSeconds,
+    onSaveStreamServiceSettings,
+  });
 
   const requestClose = () => {
     if (dirty) {
@@ -196,7 +148,7 @@ export function SettingsDialog({
         return draft.streamServiceSettings ? (
           <StreamPage
             settings={draft.streamServiceSettings}
-            locked={streamDestinationsLocked}
+            locked={streamLocked}
             saveError={streamSettingsSaveError}
             onChangeService={changeStreamService}
             onUpdate={updateStreamService}

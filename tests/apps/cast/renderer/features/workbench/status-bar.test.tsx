@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({
   status: { isRunningOperation: false, operationText: undefined as string | undefined, statusText: 'Ready', statusSeq: 0 },
   statuses: { audience: { kind: 'ready' }, stage: { kind: 'ready' } } as Record<'audience' | 'stage', { kind: string; reason?: string; message?: string | null }>,
   figures: {} as Record<string, unknown>,
+  summary: null as { text: string; tone: 'success' | 'warning' | 'error' } | null,
 }));
 
 vi.mock('../../../../../../apps/cast/renderer/contexts/app-context', () => ({
@@ -13,6 +14,7 @@ vi.mock('../../../../../../apps/cast/renderer/contexts/app-context', () => ({
 }));
 vi.mock('../../../../../../apps/cast/renderer/features/observability', () => ({
   useStatusFigures: () => state.figures,
+  useStreamSummary: () => state.summary,
 }));
 
 import { StatusBar } from '../../../../../../apps/cast/renderer/shell/status-bar';
@@ -22,6 +24,7 @@ describe('cast StatusBar', () => {
     state.status = { isRunningOperation: false, operationText: undefined, statusText: 'Ready', statusSeq: 0 };
     state.statuses = { audience: { kind: 'ready' }, stage: { kind: 'ready' } };
     state.figures = {};
+    state.summary = null;
   });
 
   it('is the package status bar landmark and keeps data-ui-region', () => {
@@ -81,5 +84,38 @@ describe('cast StatusBar', () => {
     const output = screen.getByRole('status', { name: 'Output state' });
     expect(output.getAttribute('aria-live')).toBe('polite');
     expect(output.textContent).toBe('Audience live. Stage ready.');
+  });
+
+  describe("Stream's summary", () => {
+    it('shows nothing when Stream is idle', () => {
+      render(<StatusBar />);
+      expect(document.querySelector('[data-stream-summary]')).toBeNull();
+      expect(screen.getByText('Ready')).not.toBeNull();
+    });
+
+    it('takes the place of the idle status text in the start slot', () => {
+      state.summary = { text: 'Live · stream healthy', tone: 'success' };
+      render(<StatusBar />);
+      const summary = screen.getByText('Live · stream healthy');
+      expect(summary.closest('[data-stream-summary="success"]')).not.toBeNull();
+      expect(summary.closest('[role="status"]')).not.toBeNull();
+      expect(screen.queryByText('Ready')).toBeNull();
+    });
+
+    it('keeps an operator-facing status message next to it', () => {
+      state.summary = { text: 'Stream failed', tone: 'error' };
+      state.status = { ...state.status, statusText: 'All layers cleared' } as typeof state.status;
+      render(<StatusBar />);
+      expect(screen.getByText('Stream failed').closest('[data-stream-summary="error"]')).not.toBeNull();
+      expect(screen.getByText('All layers cleared')).not.toBeNull();
+    });
+
+    it('never reads as Audience or Stage output state', () => {
+      state.summary = { text: 'Recording', tone: 'success' };
+      render(<StatusBar />);
+      const bar = screen.getByRole('contentinfo', { name: 'Status' });
+      const visible = Array.from(bar.querySelectorAll('span')).filter((node) => !node.closest('.sr-only'));
+      expect(visible.some((node) => /Audience live|Stage ready/.test(node.textContent ?? ''))).toBe(false);
+    });
   });
 });

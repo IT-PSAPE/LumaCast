@@ -2,12 +2,15 @@ import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, protocol, s
 import fs from 'node:fs';
 import path from 'node:path';
 import { applyTitleBarOverlay, windowChromeOptions } from '@lumacast/desktop';
+import { STREAM_HOST_SCHEMES, attachUnloadGate } from '@lumacast/stream-host';
 import { PERSISTENCE_EVENTS, type PersistenceProgress } from '@lumacast/protocol';
 import { createApplicationMenu } from './application-menu';
 import { createWorkbenchWebPreferences } from './web-preferences';
 import { disposeIpcHandlers, registerIpcHandlers } from './ipc';
 import { installPermissionPolicy } from './permissions';
 import { createRendererRecovery } from './renderer-recovery';
+import { QuitGate, createStreamQuitPreparation } from './stream/quit-gate';
+import { createCastStreamHost, registerStreamStartHandler } from './stream/stream-runtime';
 import { createRecoveryStateStore } from './recovery-state';
 import { initializeLogger, getLogFilePath } from './logger';
 import { NdiGpuOutput } from './ndi/ndi-gpu-output';
@@ -29,10 +32,14 @@ import {
   resolveTrustedCastMediaRequest,
 } from './security';
 
-protocol.registerSchemesAsPrivileged([{
-  scheme: 'cast-media',
-  privileges: { secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
-}]);
+// Electron allows one call: Cast's own scheme and the stream runtime's are registered together.
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'cast-media',
+    privileges: { secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
+  },
+  ...STREAM_HOST_SCHEMES,
+]);
 
 interface CliOptions {
   rendererView: 'app' | 'ui-spec';
@@ -65,7 +72,8 @@ console.log(`[main] argv=${process.argv.slice(1).join(' ')}`);
 let mainWindow: BrowserWindow | null = null;
 const NDI_BLACKOUT_TIMEOUT_MS = 3_000;
 const PERSISTENCE_DRAIN_TIMEOUT_MS = 3_000;
-const WORKBENCH_MIN_WIDTH = 140 + 360 + 140;
+// The widest screen's panel minimums (Stream: left + centre + right), so no panel is ever cut off.
+const WORKBENCH_MIN_WIDTH = 220 + 360 + 250;
 const WORKBENCH_MIN_HEIGHT = Math.max(360 + 96, 240 + 120) + 96;
 const ndiConfigStore = new NdiConfigStore(userDataPath);
 let ndiService: NdiServiceLike | null = null;
@@ -77,6 +85,20 @@ let persistenceShutdownPromise: Promise<void> | null = null;
 let persistenceShutdownComplete = false;
 let isShuttingDown = false;
 const recoveryState = createRecoveryStateStore();
+// Costs nothing until the renderer first opens Stream (`cast:stream:start`), then runs until quit.
+const streamHost = createCastStreamHost({ userDataPath, getWindow: () => mainWindow, windowIcon: getAppIcon() });
+const showStreamSaveError = (error: unknown): void => {
+  dialog.showErrorBox(`${APP_NAME} could not save Stream settings`, error instanceof Error ? error.message : 'Stream settings could not be saved. Try again.');
+};
+const quitGate = new QuitGate({
+  hasStreamRuntime: () => streamHost.started,
+  prepare: createStreamQuitPreparation(streamHost, showStreamSaveError),
+  quit: () => app.quit(),
+});
+let unregisterStreamStart: (() => void) | null = null;
+let windowCloseTask: Promise<void> | null = null;
+let windowCloseApproved = false;
+
 /** Bounded NDI blackout shared by crash recovery and renderer-initiated reloads. */
 function blackoutNdiOutputs(): Promise<void> | undefined {
   return ndiService
@@ -126,6 +148,7 @@ function quitAfterFatalMainProcessError(reason: string, error: unknown): void {
   if (isShuttingDown) {
     return;
   }
+  quitGate.approve();
   isShuttingDown = true;
   teardownNdi(reason, error);
 
@@ -157,12 +180,14 @@ process.on('unhandledRejection', (reason) => {
 });
 
 process.on('exit', () => {
+  streamHost.killAll();
   teardownNdi('exit');
 });
 
 if (process.platform !== 'win32') {
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => {
+      quitGate.approve();
       teardownNdi(signal);
       app.quit();
     });
@@ -319,7 +344,13 @@ function createMainWindow(): void {
     console.warn('[security] denied navigation to untrusted origin', { scheme: describeUrlSchemeForLogging(url) });
   });
 
-  window.webContents.setWindowOpenHandler(({ url }) => {
+  // Stream's projector and multiview windows (blank, named, hardened) are the only windows the workbench may open.
+  // Attaching also ends Stream's outputs when this page reloads or crashes: it was drawing them.
+  streamHost.attachWindow(window);
+  window.webContents.setWindowOpenHandler((details) => {
+    const streamWindow = streamHost.windowOpenPolicy(details);
+    if (streamWindow.action === 'allow') return streamWindow;
+    const { url } = details;
     if (isApprovedExternalUrl(url)) {
       void shell.openExternal(url);
     } else {
@@ -328,8 +359,30 @@ function createMainWindow(): void {
     return { action: 'deny' };
   });
 
+  // Closing the window ends the stream runtime's outputs, so a live stream or recording is confirmed first.
+  window.on('close', (event) => {
+    if (windowCloseApproved || quitGate.approved || !streamHost.started) return;
+    event.preventDefault();
+    if (windowCloseTask) return;
+    windowCloseTask = quitGate.prepareWindowClose().then(async (proceed) => {
+      if (!proceed) return;
+      // Confirmed and saved: an output that will not end cleanly does not keep the window open.
+      await streamHost.teardown().catch((error: unknown) => console.error('[window] stream teardown failed', error));
+      windowCloseApproved = true;
+      if (!window.isDestroyed()) window.close();
+    }).catch((error: unknown) => {
+      console.error('[window] close preparation failed', error);
+    }).finally(() => { windowCloseTask = null; });
+  });
+  attachUnloadGate(window.webContents, streamHost, {
+    isApproved: () => windowCloseApproved || quitGate.approved,
+    isClosing: () => windowCloseTask !== null || quitGate.isPreparing,
+    onError: showStreamSaveError,
+  });
+
   loadRendererView(window, cliOptions.rendererView);
   window.on('closed', () => {
+    windowCloseApproved = false;
     if (mainWindow === window) {
       mainWindow = null;
       void resetGpuOutput().finally(() => { if (process.platform !== 'darwin') app.quit(); });
@@ -347,7 +400,11 @@ app.whenReady().then(() => {
     session.defaultSession,
     isTrustedWebContentsUrl,
     (permission) => console.warn('[permissions] denied renderer permission', { permission }),
+    // Stream's camera, microphone, screen and speaker policy for the workbench window; denied until it starts.
+    streamHost.permissions,
   );
+  session.defaultSession.setDisplayMediaRequestHandler(streamHost.displayMediaHandler);
+  unregisterStreamStart = registerStreamStartHandler(streamHost, () => (isShuttingDown ? null : mainWindow));
 
   // Managed media only (issue #159): the URL carries an opaque capability id
   // that `resolveTrustedCastMediaRequest` resolves through the main-owned
@@ -407,7 +464,8 @@ app.whenReady().then(() => {
         onFatal: (error) => quitAfterFatalMainProcessError('persistence host failure', error),
         onShutdownDelayed: () => {
           for (const window of BrowserWindow.getAllWindows()) {
-            if (!window.isDestroyed()) window.hide();
+            // Stream's projector, multiview and browser-source windows stay up until their outputs end.
+            if (!window.isDestroyed() && !streamHost.isHelperWindow(window)) window.hide();
           }
         },
       });
@@ -427,6 +485,7 @@ app.whenReady().then(() => {
         blackoutNdi: blackoutNdiOutputs,
         publishNdiGpuScene: (snapshot) => ndiGpuOutput?.publish(snapshot),
         saveNdiOutputConfigs: (configs) => ndiConfigStore.save(configs),
+        getRecordingDirectory: () => streamHost.recordingDirectory(),
         createNdiFrameTransport: (name) => (
           ndiService instanceof NdiServiceProxy
             ? ndiService.createFrameTransport(name)
@@ -459,6 +518,8 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', (event) => {
+  // Confirmation and the stream save come first: cancelling must leave NDI and every output running.
+  if (!quitGate.handleBeforeQuit(event)) return;
   isShuttingDown = true;
   teardownNdi('before-quit');
   if (persistenceShutdownComplete) return;
@@ -470,6 +531,11 @@ app.on('before-quit', (event) => {
   // settle, and only then ask the host to close. `destroy` rejects new calls,
   // so skipping the drain would drop an in-flight edit.
   persistenceShutdownPromise = (async () => {
+    // Stream outputs end first (recordings finalize), then Cast's own drain.
+    await streamHost.teardown().catch((error: unknown) => {
+      console.error('[Main process stream teardown failure]', error);
+    });
+    streamHost.killAll();
     await disposeIpcHandlers();
     await persistenceService?.whenIdle(PERSISTENCE_DRAIN_TIMEOUT_MS);
     await Promise.all([persistenceService?.destroy(2_000) ?? Promise.resolve(), ndiGpuOutput?.stop() ?? ndiGpuResetPromise ?? Promise.resolve()]);
@@ -484,6 +550,9 @@ app.on('before-quit', (event) => {
 });
 
 app.on('will-quit', () => {
+  streamHost.killAll();
+  unregisterStreamStart?.();
+  streamHost.unregister();
   teardownNdi('will-quit');
 });
 

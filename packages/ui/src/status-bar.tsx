@@ -17,14 +17,15 @@ import type { StatusTone } from './status-dot';
 // starting or failing); that renders role="status" (polite, atomic).
 
 const segmentStyles = cv({
-  base: 'flex min-w-0 items-center gap-3',
+  base: 'flex items-center gap-3',
   variants: {
     // Start and End take equal flexible space so Center is truly centred even
-    // when the sides differ in width.
+    // when the sides differ in width. In a narrow window End keeps its figures
+    // whole and Start, which holds the free text, gives way.
     place: {
-      start: 'flex-1 justify-start',
-      center: 'justify-center',
-      end: 'flex-1 justify-end',
+      start: 'min-w-0 flex-1 justify-start overflow-clip [overflow-clip-margin:var(--space-1)]',
+      center: 'min-w-0 justify-center',
+      end: 'min-w-fit flex-1 justify-end',
     },
   },
 });

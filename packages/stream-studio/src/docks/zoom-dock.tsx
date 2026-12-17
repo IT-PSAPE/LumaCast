@@ -1,17 +1,16 @@
 /// <reference types="vite/client" />
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { ArrowsClockwise, DotsThree } from '@phosphor-icons/react';
 import { Banner, EmptyState, ListRow, Panel, Button, DropdownMenu, Label, ScrollArea, StatusDot, type MenuEntry, type StatusTone } from '@lumacast/ui';
-import type { StreamAPI, StreamRuntimeStatus, StreamServiceSettings, ZoomAccount, ZoomMeeting } from '@lumacast/stream-model';
+import type { StreamAPI, StreamRuntimeStatus, StreamServiceSettings, ZoomMeeting } from '@lumacast/stream-model';
+import { useZoomChannel, type ZoomMeetingMetadata } from '../features/channels';
 import { formatElapsed } from '../shared/format-elapsed';
-import { providerErrorMessage } from '../shared/provider-error';
 import { CreateZoomMeetingDialog, ZoomSettingsDialog } from './zoom-dialogs';
 import { DOCK_BODY_VIEWPORT, dockMenuEntries } from './dock-header';
 import calendarIcon from '../assets/zoom/calendar-days.svg';
 import zoomWordmark from '../assets/zoom/brand-zoom.svg';
 
 const STATUS_TONES: Record<StreamRuntimeStatus['state'], StatusTone> = { live: 'success', connecting: 'warning', error: 'error', stopped: 'neutral' };
-type ZoomMeetingMetadata = Pick<ZoomMeeting, 'id' | 'topic' | 'startTime' | 'durationMinutes'>;
 
 export interface ZoomDockProps {
   api: StreamAPI;
@@ -137,102 +136,15 @@ export function ZoomDock({
   divider = 'end',
   resizer,
 }: ZoomDockProps) {
-  const [account, setAccount] = useState<ZoomAccount | null>(null);
-  const [meetings, setMeetings] = useState<ZoomMeeting[]>([]);
-  const [accountLoading, setAccountLoading] = useState(true);
-  const [loading, setLoading] = useState(false);
-  const [accountBusy, setAccountBusy] = useState(false);
-  const [createBusy, setCreateBusy] = useState(false);
-  const [accountError, setAccountError] = useState('');
-  const [meetingsError, setMeetingsError] = useState('');
-  const [createError, setCreateError] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [createOpen, setCreateOpen] = useState(false);
-  const [detailsMeetingId, setDetailsMeetingId] = useState(settings.zoom.selectedMeetingId);
-  const [selectedMeetingMetadata, setSelectedMeetingMetadata] = useState<ZoomMeetingMetadata | null>(() => settings.zoom.selectedMeetingId ? {
-    id: settings.zoom.selectedMeetingId,
-    topic: settings.zoom.topic,
-    startTime: settings.zoom.startTime,
-    durationMinutes: settings.zoom.durationMinutes,
-  } : null);
-  const [activeMeeting, setActiveMeeting] = useState<ZoomMeetingMetadata | null>(null);
-  const requestId = useRef(0);
-  const mounted = useRef(true);
+  const channel = useZoomChannel({ api, settings, onChange, status, selectionLocked, onOperationStart });
+  const {
+    account, meetings, accountLoading, loading, accountBusy, createBusy, accountError, meetingsError, createError, createOpen,
+    meetingChangesLocked, interactionBusy, canManageMeetings, visibleMeeting, selectedMeetingIsStale,
+  } = channel;
   const firstMeetingRow = useRef<HTMLDivElement>(null);
   const returnFocusPending = useRef(false);
-  const outputActive = status.state === 'live' || status.state === 'connecting';
-  const meetingChangesLocked = outputActive || selectionLocked;
-  const meetingChangesLockedRef = useRef(meetingChangesLocked);
-  meetingChangesLockedRef.current = meetingChangesLocked;
-  const interactionBusy = accountBusy || loading || accountLoading;
-  const canManageMeetings = Boolean(account) && !meetingChangesLocked && !interactionBusy && !createBusy;
 
-  useEffect(() => {
-    mounted.current = true;
-    const id = ++requestId.current;
-    void api.getZoomAccount().then(async (connected) => {
-      if (!mounted.current || id !== requestId.current) return;
-      setAccount(connected);
-      setAccountLoading(false);
-      if (!connected) return;
-      setLoading(true);
-      try {
-        const next = await api.listZoomMeetings();
-        if (mounted.current && id === requestId.current) setMeetings(next);
-      } catch (error) {
-        if (mounted.current && id === requestId.current) {
-          setMeetingsError(providerErrorMessage('Zoom', error, 'Could not load Zoom meetings. Try again.'));
-        }
-      } finally {
-        if (mounted.current && id === requestId.current) setLoading(false);
-      }
-    }).catch((error) => {
-      if (mounted.current && id === requestId.current) {
-        setAccountError(providerErrorMessage('Zoom', error, 'Could not check your Zoom account. Try again.'));
-        setAccountLoading(false);
-      }
-    });
-    return () => { mounted.current = false; requestId.current += 1; };
-  }, [api]);
-
-  const selectedMeeting = meetings.find((meeting) => meeting.id === settings.zoom.selectedMeetingId) ?? null;
-  useEffect(() => {
-    if (selectedMeeting) {
-      setSelectedMeetingMetadata(selectedMeeting);
-      return;
-    }
-    if (settings.zoom.selectedMeetingId !== selectedMeetingMetadata?.id) {
-      setSelectedMeetingMetadata(settings.zoom.selectedMeetingId ? {
-        id: settings.zoom.selectedMeetingId,
-        topic: settings.zoom.topic,
-        startTime: settings.zoom.startTime,
-        durationMinutes: settings.zoom.durationMinutes,
-      } : null);
-    }
-  }, [selectedMeeting, selectedMeetingMetadata?.id, settings.zoom.durationMinutes, settings.zoom.selectedMeetingId, settings.zoom.startTime, settings.zoom.topic]);
-  useEffect(() => {
-    if (settings.zoom.selectedMeetingId) setDetailsMeetingId(settings.zoom.selectedMeetingId);
-  }, [settings.zoom.selectedMeetingId]);
-  useEffect(() => {
-    if (outputActive) {
-      if (!activeMeeting && (selectedMeeting ?? selectedMeetingMetadata)) setActiveMeeting(selectedMeeting ?? selectedMeetingMetadata);
-      return;
-    }
-    setActiveMeeting(null);
-  }, [outputActive, selectedMeeting, selectedMeetingMetadata, activeMeeting]);
-  useEffect(() => {
-    if (meetingChangesLocked && !createBusy) setCreateOpen(false);
-  }, [createBusy, meetingChangesLocked]);
-
-  const retainedMeeting = outputActive ? (activeMeeting ?? selectedMeeting ?? selectedMeetingMetadata) : selectedMeeting;
-  const isShowingActiveMeeting = outputActive && Boolean(retainedMeeting);
-  const cachedSelectedMeeting = !accountLoading && !loading && (!accountError || Boolean(account)) && selectedMeetingMetadata?.id === settings.zoom.selectedMeetingId
-    ? selectedMeetingMetadata
-    : null;
-  const selectableMeeting = selectedMeeting ?? cachedSelectedMeeting;
-  const selectedMeetingIsStale = Boolean(account && !meetingChangesLocked && settings.zoom.selectedMeetingId && !selectedMeeting && !loading && !meetingsError);
-  const showingSelectedDetails = Boolean(selectableMeeting && detailsMeetingId === selectableMeeting.id);
-  const visibleMeeting = isShowingActiveMeeting ? retainedMeeting : showingSelectedDetails ? selectableMeeting : null;
   useEffect(() => {
     if (!returnFocusPending.current || visibleMeeting) return;
     returnFocusPending.current = false;
@@ -241,171 +153,15 @@ export function ZoomDock({
   const elapsed = status.state === 'live' && streamingStartedAt !== null
     ? formatElapsed(Math.max(0, now - streamingStartedAt))
     : null;
-  const safeStatusMessage = status.state === 'error'
-    ? providerErrorMessage('Zoom', status.message, 'Zoom output could not start. Check the meeting and try again.')
-    : '';
-
-  function updateZoom(patch: Partial<StreamServiceSettings['zoom']>): void {
-    if (meetingChangesLockedRef.current) return;
-    onChange({ ...settings, zoom: { ...settings.zoom, ...patch } });
-  }
+  const safeStatusMessage = channel.statusMessage;
 
   function openSettings(): void {
-    setAccountError('');
+    channel.resetAccountError();
     setSettingsOpen(true);
   }
 
-  function openCreate(): void {
-    if (!canManageMeetings) return;
-    setCreateError('');
-    setCreateOpen(true);
-  }
-
-  async function retryAccountCheck(): Promise<void> {
-    if (meetingChangesLocked) return;
-    const id = ++requestId.current;
-    setAccountLoading(true);
-    setAccountError('');
-    setMeetingsError('');
-    try {
-      const connected = await api.getZoomAccount();
-      if (!mounted.current || id !== requestId.current) return;
-      if (meetingChangesLockedRef.current) return;
-      setAccount(connected);
-      if (!connected) {
-        setMeetings([]);
-        return;
-      }
-      setLoading(true);
-      try {
-        const next = await api.listZoomMeetings();
-        if (mounted.current && id === requestId.current) setMeetings(next);
-      } catch (error) {
-        if (mounted.current && id === requestId.current) {
-          setMeetingsError(providerErrorMessage('Zoom', error, 'Could not load Zoom meetings. Try again.'));
-        }
-      } finally {
-        if (mounted.current && id === requestId.current) setLoading(false);
-      }
-    } catch (error) {
-      if (mounted.current && id === requestId.current) {
-        setAccountError(providerErrorMessage('Zoom', error, 'Could not check your Zoom account. Try again.'));
-      }
-    } finally {
-      if (mounted.current && id === requestId.current) setAccountLoading(false);
-    }
-  }
-
-  const refreshMeetings = useCallback(async () => {
-    const id = ++requestId.current;
-    setLoading(true);
-    setMeetingsError('');
-    try {
-      const next = await api.listZoomMeetings();
-      if (mounted.current && id === requestId.current) setMeetings(next);
-    } catch (error) {
-      if (mounted.current && id === requestId.current) {
-        setMeetingsError(providerErrorMessage('Zoom', error, 'Could not load Zoom meetings. Try again.'));
-      }
-    } finally {
-      if (mounted.current && id === requestId.current) setLoading(false);
-    }
-  }, [api]);
-
-  async function connectAccount(): Promise<void> {
-    if (meetingChangesLocked) return;
-    const finishOperation = onOperationStart?.();
-    const id = ++requestId.current;
-    setAccountLoading(false);
-    setLoading(false);
-    setAccountBusy(true);
-    setAccountError('');
-    setMeetingsError('');
-    try {
-      const connected = await api.connectZoomAccount();
-      if (!mounted.current || id !== requestId.current) return;
-      if (meetingChangesLockedRef.current) return;
-      setAccount(connected);
-      if (!connected) return;
-      setLoading(true);
-      try {
-        const next = await api.listZoomMeetings();
-        if (mounted.current && id === requestId.current) setMeetings(next);
-      } catch (error) {
-        if (mounted.current && id === requestId.current) {
-          setMeetingsError(providerErrorMessage('Zoom', error, 'Could not load Zoom meetings. Try again.'));
-        }
-      } finally {
-        if (mounted.current && id === requestId.current) setLoading(false);
-      }
-    } catch (error) {
-      if (mounted.current && id === requestId.current) {
-        setAccountError(providerErrorMessage('Zoom', error, 'Could not connect Zoom. Try again.'));
-      }
-    } finally {
-      finishOperation?.();
-      if (mounted.current && id === requestId.current) setAccountBusy(false);
-    }
-  }
-
-  async function disconnectAccount(): Promise<void> {
-    if (meetingChangesLocked) return;
-    const finishOperation = onOperationStart?.();
-    const id = ++requestId.current;
-    setAccountLoading(false);
-    setLoading(false);
-    setAccountBusy(true);
-    setAccountError('');
-    try {
-      await api.disconnectZoomAccount();
-      if (!mounted.current || id !== requestId.current) return;
-      if (meetingChangesLockedRef.current) return;
-      setAccount(null);
-      setMeetings([]);
-      setDetailsMeetingId('');
-      setSelectedMeetingMetadata(null);
-      updateZoom({ selectedMeetingId: '' });
-    } catch (error) {
-      if (mounted.current && id === requestId.current) {
-        setAccountError(providerErrorMessage('Zoom', error, 'Could not disconnect Zoom. Try again.'));
-      }
-    } finally {
-      finishOperation?.();
-      if (mounted.current && id === requestId.current) setAccountBusy(false);
-    }
-  }
-
-  async function createMeeting(draft: StreamServiceSettings['zoom']): Promise<void> {
-    if (!canManageMeetings) return;
-    const finishOperation = onOperationStart?.();
-    setCreateBusy(true);
-    setCreateError('');
-    try {
-      const created = await api.createZoomMeeting(draft);
-      if (!mounted.current) return;
-      setMeetings((previous) => [created, ...previous.filter((meeting) => meeting.id !== created.id)]);
-      if (!meetingChangesLockedRef.current) {
-        const metadata: ZoomMeetingMetadata = {
-          id: created.id,
-          topic: created.topic || draft.topic,
-          startTime: created.startTime || draft.startTime,
-          durationMinutes: created.durationMinutes || draft.durationMinutes,
-        };
-        setSelectedMeetingMetadata(metadata);
-        updateZoom({ topic: metadata.topic, startTime: metadata.startTime, durationMinutes: metadata.durationMinutes, selectedMeetingId: metadata.id });
-        setDetailsMeetingId(metadata.id);
-      }
-      setCreateOpen(false);
-    } catch (error) {
-      if (mounted.current) setCreateError(providerErrorMessage('Zoom', error, 'Could not create the Zoom meeting. Check the details and try again.'));
-    } finally {
-      finishOperation?.();
-      if (mounted.current) setCreateBusy(false);
-    }
-  }
-
   const menuItems: MenuEntry[] = [{ id: 'zoom.settings', label: 'Settings', onSelect: openSettings }];
-  if (canManageMeetings) menuItems.push({ id: 'zoom.new-meeting', label: 'New meeting', onSelect: openCreate });
+  if (canManageMeetings) menuItems.push({ id: 'zoom.new-meeting', label: 'New meeting', onSelect: channel.openCreate });
 
   return <Panel density="compact" divider={divider} className="relative row-start-1 zoom-dock @container/zoom min-w-0 overflow-hidden" style={style}>
     <Panel.Header data-dock-handle className="cursor-grab select-none">
@@ -414,16 +170,16 @@ export function ZoomDock({
         <Label.sm tone="primary">Zoom</Label.sm>
       </Panel.HeaderContent>
       <Panel.HeaderActions>
-        {account && <Button.Icon variant="ghost" size="sm" label="Refresh meetings" disabled={loading || accountBusy || accountLoading} onClick={() => void refreshMeetings()}><ArrowsClockwise /></Button.Icon>}
+        {account && <Button.Icon variant="ghost" size="sm" label="Refresh meetings" disabled={loading || accountBusy || accountLoading} onClick={() => void channel.refreshMeetings()}><ArrowsClockwise /></Button.Icon>}
         <DropdownMenu trigger={<Button.Icon variant="ghost" size="md" label="Zoom actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('Zoom', menuItems, onHide)} align="end" />
       </Panel.HeaderActions>
     </Panel.Header>
 
     <Panel.Body><ScrollArea className="h-full" viewportClassName={`${DOCK_BODY_VIEWPORT} [&>div]:max-w-full`}><div className="contents" aria-busy={accountLoading || loading}>
       {status.state === 'error' && <Banner className="shrink-0" tone="error" size="sm">{safeStatusMessage}</Banner>}
-      {accountError && account && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>{accountError}</Banner.Content><Banner.Actions><Button size="xs" disabled={meetingChangesLocked || interactionBusy} onClick={() => void retryAccountCheck()}>Retry</Button></Banner.Actions></Banner>}
-      {meetingsError && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>Could not load meetings: {meetingsError}</Banner.Content><Banner.Actions><Button size="xs" disabled={loading || accountBusy || accountLoading} onClick={() => void refreshMeetings()}>Retry</Button></Banner.Actions></Banner>}
-      {selectedMeetingIsStale && visibleMeeting?.id === settings.zoom.selectedMeetingId && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>The selected meeting is unavailable. Return to choose another meeting or refresh the list.</Banner.Content><Banner.Actions><Button size="xs" disabled={loading || accountBusy} onClick={() => void refreshMeetings()}>Refresh</Button></Banner.Actions></Banner>}
+      {accountError && account && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>{accountError}</Banner.Content><Banner.Actions><Button size="xs" disabled={meetingChangesLocked || interactionBusy} onClick={() => void channel.retryAccountCheck()}>Retry</Button></Banner.Actions></Banner>}
+      {meetingsError && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>Could not load meetings: {meetingsError}</Banner.Content><Banner.Actions><Button size="xs" disabled={loading || accountBusy || accountLoading} onClick={() => void channel.refreshMeetings()}>Retry</Button></Banner.Actions></Banner>}
+      {selectedMeetingIsStale && visibleMeeting?.id === settings.zoom.selectedMeetingId && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>The selected meeting is unavailable. Return to choose another meeting or refresh the list.</Banner.Content><Banner.Actions><Button size="xs" disabled={loading || accountBusy} onClick={() => void channel.refreshMeetings()}>Refresh</Button></Banner.Actions></Banner>}
 
       {visibleMeeting ? <ZoomMeetingDetails
         meeting={visibleMeeting}
@@ -432,20 +188,19 @@ export function ZoomDock({
         canReturn={!meetingChangesLocked}
         onReturn={() => {
           returnFocusPending.current = true;
-          updateZoom({ selectedMeetingId: '' });
-          setDetailsMeetingId('');
+          channel.returnToList();
         }}
       />
         : accountLoading ? <ZoomNotice title="Loading meetings…" description="Fetching scheduled Zoom meetings." />
           : accountError && !account ? <ZoomNotice title="Could not check Zoom" description={accountError} tone="error">
-            <Button size="sm" onClick={() => void retryAccountCheck()}>Try again</Button>
+            <Button size="sm" onClick={() => void channel.retryAccountCheck()}>Try again</Button>
           </ZoomNotice>
             : !account ? <ZoomNotice title="Connect Zoom" description="Connect your account to choose a scheduled meeting.">
               <Button size="sm" variant="default" onClick={openSettings}>Connect Zoom</Button>
             </ZoomNotice>
               : loading && meetings.length === 0 ? <ZoomNotice title="Loading meetings…" description="Fetching scheduled Zoom meetings." />
                 : meetings.length === 0 && !meetingsError ? <ZoomNotice title="No scheduled meetings" description="Create a meeting to use Zoom output.">
-                  <Button size="sm" variant="default" disabled={!canManageMeetings} onClick={openCreate}>New meeting</Button>
+                  <Button size="sm" variant="default" disabled={!canManageMeetings} onClick={channel.openCreate}>New meeting</Button>
                 </ZoomNotice>
                   : <div className="flex min-w-0 flex-col gap-1" role="list" aria-label="Scheduled Zoom meetings">
                     {meetings.map((meeting, index) => <ZoomMeetingRow
@@ -454,18 +209,13 @@ export function ZoomDock({
                       selected={settings.zoom.selectedMeetingId === meeting.id}
                       disabled={meetingChangesLocked || interactionBusy}
                       rowRef={index === 0 ? firstMeetingRow : undefined}
-                      onSelect={() => {
-                        if (meetingChangesLocked || interactionBusy) return;
-                        setSelectedMeetingMetadata(meeting);
-                        updateZoom({ topic: meeting.topic, startTime: meeting.startTime, durationMinutes: meeting.durationMinutes, selectedMeetingId: meeting.id });
-                        setDetailsMeetingId(meeting.id);
-                      }}
+                      onSelect={() => channel.selectMeeting(meeting)}
                     />)}
                   </div>}
     </div></ScrollArea></Panel.Body>
 
-    <ZoomSettingsDialog open={settingsOpen} account={account} busy={accountBusy} readOnly={meetingChangesLocked} error={accountError} onConnect={() => void connectAccount()} onDisconnect={() => void disconnectAccount()} onClose={() => setSettingsOpen(false)} />
-    <CreateZoomMeetingDialog open={createOpen} initialDraft={settings.zoom} busy={createBusy} error={createError} onClose={() => setCreateOpen(false)} onSubmit={(draft) => void createMeeting(draft)} />
+    <ZoomSettingsDialog open={settingsOpen} account={account} busy={accountBusy} readOnly={meetingChangesLocked} error={accountError} onConnect={() => void channel.connectAccount()} onDisconnect={() => void channel.disconnectAccount()} onClose={() => setSettingsOpen(false)} />
+    <CreateZoomMeetingDialog open={createOpen} initialDraft={settings.zoom} busy={createBusy} error={createError} onClose={channel.closeCreate} onSubmit={(draft) => void channel.createMeeting(draft)} />
     {resizer}
   </Panel>;
 }

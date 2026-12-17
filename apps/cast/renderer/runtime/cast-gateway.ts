@@ -35,7 +35,13 @@ export interface CastRecoveryApi {
   reloadRenderer: () => void;
 }
 
-export type CastApi = MainApi & Partial<CastRecoveryApi>;
+/** The stream runtime lives in main and costs nothing until a renderer asks for it. */
+export interface CastStreamRuntimeApi {
+  /** Starts the stream runtime (idempotent, asks for nothing). Must resolve before the first `window.streamApi` call. */
+  startStreamRuntime: () => Promise<void>;
+}
+
+export type CastApi = MainApi & Partial<CastRecoveryApi> & Partial<CastStreamRuntimeApi>;
 
 /** The live bridge, or `undefined` outside Electron (browser preview, tests). */
 export function getCastApi(): CastApi | undefined {

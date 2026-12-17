@@ -236,7 +236,7 @@ class NdiBridge {
     }
     const includeAudio = includeAudioValue ?? true;
     if (this.receivers.size + this.receiverStarts >= MAX_RECEIVERS) {
-      throw new Error('LumaStream supports up to eight NDI receivers at a time.');
+      throw new Error('Up to eight NDI receivers can run at a time.');
     }
     this.receiverStarts += 1;
     try {
@@ -288,7 +288,7 @@ class NdiBridge {
 
   async startSend(settingsValue: NdiSendSettings): Promise<string> {
     const settings = validateSendSettings(settingsValue);
-    if (this.sender || this.senderStarting) throw new Error('LumaStream supports one NDI sender at a time.');
+    if (this.sender || this.senderStarting) throw new Error('Only one NDI sender can run at a time.');
     this.senderStarting = true;
     try {
       const senderName = await this.host.request({ type: 'startSend', settings });

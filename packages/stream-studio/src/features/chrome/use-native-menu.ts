@@ -7,6 +7,8 @@ export interface UseNativeMenuParams {
   api: StreamAPI;
   platform: StreamPlatform;
   menus: MenubarMenu[];
+  /** Off: the application menu is neither installed nor listened to. Default on. */
+  enabled?: boolean;
 }
 
 // Undo/Redo/Copy/Paste reach the renderer through `stream:menu-action` even
@@ -32,25 +34,25 @@ function focusIsEditable(): boolean {
  * call. Windows/Linux never talk to main here — `platform !== 'darwin'` skips
  * the sync entirely, since their menu lives only in the renderer.
  */
-export function useNativeMenu({ api, platform, menus }: UseNativeMenuParams): void {
+export function useNativeMenu({ api, platform, menus, enabled = true }: UseNativeMenuParams): void {
   const actionsRef = useRef<Map<string, () => void>>(new Map());
   actionsRef.current = collectMenuActions(menus);
 
   // A hot-reloaded renderer can briefly run against a preload that predates these
   // methods; skip native sync until main/preload catch up instead of crashing.
   useEffect(() => {
-    if (typeof api.onMenuAction !== 'function') return;
+    if (!enabled || typeof api.onMenuAction !== 'function') return;
     return api.onMenuAction((id) => {
       if (TEXT_EDITING_ACTION_IDS.has(id) && focusIsEditable()) return;
       actionsRef.current.get(id)?.();
     });
-  }, [api]);
+  }, [api, enabled]);
 
   useEffect(() => {
-    if (platform !== 'darwin' || typeof api.setApplicationMenu !== 'function') return;
+    if (!enabled || platform !== 'darwin' || typeof api.setApplicationMenu !== 'function') return;
     const timer = window.setTimeout(() => {
       void api.setApplicationMenu(serializeAppMenus(menus, platform)).catch(() => undefined);
     }, 50);
     return () => window.clearTimeout(timer);
-  }, [api, platform, menus]);
+  }, [api, enabled, platform, menus]);
 }

@@ -9,6 +9,11 @@
   pointer-events: none;
 }
 
+.file-drop-overlay--contained {
+  position: absolute;
+  inset: 0;
+}
+
 .file-drop-overlay__card {
   display: flex;
   align-items: center;

@@ -11,16 +11,40 @@ afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
-async function createStore() {
+async function createStore(appName?: string) {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-recording-preferences-'));
   temporaryDirectories.push(directory);
-  return { directory, store: new RecordingPreferencesStore(directory) };
+  return { directory, store: new RecordingPreferencesStore(directory, appName) };
 }
 
 describe('Stream machine-local recording preferences', () => {
   it('defaults to the Videos folder and OBS-style date tokens', async () => {
     const { store } = await createStore();
     await expect(store.load()).resolves.toEqual(createDefaultStreamRecordingPreferences());
+  });
+
+  it('names the default filename format after the hosting app', async () => {
+    const { store } = await createStore('LumaCast');
+    await expect(store.load()).resolves.toEqual({ directory: '', filenameFormat: 'LumaCast %CCYY-%MM-%DD %hh-%mm-%ss' });
+  });
+
+  it('never rewrites a filename format that was already saved, whatever the app name', async () => {
+    const { directory, store } = await createStore('LumaCast');
+    await store.save({ directory, filenameFormat: 'LumaStream %CCYY-%MM-%DD' });
+    await expect(store.load()).resolves.toEqual({ directory, filenameFormat: 'LumaStream %CCYY-%MM-%DD' });
+    await expect(store.update({ directory: '' })).resolves.toEqual({ directory: '', filenameFormat: 'LumaStream %CCYY-%MM-%DD' });
+  });
+
+  it('knows the recording folder synchronously once it has loaded or saved one', async () => {
+    const { directory, store } = await createStore();
+    expect(store.knownDirectory).toBeNull();
+    await store.load();
+    expect(store.knownDirectory).toBe('');
+    const chosen = path.join(directory, 'Recordings');
+    await store.update({ directory: chosen });
+    expect(store.knownDirectory).toBe(chosen);
+    await store.update({ directory: '' });
+    expect(store.knownDirectory).toBe('');
   });
 
   it('round-trips the selected folder and filename format', async () => {

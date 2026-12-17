@@ -1,6 +1,6 @@
 import type { SerializedMenuItem } from '@lumacast/stream-model';
 import type { MenuEntry, MenubarMenu } from '@lumacast/ui';
-import { primaryShortcutLabel, type StreamPlatform } from '@lumacast/stream-model';
+import { DEFAULT_STREAM_APP_NAME, primaryShortcutLabel, type StreamPlatform } from '@lumacast/stream-model';
 
 // The LumaStream app menu model: a pure function from app state to a
 // `MenubarMenu[]` (rendered by `TitleBar`'s `Menubar`). Kept OBS-minimal per
@@ -12,6 +12,8 @@ import { primaryShortcutLabel, type StreamPlatform } from '@lumacast/stream-mode
 export type AppMenuId = 'file' | 'edit' | 'view' | 'docks' | 'profile' | 'sceneCollection' | 'help';
 
 export interface AppMenuContext {
+  /** Names the About entry. Default `LumaStream`. */
+  appName?: string;
   platform: StreamPlatform;
   studioMode: boolean;
   multiviewOpen: boolean;
@@ -230,7 +232,7 @@ function buildHelpMenu(context: AppMenuContext): MenubarMenu {
   const { actions } = context;
   const entries: MenuEntry[] = [
     { id: 'help.shortcuts', label: 'Keyboard Shortcuts…', onSelect: actions.shortcuts },
-    { id: 'help.about', label: 'About LumaStream', onSelect: actions.about },
+    { id: 'help.about', label: `About ${context.appName ?? DEFAULT_STREAM_APP_NAME}`, onSelect: actions.about },
   ];
   return { id: 'help', label: 'Help', entries };
 }

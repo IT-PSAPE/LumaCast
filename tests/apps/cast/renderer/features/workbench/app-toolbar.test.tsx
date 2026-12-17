@@ -163,22 +163,36 @@ describe('AppToolbar assistant trigger', () => {
 });
 
 describe('AppToolbar "Application views" switcher', () => {
-  it('gives Show and Edit duotone icons before their labels and leaves no Stream item', () => {
+  it('gives Show, Stream and Edit duotone icons before their labels, Stream between the other two', () => {
     const group = within(applicationViewsGroup());
-    for (const name of ['Show', 'Edit']) {
+    for (const name of ['Show', 'Stream', 'Edit']) {
       const button = group.getByRole('button', { name });
       expect(button.firstElementChild?.tagName.toLowerCase()).toBe('svg');
       expect(button.firstElementChild).toHaveClass('size-icon-sm');
       expect(button.querySelector('svg')?.innerHTML).toContain('opacity');
     }
-    expect(group.queryByRole('button', { name: 'Stream' })).toBeNull();
+    const order = ['Show', 'Stream', 'Edit'].map((name) => group.getByRole('button', { name }));
+    expect(order[0].compareDocumentPosition(order[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(order[1].compareDocumentPosition(order[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('shows only Show and Edit as group segments, with the asset editors behind the overflow trigger', () => {
+  it('switches to Stream mode from the Stream segment and marks it pressed there', () => {
+    const { getByRole, rerender } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} />);
+    fireEvent.click(within(getByRole('group', { name: 'Application views' })).getByRole('button', { name: 'Stream' }));
+    expect(mocks.workbenchActions.setWorkbenchMode).toHaveBeenCalledWith('stream');
+
+    mocks.workbenchState.workbenchMode = 'stream';
+    rerender(<AppToolbar onOpenCommandPalette={noCommandPalette} />);
+    const updated = within(getByRole('group', { name: 'Application views' }));
+    expect(updated.getByRole('button', { name: 'Stream' }).getAttribute('aria-pressed')).toBe('true');
+    expect(updated.getByRole('button', { name: 'More views' }).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('shows only Show, Stream and Edit as group segments, with the asset editors behind the overflow trigger', () => {
     const { getByRole } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} />);
     const group = within(getByRole('group', { name: 'Application views' }));
 
-    for (const name of ['Show', 'Edit']) {
+    for (const name of ['Show', 'Stream', 'Edit']) {
       expect(group.getByRole('button', { name })).not.toBeNull();
     }
     for (const name of ['Themes', 'Overlay', 'Stage', 'Macros']) {
@@ -241,5 +255,20 @@ describe('AppToolbar "Application views" switcher', () => {
     fireEvent.click(leftPanel);
 
     expect(mocks.togglePanel).toHaveBeenCalledWith('show-main', 'show-left');
+  });
+
+  it('wires the stream-screen panel parts to the Stream split panes', () => {
+    mocks.workbenchState.workbenchMode = 'stream';
+    mocks.isPanelVisible.mockReturnValue(true);
+    const { getByRole } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} />);
+    const group = within(getByRole('group', { name: 'Panel visibility' }));
+
+    fireEvent.click(group.getByRole('button', { name: 'Hide Left panel' }));
+    fireEvent.click(group.getByRole('button', { name: 'Hide Bottom panel' }));
+    fireEvent.click(group.getByRole('button', { name: 'Hide Right panel' }));
+
+    expect(mocks.togglePanel).toHaveBeenNthCalledWith(1, 'stream-main', 'stream-left');
+    expect(mocks.togglePanel).toHaveBeenNthCalledWith(2, 'stream-center-split', 'stream-bottom');
+    expect(mocks.togglePanel).toHaveBeenNthCalledWith(3, 'stream-main', 'stream-right');
   });
 });

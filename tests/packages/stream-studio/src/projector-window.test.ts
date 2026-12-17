@@ -80,6 +80,21 @@ describe('Stream projector windows', () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['preview', undefined, 'LumaStream Preview'],
+    ['program', undefined, 'LumaStream Program'],
+    ['preview', 'LumaCast', 'LumaCast Preview'],
+    ['program', 'LumaCast', 'LumaCast Program'],
+  ] as Array<[ProjectorKind, string | undefined, string]>)('titles the %s window for the hosting app (%s)', (kind, appName, title) => {
+    const { popup, popupDocument } = createPopup();
+    vi.spyOn(window, 'open').mockReturnValue(popup);
+    const { canvas } = createCanvas();
+
+    openCanvasProjector(kind, canvas, 30, createSession(), vi.fn(), undefined, appName);
+
+    expect(popupDocument.title).toBe(title);
+  });
+
   it('keeps Program running when Preview opens and closes only Preview when its mode ends', () => {
     const programPopup = createPopup();
     const previewPopup = createPopup();

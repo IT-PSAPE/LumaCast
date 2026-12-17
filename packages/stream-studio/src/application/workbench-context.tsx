@@ -10,6 +10,7 @@ import type { useMultiview } from '../features/multiview';
 import type { useRecording } from '../features/recording';
 import type { useStreaming } from '../features/streaming';
 import type { useReplayBuffer } from '../features/replay-buffer';
+import type { UsePlaylistsResult } from '../features/playlists';
 import type { UseWorkbenchLayoutResult } from '../features/workbench';
 import type { useNdi } from './use-ndi';
 import type { SourceStatus } from '../source/source-availability';
@@ -26,6 +27,7 @@ export interface WorkbenchDockFeatures {
   streaming: ReturnType<typeof useStreaming>;
   replayBuffer: ReturnType<typeof useReplayBuffer>;
   ndi: ReturnType<typeof useNdi>;
+  playlists: UsePlaylistsResult;
 }
 
 export interface WorkbenchDockRuntime {

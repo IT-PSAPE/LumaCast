@@ -29,12 +29,12 @@ export function migrateDocument(value: unknown, set: MigrationSet): MigrationRes
   }
   const fromVersion = value.version;
   if (fromVersion > set.currentVersion) {
-    throw new Error(`This ${set.label} was saved by a newer version of LumaStream (format ${fromVersion}). Update LumaStream to open it.`);
+    throw new Error(`This ${set.label} was saved by a newer version (format ${fromVersion}). Update the app to open it.`);
   }
   let document = value;
   for (let version = fromVersion; version < set.currentVersion; version += 1) {
     const step = set.steps[version];
-    if (!step) throw new Error(`This ${set.label} (format ${fromVersion}) cannot be upgraded by this version of LumaStream.`);
+    if (!step) throw new Error(`This ${set.label} (format ${fromVersion}) cannot be upgraded by this version of the app.`);
     document = { ...step(document), version: version + 1 };
   }
   return { document, fromVersion, migrated: fromVersion !== set.currentVersion };

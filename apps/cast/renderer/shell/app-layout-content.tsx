@@ -5,6 +5,7 @@ import { AppToolbar } from '../features/workbench';
 import { useCommandPalette } from '../contexts/command-palette-context';
 import { StatusBar } from './status-bar';
 import { WorkbenchScreenRouter } from '../workbench-screen-router';
+import { StreamHost } from '../application/stream';
 import { Button } from '@lumacast/ui';
 
 export function AppLayoutContent() {
@@ -17,7 +18,11 @@ export function AppLayoutContent() {
       <AppToolbar onOpenCommandPalette={openCommandPalette} assistant={<AgentChatTrigger />} />
       <main className="min-h-0 flex-1">
         {snapshot ? (
-          <WorkbenchScreenRouter />
+          <>
+            <WorkbenchScreenRouter />
+            {/* A sibling, not a wrapper: mounting Stream never remounts LumaCast. */}
+            <StreamHost />
+          </>
         ) : snapshotLoadError && !isLoadingSnapshot ? (
           <div className="flex h-full items-center justify-center p-6">
             <div className="flex max-w-xl flex-col gap-3 rounded-container border border-secondary bg-secondary p-5 text-left">

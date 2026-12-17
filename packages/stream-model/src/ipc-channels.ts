@@ -5,6 +5,7 @@ export const IPC_CHANNELS = {
   saveProject: 'stream:save-project',
   flushProject: 'stream:flush-project',
   projectFlushed: 'stream:project-flushed',
+  projectFlushListening: 'stream:project-flush-listening',
   loadAudioSettings: 'stream:load-audio-settings',
   saveAudioSettings: 'stream:save-audio-settings',
   loadRecordingPreferences: 'stream:load-recording-preferences',

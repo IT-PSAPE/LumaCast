@@ -47,6 +47,7 @@ export interface UseAppMenuParams {
   exportActiveProfile: () => Promise<void>;
   setAboutDialogOpen: (open: boolean) => void;
   setShortcutsDialogOpen: (open: boolean) => void;
+  appName?: string;
 }
 
 /**
@@ -57,7 +58,7 @@ export interface UseAppMenuParams {
  */
 export function useAppMenu(params: UseAppMenuParams): AppMenuContext {
   const {
-    platform, project, multiviewWindowOpen, undoAvailable, redoAvailable, selectedSource, sourceClipboardAvailable,
+    appName, platform, project, multiviewWindowOpen, undoAvailable, redoAvailable, selectedSource, sourceClipboardAvailable,
     workbenchLayout, collections, activeCollectionId, profiles, activeProfileId,
     openSettings, onQuit, importCollectionFromFile, exportActiveCollection, showRecordingsFolder, remuxRecording,
     undoSceneEdit, redoSceneEdit, copySelectedSource, pasteSource, removeSelectedSource,
@@ -69,6 +70,7 @@ export function useAppMenu(params: UseAppMenuParams): AppMenuContext {
   const visibleDockIds = visibleDocks(workbenchLayout);
 
   return {
+    appName,
     platform,
     studioMode: project?.studioMode ?? false,
     multiviewOpen: multiviewWindowOpen,

@@ -332,7 +332,7 @@ describe('ZoomDock', () => {
       getZoomAccount: () => Promise.reject(new Error("Error invoking remote method 'stream:connect-zoom-account': Error: Zoom account connection is not configured. Set LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID and rebuild LumaStream.")),
       status: { state: 'error', outputId: 'zoom', message: 'Zoom Meeting SDK reported an error (code 100). /private/path' },
     });
-    expect(await screen.findByText('Zoom sign-in is not available in this version of LumaStream. Contact your administrator to enable it.')).toBeInTheDocument();
+    expect(await screen.findByText('Zoom sign-in is not available in this version of the app. Contact your administrator to enable it.')).toBeInTheDocument();
     expect(screen.getByText('Zoom output could not start on this device. Check the selected meeting and permissions, then try again.')).toBeInTheDocument();
     expect(screen.queryByText(/Error invoking|LUMASTREAM|SDK reported|private\/path/)).not.toBeInTheDocument();
   });

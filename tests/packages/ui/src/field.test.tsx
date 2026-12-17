@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { Field, NumberField, TextField, Textarea } from '@lumacast/ui';
+import { Field, NumberField, Slider, TextField, Textarea } from '@lumacast/ui';
 
 const noop = () => undefined;
 
@@ -49,4 +49,16 @@ describe.each(Object.entries(controls))('%s field wiring', (_name, renderControl
     );
     expect(screen.getByLabelText('Name')).toBeDisabled();
   });
+});
+
+it('keeps a full-width control on the label line of an inline field', () => {
+  render(
+    <Field labelPlacement="inline">
+      <Field.Label>Speed</Field.Label>
+      <Slider value={1} min={0} max={2} onValueChange={noop} />
+    </Field>,
+  );
+  const row = screen.getByText('Speed').closest('label')?.parentElement;
+  expect(row).toHaveClass('flex-wrap', '[&>.w-full]:flex-1');
+  expect(row?.lastElementChild).toHaveClass('w-full');
 });

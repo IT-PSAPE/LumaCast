@@ -27,3 +27,30 @@ describe('AppStatusBar pipeline health', () => {
     expect(screen.getByText('Stream writes are backing up (4 queued)')).toBeTruthy();
   });
 });
+
+describe('AppStatusBar figures', () => {
+  const baseProps = { output: createDefaultProject('win32').output, working: false, streamDuration: '00:00:10', reconnectCount: 0, recording: { startedAt: null, pausedAt: null, finalizing: false, duration: '00:00:00' } };
+
+  it('shows the shared figures while live: kbps, dropped, CPU, memory and frame rate', () => {
+    render(<AppStatusBar {...baseProps} streamStatus={{ state: 'live', bitrateKbps: 4000 }}
+      figures={{ bitrateKbps: 4000, droppedFrames: 12, droppedPercent: 0.5, diskFreeBytes: undefined }} runtimeStats={{ cpuPercent: 12.4, memoryMb: 512, diskFreeBytes: null, recordingBytes: null }} />);
+    expect(screen.getByText('LIVE 00:00:10')).toBeTruthy();
+    expect(screen.getByText('4,000 kbps')).toBeTruthy();
+    expect(screen.getByText('Dropped 12 (0.5%)')).toBeTruthy();
+    expect(screen.getByText('CPU 12%')).toBeTruthy();
+    expect(screen.getByText('Memory 512 MB')).toBeTruthy();
+    expect(screen.getByText(`${baseProps.output.frameRate} FPS`)).toBeTruthy();
+    expect(screen.queryByText(/free$/)).toBeNull();
+  });
+
+  it('keeps the canvas size and Ready state, and shows free disk space while recording', () => {
+    render(<AppStatusBar {...baseProps} streamStatus={{ state: 'stopped' }} recording={{ startedAt: 1, pausedAt: null, finalizing: false, duration: '00:01:00' }}
+      figures={{ bitrateKbps: undefined, droppedFrames: undefined, droppedPercent: undefined, diskFreeBytes: 120e9 }} runtimeStats={null} />);
+    expect(screen.getByText(`Canvas ${baseProps.output.width} × ${baseProps.output.height}`)).toBeTruthy();
+    expect(screen.getByText('REC 00:01:00')).toBeTruthy();
+    expect(screen.getByText('120 GB free')).toBeTruthy();
+    expect(screen.queryByText(/kbps/)).toBeNull();
+    expect(screen.queryByText(/CPU/)).toBeNull();
+  });
+});
+

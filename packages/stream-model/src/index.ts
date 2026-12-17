@@ -11,6 +11,7 @@ export * from './ipc-channels';
 export * from './ipc-port';
 export * from './ndi';
 export * from './platform-capabilities';
+export * from './playlists';
 export * from './projector';
 export * from './recording-filename';
 export * from './scene-reference-graph';

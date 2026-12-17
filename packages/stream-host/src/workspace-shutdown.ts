@@ -5,6 +5,8 @@ import { IPC_CHANNELS } from '@lumacast/stream-model';
 export class WorkspaceShutdown {
   private requestId = 0;
   private flushing: Promise<void> | null = null;
+  /** The page whose studio is mounted and answers a flush. Any other page has no project to save. */
+  private listening: WebContents | null = null;
 
   constructor(
     private readonly ipc: Pick<IpcMain, 'on' | 'removeListener'>,
@@ -12,7 +14,20 @@ export class WorkspaceShutdown {
     private readonly isTrustedUrl: (url: string) => boolean,
     private readonly drainStore: () => Promise<void>,
     private readonly timeoutMs = 10_000,
-  ) {}
+  ) {
+    this.ipc.on(IPC_CHANNELS.projectFlushListening, this.trackListener);
+  }
+
+  /** The page reloaded or crashed: nothing in it answers until a studio mounts again. */
+  pageLost(): void { this.listening = null; }
+
+  dispose(): void { this.ipc.removeListener(IPC_CHANNELS.projectFlushListening, this.trackListener); }
+
+  private readonly trackListener = (event: IpcMainEvent, listening: unknown): void => {
+    const contents = this.getContents();
+    if (!contents || event.sender !== contents || event.senderFrame !== contents.mainFrame || !this.isTrustedUrl(event.senderFrame.url)) return;
+    this.listening = listening === true ? contents : null;
+  };
 
   flush(): Promise<void> {
     if (this.flushing) return this.flushing;
@@ -30,7 +45,7 @@ export class WorkspaceShutdown {
 
   private flushRenderer(): Promise<void> {
     const contents = this.getContents();
-    if (!contents || contents.isDestroyed() || contents.isCrashed() || !this.isTrustedUrl(contents.mainFrame.url)) return Promise.resolve();
+    if (!contents || contents !== this.listening || contents.isDestroyed() || contents.isCrashed() || !this.isTrustedUrl(contents.mainFrame.url)) return Promise.resolve();
     const requestId = ++this.requestId;
     return new Promise<void>((resolve, reject) => {
       const finish = (error?: Error) => {

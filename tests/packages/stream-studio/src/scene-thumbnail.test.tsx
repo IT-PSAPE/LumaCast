@@ -102,4 +102,22 @@ describe('SceneThumbnail', () => {
     view.unmount();
     expect(nextVisibilityChange).toHaveBeenLastCalledWith('scene', false);
   });
+
+  it('reports only changes, so an off-screen copy of a scene never takes back what a visible one reported', () => {
+    let observerCallback: IntersectionObserverCallback | null = null;
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: IntersectionObserverCallback) { observerCallback = callback; }
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+      takeRecords() { return []; }
+    });
+    const target = scene('scene', [source('camera', { kind: 'camera' })]);
+    const onVisibilityChange = vi.fn();
+    const view = render(<SceneThumbnail project={project([target])} scene={target} videoElements={new Map()} imageElements={new Map()} onVisibilityChange={onVisibilityChange} />);
+
+    act(() => observerCallback?.([{ isIntersecting: false } as IntersectionObserverEntry], {} as IntersectionObserver));
+    view.unmount();
+    expect(onVisibilityChange).not.toHaveBeenCalled();
+  });
 });

@@ -134,6 +134,12 @@ export class RecordingStore {
     return this.sessions.size;
   }
 
+  /** Bytes on disk for every recording in progress, or null when none is. */
+  get writtenBytes(): number | null {
+    if (this.sessions.size === 0) return null;
+    return [...this.sessions.values()].flatMap((session) => [...session.files.values()]).reduce((sum, file) => sum + file.offset, 0);
+  }
+
   async closeAll(): Promise<void> {
     await Promise.all([...this.sessions.keys()].map((id) => this.close(id).catch(() => undefined)));
   }

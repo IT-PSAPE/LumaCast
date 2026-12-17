@@ -2,6 +2,8 @@ import type { ApplicationAudioConsumer } from './application-audio-transport';
 import { defaultTextFontFamilyForPlatform, defaultVideoEncoderForPlatform, type StreamPlatform } from './platform-capabilities';
 import type { StreamServiceId } from './stream-services';
 import type { StreamNdiAPI } from './ndi';
+import type { StreamPlaylist } from './playlists';
+import { DEFAULT_STREAM_APP_NAME } from './projector';
 // Type-only: `SerializedMenuItem` is the renderer's own menu-template shape
 // (produced by `chrome/app-menu.ts`'s `serializeAppMenus`); referencing it
 // here only shapes the `StreamAPI` contract below and is erased at build time,
@@ -36,8 +38,9 @@ export function createDefaultStreamAudioSettings(): StreamAudioSettings {
   return { monitoringDeviceId: '' };
 }
 
-export function createDefaultStreamRecordingPreferences(): StreamRecordingPreferences {
-  return { directory: '', filenameFormat: 'LumaStream %CCYY-%MM-%DD %hh-%mm-%ss' };
+/** Defaults for a first run; a format the operator already saved is never rewritten. */
+export function createDefaultStreamRecordingPreferences(appName: string = DEFAULT_STREAM_APP_NAME): StreamRecordingPreferences {
+  return { directory: '', filenameFormat: `${appName} %CCYY-%MM-%DD %hh-%mm-%ss` };
 }
 export const CAMERA_RESOLUTION_OPTIONS = [
   { value: 'device-default', label: 'Device Default' },
@@ -357,6 +360,9 @@ export interface StreamProject {
   sceneSwitchHotkeys: Record<string, string>;
   sourceVisibilityHotkeys: Record<string, string>;
   scenes: StreamScene[];
+  /** Ordered scene lists for the Stream studio. Absent in older projects: read it with `readPlaylists`. */
+  playlists?: StreamPlaylist[];
+  activePlaylistId?: string;
 }
 
 export interface SceneCollectionSummary {
@@ -443,10 +449,14 @@ export interface RecoveryFile {
   modifiedAt: number;
 }
 
-/** CPU/memory footprint across the app's processes (main + renderer + GPU), sampled on each call. */
+/** CPU/memory footprint across the app's processes (main + renderer + GPU) and recording storage, sampled on each call. */
 export interface StreamRuntimeStats {
   cpuPercent: number;
   memoryMb: number;
+  /** Free space where recordings go, or null when it cannot be read. */
+  diskFreeBytes: number | null;
+  /** Bytes on disk for the recordings in progress, or null when none is. */
+  recordingBytes: number | null;
 }
 
 export interface StreamAPI {

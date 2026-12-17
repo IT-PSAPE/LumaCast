@@ -1,5 +1,6 @@
-import { StatusBar, StatusDot } from '@lumacast/ui';
+import { StatusBar, StatusDot, StatusFigures } from '@lumacast/ui';
 import { describeChunkHealth, type StreamHealth } from '../features/streaming';
+import type { StreamFigures } from '../features/status';
 import type { StreamProject, StreamRuntimeStats, StreamRuntimeStatus } from '@lumacast/stream-model';
 
 export interface AppStatusBarProps {
@@ -10,11 +11,15 @@ export interface AppStatusBarProps {
   reconnectCount: number;
   recording: { startedAt: number | null; pausedAt: number | null; finalizing: boolean; duration: string };
   runtimeStats: StreamRuntimeStats | null;
+  /** Bitrate, dropped frames and free disk from `useStreamFigures`; absent figures are left out. */
+  figures?: StreamFigures;
   /** Encode-pipeline health per output; absent when not streaming. */
   streamHealth?: StreamHealth;
 }
 
-export function AppStatusBar({ output, working, streamStatus, streamDuration, reconnectCount, recording, runtimeStats, streamHealth = {} }: AppStatusBarProps) {
+const MEGABYTE = 1024 * 1024;
+
+export function AppStatusBar({ output, working, streamStatus, streamDuration, reconnectCount, recording, runtimeStats, figures, streamHealth = {} }: AppStatusBarProps) {
   const health = Object.values(streamHealth);
   const unhealthy = health.find((snapshot) => snapshot.stalled || snapshot.backpressure);
   const diagnostics = health.length > 0 ? health.map(describeChunkHealth).join(' | ') : undefined;
@@ -27,7 +32,7 @@ export function AppStatusBar({ output, working, streamStatus, streamDuration, re
         {streamStatus.state === 'error' && <StatusBar.Item tone="error">Error</StatusBar.Item>}
         {working && <StatusBar.Item tone="warning">Working…</StatusBar.Item>}
         {streamStatus.state === 'connecting' && <StatusBar.Item tone="warning">Connecting</StatusBar.Item>}
-        {streamStatus.state === 'live' && <StatusBar.Item title={diagnostics}>LIVE {streamDuration} · {streamStatus.bitrateKbps ?? 0} kb/s{streamStatus.droppedFrames ? ` · ${streamStatus.droppedFrames} dropped` : ''}</StatusBar.Item>}
+        {streamStatus.state === 'live' && <StatusBar.Item title={diagnostics}>LIVE {streamDuration}</StatusBar.Item>}
         {unhealthy && <StatusBar.Item tone="warning">{describeChunkHealth(unhealthy)}</StatusBar.Item>}
         {reconnectCount > 0 && <StatusBar.Item>Reconnects: {reconnectCount}</StatusBar.Item>}
         {recording.finalizing
@@ -42,13 +47,17 @@ export function AppStatusBar({ output, working, streamStatus, streamDuration, re
           <StatusBar.Item>Canvas {output.baseWidth} × {output.baseHeight}</StatusBar.Item>
           <StatusBar.Divider />
           <StatusBar.Item>Output {output.width} × {output.height}</StatusBar.Item>
-          <StatusBar.Divider />
         </> : <StatusBar.Item>Canvas {output.width} × {output.height}</StatusBar.Item>}
-        <StatusBar.Item>{output.frameRate} FPS</StatusBar.Item>
-        {runtimeStats && <>
-          <StatusBar.Divider />
-          <StatusBar.Item>CPU {Math.round(runtimeStats.cpuPercent)}%</StatusBar.Item>
-        </>}
+        <StatusBar.Divider />
+        <StatusFigures
+          bitrateKbps={figures?.bitrateKbps}
+          droppedFrames={figures?.droppedFrames}
+          droppedPercent={figures?.droppedPercent}
+          diskFreeBytes={figures?.diskFreeBytes}
+          cpuPercent={runtimeStats?.cpuPercent}
+          memoryBytes={runtimeStats ? runtimeStats.memoryMb * MEGABYTE : undefined}
+          fps={output.frameRate}
+        />
       </StatusBar.End>
     </StatusBar>
   );

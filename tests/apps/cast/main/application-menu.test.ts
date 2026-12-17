@@ -225,6 +225,31 @@ describe('createApplicationMenu', () => {
     ]);
   });
 
+  it('lists Stream between Show and Slides in the View menu and checks it only in Stream mode', () => {
+    const viewItems = (mode: AppMenuState['workbenchMode']) => {
+      resetApplicationMenuState();
+      createApplicationMenu(null, makeState({ workbenchMode: mode }));
+      const view = lastTemplate().find((item) => item.id === 'view')!;
+      return (view.submenu as MenuItemConstructorOptions[]).filter((item) => item.type === 'radio' && ['Show', 'Stream', 'Slides'].includes(item.label ?? ''));
+    };
+
+    expect(viewItems('show').map((item) => item.label)).toEqual(['Show', 'Stream', 'Slides']);
+    expect(viewItems('stream').map((item) => [item.label, item.checked])).toEqual([['Show', false], ['Stream', true], ['Slides', false]]);
+    expect(viewItems('show').map((item) => item.checked)).toEqual([true, false, false]);
+  });
+
+  it('disables Clear All Layers in Stream mode and keeps it enabled elsewhere', () => {
+    const clearAll = (mode: AppMenuState['workbenchMode']) => {
+      resetApplicationMenuState();
+      createApplicationMenu(null, makeState({ workbenchMode: mode }));
+      return flattenMenuItems(lastTemplate()).find((item) => item.label === 'Clear All Layers')!;
+    };
+
+    expect(clearAll('stream').enabled).toBe(false);
+    expect(clearAll('show').enabled).not.toBe(false);
+    expect(clearAll('item-editor').enabled).not.toBe(false);
+  });
+
   it('includes platform roles in the file menu', () => {
     setPlatform('darwin');
     createApplicationMenu();

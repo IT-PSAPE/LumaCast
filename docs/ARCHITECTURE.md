@@ -10,7 +10,7 @@ Per-app architecture, the package charters, and the domain workflows live in
 | Document | Covers |
 | --- | --- |
 | [architecture/workspace.md](architecture/workspace.md) | The per-app source layout rules, workspace package charters, and the boundary rules the checker enforces. |
-| [architecture/cast.md](architecture/cast.md) | LumaCast: NDI output and telemetry, renderer bootstrap, persistence and migrations, agent runtime, MCP host, media library and capabilities, themes, items, timers, backups and bundles. |
+| [architecture/cast.md](architecture/cast.md) | LumaCast: NDI output and telemetry, Stream mode, renderer bootstrap, persistence and migrations, agent runtime, MCP host, media library and capabilities, themes, items, timers, backups and bundles. |
 | [architecture/cloud.md](architecture/cloud.md) | LumaCloud, the suite manager. |
 | [architecture/flux.md](architecture/flux.md) | LumaFlux photo editing and agent guidance. |
 | [architecture/chord.md](architecture/chord.md) | LumaChord, the lyric-video maker. |

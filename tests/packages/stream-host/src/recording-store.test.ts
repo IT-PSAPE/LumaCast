@@ -54,6 +54,22 @@ describe('RecordingStore destination and naming', () => {
     await expect(readdir(directory)).resolves.toEqual(['Capture.mp4']);
   });
 
+  it('reports the bytes on disk while a recording is in progress, and nothing otherwise', async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-recording-bytes-'));
+    temporaryDirectories.push(directory);
+    const store = await createConfiguredStore(directory, { directory, filenameFormat: 'Capture' });
+    expect(store.writtenBytes).toBeNull();
+
+    const recording = await store.open(recordingSettings);
+    expect(store.writtenBytes).toBe(0);
+    await store.write(recording!.id, 0, new Uint8Array(1200));
+    await store.write(recording!.id, 1, new Uint8Array(300));
+    expect(store.writtenBytes).toBe(1500);
+
+    await store.abort(recording!.id);
+    expect(store.writtenBytes).toBeNull();
+  });
+
   it('uses the Videos folder when no custom folder is configured', async () => {
     const videosDirectory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-videos-'));
     temporaryDirectories.push(videosDirectory);

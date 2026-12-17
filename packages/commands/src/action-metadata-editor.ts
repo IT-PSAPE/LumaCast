@@ -7,7 +7,7 @@ export const EDITOR_ACTION_METADATA = {
   'workbench.setMode': {
     id: 'workbench.setMode',
     title: 'Set workbench mode',
-    description: 'Switches the main workbench view (show, item editor, overlay editor, theme editor, stage editor, macro editor, or settings). Editor-only state; does not affect what is live.',
+    description: 'Switches the main workbench view (show, stream, item editor, overlay editor, theme editor, stage editor, macro editor, or settings). Editor-only state; does not affect what is live.',
     risk: 'write',
     site: 'renderer',
   },

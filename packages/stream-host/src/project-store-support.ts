@@ -60,5 +60,6 @@ export function duplicateProject(project: StreamProject): StreamProject {
     sceneSwitchHotkeys: Object.fromEntries(Object.entries(project.sceneSwitchHotkeys).map(([sceneId, accelerator]) => [sceneIds.get(sceneId) ?? sceneId, accelerator])),
     sourceVisibilityHotkeys: Object.fromEntries(Object.entries(project.sourceVisibilityHotkeys).map(([sourceId, accelerator]) => [sourceIds.get(sourceId) ?? sourceId, accelerator])),
     scenes,
+    ...(project.playlists ? { playlists: project.playlists.map((playlist) => ({ ...playlist, sceneIds: playlist.sceneIds.flatMap((id) => sceneIds.get(id) ?? []) })) } : {}),
   };
 }

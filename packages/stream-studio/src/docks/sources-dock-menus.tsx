@@ -18,7 +18,8 @@ export function SourceActionsMenu({ open, onOpenChange, triggerRef, selectedSour
   triggerRef: TriggerRef;
   selectedSource: StreamSource | null;
   actions: SourceActions;
-  onHide: () => void;
+  /** Offered as "Hide Sources" when given; a host that cannot hide the panel leaves it out. */
+  onHide?: () => void;
   onProperties: (sourceId: string) => void;
   onFilters: (sourceId: string) => void;
 }) {
@@ -41,8 +42,10 @@ export function SourceActionsMenu({ open, onOpenChange, triggerRef, selectedSour
       <ContextMenu.Item disabled={!selectedSource || selectedSource.locked || !supportsSourceTransform(selectedSource)} onSelect={() => selectedSource && actions.onResetTransform(selectedSource)}><ArrowsOutCardinal className="size-icon-sm" />Reset Transform</ContextMenu.Item>
       <ContextMenu.Separator />
       <ContextMenu.Item disabled={!selectedSource} onSelect={actions.onRemoveSelectedSource}><X className="size-icon-sm" />Delete Source</ContextMenu.Item>
-      <ContextMenu.Separator />
-      <ContextMenu.Item onSelect={onHide}>Hide Sources</ContextMenu.Item>
+      {onHide && <>
+        <ContextMenu.Separator />
+        <ContextMenu.Item onSelect={onHide}>Hide Sources</ContextMenu.Item>
+      </>}
     </DropdownMenu>
   );
 }

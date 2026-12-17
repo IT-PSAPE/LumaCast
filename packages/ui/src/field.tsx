@@ -48,9 +48,10 @@ function FieldRoot({ id: explicitId, labelPlacement = 'top', invalid = false, re
   const describedBy = hasComposedError ? errorId : hasComposedHint ? hintId : undefined;
   const context: FieldContextValue = { id, errorId, hintId, labelledBy, describedBy, invalid: hasError, disabled, required, labelPlacement };
 
+  // Inline rows wrap so a hint or error takes its own line; a full-width control must share the label's line instead.
   return (
     <FieldContext.Provider value={context}>
-      <div data-disabled={disabled ? '' : undefined} data-invalid={hasError ? '' : undefined} className={cn('flex min-w-0 flex-col gap-1', labelPlacement === 'inline' && 'flex-row flex-wrap items-center gap-2', className)}>
+      <div data-disabled={disabled ? '' : undefined} data-invalid={hasError ? '' : undefined} className={cn('flex min-w-0 flex-col gap-1', labelPlacement === 'inline' && 'flex-row flex-wrap items-center gap-2 [&>.w-full]:min-w-0 [&>.w-full]:flex-1', className)}>
         {children}
       </div>
     </FieldContext.Provider>

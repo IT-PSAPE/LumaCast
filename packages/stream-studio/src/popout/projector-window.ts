@@ -1,4 +1,4 @@
-import { PROJECTOR_WINDOW_NAMES, type ProjectorKind } from '@lumacast/stream-model';
+import { PROJECTOR_WINDOW_NAMES, projectorTitleForFrameName, type ProjectorKind } from '@lumacast/stream-model';
 
 export interface ProjectorWindowSession {
   popup: Window | null;
@@ -42,6 +42,7 @@ export function openCanvasProjector(
   session: ProjectorWindowSession,
   onError: (message: string) => void,
   onFeedStateChange?: (active: boolean) => void,
+  appName?: string,
 ): boolean {
   const label = kind === 'preview' ? 'preview' : 'program';
   const popup = window.open('about:blank', PROJECTOR_WINDOW_NAMES[kind], 'popup,width=1280,height=720');
@@ -56,7 +57,7 @@ export function openCanvasProjector(
   let projectorDocument: Document;
   try {
     projectorDocument = popup.document;
-    projectorDocument.title = `LumaStream ${kind === 'preview' ? 'Preview' : 'Program'}`;
+    projectorDocument.title = projectorTitleForFrameName(PROJECTOR_WINDOW_NAMES[kind], appName);
     projectorDocument.documentElement.setAttribute('style', 'width:100%;height:100%;overflow:hidden;background:#000');
     projectorDocument.body.setAttribute('style', 'width:100%;height:100%;margin:0;overflow:hidden;background:#000');
     const projectorVideo = projectorDocument.createElement('video');

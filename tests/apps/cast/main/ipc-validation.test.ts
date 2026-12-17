@@ -24,6 +24,11 @@ describe('decodeAppMenuState', () => {
     expect(decoded).not.toHaveProperty('extra');
     expect(decoded.workbenchMode).toBe('show');
   });
+  it('accepts every workbench mode, Stream included', () => {
+    for (const workbenchMode of ['show', 'stream', 'item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'macro-editor', 'settings']) {
+      expect(decodeAppMenuState({ ...validState(), workbenchMode }, ctx).workbenchMode).toBe(workbenchMode);
+    }
+  });
   it('rejects non-objects, bad enums and non-boolean flags', () => {
     expect(() => decodeAppMenuState(null, ctx)).toThrow();
     expect(() => decodeAppMenuState({ ...validState(), workbenchMode: 'nope' }, ctx)).toThrow(/workbenchMode/);

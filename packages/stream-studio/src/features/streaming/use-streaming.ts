@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { getStreamService, resolveStreamDestination, validateStreamServiceSettings, createDefaultStreamServiceSettings, type StreamAPI, type StreamOutputSettings, type StreamProject, type StreamRuntimeStatus, type StreamServiceSettings } from '@lumacast/stream-model';
 import type { StreamServiceId } from '@lumacast/stream-model';
 import type { AudioMixerEngine } from '../../audio/audio-mixer';
@@ -25,6 +25,11 @@ export interface UseStreamingParams {
   programCanvasRef: RefObject<HTMLCanvasElement | null>;
   ensureMixer: () => AudioMixerEngine;
   setActionError: (message: string) => void;
+  /**
+   * Whether an output's failure is already shown by the app (for example on that channel's card), so the global
+   * action notification is skipped for it. Default: every failure is also raised through `setActionError`.
+   */
+  suppressOutputErrorNotification?: (outputId: string) => boolean;
 }
 
 export interface UseStreamingResult {
@@ -52,11 +57,19 @@ export interface UseStreamingResult {
   startSelectedDestinations: () => void;
   /** Whether a stream is currently connecting or live — feeds `useWorkspace`'s collection/profile-switch gate. */
   isActive: () => boolean;
+  /** Whether this one output is starting, connecting or live. Selection locks apply per output, never to the others. */
+  isOutputActive: (outputId: string) => boolean;
 }
 
 /** Live streaming: destination/key settings (loaded from and saved to the stream-settings store), start/stop, and connection status. Mirrors the former inline App.tsx implementation exactly. */
 export function useStreaming(params: UseStreamingParams): UseStreamingResult {
-  const { api, project, programCanvasRef, ensureMixer, setActionError } = params;
+  const { api, project, programCanvasRef, ensureMixer, setActionError, suppressOutputErrorNotification } = params;
+  const suppressRef = useRef(suppressOutputErrorNotification);
+  suppressRef.current = suppressOutputErrorNotification;
+  const reportFailure = useCallback((outputId: string, message: string) => {
+    if (suppressRef.current?.(outputId)) return;
+    setActionError(message);
+  }, [setActionError]);
 
   const [streamingStartedAt, setStreamingStartedAt] = useState<number | null>(null);
   const [outputStatuses, setOutputStatuses] = useState<Record<string, StreamRuntimeStatus>>({});
@@ -89,7 +102,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
 
   const { disposeZoomStreaming, actions: zoomActions, startZoomStreaming } = useZoomOutput({
     api, mountedRef, startingOutputs, cancelledStartingOutputs, outputsEverLive, outputStatusRef,
-    setOutputStatuses, setReconnectCounts, refreshStreamingStartedAt, setActionError, zoomStreaming,
+    setOutputStatuses, setReconnectCounts, refreshStreamingStartedAt, setActionError, reportFailure, zoomStreaming,
   }, { project, programCanvasRef, ensureMixer, setStreamDialogOpen });
 
 
@@ -137,7 +150,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
       });
     }
     if (visibleStatus.state === 'error') {
-      if (visibleStatus.message) setActionError(visibleStatus.message);
+      if (visibleStatus.message) reportFailure(outputId, visibleStatus.message);
       if (outputId === 'zoom' && zoomStreaming.current) zoomActions.current.disposeActive(false);
       else {
         const active = streaming.current.get(outputId);
@@ -148,7 +161,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
     } else if (visibleStatus.state === 'stopped' && outputId === 'zoom') {
       zoomActions.current.disposeActive(false);
     }
-  }), [api, setActionError, zoomActions]);
+  }), [api, setActionError, reportFailure, zoomActions]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -229,7 +242,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
         }).catch((error) => {
           active.failure = error;
           const message = outputFailureMessage(outputId, error, `${outputId === 'youtube' ? 'YouTube' : 'Stream'} output failed. Check the connection and try again.`);
-          setActionError(`Stream output failed: ${message}`);
+          reportFailure(outputId, `Stream output failed: ${message}`);
           if (recorder.state === 'recording') recorder.stop();
         });
       });
@@ -240,7 +253,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
             await api.stopStreaming(active.id);
           } catch (error) {
             const message = outputFailureMessage(outputId, active.failure ?? error, `${outputId === 'youtube' ? 'YouTube' : 'Stream'} output could not stop cleanly. Try again.`);
-            setActionError(`Stream could not stop cleanly: ${message}`);
+            reportFailure(outputId, `Stream could not stop cleanly: ${message}`);
           } finally {
             active.captureStream.getTracks().forEach((track) => track.stop());
             if (streaming.current.get(outputId) === active) streaming.current.delete(outputId);
@@ -269,7 +282,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
       outputStatusRef.current[outputId] = failed;
       if (mountedRef.current) {
         setOutputStatuses((previous) => ({ ...previous, [outputId]: failed }));
-        setActionError(outputId === 'youtube' ? `Could not start YouTube output: ${failureMessage}` : `Could not start streaming: ${failureMessage}`);
+        reportFailure(outputId, outputId === 'youtube' ? `Could not start YouTube output: ${failureMessage}` : `Could not start streaming: ${failureMessage}`);
       }
     } finally {
       startingOutputs.current.delete(outputId);
@@ -330,26 +343,29 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
   const goLive = () => goLiveForService(streamServiceSettings.service);
   const openStreamDialog = () => setStreamDialogOpen(true);
 
+  const isOutputActive = (outputId: string) => streaming.current.has(outputId) || startingOutputs.current.has(outputId) || (outputId === 'zoom' && zoomStreaming.current !== null);
+
+  /** Starts every selected provider destination that is not already running; a running one is never restarted. */
   const startSelectedDestinations = () => {
-    if (!project || streaming.current.size > 0 || zoomStreaming.current !== null || startingOutputs.current.size > 0) return;
+    if (!project) return;
 
     const { broadcastId } = streamServiceSettings.youtube;
     const { selectedMeetingId } = streamServiceSettings.zoom;
     if (!broadcastId && !selectedMeetingId) {
-      openStreamDialog();
+      if (!streaming.current.size && zoomStreaming.current === null && !startingOutputs.current.size) openStreamDialog();
       return;
     }
 
     const outputSettings = buildStreamOutputSettings(project.output);
     const starts: Promise<void>[] = [];
-    if (broadcastId) {
+    if (broadcastId && !isOutputActive('youtube')) {
       starts.push(startPreparedStreaming(
         () => api.startYouTubeStreaming(broadcastId, outputSettings),
         'youtube',
         outputSettings,
       ));
     }
-    if (selectedMeetingId) {
+    if (selectedMeetingId && !isOutputActive('zoom')) {
       starts.push(startZoomStreaming(selectedMeetingId, outputSettings));
     }
     void Promise.all(starts);
@@ -370,5 +386,6 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
     streamServiceSettings, setStreamServiceSettings, streamServiceLabel,
     startStreaming, startPreparedStreaming, stopStreaming, goLive, goLiveForService, startSelectedDestinations,
     isActive: () => streaming.current.size > 0 || zoomStreaming.current !== null || startingOutputs.current.size > 0,
+    isOutputActive,
   };
 }

@@ -241,6 +241,7 @@ export const ACTION_RPC_BINDINGS: Readonly<Record<MainActionId, ActionRpcBinding
 // the wire contract should pin the exact strings an agent may send.
 export type ActionWorkbenchMode =
   | 'show'
+  | 'stream'
   | 'item-editor'
   | 'overlay-editor'
   | 'theme-editor'

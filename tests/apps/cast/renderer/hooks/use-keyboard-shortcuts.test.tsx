@@ -341,3 +341,94 @@ describe('useKeyboardShortcuts — group/ungroup', () => {
     expect(fakes.elements.groupSelection).not.toHaveBeenCalled();
   });
 });
+
+describe('useKeyboardShortcuts — Stream mode', () => {
+  beforeEach(() => {
+    fakes.workbench.state.workbenchMode = 'stream';
+    fakes.slides.slides = [{ id: 's1' }, { id: 's2' }] as never;
+    fakes.slides.currentSlide = { id: 's1' } as never;
+    fakes.elements.selectedElementId = 'visible';
+    fakes.slides.deleteSlide.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    fakes.slides.slides = [];
+    fakes.slides.currentSlide = null;
+    fakes.elements.selectedElementId = null;
+  });
+
+  it.each([
+    ['Take', 'Enter', {}],
+    ['next slide', 'ArrowRight', {}],
+    ['previous slide', 'ArrowLeft', {}],
+    ['jump to slide 2', '2', { metaKey: true }],
+    ['delete', 'Delete', {}],
+    ['nudge up', 'ArrowUp', {}],
+    ['nudge down', 'ArrowDown', { shiftKey: true }],
+    ['undo', 'z', { metaKey: true }],
+    ['redo', 'z', { metaKey: true, shiftKey: true }],
+    ['copy', 'c', { metaKey: true }],
+    ['paste', 'v', { metaKey: true }],
+    ['clear all layers', 'Backspace', { metaKey: true, shiftKey: true }],
+  ] as const)('does not act on Show\'s slides for %s', (_name, key, modifiers) => {
+    renderHook(() => useKeyboardShortcuts());
+
+    dispatchOn(document.body, keyDown(key, modifiers));
+
+    expect(fakes.slides.takeSlide).not.toHaveBeenCalled();
+    expect(fakes.slides.goNext).not.toHaveBeenCalled();
+    expect(fakes.slides.goPrev).not.toHaveBeenCalled();
+    expect(fakes.slides.activateSlide).not.toHaveBeenCalled();
+    expect(fakes.slides.deleteSlide).not.toHaveBeenCalled();
+    expect(fakes.elements.deleteSelected).not.toHaveBeenCalled();
+    expect(fakes.elements.nudgeSelection).not.toHaveBeenCalled();
+    expect(fakes.elements.undo).not.toHaveBeenCalled();
+    expect(fakes.elements.redo).not.toHaveBeenCalled();
+    expect(fakes.elements.copySelection).not.toHaveBeenCalled();
+    expect(fakes.elements.pasteSelection).not.toHaveBeenCalled();
+    expect(fakes.cast.undo).not.toHaveBeenCalled();
+    expect(fakes.cast.redo).not.toHaveBeenCalled();
+    expect(fakes.clearAllOutput).not.toHaveBeenCalled();
+  });
+
+  it('leaves the key unprevented so Stream\'s own shortcuts can take it', () => {
+    renderHook(() => useKeyboardShortcuts());
+    const event = keyDown('Delete');
+    dispatchOn(document.body, event);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
+  it('claims the parallel native-menu command for the chords that would act on Show, but not plain copy', () => {
+    renderHook(() => useKeyboardShortcuts());
+
+    dispatchOn(document.body, keyDown('Enter'));
+    dispatchOn(document.body, keyDown('z', { metaKey: true }));
+    dispatchOn(document.body, keyDown('c', { metaKey: true }));
+
+    expect(menuCommandClaimRegistry.consume('playback.takeSlide')).toBe(true);
+    expect(menuCommandClaimRegistry.consume('edit.undo')).toBe(true);
+    expect(menuCommandClaimRegistry.consume('edit.copy')).toBe(false);
+  });
+
+  it('still opens the command palette', () => {
+    renderHook(() => useKeyboardShortcuts());
+    const event = keyDown('k', { metaKey: true });
+    dispatchOn(document.body, event);
+    expect(fakes.commandPalette.open).toHaveBeenCalledTimes(1);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it.each([
+    ['Enter', {}, () => fakes.slides.takeSlide],
+    ['ArrowRight', {}, () => fakes.slides.goNext],
+    ['ArrowLeft', {}, () => fakes.slides.goPrev],
+    ['Delete', {}, () => fakes.slides.deleteSlide],
+    ['Backspace', { metaKey: true, shiftKey: true }, () => fakes.clearAllOutput],
+  ] as const)('acts on the same %s chord in Show (the control for the cases above)', (key, modifiers, action) => {
+    fakes.workbench.state.workbenchMode = 'show';
+    fakes.elements.selectedElementId = null;
+    renderHook(() => useKeyboardShortcuts());
+    dispatchOn(document.body, keyDown(key, modifiers));
+    expect(action()).toHaveBeenCalledTimes(1);
+  });
+});

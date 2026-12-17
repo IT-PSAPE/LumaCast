@@ -1,7 +1,8 @@
 @import '@lumacast/ui/theme.css';
 @source './**/*.{ts,tsx}';
 @source '../../../packages/ui/src/**/*.{ts,tsx}';
-@source '../../../packages/stream-studio/src/**/*.{ts,tsx}';
+/* Includes the studio's stylesheets: Tailwind drops theme variables it sees no use of. */
+@source '../../../packages/stream-studio/src/**/*.{ts,tsx,css}';
 
 /* Cast owns the suite's palette and type scale in @lumacast/ui/theme.css.
  * Keep Stream's production layout here; all chrome uses shared semantic tokens. */

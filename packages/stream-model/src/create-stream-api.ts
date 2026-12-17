@@ -38,7 +38,12 @@ export function createStreamApi({ ipcRenderer, getPathForFile, platform, postWin
         );
       };
       ipcRenderer.on(IPC_CHANNELS.flushProject, handler);
-      return () => ipcRenderer.removeListener(IPC_CHANNELS.flushProject, handler);
+      // Main waits for an answer only while something here can give one.
+      ipcRenderer.send(IPC_CHANNELS.projectFlushListening, true);
+      return () => {
+        ipcRenderer.removeListener(IPC_CHANNELS.flushProject, handler);
+        ipcRenderer.send(IPC_CHANNELS.projectFlushListening, false);
+      };
     },
     loadAudioSettings: () => ipcRenderer.invoke(IPC_CHANNELS.loadAudioSettings),
     saveAudioSettings: (settings) => ipcRenderer.invoke(IPC_CHANNELS.saveAudioSettings, settings),

@@ -44,6 +44,7 @@ const ALL_APP_MENU_COMMAND_IDS: readonly AppMenuCommandId[] = [
   'edit.clearSelection',
   'view.openCommandPalette',
   'view.mode.show',
+  'view.mode.stream',
   'view.mode.deckEditor',
   'view.mode.overlayEditor',
   'view.mode.themeEditor',

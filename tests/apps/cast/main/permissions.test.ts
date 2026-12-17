@@ -52,3 +52,50 @@ describe('renderer permission policy', () => {
     expect(handlers.device!()).toBe(false);
   });
 });
+
+describe('composed with the stream runtime policy', () => {
+  const workbench = { id: 1 };
+  const other = { id: 2 };
+  // Stands in for the host's policy: the workbench window only, and only camera/microphone and speaker selection.
+  const extension = {
+    request: vi.fn((webContents: unknown, permission: string) => webContents === workbench && ['media', 'speaker-selection'].includes(permission)),
+    check: vi.fn((webContents: unknown, permission: string) => webContents === workbench && ['media', 'speaker-selection'].includes(permission)),
+  };
+  const details = { requestingUrl: 'file:///app/renderer/index.html', isMainFrame: true };
+
+  it("grants Stream's permissions to the workbench and keeps Cast's own", () => {
+    const { session, handlers } = makeSession();
+    installPermissionPolicy(session as never, trusted, undefined, extension as never);
+    const callback = vi.fn();
+    handlers.request!(workbench, 'media', callback, details);
+    expect(callback).toHaveBeenLastCalledWith(true);
+    handlers.request!(workbench, 'local-fonts', callback, details);
+    expect(callback).toHaveBeenLastCalledWith(true);
+    expect(handlers.check!(workbench, 'media', 'file://', details)).toBe(true);
+    expect(handlers.check!(workbench, 'local-fonts', 'file://', details)).toBe(true);
+  });
+
+  it('still denies everything else, including every other window', () => {
+    const { session, handlers } = makeSession();
+    const onDenied = vi.fn();
+    installPermissionPolicy(session as never, trusted, onDenied, extension as never);
+    const callback = vi.fn();
+    handlers.request!(other, 'media', callback, details);
+    expect(callback).toHaveBeenLastCalledWith(false);
+    expect(onDenied).toHaveBeenCalledWith('media');
+    handlers.request!(workbench, 'geolocation', callback, details);
+    expect(callback).toHaveBeenLastCalledWith(false);
+    expect(handlers.check!(other, 'media', 'file://', details)).toBe(false);
+    expect(handlers.check!(null, 'media', 'file://', details)).toBe(false);
+    expect(handlers.check!(workbench, 'clipboard-read', 'file://', details)).toBe(false);
+    expect(handlers.device!()).toBe(false);
+  });
+
+  it('is unchanged without an extension', () => {
+    const { session, handlers } = makeSession();
+    installPermissionPolicy(session as never, trusted);
+    const callback = vi.fn();
+    handlers.request!(workbench, 'media', callback, details);
+    expect(callback).toHaveBeenLastCalledWith(false);
+  });
+});

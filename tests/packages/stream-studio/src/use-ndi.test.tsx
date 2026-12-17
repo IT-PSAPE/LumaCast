@@ -186,4 +186,17 @@ describe('NDI resource lifecycle', () => {
     expect(result.current.sending).toBe(true);
     expect(api.startSend).toHaveBeenCalledTimes(2);
   });
+
+  it('reports an output failure as sendError, notifies as before, and clears it on the next start', async () => {
+    const { api, options } = setup();
+    vi.mocked(api.startSend).mockRejectedValueOnce(new Error('NDI runtime is missing'));
+    const { result } = renderHook(() => useNdi(options));
+    expect(result.current.sendError).toBeNull();
+    await act(async () => { await result.current.startSending('Program', 1); });
+    expect(result.current.sendError).toContain('NDI runtime is missing');
+    expect(options.onError).toHaveBeenCalledWith(expect.stringContaining('NDI output:'));
+    await act(async () => { await result.current.startSending('Program', 1); });
+    await waitFor(() => expect(result.current.sending).toBe(true));
+    expect(result.current.sendError).toBeNull();
+  });
 });

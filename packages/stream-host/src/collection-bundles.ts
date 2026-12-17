@@ -292,7 +292,7 @@ export class CollectionBundleStore {
     try { value = JSON.parse(bytes.toString('utf8')); } catch { throw new Error('The collection manifest is not valid JSON.'); }
     if (!isRecord(value) || value.format !== BUNDLE_FORMAT || value.version !== BUNDLE_VERSION
       || typeof value.name !== 'string' || !Array.isArray(value.assets) || value.assets.length + 1 > MAX_BUNDLE_ENTRIES) {
-      throw new Error('This file is not a supported LumaStream scene collection.');
+      throw new Error('This file is not a supported scene collection.');
     }
     return {
       format: BUNDLE_FORMAT,

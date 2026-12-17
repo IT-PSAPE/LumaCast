@@ -111,6 +111,7 @@ export function SourceTransformSection({
           {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- A labelled 2D canvas control uses pointer drag and arrow keys; native slider semantics are one-dimensional. */}
           <div
             className="source-transform-preview"
+            title="Drag to position · Shift + arrows = 10 px"
             style={{ width: `${previewWidth}px`, aspectRatio: `${safeCanvasWidth} / ${safeCanvasHeight}` }}
             role="group"
             tabIndex={locked ? -1 : 0}
@@ -139,7 +140,6 @@ export function SourceTransformSection({
           <div className="source-transform-preview-info" aria-hidden="true">
             <Label.xs tone="muted">Canvas</Label.xs>
             <Label.sm tone="primary">{safeCanvasWidth} × {safeCanvasHeight}</Label.sm>
-            <Label.xs tone="muted">Drag to position · Shift + arrows = 10 px</Label.xs>
           </div>
         </div>
         <div className="source-transform-grid">

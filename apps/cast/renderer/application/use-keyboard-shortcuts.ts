@@ -35,6 +35,8 @@ export function useKeyboardShortcuts(): void {
   const { state: { workbenchMode }, overlayStack } = useWorkbench();
   const isEditSlideBrowser = workbenchMode === 'item-editor' || workbenchMode === 'overlay-editor' || workbenchMode === 'theme-editor' || workbenchMode === 'stage-editor';
   const isShowMode = workbenchMode === 'show';
+  // Stream mode owns the keyboard (see `useStreamShortcuts` in the stream host). Only the command palette stays.
+  const isStreamMode = workbenchMode === 'stream';
   const clearAllOutput = useClearAllOutput();
 
   useEffect(() => {
@@ -142,6 +144,7 @@ export function useKeyboardShortcuts(): void {
       };
 
       for (const def of SHORTCUTS) {
+        if (isStreamMode && def.id !== 'openCommandPalette') continue;
         if (def.context === 'editSlideBrowser' && !isEditSlideBrowser) continue;
         if (def.context === 'editWithSelection' && !(isEditSlideBrowser && selectedElementId)) continue;
         const match = matchesShortcut(event, def);
@@ -153,9 +156,16 @@ export function useKeyboardShortcuts(): void {
           return;
         }
       }
+
+      // The key was not Cast's to act on. Claim the parallel native-menu command so its echo does not run either.
+      // Copy stays unclaimed: its echo also copies plain selected text, which works in every mode.
+      if (isStreamMode) {
+        const menuCommand = menuCommandForEvent(event);
+        if (menuCommand && menuCommand !== 'edit.copy') menuCommandClaimRegistry.claim(menuCommand);
+      }
     }
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isEditSlideBrowser, isShowMode, workbenchMode, overlayStack, slides.length, selectedElementId, effectiveElements, selectElements, currentSlide, activateSlide, takeSlide, clearAllOutput, goNext, goPrev, clearSelection, deleteSelected, deleteSlide, setSlideBrowserMode, setStatusText, nudgeSelection, copySelection, cutSelection, pasteSelection, duplicateSelection, groupSelection, ungroupSelection, undo, redo, globalUndoAction, globalRedoAction, openCommandPalette]);
+  }, [isEditSlideBrowser, isShowMode, isStreamMode, workbenchMode, overlayStack, slides.length, selectedElementId, effectiveElements, selectElements, currentSlide, activateSlide, takeSlide, clearAllOutput, goNext, goPrev, clearSelection, deleteSelected, deleteSlide, setSlideBrowserMode, setStatusText, nudgeSelection, copySelection, cutSelection, pasteSelection, duplicateSelection, groupSelection, ungroupSelection, undo, redo, globalUndoAction, globalRedoAction, openCommandPalette]);
 }

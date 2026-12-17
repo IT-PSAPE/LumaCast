@@ -2,7 +2,7 @@ import { DotsThree, SquaresFour } from '@phosphor-icons/react';
 import type { WorkbenchMode } from '../../types/ui';
 import { Button, DropdownMenu } from '@lumacast/ui';
 
-const mainViews = [['show', 'Show'], ['item-editor', 'Edit']] as const;
+const mainViews = [['show', 'Show'], ['stream', 'Stream'], ['item-editor', 'Edit']] as const;
 const extraViews = [['theme-editor', 'Themes'], ['overlay-editor', 'Overlay'], ['stage-editor', 'Stage'], ['macro-editor', 'Macros']] as const;
 
 export function OverflowViewMenu({ value, onSelect, compact = false, className }: { value: WorkbenchMode; onSelect: (mode: WorkbenchMode) => void; compact?: boolean; className?: string }) {

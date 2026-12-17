@@ -32,7 +32,7 @@ function secureEquals(left: string, right: string): boolean {
 
 function writeOAuthResponse(response: ServerResponse, message: string): void {
   response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-  response.end(`<!doctype html><html><head><meta charset="utf-8"><title>LumaStream</title></head><body><p>${message}</p><p>You can return to LumaStream.</p></body></html>`);
+  response.end(`<!doctype html><html><head><meta charset="utf-8"><title>Sign-in</title></head><body><p>${message}</p><p>You can return to the app.</p></body></html>`);
 }
 
 function parseZoomError(value: unknown, status: number): Error {
@@ -88,7 +88,7 @@ export class ZoomLiveService {
 
   /** Main-process-only Meeting SDK app key; never return this through renderer IPC. */
   getSdkPublicAppKey(): string {
-    if (!this.publicClientId) throw new Error('Zoom Meeting SDK is not configured. Set LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID and rebuild LumaStream.');
+    if (!this.publicClientId) throw new Error('Zoom Meeting SDK is not configured. Set LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID and rebuild the app.');
     return this.publicClientId;
   }
 
@@ -135,7 +135,7 @@ export class ZoomLiveService {
   }
 
   private async authorize(): Promise<ZoomAccount> {
-    if (!this.publicClientId) throw new Error('Zoom account connection is not configured. Set LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID and rebuild LumaStream.');
+    if (!this.publicClientId) throw new Error('Zoom account connection is not configured. Set LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID and rebuild the app.');
     if (!this.secureStorage.isEncryptionAvailable()) throw new Error('Secure credential storage is unavailable on this device, so Zoom cannot be connected safely.');
     const { verifier, challenge } = createZoomPkce();
     const state = base64Url(randomBytes(32));
@@ -225,7 +225,7 @@ export class ZoomLiveService {
     const state = callbackUrl.searchParams.get('state') ?? '';
     const code = callbackUrl.searchParams.get('code') ?? '';
     if (!secureEquals(state, expectedState)) {
-      writeOAuthResponse(response, 'Sign-in could not be verified. Return to LumaStream and try again.');
+      writeOAuthResponse(response, 'Sign-in could not be verified. Return to the app and try again.');
       complete({ error: new Error('Zoom sign-in could not be verified. Try connecting again.') });
       return;
     }

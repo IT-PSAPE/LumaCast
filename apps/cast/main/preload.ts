@@ -1,7 +1,8 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import { AGENT_ACTION_EVENTS, AGENT_EVENTS, APP_MENU_EVENTS, IPC, MEDIA_DERIVATIVE_EVENTS, MEDIA_LIBRARY_EVENTS, NDI_AUDIO_TRANSPORT_PORT_CHANNEL, NDI_EVENTS, NDI_FRAME_TRANSPORT_PORT_CHANNEL, PERSISTENCE_CHANNELS, PERSISTENCE_EVENTS, isNdiAudioTransportPortAnnouncement, isNdiFrameTransportPortAnnouncement, type AgentActionCancelledEvent, type AgentActionRequest, type AgentActionResponse, type AgentBatchEvent, type ItemCreateInput, type ItemCreateResult, type ItemDuplicateInput, type ItemDuplicateResult, type LyricBlankSlidesUpdateInput, type MainApi, type ProjectRestoreResult } from '@lumacast/protocol';
 import type { SnapshotPatch } from '@lumacast/protocol';
-import { PATH_GRANT_CHANNELS, RECOVERY_CHANNELS } from './bridge-channels';
+import { createStreamApi } from '@lumacast/stream-model';
+import { PATH_GRANT_CHANNELS, RECOVERY_CHANNELS, STREAM_CHANNELS } from './bridge-channels';
 import type { RecoveryInfo, LiveRecoveryState } from './recovery-state';
 import type {
   AgentConfig,
@@ -405,4 +406,17 @@ const recoveryApi = {
   reloadRenderer: () => ipcRenderer.send(RECOVERY_CHANNELS.reloadRenderer),
 };
 
-contextBridge.exposeInMainWorld('castApi', { ...api, ...recoveryApi });
+// The stream runtime lives in main and costs nothing until this is called; the renderer awaits it before using
+// `window.streamApi`, whose handlers it registers.
+const streamRuntimeApi = {
+  startStreamRuntime: () => ipcRenderer.invoke(STREAM_CHANNELS.start) as Promise<void>,
+};
+
+contextBridge.exposeInMainWorld('castApi', { ...api, ...recoveryApi, ...streamRuntimeApi });
+// The studio's API, built from the same channels LumaStream's preload uses. Until the runtime starts, main answers
+// none of them.
+contextBridge.exposeInMainWorld('streamApi', createStreamApi({
+  ipcRenderer,
+  getPathForFile: (file) => webUtils.getPathForFile(file),
+  platform: process.platform,
+}));

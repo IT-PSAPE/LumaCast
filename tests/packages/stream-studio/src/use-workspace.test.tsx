@@ -159,6 +159,27 @@ describe('workspace persistence ownership', () => {
   });
 });
 
+describe('workspace playlist edits', () => {
+  it('autosaves playlist edits and undoes and redoes them like scene edits', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    const { result } = renderHook(() => useWorkspace(f.params));
+    await act(async () => {});
+    const sceneId = result.current.project!.scenes[0]!.id;
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    act(() => result.current.setProjectValue((project) => ({ ...project, playlists: [{ id: 'p1', name: 'Show', sceneIds: [sceneId] }], activePlaylistId: 'p1' })));
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(f.api.saveProject).toHaveBeenLastCalledWith('collection-a', 'profile-a', expect.objectContaining({ playlists: [{ id: 'p1', name: 'Show', sceneIds: [sceneId] }], activePlaylistId: 'p1' }));
+    expect(result.current.undoAvailable).toBe(true);
+    act(() => result.current.undoSceneEdit());
+    expect(result.current.project?.playlists).toBeUndefined();
+    await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+    expect(f.api.saveProject).toHaveBeenLastCalledWith('collection-a', 'profile-a', expect.not.objectContaining({ playlists: expect.anything() }));
+    act(() => result.current.redoSceneEdit());
+    expect(result.current.project?.playlists?.[0]?.name).toBe('Show');
+  });
+});
+
 describe('workspace load recovery', () => {
   it('clears the error while retrying and recovers without restarting', async () => {
     const f = fixture();

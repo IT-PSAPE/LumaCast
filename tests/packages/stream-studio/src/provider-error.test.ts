@@ -6,7 +6,7 @@ describe('providerErrorMessage', () => {
     const raw = new Error("Error invoking remote method 'stream:connect-zoom-account': Error: Zoom account connection is not configured. Set LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID and rebuild LumaStream.");
     const message = providerErrorMessage('Zoom', raw, 'Could not connect Zoom.');
 
-    expect(message).toBe('Zoom sign-in is not available in this version of LumaStream. Contact your administrator to enable it.');
+    expect(message).toBe('Zoom sign-in is not available in this version of the app. Contact your administrator to enable it.');
     expect(message).not.toMatch(/Error invoking|LUMASTREAM|rebuild/);
   });
 
@@ -17,7 +17,7 @@ describe('providerErrorMessage', () => {
       'Could not connect YouTube.',
     );
 
-    expect(message).toBe('YouTube sign-in is not available in this version of LumaStream. Contact your administrator to enable it.');
+    expect(message).toBe('YouTube sign-in is not available in this version of the app. Contact your administrator to enable it.');
     expect(message).not.toMatch(/Error invoking|LUMASTREAM|GOOGLE_CLIENT_ID/);
   });
 

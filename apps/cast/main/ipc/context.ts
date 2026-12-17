@@ -19,6 +19,8 @@ export interface IpcOptions {
   /** Blacks out NDI outputs; a renderer-initiated reload awaits it first, like the crash path. */
   blackoutNdi?: () => void | Promise<void>;
   pathGrants?: PathGrantRegistry;
+  /** The folder the stream runtime records to, or null while it is not started. Lets the status bar show its free space. */
+  getRecordingDirectory?: () => string | null;
 }
 
 /** Shared services and helpers every domain module receives from `registerIpcHandlers`. */

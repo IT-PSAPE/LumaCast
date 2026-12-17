@@ -2,6 +2,7 @@ import type { RefObject } from 'react';
 import type { VideoEncoderFamily } from '@lumacast/stream-model';
 import { SettingsDialog } from '../dialogs/settings-dialog';
 import type { useHotkeys } from '../features/hotkeys';
+import { audioSettingsBundle, hotkeysBundle, recordingPreferencesBundle } from './settings-bundles';
 import { useWorkbenchContext } from './workbench-context';
 
 export interface SettingsDialogContainerProps {
@@ -24,44 +25,22 @@ export function SettingsDialogContainer({ openerRef, onClose, hotkeys, videoEnco
     setProjectValue={workspace.setProjectValue}
     platform={platform}
     streamServiceSettings={streaming.streamServiceSettings}
-    streamDestinationsLocked={streaming.isActive() || runtime.providerOperationCount > 0}
+    streamDestinationsLocked={runtime.providerOperationCount > 0}
+    lockedStreamServices={streaming.activeOutputIds}
     streamSettingsSaveError={streaming.streamSettingsSaveError}
     onSaveStreamServiceSettings={(next) => {
-      if (!streaming.isActive() && !actions.hasProviderOperations()) streaming.setStreamServiceSettings(next);
+      if (!streaming.isOutputActive(next.service) && !actions.hasProviderOperations()) streaming.setStreamServiceSettings(next);
     }}
     onRemuxRecording={() => void recording.remuxRecording()}
-    audio={{
-      monitorDeviceSelectionSupported,
-      audioSettings: capture.audioSettings,
-      audioOutputDevices: capture.audioOutputDevices,
-      audioSettingsError: capture.audioSettingsError,
-      onUpdateMonitoringDevice: (deviceId) => void capture.updateMonitoringDevice(deviceId),
-    }}
+    audio={audioSettingsBundle(capture, monitorDeviceSelectionSupported)}
     replayBufferDurationSeconds={replayBuffer.replayBufferDurationSeconds}
     setReplayBufferDurationSeconds={replayBuffer.setReplayBufferDurationSeconds}
     replayBufferStartedAt={replayBuffer.replayBufferStartedAt}
-    recording={{
-      recordingPreferences: recording.recordingPreferences,
-      setRecordingPreferences: recording.setRecordingPreferences,
-      recordingPreferencesError: recording.recordingPreferencesError,
-      onChooseDirectory: () => void recording.chooseRecordingDirectory(),
-      onUseDefaultDirectory: () => void recording.useDefaultRecordingDirectory(),
-      onFilenameBlur: recording.handleRecordingFilenameBlur,
-    }}
+    recording={recordingPreferencesBundle(recording)}
     recordingStartedAt={recording.recordingStartedAt}
     recordingFinalizing={recording.recordingFinalizing}
     videoEncoderOptions={videoEncoderOptions}
     systemVideoEncoder={systemVideoEncoder}
-    hotkeys={{
-      hotkeyDraft: hotkeys.hotkeyDraft,
-      sceneSwitchHotkeyDraft: hotkeys.sceneSwitchHotkeyDraft,
-      sourceVisibilityHotkeyDraft: hotkeys.sourceVisibilityHotkeyDraft,
-      hotkeyError: hotkeys.hotkeyError,
-      hotkeysWorking: hotkeys.hotkeysWorking,
-      onCaptureHotkey: hotkeys.captureHotkey,
-      onCaptureSceneSwitchHotkey: hotkeys.captureSceneSwitchHotkey,
-      onCaptureSourceVisibilityHotkey: hotkeys.captureSourceVisibilityHotkey,
-      onApply: () => void hotkeys.applyHotkeys(),
-    }}
+    hotkeys={hotkeysBundle(hotkeys)}
   />;
 }

@@ -321,3 +321,37 @@ describe('useScenes collection mutations', () => {
     expect(result.current.project?.liveSceneId).toBe('program');
   });
 });
+
+describe('useScenes playlists', () => {
+  const playlists = [{ id: 'p1', name: 'One', sceneIds: ['program'] }, { id: 'p2', name: 'Two', sceneIds: ['preview', 'program'] }];
+
+  it('puts a new scene in the active playlist only', () => {
+    const { result } = setup(makeProject({ playlists, activePlaylistId: 'p2' }));
+    act(() => result.current.scenes.addScene());
+    const added = result.current.project!.activeSceneId;
+    expect(result.current.project?.playlists?.map((playlist) => playlist.sceneIds)).toEqual([['program'], ['preview', 'program', added]]);
+  });
+
+  it('puts a duplicate right after its original in the active playlist', async () => {
+    const { result } = setup(makeProject({ playlists, activePlaylistId: 'p2' }));
+    await act(async () => { await result.current.scenes.duplicateActiveScene('preview'); });
+    const copy = result.current.project!.activeSceneId;
+    expect(result.current.project?.playlists?.[1]?.sceneIds).toEqual(['preview', copy, 'program']);
+  });
+
+  it('removes a deleted scene from every playlist and keeps the playlists', () => {
+    const { result } = setup(makeProject({ playlists, activePlaylistId: 'p2' }));
+    act(() => result.current.scenes.deleteScenes(['preview']));
+    expect(result.current.project?.playlists?.map((playlist) => playlist.sceneIds)).toEqual([['program'], ['program']]);
+    act(() => result.current.scenes.addScene());
+    act(() => result.current.scenes.deleteScenes(['program']));
+    expect(result.current.project?.playlists).toHaveLength(2);
+  });
+
+  it('leaves a project without playlists without playlists', () => {
+    const { result } = setup();
+    act(() => result.current.scenes.addScene());
+    expect(result.current.project && 'playlists' in result.current.project).toBe(false);
+  });
+});
+

@@ -1,0 +1,65 @@
+import { Browsers } from '@phosphor-icons/react';
+import { useMemo } from 'react';
+import { useWorkbenchContext } from '@lumacast/stream-studio';
+import type { MenuEntry } from '@lumacast/ui';
+import { EmptyState, ListRow, Paragraph, PointContextMenu, usePointContextMenu } from '@lumacast/ui';
+import type { StreamScene } from '@lumacast/stream-model';
+import { useBinControls } from '@renderer/components/controls/bin-controls';
+import { Thumbnail } from '@renderer/components/display/thumbnail';
+import { ThumbnailGrid } from '@renderer/components/layout/thumbnail-grid';
+import { writeSceneDragData } from './scene-drag';
+import { StreamSceneThumbnail } from './stream-thumbnails';
+
+function SceneBinItem({ scene, mode }: { scene: StreamScene; mode: 'grid' | 'list' }) {
+  const { features, runtime } = useWorkbenchContext();
+  const { scenes, program, playlists } = features;
+  const menu = usePointContextMenu();
+  const inPlaylist = playlists.activePlaylist.sceneIds.includes(scene.id);
+  const selected = scene.id === runtime.project.activeSceneId;
+  const entries: MenuEntry[] = [
+    { id: 'scene-bin.preview', label: 'Preview', onSelect: () => scenes.chooseScene(scene.id) },
+    { id: 'scene-bin.transition', label: 'Transition', disabled: !program.canTransition(scene.id), onSelect: () => scenes.transitionScene(scene.id) },
+    { separator: true },
+    { id: 'scene-bin.add', label: `Add to ${playlists.activePlaylist.name}`, disabled: inPlaylist, onSelect: () => playlists.addSceneToPlaylist(scene.id) },
+  ];
+  const dragProps = { draggable: true, onDragStart: (event: React.DragEvent<HTMLElement>) => writeSceneDragData(event.dataTransfer, scene.id) };
+
+  return (
+    <>
+      {mode === 'grid'
+        ? (
+          <Thumbnail.Tile selected={selected} onClick={() => scenes.chooseScene(scene.id)} onContextMenu={(event) => menu.show(event)} aria-label={scene.name} {...dragProps}>
+            <Thumbnail.Body><StreamSceneThumbnail sceneId={scene.id} /></Thumbnail.Body>
+            <Thumbnail.Caption>
+              <div className="flex min-w-0 items-center gap-1.5 text-secondary">
+                <Browsers className="size-icon-sm shrink-0 text-tertiary" />
+                <Paragraph.xs className="truncate">{scene.name}</Paragraph.xs>
+              </div>
+            </Thumbnail.Caption>
+          </Thumbnail.Tile>
+        )
+        : (
+          <div {...dragProps} onContextMenu={(event) => menu.show(event)}>
+            <ListRow density="compact" selected={selected} onClick={() => scenes.chooseScene(scene.id)}>
+              <ListRow.Leading><Browsers className="size-icon-sm" /></ListRow.Leading>
+              <ListRow.Content><Paragraph.xs className="truncate">{scene.name}</Paragraph.xs></ListRow.Content>
+            </ListRow>
+          </div>
+        )}
+      <PointContextMenu open={menu.open} position={menu.position} entries={entries} label={`${scene.name} options`} onClose={menu.close} />
+    </>
+  );
+}
+
+/** Every scene of the project, in a playlist or not. Click previews; the menu or a drag adds it to the active playlist. */
+export function SceneBin({ columns }: { columns: number }) {
+  const { runtime } = useWorkbenchContext();
+  const { state } = useBinControls();
+  const query = state.searchValue.trim().toLowerCase();
+  const scenes = useMemo(() => runtime.project.scenes.filter((scene) => !query || scene.name.toLowerCase().includes(query)), [runtime.project.scenes, query]);
+
+  if (scenes.length === 0) return <EmptyState.Root fill><EmptyState.Title>No results</EmptyState.Title></EmptyState.Root>;
+  return state.viewMode === 'grid'
+    ? <ThumbnailGrid columns={columns}>{scenes.map((scene) => <SceneBinItem key={scene.id} scene={scene} mode="grid" />)}</ThumbnailGrid>
+    : <div className="flex flex-col gap-0.5">{scenes.map((scene) => <SceneBinItem key={scene.id} scene={scene} mode="list" />)}</div>;
+}

@@ -765,3 +765,29 @@ The audio transport uses a compact waveform with on-track marker popovers and a 
 The video transport uses the same compact strip shape as a filmstrip scrubber. `use-video-filmstrip.ts` samples twelve frames through a detached muted video element and canvas, keeping a bounded source-keyed extraction job/cache outside the tab component lifecycle. Navigation unsubscribes the visible strip without destroying an in-flight decoder for the armed source. It never seeks the live layer-video element, and preview failure leaves the ordinary video transport usable.
 
 Audio and layer-video volume are independent session controls applied to their media elements, shared by local playback and NDI capture. Muting preserves the chosen level. The Program's retained authored-video element also feeds that Web Audio capture mix; its per-element speaker-monitor gain follows Program visibility while the Audience PCM route keeps running. The offscreen Audience video clone remains muted and isolated. NDI scene snapshots carry sparse, source-and-occurrence keyed Program clock samples so a fresh clone can seed at the extrapolated Program time before first play; if the first sample arrives after natural autoplay starts, it can correct that element once. The headless projection and seek policy lives in `@lumacast/playback`; Cast retains source identity, decoder lifetime, and DOM media ownership. Ordinary takes do not seek an already-seeded clone, and sparse samples do not provide continuous A/V lock. Without a loaded Program sample, Audience follows authored autoplay and may remain offset. The kernel ID primitive uses ambient Web Crypto rather than importing a Node builtin into renderer consumers.
+
+## Stream mode (ADR-0146)
+
+Stream mode renders LumaStream's studio inside Cast. `apps/cast/main/stream/`
+holds the host wiring, and the studio itself is `@lumacast/stream-studio` and
+`@lumacast/stream-host`, described in [stream.md](stream.md).
+
+- **Start.** Launch creates nothing. The first visit to Stream, or to a Stream
+  settings page, calls `cast:stream:start`; the host then registers its IPC,
+  media protocol, and helpers and runs until quit. A stored `stream` mode opens
+  as Show.
+- **Lifetime.** The studio provider mounts beside the screen router once and
+  stays mounted, so a live channel keeps running in every mode. Cast's own
+  Audience and Stage outputs treat Stream like Show: they are never frozen.
+- **Data.** Everything Stream stores is under `<userData>/stream`. Cast's
+  database, snapshots, and project backup do not include it.
+- **Permissions.** Camera, microphone, and screen capture are denied until the
+  host has started, and then follow the host's source-scoped rules.
+- **Quit.** `QuitGate` confirms stopping live channels and saves the stream
+  project before Cast sets `isShuttingDown` or tears down NDI. Cancelling
+  leaves every output as it was. Closing the window and reloading ask the same
+  question (`attachUnloadGate`).
+- **Window size.** The workbench is at least 830 px wide, the sum of Stream's
+  panel minimums.
+- **NDI.** Stream's NDI runs in its own utility process. It shares no sender,
+  session, or diagnostics with Cast's Audience and Stage senders.

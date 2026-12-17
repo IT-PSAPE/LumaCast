@@ -12,6 +12,8 @@ into a canvas for preview, program output, and recording.
 
 The code is split into three shared packages so another app can reuse it: `packages/stream-model` (IPC contract, shared types, `createStreamApi`), `packages/stream-studio` (the renderer, plus its exported `styles.css`) and `packages/stream-host` (the main-process services, native helpers, `vendor/`, `third-party/` and packaging scripts). `apps/stream` keeps the shell: `main/index.ts`, `preload.ts`, `window.ts`, `data-directory.ts`, `renderer/App.tsx`, `main.tsx`, `chrome/title-bar.tsx` and the app-shell CSS. Each package's only public entry is `src/index.ts`. Paths in the sections below that start with `renderer/` live in `packages/stream-studio/src/`, `main/` in `packages/stream-host/src/` and `shared/` in `packages/stream-model/src/`.
 
+`StreamStudioProvider` owns the running studio: project, sources, outputs, and the one Program canvas, which stays mounted whether or not a monitor shows it. Each app puts its own layout inside: LumaStream's docks, or LumaCast's Stream mode (ADR-0146). Window shortcuts and the native menu are opt-in hooks (`useStreamShortcuts`, `useStreamApplicationMenu`) because LumaCast shares its window with other modes. The stored project may carry `playlists`, ordered lists of scene IDs; a project without them reads as one playlist of every scene.
+
 The studio's folders are `application`, `chrome`, `dialogs`, `docks`; everything else is grouped by domain: `canvas/` (composition, stage media, hit testing), `audio/` (mixer, routing and worklet processors), `source/` and `scene/` (pure source and scene models), `layout/` (workbench geometry), `popout/` (multiview and projector windows), `output/`, `shared/`, plus `features/*` hooks behind index entry points. Settings objects arriving over IPC (recording output, stream output, stream service, project) are decoded by `packages/stream-host/src/ipc-validation.ts` in the handler table before they reach stores or FFmpeg argument building.
 
 NDI discovery, receive, and Program output use the optional `@lumacast/ndi-native`
@@ -222,8 +224,11 @@ synchronously under its API session and collection/profile owner; a single
 Native close, application quit, Windows session-close, and renderer reload
 requests keep the renderer alive for a scoped flush acknowledgement, then drain
 accepted store operations before teardown. The renderer prevents DOM unload;
-main approves a persisted close/quit or reissues one reload of the app document. A save failure or a 10-second renderer timeout
-keeps the window open. Forced termination cannot recover unsent renderer state.
+main approves a persisted close/quit or reissues one reload of the app document. A reload, like a quit, first asks
+before it ends a live output or a recording. A save failure or a 10-second renderer timeout
+keeps the window open. The studio tells main while it is mounted; without one there is nothing to save and main does
+not wait. When the page is gone (a committed reload or a crash), the host ends its outputs and finalizes its
+recordings; a denied or cancelled navigation leaves them running. Forced termination cannot recover unsent renderer state.
 Initial project-load failures retain window chrome and offer Retry; late load
 responses from replaced sessions or superseded requests are ignored.
 Startup migrates the previous

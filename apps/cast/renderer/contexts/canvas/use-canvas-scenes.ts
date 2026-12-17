@@ -79,7 +79,8 @@ export function useCanvasScenes({
     }, { proxyMediaBySource: mediaProxyBySource });
   }, [activeOverlays, contentLayerVisible, liveElements, liveSlide, mediaLayerAsset, mediaProxyBySource, projectLiveSlidesById, timerReadings, videoLayerAsset, videoLayerPlayback]);
 
-  const isEditing = workbenchMode !== 'show';
+  // Stream is not editing: what LumaCast has on air keeps updating exactly as in Show.
+  const isEditing = workbenchMode !== 'show' && workbenchMode !== 'stream';
   const [frozenProgramScene, setFrozenProgramScene] = useState<RenderScene | null>(null);
   const pendingCommitRef = useRef(false);
   // Latest live scene, so the freeze effect below fires only on edit-mode flips.

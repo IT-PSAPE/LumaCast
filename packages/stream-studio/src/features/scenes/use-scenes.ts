@@ -1,7 +1,7 @@
 import { useState, type Dispatch, type SetStateAction } from 'react';
 import { createSceneTransition, type SceneTransition, type SceneTransitionType } from '../../canvas/scene-transition';
 import { removeSourceVisibilityHotkeys } from '../../scene/scene-hotkeys';
-import { flattenSourceLeaves, flattenSourceNodes, removeSceneReferenceSources } from '@lumacast/stream-model';
+import { flattenSourceLeaves, flattenSourceNodes, projectWithSceneAdded, projectWithScenesRemoved, removeSceneReferenceSources } from '@lumacast/stream-model';
 import type { StreamProject, StreamScene } from '@lumacast/stream-model';
 import type { SceneRuntimeLease, SceneRuntimePort } from '../../shared/scene-runtime-port';
 import { friendlyError } from '../../shared/friendly-error';
@@ -103,12 +103,12 @@ export function useScenes(params: UseScenesParams): UseScenesResult {
   const addScene = () => {
     if (!project) return;
     const scene: StreamScene = { id: crypto.randomUUID(), name: `Scene ${project.scenes.length + 1}`, sources: [] };
-    setProjectValue((current) => ({
+    setProjectValue((current) => projectWithSceneAdded({
       ...current,
       activeSceneId: scene.id,
       liveSceneId: current.studioMode ? current.liveSceneId : scene.id,
       scenes: [...current.scenes, scene],
-    }));
+    }, scene.id));
     selectSource(null);
   };
 
@@ -165,12 +165,12 @@ export function useScenes(params: UseScenesParams): UseScenesResult {
         duplicate: duplicateLeaves[index]!,
       })));
       selectSource(null);
-      setProjectValue((current) => ({
+      setProjectValue((current) => projectWithSceneAdded({
         ...current,
         activeSceneId: clone.id,
         liveSceneId: current.studioMode ? current.liveSceneId : clone.id,
         scenes: [...current.scenes, clone],
-      }));
+      }, clone.id, original.id));
       runtimeLease.commit();
     } catch (error) {
       runtimeLease?.rollback();
@@ -210,7 +210,7 @@ export function useScenes(params: UseScenesParams): UseScenesResult {
       const scenes = remaining.map((scene) => ({ ...scene, sources: removeReferences(scene.sources) }));
       const removedActive = currentRemovedIds.has(current.activeSceneId);
       const removedLive = currentRemovedIds.has(current.liveSceneId);
-      return {
+      return projectWithScenesRemoved({
         ...current,
         scenes,
         activeSceneId: removedActive ? replacement.id : current.activeSceneId,
@@ -220,7 +220,7 @@ export function useScenes(params: UseScenesParams): UseScenesResult {
           current.sourceVisibilityHotkeys,
           [...removedNodeIds, ...removedReferenceNodeIds].map((source) => source.id),
         ),
-      };
+      }, currentRemovedIds);
     });
     // In Studio Mode, deleting editable scene data must not change the
     // immutable Program graph or interrupt its outgoing fade.

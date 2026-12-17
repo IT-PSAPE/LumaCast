@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Field, Modal, Button, Select, TextField  } from '@lumacast/ui';
-import type { AudioTrack, StreamProject, NdiSource, StreamNdiAPI } from '@lumacast/stream-model';
+import { DEFAULT_STREAM_APP_NAME, type AudioTrack, StreamProject, NdiSource, StreamNdiAPI } from '@lumacast/stream-model';
 import { ndiOutputFrameRate, ndiOutputSize } from '../output/ndi-media';
 
-export function NdiDialog({ api, mode, onClose, onSelect, sending, starting, stopping = false, onStart, onStop, output }: {
+export function NdiDialog({ api, appName = DEFAULT_STREAM_APP_NAME, mode, onClose, onSelect, sending, starting, stopping = false, onStart, onStop, output }: {
   api?: StreamNdiAPI;
+  /** Names the default sender: `<appName> Program`. */
+  appName?: string;
   mode: 'input' | 'output';
   onClose: () => void;
   onSelect: (source: NdiSource) => void;
@@ -18,7 +20,7 @@ export function NdiDialog({ api, mode, onClose, onSelect, sending, starting, sto
   const [sources, setSources] = useState<NdiSource[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [name, setName] = useState('LumaStream Program');
+  const [name, setName] = useState(`${appName} Program`);
   const [track, setTrack] = useState<AudioTrack>(1);
   const generation = useRef(0);
   const discoveryPending = useRef(false);

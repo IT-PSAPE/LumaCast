@@ -32,6 +32,16 @@ describe('NDI controls', () => {
     expect(await screen.findByRole('button', { name: 'Camera A' })).toBeTruthy();
   });
 
+  it('offers "<app> Program" as the default sender name', async () => {
+    const api = apiMock(); const callbacks = props();
+    const view = render(<OverlayStackProvider><NdiDialog {...callbacks} api={api} mode="output" /></OverlayStackProvider>);
+    expect(screen.getByDisplayValue('LumaStream Program')).toBeInTheDocument();
+    view.unmount();
+    render(<OverlayStackProvider><NdiDialog {...callbacks} api={api} appName="LumaCast" mode="output" /></OverlayStackProvider>);
+    expect(screen.getByDisplayValue('LumaCast Program')).toBeInTheDocument();
+    expect(screen.queryByDisplayValue('LumaStream Program')).not.toBeInTheDocument();
+  });
+
   it('does not start output automatically and provides an independent stop action', async () => {
     const api = apiMock(); const callbacks = props();
     const view = render(<OverlayStackProvider><NdiDialog {...callbacks} api={api} mode="output" /></OverlayStackProvider>);

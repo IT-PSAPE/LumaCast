@@ -80,7 +80,7 @@ export function StatusFigures({
     figures.push({
       key: 'network',
       node: (
-        <StatusBar.Item tone={offline ? 'error' : 'neutral'} className="tabular-nums">
+        <StatusBar.Item tone={offline ? 'error' : 'neutral'} className="shrink-0 tabular-nums">
           <Signal lit={lit} />
           {offline ? 'Offline' : streaming ? `${kbpsFormat.format(bitrateKbps)} kbps` : 'Online'}
         </StatusBar.Item>
@@ -91,20 +91,20 @@ export function StatusFigures({
     const percent = known(droppedPercent) ? ` (${droppedPercent.toFixed(1)}%)` : '';
     figures.push({
       key: 'dropped',
-      node: <StatusBar.Item tone="warning" className="tabular-nums">{`Dropped ${kbpsFormat.format(droppedFrames)}${percent}`}</StatusBar.Item>,
+      node: <StatusBar.Item tone="warning" className="shrink-0 tabular-nums">{`Dropped ${kbpsFormat.format(droppedFrames)}${percent}`}</StatusBar.Item>,
     });
   }
   if (known(cpuPercent)) {
-    figures.push({ key: 'cpu', node: <StatusBar.Item className="tabular-nums">{`CPU ${Math.round(cpuPercent)}%`}</StatusBar.Item> });
+    figures.push({ key: 'cpu', node: <StatusBar.Item className="shrink-0 tabular-nums">{`CPU ${Math.round(cpuPercent)}%`}</StatusBar.Item> });
   }
   if (known(memoryBytes)) {
-    figures.push({ key: 'memory', node: <StatusBar.Item className="tabular-nums">{`Memory ${formatBytes(memoryBytes, 1024)}`}</StatusBar.Item> });
+    figures.push({ key: 'memory', node: <StatusBar.Item className="shrink-0 tabular-nums">{`Memory ${formatBytes(memoryBytes, 1024)}`}</StatusBar.Item> });
   }
   if (known(diskFreeBytes)) {
-    figures.push({ key: 'disk', node: <StatusBar.Item className="tabular-nums">{`${formatBytes(diskFreeBytes, 1000)} free`}</StatusBar.Item> });
+    figures.push({ key: 'disk', node: <StatusBar.Item className="shrink-0 tabular-nums">{`${formatBytes(diskFreeBytes, 1000)} free`}</StatusBar.Item> });
   }
   if (known(fps)) {
-    figures.push({ key: 'fps', node: <StatusBar.Item className="tabular-nums">{`${Math.round(fps)} FPS`}</StatusBar.Item> });
+    figures.push({ key: 'fps', node: <StatusBar.Item className="shrink-0 tabular-nums">{`${Math.round(fps)} FPS`}</StatusBar.Item> });
   }
 
   return (

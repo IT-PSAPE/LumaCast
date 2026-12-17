@@ -1,4 +1,4 @@
-import { Gear, MagnifyingGlass, PencilSimple, ProjectorScreen, SidebarSimple, SquareHalfBottom } from '@phosphor-icons/react';
+import { Broadcast, Gear, MagnifyingGlass, PencilSimple, ProjectorScreen, SidebarSimple, SquareHalfBottom } from '@phosphor-icons/react';
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { useWorkbench } from '../../contexts/workbench-context';
 import type { WorkbenchMode } from '../../types/ui';
@@ -94,7 +94,10 @@ export function AppToolbar({ onOpenCommandPalette, assistant }: AppToolbarProps)
             <ProjectorScreen weight="duotone" className="size-icon-sm" aria-hidden="true" />
             Show
           </SegmentedControl.Label>
-          {/* Stream (Broadcast icon) goes here, between Show and Edit. */}
+          <SegmentedControl.Label value="stream" className="gap-1.5">
+            <Broadcast weight="duotone" className="size-icon-sm" aria-hidden="true" />
+            Stream
+          </SegmentedControl.Label>
           <SegmentedControl.Label value="item-editor" className="gap-1.5">
             <PencilSimple weight="duotone" className="size-icon-sm" aria-hidden="true" />
             Edit
@@ -145,6 +148,14 @@ function PanelVisibilityControls({ mode }: { mode: WorkbenchMode }) {
           <PanelToggles.Toggle id="left" label="Left" splitId="show-main" paneId="show-left"><SidebarSimple className="size-icon-sm" /></PanelToggles.Toggle>
           <PanelToggles.Toggle id="bottom" label="Bottom" splitId="show-center" paneId="show-bottom"><SquareHalfBottom className="size-icon-sm" /></PanelToggles.Toggle>
           <PanelToggles.Toggle id="right" label="Right" splitId="show-main" paneId="show-right"><SidebarSimple className="size-icon-sm" mirrored/></PanelToggles.Toggle>
+        </PanelToggles.Root>
+      );
+    case 'stream':
+      return (
+        <PanelToggles.Root>
+          <PanelToggles.Toggle id="left" label="Left" splitId="stream-main" paneId="stream-left"><SidebarSimple className="size-icon-sm" /></PanelToggles.Toggle>
+          <PanelToggles.Toggle id="bottom" label="Bottom" splitId="stream-center-split" paneId="stream-bottom"><SquareHalfBottom className="size-icon-sm" /></PanelToggles.Toggle>
+          <PanelToggles.Toggle id="right" label="Right" splitId="stream-main" paneId="stream-right"><SidebarSimple className="size-icon-sm" mirrored/></PanelToggles.Toggle>
         </PanelToggles.Root>
       );
     case 'item-editor':
@@ -212,7 +223,7 @@ function PanelToggle({ id, label, splitId, paneId, children }: PanelToggleProps)
 const PanelToggles = { Root: PanelTogglesRoot, Toggle: PanelToggle };
 
 function isWorkbenchMode(value: string): value is WorkbenchMode {
-  return value === 'show' || value === 'item-editor' || value === 'overlay-editor' || value === 'theme-editor' || value === 'stage-editor' || value === 'macro-editor' || value === 'settings';
+  return value === 'show' || value === 'stream' || value === 'item-editor' || value === 'overlay-editor' || value === 'theme-editor' || value === 'stage-editor' || value === 'macro-editor' || value === 'settings';
 }
 
 function assertNever(value: never): never {

@@ -2,13 +2,14 @@ import { useMemo, type Dispatch, type SetStateAction } from 'react';
 import type { StreamAPI, StreamPlatform } from '@lumacast/stream-model';
 import { buildAppMenus } from '../shared/app-menu';
 import { friendlyError } from '../shared/friendly-error';
-import { useAppMenu, useNativeMenu } from '../features/chrome';
+import { useAppMenu } from '../features/chrome';
 import { useHotkeys } from '../features/hotkeys';
 import type { WorkbenchDockFeatures } from './workbench-context';
 import type { UseWorkbenchLayoutResult } from '../features/workbench';
 
 export interface UseAppCommandsParams {
   api: StreamAPI;
+  appName?: string;
   platform: StreamPlatform;
   features: Pick<WorkbenchDockFeatures, 'workspace' | 'sources' | 'scenes' | 'multiview' | 'recording' | 'streaming' | 'replayBuffer'>;
   workbench: UseWorkbenchLayoutResult;
@@ -18,15 +19,18 @@ export interface UseAppCommandsParams {
   startSelectedDestinations: () => void;
   setAboutDialogOpen: Dispatch<SetStateAction<boolean>>;
   setShortcutsDialogOpen: Dispatch<SetStateAction<boolean>>;
+  /** Gate for in-window keyboard shortcuts; see `useStreamShortcuts`. */
+  windowShortcutsEnabled: { readonly current: boolean };
 }
 
 /**
- * Keyboard shortcuts and the application menu. Both read the same feature
- * actions, so they are wired together: one place decides what each command does.
+ * Hotkey state (global hotkeys, the Settings capture inputs, in-window shortcuts behind `windowShortcutsEnabled`) and
+ * the application menu model. Both read the same feature actions, so one place decides what each command does.
+ * Installing the menu natively is a separate opt-in (`useStreamApplicationMenu`).
  */
 export function useAppCommands({
-  api, platform, features, workbench, multiviewWindowOpen, setActionError, openSettings, startSelectedDestinations,
-  setAboutDialogOpen, setShortcutsDialogOpen,
+  api, appName, platform, features, workbench, multiviewWindowOpen, setActionError, openSettings, startSelectedDestinations,
+  setAboutDialogOpen, setShortcutsDialogOpen, windowShortcutsEnabled,
 }: UseAppCommandsParams) {
   const { workspace, sources, scenes, multiview, recording, streaming, replayBuffer } = features;
   const { project, setProjectValue } = workspace;
@@ -44,11 +48,12 @@ export function useAppCommands({
     stopStreaming: streaming.stopStreaming, isStreaming: streaming.isActive, openStreamDialog: startSelectedDestinations,
     startReplayBuffer: replayBuffer.startReplayBuffer, stopReplayBuffer: replayBuffer.stopReplayBuffer, saveReplay: replayBuffer.saveReplay,
     isReplayBufferActive: replayBuffer.isActive,
-    openSettings,
+    openSettings, windowShortcutsEnabled,
   });
 
   // Hooks must run on every render, including the loading and error states.
   const appMenuContext = useAppMenu({
+    appName,
     platform,
     project,
     multiviewWindowOpen,
@@ -94,7 +99,6 @@ export function useAppCommands({
   const appMenus = useMemo(() => project ? buildAppMenus(appMenuContext) : [{
     id: 'file', label: 'File', entries: [{ id: 'file.quit', label: 'Quit', onSelect: appMenuContext.actions.quit }],
   }], [appMenuContext, project]);
-  useNativeMenu({ api, platform, menus: appMenus });
 
   return { hotkeys, appMenus };
 }

@@ -22,7 +22,7 @@ function registerWithTrustedFrame() {
   // Dependencies are never reached: authorization must fail before any handler touches them.
   const unreachable = () => new Proxy({}, { get: () => () => { throw new Error('dependency reached before authorization'); } });
   const dependencies = new Proxy({} as Record<string, unknown>, {
-    get: (_, key) => key === 'getContents' ? () => contents : key === 'isTrustedUrl' ? (url: string) => url === 'app://trusted' : unreachable(),
+    get: (_, key) => key === 'excludeChannels' ? undefined : key === 'getContents' ? () => contents : key === 'isTrustedUrl' ? (url: string) => url === 'app://trusted' : unreachable(),
   });
   const register = registerStreamIpc as unknown as (dependencies: unknown) => () => void;
   register(dependencies);
@@ -131,3 +131,22 @@ describe('Stream IPC argument validation at the handler table', () => {
     expect(spies.projectStore.save).not.toHaveBeenCalled();
   });
 });
+
+describe('Stream IPC channels an embedding app owns', () => {
+  it('leaves quit and the native application menu unregistered when excluded, and registers the rest', () => {
+    const unreachable = () => new Proxy({}, { get: () => () => { throw new Error('unreachable'); } });
+    const exclude = [IPC_CHANNELS.quit, IPC_CHANNELS.setApplicationMenu];
+    const dependencies = new Proxy({} as Record<string, unknown>, {
+      get: (_, key) => key === 'excludeChannels' ? exclude : key === 'getContents' ? () => null : key === 'isTrustedUrl' ? () => false : unreachable(),
+    });
+    const unregister = (registerStreamIpc as unknown as (dependencies: unknown) => () => void)(dependencies);
+    const registered = (electron.ipcMain.handle.mock.calls as Array<[string]>).map(([channel]) => channel);
+    for (const channel of exclude) expect(registered).not.toContain(channel);
+    expect(registered).toContain(IPC_CHANNELS.loadProject);
+    expect(registered.length).toBeGreaterThan(40);
+    unregister();
+    const removed = (electron.ipcMain.removeHandler.mock.calls as Array<[string]>).map(([channel]) => channel);
+    expect(removed).toEqual(registered);
+  });
+});
+

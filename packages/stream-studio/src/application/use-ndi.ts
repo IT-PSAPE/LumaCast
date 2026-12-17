@@ -167,8 +167,13 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
     void stopSending();
   }, [api, stopSending]);
 
+  const [sendError, setSendError] = useState<string | null>(null);
+  /** The notification stays; the channel card shows the same failure until the next attempt. */
+  const reportSendError = (message: string) => { setSendError(message); current.current.onError(message); };
+
   const startSending = async (senderName: string, audioTrack: AudioTrack) => {
     if (!api || sender.current || !current.current.project || !programCanvas.current) return;
+    setSendError(null);
     const session: SendSession = { cancelled: false };
     sender.current = session;
     setStarting(true);
@@ -195,7 +200,7 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
         if (session.cancelled || audioInFlight || !session.id) return;
         audioInFlight = true;
         void api.sendAudio(session.id, data).catch((error) => {
-          if (!session.cancelled) { current.current.onError(`NDI output: ${String(error)}`); void stopSending(); }
+          if (!session.cancelled) { reportSendError(`NDI output: ${String(error)}`); void stopSending(); }
         }).finally(() => { audioInFlight = false; });
       };
       input.connect(node); node.connect(context.destination);
@@ -213,13 +218,13 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
           }
           if (!session.cancelled) session.timer = setTimeout(() => void send(), Math.max(0, 1000 / fps - (performance.now() - started)));
         } catch (error) {
-          if (!session.cancelled) { current.current.onError(`NDI output: ${String(error)}`); await stopSending(); }
+          if (!session.cancelled) { reportSendError(`NDI output: ${String(error)}`); await stopSending(); }
         }
       };
       setSending(true); setStarting(false);
       void send();
     } catch (error) {
-      if (!session.cancelled) current.current.onError(`NDI output: ${String(error)}`);
+      if (!session.cancelled) reportSendError(`NDI output: ${String(error)}`);
       if (sender.current === session) await stopSending();
     }
   };
@@ -229,5 +234,5 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
     receivers.current.delete(runtimeId);
     setRetry((value) => value + 1);
   };
-  return { sending, starting, stopping, sourceErrors, startSending, stopSending, retrySource };
+  return { sending, starting, stopping, sendError, sourceErrors, startSending, stopSending, retrySource };
 }

@@ -97,6 +97,7 @@ export const APP_MENU_COMMAND_TO_ACTION_ID: Readonly<Record<AppMenuCommandId, Ac
   'edit.clearSelection': 'element.clearSelection',
   'view.openCommandPalette': 'commandPalette.open',
   'view.mode.show': 'workbench.setMode',
+  'view.mode.stream': 'workbench.setMode',
   'view.mode.deckEditor': 'workbench.setMode',
   'view.mode.overlayEditor': 'workbench.setMode',
   'view.mode.themeEditor': 'workbench.setMode',

@@ -490,9 +490,21 @@ describe('YouTubeDock', () => {
     expect(screen.getByRole('status', { name: 'Provider health: Warning' })).toBeInTheDocument();
   });
 
-  it('keeps the stream list and account actions locked while another output is active', async () => {
+  it('keeps the stream list and account actions open while another output is active', async () => {
     renderDock({
       activeOutputs: [{ id: 'twitch', status: { state: 'live', outputId: 'twitch' } }],
+    });
+
+    const streamRow = await screen.findByRole('button', { name: /Launch stream/ });
+    expect(streamRow).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: 'YouTube Live actions' }));
+    expect(screen.getByRole('menuitem', { name: 'New stream' })).not.toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('menuitem', { name: 'YouTube settings' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('locks the stream list and account actions while YouTube itself is active', async () => {
+    renderDock({
+      activeOutputs: [{ id: 'youtube', status: { state: 'live', outputId: 'youtube' } }],
     });
 
     const streamRow = await screen.findByRole('button', { name: /Launch stream/ });
@@ -500,10 +512,9 @@ describe('YouTubeDock', () => {
     fireEvent.click(screen.getByRole('button', { name: 'YouTube Live actions' }));
     expect(screen.getByRole('menuitem', { name: 'New stream' })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('menuitem', { name: 'YouTube settings' })).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.queryByRole('button', { name: 'Go live' })).not.toBeInTheDocument();
   });
 
-  it('makes YouTube settings read-only when a global output becomes active', async () => {
+  it('makes YouTube settings read-only when YouTube itself becomes active, not when another output does', async () => {
     const { setRuntimeState } = renderDock();
     await screen.findByRole('list', { name: 'Scheduled YouTube streams' });
 
@@ -512,8 +523,14 @@ describe('YouTubeDock', () => {
     const dialog = await screen.findByRole('dialog', { name: 'YouTube settings' });
 
     act(() => setRuntimeState(
-      { state: 'live', outputId: 'primary' },
+      { state: 'stopped' },
       [{ id: 'primary', status: { state: 'live', outputId: 'primary' } }],
+    ));
+    expect(within(dialog).getByRole('button', { name: 'Disconnect' })).toBeEnabled();
+
+    act(() => setRuntimeState(
+      { state: 'live', outputId: 'youtube' },
+      [{ id: 'youtube', status: { state: 'live', outputId: 'youtube' } }],
     ));
 
     expect(within(dialog).getByRole('button', { name: 'Disconnect' })).toBeDisabled();
@@ -558,12 +575,7 @@ describe('YouTubeDock', () => {
       [{ id: 'twitch', status: { state: 'live', outputId: 'twitch' } }],
     ));
 
-    expect(screen.queryByRole('button', { name: 'Return' })).not.toBeInTheDocument();
-
-    act(() => setRuntimeState(
-      { state: 'error', outputId: 'youtube', message: 'HTTP 403 access_token=private-provider-detail' },
-      [],
-    ));
+    // Another live output does not hold Return back; only YouTube's own cleanup does.
     expect(await screen.findByRole('button', { name: 'Return' })).toBeEnabled();
   });
 

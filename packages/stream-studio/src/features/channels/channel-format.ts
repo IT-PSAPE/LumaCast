@@ -1,0 +1,47 @@
+/** Joins the parts of a detail line that are known; unknown parts are left out. */
+export function joinDetail(parts: ReadonlyArray<string | null | undefined | false>): string {
+  return parts.filter((part): part is string => typeof part === 'string' && part.length > 0).join(' · ');
+}
+
+function isSameDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+/** `10 AM` / `10:30 AM`, or '' when the value is not a date. */
+export function formatScheduleClock(value: string): string {
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return '';
+  const date = new Date(timestamp);
+  return date.toLocaleTimeString(undefined, date.getMinutes() === 0 ? { hour: 'numeric' } : { hour: 'numeric', minute: '2-digit' });
+}
+
+/** `Scheduled for today, 10:00` or `Scheduled for Mon 3 Nov, 10:00`; '' when the time is unknown. */
+export function formatScheduledFor(value: string, now: number = Date.now()): string {
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return '';
+  const date = new Date(timestamp);
+  const clock = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
+  const day = isSameDay(date, new Date(now))
+    ? 'today'
+    : date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  return `Scheduled for ${day}, ${clock}`;
+}
+
+/** `1.8 GB`, or null when the size is unknown. */
+export function formatBytes(bytes: number | null | undefined): string | null {
+  if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) return null;
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1000 && unit < units.length - 1) {
+    value /= 1000;
+    unit += 1;
+  }
+  return `${unit === 0 || value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
+}
+
+/** `6,000 kbps`, or null when unknown. */
+export function formatKbps(kbps: number | null | undefined): string | null {
+  if (kbps === null || kbps === undefined || !Number.isFinite(kbps) || kbps <= 0) return null;
+  return `${new Intl.NumberFormat().format(Math.round(kbps))} kbps`;
+}

@@ -429,4 +429,8 @@ const castApi = {
   searchContent: async () => [],
 } satisfies MainApi;
 
-window.castApi = castApi;
+// No stream runtime in a browser tab: Stream mode shows its failed-to-start state with Retry.
+window.castApi = {
+  ...castApi,
+  startStreamRuntime: async () => { throw new Error('Stream needs the desktop app.'); },
+};

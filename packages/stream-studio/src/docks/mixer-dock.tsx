@@ -31,6 +31,18 @@ export interface MixerDockProps {
   staged?: boolean;
   /** Studio keeps the fader separate; Live integrates it into the meter. */
   studioMode?: boolean;
+  /**
+   * Draws the dock inside the host's own panel instead of this dock's chrome: it receives the options button, the
+   * channels and the menus and dialog they open. Left out, the dock draws its own header.
+   */
+  chrome?: (parts: MixerDockParts) => ReactNode;
+}
+
+/** The pieces of a mixer a host can place in its own panel. `overlays` must be rendered once, next to the body. */
+export interface MixerDockParts {
+  menuButton: ReactNode;
+  body: ReactNode;
+  overlays: ReactNode;
 }
 
 const CHANNEL_MONITORING_OPTIONS: ReadonlyArray<{ value: AudioMonitoring; label: string }> = [
@@ -105,6 +117,7 @@ export function MixerDock({
   onHideSource,
   staged = false,
   studioMode = staged,
+  chrome,
 }: MixerDockProps) {
   const [layoutPreference, setLayoutPreference] = useState<MixerLayout | null>(readStoredLayout);
   const layout = layoutPreference ?? (studioMode ? 'horizontal' : 'vertical');
@@ -172,6 +185,58 @@ export function MixerDock({
     onHide: onHideSource ? () => onHideSource(activeChannelSource.id) : undefined,
   }) : [];
 
+  const menuButton = (
+    <Button.Icon ref={titleMenuButtonRef} variant="ghost" size="md" label="Audio Mixer actions" aria-haspopup="menu" aria-expanded={titleMenu.open} onClick={openTitleMenu}>
+      <DotsThree className="size-icon-sm" />
+    </Button.Icon>
+  );
+  const body = meteredSources.length === 0
+    ? (
+      <EmptyState.Root>
+        <EmptyState.Icon><Waveform className="size-icon-md" /></EmptyState.Icon>
+        <EmptyState.Description>Add a microphone or capture source with system audio.</EmptyState.Description>
+      </EmptyState.Root>
+    )
+    : <div data-layout={layout} className={cn('flex min-h-0 flex-1 gap-1 overflow-auto p-1', layout === 'horizontal' && 'flex-col items-stretch overflow-x-hidden overflow-y-auto')}>{meteredSources.map((source) => (
+      <MixerChannel
+        key={source.id}
+        source={source}
+        level={meterLevels[source.id] ?? 0}
+        orientation={layout}
+        fader={fader}
+        // Live while dragging; the parent applies and persists each step (no separate commit hook).
+        onVolumeChange={(volume) => updateAudio(source.id, { volume, muted: false })}
+        onToggleMute={() => updateAudio(source.id, { volume: source.volume, muted: !source.muted })}
+        onOpenMenu={(event) => openChannelMenu(event, source.id)}
+      />
+    ))}</div>;
+  const overlays = <>
+    <PointContextMenu
+      open={titleMenu.open}
+      position={titleMenu.position}
+      entries={titleMenuEntries}
+      label="Audio Mixer actions"
+      onClose={titleMenu.close}
+    />
+    <PointContextMenu
+      open={channelMenu.open}
+      position={channelMenu.position}
+      entries={channelMenuEntries}
+      label={activeChannelSource ? `${activeChannelSource.name} options` : 'Channel options'}
+      onClose={channelMenu.close}
+    />
+    {advancedAudioOpen && (
+      <AdvancedAudioDialog
+        sources={audioSourcesForDialog}
+        onUpdate={updateAudio}
+        onClose={() => setAdvancedAudioOpen(false)}
+        openerRef={titleMenuButtonRef}
+      />
+    )}
+  </>;
+
+  if (chrome) return <>{chrome({ menuButton, body, overlays })}</>;
+
   return (
     <Panel density="compact" divider={divider} className="relative row-start-1 mixer-dock" style={style}>
       <Panel.Header data-dock-handle className="cursor-grab select-none">
@@ -180,54 +245,10 @@ export function MixerDock({
           <Label.sm tone="primary">Audio Mixer</Label.sm>
           {staged && <span className="shrink-0" title="Mixer changes are staged until this scene transitions to Program"><Badge size="sm" tone="brand" shape="box">STAGED</Badge></span>}
         </Panel.HeaderContent>
-        <Panel.HeaderActions>
-          <Button.Icon ref={titleMenuButtonRef} variant="ghost" size="md" label="Audio Mixer actions" aria-haspopup="menu" aria-expanded={titleMenu.open} onClick={openTitleMenu}>
-          <DotsThree className="size-icon-sm" />
-          </Button.Icon>
-        </Panel.HeaderActions>
+        <Panel.HeaderActions>{menuButton}</Panel.HeaderActions>
       </Panel.Header>
-      <Panel.Body className="flex flex-col">{meteredSources.length === 0
-        ? (
-          <EmptyState.Root>
-            <EmptyState.Icon><Waveform className="size-icon-md" /></EmptyState.Icon>
-            <EmptyState.Description>Add a microphone or capture source with system audio.</EmptyState.Description>
-          </EmptyState.Root>
-        )
-        : <div data-layout={layout} className={cn('flex min-h-0 flex-1 gap-1 overflow-auto p-1', layout === 'horizontal' && 'flex-col items-stretch overflow-x-hidden overflow-y-auto')}>{meteredSources.map((source) => (
-          <MixerChannel
-            key={source.id}
-            source={source}
-            level={meterLevels[source.id] ?? 0}
-            orientation={layout}
-            fader={fader}
-            // Live while dragging; the parent applies and persists each step (no separate commit hook).
-            onVolumeChange={(volume) => updateAudio(source.id, { volume, muted: false })}
-            onToggleMute={() => updateAudio(source.id, { volume: source.volume, muted: !source.muted })}
-            onOpenMenu={(event) => openChannelMenu(event, source.id)}
-          />
-        ))}</div>}</Panel.Body>
-      <PointContextMenu
-        open={titleMenu.open}
-        position={titleMenu.position}
-        entries={titleMenuEntries}
-        label="Audio Mixer actions"
-        onClose={titleMenu.close}
-      />
-      <PointContextMenu
-        open={channelMenu.open}
-        position={channelMenu.position}
-        entries={channelMenuEntries}
-        label={activeChannelSource ? `${activeChannelSource.name} options` : 'Channel options'}
-        onClose={channelMenu.close}
-      />
-      {advancedAudioOpen && (
-        <AdvancedAudioDialog
-          sources={audioSourcesForDialog}
-          onUpdate={updateAudio}
-          onClose={() => setAdvancedAudioOpen(false)}
-          openerRef={titleMenuButtonRef}
-        />
-      )}
+      <Panel.Body className="flex flex-col">{body}</Panel.Body>
+      {overlays}
       {resizer}
     </Panel>
   );

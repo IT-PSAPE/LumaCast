@@ -34,7 +34,7 @@ function makeProject(frameRate: number, studioMode = true): StreamProject {
   };
 }
 
-function setup(programFrameRate: number | null, studioMode = true) {
+function setup(programFrameRate: number | null, studioMode = true, appName?: string) {
   const project = makeProject(60, studioMode);
   const previewCanvas = document.createElement('canvas');
   const programCanvas = document.createElement('canvas');
@@ -54,6 +54,7 @@ function setup(programFrameRate: number | null, studioMode = true) {
         setActionError,
         multiviewWindowOpen,
         setMultiviewWindowOpen,
+        appName,
       });
     },
     { initialProps: { committedFrameRate: programFrameRate } },
@@ -72,17 +73,17 @@ describe('useMultiview projector frame rates', () => {
     act(() => result.current.openProjector('preview'));
 
     expect(projectorWindowMocks.openCanvasProjector).toHaveBeenNthCalledWith(
-      1, 'program', programCanvas, 30, expect.any(Object), setActionError,
+      1, 'program', programCanvas, 30, expect.any(Object), setActionError, undefined, undefined,
     );
     expect(projectorWindowMocks.openCanvasProjector).toHaveBeenNthCalledWith(
-      2, 'preview', previewCanvas, 60, expect.any(Object), setActionError, expect.any(Function),
+      2, 'preview', previewCanvas, 60, expect.any(Object), setActionError, expect.any(Function), undefined,
     );
 
     rerender({ committedFrameRate: 60 });
     act(() => result.current.openProjector('program'));
 
     expect(projectorWindowMocks.openCanvasProjector).toHaveBeenNthCalledWith(
-      3, 'program', programCanvas, 60, expect.any(Object), setActionError,
+      3, 'program', programCanvas, 60, expect.any(Object), setActionError, undefined, undefined,
     );
   });
 
@@ -93,6 +94,16 @@ describe('useMultiview projector frame rates', () => {
 
     expect(projectorWindowMocks.openCanvasProjector).not.toHaveBeenCalled();
     expect(setActionError).toHaveBeenCalledWith('The program output is not ready.');
+  });
+
+  it('hands the hosting app name to the projector windows', () => {
+    const { result, previewCanvas, setActionError } = setup(30, true, 'LumaCast');
+
+    act(() => result.current.openProjector('preview'));
+
+    expect(projectorWindowMocks.openCanvasProjector).toHaveBeenCalledWith(
+      'preview', previewCanvas, 60, expect.any(Object), setActionError, expect.any(Function), 'LumaCast',
+    );
   });
 
   it('keeps the Preview canvas at output resolution while a projector feed is active', () => {

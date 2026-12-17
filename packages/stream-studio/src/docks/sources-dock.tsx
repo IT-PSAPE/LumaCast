@@ -29,7 +29,7 @@ export interface SourcesDockProps {
   /** Rule on the trailing edge between neighbouring docks. Default `end`; the last dock passes `none`. */
   divider?: 'none' | 'end';
   resizer?: ReactNode;
-  onHide: () => void;
+  onHide?: () => void;
   sources: StreamSource[];
   selectedSource: StreamSource | null;
   selectedSourceIds: string[];
@@ -74,6 +74,22 @@ export interface SourcesDockProps {
   addSourceMenu: AddSourceMenuActions;
 
   properties: Omit<SourcePropertiesProps, 'source'>;
+
+  /**
+   * Draws the dock inside the host's own panels instead of this dock's chrome. The host places `actions` in its
+   * header (`addMenu`, and `actionsMenu` when it wants the selection actions too), `body` as the layer list, `properties` (null without a selection) wherever it shows them, and renders
+   * `overlays` once. The properties dialog is then not used: the host shows `properties` itself.
+   */
+  chrome?: (parts: SourcesDockParts) => ReactNode;
+}
+
+/** The pieces of the sources dock a host can place in its own panels. */
+export interface SourcesDockParts {
+  addMenu: ReactNode;
+  actionsMenu: ReactNode;
+  body: ReactNode;
+  properties: ReactNode | null;
+  overlays: ReactNode;
 }
 
 export function SourcesDock({
@@ -107,6 +123,7 @@ export function SourcesDock({
   sourceActions,
   addSourceMenu,
   properties,
+  chrome,
 }: SourcesDockProps) {
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
@@ -352,21 +369,11 @@ export function SourcesDock({
 
   const isEmpty = sources.length === 0;
 
-  return (
-    <Panel density="compact" divider={divider} className="relative row-start-1 sources-dock" style={style}>
-      <Panel.Header data-dock-handle className="cursor-grab select-none">
-        <Panel.HeaderContent>
-          <Stack />
-          <Label.sm tone="primary">Sources</Label.sm>
-        </Panel.HeaderContent>
-        <Panel.HeaderActions>
-          <AddSourceMenu open={sourceMenuOpen} onOpenChange={setSourceMenuOpen} triggerRef={sourceMenuTriggerRef} menu={addSourceMenu} />
-          <SourceActionsMenu open={sourceActionsMenuOpen} onOpenChange={setSourceActionsMenuOpen} triggerRef={sourceActionsTriggerRef} selectedSource={selectedSource} actions={sourceActions} onHide={onHide}
-            onProperties={showSourceProperties} onFilters={showSourceFilters} />
-        </Panel.HeaderActions>
-      </Panel.Header>
-      <Panel.Body>
-      <ScrollArea className="h-full" viewportClassName={isEmpty ? DOCK_BODY_VIEWPORT : undefined}>
+  const addMenu = <AddSourceMenu open={sourceMenuOpen} onOpenChange={setSourceMenuOpen} triggerRef={sourceMenuTriggerRef} menu={addSourceMenu} />;
+  const actionsMenu = <SourceActionsMenu open={sourceActionsMenuOpen} onOpenChange={setSourceActionsMenuOpen} triggerRef={sourceActionsTriggerRef} selectedSource={selectedSource} actions={sourceActions} onHide={onHide}
+    onProperties={showSourceProperties} onFilters={showSourceFilters} />;
+  const body = (
+    <ScrollArea className="h-full" viewportClassName={isEmpty ? DOCK_BODY_VIEWPORT : undefined}>
       {/* eslint-disable-next-line jsx-a11y/interactive-supports-focus -- roving tabindex: the focusable treeitem rows own focus; this handler only handles Select All / Clear keys bubbling from them */}
       <div className={cn('dock-list-root px-1.5 py-1', isEmpty && 'flex grow flex-col')} role="tree" aria-label="Sources" aria-multiselectable="true" onKeyDown={handleSelectionKeys}>
         {isEmpty && (
@@ -377,15 +384,40 @@ export function SourcesDock({
           </EmptyState.Root>
         )}
         {renderSourceRows(sources)}
-      </div></ScrollArea>
-      </Panel.Body>
-      <PointContextMenu
-        open={contextMenu.open}
-        position={contextMenu.position}
-        entries={sourceMenuEntries}
-        label={contextLocation ? `${contextLocation.source.name} options` : 'Source options'}
-        onClose={contextMenu.close}
-      />
+      </div>
+    </ScrollArea>
+  );
+  const contextMenuNode = (
+    <PointContextMenu
+      open={contextMenu.open}
+      position={contextMenu.position}
+      entries={sourceMenuEntries}
+      label={contextLocation ? `${contextLocation.source.name} options` : 'Source options'}
+      onClose={contextMenu.close}
+    />
+  );
+
+  if (chrome) {
+    return <>{chrome({
+      addMenu,
+      actionsMenu,
+      body,
+      properties: selectedSource ? <SourceProperties source={selectedSource} {...properties} /> : null,
+      overlays: contextMenuNode,
+    })}</>;
+  }
+
+  return (
+    <Panel density="compact" divider={divider} className="relative row-start-1 sources-dock" style={style}>
+      <Panel.Header data-dock-handle className="cursor-grab select-none">
+        <Panel.HeaderContent>
+          <Stack />
+          <Label.sm tone="primary">Sources</Label.sm>
+        </Panel.HeaderContent>
+        <Panel.HeaderActions>{addMenu}{actionsMenu}</Panel.HeaderActions>
+      </Panel.Header>
+      <Panel.Body>{body}</Panel.Body>
+      {contextMenuNode}
       {propertiesOpen && selectedSource && <Modal
         open
         className="source-properties-modal"

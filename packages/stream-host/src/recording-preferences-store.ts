@@ -25,8 +25,12 @@ function decodePersistedRecordingPreferences(value: unknown): StreamRecordingPre
 export class RecordingPreferencesStore {
   private readonly filePath: string;
   private saveQueue: Promise<void> = Promise.resolve();
+  private lastKnownDirectory: string | null = null;
 
-  constructor(private readonly dataDirectory: string) {
+  /** The folder chosen in the last load or save ('' for the default), or null before the first. Lets a synchronous reader know the recording volume. */
+  get knownDirectory(): string | null { return this.lastKnownDirectory; }
+
+  constructor(private readonly dataDirectory: string, private readonly appName?: string) {
     this.filePath = path.join(dataDirectory, 'recording-preferences.json');
   }
 
@@ -34,10 +38,13 @@ export class RecordingPreferencesStore {
     try {
       const bytes = await readFile(this.filePath);
       if (bytes.length > 16 * 1024) throw new Error('Stream recording preferences are too large.');
-      return decodePersistedRecordingPreferences(JSON.parse(bytes.toString('utf8')));
+      const preferences = decodePersistedRecordingPreferences(JSON.parse(bytes.toString('utf8')));
+      this.lastKnownDirectory = preferences.directory;
+      return preferences;
     } catch (error) {
       if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
-        return createDefaultStreamRecordingPreferences();
+        this.lastKnownDirectory = '';
+        return createDefaultStreamRecordingPreferences(this.appName);
       }
       throw error;
     }
@@ -68,6 +75,7 @@ export class RecordingPreferencesStore {
     try {
       await writeFile(temporaryPath, JSON.stringify({ version: 1, ...preferences }), 'utf8');
       await rename(temporaryPath, this.filePath);
+      this.lastKnownDirectory = preferences.directory;
     } finally {
       await rm(temporaryPath, { force: true }).catch(() => undefined);
     }

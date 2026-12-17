@@ -71,4 +71,16 @@ describe('LumaStream scene editing history', () => {
     expect(undone?.sceneSwitchHotkeys).toEqual({ [sceneId]: 'Control+Shift+1' });
     expect(undone?.sourceVisibilityHotkeys).toEqual({ source: 'Control+Shift+2' });
   });
+
+  it('restores playlists and the active playlist together with the scenes', () => {
+    const history = new SceneHistory();
+    const before = createDefaultProject();
+    const sceneId = before.scenes[0]!.id;
+    const after = { ...structuredClone(before), playlists: [{ id: 'p1', name: 'Show', sceneIds: [sceneId] }], activePlaylistId: 'p1' };
+    history.record(sceneEditorState(before), 0);
+    const restored = history.undo(sceneEditorState(after));
+    expect(restored?.playlists).toBeUndefined();
+    expect(restored?.activePlaylistId).toBeUndefined();
+    expect(history.redo(sceneEditorState(before))).toMatchObject({ playlists: [{ id: 'p1', name: 'Show', sceneIds: [sceneId] }], activePlaylistId: 'p1' });
+  });
 });

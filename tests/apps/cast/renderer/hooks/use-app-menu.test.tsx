@@ -397,3 +397,107 @@ describe('useAppMenu — stale menu claims', () => {
     expect(fakes.elements.copySelection).not.toHaveBeenCalled();
   });
 });
+
+describe('useAppMenu — Stream mode', () => {
+  function lastMenuState(): Record<string, unknown> {
+    const calls = (window.castApi.updateAppMenuState as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+    return calls[calls.length - 1][0] as Record<string, unknown>;
+  }
+
+  beforeEach(() => {
+    fakes.workbench.state.workbenchMode = 'stream';
+    fakes.cast.canUndo = true;
+    fakes.cast.canRedo = true;
+    (fakes.slides as { currentSlide: unknown }).currentSlide = { id: 's1' };
+    fakes.slides.slides = [{ id: 's1' }, { id: 's2' }, { id: 's3' }];
+    fakes.slides.currentSlideIndex = 1;
+    fakes.elements.selectedElementIds = ['e1'];
+    fakes.elements.selectedElementId = 'e1';
+    // Re-mount so the hook observes the mode.
+    renderHook(() => useAppMenu());
+  });
+
+  afterEach(() => {
+    fakes.cast.canUndo = false;
+    fakes.cast.canRedo = false;
+    (fakes.slides as { currentSlide: unknown }).currentSlide = null;
+    fakes.slides.slides = [];
+    fakes.slides.currentSlideIndex = 0;
+  });
+
+  it('reports the mode and disables every command that would act on Show\'s slides', () => {
+    expect(lastMenuState()).toMatchObject({
+      workbenchMode: 'stream',
+      canUndo: false,
+      canRedo: false,
+      canCut: false,
+      canPaste: false,
+      canDuplicate: false,
+      canDelete: false,
+      canClearSelection: false,
+      canTakeSlide: false,
+      canGoToPreviousSlide: false,
+      canGoToNextSlide: false,
+    });
+  });
+
+  it.each([
+    ['playback.takeSlide'],
+    ['playback.previousSlide'],
+    ['playback.nextSlide'],
+    ['playback.clearAllLayers'],
+    ['edit.undo'],
+    ['edit.redo'],
+    ['edit.cut'],
+    ['edit.copy'],
+    ['edit.paste'],
+    ['edit.duplicate'],
+    ['edit.delete'],
+    ['edit.clearSelection'],
+  ] as const)('ignores %s from the native menu', async (commandId) => {
+    document.body.focus();
+    await fireMenu(commandId);
+    expect(fakes.slides.takeSlide).not.toHaveBeenCalled();
+    expect(fakes.slides.goPrev).not.toHaveBeenCalled();
+    expect(fakes.slides.goNext).not.toHaveBeenCalled();
+    expect(fakes.slides.deleteSlide).not.toHaveBeenCalled();
+    expect(fakes.clearAllOutput).not.toHaveBeenCalled();
+    expect(fakes.cast.undo).not.toHaveBeenCalled();
+    expect(fakes.cast.redo).not.toHaveBeenCalled();
+    expect(fakes.elements.undo).not.toHaveBeenCalled();
+    expect(fakes.elements.redo).not.toHaveBeenCalled();
+    expect(fakes.elements.cutSelection).not.toHaveBeenCalled();
+    expect(fakes.elements.copySelection).not.toHaveBeenCalled();
+    expect(fakes.elements.pasteSelection).not.toHaveBeenCalled();
+    expect(fakes.elements.duplicateSelection).not.toHaveBeenCalled();
+    expect(fakes.elements.deleteSelected).not.toHaveBeenCalled();
+    expect(fakes.elements.clearSelection).not.toHaveBeenCalled();
+  });
+
+  it('still copies plain selected text', async () => {
+    document.body.focus();
+    execCommandMock.mockReturnValue(true);
+    await fireMenu('edit.copy');
+    expect(execCommandMock).toHaveBeenCalledWith('copy', false, undefined);
+  });
+
+  it('leaves text editing in a focused field alone', async () => {
+    readClipboardText.mockResolvedValue('XY');
+    const input = focusInput('a-c', [1, 2]);
+    await fireMenu('edit.paste');
+    expect(input.value).toBe('aXYc');
+    expect(fakes.elements.pasteSelection).not.toHaveBeenCalled();
+  });
+
+  it('switches to Stream from the View menu and keeps view and settings commands working', async () => {
+    document.body.focus();
+    await fireMenu('view.mode.stream');
+    expect(fakes.workbench.actions.setWorkbenchMode).toHaveBeenCalledWith('stream');
+    await fireMenu('view.mode.show');
+    expect(fakes.workbench.actions.setWorkbenchMode).toHaveBeenCalledWith('show');
+    await fireMenu('view.openCommandPalette');
+    expect(fakes.commandPalette.open).toHaveBeenCalledTimes(1);
+    await fireMenu('app.openSettings');
+    expect(fakes.workbench.actions.setWorkbenchMode).toHaveBeenCalledWith('settings');
+  });
+});

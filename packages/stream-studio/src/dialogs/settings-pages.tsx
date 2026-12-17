@@ -5,6 +5,8 @@ import { SCALED_OUTPUT_LIMITS } from '../canvas/output-scaling';
 import { flattenSourceNodes, AUDIO_TRACKS, getVideoEncoderRateControlModes, normalizeVideoRateControl, VIDEO_RATE_CONTROL_OPTIONS, type AudioTrack, type RecordingContainer, type StreamAudioSettings, type StreamGlobalHotkeys, type StreamHotkeyAction, type StreamOutputConfiguration, type StreamProject, type StreamRecordingPreferences, type StreamServiceSettings, type VideoEncoderFamily, type YouTubeBroadcastDraft, type YouTubePrivacy, hardwareEncodingLabelForPlatform, type StreamPlatform, getStreamService, STREAM_SERVICES, validateStreamServiceSettings, type StreamServiceId } from '@lumacast/stream-model';
 import { type SettingsDraftErrors } from './settings-draft';
 import { StreamKeyField } from './stream-key-field';
+import type { YouTubeChannel, ZoomChannel } from '../features/channels';
+import './settings-dialog.css';
 
 export interface AudioSettingsBundle {
   monitorDeviceSelectionSupported: boolean;
@@ -56,6 +58,24 @@ const FILENAME_TOKENS: ReadonlyArray<{ token: string; meaning: string }> = [
 /** Sentinel so the Select never has to represent "system default" as an empty string. */
 const DEFAULT_MONITORING_DEVICE = '__default__';
 
+
+function ReplayBufferFields({ seconds, disabled, onChange }: { seconds: number; disabled: boolean; onChange: (seconds: number) => void }) {
+  return (
+    <>
+      <div className="popover-heading video-heading"><strong>Replay buffer</strong></div>
+      <Field disabled={disabled}>
+        <Field.Label>Length</Field.Label>
+        <Select
+          value={String(seconds)}
+          disabled={disabled}
+          onValueChange={(value) => onChange(Number(value))}
+        >
+          {REPLAY_BUFFER_OPTIONS.map((value) => <Select.Option key={String(value)} value={String(value)}>{`${value} seconds`}</Select.Option>)}
+        </Select>
+      </Field>
+    </>
+  );
+}
 
 export function GeneralPage({ seconds, disabled, onChange }: { seconds: number; disabled: boolean; onChange: (seconds: number) => void }) {
   return (
@@ -169,19 +189,16 @@ export function StreamPage({
   );
 }
 
-export function OutputPage({
-  output,
-  errors,
-  updateOutput,
-  recording,
-  updateRecordingPreferences,
-  filenameFormat,
-  recordingLocked,
-  replayBufferStartedAt,
-  videoEncoderOptions,
-  systemVideoEncoder,
-  platform,
-}: {
+export interface EncodingSectionProps {
+  output: StreamOutputConfiguration;
+  errors: SettingsDraftErrors;
+  updateOutput: (patch: Partial<StreamOutputConfiguration>) => void;
+  videoEncoderOptions: ReadonlyArray<{ value: VideoEncoderFamily; label: string }>;
+  systemVideoEncoder: VideoEncoderFamily | null;
+  platform: StreamPlatform;
+}
+
+export interface RecordingSectionProps {
   output: StreamOutputConfiguration;
   errors: SettingsDraftErrors;
   updateOutput: (patch: Partial<StreamOutputConfiguration>) => void;
@@ -192,12 +209,13 @@ export function OutputPage({
   replayBufferStartedAt: number | null;
   videoEncoderOptions: ReadonlyArray<{ value: VideoEncoderFamily; label: string }>;
   systemVideoEncoder: VideoEncoderFamily | null;
-  platform: StreamPlatform;
-}) {
+}
+
+/** Streaming bitrate, encoder and keyframe fields, without a page wrapper so a page can compose them. */
+function EncodingSection({ output, errors, updateOutput, videoEncoderOptions, systemVideoEncoder, platform }: EncodingSectionProps) {
   const hardwareLabel = hardwareEncodingLabelForPlatform(platform);
-  const mp4Locked = output.recordingContainer !== 'mp4' || recordingLocked;
   return (
-    <div className="settings-page">
+    <>
       <div className="popover-heading"><strong>Streaming</strong></div>
       <div className="settings-field-grid">
         <Field
@@ -288,7 +306,15 @@ export function OutputPage({
         <Switch checked={output.streamHardwareEncoding} onCheckedChange={(checked) => updateOutput({ streamHardwareEncoding: checked })} />
         <Field.Label>{hardwareLabel}</Field.Label>
       </Field>
+    </>
+  );
+}
 
+/** Recording folder, filename, tracks, bitrate and MP4 encoder fields, without a page wrapper so a page can compose them. */
+function RecordingSection({ output, errors, updateOutput, recording, updateRecordingPreferences, filenameFormat, recordingLocked, replayBufferStartedAt, videoEncoderOptions, systemVideoEncoder }: RecordingSectionProps) {
+  const mp4Locked = output.recordingContainer !== 'mp4' || recordingLocked;
+  return (
+    <>
       <div className="popover-heading video-heading"><strong>Recording</strong></div>
       <Field>
         <Field.Label>Recording folder</Field.Label>
@@ -427,6 +453,54 @@ export function OutputPage({
         />
         <Field.Label>MP4 hardware encoding</Field.Label>
       </Field>
+    </>
+  );
+}
+
+/** The streaming encoder settings as a page. */
+export function EncodingPage(props: EncodingSectionProps) {
+  return <div className="settings-page"><EncodingSection {...props} /></div>;
+}
+
+/** Recording settings as a page, with the replay buffer length when a caller gives it. */
+export function RecordingPage({ replay, ...props }: RecordingSectionProps & { replay?: { seconds: number; disabled: boolean; onChange: (seconds: number) => void } }) {
+  return (
+    <div className="settings-page">
+      <RecordingSection {...props} />
+      {replay ? <ReplayBufferFields seconds={replay.seconds} disabled={replay.disabled} onChange={replay.onChange} /> : null}
+    </div>
+  );
+}
+
+/** LumaStream's Output tab: the encoder and recording sections on one page. */
+export function OutputPage({
+  output,
+  errors,
+  updateOutput,
+  recording,
+  updateRecordingPreferences,
+  filenameFormat,
+  recordingLocked,
+  replayBufferStartedAt,
+  videoEncoderOptions,
+  systemVideoEncoder,
+  platform,
+}: EncodingSectionProps & RecordingSectionProps) {
+  return (
+    <div className="settings-page">
+      <EncodingSection output={output} errors={errors} updateOutput={updateOutput} videoEncoderOptions={videoEncoderOptions} systemVideoEncoder={systemVideoEncoder} platform={platform} />
+      <RecordingSection
+        output={output}
+        errors={errors}
+        updateOutput={updateOutput}
+        recording={recording}
+        updateRecordingPreferences={updateRecordingPreferences}
+        filenameFormat={filenameFormat}
+        recordingLocked={recordingLocked}
+        replayBufferStartedAt={replayBufferStartedAt}
+        videoEncoderOptions={videoEncoderOptions}
+        systemVideoEncoder={systemVideoEncoder}
+      />
     </div>
   );
 }
@@ -608,6 +682,89 @@ export function AdvancedPage({ onRemuxRecording }: { onRemuxRecording?: () => vo
           ))}
         </dl>
       </details>
+    </div>
+  );
+}
+
+function AccountRow({ label, name, hint, connected, busy, locked, onConnect, onDisconnect, error }: {
+  label: string;
+  name: string | null;
+  hint: string;
+  connected: boolean;
+  busy: boolean;
+  locked: boolean;
+  onConnect: () => void;
+  onDisconnect: () => void;
+  error: string;
+}) {
+  return (
+    <section className="settings-account flex min-w-0 flex-col gap-1" aria-label={`${label} account`}>
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <strong className="label-sm text-primary">{label}</strong>
+        {connected
+          ? <Button size="sm" disabled={busy || locked} onClick={onDisconnect}>{busy ? 'Disconnecting…' : 'Disconnect'}</Button>
+          : <Button size="sm" disabled={busy || locked} onClick={onConnect}>{busy ? 'Connecting…' : 'Connect'}</Button>}
+      </div>
+      <span className="label-xs text-tertiary">{connected ? name : hint}</span>
+      {error && <Banner tone="error" size="sm">{error}</Banner>}
+    </section>
+  );
+}
+
+export interface ChannelsPageProps {
+  youtube: Pick<YouTubeChannel, 'account' | 'accountBusy' | 'accountLoading' | 'settingsError' | 'selectionLocked' | 'connectAccount' | 'disconnectAccount'>;
+  zoom: Pick<ZoomChannel, 'account' | 'accountBusy' | 'accountLoading' | 'accountError' | 'meetingChangesLocked' | 'connectAccount' | 'disconnectAccount'>;
+  /** The draft stream-service settings; the custom server fields are unavailable without them. */
+  settings: StreamServiceSettings | null;
+  /** The custom server's output is running, so its fields cannot change. */
+  customLocked: boolean;
+  saveError: string | null;
+  onUpdate: (patch: Partial<StreamServiceSettings>) => void;
+}
+
+/** Where outputs are connected: the YouTube and Zoom accounts and the custom server. */
+export function ChannelsPage({ youtube, zoom, settings, customLocked, saveError, onUpdate }: ChannelsPageProps) {
+  return (
+    <div className="settings-page">
+      <AccountRow
+        label="YouTube"
+        name={youtube.account?.channelTitle ?? null}
+        hint="Connect an account to choose a scheduled stream."
+        connected={Boolean(youtube.account)}
+        busy={youtube.accountBusy || youtube.accountLoading}
+        locked={youtube.selectionLocked}
+        onConnect={() => void youtube.connectAccount()}
+        onDisconnect={() => void youtube.disconnectAccount()}
+        error={youtube.settingsError}
+      />
+      <AccountRow
+        label="Zoom"
+        name={zoom.account?.displayName ?? null}
+        hint="Connect an account to choose a scheduled meeting."
+        connected={Boolean(zoom.account)}
+        busy={zoom.accountBusy || zoom.accountLoading}
+        locked={zoom.meetingChangesLocked}
+        onConnect={() => void zoom.connectAccount()}
+        onDisconnect={() => void zoom.disconnectAccount()}
+        error={zoom.accountError}
+      />
+      <div className="popover-heading video-heading"><strong>Custom server</strong></div>
+      {settings ? (
+        <fieldset className="settings-page settings-stream-fields" disabled={customLocked} aria-label="Custom server">
+          <Field>
+            <Field.Label>Server URL</Field.Label>
+            <TextField
+              placeholder="RTMP(S), srt://, or rist:// URL"
+              value={settings.customServer}
+              onValueChange={(customServer) => onUpdate({ service: 'custom', customServer })}
+            />
+          </Field>
+          <StreamKeyField label="Stream key" value={settings.streamKey} onValueChange={(streamKey) => onUpdate({ service: 'custom', streamKey })} />
+          {saveError && <Banner tone="error" size="sm">{saveError}</Banner>}
+        </fieldset>
+      ) : (
+        <Banner tone="warning" size="sm">Stream service settings unavailable</Banner>
+      )}
     </div>
   );
 }

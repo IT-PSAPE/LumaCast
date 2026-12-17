@@ -179,7 +179,8 @@ test(`modifier handles crop images and ${videoFit} videos without scaling, prese
     expect(resized.payload).not.toHaveProperty('crop');
 
     // Crop away the red half. The blue half retains its painted size.
-    const videoRow = page.locator('[data-ui-region="object-list-panel"]').getByRole('button').filter({ hasText: 'Crop video fixture' });
+    // The row's actions sit beside its clickable surface, never inside it, so look from their shared parent.
+    const videoRow = page.locator('[data-ui-region="object-list-panel"]').getByRole('button').filter({ hasText: 'Crop video fixture' }).locator('..');
     await videoRow.getByRole('button', { name: 'Hide layer' }).click();
     await selectImage();
     await expect.poll(async () => (await paintedColors(page)).red).toBeGreaterThan(100);

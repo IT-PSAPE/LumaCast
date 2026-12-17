@@ -12,8 +12,8 @@ import { app, clipboard, shell } from 'electron';
 
 export function createShellHandlers(ctx: IpcContext) {
   const { getDialogWindow } = ctx;
-  // CPU and memory only for now; a recording volume is supplied by whichever feature records.
-  const readSystemFigures = createSystemFiguresReader({ app });
+  // Free disk space is reported for the recording folder once the stream runtime has one.
+  const readSystemFigures = createSystemFiguresReader({ app, diskPath: () => ctx.options.getRecordingDirectory?.() ?? null });
   return defineHandlers({
     readClipboardText: () => clipboard.readText(),
     writeClipboardText: async (_event, text: string) => {

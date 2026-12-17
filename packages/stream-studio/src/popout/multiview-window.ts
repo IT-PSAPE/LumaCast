@@ -1,4 +1,4 @@
-import { PROJECTOR_WINDOW_NAMES } from '@lumacast/stream-model';
+import { DEFAULT_STREAM_APP_NAME, PROJECTOR_WINDOW_NAMES } from '@lumacast/stream-model';
 import { readMultiviewColors, type MultiviewColors } from '../shared/chrome-colors';
 import { computeMultiviewLayout, hitTestMultiview, type MultiviewTile } from './multiview-layout';
 
@@ -26,6 +26,8 @@ export interface MultiviewWindowOptions {
   frameRate?: number;
   /** Scene-tile grid tier (see multiview-layout.ts); defaults to the smallest (8). */
   maxScenes?: 8 | 18 | 24;
+  /** Prefixes the window title. Default `LumaStream`. */
+  appName?: string;
 }
 
 export interface MultiviewWindowControl {
@@ -118,7 +120,7 @@ export function openMultiviewWindow(
   let popupDocument: Document;
   try {
     popupDocument = popup.document;
-    popupDocument.title = 'LumaStream Multiview';
+    popupDocument.title = `${options?.appName ?? DEFAULT_STREAM_APP_NAME} Multiview`;
     popupDocument.documentElement.setAttribute('style', 'width:100%;height:100%;overflow:hidden;background:#000');
     popupDocument.body.setAttribute('style', 'width:100%;height:100%;margin:0;overflow:hidden;background:#000');
     const video = popupDocument.createElement('video');

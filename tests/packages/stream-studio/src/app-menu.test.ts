@@ -109,6 +109,12 @@ describe('buildAppMenus', () => {
     expect(menus.map((menu) => menu.label)).toEqual(['File', 'Edit', 'View', 'Docks', 'Profile', 'Scene Collection', 'Help']);
   });
 
+  it('names the About entry after the hosting app, LumaStream by default', () => {
+    const about = (context: AppMenuContext) => findMenu(buildAppMenus(context), 'help').entries.find((entry) => 'id' in entry && entry.id === 'help.about');
+    expect(about(makeContext())).toMatchObject({ label: 'About LumaStream' });
+    expect(about(makeContext({ appName: 'LumaCast' }))).toMatchObject({ label: 'About LumaCast' });
+  });
+
   it('shows the File menu content and quits with a darwin shortcut', () => {
     const context = makeContext({ platform: 'darwin' });
     const menus = buildAppMenus(context);

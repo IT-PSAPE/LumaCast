@@ -25,6 +25,7 @@ export type AppMenuCommandId =
   | 'edit.clearSelection'
   | 'view.openCommandPalette'
   | 'view.mode.show'
+  | 'view.mode.stream'
   | 'view.mode.deckEditor'
   | 'view.mode.overlayEditor'
   | 'view.mode.themeEditor'
@@ -41,7 +42,7 @@ export type AppMenuCommandId =
   | 'playback.toggleStageOutput';
 
 export interface AppMenuState {
-  workbenchMode: 'show' | 'item-editor' | 'overlay-editor' | 'theme-editor' | 'stage-editor' | 'macro-editor' | 'settings';
+  workbenchMode: 'show' | 'stream' | 'item-editor' | 'overlay-editor' | 'theme-editor' | 'stage-editor' | 'macro-editor' | 'settings';
   slideBrowserMode: 'grid' | 'list';
   hasCurrentPlaylist: boolean;
   hasCurrentItem: boolean;
