@@ -168,6 +168,12 @@ Numbers are unique across all areas, and a new record takes the next free number
 | 0116 | [Cloud owns update supervision](0116-cloud-update-supervision.md) | Accepted |
 | 0130 | [Cloud install trust and safe replacement](0130-cloud-install-trust-and-safe-replacement.md) | Accepted |
 
+## Recast
+
+| Number | Title | Status |
+| --- | --- | --- |
+| 0145 | [Recast processes admitted files locally](0145-recast-local-file-processing.md) | Implemented |
+
 ## Soundboard
 
 | Number | Title | Status |

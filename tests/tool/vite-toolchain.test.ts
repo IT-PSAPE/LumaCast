@@ -18,7 +18,7 @@ describe('shared Vite toolchain', () => {
     expect(expected).toBe('6.4.5');
     expect(manifest.overrides.vite).toBe('$vite');
     const resolved = require.resolve('vite/package.json');
-    for (const app of ['cast', 'cloud', 'flux', 'chord', 'soundboard', 'stream']) {
+    for (const app of ['cast', 'cloud', 'flux', 'chord', 'recast', 'soundboard', 'stream']) {
       const appManifest = path.join(ROOT, 'apps', app, 'package.json');
       expect(JSON.parse(fs.readFileSync(appManifest, 'utf8')).devDependencies.vite).toBe(expected);
       expect(createRequire(appManifest).resolve('vite/package.json')).toBe(resolved);

@@ -9,7 +9,7 @@ on:
   workflow_call:
     inputs:
       app:
-        description: Application workspace to validate (all six apps); publishing remains limited to release-enabled apps.
+        description: Application workspace to validate. Publishing remains limited to release-enabled apps.
         required: true
         type: string
       release:

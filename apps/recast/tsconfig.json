@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "include": [
+    "electron.vite.config.ts",
+    "main/**/*.ts",
+    "shared/**/*.ts",
+    "renderer/**/*.ts",
+    "renderer/**/*.tsx"
+  ]
+}

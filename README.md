@@ -1,8 +1,8 @@
 # LumaCast suite
 
-A suite of six cross-platform Electron desktop apps for presentation, photo, lyric-video, audio, and live-production work, built on shared headless packages.
+A suite of seven cross-platform Electron desktop apps for presentation, photo, lyric-video, audio, live-production, and file processing, built on shared headless packages.
 
-The repository is an npm workspace of six apps and their shared packages. Each app links to its architecture notes:
+The repository is an npm workspace of seven apps and their shared packages. Each app links to its architecture notes:
 
 - `apps/cast` — LumaCast, the NDI presentation app ([architecture](docs/architecture/cast.md))
 - `apps/cloud` — LumaCloud, the suite manager: installs, updates, downgrades, and removes the other apps ([architecture](docs/architecture/cloud.md))
@@ -10,6 +10,7 @@ The repository is an npm workspace of six apps and their shared packages. Each a
 - `apps/chord` — LumaChord, the lyric-video maker: audio plus timed lyric cues rendered and exported as video ([architecture](docs/architecture/chord.md))
 - `apps/soundboard` — LumaSoundboard, a standalone desktop app with named boards, audio import, and per-sound play, pause, stop, and removal ([architecture](docs/architecture/soundboard.md))
 - `apps/stream` — LumaStream, a Windows-first live production app with scenes, capture sources, imported media, audio mixing, configurable WebM/MP4/Matroska recording, and RTMP/RTMPS/SRT/RIST/NDI output ([architecture](docs/architecture/stream.md))
+- `apps/recast` — Recast, a local batch file converter, editor, compressor, and archive tool ([usage](apps/recast/README.md), [architecture](docs/architecture/recast.md))
 
 The suite glossary is [CONTEXT.md](CONTEXT.md); decisions are indexed in [docs/adr/](docs/adr/README.md).
 
@@ -17,7 +18,7 @@ The suite glossary is [CONTEXT.md](CONTEXT.md); decisions are indexed in [docs/a
 
 1. Use the pinned toolchain: `nvm use` (Node from `.nvmrc`).
 2. Install: `npx --yes npm@11.21.2 install`.
-3. Run an app: `npm run dev:cast` (or `dev:cloud`, `dev:flux`, `dev:chord`, `dev:soundboard`, `dev:stream`).
+3. Run an app: `npm run dev:cast` (or `dev:cloud`, `dev:flux`, `dev:chord`, `dev:soundboard`, `dev:stream`, `dev:recast`).
 4. Test: `npm test` runs the whole Vitest suite; for one app, `npx vitest run tests/apps/<app>`. `npm run test:coverage` runs the whole suite under v8 coverage, prints a per-area table, and fails below the thresholds in `vitest.config.ts` (reports in `coverage/`, open `coverage/index.html`).
 5. Lint: `npm run lint` (ESLint, zero warnings; `npm run lint:fix` applies safe fixes).
 6. Run CI locally before pushing: `npm run ci -- --app <app>` for one app, or `npm run ci:affected` for exactly what the gate would run for your diff.
@@ -37,13 +38,13 @@ imports an app; `tool/check_electron_architecture.mjs` enforces both.
 
 ## Requirements
 
-- macOS 13 (Ventura) or newer for macOS builds of all six apps
+- macOS 13 (Ventura) or newer for macOS builds of all seven apps
 - Windows 10 or newer on 64-bit systems; Linux requires a 64-bit distribution
   supported by both Chromium and its vendor. See [Electron's platform policy](https://github.com/electron/electron/blob/v44.10.2/README.md#platform-support).
 - Node.js `22.23.4` for development and CI (`.nvmrc`); API compatibility starts at `22.18.0`
 - npm `11.21.2` (`package.json#packageManager`)
 
-All six apps pin Electron `44.10.2`. Keep their runtime pins and the lockfile
+All seven apps pin Electron `44.10.2`. Keep their runtime pins and the lockfile
 in sync; development, smoke tests, and packaged apps use that same baseline.
 
 For the native NDI addon build, also install the toolchain for your
@@ -95,6 +96,7 @@ npm run dev:flux
 npm run dev:chord
 npm run dev:soundboard
 npm run dev:stream
+npm run dev:recast
 ```
 
 `npm run dev` is an alias for `npm run dev:cast`.
@@ -308,13 +310,14 @@ Package a Windows soundboard installer with
 Build production assets:
 
 ```bash
-npm run build           # all six apps
+npm run build           # all seven apps
 npm run build:cast
 npm run build:cloud
 npm run build:flux
 npm run build:chord
 npm run build:soundboard
 npm run build:stream
+npm run build:recast
 ```
 
 Package the Windows Stream installer with `npm run dist:stream:win`. Output is

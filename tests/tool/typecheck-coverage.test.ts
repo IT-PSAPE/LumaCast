@@ -28,7 +28,7 @@ const apps = fs.readdirSync(APPS_DIR).filter((name) => fs.existsSync(path.join(A
 
 describe('typecheck coverage', () => {
   it('finds every app', () => {
-    expect(apps.sort()).toEqual(['cast', 'chord', 'cloud', 'flux', 'soundboard', 'stream']);
+    expect(apps.sort()).toEqual(['cast', 'chord', 'cloud', 'flux', 'recast', 'soundboard', 'stream']);
   });
 
   it.each(apps)('%s declares a typecheck script and its tsconfig includes every source directory', (app) => {

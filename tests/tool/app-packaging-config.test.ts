@@ -58,7 +58,7 @@ describe('app packaging config', () => {
   it('resolves every pinned Electron runtime to its installed native ABI', async () => {
     const { getAbi } = require('node-abi') as { getAbi(version: string, runtime: string): string };
     const { resolveAppElectron } = await import('../../tool/app-electron.mjs');
-    for (const app of ['cast', 'cloud', 'flux', 'chord', 'soundboard', 'stream']) {
+    for (const app of ['cast', 'cloud', 'flux', 'chord', 'recast', 'soundboard', 'stream']) {
       const runtime = resolveAppElectron(app);
       const installedAbi = execFileSync(runtime.binaryPath, ['-p', 'process.versions.modules'], {
         encoding: 'utf8', timeout: 5_000,
@@ -106,11 +106,11 @@ describe('app packaging config', () => {
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
 
-  it('keeps all six apps and the explicit Flux builder pin on the same exact runtime', () => {
+  it('keeps all seven apps and the explicit Flux builder pin on the same exact runtime', () => {
     const baseline = readPackageJson('cast').devDependencies.electron;
     expect(baseline).toMatch(/^\d+\.\d+\.\d+$/);
     const lock = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package-lock.json'), 'utf8'));
-    for (const app of ['cast', 'cloud', 'flux', 'chord', 'soundboard', 'stream']) {
+    for (const app of ['cast', 'cloud', 'flux', 'chord', 'recast', 'soundboard', 'stream']) {
       expect(readPackageJson(app).devDependencies.electron).toBe(baseline);
       expect(lock.packages[`apps/${app}`].devDependencies.electron).toBe(baseline);
     }

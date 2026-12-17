@@ -33,7 +33,7 @@
     "dev:flux": "npm run dev --workspace apps/flux",
     "dev:soundboard": "npm run dev --workspace apps/soundboard",
     "dev:stream": "npm run dev --workspace apps/stream",
-    "build": "npm run build:cast && npm run build:cloud && npm run build:flux && npm run build:chord && npm run build:soundboard && npm run build:stream",
+    "build": "npm run build:cast && npm run build:cloud && npm run build:flux && npm run build:chord && npm run build:soundboard && npm run build:stream && npm run build:recast",
     "build:cast": "npm run build --workspace apps/cast",
     "build:cloud": "npm run build --workspace apps/cloud",
     "build:chord": "npm run build --workspace apps/chord",
@@ -80,7 +80,9 @@
     "build:ndi-native": "npm --prefix packages/ndi-native run build",
     "clean:ndi-native": "npm --prefix packages/ndi-native run clean",
     "rebuild:ndi-native": "npm --prefix packages/ndi-native run rebuild",
-    "verify:mediabunny": "node tool/patch-mediabunny.mjs verify"
+    "verify:mediabunny": "node tool/patch-mediabunny.mjs verify",
+    "dev:recast": "npm run dev --workspace apps/recast",
+    "build:recast": "npm run build --workspace apps/recast"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

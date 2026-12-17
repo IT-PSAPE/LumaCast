@@ -218,7 +218,7 @@ describe('CI workspace coverage and release isolation', () => {
     expect(gate.jobs.summary.steps!.some((step) => step.uses?.startsWith('actions/checkout@'))).toBe(true);
   });
 
-  it.each(['stream', 'soundboard'])('validates %s with read-only permissions and publishing disabled', (app) => {
+  it.each(['recast', 'stream', 'soundboard'])('validates %s with read-only permissions and publishing disabled', (app) => {
     expect(gate.jobs[app].uses).toBe('./.github/workflows/ci-validate.yml');
     expect(gate.jobs[app].with?.release).toBeUndefined();
     expect(gate.jobs[app].permissions?.contents).toBe('read');

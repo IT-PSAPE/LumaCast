@@ -15,7 +15,7 @@ on:
   workflow_call:
     inputs:
       app:
-        description: Application workspace to validate (cast, cloud, flux, chord, soundboard, or stream).
+        description: Application workspace to validate (cast, cloud, flux, chord, recast, soundboard, or stream).
         required: true
         type: string
     outputs:
@@ -56,9 +56,9 @@ jobs:
         run: |
           set -euo pipefail
           case "$APP" in
-            cast|cloud|flux|chord|soundboard|stream) ;;
+            cast|cloud|flux|chord|recast|soundboard|stream) ;;
             *)
-              echo "::error::Unsupported app '$APP'; expected cast, cloud, flux, chord, soundboard, or stream."
+              echo "::error::Unsupported app '$APP'; expected cast, cloud, flux, chord, recast, soundboard, or stream."
               exit 1
               ;;
           esac

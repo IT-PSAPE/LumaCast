@@ -29,7 +29,7 @@ on:
   workflow_dispatch:
     inputs:
       apps:
-        description: Apps to validate — "all", "affected", or a comma-separated list (cast,cloud,flux,chord,soundboard,stream).
+        description: Apps to validate — "all", "affected", or a comma-separated list (cast,cloud,flux,chord,recast,soundboard,stream).
         required: false
         default: all
         type: string
@@ -60,6 +60,7 @@ jobs:
       chord: ${{ steps.affected.outputs.chord }}
       soundboard: ${{ steps.affected.outputs.soundboard }}
       stream: ${{ steps.affected.outputs.stream }}
+      recast: ${{ steps.affected.outputs.recast }}
       apps: ${{ steps.affected.outputs.apps }}
       any: ${{ steps.affected.outputs.any }}
 
@@ -246,6 +247,19 @@ jobs:
       group: app-stream-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+  recast:
+    name: Recast
+    needs: detect
+    if: needs.detect.outputs.recast == 'true'
+    uses: ./.github/workflows/ci-validate.yml
+    with:
+      app: recast
+    permissions:
+      contents: read
+    concurrency:
+      group: app-recast-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
   # Coverage thresholds (per area in vitest.config.ts, repo-wide in
   # tool/ci/coverage-report.mjs) are only meaningful over the whole suite, so this
   # is one job, not part of any app's scoped unit step. It runs whenever the change
@@ -300,6 +314,7 @@ jobs:
       - chord
       - soundboard
       - stream
+      - recast
       - coverage
     if: always()
     runs-on: ubuntu-latest

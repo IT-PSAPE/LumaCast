@@ -16,6 +16,7 @@ Per-app architecture, the package charters, and the domain workflows live in
 | [architecture/chord.md](architecture/chord.md) | LumaChord, the lyric-video maker. |
 | [architecture/soundboard.md](architecture/soundboard.md) | LumaSoundboard. |
 | [architecture/stream.md](architecture/stream.md) | LumaStream capture, mixing, output, and live production. |
+| [architecture/recast.md](architecture/recast.md) | Recast local file processing and file authority. |
 | [architecture/ci-and-releases.md](architecture/ci-and-releases.md) | The CI gate, release pipeline, and update feeds. |
 
 ## Dependency Boundaries
@@ -56,9 +57,9 @@ Flux library removal, for example, removes catalog references atomically and
 preserves original photo files; Cloud's selected-app actions remain explicit
 management operations with per-app grants.
 
-The repository is an npm workspace of six self-contained apps under `apps/*`
+The repository is an npm workspace of seven self-contained apps under `apps/*`
 — `cast` (LumaCast), `cloud` (LumaCloud), `flux` (LumaFlux), `chord`
-(LumaChord), `soundboard` (LumaSoundboard), and `stream` (LumaStream) — built on the
+(LumaChord), `soundboard` (LumaSoundboard), `stream` (LumaStream), and `recast` (Recast) — built on the
 headless packages under `packages/*`. An app never imports another app and a
 package never imports an app, in either direction; shared code lives in a
 package. Dependency direction is enforced by
@@ -68,7 +69,7 @@ all code) and applies an exact allow-list, currently empty. Every app lives
 under `apps/<app>/` (ADR-0043); the checker also verifies that each
 `@lumacast/<x>` a package imports is declared in that package's `package.json`.
 
-All six apps pin Electron 44.10.2 and require macOS 13 or later. Smoke and
+All seven apps pin Electron 44.10.2 and require macOS 13 or later. Smoke and
 integration launchers resolve the Electron package installed for the selected
 app and validate the executable's actual version before launching; they do not
 assume a hoisted or app-local `node_modules` layout. Native feature requirements remain separate:

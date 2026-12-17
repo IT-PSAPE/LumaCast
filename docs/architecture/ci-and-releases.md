@@ -13,8 +13,8 @@ Cloud's release catalog (ADR-0116); app-isolated release feeds remain published
 for metadata and existing shipped clients.
 
 `.github/workflows/ci-validate.yml` owns the common read-only validation job for
-all six apps. The gating workflow `.github/workflows/ci.yml` (ADR-0047) calls it
-directly for Stream and Soundboard. Cast, Cloud, Flux, and Chord call
+all seven apps. The gating workflow `.github/workflows/ci.yml` (ADR-0047) calls it
+directly for Stream, Soundboard, and Recast. Cast, Cloud, Flux, and Chord call
 `ci-release.yml`, which reuses that validation job and owns the separate release
 and native GPU jobs (ADR-0043). Validation-only callers need no publishing
 permissions or release secrets. Per-app concurrency keeps unrelated apps

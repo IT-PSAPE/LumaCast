@@ -1,0 +1,43 @@
+{
+  "name": "@lumacast/recast",
+  "version": "0.1.0",
+  "private": true,
+  "author": "IT-PSAPE",
+  "license": "UNLICENSED",
+  "productName": "Recast",
+  "description": "A desktop workbench for converting, compressing, and editing local files.",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "e2e:ci": "node ../../tests/apps/recast/e2e/workbench.smoke.mjs",
+    "pack": "electron-vite build && electron-builder --dir"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.8.0",
+    "@hyzyla/pdfium": "3.0.0",
+    "@lumacast/desktop": "file:../../packages/desktop",
+    "@lumacast/ui": "file:../../packages/ui",
+    "@phosphor-icons/react": "2.1.10",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "sharp": "0.35.5",
+    "yazl": "^3.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.2.1",
+    "@types/node": "^22.13.5",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@types/yazl": "^3.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "44.10.2",
+    "electron-builder": "^26.15.0",
+    "electron-vite": "^3.1.0",
+    "tailwindcss": "^4.2.1",
+    "typescript": "^5.8.2",
+    "vite": "6.4.5"
+  }
+}

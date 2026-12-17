@@ -52,6 +52,7 @@
     "apps/soundboard/electron.vite.config.ts",
     "apps/soundboard/main/**/*.ts",
     "apps/soundboard/shared/**/*.ts",
+    "apps/recast/renderer/env.d.ts",
     "apps/soundboard/renderer/env.d.ts",
     "apps/stream/renderer/env.d.ts",
     "packages/**/*.ts",

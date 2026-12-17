@@ -25,6 +25,7 @@ const AREAS = [
   { name: 'Chord', pattern: /^\d{4}-chord-/ },
   { name: 'Flux', pattern: /^\d{4}-flux-/ },
   { name: 'Cloud', pattern: /^\d{4}-cloud-/ },
+  { name: 'Recast', pattern: /^\d{4}-recast-/ },
   { name: 'Soundboard', pattern: /^\d{4}-(standalone-)?soundboard/ },
 ];
 
