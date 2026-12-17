@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { ReactNode } from 'react';
 import { AUTOMATION_LIVE_SLIDE_EVENT, AUTOMATION_TRIGGER_EVENT, type Automation, type AutomationStep, type Cue, type TriggerBinding } from '@lumacast/automation';
 import type { Slide } from '@lumacast/composition';
-import { AutomationProvider, useAutomation } from '../../../../../../apps/cast/renderer/features/automation/automation-context';
+import { AutomationProvider, useAutomation, useAutomationRun } from '../../../../../../apps/cast/renderer/features/automation/automation-context';
 import type { PlaybackCommandPort } from '../../../../../../apps/cast/renderer/contexts/playback/playback-context';
 
 // Covers #222: automation reaches playback through the unified PlaybackCommandPort
@@ -118,6 +118,41 @@ function makeAutomation(id: string, name: string, parts: Array<{ cue: Cue; delay
 }
 
 describe('automation playback boundary (#222)', () => {
+  it('keeps the older run available to stop after a newer run finishes', async () => {
+    vi.useFakeTimers();
+    try {
+      const cue = makeCue('overlay', 'overlay.activate', { overlayId: 'ov-1' });
+      const slow = makeAutomation('a', 'Automation', [{ cue, delayAfterMs: 1000 }]);
+      mocks.project.cues = [cue];
+      mocks.project.cuesById = new Map([[cue.id, cue]]);
+      mocks.project.automations = [slow];
+      const { result, rerender } = renderHook(() => ({
+        actions: useAutomation().actions,
+        run: useAutomationRun('a'),
+      }), { wrapper });
+
+      let first!: Promise<void>;
+      await act(async () => { first = result.current.actions.runAutomation('a'); });
+      const firstId = result.current.run?.runId;
+      expect(firstId).toBeDefined();
+
+      mocks.project.automations = [makeAutomation('a', 'Automation', [{ cue }])];
+      rerender();
+      await act(async () => { await result.current.actions.runAutomation('a'); });
+      expect(result.current.run).toMatchObject({ runId: firstId, outcome: null });
+
+      await act(async () => {
+        result.current.actions.stopAutomation('a', 'revert');
+        await first;
+      });
+      expect(mocks.playbackCommands.clearOverlay).toHaveBeenCalledWith('ov-1');
+      expect(result.current.run).toMatchObject({ outcome: 'finished' });
+      expect(result.current.run?.runId).not.toBe(firstId);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps a song-scoped automation running when output enters its generated blank', async () => {
     vi.useFakeTimers();
     try {

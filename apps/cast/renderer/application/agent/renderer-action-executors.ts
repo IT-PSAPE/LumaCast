@@ -519,7 +519,15 @@ export async function executeRendererAction(
     // --- Automation execution ---
     case 'automation.run': {
       const automationId = requireId(params, 'automationId');
-      await automation.actions.runAutomation(automationId);
+      if (!automation.state.automations.some((entry) => entry.id === automationId)) {
+        throw new InvalidActionParamsError(`automationId ${automationId} is not loaded`);
+      }
+      // Runs can wait or loop indefinitely. Release the dispatcher so Cancel All
+      // and subsequent actions can execute while the run continues.
+      void automation.actions.runAutomation(automationId).catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        cast.setStatusText(`Automation failed: ${message}`);
+      });
       return { automationId };
     }
     case 'automation.cancelAll': {

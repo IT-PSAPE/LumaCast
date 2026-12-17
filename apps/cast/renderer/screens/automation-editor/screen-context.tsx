@@ -63,7 +63,7 @@ interface AutomationEditorScreenContextValue {
     selection: FlowSelection | null;
     /** The wait or path label whose fields are open on the canvas, by its flow key. */
     editingKey: string | null;
-    /** The newest run of this automation, while it runs and until it is edited or left. */
+    /** The newest active run, or the latest result after all runs end. */
     run: AutomationRunView | null;
     isRunning: boolean;
     hasPendingChanges: boolean;

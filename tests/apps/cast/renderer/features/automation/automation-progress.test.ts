@@ -25,6 +25,36 @@ describe('automation progress', () => {
     expect(store.get('a')).toMatchObject({ runId: 'r2', outcome: null, steps: {} });
   });
 
+  it('shows an older active run after the newest run ends and keeps controls available', () => {
+    const store = createAutomationProgressStore();
+    store.push(started('r1'));
+    store.push({ type: 'step', runId: 'r1', stepId: 'wait', status: 'running', endsAt: 300 });
+    store.push(started('r2'));
+    store.push({ type: 'ended', runId: 'r2', outcome: 'finished', at: 150 });
+    expect(store.get('a')).toMatchObject({ runId: 'r1', outcome: null, steps: { wait: { status: 'running', endsAt: 300 } } });
+
+    store.clear('a');
+    expect(store.get('a')?.runId).toBe('r1');
+    store.push({ type: 'step', runId: 'r1', stepId: 'wait', status: 'done' });
+    expect(store.get('a')?.steps.wait).toEqual({ status: 'done' });
+    store.push({ type: 'ended', runId: 'r1', outcome: 'cancelled', at: 200 });
+    expect(store.get('a')).toMatchObject({ runId: 'r2', outcome: 'finished', endedAt: 150 });
+    store.clear('a');
+    expect(store.get('a')).toBeNull();
+  });
+
+  it('keeps other automations active when a run ends', () => {
+    const store = createAutomationProgressStore();
+    store.push(started('r1'));
+    store.push(started('r2', 'b'));
+    store.push({ type: 'ended', runId: 'r1', outcome: 'cancelled', at: 200 });
+    store.clear('b');
+    expect(store.get('a')).toMatchObject({ runId: 'r1', outcome: 'cancelled' });
+    expect(store.get('b')).toMatchObject({ runId: 'r2', outcome: null });
+    store.push({ type: 'ended', runId: 'unknown', outcome: 'finished', at: 200 });
+    expect(store.get('b')).toMatchObject({ runId: 'r2', outcome: null });
+  });
+
   it('clears a run that has ended, and never one that is running', () => {
     const store = createAutomationProgressStore();
     store.push(started('r1'));

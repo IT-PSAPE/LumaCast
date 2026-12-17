@@ -383,7 +383,7 @@ export function useAutomation() {
   return context;
 }
 
-/** The newest run of an automation, live. Stays after it ends, until the next run or `clearAutomationRun`. */
+/** The newest active run, or the latest started run's result once all runs end. */
 export function useAutomationRun(automationId: Id | null): AutomationRunView | null {
   const progress = useContext(AutomationProgressContext);
   if (!progress) throw new Error('useAutomationRun must be used within AutomationProvider');

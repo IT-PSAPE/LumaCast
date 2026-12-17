@@ -1,7 +1,7 @@
 import { reduceRunView, type AutomationProgressEvent, type AutomationRunView } from '@lumacast/automation';
 import type { Id } from '@lumacast/kernel';
 
-/** The newest run of each automation, kept outside React so a ticking run re-renders only what shows it. */
+/** The displayed run of each automation, kept outside React so only its subscribers re-render. */
 export interface AutomationProgressStore {
   subscribe: (listener: () => void) => () => void;
   get: (automationId: Id) => AutomationRunView | null;
@@ -10,8 +10,17 @@ export interface AutomationProgressStore {
 }
 
 export function createAutomationProgressStore(): AutomationProgressStore {
-  const views = new Map<Id, AutomationRunView>();
+  const latest = new Map<Id, AutomationRunView>();
+  const active = new Map<Id, Map<string, AutomationRunView>>();
+  const automationByRun = new Map<string, Id>();
   const listeners = new Set<() => void>();
+
+  function get(automationId: Id): AutomationRunView | null {
+    // Show the newest active run while any run can still be stopped.
+    let current: AutomationRunView | null = null;
+    for (const view of active.get(automationId)?.values() ?? []) current = view;
+    return current ?? latest.get(automationId) ?? null;
+  }
 
   function notify(): void {
     for (const listener of listeners) listener();
@@ -22,20 +31,39 @@ export function createAutomationProgressStore(): AutomationProgressStore {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },
-    get: (automationId) => views.get(automationId) ?? null,
+    get,
     push(event) {
-      const view = event.type === 'started' ? null : [...views.values()].find((candidate) => candidate.runId === event.runId);
-      // An older run of the same automation: a newer one has taken its place.
+      const automationId = automationByRun.get(event.runId);
+      const view = event.type === 'started'
+        ? null
+        : automationId === undefined ? undefined : active.get(automationId)?.get(event.runId);
       if (view === undefined) return;
       const next = reduceRunView(view, event);
       if (!next || next === view) return;
-      views.set(next.automationId, next);
-      notify();
+      const previous = get(next.automationId);
+      let runs = active.get(next.automationId);
+      if (event.type === 'started') {
+        if (!runs) {
+          runs = new Map();
+          active.set(next.automationId, runs);
+        }
+        runs.set(next.runId, next);
+        automationByRun.set(next.runId, next.automationId);
+        latest.set(next.automationId, next);
+      } else {
+        if (latest.get(next.automationId)?.runId === next.runId) latest.set(next.automationId, next);
+        if (event.type === 'ended') {
+          runs?.delete(next.runId);
+          automationByRun.delete(next.runId);
+          if (runs?.size === 0) active.delete(next.automationId);
+        } else {
+          runs?.set(next.runId, next);
+        }
+      }
+      if (previous !== get(next.automationId)) notify();
     },
     clear(automationId) {
-      const view = views.get(automationId);
-      if (!view || view.outcome === null) return;
-      views.delete(automationId);
+      if (active.has(automationId) || !latest.delete(automationId)) return;
       notify();
     },
   };
