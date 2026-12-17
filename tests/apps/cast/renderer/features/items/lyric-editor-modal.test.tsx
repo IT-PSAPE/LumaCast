@@ -230,7 +230,7 @@ describe('existing song', () => {
       title: 'Evening',
       themeId: null,
       blankSlideMode: 'start',
-      slides: [{ id: 's2', text: 'Three\nFour' }, { text: 'Added' }, { id: 's1', text: 'One' }],
+      slides: [{ id: 's2' }, { text: 'Added' }, { id: 's1', text: 'One', textElementId: 's1:text' }],
     });
   });
 

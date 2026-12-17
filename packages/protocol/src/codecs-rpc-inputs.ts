@@ -408,10 +408,15 @@ export const decodeLyricBlankSlidesUpdateInput: Decoder<LyricBlankSlidesUpdateIn
   required: { lyricId: d.nonEmptyString, mode: d.enumOf(LYRIC_BLANK_SLIDE_MODES) },
 });
 
-const decodeLyricSaveSlideInput: Decoder<LyricSaveSlideInput> = d.object({
-  required: { text: d.string },
-  optional: { id: d.nullable(d.nonEmptyString) },
-});
+const decodeLyricSaveSlideInput: Decoder<LyricSaveSlideInput> = d.object(
+  { optional: { id: d.nullable(d.nonEmptyString), text: d.string, textElementId: d.nonEmptyString } },
+  { refine: (slide, context) => {
+    if (!slide.id && slide.text === undefined) fail(child(context, 'text'), 'is required for a new slide');
+    if (slide.textElementId && (!slide.id || slide.text === undefined)) {
+      fail(child(context, 'textElementId'), 'requires a retained slide and text');
+    }
+  } },
+);
 
 export const decodeLyricSaveInput: Decoder<LyricSaveInput> = d.object(
   {
@@ -430,6 +435,11 @@ export const decodeLyricSaveInput: Decoder<LyricSaveInput> = d.object(
   {
     refine: (input, context) => {
       if (input.slides.length === 0) fail(child(context, 'slides'), 'must contain at least one slide');
+      if (!input.lyricId) {
+        input.slides.forEach((slide, index) => {
+          if (slide.text === undefined) fail(child(context, `slides[${index}].text`), 'is required when creating a lyric');
+        });
+      }
       if (input.lyricId) {
         if (input.playlistId !== undefined && input.playlistId !== null) fail(child(context, 'playlistId'), 'is only supported when creating a lyric');
         if (input.position !== undefined) fail(child(context, 'position'), 'is only supported when creating a lyric');

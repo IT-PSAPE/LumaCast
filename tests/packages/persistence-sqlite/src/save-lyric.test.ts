@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Id } from '@lumacast/kernel';
-import { DEFAULT_LYRIC_TEXT_BOX } from '@lumacast/composition';
+import { DEFAULT_LYRIC_TEXT_BOX, resolveLinkedSlideElements } from '@lumacast/composition';
 import type { PresentationTheme, SlideElement, TextElementPayload } from '@lumacast/composition';
 import type { LyricSaveInput } from '@lumacast/protocol';
 import { CastRepository } from '../../../../packages/persistence-sqlite/src/store';
@@ -216,6 +216,107 @@ describe('CastRepository.saveLyric', () => {
       expect(result.patch.upserts.slideElements).toBeUndefined();
       expect(result.patch.deletes.slideElements).toBeUndefined();
       expect(result.patch.upserts.slides).toBeUndefined();
+    });
+
+    it('preserves rich payloads and inherited text on a metadata-only save', () => {
+      const theme = createLyricTheme([themeTextElement('main', 'Default', 20)]);
+      const { itemId: lyricId } = save({ themeId: theme.id, slides: [{ text: '  Rich lyric  \n' }] });
+      const slide = slidesOf(lyricId)[0]!;
+      const element = elementsOf(slide.id)[0]!;
+      const richBody = [{ indent: 0, runs: [{ text: '  Rich lyric  \n', weight: 700 }] }];
+      repo.updateElement({ id: element.id, payload: { ...(element.payload as TextElementPayload), format: 'rich', richBody } as unknown as TextElementPayload });
+      const inherited = themeTextElement('new', 'Inherited lyric', 10);
+      const updatedTheme = repo.updateTheme({ id: theme.id, themeType: 'lyric', elements: [inherited, ...theme.elements] }).upserts.lyricThemes![0]!;
+      const firstThemeElement = updatedTheme.elements.find((entry) => (entry.payload as TextElementPayload).text === 'Inherited lyric')!;
+      const rows = () => rawDb().prepare('SELECT * FROM slide_elements WHERE slide_id = ? ORDER BY id').all(slide.id);
+      const before = rows();
+
+      const result = save({ lyricId, title: 'Renamed', themeId: theme.id, blankSlideMode: 'both', slides: [{ id: slide.id }] });
+
+      expect(rows()).toEqual(before);
+      expect(result.patch.upserts.slideElements).toBeUndefined();
+      expect((elementsOf(slide.id)[0]!.payload as TextElementPayload)).toMatchObject({ text: '  Rich lyric  \n', format: 'rich', richBody });
+      const derivedId = `${slide.id}::theme::${firstThemeElement.id}`;
+      save({ lyricId, themeId: theme.id, slides: [{ id: slide.id, text: 'Edited inherited', textElementId: derivedId }] });
+      expect(elementsOf(slide.id).find((entry) => entry.id === derivedId)).toMatchObject({ sourceThemeElementId: firstThemeElement.id, payload: { text: 'Edited inherited' } });
+      expect(elementsOf(slide.id).find((entry) => entry.id === element.id)!.payload).toMatchObject({ format: 'rich', richBody });
+    });
+
+    it('rejects a stale or foreign resolved text identity without changing the lyric', () => {
+      const { lyricId, ids } = seedSong(2);
+      const foreign = elementsOf(ids[1]!)[0]!.id;
+      const before = repo.getSnapshot();
+      expect(() => save({ lyricId, title: 'Changed', slides: [
+        { id: ids[0]!, text: 'Wrong', textElementId: foreign }, { id: ids[1]! },
+      ] })).toThrow(/text element not found/);
+      expect(repo.getSnapshot()).toEqual(before);
+    });
+
+    it('preserves authored rich text when the theme changes or has no text box', () => {
+      const { lyricId, ids } = seedSong(1);
+      const element = elementsOf(ids[0]!)[0]!;
+      const richBody = [{ indent: 0, runs: [{ text: '  Rich lyric  ', weight: 700 }] }];
+      repo.updateElement({ id: element.id, payload: { ...(element.payload as TextElementPayload), text: '  Rich lyric  ', format: 'rich', richBody } as unknown as TextElementPayload });
+      const theme = createLyricTheme([themeTextElement('main', 'Default', 20)]);
+      save({ lyricId, themeId: theme.id, slides: [{ id: ids[0]! }] });
+      expect(elementsOf(ids[0]!)[0]!.payload).toMatchObject({ text: '  Rich lyric  ', format: 'rich', richBody });
+
+      const shapeTheme = createLyricTheme([]);
+      save({ lyricId, themeId: shapeTheme.id, slides: [{ id: ids[0]! }] });
+      expect(elementsOf(ids[0]!).find((entry) => entry.type === 'text')!.payload).toMatchObject({ text: '  Rich lyric  ', format: 'rich', richBody });
+    });
+
+    it('keeps implicit plain lyric text plain when the new theme has rich text', () => {
+      const { lyricId, ids } = seedSong(1);
+      const theme = createLyricTheme([themeTextElement('main', 'Theme text', 10, {
+        format: 'rich', richBody: [{ indent: 0, runs: [{ text: 'Theme text', weight: 700 }] }],
+      })]);
+
+      save({ lyricId, themeId: theme.id, slides: [{ id: ids[0]! }] });
+
+      const resolved = resolveLinkedSlideElements(theme, ids[0]!, elementsOf(ids[0]!));
+      expect(resolved[0]!.payload).toMatchObject({ text: 'Line 1', format: 'plain' });
+    });
+
+    it.each([1, 0])('preserves unmatched authored text when switching to a theme with %i text boxes', (count) => {
+      const original = createLyricTheme([
+        themeTextElement('main', 'Default', 10),
+        themeTextElement('credit', 'Credit', 20),
+        themeTextElement('inherited', 'Inherited default', 30),
+      ]);
+      const { itemId: lyricId } = save({ themeId: original.id, slides: [{ text: 'Lyric' }] });
+      const slideId = slidesOf(lyricId)[0]!.id;
+      const elements = elementsOf(slideId).sort((a, b) => a.zIndex - b.zIndex);
+      const credit = elements[1]!;
+      const richBody = [{ indent: 0, runs: [{ text: 'Credit', weight: 700 }] }];
+      repo.updateElement({ id: credit.id, payload: { ...(credit.payload as TextElementPayload), format: 'rich', richBody } });
+      repo.deleteElement(elements[2]!.id);
+      const replacement = createLyricTheme(count ? [themeTextElement('replacement', 'Default', 10)] : []);
+
+      save({ lyricId, themeId: replacement.id, slides: [{ id: slideId }] });
+
+      const after = elementsOf(slideId).filter((element) => element.type === 'text').sort((a, b) => a.zIndex - b.zIndex);
+      expect(after).toHaveLength(2);
+      expect(after[0]!.payload).toMatchObject({ text: 'Lyric' });
+      expect(after[1]).toMatchObject({ id: credit.id, sourceThemeElementId: null, themeOverrideKeys: null });
+      expect(after[1]!.payload).toMatchObject({ text: 'Credit', format: 'rich', richBody });
+
+      save({ lyricId, themeId: replacement.id, slides: [{ id: slideId, text: 'Edited lyric' }] });
+      expect(elementsOf(slideId).find((element) => element.id === credit.id)!.payload).toMatchObject({ text: 'Credit', format: 'rich', richBody });
+      expect(elementsOf(slideId).find((element) => (element.payload as TextElementPayload).text === 'Edited lyric')).toBeDefined();
+    });
+
+    it('edits the originally resolved text when detaching changes the element order', () => {
+      const credit = { ...themeTextElement('credit', 'Credit', 10), layer: 'media' as const };
+      const theme = createLyricTheme([themeTextElement('main', 'Default', 20), credit]);
+      const { itemId: lyricId } = save({ themeId: theme.id, slides: [{ text: 'Lyric' }] });
+      const slideId = slidesOf(lyricId)[0]!.id;
+      const main = elementsOf(slideId).find((entry) => (entry.payload as TextElementPayload).text === 'Lyric')!;
+
+      save({ lyricId, themeId: null, slides: [{ id: slideId, text: 'Edited lyric' }] });
+
+      expect(elementsOf(slideId).find((entry) => entry.id === main.id)!.payload).toMatchObject({ text: 'Edited lyric' });
+      expect(elementsOf(slideId).find((entry) => entry.id !== main.id)!.payload).toMatchObject({ text: 'Credit' });
     });
 
     it('adds the default text element to a kept slide that has none, only for non-empty text', () => {

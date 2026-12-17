@@ -29,7 +29,7 @@ interface LyricSaveInput {
   title: string;                  // trimmed, empty becomes 'New Lyric'
   themeId: Id | null;
   blankSlideMode: LyricBlankSlideMode;
-  slides: { id?: Id | null; text: string }[]; // complete, ordered
+  slides: { id?: Id | null; text?: string; textElementId?: Id }[]; // complete, ordered
   playlistId?: Id | null;         // new lyrics only
   position?: number;              // new lyrics only
 }
@@ -46,7 +46,12 @@ interface LyricSaveResult { itemId: Id; patch: SnapshotPatch }
   view (ADR-0026). When that element has no stored row it is stored under its
   derived id. A plain text write replaces rich content (`format` becomes
   `plain`, `richBody` is dropped), and `themeOverrideKeys` stay as they were.
-  Slides whose text is unchanged write nothing.
+  Retained slides omit `text` when unchanged, preserving their authored payloads.
+  An edit on an unchanged theme can identify the resolved `textElementId`.
+  A missing or foreign identity is rejected. New slides require `text`.
+- Switching themes carries the resolved authored text and its formatting into
+  the new text elements. Unmatched stored text remains as local elements.
+  Unstored inherited text is discarded unless it is the primary lyric.
 - New slides on a themed lyric take the theme's size, background and elements,
   with the slide's text in the first text element. Unthemed slides, and kept
   slides with text but no text element, get `createLyricTextElement`, whose

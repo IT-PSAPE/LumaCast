@@ -64,11 +64,13 @@ export interface LyricEditorOpening {
   linesPerSlide: number;
   /** Ids of the song's stored slides. A block with another id is a new slide. */
   storedSlideIds: ReadonlySet<string>;
+  /** The first resolved text element for each slide, including derived theme elements. */
+  textElementIdsBySlideId: ReadonlyMap<string, string>;
 }
 
 export function useLyricEditorOpening(mode: LyricEditorMode): LyricEditorOpening {
   const { currentItem, currentItemRef } = useNavigation();
-  const { slidesForItemRef, slideElementsBySlideId } = useProjectContent();
+  const { slidesForItemRef, liveSlideElementsBySlideId } = useProjectContent();
 
   const [opening] = useState<LyricEditorOpening>(() => {
     if (mode === 'new' || !currentItem || currentItemRef?.type !== 'lyric') {
@@ -80,13 +82,16 @@ export function useLyricEditorOpening(mode: LyricEditorMode): LyricEditorOpening
         blocks: [],
         linesPerSlide: readStoredLinesPerSlide(),
         storedSlideIds: new Set(),
+        textElementIdsBySlideId: new Map(),
       };
     }
     const stored = slidesForItemRef(currentItemRef).filter((slide) => !slide.runtimeBlank);
-    const blocks = stored.map((slide) => ({
-      id: slide.id,
-      content: slideTextDetails(slideElementsBySlideId.get(slide.id) ?? []).text,
-    }));
+    const textElementIdsBySlideId = new Map<string, string>();
+    const blocks = stored.map((slide) => {
+      const { text, textElement } = slideTextDetails(liveSlideElementsBySlideId.get(slide.id) ?? []);
+      if (textElement) textElementIdsBySlideId.set(slide.id, textElement.id);
+      return { id: slide.id, content: text };
+    });
     return {
       lyricId: currentItem.id,
       title: currentItem.title,
@@ -95,6 +100,7 @@ export function useLyricEditorOpening(mode: LyricEditorMode): LyricEditorOpening
       blocks,
       linesPerSlide: commonLinesPerSlide(blocks.map((block) => block.content)),
       storedSlideIds: new Set(stored.map((slide) => slide.id)),
+      textElementIdsBySlideId,
     };
   });
   return opening;
@@ -110,9 +116,13 @@ export interface LyricSaveFields {
 
 /** The whole song as `saveLyric` takes it: every slide in order, stored ones with their id. */
 export function buildLyricSaveInput(opening: LyricEditorOpening, fields: LyricSaveFields, blocks: readonly Block[]): LyricSaveInput {
+  const originalText = new Map(opening.blocks.map((block) => [block.id, block.content]));
   const slides = blocks.map((block) => {
+    if (opening.storedSlideIds.has(block.id) && originalText.get(block.id) === block.content) return { id: block.id };
     const text = normalizeLyricText(block.content);
-    return opening.storedSlideIds.has(block.id) ? { id: block.id, text } : { text };
+    if (!opening.storedSlideIds.has(block.id)) return { text };
+    const textElementId = fields.themeId === opening.themeId ? opening.textElementIdsBySlideId.get(block.id) : undefined;
+    return { id: block.id, text, ...(textElementId ? { textElementId } : {}) };
   });
   const title = fields.name.trim() || opening.title || NEW_LYRIC_TITLE;
   const input: LyricSaveInput = {

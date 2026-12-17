@@ -2096,6 +2096,8 @@ describe('decodeLyricSaveInput', () => {
     expect(decodeLyricSaveInput(create, CONTEXT)).toEqual(create);
     const update = { ...valid, lyricId: 'ly-1', slides: [{ id: 'sl-1', text: 'One' }] };
     expect(decodeLyricSaveInput(update, CONTEXT)).toEqual(update);
+    const retained = { ...update, slides: [{ id: 'sl-1' }, { id: 'sl-2', text: 'Edited', textElementId: 'sl-2::theme::t' }] };
+    expect(decodeLyricSaveInput(retained, CONTEXT)).toEqual(retained);
     expect(decodeLyricSaveInput({ ...valid, lyricId: null, playlistId: null }, CONTEXT)).toMatchObject({ lyricId: null, playlistId: null });
   });
 
@@ -2114,6 +2116,9 @@ describe('decodeLyricSaveInput', () => {
     expectCodecError(() => decodeLyricSaveInput({ ...valid, blankSlideMode: 'middle' }, CONTEXT), 'blankSlideMode');
     expectCodecError(() => decodeLyricSaveInput({ ...valid, slides: [{ id: 3, text: 'x' }] }, CONTEXT), 'slides[0].id');
     expectCodecError(() => decodeLyricSaveInput({ ...valid, slides: [{ id: 'a' }] }, CONTEXT), 'text');
+    expectCodecError(() => decodeLyricSaveInput({ ...valid, lyricId: 'ly-1', slides: [{}] }, CONTEXT), 'text');
+    expectCodecError(() => decodeLyricSaveInput({ ...valid, lyricId: 'ly-1', slides: [{ id: 'a', textElementId: 'x' }] }, CONTEXT), 'textElementId');
+    expectCodecError(() => decodeLyricSaveInput({ ...valid, lyricId: 'ly-1', slides: [{ text: 'x', textElementId: 'x' }] }, CONTEXT), 'textElementId');
     expectCodecError(() => decodeLyricSaveInput({ title: 'x', slides: [{ text: 'x' }] }, CONTEXT), 'themeId');
     expectCodecError(() => decodeLyricSaveInput({ ...valid, position: Number.NaN }, CONTEXT), 'position');
   });

@@ -83,9 +83,31 @@ function withLyricText(payload: TextElementPayload, text: string): TextElementPa
   return { ...rest, text, format: 'plain' };
 }
 
+/** Carry authored text across a theme change without importing the new theme's rich body. */
+function withAuthoredLyricText(payload: TextElementPayload, source?: TextElementPayload): TextElementPayload {
+  const { text: _text, format: _format, richBody: _richBody, ...style } = payload;
+  void _text;
+  void _format;
+  void _richBody;
+  return {
+    ...style,
+    text: source?.text ?? '',
+    // Missing format means plain text. Stamp it so the new theme cannot
+    // supply its own rich format when the linked element is resolved.
+    format: source?.format === 'rich' && source.richBody !== undefined ? 'rich' : 'plain',
+    ...(source?.richBody !== undefined ? { richBody: source.richBody } : {}),
+  };
+}
+
 /** The lyric text of a slide is its first top-level text element. */
 function findLyricTextElement(elements: readonly SlideElement[]): SlideElement | null {
   return elements.find((element) => element.type === 'text') ?? null;
+}
+
+/** Unlinked elements use the same layer order as the editor's slide view. */
+function orderedLocalLyricElements(elements: SlideElement[]): SlideElement[] {
+  const layerOrder = { background: 0, media: 1, content: 2 };
+  return [...elements].sort((left, right) => layerOrder[left.layer] - layerOrder[right.layer] || left.zIndex - right.zIndex);
 }
 
 export interface ItemsApi {
@@ -487,6 +509,10 @@ export const itemsApi = defineMethods<ItemsApi>({
       }
       const keptIds = new Set<Id>();
       for (const slide of input.slides) {
+        if (!slide.id && slide.text === undefined) throw new Error('Text is required for a new lyric slide');
+        if (slide.textElementId && (!slide.id || slide.text === undefined || themeChanged)) {
+          throw new Error('A lyric text element id requires a retained slide, text and an unchanged theme');
+        }
         if (!slide.id) continue;
         if (!storedOrder.has(slide.id)) throw new Error(`Slide ${slide.id} does not belong to lyric ${lyricId}`);
         if (keptIds.has(slide.id)) throw new Error(`Slide listed more than once: ${slide.id}`);
@@ -509,6 +535,26 @@ export const itemsApi = defineMethods<ItemsApi>({
       for (const id of this.getSlideElementIdsBySlideIds(removedIds)) deletedElementIds.add(id);
       this.deleteRowsByColumn('slide_elements', 'slide_id', removedIds);
       this.deleteRowsByIds('slides', removedIds);
+
+      // Applying a theme materializes new rows. Capture the resolved authored text
+      // first, including text inherited from a theme element with no stored row.
+      const previousTextBySlideId = new Map<Id, Array<{ element: SlideElement; stored: boolean }>>();
+      const previousTextIdBySlideId = new Map<Id, Id>();
+      if (existing && themeChanged) {
+        const previousTheme = existing.theme_id
+          ? this.getThemeRowById(THEME_TABLE_BY_TYPE.lyric, existing.theme_id)
+          : null;
+        const previousElements = this.getPersistedSlideElementsBySlideIds([...keptIds], 'saveLyric');
+        for (const slideId of keptIds) {
+          const persisted = previousElements.get(slideId) ?? [];
+          const resolved = previousTheme ? resolveLinkedSlideElements(previousTheme, slideId, persisted) : orderedLocalLyricElements(persisted);
+          const textElements = resolved.filter((element) => element.type === 'text');
+          if (textElements[0]) previousTextIdBySlideId.set(slideId, textElements[0].id);
+          if (!requestedThemeId) continue;
+          const storedIds = new Set(persisted.map((element) => element.id));
+          previousTextBySlideId.set(slideId, textElements.map((element) => ({ element, stored: storedIds.has(element.id) })));
+        }
+      }
 
       if (existing) {
         if (themeChanged) {
@@ -561,8 +607,58 @@ export const itemsApi = defineMethods<ItemsApi>({
             touchedSlideIds.add(slide.id);
           }
           const persisted = persistedBySlideId.get(slide.id) ?? [];
-          const resolved = theme ? resolveLinkedSlideElements(theme, slide.id, persisted) : persisted;
-          const textElement = findLyricTextElement(resolved);
+          let resolved = theme ? resolveLinkedSlideElements(theme, slide.id, persisted) : orderedLocalLyricElements(persisted);
+          const previousText = previousTextBySlideId.get(slide.id);
+          if (previousText) {
+            const targets = resolved.filter((element) => element.type === 'text');
+            for (const [textIndex, target] of targets.entries()) {
+              const source = previousText[textIndex];
+              // The first text box holds the lyric, including an empty lyric.
+              if (!source && textIndex > 0) continue;
+              const stored = persisted.find((element) => element.id === target.id);
+              if (!stored) continue;
+              const payload = withAuthoredLyricText(stored.payload as TextElementPayload, source?.element.payload as TextElementPayload | undefined);
+              setPayload.run(JSON.stringify(payload), now, stored.id);
+              stored.payload = payload;
+              touchedElementIds.add(stored.id);
+            }
+            // Preserve unmatched authored text as local elements. Unstored theme
+            // elements are defaults and need no copy, except the primary lyric.
+            const hasContent = (element: SlideElement): boolean => {
+              const payload = element.payload as TextElementPayload;
+              return Boolean(payload.text || payload.richBody || payload.format === 'rich');
+            };
+            const unmatched = previousText.slice(targets.length).filter((source, offset) => {
+              const textIndex = targets.length + offset;
+              return (source.stored || textIndex === 0) && hasContent(source.element);
+            });
+            // An empty primary box still identifies the lyric when other text
+            // survives. Keep it ahead of the remaining local boxes.
+            if (targets.length === 0 && unmatched.length > 0 && previousText[0] && unmatched[0] !== previousText[0]) {
+              unmatched.unshift(previousText[0]);
+            }
+            const topContentIndex = Math.max(-1, ...persisted.filter((element) => element.layer === 'content').map((element) => element.zIndex));
+            for (const [offset, source] of unmatched.entries()) {
+              const local: SlideElement = {
+                ...source.element,
+                layer: 'content',
+                zIndex: topContentIndex + offset + 1,
+                sourceThemeElementId: null,
+                themeOverrideKeys: null,
+                createdAt: now,
+                updatedAt: now,
+              };
+              insertElementRow(local);
+              persisted.push(local);
+            }
+            if (theme) resolved = resolveLinkedSlideElements(theme, slide.id, persisted);
+          }
+          if (text === undefined) return;
+          const targetId = slide.textElementId ?? (themeChanged && !requestedThemeId ? previousTextIdBySlideId.get(slide.id) : undefined);
+          const textElement = targetId
+            ? resolved.find((element) => element.id === targetId && element.type === 'text') ?? null
+            : findLyricTextElement(resolved);
+          if (targetId && !textElement) throw new Error(`Lyric text element not found on slide ${slide.id}: ${targetId}`);
           if (!textElement) {
             if (text.length > 0) insertElementRow(createLyricTextElement(slide.id, text, now));
             return;
@@ -586,6 +682,7 @@ export const itemsApi = defineMethods<ItemsApi>({
           return;
         }
 
+        if (text === undefined) throw new Error('Text is required for a new lyric slide');
         const slideId = createId();
         finalSlideIds.push(slideId);
         touchedSlideIds.add(slideId);

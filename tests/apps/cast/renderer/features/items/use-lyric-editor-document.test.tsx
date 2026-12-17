@@ -49,7 +49,7 @@ function textElement(slideId: string, text: string): SlideElement {
 function openingFor(overrides: Partial<LyricEditorOpening> = {}): LyricEditorOpening {
   return {
     lyricId: null, title: '', themeId: '', blankSlideMode: 'none', blocks: [], linesPerSlide: 2,
-    storedSlideIds: new Set(), ...overrides,
+    storedSlideIds: new Set(), textElementIdsBySlideId: new Map(), ...overrides,
   };
 }
 
@@ -102,6 +102,29 @@ describe('buildLyricSaveInput', () => {
       slides: [{ id: 's2', text: 'Two' }, { text: 'New' }, { id: 's1', text: '' }],
     });
   });
+
+  it('omits text for unchanged slides, including after reorder and when whitespace is significant', () => {
+    const opening = openingFor({
+      lyricId: 'lyric-1', title: 'Song', storedSlideIds: new Set(['s1', 's2']),
+      blocks: [{ id: 's1', content: '  Rich text  \r\n' }, { id: 's2', content: 'Old' }],
+    });
+    expect(buildLyricSaveInput(opening, { ...FIELDS, name: 'Renamed' }, [
+      { id: 's2', content: 'New' }, { id: 's1', content: '  Rich text  \r\n' },
+    ]).slides).toEqual([{ id: 's2', text: 'New' }, { id: 's1' }]);
+  });
+
+  it('identifies the resolved text being edited unless the theme changes', () => {
+    const opening = openingFor({
+      lyricId: 'lyric-1', themeId: 'theme-1', storedSlideIds: new Set(['s1']),
+      blocks: [{ id: 's1', content: 'Inherited' }],
+      textElementIdsBySlideId: new Map([['s1', 's1::theme::first']]),
+    });
+    const blocks = [{ id: 's1', content: 'Edited' }];
+    expect(buildLyricSaveInput(opening, { ...FIELDS, themeId: 'theme-1' }, blocks).slides)
+      .toEqual([{ id: 's1', text: 'Edited', textElementId: 's1::theme::first' }]);
+    expect(buildLyricSaveInput(opening, { ...FIELDS, themeId: 'theme-2' }, blocks).slides)
+      .toEqual([{ id: 's1', text: 'Edited' }]);
+  });
 });
 
 describe('document helpers', () => {
@@ -138,12 +161,14 @@ describe('useLyricEditorOpening', () => {
     const lyric = { id: 'lyric-1', title: 'Evening', themeId: 'theme-1', blankSlideMode: 'start' as const };
     const slides = [slide('s1', 0), slide('s2', 1), slide('blank', -1, 'start')];
     mocks.navigation.value = { currentItem: lyric, currentItemRef: { type: 'lyric', id: 'lyric-1' } };
+    const elements = new Map([
+      ['s1', [textElement('s1', 'One\nTwo\nThree')]],
+      ['s2', [textElement('s2', 'Four\nFive\nSix')]],
+    ]);
     mocks.project.value = {
       slidesForItemRef: () => slides,
-      slideElementsBySlideId: new Map([
-        ['s1', [textElement('s1', 'One\nTwo\nThree')]],
-        ['s2', [textElement('s2', 'Four\nFive\nSix')]],
-      ]),
+      liveSlideElementsBySlideId: elements,
+      slideElementsBySlideId: elements,
     };
   }
 
@@ -164,6 +189,18 @@ describe('useLyricEditorOpening', () => {
     expect(result.current.blocks).toEqual([{ id: 's1', content: 'One\nTwo\nThree' }, { id: 's2', content: 'Four\nFive\nSix' }]);
     expect(result.current.linesPerSlide).toBe(3);
     expect([...result.current.storedSlideIds]).toEqual(['s1', 's2']);
+  });
+
+  it('opens the resolved first text, including elements inherited without a stored row', () => {
+    setup();
+    const project = mocks.project.value as { liveSlideElementsBySlideId: Map<string, SlideElement[]> };
+    project.liveSlideElementsBySlideId = new Map([
+      ['s1', [textElement('s1', 'Inherited lyric'), textElement('s1', 'Stored credit')]],
+      ['s2', [textElement('s2', 'Second')]],
+    ]);
+    const { result } = renderHook(() => useLyricEditorOpening('edit'));
+    expect(result.current.blocks[0]).toEqual({ id: 's1', content: 'Inherited lyric' });
+    expect(result.current.textElementIdsBySlideId.get('s1')).toBe('s1:text');
   });
 
   it('keeps its opening state when the song changes underneath', () => {

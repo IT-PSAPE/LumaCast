@@ -524,7 +524,10 @@ export interface ItemCreateResult {
 export interface LyricSaveSlideInput {
   /** The stored slide to keep. Null or omitted creates a slide. */
   id?: Id | null;
-  text: string;
+  /** Omit for a retained slide to leave its authored text and formatting untouched. Required for new slides. */
+  text?: string;
+  /** The resolved text element to edit on a retained slide whose theme is unchanged. */
+  textElementId?: Id;
 }
 
 /**
