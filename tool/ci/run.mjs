@@ -12,6 +12,7 @@
 //   node tool/ci/run.mjs --affected [--base <ref>]  what the gate would run
 //                                                   (default base: origin/main)
 //   node tool/ci/run.mjs --list-steps
+//   node tool/ci/run.mjs --app cast --app stream --dry-run
 //
 // Options: --coverage replaces every app's scoped unit step with one whole-suite
 // Vitest run under v8 coverage (`npm run test:coverage`): per-area thresholds are
@@ -21,17 +22,19 @@
 // Playwright Chromium against the built renderer; Flux: `npm run e2e`; any other
 // app that declares an `e2e:ci` script, today Stream and Chord);
 // --skip <steps> and --only <steps> take comma-separated step names;
+// --dry-run prints the selected commands without executing them;
 // --head <ref> pairs with --affected.
 //
-// Steps, in order. Shared steps run once per invocation, app steps once per app:
+// Steps, in order. Shared steps and the union of unit targets run once per
+// invocation. App-specific steps run once per app:
 //   deps          ensure native packages (shared)
 //   runtime       provision and verify the app's pinned Electron
 //   typecheck     root tsc plus the app workspace tsconfig
 //   lint          ESLint over the whole repository, zero warnings (shared)
 //   architecture  boundary check, the checker's own fixtures, ADR index, repo-root
 //                 and tsconfig-path guards (shared)
-//   unit          Vitest, scoped to the app's tests, its packages' tests, and
-//                 the shared tool tests (skipped under --coverage)
+//   unit          Vitest, scoped to the selected apps' tests, their packages'
+//                 tests, and the shared tool tests (skipped under --coverage)
 //   coverage      with --coverage (or --only coverage): the whole suite under v8
 //                 coverage, per-area and repo-wide thresholds, summary in coverage/
 //                 (shared, runs once)
@@ -77,7 +80,7 @@ function e2eCommandFor(app, rootDir = ROOT) {
 }
 
 function parseArgs(argv) {
-  const options = { apps: [], all: false, affected: false, e2e: false, coverage: false, skip: new Set(), only: null, head: 'HEAD' };
+  const options = { apps: [], all: false, affected: false, e2e: false, coverage: false, dryRun: false, skip: new Set(), only: null, head: 'HEAD' };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     const next = () => {
@@ -93,6 +96,7 @@ function parseArgs(argv) {
     else if (arg === '--head') options.head = next();
     else if (arg === '--e2e') options.e2e = true;
     else if (arg === '--coverage') options.coverage = true;
+    else if (arg === '--dry-run') options.dryRun = true;
     else if (arg === '--skip') for (const step of steps(next())) options.skip.add(step);
     else if (arg === '--only') options.only = new Set(steps(next()));
     else if (arg === '--list-steps') options.listSteps = true;
@@ -239,6 +243,25 @@ function sharedPlan(options) {
   return plan;
 }
 
+// One Vitest process selects the union of the apps' paths. All other steps
+// remain in each app's plan, including platform and integration checks.
+function planForSelection(apps, graph, options) {
+  if (apps.length === 0) return [];
+  const unitPaths = [...new Set(apps.flatMap((app) => testPathsFor(app, graph)))];
+  let unitPlanned = false;
+  const appPlan = apps.flatMap((app) => planFor(app, graph, options).flatMap((entry) => {
+    if (entry.step !== 'unit') return [entry];
+    if (unitPlanned) return [];
+    unitPlanned = true;
+    return [{
+      ...entry,
+      label: apps.length === 1 ? entry.label : `${apps.join(', ')}: unit tests`,
+      args: ['vitest', 'run', ...unitPaths],
+    }];
+  }));
+  return [...sharedPlan(options), ...appPlan];
+}
+
 function printSummary(results) {
   const width = Math.max(...results.map((entry) => entry.label.length), 10);
   process.stdout.write('\nSummary\n');
@@ -277,9 +300,13 @@ function main(argv) {
     return 0;
   }
 
+  // Validate dependencies in the complete plan before running any steps.
+  const plan = planForSelection(apps, graph, options);
+  if (options.dryRun) {
+    for (const entry of plan) process.stdout.write(`${entry.label}: ${[entry.executable, ...entry.args].join(' ')}\n`);
+    return 0;
+  }
   const results = [];
-  // Validate dependencies in the plan before running even shared steps.
-  const appPlans = apps.map((app) => planFor(app, graph, options));
   let failed = false;
   const execute = (entry) => {
     if (failed) {
@@ -294,8 +321,7 @@ function main(argv) {
     }
   };
 
-  for (const entry of sharedPlan(options)) execute(entry);
-  for (const plan of appPlans) for (const entry of plan) execute(entry);
+  for (const entry of plan) execute(entry);
   printSummary(results);
   return failed ? 1 : 0;
 }
@@ -309,4 +335,4 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   }
 }
 
-export { STEPS, SHARED_STEPS, parseArgs, planFor, commandSpec, e2eCommandFor, main };
+export { STEPS, SHARED_STEPS, parseArgs, planFor, planForSelection, commandSpec, e2eCommandFor, main };

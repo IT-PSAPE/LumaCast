@@ -70,6 +70,9 @@ notes name the unsigned platforms. Signing never fails a release.
   typecheck, lint, architecture checks, unit tests scoped to the app and its
   packages, Cast's native NDI tests, the app build, and (with `--e2e`) the
   Electron launch smoke plus the app's end-to-end suite where it has one.
+  A local selection runs the union of its Vitest targets once, while keeping
+  app-specific checks separate. Use `--dry-run` to inspect the commands without
+  running them, for example `npm run ci -- --app cast --app stream --dry-run`.
   `.nvmrc` pins the Node version CI uses.
 - **Repository guards.** The shared `architecture` step also runs
   `npm run check:repo-root` (no source or media files tracked at the repository
