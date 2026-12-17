@@ -84,7 +84,7 @@ export function ImportExportPanel() {
 
           <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-3">
-              <div className="text-xs uppercase tracking-wide text-tertiary">Or pick what to export</div>
+              <div className="text-annotation uppercase text-tertiary">Or pick what to export</div>
               <SegmentedControl value={typeFilter} onValueChange={(value) => setTypeFilter(value as TypeFilter)}>
                 <SegmentedControl.Label value="all">All</SegmentedControl.Label>
                 <SegmentedControl.Label value="playlist">Playlists</SegmentedControl.Label>
@@ -97,7 +97,7 @@ export function ImportExportPanel() {
               onValueChange={actions.setFilterText}
               placeholder="Filter by name…"
               aria-label="Filter by name"
-            ><span className="order-first flex shrink-0 items-center text-tertiary"><MagnifyingGlass className="size-icon-sm" /></span></TextField>
+            ><span className="order-first flex shrink-0 items-center text-tertiary"><MagnifyingGlass className="size-icon-md" /></span></TextField>
 
             <RowList
               rows={filteredRows}
@@ -130,7 +130,7 @@ export function ImportExportPanel() {
       ) : (
         <section className="flex flex-col gap-4">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-xs text-tertiary">Inspect a .cst bundle before merging it into your workspace.</p>
+            <p className="text-body-sm text-tertiary">Inspect a .cst bundle before merging it into your workspace.</p>
             <div className="flex items-center gap-2">
               <Button variant="ghost" onClick={actions.clearImportReview} disabled={!hasInspection && !state.importPath}>Clear</Button>
               <Button onClick={() => void actions.chooseImportBundle()} disabled={state.importInFlight}>
@@ -149,8 +149,8 @@ export function ImportExportPanel() {
           ) : (
             <div className="flex flex-col gap-4">
               <div className="flex flex-col gap-1 rounded-control border border-primary bg-secondary p-3">
-                <div className="truncate text-sm font-medium text-primary">{state.importPath}</div>
-                <div className="text-xs text-tertiary">
+                <div className="truncate text-label-sm text-primary">{state.importPath}</div>
+                <div className="text-body-sm text-tertiary">
                   {[
                     pluralize(inspection.itemCount, 'item', 'items'),
                     inspection.playlistCount > 0 ? pluralize(inspection.playlistCount, 'playlist', 'playlists') : null,
@@ -165,9 +165,9 @@ export function ImportExportPanel() {
               {inspection.items.length > 0 ? (
                 <div className="flex flex-col rounded-control border border-primary bg-secondary">
                   {inspection.items.map((item) => (
-                    <div key={item.id} className="flex items-center justify-between gap-3 border-b border-secondary px-3 py-1.5 text-sm last:border-b-0">
+                    <div key={item.id} className="flex items-center justify-between gap-3 border-b border-secondary px-3 py-1.5 text-body-sm last:border-b-0">
                       <span className="truncate text-primary">{item.title}</span>
-                      <span className="shrink-0 text-xs uppercase tracking-wide text-tertiary">
+                      <span className="shrink-0 text-annotation uppercase text-tertiary">
                         {item.type} · {pluralize(item.slideCount, 'slide', 'slides')}
                       </span>
                     </div>
@@ -178,12 +178,12 @@ export function ImportExportPanel() {
               {inspection.playlists.length > 0 ? (
                 <div className="flex flex-col rounded-control border border-primary bg-secondary">
                   {inspection.playlists.map((playlist) => (
-                    <div key={playlist.id} className="flex items-center justify-between gap-3 border-b border-secondary px-3 py-1.5 text-sm last:border-b-0">
+                    <div key={playlist.id} className="flex items-center justify-between gap-3 border-b border-secondary px-3 py-1.5 text-body-sm last:border-b-0">
                       <span className="flex items-center gap-2 truncate text-primary">
-                        <Playlist className="size-icon-sm text-tertiary" />
+                        <Playlist className="size-icon-md text-tertiary" />
                         {playlist.name}
                       </span>
-                      <span className="shrink-0 text-xs uppercase tracking-wide text-tertiary">
+                      <span className="shrink-0 text-annotation uppercase text-tertiary">
                         playlist · {pluralize(playlist.entryCount, 'entry', 'entries')}
                         {playlist.separatorCount > 0 ? `, ${pluralize(playlist.separatorCount, 'separator', 'separators')}` : ''}
                       </span>
@@ -206,7 +206,7 @@ export function ImportExportPanel() {
               )}
 
               {state.blockedImportReasons.length > 0 ? (
-                <ul className="flex flex-col gap-1 rounded-control border border-primary bg-secondary p-3 text-xs text-tertiary">
+                <ul className="flex flex-col gap-1 rounded-control border border-primary bg-secondary p-3 text-body-sm text-tertiary">
                   {state.blockedImportReasons.map((reason) => <li key={reason}>{reason}</li>)}
                 </ul>
               ) : null}
@@ -222,7 +222,7 @@ export function ImportExportPanel() {
       )}
 
       {state.message ? (
-        <div className="rounded-control border border-primary bg-secondary px-3 py-2 text-sm text-secondary">
+        <div className="rounded-control border border-primary bg-secondary px-3 py-2 text-body-sm text-secondary">
           {state.message}
         </div>
       ) : null}

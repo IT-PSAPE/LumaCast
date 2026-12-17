@@ -68,6 +68,7 @@ const SNAPSHOT_ROW_FIELD_KINDS: Readonly<Record<string, 'string' | 'number' | 'b
   src: 'string',
   thumbnailSrc: 'string',
   colorKey: 'string',
+  icon: 'string',
   label: 'string',
   createdAt: 'string',
   updatedAt: 'string',

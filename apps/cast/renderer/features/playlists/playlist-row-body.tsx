@@ -1,11 +1,12 @@
-import { List } from '@phosphor-icons/react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Playlist } from '@lumacast/composition';
 import { useNavigation } from '@renderer/contexts/navigation-context';
 import { usePlaylistPanelManagement } from './use-playlist-panel-management';
 import { RenameField, type RenameFieldHandle } from '@renderer/components/form/rename-field';
 import { ContextMenu, ListRow, useContextMenuTrigger, useConfirm, type ListRowSurfaceProps } from '@lumacast/ui';
 import { useSortableItem } from '@renderer/components/layout/sortable-list';
+import { PlaylistIcon } from '@renderer/components/display/playlist-icon';
+import { PlaylistIconPicker } from '@renderer/components/overlays/playlist-icon-picker';
 import type { PlaylistSelectionProps } from './row-selection-props';
 
 export function PlaylistRowBody({
@@ -21,10 +22,13 @@ export function PlaylistRowBody({
   onDeletePlaylists?: (playlists: readonly Playlist[]) => void | Promise<void>;
   onMovePlaylists?: (playlists: readonly Playlist[], direction: 'up' | 'down') => void | Promise<void>;
 }) {
-  const { currentPlaylistId, setCurrentPlaylistId, renamePlaylist, recentlyCreatedId, clearRecentlyCreated } = useNavigation();
+  const { currentPlaylistId, setCurrentPlaylistId, renamePlaylist, setPlaylistIcon, recentlyCreatedId, clearRecentlyCreated } = useNavigation();
   const { deletePlaylist, movePlaylist } = usePlaylistPanelManagement();
   const confirm = useConfirm();
   const renameRef = useRef<RenameFieldHandle>(null);
+  const iconRef = useRef<HTMLSpanElement>(null);
+  // The picker is open while it has an anchor: the row's icon, captured when "Change icon" is chosen.
+  const [iconAnchor, setIconAnchor] = useState<HTMLElement | null>(null);
   const { ref: triggerRef, ...triggerHandlers } = useContextMenuTrigger();
   const { containerRef, containerStyle, handleProps } = useSortableItem(playlist.id);
 
@@ -80,8 +84,8 @@ export function PlaylistRowBody({
             className: 'cursor-grab active:cursor-grabbing',
           }}
         >
-          <ListRow.Leading><List className="size-icon-sm" /></ListRow.Leading>
-          <ListRow.Content><RenameField ref={renameRef} value={playlist.name} onValueChange={handleRename} className="label-xs" /></ListRow.Content>
+          <ListRow.Leading><span ref={iconRef} className="inline-flex"><PlaylistIcon icon={playlist.icon} /></span></ListRow.Leading>
+          <ListRow.Content><RenameField ref={renameRef} value={playlist.name} onValueChange={handleRename} className="text-label-sm" /></ListRow.Content>
         </ListRow>
       </div>
       <ContextMenu.Portal>
@@ -101,11 +105,19 @@ export function PlaylistRowBody({
               <ContextMenu.Item onSelect={() => { void movePlaylist(playlist.id, 'down'); }}>Move down</ContextMenu.Item>
               <ContextMenu.Separator />
               <ContextMenu.Item onSelect={() => { renameRef.current?.startEditing(); }}>Rename</ContextMenu.Item>
+              <ContextMenu.Item onSelect={() => setIconAnchor(iconRef.current)}>Change icon</ContextMenu.Item>
               <ContextMenu.Item variant="destructive" onSelect={() => { void handleDelete(); }}>Delete</ContextMenu.Item>
             </>
           )}
         </ContextMenu.Menu>
       </ContextMenu.Portal>
+      <PlaylistIconPicker
+        open={iconAnchor !== null}
+        anchor={iconAnchor}
+        icon={playlist.icon}
+        onOpenChange={(open) => { if (!open) setIconAnchor(null); }}
+        onSelect={(icon) => { void setPlaylistIcon(playlist.id, icon).catch(() => undefined); }}
+      />
     </>
   );
 }

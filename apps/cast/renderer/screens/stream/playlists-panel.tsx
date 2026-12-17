@@ -1,19 +1,23 @@
-import { List, Plus } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
-import { useWorkbenchContext } from '@lumacast/stream-studio';
-import { Button, ContextMenu, ListRow, Panel, ScrollArea, useConfirm, useContextMenuTrigger, type ListRowSurfaceProps } from '@lumacast/ui';
+import { MONITOR_LABELS, MONITOR_TONES, useWorkbenchContext, type MonitorKind } from '@lumacast/stream-studio';
+import { Button, ContextMenu, ListRow, Panel, ScrollArea, StatusDot, useConfirm, useContextMenuTrigger, type ListRowSurfaceProps, Plus } from '@lumacast/ui';
+import { PlaylistIcon } from '@renderer/components/display/playlist-icon';
+import { PlaylistIconPicker } from '@renderer/components/overlays/playlist-icon-picker';
 import { RenameField, type RenameFieldHandle } from '@renderer/components/form/rename-field';
 import { SortableList, useSortableItem, useSortableOrder, type SortableOrderCommit } from '@renderer/components/layout/sortable-list';
+import { useSceneStatuses } from './scene-status';
 
-interface PlaylistEntry { id: string; name: string }
+interface PlaylistEntry { id: string; name: string; icon?: string; sceneIds: readonly string[] }
 
 const playlistId = (playlist: PlaylistEntry) => playlist.id;
 
 /** Inside the ContextMenu.Root, which the trigger hook needs to find. */
-function PlaylistRowSurface({ playlist, selected, renameRef, dragProps, onChoose, onRename, onEditingDone }: {
+function PlaylistRowSurface({ playlist, selected, monitors, renameRef, iconRef, dragProps, onChoose, onRename, onEditingDone }: {
   playlist: PlaylistEntry;
   selected: boolean;
+  monitors: readonly MonitorKind[];
   renameRef: React.RefObject<RenameFieldHandle | null>;
+  iconRef: React.RefObject<HTMLSpanElement | null>;
   dragProps: ReturnType<typeof useSortableItem>['handleProps'];
   onChoose: () => void;
   onRename: (name: string) => void;
@@ -30,33 +34,44 @@ function PlaylistRowSurface({ playlist, selected, renameRef, dragProps, onChoose
         triggerHandlers.onKeyDown(event);
       },
     }}>
-      <ListRow.Leading><List className="size-icon-sm" /></ListRow.Leading>
+      <ListRow.Leading><span ref={iconRef} className="inline-flex"><PlaylistIcon icon={playlist.icon} /></span></ListRow.Leading>
       <ListRow.Content>
         <RenameField
           ref={renameRef}
           value={playlist.name}
           label={`Rename playlist ${playlist.name}`}
-          className="label-xs"
+          className="text-label-sm"
           onValueChange={(name) => { onRename(name); onEditingDone(); }}
         />
       </ListRow.Content>
+      {monitors.length > 0 && (
+        <ListRow.Trailing className="pr-1">
+          {monitors.map((monitor) => <StatusDot key={monitor} tone={MONITOR_TONES[monitor]} size="md" label={`In ${MONITOR_LABELS[monitor]}`} />)}
+        </ListRow.Trailing>
+      )}
     </ListRow>
   );
 }
 
-function PlaylistRowItem({ playlist, selected, editing, canDelete, onChoose, onMove, onRename, onEditingDone, onDuplicate, onDelete }: {
+function PlaylistRowItem({ playlist, selected, monitors, editing, canDelete, onChoose, onMove, onRename, onSetIcon, onEditingDone, onDuplicate, onDelete }: {
   playlist: PlaylistEntry;
   selected: boolean;
+  /** The monitors showing one of this playlist's scenes. */
+  monitors: readonly MonitorKind[];
   editing: boolean;
   canDelete: boolean;
   onChoose: () => void;
   onMove: (offset: -1 | 1) => void;
   onRename: (name: string) => void;
+  onSetIcon: (icon: string | null) => void;
   onEditingDone: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
 }) {
   const renameRef = useRef<RenameFieldHandle>(null);
+  const iconRef = useRef<HTMLSpanElement>(null);
+  // The picker is open while it has an anchor: the row's icon, captured when "Change icon" is chosen.
+  const [iconAnchor, setIconAnchor] = useState<HTMLElement | null>(null);
   const { containerRef, containerStyle, handleProps } = useSortableItem(playlist.id);
 
   useEffect(() => {
@@ -66,19 +81,21 @@ function PlaylistRowItem({ playlist, selected, editing, canDelete, onChoose, onM
   return (
     <div ref={containerRef} style={containerStyle}>
       <ContextMenu.Root>
-        <PlaylistRowSurface playlist={playlist} selected={selected} renameRef={renameRef} dragProps={handleProps} onChoose={onChoose} onRename={onRename} onEditingDone={onEditingDone} />
+        <PlaylistRowSurface playlist={playlist} selected={selected} monitors={monitors} renameRef={renameRef} iconRef={iconRef} dragProps={handleProps} onChoose={onChoose} onRename={onRename} onEditingDone={onEditingDone} />
         <ContextMenu.Portal>
           <ContextMenu.Menu>
             <ContextMenu.Item onSelect={() => onMove(-1)}>Move up</ContextMenu.Item>
             <ContextMenu.Item onSelect={() => onMove(1)}>Move down</ContextMenu.Item>
             <ContextMenu.Separator />
             <ContextMenu.Item onSelect={() => renameRef.current?.startEditing()}>Rename</ContextMenu.Item>
+            <ContextMenu.Item onSelect={() => setIconAnchor(iconRef.current)}>Change icon</ContextMenu.Item>
             <ContextMenu.Item onSelect={onDuplicate}>Duplicate</ContextMenu.Item>
             <ContextMenu.Separator />
             <ContextMenu.Item variant="destructive" disabled={!canDelete} onSelect={onDelete}>Delete</ContextMenu.Item>
           </ContextMenu.Menu>
         </ContextMenu.Portal>
       </ContextMenu.Root>
+      <PlaylistIconPicker open={iconAnchor !== null} anchor={iconAnchor} icon={playlist.icon} onOpenChange={(open) => { if (!open) setIconAnchor(null); }} onSelect={onSetIcon} />
     </div>
   );
 }
@@ -90,6 +107,8 @@ export function PlaylistsPanel() {
   const confirm = useConfirm();
   const [editingId, setEditingId] = useState<string | null>(null);
   const canDelete = playlists.playlists.length > 1;
+  const statusesOf = useSceneStatuses();
+  const monitorsOf = (playlist: PlaylistEntry) => [...new Set(playlist.sceneIds.flatMap(statusesOf))].sort().reverse();
   const { items, dnd } = useSortableOrder({
     items: playlists.playlists,
     getId: playlistId,
@@ -122,11 +141,13 @@ export function PlaylistsPanel() {
                 key={playlist.id}
                 playlist={playlist}
                 selected={playlist.id === playlists.activePlaylistId}
+                monitors={monitorsOf(playlist)}
                 editing={playlist.id === editingId}
                 canDelete={canDelete}
                 onChoose={() => playlists.choosePlaylist(playlist.id)}
                 onMove={(offset) => playlists.reorderPlaylist(playlist.id, index + offset)}
                 onRename={(name) => playlists.renamePlaylist(playlist.id, name)}
+                onSetIcon={(icon) => playlists.setPlaylistIcon(playlist.id, icon)}
                 onEditingDone={() => setEditingId(null)}
                 onDuplicate={() => playlists.duplicatePlaylist(playlist.id)}
                 onDelete={() => { void requestDelete(playlist); }}

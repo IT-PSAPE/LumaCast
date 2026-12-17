@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PLAYLIST_ID, MAX_PLAYLISTS, addPlaylist, addSceneToPlaylist, choosePlaylist, deletePlaylist, duplicatePlaylist,
   projectWithSceneAdded, projectWithScenesRemoved, readPlaylists, removeSceneFromPlaylist, removeScenesFromPlaylists,
-  renamePlaylist, reorderPlaylist, reorderPlaylistScene, withPlaylists, type PlaylistHolder, type PlaylistState,
+  MAX_PLAYLIST_ICON_LENGTH, renamePlaylist, reorderPlaylist, reorderPlaylistScene, setPlaylistIcon, withPlaylists, type PlaylistHolder, type PlaylistState,
 } from '@lumacast/stream-model';
 
 const scenes = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
@@ -41,6 +41,27 @@ describe('playlist edits', () => {
     expect(renamePlaylist(state, 'p2', ' Renamed ').playlists[1]!.name).toBe('Renamed');
     expect(renamePlaylist(state, 'p2', '   ')).toBe(state);
     expect(renamePlaylist(state, 'missing', 'x')).toBe(state);
+  });
+  it('sets, replaces and clears a playlist icon', () => {
+    const set = setPlaylistIcon(state, 'p2', 'church');
+    expect(set.playlists[1]!.icon).toBe('church');
+    expect(set.playlists[0]).toBe(state.playlists[0]);
+    expect(setPlaylistIcon(set, 'p2', 'church')).toBe(set);
+    expect(setPlaylistIcon(set, 'p2', 'star').playlists[1]!.icon).toBe('star');
+    const cleared = setPlaylistIcon(set, 'p2', null);
+    expect(cleared.playlists[1]).toEqual({ id: 'p2', name: 'Two', sceneIds: ['b', 'c'] });
+    expect('icon' in cleared.playlists[1]!).toBe(false);
+    expect(setPlaylistIcon(state, 'p2', null)).toBe(state);
+  });
+  it('ignores an unknown playlist, an empty icon and an over-long icon', () => {
+    expect(setPlaylistIcon(state, 'missing', 'church')).toBe(state);
+    expect(setPlaylistIcon(state, 'p1', '')).toBe(state);
+    expect(setPlaylistIcon(state, 'p1', 'x'.repeat(MAX_PLAYLIST_ICON_LENGTH + 1))).toBe(state);
+    expect(setPlaylistIcon(state, 'p1', 'x'.repeat(MAX_PLAYLIST_ICON_LENGTH)).playlists[0]!.icon).toHaveLength(MAX_PLAYLIST_ICON_LENGTH);
+  });
+  it('duplicates keep the icon of the original', () => {
+    const withIcon = setPlaylistIcon(state, 'p1', 'church');
+    expect(duplicatePlaylist(withIcon, 'p1', 'copy').playlists[1]).toEqual({ id: 'copy', name: 'One Copy', icon: 'church', sceneIds: ['a', 'b'] });
   });
   it('duplicates after the original with the same scenes and activates the copy', () => {
     const next = duplicatePlaylist(state, 'p1', 'copy');

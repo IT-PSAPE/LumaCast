@@ -5,6 +5,7 @@ import type { ThemeOwnerType, MediaAssetType, OverlayAnimation } from '@lumacast
 import { s } from './schema';
 import type { Schema } from './schema';
 import type { SlideCreateInput, SlideNotesUpdateInput, SlideOrderUpdateInput, ItemListInput, ItemGetInput, LyricBlankSlidesUpdateInput, MediaAssetListInput, ThemeListInput, PlaylistGetInput, SlideGetInput } from './rpc-inputs';
+import { PLAYLIST_ICON_MAX_LENGTH } from './rpc-inputs';
 import type { ItemCreateInput, ItemDuplicateInput } from './ipc';
 import { agentSlideBackgroundSchema, agentSlideElementSchema } from './action-schemas-elements';
 import type { AgentSlideBackground, AgentSlideElement } from './action-schemas-elements';
@@ -121,6 +122,10 @@ export const stageUpdateSchema = s.object({
 
 export const playlistCreateSchema = s.object({ name: s.string() });
 export const playlistRenameSchema = s.object({ id: idSchema, name: s.string() });
+export const playlistSetIconSchema = s.object({
+  id: idSchema,
+  icon: s.nullable(s.string({ minLength: 1, maxLength: PLAYLIST_ICON_MAX_LENGTH })).describe('A kebab-case icon name (for example calendar-blank or hands-praying), or null to clear back to the default list icon'),
+});
 export const playlistDeleteSchema = s.object({ id: idSchema });
 export const playlistSetOrderSchema = s.object({
   playlistId: idSchema,

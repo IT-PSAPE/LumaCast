@@ -66,6 +66,7 @@ const BINDINGS = {
   // --- Playlists ---
   'playlist.create': { method: 'createPlaylist', args: ['name'] },
   'playlist.rename': { method: 'renamePlaylist', args: ['id', 'name'] },
+  'playlist.setIcon': { method: 'setPlaylistIcon', args: ['id', 'icon'] },
   'playlist.delete': { method: 'deletePlaylist', args: ['id'] },
   'playlist.setOrder': { method: 'setPlaylistOrder', args: ['playlistId', 'newOrder'] },
   'playlist.list': { method: 'listPlaylists', args: [] },

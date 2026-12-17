@@ -1,4 +1,4 @@
-import { defaultVideoEncoderForPlatform, isVideoEncoderAvailableOnPlatform, type StreamPlatform, DEFAULT_STREAM_GLOBAL_HOTKEYS, isAudioTrack, isVideoEncoderFamily, normalizeAudioTracks, supportsVideoRateControl, type RecordingContainer, type StreamPlaylist, type StreamProject, type StreamScene, MAX_PLAYLISTS, MAX_PLAYLIST_NAME_LENGTH, type VideoEncoderFamily, type VideoRateControlMode, flattenSourceNodes, getSceneReferenceValidationError } from '@lumacast/stream-model';
+import { defaultVideoEncoderForPlatform, isVideoEncoderAvailableOnPlatform, type StreamPlatform, DEFAULT_STREAM_GLOBAL_HOTKEYS, isAudioTrack, isVideoEncoderFamily, normalizeAudioTracks, supportsVideoRateControl, type RecordingContainer, type StreamPlaylist, type StreamProject, type StreamScene, MAX_PLAYLISTS, MAX_PLAYLIST_ICON_LENGTH, MAX_PLAYLIST_NAME_LENGTH, type VideoEncoderFamily, type VideoRateControlMode, flattenSourceNodes, getSceneReferenceValidationError } from '@lumacast/stream-model';
 import { VIDEO_RATE_CONTROLS, finiteNumber, isAudioTrackList, isRecord } from './project-validation';
 import { decodeSource } from './source-decoder';
 
@@ -106,7 +106,9 @@ export function decodeProject(value: unknown, platform: StreamPlatform): StreamP
       || !Array.isArray(playlistValue.sceneIds) || playlistValue.sceneIds.length > 1000
       || playlistValue.sceneIds.some((sceneId) => typeof sceneId !== 'string' || !sceneIds.has(sceneId))
       || new Set(playlistValue.sceneIds).size !== playlistValue.sceneIds.length) throw new Error('Project contains an invalid playlist.');
-    return { id: playlistValue.id, name: playlistValue.name, sceneIds: [...playlistValue.sceneIds] as string[] };
+    // The icon is cosmetic: anything that is not a usable name is dropped rather than failing the file.
+    const icon = typeof playlistValue.icon === 'string' && playlistValue.icon.length > 0 && playlistValue.icon.length <= MAX_PLAYLIST_ICON_LENGTH ? playlistValue.icon : undefined;
+    return { id: playlistValue.id, name: playlistValue.name, ...(icon ? { icon } : {}), sceneIds: [...playlistValue.sceneIds] as string[] };
   });
   if (playlists && (new Set(playlists.map((playlist) => playlist.id)).size !== playlists.length
     || !playlists.some((playlist) => playlist.id === activePlaylistIdValue))) {

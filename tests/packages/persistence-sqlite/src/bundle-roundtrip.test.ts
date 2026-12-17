@@ -162,6 +162,25 @@ describe('bundle roundtrip: exportBundle -> inspectImportBundle -> finalizeImpor
     expect(after.presentations).toHaveLength(before.presentations.length + 1);
   });
 
+  it('carries a playlist icon through export and import, and still opens a bundle whose playlist has no icon', () => {
+    const { itemId: presentationId } = repo.createItem({ type: 'presentation', title: 'Slides' });
+    const playlistId = repo.createPlaylist('Sunday').upserts.playlists![0]!.id;
+    repo.addItemToPlaylist(playlistId, { type: 'presentation', id: presentationId });
+
+    const plain = repo.exportBundle([presentationId], { playlistIds: [playlistId] });
+    expect(plain.playlists![0]).not.toHaveProperty('icon');
+    const withoutIcon = repo.finalizeImportBundle(JSON.parse(JSON.stringify(plain)) as BundleManifest, []);
+    expect(withoutIcon.playlists.filter((p) => p.id !== playlistId).every((p) => p.icon === null)).toBe(true);
+
+    repo.setPlaylistIcon(playlistId, 'church');
+    const manifest = repo.exportBundle([presentationId], { playlistIds: [playlistId] });
+    expect(manifest.playlists![0]!.icon).toBe('church');
+
+    const after = repo.finalizeImportBundle(JSON.parse(JSON.stringify(manifest)) as BundleManifest, []);
+    const imported = after.playlists.filter((p) => p.id !== playlistId && p.icon === 'church');
+    expect(imported).toHaveLength(1);
+  });
+
   // Regression (#219 item-model refactor decision D8, wave K): a real v1
   // (.cst) file -- nested groups, `kind`-tagged themes, `libraryName` -- is
   // no longer rejected. Normalization discards Talk content and retains the

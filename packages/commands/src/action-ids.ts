@@ -7,6 +7,7 @@ export type ActionId =
   // --- Playlists (main) ---
   | 'playlist.create'
   | 'playlist.rename'
+  | 'playlist.setIcon'
   | 'playlist.delete'
   | 'playlist.setOrder'
   | 'playlist.list'

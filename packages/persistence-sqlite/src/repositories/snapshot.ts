@@ -19,7 +19,7 @@ const SQL = {
   insertSlideElements: `INSERT INTO slide_elements
     (id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, theme_override_keys_json, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  insertPlaylists: `INSERT INTO playlists (id, name, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+  insertPlaylists: `INSERT INTO playlists (id, name, icon, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
   insertPlaylistEntries: `INSERT INTO playlist_entries (id, playlist_id, kind, presentation_id, lyric_id, label, color_key, order_index, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   insertImageAssets: `INSERT INTO image_assets (id, name, src, width, height, duration, codec, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -271,7 +271,7 @@ export const snapshotApi = defineMethods<SnapshotApi>({
         SQL.insertPlaylists
       );
       for (const playlist of snapshot.playlists) {
-        insertPlaylist.run(playlist.id, playlist.name, playlist.order, playlist.createdAt, playlist.updatedAt);
+        insertPlaylist.run(playlist.id, playlist.name, playlist.icon ?? null, playlist.order, playlist.createdAt, playlist.updatedAt);
       }
 
       const insertEntry = this.db.prepare(

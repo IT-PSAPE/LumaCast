@@ -43,6 +43,7 @@ function makePlaylistRow(index: number): ProjectBackupTables['playlists'][number
   return {
     id: `playlist-${index}`,
     name: `Playlist ${index}`,
+    icon: null,
     order_index: index,
     created_at: '2026-08-22T00:00:00.000Z',
     updated_at: '2026-08-22T00:00:00.000Z',
@@ -126,6 +127,38 @@ describe('validateProjectBackupAsync', () => {
     await expect(validateProjectBackupAsync(legacy)).resolves.toEqual(normalized);
     expect(normalized.schemaVersion).toBe(PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION);
     expect(normalized.tables.timers).toEqual([]);
+  });
+
+  it('normalizes a pre-icon schema-36 backup with null playlist icons', async () => {
+    const backup = makeBackup([makePlaylistRow(0)]);
+    const legacyPlaylists = backup.tables.playlists.map(({ icon: _icon, ...playlist }) => playlist);
+    const legacy = { ...backup, schemaVersion: 36, tables: { ...backup.tables, playlists: legacyPlaylists } };
+
+    const normalized = validateProjectBackup(legacy);
+    await expect(validateProjectBackupAsync(legacy)).resolves.toEqual(normalized);
+    expect(normalized.schemaVersion).toBe(PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION);
+    expect(normalized.tables.playlists[0]?.icon).toBeNull();
+  });
+
+  it('adds null playlist icons when normalizing older schemas (35 and 33)', () => {
+    const backup = makeBackup([makePlaylistRow(0)]);
+    const legacyPlaylists = backup.tables.playlists.map(({ icon: _icon, ...playlist }) => playlist);
+    const { timers: _timers, ...tablesWithoutTimers } = backup.tables;
+    const schema35 = { ...backup, schemaVersion: 35, tables: { ...tablesWithoutTimers, playlists: legacyPlaylists } };
+    expect(validateProjectBackup(schema35).tables.playlists[0]?.icon).toBeNull();
+
+    const { slide_tags: _tags, ...tablesWithoutTags } = tablesWithoutTimers;
+    const schema33 = { ...backup, schemaVersion: 33, tables: { ...tablesWithoutTags, playlists: legacyPlaylists } };
+    expect(validateProjectBackup(schema33).tables.playlists[0]?.icon).toBeNull();
+  });
+
+  it('keeps a playlist icon on a current-schema backup and rejects a pre-icon row at the current schema', () => {
+    const withIcon = makeBackup([{ ...makePlaylistRow(0), icon: 'calendar-blank' }]);
+    expect(validateProjectBackup(withIcon).tables.playlists[0]?.icon).toBe('calendar-blank');
+
+    const { icon: _icon, ...withoutIcon } = makePlaylistRow(0);
+    const missingColumn = makeBackup([withoutIcon as unknown as ProjectBackupTables['playlists'][number]]);
+    expect(() => validateProjectBackup(missingColumn)).toThrow('must have exactly the columns');
   });
 
   it('rejects a malformed row with the synchronous validator message', async () => {

@@ -28,7 +28,8 @@ export const PROJECT_BACKUP_LEGACY_VERSION = 1 as const;
 // match; the focused lockstep test in project-backup.test.ts fails on drift.
 // Core keeps its own copy because the migrations module is unreachable here
 // (core may not import the database layer).
-export const PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION = 36 as const;
+export const PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION = 37 as const;
+export const PROJECT_BACKUP_PRE_PLAYLIST_ICON_SCHEMA_VERSION = 36 as const;
 export const PROJECT_BACKUP_PRE_TIMERS_SCHEMA_VERSION = 35 as const;
 export const PROJECT_BACKUP_PRE_RUNTIME_BLANK_SCHEMA_VERSION = 34 as const;
 export const PROJECT_BACKUP_PRE_SLIDE_TAG_SCHEMA_VERSION = 33 as const;
@@ -209,6 +210,7 @@ export const PROJECT_BACKUP_COLUMN_SPECS: Record<ProjectBackupTableKey, readonly
   playlists: [
     { name: 'id', type: 'string' },
     { name: 'name', type: 'string' },
+    { name: 'icon', type: 'string', nullable: true },
     { name: 'order_index', type: 'number' },
     { name: 'created_at', type: 'string' },
     { name: 'updated_at', type: 'string' },
@@ -319,10 +321,19 @@ const LEGACY_V2_SLIDE_KINDS = [
   'talkTheme', 'overlayTheme', 'overlay', 'stage',
 ] as const;
 
+// Schema 36 has the same table set as the current schema but its playlist
+// rows predate the `icon` column (added by migration v37); every older
+// supported schema derives from these specs, so none of them carry it either.
+export const PROJECT_BACKUP_SCHEMA_36_COLUMN_SPECS: Record<string, readonly ProjectBackupColumnSpec[]> = {
+  ...PROJECT_BACKUP_COLUMN_SPECS,
+  playlists: PROJECT_BACKUP_COLUMN_SPECS.playlists.filter((spec) => spec.name !== 'icon'),
+};
+export const PROJECT_BACKUP_SCHEMA_36_TABLE_KEYS = Object.keys(PROJECT_BACKUP_SCHEMA_36_COLUMN_SPECS);
+
 // Schema 35 (and 34, which shares its table set — see below) predates the
 // `timers` table (added by migration v36 / ADR-0042).
 export const PROJECT_BACKUP_COLUMN_SPECS_BEFORE_TIMERS = Object.fromEntries(
-  Object.entries(PROJECT_BACKUP_COLUMN_SPECS).filter(([tableName]) => tableName !== 'timers'),
+  Object.entries(PROJECT_BACKUP_SCHEMA_36_COLUMN_SPECS).filter(([tableName]) => tableName !== 'timers'),
 ) as Record<string, readonly ProjectBackupColumnSpec[]>;
 export const PROJECT_BACKUP_SCHEMA_35_TABLE_KEYS = Object.keys(PROJECT_BACKUP_COLUMN_SPECS_BEFORE_TIMERS);
 

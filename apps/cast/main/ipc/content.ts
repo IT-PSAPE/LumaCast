@@ -4,7 +4,7 @@ import { defineHandlers, rpcContext } from './rpc';
 import { ITEM_TYPES, THEME_OWNER_TYPES, decodeItemRef } from './validation';
 import { type ItemRef, type ItemType, type ThemeOwnerType } from '@lumacast/composition';
 import { type Id } from '@lumacast/kernel';
-import { CodecError, type ElementCreateInput, type ElementUpdateInput, type ItemCreateInput, type ItemDuplicateInput, type ItemGetInput, type ItemListInput, type LyricBlankSlidesUpdateInput, type OverlayCreateInput, type OverlayUpdateInput, type PlaylistGetInput, RPC_MOVE_DIRECTIONS, type SlideBackgroundUpdateInput, type SlideCreateInput, type SlideGetInput, type SlideNotesUpdateInput, type SlideOrderUpdateInput, type StageCreateInput, type StageUpdateInput, type ThemeCreateInput, type ThemeListInput, type ThemeUpdateInput, decodeElementCreateInput, decodeElementUpdateInput, decodeItemCreateInput, decodeItemDuplicateInput, decodeItemGetInput, decodeItemListInput, decodeLyricBlankSlidesUpdateInput, decodeOverlayCreateInput, decodeOverlayUpdateInput, decodePlaylistGetInput, decodeSlideBackgroundUpdateInput, decodeSlideCreateInput, decodeSlideGetInput, decodeSlideNotesUpdateInput, decodeSlideOrderUpdateInput, decodeStageCreateInput, decodeStageUpdateInput, decodeThemeCreateInput, decodeThemeListInput, decodeThemeUpdateInput, expectRpcPrimitiveArgs } from '@lumacast/protocol';
+import { CodecError, type ElementCreateInput, type ElementUpdateInput, type ItemCreateInput, type ItemDuplicateInput, type ItemGetInput, type ItemListInput, type LyricBlankSlidesUpdateInput, type OverlayCreateInput, type OverlayUpdateInput, PLAYLIST_ICON_MAX_LENGTH, type PlaylistGetInput, RPC_MOVE_DIRECTIONS, type SlideBackgroundUpdateInput, type SlideCreateInput, type SlideGetInput, type SlideNotesUpdateInput, type SlideOrderUpdateInput, type StageCreateInput, type StageUpdateInput, type ThemeCreateInput, type ThemeListInput, type ThemeUpdateInput, decodeElementCreateInput, decodeElementUpdateInput, decodeItemCreateInput, decodeItemDuplicateInput, decodeItemGetInput, decodeItemListInput, decodeLyricBlankSlidesUpdateInput, decodeOverlayCreateInput, decodeOverlayUpdateInput, decodePlaylistGetInput, decodeSlideBackgroundUpdateInput, decodeSlideCreateInput, decodeSlideGetInput, decodeSlideNotesUpdateInput, decodeSlideOrderUpdateInput, decodeStageCreateInput, decodeStageUpdateInput, decodeThemeCreateInput, decodeThemeListInput, decodeThemeUpdateInput, expectRpcPrimitiveArgs } from '@lumacast/protocol';
 
 export function createContentHandlers(ctx: IpcContext) {
   const { repo } = ctx;
@@ -235,6 +235,14 @@ export function createContentHandlers(ctx: IpcContext) {
         rpcContext('renamePlaylist'),
       );
       return repo.renamePlaylist(id, name);
+    },
+    setPlaylistIcon: (_event, id: Id, icon: string | null) => {
+      expectRpcPrimitiveArgs(
+        [id, icon],
+        [{ name: 'id', kind: 'string' }, { name: 'icon', kind: 'nullableString', minLength: 1, maxLength: PLAYLIST_ICON_MAX_LENGTH }],
+        rpcContext('setPlaylistIcon'),
+      );
+      return repo.setPlaylistIcon(id, icon ?? null);
     },
     renamePresentation: (_event, id: Id, title: string) => {
       expectRpcPrimitiveArgs(

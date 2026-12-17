@@ -27,14 +27,14 @@ const SQL = {
   insertAudioAssets: `INSERT INTO audio_assets (id, name, src, width, height, duration, codec, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   insertOverlays: `INSERT INTO overlays (id, name, enabled, animation_json, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
   insertStages: `INSERT INTO stages (id, name, width, height, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  insertPlaylists: `INSERT INTO playlists (id, name, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+  insertPlaylists: `INSERT INTO playlists (id, name, icon, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
   insertPlaylistEntries: `INSERT INTO playlist_entries (id, playlist_id, kind, presentation_id, lyric_id, label, color_key, order_index, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   selectStages: `SELECT COALESCE(MAX(order_index), -1) + 1 AS next_order FROM stages`,
   selectPlaylists: `SELECT COALESCE(MAX(order_index), -1) + 1 AS next_order FROM playlists`,
   selectPresentations: `SELECT COALESCE(MAX(order_index), -1) + 1 AS next_order FROM presentations`,
   selectLyrics: `SELECT COALESCE(MAX(order_index), -1) + 1 AS next_order FROM lyrics`,
-  selectPlaylistsById: `SELECT id, name, order_index FROM playlists WHERE id = ?`,
+  selectPlaylistsById: `SELECT id, name, icon, order_index FROM playlists WHERE id = ?`,
 } as const;
 
 interface BrokenReferenceAccumulator {
@@ -544,7 +544,7 @@ export const bundlesApi = defineMethods<BundlesApi>({
         .sort((left, right) => left.order - right.order || left.name.localeCompare(right.name))
         .forEach((playlist, playlistIndex) => {
           const newPlaylistId = createId();
-          insertPlaylist.run(newPlaylistId, playlist.name, nextPlaylistOrderBase + playlistIndex, now, now);
+          insertPlaylist.run(newPlaylistId, playlist.name, playlist.icon ?? null, nextPlaylistOrderBase + playlistIndex, now, now);
 
           playlist.rows
             .slice()
@@ -615,7 +615,7 @@ export const bundlesInternals = defineMethods<BundlesInternals>({
 
   getBundlePlaylistById(playlistId: Id): BundlePlaylist | null {
     const row = this.db.prepare(SQL.selectPlaylistsById).get(playlistId) as
-      | { id: string; name: string; order_index: number }
+      | { id: string; name: string; icon: string | null; order_index: number }
       | undefined;
     if (!row) return null;
 
@@ -627,7 +627,7 @@ export const bundlesInternals = defineMethods<BundlesInternals>({
       return { id: entry.id, kind: 'item', presentationId: owner.presentationId, lyricId: owner.lyricId, order: entry.order };
     });
 
-    return { id: row.id, name: row.name, order: row.order_index, rows };
+    return { id: row.id, name: row.name, ...(row.icon !== null ? { icon: row.icon } : {}), order: row.order_index, rows };
   },
 
   getBundleThemeById(themeId: Id, themeType: ThemeOwnerType): BundleTheme | null {

@@ -42,6 +42,18 @@ describe('usePlaylists', () => {
     expect(result.current.project?.scenes).toHaveLength(3);
   });
 
+  it('sets and clears a playlist icon, and a duplicate keeps it', () => {
+    const { result } = setup();
+    const firstId = result.current.playlists.playlists[0]!.id;
+    act(() => result.current.playlists.setPlaylistIcon(firstId, 'church'));
+    expect(result.current.playlists.playlists[0]!.icon).toBe('church');
+    let copy = '';
+    act(() => { copy = result.current.playlists.duplicatePlaylist(firstId); });
+    expect(result.current.playlists.playlists.find((playlist) => playlist.id === copy)?.icon).toBe('church');
+    act(() => result.current.playlists.setPlaylistIcon(firstId, null));
+    expect(result.current.playlists.playlists[0]!.icon).toBeUndefined();
+  });
+
   it('deletes a playlist but keeps its scenes, and refuses to delete the last one', () => {
     const { result } = setup();
     act(() => { result.current.playlists.addPlaylist('Show'); });

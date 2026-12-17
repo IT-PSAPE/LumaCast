@@ -1,8 +1,9 @@
-import { FlowArrow, Layout, MagnifyingGlass, Monitor, Playlist, Stack } from '@phosphor-icons/react';
+import { FlowArrow, Layout, MagnifyingGlass, Monitor, Stack } from '@phosphor-icons/react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { getItemTypeLabel } from '@lumacast/composition';
 import type { ItemRef, ItemType, MediaAsset, Overlay, Stage } from '@lumacast/composition';
 import { ItemIcon, MediaAssetIcon } from '@renderer/components/display/entity-icon';
+import { PlaylistIcon } from '@renderer/components/display/playlist-icon';
 import { useCast } from '@renderer/contexts/app-context';
 import { useNavigation } from '@renderer/contexts/navigation-context';
 import { useWorkbench } from '@renderer/contexts/workbench-context';
@@ -38,7 +39,7 @@ interface ResultItem {
 }
 
 type ResultIcon =
-  | { kind: 'playlist' }
+  | { kind: 'playlist'; icon: string | null }
   | { kind: 'item'; entity: ItemRef }
   | { kind: 'overlay' }
   | { kind: 'theme' }
@@ -102,7 +103,7 @@ export function CommandPalette() {
       kind: 'playlist',
       label: playlist.name,
       subtitle: 'Playlist',
-      icon: { kind: 'playlist' },
+      icon: { kind: 'playlist', icon: playlist.icon },
       onSelect: () => {
         navigation.setCurrentPlaylistId(playlist.id);
         workbenchActions.setWorkbenchMode('show');
@@ -356,7 +357,7 @@ function ResultIconView({ icon }: { icon: ResultIcon }) {
   switch (icon.kind) {
     case 'item': return <ItemIcon entity={icon.entity} className="size-icon-md" />;
     case 'media': return <MediaAssetIcon asset={icon.asset} className="size-icon-md" />;
-    case 'playlist': return <Playlist className="size-icon-md" />;
+    case 'playlist': return <PlaylistIcon icon={icon.icon} />;
     case 'overlay': return <Stack className="size-icon-md" />;
     case 'theme': return <Layout className="size-icon-md" />;
     case 'stage': return <Monitor className="size-icon-md" />;

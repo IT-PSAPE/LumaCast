@@ -33,6 +33,24 @@ describe('decodeProject playlists', () => {
     expect(decoded.version).toBe(1);
   });
 
+  it('keeps a valid playlist icon through save and load', () => {
+    const project = projectWithTwoScenes();
+    const decoded = roundTrip({ ...project, playlists: [{ id: 'p1', name: 'Show', icon: 'church', sceneIds: [] }], activePlaylistId: 'p1' });
+    expect(decoded.playlists).toEqual([{ id: 'p1', name: 'Show', icon: 'church', sceneIds: [] }]);
+  });
+
+  it.each([
+    ['a number', 7],
+    ['an empty string', ''],
+    ['an over-long string', 'x'.repeat(65)],
+    ['null', null],
+    ['an object', { name: 'church' }],
+  ])('drops a playlist icon that is %s without failing the file', (_label, icon) => {
+    const project = projectWithTwoScenes();
+    const decoded = roundTrip({ ...project, playlists: [{ id: 'p1', name: 'Show', icon, sceneIds: [] }], activePlaylistId: 'p1' });
+    expect(decoded.playlists).toEqual([{ id: 'p1', name: 'Show', sceneIds: [] }]);
+  });
+
   it.each([
     ['playlists that are not a list', { playlists: 'x', activePlaylistId: 'p1' }],
     ['an empty list of playlists', { playlists: [], activePlaylistId: 'p1' }],

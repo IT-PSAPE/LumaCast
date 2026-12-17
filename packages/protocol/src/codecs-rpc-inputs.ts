@@ -36,7 +36,7 @@ import { ELEMENT_LAYERS, LYRIC_BLANK_SLIDE_MODES, SLIDE_ELEMENT_TYPES, THEME_OWN
  */
 export type PrimitiveArgSpec =
   | { name: string; kind: 'string' }
-  | { name: string; kind: 'nullableString' }
+  | { name: string; kind: 'nullableString'; minLength?: number; maxLength?: number }
   | { name: string; kind: 'number' }
   | { name: string; kind: 'boolean' }
   | { name: string; kind: 'optionalBoolean' }
@@ -63,6 +63,14 @@ export function expectRpcPrimitiveArgs(
         break;
       case 'nullableString':
         expectNullableString(value, context, spec.name);
+        if (typeof value === 'string') {
+          if (spec.minLength !== undefined && value.length < spec.minLength) {
+            fail(child(context, spec.name), `must have length >= ${spec.minLength}, got ${value.length}`);
+          }
+          if (spec.maxLength !== undefined && value.length > spec.maxLength) {
+            fail(child(context, spec.name), `must have length <= ${spec.maxLength}, got ${value.length}`);
+          }
+        }
         break;
       case 'number':
         expectFiniteNumber(value, context, spec.name);

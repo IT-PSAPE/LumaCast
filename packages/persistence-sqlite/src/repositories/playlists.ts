@@ -10,6 +10,7 @@ import { chunkValues } from './support';
 const SQL = {
   maxOrderIndexOfPlaylists: `SELECT MAX(order_index) AS maxOrder FROM playlists`,
   insertPlaylists: `INSERT INTO playlists (id, name, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+  updatePlaylistsIconById: `UPDATE playlists SET icon = ?, updated_at = ? WHERE id = ?`,
   selectIdFromPlaylistsById: `SELECT id FROM playlists WHERE id = ?`,
   maxOrderIndexOfPlaylistEntriesByPlaylistId: `SELECT MAX(order_index) AS maxOrder FROM playlist_entries WHERE playlist_id = ?`,
   insertPlaylistEntries: `INSERT INTO playlist_entries (id, playlist_id, kind, label, color_key, order_index, created_at, updated_at)
@@ -31,17 +32,18 @@ const SQL = {
   insertPlaylistEntries2: `INSERT INTO playlist_entries (id, playlist_id, kind, presentation_id, lyric_id, order_index, created_at, updated_at)
     VALUES (?, ?, 'item', ?, ?, ?, ?, ?)`,
   selectIdAndOrderIndexFromPlaylistEntriesByPlaylistId: `SELECT id, order_index FROM playlist_entries WHERE playlist_id = ? ORDER BY order_index ASC, created_at ASC`,
-  selectPlaylists: `SELECT id, name, order_index, created_at, updated_at FROM playlists ORDER BY order_index ASC, created_at ASC`,
+  selectPlaylists: `SELECT id, name, icon, order_index, created_at, updated_at FROM playlists ORDER BY order_index ASC, created_at ASC`,
   selectPlaylistEntriesByPlaylistId: `SELECT id, playlist_id, kind, presentation_id, lyric_id, label, color_key, order_index, created_at, updated_at
     FROM playlist_entries WHERE playlist_id = ? ORDER BY order_index ASC`,
   selectPlaylistEntries: `SELECT pe.id, pe.playlist_id, pe.kind, pe.presentation_id, pe.lyric_id, pe.label, pe.color_key, pe.order_index, pe.created_at, pe.updated_at
     FROM playlist_entries pe
     JOIN playlists p ON p.id = pe.playlist_id
     ORDER BY p.order_index ASC, p.created_at ASC, pe.order_index ASC`,
-  upsertPlaylists: `INSERT INTO playlists (id, name, order_index, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?)
+  upsertPlaylists: `INSERT INTO playlists (id, name, icon, order_index, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       name = excluded.name,
+      icon = excluded.icon,
       order_index = excluded.order_index,
       created_at = excluded.created_at,
       updated_at = excluded.updated_at`,
@@ -75,6 +77,8 @@ export interface PlaylistsApi {
   setPlaylistOrder(playlistId: Id, newOrder: number): SnapshotPatch;
   deletePlaylist(id: Id): SnapshotPatch;
   renamePlaylist(id: Id, name: string): SnapshotPatch;
+  /** Sets the playlist's icon (a kebab-case icon name), or clears it back to the default with null. */
+  setPlaylistIcon(id: Id, icon: string | null): SnapshotPatch;
 }
 
 export interface PlaylistsInternals {
@@ -238,6 +242,12 @@ export const playlistsApi = defineMethods<PlaylistsApi>({
     if (result.changes === 0) throw new Error(`Playlist not found: ${id}`);
     return this.buildPatch({ upsertPlaylistIds: [id] });
   },
+
+  setPlaylistIcon(id: Id, icon: string | null): SnapshotPatch {
+    const result = this.db.prepare(SQL.updatePlaylistsIconById).run(icon, nowIso(), id);
+    if (result.changes === 0) throw new Error(`Playlist not found: ${id}`);
+    return this.buildPatch({ upsertPlaylistIds: [id] });
+  },
 });
 
 export const playlistsInternals = defineMethods<PlaylistsInternals>({
@@ -294,10 +304,11 @@ export const playlistsInternals = defineMethods<PlaylistsInternals>({
   getPlaylists(): Playlist[] {
     const rows = this.db
       .prepare(SQL.selectPlaylists)
-      .all() as Array<{ id: string; name: string; order_index: number; created_at: string; updated_at: string }>;
+      .all() as Array<{ id: string; name: string; icon: string | null; order_index: number; created_at: string; updated_at: string }>;
     return rows.map((row) => ({
       id: row.id,
       name: row.name,
+      icon: row.icon,
       order: row.order_index,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -309,8 +320,8 @@ export const playlistsInternals = defineMethods<PlaylistsInternals>({
     const rows = chunkValues(ids).flatMap((idChunk) => {
       const placeholders = idChunk.map(() => '?').join(',');
       return this.db
-        .prepare(`SELECT id, name, order_index, created_at, updated_at FROM playlists WHERE id IN (${placeholders}) ORDER BY order_index ASC, created_at ASC`)
-        .all(...idChunk) as Array<{ id: string; name: string; order_index: number; created_at: string; updated_at: string }>;
+        .prepare(`SELECT id, name, icon, order_index, created_at, updated_at FROM playlists WHERE id IN (${placeholders}) ORDER BY order_index ASC, created_at ASC`)
+        .all(...idChunk) as Array<{ id: string; name: string; icon: string | null; order_index: number; created_at: string; updated_at: string }>;
     }).sort((left, right) =>
       left.order_index - right.order_index
       || left.created_at.localeCompare(right.created_at)
@@ -319,6 +330,7 @@ export const playlistsInternals = defineMethods<PlaylistsInternals>({
     return rows.map((row) => ({
       id: row.id,
       name: row.name,
+      icon: row.icon,
       order: row.order_index,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -425,7 +437,7 @@ export const playlistsInternals = defineMethods<PlaylistsInternals>({
       SQL.upsertPlaylists
     );
     for (const row of rows) {
-      upsert.run(row.id, row.name, row.order, row.createdAt, row.updatedAt);
+      upsert.run(row.id, row.name, row.icon ?? null, row.order, row.createdAt, row.updatedAt);
     }
   },
 

@@ -234,6 +234,7 @@ const api = {
   deleteStage: (stageId: Id) => ipcRenderer.invoke(IPC.deleteStage, stageId),
   duplicateStage: (stageId: Id) => ipcRenderer.invoke(IPC.duplicateStage, stageId),
   renamePlaylist: (id: Id, name: string) => ipcRenderer.invoke(IPC.renamePlaylist, id, name),
+  setPlaylistIcon: (id: Id, icon: string | null) => ipcRenderer.invoke(IPC.setPlaylistIcon, id, icon),
   renamePresentation: (id: Id, title: string) => ipcRenderer.invoke(IPC.renamePresentation, id, title),
   renameLyric: (id: Id, title: string) => ipcRenderer.invoke(IPC.renameLyric, id, title),
   setLyricBlankSlides: (input: LyricBlankSlidesUpdateInput) => ipcRenderer.invoke(IPC.setLyricBlankSlides, input),

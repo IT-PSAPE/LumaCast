@@ -26,6 +26,9 @@ import type {
   TriggerType,
 } from '@lumacast/automation';
 
+/** Longest accepted playlist icon name (a kebab-case icon id such as `hands-praying`). */
+export const PLAYLIST_ICON_MAX_LENGTH = 64;
+
 // ---------------------------------------------------------------------------
 // RPC mutation inputs (issue #154, parent #116): the argument shapes of the
 // renderer-originated mutation operations in `RpcMethodSignatures`

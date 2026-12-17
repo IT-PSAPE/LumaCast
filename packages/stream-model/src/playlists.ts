@@ -5,6 +5,8 @@
 export interface StreamPlaylist {
   id: string;
   name: string;
+  /** Kebab-case icon name (a Phosphor icon id); absent means the default list icon. */
+  icon?: string;
   sceneIds: string[];
 }
 
@@ -24,6 +26,7 @@ export const DEFAULT_PLAYLIST_ID = 'default-playlist';
 export const DEFAULT_PLAYLIST_NAME = 'Playlist 1';
 export const MAX_PLAYLISTS = 100;
 export const MAX_PLAYLIST_NAME_LENGTH = 80;
+export const MAX_PLAYLIST_ICON_LENGTH = 64;
 
 function cleanName(name: string, fallback: string): string {
   return name.trim().slice(0, MAX_PLAYLIST_NAME_LENGTH) || fallback;
@@ -74,12 +77,27 @@ export function renamePlaylist(state: PlaylistState, id: string, name: string): 
   return mapPlaylist(state, id, (playlist) => playlist.name === trimmed ? playlist : { ...playlist, name: trimmed });
 }
 
+/** Sets a playlist's icon; null (or an empty or over-long name) clears it back to the default. Unknown playlists and no-ops return the same state. */
+export function setPlaylistIcon(state: PlaylistState, id: string, icon: string | null): PlaylistState {
+  const next = icon !== null && icon.length > 0 && icon.length <= MAX_PLAYLIST_ICON_LENGTH ? icon : undefined;
+  return mapPlaylist(state, id, (playlist) => {
+    if (playlist.icon === next) return playlist;
+    const { icon: _previous, ...rest } = playlist;
+    return next === undefined ? rest : { ...rest, icon: next };
+  });
+}
+
 /** A copy placed right after the original and made active. It lists the same scenes: scenes are shared, not copied. */
 export function duplicatePlaylist(state: PlaylistState, id: string, newId: string): PlaylistState {
   const index = state.playlists.findIndex((playlist) => playlist.id === id);
   if (index === -1 || state.playlists.length >= MAX_PLAYLISTS || state.playlists.some((playlist) => playlist.id === newId)) return state;
   const original = state.playlists[index]!;
-  const copy: StreamPlaylist = { id: newId, name: `${original.name} Copy`.slice(0, MAX_PLAYLIST_NAME_LENGTH), sceneIds: [...original.sceneIds] };
+  const copy: StreamPlaylist = {
+    id: newId,
+    name: `${original.name} Copy`.slice(0, MAX_PLAYLIST_NAME_LENGTH),
+    ...(original.icon ? { icon: original.icon } : {}),
+    sceneIds: [...original.sceneIds],
+  };
   const playlists = [...state.playlists];
   playlists.splice(index + 1, 0, copy);
   return { playlists, activePlaylistId: newId };

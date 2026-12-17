@@ -153,7 +153,7 @@ describe('create-item dialog', () => {
 
   it('passes the selected playlist and an explicitly chosen position', async () => {
     const snapshot = makeSnapshot({
-      playlists: [{ id: 'pl-1', name: 'Set List', order: 0, createdAt: '', updatedAt: '' }],
+      playlists: [{ id: 'pl-1', name: 'Set List', icon: null, order: 0, createdAt: '', updatedAt: '' }],
       playlistEntries: [],
     });
     const { createItem } = renderDialog('presentation', { snapshot });

@@ -155,10 +155,10 @@ function seedMaximalFixture(db: SqliteDatabase): void {
   db.prepare('INSERT INTO slide_tags (id, name, color_key, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
     .run('tag-1', 'Chorus', 'blue', 0, T2, T2);
 
-  db.prepare('INSERT INTO playlists (id, name, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
-    .run('pl-1', 'Sunday Service', 0, T0, T0);
-  db.prepare('INSERT INTO playlists (id, name, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
-    .run('pl-2', 'Evening', 1, T1, T1);
+  db.prepare('INSERT INTO playlists (id, name, icon, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run('pl-1', 'Sunday Service', 'church', 0, T0, T0);
+  db.prepare('INSERT INTO playlists (id, name, icon, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run('pl-2', 'Evening', null, 1, T1, T1);
 
   const insertSlide = db.prepare(
     `INSERT INTO slides
@@ -310,8 +310,8 @@ const EXPECTED_TABLES: ProjectBackupTables = {
   ],
   timers: [],
   playlists: [
-    { id: 'pl-1', name: 'Sunday Service', order_index: 0, created_at: T0, updated_at: T0 },
-    { id: 'pl-2', name: 'Evening', order_index: 1, created_at: T1, updated_at: T1 },
+    { id: 'pl-1', name: 'Sunday Service', icon: 'church', order_index: 0, created_at: T0, updated_at: T0 },
+    { id: 'pl-2', name: 'Evening', icon: null, order_index: 1, created_at: T1, updated_at: T1 },
   ],
   playlist_entries: [
     { id: 'sep-1', playlist_id: 'pl-1', kind: 'separator', presentation_id: null, lyric_id: null, label: 'Opening', color_key: 'blue', order_index: 0, created_at: T0, updated_at: T0 },
@@ -530,7 +530,7 @@ describe('project backup validation (#145, backup v3)', () => {
   it('keeps the core-supported schema version in lockstep with the database migrations', () => {
     expect(PROJECT_BACKUP_VERSION).toBe(3);
     expect(PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION).toBe(LATEST_SCHEMA_VERSION);
-    expect(LATEST_SCHEMA_VERSION).toBe(36);
+    expect(LATEST_SCHEMA_VERSION).toBe(37);
   });
 
   it('rejects a v1/schema-22 backup with an explicit "older app version" message, not a silent/generic failure', () => {

@@ -171,6 +171,56 @@ describe('CastRepository.setSeparatorColor', () => {
   });
 });
 
+describe('CastRepository.setPlaylistIcon', () => {
+  it('throws for an unresolvable playlist id', () => {
+    const { repository: repo, close, cleanup } = createTestRepository({ seed: false });
+    try {
+      expect(() => repo.setPlaylistIcon('no-such-playlist', 'church')).toThrow(/Playlist not found: no-such-playlist/);
+    } finally {
+      close();
+      cleanup();
+    }
+  });
+
+  it('starts with no icon, sets one, persists it in the snapshot, and clears it back to null', () => {
+    const { repository: repo, close, cleanup } = createTestRepository({ seed: false });
+    try {
+      const playlistId = createPlaylist(repo, 'Service');
+      expect(repo.getSnapshot().playlists.find((p) => p.id === playlistId)?.icon).toBeNull();
+
+      const patch = repo.setPlaylistIcon(playlistId, 'hands-praying');
+      expect(patch.upserts.playlists?.[0]).toMatchObject({ id: playlistId, name: 'Service', icon: 'hands-praying' });
+      expect(repo.getSnapshot().playlists.find((p) => p.id === playlistId)?.icon).toBe('hands-praying');
+
+      const cleared = repo.setPlaylistIcon(playlistId, null);
+      expect(cleared.upserts.playlists?.[0]?.icon).toBeNull();
+      expect(repo.getSnapshot().playlists.find((p) => p.id === playlistId)?.icon).toBeNull();
+    } finally {
+      close();
+      cleanup();
+    }
+  });
+
+  it('survives a snapshot restore and a project-backup export/restore round trip', () => {
+    const { repository: repo, close, cleanup } = createTestRepository({ seed: false });
+    try {
+      const playlistId = createPlaylist(repo, 'Service');
+      repo.setPlaylistIcon(playlistId, 'church');
+
+      repo.restoreFromSnapshot(repo.getSnapshot());
+      expect(repo.getSnapshot().playlists.find((p) => p.id === playlistId)?.icon).toBe('church');
+
+      const backup = repo.exportProjectBackup();
+      expect(backup.tables.playlists.find((row) => row.id === playlistId)?.icon).toBe('church');
+      repo.restoreProjectBackup(backup);
+      expect(repo.getSnapshot().playlists.find((p) => p.id === playlistId)?.icon).toBe('church');
+    } finally {
+      close();
+      cleanup();
+    }
+  });
+});
+
 describe('CastRepository.movePlaylist', () => {
   it('throws for an unresolvable playlist id', () => {
     const { repository: repo, close, cleanup } = createTestRepository({ seed: false });

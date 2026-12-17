@@ -260,10 +260,10 @@ export function insertProjectBackupRows(db: SqliteDatabase, backup: ProjectBacku
     }
 
     const insertPlaylist = db.prepare(
-      'INSERT INTO playlists (id, name, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?)'
+      'INSERT INTO playlists (id, name, icon, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
     );
     for (const row of t.playlists) {
-      insertPlaylist.run(row.id, row.name, row.order_index, row.created_at, row.updated_at);
+      insertPlaylist.run(row.id, row.name, row.icon, row.order_index, row.created_at, row.updated_at);
     }
 
     const insertPlaylistEntry = db.prepare(

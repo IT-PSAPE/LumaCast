@@ -111,6 +111,8 @@ export interface ProjectBackupSlideElementRow {
 export interface ProjectBackupPlaylistRow {
   id: Id;
   name: string;
+  /** Kebab-case icon name, or null for the default (schema 37+; absent in older documents, normalized to null on import). */
+  icon: string | null;
   order_index: number;
   created_at: string;
   updated_at: string;

@@ -224,12 +224,13 @@ function readProjectBackupSlideElements(db: SqliteDatabase): ProjectBackupSlideE
 
 function readProjectBackupPlaylists(db: SqliteDatabase): ProjectBackupPlaylistRow[] {
   const rows = db
-    .prepare('SELECT id, name, order_index, created_at, updated_at FROM playlists ORDER BY created_at ASC, id ASC')
-    .all() as Array<{ id: string; name: string; order_index: number; created_at: string; updated_at: string }>;
+    .prepare('SELECT id, name, icon, order_index, created_at, updated_at FROM playlists ORDER BY created_at ASC, id ASC')
+    .all() as Array<{ id: string; name: string; icon: string | null; order_index: number; created_at: string; updated_at: string }>;
 
   return rows.map((row) => ({
     id: row.id,
     name: row.name,
+    icon: row.icon,
     order_index: row.order_index,
     created_at: row.created_at,
     updated_at: row.updated_at,

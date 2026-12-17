@@ -2812,7 +2812,15 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 34, name: 'slide-tags', up: addSlideTagsSchema },
   { version: 35, name: 'lyric-runtime-blank-slides', up: addLyricRuntimeBlankSlides },
   { version: 36, name: 'timers', up: addTimersSchema },
+  { version: 37, name: 'playlist-icon', up: addPlaylistIconColumn },
 ];
+
+// v37 — optional per-playlist icon (kebab-case Phosphor name; NULL = the default list icon).
+function addPlaylistIconColumn(db: SqliteDatabase): void {
+  if (!hasColumn(db, 'playlists', 'icon')) {
+    db.exec('ALTER TABLE playlists ADD COLUMN icon TEXT');
+  }
+}
 
 function addLyricRuntimeBlankSlides(db: SqliteDatabase): void {
   if (!hasColumn(db, 'lyrics', 'blank_slide_mode')) {

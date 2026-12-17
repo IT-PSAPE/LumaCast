@@ -85,6 +85,8 @@ async function mountScreen(options: { onOpenSettings?: () => void; apiOverrides?
 }
 
 const sceneList = () => screen.getByLabelText('Scenes');
+/** A scene's tile in the open playlist, whichever monitors show it. */
+const sceneTile = (name: string) => within(sceneList()).getByRole('button', { name: new RegExp(`^${name}(, in .*)?$`) });
 const playlistList = () => screen.getByLabelText('Playlists');
 const library = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-ui-region="stream-library"]')!;
 const playlistRow = (name: string) => within(playlistList()).getByText(name);
@@ -148,7 +150,7 @@ describe('StreamScreen states', () => {
     await mountScreen();
     fireEvent.click(within(playlistList()).getByText('Wednesday Service'));
     await settle(10);
-    expect(within(sceneList()).getByRole('button', { name: 'Message' })).toBeTruthy();
+    expect(sceneTile('Message')).toBeTruthy();
     act(() => workbench!.features.playlists.removeSceneFromPlaylist('s4'));
     await settle(10);
     expect(within(sceneList()).getByText('No scenes in this playlist')).toBeTruthy();
@@ -160,11 +162,11 @@ describe('playlists', () => {
     await mountScreen();
     const names = () => within(playlistList()).getAllByText(/Service/).map((node) => node.textContent);
     expect(names()).toEqual(['Sunday Service', 'Wednesday Service']);
-    expect(within(sceneList()).getAllByRole('button').map((node) => node.getAttribute('aria-label')).filter((label) => !label?.endsWith('options'))).toEqual(['Countdown', 'Welcome', 'Worship']);
+    expect(within(sceneList()).getAllByRole('button').map((node) => node.getAttribute('aria-label')).filter((label) => !label?.endsWith('options'))).toEqual(['Countdown, in Program', 'Welcome, in Preview', 'Worship']);
 
     fireEvent.click(within(playlistList()).getByText('Wednesday Service'));
     await settle(10);
-    expect(within(sceneList()).getByRole('button', { name: 'Message' })).toBeTruthy();
+    expect(sceneTile('Message')).toBeTruthy();
     expect(within(sceneList()).queryByRole('button', { name: 'Welcome' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'New playlist' }));
@@ -194,6 +196,34 @@ describe('playlists', () => {
     expect(workbench!.features.playlists.playlists.map((playlist) => playlist.name)).not.toContain('Wednesday Service');
   });
 
+  it('offers Change icon under Rename, saves the chosen icon, and resets to the default with List', async () => {
+    await mountScreen();
+    fireEvent.contextMenu(playlistRow('Sunday Service'));
+    const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
+    expect(items.indexOf('Change icon')).toBe(items.indexOf('Rename') + 1);
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Change icon' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Church' }));
+    await settle(10);
+    expect(workbench!.features.playlists.playlists.find((playlist) => playlist.id === 'p1')?.icon).toBe('church');
+    // Choosing closes the picker.
+    expect(screen.queryByRole('button', { name: 'Church' })).toBeNull();
+
+    fireEvent.contextMenu(playlistRow('Sunday Service'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Change icon' }));
+    expect((await screen.findByRole('button', { name: 'Church' })).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'List' }));
+    await settle(10);
+    expect(workbench!.features.playlists.playlists.find((playlist) => playlist.id === 'p1')?.icon).toBeUndefined();
+  });
+
+  it('does not make the icon itself a control: clicking a row only selects it', async () => {
+    await mountScreen();
+    fireEvent.click(within(playlistList()).getByText('Wednesday Service'));
+    expect(screen.queryByRole('button', { name: 'Church' })).toBeNull();
+    expect(workbench!.features.playlists.activePlaylistId).toBe('p2');
+  });
+
   it('reorders playlists from the menu and keeps the open one open', async () => {
     await mountScreen();
     fireEvent.contextMenu(playlistRow('Sunday Service'));
@@ -214,20 +244,48 @@ describe('playlists', () => {
 });
 
 describe('scenes', () => {
-  it('marks the previewed scene green and the program scene red, previews on click and transitions on double-click', async () => {
+  it('marks the previewed and the program scene, previews on click and transitions on double-click', async () => {
     await mountScreen();
-    const tile = (name: string) => within(sceneList()).getByRole('button', { name });
-    expect(within(tile('Welcome').closest('div')!.parentElement!).getByText('PREVIEW')).toBeTruthy();
-    expect(within(tile('Countdown').closest('div')!.parentElement!).getByText('PROGRAM')).toBeTruthy();
+    expect(sceneTile('Welcome')).toHaveAccessibleName('Welcome, in Preview');
+    expect(sceneTile('Countdown')).toHaveAccessibleName('Countdown, in Program');
 
-    fireEvent.click(tile('Worship'));
+    fireEvent.click(sceneTile('Countdown'));
+    await settle(10);
+    expect(sceneTile('Countdown')).toHaveAccessibleName('Countdown, in Program and Preview');
+
+    fireEvent.click(sceneTile('Worship'));
     await settle(10);
     expect(workbench!.runtime.project.activeSceneId).toBe('s3');
-    expect(within(tile('Worship').closest('div')!.parentElement!).getByText('PREVIEW')).toBeTruthy();
+    expect(sceneTile('Worship')).toHaveAccessibleName('Worship, in Preview');
 
-    fireEvent.doubleClick(tile('Worship'));
+    fireEvent.doubleClick(sceneTile('Worship'));
     await settle(10);
     expect(workbench!.runtime.project.liveSceneId === 's3' || workbench!.features.scenes.transition !== null).toBe(true);
+  });
+
+  it('names the scene on air when the open playlist does not list it, and opens the playlist that does', async () => {
+    await mountScreen();
+    expect(screen.queryByRole('group', { name: 'On air from outside this playlist' })).toBeNull();
+    fireEvent.click(playlistRow('Wednesday Service'));
+    await settle(10);
+    const elsewhere = within(screen.getByRole('group', { name: 'On air from outside this playlist' }));
+    expect(elsewhere.getByText('Countdown')).toBeTruthy();
+    expect(within(playlistList()).getByRole('img', { name: 'In Program' })).toBeTruthy();
+    fireEvent.click(elsewhere.getByText('Countdown'));
+    await settle(10);
+    expect(workbench!.features.playlists.activePlaylistId).toBe('p1');
+  });
+
+  it('turns Studio Mode off and on next to Live and Edit, and shows only Program while it is off', async () => {
+    await mountScreen();
+    const toggle = screen.getByRole('button', { name: 'Studio mode' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('monitor-stage')).toHaveAttribute('data-view', 'studio');
+    fireEvent.click(toggle);
+    await settle(10);
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByTestId('monitor-stage')).toHaveAttribute('data-view', 'program');
+    expect(within(sceneList()).queryByText('Preview')).toBeNull();
   });
 
   it('creates a scene in the active playlist with the plus button', async () => {
@@ -297,11 +355,11 @@ describe('library drawer', () => {
     const drawer = within(library(container));
     expect(drawer.getAllByTestId('scene-thumbnail').map((node) => node.textContent)).toEqual(['s1', 's2', 's3', 's4']);
 
-    fireEvent.click(drawer.getByRole('button', { name: 'Message' }));
+    fireEvent.click(drawer.getByRole('button', { name: /^Message/ }));
     await settle(10);
     expect(workbench!.runtime.project.activeSceneId).toBe('s4');
 
-    fireEvent.contextMenu(drawer.getByRole('button', { name: 'Message' }));
+    fireEvent.contextMenu(drawer.getByRole('button', { name: /^Message/ }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Add to Sunday Service' }));
     await settle(10);
     expect(workbench!.features.playlists.activePlaylist.sceneIds).toContain('s4');

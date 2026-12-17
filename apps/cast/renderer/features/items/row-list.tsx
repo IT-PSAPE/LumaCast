@@ -1,5 +1,5 @@
 import { ItemIcon } from '@renderer/components/display/entity-icon';
-import { Playlist } from '@phosphor-icons/react';
+import { PlaylistIcon } from '@renderer/components/display/playlist-icon';
 import { EmptyState, Label, ListRow, Check } from '@lumacast/ui';
 import type { Row } from './import-export-shared';
 
@@ -32,7 +32,7 @@ export function RowList({
           onClick={() => onToggle(row)}
         >
           <ListRow.Leading>
-            {row.kind === 'playlist' ? <Playlist className="size-icon-md" /> : <ItemIcon entity={row.item.type} />}
+            {row.kind === 'playlist' ? <PlaylistIcon icon={row.playlist.icon} /> : <ItemIcon entity={row.item.type} />}
           </ListRow.Leading>
           <ListRow.Content><Label.md>{row.title}</Label.md></ListRow.Content>
           <ListRow.Trailing>

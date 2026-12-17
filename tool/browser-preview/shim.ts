@@ -260,6 +260,7 @@ const castApi = {
   deleteStage: noop,
   duplicateStage: noop,
   renamePlaylist: noop,
+  setPlaylistIcon: noop,
   renamePresentation: noop,
   renameLyric: noop,
   setLyricBlankSlides: noop,

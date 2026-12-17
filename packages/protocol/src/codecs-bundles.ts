@@ -202,6 +202,7 @@ function decodeBundlePlaylist(value: unknown, context: CodecContext): BundlePlay
   if (!isRecord(value)) fail(context, 'playlist must be an object');
   expectString(value.id, context, 'id');
   expectString(value.name, context, 'name');
+  if (value.icon !== undefined) expectNullableString(value.icon, context, 'icon');
   expectFiniteNumber(value.order, context, 'order');
   const rows = expectArray(value.rows, context, 'rows');
   rows.forEach((row, rowIndex) => decodeBundlePlaylistRow(row, child(context, `rows[${rowIndex}]`)));

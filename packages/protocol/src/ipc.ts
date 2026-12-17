@@ -246,6 +246,7 @@ interface RpcMethodSignatures {
   deleteStage: (stageId: Id) => Promise<SnapshotPatch>;
   duplicateStage: (stageId: Id) => Promise<SnapshotPatch>;
   renamePlaylist: (id: Id, name: string) => Promise<SnapshotPatch>;
+  setPlaylistIcon: (id: Id, icon: string | null) => Promise<SnapshotPatch>;
   renamePresentation: (id: Id, title: string) => Promise<SnapshotPatch>;
   renameLyric: (id: Id, title: string) => Promise<SnapshotPatch>;
   setLyricBlankSlides: (input: LyricBlankSlidesUpdateInput) => Promise<SnapshotPatch>;
@@ -678,6 +679,7 @@ export const IPC = {
   deleteStage: 'cast:deleteStage',
   duplicateStage: 'cast:duplicateStage',
   renamePlaylist: 'cast:renamePlaylist',
+  setPlaylistIcon: 'cast:setPlaylistIcon',
   renamePresentation: 'cast:renamePresentation',
   renameLyric: 'cast:renameLyric',
   setLyricBlankSlides: 'cast:setLyricBlankSlides',

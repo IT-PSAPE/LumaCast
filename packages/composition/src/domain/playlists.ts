@@ -10,6 +10,8 @@ import type { PlaylistItemReference } from '../playlist-item-reference';
 export interface Playlist {
   id: Id;
   name: string;
+  /** Kebab-case icon name (a Phosphor icon id), or null for the default list icon. */
+  icon: string | null;
   order: number;
   createdAt: string;
   updatedAt: string;

@@ -18,6 +18,13 @@ export const LIBRARY_ACTION_METADATA = {
     risk: 'write',
     site: 'main',
   },
+  'playlist.setIcon': {
+    id: 'playlist.setIcon',
+    title: 'Set playlist icon',
+    description: 'Sets or clears a playlist’s icon (a kebab-case icon name such as calendar-blank; null clears it back to the default list icon). The playlist must exist; returns the snapshot patch with the updated icon.',
+    risk: 'write',
+    site: 'main',
+  },
   'playlist.delete': {
     id: 'playlist.delete',
     title: 'Delete playlist',

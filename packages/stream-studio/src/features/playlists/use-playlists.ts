@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import {
   addPlaylist, addSceneToPlaylist, choosePlaylist, deletePlaylist, duplicatePlaylist, readPlaylists, removeSceneFromPlaylist,
-  renamePlaylist, reorderPlaylist, reorderPlaylistScene, withPlaylists,
+  renamePlaylist, reorderPlaylist, reorderPlaylistScene, setPlaylistIcon, withPlaylists,
   type PlaylistState, type StreamPlaylist, type StreamProject, type StreamScene,
 } from '@lumacast/stream-model';
 
@@ -21,6 +21,8 @@ export interface UsePlaylistsResult {
   /** Creates an empty playlist, makes it active and returns its id. */
   addPlaylist: (name?: string) => string;
   renamePlaylist: (playlistId: string, name: string) => void;
+  /** Sets a playlist's icon (a kebab-case icon name), or clears it back to the default with null. */
+  setPlaylistIcon: (playlistId: string, icon: string | null) => void;
   /** Copies a playlist (same scenes, not copied scenes), makes the copy active and returns its id. */
   duplicatePlaylist: (playlistId: string) => string;
   /** Removes a playlist and keeps its scenes. The last playlist is never removed. */
@@ -72,6 +74,7 @@ export function usePlaylists({ project, setProjectValue }: UsePlaylistsParams): 
       return id;
     },
     renamePlaylist: (playlistId, name) => edit((current) => renamePlaylist(current, playlistId, name)),
+    setPlaylistIcon: (playlistId, icon) => edit((current) => setPlaylistIcon(current, playlistId, icon)),
     duplicatePlaylist: (playlistId) => {
       const id = crypto.randomUUID();
       edit((current) => duplicatePlaylist(current, playlistId, id));

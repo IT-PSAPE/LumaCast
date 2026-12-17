@@ -88,6 +88,7 @@ const PUBLIC_METHODS = [
   'setMacroOrder',
   'setOverlayEnabled',
   'setOverlayOrder',
+  'setPlaylistIcon',
   'setPlaylistOrder',
   'setSeparatorColor',
   'setSlideOrder',

@@ -53,6 +53,7 @@ export interface NavigationActionsValue {
   setSeparatorColor: (id: Id, colorKey: string | null) => Promise<void>;
   addItemToPlaylist: (playlistId: Id, itemRef: ItemRef, position?: number) => Promise<Id | null>;
   renamePlaylist: (id: Id, name: string) => Promise<void>;
+  setPlaylistIcon: (id: Id, icon: string | null) => Promise<void>;
   renameItem: (itemRef: ItemRef, title: string) => Promise<void>;
   deleteItem: (itemRef: ItemRef) => Promise<void>;
   moveItem: (itemRef: ItemRef, direction: 'up' | 'down') => Promise<void>;

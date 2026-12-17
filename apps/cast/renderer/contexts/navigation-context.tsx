@@ -313,6 +313,10 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     setStatusText(`Renamed playlist: ${name}`);
   }, [mutatePatch, setStatusText]);
 
+  const setPlaylistIcon = useCallback(async (id: Id, icon: string | null) => {
+    await mutatePatch(() => castApi.setPlaylistIcon(id, icon));
+  }, [mutatePatch]);
+
   const reorderPlaylist = useCallback(async (playlistId: Id, newOrder: number) => {
     await mutatePatch(() => castApi.setPlaylistOrder(playlistId, newOrder));
     setStatusText('Reordered playlist');
@@ -405,6 +409,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     setSeparatorColor,
     addItemToPlaylist,
     renamePlaylist,
+    setPlaylistIcon,
     renameItem,
     deleteItem,
     moveItem,
@@ -434,6 +439,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     selectPlaylistEntry,
     selectPlaylistItem,
     setCurrentPlaylistId,
+    setPlaylistIcon,
     setSeparatorColor,
   ]);
 

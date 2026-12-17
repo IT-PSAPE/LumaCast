@@ -168,6 +168,14 @@ describe('ipc contract: RPC operations invoke, never send', () => {
     expect(invoke).toHaveBeenCalledWith(IPC.renamePlaylist, 'playlist-1', 'New Playlist');
   });
 
+  it('routes setPlaylistIcon through its canonical invoke channel, including the clear-to-default null', async () => {
+    const setPlaylistIcon = exposedApi().setPlaylistIcon as (id: string, icon: string | null) => Promise<unknown>;
+    await setPlaylistIcon('playlist-1', 'calendar-blank');
+    await setPlaylistIcon('playlist-1', null);
+    expect(invoke).toHaveBeenCalledWith(IPC.setPlaylistIcon, 'playlist-1', 'calendar-blank');
+    expect(invoke).toHaveBeenCalledWith(IPC.setPlaylistIcon, 'playlist-1', null);
+  });
+
   it('routes slide-tag assignment through its canonical invoke channel', async () => {
     const input = { slideIds: ['slide-1', 'slide-2'], tagId: 'tag-1' };
     await (exposedApi().assignSlideTags as (value: typeof input) => Promise<unknown>)(input);

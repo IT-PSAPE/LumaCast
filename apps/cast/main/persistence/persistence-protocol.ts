@@ -58,6 +58,7 @@ export const PERSISTENCE_METHODS = [
   'deletePresentation',
   'deleteLyric',
   'renamePlaylist',
+  'setPlaylistIcon',
   'renamePresentation',
   'renameLyric',
   'setLyricBlankSlides',

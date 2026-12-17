@@ -126,6 +126,8 @@ export type BundlePlaylistRow = BundlePlaylistItemEntry | BundlePlaylistSeparato
 export interface BundlePlaylist {
   id: Id;
   name: string;
+  /** Kebab-case icon name; absent or null means the default icon (optional so older bundles still open). */
+  icon?: string | null;
   order: number;
   rows: BundlePlaylistRow[];
 }

@@ -121,6 +121,7 @@ const projectBackupSlideElementRowSchema = s.object({
 const projectBackupPlaylistRowSchema = s.object({
   id: idSchema,
   name: s.string(),
+  icon: s.nullable(s.string()),
   order_index: s.number(),
   ...backupTimestampProps(),
 }) satisfies Schema<ProjectBackupPlaylistRow>;
