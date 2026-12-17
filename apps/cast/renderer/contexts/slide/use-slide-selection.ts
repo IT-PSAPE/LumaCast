@@ -45,13 +45,15 @@ export function useSlideSelection() {
     return resolveSlideIndex(selectionKey, indicesByKey, slides.length);
   }, [drawerSelection.indices, isDetachedDeckBrowser, playlistSelection.indices, selectionKey, slides.length]);
 
+  // Slides belong to the item, so the live selection remains valid if its
+  // playlist row is removed or the operator browses a different playlist.
   const liveSlideIndex = useMemo(
     () => resolveSlideIndex(
-      currentOutputPlaylistEntryId ?? (currentOutputItemRef ? itemRefKey(currentOutputItemRef) : null),
+      currentOutputItemRef ? itemRefKey(currentOutputItemRef) : null,
       liveSelection.indices,
       outputSlides.length,
     ),
-    [currentOutputItemRef, currentOutputPlaylistEntryId, liveSelection.indices, outputSlides.length],
+    [currentOutputItemRef, liveSelection.indices, outputSlides.length],
   );
 
   const currentSlide = slides[currentSlideIndex] ?? null;

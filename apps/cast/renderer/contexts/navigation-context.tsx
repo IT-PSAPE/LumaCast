@@ -69,8 +69,12 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       const firstPlaylistId = snapshot.playlists[0]?.id ?? null;
       if (firstPlaylistId !== currentPlaylistId) {
         setCurrentPlaylistIdState(firstPlaylistId);
+        if (currentPlaylistId) {
+          setCurrentPlaylistEntryId(null);
+          setCurrentPlaylistItemRef(null);
+        }
+        return;
       }
-      return;
     }
 
     const rows = snapshot.playlistEntries
@@ -92,25 +96,6 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
       setCurrentPlaylistItemRef(nextPlaylistItemRef);
     }
 
-    if (currentOutputItemRef !== null) {
-      // Pin any still-existing output item across snapshot churn — not just
-      // lyrics. Direct (rowless) output items never appear in `rows`, so
-      // without this the recovery below would null them on every snapshot
-      // update and kill schedule-driven output.
-      const nextOutputItemRef = itemExists(currentOutputItemRef)
-        ? currentOutputItemRef
-        : resolvePinnedLyricItemRef(currentOutputItemRef, rows, itemExists);
-      if (!itemRefsEqual(nextOutputItemRef, currentOutputItemRef)) {
-        setCurrentOutputItemRef(nextOutputItemRef);
-      }
-      const nextOutputEntryId = resolveCurrentPlaylistRowId(currentOutputPlaylistEntryId, rows, nextOutputItemRef);
-      if (nextOutputEntryId !== currentOutputPlaylistEntryId) {
-        setCurrentOutputPlaylistEntryId(nextOutputEntryId);
-      }
-    } else if (currentOutputPlaylistEntryId !== null) {
-      setCurrentOutputPlaylistEntryId(null);
-    }
-
     if (deckBrowseSource === 'project' && nextDrawerItemRef === null) {
       setContentBrowseSource('playlist');
     }
@@ -118,13 +103,29 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     deckBrowseSource,
     itemExists,
     currentDrawerItemRef,
-    currentOutputPlaylistEntryId,
-    currentOutputItemRef,
     currentPlaylistEntryId,
     currentPlaylistItemRef,
     currentPlaylistId,
     snapshot,
   ]);
+
+  // Program belongs to the item and its original row, independent of the
+  // playlist being browsed. Removing that row leaves the item live as a
+  // direct output; deleting the item itself clears Program.
+  useEffect(() => {
+    if (!snapshot) return;
+    if (!currentOutputItemRef || !itemExists(currentOutputItemRef)) {
+      if (currentOutputItemRef) setCurrentOutputItemRef(null);
+      if (currentOutputPlaylistEntryId) setCurrentOutputPlaylistEntryId(null);
+      return;
+    }
+    if (currentOutputPlaylistEntryId) {
+      const row = findPlaylistRowById(snapshot.playlistEntries, currentOutputPlaylistEntryId);
+      if (!row || !itemRefsEqual(row.itemRef, currentOutputItemRef)) {
+        setCurrentOutputPlaylistEntryId(null);
+      }
+    }
+  }, [snapshot, itemExists, currentOutputItemRef, currentOutputPlaylistEntryId]);
 
   const currentItemRef = useMemo(() => (
     deckBrowseSource === 'project' ? currentDrawerItemRef : currentPlaylistItemRef
@@ -146,21 +147,19 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
 
   const clearRecentlyCreated = useCallback(() => { setRecentlyCreatedId(null); }, []);
 
-  const clearContentBrowser = useCallback(() => {
+  const clearBrowseSelection = useCallback(() => {
     setCurrentPlaylistEntryId(null);
     setCurrentPlaylistItemRef(null);
     setCurrentDrawerItemRef(null);
-    setCurrentOutputPlaylistEntryId(null);
-    setCurrentOutputItemRef(null);
     setContentBrowseSource('playlist');
   }, []);
 
   const setCurrentPlaylistId = useCallback((playlistId: Id | null) => {
     if (playlistId !== currentPlaylistId) {
-      clearContentBrowser();
+      clearBrowseSelection();
     }
     setCurrentPlaylistIdState(playlistId);
-  }, [clearContentBrowser, currentPlaylistId]);
+  }, [clearBrowseSelection, currentPlaylistId]);
 
   const selectPlaylistEntry = useCallback((rowId: Id) => {
     const found = findPlaylistRowById(currentPlaylistRows, rowId);
@@ -186,11 +185,10 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   }, [setStatusText]);
 
   const armOutputItem = useCallback((itemRef: ItemRef) => {
-    const found = findFirstPlaylistRowByItemRef(currentPlaylistRows, itemRef);
-    setCurrentOutputPlaylistEntryId(found?.rowId ?? null);
+    setCurrentOutputPlaylistEntryId(null);
     setCurrentOutputItemRef(itemRef);
     setOutputArmVersion((current) => current + 1);
-  }, [currentPlaylistRows]);
+  }, []);
 
   const armOutputPlaylistEntry = useCallback((rowId: Id) => {
     const found = findPlaylistRowById(currentPlaylistRows, rowId);

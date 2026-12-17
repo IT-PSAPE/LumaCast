@@ -142,6 +142,10 @@ slide actions are removed. Grid/List remains a renderer preference under
 Grid/List value from the retired `lumacast.deck-browser-preferences.v1` JSON
 record when needed and then deletes that legacy key. See ADR-0030.
 
+Browsing a different playlist leaves Program on its live item and slide.
+Taking a slide or clearing the output changes Program. Removing its playlist
+row keeps the item live directly, while deleting the item clears Program.
+
 Renderer playback/rendering splits responsibility at two narrow seams:
 
 Canvas selection is shared between the editable stage and layer list and uses
