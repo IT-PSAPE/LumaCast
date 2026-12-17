@@ -1,92 +1,16 @@
-import { useEffect } from 'react';
-import { Panel, Button, Tabs } from '@lumacast/ui';
-import { useElements } from '@renderer/contexts/canvas/canvas-context';
-import { useInspector } from '../../features/inspector';
-import { ItemInspector } from '../../features/inspector';
-import { MultiSelectionInspector } from '../../features/inspector';
-import { SlideBackgroundInspector } from '../../features/inspector';
-import { ShapeElementInspector } from '../../features/inspector';
-import { TextElementInspector } from '../../features/inspector';
-import { VideoElementInspector } from '../../features/inspector';
-import type { InspectorTab } from '@renderer/types/ui';
+import { ElementInspector, ItemInspector, SlideBackgroundInspector } from '../../features/inspector';
+import { EditorInspectorPanel } from '../shared/editor-inspector-panel';
 import { useItemEditorScreen } from './screen-context';
 
 export function ItemEditorInspectorPanel() {
   const { state, actions } = useItemEditorScreen();
-  const { inspectorTab, setInspectorTab } = useInspector();
-  const { selectedElement, selectedElementIds } = useElements();
-  const hasMultiSelection = selectedElementIds.length > 1;
-  const hasSelection = Boolean(selectedElement);
-  const isTextSelected = !hasMultiSelection && selectedElement?.type === 'text';
-  const isVideoSelected = !hasMultiSelection && selectedElement?.type === 'video';
-  const activeInspectorTab = hasMultiSelection ? 'shape' : inspectorTab;
-
-  useEffect(() => {
-    if (hasMultiSelection) {
-      if (inspectorTab !== 'shape') setInspectorTab('shape');
-      return;
-    }
-    if (!hasSelection) {
-      if (inspectorTab === 'shape' || inspectorTab === 'text' || inspectorTab === 'slide' || inspectorTab === 'video') {
-        setInspectorTab('presentation');
-      }
-      return;
-    }
-
-    if (isTextSelected) {
-      if (inspectorTab !== 'shape' && inspectorTab !== 'text') setInspectorTab('shape');
-      return;
-    }
-
-    if (isVideoSelected) {
-      if (inspectorTab !== 'shape' && inspectorTab !== 'video') setInspectorTab('video');
-      return;
-    }
-
-    if (inspectorTab !== 'shape') setInspectorTab('shape');
-  }, [hasMultiSelection, hasSelection, inspectorTab, isTextSelected, isVideoSelected, setInspectorTab]);
-
-  function handleTabChange(value: string) {
-    setInspectorTab(value as InspectorTab);
-  }
 
   return (
-    <Panel divider="start" data-ui-region="inspector-panel">
-      <Panel.Body className="flex flex-col">
-        <Tabs value={activeInspectorTab} className="contents" onValueChange={handleTabChange}>
-          <section className="flex min-h-0 flex-1 flex-col">
-            <Tabs.List aria-label="Inspector" className="min-w-0 shrink-0 overflow-x-auto scrollbar-hidden [&>*]:shrink-0">
-              {!hasSelection && <Tabs.Tab value="presentation">Item</Tabs.Tab>}
-              {hasSelection && <Tabs.Tab value="shape">{hasMultiSelection ? 'Selection' : 'Shape'}</Tabs.Tab>}
-              {isTextSelected && <Tabs.Tab value="text">Text</Tabs.Tab>}
-              {isVideoSelected && <Tabs.Tab value="video">Video</Tabs.Tab>}
-            </Tabs.List>
-            <Tabs.Panel value="presentation">
-              <ItemInspector />
-              <SlideBackgroundInspector />
-            </Tabs.Panel>
-            <Tabs.Panel value="shape">
-              {hasMultiSelection ? <MultiSelectionInspector /> : <ShapeElementInspector />}
-            </Tabs.Panel>
-            <Tabs.Panel value="text">
-              <TextElementInspector />
-            </Tabs.Panel>
-            <Tabs.Panel value="video">
-              <VideoElementInspector />
-            </Tabs.Panel>
-          </section>
-        </Tabs>
-      </Panel.Body>
-      {state.hasPendingChanges && (
-        <Panel.Footer>
-          {/* saveChanges → pushChanges → updateElementsBatch/deleteElementsBatch
-              rejects when an element no longer exists (#214); mutatePatch has
-              already reported the failure, so absorb the rethrow here. */}
-          <Button onClick={() => { void actions.saveChanges().catch(() => undefined); }} disabled={state.isPushingChanges} className="w-full">
-            {state.isPushingChanges ? 'Pushing…' : 'Save Changes'}
-          </Button>
-        </Panel.Footer>
-      )}
-    </Panel>
+    <EditorInspectorPanel hasPendingChanges={state.hasPendingChanges} isPushingChanges={state.isPushingChanges} onSave={actions.saveChanges}>
+      <ElementInspector>
+        <ItemInspector />
+        <SlideBackgroundInspector />
+      </ElementInspector>
+    </EditorInspectorPanel>
   );
 }

@@ -1,12 +1,15 @@
 import { Slider as BaseSlider } from '@base-ui/react/slider';
 import type { CSSProperties } from 'react';
 import { cn } from './cn';
+import { INSET } from './slider-bar';
 import { useSliderInteraction, type SliderInteractionOptions } from './use-slider-interaction';
 
-// A hue or alpha slider for colour pickers. The track IS the colour ramp, so
-// there is no fill; the thumb is a ringed disc whose focus mark sits OUTSIDE it
-// (an inset mark would vanish against arbitrary colours). Same Base UI wiring
-// as `Slider`, via `useSliderInteraction`.
+// A hue or alpha slider for colour pickers. The bar IS the colour ramp, so there is no
+// fill and no separate track. The first and last 8px hold the end colours and the ramp
+// runs over the travel between them, the same inset travel a Slider handle uses. The
+// handle is white with a see-through dark outline so it shows on any colour, and the
+// focus ring sits OUTSIDE the bar (an inset mark would vanish against arbitrary colours).
+// Same Base UI wiring as `Slider`, via `useSliderInteraction`.
 
 type ColorSliderChannel = 'hue' | 'alpha';
 
@@ -51,27 +54,30 @@ export function ColorSlider({
     largeStep: hue ? 15 : 0.1,
     focusRing: 'outside',
   });
+  // The bar paints the end colours (and the checker under a transparent alpha start); the track paints the ramp over the travel.
+  const ends: CSSProperties = {
+    background: hue ? '#f00' : `linear-gradient(to right, transparent 50%, ${color} 50%), ${CHECKER}`,
+  };
   const ramp: CSSProperties = {
-    background: hue ? HUE_RAMP : `linear-gradient(to right, transparent, ${color}), ${CHECKER}`,
+    position: 'absolute',
+    insetInline: INSET,
+    background: hue ? HUE_RAMP : `linear-gradient(to right, transparent, ${color})`,
   };
   const text = valueText ?? (hue ? `${Math.round(value)} degrees` : `${Math.round(value * 100)} percent`);
 
   return (
     <BaseSlider.Root className={cn('min-w-0 data-disabled:opacity-50', className)} {...interaction.rootProps}>
       <BaseSlider.Control
-        className="flex h-5 w-full touch-none items-center data-disabled:cursor-not-allowed"
+        className={cn('relative flex h-control-sm w-full touch-none items-center rounded-control forced-colors:forced-color-adjust-none data-disabled:cursor-not-allowed', interaction.focusClassName)}
         {...interaction.controlProps}
+        style={{ ...interaction.controlProps.style, ...ends }}
       >
-        <BaseSlider.Track
-          ref={interaction.measurementRef}
-          className="relative mx-2 h-3 w-full rounded-control ring-1 ring-inset ring-primary forced-colors:forced-color-adjust-none"
-          style={ramp}
-        >
+        <BaseSlider.Track ref={interaction.measurementRef} className="absolute inset-y-0 forced-colors:forced-color-adjust-none" style={ramp}>
           <BaseSlider.Thumb
             id={id}
             aria-label={label}
             aria-valuetext={text}
-            className={cn('block size-4 rounded-full border-2 border-primary shadow-sm ring-1 ring-overlay-scrim outline-none', interaction.focusClassName)}
+            className="block h-3 w-0.5 rounded-hairline bg-white outline-none ring-1 ring-overlay-scrim"
             {...interaction.thumbProps}
           />
         </BaseSlider.Track>

@@ -4,9 +4,12 @@ import { RangeSlider, type RangeSliderProps } from "@lumacast/ui";
 // Trim bar (Figma App patterns 85:12807): a RangeSlider whose track is also a scrub surface, with a
 // playhead marker. The library RangeSlider only edits the in/out range; the playhead and seeking live here.
 // Pressing the track outside the filled region scrubs; a click (no drag) inside it seeks; dragging inside it
-// still moves the range through the slider; handles keep their own gesture. Left-to-right only.
+// still moves the range through the slider; handles keep their own gesture. Left-to-right only. The playhead and
+// scrubbing use the same 8px-inset travel as the handles, so the playhead lines up with them at every position.
 
 const CLICK_SLOP_PX = 3;
+// The handles stop this far short of each end of the bar, so values map onto the bar minus this inset on both sides.
+const INSET_PX = 8;
 
 export interface TrimBarProps extends Omit<RangeSliderProps, "className"> {
   /** Reports a playhead position while scrubbing or after a click inside the filled region. */
@@ -24,8 +27,8 @@ export function TrimBar({ onSeek, position, onValueChange, disabled, ...slider }
 
   function valueAt(clientX: number) {
     const box = wrapper.current?.getBoundingClientRect();
-    if (!box || box.width <= 0) return null;
-    return min + Math.min(1, Math.max(0, (clientX - box.left) / box.width)) * (max - min);
+    if (!box || box.width <= INSET_PX * 2) return null;
+    return min + Math.min(1, Math.max(0, (clientX - box.left - INSET_PX) / (box.width - INSET_PX * 2))) * (max - min);
   }
 
   function onPointerDownCapture(event: PointerEvent<HTMLDivElement>) {
@@ -33,7 +36,8 @@ export function TrimBar({ onSeek, position, onValueChange, disabled, ...slider }
     if (event.target instanceof Element && event.target.closest("[data-index]")) return;
     const at = valueAt(event.clientX);
     if (at === null) return;
-    const inside = at >= value[0] && at <= value[1];
+    // The fill reaches 8px past each handle, so a press on the slider's own drag surface counts as inside.
+    const inside = (event.target instanceof Element && event.target.closest("[data-range-drag]") !== null) || (at >= value[0] && at <= value[1]);
     press.current = { pointerId: event.pointerId, originX: event.clientX, scrub: !inside, changed: false };
     if (inside) return;
     // Outside the fill the slider would move the nearest handle; this press is a scrub instead.
@@ -69,7 +73,7 @@ export function TrimBar({ onSeek, position, onValueChange, disabled, ...slider }
   return (
     <div
       ref={wrapper}
-      className="relative h-6 min-w-0 flex-1"
+      className="relative h-control-sm min-w-0 flex-1"
       onPointerDownCapture={onPointerDownCapture}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -86,12 +90,13 @@ export function TrimBar({ onSeek, position, onValueChange, disabled, ...slider }
         }}
       />
       {showPlayhead ? (
-        <span
-          data-trim-playhead=""
-          aria-hidden="true"
-          className="pointer-events-none absolute left-0 top-1/2 z-0 h-4 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-hairline bg-current text-primary"
-          style={{ left: `${Math.min(100, Math.max(0, ((position - min) / (max - min)) * 100))}%` }}
-        />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-y-0" style={{ insetInline: INSET_PX }}>
+          <span
+            data-trim-playhead=""
+            className="absolute top-1/2 z-0 h-4 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-hairline bg-current text-primary"
+            style={{ left: `${Math.min(100, Math.max(0, ((position - min) / (max - min)) * 100))}%` }}
+          />
+        </div>
       ) : null}
     </div>
   );

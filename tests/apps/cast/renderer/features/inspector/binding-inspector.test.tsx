@@ -101,9 +101,15 @@ afterEach(() => {
 });
 
 describe('BindingInspector', () => {
-  it('shows an empty state when no text element is selected', () => {
+  it('renders nothing when no text element is selected', () => {
+    const { container } = render(<BindingInspector />);
+    expect(container.firstChild).toBeNull();
+  });
+
+  it('can still be changed on a locked text element', () => {
+    selectText(textPayload({ locked: true }));
     render(<BindingInspector />);
-    expect(screen.getByText('Select a text element to bind it to a live source.')).not.toBeNull();
+    expect(screen.getByRole('combobox')).toBeEnabled();
   });
 
   it('labels the kind picker "Link to"', () => {

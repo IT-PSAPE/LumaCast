@@ -4,7 +4,6 @@ import type { SlideElement } from '@lumacast/composition';
 import { EmptyState } from '@lumacast/ui';
 import { SortableList, useSortableOrder, type SortableOrderCommit } from '@renderer/components/layout/sortable-list';
 import { useElements } from '@renderer/contexts/canvas/canvas-context';
-import { useInspector } from '../../features/inspector';
 import { SortableLayerRow } from './sortable-layer-row';
 import type { SelectionModifiers } from '@lumacast/selection';
 
@@ -12,7 +11,6 @@ const elementId = (element: SlideElement) => element.id;
 
 export function ElementLayersPanel({ emptyMessage }: { emptyMessage: string }) {
   const { effectiveElements, selectedElementIds, selectElement, selectElements, clearSelection, reorderElements, renameElement, toggleElementVisibility, toggleElementLock } = useElements();
-  const { setInspectorTab } = useInspector();
   const anchorRef = useRef<Id | null>(null);
   const selectedIds = useMemo(() => new Set(selectedElementIds), [selectedElementIds]);
 
@@ -52,7 +50,6 @@ export function ElementLayersPanel({ emptyMessage }: { emptyMessage: string }) {
       selectElement(element.id);
       anchorRef.current = element.id;
     }
-    setInspectorTab(element.type === 'text' ? 'text' : element.type === 'video' ? 'video' : 'shape');
   }
 
   if (orderedElements.length === 0) {

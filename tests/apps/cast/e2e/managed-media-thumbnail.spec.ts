@@ -62,7 +62,7 @@ test('a managed image loads in the built renderer and can be added from its medi
     await picker.getByRole('button', { name: 'Add (1)', exact: true }).click();
     await expect(picker).toHaveCount(0);
     await expect(page.locator('[data-ui-region="object-list-panel"]').getByText('Image', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
+    await page.getByRole('button', { name: 'Save changes', exact: true }).click();
     await expect.poll(() => page.evaluate(async () => {
       const { mediaAssets, slideElements } = await window.castApi.getSnapshot();
       const asset = mediaAssets.find((entry) => entry.name === 'Thumbnail test image');

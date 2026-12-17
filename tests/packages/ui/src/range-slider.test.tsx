@@ -10,6 +10,7 @@ function Harness({ initial = [20, 60], onChange, ...rest }: { initial?: [number,
   return <RangeSlider value={value} onValueChange={(v) => { setValue(v); onChange?.(v); }} startLabel="Start of Cue" endLabel="End of Cue" {...rest} />;
 }
 
+const bar = (input: HTMLElement) => input.parentElement!.parentElement!.parentElement!;
 const thumbs = () => [screen.getByRole('slider', { name: 'Start of Cue' }), screen.getByRole('slider', { name: 'End of Cue' })] as const;
 
 function pressThumb(input: HTMLElement) {
@@ -33,9 +34,10 @@ describe('RangeSlider', () => {
       const thumb = input.parentElement!;
       expect(thumb.tagName).toBe('DIV');
       expect(input).toHaveStyle({ clipPath: 'inset(50%)' });
-      expect(thumb.className).toContain('has-[input:focus-visible]:ring-3');
-      expect(thumb.className).toContain('has-[input:focus-visible]:ring-focus-ring');
-      expect(thumb.className).toContain('has-[input:focus-visible]:ring-offset-2');
+      // The keyboard's handle is brighter; the ring is on the whole bar.
+      expect(thumb.className).toContain('has-[input:focus-visible]:bg-(--text-color-primary)');
+      expect(bar(input).className).toContain('has-[input:focus-visible]:ring-1');
+      expect(bar(input).className).toContain('has-[input:focus-visible]:ring-focus-ring');
       act(() => input.focus());
       expect(input).toHaveFocus();
     }
@@ -48,7 +50,7 @@ describe('RangeSlider', () => {
     const pointerPress = () => {
       pressThumb(document.activeElement === end ? end : start);
     };
-    const keyboardTreatment = () => start.parentElement!.className.includes('has-[input:focus-visible]:ring-3');
+    const keyboardTreatment = () => bar(start).className.includes('has-[input:focus-visible]:ring-1');
 
     pointerPress();
     expect(keyboardTreatment()).toBe(false);
@@ -75,11 +77,11 @@ describe('RangeSlider', () => {
     const [start, end] = thumbs();
     act(() => start.focus());
     pressThumb(start);
-    expect(start.parentElement!.className).not.toContain('has-[input:focus-visible]:ring-3');
+    expect(bar(start).className).not.toContain('has-[input:focus-visible]:ring-1');
 
     fireEvent.keyDown(start, { key: 'Tab' });
     act(() => end.focus());
-    expect(end.parentElement!.className).toContain('has-[input:focus-visible]:ring-3');
+    expect(bar(end).className).toContain('has-[input:focus-visible]:ring-1');
     expect(end).toHaveFocus();
   });
 
@@ -99,7 +101,7 @@ describe('RangeSlider', () => {
     const input = thumbs()[backwards ? 1 : 0];
     act(() => input.focus());
     expect(input).toHaveFocus();
-    expect(input.parentElement!.className).toContain('has-[input:focus-visible]:ring-3');
+    expect(bar(input).className).toContain('has-[input:focus-visible]:ring-1');
   });
 
   it('keeps the keyboard treatment available after rejected pointer buttons and disabled interactions', () => {
@@ -107,12 +109,12 @@ describe('RangeSlider', () => {
     const [start] = thumbs();
     const dragLayer = container.querySelector('[data-range-drag]')!;
     fireEvent.pointerDown(dragLayer, { button: 2, isPrimary: true, pointerId: 1 });
-    expect(start.parentElement!.className).toContain('has-[input:focus-visible]:ring-3');
+    expect(bar(start).className).toContain('has-[input:focus-visible]:ring-1');
 
     rerender(<Harness disabled />);
     fireEvent.pointerDown(dragLayer, { button: 0, isPrimary: true, pointerId: 1 });
     expect(start).toBeDisabled();
-    expect(start.parentElement!.className).toContain('has-[input:focus-visible]:ring-3');
+    expect(bar(start).className).toContain('has-[input:focus-visible]:ring-1');
   });
 
   it('exposes two named, focusable sliders with their own value bounds', () => {
@@ -192,17 +194,23 @@ describe('RangeSlider', () => {
     expect(container.querySelector('[data-playhead]')).toBeNull();
   });
 
-  it('uses muted foreground for the neutral selected region', () => {
-    const { container } = render(<RangeSlider value={[20, 60]} onValueChange={() => undefined} tone="neutral" />);
-    const fill = container.querySelector('.bg-current.text-tertiary');
-    expect(fill).toBeInTheDocument();
+  it('draws the bar with its name and value inside, and the see-through fill 8px beyond each handle', () => {
+    const { container } = render(
+      <RangeSlider value={[25, 60]} onValueChange={() => undefined} label="Range" size="sm"><RangeSlider.Value>25 – 60</RangeSlider.Value></RangeSlider>,
+    );
+    const track = container.querySelector('[data-range-drag]')!.parentElement!;
+    expect(track).toHaveStyle({ insetInline: '8px' });
+    expect(track.parentElement).toHaveClass('h-control-sm', 'rounded-control', 'bg-tertiary');
+    expect(screen.getByText('Range')).toBeInTheDocument();
+    expect(container.querySelector('output')).toHaveTextContent('25 – 60');
+    expect(container.querySelector('[data-range-drag]')).toHaveStyle({ insetInlineStart: 'calc(25% - 8px)', width: 'calc(35% + 16px)' });
   });
 
   it('moves the whole range when the filled region is dragged', () => {
     const onChange = vi.fn();
     const onCommit = vi.fn();
     const { container } = render(<Harness onChange={onChange} initial={[20, 60]} onCommit={onCommit} />);
-    const trackEl = Array.from(container.querySelectorAll('div')).find((el) => el.className.includes('bg-tertiary'))!;
+    const trackEl = container.querySelector('[data-range-drag]')!.parentElement!;
     trackEl.getBoundingClientRect = () => ({ width: 200, left: 0, right: 200, top: 0, bottom: 4, height: 4, x: 0, y: 0, toJSON: () => ({}) });
     const handle = container.querySelector('[data-range-drag]')!;
     fireEvent.pointerDown(handle, { button: 0, buttons: 1, isPrimary: true, clientX: 80, pointerId: 1 });
@@ -218,7 +226,7 @@ describe('RangeSlider', () => {
     const onChange = vi.fn();
     const onCommit = vi.fn();
     const { container } = render(<RangeSlider value={[20, 60]} onValueChange={onChange} onCommit={onCommit} />);
-    const trackEl = Array.from(container.querySelectorAll('div')).find((el) => el.className.includes('bg-tertiary'))!;
+    const trackEl = container.querySelector('[data-range-drag]')!.parentElement!;
     trackEl.getBoundingClientRect = () => ({ width: 200, left: 0, right: 200, top: 0, bottom: 4, height: 4, x: 0, y: 0, toJSON: () => ({}) });
     const handle = container.querySelector('[data-range-drag]')!;
     fireEvent.pointerDown(handle, { button: 0, buttons: 1, isPrimary: true, clientX: 80, pointerId: 1 });

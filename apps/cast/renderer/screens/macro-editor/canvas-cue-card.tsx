@@ -34,7 +34,7 @@ export function CanvasCueCard({ row, index, isSelected, onClick }: CanvasCueCard
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="text-annotation uppercase text-tertiary">Cue {index + 1}</span>
         <span className={cn('truncate text-body-sm', label ? 'text-primary' : 'text-tertiary italic')}>
-          {label ?? 'Unconfigured — set kind + target in the inspector'}
+          {label ?? 'Unconfigured — set kind + target in the property panel'}
         </span>
       </div>
     </button>

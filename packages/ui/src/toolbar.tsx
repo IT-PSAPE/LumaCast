@@ -29,8 +29,8 @@ const rootStyles = cv({
       plain: 'shrink-0',
       bordered: 'shrink-0 border-b border-primary bg-secondary',
       surface: 'shrink-0 bg-secondary',
-      // One-shot actions among form fields: the SegmentedControl surface, as tall as a large field and as wide as its
-      // place in the row.
+      // One-shot actions among form fields: the SegmentedControl surface, as tall as a field and as wide as its place in
+      // the row.
       segmented: 'h-auto min-w-0 flex-1 gap-0.5 rounded-container bg-surface-hover p-0.5 [&>button]:min-w-0 [&>button]:flex-1',
       floating: 'w-fit gap-0.5 rounded-surface border border-primary bg-surface-floating p-1 shadow-popover backdrop-blur-sm',
     },
@@ -42,6 +42,8 @@ const rootStyles = cv({
   compoundVariants: [
     { variant: 'floating', class: 'h-auto' },
     { variant: ['plain', 'bordered', 'surface'], inset: 'padded', class: 'px-3' },
+    // Flush and equal together: every button is a cell of the bar, edge to edge and the bar's full height.
+    { inset: 'flush', distribution: 'equal', class: 'gap-0 [&>button]:h-full [&>button]:rounded-none' },
   ],
   defaultVariants: { size: 'md', variant: 'plain', inset: 'padded', distribution: 'packed' },
 });
@@ -74,9 +76,10 @@ interface ToolbarStyleValue {
   size: 'sm' | 'md' | 'lg';
   variant: NonNullable<ToolbarProps['variant']>;
   iconTone: NonNullable<ToolbarProps['iconTone']>;
+  cells: boolean;
 }
 const ToolbarContext = createContext<ToolbarStyleValue | null>(null);
-const DEFAULT_TOOLBAR: ToolbarStyleValue = { size: 'md', variant: 'plain', iconTone: 'default' };
+const DEFAULT_TOOLBAR: ToolbarStyleValue = { size: 'md', variant: 'plain', iconTone: 'default', cells: false };
 
 const contentSized = (variant: ToolbarStyleValue['variant']) => variant === 'floating' || variant === 'segmented';
 
@@ -92,7 +95,7 @@ function Root({
   children, size = 'md', variant = 'plain', inset = 'padded', distribution = 'packed', iconTone = 'default', label, className, ...rest
 }: ToolbarProps) {
   return (
-    <ToolbarContext.Provider value={{ size, variant, iconTone }}>
+    <ToolbarContext.Provider value={{ size, variant, iconTone, cells: inset === 'flush' && distribution === 'equal' }}>
       <BaseToolbar.Root aria-label={label} data-variant={variant} {...rest} className={cn(rootStyles({ size, variant, inset, distribution }), className)}>
         {children}
       </BaseToolbar.Root>
@@ -117,7 +120,7 @@ export interface ToolbarButtonProps extends ButtonRootProps {
 function Action({ icon = false, ref, children, disabled = false, loading = false, size, className, ...buttonProps }: ToolbarButtonProps) {
   const toolbar = useContext(ToolbarContext) ?? DEFAULT_TOOLBAR;
   const unavailable = disabled || loading;
-  const resolvedSize = size ?? (contentSized(toolbar.variant) ? 'lg' : BUTTON_SIZE[toolbar.size]);
+  const resolvedSize = size ?? (toolbar.variant === 'segmented' ? 'md' : toolbar.variant === 'floating' ? 'lg' : BUTTON_SIZE[toolbar.size]);
   const iconClassName = cn(toolbar.iconTone === 'brand' && !unavailable && '[&>svg]:text-brand', className);
   const button = icon
     ? <Button.Icon {...buttonProps} className={iconClassName} size={resolvedSize} disabled={disabled} loading={loading}>{children}</Button.Icon>
@@ -164,7 +167,8 @@ function Group({ children, label, className, ...rest }: ToolbarGroupProps) {
 }
 
 function Separator({ className }: { className?: string }) {
-  return <BaseToolbar.Separator className={cn('h-icon-lg w-px shrink-0 border-l border-primary', className)} />;
+  const { cells } = useContext(ToolbarContext) ?? DEFAULT_TOOLBAR;
+  return <BaseToolbar.Separator className={cn('w-px shrink-0 border-l border-primary', cells ? 'h-full' : 'h-icon-lg', className)} />;
 }
 
 function Spacer({ className }: { className?: string }) {

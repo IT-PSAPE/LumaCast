@@ -162,8 +162,8 @@ test(`modifier handles crop images and ${videoFit} videos without scaling, prese
     await page.getByRole('option', { name: 'Crop E2E', exact: true }).click();
     await page.getByRole('grid', { name: 'Current slides' }).getByText('1', { exact: true }).click();
     const saveChanges = async () => {
-      await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
-      await expect(page.getByRole('button', { name: 'Pushing…', exact: true })).toBeHidden();
+      await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Saving…', exact: true })).toBeHidden();
     };
     const read = (id: string) => page.evaluate(async (elementId) => (await window.castApi.getSnapshot()).slideElements.find((entry) => entry.id === elementId)!, id);
     const selectImage = () => page.locator('[data-ui-region="object-list-panel"]').getByText('Crop image fixture', { exact: true }).click();

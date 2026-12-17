@@ -97,12 +97,11 @@ describe('Button', () => {
     expect(screen.getByRole('button', { name: 'S' }).className.split(/\s+/)).toContain(cls);
   });
 
-  it('lg is the default and keeps its padding metrics with no explicit height', () => {
+  it('lg is the default, at the same 28px height as a field', () => {
     render(<><Button label="D">D</Button><Button size="lg" label="L">L</Button></>);
     for (const name of ['D', 'L']) {
       const button = screen.getByRole('button', { name });
-      expect(button.className).toContain('py-1.5');
-      expect(button.className).not.toMatch(/(^|\s)h-/);
+      expect(button.className).toContain('h-control-md');
     }
   });
 

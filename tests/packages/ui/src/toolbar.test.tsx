@@ -92,7 +92,7 @@ describe('Toolbar', () => {
     for (const size of ['md', 'lg'] as const) {
       rerender(<Toolbar label="t" size={size}><Toolbar.Button label="Go">Go</Toolbar.Button></Toolbar>);
       const className = screen.getByRole('button', { name: 'Go' }).className;
-      expect(className).toContain('py-1.5');
+      expect(className).toContain('h-control-md');
       expect(className).not.toContain('h-control-sm');
     }
     rerender(<Toolbar label="t" size="lg"><Toolbar.Button label="Go" size="sm">Go</Toolbar.Button></Toolbar>);
@@ -118,6 +118,22 @@ describe('Toolbar', () => {
     expect(screen.getByRole('toolbar')).toHaveClass('w-full', '[&>button]:flex-1', '[&>button]:min-w-0');
     expect(screen.getByRole('button', { name: 'Clear media' })).toHaveClass('size-control-sm', 'justify-center');
     expect(screen.getByRole('button', { name: 'Clear audio' })).toBeDisabled();
+  });
+
+  it('flush and equal together make the buttons edge-to-edge cells and the separator a full-height hairline', () => {
+    const buttons = <>
+      <Toolbar.Button icon label="Clear media"><svg aria-hidden="true" /></Toolbar.Button>
+      <Toolbar.Separator />
+      <Toolbar.Button icon label="Clear audio"><svg aria-hidden="true" /></Toolbar.Button>
+    </>;
+    const { rerender } = render(<Toolbar size="sm" label="Clear layers" distribution="equal">{buttons}</Toolbar>);
+    expect(screen.getByRole('toolbar')).not.toHaveClass('gap-0', '[&>button]:h-full', '[&>button]:rounded-none');
+    expect(screen.getByRole('separator')).toHaveClass('h-icon-lg');
+
+    rerender(<Toolbar size="sm" label="Clear layers" inset="flush" distribution="equal">{buttons}</Toolbar>);
+    expect(screen.getByRole('toolbar')).toHaveClass('gap-0', '[&>button]:h-full', '[&>button]:rounded-none', '[&>button]:flex-1');
+    expect(screen.getByRole('toolbar').className).not.toContain('px-3');
+    expect(screen.getByRole('separator')).toHaveClass('h-full', 'w-px');
   });
 
   it('can accent enabled icon glyphs while keeping unavailable icons and text buttons neutral', () => {

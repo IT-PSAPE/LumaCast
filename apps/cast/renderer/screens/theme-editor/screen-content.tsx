@@ -65,7 +65,7 @@ export function ThemeEditorScreenContent() {
         </PanelErrorBoundary>
       </SplitPanel.Segment>
       <SplitPanel.Segment id="editor-right" defaultSize={320} minSize={140} collapsible>
-        <PanelErrorBoundary region="Inspector">
+        <PanelErrorBoundary region="Property panel">
           <ThemeEditorInspectorPanel />
         </PanelErrorBoundary>
       </SplitPanel.Segment>

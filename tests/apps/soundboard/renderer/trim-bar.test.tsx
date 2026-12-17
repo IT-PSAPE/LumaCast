@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { TrimBar } from "../../../../apps/soundboard/renderer/trim-bar";
 
 const rect = { x: 0, y: 0, left: 0, top: 0, right: 200, bottom: 24, width: 200, height: 24, toJSON: () => ({}) };
+// The handles travel the bar minus 8px at each end: 184px wide, starting 8px in.
+const clientXAt = (value: number) => 8 + (value / 100) * 184;
 const pointer = (x: number, extra = {}) => ({ button: 0, buttons: 1, pointerId: 1, isPrimary: true, clientX: x, ...extra });
 
 beforeEach(() => {
@@ -27,7 +29,7 @@ describe("TrimBar", () => {
   it("scrubs from a press on the track outside the filled region without moving a handle", () => {
     const onSeek = vi.fn(); const onChange = vi.fn(); const onCommit = vi.fn();
     render(<Harness onSeek={onSeek} onChange={onChange} onCommit={onCommit} />);
-    fireEvent.pointerDown(track(), pointer(150));
+    fireEvent.pointerDown(track(), pointer(clientXAt(75)));
     expect(onSeek).toHaveBeenLastCalledWith(75);
     fireEvent.pointerMove(track(), pointer(1000));
     expect(onSeek).toHaveBeenLastCalledWith(100);
@@ -39,8 +41,8 @@ describe("TrimBar", () => {
   it("seeks on a click inside the filled region and not on a drag that moves the range", () => {
     const onSeek = vi.fn(); const onChange = vi.fn();
     render(<Harness onSeek={onSeek} onChange={onChange} />);
-    fireEvent.pointerDown(fill(), pointer(80));
-    fireEvent.pointerUp(fill(), pointer(80, { buttons: 0 }));
+    fireEvent.pointerDown(fill(), pointer(clientXAt(40)));
+    fireEvent.pointerUp(fill(), pointer(clientXAt(40), { buttons: 0 }));
     expect(onSeek).toHaveBeenCalledExactlyOnceWith(40);
 
     onSeek.mockClear();
@@ -68,9 +70,12 @@ describe("TrimBar", () => {
     expect(container.querySelector("[data-trim-playhead]")).toBeNull();
   });
 
-  it("places the playhead at its position and omits it when there is none", () => {
+  it("places the playhead at its position on the same 8px-inset travel as the handles, and omits it when there is none", () => {
     const view = render(<Harness onSeek={() => undefined} position={25} />);
-    expect(view.container.querySelector("[data-trim-playhead]")).toHaveStyle({ left: "25%" });
+    const playhead = view.container.querySelector<HTMLElement>("[data-trim-playhead]")!;
+    expect(playhead).toHaveStyle({ left: "25%" });
+    expect(playhead.parentElement).toHaveStyle({ insetInline: "8px" });
+    expect(fill().parentElement).toHaveStyle({ insetInline: "8px" });
     view.rerender(<Harness onSeek={() => undefined} position={null} />);
     expect(view.container.querySelector("[data-trim-playhead]")).toBeNull();
   });

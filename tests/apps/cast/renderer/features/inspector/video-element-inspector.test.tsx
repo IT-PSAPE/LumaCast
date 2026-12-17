@@ -34,7 +34,7 @@ vi.mock('@lumacast/ui', async (importOriginal) => {
   return { ...actual, Select: SelectStub };
 });
 
-import { VideoElementInspector } from '@renderer/features/inspector/video-element-inspector';
+import { VideoMediaSection, VideoPlaybackSection, VideoPreviewSection } from '@renderer/features/inspector/video-element-inspector';
 
 function videoPayload(overrides: Partial<VideoElementPayload> = {}): VideoElementPayload {
   return { src: 'asset://clip.mp4', autoplay: false, loop: false, ...overrides };
@@ -57,27 +57,64 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('VideoElementInspector fit', () => {
+describe('VideoMediaSection fit', () => {
   it('defaults to contain when no fit is authored', () => {
     selectVideo(videoPayload());
-    render(<VideoElementInspector />);
+    render(<VideoMediaSection />);
     expect(screen.getByRole('combobox')).toHaveValue('contain');
   });
 
   it('reflects an explicit authored fit', () => {
     selectVideo(videoPayload({ fit: 'cover' }));
-    render(<VideoElementInspector />);
+    render(<VideoMediaSection />);
     expect(screen.getByRole('combobox')).toHaveValue('cover');
   });
 
   it('persists a new fit through setElementPayloadDraft', () => {
     selectVideo(videoPayload());
-    render(<VideoElementInspector />);
+    render(<VideoMediaSection />);
 
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'fill' } });
 
     expect(mocks.elements.setElementPayloadDraft).toHaveBeenCalledTimes(1);
     const updater = mocks.elements.setElementPayloadDraft.mock.calls[0][0] as (current: VideoElementPayload) => VideoElementPayload;
     expect(updater(videoPayload())).toMatchObject({ fit: 'fill', src: 'asset://clip.mp4' });
+  });
+});
+
+describe('VideoPlaybackSection', () => {
+  it('writes the playback switches and speed through setElementPayloadDraft', () => {
+    selectVideo(videoPayload());
+    render(<VideoPlaybackSection />);
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Loop' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Mute' }));
+    const speed = screen.getByRole('spinbutton');
+    fireEvent.change(speed, { target: { value: '9' } });
+    fireEvent.blur(speed);
+
+    const patches = mocks.elements.setElementPayloadDraft.mock.calls.map(([updater]) => (updater as (current: VideoElementPayload) => VideoElementPayload)(videoPayload()));
+    expect(patches[0]).toMatchObject({ loop: true });
+    expect(patches[1]).toMatchObject({ muted: true });
+    expect(patches[2]).toMatchObject({ playbackRate: 4 });
+  });
+
+  it('turns off the controls of a locked video', () => {
+    selectVideo(videoPayload({ locked: true }));
+    render(<><VideoMediaSection /><VideoPlaybackSection /></>);
+
+    expect(screen.getByRole('checkbox', { name: 'Loop' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('spinbutton')).toBeDisabled();
+    expect(screen.getByRole('combobox')).toBeDisabled();
+  });
+});
+
+describe('VideoPreviewSection', () => {
+  it('shows the video under a Preview title', () => {
+    selectVideo(videoPayload());
+    const { container } = render(<VideoPreviewSection />);
+
+    expect(screen.getByText('Preview')).toBeInTheDocument();
+    expect(container.querySelector('video')).toHaveAttribute('src', 'asset://clip.mp4');
   });
 });

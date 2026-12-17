@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { EmptyState } from '@lumacast/ui';
+import { ProjectorScreen } from '@phosphor-icons/react';
+import { EmptyState, InspectorField, InspectorHeading, InspectorSection } from '@lumacast/ui';
 import { FieldInput } from '../../components/form/field';
 import { useCast } from '../../contexts/app-context';
 import { useStageEditor } from '../../contexts/asset-editor/asset-editor-context';
 import { useProjectContent } from '../../contexts/use-project-content';
 import { EntityBackgroundInspector } from './entity-background-inspector';
-import { Section } from '../../components/layout/inspector-section';
 
 export function StageInspector() {
   const { setStatusText } = useCast();
@@ -50,19 +50,14 @@ export function StageInspector() {
 
   return (
     <>
-      <Section.Root>
-        <Section.Body>
-          <FieldInput
-            type="text"
-            value={nameDraft}
-            onChange={handleNameChange}
-            onBlur={handleNameBlur}
-            // label="Name"
-            wide
-            inputRef={nameInputRef}
-          />
-        </Section.Body>
-      </Section.Root>
+      <InspectorHeading icon={<ProjectorScreen />} name="Stage" />
+      <InspectorSection>
+        <InspectorSection.Body>
+          <InspectorField label="Name">
+            <FieldInput type="text" ariaLabel="Name" value={nameDraft} onChange={handleNameChange} onBlur={handleNameBlur} inputRef={nameInputRef} />
+          </InspectorField>
+        </InspectorSection.Body>
+      </InspectorSection>
       <EntityBackgroundInspector ownerId={currentStage.id} background={stagesById.get(currentStage.id)?.background ?? null} />
     </>
   );

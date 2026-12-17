@@ -1,4 +1,4 @@
-import { Button, EmptyState, Label, X } from '@lumacast/ui';
+import { Button, Label, Body, X } from '@lumacast/ui';
 import { Section } from '@renderer/components/layout/inspector-section';
 import { useSlides } from '@renderer/contexts/slide-context';
 import { useAutomation } from '../../features/automation';
@@ -11,19 +11,13 @@ export function TriggersInspector() {
   if (!currentMacro) return null;
   const triggerBindings = getBindingsForMacro(currentMacro.id);
 
-  if (triggerBindings.length === 0) {
-    return (
-      <EmptyState.Root fill>
-        <EmptyState.Title>No triggers attached</EmptyState.Title>
-        <EmptyState.Description>Right-click a slide and choose Automation → Macros to bind this macro to a slide, or right-click the macro in the bin and toggle Run on startup.</EmptyState.Description>
-      </EmptyState.Root>
-    );
-  }
-
   return (
-    <Section.Root>
-      <Section.Header><Label.sm>Triggered by</Label.sm></Section.Header>
+    <Section.Root id="triggers">
+      <Section.Header>Triggered by</Section.Header>
       <Section.Body>
+        {triggerBindings.length === 0 && (
+          <Body.sm tone="muted">Nothing yet. Right-click a slide and choose Automation → Macros, or right-click this macro in Show and choose Run on startup.</Body.sm>
+        )}
         {triggerBindings.map((binding) => {
           let label: string;
           let triggerLabel: string;
@@ -36,12 +30,10 @@ export function TriggersInspector() {
             triggerLabel = binding.triggerType === 'slide.exit' ? 'on Exit' : binding.triggerType === 'slide.take' ? 'on Take' : 'on Activate';
           }
           return (
-            <div key={binding.id} className="flex items-center justify-between gap-2 rounded-control border border-primary bg-secondary px-2 py-1.5 text-body-sm text-primary">
-              <div className="min-w-0">
-                <div className="truncate text-label-sm">{label}</div>
-                <div className="text-body-sm text-tertiary">{triggerLabel}</div>
-              </div>
-              <Button.Icon variant="ghost" size="md" label="Remove trigger" onClick={() => { void deleteBinding(binding.id); }}>
+            <div key={binding.id} className="flex min-h-control-md items-center gap-2 rounded-control bg-tertiary pl-3 pr-1">
+              <Label.sm tone="primary" className="min-w-0 truncate">{label}</Label.sm>
+              <Label.sm tone="muted" className="shrink-0">{triggerLabel}</Label.sm>
+              <Button.Icon variant="ghost" size="sm" label="Remove trigger" className="ml-auto" onClick={() => { void deleteBinding(binding.id); }}>
                 <X />
               </Button.Icon>
             </div>

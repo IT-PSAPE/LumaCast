@@ -52,7 +52,7 @@ function EditPanel() {
         </Panel>
       </SplitPanel.Segment>
       <SplitPanel.Segment id="stream-properties" fill defaultSize={420} minSize={140}>
-        <PanelErrorBoundary region="Source properties">
+        <PanelErrorBoundary region="Property panel">
           {properties
             ? <ScrollArea className="h-full">{properties}</ScrollArea>
             : <EmptyState.Root fill><EmptyState.Title>Select a source</EmptyState.Title></EmptyState.Root>}

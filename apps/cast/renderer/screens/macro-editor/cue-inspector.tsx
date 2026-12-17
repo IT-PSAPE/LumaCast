@@ -1,5 +1,4 @@
-import { Trash } from '@phosphor-icons/react';
-import { Button, Label, Select, Field } from '@lumacast/ui';
+import { InspectorField, Select } from '@lumacast/ui';
 import { FieldInput } from '@renderer/components/form/field';
 import { Section } from '@renderer/components/layout/inspector-section';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
@@ -11,7 +10,7 @@ import type { CueFailurePolicy, CueKind, CuePayload } from '@lumacast/automation
 
 const CUE_KIND_OPTIONS = Object.entries(CUE_KIND_LABELS).map(([value, label]) => ({ value, label })) as Array<{ value: CueKind; label: string }>;
 export function CueInspector({ row }: { row: MacroEditorCueRow }) {
-  const { state: { currentMacro }, actions: { updateRowKind, updateRowPayload, updateRowFailurePolicy, updateRowDelays, deleteRow, selectRow } } = useMacroEditorScreen();
+  const { state: { currentMacro }, actions: { updateRowKind, updateRowPayload, updateRowFailurePolicy, updateRowDelays } } = useMacroEditorScreen();
   const { overlays, mediaAssets, stages, macros } = useProjectContent();
   const overlayOptions = overlays.map((overlay) => ({ value: overlay.id, label: overlay.name }));
   const stageOptions = stages.map((s) => ({ value: s.id, label: s.name }));
@@ -29,26 +28,18 @@ export function CueInspector({ row }: { row: MacroEditorCueRow }) {
   const payload: CuePayload = row.link?.cue.payload ?? row.draftPayload ?? ({} as CuePayload);
   const failurePolicy = row.link?.cue.failurePolicy ?? row.draftFailurePolicy;
 
-  function handleDelete() {
-    deleteRow(row.localId);
-    selectRow(null);
-  }
-
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <>
       <Section.Root>
-        <Section.Header><Label.sm>Cue</Label.sm></Section.Header>
         <Section.Body>
-          <Field>
-            <Field.Label>Cue type</Field.Label>
+          <InspectorField label="Cue type">
             <Select
               value={kind ?? ''}
               onValueChange={(value) => { if (value) updateRowKind(row.localId, value as CueKind); }}
-              className="col-span-full"
             >
               {[...(!kind ? [{ value: "", label: 'Pick a cue type…' }] : []), ...CUE_KIND_OPTIONS].map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
             </Select>
-          </Field>
+          </InspectorField>
           {kind ? (
             <CueTargetField
               kind={kind}
@@ -57,45 +48,40 @@ export function CueInspector({ row }: { row: MacroEditorCueRow }) {
               onChange={(next) => updateRowPayload(row.localId, next)}
             />
           ) : null}
-          <Field>
-            <Field.Label>On failure</Field.Label>
+          <InspectorField label="On failure">
             <Select
               value={failurePolicy}
               onValueChange={(value) => updateRowFailurePolicy(row.localId, value as CueFailurePolicy)}
-              className="col-span-full"
             >
               <Select.Option value="continue">Continue</Select.Option>
               <Select.Option value="abort">Abort</Select.Option>
             </Select>
-          </Field>
+          </InspectorField>
         </Section.Body>
       </Section.Root>
-      <Section.Root>
-        <Section.Header><Label.sm>Timing</Label.sm></Section.Header>
+      <Section.Root id="timing">
+        <Section.Header>Timing</Section.Header>
         <Section.Body>
-          <FieldInput
-            label="Delay before (ms)"
-            type="number"
-            min={0}
-            value={row.draftDelayBeforeMs}
-            onChange={(value) => { if (value.trim() !== '') updateRowDelays(row.localId, { before: parseNumber(value, row.draftDelayBeforeMs) }); }}
-            wide
-          />
-          <FieldInput
-            label="Delay after (ms)"
-            type="number"
-            min={0}
-            value={row.draftDelayAfterMs}
-            onChange={(value) => { if (value.trim() !== '') updateRowDelays(row.localId, { after: parseNumber(value, row.draftDelayAfterMs) }); }}
-            wide
-          />
+          <InspectorField label="Delay before">
+            <FieldInput
+              type="number"
+              min={0}
+              suffix="ms"
+              value={row.draftDelayBeforeMs}
+              onChange={(value) => { if (value.trim() !== '') updateRowDelays(row.localId, { before: parseNumber(value, row.draftDelayBeforeMs) }); }}
+            />
+          </InspectorField>
+          <InspectorField label="Delay after">
+            <FieldInput
+              type="number"
+              min={0}
+              suffix="ms"
+              value={row.draftDelayAfterMs}
+              onChange={(value) => { if (value.trim() !== '') updateRowDelays(row.localId, { after: parseNumber(value, row.draftDelayAfterMs) }); }}
+            />
+          </InspectorField>
         </Section.Body>
       </Section.Root>
-      <div className="mt-auto p-2">
-        <Button variant="danger" onClick={handleDelete} className="w-full">
-          <span className="inline-flex items-center gap-1.5"><Trash className="size-icon-md" />Remove cue</span>
-        </Button>
-      </div>
-    </div>
+    </>
   );
 }

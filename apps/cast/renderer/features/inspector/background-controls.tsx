@@ -2,12 +2,11 @@ import { Trash } from '@phosphor-icons/react';
 import { useState } from 'react';
 import type { MediaAsset, SlideBackground, SlideBackgroundFit, SlideGradient } from '@lumacast/composition';
 import { FieldInput } from '@renderer/components/form/field';
-import { Button, ColorField, Label, Select, Field, Plus } from '@lumacast/ui';
+import { Button, ColorField, Field, InspectorField, InspectorSection, Select, Plus } from '@lumacast/ui';
 import { MediaPickerDialog, type MediaPickerAssetKind } from '@renderer/components/overlays/media-picker-dialog';
 import { useElements } from '@renderer/contexts/canvas/canvas-context';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
 import { parseNumber } from '@renderer/utils/slides';
-import { Section } from '../../components/layout/inspector-section';
 
 type BackgroundKind = 'none' | 'color' | 'gradient' | 'image' | 'video';
 
@@ -78,39 +77,28 @@ export function BackgroundControls({ title, background, onChange }: BackgroundCo
   }
 
   return (
-    <Section.Root>
-      <Section.Header>
-        <Label.sm>{title}</Label.sm>
-      </Section.Header>
-      <Section.Body>
-        <Field labelPlacement="hidden">
-          <Field.Label>Background type</Field.Label>
-          <Select
-            value={kind}
-            onValueChange={handleKindChange}
-            className="w-full"
-          >
+    <InspectorSection id="background">
+      <InspectorSection.Header>{title}</InspectorSection.Header>
+      <InspectorSection.Body>
+        <InspectorField label="Type">
+          <Select value={kind} onValueChange={handleKindChange} className="w-full">
             <Select.Option value="none">None</Select.Option>
             <Select.Option value="color">Solid color</Select.Option>
             <Select.Option value="gradient">Gradient</Select.Option>
             <Select.Option value="image">Image</Select.Option>
             <Select.Option value="video">Video</Select.Option>
           </Select>
-        </Field>
+        </InspectorField>
 
         {background?.type === 'color' ? (
-          <Field labelPlacement="hidden">
-            <Field.Label>Background color</Field.Label>
-            <ColorField
-              value={background.color}
-              onValueChange={(color) => onChange({ type: 'color', color })}
-            />
-          </Field>
+          <InspectorField label="Color">
+            <ColorField value={background.color} onValueChange={(color) => onChange({ type: 'color', color })} />
+          </InspectorField>
         ) : null}
 
         {background?.type === 'gradient' ? (
           <>
-            <Section.Row>
+            <InspectorSection.Row columns={2}>
               <Field labelPlacement="hidden">
                 <Field.Label>Gradient type</Field.Label>
                 <Select
@@ -125,32 +113,39 @@ export function BackgroundControls({ title, background, onChange }: BackgroundCo
               {background.gradient.kind === 'linear' ? (
                 <FieldInput
                   type="number"
+                  suffix="°"
+                  ariaLabel="Gradient angle"
                   value={background.gradient.angle ?? 0}
                   onChange={(value) => updateGradient({ angle: parseNumber(value, background.gradient.angle ?? 0) })}
                 />
               ) : null}
-            </Section.Row>
+            </InspectorSection.Row>
             {background.gradient.stops.map((stop, index) => (
-              <Section.Row key={index}>
-                <Field labelPlacement="hidden">
+              <InspectorSection.Row key={index}>
+                <Field labelPlacement="hidden" className="min-w-0 flex-1">
                   <Field.Label>{`Gradient stop ${index + 1} color`}</Field.Label>
                   <ColorField value={stop.color} onValueChange={(color) => updateStop(index, { color })} />
                 </Field>
                 <FieldInput
                   type="number"
+                  suffix="%"
+                  ariaLabel={`Gradient stop ${index + 1} position`}
+                  className="w-20 shrink-0"
                   value={stop.position}
                   onChange={(value) => updateStop(index, { position: Math.min(100, Math.max(0, parseNumber(value, stop.position))) })}
                 />
                 <Button.Icon
+                  variant="ghost"
+                  size="md"
                   label="Remove stop"
                   onClick={() => removeStop(index)}
                   disabled={background.gradient.stops.length <= 2}
                 >
                   <Trash className="size-icon-md" />
                 </Button.Icon>
-              </Section.Row>
+              </InspectorSection.Row>
             ))}
-            <Button onClick={addStop}>
+            <Button fullWidth onClick={addStop}>
               <Plus className="size-icon-md" /> Add stop
             </Button>
           </>
@@ -158,8 +153,7 @@ export function BackgroundControls({ title, background, onChange }: BackgroundCo
 
         {background?.type === 'image' || background?.type === 'video' ? (
           <>
-            <Field labelPlacement="hidden">
-              <Field.Label>Background fit</Field.Label>
+            <InspectorField label="Fit">
               <Select
                 value={background.fit}
                 onValueChange={(value) => onChange({ ...background, fit: value as SlideBackgroundFit })}
@@ -169,13 +163,13 @@ export function BackgroundControls({ title, background, onChange }: BackgroundCo
                 <Select.Option value="contain">Contain</Select.Option>
                 <Select.Option value="fill">Fill / Stretch</Select.Option>
               </Select>
-            </Field>
-            <Button onClick={() => setPickerKind(background.type === 'image' ? 'image' : 'video')}>
+            </InspectorField>
+            <Button fullWidth onClick={() => setPickerKind(background.type === 'image' ? 'image' : 'video')}>
               Replace {background.type}…
             </Button>
           </>
         ) : null}
-      </Section.Body>
+      </InspectorSection.Body>
 
       {pickerKind ? (
         <MediaPickerDialog
@@ -186,6 +180,6 @@ export function BackgroundControls({ title, background, onChange }: BackgroundCo
           onImportAssets={importMedia}
         />
       ) : null}
-    </Section.Root>
+    </InspectorSection>
   );
 }

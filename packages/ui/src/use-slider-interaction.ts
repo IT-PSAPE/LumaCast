@@ -37,7 +37,7 @@ type ThumbProps = Pick<BaseSlider.Thumb.Props, 'inputRef' | 'onPointerDown'> & {
   'data-dragging': '' | undefined;
 };
 
-const controlFocusStyles = 'has-[input:focus-visible]:ring-1 has-[input:focus-visible]:ring-focus-ring forced-colors:has-[input:focus-visible]:outline-solid forced-colors:has-[input:focus-visible]:outline-2 forced-colors:has-[input:focus-visible]:outline-[Highlight]';
+export const controlFocusStyles = 'has-[input:focus-visible]:ring-1 has-[input:focus-visible]:ring-focus-ring forced-colors:has-[input:focus-visible]:outline-solid forced-colors:has-[input:focus-visible]:outline-2 forced-colors:has-[input:focus-visible]:outline-[Highlight]';
 const outsideFocusStyles = 'has-[input:focus-visible]:outline-solid has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-focus-ring has-[input:focus-visible]:outline-offset-2 forced-colors:has-[input:focus-visible]:outline-[Highlight]';
 const FOCUS_STYLES = { inset: sliderThumbFocusStyles, outside: outsideFocusStyles, control: controlFocusStyles } as const;
 

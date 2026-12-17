@@ -72,7 +72,7 @@ A dedicated workbench mode (`'macro-editor'`) reached via the Macros bin tile do
   - **Properties** — macro name + description when nothing is selected; cue type / target / failure policy when a cue is selected.
   - **Triggers** — read-only list of slides bound to this macro.
 
-Adding a cue inserts an unconfigured draft card; configuring its kind + target in the inspector finalizes it via `ensureCue()` and persists the link.
+Adding a cue inserts an unconfigured draft card; configuring its kind + target in the property panel finalizes it via `ensureCue()` and persists the link.
 
 ## Data model
 

@@ -40,10 +40,6 @@ vi.mock('../../../../../../apps/cast/renderer/contexts/canvas/use-active-editor-
   useActiveEditorSource: () => ({ editable: mocks.editable }),
 }));
 
-vi.mock('../../../../../../apps/cast/renderer/contexts/workbench-context', () => ({
-  useWorkbench: () => ({ actions: { setInspectorTab: vi.fn() } }),
-}));
-
 vi.mock('../../../../../../apps/cast/renderer/features/canvas/scene-stage', () => ({
   SceneStage: (props: Record<string, unknown>) => {
     mocks.editableStageProps.push(props);

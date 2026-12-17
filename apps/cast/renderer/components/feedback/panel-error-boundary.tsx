@@ -5,7 +5,7 @@ import { Button } from '@lumacast/ui';
 export const SIMULATE_PANEL_ERROR_EVENT = 'cast:simulate-panel-error';
 
 interface Props {
-  /** Human name of the region, e.g. "Inspector". Also the simulate-event target. */
+  /** Human name of the region, e.g. "Property panel". Also the simulate-event target. */
   region: string;
   children: ReactNode;
 }

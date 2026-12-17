@@ -134,7 +134,9 @@ export {
   type SplitController,
   type UseSplitControllerOptions,
 } from './split';
-export { InspectorSection, type InspectorSectionRootProps } from './inspector-section';
+export { InspectorSection, InspectorSections, type InspectorSectionRootProps, type InspectorSectionsProps } from './inspector-section';
+export { InspectorHeading, type InspectorHeadingProps } from './inspector-heading';
+export { InspectorField, FieldPrefix, FieldSuffix } from './inspector-field';
 export { ResizeHandle, type ResizeHandleProps, type ResizeSource } from './resize-handle';
 export {
   WindowChrome,

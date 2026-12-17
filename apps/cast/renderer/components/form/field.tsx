@@ -1,5 +1,5 @@
 import { Children, isValidElement, type HTMLAttributes, type KeyboardEventHandler, type ReactNode, type Ref } from 'react';
-import { cn, NumberField, TextField, Field } from '@lumacast/ui';
+import { cn, Field, FieldPrefix, FieldSuffix, NumberField, TextField } from '@lumacast/ui';
 
 function FieldIcon({ children, className, ...rest }: HTMLAttributes<HTMLSpanElement>) {
   return (
@@ -11,6 +11,10 @@ function FieldIcon({ children, className, ...rest }: HTMLAttributes<HTMLSpanElem
 
 interface FieldInputProps {
   children?: ReactNode;
+  /** The value's short name inside the box, for boxes that share a row. Name the input itself with `ariaLabel`. */
+  prefix?: ReactNode;
+  /** The value's unit, inside the box. */
+  suffix?: ReactNode;
   disabled?: boolean;
   type?: 'number' | 'text' | 'password';
   value: string | number;
@@ -32,10 +36,9 @@ interface FieldInputProps {
 // text as typed, a `FieldIcon` child supplies the leading glyph) onto the design
 // system's TextField and raw-mode NumberField. Partial numeric text such as
 // "-" or "12." reaches `onChange` verbatim; stepping keys clamp to min/max.
-// `size="lg"` keeps the inspector density (32px box, 12px text) these forms had
-// before the move to the shared fields.
-function FieldInput({ children, disabled = false, type = 'text', value, onChange, onBlur, onKeyDown, placeholder, min, max, step, label, wide, inputRef, className, ariaLabel }: FieldInputProps) {
-  const icon = extractFieldIcon(children);
+function FieldInput({ children, prefix, suffix, disabled = false, type = 'text', value, onChange, onBlur, onKeyDown, placeholder, min, max, step, label, wide, inputRef, className, ariaLabel }: FieldInputProps) {
+  const leading = prefix ?? extractFieldIcon(children);
+  const adornments = <>{leading ? <FieldPrefix>{leading}</FieldPrefix> : null}{suffix ? <FieldSuffix>{suffix}</FieldSuffix> : null}</>;
   const rootClassName = cn(wide && 'col-span-full', className);
   const handleBlur = onBlur ? () => { onBlur(); } : undefined;
 
@@ -48,7 +51,6 @@ function FieldInput({ children, disabled = false, type = 'text', value, onChange
         min={min}
         max={max}
         step={step}
-        size="lg"
         aria-label={ariaLabel}
         placeholder={placeholder}
         disabled={disabled}
@@ -56,7 +58,7 @@ function FieldInput({ children, disabled = false, type = 'text', value, onChange
         onKeyDown={onKeyDown}
         ref={inputRef}
         className={label ? 'w-full' : rootClassName}
-      >{icon ? <span className="order-first flex shrink-0 items-center text-tertiary">{icon}</span> : null}</NumberField>
+      >{adornments}</NumberField>
     );
     return label ? <Field className={rootClassName}><Field.Label>{label}</Field.Label>{control}</Field> : control;
   }
@@ -66,7 +68,6 @@ function FieldInput({ children, disabled = false, type = 'text', value, onChange
       value={String(value)}
       onValueChange={onChange}
       type={type}
-      size="lg"
       aria-label={ariaLabel}
       placeholder={placeholder}
       disabled={disabled}
@@ -74,7 +75,7 @@ function FieldInput({ children, disabled = false, type = 'text', value, onChange
       onKeyDown={onKeyDown}
       ref={inputRef}
       className={label ? 'w-full' : rootClassName}
-    >{icon ? <span className="order-first flex shrink-0 items-center text-tertiary">{icon}</span> : null}</TextField>
+    >{adornments}</TextField>
   );
   return label ? <Field className={rootClassName}><Field.Label>{label}</Field.Label>{control}</Field> : control;
 }

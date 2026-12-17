@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Children, type ReactElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SlideElement } from '@lumacast/composition';
-import { ShapeElementInspector } from '@renderer/features/inspector/shape-element-inspector';
+import { ElementInspector } from '@renderer/features/inspector/element-inspector';
 
 const mocks = vi.hoisted(() => ({
   elements: {
@@ -85,10 +85,10 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('ShapeElementInspector aspect-ratio lock', () => {
+describe('ElementInspector shape sections: aspect-ratio lock', () => {
   it('is reachable: clicking the lock button calls setLockAspectRatio', () => {
     select(shapeElement());
-    render(<ShapeElementInspector />);
+    render(<ElementInspector>{null}</ElementInspector>);
     const button = screen.getByTitle('Lock aspect ratio');
     expect(button).toHaveAttribute('aria-pressed', 'false');
 
@@ -101,66 +101,85 @@ describe('ShapeElementInspector aspect-ratio lock', () => {
 
   it('shows the locked icon state when lockAspectRatio is already true', () => {
     select(shapeElement(), { lockAspectRatio: true });
-    render(<ShapeElementInspector />);
+    render(<ElementInspector>{null}</ElementInspector>);
     expect(screen.getByTitle('Lock aspect ratio')).toHaveAttribute('aria-pressed', 'true');
   });
 });
 
-describe('ShapeElementInspector appearance toggles', () => {
+describe('ElementInspector shape sections: appearance toggles', () => {
   it('names the compact checkboxes from their visible section labels', () => {
     select(shapeElement());
-    render(<ShapeElementInspector />);
+    render(<ElementInspector>{null}</ElementInspector>);
 
     expect(screen.getByRole('checkbox', { name: 'Fill' })).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Text Stroke' })).toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Text Shadow' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Outline' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Drop shadow' })).toBeInTheDocument();
   });
 });
 
-describe('ShapeElementInspector align selection', () => {
-  it('labels the row "Position" and aligns the single element locally when only 1 is selected', () => {
+describe('ElementInspector shape sections: align', () => {
+  it('aligns the single element locally', () => {
     select(shapeElement());
-    render(<ShapeElementInspector />);
+    render(<ElementInspector>{null}</ElementInspector>);
 
-    expect(screen.getByText('Position')).toBeInTheDocument();
+    expect(screen.getByText('Transform')).toBeInTheDocument();
     fireEvent.click(screen.getByTitle('Align left'));
 
     expect(mocks.elements.setElementDraft).toHaveBeenCalledTimes(1);
     expect(mocks.elements.alignSelection).not.toHaveBeenCalled();
   });
+});
 
-  it('labels the row "Align Selection" and aligns the selection when ≥2 are selected', () => {
-    select(shapeElement(), { selectedElementIds: ['el-shape', 'el-other'] });
-    render(<ShapeElementInspector />);
+describe('ElementInspector shape sections: order', () => {
+  it('lists the sections of a shape in the panel order, with its name row first', () => {
+    select(shapeElement());
+    render(<ElementInspector>{null}</ElementInspector>);
 
-    expect(screen.getByText('Align Selection')).toBeInTheDocument();
-    fireEvent.click(screen.getByTitle('Align left'));
-
-    expect(mocks.elements.alignSelection).toHaveBeenCalledWith('left', 'selection');
-    expect(mocks.elements.setElementDraft).not.toHaveBeenCalled();
+    const titles = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
+    expect(titles).toEqual(['Transform', 'Appearance', 'Fill', 'Outline', 'Drop shadow']);
+    expect(screen.getByText('Shape')).toBeInTheDocument();
   });
 
-  it('maps each icon to its edge/center when aligning a multi-selection', () => {
-    select(shapeElement(), { selectedElementIds: ['el-shape', 'el-other'] });
-    render(<ShapeElementInspector />);
+  it('shows what is passed in while nothing is selected', () => {
+    select(shapeElement());
+    mocks.elements.selectedElement = null;
+    mocks.elements.selectedElementIds = [];
+    render(<ElementInspector><p>Nothing selected</p></ElementInspector>);
 
-    fireEvent.click(screen.getByTitle('Align center'));
-    expect(mocks.elements.alignSelection).toHaveBeenLastCalledWith('centerX', 'selection');
-    fireEvent.click(screen.getByTitle('Align right'));
-    expect(mocks.elements.alignSelection).toHaveBeenLastCalledWith('right', 'selection');
-    fireEvent.click(screen.getByTitle('Align top'));
-    expect(mocks.elements.alignSelection).toHaveBeenLastCalledWith('top', 'selection');
-    fireEvent.click(screen.getByTitle('Align middle'));
-    expect(mocks.elements.alignSelection).toHaveBeenLastCalledWith('centerY', 'selection');
-    fireEvent.click(screen.getByTitle('Align bottom'));
-    expect(mocks.elements.alignSelection).toHaveBeenLastCalledWith('bottom', 'selection');
+    expect(screen.getByText('Nothing selected')).toBeInTheDocument();
+    expect(screen.queryByText('Transform')).not.toBeInTheDocument();
   });
 });
 
-describe('ShapeElementInspector reset rotation', () => {
+describe('ElementInspector shape sections: locked element', () => {
+  it('turns off the controls of every section and keeps the sections open and closable', () => {
+    select(shapeElement({ payload: { locked: true, fillEnabled: false, strokeEnabled: false, shadowEnabled: false } as never }));
+    render(<ElementInspector>{null}</ElementInspector>);
+
+    expect(screen.getByRole('spinbutton', { name: 'X' })).toBeDisabled();
+    expect(screen.getByRole('spinbutton', { name: 'Opacity' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'Fill' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: 'Transform' })).toBeEnabled();
+  });
+});
+
+describe('ElementInspector shape sections: appearance', () => {
+  it('writes the radius into the visual payload', () => {
+    select(shapeElement());
+    render(<ElementInspector>{null}</ElementInspector>);
+
+    const radius = screen.getByRole('spinbutton', { name: 'Radius' });
+    fireEvent.change(radius, { target: { value: '12' } });
+    fireEvent.blur(radius);
+
+    expect(mocks.elements.setElementPayloadDraft).toHaveBeenCalledWith(expect.objectContaining({ borderRadius: 12 }));
+  });
+});
+
+describe('ElementInspector shape sections: reset rotation', () => {
   it('sets rotation to 0 via the reset-rotation button', () => {
     select(shapeElement({ rotation: 45 }));
-    render(<ShapeElementInspector />);
+    render(<ElementInspector>{null}</ElementInspector>);
 
     fireEvent.click(screen.getByTitle('Reset rotation'));
 
@@ -170,23 +189,23 @@ describe('ShapeElementInspector reset rotation', () => {
   });
 });
 
-describe('ShapeElementInspector media fit (image elements)', () => {
+describe('ElementInspector shape sections: media fit (image elements)', () => {
   it('shows a Media section defaulting to cover when no fit is authored', () => {
     select(imageElement());
-    render(<ShapeElementInspector />);
+    render(<ElementInspector>{null}</ElementInspector>);
     expect(screen.getByText('Media')).toBeInTheDocument();
     expect(screen.getByRole('combobox')).toHaveValue('cover');
   });
 
   it('reflects an explicit authored fit', () => {
     select(imageElement({ fit: 'contain' }));
-    render(<ShapeElementInspector />);
+    render(<ElementInspector>{null}</ElementInspector>);
     expect(screen.getByRole('combobox')).toHaveValue('contain');
   });
 
   it('persists a new fit through setElementPayloadDraft', () => {
     select(imageElement());
-    render(<ShapeElementInspector />);
+    render(<ElementInspector>{null}</ElementInspector>);
 
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'fill' } });
 
@@ -197,7 +216,7 @@ describe('ShapeElementInspector media fit (image elements)', () => {
 
   it('omits the Media section for a non-media element', () => {
     select(shapeElement());
-    render(<ShapeElementInspector />);
+    render(<ElementInspector>{null}</ElementInspector>);
     expect(screen.queryByText('Media')).not.toBeInTheDocument();
   });
 });

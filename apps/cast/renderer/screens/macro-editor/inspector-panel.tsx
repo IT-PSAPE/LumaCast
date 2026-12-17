@@ -1,28 +1,16 @@
-import { EmptyState, Panel, Button, Tabs } from '@lumacast/ui';
-import { useInspector } from '../../features/inspector';
+import { EmptyState, InspectorHeading, Panel, Button } from '@lumacast/ui';
+import { Lightning, Stack, Trash } from '@phosphor-icons/react';
+import { EditorInspectorPanel } from '../shared/editor-inspector-panel';
 import { useMacroEditorScreen } from './screen-context';
 import { MacroInspector } from './macro-inspector';
 import { CueInspector } from './cue-inspector';
 import { TriggersInspector } from './triggers-inspector';
-import type { InspectorTab } from '@renderer/types/ui';
+import { useConfirmDeleteMacro } from './use-confirm-delete-macro';
 
 export function MacroEditorInspectorPanel() {
-  const { state: { currentMacro, rows, selectedRowId, hasPendingChanges, isPushingChanges }, actions: { saveChanges } } = useMacroEditorScreen();
-  const { inspectorTab, setInspectorTab } = useInspector();
+  const { state: { currentMacro, rows, selectedRowId, hasPendingChanges, isPushingChanges }, actions: { saveChanges, deleteCurrentMacro, deleteRow, selectRow } } = useMacroEditorScreen();
+  const confirmDelete = useConfirmDeleteMacro();
   const selectedRow = rows.find((row) => row.localId === selectedRowId) ?? null;
-
-  // Triggers only makes sense at the macro level — bindings are per-macro.
-  // When a cue is selected, force back to Properties so the tab list and
-  // visible panel stay consistent.
-  const effectiveTab: InspectorTab = selectedRow
-    ? 'properties'
-    : (inspectorTab === 'triggers' || inspectorTab === 'properties')
-    ? inspectorTab
-    : 'properties';
-
-  function handleTabChange(value: string) {
-    setInspectorTab(value as InspectorTab);
-  }
 
   if (!currentMacro) {
     return (
@@ -35,33 +23,39 @@ export function MacroEditorInspectorPanel() {
   }
 
   return (
-    <Panel divider="start" data-ui-region="macro-inspector-panel">
-      <Panel.Body className="flex flex-col">
-        <Tabs value={effectiveTab} className="contents" onValueChange={handleTabChange}>
-          <section className="flex min-h-0 flex-1 flex-col">
-            <Tabs.List aria-label="Inspector" className="min-w-0 shrink-0 overflow-x-auto scrollbar-hidden [&>*]:shrink-0">
-              <Tabs.Tab value="properties">Properties</Tabs.Tab>
-              {!selectedRow && <Tabs.Tab value="triggers">Triggers</Tabs.Tab>}
-            </Tabs.List>
-            <div className="min-h-0 flex-1 overflow-auto">
-              {effectiveTab === 'properties' && (
-                selectedRow ? <CueInspector row={selectedRow} /> : <MacroInspector />
-              )}
-              {effectiveTab === 'triggers' && <TriggersInspector />}
-            </div>
-          </section>
-        </Tabs>
-      </Panel.Body>
-      {hasPendingChanges && (
-        <Panel.Footer>
-          {/* saveChanges → updateMacroFields/setMacroCues → updateMacro rejects when
-              the macro no longer exists (#214); mutatePatch has already reported the
-              failure (#221), so absorb the rethrow here. */}
-          <Button onClick={() => { void saveChanges().catch(() => undefined); }} disabled={isPushingChanges} className="w-full">
-            {isPushingChanges ? 'Pushing…' : 'Save Changes'}
-          </Button>
-        </Panel.Footer>
+    <EditorInspectorPanel
+      region="macro-inspector-panel"
+      hasPendingChanges={hasPendingChanges}
+      isPushingChanges={isPushingChanges}
+      // saveChanges → updateMacroFields/setMacroCues → updateMacro rejects when
+      // the macro no longer exists (#214); mutatePatch has already reported the
+      // failure (#221), and EditorInspectorPanel absorbs the rethrow.
+      onSave={saveChanges}
+    >
+      {selectedRow ? (
+        <>
+          <InspectorHeading icon={<Stack />} name="Cue">
+            <Button.Icon variant="ghost" size="md" label="Remove cue" onClick={() => { deleteRow(selectedRow.localId); selectRow(null); }}>
+              <Trash />
+            </Button.Icon>
+          </InspectorHeading>
+          <CueInspector row={selectedRow} />
+        </>
+      ) : (
+        <>
+          <InspectorHeading icon={<Lightning />} name="Macro">
+            {/* deleteCurrentMacro → deleteMacro rejects when the macro no longer
+                exists (#214), which a delete can race with a concurrent delete.
+                mutatePatch has already reported the failure, so absorb the rethrow
+                here. */}
+            <Button.Icon variant="ghost" size="md" label="Delete macro" onClick={() => { void confirmDelete(currentMacro).then((ok) => { if (ok) return deleteCurrentMacro(); }).catch(() => undefined); }}>
+              <Trash />
+            </Button.Icon>
+          </InspectorHeading>
+          <MacroInspector />
+          <TriggersInspector />
+        </>
       )}
-    </Panel>
+    </EditorInspectorPanel>
   );
 }

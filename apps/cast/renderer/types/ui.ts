@@ -10,7 +10,6 @@ export type SettingsTabId = 'appearance' | 'output' | 'overlays' | 'media' | 'as
 export type InteractionMode = 'move' | 'resize';
 export type DrawerTab = 'deck' | 'image' | 'video' | 'audio' | 'themes';
 export type DrawerViewModeMap = Record<DrawerTab, ResourceDrawerViewMode>;
-export type InspectorTab = 'presentation' | 'slide' | 'shape' | 'text' | 'theme' | 'stage' | 'binding' | 'video' | 'properties' | 'triggers';
 export type ProgramSurfaceKind = 'program' | 'monitor' | 'stage';
 export type ProgramMode = 'single' | 'all';
 export type ProgramGridDensity = 1 | 2;

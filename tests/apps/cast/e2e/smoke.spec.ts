@@ -205,13 +205,12 @@ test('Edit centers each empty state inside its own pane and keeps the editor con
     await expect(layers.getByRole('heading', { name: 'Layers' })).toBeVisible();
     await expect(canvas.getByText('Selection', { exact: true })).toBeVisible();
     await expect(editor.getByRole('textbox', { name: 'Slide notes' })).toBeVisible();
-    await expect(inspector.getByRole('tab', { name: 'Item' })).toBeVisible();
 
     await selectItem.click();
     await page.getByRole('option', { name: 'Welcome Slides', exact: true }).click();
     await browser.getByRole('grid', { name: 'Current slides' }).getByText('1', { exact: true }).click();
     await expect(canvas.locator('canvas').first()).toBeVisible();
-    await expect(inspector.getByText('Slide Background', { exact: true })).toBeVisible();
+    await expect(inspector.getByText('Slide background', { exact: true })).toBeVisible();
   } finally {
     await app.close();
   }
@@ -243,8 +242,9 @@ test('Resource editors share centered full-pane empty states and preserve local 
     await page.getByRole('menuitem', { name: 'New macro', exact: true }).click();
     await expect(macroCanvas.getByRole('button', { name: 'Add cue' })).toBeVisible();
     await expectCenteredEmptyStates([macroLayers.getByText('No cues yet.', { exact: true })]);
-    await macroInspector.getByRole('tab', { name: 'Triggers' }).click();
-    await expectCenteredEmptyStates([macroInspector.getByText('No triggers attached', { exact: true })]);
+    await expect(macroInspector.getByRole('tab')).toHaveCount(0);
+    await expect(macroInspector.getByRole('button', { name: 'Triggered by', exact: true })).toBeVisible();
+    await expect(macroInspector.getByText('Nothing yet.')).toBeVisible();
 
     // At its minimum pane sizes, the cue state must keep its title and allow the instruction to scroll into view.
     const leftResize = page.getByRole('separator', { name: 'Resize editor-left', exact: true });
@@ -282,7 +282,6 @@ test('Resource editors share centered full-pane empty states and preserve local 
     ]);
     await expect(stageList.getByRole('button', { name: 'Add', exact: true })).toBeVisible();
     await expect(stageLayers.getByRole('heading', { name: 'Layers' })).toBeVisible();
-    await expect(stageInspector.getByRole('tab', { name: 'Stage' })).toBeVisible();
 
     await openView('Overlay');
     await expect(editor.locator('[data-pane-id="overlay-list"]').getByText('Watermark', { exact: true })).toBeVisible();

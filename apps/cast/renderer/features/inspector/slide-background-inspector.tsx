@@ -6,7 +6,7 @@ export function SlideBackgroundInspector() {
   if (!currentSlide) return null;
   return (
     <BackgroundControls
-      title="Slide Background"
+      title="Slide background"
       background={currentSlide.background ?? null}
       onChange={(next) => { void updateCurrentSlideBackground(next); }}
     />

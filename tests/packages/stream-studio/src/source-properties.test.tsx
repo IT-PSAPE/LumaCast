@@ -35,7 +35,7 @@ function playbackSources(): StreamSource[] {
   ];
 }
 
-function renderProperties(playbackInProgram: boolean, source: StreamSource = mediaSource()) {
+function renderProperties(playbackInProgram: boolean, source: StreamSource = mediaSource(), overrides: Partial<SourcePropertiesProps> = {}) {
   const onTogglePlayback = vi.fn();
   const onRestartPlayback = vi.fn();
   const onStopPlayback = vi.fn();
@@ -93,8 +93,9 @@ function renderProperties(playbackInProgram: boolean, source: StreamSource = med
     onUpdateSourceCrop: noOp,
     onUpdateSourceChromaKey: noOp,
   };
-  render(<SourceProperties {...props} />);
-  return { onTogglePlayback, onRestartPlayback, onStopPlayback, onUpdateCameraAudioSettings, onToggleDesktopCaptureAudio, onOpenCapturePicker, onUpdateSource, onUpdateSourceTransform, source };
+  const view = render(<SourceProperties {...props} {...overrides} />);
+  const rerender = (next: Partial<SourcePropertiesProps>) => view.rerender(<SourceProperties {...props} {...overrides} {...next} />);
+  return { rerender, onTogglePlayback, onRestartPlayback, onStopPlayback, onUpdateCameraAudioSettings, onToggleDesktopCaptureAudio, onOpenCapturePicker, onUpdateSource, onUpdateSourceTransform, source };
 }
 
 function transformSource(locked = false): StreamSource {
@@ -130,7 +131,7 @@ describe('SourceProperties media playback', () => {
 
   it.each(['video', 'audio'] as const)('shows the $mediaKind monitoring default before a meter is populated', (mediaKind) => {
     renderProperties(false, { ...mediaSource(), mediaKind });
-    expect(screen.getByRole('combobox', { name: 'Monitoring' })).toHaveTextContent('Monitor and Output');
+    expect(screen.getByRole('combobox', { name: 'Monitoring' })).toHaveTextContent('Monitor and output');
   });
 
   it('preserves an explicit Off monitoring selection', () => {
@@ -201,27 +202,182 @@ describe('SourceProperties transform', () => {
   });
 });
 
+describe('SourceProperties transform alignment', () => {
+  it.each([
+    ['Align left', 'x', '0'],
+    ['Align center', 'x', '480'],
+    ['Align right', 'x', '960'],
+    ['Align top', 'y', '0'],
+    ['Align middle', 'y', '270'],
+    ['Align bottom', 'y', '540'],
+  ])('%s moves only %s to the edge or middle of the canvas', (name, axis, value) => {
+    const { onUpdateSourceTransform } = renderProperties(false, transformSource());
+    fireEvent.click(screen.getByRole('button', { name }));
+    expect(onUpdateSourceTransform).toHaveBeenCalledTimes(1);
+    expect(onUpdateSourceTransform).toHaveBeenCalledWith('camera-1', axis, value);
+  });
+
+  it('rounds the centred position', () => {
+    const source = { ...transformSource(), transform: { x: 0, y: 0, width: 101, height: 101 } };
+    const { onUpdateSourceTransform } = renderProperties(false, source);
+    fireEvent.click(screen.getByRole('button', { name: 'Align center' }));
+    expect(onUpdateSourceTransform).toHaveBeenCalledWith('camera-1', 'x', '910');
+  });
+
+  it('disables alignment while the source is locked', () => {
+    renderProperties(false, transformSource(true));
+    for (const name of ['Align left', 'Align center', 'Align right', 'Align top', 'Align middle', 'Align bottom']) {
+      expect(screen.getByRole('button', { name })).toBeDisabled();
+    }
+  });
+});
+
+function textSource(opacity: number): { source: StreamSource; textStyle: NonNullable<SourcePropertiesProps['textStyle']> } {
+  return {
+    source: { id: 'text-1', name: 'Title', kind: 'text', text: 'Hi', visible: true, muted: false, volume: 1, transform: { x: 0, y: 0, width: 100, height: 100 } },
+    textStyle: {
+      fontFamily: 'Arial', fontSize: 48, bold: false, italic: false, horizontalAlignment: 'left', verticalAlignment: 'top',
+      outline: { enabled: false, color: '#000000', width: 2 },
+      shadow: { enabled: false, color: '#000000', blur: 4, offsetX: 2, offsetY: 2 },
+      background: { color: '#112233', opacity },
+    } as NonNullable<SourcePropertiesProps['textStyle']>,
+  };
+}
+
+describe('SourceProperties text background', () => {
+  it('is on when the opacity is above zero, and switching off sets it to zero', () => {
+    const { source, textStyle } = textSource(0.4);
+    const onUpdateTextStyle = vi.fn();
+    renderProperties(false, source, { textStyle, onUpdateTextStyle });
+    const toggle = screen.getByRole('checkbox', { name: 'Background' });
+    expect(toggle).toBeChecked();
+    expect(screen.getByRole('slider', { name: 'Opacity' })).toBeInTheDocument();
+    fireEvent.click(toggle);
+    const [, update] = onUpdateTextStyle.mock.calls[0]!;
+    expect(update(textStyle).background).toEqual({ color: '#112233', opacity: 0 });
+  });
+
+  it('is off at zero and switching on restores full opacity when none was used before', () => {
+    const { source, textStyle } = textSource(0);
+    const onUpdateTextStyle = vi.fn();
+    renderProperties(false, source, { textStyle, onUpdateTextStyle });
+    expect(screen.queryByRole('slider', { name: 'Opacity' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Background' }));
+    const [, update] = onUpdateTextStyle.mock.calls[0]!;
+    expect(update(textStyle).background.opacity).toBe(1);
+  });
+
+  it('restores the opacity used before switching off', () => {
+    const { source, textStyle } = textSource(0.4);
+    const onUpdateTextStyle = vi.fn();
+    const { rerender } = renderProperties(false, source, { textStyle, onUpdateTextStyle });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Background' }));
+    const off = { ...textStyle, background: { ...textStyle.background, opacity: 0 } };
+    rerender({ textStyle: off });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Background' }));
+    const [, update] = onUpdateTextStyle.mock.calls[1]!;
+    expect(update(off).background.opacity).toBe(0.4);
+  });
+});
+
+describe('SourceProperties colour correction', () => {
+  it.each([
+    { ...mediaSource(), id: 'mic', kind: 'microphone' },
+    { ...mediaSource(), id: 'desktop', kind: 'desktop-audio' },
+    { ...mediaSource(), id: 'app', kind: 'application-audio' },
+    mediaSource(),
+    { ...mediaSource(), id: 'group', kind: 'group' },
+    { ...mediaSource(), id: 'scene', kind: 'scene' },
+  ] as StreamSource[])('is left out for $kind sources', (source) => {
+    renderProperties(false, source);
+    expect(screen.queryByRole('heading', { name: 'Color correction' })).not.toBeInTheDocument();
+  });
+
+  it('shows Chroma key as an on/off title and its settings only while on', () => {
+    renderProperties(false, transformSource(), { chromaKey: { enabled: true, keyColor: '#00ff00', similarity: 10, smoothness: 5 } });
+    expect(screen.getByRole('checkbox', { name: 'Chroma key' })).toBeChecked();
+    expect(screen.getByRole('slider', { name: 'Similarity' })).toBeInTheDocument();
+  });
+});
+
+describe('SourceProperties slideshow images', () => {
+  const images = ['Welcome', 'Service times', 'Coffee after'].map((name, index) => ({ assetId: `00000000-0000-4000-8000-00000000003${index}`, assetExtension: 'png', name }));
+  const slideshow = (): StreamSource => ({ id: 'show-1', name: 'Slides', kind: 'slideshow', visible: true, muted: false, volume: 1, transform: { x: 0, y: 0, width: 100, height: 100 }, slideshowImages: images });
+
+  it('moves an image one place with the arrow keys on its handle and keeps focus on it', () => {
+    const onMoveSlideshowImage = vi.fn();
+    renderProperties(false, slideshow(), { onMoveSlideshowImage });
+    const handle = screen.getByRole('button', { name: 'Move Service times' });
+    handle.focus();
+    fireEvent.keyDown(handle, { key: 'ArrowDown' });
+    expect(onMoveSlideshowImage).toHaveBeenLastCalledWith('show-1', 1, 2);
+    fireEvent.keyDown(handle, { key: 'ArrowUp' });
+    expect(onMoveSlideshowImage).toHaveBeenLastCalledWith('show-1', 1, 0);
+    expect(handle).toHaveFocus();
+  });
+
+  it('does not move the first image up or the last image down', () => {
+    const onMoveSlideshowImage = vi.fn();
+    renderProperties(false, slideshow(), { onMoveSlideshowImage });
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Move Welcome' }), { key: 'ArrowUp' });
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Move Coffee after' }), { key: 'ArrowDown' });
+    expect(onMoveSlideshowImage).not.toHaveBeenCalled();
+  });
+
+  it('moves an image to the gap it is dragged to', () => {
+    const onMoveSlideshowImage = vi.fn();
+    renderProperties(false, slideshow(), { onMoveSlideshowImage });
+    const rows = screen.getAllByRole('listitem');
+    rows.forEach((row, index) => vi.spyOn(row, 'getBoundingClientRect').mockReturnValue({ top: index * 30, bottom: index * 30 + 30, height: 30, left: 0, right: 100, width: 100, x: 0, y: index * 30, toJSON: () => ({}) } as DOMRect));
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Move Welcome' }), { button: 0, clientX: 5, clientY: 5 });
+    fireEvent.pointerMove(window, { clientX: 5, clientY: 80 });
+    fireEvent.pointerUp(window);
+    expect(onMoveSlideshowImage).toHaveBeenCalledWith('show-1', 0, 2);
+  });
+
+  it('drops nothing when the system takes the pointer away mid-drag', () => {
+    const onMoveSlideshowImage = vi.fn();
+    renderProperties(false, slideshow(), { onMoveSlideshowImage });
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Move Welcome' }), { button: 0, clientX: 5, clientY: 5 });
+    fireEvent.pointerMove(window, { clientX: 5, clientY: 80 });
+    fireEvent.pointerCancel(window);
+    fireEvent.pointerUp(window);
+    expect(onMoveSlideshowImage).not.toHaveBeenCalled();
+  });
+
+  it('removes an image and adds images from a full-width button', () => {
+    const onRemoveSlideshowImage = vi.fn();
+    const onAddSlideshowImage = vi.fn();
+    renderProperties(false, slideshow(), { onRemoveSlideshowImage, onAddSlideshowImage });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Welcome' }));
+    expect(onRemoveSlideshowImage).toHaveBeenCalledWith('show-1', 0);
+    fireEvent.click(screen.getByRole('button', { name: 'Add images' }));
+    expect(onAddSlideshowImage).toHaveBeenCalledWith('show-1');
+    expect(screen.queryByRole('button', { name: /up$|down$/ })).not.toBeInTheDocument();
+  });
+});
+
 describe('SourceProperties sections', () => {
   const heading = (name: string) => screen.getByRole('button', { name });
 
   it('lists every group of settings as one flat run of titles', () => {
     renderProperties(false, { ...mediaSource(), mediaKind: 'video' });
     expect(screen.getAllByRole('heading').map((node) => node.textContent)).toEqual([
-      'Transform', 'Crop', 'Playback', 'Audio', 'Audio tracks', 'Audio filters', 'Color correction', 'Chroma key',
+      'Transform', 'Crop', 'Color correction', 'Chroma key', 'Playback', 'Audio', 'Audio tracks', 'Audio filters',
     ]);
   });
 
   it('opens and closes a section from its title and remembers it for the next source', () => {
     renderProperties(false, transformSource());
-    expect(heading('Crop')).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('spinbutton', { name: 'Top' })).not.toBeInTheDocument();
-    fireEvent.click(heading('Crop'));
+    expect(heading('Color correction')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('slider', { name: 'Brightness' })).not.toBeInTheDocument();
+    fireEvent.click(heading('Color correction'));
     fireEvent.click(heading('Transform'));
-    expect(screen.getByRole('spinbutton', { name: 'Top' })).toBeInTheDocument();
+    expect(screen.getByRole('slider', { name: 'Brightness' })).toBeInTheDocument();
     cleanup();
 
     renderProperties(false, { ...transformSource(), id: 'camera-2', name: 'Second camera' });
-    expect(heading('Crop')).toHaveAttribute('aria-expanded', 'true');
+    expect(heading('Color correction')).toHaveAttribute('aria-expanded', 'true');
     expect(heading('Transform')).toHaveAttribute('aria-expanded', 'false');
   });
 

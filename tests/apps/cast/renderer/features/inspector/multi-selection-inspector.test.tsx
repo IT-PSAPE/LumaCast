@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { SlideElement } from '@lumacast/composition';
 
 const mocks = vi.hoisted(() => ({
@@ -63,7 +63,7 @@ describe('MultiSelectionInspector', () => {
       element('el-locked', 5, 9, 0.5, true),
     ];
     render(<MultiSelectionInspector />);
-    const opacityInput = screen.getByRole('spinbutton', { name: 'Opacity (%)' });
+    const opacityInput = screen.getByRole('spinbutton', { name: 'Opacity' });
     fireEvent.change(opacityInput, { target: { value: '75' } });
     fireEvent.blur(opacityInput);
 
@@ -71,5 +71,51 @@ describe('MultiSelectionInspector', () => {
       { id: 'el-a', opacity: 0.75 },
       { id: 'el-b', opacity: 0.75 },
     ], true);
+  });
+});
+
+describe('MultiSelectionInspector actions', () => {
+  function selectThree() {
+    mocks.selectedElementIds = ['el-a', 'el-b', 'el-c'];
+    mocks.effectiveElements = [element('el-a', 10, 20, 1), element('el-b', 70, 80, 1), element('el-c', 5, 9, 1)];
+  }
+
+  it('deletes from the bin in the name row and has no delete button below', () => {
+    selectThree();
+    render(<MultiSelectionInspector />);
+
+    expect(screen.getAllByRole('button', { name: 'Delete' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+    expect(mocks.deleteSelected).toHaveBeenCalledTimes(1);
+  });
+
+  it('aligns and distributes the selection', () => {
+    selectThree();
+    render(<MultiSelectionInspector />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Align left' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Distribute' })).getByRole('button', { name: 'Horizontally' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Vertically' }));
+
+    expect(mocks.alignSelection).toHaveBeenCalledWith('left', 'selection');
+    expect(mocks.distributeSelection).toHaveBeenCalledWith('horizontal');
+    expect(mocks.distributeSelection).toHaveBeenCalledWith('vertical');
+  });
+
+  it('groups and duplicates, and offers Ungroup only for exactly one group', () => {
+    selectThree();
+    const { rerender } = render(<MultiSelectionInspector />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Group' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    expect(mocks.groupSelection).toHaveBeenCalledTimes(1);
+    expect(mocks.duplicateSelection).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Ungroup' })).not.toBeInTheDocument();
+
+    mocks.effectiveElements = [{ ...element('el-a', 10, 20, 1), type: 'group' } as SlideElement, element('el-b', 70, 80, 1), element('el-c', 5, 9, 1)];
+    rerender(<MultiSelectionInspector />);
+    fireEvent.click(screen.getByRole('button', { name: 'Ungroup' }));
+    expect(mocks.ungroupSelection).toHaveBeenCalledWith('el-a');
   });
 });

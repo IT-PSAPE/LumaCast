@@ -1,7 +1,6 @@
 import { useCallback } from 'react';
 import { EmptyState } from '@lumacast/ui';
 import { SortableList, useSortableOrder, type SortableOrderCommit } from '@renderer/components/layout/sortable-list';
-import { useInspector } from '../../features/inspector';
 import { useMacroEditorScreen, type MacroEditorCueRow } from './screen-context';
 import { SortableLayerRow } from './sortable-layer-row';
 
@@ -9,7 +8,6 @@ const cueRowId = (row: MacroEditorCueRow) => row.localId;
 
 export function MacroEditorLayersPanel() {
   const { state: { rows: draftRows, currentMacro, selectedRowId }, actions: { reorderRows, selectRow } } = useMacroEditorScreen();
-  const { setInspectorTab } = useInspector();
 
   // Cue rows are a local editor draft, not a snapshot table, so `reorderRows`
   // resolves synchronously — the optimistic layer costs nothing here and keeps
@@ -24,11 +22,6 @@ export function MacroEditorLayersPanel() {
     getId: cueRowId,
     commit: commitReorder,
   });
-
-  function handleSelect(rowId: string) {
-    selectRow(rowId);
-    setInspectorTab('properties');
-  }
 
   if (!currentMacro) {
     return (
@@ -55,7 +48,7 @@ export function MacroEditorLayersPanel() {
             key={row.localId}
             row={row}
             isSelected={row.localId === selectedRowId}
-            onSelect={handleSelect}
+            onSelect={selectRow}
           />
         ))}
       </div>

@@ -1,9 +1,9 @@
-import { useId, useRef } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import { Slider as BaseSlider } from '@base-ui/react/slider';
 import { cn } from './cn';
-import { cv } from './cv';
 import { useFieldContext } from './field';
-import { sliderThumbFocusStyles } from './use-slider-focus';
+import { BarLabel, BarValue, FILL_STYLES, HANDLE_STYLES, INSET, SizeContext, barStyles, fillSpan } from './slider-bar';
+import { controlFocusStyles } from './use-slider-interaction';
 import { normalizeRangeEdge, useRangeSliderPointer } from './use-range-slider-pointer';
 
 export type RangeValue = readonly [start: number, end: number];
@@ -22,9 +22,12 @@ export interface RangeSliderProps {
   step?: number;
   /** Smallest allowed distance between the handles, in value units. Defaults to one `step`. */
   minRange?: number;
+  /** Height of the bar: the same 24px and 28px as a Select or NumberField. */
   size?: 'sm' | 'md';
-  /** Fill colour of the selected region. */
-  tone?: 'brand' | 'neutral';
+  /** The slider's name, shown inside the bar. Leave it out when a Field or the surroundings already name it. */
+  label?: string;
+  /** `RangeSlider.Value`, shown inside the bar on the right. */
+  children?: ReactNode;
   /** Whether dragging the filled region moves the whole range. Defaults to true. */
   draggableRange?: boolean;
   disabled?: boolean;
@@ -37,22 +40,14 @@ export interface RangeSliderProps {
   className?: string;
 }
 
-const trackStyles = cv({
-  base: 'relative w-full rounded-hairline bg-tertiary',
-  variants: { size: { sm: 'h-1', md: 'h-1.5' } },
-});
+// Words never take a press, so one on a word still reaches the fill or the bar beneath it.
+const PASS_THROUGH = 'pointer-events-none';
+// The keyboard's handle is as bright as a hovered one; the bar carries the focus ring.
+const handleFocusStyles = 'has-[input:focus-visible]:bg-(--text-color-primary)';
+// The hit area reaches past the 2px handle so it is easy to grab; a press elsewhere picks the nearest handle.
+const HANDLE_HIT = 'after:absolute after:-inset-x-1.5 after:-inset-y-1.5 after:content-[""]';
 
-const thumbStyles = cv({
-  base: 'relative z-10 block rounded-full bg-primary outline-none ring-1 ring-focus-ring data-dragging:ring-2 data-disabled:ring-0',
-  variants: { size: { sm: 'size-3', md: 'size-4' } },
-});
-
-const fillStyles = cv({
-  base: 'absolute inset-y-0 rounded-hairline',
-  variants: { tone: { brand: 'bg-brand', neutral: 'bg-current text-tertiary' } },
-});
-
-export function RangeSlider({
+function RangeSliderRoot({
   value,
   onValueChange,
   onCommit,
@@ -62,7 +57,8 @@ export function RangeSlider({
   step = 1,
   minRange,
   size = 'md',
-  tone = 'brand',
+  label,
+  children,
   draggableRange = true,
   disabled,
   startLabel = 'In',
@@ -99,54 +95,65 @@ export function RangeSlider({
     'aria-describedby': ids.describedBy,
     'aria-invalid': ids.invalid || undefined,
     getAriaValueText: formatValue ? (_formatted: string, v: number) => formatValue(v) : undefined,
-    className: cn(thumbStyles({ size }), !pointer.pointerFocus && sliderThumbFocusStyles),
+    className: cn(HANDLE_STYLES, HANDLE_HIT, !pointer.pointerFocus && handleFocusStyles),
   });
 
+  const fill = fillSpan(left, right);
+
   return (
-    <div className={cn('flex w-full items-center gap-2', className)}>
-      <BaseSlider.Root
-        value={[start, end]}
-        min={min}
-        max={max}
-        step={step}
-        largeStep={Math.max(step, (max - min) / 10)}
-        minStepsBetweenValues={0}
-        thumbCollisionBehavior="none"
-        disabled={disabled}
-        onValueChange={(next, details) => {
-          if (!pointer.permitsDiscrete(details.event)) { details.cancel(); return; }
-          pointer.cancel();
-          const normalized = normalize(Array.isArray(next) ? next : [next, next], details.activeThumbIndex);
-          if (!normalized) { details.cancel(); return; }
-          settled.current = normalized;
-          onValueChange(normalized);
-        }}
-        onValueCommitted={onCommit ? (next, details) => {
-          if (!pointer.permitsDiscrete(details.event)) return;
-          const normalized = settled.current ?? normalize(Array.isArray(next) ? next : [next, next]);
-          settled.current = null;
-          if (normalized) onCommit(normalized);
-        } : undefined}
-        className="min-w-0 flex-1 data-disabled:opacity-50"
+    <BaseSlider.Root
+      value={[start, end]}
+      min={min}
+      max={max}
+      step={step}
+      largeStep={Math.max(step, (max - min) / 10)}
+      minStepsBetweenValues={0}
+      thumbCollisionBehavior="none"
+      disabled={disabled}
+      onValueChange={(next, details) => {
+        if (!pointer.permitsDiscrete(details.event)) { details.cancel(); return; }
+        pointer.cancel();
+        const normalized = normalize(Array.isArray(next) ? next : [next, next], details.activeThumbIndex);
+        if (!normalized) { details.cancel(); return; }
+        settled.current = normalized;
+        onValueChange(normalized);
+      }}
+      onValueCommitted={onCommit ? (next, details) => {
+        if (!pointer.permitsDiscrete(details.event)) return;
+        const normalized = settled.current ?? normalize(Array.isArray(next) ? next : [next, next]);
+        settled.current = null;
+        if (normalized) onCommit(normalized);
+      } : undefined}
+      className={cn('w-full min-w-0 data-disabled:opacity-50', className)}
+    >
+      <BaseSlider.Control
+        {...pointer.controlHandlers}
+        className={cn('group', barStyles({ size, invalid: ids.invalid }), !pointer.pointerFocus && controlFocusStyles)}
       >
-        <BaseSlider.Control
-          {...pointer.controlHandlers}
-          className="flex h-6 w-full touch-none items-center justify-center data-disabled:cursor-not-allowed"
-        >
-          <BaseSlider.Track ref={pointer.trackRef} className={trackStyles({ size })}>
-            <div className={fillStyles({ tone })} style={{ left: `${pointer.direction === 'rtl' ? 100 - right : left}%`, width: `${Math.max(0, right - left)}%` }} />
-            {draggableRange ? (
-              <div
-                data-range-drag=""
-                className={cn('absolute -inset-y-2', disabled ? '' : 'cursor-grab active:cursor-grabbing')}
-                style={{ left: `${pointer.direction === 'rtl' ? 100 - right : left}%`, width: `${Math.max(0, right - left)}%` }}
-              />
-            ) : null}
-            <BaseSlider.Thumb id={ids.id} {...thumbProps(0, startLabel)} />
-            <BaseSlider.Thumb {...thumbProps(1, endLabel)} />
-          </BaseSlider.Track>
-        </BaseSlider.Control>
-      </BaseSlider.Root>
-    </div>
+        {label && <BarLabel size={size} className={PASS_THROUGH}>{label}</BarLabel>}
+        <SizeContext.Provider value={size}>{children}</SizeContext.Provider>
+        {/* The handles travel inside the bar's 8px inset, so the pointer maths measure this track and not the bar. */}
+        <BaseSlider.Track ref={pointer.trackRef} className="absolute inset-y-0" style={{ position: 'absolute', insetInline: INSET }}>
+          {/* The see-through tint is drawn over the words; the layer that takes the drag sits under them and under the handles. */}
+          <div aria-hidden="true" className={cn(FILL_STYLES, PASS_THROUGH)} style={fill} />
+          {draggableRange ? (
+            <div
+              data-range-drag=""
+              className={cn('absolute inset-y-0 rounded-control', disabled ? '' : 'cursor-grab active:cursor-grabbing')}
+              style={fill}
+            />
+          ) : null}
+          <BaseSlider.Thumb id={ids.id} {...thumbProps(0, startLabel)} />
+          <BaseSlider.Thumb {...thumbProps(1, endLabel)} />
+        </BaseSlider.Track>
+      </BaseSlider.Control>
+    </BaseSlider.Root>
   );
 }
+
+/** The current range, shown inside the bar on the right. */
+function RangeSliderValue({ children, className }: { children: ReactNode; className?: string }) {
+  return <BarValue className={cn(PASS_THROUGH, className)}>{children}</BarValue>;
+}
+
+export const RangeSlider = Object.assign(RangeSliderRoot, { Value: RangeSliderValue });

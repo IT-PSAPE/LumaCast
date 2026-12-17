@@ -4,13 +4,11 @@ import { ElementLayersPanel } from '../../../../../../apps/cast/renderer/screens
 
 const mocks = vi.hoisted(() => ({
   elements: { effectiveElements: [] as unknown[], selectedElementIds: [] as string[], selectElement: vi.fn(), selectElements: vi.fn(), clearSelection: vi.fn(), reorderElements: vi.fn(), renameElement: vi.fn(), toggleElementVisibility: vi.fn(), toggleElementLock: vi.fn() },
-  setInspectorTab: vi.fn(),
   dragKeyDown: vi.fn((event: React.KeyboardEvent) => { if (event.key === ' ') event.preventDefault(); }),
   options: null as null | { selectedIds: Set<string>; commit: (change: { orderedIds: string[] }) => Promise<void> },
 }));
 
 vi.mock('@renderer/contexts/canvas/canvas-context', () => ({ useElements: () => mocks.elements }));
-vi.mock('@renderer/features/inspector/inspector-context', () => ({ useInspector: () => ({ setInspectorTab: mocks.setInspectorTab }) }));
 vi.mock('@renderer/components/layout/sortable-list', () => ({
   SortableList: { Root: ({ children }: { children: React.ReactNode }) => <>{children}</> },
   useSortableOrder: (options: { items: unknown[] }) => { mocks.options = options as never; return { items: options.items, dnd: {} }; },

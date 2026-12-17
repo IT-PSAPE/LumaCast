@@ -145,8 +145,9 @@ export function ColorField({
           selectOnFocus
           maxLength={allowAlpha ? 9 : 7}
           id={controlId}
-          className={className}
-        ><span className="order-first inline-flex shrink-0 items-center">{swatch}</span></TextField>
+          className={cn('[&_input]:uppercase', className)}
+        >{/* The swatch sits against the field's edge, so it lines up with the fields above and below it. */}
+          <span className={cn('order-first -mr-1.5 inline-flex shrink-0 items-center', size === 'md' ? '-ml-3' : '-ml-2')}>{swatch}</span></TextField>
         {popover}
       </>
     );

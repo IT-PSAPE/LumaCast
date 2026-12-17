@@ -201,14 +201,19 @@ export function useSourceCreation(
     } finally { setWorking(false); }
   };
 
-  const moveSlideshowImage = (sourceId: string, index: number, direction: -1 | 1) => updateSource(sourceId, (source) => {
-    if (source.kind !== 'slideshow' || !source.slideshowImages) return source;
-    const target = index + direction;
-    if (target < 0 || target >= source.slideshowImages.length) return source;
-    const slideshowImages = [...source.slideshowImages];
-    const currentIndex = currentSourceSlideIndex(source);
-    [slideshowImages[index], slideshowImages[target]] = [slideshowImages[target]!, slideshowImages[index]!];
-    const slideIndex = currentIndex === index ? target : currentIndex === target ? index : currentIndex;
+  const moveSlideshowImage = (sourceId: string, index: number, target: number) => updateSource(sourceId, (source) => {
+    const images = source.slideshowImages;
+    if (source.kind !== 'slideshow' || !images) return source;
+    const inRange = (position: number) => Number.isInteger(position) && position >= 0 && position < images.length;
+    if (!inRange(index) || !inRange(target) || index === target) return source;
+    const slideshowImages = [...images];
+    slideshowImages.splice(target, 0, ...slideshowImages.splice(index, 1));
+    // The images between the two places shift by one; the slide on screen stays the same image.
+    const current = currentSourceSlideIndex(source);
+    const slideIndex = current === index ? target
+      : index < target && current > index && current <= target ? current - 1
+        : target < index && current >= target && current < index ? current + 1
+          : current;
     return { ...source, slideshowImages, slideIndex };
   });
 

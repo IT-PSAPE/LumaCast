@@ -1,23 +1,22 @@
 import { PanelErrorBoundary } from '@renderer/components/feedback/panel-error-boundary';
 import { useEffect } from 'react';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
-import { Button, EmptyState, DropdownMenu, useConfirm, Panel, ScrollArea, Plus } from '@lumacast/ui';
-import { useInspector } from '../../features/inspector';
+import { Button, EmptyState, DropdownMenu, Panel, ScrollArea, Plus } from '@lumacast/ui';
 import { useAutomation } from '../../features/automation';
 import { useMacroEditorScreen } from './screen-context';
 import { MacroEditorLayersPanel } from './layers-panel';
 import { MacroEditorCanvasPanel } from './canvas-panel';
 import { MacroEditorInspectorPanel } from './inspector-panel';
 import { MacroList } from './macro-list';
+import { useConfirmDeleteMacro } from './use-confirm-delete-macro';
 import type { Macro } from '@lumacast/automation';
 
 export function MacroEditorScreenContent() {
   const { state: { macros, currentMacro, selectedRowId }, actions: { selectMacro, selectRow } } = useMacroEditorScreen();
   const { actions: { createMacro, duplicateMacro, deleteMacro } } = useAutomation();
-  const { setInspectorTab } = useInspector();
-  const confirm = useConfirm();
+  const confirmDelete = useConfirmDeleteMacro();
 
-  // ESC clears the selected cue and refocuses the inspector on the macro.
+  // ESC clears the selected cue and shows the macro's own properties again.
   // Skip when the user is editing a form field — they expect ESC to blur the
   // field, not navigate.
   useEffect(() => {
@@ -29,23 +28,16 @@ export function MacroEditorScreenContent() {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.getAttribute('contenteditable') === 'true') return;
       event.preventDefault();
       selectRow(null);
-      setInspectorTab('properties');
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedRowId, selectRow, setInspectorTab]);
+  }, [selectedRowId, selectRow]);
 
   async function handleDelete(macro: Macro) {
-    const ok = await confirm({
-      title: `Delete "${macro.name}"?`,
-      description: 'This macro will be permanently removed. Existing slide bindings to it are also removed.',
-      confirmLabel: 'Delete',
-      tone: 'danger',
-    });
     // deleteMacro rejects when the macro no longer exists (#214), which a
     // delete can race with a concurrent delete. mutatePatch has already
     // reported the failure, so absorb the rethrow here.
-    if (ok) await deleteMacro(macro.id).catch(() => undefined);
+    if (await confirmDelete(macro)) await deleteMacro(macro.id).catch(() => undefined);
   }
 
   return (
@@ -108,7 +100,7 @@ export function MacroEditorScreenContent() {
         </PanelErrorBoundary>
       </SplitPanel.Segment>
       <SplitPanel.Segment id="editor-right" defaultSize={320} minSize={140} collapsible>
-        <PanelErrorBoundary region="Inspector">
+        <PanelErrorBoundary region="Property panel">
           <MacroEditorInspectorPanel />
         </PanelErrorBoundary>
       </SplitPanel.Segment>

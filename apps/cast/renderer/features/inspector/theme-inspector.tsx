@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SlideBackground } from '@lumacast/composition';
-import { EmptyState } from '@lumacast/ui';
+import { Palette } from '@phosphor-icons/react';
+import { EmptyState, InspectorField, InspectorHeading, InspectorSection } from '@lumacast/ui';
 import { FieldInput } from '../../components/form/field';
 import { useCast } from '../../contexts/app-context';
 import { useThemeEditor } from '../../contexts/asset-editor/asset-editor-context';
 import { EntityBackgroundInspector } from './entity-background-inspector';
-import { Section } from '../../components/layout/inspector-section';
 
 export function ThemeInspector() {
   const { setStatusText } = useCast();
@@ -54,19 +54,14 @@ export function ThemeInspector() {
 
   return (
     <>
-      <Section.Root>
-        <Section.Body>
-          <FieldInput
-            type="text"
-            value={nameDraft}
-            onChange={handleNameChange}
-            onBlur={handleNameBlur}
-            label="Name"
-            wide
-            inputRef={nameInputRef}
-          />
-        </Section.Body>
-      </Section.Root>
+      <InspectorHeading icon={<Palette />} name="Theme" />
+      <InspectorSection>
+        <InspectorSection.Body>
+          <InspectorField label="Name">
+            <FieldInput type="text" ariaLabel="Name" value={nameDraft} onChange={handleNameChange} onBlur={handleNameBlur} inputRef={nameInputRef} />
+          </InspectorField>
+        </InspectorSection.Body>
+      </InspectorSection>
       <EntityBackgroundInspector ownerId={currentTheme.id} background={currentTheme.background ?? null} onChange={handleBackgroundChange} />
     </>
   );

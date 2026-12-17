@@ -20,7 +20,7 @@ export type ButtonSize = 'sm' | 'md' | 'lg';
 // whenever `disabled` is true). `loading` also sets `disabled` so it cannot be
 // activated, and `data-loading` restores full opacity for that case.
 //
-// Heights (px). Text: sm 22, md 24, lg ~25 (from its padding).
+// Heights (px). Text: sm 22, md 24, lg 28.
 // Icon (square): sm 20, md 24, lg 28.
 export const buttonVariants = cv({
   base: 'relative cursor-pointer outline-none transition-colors rounded-control focus-visible:ring-2 focus-visible:ring-focus-ring data-disabled:cursor-not-allowed data-disabled:pointer-events-none data-disabled:opacity-50 data-loading:data-disabled:opacity-100',
@@ -63,7 +63,7 @@ export const buttonVariants = cv({
     // Text geometry.
     { kind: 'text', size: 'sm', className: 'h-button-sm px-2 text-label-sm' },
     { kind: 'text', size: 'md', className: 'h-control-sm px-2.5 text-label-sm' },
-    { kind: 'text', size: 'lg', className: 'px-3 py-1.5 text-label-sm' },
+    { kind: 'text', size: 'lg', className: 'h-control-md px-3 text-label-sm' },
     // Icon geometry.
     { kind: 'icon', size: 'sm', className: 'inline-flex size-button-icon-sm items-center justify-center *:size-icon-sm' },
     { kind: 'icon', size: 'md', className: 'inline-flex size-control-sm items-center justify-center *:size-button-glyph' },

@@ -1,11 +1,10 @@
-import { AlignBottom, AlignCenterHorizontal, AlignCenterVertical, AlignLeft, AlignRight, AlignTop } from '@phosphor-icons/react';
+import { AlignBottom, AlignCenterHorizontal, AlignCenterVertical, AlignLeft, AlignRight, AlignTop, Selection, Trash } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 import type { SlideElement } from '@lumacast/composition';
-import { Label, Button, Toolbar } from '@lumacast/ui';
+import { Button, InspectorField, InspectorHeading, InspectorSection, Toolbar } from '@lumacast/ui';
 import { useElements } from '../../contexts/canvas/canvas-context';
 import { FieldInput } from '../../components/form/field';
 import { parseNumber } from '../../utils/slides';
-import { Section } from '../../components/layout/inspector-section';
 
 function selectionOrigin(elements: SlideElement[]) {
   if (elements.length === 0) return null;
@@ -87,54 +86,20 @@ export function MultiSelectionInspector() {
 
   const canAlign = editableElements.length >= 2;
   const canDistribute = editableElements.length >= 3;
+  const noneSelected = selectedElements.length === 0;
 
   return (
     <>
-      <Section.Root>
-        <Section.Header>
-          <Label.sm>{`${selectedElementIds.length} selected`}</Label.sm>
-          {lockedCount > 0 ? <span className="ml-auto text-body-sm text-tertiary">{lockedCount} locked</span> : null}
-        </Section.Header>
-        <Section.Body>
-          <Section.Row columns={2}>
-            <FieldInput
-              type="number"
-              label="Selection X"
-              value={xDraft}
-              disabled={!origin}
-              onChange={setXDraft}
-              onBlur={() => commitPosition('x')}
-            />
-            <FieldInput
-              type="number"
-              label="Selection Y"
-              value={yDraft}
-              disabled={!origin}
-              onChange={setYDraft}
-              onBlur={() => commitPosition('y')}
-            />
-          </Section.Row>
-          <Section.Row columns={2}>
-            <FieldInput
-              type="number"
-              label="Opacity (%)"
-              value={opacityDraft}
-              placeholder={opacity === null && editableElements.length > 0 ? 'Mixed' : undefined}
-              min={0}
-              max={100}
-              step={1}
-              disabled={editableElements.length === 0}
-              onChange={setOpacityDraft}
-              onBlur={commitOpacity}
-            />
-          </Section.Row>
-        </Section.Body>
-      </Section.Root>
+      <InspectorHeading icon={<Selection />} name={`${selectedElementIds.length} selected`} type={lockedCount > 0 ? `${lockedCount} locked` : undefined}>
+        <Button.Icon variant="ghost" size="md" label="Delete" title="Delete" disabled={noneSelected} onClick={() => { void deleteSelected().catch(() => undefined); }}>
+          <Trash />
+        </Button.Icon>
+      </InspectorHeading>
 
-      <Section.Root>
-        <Section.Header><Label.sm>Align</Label.sm></Section.Header>
-        <Section.Body>
-          <Section.Row columns={2}>
+      <InspectorSection id="transform">
+        <InspectorSection.Header>Transform</InspectorSection.Header>
+        <InspectorSection.Body>
+          <InspectorSection.Row columns={2}>
             <Toolbar variant="segmented" label="Align horizontally">
               <Toolbar.Button icon variant="ghost" disabled={!canAlign} onClick={() => { void alignSelection('left', 'selection').catch(() => undefined); }} title="Align left" aria-label="Align left">
                 <AlignLeft className="size-icon-md" />
@@ -157,39 +122,64 @@ export function MultiSelectionInspector() {
                 <AlignBottom className="size-icon-md" />
               </Toolbar.Button>
             </Toolbar>
-          </Section.Row>
-          <Section.Row columns={2}>
-            <Button variant="ghost" className="flex-1" disabled={!canDistribute} onClick={() => { void distributeSelection('horizontal').catch(() => undefined); }}>
-              Distribute horizontally
-            </Button>
-            <Button variant="ghost" className="flex-1" disabled={!canDistribute} onClick={() => { void distributeSelection('vertical').catch(() => undefined); }}>
-              Distribute vertically
-            </Button>
-          </Section.Row>
-        </Section.Body>
-      </Section.Root>
+          </InspectorSection.Row>
+          <InspectorSection.Row columns={2}>
+            <FieldInput type="number" prefix="X" ariaLabel="Selection X" value={xDraft} disabled={!origin} onChange={setXDraft} onBlur={() => commitPosition('x')} />
+            <FieldInput type="number" prefix="Y" ariaLabel="Selection Y" value={yDraft} disabled={!origin} onChange={setYDraft} onBlur={() => commitPosition('y')} />
+          </InspectorSection.Row>
+          <InspectorField label="Distribute">
+            <div role="group" aria-label="Distribute" className="grid grid-cols-2 gap-2">
+              <Button disabled={!canDistribute} onClick={() => { void distributeSelection('horizontal').catch(() => undefined); }}>
+                Horizontally
+              </Button>
+              <Button disabled={!canDistribute} onClick={() => { void distributeSelection('vertical').catch(() => undefined); }}>
+                Vertically
+              </Button>
+            </div>
+          </InspectorField>
+        </InspectorSection.Body>
+      </InspectorSection>
 
-      <Section.Root>
-        <Section.Header><Label.sm>Objects</Label.sm></Section.Header>
-        <Section.Body>
-          <div className="grid grid-cols-2 gap-2">
-            <Button variant="ghost" disabled={editableElements.length < 2} onClick={() => { void groupSelection().catch(() => undefined); }}>
+      <InspectorSection id="appearance">
+        <InspectorSection.Header>Appearance</InspectorSection.Header>
+        <InspectorSection.Body>
+          <InspectorSection.Row columns={2}>
+            <FieldInput
+              type="number"
+              prefix="Opacity"
+              suffix="%"
+              ariaLabel="Opacity"
+              value={opacityDraft}
+              placeholder={opacity === null && editableElements.length > 0 ? 'Mixed' : undefined}
+              min={0}
+              max={100}
+              step={1}
+              disabled={editableElements.length === 0}
+              onChange={setOpacityDraft}
+              onBlur={commitOpacity}
+            />
+          </InspectorSection.Row>
+        </InspectorSection.Body>
+      </InspectorSection>
+
+      <InspectorSection id="objects">
+        <InspectorSection.Header>Objects</InspectorSection.Header>
+        <InspectorSection.Body>
+          <InspectorSection.Row columns={2}>
+            <Button fullWidth disabled={editableElements.length < 2} onClick={() => { void groupSelection().catch(() => undefined); }}>
               Group
             </Button>
+            <Button fullWidth disabled={noneSelected} onClick={() => { void duplicateSelection().catch(() => undefined); }}>
+              Duplicate
+            </Button>
             {selectedGroups.length === 1 ? (
-              <Button variant="ghost" onClick={() => { void ungroupSelection(selectedGroups[0].id).catch(() => undefined); }}>
+              <Button fullWidth onClick={() => { void ungroupSelection(selectedGroups[0].id).catch(() => undefined); }}>
                 Ungroup
               </Button>
             ) : null}
-            <Button variant="ghost" disabled={selectedElements.length === 0} onClick={() => { void duplicateSelection().catch(() => undefined); }}>
-              Duplicate
-            </Button>
-            <Button variant="danger" disabled={selectedElements.length === 0} onClick={() => { void deleteSelected().catch(() => undefined); }}>
-              Delete
-            </Button>
-          </div>
-        </Section.Body>
-      </Section.Root>
+          </InspectorSection.Row>
+        </InspectorSection.Body>
+      </InspectorSection>
     </>
   );
 }

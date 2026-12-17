@@ -172,9 +172,31 @@ describe('useSources slide imports', () => {
     expect(result.current.working).toBe(false);
   });
 
+  it.each([
+    { from: 0, to: 2, expected: [2, 3, 1], current: 2, slideIndex: 1 },
+    { from: 2, to: 0, expected: [3, 1, 2], current: 0, slideIndex: 1 },
+    { from: 2, to: 0, expected: [3, 1, 2], current: 2, slideIndex: 0 },
+    { from: 0, to: 1, expected: [2, 1, 3], current: 2, slideIndex: 2 },
+    { from: 1, to: 1, expected: [1, 2, 3], current: 1, slideIndex: 1 },
+  ])('moves image $from to $to and keeps slide $current on screen', ({ from, to, expected, current, slideIndex }) => {
+    // Slide playback is remembered per set of images, so each case gets its own.
+    const offset = 10 * (from * 100 + to * 10 + current + 1);
+    const images = [1, 2, 3].map((n) => slide(offset + n));
+    const { result } = setup([slideshow({ slideshowImages: images, slideIndex: current })]);
+    act(() => result.current.state.moveSlideshowImage('slideshow', from, to));
+    expect(result.current.project.scenes[0]!.sources[0]).toMatchObject({ slideshowImages: expected.map((n) => slide(offset + n)), slideIndex });
+  });
+
+  it('ignores a move outside the list', () => {
+    const images = [slide(901), slide(902)];
+    const { result } = setup([slideshow({ slideshowImages: images, slideIndex: 0 })]);
+    act(() => result.current.state.moveSlideshowImage('slideshow', 0, 5));
+    expect(result.current.project.scenes[0]!.sources[0]).toMatchObject({ slideshowImages: images, slideIndex: 0 });
+  });
+
   it('keeps the current manual image selected when images are reordered or earlier images removed', () => {
     const { result } = setup([slideshow({ slideshowImages: [slide(1), slide(2), slide(3)], slideIndex: 1 })]);
-    act(() => result.current.state.moveSlideshowImage('slideshow', 1, 1));
+    act(() => result.current.state.moveSlideshowImage('slideshow', 1, 2));
     expect(result.current.project.scenes[0]!.sources[0]).toMatchObject({ slideshowImages: [slide(1), slide(3), slide(2)], slideIndex: 2 });
     act(() => result.current.state.removeSlideshowImage('slideshow', 0));
     expect(result.current.project.scenes[0]!.sources[0]).toMatchObject({ slideshowImages: [slide(3), slide(2)], slideIndex: 1 });

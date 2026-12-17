@@ -1,21 +1,9 @@
 import { Button, EmptyState, Plus } from '@lumacast/ui';
-import { useInspector } from '../../features/inspector';
 import { useMacroEditorScreen } from './screen-context';
 import { CanvasCueCard } from './canvas-cue-card';
 
 export function MacroEditorCanvasPanel() {
   const { state: { currentMacro, rows, selectedRowId }, actions: { addCueDraft, selectRow } } = useMacroEditorScreen();
-  const { setInspectorTab } = useInspector();
-
-  function handleAddCue() {
-    addCueDraft();
-    setInspectorTab('properties');
-  }
-
-  function handleSelectRow(rowId: string) {
-    selectRow(rowId);
-    setInspectorTab('properties');
-  }
 
   if (!currentMacro) {
     return (
@@ -41,13 +29,13 @@ export function MacroEditorCanvasPanel() {
               row={row}
               index={index}
               isSelected={row.localId === selectedRowId}
-              onClick={() => handleSelectRow(row.localId)}
+              onClick={() => selectRow(row.localId)}
             />
           ))
         )}
         <Button
           fullWidth
-          onClick={handleAddCue}
+          onClick={() => addCueDraft()}
         >
           <span className="inline-flex items-center gap-1.5">
             <Plus className="size-icon-md" />

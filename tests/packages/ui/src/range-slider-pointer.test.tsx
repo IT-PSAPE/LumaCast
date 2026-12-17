@@ -144,7 +144,8 @@ describe('RangeSlider pointer ownership', () => {
     const onCommit = vi.fn();
     render(<DirectionProvider direction="rtl"><Harness onCommit={onCommit} /></DirectionProvider>);
     placeThumbs(160, 80);
-    expect(layer()).toHaveStyle({ left: '40%', width: '40%' });
+    // Logical inset: in RTL the fill grows from the right, so it covers the same screen span the thumbs do.
+    expect(layer()).toHaveStyle({ insetInlineStart: 'calc(20% - 8px)', width: 'calc(40% + 16px)' });
     press(); move(); release();
     expect(onCommit).toHaveBeenLastCalledWith([10, 50]);
     fireEvent.pointerDown(input().parentElement!, pointer(1, 160));
@@ -175,7 +176,7 @@ describe('RangeSlider pointer ownership', () => {
     track().getBoundingClientRect = () => ({ ...rect, width: 0 });
     fireEvent.pointerDown(input().parentElement!, pointer(1, 40));
     expect(outside).toHaveFocus();
-    expect(input().parentElement!.className).toContain('has-[input:focus-visible]:ring-3');
+    expect(control().className).toContain('has-[input:focus-visible]:ring-1');
   });
   it.each(['mouse', 'pen', 'touch'])('owns one immutable %s range origin through feedback and releases capture before committing once', (pointerType) => {
     const onChange = vi.fn();

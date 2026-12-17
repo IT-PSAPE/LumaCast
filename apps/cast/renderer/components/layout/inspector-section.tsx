@@ -1,1 +1,1 @@
-export { InspectorSection as Section } from '@lumacast/ui';
+export { InspectorSection as Section, InspectorSections } from '@lumacast/ui';

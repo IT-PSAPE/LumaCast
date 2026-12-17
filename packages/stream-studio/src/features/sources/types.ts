@@ -77,7 +77,7 @@ export interface UseSourcesResult {
   addPresentation: () => Promise<void>;
   addDroppedFiles: (files: File[], target: FileDropTarget) => Promise<void>;
   addSlideshowImage: (sourceId: string) => Promise<void>;
-  moveSlideshowImage: (sourceId: string, index: number, direction: -1 | 1) => void;
+  moveSlideshowImage: (sourceId: string, index: number, target: number) => void;
   removeSlideshowImage: (sourceId: string, index: number) => void;
 
   updateSource: (sourceId: string, update: (source: StreamSource) => StreamSource) => void;

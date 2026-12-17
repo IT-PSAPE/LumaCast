@@ -20,13 +20,11 @@ interface StageViewportController {
 }
 
 // The narrow slice of app-shell state this controller needs. The app (its
-// stage-viewport.tsx caller) resolves the active editor source, the
-// workbench's inspector-tab setter, the two candidate scenes, and the
-// element-creation action, then passes them in — the package never reaches
-// into an app-shell context directly.
+// stage-viewport.tsx caller) resolves the active editor source, the two
+// candidate scenes, and the element-creation action, then passes them in — the
+// package never reaches into an app-shell context directly.
 export interface StageViewportControllerDeps {
   activeEditorSource: ActiveEditorSource;
-  setInspectorTab: (tab: 'shape') => void;
   editScene: RenderScene;
   showScene: RenderScene;
   createFromMedia: (asset: MediaAsset, x: number, y: number) => Promise<void>;
@@ -44,7 +42,6 @@ function parseDraggedMedia(raw: string): MediaAsset | null {
 
 export function useStageViewportController({
   activeEditorSource,
-  setInspectorTab,
   editScene,
   showScene,
   createFromMedia,
@@ -85,8 +82,7 @@ export function useStageViewportController({
     const rect = event.currentTarget.getBoundingClientRect();
     const point = mapViewportPointToScene(event.clientX, event.clientY, rect, viewportRef.current);
     void createFromMedia(media, point.x, point.y);
-    setInspectorTab('shape');
-  }, [createFromMedia, editable, setInspectorTab]);
+  }, [createFromMedia, editable]);
 
   return {
     actions: {

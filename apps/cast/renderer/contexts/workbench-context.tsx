@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { OverlayAnimation } from '@lumacast/composition';
 import { OverlayStackContext, useOverlayStack, type OverlayStackValue } from '@lumacast/ui';
-import type { DrawerTab, DrawerViewModeMap, InspectorTab, ProgramGridDensity, ProgramMode, ProgramSurfaceKind, ResourceDrawerViewMode, SettingsTabId, SlideBrowserMode, WorkbenchMode } from '../types/ui';
+import type { DrawerTab, DrawerViewModeMap, ProgramGridDensity, ProgramMode, ProgramSurfaceKind, ResourceDrawerViewMode, SettingsTabId, SlideBrowserMode, WorkbenchMode } from '../types/ui';
 import { useGridSize } from '../hooks/use-grid-size';
 import { useLocalStorage } from '../hooks/use-local-storage';
 
@@ -21,7 +21,6 @@ type WorkbenchContextValue = {
     deckBrowserGridSizeStep: number;
     drawerTab: DrawerTab;
     drawerViewModes: DrawerViewModeMap;
-    inspectorTab: InspectorTab;
     overlayDefaults: OverlayDefaultsState;
     programMode: ProgramMode;
     programSingleSurface: ProgramSurfaceKind;
@@ -34,7 +33,6 @@ type WorkbenchContextValue = {
     setDeckBrowserGridItemSize: (size: number) => void;
     setDrawerTab: (tab: DrawerTab) => void;
     setDrawerViewMode: (tab: DrawerTab, mode: ResourceDrawerViewMode) => void;
-    setInspectorTab: (tab: InspectorTab) => void;
     updateOverlayDefaults: (next: Partial<OverlayDefaultsState>) => void;
     setProgramMode: (mode: ProgramMode) => void;
     setProgramSingleSurface: (surface: ProgramSurfaceKind) => void;
@@ -75,7 +73,6 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     parseDrawerViewModes,
     JSON.stringify,
   );
-  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('presentation');
   const [legacySlideBrowserMode] = useState(readLegacySlideBrowserMode);
   const [slideBrowserMode, setSlideBrowserMode] = useLocalStorage<SlideBrowserMode>(
     SLIDE_BROWSER_MODE_STORAGE_KEY,
@@ -141,7 +138,6 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     deckBrowserGridSizeStep,
     drawerTab,
     drawerViewModes,
-    inspectorTab,
     overlayDefaults,
     programMode,
     programSingleSurface,
@@ -156,7 +152,6 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     deckBrowserGridSizeStep,
     drawerTab,
     drawerViewModes,
-    inspectorTab,
     overlayDefaults,
     programMode,
     programSingleSurface,
@@ -170,7 +165,6 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     setDeckBrowserGridItemSize,
     setDrawerTab,
     setDrawerViewMode,
-    setInspectorTab,
     updateOverlayDefaults,
     setProgramMode,
     setProgramSingleSurface,
@@ -182,7 +176,6 @@ export function WorkbenchProvider({ children }: { children: ReactNode }) {
     setDeckBrowserGridItemSize,
     setDrawerTab,
     setDrawerViewMode,
-    setInspectorTab,
     updateOverlayDefaults,
     setProgramMode,
     setProgramSingleSurface,

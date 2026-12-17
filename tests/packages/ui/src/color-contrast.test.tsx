@@ -69,7 +69,8 @@ function componentContrast(element: HTMLElement, tokens: Record<string, string>,
   const classes = element.className.split(/\s+/);
   const background = (state && classes.find((name) => name.startsWith(`${state}bg-`)))
     || classes.find((name) => name.startsWith('bg-'));
-  const foreground = classes.find((name) => name.startsWith('text-'));
+  // `text-label-sm` and the other text styles set the size, not the color.
+  const foreground = classes.find((name) => name.startsWith('text-') && !/^text-(?:label|body|heading|caption|annotation)/.test(name));
   if (!background || !foreground) throw new Error(`Missing colour role on ${element.outerHTML}`);
   const surface = resolveColor('--background-color-primary', tokens);
   const fill = utilityColor(background, tokens, surface);

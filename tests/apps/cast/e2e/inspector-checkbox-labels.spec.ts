@@ -108,8 +108,8 @@ test('built Cast inspector checkboxes use their visible section title and report
     const objectList = page.locator(OBJECT_LIST_REGION);
     await objectList.getByText('Shape checkbox fixture', { exact: true }).click();
     const shapeFill = page.getByRole('checkbox', { name: 'Fill', exact: true });
-    const shapeStroke = page.getByRole('checkbox', { name: 'Text Stroke', exact: true });
-    const shapeShadow = page.getByRole('checkbox', { name: 'Text Shadow', exact: true });
+    const shapeStroke = page.getByRole('checkbox', { name: 'Outline', exact: true });
+    const shapeShadow = page.getByRole('checkbox', { name: 'Drop shadow', exact: true });
     await expect(shapeFill).toHaveAttribute('aria-checked', 'true');
     await expect(shapeStroke).toHaveAttribute('aria-checked', 'true');
     await expect(shapeShadow).toHaveAttribute('aria-checked', 'false');
@@ -121,10 +121,9 @@ test('built Cast inspector checkboxes use their visible section title and report
 
     await objectList.getByText('Text checkbox fixture', { exact: true }).click();
     await expect(page.getByText('This panel hit an error')).toBeHidden();
-    await page.getByRole('tab', { name: 'Text', exact: true }).click();
     const autoFit = page.getByRole('checkbox', { name: 'Auto-fit', exact: true });
-    const textStroke = page.getByRole('checkbox', { name: 'Text Stroke', exact: true });
-    const textShadow = page.getByRole('checkbox', { name: 'Text Shadow', exact: true });
+    const textStroke = page.getByRole('checkbox', { name: 'Outline', exact: true });
+    const textShadow = page.getByRole('checkbox', { name: 'Drop shadow', exact: true });
     await expect(autoFit).toHaveAttribute('aria-checked', 'false');
     await expect(textStroke).toHaveAttribute('aria-checked', 'false');
     await expect(textShadow).toHaveAttribute('aria-checked', 'false');

@@ -126,22 +126,27 @@ export function ProgramPanel() {
     <Panel divider="start">
       <ProgramModeHeader />
       <SurfacesArea />
-      <Toolbar label="Clear layers" size="sm" variant="surface" distribution="equal" iconTone="brand" data-shortcuts-scope="ignore">
+      <Toolbar label="Clear layers" size="sm" variant="surface" inset="flush" distribution="equal" iconTone="brand" data-shortcuts-scope="ignore">
         <Toolbar.Button icon variant="ghost" disabled={!canClearAll} label="Clear all layers" title="Clear all layers" onClick={handleClearAll}>
           <XCircle />
         </Toolbar.Button>
+        <Toolbar.Separator />
         <Toolbar.Button icon variant="ghost" disabled={!mediaActive} label="Clear media layer" title="Clear media layer" onClick={handleClearMedia}>
           <Image />
         </Toolbar.Button>
+        <Toolbar.Separator />
         <Toolbar.Button icon variant="ghost" disabled={!videoActive} label="Clear video layer" title="Clear video layer" onClick={handleClearVideo}>
           <FilmStrip />
         </Toolbar.Button>
+        <Toolbar.Separator />
         <Toolbar.Button icon variant="ghost" disabled={!contentActive} label="Clear content layer" title="Clear content layer" onClick={handleClearContent}>
           <TextAlignLeft />
         </Toolbar.Button>
+        <Toolbar.Separator />
         <Toolbar.Button icon variant="ghost" disabled={!overlayActive} label="Clear overlays" title="Clear overlays" onClick={handleClearOverlay}>
           <Stack />
         </Toolbar.Button>
+        <Toolbar.Separator />
         <Toolbar.Button icon variant="ghost" disabled={!audioActive} label="Clear audio" title="Clear audio" onClick={handleClearAudio}>
           <SpeakerX />
         </Toolbar.Button>

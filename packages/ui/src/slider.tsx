@@ -1,8 +1,8 @@
 import { Slider as BaseSlider } from '@base-ui/react/slider';
-import { createContext, useContext, useId, useRef, type ReactNode } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import { cn } from './cn';
-import { cv } from './cv';
 import { useFieldContext } from './field';
+import { BarLabel, BarValue, FILL_STYLES, HANDLE_STYLES, INSET, SizeContext, barStyles, fillSpan } from './slider-bar';
 import { useSliderInteraction, type SliderInteractionOptions } from './use-slider-interaction';
 
 export interface SliderProps extends Omit<SliderInteractionOptions, 'largeStep' | 'focusRing' | 'orientation'> {
@@ -34,38 +34,8 @@ export interface SliderProps extends Omit<SliderInteractionOptions, 'largeStep' 
   onScrubEnd?: () => void;
 }
 
-// The handle stops 8px short of each end, so it always sits inside the fill.
-const INSET = 8;
 // Past this many steps the slider feels smooth and dots would run together.
 const MAX_DOTTED_STEPS = 20;
-
-const barStyles = cv({
-  base: 'relative isolate flex w-full touch-none items-center justify-between rounded-control bg-tertiary text-label-sm data-disabled:cursor-not-allowed',
-  variants: {
-    size: { sm: 'h-control-sm', md: 'h-control-md' },
-    invalid: { true: 'ring-1 ring-error', false: '' },
-  },
-});
-
-// Text sits above the dots and hides the ones behind it.
-const textStyles = cv({
-  base: 'relative select-none bg-tertiary',
-  variants: {
-    part: { label: 'min-w-0 truncate rounded-control pr-2 text-tertiary', value: 'ml-auto shrink-0 rounded-control pl-2 tabular-nums text-primary' },
-    size: { sm: '', md: '' },
-  },
-  compoundVariants: [
-    { part: 'label', size: 'sm', class: 'pl-2' },
-    { part: 'label', size: 'md', class: 'pl-3' },
-    { part: 'value', size: 'sm', class: 'pr-2' },
-    { part: 'value', size: 'md', class: 'pr-3' },
-  ],
-});
-
-// The words themselves sit above the handle too, so it slips behind them instead of crossing a letter or digit.
-const WORDS = 'relative z-1 -mx-0.5 bg-tertiary px-0.5';
-
-const SizeContext = createContext<'sm' | 'md'>('md');
 
 /** Every stop outside the fill, as a percentage of the travel. Empty for a smooth slider. */
 function dotPositions(min: number, max: number, step: number, start: number, end: number): number[] {
@@ -177,14 +147,11 @@ function SliderRoot({
             ))}
           </div>
         )}
-        {label && <span id={labelId} className={textStyles({ part: 'label', size })}><span className={WORDS}>{label}</span></span>}
+        {label && <BarLabel id={labelId} size={size}>{label}</BarLabel>}
         <SizeContext.Provider value={size}>{children}</SizeContext.Provider>
         {/* The fill is see-through and drawn over the text, so the text stays readable on both sides of its edge. */}
         <BaseSlider.Track ref={interaction.measurementRef} className="absolute inset-y-0" style={{ position: 'absolute', insetInline: INSET }}>
-          <div
-            className={cn('absolute inset-y-0 z-2 rounded-control bg-(--text-color-primary)/10', glide)}
-            style={{ insetInlineStart: `calc(${start}% - ${INSET}px)`, width: `calc(${end - start}% + ${INSET * 2}px)` }}
-          />
+          <div className={cn(FILL_STYLES, glide)} style={fillSpan(start, end)} />
           <BaseSlider.Thumb
             id={controlId}
             aria-label={ariaLabel}
@@ -192,10 +159,7 @@ function SliderRoot({
             aria-invalid={field?.invalid || undefined}
             aria-valuetext={valueText}
             aria-describedby={field?.describedBy}
-            className={cn(
-              'h-3 w-0.5 rounded-hairline bg-(--text-color-tertiary) outline-none group-hover:bg-(--text-color-primary) data-dragging:bg-(--text-color-primary)',
-              glide,
-            )}
+            className={cn(HANDLE_STYLES, glide)}
             {...interaction.thumbProps}
           />
         </BaseSlider.Track>
@@ -204,9 +168,4 @@ function SliderRoot({
   );
 }
 
-/** The current value, shown inside the bar on the right. */
-function SliderValue({ children, className }: { children: ReactNode; className?: string }) {
-  return <output className={cn(textStyles({ part: 'value', size: useContext(SizeContext) }), className)}><span className={WORDS}>{children}</span></output>;
-}
-
-export const Slider = Object.assign(SliderRoot, { Value: SliderValue });
+export const Slider = Object.assign(SliderRoot, { Value: BarValue });

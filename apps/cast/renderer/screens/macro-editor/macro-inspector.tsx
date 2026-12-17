@@ -1,5 +1,4 @@
-import { Trash } from '@phosphor-icons/react';
-import { Button, Label, Select, TextField, Textarea, Field } from '@lumacast/ui';
+import { InspectorField, Select, TextField, Textarea } from '@lumacast/ui';
 import { FieldInput } from '@renderer/components/form/field';
 import { Section } from '@renderer/components/layout/inspector-section';
 import { useAutomation } from '../../features/automation';
@@ -10,7 +9,7 @@ import type { OnScopeExit, ScopeLevel } from '@lumacast/automation';
 export function MacroInspector() {
   const {
     state: { currentMacro, pendingName, pendingDescription },
-    actions: { updateMacroName, updateMacroDescription, deleteCurrentMacro },
+    actions: { updateMacroName, updateMacroDescription },
   } = useMacroEditorScreen();
   const { actions: { updateMacroFields } } = useAutomation();
   if (!currentMacro) return null;
@@ -19,98 +18,80 @@ export function MacroInspector() {
   const loopEnabled = currentMacro.loopEnabled;
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <>
       <Section.Root>
-        <Section.Header><Label.sm>Macro</Label.sm></Section.Header>
         <Section.Body>
-          <Field>
-            <Field.Label>Name</Field.Label>
-            <TextField value={pendingName} onValueChange={updateMacroName} className="col-span-full" />
-          </Field>
-          <Field>
-            <Field.Label>Description</Field.Label>
-            <Textarea
-              value={pendingDescription}
-              onValueChange={updateMacroDescription}
-              rows={3}
-              className="col-span-full"
-            />
-          </Field>
+          <InspectorField label="Name">
+            <TextField value={pendingName} onValueChange={updateMacroName} />
+          </InspectorField>
+          <Textarea
+            value={pendingDescription}
+            onValueChange={updateMacroDescription}
+            placeholder="Description"
+            aria-label="Description"
+            rows={3}
+          />
         </Section.Body>
       </Section.Root>
-      <Section.Root>
-        <Section.Header><Label.sm>Scope & lifecycle</Label.sm></Section.Header>
+      <Section.Root id="scope">
+        <Section.Header>Scope & lifecycle</Section.Header>
         <Section.Body>
           {/* updateMacroFields → updateMacro rejects when the macro no longer exists (#214); mutatePatch has already reported the failure (#221), so absorb the rethrow here. */}
-<Field>
-  <Field.Label>Scope</Field.Label>
-  <Select
-    value={currentMacro.scopeLevel}
-    onValueChange={(value) => { void updateMacroFields(macroId, { scopeLevel: value as ScopeLevel }).catch(() => undefined); }}
-    className="col-span-full"
-  >
-    <Select.Option value="global">Global (runs until cancelled)</Select.Option>
-    <Select.Option value="item">Item (stops when leaving the item)</Select.Option>
-    <Select.Option value="slide">Slide (stops when leaving the slide)</Select.Option>
-  </Select>
-</Field>
+          <InspectorField label="Scope">
+            <Select
+              value={currentMacro.scopeLevel}
+              onValueChange={(value) => { void updateMacroFields(macroId, { scopeLevel: value as ScopeLevel }).catch(() => undefined); }}
+            >
+              <Select.Option value="global" selectedLabel="Global">Global (runs until cancelled)</Select.Option>
+              <Select.Option value="item" selectedLabel="Item">Item (stops when leaving the item)</Select.Option>
+              <Select.Option value="slide" selectedLabel="Slide">Slide (stops when leaving the slide)</Select.Option>
+            </Select>
+          </InspectorField>
           {currentMacro.scopeLevel !== 'global' && (
-            <Field>
-              <Field.Label>On scope exit</Field.Label>
+            <InspectorField label="On scope exit">
               <Select
                 value={currentMacro.onScopeExit}
                 onValueChange={(value) => { void updateMacroFields(macroId, { onScopeExit: value as OnScopeExit }).catch(() => undefined); }}
-                className="col-span-full"
               >
-                <Select.Option value="cancel">Cancel pending work</Select.Option>
-                <Select.Option value="revert">Revert (undo effects)</Select.Option>
+                <Select.Option value="cancel" selectedLabel="Cancel">Cancel pending work</Select.Option>
+                <Select.Option value="revert" selectedLabel="Revert">Revert (undo effects)</Select.Option>
                 <Select.Option value="none">Keep running</Select.Option>
               </Select>
-            </Field>
+            </InspectorField>
           )}
         </Section.Body>
       </Section.Root>
-      <Section.Root>
-        <Section.Header><Label.sm>Looping</Label.sm></Section.Header>
+      <Section.Root id="looping">
+        <Section.Header>Looping</Section.Header>
         <Section.Body>
           {/* updateMacroFields → updateMacro rejects when the macro no longer exists (#214); mutatePatch has already reported the failure (#221), so absorb the rethrow here. */}
-<Field>
-  <Field.Label>Loop</Field.Label>
-  <Select
-    value={loopEnabled ? 'on' : 'off'}
-    onValueChange={(value) => { void updateMacroFields(macroId, { loopEnabled: value === 'on' }).catch(() => undefined); }}
-    className="col-span-full"
-  >
-    <Select.Option value="off">Run once</Select.Option>
-    <Select.Option value="on">Repeat</Select.Option>
-  </Select>
-</Field>
+          <InspectorField label="Loop">
+            <Select
+              value={loopEnabled ? 'on' : 'off'}
+              onValueChange={(value) => { void updateMacroFields(macroId, { loopEnabled: value === 'on' }).catch(() => undefined); }}
+            >
+              <Select.Option value="off">Run once</Select.Option>
+              <Select.Option value="on">Repeat</Select.Option>
+            </Select>
+          </InspectorField>
           {loopEnabled && (
-            <FieldInput
-              label="Max iterations (blank = until scope exit / cancel)"
-              type="number"
-              min={1}
-              value={currentMacro.loopCount ?? ''}
-              onChange={(value) => {
-                const trimmed = value.trim();
-                if (trimmed === '') { void updateMacroFields(macroId, { loopCount: null }).catch(() => undefined); return; }
-                const parsed = parseNumber(value, currentMacro.loopCount ?? 1);
-                void updateMacroFields(macroId, { loopCount: Number.isFinite(parsed) ? Math.max(1, Math.round(parsed)) : null }).catch(() => undefined);
-              }}
-              wide
-            />
+            <InspectorField label="Max loops">
+              <FieldInput
+                type="number"
+                min={1}
+                placeholder="Until stopped"
+                value={currentMacro.loopCount ?? ''}
+                onChange={(value) => {
+                  const trimmed = value.trim();
+                  if (trimmed === '') { void updateMacroFields(macroId, { loopCount: null }).catch(() => undefined); return; }
+                  const parsed = parseNumber(value, currentMacro.loopCount ?? 1);
+                  void updateMacroFields(macroId, { loopCount: Number.isFinite(parsed) ? Math.max(1, Math.round(parsed)) : null }).catch(() => undefined);
+                }}
+              />
+            </InspectorField>
           )}
         </Section.Body>
       </Section.Root>
-      <div className="mt-auto p-2">
-        {/* deleteCurrentMacro → deleteMacro rejects when the macro no longer
-            exists (#214), which a delete can race with a concurrent delete.
-            mutatePatch has already reported the failure, so absorb the rethrow
-            here. */}
-        <Button variant="danger" onClick={() => { void deleteCurrentMacro().catch(() => undefined); }} className="w-full">
-          <span className="inline-flex items-center gap-1.5"><Trash className="size-icon-md" />Delete macro</span>
-        </Button>
-      </div>
-    </div>
+    </>
   );
 }

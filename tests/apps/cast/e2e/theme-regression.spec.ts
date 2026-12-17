@@ -165,7 +165,7 @@ async function setBackgroundColorHex(page: Page, hex: string) {
 }
 
 async function saveChanges(page: Page) {
-  await page.getByRole('button', { name: 'Save Changes' }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
 }
 
 function findPresentation(snapshot: AppSnapshot, title: string): Presentation {
@@ -283,7 +283,7 @@ test('theme epic #100 manual regression sequence, driven through the real UI', a
       // Contract rule 1 requires the edit to be genuinely unsaved at this
       // point — assert the Save Changes affordance (staged/pending state) is
       // showing rather than trusting that the click landed.
-      await expect(page.getByRole('button', { name: 'Save Changes' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible();
       const stillPersistedAsBaseline = await getSnapshot(page);
       expect(colorOf(findTheme(stillPersistedAsBaseline, 'presentation', THEME_SLIDES_NAME).background)).toBe(`#${COLOR_C0}`);
     });
@@ -454,7 +454,7 @@ test('theme epic #100 manual regression sequence, driven through the real UI', a
       const firstSlideTile = page.locator('[role="grid"][aria-label="Current slides"] > div').nth(0);
       await firstSlideTile.click();
       await page.getByRole('button', { name: 'Add shape' }).click();
-      await expect(page.getByRole('button', { name: 'Save Changes' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Save changes' })).toBeVisible();
       await saveChanges(page);
 
       const beforeThemeUpdate = await getSnapshot(page);
