@@ -1,7 +1,7 @@
 import { useCallback, useRef, useSyncExternalStore } from 'react';
 import { AlignBottomSimple, AlignCenterVerticalSimple, AlignTopSimple, Pause, Play, SpeakerHigh, SpeakerSlash, Square, Trash } from '@phosphor-icons/react';
 import { Button, Checkbox, ColorField, FieldPrefix, FieldSuffix, InspectorField, InspectorHeading, InspectorSection, InspectorSections, Label, NumberField, Body, SegmentedControl, Select, Slider, Textarea, TextField, ToggleGroup, Tooltip, ArrowCounterClockwise, Plus, TextAlignCenter, TextAlignLeft, TextAlignRight, TextB, TextItalic } from '@lumacast/ui';
-import { canReferenceScene, WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE, captureAudioApplicationName, captureAudioModeForSource, supportsApplicationAudioCapture, textFontFamiliesForPlatform, type DesktopAudioCaptureMode, type StreamPlatform, AUDIO_TRACKS, CAMERA_FRAME_RATE_OPTIONS, CAMERA_RESOLUTION_OPTIONS, type AudioFilters, type AudioMonitoring, type AudioTrack, type CameraFrameRatePreset, type CaptureCursorMode, type ChromaKeyFilter, type SourceCrop, type SourceFilters, type StreamProject, type StreamScene, type StreamSource, type StreamTextStyle, defaultAudioMonitoring } from '@lumacast/stream-model';
+import { canReferenceScene, MAX_SOURCE_TEXT_LENGTH, WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE, captureAudioApplicationName, captureAudioModeForSource, supportsApplicationAudioCapture, textFontFamiliesForPlatform, type DesktopAudioCaptureMode, type StreamPlatform, AUDIO_TRACKS, CAMERA_FRAME_RATE_OPTIONS, CAMERA_RESOLUTION_OPTIONS, type AudioFilters, type AudioMonitoring, type AudioTrack, type CameraFrameRatePreset, type CaptureCursorMode, type ChromaKeyFilter, type SourceCrop, type SourceFilters, type StreamProject, type StreamScene, type StreamSource, type StreamTextStyle, defaultAudioMonitoring } from '@lumacast/stream-model';
 import { sourceIcon, supportsSourceTransform } from '../source/source-ui';
 import { getSlidePlaybackRevision, isSlidePlaybackManuallyPaused, setSourceSlideshowAutoAdvance, subscribeSlidePlayback } from '../source/slideshow';
 import { explicitAudioInputDevices, type InputCaptureKind, type InputDeviceOption } from '../features/capture';
@@ -78,7 +78,8 @@ export interface SourcePropertiesProps {
   crop: SourceCrop;
   chromaKey: ChromaKeyFilter;
   hasAudioMeter: boolean;
-  onRemove: () => void;
+  /** Omitted when the selected source cannot be removed from the active scene. */
+  onRemove?: () => void;
   onUpdateSource: (sourceId: string, update: (source: StreamSource) => StreamSource) => void;
   onUpdateTextStyle: (sourceId: string, update: (style: StreamTextStyle) => StreamTextStyle) => void;
   onSwitchInputDevice: (source: StreamSource, deviceId: string | undefined) => void;
@@ -207,7 +208,7 @@ export function SourceProperties({
   return (
     <InspectorSections storageKey={STORAGE_KEY} closedAtFirst={CLOSED_AT_FIRST}>
       <InspectorHeading icon={sourceIcon(selectedSource.kind, selectedSource.mediaKind)} name={selectedSource.name} type={sourceTypeLabel(selectedSource)}>
-        <Button.Icon variant="ghost" size="md" label="Remove source" onClick={onRemove}><Trash /></Button.Icon>
+        {onRemove && <Button.Icon variant="ghost" size="md" label="Remove source" onClick={onRemove}><Trash /></Button.Icon>}
       </InspectorHeading>
       {supportsSourceTransform(selectedSource) && <SourceTransformSection
         source={selectedSource}
@@ -364,8 +365,9 @@ export function SourceProperties({
             rows={3}
             commitOn="change"
             aria-label="Text"
+            maxLength={MAX_SOURCE_TEXT_LENGTH}
             value={selectedSource.text ?? ''}
-            onValueChange={(text) => patchSource({ text })}
+            onValueChange={(text) => patchSource({ text: text.slice(0, MAX_SOURCE_TEXT_LENGTH) })}
           />
           <Select aria-label="Font" value={textStyle.fontFamily} onValueChange={(fontFamily) => patchTextStyle({ fontFamily })}>
             {[...new Set([textStyle.fontFamily, ...textFontFamiliesForPlatform(platform)])].map((font) => <Select.Option key={font} value={font}>{font}</Select.Option>)}

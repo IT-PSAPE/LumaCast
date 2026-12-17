@@ -1,4 +1,5 @@
-import { ChannelAddMenu, ChannelList, ConnectedMixerDock, useStreamStudio, type StreamSettingsPageId } from '@lumacast/stream-studio';
+import { ChannelAddMenu, ChannelList, ConnectedMixerDock, useStreamStudio, useWorkbenchContext, type StreamSettingsPageId } from '@lumacast/stream-studio';
+import { flattenSourceNodes } from '@lumacast/stream-model';
 import { EmptyState, Panel, ScrollArea, Tabs } from '@lumacast/ui';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
 import { PanelErrorBoundary } from '@renderer/components/feedback/panel-error-boundary';
@@ -10,11 +11,21 @@ type LiveTab = 'mixer' | 'channel';
 
 const LIVE_TABS = ['mixer', 'channel'] as const satisfies readonly LiveTab[];
 
-function LivePanel({ onOpenSettings }: { onOpenSettings: (page: StreamSettingsPageId) => void }) {
+function LivePanel({ onOpenSettings, onEdit }: { onOpenSettings: (page: StreamSettingsPageId) => void; onEdit: () => void }) {
   const { runtimeStats } = useStreamStudio();
+  const { runtime, features } = useWorkbenchContext();
   const [tab, setTab] = useStoredChoice<LiveTab>('lumacast.stream.right-tab', LIVE_TABS);
+  const openSourceProperties = (sourceId: string) => {
+    const owner = runtime.project.scenes.find((scene) => flattenSourceNodes(scene.sources).some((source) => source.id === sourceId));
+    if (!owner) return;
+    // Choosing a scene with Studio Mode off would change Program. In that case the Edit panel can show the
+    // referenced source's properties while leaving the current scene in place.
+    if (runtime.project.studioMode && owner.id !== runtime.activeScene.id) features.scenes.chooseScene(owner.id);
+    features.sources.selectSource(sourceId);
+    onEdit();
+  };
   return (
-    <ConnectedMixerDock chrome={({ menuButton, body, overlays }) => (
+    <ConnectedMixerDock onOpenSourceProperties={openSourceProperties} chrome={({ menuButton, body, overlays }) => (
       <Tabs value={tab} onValueChange={(next) => setTab(next as LiveTab)} className="contents">
         <div className="flex h-toolbar-sm shrink-0 items-center gap-1.5 border-b border-primary px-1">
           <Tabs.List aria-label="Mixer and channels" divided={false} className="w-auto shrink min-w-0 [&>*]:shrink-0">
@@ -63,10 +74,14 @@ function EditPanel() {
 }
 
 /** Live: Mixer and Channel tabs. Edit: the scene's sources over the selected source's properties. */
-export function RightPanel({ view, onOpenSettings }: { view: StreamView; onOpenSettings: (page: StreamSettingsPageId) => void }) {
+export function RightPanel({ view, onOpenSettings, onViewChange }: {
+  view: StreamView;
+  onOpenSettings: (page: StreamSettingsPageId) => void;
+  onViewChange: (view: StreamView) => void;
+}) {
   return (
     <div className="flex h-full min-h-0 flex-col border-s border-secondary bg-primary">
-      {view === 'live' ? <LivePanel onOpenSettings={onOpenSettings} /> : <EditPanel />}
+      {view === 'live' ? <LivePanel onOpenSettings={onOpenSettings} onEdit={() => onViewChange('edit')} /> : <EditPanel />}
     </div>
   );
 }

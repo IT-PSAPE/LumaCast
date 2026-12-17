@@ -1080,6 +1080,166 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     expect(setActionError).toHaveBeenCalledWith(expect.stringContaining('Video remains active'));
   });
 
+  it('keeps camera video when audio ends and restores only audio after a device change', async () => {
+    vi.stubGlobal('MediaStream', FakeMediaStream);
+    const source = makeSource('camera', { captureAudioEnabled: true, audioDeviceId: 'audio-usb-1' });
+    const params = makeHookParams(source);
+    const runtimeId = params.allSources[0]!.id;
+    const video = new FakeTrack('video', 'Webcam');
+    const audio = new FakeTrack('audio', 'USB microphone');
+    const recoveredAudio = new FakeTrack('audio', 'USB microphone recovered');
+    mediaDevices = installMediaDevices(async () => fakeStream());
+    mediaDevices.getUserMedia.mockResolvedValueOnce(fakeStream(video))
+      .mockResolvedValueOnce(fakeStream(audio)).mockResolvedValueOnce(fakeStream(recoveredAudio));
+    const { result, rerender } = renderHook(() => useCapture(params));
+
+    await waitFor(() => expect(result.current.sourceStatuses[runtimeId]?.state).toBe('ready'));
+    const initialStream = result.current.runtimes.current.get(runtimeId)!;
+    const mixer = mixerMock.instances[0]!;
+    act(() => audio.stop());
+
+    expect(result.current.runtimes.current.get(runtimeId)).toBe(initialStream);
+    expect(video.readyState).toBe('live');
+    expect(mixer.sourceIds()).not.toContain(runtimeId);
+    expect(result.current.sourceStatuses[runtimeId]).toMatchObject({ state: 'warning', message: expect.stringContaining('Audio input disconnected') });
+    rerender();
+    expect(mediaDevices.getUserMedia).toHaveBeenCalledTimes(2);
+
+    act(() => mediaDevices!.dispatchEvent(new Event('devicechange')));
+    await waitFor(() => expect(result.current.sourceStatuses[runtimeId]?.state).toBe('ready'));
+    const restored = result.current.runtimes.current.get(runtimeId)!;
+    expect(restored.getVideoTracks()[0]?.readyState).toBe('live');
+    expect(restored.getAudioTracks()).toEqual([recoveredAudio]);
+    expect(mixer.sourceIds()).toContain(runtimeId);
+    expect(mediaDevices.getUserMedia).toHaveBeenCalledTimes(3);
+    expect(mediaDevices.getUserMedia.mock.calls[2]?.[0]).toEqual({
+      video: false, audio: { deviceId: { exact: 'audio-usb-1' }, echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+    rerender();
+    expect(mediaDevices.getUserMedia).toHaveBeenCalledTimes(3);
+  });
+
+  it('retries a camera audio fallback once per device change without reacquiring video', async () => {
+    vi.stubGlobal('MediaStream', FakeMediaStream);
+    const source = makeSource('camera', { captureAudioEnabled: true, audioDeviceId: 'audio-usb-1' });
+    const params = makeHookParams(source);
+    const runtimeId = params.allSources[0]!.id;
+    const video = new FakeTrack('video', 'Webcam');
+    const recoveredAudio = new FakeTrack('audio', 'USB microphone');
+    mediaDevices = installMediaDevices(async () => fakeStream());
+    mediaDevices.getUserMedia.mockResolvedValueOnce(fakeStream(video))
+      .mockRejectedValueOnce(new Error('Audio unavailable')).mockRejectedValueOnce(new Error('Still unavailable'))
+      .mockResolvedValueOnce(fakeStream(recoveredAudio));
+    const { result, rerender } = renderHook(() => useCapture(params));
+
+    await waitFor(() => expect(result.current.sourceStatuses[runtimeId]?.state).toBe('warning'));
+    expect(mediaDevices.getUserMedia).toHaveBeenCalledTimes(2);
+    act(() => mediaDevices!.dispatchEvent(new Event('devicechange')));
+    await waitFor(() => expect(result.current.sourceStatuses[runtimeId]?.message).toContain('Still unavailable'));
+    expect(video.readyState).toBe('live');
+    rerender();
+    expect(mediaDevices.getUserMedia).toHaveBeenCalledTimes(3);
+
+    act(() => mediaDevices!.dispatchEvent(new Event('devicechange')));
+    await waitFor(() => expect(result.current.sourceStatuses[runtimeId]?.state).toBe('ready'));
+    expect(result.current.runtimes.current.get(runtimeId)?.getAudioTracks()).toEqual([recoveredAudio]);
+    expect(mediaDevices.getUserMedia).toHaveBeenCalledTimes(4);
+    expect(mediaDevices.getUserMedia.mock.calls.slice(2).every(([constraints]) => constraints.video === false)).toBe(true);
+  });
+
+  it('waits for an in-flight audio retry before trying a newer device revision', async () => {
+    vi.stubGlobal('MediaStream', FakeMediaStream);
+    const source = makeSource('camera', { captureAudioEnabled: true, audioDeviceId: 'audio-usb-1' });
+    const params = makeHookParams(source);
+    const runtimeId = params.allSources[0]!.id;
+    const video = new FakeTrack('video', 'Webcam');
+    const recoveredAudio = new FakeTrack('audio', 'USB microphone');
+    const pending = deferred<MediaStream>();
+    mediaDevices = installMediaDevices(async () => fakeStream());
+    mediaDevices.getUserMedia.mockResolvedValueOnce(fakeStream(video)).mockRejectedValueOnce(new Error('Unavailable'))
+      .mockReturnValueOnce(pending.promise).mockResolvedValueOnce(fakeStream(recoveredAudio));
+    const { result } = renderHook(() => useCapture(params));
+
+    await waitFor(() => expect(result.current.sourceStatuses[runtimeId]?.state).toBe('warning'));
+    act(() => mediaDevices!.dispatchEvent(new Event('devicechange')));
+    await waitFor(() => expect(mediaDevices!.getUserMedia).toHaveBeenCalledTimes(3));
+    act(() => mediaDevices!.dispatchEvent(new Event('devicechange')));
+    expect(mediaDevices.getUserMedia).toHaveBeenCalledTimes(3);
+    await act(async () => { pending.reject(new Error('Retry failed')); });
+
+    await waitFor(() => expect(result.current.sourceStatuses[runtimeId]?.state).toBe('ready'));
+    expect(mediaDevices.getUserMedia).toHaveBeenCalledTimes(4);
+    expect(result.current.runtimes.current.get(runtimeId)?.getAudioTracks()).toEqual([recoveredAudio]);
+  });
+
+  it('stops a late camera audio retry after workspace reset', async () => {
+    vi.stubGlobal('MediaStream', FakeMediaStream);
+    const source = makeSource('camera', { captureAudioEnabled: true, audioDeviceId: 'audio-usb-1' });
+    const params = makeHookParams(source);
+    const runtimeId = params.allSources[0]!.id;
+    const pending = deferred<MediaStream>();
+    const audio = new FakeTrack('audio', 'Late microphone');
+    mediaDevices = installMediaDevices(async () => fakeStream());
+    mediaDevices.getUserMedia.mockResolvedValueOnce(fakeStream(new FakeTrack('video', 'Webcam')))
+      .mockRejectedValueOnce(new Error('Unavailable')).mockReturnValueOnce(pending.promise);
+    const { result } = renderHook(() => useCapture(params));
+
+    await waitFor(() => expect(result.current.sourceStatuses[runtimeId]?.state).toBe('warning'));
+    act(() => mediaDevices!.dispatchEvent(new Event('devicechange')));
+    await waitFor(() => expect(mediaDevices!.getUserMedia).toHaveBeenCalledTimes(3));
+    act(() => result.current.resetForWorkspaceChange());
+    await act(async () => { pending.resolve(fakeStream(audio)); });
+
+    expect(audio.stop).toHaveBeenCalledOnce();
+    expect(result.current.runtimes.current.has(runtimeId)).toBe(false);
+    expect(result.current.sourceStatuses[runtimeId]).toBeUndefined();
+    expect(mediaDevices.getUserMedia).toHaveBeenCalledTimes(3);
+  });
+
+  it('handles camera tracks that ended before the runtime was attached', async () => {
+    const source = makeSource('camera', { captureAudioEnabled: true, audioDeviceId: 'audio-usb-1' });
+    const params = makeHookParams(source, { activeSourceIds: new Set() });
+    const runtimeSource = params.allSources[0]!;
+    const video = new FakeTrack('video', 'Webcam');
+    const audio = new FakeTrack('audio', 'USB microphone');
+    audio.stop();
+    mediaDevices = installMediaDevices(async () => fakeStream());
+    const { result } = renderHook(() => useCapture(params));
+
+    await act(async () => { await result.current.attachRuntime(runtimeSource, fakeStream(video, audio)); });
+    expect(result.current.runtimes.current.get(runtimeSource.id)?.getVideoTracks()).toEqual([video]);
+    expect(result.current.sourceStatuses[runtimeSource.id]).toMatchObject({ state: 'warning' });
+    expect(mixerMock.instances).toHaveLength(0);
+  });
+
+  it('releases orphaned camera audio when video ends and waits for a device change to reacquire', async () => {
+    vi.stubGlobal('MediaStream', FakeMediaStream);
+    const source = makeSource('camera', { captureAudioEnabled: true, audioDeviceId: 'audio-usb-1' });
+    const params = makeHookParams(source);
+    const runtimeId = params.allSources[0]!.id;
+    const video = new FakeTrack('video', 'Webcam');
+    const audio = new FakeTrack('audio', 'USB microphone');
+    const replacementVideo = new FakeTrack('video', 'Webcam recovered');
+    const replacementAudio = new FakeTrack('audio', 'USB microphone recovered');
+    mediaDevices = installMediaDevices(async () => fakeStream());
+    mediaDevices.getUserMedia.mockResolvedValueOnce(fakeStream(video)).mockResolvedValueOnce(fakeStream(audio))
+      .mockResolvedValueOnce(fakeStream(replacementVideo)).mockResolvedValueOnce(fakeStream(replacementAudio));
+    const { result, rerender } = renderHook(() => useCapture(params));
+
+    await waitFor(() => expect(result.current.sourceStatuses[runtimeId]?.state).toBe('ready'));
+    act(() => video.stop());
+    expect(result.current.runtimes.current.has(runtimeId)).toBe(false);
+    expect(audio.readyState).toBe('ended');
+    expect(mixerMock.instances[0]!.sourceIds()).not.toContain(runtimeId);
+    expect(result.current.sourceStatuses[runtimeId]?.state).toBe('unavailable');
+    rerender();
+    expect(mediaDevices.getUserMedia).toHaveBeenCalledTimes(2);
+    act(() => mediaDevices!.dispatchEvent(new Event('devicechange')));
+    await waitFor(() => expect(result.current.sourceStatuses[runtimeId]?.state).toBe('ready'));
+    expect(result.current.runtimes.current.get(runtimeId)?.getTracks()).toEqual([replacementVideo, replacementAudio]);
+    expect(mediaDevices.getUserMedia).toHaveBeenCalledTimes(4);
+  });
+
   it('clears a camera audio warning when an explicit input later recovers', async () => {
     vi.stubGlobal('MediaStream', FakeMediaStream);
     const source = makeSource('camera', { captureAudioEnabled: true });
@@ -2166,6 +2326,175 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     expect(setActionError).not.toHaveBeenCalled();
     expect(mixer.remove).not.toHaveBeenCalled();
     expect(mixer.sourceIds()).toContain(runtimeSource.id);
+  });
+
+  it('waits for a saved browser source to load before capturing its audio', async () => {
+    const create = deferred<void>();
+    const api = {
+      ...makeApi(),
+      createBrowserSource: vi.fn(() => create.promise),
+      closeBrowserSource: vi.fn(async () => undefined),
+      setBrowserSourceActivity: vi.fn(async () => undefined),
+      getBrowserSourceAudioCaptureId: vi.fn(async () => 'capture-id'),
+    } as unknown as StreamAPI;
+    const track = new FakeTrack('audio', 'Browser tab audio');
+    const stream = fakeStream(track);
+    mediaDevices = installMediaDevices(async () => stream);
+    const params = makeHookParams(makeBrowserSource(true), { api });
+    const runtimeId = params.allSources[0]!.id;
+    const { result } = renderHook(() => useCapture(params));
+
+    expect(api.createBrowserSource).toHaveBeenCalledOnce();
+    expect(api.getBrowserSourceAudioCaptureId).not.toHaveBeenCalled();
+    expect(mediaDevices.getUserMedia).not.toHaveBeenCalled();
+
+    await act(async () => { create.resolve(); await create.promise; });
+    await waitFor(() => expect(result.current.runtimes.current.get(runtimeId)).toBe(stream));
+    expect(api.getBrowserSourceAudioCaptureId).toHaveBeenCalledExactlyOnceWith(runtimeId);
+    expect(mediaDevices.getUserMedia).toHaveBeenCalledOnce();
+  });
+
+  it('does not capture audio when the browser fails to load', async () => {
+    const create = deferred<void>();
+    const api = {
+      ...makeApi(),
+      createBrowserSource: vi.fn(() => create.promise),
+      closeBrowserSource: vi.fn(async () => undefined),
+      setBrowserSourceActivity: vi.fn(async () => undefined),
+      getBrowserSourceAudioCaptureId: vi.fn(async () => 'capture-id'),
+    } as unknown as StreamAPI;
+    mediaDevices = installMediaDevices(async () => fakeStream());
+    const params = makeHookParams(makeBrowserSource(true), { api });
+    const { result } = renderHook(() => useCapture(params));
+
+    await act(async () => { create.reject(new Error('Load failed')); await create.promise.catch(() => undefined); });
+    await waitFor(() => expect(result.current.sourceStatuses[params.allSources[0]!.id]).toEqual({
+      state: 'unavailable', message: 'Load failed',
+    }));
+    expect(params.setActionError).toHaveBeenCalledWith('Load failed');
+    expect(api.getBrowserSourceAudioCaptureId).not.toHaveBeenCalled();
+    expect(mediaDevices.getUserMedia).not.toHaveBeenCalled();
+  });
+
+  it('retries a grant once when the source navigated during the readiness wait', async () => {
+    const grant = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce('capture-id');
+    const api = {
+      ...makeApi(),
+      createBrowserSource: vi.fn(async () => undefined),
+      closeBrowserSource: vi.fn(async () => undefined),
+      setBrowserSourceActivity: vi.fn(async () => undefined),
+      getBrowserSourceAudioCaptureId: grant,
+    } as unknown as StreamAPI;
+    const stream = fakeStream(new FakeTrack('audio'));
+    mediaDevices = installMediaDevices(async () => stream);
+    const params = makeHookParams(makeBrowserSource(true), { api });
+    const { result } = renderHook(() => useCapture(params));
+    await waitFor(() => expect(result.current.runtimes.current.get(params.allSources[0]!.id)).toBe(stream));
+    expect(grant).toHaveBeenCalledTimes(2);
+    expect(mediaDevices.getUserMedia).toHaveBeenCalledOnce();
+  });
+
+  it.each(['navigation', 'permission'] as const)('stops retrying after a browser audio %s failure', async (failure) => {
+    const grant = vi.fn(async () => failure === 'navigation' ? null : 'capture-id');
+    const api = {
+      ...makeApi(),
+      createBrowserSource: vi.fn(async () => undefined),
+      closeBrowserSource: vi.fn(async () => undefined),
+      setBrowserSourceActivity: vi.fn(async () => undefined),
+      getBrowserSourceAudioCaptureId: grant,
+    } as unknown as StreamAPI;
+    mediaDevices = installMediaDevices(async () => { throw new DOMException('Denied', 'NotAllowedError'); });
+    const params = makeHookParams(makeBrowserSource(true), { api });
+    const runtimeId = params.allSources[0]!.id;
+    const { result } = renderHook(() => useCapture(params));
+    await waitFor(() => expect(result.current.sourceStatuses[runtimeId]?.state).toBe('unavailable'));
+    expect(grant).toHaveBeenCalledTimes(failure === 'navigation' ? 2 : 1);
+    expect(mediaDevices.getUserMedia).toHaveBeenCalledTimes(failure === 'navigation' ? 0 : 1);
+
+    // An unrelated runtime change must not repeatedly ask for permission.
+    await act(async () => { await result.current.attachRuntime(makeSource('camera'), fakeStream(new FakeTrack('video'))); });
+    expect(grant).toHaveBeenCalledTimes(failure === 'navigation' ? 2 : 1);
+    expect(mediaDevices.getUserMedia).toHaveBeenCalledTimes(failure === 'navigation' ? 0 : 1);
+  });
+
+  it('drops an audio capture that completes after the browser session is replaced', async () => {
+    const oldMedia = deferred<MediaStream>();
+    const oldTrack = new FakeTrack('audio', 'Old browser audio');
+    const newTrack = new FakeTrack('audio', 'New browser audio');
+    const nextStream = fakeStream(newTrack);
+    mediaDevices = installMediaDevices(vi.fn()
+      .mockReturnValueOnce(oldMedia.promise)
+      .mockResolvedValueOnce(nextStream));
+    const makeBrowserApi = () => ({
+      ...makeApi(),
+      createBrowserSource: vi.fn(async () => undefined),
+      closeBrowserSource: vi.fn(async () => undefined),
+      setBrowserSourceActivity: vi.fn(async () => undefined),
+      getBrowserSourceAudioCaptureId: vi.fn(async () => 'capture-id'),
+    }) as unknown as StreamAPI;
+    const firstApi = makeBrowserApi();
+    const nextApi = makeBrowserApi();
+    const params = makeHookParams(makeBrowserSource(true), { api: firstApi });
+    const runtimeId = params.allSources[0]!.id;
+    const { result, rerender } = renderHook(({ current }: { current: UseCaptureParams }) => useCapture(current), {
+      initialProps: { current: params },
+    });
+    await waitFor(() => expect(mediaDevices?.getUserMedia).toHaveBeenCalledOnce());
+
+    rerender({ current: { ...params, api: nextApi } });
+    await waitFor(() => expect(result.current.runtimes.current.get(runtimeId)).toBe(nextStream));
+    await act(async () => { oldMedia.resolve(fakeStream(oldTrack)); await oldMedia.promise; });
+    expect(oldTrack.stop).toHaveBeenCalledOnce();
+    expect(newTrack.stop).not.toHaveBeenCalled();
+    expect(result.current.runtimes.current.get(runtimeId)).toBe(nextStream);
+  });
+
+  it('replaces an attached audio route when the browser session changes', async () => {
+    const oldTrack = new FakeTrack('audio', 'Old browser audio');
+    const nextTrack = new FakeTrack('audio', 'New browser audio');
+    const oldStream = fakeStream(oldTrack);
+    const nextStream = fakeStream(nextTrack);
+    mediaDevices = installMediaDevices(vi.fn().mockResolvedValueOnce(oldStream).mockResolvedValueOnce(nextStream));
+    const makeBrowserApi = () => ({
+      ...makeApi(),
+      createBrowserSource: vi.fn(async () => undefined),
+      closeBrowserSource: vi.fn(async () => undefined),
+      setBrowserSourceActivity: vi.fn(async () => undefined),
+      getBrowserSourceAudioCaptureId: vi.fn(async () => 'capture-id'),
+    }) as unknown as StreamAPI;
+    const params = makeHookParams(makeBrowserSource(true), { api: makeBrowserApi() });
+    const runtimeId = params.allSources[0]!.id;
+    const { result, rerender } = renderHook(({ current }: { current: UseCaptureParams }) => useCapture(current), {
+      initialProps: { current: params },
+    });
+    await waitFor(() => expect(result.current.runtimes.current.get(runtimeId)).toBe(oldStream));
+
+    rerender({ current: { ...params, api: makeBrowserApi() } });
+    await waitFor(() => expect(result.current.runtimes.current.get(runtimeId)).toBe(nextStream));
+    expect(oldTrack.stop).toHaveBeenCalledOnce();
+    expect(nextTrack.stop).not.toHaveBeenCalled();
+  });
+
+  it('does not request a media stream after browser audio is disabled during the grant', async () => {
+    const grant = deferred<string>();
+    const api = {
+      ...makeApi(),
+      createBrowserSource: vi.fn(async () => undefined),
+      closeBrowserSource: vi.fn(async () => undefined),
+      setBrowserSourceActivity: vi.fn(async () => undefined),
+      getBrowserSourceAudioCaptureId: vi.fn(() => grant.promise),
+    } as unknown as StreamAPI;
+    mediaDevices = installMediaDevices(async () => fakeStream());
+    const params = makeHookParams(makeBrowserSource(true), { api });
+    const disabled = makeHookParams(makeBrowserSource(false), { api });
+    const { rerender } = renderHook(({ current }: { current: UseCaptureParams }) => useCapture(current), {
+      initialProps: { current: params },
+    });
+    await waitFor(() => expect(api.getBrowserSourceAudioCaptureId).toHaveBeenCalledOnce());
+    params.allSourcesRef.current = disabled.allSources;
+    rerender({ current: { ...disabled, allSourcesRef: params.allSourcesRef, activeSourceIdsRef: params.activeSourceIdsRef } });
+    await act(async () => { grant.resolve('capture-id'); await grant.promise; });
+    expect(mediaDevices.getUserMedia).not.toHaveBeenCalled();
   });
 
   it('keeps browser audio staged until Transition and disables only the audio route after commit', async () => {

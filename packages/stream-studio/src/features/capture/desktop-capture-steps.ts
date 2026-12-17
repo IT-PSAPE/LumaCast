@@ -134,12 +134,15 @@ export async function acquireDesktopStream(request: DesktopStreamRequest): Promi
     audio: captureAudio,
   });
   void mediaRequest.catch(() => undefined);
-  await prepare(option.id, captureAudio);
-  if (isCancelled()) throw new CaptureOperationCancelled();
-  const stream = await mediaRequest;
-  if (isCancelled()) {
-    stream.getTracks().forEach((track) => track.stop());
-    throw new CaptureOperationCancelled();
+  try {
+    await prepare(option.id, captureAudio);
+    if (isCancelled()) throw new CaptureOperationCancelled();
+    const stream = await mediaRequest;
+    if (isCancelled()) throw new CaptureOperationCancelled();
+    return stream;
+  } catch (error) {
+    // Preparation can fail after Chromium has already produced a stream.
+    void mediaRequest.then((stream) => stream.getTracks().forEach((track) => track.stop())).catch(() => undefined);
+    throw error;
   }
-  return stream;
 }

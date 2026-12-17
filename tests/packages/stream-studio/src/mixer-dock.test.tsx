@@ -106,6 +106,13 @@ describe('MixerDock', () => {
     expect(onHide).toHaveBeenCalledOnce();
   });
 
+  it('omits the hide action when the host cannot hide the mixer', async () => {
+    renderDock({ onHide: undefined });
+    await openTitleMenu();
+    expect(screen.getByRole('menuitem', { name: 'Advanced Audio Properties…' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Hide Audio Mixer' })).not.toBeInTheDocument();
+  });
+
   it('opens Advanced Audio Properties from the options menu', async () => {
     renderDock();
     await openTitleMenu();

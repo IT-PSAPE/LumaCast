@@ -47,7 +47,7 @@ function setup(programFrameRate: number | null, studioMode = true, appName?: str
         projectRef: { current: project },
         programSceneId: 'program',
         programFrameRate: committedFrameRate,
-        previewCanvasRef: { current: previewCanvas },
+        previewOutputCanvasRef: { current: previewCanvas },
         programCanvasRef: { current: programCanvas },
         chooseScene: vi.fn(),
         transitionToScene: vi.fn(),
@@ -106,13 +106,13 @@ describe('useMultiview projector frame rates', () => {
     );
   });
 
-  it('keeps the Preview canvas at output resolution while a projector feed is active', () => {
+  it('mounts and sizes the Preview output for the projector until the feed closes', () => {
     const { result, previewCanvas } = setup(30);
     expect([previewCanvas.width, previewCanvas.height]).toEqual([300, 150]);
 
     act(() => result.current.openProjector('preview'));
     expect([previewCanvas.width, previewCanvas.height]).toEqual([1920, 1080]);
-    expect(result.current.previewCaptureActive).toBe(false);
+    expect(result.current.previewCaptureActive).toBe(true);
 
     const onFeedStateChange = projectorWindowMocks.openCanvasProjector.mock.calls[0]![5] as (active: boolean) => void;
     act(() => onFeedStateChange(true));
@@ -121,15 +121,50 @@ describe('useMultiview projector frame rates', () => {
     expect(result.current.previewCaptureActive).toBe(false);
   });
 
-  it('keeps the Preview canvas at output resolution for the shared Multiview feed', () => {
+  it('releases the requested Preview output when opening the projector fails', () => {
+    const { result } = setup(30);
+    projectorWindowMocks.openCanvasProjector.mockReturnValueOnce(false);
+
+    act(() => result.current.openProjector('preview'));
+
+    expect(result.current.previewCaptureActive).toBe(false);
+  });
+
+  it('does not open a Preview projector outside Studio Mode', () => {
+    const { result, setActionError } = setup(30, false);
+
+    act(() => result.current.openProjector('preview'));
+
+    expect(projectorWindowMocks.openCanvasProjector).not.toHaveBeenCalled();
+    expect(result.current.previewCaptureActive).toBe(false);
+    expect(setActionError).toHaveBeenCalledWith('The preview output is not ready.');
+  });
+
+  it('keeps the Preview output available while either the projector or Multiview needs it', () => {
     const { result, previewCanvas } = setup(30);
 
     act(() => result.current.openMultiview());
 
-    expect([previewCanvas.width, previewCanvas.height]).toEqual([1920, 1080]);
     expect(result.current.previewCaptureActive).toBe(true);
-    const [, handlers] = multiviewWindowMocks.openMultiviewWindow.mock.calls[0]!;
+    const [source, handlers] = multiviewWindowMocks.openMultiviewWindow.mock.calls[0]!;
+    expect(source.getCanvas('preview')).toBe(previewCanvas);
+    act(() => result.current.openProjector('preview'));
     act(() => handlers.onClosed());
+    expect(result.current.previewCaptureActive).toBe(true);
+    const onFeedStateChange = projectorWindowMocks.openCanvasProjector.mock.calls[0]![5] as (active: boolean) => void;
+    act(() => onFeedStateChange(false));
+    expect(result.current.previewCaptureActive).toBe(false);
+  });
+
+  it('retains the Preview output for Multiview after the projector closes', () => {
+    const { result } = setup(30);
+    act(() => result.current.openMultiview());
+    act(() => result.current.openProjector('preview'));
+    const onFeedStateChange = projectorWindowMocks.openCanvasProjector.mock.calls[0]![5] as (active: boolean) => void;
+
+    act(() => onFeedStateChange(false));
+    expect(result.current.previewCaptureActive).toBe(true);
+    act(() => result.current.closeMultiview());
     expect(result.current.previewCaptureActive).toBe(false);
   });
 });

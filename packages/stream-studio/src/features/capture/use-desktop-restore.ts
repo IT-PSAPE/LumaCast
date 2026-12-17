@@ -15,11 +15,11 @@ export function useDesktopRestore(
   core: CaptureCore,
   params: UseCaptureParams,
   deps: Pick<RuntimeLifecycle, 'attachRuntime' | 'stopRuntimeRaw' | 'stripUnsupportedWindowAudio'>
-    & Pick<NativeAudio, 'startNativeAudioRuntime'> & { captureKind: 'screen' | 'window' | 'audio' | null },
+    & Pick<NativeAudio, 'startNativeAudioRuntime'> & { captureKind: 'screen' | 'window' | 'audio' | null; restoreRevision: number },
 ) {
   const { manualCaptureRevision, desktopRestoreQueue, runtimeRevision, runtimes, runtimeOwnershipEpochs, restoreBlockedProject, captureSessionGeneration, setSourceStatus, clearSourceStatus, desktopRestoreAttempts, desktopRestoreRef } = core;
   const { api, projectRef, allSources, allSourcesRef, activeSourceIds, activeSourceIdsRef, setActionError, updateSource } = params;
-  const { attachRuntime, stopRuntimeRaw, stripUnsupportedWindowAudio, startNativeAudioRuntime, captureKind } = deps;
+  const { attachRuntime, stopRuntimeRaw, stripUnsupportedWindowAudio, startNativeAudioRuntime, captureKind, restoreRevision } = deps;
   const restoreDesktopCapture = useCallback(async (source: RuntimeSource, reason: DesktopRestoreReason = 'startup') => {
     if ((source.kind !== 'display' && source.kind !== 'window') || captureKind !== null) return;
     const unsupportedWindowAudioRequested = hasWindowCaptureAudioIntent(source);
@@ -38,7 +38,8 @@ export function useDesktopRestore(
     const maximumAttempts = reason === 'track-ended' ? 2 : 1;
     if ((previous?.signature === signature && sameOwnership && previous.inFlight) || attempts >= maximumAttempts) return;
 
-    desktopRestoreAttempts.current.set(source.id, { signature, attempts: attempts + 1, inFlight: true, ownershipEpoch });
+    const attempt = { signature, attempts: attempts + 1, inFlight: true, ownershipEpoch };
+    desktopRestoreAttempts.current.set(source.id, attempt);
     const captureGeneration = captureSessionGeneration.current;
     const manualRevision = manualCaptureRevision.current;
     const isCurrent = () => captureGeneration === captureSessionGeneration.current
@@ -64,6 +65,7 @@ export function useDesktopRestore(
 
     let stream: MediaStream | null = null;
     let runtimeId: string | null = null;
+    let cancelled = false;
     try {
       if (!isCurrent()) throw new CaptureOperationCancelled();
 
@@ -174,22 +176,28 @@ export function useDesktopRestore(
       }
     } catch (error) {
       stream?.getTracks().forEach((track) => track.stop());
+      cancelled = isCaptureOperationCancelled(error) || !isCurrent();
       if (!isCaptureOperationCancelled(error) && isCurrent()) {
         const message = error instanceof Error ? error.message : friendlyError(error);
         setSourceStatus(source.id, { state: 'unavailable', message });
         setActionError(`${source.name} could not be restored. Use Reconnect Capture to choose it.`);
-      } else if (captureGeneration === captureSessionGeneration.current
-        && (runtimeOwnershipEpochs.current.get(source.id) ?? 0) === ownershipEpoch) {
+      } else if ((!desktopRestoreAttempts.current.has(source.id) || desktopRestoreAttempts.current.get(source.id) === attempt)
+        && captureGeneration === captureSessionGeneration.current
+        && (runtimeOwnershipEpochs.current.get(source.id) ?? 0) === ownershipEpoch
+        && (!runtimes.current.has(source.id) || runtimes.current.get(source.id) === stream)) {
         clearSourceStatus(source.id);
       }
     } finally {
       const record = desktopRestoreAttempts.current.get(source.id);
-      if (record?.signature === signature && record.ownershipEpoch === ownershipEpoch) {
-        desktopRestoreAttempts.current.set(source.id, { ...record, inFlight: false });
+      if (record === attempt) {
+        if (cancelled && attempts === 0) desktopRestoreAttempts.current.delete(source.id);
+        else desktopRestoreAttempts.current.set(source.id, { ...record, attempts: cancelled ? attempts : record.attempts, inFlight: false });
       }
       releaseLock();
       if (desktopRestoreQueue.current === queuedLock) desktopRestoreQueue.current = Promise.resolve();
-      if (runtimeId && stream) stopRuntimeRaw(runtimeId, false);
+      // A manual capture can replace this runtime while an attach is pending.
+      // Only stop the stream still owned by this restore.
+      if (runtimeId && stream && runtimes.current.get(runtimeId) === stream) stopRuntimeRaw(runtimeId, false);
     }
   }, [activeSourceIdsRef, allSourcesRef, api, attachRuntime, captureKind, captureSessionGeneration, clearSourceStatus, desktopRestoreAttempts, desktopRestoreQueue, manualCaptureRevision, projectRef, runtimeOwnershipEpochs, runtimes, setActionError, setSourceStatus, startNativeAudioRuntime, stopRuntimeRaw, updateSource]);
 
@@ -221,5 +229,5 @@ export function useDesktopRestore(
       if (stream?.getVideoTracks().some((track) => track.readyState === 'live')) continue;
       void restoreDesktopCapture(source, 'startup');
     }
-  }, [activeSourceIdsRef, allSources, captureKind, desktopRestoreSignature, projectRef, restoreBlockedProject, restoreDesktopCapture, runtimeRevision, runtimes]);
+  }, [activeSourceIdsRef, allSources, captureKind, desktopRestoreSignature, projectRef, restoreBlockedProject, restoreDesktopCapture, restoreRevision, runtimeRevision, runtimes]);
 }

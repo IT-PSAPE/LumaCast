@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BrowserSourceActivity, StreamAPI } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
 import type { RuntimeSource } from '../../source/source-runtime';
@@ -21,7 +21,7 @@ export interface UseBrowserSessionsParams {
   onSourceStatus?: (id: string, status: BrowserSessionStatus) => void;
 }
 
-interface BrowserSessionConfig {
+export interface BrowserSessionConfig {
   id: string;
   url: string;
   width: number;
@@ -83,7 +83,18 @@ class BrowserSessionLifecycle {
   constructor(
     private readonly onError: (message: string) => void,
     private readonly onSourceStatus?: (id: string, status: BrowserSessionStatus) => void,
+    private readonly onReady?: () => void,
   ) {}
+
+  /** The object also identifies this particular loaded page across async capture operations. */
+  getReadySession(id: string): BrowserSessionConfig | null {
+    const entry = this.entries.get(id);
+    const desired = entry?.desired;
+    if (this.disposed || !entry?.pageConfig || !desired?.activity.active
+      || entry.pageApi !== desired.api || entry.pageGeneration !== desired.generation
+      || !sameConfig(entry.pageConfig, desired.config)) return null;
+    return entry.pageConfig;
+  }
 
   reconcile(desiredSources: readonly BrowserSessionRequest[]): void {
     if (this.disposed) return;
@@ -267,6 +278,7 @@ class BrowserSessionLifecycle {
           entry.attemptedActivityKey = null;
           entry.failedCreate = null;
           this.notifyStatus(entry.id, { state: 'ready' });
+          this.onReady?.();
         } else {
           // A graph can release this resource while Electron is still loading it.
           // Record ownership so the next iteration closes the stale window.
@@ -316,7 +328,8 @@ export function useBrowserSessions({
   defaultViewport,
   onError,
   onSourceStatus,
-}: UseBrowserSessionsParams): { reset: () => void } {
+}: UseBrowserSessionsParams) {
+  const [readyRevision, setReadyRevision] = useState(0);
   const callbacks = useRef({ onError, onSourceStatus });
   callbacks.current = { onError, onSourceStatus };
   const lifecycle = useRef<BrowserSessionLifecycle | null>(null);
@@ -324,6 +337,7 @@ export function useBrowserSessions({
     lifecycle.current = new BrowserSessionLifecycle(
       (message) => callbacks.current.onError(message),
       (id, status) => callbacks.current.onSourceStatus?.(id, status),
+      () => setReadyRevision((revision) => revision + 1),
     );
   }
 
@@ -363,7 +377,6 @@ export function useBrowserSessions({
     lifecycle.current?.reconcile(desired);
   }, [api, sources, activeSourceIds, playbackSourceIds, defaultViewport.width, defaultViewport.height]);
 
-  return {
-    reset: () => lifecycle.current?.reset(),
-  };
+  const getReadySession = useCallback((id: string) => lifecycle.current?.getReadySession(id) ?? null, []);
+  return { reset: () => lifecycle.current?.reset(), getReadySession, readyRevision };
 }

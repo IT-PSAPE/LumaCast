@@ -58,7 +58,7 @@ function useMonitorModel(): MonitorModel {
 export function MonitorFrame({ view, centered = false, children }: { view?: MonitorView; centered?: boolean; children: ReactNode }) {
   const { api, features, runtime, actions } = useWorkbenchContext();
   const monitor = useMonitorSources();
-  const { sources, multiview, workspace } = features;
+  const { sources, workspace } = features;
   const { project, activeScene, runtimeDraftProject, imageElements } = runtime;
   const { setActionError } = actions;
   const resolvedView: MonitorView = view ?? (project.studioMode ? 'studio' : 'program');
@@ -118,7 +118,7 @@ export function MonitorFrame({ view, centered = false, children }: { view?: Moni
   });
 
   const programSize = fitPreviewSize(previewSize.width, previewSize.height, monitor.runtimeProgramProject.output.width, monitor.runtimeProgramProject.output.height);
-  const previewCompositionScale = multiview.previewCaptureActive ? 1 : previewRenderScale(
+  const previewCompositionScale = previewRenderScale(
     previewSize,
     { width: runtimeDraftProject.output.width, height: runtimeDraftProject.output.height },
     previewDevicePixelRatio,

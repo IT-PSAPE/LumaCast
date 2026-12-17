@@ -3,8 +3,8 @@ import { CanvasComposition } from '../canvas/canvas-composition';
 import { useWorkbenchContext } from './workbench-context';
 
 /**
- * Preview at full output size, off the visible page, for an app that sends it somewhere. The Preview monitor's own
- * canvas is drawn at the monitor's size and goes away with it.
+ * Preview at full output size, off the visible page, for as long as an output needs it. The monitor draws its own
+ * canvas at the monitor's size and can be unmounted independently.
  */
 export const PreviewOutputCanvas = forwardRef<HTMLCanvasElement>(function PreviewOutputCanvas(_props, ref) {
   const { activeScene, runtimeDraftProject, videoElements, previewVideoElements, imageElements } = useWorkbenchContext().runtime;

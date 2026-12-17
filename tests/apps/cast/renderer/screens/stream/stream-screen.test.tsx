@@ -9,6 +9,22 @@ import { createFakeStreamApi, fakeWorkspace, stubStudioBrowser } from '../../../
 // The real mixer needs a browser audio stack; nothing here starts audio.
 vi.mock('../../../../../../packages/stream-studio/src/audio/audio-mixer', () => ({ AudioMixerEngine: class {}, AUDIO_TRACKS: [1, 2, 3, 4, 5, 6] }));
 
+// Supply meter readings for test microphones without opening an audio device.
+vi.mock('../../../../../../packages/stream-studio/src/application/use-editor-runtimes', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../../../../packages/stream-studio/src/application/use-editor-runtimes')>();
+  return {
+    ...actual,
+    useEditorRuntimes: (...args: Parameters<typeof actual.useEditorRuntimes>) => {
+      const editor = actual.useEditorRuntimes(...args);
+      const levels = Object.fromEntries(args[0].flatMap((source) => {
+        const id = (source as StreamSource & { originSourceId?: string }).originSourceId ?? source.id;
+        return id.startsWith('test-mic') ? [[id, { left: 0.5, right: 0.5 }]] : [];
+      }));
+      return { ...editor, meterLevels: { ...editor.meterLevels, ...levels } };
+    },
+  };
+});
+
 // The split layout and the canvases are not under test: panels render in place, monitors and pictures as markers.
 vi.mock('../../../../../../apps/cast/renderer/components/layout/panel-split/split-panel', async () => {
   const React = await import('react');
@@ -428,6 +444,50 @@ describe('Live and Edit', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Live' }));
     await settle(10);
     expect(screen.getByTestId('monitor-stage').getAttribute('data-view')).toBe('studio');
+  });
+
+  it('opens a Program-only mixer source in Edit without changing Program', async () => {
+    const project = fixtureProject();
+    project.scenes[0]!.sources.push(source('test-mic-live', 'microphone', 'Live microphone'));
+    await mountScreen({ apiOverrides: { loadProject: async () => fakeWorkspace(project) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Live microphone options' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Filters' }));
+    await settle(10);
+    expect(workbench!.runtime.project.liveSceneId).toBe('s1');
+    expect(workbench!.runtime.project.activeSceneId).toBe('s1');
+    expect(workbench!.features.sources.selectedSourceId).toBe('test-mic-live');
+    expect(screen.getByRole('heading', { name: 'Sources' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove source' })).toBeTruthy();
+  });
+
+  it('shows a referenced mixer source in Edit with Studio Mode off without changing Program', async () => {
+    const project = fixtureProject();
+    project.studioMode = false;
+    project.activeSceneId = 's1';
+    project.scenes[0]!.sources.push(source('ref', 'scene', 'Reference', { referencedSceneId: 's3' }));
+    project.scenes[2]!.sources.push(source('test-mic-ref', 'microphone', 'Referenced microphone'));
+    await mountScreen({ apiOverrides: { loadProject: async () => fakeWorkspace(project) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Referenced microphone options' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Filters' }));
+    await settle(10);
+    expect(workbench!.runtime.project.liveSceneId).toBe('s1');
+    expect(workbench!.runtime.project.activeSceneId).toBe('s1');
+    expect(workbench!.features.sources.selectedSourceId).toBe('test-mic-ref');
+    expect(screen.getByRole('heading', { name: 'Sources' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Remove source' })).toBeNull();
+    expect(screen.getByText('Referenced microphone')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Audio filters' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Noise gate' }));
+    await settle(10);
+    expect(workbench!.runtime.project.scenes[2]!.sources[1]!.audioFilters?.noiseGate).toBe(true);
+    expect(workbench!.runtime.project.liveSceneId).toBe('s1');
+  });
+
+  it('omits the unavailable mixer hide action in Cast', async () => {
+    await mountScreen();
+    fireEvent.click(screen.getByRole('button', { name: 'Audio Mixer actions' }));
+    expect(await screen.findByRole('menuitem', { name: 'Advanced Audio Properties…' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Hide Audio Mixer' })).toBeNull();
   });
 });
 

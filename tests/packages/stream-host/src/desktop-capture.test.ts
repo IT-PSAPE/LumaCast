@@ -123,6 +123,42 @@ describe('DesktopCaptureController source resolution', () => {
     await expect(controller.resolve('screen', undefined, { kind: 'window', name: 'Editor' })).rejects.toThrow(/Invalid saved capture target/);
   });
 
+  it('keeps other listed grants while resolving one source and expires old grants', async () => {
+    const first = source('window:42:0', 'Editor');
+    const second = source('window:43:0', 'Browser');
+    vi.mocked(desktopCapturer.getSources).mockResolvedValue([first, second]);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    try {
+      const controller = new DesktopCaptureController(() => null, rendererFile);
+      const options = await controller.list('window');
+      await controller.resolve('window', options[0]!.id, { kind: 'window', name: 'Editor', appIconHash: options[0]!.appIconHash });
+      await expect(controller.prepare(7, second.id, false)).resolves.toBeUndefined();
+      now.mockReturnValue(31_001);
+      await expect(controller.prepare(7, first.id, false)).rejects.toThrow(/no longer available/);
+      await controller.resolve('window', first.id, { kind: 'window', name: 'Editor', appIconHash: options[0]!.appIconHash });
+      await expect(controller.prepare(7, first.id, false)).resolves.toBeUndefined();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('denies a source ID reused for a different application after preparation', async () => {
+    const selected = source('window:42:0', 'Editor');
+    const replacement = source('window:42:0', 'Other', {
+      appIcon: { isEmpty: () => false, toPNG: () => Buffer.from('different-icon') } as never,
+    });
+    vi.mocked(desktopCapturer.getSources).mockResolvedValueOnce([selected]).mockResolvedValueOnce([replacement]);
+    const mainFrame = { url: pathToFileURL(rendererFile).href };
+    const window = { webContents: { id: 7, mainFrame } } as never;
+    const controller = new DesktopCaptureController(() => window, rendererFile);
+    await controller.list('window');
+    await controller.prepare(7, selected.id, true);
+    const request = { frame: mainFrame, userGesture: true, videoRequested: true, audioRequested: true } as Electron.DisplayMediaRequestHandlerHandlerRequest;
+    const granted = await new Promise<Electron.Streams | null>((resolve) => controller.handleDisplayMediaRequest(request, resolve));
+    expect(granted).toEqual({});
+    expect(controller.isCaptureAuthorized(7)).toBe(false);
+  });
+
   it('keeps manual display-media authorization separate from one-shot automatic authorization', async () => {
     const option = source('window:42:0', 'Editor');
     vi.mocked(desktopCapturer.getSources).mockResolvedValue([option]);
@@ -176,7 +212,7 @@ describe('DesktopCaptureController source resolution', () => {
     expect(granted?.video).toBe(option);
     expect(controller.isCaptureAuthorized(7)).toBe(false);
     expect(desktopCapturer.getSources).toHaveBeenLastCalledWith({
-      types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 },
+      types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 }, fetchWindowIcons: true,
     });
   });
 });

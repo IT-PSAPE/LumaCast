@@ -1,6 +1,6 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { bindDesktopCaptureSource } from './desktop-capture-binding';
-import { captureAudioModeForSource, uniqueAudioApplicationForPath, WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE, type CaptureAudioMode, desktopAudioCaptureModeForPlatform, supportsApplicationAudioCapture } from '@lumacast/stream-model';
+import { captureAudioModeForSource, captureTargetForOption, uniqueAudioApplicationForPath, WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE, type CaptureAudioMode, desktopAudioCaptureModeForPlatform, supportsApplicationAudioCapture } from '@lumacast/stream-model';
 import type { AudioApplicationOption, CaptureCursorMode, DesktopSourceOption, StreamSource } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
 import { getOriginSourceId, toRuntimeSource } from '../../source/source-runtime';
@@ -31,6 +31,18 @@ export function useDesktopCapturePicker(
   const [captureAudioApplicationLoading, setCaptureAudioApplicationLoading] = useState(false);
   const [selectedCaptureAudioApplication, setSelectedCaptureAudioApplication] = useState<AudioApplicationOption | null>(null);
   const [captureCursorMode, setCaptureCursorMode] = useState<CaptureCursorMode>('motion');
+  const [restoreRevision, setRestoreRevision] = useState(0);
+  const listedAt = useRef(0);
+  const workingRevision = useRef<number | null>(null);
+  const beginPickerWork = (revision: number) => {
+    workingRevision.current = revision;
+    setWorking(true);
+  };
+  const finishPickerWork = (revision: number) => {
+    if (workingRevision.current !== revision) return;
+    workingRevision.current = null;
+    setWorking(false);
+  };
 
   const loadCaptureAudioApplications = useCallback(async (savedApplicationPath?: string) => {
     const request = ++captureAudioApplicationRequest.current;
@@ -68,6 +80,13 @@ export function useDesktopCapturePicker(
 
   const openCapturePicker = async (kind: 'screen' | 'window' | 'audio', targetSourceId?: string, audioModeOverride?: CaptureAudioMode) => {
     const manualRevision = ++manualCaptureRevision.current;
+    // An interrupted restore can be retried when the picker closes.
+    for (const [id, attempt] of desktopRestoreAttempts.current) {
+      if (attempt.inFlight) desktopRestoreAttempts.current.delete(id);
+    }
+    setCaptureOptions(null);
+    setCaptureKind(kind);
+    setCaptureTargetSourceId(targetSourceId ?? null);
     closeSourceMenu();
     setActionError('');
     let savedApplicationPath: string | undefined;
@@ -88,22 +107,29 @@ export function useDesktopCapturePicker(
     setCaptureAudioApplications(null);
     setSelectedCaptureAudioApplication(null);
     setCaptureAudioApplicationLoading(false);
-    setWorking(true);
+    beginPickerWork(manualRevision);
     try {
       const sources = await api.listDesktopSources(kind === 'audio' ? 'screen' : kind);
       if (manualRevision !== manualCaptureRevision.current) return;
-      setCaptureKind(kind);
-      setCaptureTargetSourceId(targetSourceId ?? null);
+      listedAt.current = Date.now();
       setCaptureOptions(sources);
       if (initialAudioMode === 'application' && savedApplicationPath) void loadCaptureAudioApplications(savedApplicationPath);
     } catch (error) {
-      if (manualRevision === manualCaptureRevision.current) setActionError(`Could not list capture sources: ${friendlyError(error)}`);
+      if (manualRevision === manualCaptureRevision.current) {
+        setCaptureKind(null);
+        setCaptureTargetSourceId(null);
+        setRestoreRevision((revision) => revision + 1);
+        setActionError(`Could not list capture sources: ${friendlyError(error)}`);
+      }
     } finally {
-      if (manualRevision === manualCaptureRevision.current) setWorking(false);
+      finishPickerWork(manualRevision);
     }
   };
 
   const resetPicker = () => {
+    manualCaptureRevision.current += 1;
+    captureAudioApplicationRequest.current += 1;
+    listedAt.current = 0;
     setCaptureOptions(null);
     setCaptureKind(null);
     setCaptureTargetSourceId(null);
@@ -111,6 +137,8 @@ export function useDesktopCapturePicker(
     setCaptureAudioApplications(null);
     setCaptureAudioApplicationLoading(false);
     setSelectedCaptureAudioApplication(null);
+    setRestoreRevision((revision) => revision + 1);
+    if (workingRevision.current !== null) finishPickerWork(workingRevision.current);
   };
 
   /** Re-points a hidden (not on-screen) source at the chosen capture without starting a runtime. */
@@ -155,6 +183,8 @@ export function useDesktopCapturePicker(
   const addDesktopCapture = async (option: DesktopSourceOption) => {
     if (!project || working) return;
     const generation = captureSessionGeneration.current;
+    const manualRevision = manualCaptureRevision.current;
+    const isCancelled = () => generation !== captureSessionGeneration.current || manualRevision !== manualCaptureRevision.current;
     const pickerKind = captureKind;
     if (!pickerKind) return;
     const reconnectSource = captureTargetSourceId ? findSourceByOrigin(captureTargetSourceId) : null;
@@ -166,33 +196,56 @@ export function useDesktopCapturePicker(
       setActionError(audioError);
       return;
     }
+    // Main expires listing grants after 30 seconds. Resolve the original target
+    // again when the picker has been open long enough for that grant to expire.
+    const refreshOption = async () => {
+      if (Date.now() - listedAt.current < 25_000) return option;
+      const refreshed = await api.resolveDesktopCapture(option.kind, option.id, captureTargetForOption(option));
+      if (isCancelled()) throw new CaptureOperationCancelled();
+      if (!refreshed || refreshed.kind !== option.kind) throw new Error('The selected capture source is no longer available.');
+      return refreshed;
+    };
     const reconnectKindMatches = pickerKind === 'audio'
       ? reconnectSource?.kind === 'desktop-audio'
       : reconnectSource?.kind === 'display' || reconnectSource?.kind === 'window';
     if (reconnectSource && reconnectKindMatches && !isVisibleInDraft(reconnectSource)) {
-      rebindHiddenSource(reconnectSource, option, pickerKind, selection, selectedApplication);
-      resetPicker();
+      beginPickerWork(manualRevision);
+      try {
+        const refreshed = await refreshOption();
+        if (isCancelled()) throw new CaptureOperationCancelled();
+        rebindHiddenSource(reconnectSource, refreshed, pickerKind, selection, selectedApplication);
+        resetPicker();
+      } catch (error) {
+        if (!isCaptureOperationCancelled(error)) setActionError(`Could not select capture: ${friendlyError(error)}`);
+      } finally {
+        finishPickerWork(manualRevision);
+      }
       return;
     }
-    setWorking(true);
+    beginPickerWork(manualRevision);
     setActionError('');
     let stream: MediaStream | null = null;
     let audioWarning = unsupportedWindowAudioRequested
       ? `${WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE} Video capture is still active.`
       : '';
     let audioUnavailable = unsupportedWindowAudioRequested;
+    let selectedOption = option;
     try {
       const displayLoopback = pickerKind === 'audio' || (selectedAudioMode === 'system' && api.platform === 'win32');
       stream = await acquireDesktopStream({
         option, pickerKind, captureAudio: displayLoopback, cursorMode: captureCursorMode,
         frameRate: project.output.frameRate,
-        prepare: (sourceId, includeSystemAudio) => api.prepareDesktopCapture(sourceId, includeSystemAudio),
-        isCancelled: () => generation !== captureSessionGeneration.current,
+        prepare: async (_, includeSystemAudio) => {
+          selectedOption = await refreshOption();
+          if (isCancelled()) throw new CaptureOperationCancelled();
+          await api.prepareDesktopCapture(selectedOption.id, includeSystemAudio);
+        },
+        isCancelled,
       });
       if (pickerKind === 'audio') stream = audioOnlyStream(stream);
       else if (!displayLoopback) stream = videoOnlyStream(stream);
       const source = buildDesktopCaptureSource({
-        pickerKind, option, output: project.output, cursorMode: captureCursorMode,
+        pickerKind, option: selectedOption, output: project.output, cursorMode: captureCursorMode,
         audioMode: selectedAudioMode, application: selectedApplication,
         isReconnect: captureTargetSourceId !== null,
         reconnectSource: captureTargetSourceId
@@ -213,9 +266,9 @@ export function useDesktopCapturePicker(
         await attachRuntime(source, stream);
         stream = null;
       }
-      if (generation !== captureSessionGeneration.current) throw new CaptureOperationCancelled();
+      if (isCancelled()) throw new CaptureOperationCancelled();
       if (captureTargetSourceId) {
-        updateSource(getOriginSourceId(source), (current) => ({ ...current, ...desktopBindingPatch(source, option.id) }));
+        updateSource(getOriginSourceId(source), (current) => ({ ...current, ...desktopBindingPatch(source, selectedOption.id) }));
         if (source.kind === 'display' || source.kind === 'window') desktopRestoreAttempts.current.delete(toRuntimeSource(source).id);
       } else {
         addToActiveScene(source);
@@ -230,12 +283,12 @@ export function useDesktopCapturePicker(
       stream?.getTracks().forEach((track) => track.stop());
       if (!isCaptureOperationCancelled(error)) setActionError(`Could not start capture: ${friendlyError(error)}`);
     } finally {
-      setWorking(false);
+      finishPickerWork(manualRevision);
     }
   };
 
   return {
-    captureOptions, captureKind, captureTargetSourceId, setCaptureOptions, setCaptureKind, setCaptureTargetSourceId,
+    captureOptions, captureKind, captureTargetSourceId, restoreRevision, setCaptureOptions, setCaptureKind, setCaptureTargetSourceId,
     supportsSystemAudio, supportsApplicationAudio, captureAudioMode, setCaptureAudioMode,
     captureAudioApplications, captureAudioApplicationLoading, selectedCaptureAudioApplication,
     onLoadCaptureAudioApplications, onSelectCaptureAudioApplication,

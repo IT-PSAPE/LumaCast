@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SourceProperties, type SourcePropertiesProps } from '../../../../packages/stream-studio/src/docks/source-properties';
-import type { StreamProject, StreamSource } from '@lumacast/stream-model';
+import { MAX_SOURCE_TEXT_LENGTH, type StreamProject, type StreamSource } from '@lumacast/stream-model';
 
 // The public capture entry also exports its runtime hook. These controls use
 // its pure device helpers and must not construct a Web Audio engine.
@@ -245,6 +245,18 @@ function textSource(opacity: number): { source: StreamSource; textStyle: NonNull
 }
 
 describe('SourceProperties text background', () => {
+  it('limits text edits to the project format maximum', () => {
+    const { source, textStyle } = textSource(0);
+    const { onUpdateSource } = renderProperties(false, source, { textStyle });
+    const field = screen.getByRole('textbox', { name: 'Text' });
+    expect(field).toHaveAttribute('maxLength', String(MAX_SOURCE_TEXT_LENGTH));
+
+    fireEvent.change(field, { target: { value: 'x'.repeat(MAX_SOURCE_TEXT_LENGTH + 1) } });
+    const [id, update] = onUpdateSource.mock.calls[0]!;
+    expect(id).toBe(source.id);
+    expect(update(source).text).toHaveLength(MAX_SOURCE_TEXT_LENGTH);
+  });
+
   it('is on when the opacity is above zero, and switching off sets it to zero', () => {
     const { source, textStyle } = textSource(0.4);
     const onUpdateTextStyle = vi.fn();

@@ -16,7 +16,7 @@ export function StreamScreenContent({ onOpenSettings }: { onOpenSettings: (page:
   const [view, setView] = useStoredChoice<StreamView>('lumacast.stream.view', VIEWS);
 
   return (
-    <ConnectedSourcesDock chrome={(sources) => (
+    <ConnectedSourcesDock includeReferencedSourceProperties chrome={(sources) => (
       <StreamSourcesProvider value={sources}>
         <SplitPanel.Panel splitId="stream-main" orientation="horizontal" className="h-full">
           <SplitPanel.Segment id="stream-left" defaultSize={270} minSize={220} maxSize={420} collapsible>
@@ -40,7 +40,7 @@ export function StreamScreenContent({ onOpenSettings }: { onOpenSettings: (page:
             </SplitPanel.Panel>
           </SplitPanel.Segment>
           <SplitPanel.Segment id="stream-right" defaultSize={290} minSize={250} maxSize={420} collapsible>
-            <PanelErrorBoundary region="Mixer and channels"><RightPanel view={view} onOpenSettings={onOpenSettings} /></PanelErrorBoundary>
+            <PanelErrorBoundary region="Mixer and channels"><RightPanel view={view} onViewChange={setView} onOpenSettings={onOpenSettings} /></PanelErrorBoundary>
           </SplitPanel.Segment>
         </SplitPanel.Panel>
         {sources.overlays}

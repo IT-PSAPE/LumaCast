@@ -63,6 +63,8 @@ export interface UseCaptureResult {
   ensureMixer: () => AudioMixerEngine;
   attachRuntime: (source: StreamSource, stream: MediaStream, preserveNativeAudioInput?: boolean) => Promise<void>;
   stopRuntime: (sourceId: string) => void;
+  /** Releases only the specific copy owned by the host-feed hook. */
+  stopHostFeedRuntime: (sourceId: string, copy: MediaStream) => void;
   connectMediaElement: (source: StreamSource, element: HTMLMediaElement) => Promise<void>;
   onMediaPlaybackState: (sourceId: string, element: HTMLMediaElement | null) => void;
   onBrowserElement: (sourceId: string, image: HTMLImageElement) => void;
@@ -91,6 +93,7 @@ export interface UseCaptureResult {
   setCaptureOptions: Dispatch<SetStateAction<DesktopSourceOption[] | null>>;
   setCaptureKind: Dispatch<SetStateAction<'screen' | 'window' | 'audio' | null>>;
   setCaptureTargetSourceId: Dispatch<SetStateAction<string | null>>;
+  resetPicker: () => void;
   supportsSystemAudio: boolean;
   supportsApplicationAudio: boolean;
   captureAudioMode: CaptureAudioMode;
@@ -152,6 +155,9 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
 
   const lifecycle = useRuntimeLifecycle(core, params);
   const { connectMediaElement, onMediaPlaybackState, stopRuntimeRaw, attachRuntime, stripUnsupportedWindowAudio, stopRuntime } = lifecycle;
+  const stopHostFeedRuntime = useCallback((sourceId: string, copy: MediaStream) => {
+    if (runtimes.current.get(sourceId) === copy) stopRuntimeRaw(sourceId);
+  }, [runtimes, stopRuntimeRaw]);
   const nativeAudio = useNativeAudio(core, params, lifecycle);
   const { startNativeAudioRuntime, startApplicationAudioRuntime, startSystemAudioRuntime } = nativeAudio;
   const picker = useDesktopCapturePicker(core, params, { attachRuntime, startNativeAudioRuntime });
@@ -193,13 +199,6 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
     releaseMixer();
   }, [api, applicationAudioInputs, applicationAudioSessions, captureAudioApplicationRequest, captureSessionGeneration, desktopRestoreAttempts, inputRestoreAttempts, inputRestoreInFlight, manualCaptureRevision, mediaElementConnectionOwners, releaseMixer, restoreBlockedProject, runtimeSources, runtimes]);
 
-  const { onBrowserElement, resetBrowserCapture } = useBrowserCapture({
-    api, allSources, allSourcesRef, activeSourceIds, activeSourceIdsRef, imageElements, runtimes, runtimeRevision,
-    captureSessionGeneration, attachRuntime, stopRuntimeRaw, setSourceStatus,
-  });
-
-  resetBrowserCaptureRef.current = resetBrowserCapture;
-
   const browserSessions = useBrowserSessions({
     api,
     sources: allSources,
@@ -212,9 +211,16 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
     onError: setActionError,
     onSourceStatus: setSourceStatus,
   });
+  const { onBrowserElement, resetBrowserCapture } = useBrowserCapture({
+    api, allSources, allSourcesRef, activeSourceIds, activeSourceIdsRef, imageElements, runtimes, runtimeRevision,
+    browserSessionRevision: browserSessions.readyRevision, getReadyBrowserSession: browserSessions.getReadySession,
+    captureSessionGeneration, attachRuntime, stopRuntimeRaw, setSourceStatus,
+  });
+  resetBrowserCaptureRef.current = resetBrowserCapture;
+
   useRuntimeOwnershipSync(core, params, { stopRuntimeRaw });
   useInputRestore(core, params, { attachRuntime, stopRuntimeRaw });
-  useDesktopRestore(core, params, { attachRuntime, stopRuntimeRaw, stripUnsupportedWindowAudio, startNativeAudioRuntime, captureKind: picker.captureKind });
+  useDesktopRestore(core, params, { attachRuntime, stopRuntimeRaw, stripUnsupportedWindowAudio, startNativeAudioRuntime, captureKind: picker.captureKind, restoreRevision: picker.restoreRevision });
 
   // `runtimes` is a mutable ref; `runtimeRevision` is the explicit invalidation signal for the snapshot.
   const runtimesSnapshot = useMemo(() => snapshotRuntimes(runtimes.current, runtimeRevision), [runtimes, runtimeRevision]);
@@ -228,11 +234,13 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
     const rollback = () => {
       if (committed || rolledBack) return;
       rolledBack = true;
-      for (const { duplicate } of pairs) stopRuntime(duplicate.id);
+      for (const { duplicate } of pairs) if (duplicate.kind !== 'host-feed') stopRuntime(duplicate.id);
     };
     try {
       for (const { source, duplicate } of pairs) {
         if (!visibleSourceIds.has(source.id)) continue;
+        // The host-feed hook attaches and releases its own copy once the new source exists.
+        if (source.kind === 'host-feed') continue;
         const viewport = project ? { width: project.output.baseWidth, height: project.output.baseHeight } : undefined;
         const runtimeId = getSourceRuntimeId(source, viewport);
         const runtime = runtimes.current.get(runtimeId);
@@ -298,7 +306,7 @@ export function useCapture(params: UseCaptureParams): UseCaptureResult {
 
   return {
     runtimes, mixer, applicationAudioInputs, applicationAudioSessions, ensureMixer,
-    attachRuntime, stopRuntime, connectMediaElement, onMediaPlaybackState, onBrowserElement,
+    attachRuntime, stopRuntime, stopHostFeedRuntime, connectMediaElement, onMediaPlaybackState, onBrowserElement,
     mediaPlaybackStates, meterLevels, sourceStatuses, runtimeRevision, runtimesSnapshot,
     startApplicationAudioRuntime, startSystemAudioRuntime, createSceneRuntimePort, clearNoiseSuppressionPreference, resetForWorkspaceChange,
     audioSettings, audioOutputDevices, audioSettingsError, updateMonitoringDevice, refreshAudioOutputDevices,

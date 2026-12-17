@@ -38,6 +38,14 @@ export function audioInputCaptureConstraints(deviceId: string): MediaStreamConst
   };
 }
 
+export function inputRestoreAttemptKey(source: Pick<StreamSource, 'id' | 'deviceId'>, revision: number): string {
+  return `${source.id}:${source.deviceId ?? 'default'}:${revision}`;
+}
+
+export function cameraAudioRestoreAttemptKey(source: Pick<StreamSource, 'id' | 'audioDeviceId'>, revision: number): string {
+  return `${source.id}:audio:${source.audioDeviceId ?? ''}:${revision}`;
+}
+
 /** Selects audio only when the camera and one audio input share a unique hardware group. */
 export function pairedCameraAudioDeviceId(camera: InputDeviceOption, audioInputs: readonly InputDeviceOption[]): string | undefined {
   if (!camera.groupId) return undefined;
@@ -62,11 +70,12 @@ export async function getInputCaptureStream(
 
   try {
     const audioInputStream = await navigator.mediaDevices.getUserMedia(audioInputCaptureConstraints(audioDeviceId));
-    const audioTracks = audioInputStream.getAudioTracks();
+    const audioTracks: MediaStreamTrack[] = audioInputStream.getAudioTracks().filter((track) => track.readyState === 'live');
     if (audioTracks.length === 0) {
       audioInputStream.getTracks().forEach((track) => track.stop());
       return { stream: videoOrInputStream, audioError: new Error('The selected audio input did not provide an audio track.') };
     }
+    audioInputStream.getTracks().filter((track) => !audioTracks.includes(track)).forEach((track) => track.stop());
     return { stream: new MediaStream([...videoOrInputStream.getTracks(), ...audioTracks]) };
   } catch (audioError) {
     return { stream: videoOrInputStream, audioError };

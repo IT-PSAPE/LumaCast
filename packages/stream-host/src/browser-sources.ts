@@ -360,7 +360,7 @@ export class BrowserSourceManager {
     return result;
   }
 
-  async getAudioCaptureId(rawId: unknown, requester: WebContents): Promise<string> {
+  async getAudioCaptureId(rawId: unknown, requester: WebContents): Promise<string | null> {
     if (typeof rawId !== 'string' || !/^[0-9a-f-]{16,128}$/i.test(rawId)) throw new Error('Invalid browser source.');
     const source = this.sources.get(rawId);
     if (!source || requester !== this.getContents() || requester.isDestroyed()) throw new Error('The browser source is not available.');
@@ -383,12 +383,15 @@ export class BrowserSourceManager {
     requester.once('destroyed', revoke);
     try {
       await source.ready;
-      if (revoked || this.sources.get(rawId) !== source || source.navigationEpoch !== sourceEpoch
+      if (revoked || this.sources.get(rawId) !== source
         || source.window.isDestroyed() || source.window.webContents.isDestroyed() || requester.isDestroyed() || requester !== this.getContents()
         || requester.mainFrame !== requesterFrame || requesterFrame.url !== requesterUrl
         || origin === null || nativeMediaOrigin(requesterFrame.origin) !== origin) {
         throw new Error('The browser source is not available.');
       }
+      // A queued reset or navigation can complete while the grant waits for
+      // source.ready. Let the caller retry against the new page once.
+      if (source.navigationEpoch !== sourceEpoch) return null;
       const sourceFrame = source.window.webContents.mainFrame;
       const sourceOrigin = nativeMediaOrigin(sourceFrame.origin);
       // Same-origin development pages cannot prove requester provenance here.

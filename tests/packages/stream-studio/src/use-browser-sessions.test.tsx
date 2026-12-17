@@ -270,6 +270,33 @@ describe('useBrowserSessions', () => {
     await waitFor(() => expect(readyStatus).toHaveBeenCalledWith(source.id, { state: 'ready' }));
   });
 
+  it('exposes only the current loaded page for audio capture', async () => {
+    const firstCreate = deferred<void>();
+    const nextCreate = deferred<void>();
+    const source = runtimeSource(browserSource('ready-browser'));
+    const firstApi = makeApi({ createBrowserSource: vi.fn(() => firstCreate.promise) });
+    const nextApi = makeApi({ createBrowserSource: vi.fn(() => nextCreate.promise) });
+    const active = new Set([source.id]);
+    const { result, rerender } = renderHook(({ current }) => useBrowserSessions(current), {
+      initialProps: { current: params(firstApi, [source], { active }) },
+    });
+    const getReady = result.current.getReadySession;
+    expect(getReady(source.id)).toBeNull();
+    await act(async () => { firstCreate.resolve(); await firstCreate.promise; });
+    const first = getReady(source.id);
+    expect(first).toMatchObject({ id: source.id, url: 'https://example.test/' });
+
+    rerender({ current: params(nextApi, [source], { active }) });
+    expect(getReady(source.id)).toBeNull();
+    await waitFor(() => expect(nextApi.createBrowserSource).toHaveBeenCalledOnce());
+    await act(async () => { nextCreate.resolve(); await nextCreate.promise; });
+    expect(getReady(source.id)).not.toBe(first);
+    expect(getReady(source.id)).toMatchObject({ id: source.id });
+
+    act(() => result.current.reset());
+    expect(getReady(source.id)).toBeNull();
+  });
+
   it('releases sessions when explicitly reset for workspace teardown', async () => {
     const api = makeApi();
     const source = runtimeSource(browserSource('workspace-browser'));

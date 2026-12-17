@@ -1,15 +1,17 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { friendlyError } from '../../shared/friendly-error';
-import { getInputCaptureStream, listInputDevices, type InputCaptureKind } from './helpers';
+import { audioInputCaptureConstraints, cameraAudioRestoreAttemptKey, getInputCaptureStream, inputRestoreAttemptKey, listInputDevices, type InputCaptureKind } from './helpers';
 import type { CaptureCore } from './capture-core';
 import type { RuntimeLifecycle } from './use-runtime-lifecycle';
 import type { UseCaptureParams } from './use-capture';
 
 /** Re-acquires camera and microphone streams for active sources (startup, device changes). */
 export function useInputRestore(core: CaptureCore, params: UseCaptureParams, lifecycle: Pick<RuntimeLifecycle, 'attachRuntime' | 'stopRuntimeRaw'>) {
-  const { runtimeRevision, inputRestoreAttempts, setInputDeviceOptions, inputDeviceRevision, runtimes, runtimeOwnershipEpochs, inputRestoreInFlight, restoreBlockedProject, captureSessionGeneration, setSourceStatus, clearSourceStatus, reportCameraAudioFailure } = core;
+  const { runtimeRevision, setRuntimeRevision, inputRestoreAttempts, setInputDeviceOptions, inputDeviceRevision, runtimes, runtimeOwnershipEpochs, inputRestoreInFlight, restoreBlockedProject, captureSessionGeneration, setSourceStatus, clearSourceStatus, reportCameraAudioFailure } = core;
   const { projectRef, allSources, allSourcesRef, activeSourceIds, activeSourceIdsRef, setActionError } = params;
   const { attachRuntime, stopRuntimeRaw } = lifecycle;
+  const deviceRevisionRef = useRef(inputDeviceRevision);
+  deviceRevisionRef.current = inputDeviceRevision;
   const inputRestoreSignature = JSON.stringify(allSources
     .filter((source) => activeSourceIds.has(source.id) && (source.kind === 'camera' || source.kind === 'microphone'))
     .map((source) => ({ id: source.id, kind: source.kind as InputCaptureKind, deviceId: source.deviceId ?? '', captureAudioEnabled: source.captureAudioEnabled === true, audioDeviceId: source.audioDeviceId ?? '', name: source.name, inputDeviceRevision })));
@@ -20,13 +22,53 @@ export function useInputRestore(core: CaptureCore, params: UseCaptureParams, lif
     const sources = JSON.parse(inputRestoreSignature) as Array<{ id: string; kind: InputCaptureKind; deviceId: string; captureAudioEnabled: boolean; audioDeviceId: string; name: string; inputDeviceRevision: number }>;
     for (const candidate of sources) {
       const source = allSources.find((item) => item.id === candidate.id);
-      if (!source || runtimes.current.has(source.id)) continue;
+      if (!source) continue;
       const baseAttemptKey = `${source.id}:${source.deviceId ?? 'default'}`;
       const generation = captureSessionGeneration.current;
       const ownershipEpoch = runtimeOwnershipEpochs.current.get(source.id) ?? 0;
       const isCurrentOwner = () => (runtimeOwnershipEpochs.current.get(source.id) ?? 0) === ownershipEpoch;
+      const existing = runtimes.current.get(source.id);
+      if (existing) {
+        if (candidate.kind !== 'camera' || !candidate.captureAudioEnabled || !candidate.audioDeviceId
+          || !existing.getVideoTracks().some((track) => track.readyState === 'live')
+          || existing.getAudioTracks().some((track) => track.readyState === 'live')) continue;
+        const attemptKey = cameraAudioRestoreAttemptKey(source, inputDeviceRevision);
+        const inFlightKey = `${baseAttemptKey}:audio:${candidate.audioDeviceId}:${generation}:${ownershipEpoch}`;
+        if (inputRestoreAttempts.current.has(attemptKey) || inputRestoreInFlight.current.has(inFlightKey)) continue;
+        inputRestoreAttempts.current.add(attemptKey);
+        inputRestoreInFlight.current.add(inFlightKey);
+        const isCurrent = () => generation === captureSessionGeneration.current && isCurrentOwner()
+          && runtimes.current.get(source.id) === existing && activeSourceIdsRef.current.has(source.id)
+          && allSourcesRef.current.some((item) => item.id === source.id && item.captureAudioEnabled === true
+            && item.audioDeviceId === candidate.audioDeviceId);
+        void (async () => {
+          let audio: MediaStream | undefined;
+          let combined: MediaStream | undefined;
+          try {
+            audio = await navigator.mediaDevices.getUserMedia(audioInputCaptureConstraints(candidate.audioDeviceId));
+            const audioTracks = audio.getAudioTracks().filter((track) => track.readyState === 'live');
+            if (!audioTracks.length) throw new Error('The selected audio input did not provide an audio track.');
+            if (!isCurrent()) return;
+            const videoTracks = existing.getVideoTracks().filter((track) => track.readyState === 'live').map((track) => track.clone());
+            if (!videoTracks.length) return;
+            combined = new MediaStream([...videoTracks, ...audioTracks]);
+            await attachRuntime(source, combined);
+          } catch (error) {
+            if (isCurrent()) reportCameraAudioFailure(source.id, error);
+          } finally {
+            // The attached stream owns its audio tracks. Discard everything else.
+            const owned = combined && runtimes.current.get(source.id) === combined ? new Set(combined.getTracks()) : new Set<MediaStreamTrack>();
+            for (const track of [...(audio?.getTracks() ?? []), ...(combined?.getTracks() ?? [])]) {
+              if (!owned.has(track) && track.readyState !== 'ended') track.stop();
+            }
+            inputRestoreInFlight.current.delete(inFlightKey);
+            if (deviceRevisionRef.current !== inputDeviceRevision) setRuntimeRevision((value) => value + 1);
+          }
+        })();
+        continue;
+      }
       const inFlightKey = `${baseAttemptKey}:${generation}:${ownershipEpoch}`;
-      const attemptKey = `${baseAttemptKey}:${inputDeviceRevision}`;
+      const attemptKey = inputRestoreAttemptKey(source, inputDeviceRevision);
       if (inputRestoreAttempts.current.has(attemptKey) || inputRestoreInFlight.current.has(inFlightKey)) continue;
       inputRestoreAttempts.current.add(attemptKey);
       inputRestoreInFlight.current.add(inFlightKey);
@@ -68,7 +110,10 @@ export function useInputRestore(core: CaptureCore, params: UseCaptureParams, lif
         void listInputDevices(candidate.kind).then((devices) => {
           setInputDeviceOptions((current) => ({ ...current, [candidate.kind]: devices }));
         }).catch(() => undefined);
-      }).finally(() => inputRestoreInFlight.current.delete(inFlightKey));
+      }).finally(() => {
+        inputRestoreInFlight.current.delete(inFlightKey);
+        if (deviceRevisionRef.current !== inputDeviceRevision) setRuntimeRevision((value) => value + 1);
+      });
     }
-  }, [activeSourceIdsRef, allSources, allSourcesRef, attachRuntime, clearSourceStatus, inputDeviceRevision, inputRestoreSignature, projectRef, reportCameraAudioFailure, setActionError, setSourceStatus, stopRuntimeRaw, runtimeOwnershipEpochs, runtimeRevision, restoreBlockedProject, runtimes, captureSessionGeneration, inputRestoreAttempts, inputRestoreInFlight, setInputDeviceOptions]);
+  }, [activeSourceIdsRef, allSources, allSourcesRef, attachRuntime, clearSourceStatus, inputDeviceRevision, inputRestoreSignature, projectRef, reportCameraAudioFailure, setActionError, setRuntimeRevision, setSourceStatus, stopRuntimeRaw, runtimeOwnershipEpochs, runtimeRevision, restoreBlockedProject, runtimes, captureSessionGeneration, inputRestoreAttempts, inputRestoreInFlight, setInputDeviceOptions]);
 }

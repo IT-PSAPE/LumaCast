@@ -1,6 +1,6 @@
 import { SourcesDock, type SourcesDockProps } from '../docks/sources-dock';
 import type { AddSourceMenuActions } from '../docks/sources-dock-model';
-import { canReferenceScene, flattenSourceLeaves, createDefaultTextStyle, desktopAudioCaptureModeForPlatform, supportsApplicationAudioCapture } from '@lumacast/stream-model';
+import { canReferenceScene, flattenSourceLeaves, flattenSourceNodes, getVisibleSourceIdsForScenes, createDefaultTextStyle, desktopAudioCaptureModeForPlatform, supportsApplicationAudioCapture } from '@lumacast/stream-model';
 import type { DesktopAudioCaptureMode, StreamPlatform, StreamProject, StreamScene, StreamSource } from '@lumacast/stream-model';
 import type { StereoLevel } from '../audio/audio-meter-model';
 import { DEFAULT_CHROMA_KEY, DEFAULT_SOURCE_CROP, DEFAULT_SOURCE_FILTERS } from '../shared/source-factory';
@@ -64,6 +64,8 @@ export interface SourcesDockContainerProps {
   hostFeeds: NonNullable<AddSourceMenuActions['hostFeeds']>;
   onOpenNdiInput: () => void;
   onOpenSourceProperties: (sourceId: string) => void;
+  /** Allow a host to display properties for a selected source in a referenced scene. */
+  includeReferencedSourceProperties?: boolean;
   /** Draws the dock in the host's own panels; see `SourcesDockProps.chrome`. */
   chrome?: SourcesDockProps['chrome'];
 }
@@ -83,9 +85,13 @@ export function createSourcesDockProps({
   hostFeeds,
   onOpenNdiInput,
   onOpenSourceProperties,
+  includeReferencedSourceProperties,
   chrome,
 }: SourcesDockContainerProps): SourcesDockProps {
-  const selectedSource = sourceFeature.selectedSource;
+  const selectedSource = sourceFeature.selectedSource ?? (includeReferencedSourceProperties && sourceFeature.selectedSourceId
+    && getVisibleSourceIdsForScenes(project.scenes, [activeScene.id]).has(sourceFeature.selectedSourceId)
+    ? project.scenes.flatMap((scene) => flattenSourceNodes(scene.sources)).find((source) => source.id === sourceFeature.selectedSourceId) ?? null
+    : null);
   const referenceableScenes = project.scenes.filter((scene) => canReferenceScene(project.scenes, activeScene.id, scene.id));
   const ndiStatuses = Object.fromEntries(Object.entries(ndi.sourceErrors).map(([id, message]) => [id, { state: 'unavailable' as const, message }]));
   const sourceStatuses = projectRuntimeRecord(runtime.visibleEditorSources,
@@ -186,7 +192,8 @@ export function createSourcesDockProps({
       crop: selectedCrop,
       chromaKey: selectedChromaKey,
       hasAudioMeter: selectedSource !== null && runtime.meterLevels[selectedSource.id] !== undefined,
-      onRemove: sourceFeature.removeSelectedSource,
+      // Removing a selection is scoped to the active scene.
+      onRemove: sourceFeature.selectedSource ? sourceFeature.removeSelectedSource : undefined,
       onUpdateSource: sourceFeature.updateSource,
       onUpdateTextStyle: sourceFeature.updateTextStyle,
       onSwitchInputDevice: (source, deviceId) => void capture.switchInputDevice(source, deviceId),
@@ -224,7 +231,10 @@ export function SourcesDockContainer(props: SourcesDockContainerProps) {
 }
 
 /** The sources dock wired to the workbench context. Pass `chrome` to draw it in an app's own panels. */
-export function ConnectedSourcesDock({ chrome }: { chrome?: SourcesDockProps['chrome'] }) {
+export function ConnectedSourcesDock({ chrome, includeReferencedSourceProperties }: {
+  chrome?: SourcesDockProps['chrome'];
+  includeReferencedSourceProperties?: boolean;
+}) {
   const { platform, working, workbench, features, runtime, actions } = useWorkbenchContext();
   const { project, activeScene, runtimeDraftProject, visibleEditorSources, visibleDraftSourceIds, programSourceIds,
     editorRuntimes, editorMediaElements, editorMeterLevels, editorMediaPlaybackStates, resourceStatuses, videoElements, imageElements } = runtime;
@@ -255,6 +265,7 @@ export function ConnectedSourcesDock({ chrome }: { chrome?: SourcesDockProps['ch
     hostFeeds={actions.hostFeeds}
     onOpenNdiInput={actions.openNdiInput}
     onOpenSourceProperties={actions.openSourceProperties}
+    includeReferencedSourceProperties={includeReferencedSourceProperties}
     chrome={chrome}
   />;
 }

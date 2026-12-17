@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { SILENT_LEVEL } from '../../audio/audio-meter-model';
 import { AudioMixerEngine } from '../../audio/audio-mixer';
 import { WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE } from '@lumacast/stream-model';
@@ -7,6 +7,7 @@ import type { StreamSource } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
 import { getOriginSourceId, toRuntimeSource } from '../../source/source-runtime';
 import { CaptureOperationCancelled, isCaptureOperationCancelled } from './capture-support';
+import { cameraAudioRestoreAttemptKey, inputRestoreAttemptKey } from './helpers';
 import { attachedRuntimeStatus, hasStreamEnded, isCameraAudioUpgrade, shouldDiscardIncomingStream, stripWindowStreamAudio } from './runtime-attach-steps';
 import type { CaptureCore } from './capture-core';
 import type { UseCaptureParams } from './use-capture';
@@ -18,6 +19,9 @@ import type { UseCaptureParams } from './use-capture';
 export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams) {
   const { setMediaPlaybackStates, setRuntimeRevision, mixer, ensureMixer, setMeterLevels, runtimes, runtimeSources, mediaElementConnectionOwners, applicationAudioInputs, applicationAudioSessions, noiseSuppressionFailures, captureSessionGeneration, programSourceIdsRef, retainedSourceIdsRef, hasRuntimeOwner, setSourceStatus, clearSourceStatus, desktopRestoreRef, committedAudioSettings, applyCommittedAudioSettings } = core;
   const { api, allSourcesRef, setActionError } = params;
+  const { inputDeviceRevision, inputRestoreAttempts, reportCameraAudioFailure } = core;
+  const inputDeviceRevisionRef = useRef(inputDeviceRevision);
+  inputDeviceRevisionRef.current = inputDeviceRevision;
 
   /** Surfaces a missing noise-suppression worklet and unavailable gate/expander filters once the route's settings are applied. */
   const reportRouteFilterIssues = useCallback((runtimeId: string, noiseSuppressionReady: boolean) => {
@@ -137,11 +141,17 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
   const watchRuntimeEnd = useCallback((runtimeSource: ReturnType<typeof toRuntimeSource>, stream: MediaStream, generation: number, stopRuntimeNow: (runtimeId: string, clearStatus: boolean) => void) => {
     const runtimeId = runtimeSource.id;
     const isDesktopCapture = runtimeSource.kind === 'display' || runtimeSource.kind === 'window';
-    let removeVideoTrackListeners: () => void = () => {};
+    let removeTrackListeners: () => void = () => {};
+    const markInputAttempt = () => {
+      if (runtimeSource.kind === 'camera' || runtimeSource.kind === 'microphone') {
+        inputRestoreAttempts.current.add(inputRestoreAttemptKey(runtimeSource, inputDeviceRevisionRef.current));
+      }
+    };
     const isCurrent = () => generation === captureSessionGeneration.current && runtimes.current.get(runtimeId) === stream;
     const clearEndedRuntime = () => {
       if (!isCurrent() || stream.getTracks().some((track) => track.readyState !== 'ended')) return false;
-      removeVideoTrackListeners();
+      markInputAttempt();
+      removeTrackListeners();
       runtimes.current.delete(runtimeId);
       mixer.current?.remove(runtimeId);
       releaseNativeApplicationAudio(runtimeId);
@@ -154,25 +164,58 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
     };
     const handleEnded = () => { clearEndedRuntime(); };
     const removeEndedListeners = listenForMediaStreamEnd(stream, handleEnded);
+    if (runtimeSource.kind === 'camera') {
+      const videoTracks = stream.getVideoTracks();
+      const audioTracks = stream.getAudioTracks();
+      let audioDisconnected = false;
+      const handleVideoEnded = () => {
+        if (!isCurrent() || videoTracks.some((track) => track.readyState === 'live')) return;
+        removeEndedListeners();
+        removeTrackListeners();
+        markInputAttempt();
+        stopRuntimeNow(runtimeId, false);
+        setSourceStatus(runtimeId, { state: 'unavailable', message: 'Capture video ended.' });
+        setActionError(`${runtimeSource.name} disconnected.`);
+      };
+      const handleAudioEnded = () => {
+        if (!isCurrent() || audioDisconnected || audioTracks.some((track) => track.readyState === 'live')
+          || !videoTracks.some((track) => track.readyState === 'live')) return;
+        audioDisconnected = true;
+        inputRestoreAttempts.current.add(cameraAudioRestoreAttemptKey(runtimeSource, inputDeviceRevisionRef.current));
+        mixer.current?.remove(runtimeId);
+        setMeterLevels((current) => { const next = { ...current }; delete next[runtimeId]; return next; });
+        reportCameraAudioFailure(runtimeId, new Error('Audio input disconnected.'));
+        setRuntimeRevision((value) => value + 1);
+      };
+      for (const track of videoTracks) track.addEventListener('ended', handleVideoEnded);
+      for (const track of audioTracks) track.addEventListener('ended', handleAudioEnded);
+      removeTrackListeners = () => {
+        for (const track of videoTracks) track.removeEventListener('ended', handleVideoEnded);
+        for (const track of audioTracks) track.removeEventListener('ended', handleAudioEnded);
+      };
+      // A device can end between getUserMedia resolving and listener installation.
+      if (!videoTracks.some((track) => track.readyState === 'live')) handleVideoEnded();
+      else if (audioTracks.length && !audioTracks.some((track) => track.readyState === 'live')) handleAudioEnded();
+    }
     if (isDesktopCapture) {
       const videoTracks = stream.getVideoTracks();
       const handleVideoEnded = () => {
         if (!isCurrent() || videoTracks.some((track) => track.readyState === 'live')
           || stream.getTracks().every((track) => track.readyState === 'ended')) return;
         removeEndedListeners();
-        removeVideoTrackListeners();
+        removeTrackListeners();
         stopRuntimeNow(runtimeId, false);
         setSourceStatus(runtimeId, { state: 'unavailable', message: 'Capture video ended.' });
         setActionError(`${runtimeSource.name} disconnected.`);
         desktopRestoreRef.current(runtimeSource);
       };
       for (const track of videoTracks) track.addEventListener('ended', handleVideoEnded);
-      removeVideoTrackListeners = () => {
+      removeTrackListeners = () => {
         for (const track of videoTracks) track.removeEventListener('ended', handleVideoEnded);
       };
     }
-    return { handleEnded, removeEndedListeners };
-  }, [captureSessionGeneration, desktopRestoreRef, mixer, releaseNativeApplicationAudio, runtimes, setActionError, setMeterLevels, setRuntimeRevision, setSourceStatus]);
+    return { handleEnded, removeEndedListeners: () => { removeEndedListeners(); removeTrackListeners(); } };
+  }, [captureSessionGeneration, desktopRestoreRef, inputRestoreAttempts, mixer, releaseNativeApplicationAudio, reportCameraAudioFailure, runtimes, setActionError, setMeterLevels, setRuntimeRevision, setSourceStatus]);
 
   /**
    * Adds the stream's audio to the mixer and applies committed settings.
@@ -201,6 +244,11 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
         end.removeEndedListeners();
         return false;
       }
+      if (runtimeSources.current.get(runtimeId)?.kind === 'camera'
+        && !stream.getAudioTracks().some((track) => track.readyState === 'live')) {
+        audioMixer.remove(runtimeId);
+        return true;
+      }
       if (hasStreamEnded(stream)) {
         end.handleEnded();
         end.removeEndedListeners();
@@ -213,6 +261,11 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
       if (superseded()) {
         end.removeEndedListeners();
         return false;
+      }
+      if (runtimeSources.current.get(runtimeId)?.kind === 'camera'
+        && !stream.getAudioTracks().some((track) => track.readyState === 'live')) {
+        audioMixer.remove(runtimeId);
+        return true;
       }
       if (hasStreamEnded(stream)) {
         end.handleEnded();
@@ -229,7 +282,7 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
       setActionError(`Audio source could not be added: ${friendlyError(error)}`);
     }
     return true;
-  }, [applyCommittedAudioSettings, captureSessionGeneration, committedAudioSettings, ensureMixer, reportRouteFilterIssues, reportUnavailableFilters, runtimes, setActionError, setMeterLevels, stopRuntimeRaw]);
+  }, [applyCommittedAudioSettings, captureSessionGeneration, committedAudioSettings, ensureMixer, reportRouteFilterIssues, reportUnavailableFilters, runtimeSources, runtimes, setActionError, setMeterLevels, stopRuntimeRaw]);
 
   const attachRuntime = useCallback(async (source: StreamSource, incoming: MediaStream, preserveNativeAudioInput = false) => {
     const generation = captureSessionGeneration.current;
@@ -259,24 +312,40 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
     }
     setSourceStatus(runtimeId, { state: 'starting' });
     runtimes.current.set(runtimeId, stream);
+    const cameraAudioMissing = runtimeSource.kind === 'camera' && runtimeSource.captureAudioEnabled === true
+      && !stream.getAudioTracks().some((track) => track.readyState === 'live');
+    if (cameraAudioMissing) {
+      // An audio fallback must wait for a device change before requesting permission again.
+      inputRestoreAttempts.current.add(cameraAudioRestoreAttemptKey(runtimeSource, inputDeviceRevisionRef.current));
+    }
     setRuntimeRevision((value) => value + 1);
     const end = watchRuntimeEnd(runtimeSource, stream, generation, stopRuntimeRaw);
+    if (runtimes.current.get(runtimeId) !== stream) {
+      end.removeEndedListeners();
+      return;
+    }
     if (hasStreamEnded(stream)) {
       end.handleEnded();
       end.removeEndedListeners();
       return;
     }
-    if (stream.getAudioTracks().length > 0 && !await routeStreamAudio(runtimeId, stream, generation, end)) return;
+    if (stream.getAudioTracks().some((track) => track.readyState === 'live')
+      && !await routeStreamAudio(runtimeId, stream, generation, end)) return;
     if (hasStreamEnded(stream)) {
       if (runtimes.current.get(runtimeId) === stream) end.handleEnded();
       mixer.current?.remove(runtimeId);
       end.removeEndedListeners();
       return;
     }
+    if (runtimeSource.kind === 'camera' && runtimeSource.captureAudioEnabled === true
+      && !stream.getAudioTracks().some((track) => track.readyState === 'live')) {
+      mixer.current?.remove(runtimeId);
+      if (!cameraAudioMissing || stream.getAudioTracks().length > 0) return; // The track-ended handler already reported the loss.
+    }
     const status = attachedRuntimeStatus(suppressedWindowAudio);
     setSourceStatus(runtimeId, status);
     if (status.state === 'warning') setActionError(status.message);
-  }, [applicationAudioInputs, captureSessionGeneration, mixer, routeStreamAudio, runtimeSources, runtimes, setActionError, setRuntimeRevision, setSourceStatus, stopRuntimeRaw, watchRuntimeEnd]);
+  }, [applicationAudioInputs, captureSessionGeneration, inputRestoreAttempts, mixer, routeStreamAudio, runtimeSources, runtimes, setActionError, setRuntimeRevision, setSourceStatus, stopRuntimeRaw, watchRuntimeEnd]);
 
   const stripUnsupportedWindowAudio = useCallback(async (source: StreamSource) => {
     if (source.kind !== 'window') return false;

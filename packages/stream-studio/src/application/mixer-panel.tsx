@@ -3,13 +3,13 @@ import { MixerDock, type MixerDockProps } from '../docks/mixer-dock';
 import { getVisibleSourceIdsForScenes } from '@lumacast/stream-model';
 import { useWorkbenchContext } from './workbench-context';
 
-type ConnectedMixerDockProps = Partial<Pick<MixerDockProps, 'style' | 'divider' | 'resizer' | 'onHide' | 'chrome'>>;
+type ConnectedMixerDockProps = Partial<Pick<MixerDockProps, 'style' | 'divider' | 'resizer' | 'onHide' | 'onOpenSourceProperties' | 'chrome'>>;
 
 /**
  * The audio mixer wired to the workbench context: what is on air first, then what only Preview has, and every audio
  * source for Advanced Audio.
  */
-export function ConnectedMixerDock({ style, divider, resizer, onHide, chrome }: ConnectedMixerDockProps) {
+export function ConnectedMixerDock({ style, divider, resizer, onHide, onOpenSourceProperties, chrome }: ConnectedMixerDockProps) {
   const { platform, features, runtime, actions } = useWorkbenchContext();
   const { project, activeScene, liveScene, allSources, visibleDraftSourceIds, editorMeterLevels } = runtime;
   const { sources } = features;
@@ -25,7 +25,7 @@ export function ConnectedMixerDock({ style, divider, resizer, onHide, chrome }: 
     style={style}
     divider={divider}
     resizer={resizer}
-    onHide={onHide ?? (() => undefined)}
+    onHide={onHide}
     onOpenSettings={actions.openSettings}
     activeSourceIds={programIds}
     sources={mixerSources}
@@ -33,7 +33,7 @@ export function ConnectedMixerDock({ style, divider, resizer, onHide, chrome }: 
     onUpdateSourceSettings={sources.updateSourceSettings}
     allAudioSources={allAudioSources}
     onUpdateSourceAudio={sources.updateSourceAudio}
-    onOpenSourceProperties={actions.openSourceProperties}
+    onOpenSourceProperties={onOpenSourceProperties ?? actions.openSourceProperties}
     chrome={chrome}
   />;
 }

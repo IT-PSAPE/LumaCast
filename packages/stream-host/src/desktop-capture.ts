@@ -2,7 +2,7 @@ import { desktopCapturer, session, type BrowserWindow, type DesktopCapturerSourc
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import type { CaptureKind, DesktopCaptureTarget, DesktopSourceOption } from '@lumacast/stream-model';
-import { isValidDesktopCaptureTarget, resolveDesktopCaptureOption } from '@lumacast/stream-model';
+import { captureTargetForOption, isValidDesktopCaptureTarget, resolveDesktopCaptureOption } from '@lumacast/stream-model';
 import { isTrustedRendererUrl, resolveDevServerOrigin } from '@lumacast/desktop';
 
 export type DesktopCapturePrepareMode = 'display-media' | 'automatic-restore';
@@ -13,12 +13,13 @@ interface PendingCapture {
   webContentsId: number;
   expiresAt: number;
   mode: DesktopCapturePrepareMode;
+  option: DesktopSourceOption;
 }
 
 export class DesktopCaptureController {
   private pending: PendingCapture | null = null;
   private pendingWaiter: ((capture: PendingCapture | null) => void) | null = null;
-  private readonly listedSources = new Map<string, { kind: CaptureKind; listedAt: number }>();
+  private readonly listedSources = new Map<string, { option: DesktopSourceOption; listedAt: number }>();
   private readonly rendererFile: string;
   private readonly devServerOrigin: string | null;
 
@@ -29,7 +30,9 @@ export class DesktopCaptureController {
   }
 
   async list(kind: CaptureKind): Promise<DesktopSourceOption[]> {
-    return this.querySources(kind, { width: 240, height: 135 }, true);
+    const options = await this.querySources(kind, { width: 240, height: 135 }, true);
+    this.rememberSources(options);
+    return options;
   }
 
   async resolve(
@@ -43,7 +46,16 @@ export class DesktopCaptureController {
     if (target !== undefined && (!isValidDesktopCaptureTarget(target) || target.kind !== kind)) throw new Error('Invalid saved capture target.');
     if (legacySourceName !== undefined && (typeof legacySourceName !== 'string' || legacySourceName.length > 120)) throw new Error('Invalid saved capture source name.');
     const options = await this.querySources(kind, { width: 0, height: 0 }, false);
-    return resolveDesktopCaptureOption(options, kind, captureId, target, legacySourceName);
+    const option = resolveDesktopCaptureOption(options, kind, captureId, target, legacySourceName);
+    if (option) {
+      const previous = captureId ? this.listedSources.get(captureId)?.option : undefined;
+      if (previous && captureId !== option.id
+        && resolveDesktopCaptureOption([previous], kind, captureId, target, legacySourceName) === previous) {
+        this.listedSources.delete(captureId!);
+      }
+      this.rememberSources([option]);
+    }
+    return option;
   }
 
   async prepare(
@@ -58,7 +70,7 @@ export class DesktopCaptureController {
     if (!listed || Date.now() - listed.listedAt > 30_000) throw new Error('The selected capture source is no longer available.');
     // Window-only audio is unavailable; a window request must never become a
     // system loopback capture, including requests from legacy picker state.
-    const capture = { sourceId, includeSystemAudio: includeSystemAudio && listed.kind === 'screen', webContentsId, expiresAt: Date.now() + 15_000, mode };
+    const capture = { sourceId, includeSystemAudio: includeSystemAudio && listed.option.kind === 'screen', webContentsId, expiresAt: Date.now() + 15_000, mode, option: listed.option };
     if (this.pendingWaiter) {
       const resolve = this.pendingWaiter;
       this.pendingWaiter = null;
@@ -122,8 +134,12 @@ export class DesktopCaptureController {
       return;
     }
 
-    const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } });
-    const source: DesktopCapturerSource | undefined = sources.find((item) => item.id === pending.sourceId);
+    const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 }, fetchWindowIcons: true });
+    const options = sources.filter((source) => source.id.startsWith(`${pending.option.kind}:`))
+      .map((source) => ({ source, option: sourceOption(source, pending.option.kind, false) }));
+    const matching = resolveDesktopCaptureOption(options.map((entry) => entry.option), pending.option.kind,
+      pending.sourceId, captureTargetForOption(pending.option));
+    const source = matching?.id === pending.sourceId ? options.find((entry) => entry.option === matching)?.source : undefined;
     if (!source) {
       callback({});
       return;
@@ -160,23 +176,28 @@ export class DesktopCaptureController {
     includeThumbnails: boolean,
   ): Promise<DesktopSourceOption[]> {
     const sources = await desktopCapturer.getSources({ types: [kind], thumbnailSize, fetchWindowIcons: true });
-    const listedAt = Date.now();
-    for (const [id, entry] of this.listedSources) {
-      if (entry.kind === kind || listedAt - entry.listedAt > 30_000) this.listedSources.delete(id);
-    }
-    for (const source of sources) this.listedSources.set(source.id, { kind, listedAt });
-    return sources.map((source) => {
-      const iconHash = appIconHash(source);
-      return {
-        id: source.id,
-        name: source.name || (kind === 'screen' ? 'Display' : 'Window'),
-        kind,
-        thumbnail: includeThumbnails ? source.thumbnail.toDataURL() : '',
-        ...(source.display_id ? { displayId: source.display_id } : {}),
-        ...(iconHash ? { appIconHash: iconHash } : {}),
-      };
-    });
+    return sources.map((source) => sourceOption(source, kind, includeThumbnails));
   }
+
+  private rememberSources(options: DesktopSourceOption[]): void {
+    const now = Date.now();
+    for (const [id, entry] of this.listedSources) {
+      if (now - entry.listedAt > 30_000) this.listedSources.delete(id);
+    }
+    for (const option of options) this.listedSources.set(option.id, { option: { ...option, thumbnail: '' }, listedAt: now });
+  }
+}
+
+function sourceOption(source: DesktopCapturerSource, kind: CaptureKind, includeThumbnails: boolean): DesktopSourceOption {
+  const iconHash = kind === 'window' ? appIconHash(source) : undefined;
+  return {
+    id: source.id,
+    name: source.name || (kind === 'screen' ? 'Display' : 'Window'),
+    kind,
+    thumbnail: includeThumbnails ? source.thumbnail.toDataURL() : '',
+    ...(kind === 'screen' && source.display_id ? { displayId: source.display_id } : {}),
+    ...(iconHash ? { appIconHash: iconHash } : {}),
+  };
 }
 
 function appIconHash(source: DesktopCapturerSource): string | undefined {

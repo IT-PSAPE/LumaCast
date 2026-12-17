@@ -14,7 +14,8 @@ export interface MixerDockProps {
   /** Rule on the trailing edge between neighbouring docks. Default `end`; the last dock passes `none`. */
   divider?: 'none' | 'end';
   resizer?: ReactNode;
-  onHide: () => void;
+  /** Omit when the host does not allow the mixer to be hidden. */
+  onHide?: () => void;
   /** No longer called by this dock — the title-row button now opens a mixer options menu instead of global settings. Kept so callers can pass their existing handler unchanged. */
   onOpenSettings: (event: ReactMouseEvent<HTMLButtonElement>) => void;
   sources: StreamSource[];
@@ -162,8 +163,10 @@ export function MixerDock({
       onToggleLayout: toggleLayout,
       onOpenAdvancedAudio: () => setAdvancedAudioOpen(true),
     }),
-    { separator: true },
-    { id: 'dock.hide', label: 'Hide Audio Mixer', onSelect: onHide },
+    ...(onHide ? [
+      { separator: true } as const,
+      { id: 'dock.hide', label: 'Hide Audio Mixer', onSelect: onHide },
+    ] : []),
   ];
 
   const activeChannelSource = meteredSources.find((source) => source.id === activeChannelId) ?? null;

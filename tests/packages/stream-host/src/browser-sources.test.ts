@@ -235,6 +235,30 @@ describe('LumaStream browser source audio capture', () => {
     expect(requester.listenerCount('did-start-navigation')).toBe(0);
   });
 
+  it('allows a new grant after a source reset completes during the readiness wait', async () => {
+    const requester = createRequester();
+    const window = createWindow();
+    const manager = createManager(() => requester, () => window);
+    const id = '00000000-0000-0000-0000-000000000011';
+    await manager.create(id, 'https://example.com', 1280, 720);
+    let finishReset!: () => void;
+    vi.mocked(window.loadURL).mockImplementationOnce(() => {
+      window.webContents.emit('did-start-navigation', { isMainFrame: true });
+      return new Promise<void>((resolve) => { finishReset = resolve; });
+    });
+    const resetting = manager.setActivity(id, { active: true, programActive: true, resetOnEntry: true });
+    const capture = manager.getAudioCaptureId(id, requester);
+    await Promise.resolve();
+    expect(finishReset).toBeTypeOf('function');
+    finishReset();
+    await resetting;
+    await expect(capture).resolves.toBeNull();
+    expect(window.webContents.getMediaSourceId).not.toHaveBeenCalled();
+    expect(requester.listenerCount('did-start-navigation')).toBe(0);
+    await expect(manager.getAudioCaptureId(id, requester)).resolves.toBe('web-contents-media-stream://browser-source');
+    expect(window.webContents.getMediaSourceId).toHaveBeenCalledOnce();
+  });
+
   it.each([
     ['https://example.com', 'https://example.com/app'],
     ['null', 'data:text/html,opaque'],
