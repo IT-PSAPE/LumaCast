@@ -3,7 +3,7 @@ import type { CastRepository } from '@lumacast/persistence-sqlite';
 import type { Id } from '@lumacast/kernel';
 import type { ItemType, MediaAssetType } from '@lumacast/composition';
 import type { CueKind, CuePayload } from '@lumacast/automation';
-import type { AppSnapshot } from '@lumacast/protocol';
+import type { AppSnapshot, AutomationStepInput } from '@lumacast/protocol';
 import { imageElementInput, shapeElementInput, textElementInput, videoElementInput } from './element-factories';
 import { buildManifest, type FixtureClass, type FixtureManifest, isFixtureClass } from './manifest';
 
@@ -239,7 +239,7 @@ function populateThemeHeavy(repo: CastRepository): void {
   repo.syncThemeToLinkedItems(presentationThemeId, 'presentation');
 }
 
-// ─── automation-heavy: item slides, cues, macros, trigger bindings ─────
+// ─── automation-heavy: item slides, cues, automations, trigger bindings ─────
 
 const AUTOMATION_ITEM_COUNT = 12;
 const EXTRA_SLIDES_PER_AUTOMATION_ITEM = 6;
@@ -256,7 +256,7 @@ const CUE_KINDS: readonly CueKind[] = [
   'layer.clear',
 ];
 const CUE_COUNT = 30;
-const MACRO_COUNT = 15;
+const AUTOMATION_COUNT = 15;
 const TRIGGER_BINDING_COUNT = 25;
 
 function populateAutomationHeavy(repo: CastRepository): void {
@@ -284,34 +284,55 @@ function populateAutomationHeavy(repo: CastRepository): void {
     cueIds.push(requireId(repo.createCue({ kind, payload }).upserts.cues));
   }
 
-  const macroIds: Id[] = [];
-  for (let macroIndex = 0; macroIndex < MACRO_COUNT; macroIndex += 1) {
-    const cueA = cueIds[macroIndex % cueIds.length]!;
-    const cueB = cueIds[(macroIndex + 1) % cueIds.length]!;
-    const patch = repo.createMacro({
-      name: `Macro ${macroIndex}`,
-      description: `Automation macro ${macroIndex}`,
-      loopEnabled: macroIndex % 5 === 0,
-      loopCount: macroIndex % 5 === 0 ? 3 : null,
-      cues: [
-        { cueId: cueA, orderIndex: 0, delayBeforeMs: 0, delayAfterMs: 250 },
-        { cueId: cueB, orderIndex: 1, delayBeforeMs: 100, delayAfterMs: 0 },
-      ],
+  const automationIds: Id[] = [];
+  for (let automationIndex = 0; automationIndex < AUTOMATION_COUNT; automationIndex += 1) {
+    const cueA = cueIds[automationIndex % cueIds.length]!;
+    const cueB = cueIds[(automationIndex + 1) % cueIds.length]!;
+    const patch = repo.createAutomation({
+      name: `Automation ${automationIndex}`,
+      description: `Benchmark automation ${automationIndex}`,
+      loopEnabled: automationIndex % 5 === 0,
+      loopCount: automationIndex % 5 === 0 ? 3 : null,
+      steps: automationStepsFor(automationIndex, cueA, cueB),
     });
-    macroIds.push(requireId(patch.upserts.macros));
+    automationIds.push(requireId(patch.upserts.automations));
   }
 
   for (let bindingIndex = 0; bindingIndex < TRIGGER_BINDING_COUNT; bindingIndex += 1) {
-    const useMacro = bindingIndex % 2 === 0;
-    const targetId = useMacro ? macroIds[bindingIndex % macroIds.length]! : cueIds[bindingIndex % cueIds.length]!;
+    const useAutomation = bindingIndex % 2 === 0;
+    const targetId = useAutomation ? automationIds[bindingIndex % automationIds.length]! : cueIds[bindingIndex % cueIds.length]!;
     const triggerType = bindingIndex % 3 === 0 ? 'app.startup' : bindingIndex % 3 === 1 ? 'slide.take' : 'slide.activate';
     repo.createTriggerBinding({
       triggerType,
       sourceId: triggerType === 'app.startup' ? null : itemSlideIds[bindingIndex % itemSlideIds.length]!,
-      targetType: useMacro ? 'macro' : 'cue',
+      targetType: useAutomation ? 'automation' : 'cue',
       targetId,
       enabled: bindingIndex % 7 !== 0,
     });
+  }
+}
+
+/** A plain sequence, a sequence with a parallel, and a decision with a parallel in one path, in turn. */
+function automationStepsFor(automationIndex: number, cueA: Id, cueB: Id): AutomationStepInput[] {
+  const cue = (cueId: Id): AutomationStepInput => ({ kind: 'cue', cueId });
+  const wait = (durationMs: number): AutomationStepInput => ({ kind: 'wait', durationMs });
+  switch (automationIndex % 3) {
+    case 0:
+      return [cue(cueA), wait(350), cue(cueB)];
+    case 1:
+      return [
+        cue(cueA),
+        { kind: 'parallel', branches: [{ steps: [cue(cueB)] }, { steps: [wait(100), cue(cueA)] }] },
+        wait(250),
+      ];
+    default:
+      return [
+        {
+          kind: 'decision',
+          paths: [{ when: { kind: 'before', time: '12:00' }, steps: [cue(cueA), { kind: 'parallel', branches: [{ steps: [wait(250)] }, { steps: [cue(cueB)] }] }] }],
+          otherwise: [cue(cueB)],
+        },
+      ];
   }
 }
 

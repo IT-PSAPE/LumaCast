@@ -4,7 +4,7 @@ import { createTestRepository } from '../../../../packages/persistence-sqlite/sr
 // Covers the cue slice of #214's group 1: `updateCue` silently returned an
 // empty patch for an unresolvable cue id, even though the private `getCue`
 // helper in this same file already throws `Cue not found` for the identical
-// lookup failure (used by createMacro/updateMacro when resolving a macro's
+// lookup failure (used by createAutomation/updateAutomation when resolving an automation's
 // cue references). `updateCue`'s not-found branch was its only early
 // return, so there is no genuine no-op to preserve here.
 

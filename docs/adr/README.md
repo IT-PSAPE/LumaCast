@@ -66,6 +66,7 @@ Numbers are unique across all areas, and a new record takes the next free number
 | 0143 | [Cast playback sessions for authored video](0143-cast-authored-video-sessions.md) | Accepted |
 | 0147 | [LumaCast outputs are channels with an input and a destination](0147-output-channels.md) | Accepted |
 | 0148 | [Lyrics save in one transaction](0148-lyrics-save-in-one-transaction.md) | Accepted |
+| 0149 | [Macros become automations, and their steps are a tree](0149-automation-steps-are-a-tree.md) | Accepted |
 
 ## Stream
 

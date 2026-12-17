@@ -1,12 +1,12 @@
-import { FilmStrip, FlowArrow, Image, Prohibit, Rectangle, SpeakerHigh, Stack, XCircle } from '@phosphor-icons/react';
+import { Eraser, FilmStrip, FlowArrow, Image, Monitor, Prohibit, SpeakerHigh, Stack } from '@phosphor-icons/react';
 import type { ComponentProps } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { MediaAsset } from '@lumacast/composition';
 import type { Cue } from '@lumacast/automation';
 
-type IconProps = Omit<ComponentProps<typeof XCircle>, 'ref'>;
+type IconProps = Omit<ComponentProps<typeof FlowArrow>, 'ref'>;
 
-export function MacroIcon(props: IconProps) {
+export function AutomationIcon(props: IconProps) {
   return <FlowArrow {...props} />;
 }
 
@@ -15,14 +15,14 @@ export function CueIcon({
   mediaAssets,
   ...props
 }: IconProps & {
-  cue: Cue;
+  cue: Pick<Cue, 'kind' | 'payload'>;
   mediaAssets: Pick<MediaAsset, 'id' | 'type'>[];
 }) {
   switch (cue.kind) {
     case 'overlay.activate':
       return <Stack {...props} />;
     case 'stage.set':
-      return <Rectangle {...props} />;
+      return <Monitor {...props} />;
     case 'audio.arm':
       return <SpeakerHigh {...props} />;
     case 'video.arm':
@@ -41,12 +41,12 @@ export function CueIcon({
     case 'audio.clear':
     case 'layer.clear':
     case 'layer.clearAll':
-      return <XCircle {...props} />;
+      return <Eraser {...props} />;
   }
 
   return renderUnhandledCueIcon(cue.kind, props);
 }
 
 function renderUnhandledCueIcon(_kind: never, props: IconProps) {
-  return <XCircle {...props} />;
+  return <Eraser {...props} />;
 }

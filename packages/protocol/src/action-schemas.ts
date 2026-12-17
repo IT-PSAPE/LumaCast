@@ -43,12 +43,12 @@ import { s } from './schema';
 import type { Schema, JsonSchema } from './schema';
 import { fail } from './codecs';
 import type { CodecContext } from './codecs';
-import { cueDeleteSchema, itemApplyThemeSchema, itemCreateSchema, itemDeleteSchema, itemDetachThemeSchema, itemDuplicateSchema, itemGetSchema, itemListSchema, itemMoveSchema, itemRenameSchema, lyricBlankSlidesSchema, macroDeleteSchema, macroSetOrderSchema, mediaDeleteSchema, mediaEnsureDerivativeSchema, mediaImportSchema, mediaListSchema, mediaReplaceSourceSchema, overlayApplyThemeSchema, overlayCreateSchema, overlayDeleteSchema, overlaySetEnabledSchema, overlaySetOrderSchema, overlayUpdateSchema, playlistAddItemSchema, playlistCreateSchema, playlistDeleteSchema, playlistGetSchema, playlistMoveRowSchema, playlistRemoveRowSchema, playlistRenameSchema, playlistSetIconSchema, playlistSetOrderSchema, scheduleDeleteSchema, separatorCreateSchema, separatorRenameSchema, separatorSetColorSchema, slideCreateSchema, slideDeleteSchema, slideDuplicateSchema, slideGetSchema, slideSetOrderSchema, slideUpdateNotesSchema, stageCreateSchema, stageDeleteSchema, stageDuplicateSchema, stageSetOrderSchema, stageUpdateSchema, themeCreateSchema, themeDeleteSchema, themeListSchema, themeSetOrderSchema, themeSyncLinkedItemsSchema, themeUpdateSchema, triggerBindingDeleteSchema } from './action-schemas-library';
+import { cueDeleteSchema, itemApplyThemeSchema, itemCreateSchema, itemDeleteSchema, itemDetachThemeSchema, itemDuplicateSchema, itemGetSchema, itemListSchema, itemMoveSchema, itemRenameSchema, lyricBlankSlidesSchema, automationDeleteSchema, automationSetOrderSchema, mediaDeleteSchema, mediaEnsureDerivativeSchema, mediaImportSchema, mediaListSchema, mediaReplaceSourceSchema, overlayApplyThemeSchema, overlayCreateSchema, overlayDeleteSchema, overlaySetEnabledSchema, overlaySetOrderSchema, overlayUpdateSchema, playlistAddItemSchema, playlistCreateSchema, playlistDeleteSchema, playlistGetSchema, playlistMoveRowSchema, playlistRemoveRowSchema, playlistRenameSchema, playlistSetIconSchema, playlistSetOrderSchema, scheduleDeleteSchema, separatorCreateSchema, separatorRenameSchema, separatorSetColorSchema, slideCreateSchema, slideDeleteSchema, slideDuplicateSchema, slideGetSchema, slideSetOrderSchema, slideUpdateNotesSchema, stageCreateSchema, stageDeleteSchema, stageDuplicateSchema, stageSetOrderSchema, stageUpdateSchema, themeCreateSchema, themeDeleteSchema, themeListSchema, themeSetOrderSchema, themeSyncLinkedItemsSchema, themeUpdateSchema, triggerBindingDeleteSchema } from './action-schemas-library';
 import { emptyParamsSchema, idSchema } from './action-schemas-common';
 import { elementCreateSchema, elementCreateVariantSchema, elementUpdateSchema, slideUpdateBackgroundSchema } from './action-schemas-elements';
-import { cueCreateSchema, cueUpdateSchema, macroCreateSchema, macroUpdateSchema, scheduleSaveSchema, slideTagAssignSchema, slideTagCreateSchema, slideTagUpdateSchema, timerCreateSchema, timerUpdateSchema, triggerBindingCreateSchema } from './action-schemas-automation';
+import { cueCreateSchema, cueUpdateSchema, automationCreateSchema, automationUpdateSchema, scheduleSaveSchema, slideTagAssignSchema, slideTagCreateSchema, slideTagUpdateSchema, timerCreateSchema, timerUpdateSchema, triggerBindingCreateSchema } from './action-schemas-automation';
 import { clipboardWriteSchema, logsReadSessionSchema, outputSetEnabledSchema, outputUpdateConfigSchema, projectExportBundleSchema, projectImportBundleSchema, projectInspectBundleSchema, projectRestoreBackupSchema, searchContentSchema } from './action-schemas-project';
-import { audioArmSchema, audioSeekSchema, audioSetVolumeSchema, cueRunSchema, documentExtractTextSchema, elementAlignSchema, elementDistributeSchema, elementGroupSchema, elementNudgeSchema, elementOptionalTargetSchema, elementRenameSchema, elementSelectManySchema, elementSelectSchema, elementSetRichTextSchema, elementToggleLockSchema, elementToggleVisibilitySchema, elementUngroupSchema, macroRunSchema, mediaLayerSetSchema, navigationBrowseItemSchema, navigationSelectPlaylistEntrySchema, navigationSelectPlaylistSchema, overlayActivateSchema, overlayClearSchema, overlaySetModeSchema, slideActivateSchema, slideJumpToSchema, slideRenderContactSheetSchema, slideRenderSchema, slideSelectRangeSchema, slideSelectSchema, stageArmSchema, timerResetSchema, timerStartSchema, timerStopSchema, videoArmSchema, videoSeekSchema, videoSetVolumeSchema, workbenchSetModeSchema, workbenchSetProgramModeSchema, workbenchSetSlideBrowserModeSchema, workbenchTogglePanelSchema } from './action-schemas-renderer';
+import { audioArmSchema, audioSeekSchema, audioSetVolumeSchema, cueRunSchema, documentExtractTextSchema, elementAlignSchema, elementDistributeSchema, elementGroupSchema, elementNudgeSchema, elementOptionalTargetSchema, elementRenameSchema, elementSelectManySchema, elementSelectSchema, elementSetRichTextSchema, elementToggleLockSchema, elementToggleVisibilitySchema, elementUngroupSchema, automationRunSchema, mediaLayerSetSchema, navigationBrowseItemSchema, navigationSelectPlaylistEntrySchema, navigationSelectPlaylistSchema, overlayActivateSchema, overlayClearSchema, overlaySetModeSchema, slideActivateSchema, slideJumpToSchema, slideRenderContactSheetSchema, slideRenderSchema, slideSelectRangeSchema, slideSelectSchema, stageArmSchema, timerResetSchema, timerStartSchema, timerStopSchema, videoArmSchema, videoSeekSchema, videoSetVolumeSchema, workbenchSetModeSchema, workbenchSetProgramModeSchema, workbenchSetSlideBrowserModeSchema, workbenchTogglePanelSchema } from './action-schemas-renderer';
 
 
 // ---------------------------------------------------------------------------
@@ -142,11 +142,11 @@ export const ACTION_SCHEMAS: Readonly<Record<ActionId, ActionSchema>> = {
   'cue.update': { params: cueUpdateSchema },
   'cue.delete': { params: cueDeleteSchema },
   'cue.list': { params: emptyParamsSchema },
-  'macro.create': { params: macroCreateSchema },
-  'macro.update': { params: macroUpdateSchema },
-  'macro.delete': { params: macroDeleteSchema },
-  'macro.setOrder': { params: macroSetOrderSchema },
-  'macro.list': { params: emptyParamsSchema },
+  'automation.create': { params: automationCreateSchema },
+  'automation.update': { params: automationUpdateSchema },
+  'automation.delete': { params: automationDeleteSchema },
+  'automation.setOrder': { params: automationSetOrderSchema },
+  'automation.list': { params: emptyParamsSchema },
   'triggerBinding.create': { params: triggerBindingCreateSchema },
   'triggerBinding.delete': { params: triggerBindingDeleteSchema },
   'triggerBinding.list': { params: emptyParamsSchema },
@@ -232,8 +232,8 @@ export const ACTION_SCHEMAS: Readonly<Record<ActionId, ActionSchema>> = {
   'timer.reset': { params: timerResetSchema },
   'timer.resetAll': { params: emptyParamsSchema },
   // --- Automation exec (renderer) ---
-  'macro.run': { params: macroRunSchema },
-  'macro.cancelAll': { params: emptyParamsSchema },
+  'automation.run': { params: automationRunSchema },
+  'automation.cancelAll': { params: emptyParamsSchema },
   'cue.run': { params: cueRunSchema },
   // --- Workbench (renderer) ---
   'workbench.setMode': { params: workbenchSetModeSchema },

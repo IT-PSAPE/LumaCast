@@ -3,9 +3,11 @@
 import { stampExplicitOverrides } from '@lumacast/composition';
 import type { SlideElement } from '@lumacast/composition';
 import type { Id } from '@lumacast/kernel';
-import { decodePlaybackSchedule, decodeThemeOverrideKeys, promoteValidated } from './codecs';
+import { stepsFromLegacyCues } from '@lumacast/automation';
+import type { LegacyCueRow } from '@lumacast/automation';
+import { decodeAutomationStepsJson, decodePlaybackSchedule, decodeThemeOverrideKeys, promoteValidated } from './codecs';
 import type { ProjectBackup, ProjectBackupTables } from './project-backup';
-import { LEGACY_V2_PROJECT_BACKUP_COLUMN_SPECS, LEGACY_V2_PROJECT_BACKUP_TABLE_KEYS, PROJECT_BACKUP_COLUMN_SPECS, PROJECT_BACKUP_COLUMN_SPECS_BEFORE_TIMERS, PROJECT_BACKUP_EARLIEST_SUPPORTED_SCHEMA_VERSION, PROJECT_BACKUP_FORMAT, PROJECT_BACKUP_LEGACY_VERSION, PROJECT_BACKUP_PREVIOUS_SCHEMA_VERSION, PROJECT_BACKUP_PREVIOUS_VERSION, PROJECT_BACKUP_PRE_PLAYLIST_ICON_SCHEMA_VERSION, PROJECT_BACKUP_PRE_RUNTIME_BLANK_SCHEMA_VERSION, PROJECT_BACKUP_PRE_SLIDE_TAG_SCHEMA_VERSION, PROJECT_BACKUP_PRE_TIMERS_SCHEMA_VERSION, PROJECT_BACKUP_SCHEMA_33_COLUMN_SPECS, PROJECT_BACKUP_SCHEMA_33_TABLE_KEYS, PROJECT_BACKUP_SCHEMA_34_COLUMN_SPECS, PROJECT_BACKUP_SCHEMA_35_TABLE_KEYS, PROJECT_BACKUP_SCHEMA_36_COLUMN_SPECS, PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION, PROJECT_BACKUP_TABLE_KEYS, PROJECT_BACKUP_TABLE_KEYS_V30, PROJECT_BACKUP_VERSION, ProjectBackupValidationError } from './project-backup-specs';
+import { LEGACY_V2_PROJECT_BACKUP_COLUMN_SPECS, LEGACY_V2_PROJECT_BACKUP_TABLE_KEYS, PROJECT_BACKUP_COLUMN_SPECS, PROJECT_BACKUP_COLUMN_SPECS_BEFORE_TIMERS, PROJECT_BACKUP_EARLIEST_SUPPORTED_SCHEMA_VERSION, PROJECT_BACKUP_FORMAT, PROJECT_BACKUP_LEGACY_VERSION, PROJECT_BACKUP_PREVIOUS_SCHEMA_VERSION, PROJECT_BACKUP_PREVIOUS_VERSION, PROJECT_BACKUP_PRE_AUTOMATIONS_SCHEMA_VERSION, PROJECT_BACKUP_PRE_PLAYLIST_ICON_SCHEMA_VERSION, PROJECT_BACKUP_PRE_RUNTIME_BLANK_SCHEMA_VERSION, PROJECT_BACKUP_PRE_SLIDE_TAG_SCHEMA_VERSION, PROJECT_BACKUP_PRE_TIMERS_SCHEMA_VERSION, PROJECT_BACKUP_SCHEMA_33_COLUMN_SPECS, PROJECT_BACKUP_SCHEMA_33_TABLE_KEYS, PROJECT_BACKUP_SCHEMA_34_COLUMN_SPECS, PROJECT_BACKUP_SCHEMA_35_TABLE_KEYS, PROJECT_BACKUP_SCHEMA_36_COLUMN_SPECS, PROJECT_BACKUP_SCHEMA_37_COLUMN_SPECS, PROJECT_BACKUP_SCHEMA_37_TABLE_KEYS, PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION, PROJECT_BACKUP_TABLE_KEYS, PROJECT_BACKUP_TABLE_KEYS_V30, PROJECT_BACKUP_VERSION, ProjectBackupValidationError } from './project-backup-specs';
 import type { ProjectBackupColumnSpec } from './project-backup-specs';
 
 
@@ -90,7 +92,14 @@ function assertProjectBackupRow(
         break;
     }
   }
-  const isCurrentRowShape = columnSpecs === PROJECT_BACKUP_COLUMN_SPECS || columnSpecs === PROJECT_BACKUP_SCHEMA_36_COLUMN_SPECS;
+  const isCurrentRowShape = columnSpecs === PROJECT_BACKUP_COLUMN_SPECS || columnSpecs === PROJECT_BACKUP_SCHEMA_36_COLUMN_SPECS || columnSpecs === PROJECT_BACKUP_SCHEMA_37_COLUMN_SPECS;
+  if (columnSpecs === PROJECT_BACKUP_COLUMN_SPECS && tableName === 'automations') {
+    try {
+      decodeAutomationStepsJson(record.steps_json as string, { boundary: 'project-backup', operation: 'validateProjectBackup', path: `${path}.steps_json` });
+    } catch (cause) {
+      throw new ProjectBackupValidationError(`Invalid project backup: ${cause instanceof Error ? cause.message : String(cause)}`);
+    }
+  }
   if (isCurrentRowShape && tableName === 'slide_elements' && record.theme_override_keys_json !== null) {
     try {
       decodeThemeOverrideKeys(JSON.parse(record.theme_override_keys_json as string), { boundary: 'project-backup', operation: 'validateProjectBackup', path });
@@ -118,9 +127,11 @@ function assertProjectBackupRow(
 /**
  * The single named validation entry point for the project-backup contract.
  * Rejects documents with an unsupported (including future) format/version, a
- * `schemaVersion` other than 37 (current), 36 (pre-playlist-icon), 35 (pre-timers), 34 (pre-blank-
+ * `schemaVersion` other than 38 (current), 37 (pre-automations), 36 (pre-playlist-icon), 35 (pre-timers), 34 (pre-blank-
  * slide-mode), 33 (the pre-tag v3 shape), or 32, 31, or 30 (previous versions
- * — normalized to 37 by the envelope check below, never rejected: schema 36
+ * — normalized to 38 by the envelope check below, never rejected: schema 37
+ * and older have their `actions`/`action_steps` rows converted to `automations`
+ * with step trees (and `macro` trigger targets renamed); schema 36
  * and older gain `playlists.icon: null`; schema 35
  * gains an empty `timers` table; schema 33 gains an empty `slide_tags` table
  * and null `slides.tag_id` values; schema 30 gains an
@@ -141,7 +152,7 @@ interface ValidProjectBackupEnvelope {
   backfillLegacyOverrides: boolean;
 }
 
-function validateProjectBackupEnvelope(input: unknown): ValidProjectBackupEnvelope {
+function validateProjectBackupEnvelopeBeforeAutomations(input: unknown): ValidProjectBackupEnvelope {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
     throw new ProjectBackupValidationError('Invalid project backup: must be an object.');
   }
@@ -174,6 +185,7 @@ function validateProjectBackupEnvelope(input: unknown): ValidProjectBackupEnvelo
 
   const schemaVersion = candidate.schemaVersion;
   const isCurrentSchema = isCurrentFormat && schemaVersion === PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION;
+  const isPreAutomationsSchema = isCurrentFormat && schemaVersion === PROJECT_BACKUP_PRE_AUTOMATIONS_SCHEMA_VERSION;
   const isPreIconSchema = isCurrentFormat && schemaVersion === PROJECT_BACKUP_PRE_PLAYLIST_ICON_SCHEMA_VERSION;
   const isPreTimersSchema = isCurrentFormat && schemaVersion === PROJECT_BACKUP_PRE_TIMERS_SCHEMA_VERSION;
   const isPreRuntimeBlankSchema = isCurrentFormat && schemaVersion === PROJECT_BACKUP_PRE_RUNTIME_BLANK_SCHEMA_VERSION;
@@ -184,7 +196,7 @@ function validateProjectBackupEnvelope(input: unknown): ValidProjectBackupEnvelo
     && schemaVersion >= PROJECT_BACKUP_EARLIEST_SUPPORTED_SCHEMA_VERSION
     && schemaVersion <= PROJECT_BACKUP_PREVIOUS_SCHEMA_VERSION;
   const isEarliestSchema = schemaVersion === PROJECT_BACKUP_EARLIEST_SUPPORTED_SCHEMA_VERSION;
-  if (!isCurrentSchema && !isPreIconSchema && !isPreTimersSchema && !isPreRuntimeBlankSchema && !isPreSlideTagSchema && !isLegacyV2Schema) {
+  if (!isCurrentSchema && !isPreAutomationsSchema && !isPreIconSchema && !isPreTimersSchema && !isPreRuntimeBlankSchema && !isPreSlideTagSchema && !isLegacyV2Schema) {
     throw new ProjectBackupValidationError(
       `Unsupported backup format/schema version combination: version ${describeProjectBackupValue(candidate.version)}, schema ${describeProjectBackupValue(schemaVersion)}.`,
     );
@@ -213,9 +225,11 @@ function validateProjectBackupEnvelope(input: unknown): ValidProjectBackupEnvelo
   // element rows must carry exactly the 31 column set and are normalized
   // with `theme_override_keys_json: null` (a 30/31-era database holds no
   // override metadata, so nothing is silently lost).
-  const expectedKeys = isCurrentSchema || isPreIconSchema
+  const expectedKeys = isCurrentSchema
     ? PROJECT_BACKUP_TABLE_KEYS
-    : isPreTimersSchema || isPreRuntimeBlankSchema
+    : isPreAutomationsSchema || isPreIconSchema
+      ? PROJECT_BACKUP_SCHEMA_37_TABLE_KEYS
+      : isPreTimersSchema || isPreRuntimeBlankSchema
       ? PROJECT_BACKUP_SCHEMA_35_TABLE_KEYS
       : isPreSlideTagSchema
         ? PROJECT_BACKUP_SCHEMA_33_TABLE_KEYS
@@ -235,6 +249,23 @@ function validateProjectBackupEnvelope(input: unknown): ValidProjectBackupEnvelo
 
   if (isCurrentSchema) {
     return { backup: input as ProjectBackup, tables: tablesRecord, backfillLegacyOverrides: false };
+  }
+
+  // Schema 37 is the current shape with `actions` and `action_steps` where 38
+  // has `automations`; `validateProjectBackupEnvelope` converts it.
+  if (isPreAutomationsSchema) {
+    for (const tableName of expectedKeys) {
+      const rows = tablesRecord[tableName];
+      if (!Array.isArray(rows)) throw new ProjectBackupValidationError(`Invalid project backup: tables.${tableName} must be an array.`);
+      rows.forEach((row, rowIndex) => assertProjectBackupRow(row, tableName, rowIndex, PROJECT_BACKUP_SCHEMA_37_COLUMN_SPECS));
+    }
+    const normalized: ProjectBackup = {
+      format: PROJECT_BACKUP_FORMAT,
+      version: PROJECT_BACKUP_VERSION,
+      schemaVersion: PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION,
+      tables: promoteValidated<ProjectBackupTables>(tablesRecord),
+    };
+    return { backup: normalized, tables: tablesRecord, backfillLegacyOverrides: false };
   }
 
   if (isPreIconSchema) {
@@ -296,7 +327,7 @@ function validateProjectBackupEnvelope(input: unknown): ValidProjectBackupEnvelo
       rows.forEach((row, rowIndex) => assertProjectBackupRow(row, tableName, rowIndex, PROJECT_BACKUP_SCHEMA_33_COLUMN_SPECS));
     }
     const normalizedTables: Record<string, unknown> = {};
-    for (const tableName of PROJECT_BACKUP_TABLE_KEYS) normalizedTables[tableName] = tablesRecord[tableName] ?? [];
+    for (const tableName of PROJECT_BACKUP_SCHEMA_37_TABLE_KEYS) normalizedTables[tableName] = tablesRecord[tableName] ?? [];
     normalizedTables.slides = (tablesRecord.slides as Array<Record<string, unknown>>)
       .map((row) => ({ ...row, tag_id: null }));
     normalizedTables.slide_tags = [];
@@ -358,7 +389,7 @@ function validateProjectBackupEnvelope(input: unknown): ValidProjectBackupEnvelo
     });
 
   const normalizedTables: Record<string, unknown> = {};
-  for (const tableName of PROJECT_BACKUP_TABLE_KEYS) {
+  for (const tableName of PROJECT_BACKUP_SCHEMA_37_TABLE_KEYS) {
     normalizedTables[tableName] = tablesRecord[tableName] ?? [];
   }
   normalizedTables.slides = legacySlides
@@ -391,6 +422,57 @@ function validateProjectBackupEnvelope(input: unknown): ValidProjectBackupEnvelo
     tables: promoteValidated<ProjectBackup['tables']>(normalizedTables),
   };
   return { backup: normalized, tables: normalizedTables, backfillLegacyOverrides: schemaVersion < 32 };
+}
+
+/**
+ * Documents before schema 38 describe an automation as an `actions` row plus
+ * `action_steps` rows, each cue with a delay before and after, and call an
+ * automation trigger target `macro`. Converts them with the same
+ * `stepsFromLegacyCues` the schema 38 database migration uses.
+ */
+function convertLegacyAutomationTables(tables: Record<string, unknown>): Record<string, unknown> {
+  const { actions, action_steps: actionSteps, ...rest } = tables;
+  const actionRows = actions as Array<Record<string, unknown>>;
+  const cueIds = new Set((tables.cues as Array<{ id: string }>).map((row) => row.id));
+  const actionIds = new Set(actionRows.map((row) => row.id as string));
+  const rowsByAction = new Map<string, LegacyCueRow[]>();
+  const orderedSteps = (actionSteps as Array<Record<string, unknown>>).slice().sort((left, right) =>
+    (left.order_index as number) - (right.order_index as number)
+    || (left.created_at as string).localeCompare(right.created_at as string)
+    || (left.id as string).localeCompare(right.id as string));
+  for (const step of orderedSteps) {
+    const actionId = step.action_id as string;
+    if (!actionIds.has(actionId)) {
+      throw new ProjectBackupValidationError(`Invalid project backup: action_steps.action_id on row ${step.id} references missing id ${actionId}.`);
+    }
+    // A null cue id names nothing; the database migration drops such a row too.
+    if (step.cue_id === null) continue;
+    if (!cueIds.has(step.cue_id as string)) {
+      throw new ProjectBackupValidationError(`Invalid project backup: action_steps.cue_id on row ${step.id} references missing id ${step.cue_id}.`);
+    }
+    const list = rowsByAction.get(actionId) ?? [];
+    list.push({ cueId: step.cue_id as string, delayBeforeMs: step.delay_before_ms as number, delayAfterMs: step.delay_after_ms as number });
+    rowsByAction.set(actionId, list);
+  }
+  return {
+    ...rest,
+    automations: actionRows.map((row) => ({ ...row, steps_json: JSON.stringify(stepsFromLegacyCues(rowsByAction.get(row.id as string) ?? [])) })),
+    trigger_bindings: (tables.trigger_bindings as Array<Record<string, unknown>>)
+      .map((row) => (row.target_type === 'macro' ? { ...row, target_type: 'automation' } : row)),
+  };
+}
+
+function validateProjectBackupEnvelope(input: unknown): ValidProjectBackupEnvelope {
+  const envelope = validateProjectBackupEnvelopeBeforeAutomations(input);
+  if (!Array.isArray(envelope.tables.actions)) return envelope;
+  const tables = convertLegacyAutomationTables(envelope.tables);
+  const backup: ProjectBackup = {
+    format: PROJECT_BACKUP_FORMAT,
+    version: PROJECT_BACKUP_VERSION,
+    schemaVersion: PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION,
+    tables: promoteValidated<ProjectBackupTables>(tables),
+  };
+  return { ...envelope, backup, tables };
 }
 
 /** Older documents predate `playlists.icon`: every playlist row imports with the default (null) icon. */

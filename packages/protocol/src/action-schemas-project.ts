@@ -6,7 +6,7 @@ import type { Schema } from './schema';
 import type { SearchContentInput, BundleExportOptions } from './rpc-inputs';
 import type { NdiOutputConfig } from './ndi-observability';
 import type { BundleBrokenReferenceDecision, BundleBrokenReferenceAction } from './rpc-results';
-import type { ProjectBackup, ProjectBackupTables, ProjectBackupItemRow, ProjectBackupSlideRow, ProjectBackupSlideElementRow, ProjectBackupPlaylistRow, ProjectBackupPlaylistEntryRow, ProjectBackupMediaAssetRow, ProjectBackupOverlayRow, ProjectBackupThemeRow, ProjectBackupStageRow, ProjectBackupSlideTagRow, ProjectBackupTimerRow, ProjectBackupCueRow, ProjectBackupMacroRow, ProjectBackupMacroStepRow, ProjectBackupTriggerBindingRow, ProjectBackupPlaybackScheduleRow } from './project-backup';
+import type { ProjectBackup, ProjectBackupTables, ProjectBackupItemRow, ProjectBackupSlideRow, ProjectBackupSlideElementRow, ProjectBackupPlaylistRow, ProjectBackupPlaylistEntryRow, ProjectBackupMediaAssetRow, ProjectBackupOverlayRow, ProjectBackupThemeRow, ProjectBackupStageRow, ProjectBackupSlideTagRow, ProjectBackupTimerRow, ProjectBackupCueRow, ProjectBackupAutomationRow, ProjectBackupTriggerBindingRow, ProjectBackupPlaybackScheduleRow } from './project-backup';
 import { idSchema } from './action-schemas-common';
 import { TIMER_FORMAT_VALUES, TIMER_KIND_VALUES, elementLayerSchema } from './action-schemas-elements';
 import { cueFailurePolicySchema, cueKindSchema, onScopeExitSchema, scopeLevelSchema, slideTagColorKeySchema, triggerBindingTargetTypeSchema, triggerTypeSchema } from './action-schemas-automation';
@@ -210,7 +210,7 @@ const projectBackupCueRowSchema = s.object({
   ...backupTimestampProps(),
 }) satisfies Schema<ProjectBackupCueRow>;
 
-const projectBackupMacroRowSchema = s.object({
+const projectBackupAutomationRowSchema = s.object({
   id: idSchema,
   name: s.string(),
   description: s.string(),
@@ -218,22 +218,10 @@ const projectBackupMacroRowSchema = s.object({
   on_scope_exit: onScopeExitSchema,
   loop_enabled: s.number().describe('0 or 1'),
   loop_count: s.nullable(s.number()),
+  steps_json: s.string().describe('The automation steps as a JSON string'),
   order_index: s.number(),
   ...backupTimestampProps(),
-}) satisfies Schema<ProjectBackupMacroRow>;
-
-const projectBackupMacroStepRowSchema = s.object({
-  id: idSchema,
-  action_id: idSchema,
-  kind: cueKindSchema,
-  payload_json: s.string(),
-  failure_policy: cueFailurePolicySchema,
-  cue_id: s.nullable(idSchema),
-  order_index: s.number(),
-  delay_before_ms: s.number(),
-  delay_after_ms: s.number(),
-  ...backupTimestampProps(),
-}) satisfies Schema<ProjectBackupMacroStepRow>;
+}) satisfies Schema<ProjectBackupAutomationRow>;
 
 const projectBackupTriggerBindingRowSchema = s.object({
   id: idSchema,
@@ -275,8 +263,7 @@ const projectBackupTablesSchema = s.object({
   overlay_themes: s.array(projectBackupThemeRowSchema),
   stages: s.array(projectBackupStageRowSchema),
   cues: s.array(projectBackupCueRowSchema),
-  actions: s.array(projectBackupMacroRowSchema),
-  action_steps: s.array(projectBackupMacroStepRowSchema),
+  automations: s.array(projectBackupAutomationRowSchema),
   trigger_bindings: s.array(projectBackupTriggerBindingRowSchema),
   playback_schedules: s.array(projectBackupPlaybackScheduleRowSchema),
 }) satisfies Schema<ProjectBackupTables>;

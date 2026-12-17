@@ -14,7 +14,7 @@ describe('workbench.setMode (agent action)', () => {
   });
 
   it('still switches to every other mode', async () => {
-    for (const mode of ['show', 'item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'macro-editor', 'settings']) {
+    for (const mode of ['show', 'item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'automation-editor', 'settings']) {
       const { setWorkbenchMode, contexts: value } = contexts();
       await executeRendererAction('workbench.setMode', { mode }, value);
       expect(setWorkbenchMode).toHaveBeenCalledWith(mode);

@@ -4,7 +4,7 @@ import { nowIso } from '@lumacast/kernel';
 import type { Id } from '@lumacast/kernel';
 import type { AppSnapshot, SnapshotPatch } from '@lumacast/protocol';
 import { defineMethods } from './define';
-import { DEFAULT_W, DEFAULT_H, MEDIA_ASSET_TABLES, THEME_CONTAINER_KIND_BY_TABLE, chunkValues, encodeOverrideKeysColumn, normalizeDelayMs } from './support';
+import { DEFAULT_W, DEFAULT_H, MEDIA_ASSET_TABLES, THEME_CONTAINER_KIND_BY_TABLE, chunkValues, encodeOverrideKeysColumn } from './support';
 import type { ThemeTableName, BuildPatchSpec } from './support';
 
 /** Named SQL statements for this module. */
@@ -28,10 +28,7 @@ const SQL = {
   insertOverlays: `INSERT INTO overlays (id, name, enabled, animation_json, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
   insertStages: `INSERT INTO stages (id, name, width, height, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
   insertCues: `INSERT INTO cues (id, kind, payload_json, failure_policy, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-  insertActions: `INSERT INTO actions (id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, order_index, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  insertActionSteps: `INSERT INTO action_steps
-    (id, action_id, cue_id, kind, order_index, payload_json, failure_policy, delay_before_ms, delay_after_ms, created_at, updated_at)
+  insertAutomations: `INSERT INTO automations (id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, steps_json, order_index, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   insertTriggerBindings: `INSERT INTO trigger_bindings
     (id, trigger_type, source_id, target_type, target_id, config_json, enabled, created_at, updated_at)
@@ -108,7 +105,7 @@ export const snapshotApi = defineMethods<SnapshotApi>({
       playlists: this.getPlaylists(),
       playlistEntries: this.getAllPlaylistRows(),
       cues: this.listCues(),
-      macros: this.listMacros(),
+      automations: this.listAutomations(),
       triggerBindings: this.listTriggerBindings(),
       playbackSchedules: this.listPlaybackSchedules(),
       slideTags: this.listSlideTags(),
@@ -149,8 +146,7 @@ export const snapshotApi = defineMethods<SnapshotApi>({
     const tx = this.db.transaction(() => {
       this.db.exec(`
         DELETE FROM trigger_bindings;
-        DELETE FROM action_steps;
-        DELETE FROM actions;
+        DELETE FROM automations;
         DELETE FROM cues;
         DELETE FROM playback_schedules;
         DELETE FROM playlist_entries;
@@ -341,40 +337,23 @@ export const snapshotApi = defineMethods<SnapshotApi>({
         insertCue.run(cue.id, cue.kind, JSON.stringify(cue.payload), cue.failurePolicy, cue.createdAt, cue.updatedAt);
       }
 
-      const insertMacro = this.db.prepare(
-        SQL.insertActions
+      const insertAutomation = this.db.prepare(
+        SQL.insertAutomations
       );
-      const insertMacroStep = this.db.prepare(
-        SQL.insertActionSteps
-      );
-      snapshot.macros.forEach((macro, macroIndex) => {
-        insertMacro.run(
-          macro.id,
-          macro.name,
-          macro.description,
-          macro.scopeLevel,
-          macro.onScopeExit,
-          macro.loopEnabled ? 1 : 0,
-          macro.loopCount,
-          macro.order ?? macroIndex,
-          macro.createdAt,
-          macro.updatedAt,
+      snapshot.automations.forEach((automation, automationIndex) => {
+        insertAutomation.run(
+          automation.id,
+          automation.name,
+          automation.description,
+          automation.scopeLevel,
+          automation.onScopeExit,
+          automation.loopEnabled ? 1 : 0,
+          automation.loopCount,
+          JSON.stringify(automation.steps),
+          automation.order ?? automationIndex,
+          automation.createdAt,
+          automation.updatedAt,
         );
-        for (const step of macro.cues) {
-          insertMacroStep.run(
-            step.id,
-            macro.id,
-            step.cueId,
-            step.cue.kind,
-            step.orderIndex,
-            JSON.stringify(step.cue.payload),
-            step.cue.failurePolicy,
-            normalizeDelayMs(step.delayBeforeMs),
-            normalizeDelayMs(step.delayAfterMs),
-            step.createdAt,
-            step.updatedAt,
-          );
-        }
       });
 
       const insertTriggerBinding = this.db.prepare(
@@ -456,7 +435,7 @@ export const snapshotInternals = defineMethods<SnapshotInternals>({
 
   applySnapshotPatchDeletes(patch: SnapshotPatch): void {
     this.deleteRowsByIds('trigger_bindings', patch.deletes.triggerBindings);
-    this.deleteRowsByIds('actions', patch.deletes.macros);
+    this.deleteRowsByIds('automations', patch.deletes.automations);
     this.deleteRowsByIds('cues', patch.deletes.cues);
     this.deleteRowsByIds('playback_schedules', patch.deletes.playbackSchedules);
     this.deleteRowsByIds('playlist_entries', patch.deletes.playlistEntries);
@@ -489,7 +468,7 @@ export const snapshotInternals = defineMethods<SnapshotInternals>({
     this.upsertPlaylistEntryRows(patch.upserts.playlistEntries);
     this.upsertMediaAssetRows(patch.upserts.mediaAssets);
     this.upsertCueRows(patch.upserts.cues);
-    this.upsertMacroRows(patch.upserts.macros);
+    this.upsertAutomationRows(patch.upserts.automations);
     this.upsertTriggerBindingRows(patch.upserts.triggerBindings);
     this.upsertPlaybackScheduleRows(patch.upserts.playbackSchedules);
     this.deleteRowsByIds('slide_tags', patch.deletes.slideTags);
@@ -579,7 +558,7 @@ export const snapshotInternals = defineMethods<SnapshotInternals>({
     if (spec.upsertPlaylistIds && spec.upsertPlaylistIds.length > 0) patch.upserts.playlists = this.getPlaylistsByIds(spec.upsertPlaylistIds);
     if (spec.upsertPlaylistEntryIds && spec.upsertPlaylistEntryIds.length > 0) patch.upserts.playlistEntries = this.getPlaylistRowsByIds(spec.upsertPlaylistEntryIds);
     if (spec.upsertCueIds && spec.upsertCueIds.length > 0) patch.upserts.cues = this.getCuesByIds(spec.upsertCueIds);
-    if (spec.upsertMacroIds && spec.upsertMacroIds.length > 0) patch.upserts.macros = this.getMacrosByIds(spec.upsertMacroIds);
+    if (spec.upsertAutomationIds && spec.upsertAutomationIds.length > 0) patch.upserts.automations = this.getAutomationsByIds(spec.upsertAutomationIds);
     if (spec.upsertTriggerBindingIds && spec.upsertTriggerBindingIds.length > 0) patch.upserts.triggerBindings = this.getTriggerBindingsByIds(spec.upsertTriggerBindingIds);
     if (spec.upsertPlaybackScheduleIds && spec.upsertPlaybackScheduleIds.length > 0) patch.upserts.playbackSchedules = this.getPlaybackSchedulesByIds(spec.upsertPlaybackScheduleIds);
     if (spec.upsertSlideTagIds && spec.upsertSlideTagIds.length > 0) patch.upserts.slideTags = this.getSlideTagsByIds(spec.upsertSlideTagIds);
@@ -598,7 +577,7 @@ export const snapshotInternals = defineMethods<SnapshotInternals>({
     if (spec.deletedPlaylistIds && spec.deletedPlaylistIds.length > 0) patch.deletes.playlists = [...spec.deletedPlaylistIds];
     if (spec.deletedPlaylistEntryIds && spec.deletedPlaylistEntryIds.length > 0) patch.deletes.playlistEntries = [...spec.deletedPlaylistEntryIds];
     if (spec.deletedCueIds && spec.deletedCueIds.length > 0) patch.deletes.cues = [...spec.deletedCueIds];
-    if (spec.deletedMacroIds && spec.deletedMacroIds.length > 0) patch.deletes.macros = [...spec.deletedMacroIds];
+    if (spec.deletedAutomationIds && spec.deletedAutomationIds.length > 0) patch.deletes.automations = [...spec.deletedAutomationIds];
     if (spec.deletedTriggerBindingIds && spec.deletedTriggerBindingIds.length > 0) patch.deletes.triggerBindings = [...spec.deletedTriggerBindingIds];
     if (spec.deletedPlaybackScheduleIds && spec.deletedPlaybackScheduleIds.length > 0) patch.deletes.playbackSchedules = [...spec.deletedPlaybackScheduleIds];
     if (spec.deletedSlideTagIds && spec.deletedSlideTagIds.length > 0) patch.deletes.slideTags = [...spec.deletedSlideTagIds];

@@ -23,6 +23,7 @@ import {
   validateProjectBackup,
 } from '@lumacast/protocol';
 import type { ProjectBackupTables } from '@lumacast/protocol';
+import { FIXTURE_AUTOMATION_1_STEPS, FIXTURE_AUTOMATION_2_STEPS } from './automation-fixtures';
 import { LATEST_SCHEMA_VERSION } from '../../../../packages/persistence-sqlite/src/migrations';
 import { CastRepository } from '../../../../packages/persistence-sqlite/src/store';
 import type { SqliteDatabase } from '../../../../packages/persistence-sqlite/src/sqlite';
@@ -105,8 +106,7 @@ const BINDING_3_CONFIG = { note: 'x' };
 function clearAllTables(db: SqliteDatabase): void {
   db.exec(`
     DELETE FROM trigger_bindings;
-    DELETE FROM action_steps;
-    DELETE FROM actions;
+    DELETE FROM automations;
     DELETE FROM cues;
     DELETE FROM playback_schedules;
     DELETE FROM slide_elements;
@@ -230,35 +230,18 @@ function seedMaximalFixture(db: SqliteDatabase): void {
     .run('cue-6', 'layer.clear', JSON.stringify(CUE_6_PAYLOAD), 'continue', T4, T4);
 
   db.prepare(
-    `INSERT INTO actions (id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, order_index, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run('macro-1', 'Run Service Cues', 'Auto-advance service', 'item', 'cancel', 0, null, 0, T0, T0);
-  db.prepare(
-    `INSERT INTO actions (id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, order_index, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run('macro-2', 'Slide Loop', 'Loop the slide', 'slide', 'revert', 1, 3, 1, T1, T1);
-
-  db.prepare(
-    `INSERT INTO action_steps (id, action_id, kind, payload_json, failure_policy, cue_id, order_index, delay_before_ms, delay_after_ms, created_at, updated_at)
+    `INSERT INTO automations (id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, steps_json, order_index, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run('step-1', 'macro-1', 'overlay.activate', JSON.stringify(CUE_1_PAYLOAD), 'continue', 'cue-1', 0, 0, 250, T0, T0);
+  ).run('automation-1', 'Run Service Cues', 'Auto-advance service', 'item', 'cancel', 0, null, JSON.stringify(FIXTURE_AUTOMATION_1_STEPS), 0, T0, T0);
   db.prepare(
-    `INSERT INTO action_steps (id, action_id, kind, payload_json, failure_policy, cue_id, order_index, delay_before_ms, delay_after_ms, created_at, updated_at)
+    `INSERT INTO automations (id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, steps_json, order_index, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run('step-2', 'macro-1', 'mediaLayer.set', JSON.stringify(CUE_2_PAYLOAD), 'abort', 'cue-2', 1, 500, 0, T1, T1);
-  db.prepare(
-    `INSERT INTO action_steps (id, action_id, kind, payload_json, failure_policy, cue_id, order_index, delay_before_ms, delay_after_ms, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run('step-3', 'macro-2', 'flow.lifecycle', JSON.stringify(CUE_3_PAYLOAD), 'continue', 'cue-3', 0, 0, 0, T2, T2);
-  db.prepare(
-    `INSERT INTO action_steps (id, action_id, kind, payload_json, failure_policy, cue_id, order_index, delay_before_ms, delay_after_ms, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run('step-4', 'macro-2', 'layer.clear', JSON.stringify(CUE_6_PAYLOAD), 'continue', null, 1, 100, 100, T3, T3);
+  ).run('automation-2', 'Slide Loop', 'Loop the slide', 'slide', 'revert', 1, 3, JSON.stringify(FIXTURE_AUTOMATION_2_STEPS), 1, T1, T1);
 
   db.prepare(
     `INSERT INTO trigger_bindings (id, trigger_type, source_id, target_type, target_id, config_json, enabled, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run('binding-1', 'slide.take', null, 'macro', 'macro-1', JSON.stringify(BINDING_1_CONFIG), 1, T0, T0);
+  ).run('binding-1', 'slide.take', null, 'automation', 'automation-1', JSON.stringify(BINDING_1_CONFIG), 1, T0, T0);
   db.prepare(
     `INSERT INTO trigger_bindings (id, trigger_type, source_id, target_type, target_id, config_json, enabled, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -266,7 +249,7 @@ function seedMaximalFixture(db: SqliteDatabase): void {
   db.prepare(
     `INSERT INTO trigger_bindings (id, trigger_type, source_id, target_type, target_id, config_json, enabled, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run('binding-3', 'app.startup', null, 'macro', 'macro-2', JSON.stringify(BINDING_3_CONFIG), 1, T2, T2);
+  ).run('binding-3', 'app.startup', null, 'automation', 'automation-2', JSON.stringify(BINDING_3_CONFIG), 1, T2, T2);
 }
 
 // ---------------------------------------------------------------------------
@@ -354,20 +337,14 @@ const EXPECTED_TABLES: ProjectBackupTables = {
     { id: 'cue-5', kind: 'stage.set', payload_json: JSON.stringify(CUE_5_PAYLOAD), failure_policy: 'continue', created_at: T3, updated_at: T3 },
     { id: 'cue-6', kind: 'layer.clear', payload_json: JSON.stringify(CUE_6_PAYLOAD), failure_policy: 'continue', created_at: T4, updated_at: T4 },
   ],
-  actions: [
-    { id: 'macro-1', name: 'Run Service Cues', description: 'Auto-advance service', scope_level: 'item', on_scope_exit: 'cancel', loop_enabled: 0, loop_count: null, order_index: 0, created_at: T0, updated_at: T0 },
-    { id: 'macro-2', name: 'Slide Loop', description: 'Loop the slide', scope_level: 'slide', on_scope_exit: 'revert', loop_enabled: 1, loop_count: 3, order_index: 1, created_at: T1, updated_at: T1 },
-  ],
-  action_steps: [
-    { id: 'step-1', action_id: 'macro-1', kind: 'overlay.activate', payload_json: JSON.stringify(CUE_1_PAYLOAD), failure_policy: 'continue', cue_id: 'cue-1', order_index: 0, delay_before_ms: 0, delay_after_ms: 250, created_at: T0, updated_at: T0 },
-    { id: 'step-2', action_id: 'macro-1', kind: 'mediaLayer.set', payload_json: JSON.stringify(CUE_2_PAYLOAD), failure_policy: 'abort', cue_id: 'cue-2', order_index: 1, delay_before_ms: 500, delay_after_ms: 0, created_at: T1, updated_at: T1 },
-    { id: 'step-3', action_id: 'macro-2', kind: 'flow.lifecycle', payload_json: JSON.stringify(CUE_3_PAYLOAD), failure_policy: 'continue', cue_id: 'cue-3', order_index: 0, delay_before_ms: 0, delay_after_ms: 0, created_at: T2, updated_at: T2 },
-    { id: 'step-4', action_id: 'macro-2', kind: 'layer.clear', payload_json: JSON.stringify(CUE_6_PAYLOAD), failure_policy: 'continue', cue_id: null, order_index: 1, delay_before_ms: 100, delay_after_ms: 100, created_at: T3, updated_at: T3 },
+  automations: [
+    { id: 'automation-1', name: 'Run Service Cues', description: 'Auto-advance service', scope_level: 'item', on_scope_exit: 'cancel', loop_enabled: 0, loop_count: null, steps_json: JSON.stringify(FIXTURE_AUTOMATION_1_STEPS), order_index: 0, created_at: T0, updated_at: T0 },
+    { id: 'automation-2', name: 'Slide Loop', description: 'Loop the slide', scope_level: 'slide', on_scope_exit: 'revert', loop_enabled: 1, loop_count: 3, steps_json: JSON.stringify(FIXTURE_AUTOMATION_2_STEPS), order_index: 1, created_at: T1, updated_at: T1 },
   ],
   trigger_bindings: [
-    { id: 'binding-1', trigger_type: 'slide.take', source_id: null, target_type: 'macro', target_id: 'macro-1', config_json: JSON.stringify(BINDING_1_CONFIG), enabled: 1, created_at: T0, updated_at: T0 },
+    { id: 'binding-1', trigger_type: 'slide.take', source_id: null, target_type: 'automation', target_id: 'automation-1', config_json: JSON.stringify(BINDING_1_CONFIG), enabled: 1, created_at: T0, updated_at: T0 },
     { id: 'binding-2', trigger_type: 'slide.activate', source_id: 'slide-pres-1', target_type: 'cue', target_id: 'cue-5', config_json: '{}', enabled: 0, created_at: T1, updated_at: T1 },
-    { id: 'binding-3', trigger_type: 'app.startup', source_id: null, target_type: 'macro', target_id: 'macro-2', config_json: JSON.stringify(BINDING_3_CONFIG), enabled: 1, created_at: T2, updated_at: T2 },
+    { id: 'binding-3', trigger_type: 'app.startup', source_id: null, target_type: 'automation', target_id: 'automation-2', config_json: JSON.stringify(BINDING_3_CONFIG), enabled: 1, created_at: T2, updated_at: T2 },
   ],
   playback_schedules: [],
 };
@@ -469,14 +446,13 @@ describe('project backup serialization (#145, backup v3)', () => {
     expect(tables.stages).toEqual(EXPECTED_TABLES.stages);
   });
 
-  it('maps cues, macros (renamed deckItem scope), macro steps, and trigger bindings field by field', () => {
+  it('maps cues, automations (renamed deckItem scope, step trees as JSON) and trigger bindings field by field', () => {
     const tables = repo.exportProjectBackup().tables;
 
     expect(tables.cues).toEqual(EXPECTED_TABLES.cues);
-    expect(tables.actions).toEqual(EXPECTED_TABLES.actions);
-    expect(tables.action_steps).toEqual(EXPECTED_TABLES.action_steps);
+    expect(tables.automations).toEqual(EXPECTED_TABLES.automations);
     expect(tables.trigger_bindings).toEqual(EXPECTED_TABLES.trigger_bindings);
-    expect(tables.actions.find((a) => a.id === 'macro-1')!.scope_level).toBe('item');
+    expect(tables.automations.find((a) => a.id === 'automation-1')!.scope_level).toBe('item');
   });
 
   it('serializes deterministically: repeated exports of unchanged data are byte-for-byte identical', () => {
@@ -530,7 +506,7 @@ describe('project backup validation (#145, backup v3)', () => {
   it('keeps the core-supported schema version in lockstep with the database migrations', () => {
     expect(PROJECT_BACKUP_VERSION).toBe(3);
     expect(PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION).toBe(LATEST_SCHEMA_VERSION);
-    expect(LATEST_SCHEMA_VERSION).toBe(37);
+    expect(LATEST_SCHEMA_VERSION).toBe(38);
   });
 
   it('rejects a v1/schema-22 backup with an explicit "older app version" message, not a silent/generic failure', () => {
@@ -676,17 +652,23 @@ describe('project backup validation (#145, backup v3)', () => {
     expect(() => validateProjectBackup(twoOwners)).toThrow(/slides\[0\] must have exactly one owner/);
   });
 
-  it('accepts a null cue_id on an action step (the column has no NOT NULL constraint)', () => {
+  it('rejects an automation whose steps_json is not a valid step tree', () => {
     const backup = repo.exportProjectBackup();
-
-    const withNullCueId = {
+    const withSteps = (steps: unknown) => ({
       ...backup,
-      tables: {
-        ...backup.tables,
-        action_steps: [{ ...backup.tables.action_steps[0], cue_id: null }],
-      },
-    };
-    expect(validateProjectBackup(withNullCueId)).toEqual(withNullCueId);
+      tables: { ...backup.tables, automations: [{ ...backup.tables.automations[0], steps_json: JSON.stringify(steps) }] },
+    });
+
+    expect(() => validateProjectBackup(withSteps([{ id: 'a', kind: 'teleport' }]))).toThrow(/automations\[0\]\.steps_json\[0\]\.kind: must be one of/);
+    expect(() => validateProjectBackup(withSteps([{ id: 'a', kind: 'parallel', branches: [{ id: 'b', steps: [] }] }]))).toThrow(/must have at least 2 branches/);
+    expect(() => validateProjectBackup(withSteps([{ id: 'a', kind: 'wait', durationMs: 1 }, { id: 'a', kind: 'wait', durationMs: 2 }]))).toThrow(/duplicate id "a"/);
+    expect(() => validateProjectBackup({ ...withSteps([]), tables: { ...backup.tables, automations: [{ ...backup.tables.automations[0], steps_json: '{}' }] } })).toThrow(/must be an array/);
+  });
+
+  it('rejects a document that still carries actions and action_steps at the current schema version', () => {
+    const backup = repo.exportProjectBackup();
+    const { automations: _automations, ...rest } = backup.tables;
+    expect(() => validateProjectBackup({ ...backup, tables: { ...rest, actions: [], action_steps: [] } })).toThrow(/must have exactly/);
   });
 
   it('rejects a playlist_entries row that carries both label and an owner id, or both label and no owner incorrectly', () => {

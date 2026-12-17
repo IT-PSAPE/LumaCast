@@ -25,15 +25,15 @@ function overlayOrders(repo: CastRepository): number[] {
   return repo.getSnapshot().overlays.slice().sort((a, b) => a.order - b.order).map((overlay) => overlay.order);
 }
 
-function createMacro(repo: CastRepository, name: string): Id {
-  const patch = repo.createMacro({ name });
-  const macro = patch.upserts.macros?.find((candidate) => candidate.name === name);
-  if (!macro) throw new Error(`createMacro returned no macro for ${name}`);
-  return macro.id;
+function createAutomation(repo: CastRepository, name: string): Id {
+  const patch = repo.createAutomation({ name });
+  const automation = patch.upserts.automations?.find((candidate) => candidate.name === name);
+  if (!automation) throw new Error(`createAutomation returned no automation for ${name}`);
+  return automation.id;
 }
 
-function macroNames(repo: CastRepository): string[] {
-  return repo.getSnapshot().macros.slice().sort((a, b) => a.order - b.order).map((macro) => macro.name);
+function automationNames(repo: CastRepository): string[] {
+  return repo.getSnapshot().automations.slice().sort((a, b) => a.order - b.order).map((automation) => automation.name);
 }
 
 function createStage(repo: CastRepository, name: string): Id {
@@ -143,46 +143,46 @@ describe('CastRepository.setOverlayOrder', () => {
   });
 });
 
-describe('CastRepository.setMacroOrder', () => {
-  it('moves a macro to an absolute position and keeps positions dense', () => {
+describe('CastRepository.setAutomationOrder', () => {
+  it('moves an automation to an absolute position and keeps positions dense', () => {
     const { repository: repo, close, cleanup } = createTestRepository();
     try {
-      createMacro(repo, 'Alpha');
-      createMacro(repo, 'Beta');
-      const gamma = createMacro(repo, 'Gamma');
-      expect(macroNames(repo)).toEqual(['Alpha', 'Beta', 'Gamma']);
+      createAutomation(repo, 'Alpha');
+      createAutomation(repo, 'Beta');
+      const gamma = createAutomation(repo, 'Gamma');
+      expect(automationNames(repo)).toEqual(['Alpha', 'Beta', 'Gamma']);
 
-      repo.setMacroOrder(gamma, 0);
+      repo.setAutomationOrder(gamma, 0);
 
-      expect(macroNames(repo)).toEqual(['Gamma', 'Alpha', 'Beta']);
-      expect(repo.getSnapshot().macros.map((macro) => macro.order).sort()).toEqual([0, 1, 2]);
+      expect(automationNames(repo)).toEqual(['Gamma', 'Alpha', 'Beta']);
+      expect(repo.getSnapshot().automations.map((automation) => automation.order).sort()).toEqual([0, 1, 2]);
     } finally {
       close();
       cleanup();
     }
   });
 
-  it('renumbers the remaining macros after a delete', () => {
+  it('renumbers the remaining automations after a delete', () => {
     const { repository: repo, close, cleanup } = createTestRepository();
     try {
-      const alpha = createMacro(repo, 'Alpha');
-      createMacro(repo, 'Beta');
-      createMacro(repo, 'Gamma');
+      const alpha = createAutomation(repo, 'Alpha');
+      createAutomation(repo, 'Beta');
+      createAutomation(repo, 'Gamma');
 
-      repo.deleteMacro(alpha);
+      repo.deleteAutomation(alpha);
 
-      expect(macroNames(repo)).toEqual(['Beta', 'Gamma']);
-      expect(repo.getSnapshot().macros.map((macro) => macro.order).sort()).toEqual([0, 1]);
+      expect(automationNames(repo)).toEqual(['Beta', 'Gamma']);
+      expect(repo.getSnapshot().automations.map((automation) => automation.order).sort()).toEqual([0, 1]);
     } finally {
       close();
       cleanup();
     }
   });
 
-  it('throws for an unknown macro id', () => {
+  it('throws for an unknown automation id', () => {
     const { repository: repo, close, cleanup } = createTestRepository();
     try {
-      expect(() => repo.setMacroOrder('no-such-macro', 0)).toThrow(/Macro not found: no-such-macro/);
+      expect(() => repo.setAutomationOrder('no-such-automation', 0)).toThrow(/Automation not found: no-such-automation/);
     } finally {
       close();
       cleanup();

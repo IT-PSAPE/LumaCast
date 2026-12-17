@@ -270,7 +270,7 @@ describe('NdiService diagnostics cloning', () => {
     expect(diagnostics.senders.audience?.performance.pipeline.takeReasonToNativeSend.sequential.count).toBe(0);
     expect(diagnostics.senders.audience?.performance.pipeline.takeReasonToNativeSend.jump.count).toBe(0);
     expect(diagnostics.senders.audience?.performance.pipeline.takeReasonToNativeSend.crossItem.count).toBe(0);
-    expect(diagnostics.senders.audience?.performance.pipeline.takeReasonToNativeSend.macro.count).toBe(0);
+    expect(diagnostics.senders.audience?.performance.pipeline.takeReasonToNativeSend.automation.count).toBe(0);
     expect(onFrameReleased).toHaveBeenCalledWith(expect.objectContaining({
       accepted: true,
       reason: 'sent',

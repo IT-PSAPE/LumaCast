@@ -31,12 +31,17 @@ function makeBackup(playlists: ProjectBackupTables['playlists'] = []): ProjectBa
       overlay_themes: [],
       stages: [],
       cues: [],
-      actions: [],
-      action_steps: [],
+      automations: [],
       trigger_bindings: [],
       playback_schedules: [],
     },
   };
+}
+
+/** Documents older than schema 38 hold actions and action_steps where a current one holds automations. */
+function beforeAutomations<T extends Record<string, unknown>>(tables: T): Omit<T, 'automations'> & { actions: []; action_steps: [] } {
+  const { automations: _automations, ...rest } = tables;
+  return { ...rest, actions: [], action_steps: [] };
 }
 
 function makePlaylistRow(index: number): ProjectBackupTables['playlists'][number] {
@@ -93,7 +98,7 @@ describe('validateProjectBackupAsync', () => {
     delete legacyTables.slide_tags;
     delete legacyTables.timers;
     legacyTables.slides = (legacyTables.slides as Array<Record<string, unknown>>).map(({ tag_id: _tagId, ...slide }) => slide);
-    const legacy = { ...backup, schemaVersion: 33, tables: legacyTables };
+    const legacy = { ...backup, schemaVersion: 33, tables: beforeAutomations(legacyTables) };
 
     const normalized = validateProjectBackup(legacy);
     await expect(validateProjectBackupAsync(legacy)).resolves.toEqual(normalized);
@@ -112,7 +117,7 @@ describe('validateProjectBackupAsync', () => {
     const legacy = {
       ...backup,
       schemaVersion: 34,
-      tables: { ...tablesWithoutTimers, lyrics: [lyric] },
+      tables: beforeAutomations({ ...tablesWithoutTimers, lyrics: [lyric] }),
     };
 
     expect(validateProjectBackup(legacy).tables.lyrics[0]?.blank_slide_mode).toBe('none');
@@ -121,7 +126,7 @@ describe('validateProjectBackupAsync', () => {
   it('normalizes a pre-timers schema-35 backup with an empty timers table', async () => {
     const backup = makeBackup();
     const { timers: _timers, ...tablesWithoutTimers } = backup.tables;
-    const legacy = { ...backup, schemaVersion: 35, tables: tablesWithoutTimers };
+    const legacy = { ...backup, schemaVersion: 35, tables: beforeAutomations(tablesWithoutTimers) };
 
     const normalized = validateProjectBackup(legacy);
     await expect(validateProjectBackupAsync(legacy)).resolves.toEqual(normalized);
@@ -132,7 +137,7 @@ describe('validateProjectBackupAsync', () => {
   it('normalizes a pre-icon schema-36 backup with null playlist icons', async () => {
     const backup = makeBackup([makePlaylistRow(0)]);
     const legacyPlaylists = backup.tables.playlists.map(({ icon: _icon, ...playlist }) => playlist);
-    const legacy = { ...backup, schemaVersion: 36, tables: { ...backup.tables, playlists: legacyPlaylists } };
+    const legacy = { ...backup, schemaVersion: 36, tables: beforeAutomations({ ...backup.tables, playlists: legacyPlaylists }) };
 
     const normalized = validateProjectBackup(legacy);
     await expect(validateProjectBackupAsync(legacy)).resolves.toEqual(normalized);
@@ -140,15 +145,84 @@ describe('validateProjectBackupAsync', () => {
     expect(normalized.tables.playlists[0]?.icon).toBeNull();
   });
 
+  describe('schema 37 automations', () => {
+    const T = '2026-08-22T00:00:00.000Z';
+    const cueRow = (id: string) => ({ id, kind: 'overlay.clearAll', payload_json: '{}', failure_policy: 'continue', created_at: T, updated_at: T });
+    const actionRow = { id: 'action-1', name: 'Open', description: '', scope_level: 'global', on_scope_exit: 'cancel', loop_enabled: 0, loop_count: null, order_index: 0, created_at: T, updated_at: T };
+    const stepRow = (id: string, order: number, cueId: string | null, before: number, after: number) => ({
+      id, action_id: 'action-1', kind: 'overlay.clearAll', payload_json: '{}', failure_policy: 'continue', cue_id: cueId,
+      order_index: order, delay_before_ms: before, delay_after_ms: after, created_at: T, updated_at: T,
+    });
+    const binding = (id: string, targetType: string, targetId: string) => ({
+      id, trigger_type: 'app.startup', source_id: null, target_type: targetType, target_id: targetId, config_json: '{}', enabled: 1, created_at: T, updated_at: T,
+    });
+
+    function schema37(steps: unknown[]) {
+      const backup = makeBackup();
+      const { automations: _automations, ...rest } = backup.tables;
+      return {
+        ...backup,
+        schemaVersion: 37,
+        tables: {
+          ...rest,
+          cues: [cueRow('cue-1'), cueRow('cue-2')],
+          actions: [actionRow],
+          action_steps: steps,
+          trigger_bindings: [binding('b-1', 'macro', 'action-1'), binding('b-2', 'cue', 'cue-1')],
+        },
+      };
+    }
+
+    it('converts actions and action_steps to automations with step trees, and macro bindings to automation bindings', async () => {
+      const legacy = schema37([stepRow('s-2', 1, 'cue-2', 500, 0), stepRow('s-1', 0, 'cue-1', 0, 250)]);
+
+      // Converted step ids are generated on every call, so two conversions of one document differ only there.
+      const normalized = validateProjectBackup(legacy);
+      const asynchronous = await validateProjectBackupAsync(legacy);
+      expect(asynchronous.tables.automations.map((row) => row.id)).toEqual(['action-1']);
+
+      expect(normalized.schemaVersion).toBe(PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION);
+      expect(normalized.tables).not.toHaveProperty('actions');
+      expect(normalized.tables).not.toHaveProperty('action_steps');
+      expect(normalized.tables.automations).toHaveLength(1);
+      const row = normalized.tables.automations[0]!;
+      expect(row).toMatchObject({ id: 'action-1', name: 'Open', scope_level: 'global', loop_enabled: 0, loop_count: null, order_index: 0 });
+      const steps = JSON.parse(row.steps_json) as Array<Record<string, unknown>>;
+      expect(steps.map(({ id: _id, ...step }) => step)).toEqual([
+        { kind: 'cue', cueId: 'cue-1' },
+        { kind: 'wait', durationMs: 250 },
+        { kind: 'wait', durationMs: 500 },
+        { kind: 'cue', cueId: 'cue-2' },
+      ]);
+      expect(new Set(steps.map((step) => step.id)).size).toBe(steps.length);
+      expect(normalized.tables.trigger_bindings.map((row) => row.target_type)).toEqual(['automation', 'cue']);
+    });
+
+    it('rejects a step whose action or cue does not exist', () => {
+      expect(() => validateProjectBackup(schema37([{ ...stepRow('s-1', 0, 'cue-1', 0, 0), action_id: 'action-9' }]))).toThrow(/action-9/);
+      expect(() => validateProjectBackup(schema37([stepRow('s-1', 0, 'cue-9', 0, 0)]))).toThrow(/cue-9/);
+    });
+
+    it('rejects an automation target type at schema 37 and a macro target type at schema 38', () => {
+      const legacy = schema37([]);
+      legacy.tables.trigger_bindings = [binding('b-1', 'automation', 'action-1')];
+      expect(() => validateProjectBackup(legacy)).toThrow(/target_type/);
+
+      const current = makeBackup();
+      current.tables.trigger_bindings = [binding('b-1', 'macro', 'x')] as never;
+      expect(() => validateProjectBackup(current)).toThrow(/target_type/);
+    });
+  });
+
   it('adds null playlist icons when normalizing older schemas (35 and 33)', () => {
     const backup = makeBackup([makePlaylistRow(0)]);
     const legacyPlaylists = backup.tables.playlists.map(({ icon: _icon, ...playlist }) => playlist);
     const { timers: _timers, ...tablesWithoutTimers } = backup.tables;
-    const schema35 = { ...backup, schemaVersion: 35, tables: { ...tablesWithoutTimers, playlists: legacyPlaylists } };
+    const schema35 = { ...backup, schemaVersion: 35, tables: beforeAutomations({ ...tablesWithoutTimers, playlists: legacyPlaylists }) };
     expect(validateProjectBackup(schema35).tables.playlists[0]?.icon).toBeNull();
 
     const { slide_tags: _tags, ...tablesWithoutTags } = tablesWithoutTimers;
-    const schema33 = { ...backup, schemaVersion: 33, tables: { ...tablesWithoutTags, playlists: legacyPlaylists } };
+    const schema33 = { ...backup, schemaVersion: 33, tables: beforeAutomations({ ...tablesWithoutTags, playlists: legacyPlaylists }) };
     expect(validateProjectBackup(schema33).tables.playlists[0]?.icon).toBeNull();
   });
 

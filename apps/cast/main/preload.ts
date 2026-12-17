@@ -38,7 +38,7 @@ import type {
 } from '@lumacast/protocol';
 import type { Id } from '@lumacast/kernel';
 import type { ItemRef, ItemType, SlideTag, ThemeOwnerType } from '@lumacast/composition';
-import type { Cue, Macro, PlaybackSchedule, TriggerBinding } from '@lumacast/automation';
+import type { Cue, Automation, PlaybackSchedule, TriggerBinding } from '@lumacast/automation';
 import type {
   CueCreateInput,
   CueUpdateInput,
@@ -48,8 +48,8 @@ import type {
   ExportTextFileInput,
   ItemListInput,
   ItemGetInput,
-  MacroCreateInput,
-  MacroUpdateInput,
+  AutomationCreateInput,
+  AutomationUpdateInput,
   MediaAssetCreateInput,
   MediaAssetListInput,
   OverlayCreateInput,
@@ -156,10 +156,10 @@ const api = {
   createCue: (input: CueCreateInput) => ipcRenderer.invoke(IPC.createCue, input) as Promise<SnapshotPatch>,
   updateCue: (input: CueUpdateInput) => ipcRenderer.invoke(IPC.updateCue, input) as Promise<SnapshotPatch>,
   deleteCue: (id: Id) => ipcRenderer.invoke(IPC.deleteCue, id) as Promise<SnapshotPatch>,
-  listMacros: () => ipcRenderer.invoke(IPC.listMacros) as Promise<Macro[]>,
-  createMacro: (input: MacroCreateInput) => ipcRenderer.invoke(IPC.createMacro, input) as Promise<SnapshotPatch>,
-  updateMacro: (input: MacroUpdateInput) => ipcRenderer.invoke(IPC.updateMacro, input) as Promise<SnapshotPatch>,
-  deleteMacro: (id: Id) => ipcRenderer.invoke(IPC.deleteMacro, id) as Promise<SnapshotPatch>,
+  listAutomations: () => ipcRenderer.invoke(IPC.listAutomations) as Promise<Automation[]>,
+  createAutomation: (input: AutomationCreateInput) => ipcRenderer.invoke(IPC.createAutomation, input) as Promise<SnapshotPatch>,
+  updateAutomation: (input: AutomationUpdateInput) => ipcRenderer.invoke(IPC.updateAutomation, input) as Promise<SnapshotPatch>,
+  deleteAutomation: (id: Id) => ipcRenderer.invoke(IPC.deleteAutomation, id) as Promise<SnapshotPatch>,
   listTriggerBindings: () => ipcRenderer.invoke(IPC.listTriggerBindings) as Promise<TriggerBinding[]>,
   createTriggerBinding: (input: TriggerBindingCreateInput) => ipcRenderer.invoke(IPC.createTriggerBinding, input) as Promise<SnapshotPatch>,
   deleteTriggerBinding: (id: Id) => ipcRenderer.invoke(IPC.deleteTriggerBinding, id) as Promise<SnapshotPatch>,
@@ -195,7 +195,7 @@ const api = {
   setOverlayOrder: (overlayId: Id, newOrder: number) => ipcRenderer.invoke(IPC.setOverlayOrder, overlayId, newOrder),
   setStageOrder: (stageId: Id, newOrder: number) => ipcRenderer.invoke(IPC.setStageOrder, stageId, newOrder),
   setThemeOrder: (themeId: Id, themeType: ThemeOwnerType, newOrder: number) => ipcRenderer.invoke(IPC.setThemeOrder, themeId, themeType, newOrder),
-  setMacroOrder: (macroId: Id, newOrder: number) => ipcRenderer.invoke(IPC.setMacroOrder, macroId, newOrder),
+  setAutomationOrder: (automationId: Id, newOrder: number) => ipcRenderer.invoke(IPC.setAutomationOrder, automationId, newOrder),
   createElement: (input: ElementCreateInput) => ipcRenderer.invoke(IPC.createElement, input),
   createElementsBatch: (inputs: ElementCreateInput[]) => ipcRenderer.invoke(IPC.createElementsBatch, inputs),
   updateElement: (input: ElementUpdateInput) => ipcRenderer.invoke(IPC.updateElement, input),

@@ -149,7 +149,7 @@ function emptySnapshot() {
     playlists: [],
     playlistEntries: [],
     cues: [],
-    macros: [],
+    automations: [],
     triggerBindings: [],
     slideTags: [],
   };

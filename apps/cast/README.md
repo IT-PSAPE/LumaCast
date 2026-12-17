@@ -1,7 +1,7 @@
 # LumaCast (apps/cast)
 
 The presentation, lyric and playback app: playlists of presentations and lyric
-items, a slide canvas editor, themes/overlays/stages/macros/timers, NDI output
+items, a slide canvas editor, themes/overlays/stages/automations/timers, NDI output
 (audience and stage), and an AI assistant with an MCP host. Electron + React 19.
 
 Architecture lives in [`docs/architecture/cast.md`](../../docs/architecture/cast.md)

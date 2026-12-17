@@ -5,7 +5,7 @@ import { SlideBindingsMenu } from '../../../../../../apps/cast/renderer/features
 const mocks = vi.hoisted(() => ({
   getBindingsForSourceTriggers: vi.fn(),
   deleteBinding: vi.fn(),
-  setCurrentMacroId: vi.fn(),
+  setCurrentAutomationId: vi.fn(),
 }));
 
 vi.mock('@lumacast/ui', async () => {
@@ -44,12 +44,12 @@ vi.mock('../../../../../../apps/cast/renderer/features/automation/automation-con
   useAutomation: () => ({
     state: {
       cues: [{ id: 'cue-1', kind: 'stage.clear', payload: {} }],
-      macros: [{ id: 'macro-1', name: 'Fade macro' }],
+      automations: [{ id: 'automation-1', name: 'Fade automation' }],
     },
     actions: {
       deleteBinding: mocks.deleteBinding,
       getBindingsForSourceTriggers: mocks.getBindingsForSourceTriggers,
-      setCurrentMacroId: mocks.setCurrentMacroId,
+      setCurrentAutomationId: mocks.setCurrentAutomationId,
     },
   }),
 }));
@@ -87,8 +87,8 @@ describe('SlideBindingsMenu', () => {
     expect(mocks.getBindingsForSourceTriggers).toHaveBeenCalledWith(['slide.activate', 'slide.take', 'slide.exit'], 'slide-1');
   });
 
-  it.each(['cue', 'macro'])('labels an Exit %s binding', (targetType) => {
-    mocks.getBindingsForSourceTriggers.mockReturnValue([binding({ triggerType: 'slide.exit', targetType, targetId: targetType === 'cue' ? 'cue-1' : 'macro-1' })]);
+  it.each(['cue', 'automation'])('labels an Exit %s binding', (targetType) => {
+    mocks.getBindingsForSourceTriggers.mockReturnValue([binding({ triggerType: 'slide.exit', targetType, targetId: targetType === 'cue' ? 'cue-1' : 'automation-1' })]);
     render(<SlideBindingsMenu slideId="slide-1" />);
     expect(screen.getByTestId('submenu-label').textContent).toContain(' · exit');
   });
@@ -103,31 +103,31 @@ describe('SlideBindingsMenu', () => {
     expect(label.textContent).not.toContain('take');
   });
 
-  it('lists a take-only macro binding with a distinguishing suffix', () => {
+  it('lists a take-only automation binding with a distinguishing suffix', () => {
     mocks.getBindingsForSourceTriggers.mockReturnValue([
-      binding({ id: 'b1', triggerType: 'slide.take', targetType: 'macro', targetId: 'macro-1' }),
+      binding({ id: 'b1', triggerType: 'slide.take', targetType: 'automation', targetId: 'automation-1' }),
     ]);
     render(<SlideBindingsMenu slideId="slide-1" />);
     const label = screen.getByTestId('submenu-label');
-    expect(label.textContent).toContain('Fade macro');
+    expect(label.textContent).toContain('Fade automation');
     expect(label.textContent).toContain('take');
   });
 
   it('lists both activate and take bindings together, distinguishing them', () => {
     mocks.getBindingsForSourceTriggers.mockReturnValue([
       binding({ id: 'b1', triggerType: 'slide.activate', targetType: 'cue', targetId: 'cue-1' }),
-      binding({ id: 'b2', triggerType: 'slide.take', targetType: 'macro', targetId: 'macro-1' }),
+      binding({ id: 'b2', triggerType: 'slide.take', targetType: 'automation', targetId: 'automation-1' }),
     ]);
     render(<SlideBindingsMenu slideId="slide-1" />);
     const labels = screen.getAllByTestId('submenu-label').map((el) => el.textContent ?? '');
     expect(labels).toHaveLength(2);
     expect(labels.some((text) => text.includes('Clear stage') && !text.includes('take'))).toBe(true);
-    expect(labels.some((text) => text.includes('Fade macro') && text.includes('take'))).toBe(true);
+    expect(labels.some((text) => text.includes('Fade automation') && text.includes('take'))).toBe(true);
   });
 
   it('removes a binding via the Remove item', () => {
     mocks.getBindingsForSourceTriggers.mockReturnValue([
-      binding({ id: 'b1', triggerType: 'slide.take', targetType: 'macro', targetId: 'macro-1' }),
+      binding({ id: 'b1', triggerType: 'slide.take', targetType: 'automation', targetId: 'automation-1' }),
     ]);
     render(<SlideBindingsMenu slideId="slide-1" />);
     screen.getByRole('button', { name: 'Remove' }).click();

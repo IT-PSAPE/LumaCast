@@ -255,10 +255,10 @@ function buildViewMenu(state: AppMenuState): SerializableMenuItem[] {
       type: 'radio',
       checked: state.workbenchMode === 'stage-editor',
     }),
-    commandDescriptor('view.mode.macroEditor', {
-      label: 'Macros',
+    commandDescriptor('view.mode.automationEditor', {
+      label: 'Automations',
       type: 'radio',
-      checked: state.workbenchMode === 'macro-editor',
+      checked: state.workbenchMode === 'automation-editor',
     }),
     commandDescriptor('view.mode.settings', {
       label: 'Settings',

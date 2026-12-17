@@ -116,7 +116,7 @@ function makeSnapshot(partial: Partial<AppSnapshot> = {}): AppSnapshot {
     playlists: [],
     playlistEntries: [],
     cues: [],
-    macros: [],
+    automations: [],
     triggerBindings: [],
     ...partial,
   };
@@ -139,7 +139,7 @@ function makeProjectContent(snapshot: AppSnapshot): any {
     overlayThemes: snapshot.overlayThemes,
     stages: snapshot.stages,
     cues: [],
-    macros: [],
+    automations: [],
     triggerBindings: [],
     presentationsById,
     lyricsById,
@@ -152,7 +152,7 @@ function makeProjectContent(snapshot: AppSnapshot): any {
     overlayThemesById: new Map(snapshot.overlayThemes.map((t) => [t.id, t])),
     stagesById: new Map(snapshot.stages.map((s) => [s.id, s])),
     cuesById: new Map(),
-    macrosById: new Map(),
+    automationsById: new Map(),
     resolveItemRef: (ref: { type: string; id: Id } | null | undefined) => {
       if (!ref) return null;
       if (ref.type === 'presentation') return presentationsById.get(ref.id) ?? null;

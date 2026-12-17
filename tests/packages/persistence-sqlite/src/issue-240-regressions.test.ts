@@ -96,7 +96,7 @@ function makeThemeElement(id: Id, text: string, zIndex: number): SlideElement {
 const SQLITE_VARIABLE_LIMIT_BOUNDARY = 1005;
 
 describe('Issue #240 repository regressions', () => {
-  it('builds cue, macro, and trigger-binding patches from direct id reads instead of full-table scans', () => {
+  it('builds cue, automation, and trigger-binding patches from direct id reads instead of full-table scans', () => {
     const { repository: repo, close, cleanup } = createTestRepository({ seed: false });
     try {
       const cueSql = collectSqlExecutions(repo);
@@ -107,24 +107,24 @@ describe('Issue #240 repository regressions', () => {
       expect(countSqlExecutionsMatching(cueSql.executions, /FROM cues WHERE id IN \(\?\)/)).toBe(1);
 
       const cueId = cuePatch.upserts.cues![0]!.id;
-      const macroSql = collectSqlExecutions(repo);
-      const macroPatch = repo.createMacro({
-        name: 'Macro',
+      const automationSql = collectSqlExecutions(repo);
+      const automationPatch = repo.createAutomation({
+        name: 'Automation',
         description: '',
-        cues: [{ cueId, orderIndex: 0, delayBeforeMs: 0, delayAfterMs: 0 }],
+        steps: [{ kind: 'cue', cueId }],
       });
-      macroSql.restore();
-      expect(macroPatch.upserts.macros).toHaveLength(1);
-      expect(countSqlExecutionsMatching(macroSql.executions, /FROM actions ORDER BY order_index ASC/)).toBe(0);
-      expect(countSqlExecutionsMatching(macroSql.executions, /FROM actions WHERE id IN \(\?\)/)).toBe(1);
+      automationSql.restore();
+      expect(automationPatch.upserts.automations).toHaveLength(1);
+      expect(countSqlExecutionsMatching(automationSql.executions, /FROM automations ORDER BY order_index ASC/)).toBe(0);
+      expect(countSqlExecutionsMatching(automationSql.executions, /FROM automations WHERE id IN \(\?\)/)).toBe(1);
 
-      const macroId = macroPatch.upserts.macros![0]!.id;
+      const automationId = automationPatch.upserts.automations![0]!.id;
       const bindingSql = collectSqlExecutions(repo);
       const bindingPatch = repo.createTriggerBinding({
         triggerType: 'slide.take',
         sourceId: 'KeyK',
-        targetType: 'macro',
-        targetId: macroId,
+        targetType: 'automation',
+        targetId: automationId,
         config: {},
       });
       bindingSql.restore();
@@ -137,15 +137,15 @@ describe('Issue #240 repository regressions', () => {
     }
   });
 
-  it('deletes a cue after dependent macro steps and cue bindings are removed, preserving FK validity and patch semantics', () => {
+  it('deletes a cue after dependent automation steps and cue bindings are removed, preserving FK validity and patch semantics', () => {
     const { repository: repo, close, cleanup } = createTestRepository({ seed: false });
     try {
       const cueId = repo.createCue({ kind: 'overlay.clearAll', payload: {} }).upserts.cues![0]!.id;
-      const macroId = repo.createMacro({
-        name: 'Macro',
+      const automationId = repo.createAutomation({
+        name: 'Automation',
         description: '',
-        cues: [{ cueId, orderIndex: 0, delayBeforeMs: 0, delayAfterMs: 0 }],
-      }).upserts.macros![0]!.id;
+        steps: [{ kind: 'cue', cueId }],
+      }).upserts.automations![0]!.id;
       const bindingId = repo.createTriggerBinding({
         triggerType: 'slide.take',
         sourceId: 'KeyC',
@@ -160,9 +160,9 @@ describe('Issue #240 repository regressions', () => {
 
       expect(patch.deletes.cues).toEqual([cueId]);
       expect(patch.deletes.triggerBindings).toEqual([bindingId]);
-      expect(patch.upserts.macros?.map((macro) => macro.id)).toEqual([macroId]);
+      expect(patch.upserts.automations?.map((automation) => automation.id)).toEqual([automationId]);
       expect(snapshot.cues.some((cue) => cue.id === cueId)).toBe(false);
-      expect(snapshot.macros.find((macro) => macro.id === macroId)?.cues).toHaveLength(0);
+      expect(snapshot.automations.find((automation) => automation.id === automationId)?.steps).toHaveLength(0);
       expect(snapshot.triggerBindings.some((binding) => binding.id === bindingId)).toBe(false);
       expect(foreignKeyViolations).toEqual([]);
     } finally {
@@ -171,15 +171,15 @@ describe('Issue #240 repository regressions', () => {
     }
   });
 
-  it('rolls back cue deletion if cleanup fails after macro steps were removed but before the parent cue is deleted', () => {
+  it('rolls back cue deletion if cleanup fails after automation steps were removed but before the parent cue is deleted', () => {
     const { repository: repo, close, cleanup } = createTestRepository({ seed: false });
     try {
       const cueId = repo.createCue({ kind: 'overlay.clearAll', payload: {} }).upserts.cues![0]!.id;
-      const macroId = repo.createMacro({
-        name: 'Macro',
+      const automationId = repo.createAutomation({
+        name: 'Automation',
         description: '',
-        cues: [{ cueId, orderIndex: 0, delayBeforeMs: 0, delayAfterMs: 0 }],
-      }).upserts.macros![0]!.id;
+        steps: [{ kind: 'cue', cueId }],
+      }).upserts.automations![0]!.id;
       repo.createTriggerBinding({
         triggerType: 'slide.take',
         sourceId: 'KeyC',
@@ -197,7 +197,7 @@ describe('Issue #240 repository regressions', () => {
 
       const snapshot = repo.getSnapshot();
       expect(snapshot.cues.some((cue) => cue.id === cueId)).toBe(true);
-      expect(snapshot.macros.find((macro) => macro.id === macroId)?.cues).toHaveLength(1);
+      expect(snapshot.automations.find((automation) => automation.id === automationId)?.steps).toHaveLength(1);
       expect(snapshot.triggerBindings.some((binding) => binding.targetType === 'cue' && binding.targetId === cueId)).toBe(true);
     } finally {
       close();
@@ -205,52 +205,52 @@ describe('Issue #240 repository regressions', () => {
     }
   });
 
-  it('rolls back macro deletion if a later delete step fails', () => {
+  it('rolls back automation deletion if a later delete step fails', () => {
     const { repository: repo, close, cleanup } = createTestRepository({ seed: false });
     try {
       const cueId = repo.createCue({ kind: 'overlay.clearAll', payload: {} }).upserts.cues![0]!.id;
-      const macroId = repo.createMacro({
-        name: 'Macro',
+      const automationId = repo.createAutomation({
+        name: 'Automation',
         description: '',
-        cues: [{ cueId, orderIndex: 0, delayBeforeMs: 0, delayAfterMs: 0 }],
-      }).upserts.macros![0]!.id;
+        steps: [{ kind: 'cue', cueId }],
+      }).upserts.automations![0]!.id;
       repo.createTriggerBinding({
         triggerType: 'slide.take',
         sourceId: 'KeyM',
-        targetType: 'macro',
-        targetId: macroId,
+        targetType: 'automation',
+        targetId: automationId,
         config: {},
       });
 
-      const restore = failOnPrepare(repo, "DELETE FROM trigger_bindings WHERE target_type = 'macro' AND target_id = ?");
+      const restore = failOnPrepare(repo, "DELETE FROM trigger_bindings WHERE target_type = 'automation' AND target_id = ?");
       try {
-        expect(() => repo.deleteMacro(macroId)).toThrow(/forced failure/);
+        expect(() => repo.deleteAutomation(automationId)).toThrow(/forced failure/);
       } finally {
         restore();
       }
 
       const snapshot = repo.getSnapshot();
-      expect(snapshot.macros.some((macro) => macro.id === macroId)).toBe(true);
-      expect(snapshot.triggerBindings.some((binding) => binding.targetType === 'macro' && binding.targetId === macroId)).toBe(true);
+      expect(snapshot.automations.some((automation) => automation.id === automationId)).toBe(true);
+      expect(snapshot.triggerBindings.some((binding) => binding.targetType === 'automation' && binding.targetId === automationId)).toBe(true);
     } finally {
       close();
       cleanup();
     }
   });
 
-  it('deletes and renormalizes macros inside one outer transaction without nested-transaction errors', () => {
+  it('deletes and renormalizes automations inside one outer transaction without nested-transaction errors', () => {
     const { repository: repo, close, cleanup } = createTestRepository({ seed: false });
     try {
-      const alphaId = repo.createMacro({ name: 'Alpha', description: '', cues: [] }).upserts.macros![0]!.id;
-      const betaId = repo.createMacro({ name: 'Beta', description: '', cues: [] }).upserts.macros![0]!.id;
-      const gammaId = repo.createMacro({ name: 'Gamma', description: '', cues: [] }).upserts.macros![0]!.id;
+      const alphaId = repo.createAutomation({ name: 'Alpha', description: '', steps: [] }).upserts.automations![0]!.id;
+      const betaId = repo.createAutomation({ name: 'Beta', description: '', steps: [] }).upserts.automations![0]!.id;
+      const gammaId = repo.createAutomation({ name: 'Gamma', description: '', steps: [] }).upserts.automations![0]!.id;
 
-      expect(() => repo.deleteMacro(betaId)).not.toThrow();
+      expect(() => repo.deleteAutomation(betaId)).not.toThrow();
 
-      const macros = repo.getSnapshot().macros;
-      expect(macros.some((macro) => macro.id === betaId)).toBe(false);
-      expect(macros.find((macro) => macro.id === alphaId)?.order).toBe(0);
-      expect(macros.find((macro) => macro.id === gammaId)?.order).toBe(1);
+      const automations = repo.getSnapshot().automations;
+      expect(automations.some((automation) => automation.id === betaId)).toBe(false);
+      expect(automations.find((automation) => automation.id === alphaId)?.order).toBe(0);
+      expect(automations.find((automation) => automation.id === gammaId)?.order).toBe(1);
     } finally {
       close();
       cleanup();
@@ -437,21 +437,21 @@ describe('Issue #240 repository regressions', () => {
     const { repository: repo, close, cleanup } = createTestRepository({ seed: false });
     try {
       const cueIds: Id[] = [];
-      const macroIds: Id[] = [];
+      const automationIds: Id[] = [];
       const triggerBindingIds: Id[] = [];
 
       for (let index = 0; index < SQLITE_VARIABLE_LIMIT_BOUNDARY; index += 1) {
         const cueId = repo.createCue({ kind: 'overlay.clearAll', payload: {} }).upserts.cues![0]!.id;
         cueIds.push(cueId);
 
-        const macroId = repo.createMacro({ name: `Macro ${index}`, description: '', cues: [] }).upserts.macros![0]!.id;
-        macroIds.push(macroId);
+        const automationId = repo.createAutomation({ name: `Automation ${index}`, description: '', steps: [] }).upserts.automations![0]!.id;
+        automationIds.push(automationId);
 
         const triggerBindingId = repo.createTriggerBinding({
           triggerType: 'slide.take',
           sourceId: `Key-${index}`,
-          targetType: 'macro',
-          targetId: macroId,
+          targetType: 'automation',
+          targetId: automationId,
           config: {},
         }).upserts.triggerBindings![0]!.id;
         triggerBindingIds.push(triggerBindingId);
@@ -460,12 +460,12 @@ describe('Issue #240 repository regressions', () => {
       const buildPatch = (repo as unknown as {
         buildPatch(spec: {
           upsertCueIds?: Id[];
-          upsertMacroIds?: Id[];
+          upsertAutomationIds?: Id[];
           upsertTriggerBindingIds?: Id[];
         }): {
           upserts: {
             cues?: Array<{ id: Id }>;
-            macros?: Array<{ id: Id }>;
+            automations?: Array<{ id: Id }>;
             triggerBindings?: Array<{ id: Id }>;
           };
         };
@@ -473,12 +473,12 @@ describe('Issue #240 repository regressions', () => {
 
       const patch = buildPatch({
         upsertCueIds: cueIds,
-        upsertMacroIds: macroIds,
+        upsertAutomationIds: automationIds,
         upsertTriggerBindingIds: triggerBindingIds,
       });
 
       expect(patch.upserts.cues).toHaveLength(SQLITE_VARIABLE_LIMIT_BOUNDARY);
-      expect(patch.upserts.macros).toHaveLength(SQLITE_VARIABLE_LIMIT_BOUNDARY);
+      expect(patch.upserts.automations).toHaveLength(SQLITE_VARIABLE_LIMIT_BOUNDARY);
       expect(patch.upserts.triggerBindings).toHaveLength(SQLITE_VARIABLE_LIMIT_BOUNDARY);
     } finally {
       close();

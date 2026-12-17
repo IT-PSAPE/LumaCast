@@ -136,7 +136,7 @@ sit in `@theme`; dark values override the neutral and semantic roles under
 | Show | `resource-drawer` |
 | Item Editor | `item-editor-layout`, `slide-notes-panel`, `inspector-panel` |
 | Overlay, Theme, Stage Editors | `editor-layout`, `inspector-panel` |
-| Macro Editor | `editor-layout`, `cue-list-panel`, `macro-inspector-panel` |
+| Automation Editor | `editor-layout`, `cue-list-panel`, `automation-inspector-panel` |
 | Settings | `settings-layout` |
 | Shared editor element layers | `object-list-panel` |
 

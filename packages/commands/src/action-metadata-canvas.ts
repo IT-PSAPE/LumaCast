@@ -353,17 +353,17 @@ export const CANVAS_ACTION_METADATA = {
     site: 'renderer',
   },
   // --- Automation exec (renderer) ---
-  'macro.run': {
-    id: 'macro.run',
-    title: 'Run macro',
-    description: 'Executes a macro’s steps through the deterministic runtime immediately. Steps can include live-show actions, so this can change what is live. The macro must exist; returns nothing on success.',
+  'automation.run': {
+    id: 'automation.run',
+    title: 'Run automation',
+    description: 'Runs an automation now. Its steps run in order: cues that apply live-show effects, waits that pause, branches that run in parallel and are all finished before the next step, and decisions that follow one path by the time of day. Cues can change what is live. The automation must exist; returns nothing on success.',
     risk: 'broadcast',
     site: 'renderer',
   },
-  'macro.cancelAll': {
-    id: 'macro.cancelAll',
-    title: 'Cancel all macros',
-    description: 'Cancels every macro currently running or scheduled, stopping any further steps from executing. Use to stop an in-flight macro before it reaches a live-show step.',
+  'automation.cancelAll': {
+    id: 'automation.cancelAll',
+    title: 'Cancel all automations',
+    description: 'Cancels every automation currently running or scheduled, stopping any further steps from executing. Use to stop an in-flight automation before it reaches a live-show step.',
     risk: 'broadcast',
     site: 'renderer',
   },

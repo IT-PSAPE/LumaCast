@@ -102,7 +102,7 @@ export const APP_MENU_COMMAND_TO_ACTION_ID: Readonly<Record<AppMenuCommandId, Ac
   'view.mode.overlayEditor': 'workbench.setMode',
   'view.mode.themeEditor': 'workbench.setMode',
   'view.mode.stageEditor': 'workbench.setMode',
-  'view.mode.macroEditor': 'workbench.setMode',
+  'view.mode.automationEditor': 'workbench.setMode',
   'view.mode.settings': 'workbench.openSettings',
   'view.slideBrowser.grid': 'workbench.setSlideBrowserMode',
   'view.slideBrowser.list': 'workbench.setSlideBrowserMode',

@@ -22,6 +22,7 @@ import type {
   CuePayload,
   OnScopeExit,
   ScopeLevel,
+  TimeCondition,
   TriggerBindingTargetType,
   TriggerType,
 } from '@lumacast/automation';
@@ -63,22 +64,39 @@ export interface CueUpdateInput {
   failurePolicy?: CueFailurePolicy;
 }
 
-export interface MacroCreateInput {
+/**
+ * One step of an automation as the renderer or the assistant sends it (ADR-0149):
+ * the stored `AutomationStep` tree, except that every step, branch and path
+ * may leave out its `id`. The persistence layer fills the missing ones in.
+ */
+export type AutomationStepInput =
+  | { id?: Id; kind: 'cue'; cueId: Id }
+  | { id?: Id; kind: 'wait'; durationMs: number }
+  | { id?: Id; kind: 'parallel'; branches: AutomationBranchInput[] }
+  | { id?: Id; kind: 'decision'; paths: AutomationPathInput[]; otherwise: AutomationStepInput[] };
+
+export interface AutomationBranchInput {
+  id?: Id;
+  steps: AutomationStepInput[];
+}
+
+export interface AutomationPathInput {
+  id?: Id;
+  when: TimeCondition;
+  steps: AutomationStepInput[];
+}
+
+export interface AutomationCreateInput {
   name: string;
   description?: string;
   scopeLevel?: ScopeLevel;
   onScopeExit?: OnScopeExit;
   loopEnabled?: boolean;
   loopCount?: number | null;
-  cues?: Array<{
-    cueId: Id;
-    orderIndex: number;
-    delayBeforeMs?: number;
-    delayAfterMs?: number;
-  }>;
+  steps?: AutomationStepInput[];
 }
 
-export interface MacroUpdateInput {
+export interface AutomationUpdateInput {
   id: Id;
   name?: string;
   description?: string;
@@ -86,13 +104,7 @@ export interface MacroUpdateInput {
   onScopeExit?: OnScopeExit;
   loopEnabled?: boolean;
   loopCount?: number | null;
-  cues?: Array<{
-    id?: Id;
-    cueId: Id;
-    orderIndex: number;
-    delayBeforeMs?: number;
-    delayAfterMs?: number;
-  }>;
+  steps?: AutomationStepInput[];
 }
 
 export interface TriggerBindingCreateInput {

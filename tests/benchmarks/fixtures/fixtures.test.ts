@@ -129,15 +129,32 @@ describe('generateFixture — entity/relationship coverage (#200 acceptance: req
     expect(manifest.entityCounts.slideElements).toBe(manifest.entityCounts.itemSlideElements);
   });
 
-  it('automation-heavy is dominated by presentation/lyric slides, cues, macros and trigger bindings', () => {
+  it('automation-heavy is dominated by presentation/lyric slides, cues, automations and trigger bindings', () => {
     const counts = manifests['automation-heavy'].entityCounts;
     expect(counts.presentations + counts.lyrics).toBeGreaterThanOrEqual(12);
     expect(counts.presentations).toBeGreaterThan(0);
     expect(counts.lyrics).toBeGreaterThan(0);
     expect(counts.slides).toBeGreaterThanOrEqual(84);
     expect(counts.cues).toBeGreaterThanOrEqual(30);
-    expect(counts.macros).toBeGreaterThanOrEqual(15);
+    expect(counts.automations).toBeGreaterThanOrEqual(15);
     expect(counts.triggerBindings).toBeGreaterThanOrEqual(25);
+  });
+
+  it('automation-heavy automations use waits, and some use a parallel and a decision nested in it', () => {
+    const kinds = new Set<string>();
+    const visit = (steps: ReadonlyArray<{ kind: string; branches?: Array<{ steps: any[] }>; paths?: Array<{ steps: any[] }>; otherwise?: any[] }>): void => {
+      for (const step of steps) {
+        kinds.add(step.kind);
+        step.branches?.forEach((branch) => visit(branch.steps));
+        step.paths?.forEach((path) => visit(path.steps));
+        if (step.otherwise) visit(step.otherwise);
+      }
+    };
+    const { snapshot } = generateFixture('automation-heavy');
+    for (const automation of snapshot.automations) visit(automation.steps);
+
+    expect([...kinds].sort()).toEqual(['cue', 'decision', 'parallel', 'wait']);
+    expect(snapshot.automations.some((automation) => automation.steps.length === 0)).toBe(false);
   });
 
   it('every entity/relationship kind is represented by at least one fixture class', () => {

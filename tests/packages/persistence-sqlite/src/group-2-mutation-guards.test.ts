@@ -3,7 +3,7 @@ import type { Id } from '@lumacast/kernel';
 import type { CastRepository } from '../../../../packages/persistence-sqlite/src/store';
 import { createTestRepository } from '../../../../packages/persistence-sqlite/src/test-support';
 
-// Covers #214's group 2: `updateMacro`, `deleteMediaAsset`,
+// Covers #214's group 2: `updateAutomation`, `deleteMediaAsset`,
 // `updateMediaAssetSrc`, `updateOverlay`, `updateStage`, and
 // `duplicateStage` each silently returned an empty patch when an id failed
 // to resolve, making a failed mutation indistinguishable from success for
@@ -15,17 +15,17 @@ import { createTestRepository } from '../../../../packages/persistence-sqlite/sr
 // than relying on reading the guard.
 //
 // None of these entities were touched by the #219 item-model refactor
-// (macros/media assets/overlays/stages never had a collection_id-carrying
+// (automations/media assets/overlays/stages never had a collection_id-carrying
 // concept dissolve underneath them the way items/themes/playlists did), so
 // this file's assertions are unchanged in substance from before the
 // refactor — only the surrounding fixtures were confirmed against the real
 // store.ts exports.
 
-function createMacro(repo: CastRepository, name = 'Macro'): Id {
-  const patch = repo.createMacro({ name, description: '', cues: [] });
-  const macro = patch.upserts.macros?.[0];
-  if (!macro) throw new Error('createMacro returned no macro');
-  return macro.id;
+function createAutomation(repo: CastRepository, name = 'Automation'): Id {
+  const patch = repo.createAutomation({ name, description: '', steps: [] });
+  const automation = patch.upserts.automations?.[0];
+  if (!automation) throw new Error('createAutomation returned no automation');
+  return automation.id;
 }
 
 function createMediaAsset(repo: CastRepository, type: 'image' | 'video' | 'audio' = 'image', name = 'Asset'): Id {
@@ -49,24 +49,24 @@ function createStage(repo: CastRepository, name = 'Stage'): Id {
   return stage.id;
 }
 
-describe('CastRepository.updateMacro (#214)', () => {
-  it('throws for an unresolvable macro id', () => {
+describe('CastRepository.updateAutomation (#214)', () => {
+  it('throws for an unresolvable automation id', () => {
     const { repository: repo, close, cleanup } = createTestRepository();
     try {
-      expect(() => repo.updateMacro({ id: 'no-such-macro', name: 'Renamed' }))
-        .toThrow(/Macro not found: no-such-macro/);
+      expect(() => repo.updateAutomation({ id: 'no-such-automation', name: 'Renamed' }))
+        .toThrow(/Automation not found: no-such-automation/);
     } finally {
       close();
       cleanup();
     }
   });
 
-  it('updates an existing macro without throwing', () => {
+  it('updates an existing automation without throwing', () => {
     const { repository: repo, close, cleanup } = createTestRepository();
     try {
-      const macroId = createMacro(repo);
-      const patch = repo.updateMacro({ id: macroId, name: 'Renamed' });
-      expect(patch.upserts.macros?.[0]?.name).toBe('Renamed');
+      const automationId = createAutomation(repo);
+      const patch = repo.updateAutomation({ id: automationId, name: 'Renamed' });
+      expect(patch.upserts.automations?.[0]?.name).toBe('Renamed');
     } finally {
       close();
       cleanup();

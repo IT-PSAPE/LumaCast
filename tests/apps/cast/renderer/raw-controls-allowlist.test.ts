@@ -16,7 +16,8 @@ const ALLOWED: Record<string, string> = {
   'features/items/slide-tag-manager.tsx': 'tag row hosting nested controls',
   'features/playback/audio-sync-editor.tsx': 'marker chips and bind-item picker trigger',
   'features/playback/audio-waveform-track.tsx': 'marker flags positioned on the waveform',
-  'screens/macro-editor/canvas-cue-card.tsx': 'cue card tile',
+  'screens/automation-editor/flow-card.tsx': 'step card tile on the flow canvas',
+  'screens/automation-editor/flow-label.tsx': 'label on a line of the flow canvas, with run states',
   'screens/settings/theme-card.tsx': 'visually hidden radio input of a theme card, whose label is the whole card',
 };
 

@@ -19,7 +19,7 @@ import type {
   ThemeOwnerType,
   Timer,
 } from '@lumacast/composition';
-import type { Cue, Macro, TriggerBinding } from '@lumacast/automation';
+import type { Cue, Automation, TriggerBinding } from '@lumacast/automation';
 import type { AppSnapshot } from '@lumacast/protocol';
 import { sortElements, sortSlides } from '../utils/slides';
 import { useCast } from './app-context';
@@ -74,7 +74,7 @@ interface ProjectContent {
   overlayThemes: OverlayTheme[];
   stages: Stage[];
   cues: Cue[];
-  macros: Macro[];
+  automations: Automation[];
   triggerBindings: TriggerBinding[];
   /** Playlists in their persisted order — the show view's playlist panel order. */
   playlists: Playlist[];
@@ -102,7 +102,7 @@ interface ProjectContent {
   overlayThemesById: ReadonlyMap<Id, OverlayTheme>;
   stagesById: ReadonlyMap<Id, Stage>;
   cuesById: ReadonlyMap<Id, Cue>;
-  macrosById: ReadonlyMap<Id, Macro>;
+  automationsById: ReadonlyMap<Id, Automation>;
   /** Resolves a typed reference to its owning entity. */
   resolveItemRef: (ref: ItemRef | null | undefined) => Presentation | Lyric | null;
   /** Slides owned by one item, looked up by typed reference. */
@@ -245,7 +245,7 @@ export function useProjectContent(): ProjectContent {
     overlayThemes: OverlayTheme[];
     stages: Stage[];
     cues: Cue[];
-    macros: Macro[];
+    automations: Automation[];
     triggerBindings: TriggerBinding[];
     playlists: Playlist[];
     timers: Timer[];
@@ -265,7 +265,7 @@ export function useProjectContent(): ProjectContent {
       overlayThemes: sortByOrder(snapshot?.overlayThemes ?? []),
       stages: sortByOrder(snapshot?.stages ?? []),
       cues: snapshot?.cues ?? [],
-      macros: sortByOrder(snapshot?.macros ?? []),
+      automations: sortByOrder(snapshot?.automations ?? []),
       triggerBindings: snapshot?.triggerBindings ?? [],
       playlists: sortByOrder(snapshot?.playlists ?? []),
       timers: sortByOrder(snapshot?.timers ?? []),
@@ -285,7 +285,7 @@ export function useProjectContent(): ProjectContent {
       overlayThemes: stableArray(prev?.overlayThemes ?? null, raw.overlayThemes),
       stages: stableArray(prev?.stages ?? null, raw.stages),
       cues: stableArray(prev?.cues ?? null, raw.cues),
-      macros: stableArray(prev?.macros ?? null, raw.macros),
+      automations: stableArray(prev?.automations ?? null, raw.automations),
       triggerBindings: stableArray(prev?.triggerBindings ?? null, raw.triggerBindings),
       playlists: stableArray(prev?.playlists ?? null, raw.playlists),
       timers: stableArray(prev?.timers ?? null, raw.timers),
@@ -305,7 +305,7 @@ export function useProjectContent(): ProjectContent {
 
     const {
       presentations, lyrics, slides, slideTags, slideElements, mediaAssets, overlays,
-      presentationThemes, lyricThemes, overlayThemes, stages, cues, macros, triggerBindings,
+      presentationThemes, lyricThemes, overlayThemes, stages, cues, automations, triggerBindings,
       playlists, timers,
     } = stableInputs;
 
@@ -387,8 +387,8 @@ export function useProjectContent(): ProjectContent {
     const cuesById = new Map<Id, Cue>();
     for (const cue of cues) cuesById.set(cue.id, cue);
 
-    const macrosById = new Map<Id, Macro>();
-    for (const macro of macros) macrosById.set(macro.id, macro);
+    const automationsById = new Map<Id, Automation>();
+    for (const automation of automations) automationsById.set(automation.id, automation);
 
     const themeLookup: ThemeLookup = {
       presentationsById,
@@ -471,7 +471,7 @@ export function useProjectContent(): ProjectContent {
       overlayThemes,
       stages,
       cues,
-      macros,
+      automations,
       triggerBindings,
       playlists,
       timers,
@@ -490,7 +490,7 @@ export function useProjectContent(): ProjectContent {
       overlayThemesById,
       stagesById,
       cuesById,
-      macrosById,
+      automationsById,
       resolveItemRef,
       slidesForItemRef,
       resolveElementsForSlide,

@@ -8,7 +8,7 @@ function emptySnapshot(): AppSnapshot {
   return {
     presentations: [], lyrics: [], slides: [], slideElements: [], mediaAssets: [], overlays: [],
     presentationThemes: [], lyricThemes: [], overlayThemes: [], stages: [], playlists: [],
-    playlistEntries: [], cues: [], macros: [], triggerBindings: [],
+    playlistEntries: [], cues: [], automations: [], triggerBindings: [],
   };
 }
 

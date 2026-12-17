@@ -340,12 +340,14 @@ Per-app architecture for `apps/cast` and the packages it is built on (NDI output
 
 ## Automation Runtime Guardrails
 
-- Slide bindings support Activate, Take, and Exit. Before arming new output, `SlideProvider` announces the incoming identity on the automation live-slide event; the headless runtime expires outgoing macro scopes and fires that slide's Exit bindings before the existing incoming entrance bindings. Observing live output also covers unarming and runtime projection changes; identity tracking prevents duplicate exits or an exit on a same-slide retake. Exit macros run globally so outgoing scope expiry cannot cancel their cleanup. RPC, agent-action, and backup codecs accept `slide.exit`; no database migration is needed (ADR-0051).
-- `@lumacast/automation` owns macro-run pacing, lifecycle, and revert bookkeeping in the headless runtime (`packages/automation/src/runtime.ts`); `AutomationProvider` in `apps/cast/renderer/features/automation/automation-context.tsx` remains the renderer composition boundary that supplies playback, clock, observability, and status-text ports.
-- Looping macros are paced to a minimum inter-iteration interval in the runtime itself. The floor is a deadline pad, not an added delay: authored cue-step delays still determine cadence when they already exceed the floor, but zero-delay infinite loops must yield often enough to stay cancellable and avoid monopolizing the renderer thread.
+- Slide bindings support Activate, Take, and Exit. Before arming new output, `SlideProvider` announces the incoming identity on the automation live-slide event; the headless runtime expires outgoing automation scopes and fires that slide's Exit bindings before the existing incoming entrance bindings. Observing live output also covers unarming and runtime projection changes; identity tracking prevents duplicate exits or an exit on a same-slide retake. Exit automations run globally so outgoing scope expiry cannot cancel their cleanup. RPC, agent-action, and backup codecs accept `slide.exit`; no database migration is needed (ADR-0051).
+- `@lumacast/automation` owns automation-run pacing, lifecycle, and revert bookkeeping in the headless runtime (`packages/automation/src/runtime.ts`); `AutomationProvider` in `apps/cast/renderer/features/automation/automation-context.tsx` remains the renderer composition boundary that supplies playback, clock, observability, and status-text ports.
+- Looping automations are paced to a minimum inter-iteration interval in the runtime itself. The floor is a deadline pad, not an added delay: authored waits still determine cadence when they already exceed the floor, but infinite loops without a wait must yield often enough to stay cancellable and avoid monopolizing the renderer thread.
+- An automation's steps are a tree of cues, waits, parallels and decisions (ADR-0149), stored whole in `automations.steps_json`. A parallel always waits for every branch, a decision follows one path, and a cue with `failurePolicy: 'abort'` stops the whole run. Nothing in SQLite links a step to its cue, so `deleteCue` removes its steps in the same transaction.
+- The runtime reports a run through the optional `onProgress` port and keeps no history. `automation-progress.ts` keeps the newest run per automation outside React, so a countdown re-renders only what shows it.
 - Run revert bookkeeping is bounded by canonical cue identity, not by every iteration. A run records the first application of each cue object and reverts static inverses in reverse first-application order. This preserves the existing end-state semantics (`Cancel` leaves applied effects live; `Revert` clears them via static inverses) without growing revert cost or memory with loop duration.
-- Global lifecycle cancellation is an app-level operator control, not a package concern. The renderer exposes `cancelActiveMacros()` from `useAutomation()` and wires it to the Program panel's macros toolbar. The control cancels active runs only; it does not revert already-applied effects.
-- Per-cue playback observability is sampled at the runtime boundary for looping macros: the first iteration still records cue start/completion events, later iterations do not. Failure events remain recorded so runaway loops cannot grow the session log without bound.
+- Global lifecycle cancellation is an app-level operator control, not a package concern. The renderer exposes `cancelActiveAutomations()` from `useAutomation()` and wires it to the Program panel's automations toolbar. The control cancels active runs only; it does not revert already-applied effects.
+- Per-cue playback observability is sampled at the runtime boundary for looping automations: the first iteration still records cue start/completion events, later iterations do not. Failure events remain recorded so runaway loops cannot grow the session log without bound.
 
 ## Renderer Navigation and Window-Open Trust Boundary (issue #158, ADR-0007)
 
@@ -603,7 +605,7 @@ replaced it with the current per-type item model:
 
 - **v23 `drop-collections`**: rebuilds the ten tables that carried a
   `collection_id` (`presentations`, `lyrics`, `talks`, `themes`, `overlays`,
-  `stages`, `image_assets`, `video_assets`, `audio_assets`, `macros`/`actions`)
+  `stages`, `image_assets`, `video_assets`, `audio_assets`, `actions`, now `automations`)
   without that column, and drops the eight `*_collections` tables outright.
   There are no per-bin folders anywhere in the schema any more.
 - **v24 `global-playlists`**: rebuilds `playlists` without `library_id` using a
@@ -633,7 +635,7 @@ replaced it with the current per-type item model:
   `'overlayTheme'`). Finally `themes` is dropped, and
   `presentations`/`lyrics`/`talks` are rebuilt with `theme_id` retargeted at
   their own theme table.
-- **v27 `item-scope`**: renames the macro `scope_level` value `'deckItem'` to
+- **v27 `item-scope`**: renames the automation `scope_level` value `'deckItem'` to
   `'item'`, and densely renormalizes `order_index` (0..n) on
   `presentations`/`lyrics`/`talks` and the four theme tables.
 
@@ -728,7 +730,7 @@ every other structural migration in this system. `LATEST_SCHEMA_VERSION` is
 - `restoreFromSnapshot` clears every application-owned table and re-inserts the snapshot's rows in one transaction, child-before-parent on delete and parent-before-child on insert (the same discipline `clearProjectBackupTables`/`insertProjectBackupRows` use): the three theme tables, slide tags, and `presentations`/`lyrics` are deleted after `slides` and re-inserted before it; `playlists` and `playlist_entries` are ordinary flat tables restored the same way as every other table — there is no special-cased tree-replacement machinery (the old `libraryBundles` full-replacement patch key is gone with it).
 - The owner ordering discipline still matters for a different reason than collections: presentations/lyrics reference their theme table, and slides reference presentations/lyrics — undoing a "creation + apply-theme" sequence deletes slides, then owners, then themes, and re-inserts themes, then owners, then slides, so no insert ever violates a not-yet-created FK target.
 - Routine patch-history undo/redo no longer uses `restoreFromSnapshot`. The hot path is `cast:applySnapshotPatch` → `CastRepository.applyPatch(patch)`: main validates only the tables present in the `SnapshotPatch`, then applies targeted deletes/upserts inside one transaction. The renderer already has the exact next `AppSnapshot`, so this IPC call returns success/failure only; it does not ship a full snapshot back.
-- `applyPatch` still follows the same canonical table order as full restore (child-before-parent deletes, parent-before-child upserts), but because a partial patch can mix "child row stops referencing parent" with "parent row is deleted" or "cue row is deleted" with "macro steps are rewritten", it defers FK enforcement to commit for that transaction. A failed commit or later write rolls the whole patch back.
+- `applyPatch` still follows the same canonical table order as full restore (child-before-parent deletes, parent-before-child upserts), but because a partial patch can mix "child row stops referencing parent" with "parent row is deleted" or "cue row is deleted" with "automation steps are rewritten", it defers FK enforcement to commit for that transaction. A failed commit or later write rolls the whole patch back.
 - Full-snapshot restore remains the right primitive for backup/recovery and for the smaller set of undo history entries that still store a whole snapshot rather than a patch. That split is structural in the IPC contract: `cast:applySnapshotPatch` is the incremental path, `cast:restoreFromSnapshot` is the whole-state fallback, and `cast:restoreProjectBackup` remains the distinct recovery channel.
 
 ## `AppSnapshot.slides` / `AppSnapshot.slideElements` scope (issue #211)

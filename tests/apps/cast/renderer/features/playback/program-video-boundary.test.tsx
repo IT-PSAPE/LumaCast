@@ -41,7 +41,7 @@ describe('ProgramVideoBoundary', () => {
     expect(audibleIn('stream')).toBe(true);
   });
 
-  it.each(['item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'macro-editor', 'settings'])('is silent in %s', (mode) => {
+  it.each(['item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'automation-editor', 'settings'])('is silent in %s', (mode) => {
     expect(audibleIn(mode)).toBe(false);
   });
 

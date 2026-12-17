@@ -110,11 +110,6 @@ export function encodeOverrideKeysColumn(keys: readonly string[] | null | undefi
   return JSON.stringify([...keys].sort());
 }
 
-export const normalizeDelayMs = (value: number | undefined): number => {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? Math.max(0, Math.round(parsed)) : 0;
-};
-
 // One-shot rename of a pre-rename Recast database (and its WAL/SHM/backups)
 // to the new LumaCast filename. Runs before the SQLite handle is opened so
 // existing user data carries over after the brand rename.
@@ -235,7 +230,7 @@ export interface BuildPatchSpec {
   upsertPlaylistIds?: Id[];
   upsertPlaylistEntryIds?: Id[];
   upsertCueIds?: Id[];
-  upsertMacroIds?: Id[];
+  upsertAutomationIds?: Id[];
   upsertTriggerBindingIds?: Id[];
   upsertPlaybackScheduleIds?: Id[];
   upsertSlideTagIds?: Id[];
@@ -253,7 +248,7 @@ export interface BuildPatchSpec {
   deletedPlaylistIds?: Id[];
   deletedPlaylistEntryIds?: Id[];
   deletedCueIds?: Id[];
-  deletedMacroIds?: Id[];
+  deletedAutomationIds?: Id[];
   deletedTriggerBindingIds?: Id[];
   deletedPlaybackScheduleIds?: Id[];
   deletedSlideTagIds?: Id[];

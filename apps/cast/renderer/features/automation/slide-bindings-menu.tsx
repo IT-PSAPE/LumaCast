@@ -1,18 +1,18 @@
 import type { Id } from '@lumacast/kernel';
 import type { MediaAsset, Overlay, Stage } from '@lumacast/composition';
-import type { Cue, Macro, TriggerBinding } from '@lumacast/automation';
+import type { Cue, Automation, TriggerBinding } from '@lumacast/automation';
 import { describeCue } from '@lumacast/automation';
 import { ContextMenu } from '@lumacast/ui';
 import { useOverlayEditor, useStageEditor } from '@renderer/contexts/asset-editor/asset-editor-context';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
 import { useWorkbench } from '@renderer/contexts/workbench-context';
 import { useAutomation } from './automation-context';
-import { CueIcon, MacroIcon } from './cue-icons';
+import { CueIcon, AutomationIcon } from './cue-icons';
 
 export function SlideBindingsMenu({ slideId }: { slideId: Id }) {
   const {
-    state: { cues, macros },
-    actions: { deleteBinding, getBindingsForSourceTriggers, setCurrentMacroId },
+    state: { cues, automations },
+    actions: { deleteBinding, getBindingsForSourceTriggers, setCurrentAutomationId },
   } = useAutomation();
   const { overlays, mediaAssets, stages } = useProjectContent();
   const { setCurrentOverlayId } = useOverlayEditor();
@@ -23,12 +23,12 @@ export function SlideBindingsMenu({ slideId }: { slideId: Id }) {
   if (bindings.length === 0) return null;
 
   const cueById = new Map(cues.map((cue) => [cue.id, cue]));
-  const macroById = new Map(macros.map((macro) => [macro.id, macro]));
+  const automationById = new Map(automations.map((automation) => [automation.id, automation]));
 
   function editTarget(binding: TriggerBinding, cue: Cue | undefined) {
-    if (binding.targetType === 'macro') {
-      setCurrentMacroId(binding.targetId);
-      setWorkbenchMode('macro-editor');
+    if (binding.targetType === 'automation') {
+      setCurrentAutomationId(binding.targetId);
+      setWorkbenchMode('automation-editor');
       return;
     }
     if (!cue) return;
@@ -56,11 +56,11 @@ export function SlideBindingsMenu({ slideId }: { slideId: Id }) {
           key={binding.id}
           binding={binding}
           cue={cueById.get(binding.targetId)}
-          macro={macroById.get(binding.targetId)}
+          automation={automationById.get(binding.targetId)}
           overlays={overlays}
           stages={stages}
           mediaAssets={mediaAssets}
-          macros={macros}
+          automations={automations}
           onEdit={editTarget}
           onRemove={deleteBinding}
         />
@@ -72,47 +72,47 @@ export function SlideBindingsMenu({ slideId }: { slideId: Id }) {
 function SlideBindingMenuItem(props: {
   binding: TriggerBinding;
   cue: Cue | undefined;
-  macro: Macro | undefined;
+  automation: Automation | undefined;
   overlays: Overlay[];
   stages: Stage[];
   mediaAssets: MediaAsset[];
-  macros: Macro[];
+  automations: Automation[];
   onEdit: (binding: TriggerBinding, cue: Cue | undefined) => void;
   onRemove: (bindingId: Id) => Promise<void>;
 }) {
-  if (props.binding.targetType === 'macro') return <MacroBindingMenuItem {...props} />;
+  if (props.binding.targetType === 'automation') return <AutomationBindingMenuItem {...props} />;
   return <CueBindingMenuItem {...props} />;
 }
 
-function MacroBindingMenuItem({ binding, cue, macro, onEdit, onRemove }: Parameters<typeof SlideBindingMenuItem>[0]) {
+function AutomationBindingMenuItem({ binding, cue, automation, onEdit, onRemove }: Parameters<typeof SlideBindingMenuItem>[0]) {
   return (
     <ContextMenu.Submenu
       label={(
         <span className="inline-flex min-w-0 items-center gap-2">
-          <MacroIcon className="size-icon-md shrink-0 text-tertiary" />
+          <AutomationIcon className="size-icon-md shrink-0 text-tertiary" />
           <span className="min-w-0 truncate">
-            {macro?.name ?? 'Unknown macro'}
+            {automation?.name ?? 'Unknown automation'}
             {binding.triggerType === 'slide.take' ? ' · take' : ''}
             {binding.triggerType === 'slide.exit' ? ' · exit' : ''}
           </span>
         </span>
       )}
     >
-      <ContextMenu.Item disabled={!macro} onSelect={() => onEdit(binding, cue)}>Edit</ContextMenu.Item>
+      <ContextMenu.Item disabled={!automation} onSelect={() => onEdit(binding, cue)}>Edit</ContextMenu.Item>
       <ContextMenu.Separator />
       <ContextMenu.Item variant="destructive" onSelect={() => { void onRemove(binding.id); }}>Remove</ContextMenu.Item>
     </ContextMenu.Submenu>
   );
 }
 
-function CueBindingMenuItem({ binding, cue, overlays, stages, mediaAssets, macros, onEdit, onRemove }: Parameters<typeof SlideBindingMenuItem>[0]) {
+function CueBindingMenuItem({ binding, cue, overlays, stages, mediaAssets, automations, onEdit, onRemove }: Parameters<typeof SlideBindingMenuItem>[0]) {
   return (
     <ContextMenu.Submenu
       label={(
         <span className="inline-flex min-w-0 items-center gap-2">
           {cue && <CueIcon cue={cue} mediaAssets={mediaAssets} className="size-icon-md shrink-0 text-tertiary" />}
           <span className="min-w-0 truncate">
-            {describeCue(cue, { overlays, stages, mediaAssets, macros })}
+            {describeCue(cue, { overlays, stages, mediaAssets, automations })}
             {binding.triggerType === 'slide.take' ? ' · take' : ''}
             {binding.triggerType === 'slide.exit' ? ' · exit' : ''}
           </span>

@@ -27,7 +27,7 @@ type ResultKind =
   | 'stage'
   | 'media'
   | 'audio'
-  | 'macro';
+  | 'automation';
 
 interface ResultItem {
   id: string;
@@ -45,7 +45,7 @@ type ResultIcon =
   | { kind: 'theme' }
   | { kind: 'stage' }
   | { kind: 'media'; asset: MediaAsset }
-  | { kind: 'macro' };
+  | { kind: 'automation' };
 
 const SECTION_ORDER: Array<{ kind: ResultKind; title: string }> = [
   { kind: 'playlist', title: 'Playlists' },
@@ -56,7 +56,7 @@ const SECTION_ORDER: Array<{ kind: ResultKind; title: string }> = [
   { kind: 'stage', title: 'Stages' },
   { kind: 'media', title: 'Media' },
   { kind: 'audio', title: 'Audio' },
-  { kind: 'macro', title: 'Macros' },
+  { kind: 'automation', title: 'Automations' },
 ];
 
 const SECTION_BY_KIND = new Map(SECTION_ORDER.map((entry, index) => [entry.kind, { ...entry, order: index }]));
@@ -78,7 +78,7 @@ export function CommandPalette() {
   const { setMediaLayerAsset } = usePresentationMediaLayer();
   const video = useVideo();
   const audio = useAudio();
-  const { state: { macros }, actions: { runMacro } } = useAutomation();
+  const { state: { automations }, actions: { runAutomation } } = useAutomation();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listId = useId();
   const [query, setQuery] = useState('');
@@ -209,14 +209,14 @@ export function CommandPalette() {
         },
       }));
 
-    const macroResults: ResultItem[] = macros.map((macro) => ({
-      id: `macro:${macro.id}`,
-      kind: 'macro',
-      label: macro.name,
-      subtitle: macro.description || 'Macro',
-      icon: { kind: 'macro' },
+    const automationResults: ResultItem[] = automations.map((automation) => ({
+      id: `automation:${automation.id}`,
+      kind: 'automation',
+      label: automation.name,
+      subtitle: automation.description || 'Automation',
+      icon: { kind: 'automation' },
       onSelect: () => {
-        void runMacro(macro.id);
+        void runAutomation(automation.id);
       },
     }));
 
@@ -229,7 +229,7 @@ export function CommandPalette() {
       ...stageResults,
       ...mediaResults,
       ...audioResults,
-      ...macroResults,
+      ...automationResults,
     ];
 
     const trimmed = query.trim().toLowerCase();
@@ -246,7 +246,7 @@ export function CommandPalette() {
   }, [
     snapshot, presentations, lyrics, mediaAssets,
     presentationThemes, lyricThemes,
-    overlayEditor, themeEditor, stageEditor, audio, macros, runMacro,
+    overlayEditor, themeEditor, stageEditor, audio, automations, runAutomation,
     setMediaLayerAsset, video, query, navigation, workbenchActions,
   ]);
 
@@ -361,7 +361,7 @@ function ResultIconView({ icon }: { icon: ResultIcon }) {
     case 'overlay': return <Stack className="size-icon-md" />;
     case 'theme': return <Layout className="size-icon-md" />;
     case 'stage': return <Monitor className="size-icon-md" />;
-    case 'macro': return <FlowArrow className="size-icon-md" />;
+    case 'automation': return <FlowArrow className="size-icon-md" />;
   }
 
   return assertNever(icon);

@@ -2,6 +2,8 @@
 
 Status: Accepted
 
+Macro has since been renamed Automation, and delays have become Wait steps (ADR-0149).
+
 The macro lifecycle proposal (issue #70) originally introduced a separate **Cue Group** entity to
 own scoping, looping, and lifecycle targeting. We rejected that: a **Macro** is already an ordered
 container of cues, so we folded scope, looping, and lifecycle control directly into the Macro and

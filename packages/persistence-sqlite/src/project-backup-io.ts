@@ -1,8 +1,7 @@
 import type {
   ProjectBackupCueRow,
   ProjectBackupItemRow,
-  ProjectBackupMacroRow,
-  ProjectBackupMacroStepRow,
+  ProjectBackupAutomationRow,
   ProjectBackupMediaAssetRow,
   ProjectBackupOverlayRow,
   ProjectBackupPlaybackScheduleRow,
@@ -384,12 +383,12 @@ function readProjectBackupCues(db: SqliteDatabase): ProjectBackupCueRow[] {
   }));
 }
 
-function readProjectBackupActions(db: SqliteDatabase): ProjectBackupMacroRow[] {
+function readProjectBackupAutomations(db: SqliteDatabase): ProjectBackupAutomationRow[] {
   const rows = db
     .prepare(
       `SELECT id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count,
-              order_index, created_at, updated_at
-       FROM actions
+              steps_json, order_index, created_at, updated_at
+       FROM automations
        ORDER BY created_at ASC, id ASC`,
     )
     .all() as Array<{
@@ -400,6 +399,7 @@ function readProjectBackupActions(db: SqliteDatabase): ProjectBackupMacroRow[] {
     on_scope_exit: string;
     loop_enabled: number;
     loop_count: number | null;
+    steps_json: string;
     order_index: number;
     created_at: string;
     updated_at: string;
@@ -413,44 +413,8 @@ function readProjectBackupActions(db: SqliteDatabase): ProjectBackupMacroRow[] {
     on_scope_exit: row.on_scope_exit as OnScopeExit,
     loop_enabled: row.loop_enabled,
     loop_count: row.loop_count,
+    steps_json: row.steps_json,
     order_index: row.order_index,
-    created_at: row.created_at,
-    updated_at: row.updated_at,
-  }));
-}
-
-function readProjectBackupActionSteps(db: SqliteDatabase): ProjectBackupMacroStepRow[] {
-  const rows = db
-    .prepare(
-      `SELECT id, action_id, kind, payload_json, failure_policy, cue_id, order_index,
-              delay_before_ms, delay_after_ms, created_at, updated_at
-       FROM action_steps
-       ORDER BY created_at ASC, id ASC`,
-    )
-    .all() as Array<{
-    id: string;
-    action_id: string;
-    kind: string;
-    payload_json: string;
-    failure_policy: string;
-    cue_id: string | null;
-    order_index: number;
-    delay_before_ms: number;
-    delay_after_ms: number;
-    created_at: string;
-    updated_at: string;
-  }>;
-
-  return rows.map((row) => ({
-    id: row.id,
-    action_id: row.action_id,
-    kind: row.kind as CueKind,
-    payload_json: row.payload_json,
-    failure_policy: row.failure_policy as CueFailurePolicy,
-    cue_id: row.cue_id,
-    order_index: row.order_index,
-    delay_before_ms: row.delay_before_ms,
-    delay_after_ms: row.delay_after_ms,
     created_at: row.created_at,
     updated_at: row.updated_at,
   }));
@@ -540,8 +504,7 @@ export function buildProjectBackupTables(db: SqliteDatabase): ProjectBackupTable
     overlay_themes: readProjectBackupThemeRows(db, 'overlay_themes'),
     stages: readProjectBackupStages(db),
     cues: readProjectBackupCues(db),
-    actions: readProjectBackupActions(db),
-    action_steps: readProjectBackupActionSteps(db),
+    automations: readProjectBackupAutomations(db),
     trigger_bindings: readProjectBackupTriggerBindings(db),
     playback_schedules: readProjectBackupPlaybackSchedules(db),
   };

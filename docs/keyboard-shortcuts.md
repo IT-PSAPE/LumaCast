@@ -54,7 +54,7 @@ Windows/Linux.
 ### View
 
 Workbench mode switch (radio items, no accelerator): Show, Slides, Overlays,
-Themes, Stage, Macros, Settings.
+Themes, Stage, Automations, Settings.
 
 The Slide Browser Layout switch selects Grid or List. The Show page always
 uses playlist tabs.

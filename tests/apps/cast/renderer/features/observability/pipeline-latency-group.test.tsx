@@ -7,7 +7,7 @@ const emptyStage = (): NdiPipelineStageStats => ({ p50: 0, p95: 0, lastMs: 0, co
 
 function createPipeline(): NdiPipelineLatencyDiagnostics {
   const takeReasons = Object.fromEntries(
-    ['sequential', 'jump', 'crossItem', 'macro'].map((reason) => [reason, emptyStage()]),
+    ['sequential', 'jump', 'crossItem', 'automation'].map((reason) => [reason, emptyStage()]),
   ) as Record<NdiTakeReason, NdiPipelineStageStats>;
   return {
     frameAgeAtNativeSend: emptyStage(),

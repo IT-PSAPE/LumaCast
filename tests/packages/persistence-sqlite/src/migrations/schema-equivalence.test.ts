@@ -23,7 +23,7 @@ import {
 } from '../../../../../packages/persistence-sqlite/src/migrations/index';
 
 const FIXTURES_ROOT = path.join(fileURLToPath(new URL('../../../../../packages/persistence-sqlite/src/', import.meta.url)), 'fixtures');
-const EXPECTED_SCHEMA_VERSIONS = Array.from({ length: 38 }, (_, i) => i);
+const EXPECTED_SCHEMA_VERSIONS = Array.from({ length: 39 }, (_, i) => i);
 const TEMP_PREFIX = 'lumacast-schema-equivalence-';
 const SAFETY_SOURCE_VERSION = 26;
 
@@ -224,15 +224,15 @@ afterAll(() => {
 });
 
 describe('schema equivalence across historical fixtures (#108)', () => {
-  it('pins fixture manifests for exactly versions 0..37 with matching directory suffixes', () => {
-    expect(LATEST_SCHEMA_VERSION, 'LATEST_SCHEMA_VERSION must be 37').toBe(37);
+  it('pins fixture manifests for exactly versions 0..38 with matching directory suffixes', () => {
+    expect(LATEST_SCHEMA_VERSION, 'LATEST_SCHEMA_VERSION must be 38').toBe(38);
     expect(
       MIGRATIONS.map((migration) => migration.version),
-      'MIGRATIONS versions must be a dense contiguous prefix 1..37',
-    ).toEqual(Array.from({ length: 37 }, (_, i) => i + 1));
+      'MIGRATIONS versions must be a dense contiguous prefix 1..38',
+    ).toEqual(Array.from({ length: 38 }, (_, i) => i + 1));
     expect(
       FIXTURES.map((fixture) => fixture.version),
-      'fixture manifests must cover exactly versions 0..37 with no gaps or duplicates',
+      'fixture manifests must cover exactly versions 0..38 with no gaps or duplicates',
     ).toEqual(EXPECTED_SCHEMA_VERSIONS);
     for (const fixture of FIXTURES) {
       expect(

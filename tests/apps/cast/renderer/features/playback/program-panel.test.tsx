@@ -23,8 +23,8 @@ const mocks = vi.hoisted(() => {
     },
     overlayStack: { register: vi.fn(), unregister: vi.fn(), stack: [] as string[], baseZIndex: 100 },
     automationActions: {
-      createMacro: vi.fn().mockResolvedValue({}),
-      cancelActiveMacros: vi.fn(),
+      createAutomation: vi.fn().mockResolvedValue({}),
+      cancelActiveAutomations: vi.fn(),
     },
     overlayMode: 'single' as 'single' | 'multiple',
     overlayActive: false,
@@ -154,8 +154,8 @@ vi.mock('../../../../../../apps/cast/renderer/features/assets/stages/stage-bin-p
   StageBinPanel: () => <div data-testid="stage-bin" />,
 }));
 
-vi.mock('../../../../../../apps/cast/renderer/features/automation/macro-bin-panel', () => ({
-  MacroBinPanel: () => <div data-testid="macro-bin" />,
+vi.mock('../../../../../../apps/cast/renderer/features/automation/automation-bin-panel', () => ({
+  AutomationBinPanel: () => <div data-testid="automation-bin" />,
 }));
 
 vi.mock('../../../../../../apps/cast/renderer/features/playback/timers-panel', () => ({
@@ -294,10 +294,10 @@ describe('ProgramPanel bottom tabs', () => {
     expect(getByLabelText('Add overlay')).not.toBeNull();
     expect(queryByLabelText('Edit overlays')).toBeNull();
     expect(queryByLabelText('Add stage')).toBeNull();
-    expect(queryByLabelText('Add macro')).toBeNull();
+    expect(queryByLabelText('Add automation')).toBeNull();
     expect(getByTestId('overlay-bin')).not.toBeNull();
     expect(queryByTestId('stage-bin')).toBeNull();
-    expect(queryByTestId('macro-bin')).toBeNull();
+    expect(queryByTestId('automation-bin')).toBeNull();
   });
 
   it('switching tabs swaps the composed action row and bin content', async () => {
@@ -310,30 +310,30 @@ describe('ProgramPanel bottom tabs', () => {
     expect(getByTestId('stage-bin')).not.toBeNull();
     await waitFor(() => expect(queryByTestId('overlay-bin')).toBeNull());
 
-    fireEvent.click(getByRole('tab', { name: 'Macros' }));
-    expect(getByLabelText('Add macro')).not.toBeNull();
-    expect(queryByLabelText('Edit macros')).toBeNull();
-    expect(queryByLabelText('Cancel active macros')).toBeNull();
+    fireEvent.click(getByRole('tab', { name: 'Automations' }));
+    expect(getByLabelText('Add automation')).not.toBeNull();
+    expect(queryByLabelText('Edit automations')).toBeNull();
+    expect(queryByLabelText('Cancel active automations')).toBeNull();
     await waitFor(() => expect(queryByLabelText('Add stage')).toBeNull());
-    expect(getByTestId('macro-bin')).not.toBeNull();
+    expect(getByTestId('automation-bin')).not.toBeNull();
     await waitFor(() => expect(queryByTestId('stage-bin')).toBeNull());
 
     fireEvent.click(getByRole('tab', { name: 'Timers' }));
     expect(getByTestId('timers-bin')).not.toBeNull();
-    await waitFor(() => expect(queryByTestId('macro-bin')).toBeNull());
+    await waitFor(() => expect(queryByTestId('automation-bin')).toBeNull());
     // Timers renders its own toolbar without the asset bin's view options.
     await waitFor(() => expect(queryByLabelText('More actions')).toBeNull());
 
     fireEvent.click(getByRole('tab', { name: 'Overlays' }));
     expect(getByLabelText('Add overlay')).not.toBeNull();
     expect(getByTestId('overlay-bin')).not.toBeNull();
-    await waitFor(() => expect(queryByTestId('macro-bin')).toBeNull());
+    await waitFor(() => expect(queryByTestId('automation-bin')).toBeNull());
   });
 
   it.each([
     ['Overlays', 'Edit overlays', 'overlay-editor'],
     ['Stage', 'Edit stages', 'stage-editor'],
-    ['Macros', 'Edit macros', 'macro-editor'],
+    ['Automations', 'Edit automations', 'automation-editor'],
   ])('opens the %s editor from More actions alongside view controls', async (tab, editLabel, mode) => {
     const { getByRole, findByRole, queryByRole } = render(<ProgramPanel />);
     fireEvent.click(getByRole('tab', { name: tab }));
@@ -362,12 +362,12 @@ describe('ProgramPanel bottom tabs', () => {
     expect(mocks.setOverlayMode).toHaveBeenCalledWith(next);
   });
 
-  it('cancels active macros from More actions and removes the standalone control', async () => {
+  it('cancels active automations from More actions and removes the standalone control', async () => {
     const { getByRole, findByRole, queryByRole } = render(<ProgramPanel />);
-    fireEvent.click(getByRole('tab', { name: 'Macros' }));
-    expect(queryByRole('button', { name: 'Cancel active macros' })).toBeNull();
+    fireEvent.click(getByRole('tab', { name: 'Automations' }));
+    expect(queryByRole('button', { name: 'Cancel active automations' })).toBeNull();
     fireEvent.click(getByRole('button', { name: 'More actions' }));
-    fireEvent.click(await findByRole('menuitem', { name: 'Cancel active macros' }));
-    expect(mocks.automationActions.cancelActiveMacros).toHaveBeenCalledOnce();
+    fireEvent.click(await findByRole('menuitem', { name: 'Cancel active automations' }));
+    expect(mocks.automationActions.cancelActiveAutomations).toHaveBeenCalledOnce();
   });
 });

@@ -202,7 +202,7 @@ function describeSlideRenderError(error: unknown): string {
 
 // ─── Shared resolution ──────────────────────────────────────────────
 
-const WORKBENCH_MODES = ['show', 'stream', 'item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'macro-editor', 'settings'] as const;
+const WORKBENCH_MODES = ['show', 'stream', 'item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'automation-editor', 'settings'] as const;
 
 /** Resolves a `{ slideId?, index? }` addressing pair against the loaded item. */
 function resolveSlideIndex(contexts: RendererActionContexts, params: Record<string, unknown>): number {
@@ -517,13 +517,13 @@ export async function executeRendererAction(
     }
 
     // --- Automation execution ---
-    case 'macro.run': {
-      const macroId = requireId(params, 'macroId');
-      await automation.actions.runMacro(macroId);
-      return { macroId };
+    case 'automation.run': {
+      const automationId = requireId(params, 'automationId');
+      await automation.actions.runAutomation(automationId);
+      return { automationId };
     }
-    case 'macro.cancelAll': {
-      automation.actions.cancelActiveMacros();
+    case 'automation.cancelAll': {
+      automation.actions.cancelActiveAutomations();
       return { cancelled: true };
     }
     case 'cue.run': {

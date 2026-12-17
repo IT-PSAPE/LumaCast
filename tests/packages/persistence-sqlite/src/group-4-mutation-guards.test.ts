@@ -5,7 +5,7 @@ import type { CastRepository } from '../../../../packages/persistence-sqlite/src
 import { createTestRepository } from '../../../../packages/persistence-sqlite/src/test-support';
 
 // Covers #214's group 4: the mutation methods that never checked existence
-// at all. `deleteCue`, `deleteMacro`, `deleteStage`, `renamePlaylist`,
+// at all. `deleteCue`, `deleteAutomation`, `deleteStage`, `renamePlaylist`,
 // `renamePresentation` and `renameLyric` ran their
 // UPDATE/DELETE and returned a patch claiming success even when zero rows
 // matched. `updateElementsBatch` silently dropped unresolvable ids from the
@@ -137,27 +137,27 @@ describe('CastRepository.deleteCue (#214)', () => {
   });
 });
 
-describe('CastRepository.deleteMacro (#214)', () => {
-  it('throws for an unresolvable macro id', () => {
+describe('CastRepository.deleteAutomation (#214)', () => {
+  it('throws for an unresolvable automation id', () => {
     const { repository: repo, close, cleanup } = createTestRepository();
     try {
-      expect(() => repo.deleteMacro('no-such-macro'))
-        .toThrow(/Macro not found: no-such-macro/);
+      expect(() => repo.deleteAutomation('no-such-automation'))
+        .toThrow(/Automation not found: no-such-automation/);
     } finally {
       close();
       cleanup();
     }
   });
 
-  it('deletes an existing macro without throwing', () => {
+  it('deletes an existing automation without throwing', () => {
     const { repository: repo, close, cleanup } = createTestRepository();
     try {
-      const patch = repo.createMacro({ name: 'Macro', description: '', cues: [] });
-      const macroId = patch.upserts.macros?.[0]?.id;
-      if (!macroId) throw new Error('createMacro returned no macro');
+      const patch = repo.createAutomation({ name: 'Automation', description: '', steps: [] });
+      const automationId = patch.upserts.automations?.[0]?.id;
+      if (!automationId) throw new Error('createAutomation returned no automation');
 
-      const deletePatch = repo.deleteMacro(macroId);
-      expect(deletePatch.deletes.macros).toContain(macroId);
+      const deletePatch = repo.deleteAutomation(automationId);
+      expect(deletePatch.deletes.automations).toContain(automationId);
     } finally {
       close();
       cleanup();
@@ -167,11 +167,11 @@ describe('CastRepository.deleteMacro (#214)', () => {
   it('throws for an id that was already deleted, distinguishing failure from no-change', () => {
     const { repository: repo, close, cleanup } = createTestRepository();
     try {
-      const patch = repo.createMacro({ name: 'Macro', description: '', cues: [] });
-      const macroId = patch.upserts.macros?.[0]?.id;
-      if (!macroId) throw new Error('createMacro returned no macro');
-      repo.deleteMacro(macroId);
-      expect(() => repo.deleteMacro(macroId)).toThrow(/Macro not found: /);
+      const patch = repo.createAutomation({ name: 'Automation', description: '', steps: [] });
+      const automationId = patch.upserts.automations?.[0]?.id;
+      if (!automationId) throw new Error('createAutomation returned no automation');
+      repo.deleteAutomation(automationId);
+      expect(() => repo.deleteAutomation(automationId)).toThrow(/Automation not found: /);
     } finally {
       close();
       cleanup();

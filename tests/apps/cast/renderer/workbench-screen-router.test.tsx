@@ -38,15 +38,15 @@ vi.mock('../../../../apps/cast/renderer/screens/stage-editor/page', () => ({
   StageEditorScreen: () => <div data-testid="screen-stage-editor" />,
 }));
 
-vi.mock('../../../../apps/cast/renderer/screens/macro-editor/page', () => ({
-  MacroEditorScreen: () => <div data-testid="screen-macro-editor" />,
+vi.mock('../../../../apps/cast/renderer/screens/automation-editor/page', () => ({
+  AutomationEditorScreen: () => <div data-testid="screen-automation-editor" />,
 }));
 
 vi.mock('../../../../apps/cast/renderer/screens/settings/page', () => ({
   SettingsScreen: () => <div data-testid="screen-settings" />,
 }));
 
-const EDITOR_MODES = ['item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'macro-editor', 'settings'] as const;
+const EDITOR_MODES = ['item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'automation-editor', 'settings'] as const;
 
 afterEach(() => {
   cleanup();

@@ -344,7 +344,7 @@ const OVERVIEW_COUNT_KEYS = [
   'themes',
   'overlays',
   'stages',
-  'macros',
+  'automations',
   'cues',
 ] as const;
 

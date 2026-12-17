@@ -71,7 +71,7 @@ export interface StageEditorSource extends EditorSourceBase<'stage-editor', {
 
 // The app owns the full workbench-mode vocabulary (WorkbenchMode in
 // app/renderer/types/ui.ts: 'show' | 'stream' | 'item-editor' | 'overlay-editor' |
-// 'theme-editor' | 'stage-editor' | 'macro-editor' | 'settings'). This
+// 'theme-editor' | 'stage-editor' | 'automation-editor' | 'settings'). This
 // package only renders for the four editor modes above, so the
 // "everything else" branch is spelled out as the residual literals here
 // rather than importing the app-shell type and excluding from it — that
@@ -79,7 +79,7 @@ export interface StageEditorSource extends EditorSourceBase<'stage-editor', {
 // field would make every branch's `mode === 'item-editor'` check
 // ambiguous). If WorkbenchMode ever grows a mode beyond these eight, this
 // literal set needs a matching update.
-export interface InactiveEditorSource extends EditorSourceBase<'show' | 'stream' | 'macro-editor' | 'settings', Record<never, never>> {}
+export interface InactiveEditorSource extends EditorSourceBase<'show' | 'stream' | 'automation-editor' | 'settings', Record<never, never>> {}
 
 export type ActiveEditorSource =
   | ItemEditorSource

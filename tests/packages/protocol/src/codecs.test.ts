@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MAX_STEP_DEPTH, MAX_WAIT_MS } from '@lumacast/automation';
 import { createDefaultNdiOutputConfigs } from '@lumacast/protocol';
 import {
   CodecError,
@@ -26,7 +27,8 @@ import {
   decodeItemGetInput,
   decodeItemListInput,
   decodeLyricSaveInput,
-  decodeMacroCreateInput,
+  decodeAutomationCreateInput,
+  decodeAutomationUpdateInput,
   decodeMediaAssetCreateInput,
   decodeMediaAssetListInput,
   decodeNdiOutputConfigInput,
@@ -815,31 +817,134 @@ describe('decodeCueCreateInput / decodeCueUpdateInput', () => {
   });
 });
 
-describe('decodeMacroCreateInput', () => {
-  it('decodes a valid macro with nested cue entries', () => {
-    const macro = decodeMacroCreateInput(
-      { name: 'My Macro', loopEnabled: true, cues: [{ cueId: 'cue-1', orderIndex: 0, delayBeforeMs: 100 }] },
+describe('decodeAutomationCreateInput', () => {
+  const cue = (cueId = 'cue-1', extra: object = {}) => ({ kind: 'cue', cueId, ...extra });
+  const wait = (durationMs = 100, extra: object = {}) => ({ kind: 'wait', durationMs, ...extra });
+  const parallel = (...branches: unknown[][]) => ({ kind: 'parallel', branches: branches.map((steps) => ({ steps })) });
+  const decision = (paths: unknown[], otherwise: unknown[] = []) => ({ kind: 'decision', paths, otherwise });
+  const create = (steps: unknown) => () => decodeAutomationCreateInput({ name: 'M', steps }, CONTEXT);
+
+  it('decodes a valid automation with cue, wait, parallel and decision steps, nested many levels deep', () => {
+    let deep: unknown[] = [cue('cue-2')];
+    for (let depth = 0; depth < 12; depth += 1) {
+      deep = [parallel(deep, [wait(5)]), decision([{ when: { kind: 'between', from: '22:00', to: '06:00' }, steps: deep }], deep)];
+    }
+    const automation = decodeAutomationCreateInput(
+      { name: 'My Automation', loopEnabled: true, steps: [cue(), wait(250), ...deep] },
       CONTEXT,
     );
-    expect(macro).toMatchObject({ name: 'My Macro', loopEnabled: true });
+    expect(automation).toMatchObject({ name: 'My Automation', loopEnabled: true });
+    expect(automation.steps).toHaveLength(2 + deep.length);
   });
 
-  it('rejects an unknown field on a nested cue entry', () => {
+  it('leaves ids optional on create and keeps the ones it is given', () => {
+    const automation = decodeAutomationCreateInput(
+      { name: 'M', steps: [cue('cue-1', { id: 'keep' }), parallel([cue()], [cue()])] },
+      CONTEXT,
+    );
+    expect(automation.steps![0]).toMatchObject({ id: 'keep', cueId: 'cue-1' });
+    expect(automation.steps![1]).not.toHaveProperty('id');
+  });
+
+  it('rejects the old cues input', () => {
     expectCodecError(
-      () => decodeMacroCreateInput({ name: 'M', cues: [{ cueId: 'cue-1', orderIndex: 0, bogus: 1 }] }, CONTEXT),
-      'cues[0]',
+      () => decodeAutomationCreateInput({ name: 'M', cues: [{ cueId: 'cue-1', orderIndex: 0, delayBeforeMs: 100 }] }, CONTEXT),
+      'cues',
+    );
+    expectCodecError(
+      () => decodeAutomationUpdateInput({ id: 'automation-1', cues: [] }, CONTEXT),
+      'cues',
     );
   });
 
-  it('rejects an id on a create-input cue entry (create never carries one)', () => {
+  it('rejects an unknown step kind', () => {
+    expectCodecError(create([{ kind: 'teleport' }]), 'steps[0].kind');
+  });
+
+  it('rejects a wait longer than a timer can hold instead of shortening it', () => {
+    expect(create([wait(MAX_WAIT_MS)])).not.toThrow();
+    expectCodecError(create([wait(MAX_WAIT_MS + 1)]), 'steps[0].durationMs');
+  });
+
+  it('rejects lists nested deeper than the limit, however deep they go', () => {
+    const nested = (levels: number) => {
+      let steps: unknown[] = [];
+      for (let level = 0; level < levels; level += 1) steps = [parallel(steps, [])];
+      return steps;
+    };
+    expect(create(nested(MAX_STEP_DEPTH))).not.toThrow();
+    expect(create(nested(MAX_STEP_DEPTH + 1))).toThrow(/must not be nested more than/);
+    expect(create(nested(5000))).toThrow(/must not be nested more than/);
+  });
+
+  it('rejects an unknown field on a step', () => {
+    expectCodecError(create([cue('cue-1', { bogus: 1 })]), 'steps[0]');
+    expectCodecError(create([wait(1, { cueId: 'cue-1' })]), 'steps[0]');
+  });
+
+  it('rejects a parallel with fewer than two branches, at any depth', () => {
+    expectCodecError(create([{ kind: 'parallel', branches: [{ steps: [] }] }]), 'steps[0].branches');
+    expectCodecError(create([{ kind: 'parallel', branches: [] }]), 'steps[0].branches');
     expectCodecError(
-      () => decodeMacroCreateInput({ name: 'M', cues: [{ id: 'x', cueId: 'cue-1', orderIndex: 0 }] }, CONTEXT),
-      'cues[0]',
+      create([parallel([{ kind: 'parallel', branches: [{ steps: [] }] }], [])]),
+      'steps[0].branches[0].steps[0].branches',
     );
+  });
+
+  it('rejects a decision with no paths', () => {
+    expectCodecError(create([decision([])]), 'steps[0].paths');
+    expectCodecError(create([parallel([decision([])], [])]), 'steps[0].branches[0].steps[0].paths');
+  });
+
+  it('rejects a decision without an otherwise list', () => {
+    expectCodecError(create([{ kind: 'decision', paths: [{ when: { kind: 'before', time: '12:00' }, steps: [] }] }]), 'steps[0].otherwise');
+  });
+
+  it('rejects a time that is not a clock time, or a condition kind that does not exist', () => {
+    for (const time of ['24:00', '12:60', '9:00', 'noon', '']) {
+      expectCodecError(create([decision([{ when: { kind: 'before', time }, steps: [] }])]), 'steps[0].paths[0].when.time');
+    }
+    expectCodecError(create([decision([{ when: { kind: 'between', from: '08:00', to: '25:00' }, steps: [] }])]), 'steps[0].paths[0].when.to');
+    expectCodecError(create([decision([{ when: { kind: 'sometime', time: '12:00' }, steps: [] }])]), 'steps[0].paths[0].when.kind');
+  });
+
+  it('rejects a wait that is negative or not a finite number', () => {
+    expectCodecError(create([wait(-1)]), 'steps[0].durationMs');
+    expectCodecError(create([wait(Number.POSITIVE_INFINITY)]), 'steps[0].durationMs');
+    expectCodecError(create([{ kind: 'wait', durationMs: '100' }]), 'steps[0].durationMs');
+  });
+
+  it('rejects a duplicate id across steps, branches and paths, however far apart', () => {
+    expectCodecError(create([cue('cue-1', { id: 'a' }), wait(1, { id: 'a' })]), 'steps[1].id');
+    expectCodecError(
+      create([{ id: 'p', kind: 'parallel', branches: [{ id: 'b', steps: [] }, { id: 'p', steps: [] }] }]),
+      'steps[0].branches[1].id',
+    );
+    expectCodecError(
+      create([
+        { id: 'd', kind: 'decision', paths: [{ id: 'x', when: { kind: 'at', time: '09:00' }, steps: [cue('cue-1', { id: 'deep' })] }], otherwise: [] },
+        parallel([wait(1, { id: 'deep' })], []),
+      ]),
+      'steps[1].branches[0].steps[0].id',
+    );
+  });
+
+  it('rejects an empty id', () => {
+    expectCodecError(create([cue('cue-1', { id: '' })]), 'steps[0].id');
+  });
+
+  it('rejects steps that are not an array', () => {
+    expectCodecError(create({ kind: 'cue', cueId: 'cue-1' }), 'steps');
+  });
+
+  it('decodes an update with steps and one without', () => {
+    expect(decodeAutomationUpdateInput({ id: 'automation-1', steps: [wait(5)] }, CONTEXT).steps).toHaveLength(1);
+    expect(decodeAutomationUpdateInput({ id: 'automation-1', name: 'N' }, CONTEXT)).not.toHaveProperty('steps');
+    expectCodecError(() => decodeAutomationUpdateInput({ id: 'automation-1', steps: [{ kind: 'teleport' }] }, CONTEXT), 'steps[0].kind');
   });
 
   it('allows loopCount to be explicitly null', () => {
-    expect(() => decodeMacroCreateInput({ name: 'M', loopCount: null }, CONTEXT)).not.toThrow();
+    expect(() => decodeAutomationCreateInput({ name: 'M', loopCount: null }, CONTEXT)).not.toThrow();
   });
 });
 
@@ -1151,7 +1256,7 @@ describe('decodeAppSnapshotShape', () => {
     'presentations', 'lyrics', 'slides',
     'slideElements', 'mediaAssets', 'overlays',
     'presentationThemes', 'lyricThemes', 'overlayThemes',
-    'stages', 'playlists', 'playlistEntries', 'cues', 'macros', 'triggerBindings',
+    'stages', 'playlists', 'playlistEntries', 'cues', 'automations', 'triggerBindings',
   ];
 
   function emptySnapshot(): Record<string, unknown> {
@@ -1170,8 +1275,8 @@ describe('decodeAppSnapshotShape', () => {
 
   it('rejects a missing entity array before touching the repository', () => {
     const snapshot = emptySnapshot();
-    delete snapshot.macros;
-    expectCodecError(() => decodeAppSnapshotShape(snapshot, CONTEXT), 'macros');
+    delete snapshot.automations;
+    expectCodecError(() => decodeAppSnapshotShape(snapshot, CONTEXT), 'automations');
   });
 
   it('rejects a non-object row inside an entity array', () => {
@@ -1234,8 +1339,8 @@ describe('decodeAppSnapshotShape', () => {
 
   it('rejects a boolean field supplied as a string', () => {
     const snapshot = emptySnapshot();
-    snapshot.macros = [{ id: 'm-1', name: 'M', loopEnabled: 'yes', cues: [] }];
-    expectCodecError(() => decodeAppSnapshotShape(snapshot, CONTEXT), 'macros[0].loopEnabled');
+    snapshot.automations = [{ id: 'm-1', name: 'M', loopEnabled: 'yes', cues: [] }];
+    expectCodecError(() => decodeAppSnapshotShape(snapshot, CONTEXT), 'automations[0].loopEnabled');
   });
 
   it('rejects a non-finite number where a number is expected', () => {
@@ -1339,22 +1444,16 @@ describe('decodeAppSnapshotShape', () => {
     expectCodecError(() => decodeAppSnapshotShape(snapshot, CONTEXT), 'cues[0].payload');
   });
 
-  it("rejects a malformed cue payload nested in a macro's steps", () => {
+  it('rejects a snapshot automation whose steps are not a valid tree', () => {
     const snapshot = emptySnapshot();
-    snapshot.macros = [{
-      id: 'mac-1',
-      name: 'Macro',
-      cues: [{
-        id: 'mc-1',
-        macroId: 'mac-1',
-        cueId: 'cue-1',
-        cue: { id: 'cue-1', kind: 'overlay.activate', payload: { unknownKey: 'x' } },
-        orderIndex: 0,
-        delayBeforeMs: 0,
-        delayAfterMs: 0,
-      }],
-    }];
-    expectCodecError(() => decodeAppSnapshotShape(snapshot, CONTEXT), 'macros[0].cues[0].cue.payload');
+    snapshot.automations = [{ id: 'mac-1', name: 'Automation', steps: [{ id: 's-1', kind: 'parallel', branches: [{ id: 'b-1', steps: [] }] }] }];
+    expectCodecError(() => decodeAppSnapshotShape(snapshot, CONTEXT), 'automations[0].steps[0].branches');
+  });
+
+  it('rejects a snapshot automation whose steps carry no ids', () => {
+    const noIds = emptySnapshot();
+    noIds.automations = [{ id: 'mac-1', name: 'Automation', steps: [{ kind: 'cue', cueId: 'cue-1' }] }];
+    expectCodecError(() => decodeAppSnapshotShape(noIds, CONTEXT), 'automations[0].steps[0].id');
   });
 
   it('rejects a trigger binding whose config is not an object', () => {
@@ -1536,7 +1635,7 @@ describe('slide-tag codecs', () => {
     const legacy = Object.fromEntries([
       'presentations', 'lyrics', 'slides', 'slideElements', 'mediaAssets', 'overlays',
       'presentationThemes', 'lyricThemes', 'overlayThemes', 'stages', 'playlists',
-      'playlistEntries', 'cues', 'macros', 'triggerBindings',
+      'playlistEntries', 'cues', 'automations', 'triggerBindings',
     ].map((field) => [field, []]));
     expect(decodeAppSnapshotShape(legacy, CONTEXT).slideTags).toEqual([]);
 
@@ -1613,7 +1712,7 @@ describe('timer codecs (ADR-0042)', () => {
     const legacy = Object.fromEntries([
       'presentations', 'lyrics', 'slides', 'slideElements', 'mediaAssets', 'overlays',
       'presentationThemes', 'lyricThemes', 'overlayThemes', 'stages', 'playlists',
-      'playlistEntries', 'cues', 'macros', 'triggerBindings', 'slideTags',
+      'playlistEntries', 'cues', 'automations', 'triggerBindings', 'slideTags',
     ].map((field) => [field, []]));
     expect(decodeAppSnapshotShape(legacy, CONTEXT).timers).toEqual([]);
 
@@ -1635,7 +1734,7 @@ describe('playback-schedule snapshot compatibility', () => {
     'presentations', 'lyrics', 'slides',
     'slideElements', 'mediaAssets', 'overlays',
     'presentationThemes', 'lyricThemes', 'overlayThemes',
-    'stages', 'playlists', 'playlistEntries', 'cues', 'macros', 'triggerBindings',
+    'stages', 'playlists', 'playlistEntries', 'cues', 'automations', 'triggerBindings',
   ];
 
   function snapshotWithoutSchedules(): Record<string, unknown> {

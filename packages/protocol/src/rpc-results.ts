@@ -30,7 +30,7 @@ import type {
   PlaylistRow,
   Timer,
 } from '@lumacast/composition';
-import type { Cue, Macro, PlaybackSchedule, TriggerBinding } from '@lumacast/automation';
+import type { Cue, Automation, PlaybackSchedule, TriggerBinding } from '@lumacast/automation';
 import type { BundleMediaReference } from './deck-bundle-manifest';
 
 // ---------------------------------------------------------------------------
@@ -80,7 +80,7 @@ export interface AppSnapshot {
   playlists: Playlist[];
   playlistEntries: PlaylistRow[];
   cues: Cue[];
-  macros: Macro[];
+  automations: Automation[];
   triggerBindings: TriggerBinding[];
   playbackSchedules?: PlaybackSchedule[];
   slideTags?: SlideTag[];
@@ -360,7 +360,7 @@ export interface ProjectOverviewCounts {
   themes: number;
   overlays: number;
   stages: number;
-  macros: number;
+  automations: number;
   cues: number;
 }
 
@@ -372,7 +372,7 @@ export interface ProjectOverview {
   schemaVersion: number;
 }
 
-export type SearchResultKind = 'playlist' | 'item' | 'slide' | 'media' | 'theme' | 'overlay' | 'stage' | 'macro';
+export type SearchResultKind = 'playlist' | 'item' | 'slide' | 'media' | 'theme' | 'overlay' | 'stage' | 'automation';
 
 export interface SearchResult {
   kind: SearchResultKind;

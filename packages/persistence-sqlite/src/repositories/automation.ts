@@ -1,11 +1,12 @@
 import { createId, nowIso } from '@lumacast/kernel';
 import type { Id } from '@lumacast/kernel';
-import { decodeCuePayloadJson, decodePlaybackSchedule, buildAudioSyncScheduleId, buildSlideTimingScheduleId } from '@lumacast/protocol';
-import type { CueCreateInput, CueUpdateInput, MacroCreateInput, MacroUpdateInput, TriggerBindingCreateInput, SnapshotPatch } from '@lumacast/protocol';
+import { decodeAutomationStepsJson, decodeCuePayloadJson, decodePlaybackSchedule, buildAudioSyncScheduleId, buildSlideTimingScheduleId, findDuplicateStepId } from '@lumacast/protocol';
+import type { CueCreateInput, CueUpdateInput, AutomationCreateInput, AutomationStepInput, AutomationUpdateInput, TriggerBindingCreateInput, SnapshotPatch } from '@lumacast/protocol';
 import type { ItemRef } from '@lumacast/composition';
-import type { Cue, CueFailurePolicy, CueKind, Macro, MacroCue, OnScopeExit, PlaybackSchedule, ScopeLevel, TriggerBinding, TriggerBindingTargetType, TriggerType } from '@lumacast/automation';
+import { cueIdsInSteps, normalizeWaitMs, removeCueFromSteps } from '@lumacast/automation';
+import type { AutomationStep, Cue, CueFailurePolicy, CueKind, Automation, OnScopeExit, PlaybackSchedule, ScopeLevel, TriggerBinding, TriggerBindingTargetType, TriggerType } from '@lumacast/automation';
 import { defineMethods } from './define';
-import { chunkValues, parseJson, persistedContext, resolvedInputContext, normalizeDelayMs } from './support';
+import { chunkValues, parseJson, persistedContext, resolvedInputContext } from './support';
 
 /** Named SQL statements for this module. */
 const SQL = {
@@ -18,29 +19,25 @@ const SQL = {
   updateCuesById: `UPDATE cues
     SET kind = ?, payload_json = ?, failure_policy = ?, updated_at = ?
     WHERE id = ?`,
-  selectActionStepsByCueId: `SELECT DISTINCT action_id FROM action_steps WHERE cue_id = ?`,
+  selectAutomationsUsingCue: `SELECT id, steps_json FROM automations WHERE instr(steps_json, ?) > 0`,
+  updateAutomationStepsById: `UPDATE automations SET steps_json = ? WHERE id = ?`,
   selectIdFromCuesById: `SELECT id FROM cues WHERE id = ?`,
   selectIdFromTriggerBindingsByTargetTypeAndTargetId: `SELECT id FROM trigger_bindings WHERE target_type = 'cue' AND target_id = ?`,
-  deleteActionStepsByCueId: `DELETE FROM action_steps WHERE cue_id = ?`,
   deleteTriggerBindingsByTargetTypeAndTargetId: `DELETE FROM trigger_bindings WHERE target_type = 'cue' AND target_id = ?`,
   deleteCuesById: `DELETE FROM cues WHERE id = ?`,
-  selectActions: `SELECT id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, order_index, created_at, updated_at
-    FROM actions ORDER BY order_index ASC, created_at ASC, id ASC`,
-  insertActions: `INSERT INTO actions
-    (id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, order_index, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  insertActionSteps: `INSERT INTO action_steps
-    (id, action_id, cue_id, kind, order_index, payload_json, failure_policy, delay_before_ms, delay_after_ms, created_at, updated_at)
+  selectAutomations: `SELECT id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, steps_json, order_index, created_at, updated_at
+    FROM automations ORDER BY order_index ASC, created_at ASC, id ASC`,
+  insertAutomations: `INSERT INTO automations
+    (id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, steps_json, order_index, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  selectActionsById: `SELECT id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count FROM actions WHERE id = ?`,
-  updateActionsById: `UPDATE actions
-    SET name = ?, description = ?, scope_level = ?, on_scope_exit = ?, loop_enabled = ?, loop_count = ?, updated_at = ?
+  selectAutomationsById: `SELECT id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, steps_json FROM automations WHERE id = ?`,
+  updateAutomationsById: `UPDATE automations
+    SET name = ?, description = ?, scope_level = ?, on_scope_exit = ?, loop_enabled = ?, loop_count = ?, steps_json = ?, updated_at = ?
     WHERE id = ?`,
-  deleteActionStepsByActionId: `DELETE FROM action_steps WHERE action_id = ?`,
-  selectIdFromActionsById: `SELECT id FROM actions WHERE id = ?`,
-  selectIdFromTriggerBindingsByTargetTypeAndTargetId2: `SELECT id FROM trigger_bindings WHERE target_type = 'macro' AND target_id = ?`,
-  deleteActionsById: `DELETE FROM actions WHERE id = ?`,
-  deleteTriggerBindingsByTargetTypeAndTargetId2: `DELETE FROM trigger_bindings WHERE target_type = 'macro' AND target_id = ?`,
+  selectIdFromAutomationsById: `SELECT id FROM automations WHERE id = ?`,
+  selectIdFromTriggerBindingsByTargetTypeAndTargetId2: `SELECT id FROM trigger_bindings WHERE target_type = 'automation' AND target_id = ?`,
+  deleteAutomationsById: `DELETE FROM automations WHERE id = ?`,
+  deleteTriggerBindingsByTargetTypeAndTargetId2: `DELETE FROM trigger_bindings WHERE target_type = 'automation' AND target_id = ?`,
   selectTriggerBindings: `SELECT id, trigger_type, source_id, target_type, target_id, config_json, enabled, created_at, updated_at
     FROM trigger_bindings
     ORDER BY created_at ASC, id ASC`,
@@ -81,8 +78,8 @@ const SQL = {
       failure_policy = excluded.failure_policy,
       created_at = excluded.created_at,
       updated_at = excluded.updated_at`,
-  upsertActions: `INSERT INTO actions (id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, order_index, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  upsertAutomations: `INSERT INTO automations (id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, steps_json, order_index, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       name = excluded.name,
       description = excluded.description,
@@ -90,6 +87,7 @@ const SQL = {
       on_scope_exit = excluded.on_scope_exit,
       loop_enabled = excluded.loop_enabled,
       loop_count = excluded.loop_count,
+      steps_json = excluded.steps_json,
       order_index = excluded.order_index,
       created_at = excluded.created_at,
       updated_at = excluded.updated_at`,
@@ -125,17 +123,69 @@ const normalizeLoopCount = (value: number | null | undefined): number | null => 
   return Math.round(parsed);
 };
 
+interface AutomationRow {
+  id: string;
+  name: string;
+  description: string;
+  scope_level: string;
+  on_scope_exit: string;
+  loop_enabled: number;
+  loop_count: number | null;
+  steps_json: string;
+  order_index: number;
+  created_at: string;
+  updated_at: string;
+}
+
+function readAutomationRow(row: AutomationRow, operation: string): Automation {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    steps: decodeAutomationStepsJson(row.steps_json, persistedContext(operation, `automations.${row.id}.steps_json`)),
+    scopeLevel: row.scope_level as ScopeLevel,
+    onScopeExit: row.on_scope_exit as OnScopeExit,
+    loopEnabled: row.loop_enabled === 1,
+    loopCount: row.loop_count,
+    order: row.order_index,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+/**
+ * The one place that turns the steps a caller sent into stored steps: ids left
+ * out are filled in, waits are clamped to what a timer can hold. Ids that are
+ * given must be unique within the automation (steps, branches and paths alike).
+ */
+function withStepIds(steps: readonly AutomationStepInput[]): AutomationStep[] {
+  return steps.map((step): AutomationStep => {
+    const id = step.id ?? createId();
+    switch (step.kind) {
+      case 'cue': return { id, kind: 'cue', cueId: step.cueId };
+      case 'wait': return { id, kind: 'wait', durationMs: normalizeWaitMs(step.durationMs) };
+      case 'parallel': return { id, kind: 'parallel', branches: step.branches.map((branch) => ({ id: branch.id ?? createId(), steps: withStepIds(branch.steps) })) };
+      case 'decision': return {
+        id,
+        kind: 'decision',
+        paths: step.paths.map((path) => ({ id: path.id ?? createId(), when: path.when, steps: withStepIds(path.steps) })),
+        otherwise: withStepIds(step.otherwise),
+      };
+    }
+  });
+}
+
 export interface AutomationApi {
   listCues(): Cue[];
   createCue(input: CueCreateInput): SnapshotPatch;
   updateCue(input: CueUpdateInput): SnapshotPatch;
   deleteCue(id: Id): SnapshotPatch;
-  listMacros(): Macro[];
-  createMacro(input: MacroCreateInput): SnapshotPatch;
-  updateMacro(input: MacroUpdateInput): SnapshotPatch;
-  deleteMacro(id: Id): SnapshotPatch;
-  /** Absolute-position reorder of the macro list (v28 `order_index`). */
-  setMacroOrder(macroId: Id, newOrder: number): SnapshotPatch;
+  listAutomations(): Automation[];
+  createAutomation(input: AutomationCreateInput): SnapshotPatch;
+  updateAutomation(input: AutomationUpdateInput): SnapshotPatch;
+  deleteAutomation(id: Id): SnapshotPatch;
+  /** Absolute-position reorder of the automation list (v28 `order_index`). */
+  setAutomationOrder(automationId: Id, newOrder: number): SnapshotPatch;
   listTriggerBindings(): TriggerBinding[];
   createTriggerBinding(input: TriggerBindingCreateInput): SnapshotPatch;
   deleteTriggerBinding(id: Id): SnapshotPatch;
@@ -153,12 +203,15 @@ export interface AutomationInternals {
   assertPlaybackScheduleAudioAsset(audioAssetId: Id): void;
   disableConflictingPlaybackSchedules(saved: PlaybackSchedule, now: string): Id[];
   getCue(cueId: Id): Cue;
-  getMacroCuesByMacroIds(macroIds: Id[]): Map<Id, MacroCue[]>;
+  /** Validates the steps of a write (unique ids, every cue exists) and returns them with ids filled in. */
+  resolveAutomationSteps(steps: readonly AutomationStepInput[]): AutomationStep[];
+  /** Every automation, with its steps, that uses the cue anywhere in its tree. */
+  findAutomationsUsingCue(cueId: Id): Array<{ id: Id; steps: AutomationStep[] }>;
   getCuesByIds(ids: Id[]): Cue[];
-  getMacrosByIds(ids: Id[]): Macro[];
+  getAutomationsByIds(ids: Id[]): Automation[];
   getTriggerBindingsByIds(ids: Id[]): TriggerBinding[];
   upsertCueRows(rows: readonly Cue[] | undefined): void;
-  upsertMacroRows(rows: readonly Macro[] | undefined): void;
+  upsertAutomationRows(rows: readonly Automation[] | undefined): void;
   upsertTriggerBindingRows(rows: readonly TriggerBinding[] | undefined): void;
   upsertPlaybackScheduleRows(rows: readonly PlaybackSchedule[] | undefined): void;
 }
@@ -227,14 +280,10 @@ export const automationApi = defineMethods<AutomationApi>({
       nowIso(),
       input.id,
     );
-    // A cue's kind/payload is embedded in action_steps as a denormalized
-    // copy; macros that reference it need to refresh their rows too.
-    const affectedMacroIds = this.db.prepare(
-      SQL.selectActionStepsByCueId
-    ).all(input.id) as Array<{ action_id: string }>;
+    // Automations that use the cue anywhere in their steps carry it into the patch.
     return this.buildPatch({
       upsertCueIds: [input.id],
-      upsertMacroIds: affectedMacroIds.map((row) => row.action_id),
+      upsertAutomationIds: this.findAutomationsUsingCue(input.id).map((automation) => automation.id),
     });
   },
 
@@ -242,188 +291,119 @@ export const automationApi = defineMethods<AutomationApi>({
     const exists = this.db.prepare(SQL.selectIdFromCuesById).get(id);
     if (!exists) throw new Error(`Cue not found: ${id}`);
     // Capture cascade victims before deleting so the patch reflects them.
-    const affectedMacroIds = (this.db.prepare(
-      SQL.selectActionStepsByCueId
-    ).all(id) as Array<{ action_id: string }>).map((row) => row.action_id);
+    const affectedAutomations = this.findAutomationsUsingCue(id);
     const orphanedBindingIds = (this.db.prepare(
       SQL.selectIdFromTriggerBindingsByTargetTypeAndTargetId
     ).all(id) as Array<{ id: string }>).map((row) => row.id);
 
+    // Steps keep no foreign key to their cue (ADR-0149), so the cue's steps
+    // leave every automation here, in the same transaction as the cue.
     const tx = this.db.transaction(() => {
-      this.db.prepare(SQL.deleteActionStepsByCueId).run(id);
+      const updateSteps = this.db.prepare(SQL.updateAutomationStepsById);
+      for (const automation of affectedAutomations) {
+        updateSteps.run(JSON.stringify(removeCueFromSteps(automation.steps, id)), automation.id);
+      }
       this.db.prepare(SQL.deleteTriggerBindingsByTargetTypeAndTargetId).run(id);
       this.db.prepare(SQL.deleteCuesById).run(id);
     });
     tx();
     return this.buildPatch({
       deletedCueIds: [id],
-      upsertMacroIds: affectedMacroIds,
+      upsertAutomationIds: affectedAutomations.map((automation) => automation.id),
       deletedTriggerBindingIds: orphanedBindingIds,
     });
   },
 
-  listMacros(): Macro[] {
-    const rows = this.db.prepare(
-      SQL.selectActions
-    ).all() as Array<{
-      id: string;
-      name: string;
-      description: string;
-      scope_level: string;
-      on_scope_exit: string;
-      loop_enabled: number;
-      loop_count: number | null;
-      order_index: number;
-      created_at: string;
-      updated_at: string;
-    }>;
-
-    const cuesByMacroId = this.getMacroCuesByMacroIds(rows.map((row) => row.id));
-
-    return rows.map((row) => ({
-      id: row.id,
-      name: row.name,
-      description: row.description,
-      cues: cuesByMacroId.get(row.id) ?? [],
-      scopeLevel: row.scope_level as ScopeLevel,
-      onScopeExit: row.on_scope_exit as OnScopeExit,
-      loopEnabled: row.loop_enabled === 1,
-      loopCount: row.loop_count,
-      order: row.order_index,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    }));
+  listAutomations(): Automation[] {
+    const rows = this.db.prepare(SQL.selectAutomations).all() as unknown as AutomationRow[];
+    return rows.map((row) => readAutomationRow(row, 'listAutomations'));
   },
 
-  createMacro(input: MacroCreateInput): SnapshotPatch {
+  createAutomation(input: AutomationCreateInput): SnapshotPatch {
     const now = nowIso();
-    const macroId = createId();
-    const name = input.name.trim() || 'Untitled macro';
+    const automationId = createId();
+    const name = input.name.trim() || 'Untitled automation';
     const description = input.description?.trim() ?? '';
-    const cues = input.cues ?? [];
+    const steps = this.resolveAutomationSteps(input.steps ?? []);
     const scopeLevel: ScopeLevel = input.scopeLevel ?? 'global';
     const onScopeExit: OnScopeExit = input.onScopeExit ?? 'cancel';
     const loopEnabled = input.loopEnabled ? 1 : 0;
     const loopCount = normalizeLoopCount(input.loopCount);
 
-    const nextOrder = this.getNextOrderIndex('actions');
-    const insertMacro = this.db.prepare(
-      SQL.insertActions
-    );
-    const insertMacroCue = this.db.prepare(
-      SQL.insertActionSteps
-    );
+    const nextOrder = this.getNextOrderIndex('automations');
+    const insertAutomation = this.db.prepare(SQL.insertAutomations);
 
     const tx = this.db.transaction(() => {
-      insertMacro.run(macroId, name, description, scopeLevel, onScopeExit, loopEnabled, loopCount, nextOrder, now, now);
-      for (const macroCue of cues) {
-        const cue = this.getCue(macroCue.cueId);
-        insertMacroCue.run(
-          createId(),
-          macroId,
-          cue.id,
-          cue.kind,
-          macroCue.orderIndex,
-          JSON.stringify(cue.payload),
-          cue.failurePolicy,
-          normalizeDelayMs(macroCue.delayBeforeMs),
-          normalizeDelayMs(macroCue.delayAfterMs),
-          now,
-          now,
-        );
-      }
+      insertAutomation.run(automationId, name, description, scopeLevel, onScopeExit, loopEnabled, loopCount, JSON.stringify(steps), nextOrder, now, now);
     });
     tx();
 
-    return this.buildPatch({ upsertMacroIds: [macroId] });
+    return this.buildPatch({ upsertAutomationIds: [automationId] });
   },
 
-  updateMacro(input: MacroUpdateInput): SnapshotPatch {
+  updateAutomation(input: AutomationUpdateInput): SnapshotPatch {
     const existing = this.db.prepare(
-      SQL.selectActionsById
+      SQL.selectAutomationsById
     ).get(input.id) as {
-      id: string;
       name: string;
       description: string;
       scope_level: string;
       on_scope_exit: string;
       loop_enabled: number;
       loop_count: number | null;
+      steps_json: string;
     } | undefined;
-    if (!existing) throw new Error(`Macro not found: ${input.id}`);
+    if (!existing) throw new Error(`Automation not found: ${input.id}`);
 
-    const updateMacro = this.db.prepare(
-      SQL.updateActionsById
-    );
-    const deleteMacroCues = this.db.prepare(SQL.deleteActionStepsByActionId);
-    const insertMacroCue = this.db.prepare(
-      SQL.insertActionSteps
-    );
+    const stepsJson = input.steps !== undefined
+      ? JSON.stringify(this.resolveAutomationSteps(input.steps))
+      : existing.steps_json;
+    const updateAutomation = this.db.prepare(SQL.updateAutomationsById);
     const now = nowIso();
 
     const tx = this.db.transaction(() => {
-      updateMacro.run(
+      updateAutomation.run(
         input.name?.trim() || existing.name,
         input.description?.trim() ?? existing.description,
         input.scopeLevel ?? existing.scope_level,
         input.onScopeExit ?? existing.on_scope_exit,
-        input.loopEnabled !== undefined ? (input.loopEnabled ? 1 : 0) : existing.loop_enabled,
-        input.loopCount !== undefined ? normalizeLoopCount(input.loopCount) : existing.loop_count,
+        input.loopEnabled === undefined ? existing.loop_enabled : (input.loopEnabled ? 1 : 0),
+        input.loopCount === undefined ? existing.loop_count : normalizeLoopCount(input.loopCount),
+        stepsJson,
         now,
         input.id,
       );
-
-      if (input.cues !== undefined) {
-        deleteMacroCues.run(input.id);
-        for (const macroCue of input.cues) {
-          const cue = this.getCue(macroCue.cueId);
-          insertMacroCue.run(
-            macroCue.id ?? createId(),
-            input.id,
-            cue.id,
-            cue.kind,
-            macroCue.orderIndex,
-            JSON.stringify(cue.payload),
-            cue.failurePolicy,
-            normalizeDelayMs(macroCue.delayBeforeMs),
-            normalizeDelayMs(macroCue.delayAfterMs),
-            now,
-            now,
-          );
-        }
-      }
     });
     tx();
 
-    return this.buildPatch({ upsertMacroIds: [input.id] });
+    return this.buildPatch({ upsertAutomationIds: [input.id] });
   },
 
-  deleteMacro(id: Id): SnapshotPatch {
-    const exists = this.db.prepare(SQL.selectIdFromActionsById).get(id);
-    if (!exists) throw new Error(`Macro not found: ${id}`);
+  deleteAutomation(id: Id): SnapshotPatch {
+    const exists = this.db.prepare(SQL.selectIdFromAutomationsById).get(id);
+    if (!exists) throw new Error(`Automation not found: ${id}`);
     const orphanedBindingIds = (this.db.prepare(
       SQL.selectIdFromTriggerBindingsByTargetTypeAndTargetId2
     ).all(id) as Array<{ id: string }>).map((row) => row.id);
 
-    let upsertMacroIds: Id[] = [];
+    let upsertAutomationIds: Id[] = [];
     const tx = this.db.transaction(() => {
-      this.db.prepare(SQL.deleteActionsById).run(id);
-      this.db.prepare(SQL.deleteActionStepsByActionId).run(id);
+      this.db.prepare(SQL.deleteAutomationsById).run(id);
       this.db.prepare(SQL.deleteTriggerBindingsByTargetTypeAndTargetId2).run(id);
-      upsertMacroIds = this.normalizeOrderIndexWithinTransaction('actions');
+      upsertAutomationIds = this.normalizeOrderIndexWithinTransaction('automations');
     });
     tx();
     return this.buildPatch({
-      deletedMacroIds: [id],
-      upsertMacroIds,
+      deletedAutomationIds: [id],
+      upsertAutomationIds,
       deletedTriggerBindingIds: orphanedBindingIds,
     });
   },
 
-  /** Absolute-position reorder of the macro list (v28 `order_index`). */
-  setMacroOrder(macroId: Id, newOrder: number): SnapshotPatch {
-    const upsertMacroIds = this.setFlatTableOrder('actions', macroId, newOrder, 'Macro');
-    return this.buildPatch({ upsertMacroIds });
+  /** Absolute-position reorder of the automation list (v28 `order_index`). */
+  setAutomationOrder(automationId: Id, newOrder: number): SnapshotPatch {
+    const upsertAutomationIds = this.setFlatTableOrder('automations', automationId, newOrder, 'Automation');
+    return this.buildPatch({ upsertAutomationIds });
   },
 
   listTriggerBindings(): TriggerBinding[] {
@@ -445,7 +425,7 @@ export const automationApi = defineMethods<AutomationApi>({
       id: row.id,
       triggerType: row.trigger_type as TriggerType,
       sourceId: row.source_id,
-      targetType: (row.target_type ?? 'macro') as TriggerBindingTargetType,
+      targetType: (row.target_type ?? 'automation') as TriggerBindingTargetType,
       targetId: row.target_id ?? '',
       config: parseJson<Record<string, unknown>>(row.config_json),
       enabled: row.enabled === 1,
@@ -713,65 +693,23 @@ export const automationInternals = defineMethods<AutomationInternals>({
     };
   },
 
-  getMacroCuesByMacroIds(macroIds: Id[]): Map<Id, MacroCue[]> {
-    const byMacroId = new Map<Id, MacroCue[]>();
-    for (const macroId of macroIds) byMacroId.set(macroId, []);
-    if (macroIds.length === 0) return byMacroId;
+  resolveAutomationSteps(input: readonly AutomationStepInput[]): AutomationStep[] {
+    const duplicate = findDuplicateStepId(input);
+    if (duplicate !== undefined) throw new Error(`Duplicate step id: ${duplicate}`);
+    const steps = withStepIds(input);
+    for (const cueId of cueIdsInSteps(steps)) this.getCue(cueId);
+    return steps;
+  },
 
-    const rows = chunkValues(macroIds).flatMap((macroIdChunk) => {
-      const placeholders = macroIdChunk.map(() => '?').join(', ');
-      return this.db.prepare(
-        `SELECT step.id, step.action_id, step.cue_id, step.order_index,
-                step.delay_before_ms AS step_delay_before_ms, step.delay_after_ms AS step_delay_after_ms,
-                step.created_at, step.updated_at,
-                cue.kind AS cue_kind, cue.payload_json AS cue_payload_json,
-                cue.failure_policy AS cue_failure_policy,
-                cue.created_at AS cue_created_at, cue.updated_at AS cue_updated_at
-         FROM action_steps step
-         JOIN cues cue ON cue.id = step.cue_id
-         WHERE step.action_id IN (${placeholders})
-         ORDER BY step.order_index ASC, step.created_at ASC, step.id ASC`
-      ).all(...macroIdChunk) as Array<{
-        id: string;
-        action_id: string;
-        cue_id: string;
-        order_index: number;
-        step_delay_before_ms: number;
-        step_delay_after_ms: number;
-        created_at: string;
-        updated_at: string;
-        cue_kind: string;
-        cue_payload_json: string;
-        cue_failure_policy: string;
-        cue_created_at: string;
-        cue_updated_at: string;
-      }>;
-    });
-
-    for (const row of rows) {
-      const cues = byMacroId.get(row.action_id) ?? [];
-      cues.push({
+  findAutomationsUsingCue(cueId: Id): Array<{ id: Id; steps: AutomationStep[] }> {
+    // `instr` narrows the scan to rows that mention the id; the decoded tree decides.
+    const rows = this.db.prepare(SQL.selectAutomationsUsingCue).all(JSON.stringify(cueId)) as Array<{ id: string; steps_json: string }>;
+    return rows
+      .map((row) => ({
         id: row.id,
-        macroId: row.action_id,
-        cueId: row.cue_id,
-        cue: {
-          id: row.cue_id,
-          kind: row.cue_kind as CueKind,
-          payload: decodeCuePayloadJson(row.cue_payload_json, persistedContext('getMacroCuesByMacroIds', `cues.${row.cue_id}.payload_json`)),
-          failurePolicy: row.cue_failure_policy as CueFailurePolicy,
-          createdAt: row.cue_created_at,
-          updatedAt: row.cue_updated_at,
-        },
-        orderIndex: row.order_index,
-        delayBeforeMs: row.step_delay_before_ms,
-        delayAfterMs: row.step_delay_after_ms,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-      });
-      byMacroId.set(row.action_id, cues);
-    }
-
-    return byMacroId;
+        steps: decodeAutomationStepsJson(row.steps_json, persistedContext('findAutomationsUsingCue', `automations.${row.id}.steps_json`)),
+      }))
+      .filter((automation) => cueIdsInSteps(automation.steps).includes(cueId));
   },
 
   getCuesByIds(ids: Id[]): Cue[] {
@@ -806,46 +744,22 @@ export const automationInternals = defineMethods<AutomationInternals>({
     }));
   },
 
-  getMacrosByIds(ids: Id[]): Macro[] {
+  getAutomationsByIds(ids: Id[]): Automation[] {
     if (ids.length === 0) return [];
     const rows = chunkValues(ids).flatMap((idChunk) => {
       const placeholders = idChunk.map(() => '?').join(', ');
       return this.db.prepare(
-        `SELECT id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, order_index, created_at, updated_at
-         FROM actions
+        `SELECT id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, steps_json, order_index, created_at, updated_at
+         FROM automations
          WHERE id IN (${placeholders})
          ORDER BY order_index ASC, created_at ASC, id ASC`
-      ).all(...idChunk) as Array<{
-        id: string;
-        name: string;
-        description: string;
-        scope_level: string;
-        on_scope_exit: string;
-        loop_enabled: number;
-        loop_count: number | null;
-        order_index: number;
-        created_at: string;
-        updated_at: string;
-      }>;
+      ).all(...idChunk) as unknown as AutomationRow[];
     }).sort((left, right) =>
       left.order_index - right.order_index
       || left.created_at.localeCompare(right.created_at)
       || left.id.localeCompare(right.id)
     );
-    const cuesByMacroId = this.getMacroCuesByMacroIds(rows.map((row) => row.id));
-    return rows.map((row) => ({
-      id: row.id,
-      name: row.name,
-      description: row.description,
-      cues: cuesByMacroId.get(row.id) ?? [],
-      scopeLevel: row.scope_level as ScopeLevel,
-      onScopeExit: row.on_scope_exit as OnScopeExit,
-      loopEnabled: row.loop_enabled === 1,
-      loopCount: row.loop_count,
-      order: row.order_index,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    }));
+    return rows.map((row) => readAutomationRow(row, 'getAutomationsByIds'));
   },
 
   getTriggerBindingsByIds(ids: Id[]): TriggerBinding[] {
@@ -876,7 +790,7 @@ export const automationInternals = defineMethods<AutomationInternals>({
       id: row.id,
       triggerType: row.trigger_type as TriggerType,
       sourceId: row.source_id,
-      targetType: (row.target_type ?? 'macro') as TriggerBindingTargetType,
+      targetType: (row.target_type ?? 'automation') as TriggerBindingTargetType,
       targetId: row.target_id ?? '',
       config: parseJson<Record<string, unknown>>(row.config_json),
       enabled: row.enabled === 1,
@@ -895,18 +809,14 @@ export const automationInternals = defineMethods<AutomationInternals>({
     }
   },
 
-  upsertMacroRows(rows: readonly Macro[] | undefined): void {
+  upsertAutomationRows(rows: readonly Automation[] | undefined): void {
     if (!rows || rows.length === 0) return;
-    const macroIds = rows.map((row) => row.id);
-    this.deleteRowsByColumn('action_steps', 'action_id', macroIds);
-    const upsertMacro = this.db.prepare(
-      SQL.upsertActions
-    );
-    const insertStep = this.db.prepare(
-      SQL.insertActionSteps
-    );
+    // Undo/redo path: the row is written verbatim, steps included, with no
+    // reference checks. A restored automation may name a cue that a later patch
+    // restores or deletes; the order patches apply in is the caller's business.
+    const upsertAutomation = this.db.prepare(SQL.upsertAutomations);
     for (const row of rows) {
-      upsertMacro.run(
+      upsertAutomation.run(
         row.id,
         row.name,
         row.description,
@@ -914,25 +824,11 @@ export const automationInternals = defineMethods<AutomationInternals>({
         row.onScopeExit,
         row.loopEnabled ? 1 : 0,
         row.loopCount,
+        JSON.stringify(row.steps),
         row.order ?? 0,
         row.createdAt,
         row.updatedAt,
       );
-      for (const step of row.cues) {
-        insertStep.run(
-          step.id,
-          row.id,
-          step.cueId,
-          step.cue.kind,
-          step.orderIndex,
-          JSON.stringify(step.cue.payload),
-          step.cue.failurePolicy,
-          normalizeDelayMs(step.delayBeforeMs),
-          normalizeDelayMs(step.delayAfterMs),
-          step.createdAt,
-          step.updatedAt,
-        );
-      }
     }
   },
 

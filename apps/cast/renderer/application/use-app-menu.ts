@@ -314,8 +314,8 @@ export function useAppMenu(): void {
       case 'view.mode.stageEditor':
         workbench.actions.setWorkbenchMode('stage-editor');
         return;
-      case 'view.mode.macroEditor':
-        workbench.actions.setWorkbenchMode('macro-editor');
+      case 'view.mode.automationEditor':
+        workbench.actions.setWorkbenchMode('automation-editor');
         return;
       case 'view.slideBrowser.grid':
         deckBrowser.setSlideBrowserMode('grid');

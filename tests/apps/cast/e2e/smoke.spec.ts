@@ -227,47 +227,38 @@ test('Resource editors share centered full-pane empty states and preserve local 
       await page.getByRole('menuitem', { name, exact: true }).click();
     }
 
-    await openView('Macros');
-    const macroList = editor.locator('[data-pane-id="macro-list"]');
-    const macroLayers = editor.locator('[data-pane-id="macro-cues"]');
-    const macroCanvas = editor.locator('[data-pane-id="editor-center"]');
-    const macroInspector = editor.locator('[data-ui-region="macro-inspector-panel"]');
+    await openView('Automations');
+    const automationList = editor.locator('[data-pane-id="automation-list"]');
+    const automationLayers = editor.locator('[data-pane-id="automation-cues"]');
+    const automationCanvas = editor.locator('[data-pane-id="editor-center"]');
+    const automationInspector = editor.locator('[data-ui-region="automation-inspector-panel"]');
     await expectCenteredEmptyStates([
-      macroList.getByText('No macros yet', { exact: true }),
-      macroLayers.getByText('No macro selected.', { exact: true }),
-      macroCanvas.getByText('Select a macro to edit', { exact: true }),
-      macroInspector.getByText('No macro selected', { exact: true }),
+      automationList.getByText('No automations yet', { exact: true }),
+      automationLayers.getByText('No automation selected.', { exact: true }),
+      automationCanvas.getByText('Select an automation to edit', { exact: true }),
+      automationInspector.getByText('No automation selected', { exact: true }),
     ]);
-    await macroList.getByRole('button', { name: 'Add', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'New macro', exact: true }).click();
-    await expect(macroCanvas.getByRole('button', { name: 'Add cue' })).toBeVisible();
-    await expectCenteredEmptyStates([macroLayers.getByText('No cues yet.', { exact: true })]);
-    await expect(macroInspector.getByRole('tab')).toHaveCount(0);
-    await expect(macroInspector.getByRole('button', { name: 'Triggered by', exact: true })).toBeVisible();
-    await expect(macroInspector.getByText('Nothing yet.')).toBeVisible();
+    await automationList.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'New automation', exact: true }).click();
+    await expect(automationCanvas.getByRole('button', { name: 'Add step' })).toBeVisible();
+    await expect(automationCanvas.getByRole('button', { name: /Choose a trigger/ })).toBeVisible();
+    await expect(automationLayers.getByText('Choose a trigger', { exact: true })).toBeVisible();
+    await expect(automationInspector.getByRole('tab')).toHaveCount(0);
+    await expect(automationInspector.getByRole('button', { name: 'Triggered by', exact: true })).toBeVisible();
+    await expect(automationInspector.getByRole('button', { name: 'Add trigger' })).toBeVisible();
 
-    // At its minimum pane sizes, the cue state must keep its title and allow the instruction to scroll into view.
+    // At its minimum pane sizes, the outline must still show its first row.
     const leftResize = page.getByRole('separator', { name: 'Resize editor-left', exact: true });
-    for (let attempt = 0; attempt < 10 && (await macroLayers.boundingBox())!.width > 140; attempt += 1) {
+    for (let attempt = 0; attempt < 10 && (await automationLayers.boundingBox())!.width > 140; attempt += 1) {
       await leftResize.press('Shift+ArrowLeft');
     }
-    const layersResize = page.getByRole('separator', { name: 'Resize macro-list', exact: true });
-    for (let attempt = 0; attempt < 10 && (await macroLayers.boundingBox())!.height > 160; attempt += 1) {
+    const layersResize = page.getByRole('separator', { name: 'Resize automation-list', exact: true });
+    for (let attempt = 0; attempt < 10 && (await automationLayers.boundingBox())!.height > 160; attempt += 1) {
       await layersResize.press('Shift+ArrowDown');
     }
-    await expect.poll(async () => (await macroLayers.boundingBox())?.width).toBeLessThanOrEqual(140);
-    await expect.poll(async () => (await macroLayers.boundingBox())?.height).toBeLessThanOrEqual(160);
-    await expect.poll(() => macroLayers.getByText('No cues yet.', { exact: true }).evaluate((title) => {
-      const state = title.parentElement!;
-      state.scrollTop = 0;
-      const bounds = title.getBoundingClientRect();
-      return bounds.height > 0 && bounds.top >= state.getBoundingClientRect().top - 1;
-    })).toBe(true);
-    await expect.poll(() => macroLayers.getByText(/Use the canvas's Add cue button/).evaluate((guidance) => {
-      const state = guidance.parentElement!;
-      state.scrollTop = state.scrollHeight;
-      return guidance.getBoundingClientRect().bottom <= state.getBoundingClientRect().bottom + 1;
-    })).toBe(true);
+    await expect.poll(async () => (await automationLayers.boundingBox())?.width).toBeLessThanOrEqual(140);
+    await expect.poll(async () => (await automationLayers.boundingBox())?.height).toBeLessThanOrEqual(160);
+    await expect(automationLayers.getByText('Choose a trigger', { exact: true })).toBeVisible();
 
     await openView('Stage');
     const stageList = editor.locator('[data-pane-id="stage-list"]');

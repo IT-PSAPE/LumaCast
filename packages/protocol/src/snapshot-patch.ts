@@ -15,7 +15,7 @@ import type {
   Stage,
   Timer,
 } from '@lumacast/composition';
-import type { Cue, Macro, PlaybackSchedule, TriggerBinding } from '@lumacast/automation';
+import type { Cue, Automation, PlaybackSchedule, TriggerBinding } from '@lumacast/automation';
 import type { AppSnapshot } from './rpc-results';
 
 // ─── Types ──────────────────────────────────────────────────────────
@@ -58,7 +58,7 @@ export interface SnapshotPatch {
     playlists?: Playlist[];
     playlistEntries?: PlaylistRow[];
     cues?: Cue[];
-    macros?: Macro[];
+    automations?: Automation[];
     triggerBindings?: TriggerBinding[];
     playbackSchedules?: PlaybackSchedule[];
     slideTags?: SlideTag[];
@@ -78,7 +78,7 @@ export interface SnapshotPatch {
     playlists?: Id[];
     playlistEntries?: Id[];
     cues?: Id[];
-    macros?: Id[];
+    automations?: Id[];
     triggerBindings?: Id[];
     playbackSchedules?: Id[];
     slideTags?: Id[];
@@ -100,7 +100,7 @@ type SnapshotTableKey =
   | 'playlists'
   | 'playlistEntries'
   | 'cues'
-  | 'macros'
+  | 'automations'
   | 'triggerBindings'
   | 'playbackSchedules'
   | 'slideTags'
@@ -120,7 +120,7 @@ type SnapshotTableRecordMap = {
   playlists: Playlist;
   playlistEntries: PlaylistRow;
   cues: Cue;
-  macros: Macro;
+  automations: Automation;
   triggerBindings: TriggerBinding;
   playbackSchedules: PlaybackSchedule;
   slideTags: SlideTag;
@@ -155,7 +155,7 @@ export function applyPatch(snapshot: AppSnapshot, patch: SnapshotPatch): AppSnap
     playlists: mergeTable(snapshot.playlists, patch.upserts.playlists, patch.deletes.playlists),
     playlistEntries: mergeTable(snapshot.playlistEntries, patch.upserts.playlistEntries, patch.deletes.playlistEntries),
     cues: mergeTable(snapshot.cues, patch.upserts.cues, patch.deletes.cues),
-    macros: mergeTable(snapshot.macros, patch.upserts.macros, patch.deletes.macros),
+    automations: mergeTable(snapshot.automations, patch.upserts.automations, patch.deletes.automations),
     triggerBindings: mergeTable(snapshot.triggerBindings, patch.upserts.triggerBindings, patch.deletes.triggerBindings),
     playbackSchedules: mergeTable(snapshot.playbackSchedules ?? [], patch.upserts.playbackSchedules, patch.deletes.playbackSchedules),
     slideTags: mergeTable(snapshot.slideTags ?? [], patch.upserts.slideTags, patch.deletes.slideTags),
@@ -186,7 +186,7 @@ export function invertPatch(snapshot: AppSnapshot, patch: SnapshotPatch): Snapsh
   invertTable(snapshot.playlists, patch.upserts.playlists, patch.deletes.playlists, inverse, 'playlists');
   invertTable(snapshot.playlistEntries, patch.upserts.playlistEntries, patch.deletes.playlistEntries, inverse, 'playlistEntries');
   invertTable(snapshot.cues, patch.upserts.cues, patch.deletes.cues, inverse, 'cues');
-  invertTable(snapshot.macros, patch.upserts.macros, patch.deletes.macros, inverse, 'macros');
+  invertTable(snapshot.automations, patch.upserts.automations, patch.deletes.automations, inverse, 'automations');
   invertTable(snapshot.triggerBindings, patch.upserts.triggerBindings, patch.deletes.triggerBindings, inverse, 'triggerBindings');
   invertTable(snapshot.playbackSchedules ?? [], patch.upserts.playbackSchedules, patch.deletes.playbackSchedules, inverse, 'playbackSchedules');
   invertTable(snapshot.slideTags ?? [], patch.upserts.slideTags, patch.deletes.slideTags, inverse, 'slideTags');
@@ -299,8 +299,8 @@ function appendInverseUpsert<K extends SnapshotTableKey>(
     case 'cues':
       inverse.upserts.cues = [...(inverse.upserts.cues ?? []), value as Cue];
       return;
-    case 'macros':
-      inverse.upserts.macros = [...(inverse.upserts.macros ?? []), value as Macro];
+    case 'automations':
+      inverse.upserts.automations = [...(inverse.upserts.automations ?? []), value as Automation];
       return;
     case 'triggerBindings':
       inverse.upserts.triggerBindings = [...(inverse.upserts.triggerBindings ?? []), value as TriggerBinding];
@@ -358,8 +358,8 @@ function appendInverseDelete(inverse: SnapshotPatch, key: SnapshotTableKey, id: 
     case 'cues':
       inverse.deletes.cues = [...(inverse.deletes.cues ?? []), id];
       return;
-    case 'macros':
-      inverse.deletes.macros = [...(inverse.deletes.macros ?? []), id];
+    case 'automations':
+      inverse.deletes.automations = [...(inverse.deletes.automations ?? []), id];
       return;
     case 'triggerBindings':
       inverse.deletes.triggerBindings = [...(inverse.deletes.triggerBindings ?? []), id];

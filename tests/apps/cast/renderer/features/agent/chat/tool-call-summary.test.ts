@@ -142,7 +142,7 @@ describe('verb table completeness', () => {
 describe('irregular verbs', () => {
   const cases: Array<[actionId: ActionId, participle: string, past: string]> = [
     ['element.setRichText', 'Setting', 'Set'],
-    ['macro.run', 'Running', 'Ran'],
+    ['automation.run', 'Running', 'Ran'],
     ['playlist.get', 'Getting', 'Got'],
     ['element.cut', 'Cutting', 'Cut'],
     ['slide.take', 'Taking', 'Took'],
@@ -156,7 +156,7 @@ describe('irregular verbs', () => {
     ['video.seek', 'Seeking', 'Sought'],
     ['theme.syncLinkedItems', 'Syncing', 'Synced'],
     ['video.pause', 'Pausing', 'Paused'],
-    ['macro.cancelAll', 'Cancelling', 'Cancelled'],
+    ['automation.cancelAll', 'Cancelling', 'Cancelled'],
     ['element.nudge', 'Nudging', 'Nudged'],
   ];
 
@@ -176,7 +176,7 @@ describe('irregular verbs', () => {
       expect(settled, actionId).toBe(withRest(past, rest));
     };
     check('element.setRichText', 'Set');
-    check('macro.run', 'Ran');
+    check('automation.run', 'Ran');
     check('element.cut', 'Cut');
     check('slide.take', 'Took');
     check('slide.next', 'Went');
@@ -189,7 +189,7 @@ describe('irregular verbs', () => {
     check('video.seek', 'Sought');
     check('theme.syncLinkedItems', 'Synced');
     check('video.pause', 'Paused');
-    check('macro.cancelAll', 'Cancelled');
+    check('automation.cancelAll', 'Cancelled');
     check('element.nudge', 'Nudged');
   });
 });
@@ -303,7 +303,7 @@ describe('project.getOverview', () => {
         themes: 0,
         overlays: 0,
         stages: 0,
-        macros: 0,
+        automations: 0,
         cues: 0,
       },
     };

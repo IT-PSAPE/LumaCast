@@ -6,7 +6,7 @@ import type { NdiOutputStatus } from '../../../../../../apps/cast/renderer/utils
 
 // Covers the "Application views" switcher narrowing: the workbench shows the
 // working modes (Show / Edit) as segments and keeps the asset editors
-// (Themes / Overlay / Stage / Macros) behind an icon-only overflow
+// (Themes / Overlay / Stage / Automations) behind an icon-only overflow
 // trigger that must stay inside the same group, look like a real segment, and
 // report its pressed state when the current mode lives behind it.
 
@@ -190,7 +190,7 @@ describe('AppToolbar "Application views" switcher', () => {
     for (const name of ['Show', 'Stream', 'Edit']) {
       expect(group.getByRole('button', { name })).not.toBeNull();
     }
-    for (const name of ['Themes', 'Overlay', 'Stage', 'Macros']) {
+    for (const name of ['Themes', 'Overlay', 'Stage', 'Automations']) {
       expect(group.queryByRole('button', { name })).toBeNull();
     }
     expect(group.getByRole('button', { name: 'More views' })).not.toBeNull();
@@ -216,7 +216,7 @@ describe('AppToolbar "Application views" switcher', () => {
     expect(trigger.getAttribute('aria-pressed')).toBe('false');
   });
 
-  it.each(['theme-editor', 'overlay-editor', 'stage-editor', 'macro-editor'] as const)('marks the overflow trigger as pressed in %s', (mode) => {
+  it.each(['theme-editor', 'overlay-editor', 'stage-editor', 'automation-editor'] as const)('marks the overflow trigger as pressed in %s', (mode) => {
     mocks.workbenchState.workbenchMode = mode;
     const group = within(applicationViewsGroup());
     const trigger = group.getByRole('button', { name: 'More views' });
@@ -231,10 +231,10 @@ describe('AppToolbar "Application views" switcher', () => {
     expect(getByRole('menuitem', { name: 'Themes' })).not.toBeNull();
     expect(getByRole('menuitem', { name: 'Overlay' })).not.toBeNull();
     expect(getByRole('menuitem', { name: 'Stage' })).not.toBeNull();
-    expect(getByRole('menuitem', { name: 'Macros' })).not.toBeNull();
+    expect(getByRole('menuitem', { name: 'Automations' })).not.toBeNull();
 
-    fireEvent.click(getByRole('menuitem', { name: 'Macros' }));
-    expect(mocks.workbenchActions.setWorkbenchMode).toHaveBeenCalledWith('macro-editor');
+    fireEvent.click(getByRole('menuitem', { name: 'Automations' }));
+    expect(mocks.workbenchActions.setWorkbenchMode).toHaveBeenCalledWith('automation-editor');
 
     rerender(<AppToolbar onOpenCommandPalette={noCommandPalette} />);
     const updated = within(getByRole('group', { name: 'Application views' }));

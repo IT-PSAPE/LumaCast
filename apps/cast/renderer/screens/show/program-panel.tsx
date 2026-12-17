@@ -8,7 +8,7 @@ import { useWorkbench } from '../../contexts/workbench-context';
 import type { ResourceDrawerViewMode } from '../../types/ui';
 import { OverlayBinPanel } from '../../features/assets';
 import { StageBinPanel } from '../../features/assets';
-import { MacroBinPanel } from '../../features/automation';
+import { AutomationBinPanel } from '../../features/automation';
 import { useAutomation } from '../../features/automation';
 import { dispatchAutomationTriggerEvent } from '../../utils/automation-events';
 import { useClearAllOutput } from '../../hooks/use-clear-all-output';
@@ -18,12 +18,12 @@ import { ProgramModeHeader } from '../../features/playback';
 import { SurfacesArea } from '../../features/playback';
 import { TimersPanel } from '../../features/playback';
 
-type BottomTab = 'overlays' | 'stage' | 'macros' | 'timers';
+type BottomTab = 'overlays' | 'stage' | 'automations' | 'timers';
 
 const ASSET_TAB_CONTROLS = {
   overlays: { search: 'Search overlays…', addLabel: 'Add overlay', editLabel: 'Edit overlays', editor: 'overlay-editor' },
   stage: { search: 'Search stages…', addLabel: 'Add stage', editLabel: 'Edit stages', editor: 'stage-editor' },
-  macros: { search: 'Search macros…', addLabel: 'Add macro', editLabel: 'Edit macros', editor: 'macro-editor' },
+  automations: { search: 'Search automations…', addLabel: 'Add automation', editLabel: 'Edit automations', editor: 'automation-editor' },
 } as const;
 
 export function ProgramPanel() {
@@ -35,7 +35,7 @@ export function ProgramPanel() {
   const { setCurrentStageId: setPlaybackStageId } = useStagePlayback();
   const { actions: { setWorkbenchMode } } = useWorkbench();
   const [bottomTab, setBottomTab] = useState<BottomTab>('overlays');
-  const { actions: { createMacro, cancelActiveMacros } } = useAutomation();
+  const { actions: { createAutomation, cancelActiveAutomations } } = useAutomation();
   const mediaActive = Boolean(mediaLayerAsset);
   const videoActive = Boolean(videoLayerAsset);
   const contentActive = contentLayerVisible && Boolean(currentOutputItemRef);
@@ -48,13 +48,13 @@ export function ProgramPanel() {
   const [bottomViewModes, setBottomViewModes] = useState<Record<BottomTab, ResourceDrawerViewMode>>({
     overlays: 'grid',
     stage: 'grid',
-    macros: 'grid',
+    automations: 'grid',
     timers: 'list',
   });
   const [searchValue, setSearchValue] = useState('');
   const overlayGrid = useGridSize('lumacast.grid-size.overlay-bin', 3, 2, 4);
   const stageGrid = useGridSize('lumacast.grid-size.stage-bin', 3, 2, 4);
-  const macroGrid = useGridSize('lumacast.grid-size.macro-bin', 3, 2, 4);
+  const automationGrid = useGridSize('lumacast.grid-size.automation-bin', 3, 2, 4);
 
   useEffect(() => {
     setSearchValue('');
@@ -71,20 +71,20 @@ export function ProgramPanel() {
         return { value: overlayGrid.gridSize, min: overlayGrid.min, max: overlayGrid.max, step: overlayGrid.step, onChange: overlayGrid.setGridSize };
       case 'stage':
         return { value: stageGrid.gridSize, min: stageGrid.min, max: stageGrid.max, step: stageGrid.step, onChange: stageGrid.setGridSize };
-      case 'macros':
-        return { value: macroGrid.gridSize, min: macroGrid.min, max: macroGrid.max, step: macroGrid.step, onChange: macroGrid.setGridSize };
+      case 'automations':
+        return { value: automationGrid.gridSize, min: automationGrid.min, max: automationGrid.max, step: automationGrid.step, onChange: automationGrid.setGridSize };
       case 'timers':
         // Timers render as a flat list, never a card grid — no size/view toggle applies.
         return null;
     }
-  }, [bottomTab, overlayGrid.gridSize, overlayGrid.min, overlayGrid.max, overlayGrid.step, overlayGrid.setGridSize, stageGrid.gridSize, stageGrid.min, stageGrid.max, stageGrid.step, stageGrid.setGridSize, macroGrid.gridSize, macroGrid.min, macroGrid.max, macroGrid.step, macroGrid.setGridSize]);
+  }, [bottomTab, overlayGrid.gridSize, overlayGrid.min, overlayGrid.max, overlayGrid.step, overlayGrid.setGridSize, stageGrid.gridSize, stageGrid.min, stageGrid.max, stageGrid.step, stageGrid.setGridSize, automationGrid.gridSize, automationGrid.min, automationGrid.max, automationGrid.step, automationGrid.setGridSize]);
 
   function handleClearMedia() { clearLayer('media'); }
   function handleClearVideo() { clearLayer('video'); }
   // Clearing content blanks the live slide. Signal "no slide live" so slide-/
-  // deck-item-scoped macro runs are swept (same path as advancing off a slide).
+  // deck-item-scoped automation runs are swept (same path as advancing off a slide).
   // Only the operator clear buttons do this — the layer.clear/clearAll *cues*
-  // call clearLayer directly and must not sweep, or a macro would cancel itself.
+  // call clearLayer directly and must not sweep, or an automation would cancel itself.
   function handleClearContent() {
     clearLayer('content');
     dispatchAutomationTriggerEvent({ triggerType: 'slide.activate', sourceId: null });
@@ -110,17 +110,17 @@ export function ProgramPanel() {
     });
   }
 
-  function handleCreateMacro() {
-    void createMacro().then(() => {
-      setWorkbenchMode('macro-editor');
+  function handleCreateAutomation() {
+    void createAutomation().then(() => {
+      setWorkbenchMode('automation-editor');
     });
   }
 
   function handleTabChange(value: string) {
-    if (value === 'overlays' || value === 'stage' || value === 'macros' || value === 'timers') setBottomTab(value);
+    if (value === 'overlays' || value === 'stage' || value === 'automations' || value === 'timers') setBottomTab(value);
   }
 
-  const createAsset = { overlays: handleCreateOverlay, stage: handleCreateStage, macros: handleCreateMacro };
+  const createAsset = { overlays: handleCreateOverlay, stage: handleCreateStage, automations: handleCreateAutomation };
 
   return (
     <Panel divider="start">
@@ -162,7 +162,7 @@ export function ProgramPanel() {
           <Tabs.List aria-label="Bottom panel" className="min-w-0 shrink-0 overflow-x-auto scrollbar-hidden [&>*]:shrink-0">
             <Tabs.Tab value="overlays">Overlays</Tabs.Tab>
             <Tabs.Tab value="stage">Stage</Tabs.Tab>
-            <Tabs.Tab value="macros">Macros</Tabs.Tab>
+            <Tabs.Tab value="automations">Automations</Tabs.Tab>
             <Tabs.Tab value="timers">Timers</Tabs.Tab>
           </Tabs.List>
           {bottomTab !== 'timers' && (
@@ -191,8 +191,8 @@ export function ProgramPanel() {
                       onSelect={handleOverlayModeToggle}
                     />
                   )}
-                  {bottomTab === 'macros' && (
-                    <DropdownMenu.Item label="Cancel active macros" icon={<Square />} onSelect={cancelActiveMacros} />
+                  {bottomTab === 'automations' && (
+                    <DropdownMenu.Item label="Cancel active automations" icon={<Square />} onSelect={cancelActiveAutomations} />
                   )}
                   <DropdownMenu.Separator />
                   <BinControlsViewOptions />
@@ -210,9 +210,9 @@ export function ProgramPanel() {
               <StageBinPanel />
             </Panel.Body>
           </Tabs.Panel>
-          <Tabs.Panel value="macros" className="flex flex-1 min-h-0 w-full">
+          <Tabs.Panel value="automations" className="flex flex-1 min-h-0 w-full">
             <Panel.Body className="flex flex-col scrollbar-hidden">
-              <MacroBinPanel />
+              <AutomationBinPanel />
             </Panel.Body>
           </Tabs.Panel>
           <Tabs.Panel value="timers" className="flex flex-1 min-h-0 w-full">

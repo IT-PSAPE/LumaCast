@@ -12,6 +12,7 @@ import path from 'node:path';
 import { IPC, PROJECT_BACKUP_FORMAT } from '@lumacast/protocol';
 import { ProjectBackupValidationError } from '@lumacast/protocol';
 import type { ProjectBackup, ProjectBackupTables } from '@lumacast/protocol';
+import { FIXTURE_AUTOMATION_1_STEPS, FIXTURE_AUTOMATION_2_STEPS, LEGACY_EXPECTED_STEPS, stripStepIds, toSchema37Tables } from './automation-fixtures';
 import { LATEST_SCHEMA_VERSION, runMigrations } from '../../../../packages/persistence-sqlite/src/migrations';
 import { CastRepository, type ProjectRecoveryHooks } from '../../../../packages/persistence-sqlite/src/store';
 import { SqliteDatabase } from '../../../../packages/persistence-sqlite/src/sqlite';
@@ -65,8 +66,7 @@ const BINDING_1_CONFIG = { runOnExit: true };
 function clearAllTables(db: SqliteDatabase): void {
   db.exec(`
     DELETE FROM trigger_bindings;
-    DELETE FROM action_steps;
-    DELETE FROM actions;
+    DELETE FROM automations;
     DELETE FROM cues;
     DELETE FROM slide_elements;
     DELETE FROM playlist_entries;
@@ -173,31 +173,18 @@ function seedMaximalFixture(db: SqliteDatabase): void {
     .run('cue-3', 'flow.lifecycle', JSON.stringify(CUE_3_PAYLOAD), 'continue', T2, T2);
 
   db.prepare(
-    `INSERT INTO actions (id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, order_index, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run('macro-1', 'Run Service Cues', 'Auto-advance service', 'global', 'cancel', 0, null, 0, T0, T0);
-  db.prepare(
-    `INSERT INTO actions (id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, order_index, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run('macro-2', 'Slide Loop', 'Loop the slide', 'slide', 'revert', 1, 3, 1, T1, T1);
-
-  db.prepare(
-    `INSERT INTO action_steps (id, action_id, kind, payload_json, failure_policy, cue_id, order_index, delay_before_ms, delay_after_ms, created_at, updated_at)
+    `INSERT INTO automations (id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, steps_json, order_index, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run('step-1', 'macro-1', 'overlay.activate', JSON.stringify(CUE_1_PAYLOAD), 'continue', 'cue-1', 0, 0, 250, T0, T0);
+  ).run('automation-1', 'Run Service Cues', 'Auto-advance service', 'global', 'cancel', 0, null, JSON.stringify(FIXTURE_AUTOMATION_1_STEPS), 0, T0, T0);
   db.prepare(
-    `INSERT INTO action_steps (id, action_id, kind, payload_json, failure_policy, cue_id, order_index, delay_before_ms, delay_after_ms, created_at, updated_at)
+    `INSERT INTO automations (id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, steps_json, order_index, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run('step-2', 'macro-1', 'mediaLayer.set', JSON.stringify(CUE_2_PAYLOAD), 'abort', 'cue-2', 1, 500, 0, T1, T1);
-  db.prepare(
-    `INSERT INTO action_steps (id, action_id, kind, payload_json, failure_policy, cue_id, order_index, delay_before_ms, delay_after_ms, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run('step-3', 'macro-2', 'flow.lifecycle', JSON.stringify(CUE_3_PAYLOAD), 'continue', null, 1, 100, 100, T2, T2);
+  ).run('automation-2', 'Slide Loop', 'Loop the slide', 'slide', 'revert', 1, 3, JSON.stringify(FIXTURE_AUTOMATION_2_STEPS), 1, T1, T1);
 
   db.prepare(
     `INSERT INTO trigger_bindings (id, trigger_type, source_id, target_type, target_id, config_json, enabled, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run('binding-1', 'slide.take', null, 'macro', 'macro-1', JSON.stringify(BINDING_1_CONFIG), 1, T0, T0);
+  ).run('binding-1', 'slide.take', null, 'automation', 'automation-1', JSON.stringify(BINDING_1_CONFIG), 1, T0, T0);
   db.prepare(
     `INSERT INTO trigger_bindings (id, trigger_type, source_id, target_type, target_id, config_json, enabled, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -205,7 +192,7 @@ function seedMaximalFixture(db: SqliteDatabase): void {
   db.prepare(
     `INSERT INTO trigger_bindings (id, trigger_type, source_id, target_type, target_id, config_json, enabled, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run('binding-3', 'app.startup', null, 'macro', 'macro-2', '{}', 1, T2, T2);
+  ).run('binding-3', 'app.startup', null, 'automation', 'automation-2', '{}', 1, T2, T2);
 }
 
 function restoreSiblingPattern(marker: string): RegExp {
@@ -219,7 +206,7 @@ function mutateBackup(backup: ProjectBackup, mutate: (tables: ProjectBackupTable
 }
 
 function buildLegacyProjectBackupV2(current: ProjectBackup): ProjectBackup {
-  const tables = JSON.parse(JSON.stringify(current.tables)) as Record<string, Array<Record<string, unknown>>>;
+  const tables = toSchema37Tables(JSON.parse(JSON.stringify(current.tables)) as Record<string, unknown>);
   tables.lyrics = tables.lyrics.map(({ blank_slide_mode: _blankSlideMode, ...lyric }) => lyric);
   tables.slides = tables.slides.map(({ tag_id: _tagId, ...slide }) => ({
     ...slide,
@@ -228,6 +215,7 @@ function buildLegacyProjectBackupV2(current: ProjectBackup): ProjectBackup {
   }));
   delete tables.slide_tags;
   delete tables.timers;
+  tables.playlists = tables.playlists.map(({ icon: _icon, ...playlist }) => playlist);
   tables.playlist_entries = tables.playlist_entries.map((entry) => ({ ...entry, talk_id: null }));
   tables.talks = [{ id: 'legacy-talk', title: 'Legacy Talk', theme_id: 'legacy-talk-theme', order_index: 0, created_at: T0, updated_at: T0 }];
   tables.talk_themes = [{ id: 'legacy-talk-theme', name: 'Legacy Talk Theme', width: 1920, height: 1080, order_index: 0, created_at: T0, updated_at: T0 }];
@@ -272,7 +260,7 @@ function buildLegacyProjectBackupV2(current: ProjectBackup): ProjectBackup {
   });
   tables.trigger_bindings.push(
     { id: 'legacy-talk-binding', trigger_type: 'slide.take', source_id: 'legacy-talk-slide', target_type: 'cue', target_id: 'cue-1', config_json: '{}', enabled: 1, created_at: T0, updated_at: T0 },
-    { id: 'legacy-talk-theme-binding', trigger_type: 'slide.take', source_id: 'legacy-talk-theme:slide', target_type: 'macro', target_id: 'macro-1', config_json: '{}', enabled: 1, created_at: T0, updated_at: T0 },
+    { id: 'legacy-talk-theme-binding', trigger_type: 'slide.take', source_id: 'legacy-talk-theme:slide', target_type: 'macro', target_id: 'automation-1', config_json: '{}', enabled: 1, created_at: T0, updated_at: T0 },
   );
   tables.playback_schedules = [
     { id: 'schedule-keep', item_ref_json: JSON.stringify({ type: 'presentation', id: 'pres-1' }), enabled: 1, kind: 'slide-timing', steps_json: JSON.stringify([{ slideId: 'slide-pres-1', durationMs: 1000 }]), audio_asset_id: null, markers_json: null, created_at: T0, updated_at: T0 },
@@ -395,12 +383,77 @@ describe('project recovery restore (#146, backup v3)', () => {
     expect(snapshot.playlistEntries.some((entry) => entry.id === 'legacy-talk-entry')).toBe(false);
     expect(snapshot.triggerBindings.map((binding) => binding.id).sort()).toEqual(['binding-1', 'binding-2', 'binding-3']);
     expect(snapshot.cues.map((cue) => cue.id).sort()).toEqual(['cue-1', 'cue-2', 'cue-3']);
-    expect(snapshot.macros.map((macro) => macro.id).sort()).toEqual(['macro-1', 'macro-2']);
+    expect(snapshot.automations.map((automation) => automation.id).sort()).toEqual(['automation-1', 'automation-2']);
     expect((snapshot.playbackSchedules ?? []).map((schedule) => schedule.id)).toEqual(['schedule-keep']);
 
     const reExported = repo.exportProjectBackup();
     expect(reExported.version).toBe(3);
-    expect(reExported.schemaVersion).toBe(37);
+    expect(reExported.schemaVersion).toBe(LATEST_SCHEMA_VERSION);
+  });
+
+  it('restores a schema-37 backup, turning delays into wait steps exactly as the migration does', () => {
+    const current = repo.exportProjectBackup();
+    const legacy = untrustedBackup({
+      ...current,
+      schemaVersion: 37,
+      tables: toSchema37Tables(JSON.parse(JSON.stringify(current.tables)) as Record<string, unknown>),
+    });
+    expect(legacy.tables).toHaveProperty('actions');
+    expect(legacy.tables).not.toHaveProperty('automations');
+
+    const snapshot = repo.restoreProjectBackup(legacy).snapshot;
+
+    expect(snapshot.automations.map((automation) => automation.id)).toEqual(['automation-1', 'automation-2']);
+    for (const automation of snapshot.automations) {
+      expect(stripStepIds(automation.steps)).toEqual(LEGACY_EXPECTED_STEPS[automation.id]);
+    }
+    const currentAutomations = current.tables.automations;
+    expect(snapshot.automations.map((automation) => [automation.name, automation.scopeLevel, automation.loopEnabled, automation.loopCount, automation.order])).toEqual(
+      currentAutomations.map((row) => [row.name, row.scope_level, Boolean(row.loop_enabled), row.loop_count, row.order_index]),
+    );
+    expect(snapshot.triggerBindings.filter((binding) => binding.targetType === 'automation').map((binding) => binding.targetId).sort()).toEqual(['automation-1', 'automation-2']);
+
+    const reExported = repo.exportProjectBackup();
+    expect(reExported.schemaVersion).toBe(LATEST_SCHEMA_VERSION);
+    expect(reExported.tables).not.toHaveProperty('actions');
+    expect(repo.validateProjectBackup(reExported)).toBe(reExported);
+  });
+
+  it('rejects a schema-37 backup whose step names a cue the document does not have', () => {
+    const current = repo.exportProjectBackup();
+    const tables = toSchema37Tables(JSON.parse(JSON.stringify(current.tables)) as Record<string, unknown>);
+    tables.action_steps[0] = { ...tables.action_steps[0]!, cue_id: 'cue-missing' };
+    const legacy = untrustedBackup({ ...current, schemaVersion: 37, tables });
+
+    expect(() => repo.restoreProjectBackup(legacy)).toThrow(ProjectBackupValidationError);
+    expect(() => repo.restoreProjectBackup(legacy)).toThrow(/cue-missing/);
+  });
+
+  it('round trips a parallel nested inside a decision through a current backup, ids included', () => {
+    const backup = repo.exportProjectBackup();
+    const nested = backup.tables.automations.find((row) => row.id === 'automation-2')!;
+    expect(JSON.parse(nested.steps_json)).toEqual(FIXTURE_AUTOMATION_2_STEPS);
+
+    repo.restoreProjectBackup(backup);
+
+    const snapshot = repo.getSnapshot();
+    expect(snapshot.automations.find((automation) => automation.id === 'automation-2')!.steps).toEqual(FIXTURE_AUTOMATION_2_STEPS);
+    expect(JSON.stringify(repo.exportProjectBackup())).toBe(JSON.stringify(backup));
+  });
+
+  it('rejects a current backup whose automation names a cue deep inside a branch that is not in the document', () => {
+    const backup = repo.exportProjectBackup();
+    const broken = mutateBackup(backup, (tables) => {
+      tables.automations[1]!.steps_json = JSON.stringify(
+        JSON.parse(tables.automations[1]!.steps_json).map((step: { kind: string; paths?: Array<{ steps: Array<{ branches: Array<{ steps: unknown[] }> }> }> }) => {
+          if (step.kind === 'decision') step.paths![0]!.steps[0]!.branches[0]!.steps.push({ id: 'deep', kind: 'cue', cueId: 'cue-missing' });
+          return step;
+        }),
+      );
+    });
+
+    expect(() => repo.restoreProjectBackup(broken)).toThrow(/cue-missing/);
+    expect(repo.getSnapshot().automations.find((automation) => automation.id === 'automation-2')!.steps).toEqual(FIXTURE_AUTOMATION_2_STEPS);
   });
 
   it('preserves explicit and intentionally empty override metadata from schema-32 backups', () => {
@@ -543,7 +596,7 @@ describe('project recovery restore (#146, backup v3)', () => {
 
     it('rejects a trigger binding whose target is missing', () => {
       const backup = mutateBackup(repo.exportProjectBackup(), (tables) => {
-        tables.trigger_bindings[0].target_id = 'ghost-macro';
+        tables.trigger_bindings[0].target_id = 'ghost-automation';
       });
       expectUntouchedActive(() => repo.restoreProjectBackup(backup));
     });
@@ -811,15 +864,48 @@ describe('legacy (v1) project backup import (#219 item-model refactor, wave K)',
     expect(rows[3]).toMatchObject({ kind: 'separator', label: 'Closing', colorKey: null });
     expect(rows.some((row) => row.id === 'entry-3')).toBe(false);
 
-    // The macro scope rename (decision D6): v1 'deckItem' -> 'item'.
-    const action = snapshot.macros.find((macro) => macro.name === 'Advance')!;
+    // The automation scope rename (decision D6): v1 'deckItem' -> 'item'.
+    const action = snapshot.automations.find((automation) => automation.name === 'Advance')!;
     expect(action.scopeLevel).toBe('item');
 
     // The restored database round-trips: re-exporting produces a valid v3
     // document at the current schema version.
     const reExported = legacyRepo.exportProjectBackup();
     expect(reExported.version).toBe(3);
-    expect(reExported.schemaVersion).toBe(37);
+    expect(reExported.schemaVersion).toBe(LATEST_SCHEMA_VERSION);
+  });
+
+  it('restores a v1/schema-22 backup with automation steps the same way the migration converts them', () => {
+    const legacy = buildLegacyProjectBackupV1();
+    const tables = legacy.tables as unknown as Record<string, Array<Record<string, unknown>>>;
+    const row = (overrides: Record<string, unknown>) => ({ created_at: LEGACY_T0, updated_at: LEGACY_T0, ...overrides });
+    tables.cues = [
+      row({ id: 'cue-1', kind: 'overlay.clearAll', payload_json: '{}', failure_policy: 'continue' }),
+      row({ id: 'cue-2', kind: 'overlay.clearAll', payload_json: '{}', failure_policy: 'continue' }),
+    ];
+    const step = (id: string, cueId: string, order: number, before: number, after: number) =>
+      row({ id, action_id: 'action-1', kind: 'overlay.clearAll', payload_json: '{}', failure_policy: 'continue', cue_id: cueId, order_index: order, delay_before_ms: before, delay_after_ms: after });
+    tables.action_steps = [step('s-2', 'cue-2', 1, 500, 0), step('s-1', 'cue-1', 0, 0, 250)];
+    tables.trigger_bindings = [
+      row({ id: 'binding-cue', trigger_type: 'app.startup', source_id: null, target_type: 'cue', target_id: 'cue-1', config_json: '{}', enabled: 1 }),
+      row({ id: 'binding-macro', trigger_type: 'app.startup', source_id: null, target_type: 'macro', target_id: 'action-1', config_json: '{}', enabled: 1 }),
+    ];
+
+    const snapshot = legacyRepo.restoreProjectBackup(legacy).snapshot;
+
+    const automation = snapshot.automations.find((candidate) => candidate.name === 'Advance')!;
+    expect(stripStepIds(automation.steps)).toEqual([
+      { kind: 'cue', cueId: 'cue-1' },
+      { kind: 'wait', durationMs: 250 },
+      { kind: 'wait', durationMs: 500 },
+      { kind: 'cue', cueId: 'cue-2' },
+    ]);
+    expect(snapshot.cues.map((cue) => cue.id).sort()).toEqual(['cue-1', 'cue-2']);
+    expect(snapshot.triggerBindings.map((binding) => [binding.targetType, binding.targetId]).sort()).toEqual([
+      ['automation', automation.id],
+      ['cue', 'cue-1'],
+    ]);
+    expect(legacyRepo.exportProjectBackup().schemaVersion).toBe(LATEST_SCHEMA_VERSION);
   });
 
   it('rejects a v1 document with an unsupported legacy schema version, naming it as an older app version', () => {

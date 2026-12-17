@@ -34,7 +34,7 @@ export function decodeItemRef(value: unknown, context: CodecContext): ItemRef {
   return { type: type as ItemType, id };
 }
 
-const WORKBENCH_MODES = ['show', 'stream', 'item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'macro-editor', 'settings'] as const satisfies readonly AppMenuState['workbenchMode'][];
+const WORKBENCH_MODES = ['show', 'stream', 'item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'automation-editor', 'settings'] as const satisfies readonly AppMenuState['workbenchMode'][];
 const SLIDE_BROWSER_MODES = ['grid', 'list'] as const satisfies readonly AppMenuState['slideBrowserMode'][];
 const APP_MENU_BOOLEAN_KEYS = [
   'hasCurrentPlaylist', 'hasCurrentItem', 'hasCurrentSlide', 'hasMultipleSlides', 'hasEditableSelection',

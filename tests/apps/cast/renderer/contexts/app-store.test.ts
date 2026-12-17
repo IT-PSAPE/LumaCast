@@ -28,7 +28,7 @@ function makeSnapshot(partial: Partial<AppSnapshot> = {}): AppSnapshot {
     playlists: [],
     playlistEntries: [],
     cues: [],
-    macros: [],
+    automations: [],
     triggerBindings: [],
     slideTags: [],
     ...partial,

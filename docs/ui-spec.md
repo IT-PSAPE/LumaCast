@@ -21,7 +21,7 @@ output gates, command palette, assistant popup, and render host are composed in
 ## 2. Canonical Workbench Modes
 
 `WorkbenchMode` in `apps/cast/renderer/types/ui.ts` contains `show`,
-`item-editor`, `overlay-editor`, `theme-editor`, `stage-editor`, `macro-editor`,
+`item-editor`, `overlay-editor`, `theme-editor`, `stage-editor`, `automation-editor`,
 and `settings`.
 
 | Entry point | Label | Mode |
@@ -31,7 +31,7 @@ and `settings`.
 | More views menu | Themes | `theme-editor` |
 | More views menu | Overlay | `overlay-editor` |
 | More views menu | Stage | `stage-editor` |
-| More views menu | Macros | `macro-editor` |
+| More views menu | Automations | `automation-editor` |
 | Settings gear | Settings | `settings` |
 
 A new installation has two outputs, Audience and Stage. The first has a toolbar
@@ -75,11 +75,13 @@ comes from `apps/cast/renderer/screens/shared/element-layers-panel.tsx`
 (`data-ui-region="object-list-panel"`); their inspector region is
 `inspector-panel`.
 
-### Macro Editor (`data-ui-region="editor-layout"`)
+### Automation Editor (`data-ui-region="editor-layout"`)
 
-Composes macro selection and cue layers (`cue-list-panel`), its own canvas,
-and its own inspector (`macro-inspector-panel`). Macro cues use their own
-layers/inspector components rather than the shared scene-element inspector.
+Composes automation selection, an outline of the steps, a top-to-bottom flow
+(`automation-flow`) and its own property panel (`automation-inspector-panel`).
+Cards on the flow change the screen; labels on its lines say when and whether.
+`features/automation/flow-layout.ts` places every step for both the flow and the
+thumbnails, so nothing is positioned by hand.
 
 ### Settings (`data-ui-region="settings-layout"`)
 

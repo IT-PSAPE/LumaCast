@@ -28,7 +28,8 @@ export const PROJECT_BACKUP_LEGACY_VERSION = 1 as const;
 // match; the focused lockstep test in project-backup.test.ts fails on drift.
 // Core keeps its own copy because the migrations module is unreachable here
 // (core may not import the database layer).
-export const PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION = 37 as const;
+export const PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION = 38 as const;
+export const PROJECT_BACKUP_PRE_AUTOMATIONS_SCHEMA_VERSION = 37 as const;
 export const PROJECT_BACKUP_PRE_PLAYLIST_ICON_SCHEMA_VERSION = 36 as const;
 export const PROJECT_BACKUP_PRE_TIMERS_SCHEMA_VERSION = 35 as const;
 export const PROJECT_BACKUP_PRE_RUNTIME_BLANK_SCHEMA_VERSION = 34 as const;
@@ -91,7 +92,9 @@ export const CUE_FAILURE_POLICIES: readonly CueFailurePolicy[] = ['continue', 'a
 const SCOPE_LEVELS: readonly ScopeLevel[] = ['global', 'item', 'slide'];
 export const ON_SCOPE_EXITS: readonly OnScopeExit[] = ['cancel', 'revert', 'none'];
 export const TRIGGER_TYPES: readonly TriggerType[] = ['slide.take', 'slide.activate', 'slide.exit', 'app.startup'];
-export const TRIGGER_TARGET_TYPES: readonly TriggerBindingTargetType[] = ['cue', 'macro'];
+export const TRIGGER_TARGET_TYPES: readonly TriggerBindingTargetType[] = ['cue', 'automation'];
+/** What `target_type` held before migration v38 renamed macro bindings to automation. */
+export const LEGACY_TRIGGER_TARGET_TYPES = ['cue', 'macro'] as const;
 const PLAYBACK_SCHEDULE_KINDS = ['slide-timing', 'audio-sync'] as const;
 const TIMER_KINDS: readonly TimerKind[] = ['countdown', 'countdown-to-time', 'elapsed'];
 const TIMER_FORMATS: readonly TimerFormat[] = ['mm:ss', 'hh:mm:ss'];
@@ -259,7 +262,7 @@ export const PROJECT_BACKUP_COLUMN_SPECS: Record<ProjectBackupTableKey, readonly
     { name: 'created_at', type: 'string' },
     { name: 'updated_at', type: 'string' },
   ],
-  actions: [
+  automations: [
     { name: 'id', type: 'string' },
     { name: 'name', type: 'string' },
     { name: 'description', type: 'string' },
@@ -267,28 +270,9 @@ export const PROJECT_BACKUP_COLUMN_SPECS: Record<ProjectBackupTableKey, readonly
     { name: 'on_scope_exit', type: 'enum', enum: ON_SCOPE_EXITS },
     { name: 'loop_enabled', type: 'flag' },
     { name: 'loop_count', type: 'number', nullable: true },
+    // The step tree (ADR-0149). Its structure is checked with the step decoder.
+    { name: 'steps_json', type: 'json-string' },
     { name: 'order_index', type: 'number' },
-    { name: 'created_at', type: 'string' },
-    { name: 'updated_at', type: 'string' },
-  ],
-  action_steps: [
-    { name: 'id', type: 'string' },
-    { name: 'action_id', type: 'string' },
-    // kind/payload_json/failure_policy are the legacy denormalized copies of
-    // the referenced cue (v15..v17 heritage; still written on every step
-    // insert and read by snapshot restore). Validated as structurally sound
-    // JSON/domains; consistency with the referenced cue is a restore-side
-    // concern (#146).
-    { name: 'kind', type: 'enum', enum: CUE_KINDS },
-    { name: 'payload_json', type: 'json-string' },
-    { name: 'failure_policy', type: 'enum', enum: CUE_FAILURE_POLICIES },
-    // The physical column carries no NOT NULL constraint, so direct,
-    // legacy, or externally maintained database state may legally contain
-    // null here.
-    { name: 'cue_id', type: 'string', nullable: true },
-    { name: 'order_index', type: 'number' },
-    { name: 'delay_before_ms', type: 'number' },
-    { name: 'delay_after_ms', type: 'number' },
     { name: 'created_at', type: 'string' },
     { name: 'updated_at', type: 'string' },
   ],
@@ -321,11 +305,56 @@ const LEGACY_V2_SLIDE_KINDS = [
   'talkTheme', 'overlayTheme', 'overlay', 'stage',
 ] as const;
 
-// Schema 36 has the same table set as the current schema but its playlist
+// Schema 37 is the last that stored automations as `actions` rows plus an
+// `action_steps` row per cue, each with a delay before and after (ADR-0149
+// replaced them with `automations.steps_json`). Its trigger bindings name an
+// automation target `macro`. Every older supported schema derives from these
+// specs; `validateProjectBackupEnvelope` converts them on import.
+const LEGACY_ACTION_ROW_SPEC: readonly ProjectBackupColumnSpec[] = [
+  { name: 'id', type: 'string' },
+  { name: 'name', type: 'string' },
+  { name: 'description', type: 'string' },
+  { name: 'scope_level', type: 'enum', enum: SCOPE_LEVELS },
+  { name: 'on_scope_exit', type: 'enum', enum: ON_SCOPE_EXITS },
+  { name: 'loop_enabled', type: 'flag' },
+  { name: 'loop_count', type: 'number', nullable: true },
+  { name: 'order_index', type: 'number' },
+  { name: 'created_at', type: 'string' },
+  { name: 'updated_at', type: 'string' },
+];
+const LEGACY_ACTION_STEP_ROW_SPEC: readonly ProjectBackupColumnSpec[] = [
+  { name: 'id', type: 'string' },
+  { name: 'action_id', type: 'string' },
+  // kind/payload_json/failure_policy are the legacy denormalized copies of
+  // the referenced cue (v15..v17 heritage).
+  { name: 'kind', type: 'enum', enum: CUE_KINDS },
+  { name: 'payload_json', type: 'json-string' },
+  { name: 'failure_policy', type: 'enum', enum: CUE_FAILURE_POLICIES },
+  // The physical column carries no NOT NULL constraint, so state written
+  // outside the app may legally contain null here.
+  { name: 'cue_id', type: 'string', nullable: true },
+  { name: 'order_index', type: 'number' },
+  { name: 'delay_before_ms', type: 'number' },
+  { name: 'delay_after_ms', type: 'number' },
+  { name: 'created_at', type: 'string' },
+  { name: 'updated_at', type: 'string' },
+];
+export const PROJECT_BACKUP_SCHEMA_37_COLUMN_SPECS: Record<string, readonly ProjectBackupColumnSpec[]> = Object.fromEntries(
+  Object.entries(PROJECT_BACKUP_COLUMN_SPECS).flatMap(([tableName, specs]): Array<[string, readonly ProjectBackupColumnSpec[]]> => {
+    if (tableName === 'automations') return [['actions', LEGACY_ACTION_ROW_SPEC], ['action_steps', LEGACY_ACTION_STEP_ROW_SPEC]];
+    if (tableName === 'trigger_bindings') {
+      return [[tableName, specs.map((spec) => (spec.name === 'target_type' ? { ...spec, enum: LEGACY_TRIGGER_TARGET_TYPES } : spec))]];
+    }
+    return [[tableName, specs]];
+  }),
+);
+export const PROJECT_BACKUP_SCHEMA_37_TABLE_KEYS = Object.keys(PROJECT_BACKUP_SCHEMA_37_COLUMN_SPECS);
+
+// Schema 36 has the same table set as schema 37 but its playlist
 // rows predate the `icon` column (added by migration v37); every older
 // supported schema derives from these specs, so none of them carry it either.
 export const PROJECT_BACKUP_SCHEMA_36_COLUMN_SPECS: Record<string, readonly ProjectBackupColumnSpec[]> = {
-  ...PROJECT_BACKUP_COLUMN_SPECS,
+  ...PROJECT_BACKUP_SCHEMA_37_COLUMN_SPECS,
   playlists: PROJECT_BACKUP_COLUMN_SPECS.playlists.filter((spec) => spec.name !== 'icon'),
 };
 export const PROJECT_BACKUP_SCHEMA_36_TABLE_KEYS = Object.keys(PROJECT_BACKUP_SCHEMA_36_COLUMN_SPECS);

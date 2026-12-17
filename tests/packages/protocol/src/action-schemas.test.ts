@@ -23,7 +23,7 @@ function rejects(actionId: ActionId, params: unknown): void {
 const TOOL_NAME_PATTERN = /^[a-zA-Z0-9_-]{1,64}$/;
 
 it('accepts Exit bindings through the agent action schema', () => {
-  const input = { triggerType: 'slide.exit', sourceId: 'slide-1', targetType: 'macro', targetId: 'macro-1' };
+  const input = { triggerType: 'slide.exit', sourceId: 'slide-1', targetType: 'automation', targetId: 'automation-1' };
   expect(decode('triggerBinding.create', input)).toEqual(input);
   rejects('triggerBinding.create', { ...input, triggerType: 'slide.unknown' });
 });
@@ -275,7 +275,7 @@ describe('slide.jumpTo', () => {
 
 describe('workbench.setMode', () => {
   it('accepts every documented mode', () => {
-    for (const mode of ['show', 'stream', 'item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'macro-editor', 'settings']) {
+    for (const mode of ['show', 'stream', 'item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'automation-editor', 'settings']) {
       expect(decode('workbench.setMode', { mode })).toEqual({ mode });
     }
   });

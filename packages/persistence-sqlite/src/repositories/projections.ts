@@ -52,7 +52,7 @@ const SQL = {
     LIMIT ?`,
   selectIdAndNameFromOverlaysByName: `SELECT id, name FROM overlays WHERE name LIKE ? ESCAPE '\\' COLLATE NOCASE LIMIT ?`,
   selectIdAndNameFromStagesByName: `SELECT id, name FROM stages WHERE name LIKE ? ESCAPE '\\' COLLATE NOCASE LIMIT ?`,
-  selectIdAndNameFromActionsByName: `SELECT id, name FROM actions WHERE name LIKE ? ESCAPE '\\' COLLATE NOCASE LIMIT ?`,
+  selectIdAndNameFromAutomationsByName: `SELECT id, name FROM automations WHERE name LIKE ? ESCAPE '\\' COLLATE NOCASE LIMIT ?`,
   selectSlideElementsByTypeAndPresentationIdAndLyricId: `SELECT se.id, se.slide_id, se.payload_json, s.presentation_id, s.lyric_id
     FROM slide_elements se
     JOIN slides s ON s.id = se.slide_id
@@ -503,7 +503,7 @@ export const projectionsApi = defineMethods<ProjectionsApi>({
       ),
       overlays: countOf('SELECT COUNT(*) AS count FROM overlays'),
       stages: countOf('SELECT COUNT(*) AS count FROM stages'),
-      macros: countOf('SELECT COUNT(*) AS count FROM actions'),
+      automations: countOf('SELECT COUNT(*) AS count FROM automations'),
       cues: countOf('SELECT COUNT(*) AS count FROM cues'),
     };
 
@@ -580,10 +580,10 @@ export const projectionsApi = defineMethods<ProjectionsApi>({
       .all(likePattern, limit) as Array<{ id: string; name: string }>;
     for (const row of stageRows) results.push({ kind: 'stage', id: row.id, title: row.name, snippet: null });
 
-    const macroRows = this.db
-      .prepare(SQL.selectIdAndNameFromActionsByName)
+    const automationRows = this.db
+      .prepare(SQL.selectIdAndNameFromAutomationsByName)
       .all(likePattern, limit) as Array<{ id: string; name: string }>;
-    for (const row of macroRows) results.push({ kind: 'macro', id: row.id, title: row.name, snippet: null });
+    for (const row of automationRows) results.push({ kind: 'automation', id: row.id, title: row.name, snippet: null });
 
     const textElementRows = this.db
       .prepare(

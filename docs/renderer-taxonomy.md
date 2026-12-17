@@ -8,7 +8,7 @@ other apps retain their own screens and domain state.
 
 Source of truth: `apps/cast/renderer/types/ui.ts`.
 
-- `WorkbenchMode`: `show | item-editor | overlay-editor | theme-editor | stage-editor | macro-editor | settings`
+- `WorkbenchMode`: `show | item-editor | overlay-editor | theme-editor | stage-editor | automation-editor | settings`
 - `SettingsTabId`: `appearance | output | overlays | media | assistant | observability | transfer`
 - `SlideBrowserMode`: `grid | list`
 - `ResourceDrawerViewMode`: `grid | list`
@@ -21,14 +21,14 @@ Source of truth: `apps/cast/renderer/types/ui.ts`.
 ## 2. Toolbar Label to Mode Mapping
 
 `apps/cast/renderer/features/workbench/app-toolbar.tsx` presents Show and Edit
-directly. `overflow-view-menu.tsx` adds Themes, Overlay, Stage, and Macros
+directly. `overflow-view-menu.tsx` adds Themes, Overlay, Stage, and Automations
 under More views. The Settings gear opens the full Settings screen.
 [UI specification](./ui-spec.md#2-canonical-workbench-modes) lists the exact
 label-to-mode mapping.
 
 The toolbar's output button and Outputs panel are separate from editor navigation.
 The native View menu in `apps/cast/main/application-menu.ts` labels the modes
-Show, Slides, Overlays, Themes, Stage, Macros, and Settings.
+Show, Slides, Overlays, Themes, Stage, Automations, and Settings.
 
 ## 3. Screens (`apps/cast/renderer/screens`)
 
@@ -42,7 +42,7 @@ loads the other modes.
 | `overlay-editor` | `overlay-editor` | Overlay list, layers, stage, inspector |
 | `theme-editor` | `theme-editor` | Theme list, layers, stage, inspector |
 | `stage-editor` | `stage-editor` | Stage list, layers, stage, inspector |
-| `macro-editor` | `macro-editor` | Macro list, cue layers, canvas, inspector, trigger bindings |
+| `automation-editor` | `automation-editor` | Automation list, steps outline, flow canvas, run controls, inspector |
 | `settings` | `settings` | Settings navigation and feature-owned settings panels |
 | `shared` | (n/a) | Editor element layers and cross-feature slide actions menu |
 
@@ -60,7 +60,7 @@ and content components. The item editor names its content component
 | `canvas` | Editable stage behavior and viewport integration with the rendering layer |
 | `inspector` | Presentation, slide, scene-element, theme, stage, and binding property controls |
 | `assets` | Audio/media, overlay, stage, and theme asset libraries and settings |
-| `automation` | Automation state, cues, macros, trigger bindings, and bindings UI |
+| `automation` | Automation state, cues, automations, trigger bindings, and bindings UI |
 | `playback` | Output settings/gates, program surfaces, media transport/residency, timers UI |
 | `agent` | Assistant chat, model/vendor presentation, permission prompts |
 | `observability` | Runtime collectors, metrics storage, and Observability settings |

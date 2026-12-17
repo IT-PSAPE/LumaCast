@@ -21,7 +21,7 @@ describe('WorkbenchProvider — launch mode', () => {
   });
 
   it('still restores every other stored mode', () => {
-    for (const mode of ['show', 'item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'macro-editor', 'settings']) {
+    for (const mode of ['show', 'item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'automation-editor', 'settings']) {
       window.localStorage.setItem(MODE_KEY, mode);
       expect(mount().result.current.state.workbenchMode).toBe(mode);
       cleanup();

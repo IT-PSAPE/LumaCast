@@ -65,7 +65,7 @@ export interface FixtureEntityCounts {
   overlayThemes: number;
   stages: number;
   cues: number;
-  macros: number;
+  automations: number;
   triggerBindings: number;
 }
 
@@ -115,7 +115,7 @@ export function computeEntityCounts(snapshot: AppSnapshot): FixtureEntityCounts 
     overlayThemes: snapshot.overlayThemes.length,
     stages: snapshot.stages.length,
     cues: snapshot.cues.length,
-    macros: snapshot.macros.length,
+    automations: snapshot.automations.length,
     triggerBindings: snapshot.triggerBindings.length,
   };
 }

@@ -32,7 +32,7 @@ function snapshot(thumbnailSrc: string | null): AppSnapshot {
     playlists: [],
     playlistEntries: [],
     cues: [],
-    macros: [],
+    automations: [],
     triggerBindings: [],
     slideTags: [],
   };

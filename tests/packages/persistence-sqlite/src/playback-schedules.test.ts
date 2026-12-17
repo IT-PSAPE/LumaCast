@@ -1,3 +1,4 @@
+import { toSchema37Tables } from './automation-fixtures';
 import { describe, expect, it } from 'vitest';
 import {
   PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION,
@@ -254,7 +255,8 @@ describe('playback-schedule persistence', () => {
       const backup = target.repository.exportProjectBackup();
       expect(backup.schemaVersion).toBe(PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION);
 
-      const legacyTables = JSON.parse(JSON.stringify(backup.tables)) as Record<string, unknown>;
+      const legacyTables = toSchema37Tables(JSON.parse(JSON.stringify(backup.tables)) as Record<string, unknown>) as Record<string, unknown>;
+      legacyTables.playlists = (legacyTables.playlists as Array<Record<string, unknown>>).map(({ icon: _icon, ...playlist }) => playlist);
       delete legacyTables.slide_tags;
       delete legacyTables.timers;
       legacyTables.lyrics = (legacyTables.lyrics as Array<Record<string, unknown>>)

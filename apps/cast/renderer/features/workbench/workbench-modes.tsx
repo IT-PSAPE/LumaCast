@@ -19,5 +19,5 @@ export const EXTRA_MODES: readonly WorkbenchModeEntry[] = [
   { id: 'theme-editor', label: 'Themes', Icon: Palette },
   { id: 'overlay-editor', label: 'Overlay', Icon: Stack },
   { id: 'stage-editor', label: 'Stage', Icon: MonitorPlay },
-  { id: 'macro-editor', label: 'Macros', Icon: Lightning },
+  { id: 'automation-editor', label: 'Automations', Icon: Lightning },
 ];

@@ -2,6 +2,8 @@ import type { SqliteDatabase } from '../sqlite';
 import type { Migration } from './types';
 import { toCastMediaSource } from '../media-source-utils';
 import type { GroupElementPayload, SlideBackground, SlideElement } from '@lumacast/composition';
+import { stepsFromLegacyCues } from '@lumacast/automation';
+import type { LegacyCueRow } from '@lumacast/automation';
 import {
   COLLECTION_TABLE_BY_BIN,
   DEFAULT_H,
@@ -2813,7 +2815,50 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 35, name: 'lyric-runtime-blank-slides', up: addLyricRuntimeBlankSlides },
   { version: 36, name: 'timers', up: addTimersSchema },
   { version: 37, name: 'playlist-icon', up: addPlaylistIconColumn },
+  { version: 38, name: 'automations', up: renameActionsToAutomations },
 ];
+
+// v38 (ADR-0149) — macros become automations and their steps a tree:
+//   - `actions` is renamed `automations` and gains `steps_json`;
+//   - each automation's `action_steps` rows (cue, order, delay before and after)
+//     become steps through `stepsFromLegacyCues`, skipping rows whose cue is
+//     gone, and `action_steps` is dropped;
+//   - `trigger_bindings.target_type` 'macro' becomes 'automation'. That column
+//     has no CHECK constraint or default, so no table rebuild is needed.
+// Safe to run twice and on a database without these tables.
+function renameActionsToAutomations(db: SqliteDatabase): void {
+  if (hasTable(db, 'actions') && !hasTable(db, 'automations')) {
+    db.exec("ALTER TABLE actions ADD COLUMN steps_json TEXT NOT NULL DEFAULT '[]'");
+    if (hasTable(db, 'action_steps')) {
+      const rows = db
+        .prepare(
+          `SELECT step.action_id AS automationId, step.cue_id AS cueId,
+                  step.delay_before_ms AS delayBeforeMs, step.delay_after_ms AS delayAfterMs
+           FROM action_steps step
+           JOIN cues ON cues.id = step.cue_id
+           ORDER BY step.action_id ASC, step.order_index ASC, step.created_at ASC, step.id ASC`,
+        )
+        .all() as Array<LegacyCueRow & { automationId: string }>;
+      const rowsByAutomation = new Map<string, LegacyCueRow[]>();
+      for (const row of rows) {
+        const list = rowsByAutomation.get(row.automationId) ?? [];
+        list.push({ cueId: row.cueId, delayBeforeMs: row.delayBeforeMs, delayAfterMs: row.delayAfterMs });
+        rowsByAutomation.set(row.automationId, list);
+      }
+      const setSteps = db.prepare('UPDATE actions SET steps_json = ? WHERE id = ?');
+      for (const [automationId, legacyRows] of rowsByAutomation) {
+        setSteps.run(JSON.stringify(stepsFromLegacyCues(legacyRows)), automationId);
+      }
+      db.exec('DROP TABLE action_steps');
+    }
+    db.exec('DROP INDEX IF EXISTS idx_actions_order_index');
+    db.exec('ALTER TABLE actions RENAME TO automations');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_automations_order_index ON automations(order_index)');
+  }
+  if (hasTable(db, 'trigger_bindings')) {
+    db.exec("UPDATE trigger_bindings SET target_type = 'automation' WHERE target_type = 'macro'");
+  }
+}
 
 // v37 — optional per-playlist icon (kebab-case Phosphor name; NULL = the default list icon).
 function addPlaylistIconColumn(db: SqliteDatabase): void {

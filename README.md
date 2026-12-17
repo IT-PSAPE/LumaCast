@@ -430,7 +430,7 @@ LumaCloud owns update checks and notifications. Cast has no runtime updater or u
 - `apps/cast/renderer/`: React workbench and editor surfaces
 - `packages/kernel/`: dependency-free primitives shared by every package
 - `packages/composition/`: the visual-document domain model and headless scene contract
-- `packages/automation/`: the cue/macro/trigger model and deterministic runtime
+- `packages/automation/`: the cue/automation/trigger model and deterministic runtime
 - `packages/commands/`: shortcut and app-menu command vocabulary
 - `packages/protocol/`: the versioned IPC surface, codecs, and snapshot patches
 - `packages/persistence-sqlite/`: SQLite schema, migrations, and the `CastRepository` store

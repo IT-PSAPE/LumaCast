@@ -218,7 +218,7 @@ export interface ProjectBackupCueRow {
   updated_at: string;
 }
 
-export interface ProjectBackupMacroRow {
+export interface ProjectBackupAutomationRow {
   id: Id;
   name: string;
   description: string;
@@ -226,22 +226,9 @@ export interface ProjectBackupMacroRow {
   on_scope_exit: OnScopeExit;
   loop_enabled: number;
   loop_count: number | null;
+  /** The step tree as JSON (ADR-0149, schema 38+). Older documents carried `actions` and `action_steps` instead and are converted on import. */
+  steps_json: string;
   order_index: number;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface ProjectBackupMacroStepRow {
-  id: Id;
-  action_id: Id;
-  kind: CueKind;
-  payload_json: string;
-  failure_policy: CueFailurePolicy;
-  /** Nullable in v22: the physical column has no NOT NULL constraint, so direct or externally maintained database state may contain null. */
-  cue_id: Id | null;
-  order_index: number;
-  delay_before_ms: number;
-  delay_after_ms: number;
   created_at: string;
   updated_at: string;
 }
@@ -297,8 +284,7 @@ export interface ProjectBackupTables {
   overlay_themes: ProjectBackupThemeRow[];
   stages: ProjectBackupStageRow[];
   cues: ProjectBackupCueRow[];
-  actions: ProjectBackupMacroRow[];
-  action_steps: ProjectBackupMacroStepRow[];
+  automations: ProjectBackupAutomationRow[];
   trigger_bindings: ProjectBackupTriggerBindingRow[];
   playback_schedules: ProjectBackupPlaybackScheduleRow[];
 }
@@ -478,10 +464,10 @@ export interface ProjectBackupV1CueRow {
   updated_at: string;
 }
 
-/** The v1 macro scope domain: `'deckItem'`, renamed to `'item'` by migration v27 (decision D6). */
+/** The v1 automation scope domain: `'deckItem'`, renamed to `'item'` by migration v27 (decision D6). */
 export type ProjectBackupV1ScopeLevel = 'global' | 'deckItem' | 'slide';
 
-export interface ProjectBackupV1MacroRow {
+export interface ProjectBackupV1AutomationRow {
   id: Id;
   name: string;
   description: string;
@@ -494,7 +480,7 @@ export interface ProjectBackupV1MacroRow {
   updated_at: string;
 }
 
-export interface ProjectBackupV1MacroStepRow {
+export interface ProjectBackupV1AutomationStepRow {
   id: Id;
   action_id: Id;
   kind: CueKind;
@@ -549,8 +535,8 @@ export interface ProjectBackupV1Tables {
   themes: ProjectBackupV1ThemeRow[];
   stages: ProjectBackupV1StageRow[];
   cues: ProjectBackupV1CueRow[];
-  actions: ProjectBackupV1MacroRow[];
-  action_steps: ProjectBackupV1MacroStepRow[];
+  actions: ProjectBackupV1AutomationRow[];
+  action_steps: ProjectBackupV1AutomationStepRow[];
   trigger_bindings: ProjectBackupV1TriggerBindingRow[];
   deck_collections: ProjectBackupV1CollectionRow[];
   image_collections: ProjectBackupV1CollectionRow[];

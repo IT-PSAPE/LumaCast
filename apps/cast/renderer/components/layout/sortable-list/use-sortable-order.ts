@@ -69,7 +69,7 @@ export interface SortableOrderResult<T> {
  * must finish before another gesture derives indices from their result.
  *
  * The override is also frozen for the duration of a drag, so a snapshot that
- * arrives mid-gesture (another window, an undo, a macro) cannot re-sort the
+ * arrives mid-gesture (another window, an undo, an automation) cannot re-sort the
  * list under the cursor. Items that vanish while frozen drop out; items that
  * appear are appended until the gesture ends.
  */

@@ -98,7 +98,7 @@ export function createEmptyPipelineLatency(): NdiPipelineLatencyDiagnostics {
       sequential: createEmptyPipelineStageStats(),
       jump: createEmptyPipelineStageStats(),
       crossItem: createEmptyPipelineStageStats(),
-      macro: createEmptyPipelineStageStats(),
+      automation: createEmptyPipelineStageStats(),
     },
     captureToRendererSend: createEmptyPipelineStageStats(),
     rendererToMainIpc: createEmptyPipelineStageStats(),
@@ -119,7 +119,7 @@ export function createEmptyPipelineLastSamples(): PipelineLastSamples {
       sequential: 0,
       jump: 0,
       crossItem: 0,
-      macro: 0,
+      automation: 0,
     },
     captureToRendererSend: 0,
     rendererToMainIpc: 0,
@@ -231,7 +231,7 @@ export function recordPipelineSpans(
     sequential: computeStageStats(samples.takeReasonToNativeSend.sequential, last.takeReasonToNativeSend.sequential),
     jump: computeStageStats(samples.takeReasonToNativeSend.jump, last.takeReasonToNativeSend.jump),
     crossItem: computeStageStats(samples.takeReasonToNativeSend.crossItem, last.takeReasonToNativeSend.crossItem),
-    macro: computeStageStats(samples.takeReasonToNativeSend.macro, last.takeReasonToNativeSend.macro),
+    automation: computeStageStats(samples.takeReasonToNativeSend.automation, last.takeReasonToNativeSend.automation),
   };
   pipeline.captureToRendererSend = computeStageStats(samples.captureToRendererSend, last.captureToRendererSend);
   pipeline.rendererToMainIpc = computeStageStats(samples.rendererToMainIpc, last.rendererToMainIpc);
@@ -322,7 +322,7 @@ export function clonePipelineLatency(pipeline: NdiPipelineLatencyDiagnostics): N
       sequential: { ...pipeline.takeReasonToNativeSend.sequential },
       jump: { ...pipeline.takeReasonToNativeSend.jump },
       crossItem: { ...pipeline.takeReasonToNativeSend.crossItem },
-      macro: { ...pipeline.takeReasonToNativeSend.macro },
+      automation: { ...pipeline.takeReasonToNativeSend.automation },
     },
     captureToRendererSend: { ...pipeline.captureToRendererSend },
     rendererToMainIpc: { ...pipeline.rendererToMainIpc },

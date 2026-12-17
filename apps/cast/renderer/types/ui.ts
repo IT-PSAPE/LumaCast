@@ -4,7 +4,7 @@ import type { SlideElement } from '@lumacast/composition';
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type SlideBrowserMode = 'grid' | 'list';
 export type ResourceDrawerViewMode = 'grid' | 'list';
-export type WorkbenchMode = 'show' | 'stream' | 'item-editor' | 'overlay-editor' | 'theme-editor' | 'stage-editor' | 'macro-editor' | 'settings';
+export type WorkbenchMode = 'show' | 'stream' | 'item-editor' | 'overlay-editor' | 'theme-editor' | 'stage-editor' | 'automation-editor' | 'settings';
 export type StreamSettingsTabId = 'stream-channels' | 'stream-encoding' | 'stream-recording' | 'stream-video' | 'stream-audio' | 'stream-hotkeys' | 'stream-advanced';
 export type SettingsTabId = 'appearance' | 'output' | 'overlays' | 'media' | 'assistant' | 'observability' | 'transfer' | StreamSettingsTabId;
 export type InteractionMode = 'move' | 'resize';

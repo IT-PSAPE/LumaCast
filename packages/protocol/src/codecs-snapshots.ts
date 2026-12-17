@@ -6,7 +6,7 @@ import type { CodecContext } from './codec-core';
 import { expectArray, expectBoolean, expectEnum, expectFiniteNumber, expectString } from './codecs-primitives';
 import { decodeOverlayAnimation, decodeSlideBackground, decodeSlideElement } from './codecs-slides';
 import { ITEM_TYPES } from './codecs-bundles';
-import { decodeCuePayload, decodePlaybackSchedule } from './codecs-automation';
+import { decodeAutomationSteps, decodeCuePayload, decodePlaybackSchedule } from './codecs-automation';
 import { decodeSlideTag, decodeTimer } from './codecs-rpc-inputs';
 
 
@@ -32,7 +32,7 @@ const APP_SNAPSHOT_ARRAY_FIELDS = [
   'playlists',
   'playlistEntries',
   'cues',
-  'macros',
+  'automations',
   'triggerBindings',
   'playbackSchedules',
   'slideTags',
@@ -54,7 +54,7 @@ const APP_SNAPSHOT_ARRAY_FIELDS = [
  * name enters the domain, and no family can drift away from it silently.
  *
  * Fields whose value is structured (`payload`, `background`, `elements`,
- * `animation`, `config`, `cues`, `reference`) are absent here on purpose:
+ * `animation`, `config`, `steps`, `reference`) are absent here on purpose:
  * those already have owning decoders, and `checkSnapshotRow` routes to them.
  */
 const SNAPSHOT_ROW_FIELD_KINDS: Readonly<Record<string, 'string' | 'number' | 'boolean'>> = {
@@ -88,7 +88,7 @@ const SNAPSHOT_ROW_FIELD_KINDS: Readonly<Record<string, 'string' | 'number' | 'b
   // Foreign keys and owner pointers
   slideId: 'string',
   playlistId: 'string',
-  macroId: 'string',
+  automationId: 'string',
   cueId: 'string',
   themeId: 'string',
   presentationThemeId: 'string',
@@ -214,19 +214,10 @@ function checkSnapshotRowStructure(field: string, row: Record<string, unknown>, 
     case 'cues':
       decodeCuePayload(row.payload, child(context, 'payload'));
       return;
-    case 'macros': {
-      const cues = expectArray(row.cues, context, 'cues');
-      cues.forEach((macroCue, index) => {
-        const cueContext = child(context, `cues[${index}]`);
-        if (!isRecord(macroCue)) fail(cueContext, 'must be an object');
-        checkSnapshotRowFields(macroCue, cueContext);
-        // A MacroCue embeds the full cue it steps through.
-        if (!isRecord(macroCue.cue)) fail(child(cueContext, 'cue'), 'must be an object');
-        checkSnapshotRowFields(macroCue.cue, child(cueContext, 'cue'));
-        decodeCuePayload(macroCue.cue.payload, child(cueContext, 'cue.payload'));
-      });
+    case 'automations':
+      // The step tree: every id present and unique, every kind and time known.
+      decodeAutomationSteps(row.steps, child(context, 'steps'));
       return;
-    }
     case 'triggerBindings':
       // `config: Record<string, unknown>` is deliberately open — its shape is
       // the trigger's business, not the boundary's. Only the container type is

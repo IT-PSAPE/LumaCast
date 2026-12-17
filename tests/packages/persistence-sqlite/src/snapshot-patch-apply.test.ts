@@ -55,16 +55,16 @@ describe('applyPatch (#239 targeted undo/redo persistence path)', () => {
     }
   });
 
-  it('keeps foreign keys valid when a cue delete patch also rewrites dependent macro steps', () => {
+  it('keeps foreign keys valid when a cue delete patch also rewrites dependent automation steps', () => {
     const source = createTestRepository({ seed: false });
     const dest = createTestRepository({ seed: false });
     try {
       const cueId = source.repository.createCue({ kind: 'overlay.clearAll', payload: {} }).upserts.cues![0]!.id;
       source.repository.createCue({ kind: 'flow.lifecycle', payload: { action: 'cancel', target: '*' } });
-      source.repository.createMacro({
-        name: 'Macro',
+      source.repository.createAutomation({
+        name: 'Automation',
         description: '',
-        cues: [{ cueId, orderIndex: 0, delayBeforeMs: 0, delayAfterMs: 0 }],
+        steps: [{ kind: 'cue', cueId }],
       });
 
       const before = source.repository.getSnapshot();

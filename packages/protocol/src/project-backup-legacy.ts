@@ -1,7 +1,7 @@
 // Detection and validation of legacy (v1) project backups.
 
 import type { ProjectBackupV1, ProjectBackupV1ScopeLevel, ProjectBackupV1SlideKind, ProjectBackupV1Tables, ProjectBackupV1ThemeKind } from './project-backup';
-import { CUE_FAILURE_POLICIES, CUE_KINDS, ON_SCOPE_EXITS, PROJECT_BACKUP_FORMAT, PROJECT_BACKUP_LEGACY_SCHEMA_VERSION, PROJECT_BACKUP_LEGACY_VERSION, ProjectBackupValidationError, SLIDE_BACKGROUND_SOURCES, SLIDE_ELEMENT_LAYERS, SLIDE_ELEMENT_TYPES, TRIGGER_TARGET_TYPES, TRIGGER_TYPES } from './project-backup-specs';
+import { CUE_FAILURE_POLICIES, CUE_KINDS, ON_SCOPE_EXITS, PROJECT_BACKUP_FORMAT, PROJECT_BACKUP_LEGACY_SCHEMA_VERSION, PROJECT_BACKUP_LEGACY_VERSION, ProjectBackupValidationError, SLIDE_BACKGROUND_SOURCES, SLIDE_ELEMENT_LAYERS, SLIDE_ELEMENT_TYPES, LEGACY_TRIGGER_TARGET_TYPES, TRIGGER_TYPES } from './project-backup-specs';
 import type { ProjectBackupColumnSpec } from './project-backup-specs';
 import { describeProjectBackupValue } from './project-backup-validation';
 
@@ -229,7 +229,7 @@ const LEGACY_PROJECT_BACKUP_COLUMN_SPECS: Record<keyof ProjectBackupV1Tables, re
     { name: 'id', type: 'string' },
     { name: 'trigger_type', type: 'enum', enum: TRIGGER_TYPES },
     { name: 'source_id', type: 'string', nullable: true },
-    { name: 'target_type', type: 'enum', enum: TRIGGER_TARGET_TYPES },
+    { name: 'target_type', type: 'enum', enum: LEGACY_TRIGGER_TARGET_TYPES },
     { name: 'target_id', type: 'string' },
     { name: 'config_json', type: 'json-string' },
     { name: 'enabled', type: 'flag' },

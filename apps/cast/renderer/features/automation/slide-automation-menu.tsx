@@ -13,7 +13,7 @@ const TRIGGER_OPTIONS = [
 
 export function SlideAutomationMenu({ slideId, slideIds }: { slideId?: Id; slideIds?: Id[] }) {
   const {
-    state: { macros, isLoading },
+    state: { automations, isLoading },
     actions: { ensureCue, createBinding },
   } = useAutomation();
   const { overlays, mediaAssets, stages } = useProjectContent();
@@ -169,24 +169,24 @@ export function SlideAutomationMenu({ slideId, slideIds }: { slideId?: Id; slide
 
       <ContextMenu.Separator />
 
-      <ContextMenu.Submenu label="Macros" disabled={macros.length === 0}>
-        {macros.map((macro) => (
+      <ContextMenu.Submenu label="Run automation" disabled={automations.length === 0}>
+        {automations.map((automation) => (
           <ContextMenu.Item
-            key={`macro:${macro.id}`}
+            key={`automation:${automation.id}`}
             onSelect={() => {
               void (async () => {
                 for (const sourceId of sourceIds) {
                   await createBinding({
                     triggerType,
                     sourceId,
-                    targetType: 'macro',
-                    targetId: macro.id,
+                    targetType: 'automation',
+                    targetId: automation.id,
                   });
                 }
               })();
             }}
           >
-            {macro.name}
+            {automation.name}
           </ContextMenu.Item>
         ))}
       </ContextMenu.Submenu>

@@ -47,7 +47,7 @@ function makeSnapshot(partial: Partial<AppSnapshot> = {}): AppSnapshot {
   return {
     presentations: [], lyrics: [], slides: [], slideElements: [],
     mediaAssets: [], overlays: [], presentationThemes: [], lyricThemes: [], overlayThemes: [],
-    stages: [], playlists: [], playlistEntries: [], cues: [], macros: [], triggerBindings: [],
+    stages: [], playlists: [], playlistEntries: [], cues: [], automations: [], triggerBindings: [],
     ...partial,
   };
 }

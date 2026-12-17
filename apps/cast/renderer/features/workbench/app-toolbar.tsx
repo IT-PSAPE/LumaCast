@@ -121,7 +121,7 @@ function PanelVisibilityControls({ mode }: { mode: WorkbenchMode }) {
     case 'overlay-editor':
     case 'theme-editor':
     case 'stage-editor':
-    case 'macro-editor':
+    case 'automation-editor':
       return (
         <PanelToggles.Root>
           <PanelToggles.Toggle id="left" label="Left" splitId="editor-main" paneId="editor-left"><SidebarSimple className="size-icon-md" /></PanelToggles.Toggle>
@@ -175,7 +175,7 @@ function PanelToggle({ id, label, splitId, paneId, children }: PanelToggleProps)
 const PanelToggles = { Root: PanelTogglesRoot, Toggle: PanelToggle };
 
 function isWorkbenchMode(value: string): value is WorkbenchMode {
-  return value === 'show' || value === 'stream' || value === 'item-editor' || value === 'overlay-editor' || value === 'theme-editor' || value === 'stage-editor' || value === 'macro-editor' || value === 'settings';
+  return value === 'show' || value === 'stream' || value === 'item-editor' || value === 'overlay-editor' || value === 'theme-editor' || value === 'stage-editor' || value === 'automation-editor' || value === 'settings';
 }
 
 function assertNever(value: never): never {

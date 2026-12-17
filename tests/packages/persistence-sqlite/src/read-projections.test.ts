@@ -45,7 +45,7 @@ interface Fixture {
   presentationThemeId: Id;
   lyricThemeId: Id;
   overlayThemeId: Id;
-  macroId: Id;
+  automationId: Id;
   cueId: Id;
 }
 
@@ -143,7 +143,7 @@ function buildFixture(): Fixture {
   const stageId = repo.createStage({ name: 'Main Stage', width: 1920, height: 1080 }).upserts.stages![0]!.id;
 
   const cueId = repo.createCue({ kind: 'overlay.clearAll', payload: {} }).upserts.cues![0]!.id;
-  const macroId = repo.createMacro({ name: 'Sunrise Fade' }).upserts.macros![0]!.id;
+  const automationId = repo.createAutomation({ name: 'Sunrise Fade' }).upserts.automations![0]!.id;
 
   return {
     imageAssetId: imageAsset.id,
@@ -160,7 +160,7 @@ function buildFixture(): Fixture {
     presentationThemeId,
     lyricThemeId,
     overlayThemeId,
-    macroId,
+    automationId,
     cueId,
   };
 }
@@ -422,7 +422,7 @@ describe('read projections', () => {
         themes: 3,
         overlays: 1,
         stages: 1,
-        macros: 1,
+        automations: 1,
         cues: 1,
       });
       expect(overview.playlists).toEqual([{ id: fixture.playlistId, name: 'Set 1' }]);
@@ -457,11 +457,11 @@ describe('read projections', () => {
       expect(results.some((result) => result.kind === 'media' && result.id === fixture.imageAssetId)).toBe(true);
     });
 
-    it('finds a theme, overlay, stage, and macro by name', () => {
+    it('finds a theme, overlay, stage, and automation by name', () => {
       expect(repo.searchContent({ query: 'alpha theme' }).some((result) => result.kind === 'theme')).toBe(true);
       expect(repo.searchContent({ query: 'lower third' }).some((result) => result.kind === 'overlay')).toBe(true);
       expect(repo.searchContent({ query: 'main stage' }).some((result) => result.kind === 'stage')).toBe(true);
-      expect(repo.searchContent({ query: 'sunrise fade' }).some((result) => result.kind === 'macro')).toBe(true);
+      expect(repo.searchContent({ query: 'sunrise fade' }).some((result) => result.kind === 'automation')).toBe(true);
     });
 
     it('finds slide text content with a snippet and slide/item references', () => {

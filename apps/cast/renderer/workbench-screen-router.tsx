@@ -22,8 +22,8 @@ const ThemeEditorScreen = lazy(() =>
 const StageEditorScreen = lazy(() =>
   import('./screens/stage-editor/page').then((m) => ({ default: m.StageEditorScreen })),
 );
-const MacroEditorScreen = lazy(() =>
-  import('./screens/macro-editor/page').then((m) => ({ default: m.MacroEditorScreen })),
+const AutomationEditorScreen = lazy(() =>
+  import('./screens/automation-editor/page').then((m) => ({ default: m.AutomationEditorScreen })),
 );
 const SettingsScreen = lazy(() =>
   import('./screens/settings/page').then((m) => ({ default: m.SettingsScreen })),
@@ -58,7 +58,7 @@ function EditorScreen({ mode }: { mode: EditorWorkbenchMode }) {
     case 'overlay-editor': return <OverlayEditorScreen />;
     case 'theme-editor': return <ThemeEditorScreen />;
     case 'stage-editor': return <StageEditorScreen />;
-    case 'macro-editor': return <MacroEditorScreen />;
+    case 'automation-editor': return <AutomationEditorScreen />;
     case 'settings': return <SettingsScreen />;
   }
 

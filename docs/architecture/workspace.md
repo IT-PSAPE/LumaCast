@@ -98,7 +98,7 @@ TypeScript file in the export map does not publish it.
 | --- | --- |
 | `@lumacast/kernel` | Dependency-free primitives (`Id`, `createId`, `nowIso`) every other package may depend on. |
 | `@lumacast/composition` | The visual-document domain model — decks, slides, elements, themes, overlays, stages, rich text — and the headless scene-normalization contract every rendering surface shares. |
-| `@lumacast/automation` | The cue/macro/trigger-binding domain model and the deterministic macro runtime, plus headless cue description for the macro editor UI. |
+| `@lumacast/automation` | The cue/automation/trigger-binding domain model and the deterministic automation runtime, plus headless cue description for the automation editor UI. |
 | `@lumacast/commands` | Keyboard-shortcut definitions and the app-menu command vocabulary, plus headless keyboard-event matching helpers. Modifier matching is exact — an omitted modifier must not be pressed. The two surfaces overlap on twelve chords, so the package also holds the claim registry that keeps one keypress to one action (ADR-0022). `ShortcutActionId`/`AppMenuCommandId` unification is tracked as `TODO(commands-canonical-ids)` in the package. |
 | `@lumacast/protocol` | The versioned IPC surface, snapshot patches, the deck-bundle manifest, NDI observability and project-backup contracts, and the runtime codecs that decode them at trust boundaries. |
 | `@lumacast/persistence-sqlite` | SQLite-backed persistence: the `CastRepository` store, schema migrations, fixtures, and deterministic test-support helpers. |

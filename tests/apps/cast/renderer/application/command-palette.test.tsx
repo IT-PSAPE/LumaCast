@@ -32,7 +32,7 @@ vi.mock('../../../../../apps/cast/renderer/contexts/asset-editor/asset-editor-co
   useStageEditor: () => ({ stages: [], setCurrentStageId: vi.fn() }),
   useThemeEditor: () => ({ themesByType: { presentation: [], lyric: [] }, setCurrentThemeId: vi.fn() }),
 }));
-vi.mock('../../../../../apps/cast/renderer/features/automation', () => ({ useAutomation: () => ({ state: { macros: [] }, actions: { runMacro: vi.fn() } }) }));
+vi.mock('../../../../../apps/cast/renderer/features/automation', () => ({ useAutomation: () => ({ state: { automations: [] }, actions: { runAutomation: vi.fn() } }) }));
 
 const { CommandPalette } = await import('../../../../../apps/cast/renderer/application/command-palette');
 

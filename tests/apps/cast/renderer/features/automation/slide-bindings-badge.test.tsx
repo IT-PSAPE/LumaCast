@@ -14,7 +14,7 @@ vi.mock('../../../../../../apps/cast/renderer/features/automation/automation-con
   useAutomation: () => ({
     state: {
       cues: [{ id: 'cue-1', kind: 'stage.clear', payload: {} }],
-      macros: [{ id: 'macro-1', name: 'Fade macro' }],
+      automations: [{ id: 'automation-1', name: 'Fade automation' }],
     },
     actions: { getBindingsForSourceTriggers: mocks.getBindingsForSourceTriggers },
   }),
@@ -22,7 +22,7 @@ vi.mock('../../../../../../apps/cast/renderer/features/automation/automation-con
 
 vi.mock('../../../../../../apps/cast/renderer/features/automation/cue-icons', () => ({
   CueIcon: () => <span data-testid="cue-icon" />,
-  MacroIcon: () => <span data-testid="macro-icon" />,
+  AutomationIcon: () => <span data-testid="automation-icon" />,
 }));
 
 function binding(overrides: Partial<{ id: string; triggerType: string; targetType: string; targetId: string }>) {
@@ -70,25 +70,25 @@ describe('SlideBindingsBadge', () => {
     ]);
     render(<SlideBindingsBadge slideId="slide-1" />);
     expect(screen.getAllByTestId('cue-icon')).toHaveLength(1);
-    expect(screen.queryByTestId('macro-icon')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('automation-icon')).not.toBeInTheDocument();
   });
 
   it('counts a take-only binding', () => {
     mocks.getBindingsForSourceTriggers.mockReturnValue([
-      binding({ id: 'b1', triggerType: 'slide.take', targetType: 'macro', targetId: 'macro-1' }),
+      binding({ id: 'b1', triggerType: 'slide.take', targetType: 'automation', targetId: 'automation-1' }),
     ]);
     render(<SlideBindingsBadge slideId="slide-1" />);
-    expect(screen.getAllByTestId('macro-icon')).toHaveLength(1);
+    expect(screen.getAllByTestId('automation-icon')).toHaveLength(1);
     expect(screen.queryByTestId('cue-icon')).not.toBeInTheDocument();
   });
 
   it('counts activate and take bindings together', () => {
     mocks.getBindingsForSourceTriggers.mockReturnValue([
       binding({ id: 'b1', triggerType: 'slide.activate', targetType: 'cue', targetId: 'cue-1' }),
-      binding({ id: 'b2', triggerType: 'slide.take', targetType: 'macro', targetId: 'macro-1' }),
+      binding({ id: 'b2', triggerType: 'slide.take', targetType: 'automation', targetId: 'automation-1' }),
     ]);
     render(<SlideBindingsBadge slideId="slide-1" />);
     expect(screen.getAllByTestId('cue-icon')).toHaveLength(1);
-    expect(screen.getAllByTestId('macro-icon')).toHaveLength(1);
+    expect(screen.getAllByTestId('automation-icon')).toHaveLength(1);
   });
 });

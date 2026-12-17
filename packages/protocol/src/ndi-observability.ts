@@ -62,8 +62,8 @@ export type NdiTakeReason =
   | 'sequential'
   | 'jump'
   | 'crossItem'
-  | 'macro';
-export const NDI_TAKE_REASONS = ['sequential', 'jump', 'crossItem', 'macro'] as const satisfies readonly NdiTakeReason[];
+  | 'automation';
+export const NDI_TAKE_REASONS = ['sequential', 'jump', 'crossItem', 'automation'] as const satisfies readonly NdiTakeReason[];
 
 export type NdiFrameDropReason =
   | 'backpressure'

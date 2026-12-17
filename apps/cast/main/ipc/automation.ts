@@ -1,9 +1,9 @@
-/** Cues, macros, triggers, schedules, slide tags and timers. */
+/** Cues, automations, triggers, schedules, slide tags and timers. */
 import { type IpcContext } from './context';
 import { defineHandlers, rpcContext } from './rpc';
 import { type PlaybackSchedule } from '@lumacast/automation';
 import { type Id } from '@lumacast/kernel';
-import { type CueCreateInput, type CueUpdateInput, type MacroCreateInput, type MacroUpdateInput, type SlideTagAssignInput, type SlideTagCreateInput, type SlideTagUpdateInput, type TimerCreateInput, type TimerUpdateInput, type TriggerBindingCreateInput, decodeCueCreateInput, decodeCueUpdateInput, decodeMacroCreateInput, decodeMacroUpdateInput, decodePlaybackSchedule, decodeSlideTagAssignInput, decodeSlideTagCreateInput, decodeSlideTagUpdateInput, decodeTimerCreateInput, decodeTimerUpdateInput, decodeTriggerBindingCreateInput, expectRpcPrimitiveArgs } from '@lumacast/protocol';
+import { type CueCreateInput, type CueUpdateInput, type AutomationCreateInput, type AutomationUpdateInput, type SlideTagAssignInput, type SlideTagCreateInput, type SlideTagUpdateInput, type TimerCreateInput, type TimerUpdateInput, type TriggerBindingCreateInput, decodeCueCreateInput, decodeCueUpdateInput, decodeAutomationCreateInput, decodeAutomationUpdateInput, decodePlaybackSchedule, decodeSlideTagAssignInput, decodeSlideTagCreateInput, decodeSlideTagUpdateInput, decodeTimerCreateInput, decodeTimerUpdateInput, decodeTriggerBindingCreateInput, expectRpcPrimitiveArgs } from '@lumacast/protocol';
 
 export function createAutomationHandlers(ctx: IpcContext) {
   const { repo } = ctx;
@@ -17,14 +17,14 @@ export function createAutomationHandlers(ctx: IpcContext) {
       expectRpcPrimitiveArgs([id], [{ name: 'id', kind: 'string' }], rpcContext('deleteCue'));
       return repo.deleteCue(id);
     },
-    listMacros: () => repo.listMacros(),
-    createMacro: (_event, input: MacroCreateInput) =>
-      repo.createMacro(decodeMacroCreateInput(input, rpcContext('createMacro'))),
-    updateMacro: (_event, input: MacroUpdateInput) =>
-      repo.updateMacro(decodeMacroUpdateInput(input, rpcContext('updateMacro'))),
-    deleteMacro: (_event, id: Id) => {
-      expectRpcPrimitiveArgs([id], [{ name: 'id', kind: 'string' }], rpcContext('deleteMacro'));
-      return repo.deleteMacro(id);
+    listAutomations: () => repo.listAutomations(),
+    createAutomation: (_event, input: AutomationCreateInput) =>
+      repo.createAutomation(decodeAutomationCreateInput(input, rpcContext('createAutomation'))),
+    updateAutomation: (_event, input: AutomationUpdateInput) =>
+      repo.updateAutomation(decodeAutomationUpdateInput(input, rpcContext('updateAutomation'))),
+    deleteAutomation: (_event, id: Id) => {
+      expectRpcPrimitiveArgs([id], [{ name: 'id', kind: 'string' }], rpcContext('deleteAutomation'));
+      return repo.deleteAutomation(id);
     },
     listTriggerBindings: () => repo.listTriggerBindings(),
     createTriggerBinding: (_event, input: TriggerBindingCreateInput) =>
@@ -59,13 +59,13 @@ export function createAutomationHandlers(ctx: IpcContext) {
       expectRpcPrimitiveArgs([id], [{ name: 'id', kind: 'string' }], rpcContext('deleteTimer'));
       return repo.deleteTimer(id);
     },
-    setMacroOrder: (_event, macroId: Id, newOrder: number) => {
+    setAutomationOrder: (_event, automationId: Id, newOrder: number) => {
       expectRpcPrimitiveArgs(
-        [macroId, newOrder],
-        [{ name: 'macroId', kind: 'string' }, { name: 'newOrder', kind: 'number' }],
-        rpcContext('setMacroOrder'),
+        [automationId, newOrder],
+        [{ name: 'automationId', kind: 'string' }, { name: 'newOrder', kind: 'number' }],
+        rpcContext('setAutomationOrder'),
       );
-      return repo.setMacroOrder(macroId, newOrder);
+      return repo.setAutomationOrder(automationId, newOrder);
     },
   });
 }

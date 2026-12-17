@@ -650,7 +650,7 @@ export class NdiService {
             sequential: new RollingSampleBuffer(SEND_LATENCY_SAMPLE_WINDOW),
             jump: new RollingSampleBuffer(SEND_LATENCY_SAMPLE_WINDOW),
             crossItem: new RollingSampleBuffer(SEND_LATENCY_SAMPLE_WINDOW),
-            macro: new RollingSampleBuffer(SEND_LATENCY_SAMPLE_WINDOW),
+            automation: new RollingSampleBuffer(SEND_LATENCY_SAMPLE_WINDOW),
           },
           captureToRendererSend: new RollingSampleBuffer(SEND_LATENCY_SAMPLE_WINDOW),
           rendererToMainIpc: new RollingSampleBuffer(SEND_LATENCY_SAMPLE_WINDOW),

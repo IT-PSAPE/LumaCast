@@ -1,11 +1,13 @@
-// Cue, macro, trigger binding, playback schedule, slide tag and timer parameter schemas.
+// Cue, automation, trigger binding, playback schedule, slide tag and timer parameter schemas.
 
 import { SLIDE_TAG_COLOR_KEYS } from '@lumacast/composition';
 import type { TimerThreshold } from '@lumacast/composition';
-import type { CueKind, CuePayload, CueFailurePolicy, CueClearLayer, LifecycleAction, LifecycleTarget, ScopeLevel, OnScopeExit, TriggerType, TriggerBindingTargetType, PlaybackSchedule, SlideTimingStep, AudioSlideMarker } from '@lumacast/automation';
+import type { CueKind, CuePayload, CueFailurePolicy, CueClearLayer, LifecycleAction, LifecycleTarget, ScopeLevel, OnScopeExit, TriggerType, TriggerBindingTargetType, PlaybackSchedule, SlideTimingStep, AudioSlideMarker, TimeCondition } from '@lumacast/automation';
+import { MAX_WAIT_MS, MIN_DECISION_PATHS, MIN_PARALLEL_BRANCHES } from '@lumacast/automation';
 import { s } from './schema';
 import type { Schema } from './schema';
-import type { CueCreateInput, CueUpdateInput, MacroCreateInput, MacroUpdateInput, TriggerBindingCreateInput, SlideTagCreateInput, SlideTagUpdateInput, SlideTagAssignInput, TimerCreateInput, TimerUpdateInput } from './rpc-inputs';
+import type { CueCreateInput, CueUpdateInput, AutomationCreateInput, AutomationStepInput, AutomationUpdateInput, TriggerBindingCreateInput, SlideTagCreateInput, SlideTagUpdateInput, SlideTagAssignInput, TimerCreateInput, TimerUpdateInput } from './rpc-inputs';
+import { findDuplicateStepId } from './codecs-automation';
 import { ITEM_TYPE_VALUES, idSchema } from './action-schemas-common';
 import { TIMER_FORMAT_VALUES, TIMER_KIND_VALUES } from './action-schemas-elements';
 
@@ -72,7 +74,7 @@ export const cueUpdateSchema = s.object({
 }) satisfies Schema<CueUpdateInput>;
 
 // ---------------------------------------------------------------------------
-// Macros / trigger bindings / playback schedules
+// Automations / trigger bindings / playback schedules
 // ---------------------------------------------------------------------------
 
 const SCOPE_LEVEL_VALUES = ['global', 'item', 'slide'] as const satisfies readonly ScopeLevel[];
@@ -81,32 +83,94 @@ export const scopeLevelSchema = s.enum(SCOPE_LEVEL_VALUES);
 const ON_SCOPE_EXIT_VALUES = ['cancel', 'revert', 'none'] as const satisfies readonly OnScopeExit[];
 export const onScopeExitSchema = s.enum(ON_SCOPE_EXIT_VALUES);
 
-const macroCueCreateEntrySchema = s.object({
-  cueId: idSchema,
-  orderIndex: s.number().describe('0-based position of this cue within the macro'),
-  delayBeforeMs: s.optional(s.number()),
-  delayAfterMs: s.optional(s.number()),
-}) satisfies Schema<NonNullable<MacroCreateInput['cues']>[number]>;
+// ---------------------------------------------------------------------------
+// Automation steps (ADR-0149). A tree: an automation is a list of steps, and
+// a parallel step or a decision step holds further lists. Mirrors
+// `decodeAutomationStepInputs` in codecs-automation.ts. Ids are optional on
+// every step, branch and path; the repository fills in the ones left out.
+// ---------------------------------------------------------------------------
 
-const macroCueUpdateEntrySchema = s.object({
-  id: s.optional(idSchema.describe('Existing macro-cue row id; omit when adding a new cue to the macro')),
-  cueId: idSchema,
-  orderIndex: s.number().describe('0-based position of this cue within the macro'),
-  delayBeforeMs: s.optional(s.number()),
-  delayAfterMs: s.optional(s.number()),
-}) satisfies Schema<NonNullable<MacroUpdateInput['cues']>[number]>;
+const CLOCK_TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+const clockTimeSchema = s.string({ pattern: CLOCK_TIME_PATTERN }).describe('Local time of day on a 24-hour clock, "HH:mm", e.g. "09:30"');
 
-export const macroCreateSchema = s.object({
+const timeConditionSchema = s.discriminatedUnion('kind', [
+  s.object({ kind: s.literal('before'), time: clockTimeSchema }),
+  s.object({ kind: s.literal('after'), time: clockTimeSchema.describe('At this time or later, until midnight') }),
+  s.object({
+    kind: s.literal('between'),
+    from: clockTimeSchema.describe('Start of the range, included'),
+    to: clockTimeSchema.describe('End of the range, not included; an earlier time than "from" means the range passes midnight'),
+  }),
+  s.object({ kind: s.literal('at'), time: clockTimeSchema.describe('During this one minute') }),
+]).describe('What sends a run down a decision path. The time of day on this computer is the only check there is') satisfies Schema<TimeCondition>;
+
+const stepIdSchema = s.optional(idSchema.describe('Leave out for a new step; it is given an id when saved. Ids must be unique within the automation'));
+
+const cueStepSchema = s.object({
+  id: stepIdSchema,
+  kind: s.literal('cue'),
+  cueId: idSchema.describe('The cue to apply. Cues are shared: the same cue can be used by any number of automations'),
+}).describe('Applies one cue');
+
+const waitStepSchema = s.object({
+  id: stepIdSchema,
+  kind: s.literal('wait'),
+  durationMs: s.number({ min: 0, max: MAX_WAIT_MS }).describe('How long to pause, in milliseconds. Pauses only the list the wait is in'),
+}).describe('Pauses the list it is in, and nothing else');
+
+const automationStepSchema: Schema<AutomationStepInput> = s.lazy(() => s.discriminatedUnion('kind', [
+  cueStepSchema,
+  waitStepSchema,
+  parallelStepSchema,
+  decisionStepSchema,
+]));
+
+const stepListSchema = (description: string): Schema<AutomationStepInput[]> =>
+  s.lazy(() => s.array(automationStepSchema)).describe(description);
+
+const parallelStepSchema = s.object({
+  id: stepIdSchema,
+  kind: s.literal('parallel'),
+  branches: s.array(
+    s.object({
+      id: stepIdSchema,
+      steps: stepListSchema('The steps of this branch, in order. A branch is a list like the automation itself'),
+    }),
+    { minItems: MIN_PARALLEL_BRANCHES },
+  ).describe(`At least ${MIN_PARALLEL_BRANCHES} branches. All branches start together`),
+}).describe('Starts all its branches together and waits for every one of them before the next step');
+
+const decisionStepSchema = s.object({
+  id: stepIdSchema,
+  kind: s.literal('decision'),
+  paths: s.array(
+    s.object({
+      id: stepIdSchema,
+      when: timeConditionSchema,
+      steps: stepListSchema('The steps to run when this path is followed, in order'),
+    }),
+    { minItems: MIN_DECISION_PATHS },
+  ).describe(`At least ${MIN_DECISION_PATHS} path. Paths are tried in order and the first whose time condition holds is followed`),
+  otherwise: stepListSchema('The steps to run when no path matches. Always last; may be empty'),
+}).describe('Checked when the run reaches it. Follows exactly one path: the first whose time of day condition holds, otherwise the "otherwise" list');
+
+const automationStepsSchema = s.refine(
+  s.array(automationStepSchema),
+  (steps) => findDuplicateStepId(steps) === undefined,
+  'step, branch and path ids must be unique within the automation',
+).describe('The automation, as an ordered list of steps run one after another: cues, waits, branches that run in parallel and decisions on the time of day. Parallel branches and decision paths hold further lists of steps');
+
+export const automationCreateSchema = s.object({
   name: s.string(),
   description: s.optional(s.string()),
   scopeLevel: s.optional(scopeLevelSchema),
   onScopeExit: s.optional(onScopeExitSchema),
   loopEnabled: s.optional(s.boolean()),
   loopCount: s.optional(s.nullable(s.number().describe('Max loop iterations; null loops until scope exit or cancel'))),
-  cues: s.optional(s.array(macroCueCreateEntrySchema)),
-}) satisfies Schema<MacroCreateInput>;
+  steps: s.optional(automationStepsSchema),
+}) satisfies Schema<AutomationCreateInput>;
 
-export const macroUpdateSchema = s.object({
+export const automationUpdateSchema = s.object({
   id: idSchema,
   name: s.optional(s.string()),
   description: s.optional(s.string()),
@@ -114,13 +178,13 @@ export const macroUpdateSchema = s.object({
   onScopeExit: s.optional(onScopeExitSchema),
   loopEnabled: s.optional(s.boolean()),
   loopCount: s.optional(s.nullable(s.number())),
-  cues: s.optional(s.array(macroCueUpdateEntrySchema)),
-}) satisfies Schema<MacroUpdateInput>;
+  steps: s.optional(automationStepsSchema.describe('Replaces all the steps of the automation. Leave out to keep them')),
+}) satisfies Schema<AutomationUpdateInput>;
 
 const TRIGGER_TYPE_VALUES = ['slide.take', 'slide.activate', 'slide.exit', 'app.startup'] as const satisfies readonly TriggerType[];
 export const triggerTypeSchema = s.enum(TRIGGER_TYPE_VALUES);
 
-const TRIGGER_BINDING_TARGET_TYPE_VALUES = ['cue', 'macro'] as const satisfies readonly TriggerBindingTargetType[];
+const TRIGGER_BINDING_TARGET_TYPE_VALUES = ['cue', 'automation'] as const satisfies readonly TriggerBindingTargetType[];
 export const triggerBindingTargetTypeSchema = s.enum(TRIGGER_BINDING_TARGET_TYPE_VALUES);
 
 export const triggerBindingCreateSchema = s.object({

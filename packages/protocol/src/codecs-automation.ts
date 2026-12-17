@@ -1,7 +1,8 @@
-// Cue payload, macro, trigger binding and playback schedule codecs.
+// Cue payload, automation, trigger binding and playback schedule codecs.
 
-import type { CueClearLayer, CuePayload, LifecycleAction, PlaybackSchedule } from '@lumacast/automation';
-import type { CueCreateInput, CueUpdateInput, MacroCreateInput, MacroUpdateInput, TriggerBindingCreateInput } from './rpc-inputs';
+import { MAX_STEP_DEPTH, MAX_WAIT_MS, MIN_DECISION_PATHS, MIN_PARALLEL_BRANCHES, OTHERWISE, isClockTime } from '@lumacast/automation';
+import type { AutomationStep, CueClearLayer, CuePayload, LifecycleAction, PlaybackSchedule, TimeCondition } from '@lumacast/automation';
+import type { CueCreateInput, CueUpdateInput, AutomationCreateInput, AutomationStepInput, AutomationUpdateInput, TriggerBindingCreateInput } from './rpc-inputs';
 import { child, describe, fail, isRecord, promoteValidated, rejectUnknownKeys } from './codec-core';
 import type { CodecContext } from './codec-core';
 import * as d from './decoder';
@@ -64,7 +65,7 @@ export function decodeCuePayloadJson(json: string, context: CodecContext): CuePa
 }
 
 // ---------------------------------------------------------------------------
-// Automation: cues, macros, trigger bindings. Cue payload decoding reuses
+// Automation: cues, automations, trigger bindings. Cue payload decoding reuses
 // decodeCuePayload above rather than re-validating the discriminated union.
 // ---------------------------------------------------------------------------
 
@@ -87,7 +88,7 @@ const RPC_CUE_FAILURE_POLICIES = ['continue', 'abort'] as const;
 const RPC_SCOPE_LEVELS = ['global', 'item', 'slide'] as const;
 const RPC_ON_SCOPE_EXITS = ['cancel', 'revert', 'none'] as const;
 const RPC_TRIGGER_TYPES = ['slide.take', 'slide.activate', 'slide.exit', 'app.startup'] as const;
-const RPC_TRIGGER_BINDING_TARGET_TYPES = ['cue', 'macro'] as const;
+const RPC_TRIGGER_BINDING_TARGET_TYPES = ['cue', 'automation'] as const;
 
 export const decodeCueCreateInput: Decoder<CueCreateInput> = d.object({
   required: { kind: d.enumOf(RPC_CUE_KINDS), payload: decodeCuePayload },
@@ -99,17 +100,160 @@ export const decodeCueUpdateInput: Decoder<CueUpdateInput> = d.object({
   optional: { kind: d.enumOf(RPC_CUE_KINDS), payload: decodeCuePayload, failurePolicy: d.enumOf(RPC_CUE_FAILURE_POLICIES) },
 });
 
-const MACRO_CUE_ENTRY_FIELDS = {
-  required: { cueId: d.string, orderIndex: d.finiteNumber },
-  optional: { delayBeforeMs: d.finiteNumber, delayAfterMs: d.finiteNumber },
-};
-const MACRO_CUE_ENTRY = d.object(MACRO_CUE_ENTRY_FIELDS);
-const MACRO_CUE_ENTRY_WITH_ID = d.object({
-  required: MACRO_CUE_ENTRY_FIELDS.required,
-  optional: { id: d.string, ...MACRO_CUE_ENTRY_FIELDS.optional },
-});
+// ---------------------------------------------------------------------------
+// Automation steps (ADR-0149): a tree of cue, wait, parallel and decision
+// steps. Decoded recursively and strictly: known kinds only, no unknown keys,
+// at least MIN_PARALLEL_BRANCHES branches and MIN_DECISION_PATHS paths,
+// clock times in `HH:mm`, and every id unique within the automation (steps,
+// branches and paths share one id space). Lists nest at most MAX_STEP_DEPTH
+// deep, and a wait lasts at most MAX_WAIT_MS.
+// ---------------------------------------------------------------------------
 
-export const decodeMacroCreateInput: Decoder<MacroCreateInput> = d.object({
+const AUTOMATION_STEP_KINDS = ['cue', 'wait', 'parallel', 'decision'] as const;
+const TIME_CONDITION_KINDS = ['before', 'after', 'between', 'at'] as const;
+
+interface StepDecodeOptions {
+  /** Persisted and restored data always carries ids; the RPC lets the caller leave them out. */
+  requireIds: boolean;
+  seenIds: Set<string>;
+  /** How many lists this one sits inside. */
+  depth: number;
+}
+
+function at(context: CodecContext, index: number): CodecContext {
+  return { ...context, path: `${context.path}[${index}]` };
+}
+
+function decodeStepId(record: Record<string, unknown>, context: CodecContext, options: StepDecodeOptions, reservedOtherwise = false): void {
+  if (record.id === undefined && !options.requireIds) return;
+  const idContext = child(context, 'id');
+  const value = expectNonEmptyString(record.id, context, 'id');
+  if (reservedOtherwise && value === OTHERWISE) fail(idContext, `${JSON.stringify(OTHERWISE)} is reserved for a decision's otherwise list`);
+  if (options.seenIds.has(value)) fail(idContext, `duplicate id ${JSON.stringify(value)}`);
+  options.seenIds.add(value);
+}
+
+function decodeClockTime(value: unknown, context: CodecContext, field: string): void {
+  if (!isClockTime(value)) fail(child(context, field), `must be a time of day as HH:mm, got ${describe(value)}`);
+}
+
+function decodeTimeCondition(value: unknown, context: CodecContext): TimeCondition {
+  if (!isRecord(value)) fail(context, `must be an object, got ${describe(value)}`);
+  const kind = expectEnum(value.kind, context, 'kind', TIME_CONDITION_KINDS);
+  if (kind === 'between') {
+    rejectUnknownKeys(value, context, ['kind', 'from', 'to']);
+    decodeClockTime(value.from, context, 'from');
+    decodeClockTime(value.to, context, 'to');
+  } else {
+    rejectUnknownKeys(value, context, ['kind', 'time']);
+    decodeClockTime(value.time, context, 'time');
+  }
+  return promoteValidated<TimeCondition>(value);
+}
+
+function decodeStepList(value: unknown, context: CodecContext, options: StepDecodeOptions): AutomationStepInput[] {
+  if (!Array.isArray(value)) fail(context, `must be an array, got ${describe(value)}`);
+  if (options.depth > MAX_STEP_DEPTH) fail(context, `must not be nested more than ${MAX_STEP_DEPTH} levels deep`);
+  const inner = { ...options, depth: options.depth + 1 };
+  return value.map((entry, index) => decodeStep(entry, at(context, index), inner));
+}
+
+function decodeStep(value: unknown, context: CodecContext, options: StepDecodeOptions): AutomationStepInput {
+  if (!isRecord(value)) fail(context, `must be an object, got ${describe(value)}`);
+  const kind = expectEnum(value.kind, context, 'kind', AUTOMATION_STEP_KINDS);
+  switch (kind) {
+    case 'cue':
+      rejectUnknownKeys(value, context, ['id', 'kind', 'cueId']);
+      decodeStepId(value, context, options);
+      expectNonEmptyString(value.cueId, context, 'cueId');
+      break;
+    case 'wait': {
+      rejectUnknownKeys(value, context, ['id', 'kind', 'durationMs']);
+      decodeStepId(value, context, options);
+      const durationMs = expectFiniteNumber(value.durationMs, context, 'durationMs');
+      if (durationMs < 0) fail(child(context, 'durationMs'), `must be >= 0, got ${durationMs}`);
+      if (durationMs > MAX_WAIT_MS) fail(child(context, 'durationMs'), `must be <= ${MAX_WAIT_MS}, got ${durationMs}`);
+      break;
+    }
+    case 'parallel': {
+      rejectUnknownKeys(value, context, ['id', 'kind', 'branches']);
+      decodeStepId(value, context, options);
+      const branches = expectArray(value.branches, context, 'branches');
+      if (branches.length < MIN_PARALLEL_BRANCHES) {
+        fail(child(context, 'branches'), `must have at least ${MIN_PARALLEL_BRANCHES} branches, got ${branches.length}`);
+      }
+      branches.forEach((branch, index) => {
+        const branchContext = at(child(context, 'branches'), index);
+        if (!isRecord(branch)) fail(branchContext, `must be an object, got ${describe(branch)}`);
+        rejectUnknownKeys(branch, branchContext, ['id', 'steps']);
+        decodeStepId(branch, branchContext, options);
+        decodeStepList(branch.steps, child(branchContext, 'steps'), options);
+      });
+      break;
+    }
+    case 'decision': {
+      rejectUnknownKeys(value, context, ['id', 'kind', 'paths', 'otherwise']);
+      decodeStepId(value, context, options);
+      const paths = expectArray(value.paths, context, 'paths');
+      if (paths.length < MIN_DECISION_PATHS) {
+        fail(child(context, 'paths'), `must have at least ${MIN_DECISION_PATHS} path, got ${paths.length}`);
+      }
+      paths.forEach((path, index) => {
+        const pathContext = at(child(context, 'paths'), index);
+        if (!isRecord(path)) fail(pathContext, `must be an object, got ${describe(path)}`);
+        rejectUnknownKeys(path, pathContext, ['id', 'when', 'steps']);
+        decodeStepId(path, pathContext, options, true);
+        decodeTimeCondition(path.when, child(pathContext, 'when'));
+        decodeStepList(path.steps, child(pathContext, 'steps'), options);
+      });
+      decodeStepList(value.otherwise, child(context, 'otherwise'), options);
+      break;
+    }
+  }
+  return promoteValidated<AutomationStepInput>(value);
+}
+
+/**
+ * The steps an RPC input carries (create/update automation, assistant actions).
+ * Steps, branches and paths may leave out their `id`; those that have one must
+ * not repeat another. Missing ids are filled in once, by the repository.
+ */
+export const decodeAutomationStepInputs: Decoder<AutomationStepInput[]> = (value, context) =>
+  decodeStepList(value, context, { requireIds: false, seenIds: new Set(), depth: 0 });
+
+/** A stored or restored step tree: every id present and unique. */
+export function decodeAutomationSteps(value: unknown, context: CodecContext): AutomationStep[] {
+  return promoteValidated<AutomationStep[]>(decodeStepList(value, context, { requireIds: true, seenIds: new Set(), depth: 0 }));
+}
+
+export function decodeAutomationStepsJson(json: string, context: CodecContext): AutomationStep[] {
+  return decodePersisted(json, decodeAutomationSteps, context);
+}
+
+/** The first id that appears twice among the steps, branches and paths, or undefined. */
+export function findDuplicateStepId(steps: readonly AutomationStepInput[]): string | undefined {
+  const seen = new Set<string>();
+  const visit = (list: readonly AutomationStepInput[]): string | undefined => {
+    for (const step of list) {
+      const duplicate = register(step.id)
+        ?? (step.kind === 'parallel' ? step.branches.map((branch) => register(branch.id) ?? visit(branch.steps)).find(Boolean) : undefined)
+        ?? (step.kind === 'decision'
+          ? step.paths.map((path) => register(path.id) ?? visit(path.steps)).find(Boolean) ?? visit(step.otherwise)
+          : undefined);
+      if (duplicate !== undefined) return duplicate;
+    }
+    return undefined;
+  };
+  const register = (id: string | undefined): string | undefined => {
+    if (id === undefined) return undefined;
+    if (seen.has(id)) return id;
+    seen.add(id);
+    return undefined;
+  };
+  return visit(steps);
+}
+
+export const decodeAutomationCreateInput: Decoder<AutomationCreateInput> = d.object({
   required: { name: d.string },
   optional: {
     description: d.string,
@@ -117,11 +261,11 @@ export const decodeMacroCreateInput: Decoder<MacroCreateInput> = d.object({
     onScopeExit: d.enumOf(RPC_ON_SCOPE_EXITS),
     loopEnabled: d.boolean,
     loopCount: d.nullable(d.finiteNumber),
-    cues: d.arrayOf(MACRO_CUE_ENTRY),
+    steps: decodeAutomationStepInputs,
   },
 });
 
-export const decodeMacroUpdateInput: Decoder<MacroUpdateInput> = d.object({
+export const decodeAutomationUpdateInput: Decoder<AutomationUpdateInput> = d.object({
   required: { id: d.string },
   optional: {
     name: d.string,
@@ -130,7 +274,7 @@ export const decodeMacroUpdateInput: Decoder<MacroUpdateInput> = d.object({
     onScopeExit: d.enumOf(RPC_ON_SCOPE_EXITS),
     loopEnabled: d.boolean,
     loopCount: d.nullable(d.finiteNumber),
-    cues: d.arrayOf(MACRO_CUE_ENTRY_WITH_ID),
+    steps: decodeAutomationStepInputs,
   },
 });
 

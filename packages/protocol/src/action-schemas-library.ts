@@ -287,7 +287,7 @@ export const stageSetOrderSchema = s.object({ stageId: idSchema, newOrder: s.num
 // ---------------------------------------------------------------------------
 
 export const cueDeleteSchema = s.object({ id: idSchema });
-export const macroDeleteSchema = s.object({ id: idSchema });
-export const macroSetOrderSchema = s.object({ macroId: idSchema, newOrder: s.number().describe('0-based target position in the macro list') });
+export const automationDeleteSchema = s.object({ id: idSchema });
+export const automationSetOrderSchema = s.object({ automationId: idSchema, newOrder: s.number().describe('0-based target position in the automation list') });
 export const triggerBindingDeleteSchema = s.object({ id: idSchema });
 export const scheduleDeleteSchema = s.object({ id: idSchema });

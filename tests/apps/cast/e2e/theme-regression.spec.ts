@@ -105,7 +105,7 @@ function getSnapshot(page: Page): Promise<AppSnapshot> {
 }
 
 // The "Application views" segmented control (Show / Edit, with Themes /
-// Overlay / Stage / Macros behind an overflow menu) — the top-level screen
+// Overlay / Stage / Automations behind an overflow menu) — the top-level screen
 // switcher.
 async function selectView(page: Page, name: 'Show' | 'Edit' | 'Themes') {
   if (name === 'Themes') {

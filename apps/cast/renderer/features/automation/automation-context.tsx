@@ -1,17 +1,21 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Id } from '@lumacast/kernel';
 import {
+  copySteps,
   createAutomationRuntime,
-  resolveMacroScope,
+  resolveAutomationScope,
   type AutomationClock,
   type AutomationObservabilityPort,
   type AutomationRuntime,
   type AutomationRuntimePorts,
+  type AutomationRunView,
+  type AutomationStep,
   type Cue,
   type CueFailurePolicy,
   type CueKind,
   type CuePayload,
-  type Macro,
+  type Automation,
+  type LifecycleAction,
   type OnScopeExit,
   type ScopeLevel,
   type TriggerBinding,
@@ -26,6 +30,7 @@ import { useSlides } from '@renderer/contexts/slide-context';
 import { usePlaybackCommands } from '@renderer/contexts/playback/playback-context';
 import { AUTOMATION_LIVE_SLIDE_EVENT, AUTOMATION_TRIGGER_EVENT, type AutomationLiveSlideEventDetail, type AutomationTriggerEventDetail } from '@renderer/utils/automation-events';
 import { castApi } from '@renderer/runtime/cast-gateway';
+import { createAutomationProgressStore, type AutomationProgressStore } from './automation-progress';
 
 // The runtime's ports are structurally-typed (issue #219 W8): the runtime
 // declares its own minimal port interfaces so the package never imports
@@ -41,15 +46,15 @@ const AUTOMATION_REAL_CLOCK: AutomationClock = {
 interface AutomationContextValue {
   state: {
     cues: Cue[];
-    macros: Macro[];
+    automations: Automation[];
     bindings: TriggerBinding[];
     isLoading: boolean;
-    currentMacroId: Id | null;
+    currentAutomationId: Id | null;
   };
   actions: {
-    setCurrentMacroId: (id: Id | null) => void;
-    createMacro: () => Promise<Macro>;
-    updateMacroFields: (id: Id, fields: {
+    setCurrentAutomationId: (id: Id | null) => void;
+    createAutomation: () => Promise<Automation>;
+    updateAutomationFields: (id: Id, fields: {
       name?: string;
       description?: string;
       scopeLevel?: ScopeLevel;
@@ -57,37 +62,48 @@ interface AutomationContextValue {
       loopEnabled?: boolean;
       loopCount?: number | null;
     }) => Promise<void>;
-    deleteMacro: (id: Id) => Promise<void>;
-    /** Absolute-position reorder of the macro list (v28 `order_index`). */
-    reorderMacro: (id: Id, newOrder: number) => Promise<void>;
-    duplicateMacro: (id: Id) => Promise<Macro | null>;
-    setMacroCues: (macroId: Id, cues: Array<{ id?: Id; cueId: Id; orderIndex: number; delayBeforeMs?: number; delayAfterMs?: number }>) => Promise<void>;
+    deleteAutomation: (id: Id) => Promise<void>;
+    /** Absolute-position reorder of the automation list (v28 `order_index`). */
+    reorderAutomation: (id: Id, newOrder: number) => Promise<void>;
+    duplicateAutomation: (id: Id) => Promise<Automation | null>;
+    setAutomationSteps: (automationId: Id, steps: AutomationStep[]) => Promise<void>;
     runCue: (cueId: Id) => Promise<void>;
-    runMacro: (macroId: Id) => Promise<void>;
-    cancelActiveMacros: () => void;
+    runAutomation: (automationId: Id) => Promise<void>;
+    /** Cancel or Revert every run of one automation. */
+    stopAutomation: (automationId: Id, action: LifecycleAction) => void;
+    cancelActiveAutomations: () => void;
+    /** Forget how the last run went. Does nothing while one is still going. */
+    clearAutomationRun: (automationId: Id) => void;
     ensureCue: (input: { kind: CueKind; payload: CuePayload; failurePolicy?: CueFailurePolicy }) => Promise<Cue>;
     createBinding: (input: { triggerType: TriggerType; sourceId: Id | null; targetType: TriggerBindingTargetType; targetId: Id }) => Promise<void>;
     deleteBinding: (bindingId: Id) => Promise<void>;
     getBindingsForSource: (triggerType: TriggerType, sourceId: Id | null) => TriggerBinding[];
     /** Same as `getBindingsForSource`, but matches any of several trigger types. */
     getBindingsForSourceTriggers: (triggerTypes: TriggerType[], sourceId: Id | null) => TriggerBinding[];
-    getBindingsForMacro: (macroId: Id) => TriggerBinding[];
+    getBindingsForAutomation: (automationId: Id) => TriggerBinding[];
   };
 }
 
 const AutomationContext = createContext<AutomationContextValue | null>(null);
+// Apart from the context value, so a run's progress re-renders only what shows it.
+const AutomationProgressContext = createContext<AutomationProgressStore | null>(null);
 
 export function AutomationProvider({ children, observability }: {
   children: ReactNode;
   observability?: AutomationObservabilityPort;
 }) {
   const { snapshot, mutatePatch, runOperation, setStatusText } = useCast();
-  const { cues, macros, triggerBindings, cuesById, macrosById, liveSlidesById } = useProjectContent();
+  const { cues, automations, triggerBindings, cuesById, automationsById, liveSlidesById } = useProjectContent();
   const playback = usePlaybackCommands();
   const { liveSlide } = useSlides();
-  const [currentMacroId, setCurrentMacroId] = useState<Id | null>(null);
+  const [currentAutomationId, setCurrentAutomationId] = useState<Id | null>(null);
   const cuesRef = useRef<Cue[]>(cues);
   cuesRef.current = cues;
+  const [progress] = useState(createAutomationProgressStore);
+  // What a manual run reads. Refreshed by each save as well as each render, so
+  // a run started straight after saving plays what was just saved.
+  const latestRef = useRef({ automations, cues });
+  latestRef.current = { automations, cues };
   const isLoading = snapshot === null;
   // Dedup concurrent ensureCue calls: without this, two simultaneous
   // ensureCue() invocations with the same kind+payload+policy each see a
@@ -104,23 +120,25 @@ export function AutomationProvider({ children, observability }: {
   }, [liveSlidesById]);
   const resolveItemRef = useCallback((slideId: Id) => slideItemRefByIdRef.current.get(slideId) ?? null, []);
 
-  // The deterministic macro/cue runtime core (issue #219 W8, @lumacast/automation):
-  // run bookkeeping, delays, Cancel/Revert, scope-exit sweeps, loop iteration,
+  // The deterministic automation/cue runtime core (issue #219 W8, @lumacast/automation):
+  // run bookkeeping, steps, Cancel/Revert, scope-exit sweeps, loop iteration,
   // and trigger firing. `getPorts` is read lazily by the runtime on every
   // operation, so the ports ref below can be refreshed every render (a new
   // `playback` identity, say) without ever recreating the runtime itself and
-  // losing in-flight macro runs.
+  // losing in-flight automation runs.
   const portsRef = useRef<AutomationRuntimePorts>({
     playback,
     clock: AUTOMATION_REAL_CLOCK,
     observability,
     onStatusText: setStatusText,
+    onProgress: progress.push,
   });
   portsRef.current = {
     playback,
     clock: AUTOMATION_REAL_CLOCK,
     observability,
     onStatusText: setStatusText,
+    onProgress: progress.push,
   };
   const runtimeRef = useRef<AutomationRuntime | null>(null);
   if (!runtimeRef.current) {
@@ -137,15 +155,21 @@ export function AutomationProvider({ children, observability }: {
   }, [cuesById, runtime]);
 
   // Manual run: no trigger context, so scope resolution falls back to global
-  // for any macro scoped narrower than that (see resolveMacroScope).
-  const runMacro = useCallback(async (macroId: Id) => {
-    const macro = macrosById.get(macroId);
-    if (!macro) return;
-    const scopeContext = resolveMacroScope(macro, null, null, resolveItemRef);
-    await runtime.startMacroRun(macro, (cueId) => cuesById.get(cueId), scopeContext);
-  }, [macrosById, cuesById, resolveItemRef, runtime]);
+  // for any automation scoped narrower than that (see resolveAutomationScope).
+  const runAutomation = useCallback(async (automationId: Id) => {
+    const latest = latestRef.current;
+    const automation = latest.automations.find((entry) => entry.id === automationId);
+    if (!automation) return;
+    const scopeContext = resolveAutomationScope(automation, null, null, resolveItemRef);
+    const latestCuesById = new Map(latest.cues.map((cue) => [cue.id, cue]));
+    await runtime.startAutomationRun(automation, (cueId) => latestCuesById.get(cueId), scopeContext);
+  }, [resolveItemRef, runtime]);
 
-  const cancelActiveMacros = useCallback(() => {
+  const stopAutomation = useCallback((automationId: Id, action: LifecycleAction) => {
+    runtime.applyLifecycle(action, automationId, null);
+  }, [runtime]);
+
+  const cancelActiveAutomations = useCallback(() => {
     runtime.applyLifecycle('cancel', '*', null);
   }, [runtime]);
 
@@ -178,21 +202,21 @@ export function AutomationProvider({ children, observability }: {
     return promise;
   }, [mutatePatch]);
 
-  const createMacro = useCallback(async () => {
-    const previousIds = new Set(macros.map((macro) => macro.id));
-    const nextSnapshot = await runOperation('Creating macro...', () => mutatePatch(() => castApi.createMacro({
-      name: 'Untitled macro',
+  const createAutomation = useCallback(async () => {
+    const previousIds = new Set(automations.map((automation) => automation.id));
+    const nextSnapshot = await runOperation('Creating automation...', () => mutatePatch(() => castApi.createAutomation({
+      name: 'Untitled automation',
       description: '',
-      cues: [],
+      steps: [],
     })));
-    const created = nextSnapshot.macros.find((macro) => !previousIds.has(macro.id));
-    if (!created) throw new Error('Macro creation succeeded but no new macro appeared in the snapshot');
-    setCurrentMacroId(created.id);
-    setStatusText(`Created macro: ${created.name}`);
+    const created = nextSnapshot.automations.find((automation) => !previousIds.has(automation.id));
+    if (!created) throw new Error('Automation creation succeeded but no new automation appeared in the snapshot');
+    setCurrentAutomationId(created.id);
+    setStatusText(`Created automation: ${created.name}`);
     return created;
-  }, [macros, mutatePatch, runOperation, setStatusText]);
+  }, [automations, mutatePatch, runOperation, setStatusText]);
 
-  const updateMacroFields = useCallback(async (id: Id, fields: {
+  const updateAutomationFields = useCallback(async (id: Id, fields: {
     name?: string;
     description?: string;
     scopeLevel?: ScopeLevel;
@@ -200,39 +224,40 @@ export function AutomationProvider({ children, observability }: {
     loopEnabled?: boolean;
     loopCount?: number | null;
   }) => {
-    await mutatePatch(() => castApi.updateMacro({ id, ...fields }));
+    await mutatePatch(() => castApi.updateAutomation({ id, ...fields }));
   }, [mutatePatch]);
 
-  const reorderMacro = useCallback(async (id: Id, newOrder: number) => {
-    await mutatePatch(() => castApi.setMacroOrder(id, newOrder));
+  const reorderAutomation = useCallback(async (id: Id, newOrder: number) => {
+    await mutatePatch(() => castApi.setAutomationOrder(id, newOrder));
   }, [mutatePatch]);
 
-  const deleteMacro = useCallback(async (id: Id) => {
-    await mutatePatch(() => castApi.deleteMacro(id));
-    setCurrentMacroId((current) => (current === id ? null : current));
+  const deleteAutomation = useCallback(async (id: Id) => {
+    await mutatePatch(() => castApi.deleteAutomation(id));
+    setCurrentAutomationId((current) => (current === id ? null : current));
   }, [mutatePatch]);
 
-  const duplicateMacro = useCallback(async (id: Id) => {
-    const source = macrosById.get(id);
+  const duplicateAutomation = useCallback(async (id: Id) => {
+    const source = automationsById.get(id);
     if (!source) return null;
-    const previousIds = new Set(macros.map((macro) => macro.id));
-    const nextSnapshot = await mutatePatch(() => castApi.createMacro({
+    const previousIds = new Set(automations.map((automation) => automation.id));
+    const nextSnapshot = await mutatePatch(() => castApi.createAutomation({
       name: `${source.name} copy`,
       description: source.description,
       scopeLevel: source.scopeLevel,
       onScopeExit: source.onScopeExit,
       loopEnabled: source.loopEnabled,
       loopCount: source.loopCount,
-      cues: source.cues.map((link) => ({ cueId: link.cueId, orderIndex: link.orderIndex })),
+      steps: copySteps(source.steps),
     }));
-    const created = nextSnapshot.macros.find((macro) => !previousIds.has(macro.id));
+    const created = nextSnapshot.automations.find((automation) => !previousIds.has(automation.id));
     if (!created) return null;
-    setStatusText(`Duplicated macro: ${created.name}`);
+    setStatusText(`Duplicated automation: ${created.name}`);
     return created;
-  }, [macros, macrosById, mutatePatch, setStatusText]);
+  }, [automations, automationsById, mutatePatch, setStatusText]);
 
-  const setMacroCues = useCallback(async (macroId: Id, nextCues: Array<{ id?: Id; cueId: Id; orderIndex: number; delayBeforeMs?: number; delayAfterMs?: number }>) => {
-    await mutatePatch(() => castApi.updateMacro({ id: macroId, cues: nextCues }));
+  const setAutomationSteps = useCallback(async (automationId: Id, steps: AutomationStep[]) => {
+    const next = await mutatePatch(() => castApi.updateAutomation({ id: automationId, steps }));
+    latestRef.current = { automations: next.automations, cues: next.cues };
   }, [mutatePatch]);
 
   const createBinding = useCallback(async (input: { triggerType: TriggerType; sourceId: Id | null; targetType: TriggerBindingTargetType; targetId: Id }) => {
@@ -244,18 +269,18 @@ export function AutomationProvider({ children, observability }: {
     ));
     if (duplicate) return;
     await mutatePatch(() => castApi.createTriggerBinding(input));
-    const label = input.targetType === 'macro' ? macrosById.get(input.targetId)?.name : 'Cue';
+    const label = input.targetType === 'automation' ? automationsById.get(input.targetId)?.name : 'Cue';
     setStatusText(`Attached ${input.targetType}: ${label ?? 'Item'}`);
-  }, [triggerBindings, macrosById, mutatePatch, setStatusText]);
+  }, [triggerBindings, automationsById, mutatePatch, setStatusText]);
 
   const deleteBinding = useCallback(async (bindingId: Id) => {
     const binding = triggerBindings.find((entry) => entry.id === bindingId);
     await mutatePatch(() => castApi.deleteTriggerBinding(bindingId));
     if (binding) {
-      const label = binding.targetType === 'macro' ? macrosById.get(binding.targetId)?.name : 'Cue';
+      const label = binding.targetType === 'automation' ? automationsById.get(binding.targetId)?.name : 'Cue';
       setStatusText(`Removed ${binding.targetType}: ${label ?? 'Item'}`);
     }
-  }, [triggerBindings, macrosById, mutatePatch, setStatusText]);
+  }, [triggerBindings, automationsById, mutatePatch, setStatusText]);
 
   const getBindingsForSource = useCallback((triggerType: TriggerType, sourceId: Id | null) => {
     return triggerBindings.filter((binding) => binding.triggerType === triggerType && binding.sourceId === sourceId);
@@ -265,27 +290,27 @@ export function AutomationProvider({ children, observability }: {
     return triggerBindings.filter((binding) => triggerTypes.includes(binding.triggerType) && binding.sourceId === sourceId);
   }, [triggerBindings]);
 
-  const getBindingsForMacro = useCallback((macroId: Id) => {
-    return triggerBindings.filter((binding) => binding.targetType === 'macro' && binding.targetId === macroId);
+  const getBindingsForAutomation = useCallback((automationId: Id) => {
+    return triggerBindings.filter((binding) => binding.targetType === 'automation' && binding.targetId === automationId);
   }, [triggerBindings]);
 
   const fireTrigger = useCallback((triggerType: TriggerType, sourceId: Id | null) => {
     runtime.fireTrigger(triggerType, sourceId, {
       triggerBindings,
       resolveCue: (cueId) => cuesById.get(cueId),
-      resolveMacro: (macroId) => macrosById.get(macroId),
+      resolveAutomation: (automationId) => automationsById.get(automationId),
       resolveItemRef,
     });
-  }, [triggerBindings, cuesById, macrosById, resolveItemRef, runtime]);
+  }, [triggerBindings, cuesById, automationsById, resolveItemRef, runtime]);
 
   const setLiveSlide = useCallback((slideId: Id | null) => {
     runtime.setLiveSlide(slideId, {
       triggerBindings,
       resolveCue: (cueId) => cuesById.get(cueId),
-      resolveMacro: (macroId) => macrosById.get(macroId),
+      resolveAutomation: (automationId) => automationsById.get(automationId),
       resolveItemRef,
     });
-  }, [triggerBindings, cuesById, macrosById, resolveItemRef, runtime]);
+  }, [triggerBindings, cuesById, automationsById, resolveItemRef, runtime]);
 
   // Preparatory events handle Exit before output is armed. Observing output
   // also covers unarming, deletion, and configuration changes.
@@ -320,30 +345,34 @@ export function AutomationProvider({ children, observability }: {
   }, [isLoading, fireTrigger]);
 
   const value = useMemo<AutomationContextValue>(() => ({
-    state: { cues, macros, bindings: triggerBindings, isLoading, currentMacroId },
+    state: { cues, automations, bindings: triggerBindings, isLoading, currentAutomationId },
     actions: {
-      setCurrentMacroId,
-      createMacro,
-      updateMacroFields,
-      deleteMacro,
-      reorderMacro,
-      duplicateMacro,
-      setMacroCues,
+      setCurrentAutomationId,
+      createAutomation,
+      updateAutomationFields,
+      deleteAutomation,
+      reorderAutomation,
+      duplicateAutomation,
+      setAutomationSteps,
       runCue,
-      runMacro,
-      cancelActiveMacros,
+      runAutomation,
+      stopAutomation,
+      cancelActiveAutomations,
+      clearAutomationRun: progress.clear,
       ensureCue,
       createBinding,
       deleteBinding,
       getBindingsForSource,
       getBindingsForSourceTriggers,
-      getBindingsForMacro,
+      getBindingsForAutomation,
     },
-  }), [cancelActiveMacros, triggerBindings, createBinding, createMacro, cues, currentMacroId, deleteBinding, deleteMacro, duplicateMacro, ensureCue, getBindingsForMacro, getBindingsForSource, getBindingsForSourceTriggers, isLoading, macros, reorderMacro, runCue, runMacro, setMacroCues, updateMacroFields]);
+  }), [cancelActiveAutomations, progress, stopAutomation, triggerBindings, createBinding, createAutomation, cues, currentAutomationId, deleteBinding, deleteAutomation, duplicateAutomation, ensureCue, getBindingsForAutomation, getBindingsForSource, getBindingsForSourceTriggers, isLoading, automations, reorderAutomation, runCue, runAutomation, setAutomationSteps, updateAutomationFields]);
 
   return (
     <AutomationContext.Provider value={value}>
-      {children}
+      <AutomationProgressContext.Provider value={progress}>
+        {children}
+      </AutomationProgressContext.Provider>
     </AutomationContext.Provider>
   );
 }
@@ -352,4 +381,11 @@ export function useAutomation() {
   const context = useContext(AutomationContext);
   if (!context) throw new Error('useAutomation must be used within AutomationProvider');
   return context;
+}
+
+/** The newest run of an automation, live. Stays after it ends, until the next run or `clearAutomationRun`. */
+export function useAutomationRun(automationId: Id | null): AutomationRunView | null {
+  const progress = useContext(AutomationProgressContext);
+  if (!progress) throw new Error('useAutomationRun must be used within AutomationProvider');
+  return useSyncExternalStore(progress.subscribe, () => (automationId ? progress.get(automationId) : null));
 }

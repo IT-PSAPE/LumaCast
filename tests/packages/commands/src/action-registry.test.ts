@@ -49,7 +49,7 @@ const ALL_APP_MENU_COMMAND_IDS: readonly AppMenuCommandId[] = [
   'view.mode.overlayEditor',
   'view.mode.themeEditor',
   'view.mode.stageEditor',
-  'view.mode.macroEditor',
+  'view.mode.automationEditor',
   'view.mode.settings',
   'view.slideBrowser.grid',
   'view.slideBrowser.list',

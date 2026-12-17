@@ -25,7 +25,7 @@ describe('decodeAppMenuState', () => {
     expect(decoded.workbenchMode).toBe('show');
   });
   it('accepts every workbench mode, Stream included', () => {
-    for (const workbenchMode of ['show', 'stream', 'item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'macro-editor', 'settings']) {
+    for (const workbenchMode of ['show', 'stream', 'item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'automation-editor', 'settings']) {
       expect(decodeAppMenuState({ ...validState(), workbenchMode }, ctx).workbenchMode).toBe(workbenchMode);
     }
   });

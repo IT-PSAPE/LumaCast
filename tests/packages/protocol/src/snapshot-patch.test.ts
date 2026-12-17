@@ -18,7 +18,7 @@ function emptySnapshot(): AppSnapshot {
     playlists: [],
     playlistEntries: [],
     cues: [],
-    macros: [],
+    automations: [],
     triggerBindings: [],
     playbackSchedules: [],
     slideTags: [],

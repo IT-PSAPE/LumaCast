@@ -108,7 +108,7 @@ const workbenchModeSchema = s.enum([
   'overlay-editor',
   'theme-editor',
   'stage-editor',
-  'macro-editor',
+  'automation-editor',
   'settings',
 ] as const satisfies readonly ActionWorkbenchMode[]);
 const slideBrowserModeSchema = s.enum(['grid', 'list'] as const satisfies readonly ActionSlideBrowserMode[]);
@@ -150,7 +150,7 @@ export const stageArmSchema = s.object({ stageId: idSchema }) satisfies Schema<R
 export const timerStartSchema = s.object({ timerId: idSchema }) satisfies Schema<RendererActionParams['timer.start']>;
 export const timerStopSchema = s.object({ timerId: idSchema }) satisfies Schema<RendererActionParams['timer.stop']>;
 export const timerResetSchema = s.object({ timerId: idSchema }) satisfies Schema<RendererActionParams['timer.reset']>;
-export const macroRunSchema = s.object({ macroId: idSchema }) satisfies Schema<RendererActionParams['macro.run']>;
+export const automationRunSchema = s.object({ automationId: idSchema }) satisfies Schema<RendererActionParams['automation.run']>;
 export const cueRunSchema = s.object({ cueId: idSchema }) satisfies Schema<RendererActionParams['cue.run']>;
 
 export const workbenchSetModeSchema = s.object({ mode: workbenchModeSchema }) satisfies Schema<RendererActionParams['workbench.setMode']>;

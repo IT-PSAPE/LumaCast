@@ -1,4 +1,5 @@
-import { ProjectBackupValidationError, type ProjectBackup, type ProjectBackupTableKey, type ProjectBackupItemRow, type ProjectBackupThemeRow } from '@lumacast/protocol';
+import { decodeAutomationStepsJson, ProjectBackupValidationError, type ProjectBackup, type ProjectBackupTableKey, type ProjectBackupItemRow, type ProjectBackupThemeRow } from '@lumacast/protocol';
+import { cueIdsInSteps } from '@lumacast/automation';
 import type { Id } from '@lumacast/kernel';
 import type { SqliteDatabase } from './sqlite';
 
@@ -28,8 +29,7 @@ const PROJECT_BACKUP_TABLE_KEYS = [
   'playlists',
   'playlist_entries',
   'cues',
-  'actions',
-  'action_steps',
+  'automations',
   'trigger_bindings',
   'playback_schedules',
 ] as const satisfies readonly ProjectBackupTableKey[];
@@ -71,7 +71,7 @@ export function assertProjectBackupReferences(backup: ProjectBackup): void {
     overlays: collectProjectBackupIds(t.overlays),
     stages: collectProjectBackupIds(t.stages),
     cues: collectProjectBackupIds(t.cues),
-    actions: collectProjectBackupIds(t.actions),
+    automations: collectProjectBackupIds(t.automations),
   };
 
   for (const row of t.presentations) assertProjectBackupReference(ids.presentation_themes, 'presentations', 'theme_id', row.id, row.theme_id);
@@ -95,12 +95,13 @@ export function assertProjectBackupReferences(backup: ProjectBackup): void {
     assertProjectBackupReference(ids.presentations, 'playlist_entries', 'presentation_id', row.id, row.presentation_id);
     assertProjectBackupReference(ids.lyrics, 'playlist_entries', 'lyric_id', row.id, row.lyric_id);
   }
-  for (const row of t.action_steps) {
-    assertProjectBackupReference(ids.actions, 'action_steps', 'action_id', row.id, row.action_id);
-    assertProjectBackupReference(ids.cues, 'action_steps', 'cue_id', row.id, row.cue_id);
+  for (const row of t.automations) {
+    // Steps keep no foreign key to their cue (ADR-0149), so the gate is here.
+    const steps = decodeAutomationStepsJson(row.steps_json, { boundary: 'project-backup', operation: 'assertProjectBackupReferences', path: `automations.${row.id}.steps_json` });
+    for (const cueId of cueIdsInSteps(steps)) assertProjectBackupReference(ids.cues, 'automations', 'steps_json', row.id, cueId);
   }
   for (const row of t.trigger_bindings) {
-    const targetIds = row.target_type === 'cue' ? ids.cues : ids.actions;
+    const targetIds = row.target_type === 'cue' ? ids.cues : ids.automations;
     assertProjectBackupReference(targetIds, 'trigger_bindings', 'target_id', row.id, row.target_id);
   }
 }
@@ -113,8 +114,7 @@ export function assertProjectBackupReferences(backup: ProjectBackup): void {
 function clearProjectBackupTables(db: SqliteDatabase): void {
   db.exec(`
     DELETE FROM trigger_bindings;
-    DELETE FROM action_steps;
-    DELETE FROM actions;
+    DELETE FROM automations;
     DELETE FROM cues;
     DELETE FROM playback_schedules;
     DELETE FROM slide_elements;
@@ -284,23 +284,12 @@ export function insertProjectBackupRows(db: SqliteDatabase, backup: ProjectBacku
       insertCue.run(row.id, row.kind, row.payload_json, row.failure_policy, row.created_at, row.updated_at);
     }
 
-    const insertMacro = db.prepare(
-      `INSERT INTO actions (id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, order_index, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    );
-    for (const row of t.actions) {
-      insertMacro.run(row.id, row.name, row.description, row.scope_level, row.on_scope_exit, row.loop_enabled, row.loop_count, row.order_index, row.created_at, row.updated_at);
-    }
-
-    const insertMacroStep = db.prepare(
-      `INSERT INTO action_steps (id, action_id, kind, payload_json, failure_policy, cue_id, order_index, delay_before_ms, delay_after_ms, created_at, updated_at)
+    const insertAutomation = db.prepare(
+      `INSERT INTO automations (id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, steps_json, order_index, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
-    for (const row of t.action_steps) {
-      insertMacroStep.run(
-        row.id, row.action_id, row.kind, row.payload_json, row.failure_policy, row.cue_id,
-        row.order_index, row.delay_before_ms, row.delay_after_ms, row.created_at, row.updated_at,
-      );
+    for (const row of t.automations) {
+      insertAutomation.run(row.id, row.name, row.description, row.scope_level, row.on_scope_exit, row.loop_enabled, row.loop_count, row.steps_json, row.order_index, row.created_at, row.updated_at);
     }
 
     const insertTriggerBinding = db.prepare(

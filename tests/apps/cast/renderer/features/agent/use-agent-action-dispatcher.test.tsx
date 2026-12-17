@@ -72,7 +72,7 @@ const h = vi.hoisted(() => {
       pushThemeChanges: note('pushThemeChanges', async () => null),
     },
     overlayLayers: { activateOverlay: note('activateOverlay') },
-    automation: { runMacro: note('runMacro', async () => undefined), cancelActiveMacros: note('cancelActiveMacros') },
+    automation: { runAutomation: note('runAutomation', async () => undefined), cancelActiveAutomations: note('cancelActiveAutomations') },
     elements: {
       groupSelection: note('groupSelection', async () => 'group-1' as string | null),
       ungroupSelection: note('ungroupSelection', async () => ['el-1', 'el-2'] as string[]),
@@ -454,9 +454,9 @@ describe('renderer-site execution', () => {
     expect(h.cast.undo).toHaveBeenCalledTimes(1);
   });
 
-  it('runs a macro through the automation context', async () => {
-    await dispatch({ actionId: 'macro.run', params: { macroId: 'macro-1' }, decision: 'auto' });
-    expect(h.automation.runMacro).toHaveBeenCalledWith('macro-1');
+  it('runs an automation through the automation context', async () => {
+    await dispatch({ actionId: 'automation.run', params: { automationId: 'automation-1' }, decision: 'auto' });
+    expect(h.automation.runAutomation).toHaveBeenCalledWith('automation-1');
   });
 
   it('groups elements through the canvas context', async () => {

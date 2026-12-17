@@ -49,39 +49,58 @@ Reusable styling an item or slide inherits live until it is detached.
 **Output**:
 An audience or stage NDI sender fed by a sandboxed offscreen render of the shared scene.
 
-### Automation (Macros & Cues)
+### Automation (Automations & Cues)
 
 The automation context drives presentation side-effects (overlays, media, stages, layers) from
-triggers fired by slides, items, or app startup. This glossary fixes the language around
-macros, cues, scope, and lifecycle so that code, UI, and discussion stay aligned.
+triggers fired by slides or app startup. This glossary fixes the language around automations,
+steps, cues, scope, and lifecycle so that code, UI, and discussion stay aligned.
 
 #### Language
 
-**Macro**:
-A named, ordered list of **Cues**. The unit of triggering, scope, looping, and lifecycle.
-_Avoid_: Cue Group, Action Group — a Macro *is* the group; there is no separate grouping concept.
+**Automation**:
+A named list of **Steps**, started by a trigger. The unit of triggering, scope, looping, and
+lifecycle (ADR-0001, ADR-0149).
+_Avoid_: Macro (its name until migration 38), Cue Group, Action Group.
 
 **Cue**:
 One atomic side-effect (activate an overlay, set a media layer, arm a video, …). Cues are
-content-deduped and shared across Macros, so a Cue is shared *identity*, not a per-use instance.
-A Cue inherits its Macro's **Scope**.
-_Avoid_: Action, Step (the DB tables are named `cues` / `action_steps`, but the domain term is Cue).
+content-deduped and shared across Automations, so a Cue is shared *identity*, not a per-use
+instance. A Cue inherits its Automation's **Scope**.
+_Avoid_: Action.
 
-**Cue step** (macro step / `MacroCue`):
-One ordered use of a **Cue** inside a **Macro**, carrying its own before/after **delays**. Delays
-are per-step (per occurrence), not part of the shared Cue identity — the same Cue can appear with
-different delays in different Macros.
+**Step**:
+One thing in an Automation's list: a **Cue**, a **Wait**, a **Parallel** or a **Decision**. The
+last two hold lists of their own.
+
+**Wait**:
+Pauses the list it is in, and nothing else. Other branches carry on.
+_Avoid_: Delay — Cues carry no delays of their own.
+
+**Parallel**:
+Starts its **Branches** together and goes on when all of them have finished.
+_Avoid_: "At the same time", Group.
+
+**Branch**:
+One of the lists in a Parallel: Branch 1, 2, 3. It has its own Steps and Waits.
+
+**Decision**:
+Checks the time of day when the Run reaches it, and follows exactly one **Path**.
+_Avoid_: Condition, If.
+
+**Path**:
+One of the ways on from a Decision, with what it checks: before, after, between or at a time. Paths
+are checked in order and the first match wins. **Otherwise** is always last.
 
 **Scope**:
-The context a Macro's lifetime is bound to. Levels: **global**, **item**, **slide**. The
-*level* is authored on the Macro; the *concrete context* (which slide / item) is captured
+The context an Automation's lifetime is bound to. Levels: **global**, **item**, **slide**. The
+*level* is authored on the Automation; the *concrete context* (which slide / item) is captured
 from the trigger at run time.
 _Avoid_: Context (overloaded), Boundary, "deck item" (there is no unified deck-item concept —
 an item is a Presentation or Lyric, referenced by its `ItemRef`).
 
-**Macro Run** (instance):
-One triggered execution of a Macro, bound to a concrete Scope context, with its own run id.
-Several Runs of the same Macro can be active at once — triggers **stack**, never dedupe.
+**Automation Run** (instance):
+One triggered execution of an Automation, bound to a concrete Scope context, with its own run id.
+Several Runs of the same Automation can be active at once — triggers **stack**, never dedupe.
 _Avoid_: Execution, Invocation (use Run consistently).
 
 **Scope exit**:
@@ -89,27 +108,29 @@ The moment a Run's bound context stops being live — advancing off the bound sl
 to a different item. Global Runs never exit (until app close).
 
 **Cancel**:
-Stop a Run's pending delays and future loop iterations. Already-applied effects stay on screen.
+Stop a Run's Waits, in every Branch, and its future loop iterations. Already-applied effects stay
+on screen.
 
 **Revert**:
-**Cancel** plus undo the Run's applied effects, using each Cue's static inverse (e.g.
-`overlay.activate` → clear that overlay). Does **not** restore whatever was on screen *before*
-the Macro ran.
+**Cancel** plus undo the Run's applied effects, in the reverse of the order they were applied,
+using each Cue's static inverse (e.g. `overlay.activate` → clear that overlay). Does **not**
+restore whatever was on screen *before* the Automation ran.
 _Avoid_: Clear — `*.clear` / `*.clearAll` are forward Cue kinds that put the screen into a clean
 state; "Revert" is the lifecycle undo. Keep them distinct.
 
 #### Relationships
 
-- A **Macro** contains one or more ordered **Cues**.
-- A **Trigger Binding** fires a **Macro** (scoped/lifecycle-managed) or a bare **Cue** (always
+- An **Automation** contains an ordered list of **Steps**; a **Parallel** or **Decision** contains
+  further lists.
+- A **Trigger Binding** fires an **Automation** (scoped/lifecycle-managed) or a bare **Cue** (always
   global fire-and-forget).
-- A **Macro Run** belongs to exactly one **Scope** context, resolved from its trigger.
+- An **Automation Run** belongs to exactly one **Scope** context, resolved from its trigger.
 - **Scope exit** applies a Run's authored on-exit behavior: Cancel, Revert, or nothing.
 
 #### Example dialogue
 
-> **Dev:** "If a slide triggers a looping Macro and the operator advances, what happens?"
-> **Domain expert:** "The Run exits scope. If the Macro's on-exit is Cancel, pending delays and
+> **Dev:** "If a slide triggers a looping Automation and the operator advances, what happens?"
+> **Domain expert:** "The Run exits scope. If the Automation's on-exit is Cancel, its Waits and
 > the next loop iteration stop but the overlay it already showed stays up. If it's Revert, that
 > overlay is also cleared via its inverse."
 > **Dev:** "And if they re-take the same slide while it's still running?"
@@ -119,7 +140,8 @@ state; "Revert" is the lifecycle undo. Keep them distinct.
 
 - "Clear" meant both a forward Cue kind and the lifecycle undo — resolved: the lifecycle undo is
   **Revert**; "clear" refers only to the `*.clear` Cue kinds.
-- "Group" implied a Cue Group entity — resolved: there is no Cue Group; the **Macro** is the group.
+- "Group" implied a Cue Group entity — resolved: there is no Cue Group. Cues that run together are
+  **Branches** of a **Parallel**, which has no name, scope, loop or trigger of its own.
 
 
 

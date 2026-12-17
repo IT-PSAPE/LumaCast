@@ -24,10 +24,10 @@ export function PipelineLatencyGroup({ pipeline }: { pipeline: NdiSenderPerforma
         <PipelineStat label="Sequential take → native send" stats={pipeline.takeReasonToNativeSend.sequential} warnP95={66} />
         <PipelineStat label="Jump take → native send" stats={pipeline.takeReasonToNativeSend.jump} warnP95={66} />
         <PipelineStat label="Cross-item take → native send" stats={pipeline.takeReasonToNativeSend.crossItem} warnP95={66} />
-        <PipelineStat label="Macro take → native send" stats={pipeline.takeReasonToNativeSend.macro} warnP95={66} />
+        <PipelineStat label="Automation take → native send" stats={pipeline.takeReasonToNativeSend.automation} warnP95={66} />
       </div>
       <div className="pt-2 text-body-sm text-tertiary">
-        Per-reason rows reflect authored take reasons. Macro is currently unauthored because there is no macro-driven slide-take telemetry path today.
+        Per-reason rows reflect authored take reasons. Automation is currently unauthored because there is no automation-driven slide-take telemetry path today.
       </div>
     </div>
   );

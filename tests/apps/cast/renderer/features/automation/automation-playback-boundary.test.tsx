@@ -3,7 +3,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ReactNode } from 'react';
-import { AUTOMATION_LIVE_SLIDE_EVENT, AUTOMATION_TRIGGER_EVENT, type Cue, type Macro, type TriggerBinding } from '@lumacast/automation';
+import { AUTOMATION_LIVE_SLIDE_EVENT, AUTOMATION_TRIGGER_EVENT, type Automation, type AutomationStep, type Cue, type TriggerBinding } from '@lumacast/automation';
 import type { Slide } from '@lumacast/composition';
 import { AutomationProvider, useAutomation } from '../../../../../../apps/cast/renderer/features/automation/automation-context';
 import type { PlaybackCommandPort } from '../../../../../../apps/cast/renderer/contexts/playback/playback-context';
@@ -20,10 +20,10 @@ const mocks = vi.hoisted(() => ({
   },
   project: {
     cues: [] as Cue[],
-    macros: [] as Macro[],
+    automations: [] as Automation[],
     triggerBindings: [] as TriggerBinding[],
     cuesById: new Map<string, Cue>(),
-    macrosById: new Map<string, Macro>(),
+    automationsById: new Map<string, Automation>(),
     liveSlidesById: new Map<string, Slide>(),
   },
   liveSlide: null as Slide | null,
@@ -70,9 +70,9 @@ function wrapper({ children }: { children: ReactNode }) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.project.cues = [];
-  mocks.project.macros = [];
+  mocks.project.automations = [];
   mocks.project.cuesById = new Map();
-  mocks.project.macrosById = new Map();
+  mocks.project.automationsById = new Map();
   mocks.project.triggerBindings = [];
   mocks.project.liveSlidesById = new Map();
   mocks.liveSlide = null;
@@ -94,8 +94,14 @@ function makeCue(id: string, kind: Cue['kind'], payload: Cue['payload'], failure
   };
 }
 
-function makeMacro(id: string, name: string, cues: Array<{ cue: Cue; orderIndex: number; delayBeforeMs?: number; delayAfterMs?: number }>): Macro {
+// A pause before or after a cue is a wait step beside it.
+function makeAutomation(id: string, name: string, parts: Array<{ cue: Cue; delayBeforeMs?: number; delayAfterMs?: number }>): Automation {
   const now = new Date().toISOString();
+  const steps: AutomationStep[] = parts.flatMap(({ cue, delayBeforeMs = 0, delayAfterMs = 0 }, index) => [
+    ...(delayBeforeMs > 0 ? [{ id: `wait-before-${id}-${index}`, kind: 'wait' as const, durationMs: delayBeforeMs }] : []),
+    { id: `step-${id}-${index}`, kind: 'cue' as const, cueId: cue.id },
+    ...(delayAfterMs > 0 ? [{ id: `wait-after-${id}-${index}`, kind: 'wait' as const, durationMs: delayAfterMs }] : []),
+  ]);
   return {
     id,
     name,
@@ -105,40 +111,30 @@ function makeMacro(id: string, name: string, cues: Array<{ cue: Cue; orderIndex:
     onScopeExit: 'none',
     loopEnabled: false,
     loopCount: null,
-    cues: cues.map((c, index) => ({
-      id: `mc-${id}-${index}`,
-      macroId: id,
-      cueId: c.cue.id,
-      cue: c.cue,
-      orderIndex: c.orderIndex,
-      delayBeforeMs: c.delayBeforeMs ?? 0,
-      delayAfterMs: c.delayAfterMs ?? 0,
-      createdAt: now,
-      updatedAt: now,
-    })),
+    steps,
     createdAt: now,
     updatedAt: now,
   };
 }
 
 describe('automation playback boundary (#222)', () => {
-  it('keeps a song-scoped macro running when output enters its generated blank', async () => {
+  it('keeps a song-scoped automation running when output enters its generated blank', async () => {
     vi.useFakeTimers();
     try {
       const cue = makeCue('video', 'video.arm', { assetId: 'video' });
-      const macro = {
-        ...makeMacro('song-macro', 'Song macro', [{ cue, orderIndex: 0, delayBeforeMs: 50 }]),
+      const automation = {
+        ...makeAutomation('song-automation', 'Song automation', [{ cue, delayBeforeMs: 50 }]),
         scopeLevel: 'item' as const, onScopeExit: 'cancel' as const,
       };
       mocks.project.cues = [cue];
       mocks.project.cuesById = new Map([[cue.id, cue]]);
-      mocks.project.macros = [macro];
-      mocks.project.macrosById = new Map([[macro.id, macro]]);
+      mocks.project.automations = [automation];
+      mocks.project.automationsById = new Map([[automation.id, automation]]);
       const authored = { id: 's1', presentationId: null, lyricId: 'song' } as Slide;
       const blank = { ...authored, id: 'runtime:lyric:song:blank:end', runtimeBlank: 'end' } as Slide;
       mocks.project.liveSlidesById = new Map([[authored.id, authored], [blank.id, blank]]);
       mocks.project.triggerBindings = [{
-        id: 'enter', sourceId: authored.id, triggerType: 'slide.activate', targetType: 'macro', targetId: macro.id,
+        id: 'enter', sourceId: authored.id, triggerType: 'slide.activate', targetType: 'automation', targetId: automation.id,
         config: {}, enabled: true, createdAt: '', updatedAt: '',
       }];
       mocks.liveSlide = authored;
@@ -240,12 +236,12 @@ describe('automation playback boundary (#222)', () => {
     expect(mocks.playbackCommands.clearAllLayers).toHaveBeenCalledTimes(1);
   });
 
-  it('reverts macro-applied cue effects via PlaybackCommandPort on revert lifecycle', async () => {
+  it('reverts automation-applied cue effects via PlaybackCommandPort on revert lifecycle', async () => {
     const overlayCue = makeCue('cue-o1', 'overlay.activate', { overlayId: 'ov-1' });
-    const revertCue = makeCue('cue-revert', 'flow.lifecycle', { action: 'revert', target: 'macro-1' });
-    const macro = makeMacro('macro-1', 'Test Macro', [
-      { cue: overlayCue, orderIndex: 0 },
-      { cue: overlayCue, orderIndex: 1, delayBeforeMs: 1000 },
+    const revertCue = makeCue('cue-revert', 'flow.lifecycle', { action: 'revert', target: 'automation-1' });
+    const automation = makeAutomation('automation-1', 'Test Automation', [
+      { cue: overlayCue },
+      { cue: overlayCue, delayBeforeMs: 1000 },
     ]);
 
     mocks.project.cues = [overlayCue, revertCue];
@@ -253,14 +249,14 @@ describe('automation playback boundary (#222)', () => {
       [overlayCue.id, overlayCue],
       [revertCue.id, revertCue],
     ]);
-    mocks.project.macros = [macro];
-    mocks.project.macrosById = new Map([[macro.id, macro]]);
+    mocks.project.automations = [automation];
+    mocks.project.automationsById = new Map([[automation.id, automation]]);
 
     const { result } = renderHook(() => useAutomation(), { wrapper });
 
-    let macroPromise: Promise<void> | undefined;
+    let automationPromise: Promise<void> | undefined;
     await act(async () => {
-      macroPromise = result.current.actions.runMacro('macro-1');
+      automationPromise = result.current.actions.runAutomation('automation-1');
       // allow initial cue to execute and enter delay
       await Promise.resolve();
     });
@@ -269,36 +265,36 @@ describe('automation playback boundary (#222)', () => {
 
     await act(async () => {
       await result.current.actions.runCue('cue-revert');
-      await macroPromise;
+      await automationPromise;
     });
 
     expect(mocks.playbackCommands.clearOverlay).toHaveBeenCalledWith('ov-1');
   });
 
-  it('exposes a cancel-active-macros action that cancels runs across scopes', async () => {
+  it('exposes a cancel-active-automations action that cancels runs across scopes', async () => {
     const overlayCue = makeCue('cue-o1', 'overlay.activate', { overlayId: 'ov-1' });
-    const macro = makeMacro('macro-1', 'Test Macro', [
-      { cue: overlayCue, orderIndex: 0, delayAfterMs: 1000 },
+    const automation = makeAutomation('automation-1', 'Test Automation', [
+      { cue: overlayCue, delayAfterMs: 1000 },
     ]);
 
     mocks.project.cues = [overlayCue];
     mocks.project.cuesById = new Map([[overlayCue.id, overlayCue]]);
-    mocks.project.macros = [macro];
-    mocks.project.macrosById = new Map([[macro.id, macro]]);
+    mocks.project.automations = [automation];
+    mocks.project.automationsById = new Map([[automation.id, automation]]);
 
     const { result } = renderHook(() => useAutomation(), { wrapper });
 
-    let macroPromise: Promise<void> | undefined;
+    let automationPromise: Promise<void> | undefined;
     await act(async () => {
-      macroPromise = result.current.actions.runMacro('macro-1');
+      automationPromise = result.current.actions.runAutomation('automation-1');
       await Promise.resolve();
     });
 
     expect(mocks.playbackCommands.activateOverlay).toHaveBeenCalledWith('ov-1');
 
     await act(async () => {
-      result.current.actions.cancelActiveMacros();
-      await macroPromise;
+      result.current.actions.cancelActiveAutomations();
+      await automationPromise;
     });
 
     expect(mocks.playbackCommands.clearOverlay).not.toHaveBeenCalled();
@@ -317,13 +313,13 @@ describe('automation playback boundary (#222)', () => {
   // What it did NOT fix: the port is a facade over the same state setters the
   // operator UI drives. `applyCueAction` is synchronous per cue, but
   // `executeCue` awaits `cancellableDelay` BETWEEN cues, so an operator write
-  // lands mid-macro and is silently overwritten by the next cue. Resolution is
+  // lands mid-automation and is silently overwritten by the next cue. Resolution is
   // last-write-wins and neither side can observe that the other acted.
   //
   // #134 must therefore make the headless machine the single owner of arm
   // state and give it a serialized, ordered transition queue — routing both
   // writers through this port is a prerequisite, not the fix.
-  it('DOCUMENTS THE REMAINING GAP (#222/#134): an operator write mid-macro is silently overwritten', async () => {
+  it('DOCUMENTS THE REMAINING GAP (#222/#134): an operator write mid-automation is silently overwritten', async () => {
     const armed: Array<string | null> = [];
     const statefulPort = {
       ...mocks.playbackCommands,
@@ -336,35 +332,35 @@ describe('automation playback boundary (#222)', () => {
     try {
       const armA = makeCue('cue-arm-a', 'video.arm', { assetId: 'asset-A' });
       const armB = makeCue('cue-arm-b', 'video.arm', { assetId: 'asset-B' });
-      const macro = makeMacro('macro-race', 'Race Macro', [
-        { cue: armA, orderIndex: 0 },
-        { cue: armB, orderIndex: 1, delayBeforeMs: 20 },
+      const automation = makeAutomation('automation-race', 'Race Automation', [
+        { cue: armA },
+        { cue: armB, delayBeforeMs: 20 },
       ]);
 
       mocks.project.cues = [armA, armB];
       mocks.project.cuesById = new Map([[armA.id, armA], [armB.id, armB]]);
-      mocks.project.macros = [macro];
-      mocks.project.macrosById = new Map([[macro.id, macro]]);
+      mocks.project.automations = [automation];
+      mocks.project.automationsById = new Map([[automation.id, automation]]);
 
       const { result } = renderHook(() => useAutomation(), { wrapper });
 
-      let macroPromise: Promise<void> | undefined;
+      let automationPromise: Promise<void> | undefined;
       await act(async () => {
-        macroPromise = result.current.actions.runMacro('macro-race');
+        automationPromise = result.current.actions.runAutomation('automation-race');
         await Promise.resolve();
       });
 
-      // The macro has applied its first cue and is now awaiting the delay
+      // The automation has applied its first cue and is now awaiting the delay
       // before its second. This is the window an operator write lands in.
       expect(armed).toEqual(['asset-A']);
 
       await act(async () => {
         // The operator clears video through the same port the operator UI uses.
         statefulPort.clearVideo();
-        await macroPromise;
+        await automationPromise;
       });
 
-      // The macro's second cue ran after the operator's clear and overwrote it.
+      // The automation's second cue ran after the operator's clear and overwrote it.
       // Nothing rejected, nothing was reported, and neither writer observed the
       // other — exactly the last-write-wins hazard #134 must remove.
       expect(armed).toEqual(['asset-A', null, 'asset-B']);

@@ -1,5 +1,5 @@
 import type { Id } from '@lumacast/kernel';
-import type { Cue, Macro, PlaybackSchedule, TriggerBinding } from '@lumacast/automation';
+import type { Cue, Automation, PlaybackSchedule, TriggerBinding } from '@lumacast/automation';
 import type { ItemRef, ItemType, LyricBlankSlideMode, SlideTag, ThemeOwnerType } from '@lumacast/composition';
 import type {
   CueCreateInput,
@@ -11,8 +11,8 @@ import type {
   ItemListInput,
   ItemGetInput,
   LyricBlankSlidesUpdateInput,
-  MacroCreateInput,
-  MacroUpdateInput,
+  AutomationCreateInput,
+  AutomationUpdateInput,
   MediaAssetCreateInput,
   MediaAssetListInput,
   OverlayCreateInput,
@@ -149,10 +149,10 @@ interface RpcMethodSignatures {
   createCue: (input: CueCreateInput) => Promise<SnapshotPatch>;
   updateCue: (input: CueUpdateInput) => Promise<SnapshotPatch>;
   deleteCue: (id: Id) => Promise<SnapshotPatch>;
-  listMacros: () => Promise<Macro[]>;
-  createMacro: (input: MacroCreateInput) => Promise<SnapshotPatch>;
-  updateMacro: (input: MacroUpdateInput) => Promise<SnapshotPatch>;
-  deleteMacro: (id: Id) => Promise<SnapshotPatch>;
+  listAutomations: () => Promise<Automation[]>;
+  createAutomation: (input: AutomationCreateInput) => Promise<SnapshotPatch>;
+  updateAutomation: (input: AutomationUpdateInput) => Promise<SnapshotPatch>;
+  deleteAutomation: (id: Id) => Promise<SnapshotPatch>;
   listTriggerBindings: () => Promise<TriggerBinding[]>;
   createTriggerBinding: (input: TriggerBindingCreateInput) => Promise<SnapshotPatch>;
   deleteTriggerBinding: (id: Id) => Promise<SnapshotPatch>;
@@ -199,13 +199,13 @@ interface RpcMethodSignatures {
   // Absolute-position list reorders, one per list panel that can be dragged.
   // All four take the drop index in the visible list and clamp out-of-range
   // targets, matching setPlaylistOrder/movePlaylistRow's remove-then-insert
-  // semantics. `setOverlayOrder`/`setMacroOrder` became possible with the v28
+  // semantics. `setOverlayOrder`/`setAutomationOrder` became possible with the v28
   // `list-order-index` migration; stages and themes have had an order column
   // since v8/v4 but nothing ever wrote it after creation.
   setOverlayOrder: (overlayId: Id, newOrder: number) => Promise<SnapshotPatch>;
   setStageOrder: (stageId: Id, newOrder: number) => Promise<SnapshotPatch>;
   setThemeOrder: (themeId: Id, themeType: ThemeOwnerType, newOrder: number) => Promise<SnapshotPatch>;
-  setMacroOrder: (macroId: Id, newOrder: number) => Promise<SnapshotPatch>;
+  setAutomationOrder: (automationId: Id, newOrder: number) => Promise<SnapshotPatch>;
   createElement: (input: ElementCreateInput) => Promise<SnapshotPatch>;
   createElementsBatch: (inputs: ElementCreateInput[]) => Promise<SnapshotPatch>;
   updateElement: (input: ElementUpdateInput) => Promise<SnapshotPatch>;
@@ -641,10 +641,10 @@ export const IPC = {
   createCue: 'cast:createCue',
   updateCue: 'cast:updateCue',
   deleteCue: 'cast:deleteCue',
-  listMacros: 'cast:listMacros',
-  createMacro: 'cast:createMacro',
-  updateMacro: 'cast:updateMacro',
-  deleteMacro: 'cast:deleteMacro',
+  listAutomations: 'cast:listAutomations',
+  createAutomation: 'cast:createAutomation',
+  updateAutomation: 'cast:updateAutomation',
+  deleteAutomation: 'cast:deleteAutomation',
   listTriggerBindings: 'cast:listTriggerBindings',
   createTriggerBinding: 'cast:createTriggerBinding',
   deleteTriggerBinding: 'cast:deleteTriggerBinding',
@@ -679,7 +679,7 @@ export const IPC = {
   setOverlayOrder: 'cast:setOverlayOrder',
   setStageOrder: 'cast:setStageOrder',
   setThemeOrder: 'cast:setThemeOrder',
-  setMacroOrder: 'cast:setMacroOrder',
+  setAutomationOrder: 'cast:setAutomationOrder',
   createElement: 'cast:createElement',
   createElementsBatch: 'cast:createElementsBatch',
   updateElement: 'cast:updateElement',

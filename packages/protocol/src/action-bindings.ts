@@ -181,11 +181,11 @@ const BINDINGS = {
   'cue.update': { method: 'updateCue', args: ['input'] },
   'cue.delete': { method: 'deleteCue', args: ['id'] },
   'cue.list': { method: 'listCues', args: [] },
-  'macro.create': { method: 'createMacro', args: ['input'] },
-  'macro.update': { method: 'updateMacro', args: ['input'] },
-  'macro.delete': { method: 'deleteMacro', args: ['id'] },
-  'macro.setOrder': { method: 'setMacroOrder', args: ['macroId', 'newOrder'] },
-  'macro.list': { method: 'listMacros', args: [] },
+  'automation.create': { method: 'createAutomation', args: ['input'] },
+  'automation.update': { method: 'updateAutomation', args: ['input'] },
+  'automation.delete': { method: 'deleteAutomation', args: ['id'] },
+  'automation.setOrder': { method: 'setAutomationOrder', args: ['automationId', 'newOrder'] },
+  'automation.list': { method: 'listAutomations', args: [] },
   'triggerBinding.create': { method: 'createTriggerBinding', args: ['input'] },
   'triggerBinding.delete': { method: 'deleteTriggerBinding', args: ['id'] },
   'triggerBinding.list': { method: 'listTriggerBindings', args: [] },
@@ -247,7 +247,7 @@ export type ActionWorkbenchMode =
   | 'overlay-editor'
   | 'theme-editor'
   | 'stage-editor'
-  | 'macro-editor'
+  | 'automation-editor'
   | 'settings';
 
 export type ActionSlideBrowserMode = 'grid' | 'list';
@@ -319,8 +319,8 @@ export interface RendererActionParams {
   'timer.resetAll': Record<string, never>;
 
   // --- Automation execution ---
-  'macro.run': { macroId: Id };
-  'macro.cancelAll': Record<string, never>;
+  'automation.run': { automationId: Id };
+  'automation.cancelAll': Record<string, never>;
   'cue.run': { cueId: Id };
 
   // --- Workbench ---
