@@ -129,6 +129,7 @@ export const RPC_INVOKERS: { readonly [M in RpcMethodName]: RpcInvoker } = {
   obsGetCurrentLogPath: rpc('obsGetCurrentLogPath'),
   obsOpenLogFolder: rpc('obsOpenLogFolder'),
   obsGetSystemMetrics: rpc('obsGetSystemMetrics'),
+  getSystemFigures: rpc('getSystemFigures'),
   restoreProjectBackup: rpc('restoreProjectBackup'),
   listPlaylists: rpc('listPlaylists'),
   getPlaylist: rpc('getPlaylist'),

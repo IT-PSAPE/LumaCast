@@ -1,27 +1,27 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 
 const state = vi.hoisted(() => ({
   status: { isRunningOperation: false, operationText: undefined as string | undefined, statusText: 'Ready', statusSeq: 0 },
   statuses: { audience: { kind: 'ready' }, stage: { kind: 'ready' } } as Record<'audience' | 'stage', { kind: string; reason?: string; message?: string | null }>,
+  figures: {} as Record<string, unknown>,
 }));
 
 vi.mock('../../../../../../apps/cast/renderer/contexts/app-context', () => ({
   useStatusBarState: () => state.status,
   useNdiOutputStatus: () => state.statuses,
 }));
-vi.mock('../../../../../../apps/cast/renderer/features/agent/chat/agent-chat-trigger', () => ({
-  AgentChatTrigger: () => <button type="button">Assistant</button>,
+vi.mock('../../../../../../apps/cast/renderer/features/observability', () => ({
+  useStatusFigures: () => state.figures,
 }));
 
 import { StatusBar } from '../../../../../../apps/cast/renderer/shell/status-bar';
-
-const dotOf = (label: string) => screen.getByText(label).querySelector('span[aria-hidden="true"]');
 
 describe('cast StatusBar', () => {
   beforeEach(() => {
     state.status = { isRunningOperation: false, operationText: undefined, statusText: 'Ready', statusSeq: 0 };
     state.statuses = { audience: { kind: 'ready' }, stage: { kind: 'ready' } };
+    state.figures = {};
   });
 
   it('is the package status bar landmark and keeps data-ui-region', () => {
@@ -30,34 +30,22 @@ describe('cast StatusBar', () => {
     expect(bar?.tagName).toBe('FOOTER');
     expect(screen.getByRole('contentinfo', { name: 'Status' })).toBe(bar);
     expect(screen.getByText('Ready')).not.toBeNull();
-    expect(screen.getByText('Assistant')).not.toBeNull();
   });
 
-  it('shows ready labels and green dots when outputs are on with no receiver', () => {
+  it('no longer lists Audience, Stage or the Assistant as visible items', () => {
+    state.statuses = { audience: { kind: 'live' }, stage: { kind: 'unavailable', message: 'x' } };
     render(<StatusBar />);
-    // Tally contract: red = on-air, green = ready. Idle is `success`, not
-    // `neutral` — a neutral dot resolves to the tertiary surface colour, one
-    // step from the bar's own bg-secondary, so it was invisible in the app.
-    expect(dotOf('Audience ready')?.classList.contains('bg-success')).toBe(true);
-    expect(dotOf('Stage ready')?.classList.contains('bg-success')).toBe(true);
+    const bar = screen.getByRole('contentinfo', { name: 'Status' });
+    expect(within(bar).queryByRole('button')).toBeNull();
+    const visible = Array.from(bar.querySelectorAll('span')).filter((node) => !node.closest('.sr-only') && !node.classList.contains('sr-only'));
+    expect(visible.some((node) => /Audience|Stage|Assistant/.test(node.textContent ?? ''))).toBe(false);
   });
 
-  it('turns each on-air dot red independently with its live label', () => {
-    state.statuses = { audience: { kind: 'live' }, stage: { kind: 'ready' } };
+  it('shows the supplied figures in every mode, leaving out the unknown ones', () => {
+    state.figures = { network: 'online', cpuPercent: 7, memoryBytes: 1.1 * 1024 ** 3, fps: 60 };
     render(<StatusBar />);
-    expect(dotOf('Audience live')?.classList.contains('bg-error')).toBe(true);
-    expect(dotOf('Stage ready')?.classList.contains('bg-success')).toBe(true);
-  });
-
-  it('shows off and unavailable outputs with their own labels and tones', () => {
-    state.statuses = {
-      audience: { kind: 'unavailable', reason: 'runtime-missing', message: 'Unable to load NDI runtime' },
-      stage: { kind: 'off' },
-    };
-    render(<StatusBar />);
-    expect(dotOf('Audience unavailable')?.classList.contains('bg-warning')).toBe(true);
-    expect(dotOf('Stage off')?.classList.contains('text-tertiary')).toBe(true);
-    expect(screen.getByRole('status', { name: 'Output state' }).textContent).toBe('Audience unavailable. Stage off.');
+    for (const text of ['Online', 'CPU 7%', 'Memory 1.1 GB', '60 FPS']) expect(screen.getByText(text)).not.toBeNull();
+    expect(screen.queryByText(/free|Dropped|kbps/)).toBeNull();
   });
 
   it('re-announces an identical status message by replacing its node when the sequence advances', () => {

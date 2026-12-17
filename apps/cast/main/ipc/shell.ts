@@ -7,10 +7,13 @@ import { decodeAppMenuState } from './validation';
 import { type AppMenuState } from '@lumacast/commands';
 import { sampleSystemMetrics } from '@lumacast/engine';
 import { type InlineWindowMenuBounds, type InlineWindowMenuItem, decodeInlineWindowMenuBounds, expectRpcPrimitiveArgs } from '@lumacast/protocol';
-import { clipboard, shell } from 'electron';
+import { createSystemFiguresReader } from '@lumacast/desktop';
+import { app, clipboard, shell } from 'electron';
 
 export function createShellHandlers(ctx: IpcContext) {
   const { getDialogWindow } = ctx;
+  // CPU and memory only for now; a recording volume is supplied by whichever feature records.
+  const readSystemFigures = createSystemFiguresReader({ app });
   return defineHandlers({
     readClipboardText: () => clipboard.readText(),
     writeClipboardText: async (_event, text: string) => {
@@ -53,5 +56,6 @@ export function createShellHandlers(ctx: IpcContext) {
       await shell.openPath(dir);
     },
     obsGetSystemMetrics: () => sampleSystemMetrics(),
+    getSystemFigures: () => readSystemFigures(),
   });
 }

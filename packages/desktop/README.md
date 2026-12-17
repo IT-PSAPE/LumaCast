@@ -10,6 +10,7 @@ Main-process Electron shell shared by every app: the secure window, its navigati
 | `createSecureWebPreferences`, `createNavigationPolicy`, `isTrustedRendererUrl`, `resolveDevServerOrigin`, `describeUrlSchemeForLogging` | The posture and trust decisions behind it. `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false` and `webSecurity: true` are fixed at the type level (`SecureWebPreferences`); a caller cannot pass an unsafe override. Called with no argument it returns the same posture without a `preload` key, for popups and offscreen windows. |
 | `windowChromeOptions`, `applyTitleBarOverlay`, `OVERLAY_COLORS` | Custom title-bar chrome options per platform; sizes come from `@lumacast/kernel`. |
 | `createRendererRecovery`, `decideRendererRecovery`, `isRendererCrashReason` | Reload or quit decisions after `render-process-gone` or a hang, with a crash-loop window so a failing renderer does not reload forever. |
+| `createSystemFiguresReader({ app, diskPath? })` | One reader for the app's CPU and memory across all processes (same meaning as LumaStream's runtime stats) and the free space of an optional volume. `app` is injected, so the module imports no Electron. |
 | `assertJsonRequestBudget`, `readBoundedJsonRequest`, `JsonRequestLimitError` | Size-capped JSON reads for local HTTP endpoints (agent and MCP surfaces). |
 
 ```ts

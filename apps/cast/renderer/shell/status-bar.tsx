@@ -1,8 +1,8 @@
-import { Spinner, StatusBar as UiStatusBar, StatusDot } from '@lumacast/ui';
+import { Spinner, StatusBar as UiStatusBar, StatusFigures } from '@lumacast/ui';
 import type { NdiOutputName } from '@lumacast/protocol';
 import { useNdiOutputStatus, useStatusBarState } from '../contexts/app-context';
-import { ndiOutputStatusLabel, ndiOutputTone } from '../utils/ndi-output-status';
-import { AgentChatTrigger } from '../features/agent';
+import { ndiOutputStatusLabel } from '../utils/ndi-output-status';
+import { useStatusFigures } from '../features/observability';
 
 const OUTPUTS: ReadonlyArray<{ name: NdiOutputName; label: string }> = [
   { name: 'audience', label: 'Audience' },
@@ -13,6 +13,7 @@ export function StatusBar() {
   const { isRunningOperation, operationText, statusText, statusSeq } = useStatusBarState();
   const statuses = useNdiOutputStatus();
   const labels = OUTPUTS.map(({ name, label }) => ndiOutputStatusLabel(label, statuses[name]));
+  const figures = useStatusFigures();
   const displayText = isRunningOperation ? operationText ?? 'Processing...' : statusText;
 
   return (
@@ -28,14 +29,11 @@ export function StatusBar() {
         </UiStatusBar.Item>
       </UiStatusBar.Start>
       <UiStatusBar.End>
-        {/* On-air state is announced on change; the dots below are visual only. */}
+        {/* Output state is announced on change; the toolbar toggles carry the visual state. */}
         <span role="status" aria-live="polite" aria-atomic="true" aria-label="Output state" className="sr-only">
           {`${labels.join('. ')}.`}
         </span>
-        {OUTPUTS.map(({ name }, index) => (
-          <UiStatusBar.Item key={name}><StatusDot tone={ndiOutputTone[statuses[name].kind]} />{labels[index]}</UiStatusBar.Item>
-        ))}
-        <AgentChatTrigger />
+        <StatusFigures {...figures} />
       </UiStatusBar.End>
     </UiStatusBar>
   );

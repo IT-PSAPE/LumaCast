@@ -234,6 +234,17 @@ export interface SystemMetricsSnapshot {
   main: SystemProcessMetrics;
 }
 
+/**
+ * Machine figures for the status bar: the app's CPU and memory across all of
+ * its processes, plus free space of the one volume the app is asked about.
+ */
+export interface SystemFigures {
+  cpuPercent: number;
+  memoryBytes: number;
+  /** Null when no volume is being watched or it cannot be read. */
+  diskFreeBytes: number | null;
+}
+
 export interface LogSessionSummary {
   path: string;
   fileName: string;

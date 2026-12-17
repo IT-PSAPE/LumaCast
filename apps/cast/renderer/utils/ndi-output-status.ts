@@ -16,12 +16,13 @@ export type NdiOutputStatus =
   | { kind: 'ready' }
   | { kind: 'live' };
 
-// Both status indicators use the same tally colours.
+// Neutral when off, green when on (live or ready), amber when on but failing.
+// Never red: output state is not an error.
 export const ndiOutputTone = {
   off: 'neutral',
   unavailable: 'warning',
   ready: 'success',
-  live: 'error',
+  live: 'success',
 } as const;
 
 export const NDI_TOOLS_URL = 'https://ndi.video/tools/';

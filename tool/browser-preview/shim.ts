@@ -276,6 +276,7 @@ const castApi = {
   obsGetCurrentLogPath: noop,
   obsOpenLogFolder: noop,
   obsGetSystemMetrics: noop,
+  getSystemFigures: noop,
   agentRespondAction: noop,
   // The agent runtime is a main-process thing: there is no provider
   // credential, no model loop and no filesystem authorizer in a browser tab,

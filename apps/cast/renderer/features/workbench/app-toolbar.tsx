@@ -1,4 +1,4 @@
-import { Gear, MagnifyingGlass, SidebarSimple, SquareHalfBottom } from '@phosphor-icons/react';
+import { Gear, MagnifyingGlass, PencilSimple, ProjectorScreen, SidebarSimple, SquareHalfBottom } from '@phosphor-icons/react';
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { useWorkbench } from '../../contexts/workbench-context';
 import type { WorkbenchMode } from '../../types/ui';
@@ -15,11 +15,13 @@ import { castApi } from '@renderer/runtime/cast-gateway';
 const isMac = castApi?.platform === 'darwin';
 const hasNativeCaption = castApi?.platform === 'win32' || castApi?.platform === 'linux';
 
+// Neutral when off, green when on (live or ready), amber when on but failing.
+// Never red: the dot (`ndiOutputTone`) and the border follow the same rule.
 const outputBorderStyles = cv({
   base: 'border px-2',
   variants: {
     status: {
-      live: 'border-error-border',
+      live: 'border-success-border',
       ready: 'border-success-border',
       unavailable: 'border-warning-border',
       off: 'border-primary',
@@ -59,7 +61,13 @@ interface PanelToggleProps {
   children: ReactNode;
 }
 
-export function AppToolbar({ onOpenCommandPalette }: { onOpenCommandPalette: () => void }) {
+interface AppToolbarProps {
+  onOpenCommandPalette: () => void;
+  /** The assistant's icon button, placed between the panel toggles and Settings. */
+  assistant?: ReactNode;
+}
+
+export function AppToolbar({ onOpenCommandPalette, assistant }: AppToolbarProps) {
   const { state: { workbenchMode }, actions: { setWorkbenchMode } } = useWorkbench();
   const { actions: { toggleAudienceOutput, toggleStageOutput } } = useNdi();
   const outputStatus = useNdiOutputStatus();
@@ -82,8 +90,15 @@ export function AppToolbar({ onOpenCommandPalette }: { onOpenCommandPalette: () 
         <InlineMenuBar />
         {hasNativeCaption ? <OverflowViewMenu compact value={workbenchMode} onSelect={handleWorkbenchModeChange} className="min-[760px]:hidden" /> : null}
         <SegmentedControl value={workbenchMode} onValueChange={handleWorkbenchModeChange} label="Application views" className={hasNativeCaption ? 'max-[760px]:hidden' : undefined}>
-          <SegmentedControl.Label value="show">Show</SegmentedControl.Label>
-          <SegmentedControl.Label value="item-editor">Edit</SegmentedControl.Label>
+          <SegmentedControl.Label value="show" className="gap-1.5">
+            <ProjectorScreen weight="duotone" className="size-icon-sm" aria-hidden="true" />
+            Show
+          </SegmentedControl.Label>
+          {/* Stream (Broadcast icon) goes here, between Show and Edit. */}
+          <SegmentedControl.Label value="item-editor" className="gap-1.5">
+            <PencilSimple weight="duotone" className="size-icon-sm" aria-hidden="true" />
+            Edit
+          </SegmentedControl.Label>
           <OverflowViewMenu value={workbenchMode} onSelect={handleWorkbenchModeChange} />
         </SegmentedControl>
       </WindowChrome.Start>
@@ -111,6 +126,8 @@ export function AppToolbar({ onOpenCommandPalette }: { onOpenCommandPalette: () 
         <OutputToggle name="stage" label="Stage" status={outputStatus.stage} onToggle={toggleStageOutput} />
 
         <PanelVisibilityControls mode={workbenchMode} />
+
+        {assistant}
 
         <Button.Icon label="Settings" onClick={handleOpenSettings}>
           <Gear />

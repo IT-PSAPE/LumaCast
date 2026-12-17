@@ -1,5 +1,6 @@
 import { useCast } from '../contexts/app-context';
 import { useAppMenu } from '../application/use-app-menu';
+import { AgentChatTrigger } from '../features/agent';
 import { AppToolbar } from '../features/workbench';
 import { useCommandPalette } from '../contexts/command-palette-context';
 import { StatusBar } from './status-bar';
@@ -13,7 +14,7 @@ export function AppLayoutContent() {
 
   return (
     <div className="relative flex h-screen flex-col">
-      <AppToolbar onOpenCommandPalette={openCommandPalette} />
+      <AppToolbar onOpenCommandPalette={openCommandPalette} assistant={<AgentChatTrigger />} />
       <main className="min-h-0 flex-1">
         {snapshot ? (
           <WorkbenchScreenRouter />

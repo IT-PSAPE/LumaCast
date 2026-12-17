@@ -17,7 +17,7 @@ import { Transcript } from './agent-chat-transcript';
 // ─── Root ─────────────────────────────────────────────────
 // A bespoke floating overlay rather than an anchored Popover: it must stay
 // open while the user works elsewhere in the app (no outside-press dismiss),
-// only Escape and the status-bar trigger close it. Still follows the three
+// only Escape, its close button and the top-bar trigger close it. Still follows the three
 // ADR-0033 overlay conventions directly: portal into #overlay-root,
 // data-popover-content, and workbench overlay-stack registration.
 
@@ -44,7 +44,7 @@ function Root() {
       data-popover-content="true"
       data-shortcuts-scope="ignore"
       style={{ zIndex }}
-      className="pointer-events-auto fixed bottom-11 right-3 flex h-width-xl max-h-[calc(100vh-4.5rem)] w-width-lg min-w-width-md max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-surface border border-primary bg-primary shadow-2xl"
+      className="pointer-events-auto fixed right-3 top-chrome-title mt-1.5 flex h-width-xl max-h-[calc(100vh-4.5rem)] w-width-lg min-w-width-md max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-surface border border-primary bg-primary shadow-2xl"
     >
       <Header />
       {state.view === 'threads' ? (

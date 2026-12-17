@@ -63,6 +63,7 @@ vi.mock('../../../../../../apps/cast/renderer/components/layout/panel-split/spli
 (window as unknown as { castApi: { platform: string } }).castApi = { platform: 'darwin' };
 const { AppToolbar } = await import('../../../../../../apps/cast/renderer/features/workbench/app-toolbar');
 const noCommandPalette = () => undefined;
+const assistantTrigger = <button type="button" aria-label="Assistant" />;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -115,7 +116,64 @@ describe('AppToolbar NDI outputs', () => {
   });
 });
 
+describe('AppToolbar output colours', () => {
+  const dotOf = (button: HTMLElement) => button.querySelector('[aria-hidden="true"]');
+
+  it.each([
+    ['off', 'border-primary', 'text-tertiary'],
+    ['ready', 'border-success-border', 'bg-success'],
+    ['live', 'border-success-border', 'bg-success'],
+  ] as const)('%s: border and dot follow the neutral / green rule', (kind, border, dot) => {
+    mocks.outputStatuses = { audience: { kind }, stage: { kind } };
+    const { getByRole } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} />);
+    for (const name of ['Audience', 'Stage']) {
+      const button = getByRole('button', { name });
+      expect(button).toHaveClass(border);
+      expect(dotOf(button)).toHaveClass(dot);
+    }
+  });
+
+  it('shows amber when switched on but failing', () => {
+    mocks.outputStatuses = { audience: { kind: 'unavailable', reason: 'error', message: 'Sender failed' }, stage: { kind: 'off' } };
+    const { getByRole } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} />);
+    const audience = getByRole('button', { name: 'Audience' });
+    expect(audience).toHaveClass('border-warning-border');
+    expect(dotOf(audience)).toHaveClass('bg-warning');
+  });
+
+  it.each(['off', 'ready', 'live'] as const)('never uses red in the %s state', (kind) => {
+    mocks.outputStatuses = { audience: { kind }, stage: { kind } };
+    const { getByRole } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} />);
+    for (const name of ['Audience', 'Stage']) {
+      const button = getByRole('button', { name });
+      expect(button.outerHTML).not.toMatch(/error/);
+    }
+  });
+});
+
+describe('AppToolbar assistant trigger', () => {
+  it('sits between the panel toggles and Settings', () => {
+    const { getByRole } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} assistant={assistantTrigger} />);
+    const panels = getByRole('group', { name: 'Panel visibility' });
+    const assistant = getByRole('button', { name: 'Assistant' });
+    const settings = getByRole('button', { name: 'Settings' });
+    expect(panels.compareDocumentPosition(assistant) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(assistant.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
 describe('AppToolbar "Application views" switcher', () => {
+  it('gives Show and Edit duotone icons before their labels and leaves no Stream item', () => {
+    const group = within(applicationViewsGroup());
+    for (const name of ['Show', 'Edit']) {
+      const button = group.getByRole('button', { name });
+      expect(button.firstElementChild?.tagName.toLowerCase()).toBe('svg');
+      expect(button.firstElementChild).toHaveClass('size-icon-sm');
+      expect(button.querySelector('svg')?.innerHTML).toContain('opacity');
+    }
+    expect(group.queryByRole('button', { name: 'Stream' })).toBeNull();
+  });
+
   it('shows only Show and Edit as group segments, with the asset editors behind the overflow trigger', () => {
     const { getByRole } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} />);
     const group = within(getByRole('group', { name: 'Application views' }));

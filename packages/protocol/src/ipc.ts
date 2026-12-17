@@ -62,6 +62,7 @@ import type {
   NdiOutputConfigMap,
   NdiOutputName,
   NdiOutputState,
+  SystemFigures,
   SystemMetricsSnapshot,
 } from './ndi-observability';
 import type { SnapshotPatch } from './snapshot-patch';
@@ -268,6 +269,7 @@ interface RpcMethodSignatures {
   obsGetCurrentLogPath: () => Promise<string | null>;
   obsOpenLogFolder: () => Promise<void>;
   obsGetSystemMetrics: () => Promise<SystemMetricsSnapshot>;
+  getSystemFigures: () => Promise<SystemFigures>;
   /**
    * Restores a validated project backup (#146). The pre-recovery database is
    * never deleted: the active database is retained as a timestamped
@@ -701,6 +703,7 @@ export const IPC = {
   obsGetCurrentLogPath: 'obs:getCurrentLogPath',
   obsOpenLogFolder: 'obs:openLogFolder',
   obsGetSystemMetrics: 'obs:getSystemMetrics',
+  getSystemFigures: 'system:getFigures',
   listPlaylists: 'cast:listPlaylists',
   getPlaylist: 'cast:getPlaylist',
   listItems: 'cast:listItems',

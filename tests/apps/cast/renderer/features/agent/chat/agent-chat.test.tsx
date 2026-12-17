@@ -173,14 +173,50 @@ describe('trigger', () => {
     await waitFor(() => expect(document.querySelector('[data-popover-content="true"]')).toBeNull());
   });
 
-  // Regression: Button's base classes have no `flex`, and Tailwind's
-  // preflight gives `svg` `display: block`, so the Sparkles icon forced a
-  // line break and `gap-1.5` did nothing — the icon and label stacked.
-  it('lays the icon and label out on one line', () => {
+  it('is an icon button named Assistant that reports its pressed state', async () => {
     render(<Harness />);
     const trigger = screen.getByRole('button', { name: 'Assistant' });
-    expect(trigger.className).toEqual(expect.stringContaining('inline-flex'));
-    expect(trigger.className).toEqual(expect.stringContaining('items-center'));
+    expect(trigger.textContent).toBe('');
+    expect(trigger.getAttribute('aria-pressed')).toBe('false');
+    await openPopup();
+    expect(screen.getByRole('button', { name: 'Assistant' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('shows a busy indication on the trigger while a run is active', async () => {
+    render(<Harness />);
+    const trigger = screen.getByRole('button', { name: 'Assistant' });
+    expect(trigger.getAttribute('aria-busy')).toBeNull();
+    expect(trigger.querySelector('.animate-pulse')).toBeNull();
+    await act(async () => emitThreadEvent({ type: 'run_started', threadId: 'new-thread', runId: 'run-1', assistantMessageId: 'asst-1' }));
+    expect(trigger.getAttribute('aria-busy')).toBe('true');
+    expect(trigger.querySelector('.animate-pulse')).not.toBeNull();
+  });
+
+  it('returns focus to the trigger when the popup closes with Escape', async () => {
+    render(<Harness />);
+    await openConfiguredPopup();
+    screen.getByPlaceholderText('Message the assistant').focus();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(document.querySelector('[data-popover-content="true"]')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Assistant' })).toHaveFocus();
+  });
+
+  it('returns focus to the trigger when the popup closes from its own close button', async () => {
+    render(<Harness />);
+    await openConfiguredPopup();
+    const close = within(document.querySelector('[data-popover-content="true"]') as HTMLElement).getAllByRole('button').find((button) => /close/i.test(button.getAttribute('aria-label') ?? ''));
+    expect(close).toBeDefined();
+    close!.focus();
+    fireEvent.click(close!);
+    await waitFor(() => expect(document.querySelector('[data-popover-content="true"]')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Assistant' })).toHaveFocus();
+  });
+
+  it('does not take focus on first render when the popup was restored open', async () => {
+    window.localStorage.setItem('lumacast.agent-chat.v1', JSON.stringify({ open: true, threadId: null }));
+    render(<Harness />);
+    await waitFor(() => expect(document.querySelector('[data-popover-content="true"]')).not.toBeNull());
+    expect(screen.getByRole('button', { name: 'Assistant' })).not.toHaveFocus();
   });
 });
 

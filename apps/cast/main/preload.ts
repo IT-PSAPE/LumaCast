@@ -95,6 +95,7 @@ import type {
   NdiOutputConfigMap,
   NdiOutputName,
   NdiOutputState,
+  SystemFigures,
   SystemMetricsSnapshot,
 } from '@lumacast/protocol';
 import type { ProjectBackup } from '@lumacast/protocol';
@@ -330,6 +331,7 @@ const api = {
   obsGetCurrentLogPath: () => ipcRenderer.invoke(IPC.obsGetCurrentLogPath) as Promise<string | null>,
   obsOpenLogFolder: () => ipcRenderer.invoke(IPC.obsOpenLogFolder) as Promise<void>,
   obsGetSystemMetrics: () => ipcRenderer.invoke(IPC.obsGetSystemMetrics) as Promise<SystemMetricsSnapshot>,
+  getSystemFigures: () => ipcRenderer.invoke(IPC.getSystemFigures) as Promise<SystemFigures>,
   agentRespondAction: (response: AgentActionResponse) =>
     ipcRenderer.invoke(IPC.agentRespondAction, response) as Promise<void>,
   onAgentActionRequest: (callback: (request: AgentActionRequest) => void) => {
