@@ -1,11 +1,11 @@
-import { Plus } from '@phosphor-icons/react';
 import { useState, type DragEvent } from 'react';
-import { InlineRenameInput, SceneTile, useWorkbenchContext, type SceneTileProps, type SceneTileStatus } from '@lumacast/stream-studio';
-import { Button, EmptyState, Panel, ScrollArea, useConfirm } from '@lumacast/ui';
+import { InlineRenameInput, SceneStatusBadges, SceneTile, useWorkbenchContext, type SceneTileProps } from '@lumacast/stream-studio';
+import { Button, EmptyState, Label, ListRow, Panel, ScrollArea, useConfirm, Plus } from '@lumacast/ui';
 import type { StreamScene } from '@lumacast/stream-model';
 import { SortableList, useSortableItem, useSortableOrder, type SortableOrderCommit } from '@renderer/components/layout/sortable-list';
 import { hasSceneDragData, readSceneDragData } from './scene-drag';
 import { playlistSceneMenu } from './scene-menu';
+import { useSceneStatuses } from './scene-status';
 import { StreamSceneThumbnail } from './stream-thumbnails';
 
 const sceneId = (scene: StreamScene) => scene.id;
@@ -16,10 +16,7 @@ function PlaylistScene({ scene }: { scene: StreamScene }) {
   const confirm = useConfirm();
   const [renaming, setRenaming] = useState(false);
   const { containerRef, containerStyle, handleProps } = useSortableItem(scene.id);
-
-  const statuses: SceneTileStatus[] = [];
-  if (scene.id === runtime.project.activeSceneId) statuses.push('preview');
-  if (scene.id === runtime.liveScene.id) statuses.push('program');
+  const statusesOf = useSceneStatuses();
 
   async function requestDelete() {
     const confirmed = await confirm({
@@ -49,7 +46,7 @@ function PlaylistScene({ scene }: { scene: StreamScene }) {
       <SceneTile
         name={scene.name}
         thumbnail={<StreamSceneThumbnail sceneId={scene.id} />}
-        statuses={statuses}
+        statuses={statusesOf(scene.id)}
         selected={scene.id === runtime.project.activeSceneId}
         menuEntries={menuEntries}
         surfaceProps={renaming ? undefined : {
@@ -68,6 +65,31 @@ function PlaylistScene({ scene }: { scene: StreamScene }) {
           />
           : undefined}
       />
+    </div>
+  );
+}
+
+/**
+ * Scenes on a monitor that the open playlist does not list, so Program never shows a scene nothing here accounts for.
+ * A row opens the playlist that holds its scene.
+ */
+function ScenesElsewhere() {
+  const { features: { playlists }, runtime: { project } } = useWorkbenchContext();
+  const statusesOf = useSceneStatuses();
+  const elsewhere = project.scenes.filter((scene) => statusesOf(scene.id).length > 0 && !playlists.activePlaylist.sceneIds.includes(scene.id));
+  if (elsewhere.length === 0) return null;
+  return (
+    <div role="group" aria-label="On air from outside this playlist" className="shrink-0 border-t border-secondary p-1">
+      {elsewhere.map((scene) => {
+        const holder = playlists.playlists.find((playlist) => playlist.sceneIds.includes(scene.id));
+        return (
+          <ListRow key={scene.id} density="compact" title={holder ? `Open ${holder.name}` : undefined} onClick={holder && (() => playlists.choosePlaylist(holder.id))}>
+            <ListRow.Leading><SceneStatusBadges statuses={statusesOf(scene.id)} /></ListRow.Leading>
+            <ListRow.Content><Label.sm tone="primary">{scene.name}</Label.sm></ListRow.Content>
+            <ListRow.Trailing><Label.sm tone="muted">{holder?.name ?? 'No playlist'}</Label.sm></ListRow.Trailing>
+          </ListRow>
+        );
+      })}
     </div>
   );
 }
@@ -126,6 +148,7 @@ export function ScenesPanel() {
             )}
         </ScrollArea>
       </Panel.Body>
+      <ScenesElsewhere />
     </Panel>
   );
 }

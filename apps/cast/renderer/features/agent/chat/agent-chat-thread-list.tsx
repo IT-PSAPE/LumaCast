@@ -40,14 +40,14 @@ export function ThreadList() {
             event.preventDefault();
             void actions.selectThread(thread.id);
           }}
-          className="flex w-full items-center gap-2 border-b border-secondary px-3 py-2 text-left text-sm last:border-b-0 hover:bg-surface-hover cursor-pointer"
+          className="flex w-full items-center gap-2 border-b border-secondary px-3 py-2 text-left text-body-sm last:border-b-0 hover:bg-surface-hover cursor-pointer"
         >
           <div className="min-w-0 flex-1">
             <div className="truncate text-primary">{thread.title}</div>
-            <div className="text-xs text-tertiary">{formatRelativeTime(thread.updatedAt)} · {thread.messageCount} messages</div>
+            <div className="text-body-sm text-tertiary">{formatRelativeTime(thread.updatedAt)} · {thread.messageCount} messages</div>
           </div>
           <Button.Icon label="Delete thread" variant="ghost" onClick={(event) => void handleDelete(thread, event)}>
-            <Trash className="size-icon-sm" />
+            <Trash className="size-icon-md" />
           </Button.Icon>
         </div>
       ))}

@@ -80,6 +80,16 @@ confirmations, and layout primitives. Its public entry is
 editing, media pickers, collections, and routed split panels live in
 `apps/cast/renderer/components`.
 
+Shared controls have no pill shapes: `rounded-full` is only for true circles,
+and anything longer than tall takes a token radius. Sizes are `sm`, `md` and
+`lg` only. Text uses only the Figma styles (heading, body, label, caption,
+annotation), never Tailwind's `text-xs`–`text-xl`.
+
+Buttons have four variants: `primary` for the main action of an area (one per
+area), `default` for other actions, `ghost` for quiet actions and selected
+states, and `danger` for stop and delete. Don't recolour a button with classes
+to make another.
+
 Base UI-backed primitives own keyboard behavior, focus management, and ARIA
 (ADR 0033). Shared overlay helpers resolve `#overlay-root` and manage overlay
 stack entries; controls keep the markers used by shortcut/click-outside guards.

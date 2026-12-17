@@ -129,7 +129,7 @@ export function Adjustments({
       </Tabs>
       <Panel.Footer>
         <Button.Icon
-          size="sm"
+          size="md"
           aria-label="Copy"
           title="Copy adjustments"
           className="shrink-0"
@@ -139,7 +139,7 @@ export function Adjustments({
           <Copy size={14} />
         </Button.Icon>
         <Button.Icon
-          size="sm"
+          size="md"
           aria-label="Paste"
           title="Paste adjustments"
           className="shrink-0"
@@ -149,7 +149,7 @@ export function Adjustments({
           <ClipboardText size={14} />
         </Button.Icon>
         <Button
-          size="sm"
+          size="md"
           className="flex-1"
           disabled={off}
           onClick={() => onAction("sync")}

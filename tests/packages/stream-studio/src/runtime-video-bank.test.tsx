@@ -276,6 +276,29 @@ describe('RuntimeVideoBank media ownership', () => {
     expect(images.has(source.id)).toBe(false);
   });
 
+  it('seeks a loaded video that has never played so an off-air scene shows its first frame', async () => {
+    const runtime = toRuntimeSource(mediaSource());
+    const mediaElements = new Map<string, HTMLMediaElement>();
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+    render(<RuntimeVideoBank {...bankProps(runtime, { elements: new Map(), mediaElements, onMediaElement: vi.fn(() => Promise.resolve()) })} />);
+    await flushEffects();
+    const video = mediaElements.get(runtime.id) as HTMLVideoElement;
+    let position = 0;
+    const seek = vi.fn((value: number) => { position = value; });
+    Object.defineProperty(video, 'currentTime', { configurable: true, get: () => position, set: seek });
+
+    video.dispatchEvent(new Event('loadeddata'));
+    expect(seek.mock.calls).toEqual([[0]]);
+    expect(play).not.toHaveBeenCalled();
+
+    // A restored position already paints a frame and must not be rewound.
+    position = 12;
+    video.dispatchEvent(new Event('loadeddata'));
+    expect(seek).toHaveBeenCalledOnce();
+  });
+
   it('connects once per media resource while Program playback and source settings change', async () => {
     const runtime = toRuntimeSource(mediaSource());
     const elements = new Map<string, HTMLVideoElement>();

@@ -149,7 +149,7 @@ export function ExportDialog({
             />
           </Field>
         )}
-        <p className="text-tertiary label-xs">
+        <p className="text-tertiary text-label-sm">
           sRGB output · Location metadata removed · Existing filenames get a
           unique suffix
         </p>
@@ -160,11 +160,11 @@ export function ExportDialog({
         )}
       </div>
           <Modal.Footer>{<>
-          <Button size="sm" disabled={busy} onClick={() => close(onClose)}>
+          <Button size="md" disabled={busy} onClick={() => close(onClose)}>
             Cancel
           </Button>
           <Button
-            size="sm"
+            size="md"
             variant="primary"
             disabled={!directory || !count || busy}
             onClick={() => void run(async () => {
@@ -237,7 +237,7 @@ export function AgentDialog({
           <div className="mt-5 flex items-center justify-between gap-4 border-y border-primary py-4">
             <div>
               <strong>Allow agent access</strong>
-              <p className="text-tertiary label-xs">
+              <p className="text-tertiary text-label-sm">
                 Off by default. When on, authenticated clients on this computer
                 can read and edit your library while Lumaflux is open.
               </p>
@@ -253,8 +253,8 @@ export function AgentDialog({
           </div>
           {settings.enabled && (
             <>
-          <h3 className="mb-2 mt-6 text-sm font-medium">Allowed folders</h3>
-          <p className="text-tertiary label-xs">
+          <h3 className="mb-2 mt-6 text-label-sm">Allowed folders</h3>
+          <p className="text-tertiary text-label-sm">
             Agents can import from and export to these folders. With no allowed
             folders, agents can still work with the imported library.
           </p>
@@ -263,7 +263,7 @@ export function AgentDialog({
               <div key={root}>
                 <span>{root}</span>
                 <Button.Icon
-                  size="sm"
+                  size="md"
                   aria-label={`Remove ${root}`}
                   disabled={busy}
                   onClick={() => void run(() => save(settings.roots.filter((r) => r !== root)))}
@@ -274,7 +274,7 @@ export function AgentDialog({
             ))}
           </div>
           <Button
-            size="sm"
+            size="md"
             disabled={busy}
             onClick={() => void run(async () => {
               const p = await api.chooseDirectory();
@@ -285,14 +285,14 @@ export function AgentDialog({
             <Plus size={13} />
             Add folder
           </Button>
-          <h3 className="mb-2 mt-6 text-sm font-medium">Client configuration</h3>
-          <p className="text-tertiary label-xs">
+          <h3 className="mb-2 mt-6 text-label-sm">Client configuration</h3>
+          <p className="text-tertiary text-label-sm">
             Requires Node.js. Keep Lumaflux running. Add this to your agent’s
             MCP configuration.
           </p>
-          <pre className="my-3 max-h-width-sm select-text overflow-auto rounded-container border border-primary bg-primary p-3 text-annotation">{settings.clientConfig}</pre>
+          <pre className="my-3 max-h-width-sm select-text overflow-auto rounded-container border border-primary bg-primary p-3 text-caption">{settings.clientConfig}</pre>
           <Button
-            size="sm"
+            size="md"
             onClick={async () => {
               try {
                 await navigator.clipboard.writeText(settings.clientConfig);
@@ -308,7 +308,7 @@ export function AgentDialog({
             configuration
           </Button>
           {settings.endpoint && (
-            <p className="text-tertiary label-xs">
+            <p className="text-tertiary text-label-sm">
               Connected endpoint: {settings.endpoint}
             </p>
           )}

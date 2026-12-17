@@ -44,8 +44,8 @@ export function TitleBar({ platform, menuMode, menus, title, children }: TitleBa
             open={hamburgerMenuOpen}
             onOpenChange={setHamburgerMenuOpen}
             trigger={(
-              <Button.Icon variant="ghost" size="md" label="Menu">
-                <MenuIcon aria-hidden="true" className="size-icon-sm" />
+              <Button.Icon variant="ghost" size="lg" label="Menu">
+                <MenuIcon aria-hidden="true" className="size-icon-md" />
               </Button.Icon>
             )}
           />

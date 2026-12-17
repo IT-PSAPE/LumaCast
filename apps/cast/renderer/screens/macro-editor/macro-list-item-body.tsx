@@ -66,7 +66,7 @@ export function MacroListItemBody({ macro, isActive, selection, onSelect, onCont
           </div>
         </Thumbnail.Body>
         <Thumbnail.Caption>
-          <span className="min-w-0 truncate text-sm text-tertiary">{macro.name}</span>
+          <span className="min-w-0 truncate text-body-sm text-tertiary">{macro.name}</span>
         </Thumbnail.Caption>
       </Thumbnail.Tile>
       <ContextMenu.Portal>

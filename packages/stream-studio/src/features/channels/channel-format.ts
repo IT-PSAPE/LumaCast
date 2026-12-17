@@ -7,12 +7,14 @@ function isSameDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
 
-/** `10 AM` / `10:30 AM`, or '' when the value is not a date. */
-export function formatScheduleClock(value: string): string {
+/** `10 AM` / `10:30 AM`, or `10:00` / `10:30` on a 24-hour clock; '' when the value is not a date. */
+export function formatScheduleClock(value: string, locale?: string): string {
   const timestamp = Date.parse(value);
   if (!Number.isFinite(timestamp)) return '';
   const date = new Date(timestamp);
-  return date.toLocaleTimeString(undefined, date.getMinutes() === 0 ? { hour: 'numeric' } : { hour: 'numeric', minute: '2-digit' });
+  // A bare hour only reads as a time next to AM or PM.
+  const { hour12 } = new Intl.DateTimeFormat(locale, { hour: 'numeric' }).resolvedOptions();
+  return date.toLocaleTimeString(locale, date.getMinutes() === 0 && hour12 ? { hour: 'numeric' } : { hour: 'numeric', minute: '2-digit' });
 }
 
 /** `Scheduled for today, 10:00` or `Scheduled for Mon 3 Nov, 10:00`; '' when the time is unknown. */

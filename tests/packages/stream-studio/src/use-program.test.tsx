@@ -5,10 +5,10 @@ import { useProgram } from '../../../../packages/stream-studio/src/features/scen
 import { currentSourceSlideIndex, navigateSlidePlayback, resetSlidePlaybackStore, seedSlidePlaybackFromProgram, setSlidePlaybackActive } from '../../../../packages/stream-studio/src/source/slideshow';
 import type { StreamProject, StreamSource } from '@lumacast/stream-model';
 
-function mediaSource(id: string, volume = 1): StreamSource {
+function mediaSource(id: string, width = 1): StreamSource {
   return {
-    id, name: id, kind: 'media', visible: true, muted: false, volume,
-    transform: { x: 0, y: 0, width: 100, height: 100 }, assetId: `${id}-asset`, assetExtension: 'mp4', mediaKind: 'video',
+    id, name: id, kind: 'media', visible: true, muted: false, volume: 1,
+    transform: { x: 0, y: 0, width, height: 1 }, assetId: `${id}-asset`, assetExtension: 'mp4', mediaKind: 'video',
   };
 }
 
@@ -57,16 +57,26 @@ describe('useProgram', () => {
         : scene),
     })));
 
-    expect(result.current.program.programScene?.sources[0]?.volume).toBe(1);
+    expect(result.current.program.programScene?.sources[0]?.transform.width).toBe(1);
     expect(result.current.program.canTransition('program')).toBe(true);
     act(() => { expect(result.current.program.commitProgram('program')).toBe(true); });
-    expect(result.current.program.programScene?.sources[0]?.volume).toBe(0.25);
-    expect(result.current.program.outgoingScene?.sources[0]?.volume).toBe(1);
+    expect(result.current.program.programScene?.sources[0]?.transform.width).toBe(0.25);
+    expect(result.current.program.outgoingScene?.sources[0]?.transform.width).toBe(1);
     expect(result.current.program.canTransition('preview')).toBe(false);
 
     act(() => result.current.program.finishOutgoingProgram());
     expect(result.current.program.outgoingSnapshot).toBeNull();
     expect(result.current.program.canTransition('preview')).toBe(true);
+  });
+
+  it('applies mixer changes to Program at once in Studio Mode', () => {
+    const { result } = setup();
+    act(() => result.current.setProject((current) => ({
+      ...current!,
+      scenes: current!.scenes.map((scene) => ({ ...scene, sources: scene.sources.map((source) => ({ ...source, volume: 0.25, name: 'Renamed' })) })),
+    })));
+    expect(result.current.program.programScene?.sources[0]).toMatchObject({ volume: 0.25, name: 'on-air' });
+    expect(result.current.program.programProject?.scenes[0]?.sources[0]?.volume).toBe(0.25);
   });
 
   it('does not undo a committed Program snapshot when draft history restores an older edit', () => {
@@ -79,12 +89,12 @@ describe('useProgram', () => {
         : scene),
     })));
     act(() => { expect(result.current.program.commitProgram('program')).toBe(true); });
-    expect(result.current.program.programScene?.sources[0]?.volume).toBe(0.25);
+    expect(result.current.program.programScene?.sources[0]?.transform.width).toBe(0.25);
 
     act(() => result.current.setProject(originalDraft));
 
-    expect(result.current.program.programScene?.sources[0]?.volume).toBe(0.25);
-    expect(result.current.project?.scenes[0]?.sources[0]?.volume).toBe(1);
+    expect(result.current.program.programScene?.sources[0]?.transform.width).toBe(0.25);
+    expect(result.current.project?.scenes[0]?.sources[0]?.transform.width).toBe(1);
   });
 
   it('retains outgoing Program across a scene commit until transition completion', () => {
@@ -165,13 +175,13 @@ describe('useProgram', () => {
     })));
 
     expect(result.current.program.programProject).toBe(initialProgramProject);
-    expect(result.current.program.programProject?.scenes[0]?.sources[0]?.volume).toBe(1);
+    expect(result.current.program.programProject?.scenes[0]?.sources[0]?.transform.width).toBe(1);
 
     act(() => { expect(result.current.program.commitProgram('preview')).toBe(true); });
     const committedProject = result.current.program.programProject;
     const outgoingProject = result.current.program.outgoingProject;
     expect(committedProject).not.toBe(initialProgramProject);
-    expect(committedProject?.scenes[0]?.sources[0]?.volume).toBe(0.4);
+    expect(committedProject?.scenes[0]?.sources[0]?.transform.width).toBe(0.4);
 
     act(() => result.current.setProject((current) => ({
       ...current!,
@@ -182,7 +192,7 @@ describe('useProgram', () => {
 
     expect(result.current.program.programProject).toBe(committedProject);
     expect(result.current.program.outgoingProject).toBe(outgoingProject);
-    expect(result.current.program.programProject?.scenes[0]?.sources[0]?.volume).toBe(0.4);
+    expect(result.current.program.programProject?.scenes[0]?.sources[0]?.transform.width).toBe(0.4);
     expect(result.current.program.outgoingProject?.scenes[0]?.id).toBe('program');
   });
 
@@ -197,9 +207,9 @@ describe('useProgram', () => {
         : scene),
     })));
 
-    expect(result.current.program.programScene?.sources[0]?.volume).toBe(0.5);
+    expect(result.current.program.programScene?.sources[0]?.transform.width).toBe(0.5);
     expect(result.current.program.programProject).not.toBe(initialProgramProject);
-    expect(result.current.program.programProject?.scenes[0]?.sources[0]?.volume).toBe(0.5);
+    expect(result.current.program.programProject?.scenes[0]?.sources[0]?.transform.width).toBe(0.5);
   });
 
   it('uses the shared runtime cursor in direct mode without writing the page to project state', () => {
@@ -230,12 +240,12 @@ describe('useProgram', () => {
         : scene),
     })));
     expect(result.current.program.programProject).toBe(studioProgramProject);
-    expect(result.current.program.programScene?.sources[0]?.volume).toBe(1);
+    expect(result.current.program.programScene?.sources[0]?.transform.width).toBe(1);
 
     act(() => result.current.setProject((current) => ({ ...current!, studioMode: false })));
 
     expect(result.current.program.programProject).not.toBe(studioProgramProject);
-    expect(result.current.program.programScene?.sources[0]?.volume).toBe(0.35);
+    expect(result.current.program.programScene?.sources[0]?.transform.width).toBe(0.35);
   });
 
   it('reinitializes from the newly loaded profile or collection', () => {
@@ -249,7 +259,7 @@ describe('useProgram', () => {
     rerender({ initial: nextProject, key: 'collection:other-profile' });
 
     expect(result.current.program.programScene?.name).toBe('Loaded Program');
-    expect(result.current.program.programScene?.sources[0]?.volume).toBe(0.6);
+    expect(result.current.program.programScene?.sources[0]?.transform.width).toBe(0.6);
     expect(result.current.program.programProject).not.toBe(initialProgramProject);
   });
 });

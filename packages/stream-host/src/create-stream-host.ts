@@ -133,7 +133,10 @@ export interface StreamHost {
   /** Builds the stores and registers the IPC handlers. Idempotent. Costs nothing until called. */
   start(): void;
   readonly started: boolean;
-  /** Serves `lumastream:` media. Starts the host if it is not started. Needs the app to be ready. */
+  /**
+   * Serves `lumastream:` media. Call it once the app is ready and before the first window loads: a page can only reach
+   * the schemes that were handled when it loaded. It does not start the host; until `start()` every request is a 404.
+   */
   registerMediaProtocol(): void;
   /** Allowed permissions for the workbench window. Everything else is denied. Denies everything before `start()`. */
   readonly permissions: StreamHostPermissions;
@@ -318,9 +321,8 @@ export function createStreamHost(options: StreamHostOptions): StreamHost {
     },
     get started() { return services !== null; },
     registerMediaProtocol() {
-      host.start();
       if (mediaProtocolRegistered) return;
-      protocol.handle(MEDIA_SCHEME, services!.mediaAssets.handler());
+      protocol.handle(MEDIA_SCHEME, (request) => services?.mediaAssets.handler()(request) ?? new Response(null, { status: 404 }));
       mediaProtocolRegistered = true;
     },
     permissions,

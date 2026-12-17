@@ -1,6 +1,5 @@
-import { Plus } from '@phosphor-icons/react';
 import type { ThemeOwnerType } from '@lumacast/composition';
-import { Button, EmptyState, Label } from '@lumacast/ui';
+import { Button, EmptyState, Label, Plus } from '@lumacast/ui';
 import { useThemeEditorScreen } from './screen-context';
 import { ThemeFamilyList } from './theme-family-list';
 
@@ -27,11 +26,11 @@ function ThemeFamily({ themeType, heading, createLabel }: {
 
   return (
     <div className="flex flex-col gap-1.5">
-      <Label.xs className="px-1 text-tertiary">{heading}</Label.xs>
+      <Label.sm className="px-1 text-tertiary">{heading}</Label.sm>
       {themes.length === 0 ? (
         <EmptyState.Root variant="dropzone">
           <EmptyState.Action>
-            <Button variant="outline" onClick={() => actions.createTheme(themeType)} label={`Create ${createLabel} theme`}>
+            <Button onClick={() => actions.createTheme(themeType)} label={`Create ${createLabel} theme`}>
               <Plus aria-hidden />
               Create {createLabel} theme
             </Button>

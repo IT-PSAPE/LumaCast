@@ -46,7 +46,7 @@ describe('YouTubeStreamRow', () => {
     expect(row).toBeDisabled();
     const check = row.querySelector('.youtube-stream-row__check');
     expect(check).toBeInTheDocument();
-    expect(check).toHaveClass('size-icon-sm');
+    expect(check).toHaveClass('size-icon-md');
 
     fireEvent.click(row);
     expect(onSelect).not.toHaveBeenCalled();

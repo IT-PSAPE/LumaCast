@@ -190,7 +190,7 @@ export function ColorPickerPanel({ value, onValueChange, allowAlpha, label }: Co
             onClick={() => { void pickFromScreen(); }}
             className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-control text-tertiary transition-colors hover:bg-tertiary hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
           >
-            <Eyedropper aria-hidden="true" className="size-icon-xs" />
+            <Eyedropper aria-hidden="true" className="size-icon-sm" />
           </button>
         ) : null}
         <div className="flex min-w-0 flex-1 flex-col gap-1">

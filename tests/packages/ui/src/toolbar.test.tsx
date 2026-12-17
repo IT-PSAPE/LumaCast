@@ -86,15 +86,17 @@ describe('Toolbar', () => {
     expect(screen.getByRole('button', { name: 'Add' }).className).toContain('size-control-md');
   });
 
-  it('Toolbar.Button follows the toolbar size: sm 24, md 28, lg 34', () => {
+  it('Toolbar.Button follows the toolbar size: a small toolbar gives md, medium and large give lg', () => {
     const { rerender } = render(<Toolbar label="t" size="sm"><Toolbar.Button label="Go">Go</Toolbar.Button></Toolbar>);
     expect(screen.getByRole('button', { name: 'Go' }).className).toContain('h-control-sm');
-    rerender(<Toolbar label="t" size="md"><Toolbar.Button label="Go">Go</Toolbar.Button></Toolbar>);
-    expect(screen.getByRole('button', { name: 'Go' }).className).toContain('h-control-md');
-    rerender(<Toolbar label="t" size="lg"><Toolbar.Button label="Go">Go</Toolbar.Button></Toolbar>);
-    expect(screen.getByRole('button', { name: 'Go' }).className).toContain('h-button-xl');
-    rerender(<Toolbar label="t" size="lg"><Toolbar.Button label="Go" size="xs">Go</Toolbar.Button></Toolbar>);
-    expect(screen.getByRole('button', { name: 'Go' }).className).toContain('h-button-xs');
+    for (const size of ['md', 'lg'] as const) {
+      rerender(<Toolbar label="t" size={size}><Toolbar.Button label="Go">Go</Toolbar.Button></Toolbar>);
+      const className = screen.getByRole('button', { name: 'Go' }).className;
+      expect(className).toContain('py-1.5');
+      expect(className).not.toContain('h-control-sm');
+    }
+    rerender(<Toolbar label="t" size="lg"><Toolbar.Button label="Go" size="sm">Go</Toolbar.Button></Toolbar>);
+    expect(screen.getByRole('button', { name: 'Go' }).className).toContain('h-button-sm');
   });
 
   it('flush drops the inline padding', () => {

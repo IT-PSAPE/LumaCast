@@ -6,7 +6,7 @@ import {
   Checkbox,
   Modal,
   Button,
-  Title,
+  Heading,
   Toolbar,
 } from "@lumacast/ui";
 import {
@@ -297,7 +297,7 @@ export function AppsScreen({
 
   return (
     <div className="flex flex-col gap-6">
-      <Title.h4>Apps</Title.h4>
+      <Heading.lg>Apps</Heading.lg>
       {recovery.error ? (
         <Banner tone="error"><Banner.Icon /><Banner.Content>{recovery.error}</Banner.Content><Banner.Dismiss onClick={recovery.dismissError} /></Banner>
       ) : null}
@@ -305,7 +305,7 @@ export function AppsScreen({
 
       <Toolbar label="Catalog" size="sm" inset="flush">
         <Toolbar.Start>
-          <span className="label-xs text-tertiary">
+          <span className="text-label-sm text-tertiary">
             Last checked{" "}
             {formatRelativeTime(overview.catalog.fetchedAt, Date.now())}
           </span>
@@ -428,17 +428,17 @@ export function AppsScreen({
         <div className="sticky bottom-0 z-10 -mx-2 overflow-hidden rounded-control shadow-popover">
           <Toolbar label="Selected apps" size="sm" variant="surface">
           <Toolbar.Start>
-            <span className="label-xs text-secondary">
+            <span className="text-label-sm text-secondary">
               {selectedAppIds.length} selected
             </span>
             {!online && installUpdateIds.length > 0 ? (
-              <span className="label-xs text-tertiary">Offline: reconnect to install or update.</span>
+              <span className="text-label-sm text-tertiary">Offline: reconnect to install or update.</span>
             ) : null}
           </Toolbar.Start>
           <Toolbar.End>
             {installUpdateIds.length > 0 ? (
               <Toolbar.Button
-                variant="tinted"
+                variant="primary"
                 disabled={bulkRunning || !online}
                 onClick={() =>
                   requestBulkAction("install-update", installUpdateIds)
@@ -515,7 +515,7 @@ export function AppsScreen({
         }</Modal.Title></Modal.Header>
         {bulkReview ? (
           <div className="min-h-0 overflow-y-auto p-4">
-            <p className="paragraph-sm text-secondary">
+            <p className="text-body-md text-secondary">
               {bulkReview.grantIds.length > 0
                 ? "LumaCloud needs permission for apps marked below before it can continue. Permission allows installing, updating, downgrading, removing, and opening each app."
                 : bulkReview.kind === "uninstall"
@@ -532,17 +532,17 @@ export function AppsScreen({
                     className="rounded-control bg-tertiary px-3 py-2"
                   >
                     <div className="flex items-center justify-between gap-3">
-                      <span className="label-sm text-primary">
+                      <span className="text-label-md text-primary">
                         {descriptor.productName}
                       </span>
-                      <span className="label-xs text-tertiary">
+                      <span className="text-label-sm text-tertiary">
                         {needsGrant
                           ? "Permission required"
                           : "Permission granted"}
                       </span>
                     </div>
                     {needsGrant ? (
-                      <p className="mt-1 paragraph-xs text-tertiary">
+                      <p className="mt-1 text-body-sm text-tertiary">
                         {descriptor.bundleId}
                       </p>
                     ) : null}
@@ -566,7 +566,7 @@ export function AppsScreen({
                 Cancel
               </Button>
               <Button
-                variant={bulkReview.kind === "uninstall" ? "danger" : "tinted"}
+                variant={bulkReview.kind === "uninstall" ? "danger" : "primary"}
                 disabled={bulkRunning || bulkReview.ids.length === 0}
                 onClick={() => {
                   const review = bulkReview;

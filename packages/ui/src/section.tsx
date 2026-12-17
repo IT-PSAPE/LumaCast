@@ -66,7 +66,7 @@ function Root({ density = 'comfortable', className, children }: SectionProps) {
 
 function Header({ className, children }: SectionHeaderProps) {
   const density = useContext(SectionDensityContext);
-  const HeaderLabel = density === 'compact' ? Label.xs : Label.sm;
+  const HeaderLabel = density === 'compact' ? Label.sm : Label.md;
   const content: ReactNode[] = [];
   let actions: ReactNode = null;
   for (const child of Children.toArray(children)) {

@@ -23,6 +23,11 @@ function rotateSourceContext(context: CanvasRenderingContext2D, source: StreamSo
   context.translate(-centerX, -centerY);
 }
 
+/** Returns null when keying is unavailable; the source is then drawn as it is. */
+interface ChromaKeyRenderer {
+  render: (...args: Parameters<ChromaKeyProcessor['render']>) => HTMLCanvasElement | null;
+}
+
 interface Props {
   project: StreamProject;
   scene: StreamScene;
@@ -58,7 +63,7 @@ function drawSources(
   videos: Map<string, HTMLVideoElement>,
   overlayVideos: ReadonlyMap<string, HTMLVideoElement> | undefined,
   images: Map<string, HTMLImageElement>,
-  keyProcessor: ChromaKeyProcessor | null,
+  keyProcessor: ChromaKeyRenderer,
   scenesById: Map<string, StreamScene>,
   sceneCanvases: Map<string, HTMLCanvasElement>,
   scenePath: Set<string>,
@@ -126,7 +131,7 @@ function drawSources(
         const cropHeight = image.naturalHeight - crop.top - crop.bottom;
         if (cropWidth > 0 && cropHeight > 0) {
           let keyed: HTMLCanvasElement | null = null;
-          if (source.chromaKey?.enabled && keyProcessor) {
+          if (source.chromaKey?.enabled) {
             try { keyed = keyProcessor.render(image, source.transform, source.chromaKey, crop, image.naturalWidth, image.naturalHeight); } catch { /* Keep drawing the original if a frame cannot be keyed. */ }
           }
           try {
@@ -163,7 +168,7 @@ function drawSources(
         const cropHeight = video.videoHeight - crop.top - crop.bottom;
         if (cropWidth > 0 && cropHeight > 0) {
           let keyed: HTMLCanvasElement | null = null;
-          if (source.chromaKey?.enabled && keyProcessor) {
+          if (source.chromaKey?.enabled) {
             try { keyed = keyProcessor.render(video, source.transform, source.chromaKey, crop, video.videoWidth, video.videoHeight); } catch { /* Keep drawing the original if a frame cannot be keyed. */ }
           }
           try {
@@ -196,7 +201,7 @@ function drawScene(
   videos: Map<string, HTMLVideoElement>,
   overlayVideos: ReadonlyMap<string, HTMLVideoElement> | undefined,
   images: Map<string, HTMLImageElement>,
-  keyProcessor: ChromaKeyProcessor | null,
+  keyProcessor: ChromaKeyRenderer,
   scenesById: Map<string, StreamScene>,
   sceneCanvases: Map<string, HTMLCanvasElement>,
   pixelScaleX: number,
@@ -247,12 +252,21 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
     let frame = 0;
     let finishedTransition = false;
     let lastDrawAt = Number.NEGATIVE_INFINITY;
-    let keyProcessor: ChromaKeyProcessor | null = null;
+    let keyProcessor: ChromaKeyProcessor | null | undefined;
     const scenesById = new Map(project.scenes.map((item) => [item.id, item]));
     const outgoingScenesById = new Map((outgoingProject?.scenes ?? project.scenes).map((item) => [item.id, item]));
     const sceneCanvases = new Map<string, HTMLCanvasElement>();
-    const keyRenderScale = initialScale * Math.min(1, canvasViewport.scale);
-    try { keyProcessor = new ChromaKeyProcessor(baseWidth, baseHeight, keyRenderScale); } catch { /* Chroma key is unavailable when WebGL cannot initialize. */ }
+    let keyRenderScale = initialScale * Math.min(1, canvasViewport.scale);
+    // Opened for the first keyed source only: the browser drops the oldest WebGL context past 16, and a collection can
+    // show more scene thumbnails than that.
+    const keyRenderer: ChromaKeyRenderer = {
+      render: (...args) => {
+        if (keyProcessor === undefined) {
+          try { keyProcessor = new ChromaKeyProcessor(baseWidth, baseHeight, keyRenderScale); } catch { keyProcessor = null; /* Chroma key is unavailable when WebGL cannot initialize. */ }
+        }
+        return keyProcessor?.render(...args) ?? null;
+      },
+    };
     const draw = (now = performance.now()) => {
       if (!renderEnabled) return;
       if (maxFrameRate && maxFrameRate > 0 && now - lastDrawAt < 1000 / maxFrameRate) {
@@ -262,7 +276,8 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
       lastDrawAt = now;
       const scale = resizeCanvas();
       const sourcePixelScale = (canvas.width / outputWidth) * canvasViewport.scale;
-      keyProcessor?.resize(scale * Math.min(1, canvasViewport.scale));
+      keyRenderScale = scale * Math.min(1, canvasViewport.scale);
+      keyProcessor?.resize(keyRenderScale);
       context.fillStyle = '#000000';
       context.fillRect(0, 0, canvas.width, canvas.height);
       context.save();
@@ -271,7 +286,7 @@ export const CanvasComposition = forwardRef<HTMLCanvasElement, Props>(function C
         context.save();
         context.translate(canvasViewport.x, canvasViewport.y);
         context.scale(canvasViewport.scale, canvasViewport.scale);
-        drawScene(context, targetScene, baseWidth, baseHeight, videoElements, overlayVideoElements, imageElements, keyProcessor, targetScenesById, sceneCanvases, sourcePixelScale, sourcePixelScale, alpha, offsetX);
+        drawScene(context, targetScene, baseWidth, baseHeight, videoElements, overlayVideoElements, imageElements, keyRenderer, targetScenesById, sceneCanvases, sourcePixelScale, sourcePixelScale, alpha, offsetX);
         context.restore();
       };
       const fromScene = transition

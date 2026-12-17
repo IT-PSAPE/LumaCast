@@ -1,6 +1,6 @@
-import { FilmStrip, Image, Square, TextT } from '@phosphor-icons/react';
+import { FilmStrip, Image, Square } from '@phosphor-icons/react';
 import { useStagePanelController } from '@lumacast/canvas';
-import { Toolbar, EmptyState } from '@lumacast/ui';
+import { Label, Toolbar, EmptyState, TextT } from '@lumacast/ui';
 import { MediaPickerDialog } from '../../components/overlays/media-picker-dialog';
 import { useElements } from '../../contexts/canvas/canvas-context';
 import { useActiveEditorSource } from '../../contexts/canvas/use-active-editor-source';
@@ -71,8 +71,8 @@ export function StagePanel() {
         )}
       </div>
 
-      <footer className="flex items-center gap-4 border-t border-primary bg-surface-floating px-3 py-1 text-sm text-secondary">
-        <span className="font-medium text-tertiary">Selection</span>
+      <footer className="flex items-center gap-4 border-t border-primary bg-surface-floating px-3 py-1 text-body-sm text-secondary">
+        <Label.sm tone="muted">Selection</Label.sm>
         <span>X: {formatMetric(x)}</span>
         <span>Y: {formatMetric(y)}</span>
         <span>W: {formatMetric(width)}</span>

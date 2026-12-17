@@ -203,7 +203,7 @@ export function SortableBlock({ index, block, isSelected, rowRef, contentRef, ac
             )}
         >
             <span className='w-3 pt-1 text-tertiary'>
-                <Label.xs className="sm">{index + 1}</Label.xs>
+                <Label.sm className="sm">{index + 1}</Label.sm>
             </span>
             <div className={cn('flex-1 group relative flex items-start rounded-control px-1 py-0.5 pt-1.25', !isSelected && 'hover:bg-tertiary')}>
                 <textarea
@@ -211,7 +211,7 @@ export function SortableBlock({ index, block, isSelected, rowRef, contentRef, ac
                     value={block.content}
                     rows={1}
                     spellCheck={false}
-                    className="doc-block flex-1 resize-none overflow-hidden whitespace-pre-wrap bg-transparent px-0.5 py-px text-paragraph-sm text-primary outline-none placeholder:text-tertiary"
+                    className="doc-block flex-1 resize-none overflow-hidden whitespace-pre-wrap bg-transparent px-0.5 py-px text-body-md text-primary outline-none placeholder:text-tertiary"
                     placeholder="Type something..."
                     // Pasted newline-separated text must be split into separate
                     // blocks here. The global editable shortcut fallback bypasses

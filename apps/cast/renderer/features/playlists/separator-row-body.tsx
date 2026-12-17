@@ -113,7 +113,7 @@ export function SeparatorRowBody({
             value={row.label}
             onValueChange={handleRename}
             enabled={!overlay}
-            className="label-xs flex-1"
+            className="text-label-sm flex-1"
           />
         </div>
       </div>

@@ -29,11 +29,11 @@ export function CanvasCueCard({ row, index, isSelected, onClick }: CanvasCueCard
       )}
     >
       <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-tertiary text-secondary">
-        <FlowArrow className="size-icon-sm" />
+        <FlowArrow className="size-icon-md" />
       </span>
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="text-xs uppercase tracking-wide text-tertiary">Cue {index + 1}</span>
-        <span className={cn('truncate text-sm', label ? 'text-primary' : 'text-tertiary italic')}>
+        <span className="text-annotation uppercase text-tertiary">Cue {index + 1}</span>
+        <span className={cn('truncate text-body-sm', label ? 'text-primary' : 'text-tertiary italic')}>
           {label ?? 'Unconfigured — set kind + target in the inspector'}
         </span>
       </div>

@@ -34,12 +34,12 @@ export function MediaLibrarySettingsPanel() {
   return (
     <section className="flex flex-col gap-3 border-b border-primary pb-5 last:border-b-0 last:pb-0">
       <header className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold text-primary">Media library</h2>
+        <h2 className="text-label-sm font-semibold text-primary">Media library</h2>
         <Button onClick={() => void handleReclaim()} disabled={inFlight}>
           {inFlight ? 'Reclaiming…' : 'Reclaim unused media'}
         </Button>
       </header>
-      {result ? <p className="text-xs text-secondary">{result}</p> : null}
+      {result ? <p className="text-body-sm text-secondary">{result}</p> : null}
     </section>
   );
 }

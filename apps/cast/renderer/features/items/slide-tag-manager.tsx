@@ -106,7 +106,7 @@ export function SlideTagManagerProvider({ children }: { children: ReactNode }) {
             />
             {editor.mode === 'create' ? (
               <fieldset className="grid grid-cols-8 gap-2">
-                <legend className="mb-2 text-sm text-secondary">Color</legend>
+                <legend className="mb-2 text-body-sm text-secondary">Color</legend>
                 {LABEL_COLOR_OPTIONS.map((option) => (
                   <button
                     key={option.key}
@@ -128,7 +128,7 @@ export function SlideTagManagerProvider({ children }: { children: ReactNode }) {
                   <Modal.Footer>{(
             <div className="flex w-full items-center justify-end gap-2">
               <Button variant="ghost" disabled={busy} onClick={() => setEditor(null)}>Cancel</Button>
-              <Button variant="success" disabled={busy || !name.trim()} onClick={() => { void save(); }}>
+              <Button variant="primary" disabled={busy || !name.trim()} onClick={() => { void save(); }}>
                 {busy ? 'Saving…' : 'Save'}
               </Button>
             </div>

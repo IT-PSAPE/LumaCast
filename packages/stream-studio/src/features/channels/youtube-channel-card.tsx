@@ -137,7 +137,7 @@ export function YouTubeChannelCard({ api, settings, onChange, status, outputActi
               outputState={status.state}
               providerHealthFresh={channel.detailsResult?.broadcastId === broadcastId && channel.detailsResult.outputState === status.state}
             />
-            {channel.detailsError ? <p role="alert" className="label-xs text-error">{channel.detailsError}</p> : null}
+            {channel.detailsError ? <p role="alert" className="text-label-sm text-error">{channel.detailsError}</p> : null}
             <div className="flex justify-end"><Button onClick={() => setDetailsOpen(false)}>Done</Button></div>
           </div>
         </Modal>

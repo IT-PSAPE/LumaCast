@@ -61,7 +61,7 @@ export function BindingInspector() {
     <fieldset className="m-0 min-w-0 border-0 p-0">
       <Section.Root>
         <Section.Header>
-          <Label.xs>Link to</Label.xs>
+          <Label.sm>Link to</Label.sm>
         </Section.Header>
         <Section.Body>
           <Field labelPlacement="hidden">
@@ -85,7 +85,7 @@ export function BindingInspector() {
       {binding?.kind === 'timer' && (
         <Section.Root>
           <Section.Header>
-            <Label.xs>Timer</Label.xs>
+            <Label.sm>Timer</Label.sm>
           </Section.Header>
           <Section.Body>
             <Field labelPlacement="hidden">
@@ -100,7 +100,7 @@ export function BindingInspector() {
             </Field>
             <Section.Row>
               {hasLinkedTimer && (
-                <span className="min-w-0 flex-1 truncate font-mono text-sm tabular-nums text-secondary">
+                <span className="min-w-0 flex-1 truncate font-mono text-body-sm tabular-nums text-secondary">
                   {linkedReading?.text ?? '--:--'}
                 </span>
               )}
@@ -115,7 +115,7 @@ export function BindingInspector() {
       {binding?.kind === 'clock' && (
         <Section.Root>
           <Section.Header>
-            <Label.xs>Clock format</Label.xs>
+            <Label.sm>Clock format</Label.sm>
           </Section.Header>
           <Section.Body>
             <Field labelPlacement="hidden">
@@ -138,7 +138,7 @@ export function BindingInspector() {
       {(binding?.kind === 'current-slide-text' || binding?.kind === 'next-slide-text' || binding?.kind === 'slide-notes') && (
         <Section.Root>
           <Section.Body>
-            <p className="text-xs text-tertiary">
+            <p className="text-body-sm text-tertiary">
               This element will display the live value when the output is connected to a presentation. In the editor, a placeholder is shown.
             </p>
           </Section.Body>

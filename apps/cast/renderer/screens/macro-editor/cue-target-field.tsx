@@ -142,5 +142,5 @@ export function CueTargetField({ kind, payload, options, onChange }: CueTargetFi
       </>
     );
   }
-  return <div className="text-xs text-tertiary">No target needed for this cue.</div>;
+  return <div className="text-body-sm text-tertiary">No target needed for this cue.</div>;
 }

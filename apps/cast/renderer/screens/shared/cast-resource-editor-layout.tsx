@@ -1,7 +1,6 @@
-import { Plus } from '@phosphor-icons/react';
 import { PanelErrorBoundary } from '@renderer/components/feedback/panel-error-boundary';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
-import { Button, EmptyState, DropdownMenu, Panel, ScrollArea } from '@lumacast/ui';
+import { Button, EmptyState, DropdownMenu, Panel, ScrollArea, Plus } from '@lumacast/ui';
 import type { ReactNode } from 'react';
 
 interface CastResourceEditorLayoutProps {
@@ -50,7 +49,7 @@ export function CastResourceEditorLayout({
                     <DropdownMenu
                       align="end"
                       trigger={(
-                        <Button.Icon variant="default" size="sm" label="Add"><Plus /></Button.Icon>
+                        <Button.Icon variant="default" size="md" label="Add"><Plus /></Button.Icon>
                       )}
                       entries={[
                         { id: addActionId, label: createActionLabel, onSelect: onCreate },

@@ -1,6 +1,5 @@
 import { createContext, useContext, type ReactNode } from 'react';
-import { DotsThree } from '@phosphor-icons/react';
-import { Badge, Button, DropdownMenu, Label, cn, type MenuEntry, type StatusTone } from '@lumacast/ui';
+import { Badge, Button, DropdownMenu, Label, cn, type MenuEntry, type StatusTone, DotsThree } from '@lumacast/ui';
 
 export type ChannelState = 'ready' | 'connecting' | 'live' | 'paused' | 'failed' | 'disconnected';
 
@@ -59,11 +58,11 @@ function Header({ icon, name, status, statusTone, menu }: ChannelCardHeaderProps
   const tone = statusTone ?? preset?.tone ?? 'neutral';
   return (
     <div className="col-span-2 flex min-w-0 items-center gap-2">
-      <span aria-hidden="true" className="flex size-icon-sm shrink-0 items-center justify-center text-secondary [&>img]:size-icon-sm [&>svg]:size-icon-sm">{icon}</span>
-      <Label.xs tone="primary" weight="strong" className="flex-1">{name}</Label.xs>
+      <span aria-hidden="true" className="flex size-icon-md shrink-0 items-center justify-center text-secondary [&>img]:size-icon-md [&>svg]:size-icon-md">{icon}</span>
+      <Label.sm tone="primary" weight="strong" className="flex-1">{name}</Label.sm>
       {badgeText ? <Badge tone={tone}>{badgeText}</Badge> : null}
       {menu && menu.length > 0
-        ? <DropdownMenu trigger={<Button.Icon variant="ghost" size="xs" label={`${name} actions`}><DotsThree weight="bold" /></Button.Icon>} entries={menu} align="end" />
+        ? <DropdownMenu trigger={<Button.Icon variant="ghost" size="sm" label={`${name} actions`}><DotsThree weight="bold" /></Button.Icon>} entries={menu} align="end" />
         : null}
     </div>
   );
@@ -81,7 +80,7 @@ function Target({ children, value }: ChannelCardTargetProps) {
   return (
     <div className="col-start-1 min-w-0 [&>*]:w-full">
       {fixed
-        ? <div className="flex min-h-control-md items-center rounded-control bg-tertiary px-3 py-1.5"><Label.xs tone="secondary">{value}</Label.xs></div>
+        ? <div className="flex min-h-control-md items-center rounded-control bg-tertiary px-3 py-1.5"><Label.sm tone="secondary">{value}</Label.sm></div>
         : children}
     </div>
   );
@@ -102,7 +101,7 @@ function Detail({ tone = 'default', children }: ChannelCardDetailProps) {
   return (
     <p
       role={tone === 'error' ? 'alert' : undefined}
-      className={cn('col-span-2 min-w-0 label-xs', tone === 'error' ? 'text-error' : 'text-tertiary')}
+      className={cn('col-span-2 min-w-0 text-label-sm', tone === 'error' ? 'text-error' : 'text-tertiary')}
     >
       {children}
     </p>

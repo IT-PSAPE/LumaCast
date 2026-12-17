@@ -1,11 +1,10 @@
-import { Plus } from '@phosphor-icons/react';
 import { useCallback } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { Playlist } from '@lumacast/composition';
 import { useNavigation } from '@renderer/contexts/navigation-context';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
 import { useCast } from '@renderer/contexts/app-context';
-import { Panel, Button, useConfirm, ScrollArea } from '@lumacast/ui';
+import { Panel, Button, useConfirm, ScrollArea, Plus } from '@lumacast/ui';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
 import { SortableList, useSortableOrder } from '@renderer/components/layout/sortable-list';
 import { commitSelectedReorder } from '@lumacast/selection';

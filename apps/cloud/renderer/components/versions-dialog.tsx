@@ -55,12 +55,12 @@ export function VersionsDialog({
 
     ><Modal.Header><Modal.Title>{`${descriptor.productName} versions`}</Modal.Title></Modal.Header>
       {showInstalledVersion ? (
-        <p className="mb-2 paragraph-xs text-tertiary">
+        <p className="mb-2 text-body-sm text-tertiary">
           {installedVersion ? `Installed version ${installedVersion}` : "Installed version unknown"}
         </p>
       ) : null}
       {loading ? (
-        <p className="paragraph-sm text-tertiary">Loading…</p>
+        <p className="text-body-md text-tertiary">Loading…</p>
       ) : releases.length === 0 ? (
         <EmptyState.Root>
           <EmptyState.Title>No releases available</EmptyState.Title>
@@ -68,7 +68,7 @@ export function VersionsDialog({
       ) : (
         <>
         {offline ? (
-          <p className="paragraph-xs mb-2 text-tertiary">Offline. Reconnect to install or change versions.</p>
+          <p className="text-body-sm mb-2 text-tertiary">Offline. Reconnect to install or change versions.</p>
         ) : null}
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {releases.map((release, index) => {
@@ -78,21 +78,21 @@ export function VersionsDialog({
                 <ListRow actions="always">
                   <ListRow.Content>
                     <span className="flex items-center gap-2">
-                      <Label.sm tone="primary">{release.version}</Label.sm>
+                      <Label.md tone="primary">{release.version}</Label.md>
                       {index === 0 ? <Badge tone="brand">Latest</Badge> : null}
                       {release.legacy ? <Badge>Legacy</Badge> : null}
                       {isInstalled ? <Badge tone="success">Installed</Badge> : null}
                     </span>
-                    <Label.xs tone="muted">
+                    <Label.sm tone="muted">
                       {release.publishedAt
                         ? new Date(release.publishedAt).toLocaleDateString()
                         : "Unknown date"}
-                    </Label.xs>
+                    </Label.sm>
                   </ListRow.Content>
                   <ListRow.Actions>
                     <Button
                       variant="ghost"
-                      size="xs"
+                      size="sm"
                       onClick={() => {
                         void api.openReleaseNotes(descriptor.id, release.version);
                       }}

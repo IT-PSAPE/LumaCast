@@ -1,7 +1,7 @@
-import { Pause, Play, Repeat, SkipBack, SkipForward, SpeakerHigh, SpeakerX } from '@phosphor-icons/react';
+import { Pause, Play, SkipBack, SkipForward, SpeakerHigh, SpeakerX } from '@phosphor-icons/react';
 import { VolumeControl } from './volume-control';
 import { useRef, useState } from 'react';
-import { Button } from '@lumacast/ui';
+import { Button, Repeat } from '@lumacast/ui';
 import { useVideo } from '../../contexts/playback/playback-context';
 import { VideoFilmstripTrack } from './video-filmstrip-track';
 
@@ -65,7 +65,7 @@ export function VideoTransportControls() {
         <Button.Icon variant="ghost" label="Next video" disabled={!hasVideo} onClick={video.playNext}>
           <SkipForward />
         </Button.Icon>
-        <span className={`min-w-0 flex-1 truncate pl-2 text-xs ${hasVideo ? 'text-secondary' : 'text-tertiary'}`}>
+        <span className={`min-w-0 flex-1 truncate pl-2 text-body-sm ${hasVideo ? 'text-secondary' : 'text-tertiary'}`}>
           {armed?.name ?? 'No video armed'}
         </span>
       </div>

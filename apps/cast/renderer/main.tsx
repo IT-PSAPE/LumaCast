@@ -17,8 +17,8 @@ async function start() {
   }
   migrateLegacyRecastStorage();
   removeOrphanedLegacyStorage();
-  const { App } = await import('./App');
-  root.render(<React.StrictMode><App /></React.StrictMode>);
+  const [{ App }, { DuotoneIcons }] = await Promise.all([import('./App'), import('@lumacast/ui')]);
+  root.render(<React.StrictMode><DuotoneIcons><App /></DuotoneIcons></React.StrictMode>);
 }
 window.addEventListener('error', (event) => console.error('[Global error]', event.error));
 window.addEventListener('unhandledrejection', (event) => console.error('[Unhandled rejection]', event.reason));

@@ -18,10 +18,10 @@ export function AdjustmentControls({
     .filter((control) => control[5] === group)
     .map(([key, label, min, max, step]) => (
       <div key={key} className="adjustment my-1">
-        <div className="flex items-center justify-between text-secondary label-xs">
+        <div className="flex items-center justify-between text-secondary text-label-sm">
           <span>{label}</span>
           <Button
-            size="xs"
+            size="sm"
             variant="ghost"
             className="min-w-10 justify-end tabular-nums"
             title={`Reset ${label}`}

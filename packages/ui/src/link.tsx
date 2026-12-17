@@ -9,7 +9,7 @@ export interface LinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>,
 }
 
 export function Link({ children, label, className, disabled = false, tabIndex, onClick, href, role, ...props }: LinkProps) {
-  const classes = cn('inline-flex items-center gap-1.5 label-xs text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring', disabled && 'pointer-events-none opacity-50', className);
+  const classes = cn('inline-flex items-center gap-1.5 text-label-sm text-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring', disabled && 'pointer-events-none opacity-50', className);
   const content = children ?? label;
 
   if (disabled) {

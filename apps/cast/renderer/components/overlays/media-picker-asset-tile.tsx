@@ -20,8 +20,8 @@ export function MediaPickerAssetTile({
         <MediaThumbnail asset={asset} />
       </Tile.Media>
       <Tile.Caption>
-        <MediaAssetIcon asset={asset} className="size-icon-xs shrink-0 text-tertiary" />
-        <Label.xs>{asset.name}</Label.xs>
+        <MediaAssetIcon asset={asset} className="size-icon-sm shrink-0 text-tertiary" />
+        <Label.sm>{asset.name}</Label.sm>
       </Tile.Caption>
     </Tile>
   );

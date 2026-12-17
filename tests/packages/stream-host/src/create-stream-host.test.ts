@@ -42,7 +42,7 @@ function fakeServices() {
     projectStore: { flush: vi.fn().mockResolvedValue(undefined) },
     recordingPreferences: { load: vi.fn().mockResolvedValue({ directory: '', filenameFormat: '' }), knownDirectory: null as string | null },
     capture,
-    mediaAssets: { handler: vi.fn(() => () => new Response()) },
+    mediaAssets: { handler: vi.fn<() => () => Response | Promise<Response>>(() => () => new Response()) },
     streamOutput: { activeCount: 0, killAll: vi.fn(), stopAll: vi.fn().mockResolvedValue(undefined) },
     recordings: { activeCount: 0, closeAll: vi.fn().mockResolvedValue(undefined) },
     recordingRemuxer: { killAll: vi.fn() },
@@ -150,13 +150,20 @@ describe('createStreamHost lifecycle', () => {
     expect(excluded).toBe(EMBEDDED_EXCLUDED_CHANNELS);
   });
 
-  it('serves the media protocol once, starting the host if needed', () => {
+  it('serves the media protocol once, before the host starts, and answers 404 until it does', async () => {
     const f = fixture();
+    const served = new Response('image');
+    f.services.mediaAssets.handler.mockReturnValue(async () => served);
     f.host.registerMediaProtocol();
     f.host.registerMediaProtocol();
-    expect(f.host.started).toBe(true);
+    expect(f.host.started).toBe(false);
     expect(electron.protocol.handle).toHaveBeenCalledTimes(1);
-    expect(electron.protocol.handle.mock.calls[0]![0]).toBe(MEDIA_SCHEME);
+    const [scheme, handle] = electron.protocol.handle.mock.calls[0] as unknown as [string, (request: Request) => Promise<Response>];
+    expect(scheme).toBe(MEDIA_SCHEME);
+    const request = { url: 'lumastream://media/a.png' } as Request;
+    expect((await handle(request)).status).toBe(404);
+    f.host.start();
+    expect(await handle(request)).toBe(served);
   });
 
   it('exports one scheme set that never repeats a scheme Cast registers', () => {

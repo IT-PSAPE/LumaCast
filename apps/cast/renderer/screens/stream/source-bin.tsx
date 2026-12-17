@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { collectLibrarySources, findPlacementInScene, groupLibrarySources, sourceIcon, useWorkbenchContext, type LibrarySource } from '@lumacast/stream-studio';
 import type { MenuEntry } from '@lumacast/ui';
-import { EmptyState, Label, ListRow, Paragraph, PointContextMenu, usePointContextMenu } from '@lumacast/ui';
+import { EmptyState, Label, ListRow, Body, PointContextMenu, usePointContextMenu } from '@lumacast/ui';
 import { useBinControls } from '@renderer/components/controls/bin-controls';
 import { Thumbnail } from '@renderer/components/display/thumbnail';
 import { ThumbnailGrid } from '@renderer/components/layout/thumbnail-grid';
@@ -35,7 +35,7 @@ function SourceBinItem({ entry, mode }: { entry: LibrarySource; mode: 'grid' | '
             <Thumbnail.Caption>
               <div className="flex min-w-0 items-center gap-1.5 text-secondary">
                 <span className="shrink-0 text-tertiary">{sourceIcon(source.kind, source.mediaKind)}</span>
-                <Paragraph.xs className="truncate">{source.name}</Paragraph.xs>
+                <Body.sm className="truncate">{source.name}</Body.sm>
               </div>
             </Thumbnail.Caption>
           </Thumbnail.Tile>
@@ -44,7 +44,7 @@ function SourceBinItem({ entry, mode }: { entry: LibrarySource; mode: 'grid' | '
           <div onContextMenu={(event) => menu.show(event)}>
             <ListRow density="compact" selected={selected} onClick={select} surfaceProps={{ onDoubleClick: add }}>
               <ListRow.Leading>{sourceIcon(source.kind, source.mediaKind)}</ListRow.Leading>
-              <ListRow.Content><Paragraph.xs className="truncate">{source.name}</Paragraph.xs></ListRow.Content>
+              <ListRow.Content><Body.sm className="truncate">{source.name}</Body.sm></ListRow.Content>
             </ListRow>
           </div>
         )}
@@ -66,7 +66,7 @@ export function SourceBin({ columns }: { columns: number }) {
     <div className="flex flex-col gap-3">
       {groups.map((group) => (
         <section key={group.id} aria-label={group.label} className="flex flex-col gap-1.5">
-          <Label.sm tone="secondary">{group.label}</Label.sm>
+          <Label.md tone="secondary">{group.label}</Label.md>
           {state.viewMode === 'grid'
             ? <ThumbnailGrid columns={columns}>{group.entries.map((entry) => <SourceBinItem key={entry.key} entry={entry} mode="grid" />)}</ThumbnailGrid>
             : <div className="flex flex-col gap-0.5">{group.entries.map((entry) => <SourceBinItem key={entry.key} entry={entry} mode="list" />)}</div>}

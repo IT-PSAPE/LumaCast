@@ -1,6 +1,6 @@
-import { DotsThree, FilmStrip, Image, PencilSimple, Plus, SpeakerX, Square, Stack, TextAlignLeft, XCircle } from '@phosphor-icons/react';
+import { FilmStrip, Image, PencilSimple, SpeakerX, Square, Stack, XCircle } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Button, DropdownMenu, Panel, Tabs, Toolbar } from '@lumacast/ui';
+import { Button, DropdownMenu, Panel, Tabs, Toolbar, DotsThree, Plus, TextAlignLeft } from '@lumacast/ui';
 import { useNavigation } from '../../contexts/navigation-context';
 import { useOverlayEditor, useStageEditor } from '../../contexts/asset-editor/asset-editor-context';
 import { useAudio, usePresentationLayers, useStagePlayback } from '../../contexts/playback/playback-context';
@@ -172,7 +172,7 @@ export function ProgramPanel() {
                 <DropdownMenu
                   align="end"
                   className="min-w-64"
-                  trigger={<Button.Icon label="More actions" variant="ghost" size="sm"><DotsThree /></Button.Icon>}
+                  trigger={<Button.Icon label="More actions" variant="ghost" size="md"><DotsThree /></Button.Icon>}
                 >
                   <DropdownMenu.Item
                     label={ASSET_TAB_CONTROLS[bottomTab].editLabel}

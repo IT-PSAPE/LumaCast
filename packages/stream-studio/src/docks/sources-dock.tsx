@@ -3,8 +3,8 @@ import {
   type CSSProperties, type Dispatch, type JSX, type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type SetStateAction,
 } from 'react';
-import { CaretDown, CaretRight, Eye, EyeSlash, Lock, LockOpen, Stack, StackSimple, Warning, WarningCircle } from '@phosphor-icons/react';
-import { AudioMeter, EmptyState, Input, Label, ListRow, Modal, PointContextMenu, Panel, Button, ScrollArea, Tooltip, cn, usePointContextMenu, type MenuEntry, type MeterZone } from '@lumacast/ui';
+import { Eye, EyeSlash, Lock, LockOpen, Stack, StackSimple, Warning, WarningCircle } from '@phosphor-icons/react';
+import { AudioMeter, EmptyState, Input, Label, ListRow, Modal, PointContextMenu, Panel, Button, ScrollArea, Tooltip, cn, usePointContextMenu, type MenuEntry, type MeterZone, CaretDown, CaretRight } from '@lumacast/ui';
 import { moveSelectedIds, useMultiSelectionKeyHandler, type SelectionModifiers } from '@lumacast/selection';
 import { sourceIcon } from '../source/source-ui';
 import { SourceProperties, type SourcePropertiesProps } from './source-properties';
@@ -12,6 +12,7 @@ import { AddSourceMenu, SourceActionsMenu } from './sources-dock-menus';
 import { DOCK_BODY_VIEWPORT } from './dock-header';
 import { buildSourceMenuEntries, clampSourceName, isInteractiveTarget, locateSource, visibleSourceIds, type AddSourceMenuActions, type SourceActions } from './sources-dock-model';
 import { useSourceDrag } from './use-source-drag';
+import { loudestSide, type StereoLevel } from '../audio/audio-meter-model';
 import { focusAndSelectOnMount } from '../shared/focus';
 import type { StreamSource } from '@lumacast/stream-model';
 import { sourceAvailabilityDescription, type SourceStatus } from '../source/source-availability';
@@ -35,7 +36,7 @@ export interface SourcesDockProps {
   selectedSourceIds: string[];
   collapsedGroupIds: string[];
   setCollapsedGroupIds: Dispatch<SetStateAction<string[]>>;
-  meterLevels: Record<string, number>;
+  meterLevels: Record<string, StereoLevel>;
   /** Current capture/media readiness, keyed by stable source ID. Ready entries are not shown. */
   sourceStatuses?: Readonly<Record<string, SourceStatus>>;
   onSelectSourceRow: (event: SelectionModifiers & { type?: string }, sourceId: string) => void;
@@ -311,11 +312,11 @@ export function SourcesDock({
           >
               <ListRow.Leading>
                 {depth > 0 ? <span aria-hidden="true" className="shrink-0" style={{ width: `calc(${depth} * var(--space-3-5))` }} /> : null}
-                {isGroup ? <Button.Icon variant="ghost" size="xs" label={`${collapsed ? 'Expand' : 'Collapse'} ${source.name}`} aria-expanded={!collapsed} onClick={(event) => {
+                {isGroup ? <Button.Icon variant="ghost" size="sm" label={`${collapsed ? 'Expand' : 'Collapse'} ${source.name}`} aria-expanded={!collapsed} onClick={(event) => {
                   event.stopPropagation();
                   setCollapsedGroupIds((current) => collapsed ? current.filter((id) => id !== source.id) : [...current, source.id]);
                 }}>{collapsed ? <CaretRight /> : <CaretDown />}</Button.Icon> : null}
-                <span className="inline-flex size-icon-md items-center justify-center">{sourceIcon(source.kind, source.mediaKind)}</span>
+                <span className="inline-flex size-icon-lg items-center justify-center">{sourceIcon(source.kind, source.mediaKind)}</span>
               </ListRow.Leading>
               <ListRow.Content>
                 {renamingId === source.id
@@ -337,10 +338,10 @@ export function SourcesDock({
                         commitRename(source);
                       }}
                     />
-                  : <Label.xs title={source.name} onDoubleClick={(event) => { event.stopPropagation(); beginRename(source); }}>{source.name}</Label.xs>}
+                  : <Label.sm title={source.name} onDoubleClick={(event) => { event.stopPropagation(); beginRename(source); }}>{source.name}</Label.sm>}
               </ListRow.Content>
               <ListRow.Trailing>
-                {meterLevels[source.id] !== undefined && <AudioMeter className="w-icon-xl" size="sm" fill="banded" min={0} max={1} zones={SOURCE_LEVEL_ZONES} value={meterLevels[source.id] ?? 0} label={`${source.name} level`} />}
+                {meterLevels[source.id] !== undefined && <AudioMeter className="w-8" size="sm" fill="banded" min={0} max={1} zones={SOURCE_LEVEL_ZONES} value={loudestSide(meterLevels[source.id])} label={`${source.name} level`} />}
                 {statusDescription && sourceStatus && (sourceStatus.state === 'warning' || sourceStatus.state === 'unavailable')
                   ? <span
                     id={`source-status-${source.id}`}
@@ -350,15 +351,15 @@ export function SourcesDock({
                     aria-label={statusDescription}
                     title={statusDescription}
                   >
-                    {sourceStatus.state === 'warning' ? <Warning aria-hidden="true" className="size-icon-xs" /> : <WarningCircle aria-hidden="true" className="size-icon-xs" />}
+                    {sourceStatus.state === 'warning' ? <Warning aria-hidden="true" className="size-icon-sm" /> : <WarningCircle aria-hidden="true" className="size-icon-sm" />}
                   </span>
                   : statusDescription ? <span id={`source-status-${source.id}`} className="sr-only">{statusDescription}</span> : null}
               </ListRow.Trailing>
               <ListRow.Actions>
-                <Tooltip content={source.visible ? 'Hide source' : 'Show source'}><Button.Icon variant="ghost" size="xs" label={`Visible ${source.name}`} pressed={source.visible} onClick={(event) => { event.stopPropagation(); onUpdateSource(source.id, (current) => ({ ...current, visible: !current.visible })); }}>
+                <Tooltip content={source.visible ? 'Hide source' : 'Show source'}><Button.Icon variant="ghost" size="sm" label={`Visible ${source.name}`} pressed={source.visible} onClick={(event) => { event.stopPropagation(); onUpdateSource(source.id, (current) => ({ ...current, visible: !current.visible })); }}>
                   {source.visible ? <Eye /> : <EyeSlash />}
                 </Button.Icon></Tooltip>
-                <Tooltip content={source.locked ? 'Unlock source' : 'Lock source'}><Button.Icon variant="ghost" size="xs" label={`Lock ${source.name}`} pressed={!!source.locked} onClick={(event) => { event.stopPropagation(); onToggleSourceLock(source.id); }}>{source.locked ? <Lock /> : <LockOpen />}</Button.Icon></Tooltip>
+                <Tooltip content={source.locked ? 'Unlock source' : 'Lock source'}><Button.Icon variant="ghost" size="sm" label={`Lock ${source.name}`} pressed={!!source.locked} onClick={(event) => { event.stopPropagation(); onToggleSourceLock(source.id); }}>{source.locked ? <Lock /> : <LockOpen />}</Button.Icon></Tooltip>
               </ListRow.Actions>
           </ListRow>
         </div>
@@ -378,7 +379,7 @@ export function SourcesDock({
       <div className={cn('dock-list-root px-1.5 py-1', isEmpty && 'flex grow flex-col')} role="tree" aria-label="Sources" aria-multiselectable="true" onKeyDown={handleSelectionKeys}>
         {isEmpty && (
           <EmptyState.Root fill className="min-h-fit">
-            <EmptyState.Icon><StackSimple className="size-icon-md" /></EmptyState.Icon>
+            <EmptyState.Icon><StackSimple className="size-icon-lg" /></EmptyState.Icon>
             <EmptyState.Title>No sources yet</EmptyState.Title>
             <EmptyState.Description>Add a source to this scene.</EmptyState.Description>
           </EmptyState.Root>
@@ -412,7 +413,7 @@ export function SourcesDock({
       <Panel.Header data-dock-handle className="cursor-grab select-none">
         <Panel.HeaderContent>
           <Stack />
-          <Label.sm tone="primary">Sources</Label.sm>
+          <Label.md tone="primary">Sources</Label.md>
         </Panel.HeaderContent>
         <Panel.HeaderActions>{addMenu}{actionsMenu}</Panel.HeaderActions>
       </Panel.Header>
@@ -423,7 +424,7 @@ export function SourcesDock({
         className="source-properties-modal"
         onClose={() => setPropertiesOpenForId(null)}
       ><Modal.Header><Modal.Title>Source Properties</Modal.Title></Modal.Header>
-        <SourceProperties source={selectedSource} {...properties} />
+        <ScrollArea className="min-h-0 flex-1"><SourceProperties source={selectedSource} {...properties} /></ScrollArea>
       </Modal>}
       {resizer}
     </Panel>

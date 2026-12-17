@@ -26,14 +26,12 @@ export function AgentChatTrigger() {
     <Tooltip content="Assistant" side="bottom">
       <Button.Icon
         ref={buttonRef}
-        variant="ghost"
-        size="sm"
         label="Assistant"
         pressed={state.open}
         aria-busy={state.hasActiveRun || undefined}
         onClick={actions.toggle}
       >
-        <Sparkle className="size-icon-sm" aria-hidden="true" />
+        <Sparkle className="size-icon-md" aria-hidden="true" />
         {state.hasActiveRun ? <span className="absolute right-1 top-1 size-1.5 rounded-full bg-brand animate-pulse" aria-hidden="true" /> : null}
       </Button.Icon>
     </Tooltip>

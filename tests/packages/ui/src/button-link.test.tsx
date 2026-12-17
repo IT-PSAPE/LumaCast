@@ -7,11 +7,11 @@ afterEach(cleanup);
 describe('Button', () => {
   it('sets the pressed state and keeps the variant fill while loading', () => {
     const onClick = vi.fn();
-    render(<Button variant="success" pressed loading onClick={onClick}>Save</Button>);
+    render(<Button variant="danger" pressed loading onClick={onClick}>Save</Button>);
     const button = screen.getByRole('button', { name: 'Save' });
     expect(button.getAttribute('aria-pressed')).toBe('true');
     expect(button.getAttribute('aria-busy')).toBe('true');
-    expect(button.className).toContain('bg-success-soft');
+    expect(button.className).toContain('bg-error-soft');
     expect(button.querySelector('[data-spinner]')).toBeTruthy();
     fireEvent.click(button);
     expect(onClick).not.toHaveBeenCalled();

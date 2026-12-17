@@ -1,6 +1,6 @@
-import { Check, Playlist } from '@phosphor-icons/react';
 import { ItemIcon } from '@renderer/components/display/entity-icon';
-import { EmptyState, Label, ListRow } from '@lumacast/ui';
+import { Playlist } from '@phosphor-icons/react';
+import { EmptyState, Label, ListRow, Check } from '@lumacast/ui';
 import type { Row } from './import-export-shared';
 
 export function RowList({
@@ -32,15 +32,15 @@ export function RowList({
           onClick={() => onToggle(row)}
         >
           <ListRow.Leading>
-            {row.kind === 'playlist' ? <Playlist className="size-icon-sm" /> : <ItemIcon entity={row.item.type} />}
+            {row.kind === 'playlist' ? <Playlist className="size-icon-md" /> : <ItemIcon entity={row.item.type} />}
           </ListRow.Leading>
-          <ListRow.Content><Label.sm>{row.title}</Label.sm></ListRow.Content>
+          <ListRow.Content><Label.md>{row.title}</Label.md></ListRow.Content>
           <ListRow.Trailing>
-            <Label.xs tone="muted" className="uppercase">
+            <span className="text-annotation uppercase text-tertiary">
               {row.kind === 'item' ? row.item.type : 'playlist'}
-            </Label.xs>
+            </span>
           </ListRow.Trailing>
-          {isSelected(row) ? <ListRow.Trailing><Check className="size-icon-xs text-brand" /></ListRow.Trailing> : null}
+          {isSelected(row) ? <ListRow.Trailing><Check className="size-icon-sm text-brand" /></ListRow.Trailing> : null}
         </ListRow>
       ))}
     </div>

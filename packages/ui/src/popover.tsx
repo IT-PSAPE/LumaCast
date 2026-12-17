@@ -60,12 +60,14 @@ function Root({ children, anchor, open, defaultOpen = false, onOpenChange }: Pop
   const isControlled = open !== undefined;
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
   const resolvedOpen = isControlled ? open : uncontrolledOpen;
-  const { zIndex } = useOverlayStackEntry(resolvedOpen);
+  const { zIndex, isTopmost } = useOverlayStackEntry(resolvedOpen);
   const container = useOverlayContainer();
 
   const handleOpenChange = useCallback((nextOpen: boolean, details: BasePopover.Root.ChangeEventDetails) => {
     if (!nextOpen && details.reason === 'outside-press') {
       const target = details.event.target;
+      // A dialog opened from this popover (a confirmation) sits above it; answering it is not a press outside.
+      if (!isTopmost && target instanceof Element && target.closest('.modal,.modal-backdrop')) return details.cancel();
       // An external anchor commonly toggles its own popover; don't make that
       // click close and then immediately reopen it. Keep nested popup actions
       // alive while their item click is delivered.
@@ -74,7 +76,7 @@ function Root({ children, anchor, open, defaultOpen = false, onOpenChange }: Pop
     }
     if (!isControlled) setUncontrolledOpen(nextOpen);
     onOpenChange?.(nextOpen);
-  }, [anchor, isControlled, onOpenChange]);
+  }, [anchor, isControlled, isTopmost, onOpenChange]);
 
   const value = useMemo(() => ({ open: resolvedOpen, anchor, zIndex, container }), [anchor, container, resolvedOpen, zIndex]);
 

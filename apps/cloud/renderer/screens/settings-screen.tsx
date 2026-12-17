@@ -4,7 +4,7 @@ import {
   Button,
   SegmentedControl,
   Switch,
-  Title,
+  Heading,
   Field,
 } from "@lumacast/ui";
 import { suiteApp } from "@lumacast/suite";
@@ -37,11 +37,11 @@ export function SettingsScreen({ overview, api }: SettingsScreenProps) {
 
   return (
     <div className="flex flex-col gap-8">
-      <Title.h4>Settings</Title.h4>
+      <Heading.lg>Settings</Heading.lg>
       <ActionErrors failures={feedback.failures} onRetry={(failure) => run(failure.action)} onDismiss={feedback.dismiss} isBusy={() => busy} />
 
       <section className="flex flex-col gap-3">
-        <Title.h6>Install location</Title.h6>
+        <Heading.sm>Install location</Heading.sm>
         <SegmentedControl
           value={settings.installScope}
           onValueChange={(value) => {
@@ -53,13 +53,13 @@ export function SettingsScreen({ overview, api }: SettingsScreenProps) {
             All users
           </SegmentedControl.Label>
         </SegmentedControl>
-        <p className="paragraph-xs text-tertiary">
+        <p className="text-body-sm text-tertiary">
           {host.installLocations[settings.installScope]}
         </p>
       </section>
 
       <section className="flex flex-col gap-3">
-        <Title.h6>Updates</Title.h6>
+        <Heading.sm>Updates</Heading.sm>
         <Field labelPlacement="inline"><Field.Label>Check for updates on launch</Field.Label>
           <Switch
             checked={settings.checkOnLaunch}
@@ -81,16 +81,16 @@ export function SettingsScreen({ overview, api }: SettingsScreenProps) {
       </section>
 
       <section className="flex flex-col gap-3">
-        <Title.h6>Permissions</Title.h6>
+        <Heading.sm>Permissions</Heading.sm>
         {settings.grants.length === 0 ? (
-          <p className="paragraph-xs text-tertiary">No apps granted yet.</p>
+          <p className="text-body-sm text-tertiary">No apps granted yet.</p>
         ) : (
           <div className="flex flex-col gap-2">
             {settings.grants.map((grant) => (
               <ListRow key={grant.app} actions="always">
                 <ListRow.Content>
-                  <Label.sm tone="primary">{suiteApp(grant.app).productName}</Label.sm>
-                  <Label.xs tone="muted" className="w-full">{grant.bundleId}</Label.xs>
+                  <Label.md tone="primary">{suiteApp(grant.app).productName}</Label.md>
+                  <Label.sm tone="muted" className="w-full">{grant.bundleId}</Label.sm>
                 </ListRow.Content>
                 <ListRow.Actions>
                   <Button
@@ -110,9 +110,9 @@ export function SettingsScreen({ overview, api }: SettingsScreenProps) {
       </section>
 
       <section className="flex flex-col gap-3">
-        <Title.h6>About</Title.h6>
+        <Heading.sm>About</Heading.sm>
         <div className="flex items-center justify-between gap-4">
-          <span className="paragraph-sm text-secondary">
+          <span className="text-body-md text-secondary">
             LumaCloud {host.cloudVersion}
           </span>
           <Button

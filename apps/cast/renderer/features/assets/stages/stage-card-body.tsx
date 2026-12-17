@@ -106,7 +106,7 @@ export function StageCardBody({ stage, isActive, isResourceSelected, onActivate,
             </SceneFrame>
           </Thumbnail.Body>
           <Thumbnail.Caption>
-            <RenameField ref={renameRef} value={stage.name} onValueChange={handleRename} className="label-xs" />
+            <RenameField ref={renameRef} value={stage.name} onValueChange={handleRename} className="text-label-sm" />
           </Thumbnail.Caption>
         </Thumbnail.Tile>
       </div>

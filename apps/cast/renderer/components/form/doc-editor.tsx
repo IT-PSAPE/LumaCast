@@ -810,7 +810,7 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
                     />
                     <Button
                         variant="ghost"
-                        size="xs"
+                        size="sm"
                         pressed={matchCase}
                         aria-label="Match case"
                         data-testid="doc-find-match-case"
@@ -818,14 +818,14 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
                     >
                         Aa
                     </Button>
-                    <Button variant="ghost" size="xs" aria-label="Previous match" data-testid="doc-find-prev" onClick={findPrev}>↑</Button>
-                    <Button variant="ghost" size="xs" aria-label="Next match" data-testid="doc-find-next" onClick={findNext}>↓</Button>
+                    <Button variant="ghost" size="sm" aria-label="Previous match" data-testid="doc-find-prev" onClick={findPrev}>↑</Button>
+                    <Button variant="ghost" size="sm" aria-label="Next match" data-testid="doc-find-next" onClick={findNext}>↓</Button>
                     <span data-testid="doc-find-count" className="min-w-10 text-center text-tertiary">
                         {findText && matches.length > 0 ? `${Math.max(activeMatchIdx + 1, 0)}/${matches.length}` : ''}
                     </span>
-                    <Button variant="ghost" size="xs" data-testid="doc-find-replace" onClick={replaceCurrent}>Replace</Button>
-                    <Button variant="ghost" size="xs" data-testid="doc-find-replace-all" onClick={replaceAll}>All</Button>
-                    <Button variant="ghost" size="xs" aria-label="Close find" data-testid="doc-find-close" onClick={closeFind}>×</Button>
+                    <Button variant="ghost" size="sm" data-testid="doc-find-replace" onClick={replaceCurrent}>Replace</Button>
+                    <Button variant="ghost" size="sm" data-testid="doc-find-replace-all" onClick={replaceAll}>All</Button>
+                    <Button variant="ghost" size="sm" aria-label="Close find" data-testid="doc-find-close" onClick={closeFind}>×</Button>
                 </div>
             )}
             <div className="mx-auto w-full max-w-width-xl space-y-0.5">

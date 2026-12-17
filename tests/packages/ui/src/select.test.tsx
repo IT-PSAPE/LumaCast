@@ -60,6 +60,11 @@ describe('Select', () => {
     expect(screen.getByRole('combobox', { name: 'Letter' })).toHaveTextContent('Beta');
   });
 
+  it('shows a shorter label in the trigger when the option gives one', () => {
+    render(<Select value="a" onValueChange={vi.fn()} label="Letter"><BareSelect.Option value="a" selectedLabel="Alpha">Alpha · first</BareSelect.Option></Select>);
+    expect(screen.getByRole('combobox', { name: 'Letter' }).textContent).toBe('Alpha');
+  });
+
   it('opens the popup and lists every option', async () => {
     render(<Select value="a" onValueChange={vi.fn()} options={OPTIONS} label="Letter" />);
     const trigger = screen.getByRole('combobox', { name: 'Letter' });
@@ -227,7 +232,7 @@ describe('Select composition', () => {
   it('draws its trigger and option glyphs from icon size tokens', async () => {
     render(<Select value="a" onValueChange={vi.fn()} options={OPTIONS} label="Letter" />);
     const trigger = screen.getByRole('combobox', { name: 'Letter' });
-    expect(trigger.querySelector('svg')).toHaveClass('size-icon-xs');
+    expect(trigger.querySelector('svg')).toHaveClass('size-icon-sm');
     expect(trigger.querySelector('svg')).not.toHaveAttribute('width', '14');
   });
 

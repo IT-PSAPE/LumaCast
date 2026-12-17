@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
-import { Accordion, Banner, Checkbox, Field, Input, Label, Paragraph, Section, Select, Slider } from '@lumacast/ui';
+import { Accordion, Banner, Checkbox, Field, Input, Label, Body, Section, Select, Slider } from '@lumacast/ui';
 import type { FileInfo, Settings } from '../shared/api';
 import { formats, type Format, type Mode } from '../shared/formats';
 import { choicesFor, type QueueItem } from './model';
@@ -122,8 +122,8 @@ function Detail({ name, title, summary, children }: { name: string; title: strin
   return <Accordion.Item value={name}>
     <Accordion.Header>
       <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-        <Label.sm tone="primary">{title}</Label.sm>
-        <Label.xs tone="secondary" className="tabular-nums">{summary}</Label.xs>
+        <Label.md tone="primary">{title}</Label.md>
+        <Label.sm tone="secondary" className="tabular-nums">{summary}</Label.sm>
       </span>
     </Accordion.Header>
     <Accordion.Panel className="flex flex-col gap-3">{children}</Accordion.Panel>
@@ -181,7 +181,7 @@ function PageRange({ file, settings, disabled, change, errorFor }: ValidatedCont
       <NumericField label="Last page" min={1} max={pages} placeholder={String(pages)} value={settings.lastPage} disabled={disabled} errorId={errorFor('lastPage')}
         onChange={(lastPage) => change({ ...settings, lastPage })} />
     </Section.Row>
-    {!errorFor('firstPage') && !errorFor('lastPage') && <Paragraph.xs tone="secondary">{count} of {pages} {pages === 1 ? 'page' : 'pages'}{settings.format === 'png' ? ' · One PNG per page' : ''}</Paragraph.xs>}
+    {!errorFor('firstPage') && !errorFor('lastPage') && <Body.sm tone="secondary">{count} of {pages} {pages === 1 ? 'page' : 'pages'}{settings.format === 'png' ? ' · One PNG per page' : ''}</Body.sm>}
   </Section>;
 }
 
@@ -246,7 +246,7 @@ function EditSettings({ issue, ...props }: ValidatedControls & { issue?: Setting
         <QualityField {...props} />
       </Detail>}
     </Accordion>
-    {file.category === 'pdf' && <Paragraph.xs tone="secondary">Saving selected pages as a PDF may flatten interactive content.</Paragraph.xs>}
+    {file.category === 'pdf' && <Body.sm tone="secondary">Saving selected pages as a PDF may flatten interactive content.</Body.sm>}
   </>;
 }
 
@@ -260,7 +260,7 @@ export function OutputSettings({ mode, item, settings, unavailable, busy, change
   if (mode === 'archive') return <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
     <div className="w-40"><FormatSelect settings={settings} choices={['zip', 'gz']} disabled={busy}
       change={(format) => change(withFormat(settings, format, mode))} /></div>
-    <Paragraph.xs tone="secondary">{settings.format === 'gz' ? 'One GZIP per included file.' : 'One ZIP containing the included files.'}</Paragraph.xs>
+    <Body.sm tone="secondary">{settings.format === 'gz' ? 'One GZIP per included file.' : 'One ZIP containing the included files.'}</Body.sm>
   </div>;
   if (!item) return null;
   const { file } = item;
@@ -272,7 +272,7 @@ export function OutputSettings({ mode, item, settings, unavailable, busy, change
     {mode === 'edit' && <EditSettings key={file.id} {...controls} issue={issue} />}
     {mode === 'convert' && (file.category === 'pdf' && settings.format === 'png'
       ? <PageRange {...controls} /> : <QualityField {...controls} />)}
-    {issue && <Paragraph.xs id={errorId} tone="error" role="alert">{issue.message}</Paragraph.xs>}
-    {mode !== 'convert' && file.note && <Paragraph.xs tone="secondary">{file.note}</Paragraph.xs>}
+    {issue && <Body.sm id={errorId} tone="error" role="alert">{issue.message}</Body.sm>}
+    {mode !== 'convert' && file.note && <Body.sm tone="secondary">{file.note}</Body.sm>}
   </div>;
 }

@@ -91,7 +91,7 @@ export function OverlayListItemBody({
           </SceneFrame>
         </Thumbnail.Body>
         <Thumbnail.Caption>
-          <span className="min-w-0 truncate text-sm text-tertiary">{overlay.name}</span>
+          <span className="min-w-0 truncate text-body-sm text-tertiary">{overlay.name}</span>
         </Thumbnail.Caption>
       </Thumbnail.Tile>
       <ContextMenu.Portal>

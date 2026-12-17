@@ -1,5 +1,4 @@
-import { X } from '@phosphor-icons/react';
-import { Button, EmptyState, Label } from '@lumacast/ui';
+import { Button, EmptyState, Label, X } from '@lumacast/ui';
 import { Section } from '@renderer/components/layout/inspector-section';
 import { useSlides } from '@renderer/contexts/slide-context';
 import { useAutomation } from '../../features/automation';
@@ -23,7 +22,7 @@ export function TriggersInspector() {
 
   return (
     <Section.Root>
-      <Section.Header><Label.xs>Triggered by</Label.xs></Section.Header>
+      <Section.Header><Label.sm>Triggered by</Label.sm></Section.Header>
       <Section.Body>
         {triggerBindings.map((binding) => {
           let label: string;
@@ -37,12 +36,12 @@ export function TriggersInspector() {
             triggerLabel = binding.triggerType === 'slide.exit' ? 'on Exit' : binding.triggerType === 'slide.take' ? 'on Take' : 'on Activate';
           }
           return (
-            <div key={binding.id} className="flex items-center justify-between gap-2 rounded-control border border-primary bg-secondary px-2 py-1.5 text-sm text-primary">
+            <div key={binding.id} className="flex items-center justify-between gap-2 rounded-control border border-primary bg-secondary px-2 py-1.5 text-body-sm text-primary">
               <div className="min-w-0">
-                <div className="truncate font-medium">{label}</div>
-                <div className="text-xs text-tertiary">{triggerLabel}</div>
+                <div className="truncate text-label-sm">{label}</div>
+                <div className="text-body-sm text-tertiary">{triggerLabel}</div>
               </div>
-              <Button.Icon variant="ghost" size="sm" label="Remove trigger" onClick={() => { void deleteBinding(binding.id); }}>
+              <Button.Icon variant="ghost" size="md" label="Remove trigger" onClick={() => { void deleteBinding(binding.id); }}>
                 <X />
               </Button.Icon>
             </div>

@@ -32,7 +32,7 @@ export function ViewerToolbar({
       <Toolbar.Group label="Edit history">
         <Toolbar.Button
           icon
-          size="sm"
+          size="md"
           title={`Undo (${primaryShortcutLabel(window.lumaflux?.platform, "Z")})`}
           aria-label="Undo"
           disabled={!photo.history.length || busy}
@@ -42,7 +42,7 @@ export function ViewerToolbar({
         </Toolbar.Button>
         <Toolbar.Button
           icon
-          size="sm"
+          size="md"
           title={`Redo (${primaryShortcutLabel(window.lumaflux?.platform, "Z", true)})`}
           aria-label="Redo"
           disabled={!photo.future.length || busy}
@@ -52,7 +52,7 @@ export function ViewerToolbar({
         </Toolbar.Button>
         <Toolbar.Button
           icon
-          size="sm"
+          size="md"
           title="Reset edits"
           aria-label="Reset edits"
           disabled={busy}
@@ -63,32 +63,32 @@ export function ViewerToolbar({
       </Toolbar.Group>
       <Toolbar.Button
         icon
-        size="sm"
+        size="md"
         aria-label="Previous photo"
         disabled={!canPrevious}
         onClick={previous}
       >
         <CaretLeft size={14} />
       </Toolbar.Button>
-      <Toolbar.Button icon size="sm" aria-label="Next photo" disabled={!canNext} onClick={next}>
+      <Toolbar.Button icon size="md" aria-label="Next photo" disabled={!canNext} onClick={next}>
         <CaretRight size={14} />
       </Toolbar.Button>
       <Toolbar.Spacer />
-      <Toolbar.Button size="sm" pressed={compare} onClick={onToggleCompare}>
+      <Toolbar.Button size="md" pressed={compare} onClick={onToggleCompare}>
         <Columns size={13} />
         Compare
       </Toolbar.Button>
-      <Toolbar.Button icon size="sm" aria-label="Zoom out" disabled={zoomDisabled} onClick={onZoomOut}>
+      <Toolbar.Button icon size="md" aria-label="Zoom out" disabled={zoomDisabled} onClick={onZoomOut}>
         <MagnifyingGlassMinus size={14} />
       </Toolbar.Button>
-      <span className="min-w-9 text-center text-tertiary tabular-nums text-annotation">{Math.round(zoom * 100)}%</span>
-      <Toolbar.Button icon size="sm" aria-label="Zoom in" disabled={zoomDisabled} onClick={onZoomIn}>
+      <span className="min-w-9 text-center text-tertiary tabular-nums text-caption">{Math.round(zoom * 100)}%</span>
+      <Toolbar.Button icon size="md" aria-label="Zoom in" disabled={zoomDisabled} onClick={onZoomIn}>
         <MagnifyingGlassPlus size={14} />
       </Toolbar.Button>
-      <Toolbar.Button size="sm" disabled={zoomDisabled} onClick={onActualSize}>
+      <Toolbar.Button size="md" disabled={zoomDisabled} onClick={onActualSize}>
         1:1
       </Toolbar.Button>
-      <Toolbar.Button size="sm" onClick={onFit}>
+      <Toolbar.Button size="md" onClick={onFit}>
         <ArrowsOut size={13} />
         Fit
       </Toolbar.Button>

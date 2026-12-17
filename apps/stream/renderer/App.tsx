@@ -58,9 +58,9 @@ function StudioWindow() {
         <LiveIndicator streamStatus={streaming.streamStatus} streamDuration={studio.streamDuration} reconnectCount={streaming.reconnectCount}
           recording={recording.recordingFinalizing ? 'finalizing' : recording.recordingStartedAt === null ? 'off' : recording.recordingPausedAt === null ? 'recording' : 'paused'}
           recordingDuration={runtime.recordingDuration} />
-        <Button variant="ghost" size="sm" pressed={project.studioMode} disabled={scenes.transition !== null} onClick={scenes.toggleStudioMode}><FilmSlate className="size-icon-sm" />Studio Mode</Button>
-        <Tooltip content="Open program projector"><Button.Icon variant="ghost" size="sm" label="Open program projector" onClick={() => multiview.openProjector('program')}><ArrowSquareOut /></Button.Icon></Tooltip>
-        <Tooltip content="Settings"><Button.Icon variant="ghost" size="sm" label="Open settings" onClick={(event) => studio.openSettings(event.currentTarget)}><GearSix /></Button.Icon></Tooltip>
+        <Button variant="ghost" size="md" pressed={project.studioMode} disabled={scenes.transition !== null} onClick={scenes.toggleStudioMode}><FilmSlate className="size-icon-md" />Studio Mode</Button>
+        <Tooltip content="Open program projector"><Button.Icon variant="ghost" size="md" label="Open program projector" onClick={() => multiview.openProjector('program')}><ArrowSquareOut /></Button.Icon></Tooltip>
+        <Tooltip content="Settings"><Button.Icon variant="ghost" size="md" label="Open settings" onClick={(event) => studio.openSettings(event.currentTarget)}><GearSix /></Button.Icon></Tooltip>
       </TitleBar>
 
       {settings.open && <SettingsDialogContainer

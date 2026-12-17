@@ -54,17 +54,17 @@ export function SlideTileBody({ slideId, scene, index, isActive, isSelected, isL
       >
         <Thumbnail.Body>
           <SceneFrame width={scene.width} height={scene.height} className="bg-tertiary" stageClassName="absolute inset-0" checkerboard>
-            {isEmpty ? <div className="absolute inset-0 z-10 grid place-items-center text-sm uppercase tracking-wider text-tertiary">Empty</div> : null}
+            {isEmpty ? <div className="absolute inset-0 z-10 grid place-items-center text-annotation uppercase text-tertiary">Empty</div> : null}
             <LazySceneStage scene={scene} surface="list" className="absolute inset-0" />
           </SceneFrame>
         </Thumbnail.Body>
         {isLive ? (
           <Thumbnail.Overlay position="top-left">
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-hairline bg-brand-solid text-on-solid shadow-sm"><Play className="size-icon-xs" /></span>
+            <span className="inline-flex h-5 w-5 items-center justify-center rounded-hairline bg-brand-solid text-on-solid shadow-sm"><Play className="size-icon-sm" /></span>
           </Thumbnail.Overlay>
         ) : null}
         <Thumbnail.Caption style={tagColors ?? undefined}>
-          <span className="shrink-0 text-sm font-semibold tabular-nums text-secondary">{index + 1}</span>
+          <span className="shrink-0 text-label-sm font-semibold tabular-nums text-secondary">{index + 1}</span>
         </Thumbnail.Caption>
       </Thumbnail.Tile>
       {!overlay ? (

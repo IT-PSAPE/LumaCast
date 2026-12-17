@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Broadcast } from '@phosphor-icons/react';
 import { ChannelCard } from '../../../../packages/stream-studio/src/features/channels';
 import { CHANNEL_KINDS, DEFAULT_CHANNEL_KINDS, parseChannelKinds } from '../../../../packages/stream-studio/src/features/channels/channel-visibility';
-import { formatBytes, formatKbps, joinDetail } from '../../../../packages/stream-studio/src/features/channels/channel-format';
+import { formatBytes, formatKbps, formatScheduleClock, joinDetail } from '../../../../packages/stream-studio/src/features/channels/channel-format';
 
 afterEach(cleanup);
 
@@ -68,6 +68,14 @@ describe('channel format helpers', () => {
   it('joins only the known parts', () => {
     expect(joinDetail(['a', null, undefined, '', 'b'])).toBe('a · b');
     expect(joinDetail([null])).toBe('');
+  });
+
+  it('shortens a whole hour only on a 12-hour clock', () => {
+    const at = (hour: number, minute: number) => new Date(2026, 11, 20, hour, minute).toISOString();
+    expect(formatScheduleClock(at(10, 0), 'en-US')).toMatch(/^10\sAM$/);
+    expect(formatScheduleClock(at(10, 30), 'en-US')).toMatch(/^10:30\sAM$/);
+    expect(formatScheduleClock(at(10, 0), 'en-GB')).toBe('10:00');
+    expect(formatScheduleClock('not a date')).toBe('');
   });
 
   it('formats sizes and bitrates and omits unknown values', () => {

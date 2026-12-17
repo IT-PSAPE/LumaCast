@@ -114,16 +114,16 @@ export function LogViewerSection() {
       subtitle="Session log files written by the main process. The current session live-tails."
       headerExtra={(
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="xs" onClick={() => void refreshSessions()}>Refresh</Button>
-          <Button variant="outline" size="xs" onClick={handleOpenFolder}>Open folder</Button>
-          <Button variant="outline" size="xs" onClick={handleCopyPath} disabled={!selected}>Copy path</Button>
+          <Button size="sm" onClick={() => void refreshSessions()}>Refresh</Button>
+          <Button size="sm" onClick={handleOpenFolder}>Open folder</Button>
+          <Button size="sm" onClick={handleCopyPath} disabled={!selected}>Copy path</Button>
         </div>
       )}
     >
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-[260px_minmax(0,1fr)]">
         <div className="flex max-h-72 flex-col overflow-y-auto rounded-control border border-secondary">
           {sessions.length === 0 ? (
-            <p className="p-3 text-sm text-tertiary">No log sessions found.</p>
+            <p className="p-3 text-body-sm text-tertiary">No log sessions found.</p>
           ) : (
             sessions.map((session) => {
               const active = session.path === selected;
@@ -135,8 +135,8 @@ export function LogViewerSection() {
                   onClick={() => { setSelected(session.path); userScrolledRef.current = false; }}
                 >
                   <ListRow.Content>
-                    <Label.sm className="truncate">{session.fileName}</Label.sm>
-                    <Label.xs tone="muted" className="truncate">{formatBytes(session.sizeBytes)} · {new Date(session.modifiedAtMs).toLocaleString()}</Label.xs>
+                    <Label.md className="truncate">{session.fileName}</Label.md>
+                    <Label.sm tone="muted" className="truncate">{formatBytes(session.sizeBytes)} · {new Date(session.modifiedAtMs).toLocaleString()}</Label.sm>
                   </ListRow.Content>
                   {session.isCurrent ? <ListRow.Trailing><Badge tone="success">live</Badge></ListRow.Trailing> : null}
                 </ListRow>
@@ -158,7 +158,7 @@ export function LogViewerSection() {
           <div
             ref={lineContainerRef}
             onScroll={handleScroll}
-            className="h-72 overflow-y-auto rounded-control border border-secondary bg-secondary p-2 font-mono text-caption leading-snug text-secondary"
+            className="h-72 overflow-y-auto rounded-control border border-secondary bg-secondary p-2 font-mono text-caption text-secondary"
           >
             {loading && filteredLines.length === 0 ? (
               <div className="text-tertiary">Loading…</div>

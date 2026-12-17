@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { Files, FolderOpen, Info, Plus, ShieldCheck } from '@phosphor-icons/react';
 import {
-  Button, EmptyState, Label, Paragraph, ScrollArea, Title, WindowChrome, cn, useConfirm,
+  Button, EmptyState, Label, Body, ScrollArea, Heading, WindowChrome, cn, useConfirm,
 } from '@lumacast/ui';
 import type { Mode } from '../shared/formats';
 import { needsEdit, settingsFor, unavailable, type Workspace } from './model';
@@ -157,7 +157,7 @@ export function App() {
     <WindowChrome>
       <WindowChrome.Start draggable><WindowChrome.Title>Recast</WindowChrome.Title></WindowChrome.Start>
       <WindowChrome.End>
-        <Button ref={formatButton} variant="ghost" size="sm" label="Supported formats" onClick={() => {
+        <Button ref={formatButton} variant="ghost" size="md" label="Supported formats" onClick={() => {
           formatButton.current?.focus(); setFormatsOpen(true);
         }}><Info aria-hidden="true" size={15} /> Formats</Button>
       </WindowChrome.End>
@@ -177,10 +177,10 @@ export function App() {
         <div className={cn('workbench-width workspace', empty && 'is-empty')}>
           <header className="workspace-header flex items-center justify-between gap-3">
             <div className="flex min-w-0 flex-col gap-1">
-              <Title.h1 tabIndex={-1} className="rounded-control outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">{title}</Title.h1>
-              {empty && <Paragraph.sm tone="secondary">{prepared ? task.description : workspaceDescriptions[work.workspace]}</Paragraph.sm>}
+              <Heading.lg as="h1" tabIndex={-1} className="rounded-control outline-none focus-visible:ring-2 focus-visible:ring-focus-ring">{title}</Heading.lg>
+              {empty && <Body.md tone="secondary">{prepared ? task.description : workspaceDescriptions[work.workspace]}</Body.md>}
             </div>
-            {empty ? <ToolPicker compact chosen={prepared} work={work} change={switchMode} /> : <Button ref={addButton} variant="outline" size="lg" className="shrink-0" loading={work.picking} disabled={busy}
+            {empty ? <ToolPicker compact chosen={prepared} work={work} change={switchMode} /> : <Button ref={addButton} size="lg" className="shrink-0" loading={work.picking} disabled={busy}
               onClick={() => void pick()}><Plus size={16} aria-hidden="true" />Add files</Button>}
           </header>
 
@@ -190,16 +190,16 @@ export function App() {
               <EmptyState.Icon className="mb-1 grid size-12 place-items-center rounded-container bg-brand-soft text-brand">
                 <Files size={27} aria-hidden="true" />
               </EmptyState.Icon>
-              <EmptyState.Title id="drop-title" className="label-lg text-primary">{dragging ? 'Release to add files' : 'Drop files here'}</EmptyState.Title>
+              <EmptyState.Title id="drop-title" className="text-label-md text-primary">{dragging ? 'Release to add files' : 'Drop files here'}</EmptyState.Title>
               {work.workspace !== 'all' && work.allItems.length > 0 && <EmptyState.Description>
                 No {work.workspace === 'archive' ? 'other files' : workspaceLabels[work.workspace].toLowerCase() + (['audio', 'video', 'data'].includes(work.workspace) ? ' files' : '')} in this workspace yet.
               </EmptyState.Description>}
-              <EmptyState.Action><Button ref={addButton} variant="primary" size="xl" loading={work.picking}
+              <EmptyState.Action><Button ref={addButton} variant="primary" size="lg" loading={work.picking}
                 onClick={() => void pick()}><FolderOpen size={17} aria-hidden="true" />Add files</Button></EmptyState.Action>
             </EmptyState.Root>
-            <Paragraph.xs tone="secondary" className="flex items-center justify-center gap-1.5">
+            <Body.sm tone="secondary" className="flex items-center justify-center gap-1.5">
               <ShieldCheck size={15} aria-hidden="true" />Processed on your device. Originals stay intact.
-            </Paragraph.xs>
+            </Body.sm>
             <Notice work={work} />
           </> : <TaskWorkspace work={work} queue={queue} inspector={inspector} />}
 
@@ -210,7 +210,7 @@ export function App() {
       </div>
     </div>
     {dragging && !empty && <div className="pointer-events-none absolute inset-2 z-20 grid place-items-center rounded-container border-2 border-dashed border-brand bg-overlay-scrim">
-      <Label.lg className="rounded-container bg-primary px-5 py-3" role="status">{busy ? 'Add files after this export' : 'Release to add files'}</Label.lg>
+      <Label.md className="rounded-container bg-primary px-5 py-3" role="status">{busy ? 'Add files after this export' : 'Release to add files'}</Label.md>
     </div>}
     <FormatsDialog open={formatsOpen} close={() => setFormatsOpen(false)} tools={work.configuration.tools} />
   </div>;

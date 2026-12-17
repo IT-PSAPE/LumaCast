@@ -1,6 +1,5 @@
-import { Plus } from '@phosphor-icons/react';
 import { useCallback, useRef } from 'react';
-import { Button, EmptyState, Panel, ScrollArea } from '@lumacast/ui';
+import { Button, EmptyState, Panel, ScrollArea, Plus } from '@lumacast/ui';
 import { useNavigation } from '../../contexts/navigation-context';
 import { PlaylistRowList } from './playlist-row-list';
 

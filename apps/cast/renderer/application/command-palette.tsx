@@ -301,19 +301,19 @@ export function CommandPalette() {
                   'aria-activedescendant': results.length > 0 ? `${listId}-option-${activeIndex}` : undefined,
                 }}
               >
-                <span className="order-first flex shrink-0 items-center text-secondary"><MagnifyingGlass className="size-icon-sm" /></span>
+                <span className="order-first flex shrink-0 items-center text-secondary"><MagnifyingGlass className="size-icon-md" /></span>
               </TextField>
             </div>
             <div className="overflow-y-auto px-1 py-1 max-h-[50vh]">
               {results.length === 0 ? (
-                <div className="px-3 py-6 text-center text-sm text-secondary">
+                <div className="px-3 py-6 text-center text-body-sm text-secondary">
                   {snapshot ? 'No matches' : 'Loading…'}
                 </div>
               ) : (
                 <div role="listbox" id={`${listId}-listbox`} aria-label="Results" className="flex flex-col">
                   {sectionedResults.map(({ kind, title, items }) => (
                     <div key={kind} role="group" aria-label={title} className="flex flex-col">
-                      <h3 className="px-3 pt-2 pb-1 text-annotation font-semibold uppercase tracking-wide text-tertiary">
+                      <h3 className="px-3 pt-2 pb-1 text-annotation uppercase text-tertiary">
                         {title}
                       </h3>
                       <ul role="presentation" className="flex flex-col">
@@ -336,8 +336,8 @@ export function CommandPalette() {
                                 }}
                               >
                                 <ListRow.Leading><ResultIconView icon={item.icon} /></ListRow.Leading>
-                                <ListRow.Content><Label.sm className="truncate">{item.label}</Label.sm></ListRow.Content>
-                                {item.subtitle ? <ListRow.Trailing><Label.xs tone="muted">{item.subtitle}</Label.xs></ListRow.Trailing> : null}
+                                <ListRow.Content><Label.md className="truncate">{item.label}</Label.md></ListRow.Content>
+                                {item.subtitle ? <ListRow.Trailing><Label.sm tone="muted">{item.subtitle}</Label.sm></ListRow.Trailing> : null}
                               </ListRow>
                             </li>
                           );
@@ -354,13 +354,13 @@ export function CommandPalette() {
 
 function ResultIconView({ icon }: { icon: ResultIcon }) {
   switch (icon.kind) {
-    case 'item': return <ItemIcon entity={icon.entity} className="size-icon-sm" />;
-    case 'media': return <MediaAssetIcon asset={icon.asset} className="size-icon-sm" />;
-    case 'playlist': return <Playlist className="size-icon-sm" />;
-    case 'overlay': return <Stack className="size-icon-sm" />;
-    case 'theme': return <Layout className="size-icon-sm" />;
-    case 'stage': return <Monitor className="size-icon-sm" />;
-    case 'macro': return <FlowArrow className="size-icon-sm" />;
+    case 'item': return <ItemIcon entity={icon.entity} className="size-icon-md" />;
+    case 'media': return <MediaAssetIcon asset={icon.asset} className="size-icon-md" />;
+    case 'playlist': return <Playlist className="size-icon-md" />;
+    case 'overlay': return <Stack className="size-icon-md" />;
+    case 'theme': return <Layout className="size-icon-md" />;
+    case 'stage': return <Monitor className="size-icon-md" />;
+    case 'macro': return <FlowArrow className="size-icon-md" />;
   }
 
   return assertNever(icon);

@@ -586,7 +586,7 @@ export function createDefaultProject(platform: StreamPlatform = 'win32'): Stream
       recordingHardwareEncoding: false,
       recordingKeyframeIntervalSeconds: 2,
     },
-    studioMode: false,
+    studioMode: true,
     activeSceneId: sceneId,
     liveSceneId: sceneId,
     hotkeys: { ...DEFAULT_STREAM_GLOBAL_HOTKEYS },

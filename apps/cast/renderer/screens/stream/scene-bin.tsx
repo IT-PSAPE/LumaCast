@@ -1,13 +1,14 @@
 import { Browsers } from '@phosphor-icons/react';
 import { useMemo } from 'react';
-import { useWorkbenchContext } from '@lumacast/stream-studio';
+import { SceneStatusBadges, sceneTileLabel, useWorkbenchContext } from '@lumacast/stream-studio';
 import type { MenuEntry } from '@lumacast/ui';
-import { EmptyState, ListRow, Paragraph, PointContextMenu, usePointContextMenu } from '@lumacast/ui';
+import { EmptyState, ListRow, Body, PointContextMenu, usePointContextMenu } from '@lumacast/ui';
 import type { StreamScene } from '@lumacast/stream-model';
 import { useBinControls } from '@renderer/components/controls/bin-controls';
 import { Thumbnail } from '@renderer/components/display/thumbnail';
 import { ThumbnailGrid } from '@renderer/components/layout/thumbnail-grid';
 import { writeSceneDragData } from './scene-drag';
+import { useSceneStatuses } from './scene-status';
 import { StreamSceneThumbnail } from './stream-thumbnails';
 
 function SceneBinItem({ scene, mode }: { scene: StreamScene; mode: 'grid' | 'list' }) {
@@ -16,6 +17,7 @@ function SceneBinItem({ scene, mode }: { scene: StreamScene; mode: 'grid' | 'lis
   const menu = usePointContextMenu();
   const inPlaylist = playlists.activePlaylist.sceneIds.includes(scene.id);
   const selected = scene.id === runtime.project.activeSceneId;
+  const statuses = useSceneStatuses()(scene.id);
   const entries: MenuEntry[] = [
     { id: 'scene-bin.preview', label: 'Preview', onSelect: () => scenes.chooseScene(scene.id) },
     { id: 'scene-bin.transition', label: 'Transition', disabled: !program.canTransition(scene.id), onSelect: () => scenes.transitionScene(scene.id) },
@@ -28,12 +30,13 @@ function SceneBinItem({ scene, mode }: { scene: StreamScene; mode: 'grid' | 'lis
     <>
       {mode === 'grid'
         ? (
-          <Thumbnail.Tile selected={selected} onClick={() => scenes.chooseScene(scene.id)} onContextMenu={(event) => menu.show(event)} aria-label={scene.name} {...dragProps}>
+          <Thumbnail.Tile selected={selected} onClick={() => scenes.chooseScene(scene.id)} onContextMenu={(event) => menu.show(event)} aria-label={sceneTileLabel(scene.name, statuses)} {...dragProps}>
             <Thumbnail.Body><StreamSceneThumbnail sceneId={scene.id} /></Thumbnail.Body>
+            <Thumbnail.Overlay position="top-left" className="right-0.5"><SceneStatusBadges statuses={statuses} /></Thumbnail.Overlay>
             <Thumbnail.Caption>
               <div className="flex min-w-0 items-center gap-1.5 text-secondary">
-                <Browsers className="size-icon-sm shrink-0 text-tertiary" />
-                <Paragraph.xs className="truncate">{scene.name}</Paragraph.xs>
+                <Browsers className="size-icon-md shrink-0 text-tertiary" />
+                <Body.sm className="truncate">{scene.name}</Body.sm>
               </div>
             </Thumbnail.Caption>
           </Thumbnail.Tile>
@@ -41,8 +44,9 @@ function SceneBinItem({ scene, mode }: { scene: StreamScene; mode: 'grid' | 'lis
         : (
           <div {...dragProps} onContextMenu={(event) => menu.show(event)}>
             <ListRow density="compact" selected={selected} onClick={() => scenes.chooseScene(scene.id)}>
-              <ListRow.Leading><Browsers className="size-icon-sm" /></ListRow.Leading>
-              <ListRow.Content><Paragraph.xs className="truncate">{scene.name}</Paragraph.xs></ListRow.Content>
+              <ListRow.Leading><Browsers className="size-icon-md" /></ListRow.Leading>
+              <ListRow.Content><Body.sm className="truncate">{scene.name}</Body.sm></ListRow.Content>
+              {statuses.length > 0 && <ListRow.Trailing><SceneStatusBadges statuses={statuses} /></ListRow.Trailing>}
             </ListRow>
           </div>
         )}

@@ -1,5 +1,4 @@
-import { Plus } from '@phosphor-icons/react';
-import { Button, EmptyState } from '@lumacast/ui';
+import { Button, EmptyState, Plus } from '@lumacast/ui';
 import { useInspector } from '../../features/inspector';
 import { useMacroEditorScreen } from './screen-context';
 import { CanvasCueCard } from './canvas-cue-card';
@@ -47,12 +46,11 @@ export function MacroEditorCanvasPanel() {
           ))
         )}
         <Button
-          variant="outline"
           fullWidth
           onClick={handleAddCue}
         >
           <span className="inline-flex items-center gap-1.5">
-            <Plus className="size-icon-sm" />
+            <Plus className="size-icon-md" />
             Add cue
           </span>
         </Button>

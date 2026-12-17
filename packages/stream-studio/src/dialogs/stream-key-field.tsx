@@ -21,7 +21,7 @@ export function StreamKeyField({ label, value, onValueChange }: StreamKeyFieldPr
         value={value}
         onValueChange={onValueChange}
       >
-        <Button.Icon size="xs" variant="ghost" label={visible ? 'Hide stream key' : 'Show stream key'} onClick={() => setVisible((current) => !current)}>
+        <Button.Icon size="sm" variant="ghost" label={visible ? 'Hide stream key' : 'Show stream key'} onClick={() => setVisible((current) => !current)}>
           {visible ? <EyeSlash /> : <Eye />}
         </Button.Icon>
       </TextField>

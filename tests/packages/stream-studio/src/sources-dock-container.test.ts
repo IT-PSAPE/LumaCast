@@ -59,7 +59,7 @@ describe('SourcesDockContainer composition', () => {
         programSourceIds: new Set([runtimeId]),
         runtimes: new Map(),
         mediaElements: new Map(),
-        meterLevels: { [source.id]: 0.5 },
+        meterLevels: { [source.id]: { left: 0.5, right: 0.5 } },
         mediaPlaybackStates: {},
         captureStatuses: {},
         resourceStatuses: {},

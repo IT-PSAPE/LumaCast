@@ -7,13 +7,13 @@ afterEach(cleanup);
 const full = (density?: 'compact' | 'comfortable') => (
   <Panel aria-label="Scenes" density={density}>
     <Panel.Header>
-      <Panel.HeaderContent><span aria-hidden="true"><svg data-testid="icon" /></span><Label.sm tone="primary">Scenes</Label.sm></Panel.HeaderContent>
+      <Panel.HeaderContent><span aria-hidden="true"><svg data-testid="icon" /></span><Label.md tone="primary">Scenes</Label.md></Panel.HeaderContent>
       <Panel.HeaderActions><button>Add</button></Panel.HeaderActions>
     </Panel.Header>
     <Panel.Subheader>Filters</Panel.Subheader>
     <Panel.Body>Content</Panel.Body>
     <Panel.Footer>
-      <Label.xs tone="muted">Left</Label.xs>
+      <Label.sm tone="muted">Left</Label.sm>
       <span className="ml-auto">Right</span>
     </Panel.Footer>
   </Panel>
@@ -132,9 +132,9 @@ describe('Panel divider and HeaderContent composition', () => {
   });
 
   it('HeaderContent sizes an icon part from the Icon token and truncates the Label with no caller classes', () => {
-    render(<Panel aria-label="P"><Panel.Header><Panel.HeaderContent><svg data-testid="g" /><Label.xs>Scenes</Label.xs></Panel.HeaderContent></Panel.Header></Panel>);
+    render(<Panel aria-label="P"><Panel.Header><Panel.HeaderContent><svg data-testid="g" /><Label.sm>Scenes</Label.sm></Panel.HeaderContent></Panel.Header></Panel>);
     const heading = screen.getByRole('heading');
-    expect(heading.className).toContain('[&>svg]:size-icon-sm');
+    expect(heading.className).toContain('[&>svg]:size-icon-md');
     expect(heading.className).toContain('gap-2');
     expect(screen.getByText('Scenes').className).toContain('truncate');
   });

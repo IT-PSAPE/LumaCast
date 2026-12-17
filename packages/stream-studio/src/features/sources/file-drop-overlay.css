@@ -38,11 +38,14 @@
 }
 
 .file-drop-overlay__card strong {
-  font-size: var(--text-md);
+  font-size: var(--text-label-sm);
+  line-height: var(--text-label-sm--line-height);
   font-weight: 600;
 }
 
 .file-drop-overlay__card span {
   color: var(--text-color-tertiary);
-  font-size: var(--text-sm);
+  font-size: var(--text-body-sm);
+  line-height: var(--text-body-sm--line-height);
+  font-weight: var(--text-body-sm--font-weight);
 }

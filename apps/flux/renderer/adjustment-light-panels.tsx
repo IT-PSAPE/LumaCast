@@ -4,7 +4,7 @@ import { AdjustmentControls } from "./adjustment-controls";
 
 export function PhotoSelectionHint({ photo }: Pick<AdjustmentsProps, "photo">) {
   return !photo ? (
-    <p className="p-3 text-tertiary label-xs">
+    <p className="p-3 text-tertiary text-label-sm">
       Select a photo to adjust light, color, and composition.
     </p>
   ) : null;
@@ -30,8 +30,7 @@ function LightSection({ photo, controls, onAction }: ToolPanelProps) {
         Light
         <Accordion.Actions>
           <Button
-            size="xs"
-            variant="outline"
+            size="sm"
             aria-label="Auto light"
             title="Auto light"
             disabled={controls.disabled || controls.readOnly || photo?.missing}

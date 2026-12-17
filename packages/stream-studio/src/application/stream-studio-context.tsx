@@ -8,9 +8,6 @@ import type { RuntimeProject, RuntimeSource } from '../source/source-runtime';
 import type { ProgramControlsProps } from './program-controls';
 import type { ProgramHost } from './program-host';
 
-/** How the provider treats Studio Mode: follow the project's stored preference, or always show Preview and Program. */
-export type StudioModeOption = 'toggle' | 'always';
-
 /** The canvases, runtime projects and media the monitors draw from. Supplied by the studio provider. */
 export interface MonitorStageSources {
   previewCanvasRef: RefObject<HTMLCanvasElement | null>;
@@ -47,7 +44,6 @@ export interface StreamStudioContextValue {
   ready: boolean;
   loadingError: string;
   retryLoad: () => void;
-  studioMode: StudioModeOption;
   /** The application menu model (hamburger menu on Windows and Linux, native on macOS once `useStreamApplicationMenu` runs). */
   appMenus: MenubarMenu[];
   hotkeys: ReturnType<typeof useHotkeys>;

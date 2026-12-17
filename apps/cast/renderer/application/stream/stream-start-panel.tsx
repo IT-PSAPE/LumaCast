@@ -5,7 +5,7 @@ import { Button, EmptyState, Spinner } from '@lumacast/ui';
 export function StreamStartPanel({ failure, onRetry }: { failure?: string; onRetry?: () => void }) {
   return (
     <EmptyState.Root fill data-stream-start={failure === undefined ? 'starting' : 'failed'}>
-      <EmptyState.Icon>{failure === undefined ? <Spinner size="md" /> : <Broadcast weight="duotone" className="size-icon-lg" aria-hidden="true" />}</EmptyState.Icon>
+      <EmptyState.Icon>{failure === undefined ? <Spinner size="lg" /> : <Broadcast className="size-icon-lg" aria-hidden="true" />}</EmptyState.Icon>
       {failure === undefined ? (
         <EmptyState.Title role="status">Starting Stream</EmptyState.Title>
       ) : (

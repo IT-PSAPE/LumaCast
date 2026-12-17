@@ -1,7 +1,6 @@
-import { LinkBreak } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 import { getItemTypeLabel } from '@lumacast/composition';
-import { Button, EmptyState, Label, Select, useConfirm, Field } from '@lumacast/ui';
+import { Button, EmptyState, Label, Select, useConfirm, Field, LinkBreak } from '@lumacast/ui';
 import { FieldInput } from '../../components/form/field';
 import { useCast } from '../../contexts/app-context';
 import { useNavigation } from '../../contexts/navigation-context';
@@ -120,7 +119,7 @@ export function ItemInspector() {
     <>
       <Section.Root>
         <Section.Header>
-          <Label.xs>{itemLabel}</Label.xs>
+          <Label.sm>{itemLabel}</Label.sm>
         </Section.Header>
         <Section.Body>
           <FieldInput type="text" value={titleDraft} onChange={handleTitleChange} onBlur={handleTitleBlur} />
@@ -129,25 +128,25 @@ export function ItemInspector() {
 
       <Section.Root>
         <Section.Header>
-          <Label.xs>Theme</Label.xs>
+          <Label.sm>Theme</Label.sm>
         </Section.Header>
         <Section.Body>
           {assignedTheme ? (
             <>
               <div className="flex flex-col gap-1">
-                <span className="text-sm text-tertiary uppercase tracking-wider">Assigned Theme</span>
-                <p className="m-0 text-sm text-secondary">{assignedTheme.name}</p>
+                <span className="text-annotation uppercase text-tertiary">Assigned Theme</span>
+                <p className="m-0 text-body-sm text-secondary">{assignedTheme.name}</p>
               </div>
               <div className="flex gap-2">
                 <Button onClick={() => { void handleResetToTheme(); }} className="flex-1">Reset To Theme</Button>
                 <Button.Icon label="Remove theme" onClick={handleDetachTheme}>
-                  <LinkBreak className="size-icon-sm" />
+                  <LinkBreak className="size-icon-md" />
                 </Button.Icon>
               </div>
             </>
           ) : hasThemeId ? (
             <>
-              <p className="m-0 text-sm text-tertiary">Assigned theme unavailable.</p>
+              <p className="m-0 text-body-sm text-tertiary">Assigned theme unavailable.</p>
               <div className="flex gap-2">
                 <div className="flex-1 min-w-0">
                   <Field labelPlacement="hidden">
@@ -162,12 +161,12 @@ export function ItemInspector() {
                   </Field>
                 </div>
                 <Button.Icon label="Remove theme" onClick={handleDetachTheme}>
-                  <LinkBreak className="size-icon-sm" />
+                  <LinkBreak className="size-icon-md" />
                 </Button.Icon>
               </div>
             </>
           ) : compatibleThemes.length === 0 ? (
-            <p className="m-0 text-sm text-tertiary">No compatible themes available.</p>
+            <p className="m-0 text-body-sm text-tertiary">No compatible themes available.</p>
           ) : (
             <Field labelPlacement="hidden">
               <Field.Label>Apply theme</Field.Label>

@@ -139,16 +139,16 @@ export function AgentPermissionDialog() {
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
           <span
             className={cn(
-              'inline-block rounded-control bg-tertiary px-2 py-0.5 label-xs',
+              'inline-block rounded-control bg-tertiary px-2 py-0.5 text-label-sm',
               isSevere(prompt.risk) ? 'text-error' : 'text-secondary',
             )}
           >
             {RISK_LABELS[prompt.risk]}
           </span>
-          <div className="text-sm text-secondary">{describeAgentPrincipal(prompt.principal)}</div>
-          {prompt.interlock ? <div role="alert" className="text-sm text-error">An output is live.</div> : null}
+          <div className="text-body-sm text-secondary">{describeAgentPrincipal(prompt.principal)}</div>
+          {prompt.interlock ? <div role="alert" className="text-body-sm text-error">An output is live.</div> : null}
           {fields.length > 0 ? (
-            <dl className="m-0 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1 font-mono text-xs">
+            <dl className="m-0 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-3 gap-y-1 font-mono text-body-sm">
               {fields.map((field) => (
                 <div key={field.key} className="contents">
                   <dt className="truncate text-tertiary">{field.key}</dt>
@@ -166,7 +166,7 @@ export function AgentPermissionDialog() {
             </Button>
           )}
           <Button
-            variant={isSevere(prompt.risk) ? 'danger' : 'success'}
+            variant={isSevere(prompt.risk) ? 'danger' : 'primary'}
             onClick={() => answer('allow-once')}
           >
             Allow once

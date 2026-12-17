@@ -87,10 +87,10 @@ describe('Split', () => {
     render(tree({ onLayoutChange }));
     const h1 = screen.getAllByRole('separator')[1]!;
     fireEvent.pointerDown(h1, { clientX: 0, pointerId: 1 });
-    fireEvent.pointerMove(h1, { clientX: 40, pointerId: 1 });
+    fireEvent.pointerMove(h1, { clientX: 40, pointerId: 1, buttons: 1 });
     expect(basis('b')).toBe('0 0 340px');
     expect(onLayoutChange.mock.calls.at(-1)![1]).toEqual({ phase: 'live', reason: 'drag' });
-    fireEvent.pointerMove(h1, { clientX: -1000, pointerId: 1 });
+    fireEvent.pointerMove(h1, { clientX: -1000, pointerId: 1, buttons: 1 });
     expect(basis('b')).toBe('0 0 150px');
     fireEvent.pointerUp(h1, { pointerId: 1 });
     expect(onLayoutChange.mock.calls.at(-1)![1]).toEqual({ phase: 'commit', reason: 'drag' });
@@ -389,9 +389,9 @@ describe('Split: cascade, unmount, fragments and fit wiring', () => {
     );
     const h0 = screen.getAllByRole('separator')[0]!;
     fireEvent.pointerDown(h0, { clientX: 0, pointerId: 1 });
-    fireEvent.pointerMove(h0, { clientX: -151, pointerId: 1 });
+    fireEvent.pointerMove(h0, { clientX: -151, pointerId: 1, buttons: 1 });
     expect(onLayoutChange.mock.calls.at(-1)![0].left).toEqual({ size: 0, collapsed: true, restoreSize: 200 });
-    fireEvent.pointerMove(h0, { clientX: -100, pointerId: 1 });
+    fireEvent.pointerMove(h0, { clientX: -100, pointerId: 1, buttons: 1 });
     expect(onLayoutChange.mock.calls.at(-1)![0].left.collapsed).toBe(false);
     fireEvent.pointerUp(h0, { pointerId: 1 });
   });

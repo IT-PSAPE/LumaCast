@@ -43,41 +43,39 @@ describe('Button', () => {
   });
 
   it('renders every variant without throwing and keeps the accessible label', () => {
-    for (const variant of ['default', 'success', 'danger', 'ghost', 'primary', 'tinted', 'outline'] as const) {
+    for (const variant of ['default', 'primary', 'ghost', 'danger'] as const) {
       const { unmount } = render(<Button variant={variant} label={`Do ${variant}`}>{variant}</Button>);
       expect(screen.getByRole('button', { name: `Do ${variant}` })).not.toBeNull();
       unmount();
     }
   });
 
-  it('success pressed state is distinct from resting and disabled styling still applies', () => {
-    const { rerender } = render(<Button variant="success" label="Transition">Transition</Button>);
+  it('danger pressed state is distinct from resting and disabled styling still applies', () => {
+    const { rerender } = render(<Button variant="danger" label="Transition">Transition</Button>);
     const button = screen.getByRole('button', { name: 'Transition' });
-    expect(button.className).toContain('bg-success-soft');
-    expect(button.className).toContain('hover:bg-success-soft-hover');
+    expect(button.className).toContain('bg-error-soft');
+    expect(button.className).toContain('hover:bg-error-soft-hover');
 
-    rerender(<Button variant="success" pressed label="Transition">Transition</Button>);
-    expect(button.className).toContain('bg-success-soft-hover');
-    expect(button.className).toContain('ring-success-border');
+    rerender(<Button variant="danger" pressed label="Transition">Transition</Button>);
+    expect(button.className).toContain('bg-error-soft-hover');
+    expect(button.className).toContain('ring-error-border');
 
-    rerender(<Button variant="success" disabled label="Transition">Transition</Button>);
+    rerender(<Button variant="danger" disabled label="Transition">Transition</Button>);
     expect(button).toBeDisabled();
     expect(button.hasAttribute('data-disabled')).toBe(true);
     expect(button.className).toContain('data-disabled:opacity-50');
   });
 
-  it.each(['default', 'success', 'danger', 'ghost', 'primary', 'tinted', 'outline'] as const)(
+  it.each(['default', 'primary', 'ghost', 'danger'] as const)(
     'shows the expanded treatment for an open %s trigger without pressed semantics',
     (variant) => {
       render(<Button variant={variant} aria-haspopup="menu" aria-expanded="true" data-popup-open>Menu</Button>);
       const button = screen.getByRole('button', { name: 'Menu' });
       expect(button).toHaveAttribute('aria-expanded', 'true');
       expect(button).not.toHaveAttribute('aria-pressed');
-      const openFill = variant === 'success' ? 'data-popup-open:bg-success-soft-hover'
-        : variant === 'danger' ? 'data-popup-open:bg-error-soft-hover'
-          : variant === 'primary' ? 'data-popup-open:bg-brand-solid-pressed'
-            : variant === 'tinted' ? 'data-popup-open:bg-brand-soft-hover'
-              : 'data-popup-open:bg-surface-pressed';
+      const openFill = variant === 'danger' ? 'data-popup-open:bg-error-soft-hover'
+        : variant === 'primary' ? 'data-popup-open:bg-brand-solid-pressed'
+          : 'data-popup-open:bg-surface-pressed';
       expect(button.className).toContain(openFill);
     },
   );
@@ -91,43 +89,35 @@ describe('Button', () => {
     expect(iconRef.current).toBe(screen.getByRole('button', { name: 'Close' }));
   });
 
-  it('shape="pill" renders the pill radius; default stays rounded-control', () => {
-    render(<Button shape="pill" label="Pill">Pill</Button>);
-    const pill = screen.getByRole('button', { name: 'Pill' });
-    expect(pill.className).toContain('rounded-full');
-    expect(pill.className).not.toContain('rounded-control');
-    render(<Button label="Plain">Plain</Button>);
-    expect(screen.getByRole('button', { name: 'Plain' }).className).toContain('rounded-control');
-  });
-
   it.each([
-    ['xs', 'h-button-xs'],
-    ['sm', 'h-control-sm'],
-    ['lg', 'h-control-md'],
-    ['xl', 'h-button-xl'],
+    ['sm', 'h-button-sm'],
+    ['md', 'h-control-sm'],
   ] as const)('text size %s renders %s', (size, cls) => {
     render(<Button size={size} label="S">S</Button>);
-    const button = screen.getByRole('button', { name: 'S' });
-    expect(button.className.split(/\s+/)).toContain(cls);
-    if (size === 'lg') expect(button.className).not.toContain('h-button-xl');
+    expect(screen.getByRole('button', { name: 'S' }).className.split(/\s+/)).toContain(cls);
   });
 
-  it('md keeps its padding metrics with no explicit height', () => {
-    render(<Button label="M">M</Button>);
-    const button = screen.getByRole('button', { name: 'M' });
-    expect(button.className).toContain('py-1.5');
-    expect(button.className).not.toMatch(/(^|\s)h-/);
+  it('lg is the default and keeps its padding metrics with no explicit height', () => {
+    render(<><Button label="D">D</Button><Button size="lg" label="L">L</Button></>);
+    for (const name of ['D', 'L']) {
+      const button = screen.getByRole('button', { name });
+      expect(button.className).toContain('py-1.5');
+      expect(button.className).not.toMatch(/(^|\s)h-/);
+    }
   });
 
   it.each([
-    ['xs', 'size-button-icon-xs'],
-    ['sm', 'size-control-sm'],
-    ['md', 'size-control-md'],
+    ['sm', 'size-button-icon-sm'],
+    ['md', 'size-control-sm'],
     ['lg', 'size-control-md'],
-    ['xl', 'size-control-lg'],
   ] as const)('icon size %s renders %s', (size, cls) => {
     render(<Button.Icon size={size} label="I"><svg aria-hidden /></Button.Icon>);
     expect(screen.getByRole('button', { name: 'I' }).className.split(/\s+/)).toContain(cls);
+  });
+
+  it('Button.Icon defaults to lg', () => {
+    render(<Button.Icon label="I"><svg aria-hidden /></Button.Icon>);
+    expect(screen.getByRole('button', { name: 'I' }).className.split(/\s+/)).toContain('size-control-md');
   });
 
   describe('Button.Icon', () => {

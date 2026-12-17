@@ -12,9 +12,9 @@ const PRIVACY_OPTIONS: ReadonlyArray<{ value: YouTubePrivacy; label: string }> =
 
 const DIALOG = 'flex min-w-0 flex-col gap-4 overflow-auto p-4';
 const DIALOG_FOOTER = 'flex items-center justify-end gap-2 border-t border-secondary pt-3';
-const DIALOG_NOTE = 'label-xs m-0 text-tertiary';
+const DIALOG_NOTE = 'text-label-sm m-0 text-tertiary';
 const DIALOG_MODAL = 'max-h-[min(var(--spacing-overlay-height-md),88vh)]';
-const DIALOG_HEADING = 'label-sm m-0 text-primary';
+const DIALOG_HEADING = 'text-label-md m-0 text-primary';
 
 export interface YouTubeSettingsDialogProps {
   open: boolean;
@@ -93,8 +93,8 @@ export function YouTubeSettingsDialog({ open, account, busy, readOnly = false, r
           <h3 id="youtube-account-heading" className={DIALOG_HEADING}>YouTube account</h3>
           <div className="flex min-w-0 items-center gap-2 rounded-control border border-secondary bg-secondary p-2">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <strong className="label-xs truncate text-primary">{account?.channelTitle ?? 'Not connected'}</strong>
-              {account && <span className="text-sm text-tertiary">Connected channel</span>}
+              <strong className="text-label-sm truncate text-primary">{account?.channelTitle ?? 'Not connected'}</strong>
+              {account && <span className="text-body-sm text-tertiary">Connected channel</span>}
             </div>
             {account
               ? <Button variant="default" disabled={busy || readOnly} onClick={onDisconnect}>{busy ? 'Disconnecting…' : 'Disconnect'}</Button>
@@ -133,10 +133,10 @@ export function YouTubeSettingsDialog({ open, account, busy, readOnly = false, r
               update({ streamKey });
             }}
             >
-              <Tooltip content={keyVisible ? 'Hide stream key' : 'Show stream key'}><Button.Icon variant="ghost" size="sm" label="Show stream key" pressed={keyVisible} disabled={readOnly} onClick={() => setKeyVisible((visible) => !visible)}>
+              <Tooltip content={keyVisible ? 'Hide stream key' : 'Show stream key'}><Button.Icon variant="ghost" size="md" label="Show stream key" pressed={keyVisible} disabled={readOnly} onClick={() => setKeyVisible((visible) => !visible)}>
                 {keyVisible ? <EyeSlash /> : <Eye />}
               </Button.Icon></Tooltip>
-              <Button.Icon variant="ghost" size="sm" label="Paste stream key" disabled={readOnly} onClick={() => void pasteStreamKey()}>
+              <Button.Icon variant="ghost" size="md" label="Paste stream key" disabled={readOnly} onClick={() => void pasteStreamKey()}>
                 <ClipboardText />
               </Button.Icon>
             </TextField>
@@ -261,7 +261,7 @@ export function CreateYouTubeStreamDialog({ open, initialDraft, busy, selectionL
           {error && <Banner tone="error" size="sm">{error}</Banner>}
           <div className={DIALOG_FOOTER}>
             <Button variant="default" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button variant="success" type="submit" disabled={busy || selectionLocked}>{busy ? 'Creating…' : 'Create stream'}</Button>
+            <Button variant="primary" type="submit" disabled={busy || selectionLocked}>{busy ? 'Creating…' : 'Create stream'}</Button>
           </div>
         </form>
       </div>
@@ -280,7 +280,7 @@ export function EndYouTubeStreamDialog({ open, busy = false, onCancel, onConfirm
   return (
     <Modal open={open} onClose={onCancel} closeDisabled={busy} size="sm" className={DIALOG_MODAL}><Modal.Header><Modal.Title>End stream?</Modal.Title></Modal.Header>
       <div className={DIALOG}>
-        <p className="label-xs m-0 text-secondary">This will stop your YouTube stream.</p>
+        <p className="text-label-sm m-0 text-secondary">This will stop your YouTube stream.</p>
         <div className={DIALOG_FOOTER}>
           <Button variant="default" disabled={busy} onClick={onCancel}>Keep streaming</Button>
           <Button variant="danger" disabled={busy} onClick={onConfirm}>{busy ? 'Ending…' : 'End stream'}</Button>

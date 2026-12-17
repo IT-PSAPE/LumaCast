@@ -1,6 +1,7 @@
+import { Badge } from '@lumacast/ui';
 import { useWorkbench } from '../../contexts/workbench-context';
 import { ThumbnailGrid } from '../../components/layout/thumbnail-grid';
-import { SURFACE_LABELS, SURFACE_ORDER } from './surface-constants';
+import { SURFACE_LABELS, SURFACE_ORDER, SURFACE_TONES } from './surface-constants';
 import { Surface } from './surface';
 
 export function SurfacesArea() {
@@ -18,14 +19,15 @@ export function SurfacesArea() {
     );
   }
 
-  // All-mode grid: slider value IS the column count. 1 = stacked vertically,
-  // 2 = two columns. Each cell is a 16:9 frame so rows auto-size to identical
-  // heights regardless of which surface (Program/Monitor/Stage) lands in them.
+  // Every cell is a 16:9 frame, so the rows of a layout are equally tall whichever feed lands in them. The grid gives
+  // Program the full width and pairs the other two below it.
   const columnCount = programGridDensity;
   return (
     <ThumbnailGrid columns={columnCount} className="w-full">
       {SURFACE_ORDER.map((kind) => (
-        <Surface key={kind} kind={kind} label={SURFACE_LABELS[kind]} />
+        <div key={kind} className={columnCount === 2 && kind === 'program' ? 'col-span-2' : undefined}>
+          <Surface kind={kind} label={<Badge tone={SURFACE_TONES[kind]} variant="solid" size="sm" className="shadow-sm">{SURFACE_LABELS[kind]}</Badge>} />
+        </div>
       ))}
     </ThumbnailGrid>
   );

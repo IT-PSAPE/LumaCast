@@ -57,8 +57,8 @@ export function MediaThumbnailPreview({ asset, surface }: { asset: MediaAsset; s
             isAssetBin ? 'absolute inset-0 z-10' : 'h-full w-full',
           ].join(' ')}
         >
-          <Warning className="size-icon-sm" />
-          <span className="px-2 text-center text-xs uppercase tracking-wider">Missing media</span>
+          <Warning className="size-icon-md" />
+          <span className="px-2 text-center text-annotation uppercase">Missing media</span>
         </div>
       )}
       {!showMissingSource && displaySrc && (
@@ -79,7 +79,7 @@ export function MediaThumbnailPreview({ asset, surface }: { asset: MediaAsset; s
           <div className="absolute inset-0 flex items-center justify-center bg-secondary text-tertiary">
             <MediaAssetIcon
               asset={resolvedAsset}
-              className={status === 'generating' || status === 'uploading' ? 'size-icon-md animate-pulse' : 'size-icon-md'}
+              className={status === 'generating' || status === 'uploading' ? 'size-icon-lg animate-pulse' : 'size-icon-lg'}
             />
           </div>
         ) : (
@@ -90,9 +90,7 @@ export function MediaThumbnailPreview({ asset, surface }: { asset: MediaAsset; s
       )}
       {!showMissingSource && !displaySrc && resolvedAsset.type !== 'video' && resolvedAsset.type !== 'image' && (
         <div className={isAssetBin ? 'absolute inset-0 flex items-center justify-center' : 'flex h-full w-full items-center justify-center'}>
-          <span className={isAssetBin
-            ? 'text-tertiary text-sm font-bold tracking-wider uppercase'
-            : 'text-sm font-bold uppercase tracking-wider text-tertiary'}>
+          <span className="text-annotation uppercase text-tertiary">
             {resolvedAsset.type}
           </span>
         </div>

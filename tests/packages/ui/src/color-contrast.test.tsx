@@ -20,7 +20,9 @@ const declarations = (source: string) => Object.fromEntries(
 const light = declarations(theme.slice(theme.indexOf('@theme {'), theme.indexOf('/* BASE STYLES */')));
 const darkRule = theme.match(/\[data-theme="dark"\]\s*\{([^}]+)\}/);
 if (!darkRule) throw new Error('The shared theme has no dark colour roles');
-const dark = { ...light, ...declarations(darkRule[1]) };
+const darkRoles = declarations(darkRule[1]);
+const dark = { ...light, ...darkRoles };
+const lightRegion = declarations(theme.match(/\[data-theme="light"\]\s*\{([^}]+)\}/)?.[1] ?? '');
 
 // Resolve the theme's actual aliases and opaque sRGB mixes, rather than copy
 // palette values into the test. An unsupported expression fails explicitly.
@@ -74,8 +76,12 @@ function componentContrast(element: HTMLElement, tokens: Record<string, string>,
   return contrast(utilityColor(foreground, tokens, fill), fill);
 }
 
+it('gives a light region every role the dark theme changes, at its light value', () => {
+  expect(lightRegion).toEqual(Object.fromEntries(Object.keys(darkRoles).map((role) => [role, light[role]])));
+});
+
 describe.each([['light', light], ['dark', dark]] as const)('%s shared control contrast', (_name, tokens) => {
-  it.each(['primary', 'danger', 'tinted'] as const)('%s action labels meet 4.5:1 at rest, hover and while pressed', (variant) => {
+  it.each(['primary', 'danger'] as const)('%s action labels meet 4.5:1 at rest, hover and while pressed', (variant) => {
     const { rerender } = render(<Button variant={variant}>Action</Button>);
     const button = screen.getByRole('button', { name: 'Action' });
     for (const state of ['', 'hover:', 'active:'] as const) {

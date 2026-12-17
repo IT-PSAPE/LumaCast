@@ -1,4 +1,4 @@
-import { EmptyState, ListRow, Label, Button, Title, Toolbar, Progress } from "@lumacast/ui";
+import { EmptyState, ListRow, Label, Button, Heading, Toolbar, Progress } from "@lumacast/ui";
 import { suiteApp, type SuiteAppId } from "@lumacast/suite";
 import type { CloudDesktopAPI, OperationSnapshot, SuiteOverview } from "../../shared/desktop-api";
 import { PermissionDialog } from "../components/permission-dialog";
@@ -44,12 +44,12 @@ export function UpdatesScreen({ overview, operations, api, actions, cancellation
     <div className="flex grow flex-col gap-6">
       <Toolbar label="Updates" inset="flush">
         <Toolbar.Start>
-          <Title.h4>Updates</Title.h4>
+          <Heading.lg>Updates</Heading.lg>
         </Toolbar.Start>
         <Toolbar.End>
           {eligibleCompanionUpdates.length > 1 ? (
             <Toolbar.Button
-              variant="tinted"
+              variant="primary"
               disabled={!online || !managed.ready}
               onClick={updateAll}
             >
@@ -61,7 +61,7 @@ export function UpdatesScreen({ overview, operations, api, actions, cancellation
       <ActionErrors failures={managed.failures} onRetry={managed.retry} onDismiss={managed.dismiss} isBusy={(failure) => actions.busyApps.has(failure.action.action.app)} />
 
       {!online && hasUpdates ? (
-        <p className="paragraph-xs text-tertiary">Offline. Reconnect to install updates.</p>
+        <p className="text-body-sm text-tertiary">Offline. Reconnect to install updates.</p>
       ) : null}
 
       {!hasUpdates ? (
@@ -80,8 +80,8 @@ export function UpdatesScreen({ overview, operations, api, actions, cancellation
           {selfUpdateListed ? (
             <ListRow actions="always">
               <ListRow.Content>
-                <Label.sm tone="primary">LumaCloud</Label.sm>
-                <Label.xs tone="muted" className="w-full">{overview.host.cloudVersion} → {overview.selfUpdate.availableVersion ?? "—"}</Label.xs>
+                <Label.md tone="primary">LumaCloud</Label.md>
+                <Label.sm tone="muted" className="w-full">{overview.host.cloudVersion} → {overview.selfUpdate.availableVersion ?? "—"}</Label.sm>
               </ListRow.Content>
               <ListRow.Actions>
                 {overview.selfUpdate.status === "downloading" ? (
@@ -91,7 +91,7 @@ export function UpdatesScreen({ overview, operations, api, actions, cancellation
                       value={overview.selfUpdate.percent}
                       label="Downloading LumaCloud update"
                     />
-                    <span className="label-xs text-tertiary">
+                    <span className="text-label-sm text-tertiary">
                       {overview.selfUpdate.percent === null
                         ? "Downloading…"
                         : `Downloading ${Math.round(overview.selfUpdate.percent)}%`}
@@ -99,7 +99,7 @@ export function UpdatesScreen({ overview, operations, api, actions, cancellation
                   </div>
                 ) : (
                   <Button
-                    variant="tinted"
+                    variant="primary"
                     disabled={!online}
                     onClick={() => {
                       void api.installSelfUpdate();
@@ -126,8 +126,8 @@ export function UpdatesScreen({ overview, operations, api, actions, cancellation
             return (
               <ListRow key={state.app} actions="always">
                 <ListRow.Content>
-                  <Label.sm tone="primary">{descriptor.productName}</Label.sm>
-                  <Label.xs tone="muted" className="w-full">{state.installed?.version ?? "—"} → {state.latest?.version ?? "—"}</Label.xs>
+                  <Label.md tone="primary">{descriptor.productName}</Label.md>
+                  <Label.sm tone="muted" className="w-full">{state.installed?.version ?? "—"} → {state.latest?.version ?? "—"}</Label.sm>
                 </ListRow.Content>
                 <ListRow.Actions>
                   {operation ? (
@@ -138,14 +138,14 @@ export function UpdatesScreen({ overview, operations, api, actions, cancellation
                           value={operation.progress.percent}
                           label={`${descriptor.productName}: ${operationLabel}`}
                         />
-                        <span className="label-xs truncate text-tertiary">
+                        <span className="text-label-sm truncate text-tertiary">
                           {compactOperationLabel}
                         </span>
                       </div>
                       {isCancellable(operation) ? (
                         <Button
                           variant="ghost"
-                          size="xs"
+                          size="sm"
                           disabled={cancellation.pendingIds.has(operation.id)}
                           onClick={() => {
                             void cancellation.cancel(operation);
@@ -156,10 +156,9 @@ export function UpdatesScreen({ overview, operations, api, actions, cancellation
                       ) : null}
                     </div>
                   ) : busy ? (
-                    <span className="label-xs text-tertiary">Starting…</span>
+                    <span className="text-label-sm text-tertiary">Starting…</span>
                   ) : (
                     <Button
-                      variant="tinted"
                       disabled={!online || !managed.ready}
                       onClick={() => updateApp(state.app)}
                     >

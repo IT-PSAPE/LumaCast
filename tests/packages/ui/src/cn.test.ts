@@ -19,6 +19,11 @@ describe('cn', () => {
     expect(cn('rounded-br-control', 'rounded-br-hairline')).toBe('rounded-br-hairline');
   });
 
+  it('lets a later Figma text style replace an earlier one, and keeps the colour', () => {
+    expect(cn('text-label-sm', 'text-body-sm')).toBe('text-body-sm');
+    expect(cn('text-label-sm text-primary', 'text-caption')).toBe('text-primary text-caption');
+  });
+
   it('still merges the Tailwind scales it already knew', () => {
     expect(cn('p-2', 'p-4')).toBe('p-4');
     expect(cn('text-primary', 'text-secondary')).toBe('text-secondary');

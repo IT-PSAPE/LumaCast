@@ -1,6 +1,6 @@
-import { AlignBottom, AlignCenterHorizontal, AlignCenterVertical, AlignLeft, AlignRight, AlignTop, ArrowCounterClockwise, ArrowUUpLeft, ArrowsHorizontal, ArrowsVertical, Eye, FlipHorizontal, Lock, LockOpen, Ruler, Square, Sun } from '@phosphor-icons/react';
+import { AlignBottom, AlignCenterHorizontal, AlignCenterVertical, AlignLeft, AlignRight, AlignTop, Eye, FlipHorizontal, Lock, LockOpen, Ruler, Square, Sun } from '@phosphor-icons/react';
 import { useId } from 'react';
-import { Button, cn, Checkbox, ColorField, EmptyState, Label, Select, Field, Toolbar } from '@lumacast/ui';
+import { Button, cn, Checkbox, ColorField, EmptyState, Label, Select, Field, Toolbar, ArrowCounterClockwise, ArrowUUpLeft, ArrowsHorizontal, ArrowsVertical } from '@lumacast/ui';
 import { FieldIcon, FieldInput } from '../../components/form/field';
 import { useShapeInspector } from './use-shape-inspector';
 import { Section } from '../../components/layout/inspector-section';
@@ -32,54 +32,54 @@ export function ShapeElementInspector() {
     <fieldset className={cn('m-0 min-w-0 border-0 p-0', locked && 'opacity-50')} disabled={locked}>
       <Section.Root>
         <Section.Header>
-          <Label.xs>{isMultiSelection ? 'Align Selection' : 'Position'}</Label.xs>
+          <Label.sm>{isMultiSelection ? 'Align Selection' : 'Position'}</Label.sm>
         </Section.Header>
         <Section.Body>
-          <Section.Row>
-            <Toolbar variant="floating" label="Align horizontally">
+          <Section.Row columns={2}>
+            <Toolbar variant="segmented" label="Align horizontally">
               <Toolbar.Button icon variant="ghost" onClick={handleAlignLeft} title="Align left" label="Align left">
-                <AlignLeft className="size-icon-sm" />
+                <AlignLeft className="size-icon-md" />
               </Toolbar.Button>
               <Toolbar.Button icon variant="ghost" onClick={handleAlignCenter} title="Align center" label="Align center">
-                <AlignCenterHorizontal className="size-icon-sm" />
+                <AlignCenterHorizontal className="size-icon-md" />
               </Toolbar.Button>
               <Toolbar.Button icon variant="ghost" onClick={handleAlignRight} title="Align right" label="Align right">
-                <AlignRight className="size-icon-sm" />
+                <AlignRight className="size-icon-md" />
               </Toolbar.Button>
             </Toolbar>
-            <Toolbar variant="floating" label="Align vertically">
+            <Toolbar variant="segmented" label="Align vertically">
               <Toolbar.Button icon variant="ghost" onClick={handleAlignTop} title="Align top" label="Align top">
-                <AlignTop className="size-icon-sm" />
+                <AlignTop className="size-icon-md" />
               </Toolbar.Button>
               <Toolbar.Button icon variant="ghost" onClick={handleAlignMiddle} title="Align middle" label="Align middle">
-                <AlignCenterVertical className="size-icon-sm" />
+                <AlignCenterVertical className="size-icon-md" />
               </Toolbar.Button>
               <Toolbar.Button icon variant="ghost" onClick={handleAlignBottom} title="Align bottom" label="Align bottom">
-                <AlignBottom className="size-icon-sm" />
+                <AlignBottom className="size-icon-md" />
               </Toolbar.Button>
             </Toolbar>
           </Section.Row>
-          <Section.Row>
+          <Section.Row columns={2}>
             <FieldInput type="number" value={Math.round(elementDraft.x)} onChange={handleXChange}>
-              <FieldIcon><ArrowsHorizontal className="size-icon-sm" /></FieldIcon>
+              <FieldIcon><ArrowsHorizontal className="size-icon-md" /></FieldIcon>
             </FieldInput>
             <FieldInput type="number" value={Math.round(elementDraft.y)} onChange={handleYChange}>
-              <FieldIcon><ArrowsVertical className="size-icon-sm" /></FieldIcon>
+              <FieldIcon><ArrowsVertical className="size-icon-md" /></FieldIcon>
             </FieldInput>
           </Section.Row>
-          <Section.Row>
+          <Section.Row columns={2}>
             <FieldInput type="number" value={Math.round(elementDraft.rotation)} onChange={handleRotationChange}>
-              <FieldIcon><ArrowCounterClockwise className="size-icon-sm" /></FieldIcon>
+              <FieldIcon><ArrowCounterClockwise className="size-icon-md" /></FieldIcon>
             </FieldInput>
-            <Toolbar variant="floating" label="Rotation and flip">
+            <Toolbar variant="segmented" label="Rotation and flip">
               <Toolbar.Button icon variant="ghost" onClick={handleResetRotation} title="Reset rotation" label="Reset rotation">
-                <ArrowUUpLeft className="size-icon-sm" />
+                <ArrowUUpLeft className="size-icon-md" />
               </Toolbar.Button>
               <Toolbar.Button icon variant="ghost" onClick={handleFlipX} title="Flip horizontal" label="Flip horizontal">
-                <FlipHorizontal className="size-icon-sm" />
+                <FlipHorizontal className="size-icon-md" />
               </Toolbar.Button>
               <Toolbar.Button icon variant="ghost" onClick={handleFlipY} title="Flip vertical" label="Flip vertical">
-                <FlipHorizontal className="size-icon-sm rotate-90" />
+                <FlipHorizontal className="size-icon-md rotate-90" />
               </Toolbar.Button>
             </Toolbar>
           </Section.Row>
@@ -88,15 +88,15 @@ export function ShapeElementInspector() {
 
       <Section.Root>
         <Section.Header>
-          <Label.xs>Layout</Label.xs>
+          <Label.sm>Layout</Label.sm>
         </Section.Header>
         <Section.Body>
           <Section.Row>
             <FieldInput type="number" value={Math.round(elementDraft.width)} onChange={handleWChange}>
-              <FieldIcon><ArrowsHorizontal className="size-icon-sm" /></FieldIcon>
+              <FieldIcon><ArrowsHorizontal className="size-icon-md" /></FieldIcon>
             </FieldInput>
             <FieldInput type="number" value={Math.round(elementDraft.height)} onChange={handleHChange}>
-              <FieldIcon><ArrowsVertical className="size-icon-sm" /></FieldIcon>
+              <FieldIcon><ArrowsVertical className="size-icon-md" /></FieldIcon>
             </FieldInput>
             <Button.Icon
               variant="ghost"
@@ -114,11 +114,11 @@ export function ShapeElementInspector() {
       {mediaFit ? (
         <Section.Root>
           <Section.Header>
-            <Label.xs>Media</Label.xs>
+            <Label.sm>Media</Label.sm>
           </Section.Header>
           <Section.Body>
             <Section.Row>
-              <Field labelPlacement="hidden">
+              <Field labelPlacement="hidden" className="flex-1">
                 <Field.Label>Image fit</Field.Label>
                 <Select
                   value={mediaFit}
@@ -137,12 +137,12 @@ export function ShapeElementInspector() {
 
       <Section.Root>
         <Section.Header>
-          <Label.xs>Appearance</Label.xs>
+          <Label.sm>Appearance</Label.sm>
         </Section.Header>
         <Section.Body>
-          <Section.Row>
+          <Section.Row columns={2}>
             <FieldInput type="number" value={Math.round(elementDraft.opacity * 100)} onChange={handleOpacityChange} min={0} max={100} step={1}>
-              <FieldIcon><Eye className="size-icon-sm" /></FieldIcon>
+              <FieldIcon><Eye className="size-icon-md" /></FieldIcon>
             </FieldInput>
             <FieldInput
               type="number"
@@ -151,7 +151,7 @@ export function ShapeElementInspector() {
               min={0}
               step={1}
             >
-              <FieldIcon><Square className="size-icon-sm" /></FieldIcon>
+              <FieldIcon><Square className="size-icon-md" /></FieldIcon>
             </FieldInput>
           </Section.Row>
         </Section.Body>
@@ -159,13 +159,13 @@ export function ShapeElementInspector() {
 
       <Section.Root>
         <Section.Header>
-          <Label.xs id={fillLabelId}>{`${styleLabelPrefix}Fill`}</Label.xs>
+          <Label.sm id={fillLabelId}>{`${styleLabelPrefix}Fill`}</Label.sm>
           <Checkbox className='ml-auto' aria-labelledby={fillLabelId} checked={visual.fillEnabled} onCheckedChange={handleFillToggle} />
         </Section.Header>
         {visual.fillEnabled ? (
           <Section.Body>
             <Section.Row>
-              <Field labelPlacement="hidden">
+              <Field labelPlacement="hidden" className="flex-1">
                 <Field.Label>Fill color</Field.Label>
                 <ColorField value={visual.fillColor} onValueChange={handleFillColorChange} />
               </Field>
@@ -176,13 +176,13 @@ export function ShapeElementInspector() {
 
       <Section.Root>
         <Section.Header>
-          <Label.xs id={strokeLabelId}>Text Stroke</Label.xs>
+          <Label.sm id={strokeLabelId}>Text Stroke</Label.sm>
           <Checkbox className='ml-auto' aria-labelledby={strokeLabelId} checked={visual.strokeEnabled} onCheckedChange={(enabled) => updateVisual({ strokeEnabled: enabled })} />
         </Section.Header>
         {visual.strokeEnabled ? (
           <Section.Body>
             <Section.Row>
-              <Field labelPlacement="hidden">
+              <Field labelPlacement="hidden" className="flex-1">
                 <Field.Label>Stroke color</Field.Label>
                 <ColorField
                   value={visual.strokeColor}
@@ -190,7 +190,7 @@ export function ShapeElementInspector() {
                 />
               </Field>
             </Section.Row>
-            <Section.Row>
+            <Section.Row columns={2}>
               <Field labelPlacement="hidden">
                 <Field.Label>Stroke position</Field.Label>
                 <Select
@@ -204,7 +204,7 @@ export function ShapeElementInspector() {
                 </Select>
               </Field>
               <FieldInput type="number" value={visual.strokeWidth} onChange={(value: string) => { updateVisual({ strokeWidth: Math.max(0, parseNumber(value, visual.strokeWidth)) }); }}>
-                <FieldIcon><Ruler className="size-icon-sm" /></FieldIcon>
+                <FieldIcon><Ruler className="size-icon-md" /></FieldIcon>
               </FieldInput>
             </Section.Row>
           </Section.Body>
@@ -213,26 +213,26 @@ export function ShapeElementInspector() {
 
       <Section.Root>
         <Section.Header>
-          <Label.xs id={shadowLabelId}>Text Shadow</Label.xs>
+          <Label.sm id={shadowLabelId}>Text Shadow</Label.sm>
           <Checkbox className='ml-auto' aria-labelledby={shadowLabelId} checked={visual.shadowEnabled} onCheckedChange={(enabled) => updateVisual({ shadowEnabled: enabled })} />
         </Section.Header>
         {visual.shadowEnabled ? (
           <Section.Body>
-            <Section.Row>
+            <Section.Row columns={2}>
               <FieldInput type="number" value={visual.shadowOffsetX} onChange={(value: string) => { updateVisual({ shadowOffsetX: parseNumber(value, visual.shadowOffsetX) }); }}>
-                <FieldIcon><ArrowsHorizontal className="size-icon-sm" /></FieldIcon>
+                <FieldIcon><ArrowsHorizontal className="size-icon-md" /></FieldIcon>
               </FieldInput>
               <FieldInput type="number" value={visual.shadowOffsetY} onChange={(value: string) => { updateVisual({ shadowOffsetY: parseNumber(value, visual.shadowOffsetY) }); }}>
-                <FieldIcon><ArrowsVertical className="size-icon-sm" /></FieldIcon>
+                <FieldIcon><ArrowsVertical className="size-icon-md" /></FieldIcon>
               </FieldInput>
             </Section.Row>
-            <Section.Row>
+            <Section.Row columns={2}>
               <FieldInput type="number" value={visual.shadowBlur} onChange={(value: string) => { updateVisual({ shadowBlur: Math.max(0, parseNumber(value, visual.shadowBlur)) }); }}>
-                <FieldIcon><Sun className="size-icon-sm" /></FieldIcon>
+                <FieldIcon><Sun className="size-icon-md" /></FieldIcon>
               </FieldInput>
             </Section.Row>
             <Section.Row>
-              <Field labelPlacement="hidden">
+              <Field labelPlacement="hidden" className="flex-1">
                 <Field.Label>Shadow color</Field.Label>
                 <ColorField
                   value={visual.shadowColor}

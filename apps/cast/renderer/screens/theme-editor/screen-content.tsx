@@ -1,8 +1,7 @@
-import { Plus } from '@phosphor-icons/react';
 import { PanelErrorBoundary } from '@renderer/components/feedback/panel-error-boundary';
 import { StagePanel } from '../../features/canvas';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
-import { Button, DropdownMenu, Panel, ScrollArea } from '@lumacast/ui';
+import { Button, DropdownMenu, Panel, ScrollArea, Plus } from '@lumacast/ui';
 import { ThemeEditorInspectorPanel } from './inspector-panel';
 import { ThemeEditorLayersPanel } from './layers-panel';
 import { useThemeEditorScreen } from './screen-context';
@@ -25,7 +24,7 @@ export function ThemeEditorScreenContent() {
                     <DropdownMenu
                       align="end"
                       trigger={(
-                        <Button.Icon variant="default" size="sm" label="Add"><Plus /></Button.Icon>
+                        <Button.Icon variant="default" size="md" label="Add"><Plus /></Button.Icon>
                       )}
                       entries={[
                         { id: 'new-lyric-theme', label: 'New lyric theme', onSelect: () => actions.createTheme('lyric') },
@@ -38,7 +37,7 @@ export function ThemeEditorScreenContent() {
                   <ScrollArea className="size-full" viewportClassName="p-2 scroll-p-2">
                       <div className="flex flex-col gap-4">
                         {allEmpty ? (
-                          <p className="px-1 text-xs text-tertiary">No themes yet.</p>
+                          <p className="px-1 text-body-sm text-tertiary">No themes yet.</p>
                         ) : null}
                         <ThemeFamilySection themeType="lyric" />
                         <ThemeFamilySection themeType="presentation" />

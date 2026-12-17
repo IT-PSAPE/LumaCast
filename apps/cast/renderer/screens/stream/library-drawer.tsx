@@ -1,7 +1,6 @@
-import { DotsThree, Plus } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { useWorkbenchContext } from '@lumacast/stream-studio';
-import { Button, DropdownMenu, Tabs } from '@lumacast/ui';
+import { Button, DropdownMenu, Tabs, DotsThree, Plus } from '@lumacast/ui';
 import { BinControlsProvider, BinControlsSearchField, BinControlsViewOptions } from '@renderer/components/controls/bin-controls';
 import { BinShell } from '@renderer/components/layout/bin-shell';
 import { useGridSize } from '../../hooks/use-grid-size';
@@ -54,12 +53,12 @@ export function LibraryDrawer({ view }: { view: StreamView }) {
               <DropdownMenu
                 align="end"
                 className="min-w-64"
-                trigger={<Button.Icon label="View options" variant="ghost" size="sm" className="*:size-4"><DotsThree /></Button.Icon>}
+                trigger={<Button.Icon label="View options" variant="ghost" size="md" className="*:size-4"><DotsThree /></Button.Icon>}
               >
                 <BinControlsViewOptions />
               </DropdownMenu>
               {tab === 'scene'
-                ? <Button.Icon label="New scene" variant="ghost" size="sm" onClick={() => features.scenes.addScene()}><Plus /></Button.Icon>
+                ? <Button.Icon label="New scene" variant="ghost" size="md" onClick={() => features.scenes.addScene()}><Plus /></Button.Icon>
                 // In Edit the Sources panel on the right already carries the add menu; one menu, one place.
                 : view === 'live' && addMenu}
             </div>

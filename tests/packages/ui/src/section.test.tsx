@@ -9,7 +9,7 @@ function Fixture() {
     <Section>
       <Section.Header>
         <svg aria-hidden="true" data-testid="section-icon" />
-        <Label.sm tone="primary">Transform</Label.sm>
+        <Label.md tone="primary">Transform</Label.md>
         <Section.Actions>
           <button type="button">Reset</button>
         </Section.Actions>

@@ -6,7 +6,7 @@ import {
   Label,
   Panel,
   PointContextMenu,
-  Paragraph,
+  Body,
   Progress,
   Button,
   usePointContextMenu,
@@ -47,16 +47,16 @@ const APP_ICONS: Partial<Record<SuiteAppId, string>> = {
 function AppIcon({ src }: { src: string | undefined }) {
   const [failed, setFailed] = useState(false);
   if (src && !failed) {
-    return <img src={src} alt="" className="size-icon-lg shrink-0" onError={() => setFailed(true)} />;
+    return <img src={src} alt="" className="size-6 shrink-0" onError={() => setFailed(true)} />;
   }
 
   return (
     <span
       aria-hidden="true"
       data-app-icon="placeholder"
-      className="flex size-icon-lg shrink-0 items-center justify-center rounded-control bg-tertiary text-secondary"
+      className="flex size-6 shrink-0 items-center justify-center rounded-control bg-tertiary text-secondary"
     >
-      <AppWindow className="size-icon-sm" />
+      <AppWindow className="size-icon-md" />
     </span>
   );
 }
@@ -203,12 +203,12 @@ export function AppCard({
       <Panel.Header divided={false}>
         <Panel.HeaderContent>
           <AppIcon key={icon} src={icon} />
-          <Label.sm tone="primary" className="min-w-0 flex-1">{descriptor.productName}</Label.sm>
+          <Label.md tone="primary" className="min-w-0 flex-1">{descriptor.productName}</Label.md>
         </Panel.HeaderContent>
         <Panel.HeaderActions>
           <Button.Icon
             label={`${selected ? "Deselect" : "Select"} ${descriptor.productName}`}
-            variant={selected ? "tinted" : "ghost"}
+            variant="ghost"
             pressed={selected}
             disabled={selectionDisabled}
             onClick={(event) => {
@@ -259,12 +259,12 @@ export function AppCard({
         </Panel.HeaderActions>
       </Panel.Header>
       <Panel.Body padded className="flex flex-col gap-3 pt-0">
-        <Paragraph.xs className="text-tertiary">
+        <Body.sm className="text-tertiary">
           {descriptor.summary}
-        </Paragraph.xs>
+        </Body.sm>
 
         {state.installed ? (
-          <p className="paragraph-xs truncate text-tertiary" title={isSelf && !packaged ? undefined : state.installed.location}>
+          <p className="text-body-sm truncate text-tertiary" title={isSelf && !packaged ? undefined : state.installed.location}>
             {isSelf && !packaged ? "Development build" : state.installed.location}
           </p>
         ) : null}
@@ -276,13 +276,13 @@ export function AppCard({
               label={operationStatusLabel(activeOperation)}
             />
             <div className="flex items-center justify-between gap-2">
-              <span className="label-xs text-tertiary">
+              <span className="text-label-sm text-tertiary">
                 {operationStatusLabel(activeOperation)}
               </span>
               {isCancellable(activeOperation) ? (
                 <Button
                   variant="ghost"
-                  size="xs"
+                  size="sm"
                   disabled={cancelPending}
                   onClick={(event) => {
                     event.stopPropagation();
@@ -299,15 +299,11 @@ export function AppCard({
         ) : (
           <>
             <Button
-              // Install/Update are the card's call to action (solid); an inert
-              // button ("Not available") is an outline so a disabled state can
-              // never be mistaken for a quiet enabled one.
+              // Install/Update are the card's call to action.
               variant={
                 primary.action === "install" || primary.action === "update"
                   ? "primary"
-                  : primary.action === "none"
-                    ? "outline"
-                    : "tinted"
+                  : "default"
               }
               fullWidth
               aria-describedby={blockedReason ? reasonId : undefined}
@@ -321,7 +317,7 @@ export function AppCard({
               {primary.label}
             </Button>
             {blockedReason ? (
-              <p id={reasonId} className="paragraph-xs text-tertiary">
+              <p id={reasonId} className="text-body-sm text-tertiary">
                 {blockedReason}
               </p>
             ) : null}
@@ -339,7 +335,7 @@ export function AppCard({
             <Banner.Actions>
                 <Button
                   variant="ghost"
-                  size="xs"
+                  size="sm"
                   disabled={retryDisabled}
                   onClick={(event) => {
                     event.stopPropagation();
@@ -350,7 +346,7 @@ export function AppCard({
                 </Button>
                 <Button
                   variant="ghost"
-                  size="xs"
+                  size="sm"
                   onClick={(event) => {
                     event.stopPropagation();
                     onOpenLogs?.();
@@ -362,9 +358,9 @@ export function AppCard({
           </Banner>
         ) : null}
         {!activeOperation && outcome?.status === "done" ? (
-          <Paragraph.xs className="text-warning">
+          <Body.sm className="text-warning">
             {outcome.verification?.message ?? "Unverified publisher."}
-          </Paragraph.xs>
+          </Body.sm>
         ) : null}
       </Panel.Body>
     </Panel>

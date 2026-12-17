@@ -21,7 +21,7 @@ const ruleStyles = cv({
       // `self-stretch` + `w-px` lets a vertical rule take the cross-axis height
       // of a flex row instead of collapsing to zero; `min-h-4` is the floor.
       horizontal: 'h-px w-full border-t',
-      vertical: 'min-h-icon-sm w-px self-stretch border-l',
+      vertical: 'min-h-icon-md w-px self-stretch border-l',
     },
     tone: {
       primary: 'border-primary',
@@ -50,7 +50,7 @@ export function Separator({
         className={cn('flex w-full shrink-0 items-center gap-2', inset && 'px-3', className)}
       >
         <span className={cn(ruleStyles({ orientation, tone }), 'w-auto flex-1')} />
-        <span className="label-xs text-tertiary">{label}</span>
+        <span className="text-label-sm text-tertiary">{label}</span>
         <span className={cn(ruleStyles({ orientation, tone }), 'w-auto flex-1')} />
       </div>
     );

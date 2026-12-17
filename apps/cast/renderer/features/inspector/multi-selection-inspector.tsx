@@ -92,11 +92,11 @@ export function MultiSelectionInspector() {
     <>
       <Section.Root>
         <Section.Header>
-          <Label.xs>{`${selectedElementIds.length} selected`}</Label.xs>
-          {lockedCount > 0 ? <span className="ml-auto text-xs text-tertiary">{lockedCount} locked</span> : null}
+          <Label.sm>{`${selectedElementIds.length} selected`}</Label.sm>
+          {lockedCount > 0 ? <span className="ml-auto text-body-sm text-tertiary">{lockedCount} locked</span> : null}
         </Section.Header>
         <Section.Body>
-          <Section.Row>
+          <Section.Row columns={2}>
             <FieldInput
               type="number"
               label="Selection X"
@@ -114,7 +114,7 @@ export function MultiSelectionInspector() {
               onBlur={() => commitPosition('y')}
             />
           </Section.Row>
-          <Section.Row>
+          <Section.Row columns={2}>
             <FieldInput
               type="number"
               label="Opacity (%)"
@@ -132,33 +132,33 @@ export function MultiSelectionInspector() {
       </Section.Root>
 
       <Section.Root>
-        <Section.Header><Label.xs>Align</Label.xs></Section.Header>
+        <Section.Header><Label.sm>Align</Label.sm></Section.Header>
         <Section.Body>
-          <Section.Row>
-            <Toolbar variant="floating" label="Align horizontally">
+          <Section.Row columns={2}>
+            <Toolbar variant="segmented" label="Align horizontally">
               <Toolbar.Button icon variant="ghost" disabled={!canAlign} onClick={() => { void alignSelection('left', 'selection').catch(() => undefined); }} title="Align left" aria-label="Align left">
-                <AlignLeft className="size-icon-sm" />
+                <AlignLeft className="size-icon-md" />
               </Toolbar.Button>
               <Toolbar.Button icon variant="ghost" disabled={!canAlign} onClick={() => { void alignSelection('centerX', 'selection').catch(() => undefined); }} title="Align center" aria-label="Align center">
-                <AlignCenterHorizontal className="size-icon-sm" />
+                <AlignCenterHorizontal className="size-icon-md" />
               </Toolbar.Button>
               <Toolbar.Button icon variant="ghost" disabled={!canAlign} onClick={() => { void alignSelection('right', 'selection').catch(() => undefined); }} title="Align right" aria-label="Align right">
-                <AlignRight className="size-icon-sm" />
+                <AlignRight className="size-icon-md" />
               </Toolbar.Button>
             </Toolbar>
-            <Toolbar variant="floating" label="Align vertically">
+            <Toolbar variant="segmented" label="Align vertically">
               <Toolbar.Button icon variant="ghost" disabled={!canAlign} onClick={() => { void alignSelection('top', 'selection').catch(() => undefined); }} title="Align top" aria-label="Align top">
-                <AlignTop className="size-icon-sm" />
+                <AlignTop className="size-icon-md" />
               </Toolbar.Button>
               <Toolbar.Button icon variant="ghost" disabled={!canAlign} onClick={() => { void alignSelection('centerY', 'selection').catch(() => undefined); }} title="Align middle" aria-label="Align middle">
-                <AlignCenterVertical className="size-icon-sm" />
+                <AlignCenterVertical className="size-icon-md" />
               </Toolbar.Button>
               <Toolbar.Button icon variant="ghost" disabled={!canAlign} onClick={() => { void alignSelection('bottom', 'selection').catch(() => undefined); }} title="Align bottom" aria-label="Align bottom">
-                <AlignBottom className="size-icon-sm" />
+                <AlignBottom className="size-icon-md" />
               </Toolbar.Button>
             </Toolbar>
           </Section.Row>
-          <Section.Row>
+          <Section.Row columns={2}>
             <Button variant="ghost" className="flex-1" disabled={!canDistribute} onClick={() => { void distributeSelection('horizontal').catch(() => undefined); }}>
               Distribute horizontally
             </Button>
@@ -170,7 +170,7 @@ export function MultiSelectionInspector() {
       </Section.Root>
 
       <Section.Root>
-        <Section.Header><Label.xs>Objects</Label.xs></Section.Header>
+        <Section.Header><Label.sm>Objects</Label.sm></Section.Header>
         <Section.Body>
           <div className="grid grid-cols-2 gap-2">
             <Button variant="ghost" disabled={editableElements.length < 2} onClick={() => { void groupSelection().catch(() => undefined); }}>

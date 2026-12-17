@@ -40,8 +40,8 @@ function SlideBindingBadgeIcon({ binding, cue, macroExists, mediaAssets }: {
   mediaAssets: Pick<MediaAsset, 'id' | 'type'>[];
 }) {
   if (binding.targetType === 'macro') {
-    return macroExists ? <MacroIcon className="size-icon-sm text-secondary" /> : null;
+    return macroExists ? <MacroIcon className="size-icon-md text-secondary" /> : null;
   }
   if (!cue) return null;
-  return <CueIcon cue={cue} mediaAssets={mediaAssets} className="size-icon-sm text-secondary" />;
+  return <CueIcon cue={cue} mediaAssets={mediaAssets} className="size-icon-md text-secondary" />;
 }

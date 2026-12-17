@@ -82,7 +82,7 @@ function End({ className, draggable = false, ...rest }: EdgeSlotProps) {
 // a `draggable` Start and in a plain Start that also holds a button: the bar is
 // `drag`, Start carves out `no-drag`, and this carves `drag` back in.
 function Title({ className, ...rest }: HTMLAttributes<HTMLElement>) {
-  return <Label.xs {...rest} data-slot="title" tone="secondary" weight="strong" className={cn(DRAG, className)} />;
+  return <Label.sm {...rest} data-slot="title" tone="secondary" weight="strong" className={cn(DRAG, className)} />;
 }
 
 interface CenterProps extends HTMLAttributes<HTMLDivElement> {
@@ -95,7 +95,7 @@ function Center({ className, children, interactive = false, ...rest }: CenterPro
     <div
       {...rest}
       data-slot="center"
-      className={cn('flex h-full min-w-0 flex-1 items-center justify-center overflow-hidden label-xs text-tertiary', interactive ? NO_DRAG : DRAG, className)}
+      className={cn('flex h-full min-w-0 flex-1 items-center justify-center overflow-hidden text-label-sm text-tertiary', interactive ? NO_DRAG : DRAG, className)}
     >
       {typeof children === 'string' || typeof children === 'number' ? <span className="min-w-0 truncate">{children}</span> : children}
     </div>

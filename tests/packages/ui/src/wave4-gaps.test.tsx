@@ -93,7 +93,7 @@ describe('ListRow description and surface ref', () => {
       <>
         <span id="row-date">Mar 3</span>
         <ListRow as="button" aria-describedby="row-date" surfaceRef={(node) => { surface = node; }}>
-          <ListRow.Content><Label.xs tone="primary">Stream</Label.xs></ListRow.Content>
+          <ListRow.Content><Label.sm tone="primary">Stream</Label.sm></ListRow.Content>
         </ListRow>
       </>,
     );
@@ -151,8 +151,8 @@ describe('Field sizes', () => {
     const boxes = Array.from(container.querySelectorAll('input')).map((input) => input.parentElement!);
     for (const box of boxes) {
       expect(box.className).toContain('min-h-control-lg');
-      expect(box.className).toContain('text-sm');
-      expect(box.className).not.toContain('label-xs');
+      expect(box.className).toContain('text-body-sm');
+      expect(box.className).not.toContain('text-label-sm');
     }
     expect(screen.getByRole('textbox', { name: 'Name' })).toBeTruthy();
     expect(screen.getByRole('spinbutton', { name: 'Width' })).toBeTruthy();

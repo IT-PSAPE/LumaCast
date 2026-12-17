@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { STREAM_SETTINGS_ENTRIES, streamSettingsPageFor, streamSettingsTabFor } from '../../../../../../apps/cast/renderer/features/stream-settings';
 
 describe('Stream settings pages', () => {
-  it('lists LumaStream\'s pages in its order, labelled for the Stream group', () => {
-    expect(STREAM_SETTINGS_ENTRIES.map((entry) => entry.label)).toEqual(['Channels', 'Encoding', 'Recording', 'Video', 'Audio', 'Hotkeys', 'Advanced']);
+  it('lists LumaStream\'s pages in its order', () => {
     expect(STREAM_SETTINGS_ENTRIES.map((entry) => entry.page)).toEqual(['channels', 'encoding', 'recording', 'video', 'audio', 'hotkeys', 'advanced']);
   });
 

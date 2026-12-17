@@ -52,7 +52,6 @@ export default function StreamRuntime({ placement, settingsPage }: StreamRuntime
       <StreamStudioProvider
         api={window.streamApi}
         appName="LumaCast"
-        studioMode="always"
         onOpenSettings={() => openSettings('channels')}
         suppressOutputErrorNotification={suppressOutputErrorNotification}
         runtimeStatsPolling="on-demand"

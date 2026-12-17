@@ -31,7 +31,7 @@ const segmentStyles = cv({
 });
 
 const itemStyles = cv({
-  base: 'inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap label-xs',
+  base: 'inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap text-label-sm',
   variants: {
     tone: {
       neutral: 'text-secondary',

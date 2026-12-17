@@ -15,13 +15,13 @@ describe('dropdown menus', () => {
     return (
       <DropdownMenu
         align="end"
-        trigger={<Button.Icon label="More actions" variant="ghost" size="sm">⋯</Button.Icon>}
+        trigger={<Button.Icon label="More actions" variant="ghost" size="md">⋯</Button.Icon>}
       >
         <DropdownMenu.Item label="Grid" onSelect={onPick} />
         <ContextMenu.Item onSelect={onPick}><span>Rich row</span></ContextMenu.Item>
         <DropdownMenu.Separator />
         <DropdownMenu.Row label="Grid size">
-          <Field labelPlacement="inline"><Field.Label>Size</Field.Label><Slider value={3} min={1} max={5} onValueChange={() => undefined}><Slider.Value>3</Slider.Value></Slider></Field>
+          <Slider label="Size" value={3} min={1} max={5} onValueChange={() => undefined}><Slider.Value>3</Slider.Value></Slider>
         </DropdownMenu.Row>
       </DropdownMenu>
     );

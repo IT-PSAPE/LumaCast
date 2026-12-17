@@ -64,12 +64,12 @@ export function RecentlyRemovedDialog({
             <li key={batch.id}>
               <ListRow actions="always">
                 <ListRow.Content>
-                  <Label.sm tone="primary" title={summary(batch)}>{batch.photoIds.length} photo{batch.photoIds.length === 1 ? "" : "s"}</Label.sm>
-                  <Label.xs tone="muted" className="w-full">{summary(batch)} · {formatRelativeAge(Date.parse(batch.removedAt), now)}</Label.xs>
+                  <Label.md tone="primary" title={summary(batch)}>{batch.photoIds.length} photo{batch.photoIds.length === 1 ? "" : "s"}</Label.md>
+                  <Label.sm tone="muted" className="w-full">{summary(batch)} · {formatRelativeAge(Date.parse(batch.removedAt), now)}</Label.sm>
                 </ListRow.Content>
                 <ListRow.Actions>
                   <Button
-                    size="sm"
+                    size="md"
                     disabled={busy}
                     aria-label={`Restore ${batch.photoIds.length} photo${batch.photoIds.length === 1 ? "" : "s"}, ${summary(batch)}`}
                     onClick={() => void restore(batch)}

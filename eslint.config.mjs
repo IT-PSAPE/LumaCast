@@ -10,6 +10,28 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+const baseUiImports = {
+  group: ['@base-ui/*', '@base-ui-components/*'],
+  message: 'Base UI primitives are wrapped in packages/ui. Import the component from @lumacast/ui instead.',
+};
+
+// Stroke icons have no enclosed area, so Phosphor's duotone paints a stray square behind them.
+// packages/ui/src/icons.tsx exports each one pinned to an outline weight; keep the two lists equal.
+const strokeIconNames = [
+  'ArrowClockwise', 'ArrowCounterClockwise', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp',
+  'ArrowUUpLeft', 'ArrowsClockwise', 'ArrowsDownUp', 'ArrowsHorizontal', 'ArrowsOut', 'ArrowsOutCardinal', 'ArrowsVertical',
+  'CaretDown', 'CaretLeft', 'CaretRight', 'CaretUp', 'Check', 'CircleNotch',
+  'ClockCounterClockwise', 'DotsSixVertical', 'DotsThree', 'LinkBreak', 'List', 'ListNumbers',
+  'Minus', 'Plus', 'Repeat', 'TextAa', 'TextAlignCenter', 'TextAlignJustify',
+  'TextAlignLeft', 'TextAlignRight', 'TextB', 'TextItalic', 'TextStrikethrough', 'TextT',
+  'TextUnderline', 'UploadSimple', 'Waveform', 'X',
+];
+const strokeIconImports = {
+  name: '@phosphor-icons/react',
+  importNames: strokeIconNames,
+  message: 'This is a stroke icon, which must not render in duotone. Import it from @lumacast/ui.',
+};
+
 export default defineConfig([
   globalIgnores([
     '**/node_modules/**',
@@ -110,16 +132,20 @@ export default defineConfig([
     rules: {
       'no-restricted-imports': [
         'error',
-        {
-          patterns: [
-            {
-              group: ['@base-ui/*', '@base-ui-components/*'],
-              message: 'Base UI primitives are wrapped in packages/ui. Import the component from @lumacast/ui instead.',
-            },
-          ],
-        },
+        { patterns: [baseUiImports] },
       ],
     },
+  },
+
+  // LumaCast draws its icons in duotone; stroke icons come from the module that keeps them outlined.
+  {
+    files: ['apps/cast/renderer/**/*.{ts,tsx}', 'packages/stream-studio/**/*.{ts,tsx}'],
+    rules: { 'no-restricted-imports': ['error', { paths: [strokeIconImports], patterns: [baseUiImports] }] },
+  },
+  {
+    files: ['packages/ui/**/*.{ts,tsx}'],
+    ignores: ['packages/ui/src/icons.tsx'],
+    rules: { 'no-restricted-imports': ['error', { paths: [strokeIconImports] }] },
   },
 
   // Cast renderer: the main-process bridge is reached only through the gateway

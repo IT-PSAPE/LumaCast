@@ -1,4 +1,4 @@
-import { Badge, EmptyState, Panel, Progress, Button, Title } from "@lumacast/ui";
+import { Badge, EmptyState, Panel, Progress, Button, Heading } from "@lumacast/ui";
 import { suiteApp } from "@lumacast/suite";
 import type {
   CloudDesktopAPI,
@@ -40,9 +40,9 @@ export function ActivityScreen({ operations, api, actions }: ActivityScreenProps
   const recovery = useOperationRecovery(api, actions);
   return (
     <div className="flex grow flex-col gap-6">
-      <Title.h4>Activity</Title.h4>
+      <Heading.lg>Activity</Heading.lg>
       {recovery.error ? (
-        <p role="alert" className="paragraph-xs text-error">
+        <p role="alert" className="text-body-sm text-error">
           {recovery.error}
         </p>
       ) : null}
@@ -67,7 +67,7 @@ export function ActivityScreen({ operations, api, actions }: ActivityScreenProps
                   <Panel.HeaderContent>
                     {descriptor.productName}
                   </Panel.HeaderContent>
-                  <Panel.HeaderActions className="label-xs text-tertiary">
+                  <Panel.HeaderActions className="text-label-sm text-tertiary">
                     {KIND_LABEL[operation.kind]} {operation.version} ·{" "}
                     {formatRelativeTime(
                       operation.finishedAt ?? operation.startedAt,
@@ -84,7 +84,7 @@ export function ActivityScreen({ operations, api, actions }: ActivityScreenProps
                     />
                   ) : operation.status === "failed" ? (
                     <div className="flex flex-col gap-2">
-                      <p className="paragraph-xs text-error" role="alert">
+                      <p className="text-body-sm text-error" role="alert">
                         <strong>{failureHeadline(operation, descriptor.productName)}.</strong>{" "}
                         {operation.error ?? "The operation failed."}{" "}
                         {failureAdvice(operation)}
@@ -92,20 +92,20 @@ export function ActivityScreen({ operations, api, actions }: ActivityScreenProps
                       <div className="flex gap-2">
                         <Button
                           variant="ghost"
-                          size="xs"
+                          size="sm"
                           disabled={!recovery.canRetry(operation)}
                           onClick={() => recovery.retry(operation)}
                         >
                           Retry
                         </Button>
-                        <Button variant="ghost" size="xs" onClick={recovery.openLogs}>
+                        <Button variant="ghost" size="sm" onClick={recovery.openLogs}>
                           Open logs
                         </Button>
                       </div>
                     </div>
                   ) : (
                     <div className="flex items-center gap-2">
-                      <span className="label-xs text-tertiary">
+                      <span className="text-label-sm text-tertiary">
                         {operationStatusLabel(operation)}
                       </span>
                       {operation.verification ? (

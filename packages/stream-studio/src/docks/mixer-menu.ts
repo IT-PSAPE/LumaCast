@@ -8,9 +8,9 @@ export type MixerLayout = 'horizontal' | 'vertical';
 
 export const MIXER_LAYOUT_STORAGE_KEY = 'lumastream.mixer-layout';
 
-/** Parses a persisted layout value, defaulting to `'horizontal'` for anything else (including `null`/garbage). */
+/** Parses a persisted layout value, defaulting to `'vertical'` for anything else (including `null`/garbage). */
 export function parseMixerLayout(raw: string | null | undefined): MixerLayout {
-  return raw === 'vertical' ? 'vertical' : 'horizontal';
+  return raw === 'horizontal' ? 'horizontal' : 'vertical';
 }
 
 export interface BuildMixerMenuArgs {

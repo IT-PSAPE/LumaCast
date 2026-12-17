@@ -165,7 +165,7 @@ function Shell() {
         <StatusBar label="Flux status">
           <StatusBar.Start>
             <StatusBar.Item live>
-              {busy && <Spinner size="xs" />}
+              {busy && <Spinner size="sm" />}
               {importProgress
                 ? `Importing ${Math.min(importProgress.done + 1, importProgress.total)} of ${importProgress.total}…`
                 : busy ? "Working…" : status === "ready" ? "Ready" : status === "error" ? "Library unavailable" : "Opening library…"}

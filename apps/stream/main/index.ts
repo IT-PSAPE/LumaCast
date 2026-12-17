@@ -66,6 +66,7 @@ if (app.requestSingleInstanceLock()) {
     if (process.platform === 'darwin') {
       app.dock?.setIcon(nativeImage.createFromPath(path.join(app.getAppPath(), 'resources/icon-mac.png')));
     }
+    streamHost.start();
     streamHost.registerMediaProtocol();
   }).then(() => {
     session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {

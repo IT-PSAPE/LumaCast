@@ -38,7 +38,7 @@ export interface RangeSliderProps {
 }
 
 const trackStyles = cv({
-  base: 'relative w-full rounded-full bg-tertiary',
+  base: 'relative w-full rounded-hairline bg-tertiary',
   variants: { size: { sm: 'h-1', md: 'h-1.5' } },
 });
 
@@ -48,7 +48,7 @@ const thumbStyles = cv({
 });
 
 const fillStyles = cv({
-  base: 'absolute inset-y-0 rounded-full',
+  base: 'absolute inset-y-0 rounded-hairline',
   variants: { tone: { brand: 'bg-brand', neutral: 'bg-current text-tertiary' } },
 });
 

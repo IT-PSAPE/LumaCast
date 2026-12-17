@@ -1,4 +1,4 @@
-import { Check } from '@phosphor-icons/react';
+import { Check } from './icons';
 import { useCallback, useState, type ReactNode } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import { ContextMenu, menuItemClasses } from './context-menu';
@@ -39,10 +39,10 @@ function entryRowClassName(danger: boolean | undefined, disabled: boolean | unde
 function EntryLabel({ item }: { item: MenuItem }) {
   return (
     <>
-      {item.icon ? <span aria-hidden="true" className="flex size-icon-sm shrink-0 items-center justify-center [&>svg]:size-icon-sm">{item.icon}</span> : null}
+      {item.icon ? <span aria-hidden="true" className="flex size-icon-md shrink-0 items-center justify-center [&>svg]:size-icon-md">{item.icon}</span> : null}
       <span className="min-w-0 flex-1 truncate">{item.label}</span>
       {item.shortcut ? <span className="ml-3 shrink-0 whitespace-nowrap text-caption tracking-wide text-tertiary">{item.shortcut}</span> : null}
-      {item.checked ? <Check aria-hidden="true" className="size-icon-xs shrink-0" /> : null}
+      {item.checked ? <Check aria-hidden="true" className="size-icon-sm shrink-0" /> : null}
     </>
   );
 }
@@ -71,7 +71,7 @@ export function MenuEntries({ entries, onClose }: MenuEntriesProps) {
           return (
             <div
               key={`heading-${index}`}
-              className="select-none px-2 pb-1 pt-1.5 text-annotation font-semibold uppercase tracking-wide text-tertiary"
+              className="select-none px-2 pb-1 pt-1.5 text-annotation uppercase text-tertiary"
             >
               {entry.heading}
             </div>

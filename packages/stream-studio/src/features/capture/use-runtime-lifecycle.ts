@@ -1,4 +1,5 @@
 import { useCallback, useEffect } from 'react';
+import { SILENT_LEVEL } from '../../audio/audio-meter-model';
 import { AudioMixerEngine } from '../../audio/audio-mixer';
 import { WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE } from '@lumacast/stream-model';
 import { listenForMediaStreamEnd } from './media-stream-ended';
@@ -80,7 +81,7 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
         throw new CaptureOperationCancelled();
       }
       setSourceStatus(runtimeId, { state: 'ready' });
-      setMeterLevels((current) => ({ ...current, [runtimeId]: 0 }));
+      setMeterLevels((current) => ({ ...current, [runtimeId]: SILENT_LEVEL }));
     } catch (error) {
       if (isCaptureOperationCancelled(error)) throw error;
       if (!isCurrentConnection()) {
@@ -219,7 +220,7 @@ export function useRuntimeLifecycle(core: CaptureCore, params: UseCaptureParams)
         end.removeEndedListeners();
         return false;
       }
-      setMeterLevels((current) => ({ ...current, [runtimeId]: 0 }));
+      setMeterLevels((current) => ({ ...current, [runtimeId]: SILENT_LEVEL }));
     } catch (error) {
       if (superseded()) {
         end.removeEndedListeners();

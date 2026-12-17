@@ -11,7 +11,7 @@ interface MediaAssetIconProps {
 
 export function MediaAssetIcon({ asset, className }: MediaAssetIconProps) {
   const type = typeof asset === 'string' ? asset : asset.type;
-  const iconClassName = cn('size-icon-sm', className);
+  const iconClassName = cn('size-icon-md', className);
 
   if (type === 'image') {
     return <Image className={iconClassName} />;

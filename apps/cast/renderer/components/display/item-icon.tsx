@@ -9,7 +9,7 @@ interface ItemIconProps {
 
 export function ItemIcon({ entity, className }: ItemIconProps) {
   const entityType = typeof entity === 'string' ? entity : entity.type;
-  const iconClassName = cn('size-icon-sm', className);
+  const iconClassName = cn('size-icon-md', className);
 
   if (entityType === 'lyric') {
     return <MusicNote className={iconClassName} />;

@@ -6,9 +6,13 @@ import rnnoiseWasmUrl from '@sapphi-red/web-noise-suppressor/rnnoise.wasm?inline
 import rnnoiseSimdWasmUrl from '@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?inline';
 import audioFiltersProcessorUrl from './audio-filters-processor.js?url';
 import applicationAudioInputProcessorUrl from './application-audio-input-processor.js?url';
+import { SILENT_LEVEL, type StereoLevel } from './audio-meter-model';
 import { audioRouteOutputGains, connectAudioInput, gainFromDecibels, replaceAudioInputConnection } from './audio-route';
 import { audioTrackGainValues } from './audio-track-routing';
 import { routeMonitorToDevice } from './monitor-device-routing';
+
+/** Samples per meter reading: longer than the 80 ms between readings at 48 kHz, so no peak falls between two. */
+const METER_WINDOW = 4096;
 
 interface AudioRoute {
   input: AudioNode;
@@ -20,14 +24,15 @@ interface AudioRoute {
   filterProcessor: AudioWorkletNode | null;
   compressor: DynamicsCompressorNode;
   limiter: DynamicsCompressorNode;
-  meter: AnalyserNode;
   panner: StereoPannerNode;
+  /** Splits the post-fader signal so each side has its own meter. */
+  meterSplitter: ChannelSplitterNode;
+  meters: readonly [left: AnalyserNode, right: AnalyserNode];
   programGain: GainNode;
   trackGains: GainNode[];
   monitorGain: GainNode;
   audioMonitoring: AudioMonitoring;
   programActive: boolean;
-  samples: Float32Array<ArrayBuffer>;
   mediaElement?: HTMLMediaElement;
 }
 
@@ -53,6 +58,7 @@ export class AudioMixerEngine {
   private readonly monitorDestination: AudioNode;
   private rnnoiseWorkletReady: Promise<void> | null = null;
   private rnnoiseWasmReady: Promise<ArrayBuffer> | null = null;
+  private readonly meterSamples = new Float32Array(METER_WINDOW);
 
   constructor(options: AudioMixerEngineOptions = {}) {
     this.context = options.context ?? new AudioContext({ sampleRate: 48_000 });
@@ -126,37 +132,7 @@ export class AudioMixerEngine {
       gainFilter.disconnect();
       return false;
     }
-    const compressor = this.context.createDynamicsCompressor();
-    const limiter = this.context.createDynamicsCompressor();
-    const meter = this.context.createAnalyser();
-    const panner = this.context.createStereoPanner();
-    const programGain = this.context.createGain();
-    const monitorGain = this.context.createGain();
-    meter.fftSize = 512;
-    const samples = new Float32Array(meter.fftSize);
-    const audioMonitoring = settings.audioMonitoring ?? 'off';
-    const programActive = settings.programActive === true;
-    gain.gain.value = settings.muted ? 0 : settings.volume;
-    const outputGains = audioRouteOutputGains(programActive, audioMonitoring);
-    programGain.gain.value = outputGains.program;
-    monitorGain.gain.value = outputGains.monitor;
-    this.applyAudioFilters(gainFilter, compressor, limiter, settings.audioFilters);
-    panner.pan.value = settings.balance ?? 0;
-    connectAudioInput(input, inputGain, noiseSuppressionNode);
-    if (filterProcessor) {
-      inputGain.connect(filterProcessor);
-      filterProcessor.connect(gainFilter);
-    } else inputGain.connect(gainFilter);
-    gainFilter.connect(compressor);
-    compressor.connect(limiter);
-    limiter.connect(meter);
-    meter.connect(gain);
-    gain.connect(panner);
-    panner.connect(programGain);
-    const trackGains = this.createTrackGains(programGain, settings.audioTracks ?? [1]);
-    panner.connect(monitorGain);
-    monitorGain.connect(this.monitorDestination);
-    this.routes.set(sourceId, { input, inputGain, gain, gainFilter, noiseSuppressionNode, noiseSuppressionGeneration: 0, filterProcessor, compressor, limiter, meter, panner, programGain, trackGains, monitorGain, audioMonitoring, programActive, samples });
+    this.openRoute(sourceId, settings, { input, inputGain, gain, gainFilter, noiseSuppressionNode, filterProcessor });
     return settings.audioFilters?.noiseSuppression !== true || noiseSuppressionNode !== null;
   }
 
@@ -192,37 +168,7 @@ export class AudioMixerEngine {
       gainFilter.disconnect();
       return false;
     }
-    const compressor = this.context.createDynamicsCompressor();
-    const limiter = this.context.createDynamicsCompressor();
-    const meter = this.context.createAnalyser();
-    const panner = this.context.createStereoPanner();
-    const programGain = this.context.createGain();
-    const monitorGain = this.context.createGain();
-    meter.fftSize = 512;
-    const samples = new Float32Array(meter.fftSize);
-    const audioMonitoring = settings.audioMonitoring ?? 'off';
-    const programActive = settings.programActive === true;
-    gain.gain.value = settings.muted ? 0 : settings.volume;
-    const outputGains = audioRouteOutputGains(programActive, audioMonitoring);
-    programGain.gain.value = outputGains.program;
-    monitorGain.gain.value = outputGains.monitor;
-    this.applyAudioFilters(gainFilter, compressor, limiter, settings.audioFilters);
-    panner.pan.value = settings.balance ?? 0;
-    connectAudioInput(input, inputGain, noiseSuppressionNode);
-    if (filterProcessor) {
-      inputGain.connect(filterProcessor);
-      filterProcessor.connect(gainFilter);
-    } else inputGain.connect(gainFilter);
-    gainFilter.connect(compressor);
-    compressor.connect(limiter);
-    limiter.connect(meter);
-    meter.connect(gain);
-    gain.connect(panner);
-    panner.connect(programGain);
-    const trackGains = this.createTrackGains(programGain, settings.audioTracks ?? [1]);
-    panner.connect(monitorGain);
-    monitorGain.connect(this.monitorDestination);
-    this.routes.set(sourceId, { input, inputGain, gain, gainFilter, noiseSuppressionNode, noiseSuppressionGeneration: 0, filterProcessor, compressor, limiter, meter, panner, programGain, trackGains, monitorGain, audioMonitoring, programActive, samples, mediaElement: element });
+    this.openRoute(sourceId, settings, { input, inputGain, gain, gainFilter, noiseSuppressionNode, filterProcessor, mediaElement: element });
     return settings.audioFilters?.noiseSuppression !== true || noiseSuppressionNode !== null;
   }
 
@@ -295,18 +241,64 @@ export class AudioMixerEngine {
     this.applyOutputGains(route);
   }
 
-  level(sourceId: string): number {
+  /** The peak each side of the channel puts out, after its fader and balance. */
+  level(sourceId: string): StereoLevel {
     const route = this.routes.get(sourceId);
-    if (!route) return 0;
-    route.meter.getFloatTimeDomainData(route.samples);
-    let sum = 0;
-    for (const value of route.samples) sum += value * value;
-    return Math.min(1, Math.sqrt(sum / route.samples.length) * 2.4);
+    if (!route) return SILENT_LEVEL;
+    const [left, right] = route.meters;
+    return { left: this.peak(left), right: this.peak(right) };
+  }
+
+  private peak(meter: AnalyserNode): number {
+    meter.getFloatTimeDomainData(this.meterSamples);
+    let peak = 0;
+    for (const sample of this.meterSamples) peak = Math.max(peak, Math.abs(sample));
+    return Math.min(1, peak);
   }
 
   remove(sourceId: string): void {
     this.routeGenerations.set(sourceId, (this.routeGenerations.get(sourceId) ?? 0) + 1);
     this.removeRoute(sourceId);
+  }
+
+  /** Wires a source's nodes into filters, fader, balance, its meters, the recorded tracks and the monitor output. */
+  private openRoute(sourceId: string, settings: AudioRouteSettings, source: Pick<AudioRoute, 'input' | 'inputGain' | 'gain' | 'gainFilter' | 'noiseSuppressionNode' | 'filterProcessor' | 'mediaElement'>): void {
+    const { input, inputGain, gain, gainFilter, noiseSuppressionNode, filterProcessor } = source;
+    const compressor = this.context.createDynamicsCompressor();
+    const limiter = this.context.createDynamicsCompressor();
+    const panner = this.context.createStereoPanner();
+    const meterSplitter = this.context.createChannelSplitter(2);
+    const meters = [this.context.createAnalyser(), this.context.createAnalyser()] as const;
+    const programGain = this.context.createGain();
+    const monitorGain = this.context.createGain();
+    const audioMonitoring = settings.audioMonitoring ?? 'off';
+    const programActive = settings.programActive === true;
+    gain.gain.value = settings.muted ? 0 : settings.volume;
+    const outputGains = audioRouteOutputGains(programActive, audioMonitoring);
+    programGain.gain.value = outputGains.program;
+    monitorGain.gain.value = outputGains.monitor;
+    this.applyAudioFilters(gainFilter, compressor, limiter, settings.audioFilters);
+    panner.pan.value = settings.balance ?? 0;
+    connectAudioInput(input, inputGain, noiseSuppressionNode);
+    if (filterProcessor) {
+      inputGain.connect(filterProcessor);
+      filterProcessor.connect(gainFilter);
+    } else inputGain.connect(gainFilter);
+    gainFilter.connect(compressor);
+    compressor.connect(limiter);
+    limiter.connect(gain);
+    gain.connect(panner);
+    // Metered after the fader, so a channel never reads louder than its handle.
+    panner.connect(meterSplitter);
+    meters.forEach((meter, side) => {
+      meter.fftSize = METER_WINDOW;
+      meterSplitter.connect(meter, side);
+    });
+    panner.connect(programGain);
+    const trackGains = this.createTrackGains(programGain, settings.audioTracks ?? [1]);
+    panner.connect(monitorGain);
+    monitorGain.connect(this.monitorDestination);
+    this.routes.set(sourceId, { ...source, noiseSuppressionGeneration: 0, compressor, limiter, panner, meterSplitter, meters, programGain, trackGains, monitorGain, audioMonitoring, programActive });
   }
 
   private beginRouteReplacement(sourceId: string): number {
@@ -328,8 +320,9 @@ export class AudioMixerEngine {
     route.filterProcessor?.disconnect();
     route.compressor.disconnect();
     route.limiter.disconnect();
-    route.meter.disconnect();
     route.panner.disconnect();
+    route.meterSplitter.disconnect();
+    route.meters.forEach((meter) => meter.disconnect());
     route.programGain.disconnect();
     route.trackGains.forEach((gain) => gain.disconnect());
     route.monitorGain.disconnect();

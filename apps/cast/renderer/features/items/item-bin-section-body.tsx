@@ -38,7 +38,7 @@ export function ItemBinSectionBody<T extends ItemLike>({
 }: ItemBinSectionBodyProps<T>) {
   return (
     <div className="flex flex-col gap-1.5">
-      <Label.xs className="px-1 text-tertiary">{section.label}</Label.xs>
+      <Label.sm className="px-1 text-tertiary">{section.label}</Label.sm>
       {section.items.length === 0 ? (
         <CreateItemDropZone itemType={section.type} onActivate={onCreate} />
       ) : (

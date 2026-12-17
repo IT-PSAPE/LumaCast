@@ -62,7 +62,7 @@ export function ThemeTileBody(props: ThemeItemProps) {
             </SceneFrame>
           </Thumbnail.Body>
           <Thumbnail.Caption>
-            <RenameField ref={renameRef} value={theme.name} onValueChange={handleRename} className="label-xs" />
+            <RenameField ref={renameRef} value={theme.name} onValueChange={handleRename} className="text-label-sm" />
           </Thumbnail.Caption>
         </Thumbnail.Tile>
       </div>

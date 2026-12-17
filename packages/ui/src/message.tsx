@@ -1,8 +1,9 @@
-import { CheckCircle, Info, Warning, X, XCircle } from '@phosphor-icons/react';
+import { CheckCircle, Info, Warning, XCircle } from '@phosphor-icons/react';
+import { X } from './icons';
 import type { MouseEventHandler, ReactNode } from 'react';
 import { Button } from './button';
 import { cn } from './cn';
-import { Label, Paragraph } from './text';
+import { Label, Body } from './text';
 
 export type MessageTone = 'info' | 'success' | 'warning' | 'error';
 export type MessageSize = 'sm' | 'md';
@@ -20,7 +21,7 @@ const toneGlyph = { info: Info, success: CheckCircle, warning: Warning, error: X
 export function ToneIcon({ tone, size = 'md' }: { tone: MessageTone; size?: MessageSize }) {
   const Glyph = toneGlyph[tone];
   return (
-    <Glyph aria-hidden="true" className={cn('shrink-0', size === 'sm' ? 'size-icon-sm' : 'size-icon-md', toneClass[tone])} />
+    <Glyph aria-hidden="true" className={cn('shrink-0', size === 'sm' ? 'size-icon-md' : 'size-icon-lg', toneClass[tone])} />
   );
 }
 
@@ -48,12 +49,12 @@ function Content({ children }: { children?: ReactNode }) {
 }
 
 function Title({ size = 'md', children }: { size?: MessageSize; children?: ReactNode }) {
-  const Part = size === 'sm' ? Label.xs : Label.sm;
+  const Part = size === 'sm' ? Label.sm : Label.md;
   return <Part tone="primary" className="whitespace-normal">{children}</Part>;
 }
 
 function Description({ size = 'md', children }: { size?: MessageSize; children?: ReactNode }) {
-  const Part = size === 'sm' ? Paragraph.xs : Paragraph.sm;
+  const Part = size === 'sm' ? Body.sm : Body.md;
   return <Part tone="secondary" className="whitespace-pre-wrap break-words">{children}</Part>;
 }
 
@@ -64,9 +65,9 @@ function Actions({ children }: { children?: ReactNode }) {
 }
 
 function Dismiss({ onClick, label = 'Dismiss' }: { onClick: MouseEventHandler<HTMLButtonElement>; label?: string }) {
-  return <Button.Icon variant="ghost" size="sm" label={label} onClick={onClick}
+  return <Button.Icon variant="ghost" size="md" label={label} onClick={onClick}
     data-shortcuts-scope="ignore" className="col-start-3 row-start-1 ms-2">
-    <X aria-hidden="true" className="size-icon-xs" />
+    <X aria-hidden="true" className="size-icon-sm" />
   </Button.Icon>;
 }
 

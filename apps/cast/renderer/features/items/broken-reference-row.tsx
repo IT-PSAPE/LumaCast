@@ -32,8 +32,8 @@ export function BrokenReferenceRow({
   return (
     <div className="flex flex-col gap-3 rounded-control border border-primary bg-secondary p-3">
       <div className="flex flex-col gap-1">
-        <div className="text-sm font-medium text-primary">{reference.source}</div>
-        <div className="text-xs text-tertiary">
+        <div className="text-label-sm text-primary">{reference.source}</div>
+        <div className="text-body-sm text-tertiary">
           {reference.occurrenceCount} use{reference.occurrenceCount === 1 ? '' : 's'} in {ownerSummary || 'imported deck'}
         </div>
       </div>
@@ -53,7 +53,7 @@ export function BrokenReferenceRow({
       </div>
 
       {action === 'replace' ? (
-        <div className="text-xs text-tertiary">
+        <div className="text-body-sm text-tertiary">
           {replacementPath ?? 'No replacement file selected.'}
         </div>
       ) : null}

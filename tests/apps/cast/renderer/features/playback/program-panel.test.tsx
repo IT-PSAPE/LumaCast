@@ -4,8 +4,8 @@ import { ProgramPanel } from '../../../../../../apps/cast/renderer/screens/show/
 
 // Covers the program-panel composition refactor: the optional surface label
 // is a compound child decision (all-mode composes a badge into each cell,
-// single-mode composes none), the single/all header controls are explicit
-// variant components, and the bottom tab tree renders through Tabs.Panel.
+// single-mode composes none), the header switches the feed layout, and the
+// bottom tab tree renders through Tabs.Panel.
 
 const mocks = vi.hoisted(() => {
   const workbenchState = {
@@ -116,30 +116,9 @@ vi.mock('../../../../../../apps/cast/renderer/features/playback/use-stage-scene'
   useStageScene: () => ({}),
 }));
 
-vi.mock('../../../../../../apps/cast/renderer/features/playback/program-mode-header', () => ({
-  ProgramModeHeader: () => (
-    <div>
-      <button
-        aria-label={mocks.workbenchState.programMode === 'single' ? 'Switch to all program views' : 'Switch to single program view'}
-        onClick={() => mocks.workbenchActions.setProgramMode(mocks.workbenchState.programMode === 'single' ? 'all' : 'single')}
-      />
-      {mocks.workbenchState.programMode === 'single' ? (
-        <div>
-          <button>{mocks.workbenchState.programSingleSurface === 'program' ? 'Program' : mocks.workbenchState.programSingleSurface === 'monitor' ? 'Monitor' : 'Stage'}</button>
-          <button role="menuitem" onClick={() => mocks.workbenchActions.setProgramSingleSurface('program')}>Program</button>
-          <button role="menuitem" onClick={() => mocks.workbenchActions.setProgramSingleSurface('monitor')}>Monitor</button>
-          <button role="menuitem" onClick={() => mocks.workbenchActions.setProgramSingleSurface('stage')}>Stage</button>
-        </div>
-      ) : (
-        <label aria-label="Grid columns" />
-      )}
-    </div>
-  ),
-}));
-
 vi.mock('../../../../../../apps/cast/renderer/features/playback/surfaces-area', () => ({
   SurfacesArea: () => {
-    const labels = { program: 'Program', monitor: 'Monitor', stage: 'Stage' } as const;
+    const labels = { program: 'Program', monitor: 'Preview', stage: 'Stage' } as const;
     const surfaces = mocks.workbenchState.programMode === 'single'
       ? [mocks.workbenchState.programSingleSurface]
       : ['program', 'monitor', 'stage'];
@@ -237,7 +216,7 @@ describe('ProgramPanel surface composition', () => {
     const { getByRole, queryByLabelText, queryAllByTestId } = render(<ProgramPanel />);
 
     expect(getByRole('button', { name: 'Program' })).not.toBeNull();
-    expect(queryByLabelText('Grid columns')).toBeNull();
+    expect(queryByLabelText('Single feed')).toHaveAttribute('aria-pressed', 'true');
     expect(surfaceBadges()).toHaveLength(0);
 
     const stages = queryAllByTestId('scene-stage');
@@ -245,36 +224,39 @@ describe('ProgramPanel surface composition', () => {
     expect(stages[0].getAttribute('data-surface')).toBe('show');
   });
 
-  it('all mode composes the grid density control and a badge per surface cell', () => {
+  it('all mode drops the feed picker and composes a badge per surface cell', () => {
     mocks.workbenchState.programMode = 'all';
     const { getByLabelText, queryByRole, queryAllByTestId } = render(<ProgramPanel />);
 
-    expect(getByLabelText('Grid columns')).not.toBeNull();
+    expect(getByLabelText('Stacked feeds')).toHaveAttribute('aria-pressed', 'true');
     expect(queryByRole('button', { name: 'Program' })).toBeNull();
 
     const badges = surfaceBadges();
-    expect(badges.map((badge) => badge.textContent)).toEqual(['Program', 'Monitor', 'Stage']);
+    expect(badges.map((badge) => badge.textContent)).toEqual(['Program', 'Preview', 'Stage']);
 
     const stages = queryAllByTestId('scene-stage');
     expect(stages).toHaveLength(3);
     expect(stages.map((stage) => stage.getAttribute('data-surface'))).toEqual(['show', 'monitor', 'stage']);
   });
 
-  it('mode toggle switches between the single and all header variant trees', () => {
-    const { getByRole, rerender, queryByLabelText, queryByRole } = render(<ProgramPanel />);
+  it('the layout control switches between one feed, a stack and a grid', () => {
+    const { getByRole, rerender, queryByRole } = render(<ProgramPanel />);
 
-    fireEvent.click(getByRole('button', { name: 'Switch to all program views' }));
-    expect(mocks.workbenchActions.setProgramMode).toHaveBeenCalledWith('all');
+    fireEvent.click(getByRole('button', { name: 'Feed grid' }));
+    expect(mocks.workbenchActions.setProgramMode).toHaveBeenLastCalledWith('all');
+    expect(mocks.workbenchActions.setProgramGridDensity).toHaveBeenLastCalledWith(2);
     rerender(<ProgramPanel />);
-    expect(getByRole('button', { name: 'Switch to single program view' })).not.toBeNull();
-    expect(queryByLabelText('Grid columns')).not.toBeNull();
+    expect(getByRole('button', { name: 'Feed grid' })).toHaveAttribute('aria-pressed', 'true');
+    expect(queryByRole('button', { name: 'Program' })).toBeNull();
     expect(surfaceBadges()).toHaveLength(3);
 
-    fireEvent.click(getByRole('button', { name: 'Switch to single program view' }));
-    expect(mocks.workbenchActions.setProgramMode).toHaveBeenCalledWith('single');
+    fireEvent.click(getByRole('button', { name: 'Stacked feeds' }));
+    expect(mocks.workbenchActions.setProgramGridDensity).toHaveBeenLastCalledWith(1);
+
+    fireEvent.click(getByRole('button', { name: 'Single feed' }));
+    expect(mocks.workbenchActions.setProgramMode).toHaveBeenLastCalledWith('single');
     rerender(<ProgramPanel />);
-    expect(queryByLabelText('Grid columns')).toBeNull();
-    expect(queryByRole('button', { name: 'Program' })).not.toBeNull();
+    expect(getByRole('button', { name: 'Program' })).not.toBeNull();
     expect(surfaceBadges()).toHaveLength(0);
   });
 

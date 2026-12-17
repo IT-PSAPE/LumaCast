@@ -1,4 +1,4 @@
-import { Check } from '@phosphor-icons/react';
+import { Check } from './icons';
 import { Checkbox as BaseCheckbox } from '@base-ui/react/checkbox';
 import type { ReactNode } from 'react';
 import { cn } from './cn';
@@ -31,7 +31,7 @@ export function Checkbox({ checked, onCheckedChange, label, hideLabel = false, '
   return (
     <label
       className={cn(
-        'inline-flex items-center gap-1.5 label-xs text-secondary',
+        'inline-flex items-center gap-1.5 text-label-sm text-secondary',
         disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
         className,
       )}
@@ -46,7 +46,7 @@ export function Checkbox({ checked, onCheckedChange, label, hideLabel = false, '
         className="flex size-4 shrink-0 items-center justify-center rounded-control border border-primary bg-tertiary text-transparent transition-colors data-[checked]:border-brand data-[checked]:bg-brand-solid data-[checked]:text-on-solid data-disabled:cursor-not-allowed"
       >
         <BaseCheckbox.Indicator keepMounted={false} className="flex items-center justify-center">
-          <Check aria-hidden="true" weight="bold" className="size-icon-xs" />
+          <Check aria-hidden="true" weight="bold" className="size-icon-sm" />
         </BaseCheckbox.Indicator>
       </BaseCheckbox.Root>
       {label ? <span className={hideLabel ? 'sr-only' : 'min-w-0 flex-1'}>{label}</span> : null}

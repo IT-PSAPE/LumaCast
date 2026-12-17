@@ -1,19 +1,25 @@
-import { DotsThree } from '@phosphor-icons/react';
 import { type ButtonHTMLAttributes, type MouseEvent, type ReactNode, type Ref } from 'react';
-import { Badge, Button, DropdownMenu, Label, PointContextMenu, StatusDot, Tile, usePointContextMenu, type MenuEntry } from '@lumacast/ui';
+import { Badge, Button, DropdownMenu, PointContextMenu, TextBlock, Tile, usePointContextMenu, type MenuEntry, DotsThree } from '@lumacast/ui';
+import { MONITOR_LABELS, MONITOR_TONES, type MonitorKind } from '../shared/monitor-tones';
 
 /** Where a scene is on air: the Preview monitor, the Program monitor, or both. */
-export type SceneTileStatus = 'preview' | 'program';
+export type SceneTileStatus = MonitorKind;
 
-/** PREVIEW is green, PROGRAM is red. */
-export function SceneStatusBadge({ status }: { status: SceneTileStatus }) {
-  const program = status === 'program';
+/** The badges that float over a scene's picture, one for each monitor showing it. Renders nothing for an idle scene. */
+export function SceneStatusBadges({ statuses }: { statuses: readonly SceneTileStatus[] }) {
+  if (statuses.length === 0) return null;
   return (
-    <Badge tone={program ? 'error' : 'success'} variant="soft" size="sm" shape="pill">
-      <StatusDot tone={program ? 'error' : 'success'} />
-      {program ? 'PROGRAM' : 'PREVIEW'}
-    </Badge>
+    <span className="pointer-events-none flex flex-wrap items-start gap-0.5">
+      {statuses.map((status) => (
+        <Badge key={status} tone={MONITOR_TONES[status]} variant="solid" size="sm" className="shadow-sm">{MONITOR_LABELS[status]}</Badge>
+      ))}
+    </span>
   );
+}
+
+/** The scene's name with where it is on air, for the tile's accessible name. */
+export function sceneTileLabel(name: string, statuses: readonly SceneTileStatus[]): string {
+  return statuses.length === 0 ? name : `${name}, in ${statuses.map((status) => MONITOR_LABELS[status]).join(' and ')}`;
 }
 
 export interface SceneTileProps {
@@ -33,7 +39,7 @@ export interface SceneTileProps {
   surfaceRef?: Ref<HTMLButtonElement>;
 }
 
-/** A scene as a row: picture, name, where it is on air, and its menu. Used by the playlist's scene list. */
+/** A scene as a row: picture with where it is on air, name, and its menu. Used by the playlist's scene list. */
 export function SceneTile({ name, thumbnail, statuses, selected, menuEntries, nameSlot, onSelect, onActivate, surfaceProps, surfaceRef }: SceneTileProps) {
   const menu = usePointContextMenu();
   return (
@@ -43,21 +49,23 @@ export function SceneTile({ name, thumbnail, statuses, selected, menuEntries, na
         ref={surfaceRef}
         orientation="horizontal"
         selected={selected}
-        aria-label={name}
+        aria-label={sceneTileLabel(name, statuses)}
         onClick={onSelect}
         onDoubleClick={onActivate}
         onContextMenu={(event) => menu.show(event)}
       >
-        <Tile.Media aspect="16 / 9" className="pointer-events-none grid place-items-center [&>*]:size-full">{thumbnail}</Tile.Media>
-        <Tile.Caption className="flex-col items-start justify-center gap-1 pr-8">
-          {nameSlot ?? <Label.xs tone="primary" weight="strong" className="min-w-0 max-w-full truncate" title={name}>{name}</Label.xs>}
-          {statuses.length > 0 && <span className="flex min-w-0 flex-wrap items-center gap-1">{statuses.map((status) => <SceneStatusBadge key={status} status={status} />)}</span>}
+        <Tile.Media width="8rem" className="pointer-events-none">
+          <span className="grid size-full place-items-center [&>*]:size-full">{thumbnail}</span>
+          <span className="absolute left-1 right-0.5 top-1"><SceneStatusBadges statuses={statuses} /></span>
+        </Tile.Media>
+        <Tile.Caption className="pr-8">
+          {nameSlot ?? <TextBlock className="text-label-sm line-clamp-3 min-w-0 break-words font-semibold leading-[1.4] text-primary" title={name}>{name}</TextBlock>}
         </Tile.Caption>
         <Tile.Overlay>
           <DropdownMenu
             align="end"
             entries={menuEntries}
-            trigger={<Button.Icon variant="ghost" size="xs" label={`${name} options`}><DotsThree /></Button.Icon>}
+            trigger={<Button.Icon variant="ghost" size="sm" label={`${name} options`}><DotsThree /></Button.Icon>}
           />
         </Tile.Overlay>
       </Tile>

@@ -87,7 +87,7 @@ export function MediaPickerDialog({ assets, kind, onConfirm, onClose, onImportAs
       <div data-ui-region="media-picker-dialog" className="min-h-0 flex-1 grid grid-rows-[minmax(0,1fr)] overflow-hidden">
         <ScrollArea className="size-full" viewportClassName="p-4 scroll-p-4">
             {filteredAssets.length === 0 ? (
-              <p className="m-0 text-center text-sm text-tertiary">
+              <p className="m-0 text-center text-body-sm text-tertiary">
                 {kind === 'image' && 'No images in the project yet. Upload or import images to add an image element.'}
                 {kind === 'video' && 'No videos in the project yet. Upload or import videos to add a video element.'}
               </p>
@@ -117,7 +117,7 @@ export function MediaPickerDialog({ assets, kind, onConfirm, onClose, onImportAs
       ) : null}
           <Modal.Footer>{(
         <div className="flex w-full items-center justify-between gap-2">
-          <span className="text-sm text-tertiary">
+          <span className="text-body-sm text-tertiary">
             {selectedIds.size > 0 ? `${selectedIds.size} selected` : `Select ${kind === 'image' ? 'images' : 'videos'} to add`}
           </span>
           <div className="flex gap-2">

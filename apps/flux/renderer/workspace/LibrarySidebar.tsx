@@ -26,14 +26,14 @@ export function LibrarySidebar() {
               <ListRow.Leading>
                 <Icon size={13} />
               </ListRow.Leading>
-              <ListRow.Content><Label.xs tone="primary" weight={section === id ? "strong" : "regular"}>{label}</Label.xs></ListRow.Content>
+              <ListRow.Content><Label.sm tone="primary" weight={section === id ? "strong" : "regular"}>{label}</Label.sm></ListRow.Content>
             </ListRow>
           ))}
           <ListRow as="button" density="compact" onClick={() => ui.set({ removedOpen: true })}>
             <ListRow.Leading>
               <ClockCounterClockwise size={13} />
             </ListRow.Leading>
-            <ListRow.Content><Label.xs tone="primary">Recently removed{removed.length ? ` (${removed.length})` : ""}</Label.xs></ListRow.Content>
+            <ListRow.Content><Label.sm tone="primary">Recently removed{removed.length ? ` (${removed.length})` : ""}</Label.sm></ListRow.Content>
           </ListRow>
         </Sidebar.Nav>
       </Sidebar.Group>
@@ -44,20 +44,20 @@ export function LibrarySidebar() {
               <ListRow.Leading>
                 <FolderOpen size={13} />
               </ListRow.Leading>
-              <ListRow.Content><Label.xs tone="primary" weight={section === folder ? "strong" : "regular"} title={folder}>{folder.split(/[\\/]/).pop()}</Label.xs></ListRow.Content>
+              <ListRow.Content><Label.sm tone="primary" weight={section === folder ? "strong" : "regular"} title={folder}>{folder.split(/[\\/]/).pop()}</Label.sm></ListRow.Content>
             </ListRow>
           ))
         ) : (
-          <p className="px-2 text-tertiary label-xs">Imported folders appear here.</p>
+          <p className="px-2 text-tertiary text-label-sm">Imported folders appear here.</p>
         )}
       </Sidebar.Group>
       <FolderBrowser onImport={actions.importPaths} onError={(message) => notify(ui, message, "error")} />
       <Sidebar.Footer className="flex flex-col gap-1">
-        <Button size="sm" fullWidth disabled={busy} onClick={() => safe(() => actions.requestImport())}>
+        <Button size="md" fullWidth disabled={busy} onClick={() => safe(() => actions.requestImport())}>
           <Plus size={13} />
           Import photos
         </Button>
-        <Button size="sm" fullWidth variant="ghost" disabled={busy} onClick={() => safe(() => actions.requestImport(true))}>
+        <Button size="md" fullWidth variant="ghost" disabled={busy} onClick={() => safe(() => actions.requestImport(true))}>
           <FolderOpen size={13} />
           Import folder
         </Button>

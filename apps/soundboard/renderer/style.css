@@ -32,16 +32,16 @@ body { min-width: calc(var(--spacing) * 190); min-height: 100vh; }
 }
 .card-head { display: flex; align-items: center; gap: var(--space-2); }
 .sound-copy { min-width: 0; flex: 1; }
-.sound-copy h2 { overflow: hidden; margin: 0; color: var(--text-color-primary); font-size: var(--text-lg); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.sound-copy p { margin: var(--space-1) 0 0; color: var(--text-color-tertiary); font-size: var(--text-annotation); line-height: var(--text-annotation--line-height); white-space: normal; overflow-wrap: anywhere; }
+.sound-copy h2 { overflow: hidden; margin: 0; color: var(--text-color-primary); font-size: var(--text-label-md); line-height: var(--text-label-md--line-height); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.sound-copy p { margin: var(--space-1) 0 0; color: var(--text-color-tertiary); font-size: var(--text-caption); line-height: var(--text-caption--line-height); white-space: normal; overflow-wrap: anywhere; }
 .sound-copy p > button { height: auto; min-height: var(--space-6); max-width: 100%; white-space: normal; text-align: left; }
 .range-row { display: flex; align-items: center; gap: var(--space-1-5); margin-top: var(--space-3); }
 .range-row > :first-child { flex: 1 1 0; }
-.time-row { display: flex; justify-content: space-between; margin-top: var(--space-0-5); color: var(--text-color-tertiary); font: var(--text-annotation) var(--font-mono); font-variant-numeric: tabular-nums; }
+.time-row { display: flex; justify-content: space-between; margin-top: var(--space-0-5); color: var(--text-color-tertiary); font: var(--text-caption) var(--font-mono); font-variant-numeric: tabular-nums; }
 .time-row span:nth-child(2) { color: var(--text-color-secondary); }
 .card-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); margin-top: var(--space-2); }
 .mark-buttons { display: flex; flex-shrink: 0; align-items: center; gap: var(--space-0-5); margin-left: auto; }
-.mark-buttons kbd, .sound-copy kbd { font: var(--text-annotation) var(--font-mono); color: var(--text-color-secondary); }
+.mark-buttons kbd, .sound-copy kbd { font: var(--text-caption) var(--font-mono); color: var(--text-color-secondary); }
 
 @media (max-width: 1050px) {
   .board-rail { width: calc(var(--spacing) * 56) !important; }

@@ -144,28 +144,34 @@ describe('size, stroke and semantic tokens', () => {
     const names = [
       'stroke-hairline', 'stroke-regular', 'stroke-strong', 'radius-none', 'radius-xl',
       'spacing-chrome-title', 'spacing-chrome-status',
-      ...['xs', 'sm', 'md', 'lg', 'xl'].map((step) => `spacing-icon-${step}`),
+      ...['sm', 'md', 'lg'].map((step) => `spacing-icon-${step}`),
       ...['xs', 'sm', 'md', 'lg', 'xl', '2xl'].map((step) => `spacing-width-${step}`),
-      'spacing-overlay-sm', 'spacing-overlay-md', 'spacing-overlay-lg', 'spacing-modal-full',
+      'spacing-overlay-sm', 'spacing-overlay-md', 'spacing-overlay-lg',
       'spacing-switch-track-width', 'spacing-switch-track-height', 'spacing-switch-thumb',
       'spacing-toolbar-sm', 'spacing-toolbar-md', 'spacing-toolbar-lg',
       'spacing-row-sm', 'spacing-row-md', 'spacing-row-lg',
-      'spacing-badge-sm', 'spacing-badge-md',
+      'spacing-badge-md', 'spacing-badge-lg',
       'spacing-sidebar-min', 'spacing-sidebar-default', 'spacing-sidebar-max',
     ];
     for (const name of names) expect(declared(name), `--${name} missing`).toBe(true);
   });
 
-  it('declares the semantic roles and gives each a dark value', () => {
+  it('declares the semantic roles and gives each a light and a dark value', () => {
     for (const name of ['background-color-surface-raised', 'background-color-surface-inset', 'border-color-hover', 'text-color-disabled']) {
       expect(declared(name), `--${name} missing`).toBe(true);
-      expect(theme.match(new RegExp(`^\\s*--${name}:`, 'gm'))?.length, `--${name} needs a [data-theme="dark"] override`).toBe(2);
+      expect(theme.match(new RegExp(`^\\s*--${name}:`, 'gm'))?.length, `--${name} needs a default, a [data-theme="dark"] and a [data-theme="light"] value`).toBe(3);
     }
     expect(declared('color-provider-zoom')).toBe(true);
   });
 
   it('keeps the retired floating-icon size token out', () => {
     expect(theme).not.toContain('size-toolbar-floating-icon');
+  });
+
+  it('keeps the retired icon, badge and modal steps out', () => {
+    for (const name of ['spacing-icon-xs', 'spacing-icon-xl', 'spacing-badge-sm', 'spacing-modal-full']) {
+      expect(declared(name), `--${name} is retired`).toBe(false);
+    }
   });
 
   it('shared components use no raw pixel, hex or rgba arbitrary values', () => {
@@ -208,5 +214,52 @@ describe('shared control states', () => {
       });
     }
     expect(offenders, 'scope app-specific states to their interaction instead of overriding generic controls').toEqual([]);
+  });
+});
+
+describe('text styles', () => {
+  /** Tailwind's stock sizes, the old Figma-less classes, and a pixel size in brackets. */
+  const STOCK_SIZE = /^text-(xs|sm|base|md|lg|xl|\dxl)$/;
+  const RETIRED_STYLE = /^(label-(xs|sm|md|lg|bg)|paragraph-(xs|sm|md|lg)|title-h[1-6])$/;
+  const PIXEL_SIZE = /^text-\[\d/;
+
+  function offTextStyles(source: string): string[] {
+    const found: string[] = [];
+    for (const text of classStrings(source)) {
+      for (const token of text.split(/\s+/)) {
+        const base = token.slice(token.lastIndexOf(':') + 1); // drop hover:, md:, data-[x]: …
+        if (STOCK_SIZE.test(base) || RETIRED_STYLE.test(base) || PIXEL_SIZE.test(base)) found.push(token);
+      }
+    }
+    return found;
+  }
+
+  it('no class string uses a text size outside the Figma styles', () => {
+    // cn.ts lists the style names ('label-md') for tailwind-merge; they are not classes.
+    const offenders = sourceFiles(['.ts', '.tsx'])
+      .filter((file) => file !== 'packages/ui/src/cn.ts')
+      .map((file) => [file, offTextStyles(fs.readFileSync(path.join(ROOT, file), 'utf8'))] as const)
+      .filter(([, found]) => found.length > 0)
+      .map(([file, found]) => `${file}: ${[...new Set(found)].join(', ')}`);
+    expect(offenders, 'use text-{heading,body,label}-*, text-caption or text-annotation').toEqual([]);
+  });
+
+  it('the theme deletes the stock text scale', () => {
+    const theme = fs.readFileSync(path.join(ROOT, 'packages/ui/src/theme.css'), 'utf8');
+    expect(theme).toMatch(/--text-\*:\s*initial;/);
+  });
+});
+
+describe('no pill shapes', () => {
+  it('packages/ui/src has no shape prop and no pill literal', () => {
+    const dir = path.join(ROOT, 'packages/ui/src');
+    const offenders: string[] = [];
+    for (const file of fs.readdirSync(dir).filter((name) => /\.tsx?$/.test(name))) {
+      const source = fs.readFileSync(path.join(dir, file), 'utf8');
+      const withoutComments = source.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, ' ');
+      if (classStrings(source).includes('pill')) offenders.push(`${file}: 'pill'`);
+      if (/\bshape\s*[=?:]/.test(withoutComments)) offenders.push(`${file}: shape`);
+    }
+    expect(offenders, 'a control longer than it is tall takes a token radius, not rounded-full').toEqual([]);
   });
 });

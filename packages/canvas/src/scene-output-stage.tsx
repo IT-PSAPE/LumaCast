@@ -6,10 +6,15 @@ import { SceneSlideBackground } from './scene-slide-background';
 import { renderSceneNodeContent } from './scene-node-content';
 
 /** Read-only scene surface. Chromium owns capture; this component only paints. */
-export function SceneOutputStage({ scene, surface, width, height, redrawVersion, onDraw }: {
+export function SceneOutputStage({ scene, surface, width, height, pixelRatio, redrawVersion, onDraw }: {
   scene: RenderScene; surface: SceneSurface; width: number; height: number; redrawVersion?: number; onDraw?: () => void;
+  /** Canvas pixels per scene pixel. Set to 1 for a captured canvas, so it is not larger on a high-density display. */
+  pixelRatio?: number;
 }) {
   const stage = useRef<Konva.Stage | null>(null);
+  useLayoutEffect(() => {
+    if (pixelRatio !== undefined) for (const layer of stage.current?.getLayers() ?? []) layer.getCanvas().setPixelRatio(pixelRatio);
+  }, [pixelRatio, width, height]);
   const draw = useCallback(() => { stage.current?.draw(); onDraw?.(); }, [onDraw]);
   useLayoutEffect(draw, [draw, scene, width, height, redrawVersion]);
   useLayoutEffect(() => {

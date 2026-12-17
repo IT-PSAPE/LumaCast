@@ -98,7 +98,9 @@ export const RenameField = forwardRef<RenameFieldHandle, RenameFieldProps>(funct
             event.preventDefault()
             commit()
         } else if (event.key === "Escape") {
+            // Only the rename is cancelled, never the panel or dialog it sits in.
             event.preventDefault()
+            event.stopPropagation()
             cancel()
         }
     }
@@ -136,22 +138,3 @@ export const RenameField = forwardRef<RenameFieldHandle, RenameFieldProps>(funct
         />
     )
 })
-
-// Force every text-rendering property on the <input> to inherit from the surrounding
-// typography (Label.sm, Paragraph.sm, etc.). Tailwind preflight inherits most of these
-// for form controls, but inline `style` beats UA + author CSS at any specificity, so
-// the input renders text with byte-identical metrics to the parent typography.
-// const inheritedTextStyle = {
-//     boxSizing: "border-box" as const,
-//     color: "inherit",
-//     font: "inherit",
-//     fontFeatureSettings: "inherit",
-//     fontVariationSettings: "inherit",
-//     letterSpacing: "inherit",
-//     lineHeight: "inherit",
-//     textAlign: "left" as const,
-//     textIndent: "inherit",
-//     textTransform: "inherit" as const,
-//     verticalAlign: "baseline",
-//     whiteSpace: "inherit" as const,
-// }

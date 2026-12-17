@@ -154,13 +154,13 @@ export function Gallery() {
         </EmptyState.Description>
         {!state.photos.length && (
           <EmptyState.Action className="my-2">
-            <Button size="sm" variant="primary" disabled={busy} onClick={() => safe(() => actions.requestImport())}>
+            <Button size="md" variant="primary" disabled={busy} onClick={() => safe(() => actions.requestImport())}>
               <Plus size={13} />
               Import photos
             </Button>
           </EmptyState.Action>
         )}
-        <Label.xs tone="muted">JPEG · PNG · WebP · TIFF · RAW</Label.xs>
+        <Label.sm tone="muted">JPEG · PNG · WebP · TIFF · RAW</Label.sm>
       </EmptyState.Root>
     );
   }
@@ -226,7 +226,7 @@ export function Gallery() {
                     />
                   )}
                   {p.missing && (
-                    <span className="absolute bottom-1 left-1 rounded-control bg-error-soft px-1.5 py-1 text-primary label-xs">
+                    <span className="absolute bottom-1 left-1 rounded-control bg-error-soft px-1.5 py-1 text-primary text-label-sm">
                       Original missing
                     </span>
                   )}
@@ -236,7 +236,7 @@ export function Gallery() {
                 </Tile.Caption>
                 {selected.has(p.id) && (
                   <Tile.Overlay className="left-1.5 top-1.5 pointer-events-none">
-                    <span className="flex size-icon-md items-center justify-center rounded-control bg-brand-solid text-on-solid">
+                    <span className="flex size-icon-lg items-center justify-center rounded-control bg-brand-solid text-on-solid">
                       <Check size={13} />
                     </span>
                   </Tile.Overlay>
@@ -244,7 +244,7 @@ export function Gallery() {
                 <Tile.Overlay className="right-1 top-1">
                   <Button.Icon
                     variant="ghost"
-                    size="sm"
+                    size="md"
                     label={`Favorite ${p.name}`}
                     tabIndex={-1}
                     pressed={p.favorite}
@@ -274,16 +274,16 @@ export function Gallery() {
       <div className="flex h-row-md shrink-0 items-center gap-1 border-t border-primary px-4 max-[1200px]:px-2">
         {library.selection.length > 0 && (
           <>
-            <Button size="sm" variant="ghost" onClick={selection.selectAllVisible}>
+            <Button size="md" variant="ghost" onClick={selection.selectAllVisible}>
               Select all
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => selection.persistSelection([], null)}>
+            <Button size="md" variant="ghost" onClick={() => selection.persistSelection([], null)}>
               Clear selection
             </Button>
           </>
         )}
         {selectedVisibleIds.length > 0 && (
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void actions.removePhotosFromLibrary()}>
+          <Button size="md" variant="ghost" disabled={busy} onClick={() => void actions.removePhotosFromLibrary()}>
             <Trash size={13} />
             Remove from library
           </Button>

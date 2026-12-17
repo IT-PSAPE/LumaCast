@@ -40,7 +40,7 @@ const DEFAULT_EMPTY_ESTIMATE = 72;
 function GroupedCollectionHeader<T>({ section }: { section: GroupedVirtualizedCollectionSection<T> }) {
   return (
     <div className="pb-1.5">
-      <Label.xs className="px-1 text-tertiary">{section.label}</Label.xs>
+      <Label.sm className="px-1 text-tertiary">{section.label}</Label.sm>
     </div>
   );
 }

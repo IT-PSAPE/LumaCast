@@ -134,9 +134,9 @@ function HeaderContent({ children, className, ...rest }: PanelHeaderContentProps
   return (
     // Icon + Label parts compose with no caller classes: the icon takes the
     // Icon/sm size and never shrinks, the label truncates.
-    <h2 {...rest} className={cn('flex min-w-0 items-center gap-2 text-primary [&>svg]:size-icon-sm [&>svg]:shrink-0 [&>[class*=label-]]:min-w-0 [&>[class*=label-]]:flex-1', className)}>
+    <h2 {...rest} className={cn('flex min-w-0 items-center gap-2 text-primary [&>svg]:size-icon-md [&>svg]:shrink-0 [&>[class*=label-]]:min-w-0 [&>[class*=label-]]:flex-1', className)}>
       {typeof children === 'string' || typeof children === 'number'
-        ? <Label.sm tone="primary" className="min-w-0 flex-1">{children}</Label.sm>
+        ? <Label.md tone="primary" className="min-w-0 flex-1">{children}</Label.md>
         : children}
     </h2>
   );

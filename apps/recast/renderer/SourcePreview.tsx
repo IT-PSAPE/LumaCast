@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
-import { Button, EmptyState, Label, Paragraph, RangeSlider, SegmentedControl, Spinner } from '@lumacast/ui';
+import { Button, EmptyState, Label, Body, RangeSlider, SegmentedControl, Spinner } from '@lumacast/ui';
 import type { Crop, FileInfo, Preview, Settings } from '../shared/api';
 import type { Mode } from '../shared/formats';
 import './editor.css';
@@ -29,7 +29,7 @@ function usePreview(file: FileInfo, page?: number) {
 
 function PreviewStatus({ loading, children }: { loading: boolean; children?: string }) {
   return <EmptyState.Root className="w-full" role="status">
-    {loading && <EmptyState.Icon><Spinner size="sm" /></EmptyState.Icon>}
+    {loading && <EmptyState.Icon><Spinner size="md" /></EmptyState.Icon>}
     <EmptyState.Title>{loading ? 'Loading preview…' : children}</EmptyState.Title>
   </EmptyState.Root>;
 }
@@ -81,7 +81,7 @@ function ImagePreview({ file, settings, onSettings, disabled }: EditorProps) {
 
   return <section className="recast-preview" aria-label="Image workspace">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <Label.sm tone="primary" weight="strong">Image preview</Label.sm>
+      <Label.md tone="primary" weight="strong">Image preview</Label.md>
       <SegmentedControl value={view} onValueChange={setView} label="Image preview view">
         <SegmentedControl.Label value="source">Source</SegmentedControl.Label>
         <SegmentedControl.Label value="edited">Edited</SegmentedControl.Label>
@@ -117,10 +117,10 @@ function ImagePreview({ file, settings, onSettings, disabled }: EditorProps) {
           : <PreviewStatus loading={false}>Check the crop and resize values to preview the edit.</PreviewStatus>}
     </div>
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-      <Paragraph.xs tone="secondary">{source ? settings.crop && validCrop ? 'Drag a corner to resize the crop.' : 'Drag on the image to crop.' : 'Crop, rotation, and resize preview.'}</Paragraph.xs>
-      <Label.xs tone="secondary" className="tabular-nums">{source && settings.crop && validCrop
+      <Body.sm tone="secondary">{source ? settings.crop && validCrop ? 'Drag a corner to resize the crop.' : 'Drag on the image to crop.' : 'Crop, rotation, and resize preview.'}</Body.sm>
+      <Label.sm tone="secondary" className="tabular-nums">{source && settings.crop && validCrop
         ? `Selection ${region.width} × ${region.height} px`
-        : source ? `${width} × ${height} px` : validFrame ? `Output ${outputWidth} × ${outputHeight} px` : ''}</Label.xs>
+        : source ? `${width} × ${height} px` : validFrame ? `Output ${outputWidth} × ${outputHeight} px` : ''}</Label.sm>
     </div>
   </section>;
 }
@@ -231,7 +231,7 @@ function MediaPreview({ file, settings, onSettings, disabled }: EditorProps) {
   }
 
   return <section className="recast-preview" aria-label="Media workspace">
-    <Label.sm tone="primary" weight="strong">{file.category === 'audio' ? 'Audio preview' : 'Video preview'}</Label.sm>
+    <Label.md tone="primary" weight="strong">{file.category === 'audio' ? 'Audio preview' : 'Video preview'}</Label.md>
     {!value ? <PreviewStatus loading /> : ready ? (file.category === 'video'
       // eslint-disable-next-line jsx-a11y/media-has-caption -- The user supplies the local source.
       ? <video {...common} className="recast-video" aria-label="Source video preview" poster={value.thumbnail} />
@@ -239,12 +239,12 @@ function MediaPreview({ file, settings, onSettings, disabled }: EditorProps) {
       : <audio {...common} className="w-full" aria-label="Source audio preview" />)
       : <>
         {value.thumbnail && <img className="recast-video" src={value.thumbnail} alt="Source video still" />}
-        <Paragraph.xs tone="secondary">Playback unavailable for this format. Set the trim range below or enter exact times.</Paragraph.xs>
+        <Body.sm tone="secondary">Playback unavailable for this format. Set the trim range below or enter exact times.</Body.sm>
       </>}
     {duration > 0 && <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Label.sm tone="primary">Trim range</Label.sm>
-        {valid && <Label.xs tone="secondary" className="tabular-nums">{timecode(end - start)} selected</Label.xs>}
+        <Label.md tone="primary">Trim range</Label.md>
+        {valid && <Label.sm tone="secondary" className="tabular-nums">{timecode(end - start)} selected</Label.sm>}
       </div>
       <RangeSlider value={valid ? [start, Math.min(end, duration)] : [0, duration]} min={0} max={duration} step={Math.min(0.01, duration)}
         disabled={disabled} startLabel="Trim start" endLabel="Trim end" formatValue={timecode}
@@ -254,17 +254,17 @@ function MediaPreview({ file, settings, onSettings, disabled }: EditorProps) {
           onSettings({ ...settings, start: nextStart, end: nextEnd });
         }} />
       <div className="flex justify-between gap-2">
-        <Label.xs tone="secondary" className="tabular-nums">{timecode(0)}</Label.xs>
-        <Label.xs tone="secondary" className="tabular-nums">{timecode(duration)}</Label.xs>
+        <Label.sm tone="secondary" className="tabular-nums">{timecode(0)}</Label.sm>
+        <Label.sm tone="secondary" className="tabular-nums">{timecode(duration)}</Label.sm>
       </div>
     </div>}
     {ready && duration > 0 && <div className="flex flex-wrap items-center gap-2">
-      <Button variant="outline" size="sm" disabled={!valid || nativeDuration <= 0} onClick={previewSelection}>
+      <Button size="md" disabled={!valid || nativeDuration <= 0} onClick={previewSelection}>
         {playingSelection ? 'Pause selection' : 'Play selection'}
       </Button>
-      <Button variant="ghost" size="sm" disabled={disabled || nativeDuration <= 0 || instant >= end}
+      <Button variant="ghost" size="md" disabled={disabled || nativeDuration <= 0 || instant >= end}
         onClick={() => mark('start')}>Set start here</Button>
-      <Button variant="ghost" size="sm" disabled={disabled || nativeDuration <= 0 || instant <= start}
+      <Button variant="ghost" size="md" disabled={disabled || nativeDuration <= 0 || instant <= start}
         onClick={() => mark('end')}>Set end here</Button>
     </div>}
   </section>;
@@ -275,11 +275,11 @@ function DocumentPreview({ file, initialPage }: { file: FileInfo; initialPage: n
   const value = usePreview(file, page);
   return <section className="recast-preview" aria-label="PDF workspace">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <Label.sm tone="primary" weight="strong">Source PDF</Label.sm>
+      <Label.md tone="primary" weight="strong">Source PDF</Label.md>
       <div className="flex items-center gap-2">
-        <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
-        <Label.xs tone="secondary" className="tabular-nums" aria-live="polite">Page {page} of {file.pages}</Label.xs>
-        <Button variant="outline" size="sm" disabled={page >= (file.pages ?? 1)} onClick={() => setPage(page + 1)}>Next</Button>
+        <Button size="md" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
+        <Label.sm tone="secondary" className="tabular-nums" aria-live="polite">Page {page} of {file.pages}</Label.sm>
+        <Button size="md" disabled={page >= (file.pages ?? 1)} onClick={() => setPage(page + 1)}>Next</Button>
       </div>
     </div>
     <div className="recast-stage">

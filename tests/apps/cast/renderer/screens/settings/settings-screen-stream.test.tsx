@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 
-// The Stream group of the Settings navigation: seven entries under a labelled group, each opening its own tab, and the
-// outlet (where the Stream host draws the page) present only on a Stream tab.
+// The Settings navigation: entries under labelled groups, each opening its own tab, and the outlet (where the Stream
+// host draws the page) present only on a Stream tab.
 
 const fakes = vi.hoisted(() => ({
   tab: 'appearance' as string,
@@ -33,16 +33,27 @@ afterEach(() => {
   fakes.setSettingsTab.mockClear();
 });
 
-describe('SettingsScreen — Stream group', () => {
-  it('lists the Stream pages under a labelled Stream group, after LumaCast\'s own', () => {
+describe('SettingsScreen navigation', () => {
+  it('lists every page once, under labelled groups', () => {
     render(<SettingsScreen />);
     const nav = screen.getByRole('navigation', { name: 'Settings' });
-    const group = within(nav).getByRole('group', { name: 'Stream' });
-    expect(within(group).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      'Channels', 'Encoding', 'Recording', 'Video', 'Audio', 'Hotkeys', 'Advanced',
+    const groups = within(nav).getAllByRole('group').map((group) => [
+      document.getElementById(group.getAttribute('aria-labelledby')!)!.textContent,
+      within(group).getAllByRole('button').map((button) => button.textContent),
     ]);
-    const all = within(nav).getAllByRole('button').map((button) => button.textContent);
-    expect(all.slice(0, 7)).toEqual(['Appearance', 'Output', 'Overlays', 'Media', 'Assistant', 'Observability', 'Import & Export']);
+    expect(groups).toEqual([
+      ['Preferences', ['Appearance', 'Hotkeys']],
+      ['Production', ['Outputs', 'Overlays', 'Media']],
+      ['Stream', ['Channels', 'Encoding', 'Recording', 'Video', 'Audio', 'Advanced']],
+      ['Agentic', ['Assistant']],
+      ['System', ['Import & Export', 'Observability']],
+    ]);
+  });
+
+  it('opens the Stream hotkeys page from Preferences', () => {
+    render(<SettingsScreen />);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Preferences' })).getByRole('button', { name: 'Hotkeys' }));
+    expect(fakes.setSettingsTab).toHaveBeenCalledWith('stream-hotkeys');
   });
 
   it('opens a Stream tab from its entry', () => {

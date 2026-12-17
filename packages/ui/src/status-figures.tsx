@@ -35,7 +35,7 @@ function Signal({ lit }: { lit: number }) {
   return (
     <span aria-hidden="true" className="inline-flex h-2.5 items-end gap-px">
       {BAR_HEIGHTS.map((height, index) => (
-        <span key={height} className={cn('w-0.5 rounded-full bg-current', height, index < lit ? '' : 'opacity-30')} />
+        <span key={height} className={cn('w-0.5 rounded-hairline bg-current', height, index < lit ? '' : 'opacity-30')} />
       ))}
     </span>
   );

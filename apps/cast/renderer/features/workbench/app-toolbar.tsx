@@ -1,4 +1,4 @@
-import { Broadcast, Gear, MagnifyingGlass, PencilSimple, ProjectorScreen, SidebarSimple, SquareHalfBottom } from '@phosphor-icons/react';
+import { Gear, MagnifyingGlass, SidebarSimple, SquareHalfBottom } from '@phosphor-icons/react';
 import { Children, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { useWorkbench } from '../../contexts/workbench-context';
 import type { WorkbenchMode } from '../../types/ui';
@@ -10,6 +10,7 @@ import { useNdi, useNdiOutputStatus } from '@renderer/contexts/app-context';
 import { ndiOutputStatusLabel, ndiOutputTone, type NdiOutputStatus } from '@renderer/utils/ndi-output-status';
 import { InlineMenuBar } from './inline-menu-bar';
 import { OverflowViewMenu } from './overflow-view-menu';
+import { MAIN_MODES } from './workbench-modes';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
 const isMac = castApi?.platform === 'darwin';
@@ -90,18 +91,12 @@ export function AppToolbar({ onOpenCommandPalette, assistant }: AppToolbarProps)
         <InlineMenuBar />
         {hasNativeCaption ? <OverflowViewMenu compact value={workbenchMode} onSelect={handleWorkbenchModeChange} className="min-[760px]:hidden" /> : null}
         <SegmentedControl value={workbenchMode} onValueChange={handleWorkbenchModeChange} label="Application views" className={hasNativeCaption ? 'max-[760px]:hidden' : undefined}>
-          <SegmentedControl.Label value="show" className="gap-1.5">
-            <ProjectorScreen weight="duotone" className="size-icon-sm" aria-hidden="true" />
-            Show
-          </SegmentedControl.Label>
-          <SegmentedControl.Label value="stream" className="gap-1.5">
-            <Broadcast weight="duotone" className="size-icon-sm" aria-hidden="true" />
-            Stream
-          </SegmentedControl.Label>
-          <SegmentedControl.Label value="item-editor" className="gap-1.5">
-            <PencilSimple weight="duotone" className="size-icon-sm" aria-hidden="true" />
-            Edit
-          </SegmentedControl.Label>
+          {MAIN_MODES.map(({ id, label, Icon }) => (
+            <SegmentedControl.Label key={id} value={id} className="gap-1.5">
+              <Icon className="size-icon-md" aria-hidden="true" />
+              {label}
+            </SegmentedControl.Label>
+          ))}
           <OverflowViewMenu value={workbenchMode} onSelect={handleWorkbenchModeChange} />
         </SegmentedControl>
       </WindowChrome.Start>
@@ -109,17 +104,16 @@ export function AppToolbar({ onOpenCommandPalette, assistant }: AppToolbarProps)
       <WindowChrome.Center>
         <div className="min-w-0 max-w-md flex-1 [-webkit-app-region:no-drag]">
           <Button
-            variant="outline"
-            size="sm"
+            size="md"
             fullWidth
             onClick={onOpenCommandPalette}
             label="Open command palette"
             title={`Search commands (${isMac ? '⌘' : 'Ctrl+'}K)`}
             className="justify-start max-[899px]:mx-auto max-[899px]:max-w-8 max-[899px]:justify-center max-[899px]:px-1"
           >
-            <MagnifyingGlass className="size-icon-sm shrink-0" />
+            <MagnifyingGlass className="size-icon-md shrink-0" />
             <span className="min-w-0 flex-1 truncate text-left max-[899px]:hidden">Search commands</span>
-            <Label.xs tone="muted" className="shrink-0 max-[899px]:hidden">{isMac ? '⌘K' : 'Ctrl+K'}</Label.xs>
+            <Label.sm tone="muted" className="shrink-0 max-[899px]:hidden">{isMac ? '⌘K' : 'Ctrl+K'}</Label.sm>
           </Button>
         </div>
       </WindowChrome.Center>
@@ -145,25 +139,25 @@ function PanelVisibilityControls({ mode }: { mode: WorkbenchMode }) {
     case 'show':
       return (
         <PanelToggles.Root>
-          <PanelToggles.Toggle id="left" label="Left" splitId="show-main" paneId="show-left"><SidebarSimple className="size-icon-sm" /></PanelToggles.Toggle>
-          <PanelToggles.Toggle id="bottom" label="Bottom" splitId="show-center" paneId="show-bottom"><SquareHalfBottom className="size-icon-sm" /></PanelToggles.Toggle>
-          <PanelToggles.Toggle id="right" label="Right" splitId="show-main" paneId="show-right"><SidebarSimple className="size-icon-sm" mirrored/></PanelToggles.Toggle>
+          <PanelToggles.Toggle id="left" label="Left" splitId="show-main" paneId="show-left"><SidebarSimple className="size-icon-md" /></PanelToggles.Toggle>
+          <PanelToggles.Toggle id="bottom" label="Bottom" splitId="show-center" paneId="show-bottom"><SquareHalfBottom className="size-icon-md" /></PanelToggles.Toggle>
+          <PanelToggles.Toggle id="right" label="Right" splitId="show-main" paneId="show-right"><SidebarSimple className="size-icon-md" mirrored/></PanelToggles.Toggle>
         </PanelToggles.Root>
       );
     case 'stream':
       return (
         <PanelToggles.Root>
-          <PanelToggles.Toggle id="left" label="Left" splitId="stream-main" paneId="stream-left"><SidebarSimple className="size-icon-sm" /></PanelToggles.Toggle>
-          <PanelToggles.Toggle id="bottom" label="Bottom" splitId="stream-center-split" paneId="stream-bottom"><SquareHalfBottom className="size-icon-sm" /></PanelToggles.Toggle>
-          <PanelToggles.Toggle id="right" label="Right" splitId="stream-main" paneId="stream-right"><SidebarSimple className="size-icon-sm" mirrored/></PanelToggles.Toggle>
+          <PanelToggles.Toggle id="left" label="Left" splitId="stream-main" paneId="stream-left"><SidebarSimple className="size-icon-md" /></PanelToggles.Toggle>
+          <PanelToggles.Toggle id="bottom" label="Bottom" splitId="stream-center-split" paneId="stream-bottom"><SquareHalfBottom className="size-icon-md" /></PanelToggles.Toggle>
+          <PanelToggles.Toggle id="right" label="Right" splitId="stream-main" paneId="stream-right"><SidebarSimple className="size-icon-md" mirrored/></PanelToggles.Toggle>
         </PanelToggles.Root>
       );
     case 'item-editor':
       return (
         <PanelToggles.Root>
-          <PanelToggles.Toggle id="left" label="Left" splitId="edit-main" paneId="edit-left"><SidebarSimple className="size-icon-sm" /></PanelToggles.Toggle>
-          <PanelToggles.Toggle id="bottom" label="Bottom" splitId="edit-center" paneId="edit-bottom"><SquareHalfBottom className="size-icon-sm" /></PanelToggles.Toggle>
-          <PanelToggles.Toggle id="right" label="Right" splitId="edit-main" paneId="edit-right"><SidebarSimple className="size-icon-sm" mirrored/></PanelToggles.Toggle>
+          <PanelToggles.Toggle id="left" label="Left" splitId="edit-main" paneId="edit-left"><SidebarSimple className="size-icon-md" /></PanelToggles.Toggle>
+          <PanelToggles.Toggle id="bottom" label="Bottom" splitId="edit-center" paneId="edit-bottom"><SquareHalfBottom className="size-icon-md" /></PanelToggles.Toggle>
+          <PanelToggles.Toggle id="right" label="Right" splitId="edit-main" paneId="edit-right"><SidebarSimple className="size-icon-md" mirrored/></PanelToggles.Toggle>
         </PanelToggles.Root>
       );
     case 'overlay-editor':
@@ -172,8 +166,8 @@ function PanelVisibilityControls({ mode }: { mode: WorkbenchMode }) {
     case 'macro-editor':
       return (
         <PanelToggles.Root>
-          <PanelToggles.Toggle id="left" label="Left" splitId="editor-main" paneId="editor-left"><SidebarSimple className="size-icon-sm" /></PanelToggles.Toggle>
-          <PanelToggles.Toggle id="right" label="Right" splitId="editor-main" paneId="editor-right"><SidebarSimple className="size-icon-sm" mirrored/></PanelToggles.Toggle>
+          <PanelToggles.Toggle id="left" label="Left" splitId="editor-main" paneId="editor-left"><SidebarSimple className="size-icon-md" /></PanelToggles.Toggle>
+          <PanelToggles.Toggle id="right" label="Right" splitId="editor-main" paneId="editor-right"><SidebarSimple className="size-icon-md" mirrored/></PanelToggles.Toggle>
         </PanelToggles.Root>
       );
     case 'settings':

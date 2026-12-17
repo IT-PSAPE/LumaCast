@@ -21,7 +21,7 @@ export function MacroInspector() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <Section.Root>
-        <Section.Header><Label.xs>Macro</Label.xs></Section.Header>
+        <Section.Header><Label.sm>Macro</Label.sm></Section.Header>
         <Section.Body>
           <Field>
             <Field.Label>Name</Field.Label>
@@ -39,7 +39,7 @@ export function MacroInspector() {
         </Section.Body>
       </Section.Root>
       <Section.Root>
-        <Section.Header><Label.xs>Scope & lifecycle</Label.xs></Section.Header>
+        <Section.Header><Label.sm>Scope & lifecycle</Label.sm></Section.Header>
         <Section.Body>
           {/* updateMacroFields → updateMacro rejects when the macro no longer exists (#214); mutatePatch has already reported the failure (#221), so absorb the rethrow here. */}
 <Field>
@@ -71,7 +71,7 @@ export function MacroInspector() {
         </Section.Body>
       </Section.Root>
       <Section.Root>
-        <Section.Header><Label.xs>Looping</Label.xs></Section.Header>
+        <Section.Header><Label.sm>Looping</Label.sm></Section.Header>
         <Section.Body>
           {/* updateMacroFields → updateMacro rejects when the macro no longer exists (#214); mutatePatch has already reported the failure (#221), so absorb the rethrow here. */}
 <Field>
@@ -108,7 +108,7 @@ export function MacroInspector() {
             mutatePatch has already reported the failure, so absorb the rethrow
             here. */}
         <Button variant="danger" onClick={() => { void deleteCurrentMacro().catch(() => undefined); }} className="w-full">
-          <span className="inline-flex items-center gap-1.5"><Trash className="size-icon-sm" />Delete macro</span>
+          <span className="inline-flex items-center gap-1.5"><Trash className="size-icon-md" />Delete macro</span>
         </Button>
       </div>
     </div>

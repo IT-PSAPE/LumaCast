@@ -54,12 +54,13 @@ vi.mock('../../../../../../apps/cast/renderer/components/layout/panel-split/spli
   return { SplitPanel: { Panel: Wrapper, Segment: Wrapper } };
 });
 
-vi.mock('@lumacast/ui', async () => {
+vi.mock('@lumacast/ui', async (importOriginal) => {
   const React = await import('react');
   const Wrapper = ({ children }: { children: React.ReactNode }) => React.createElement('div', null, children);
   const Panel = Object.assign(Wrapper, { Header: Wrapper, HeaderContent: Wrapper, HeaderActions: Wrapper, Body: Wrapper });
   const Icon = ({ children, ...props }: { children: React.ReactNode }) => React.createElement('button', props, children);
   return {
+    ...(await importOriginal<typeof import('@lumacast/ui')>()),
     Panel,
     // Stand-in that keeps the viewport passthrough (role, label, data attributes, key handler).
     ScrollArea: ({ children, viewportRole, 'aria-label': label, viewportProps, onViewportKeyDown }: {

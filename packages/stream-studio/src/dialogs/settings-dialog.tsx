@@ -203,16 +203,16 @@ export function SettingsDialog({
       </Tabs>
           <Modal.Footer>{confirmingDiscard ? (
         <div className="settings-dialog-footer">
-          <span className="settings-discard-note label-xs text-tertiary">Discard unsaved changes?</span>
-          <Button size="sm" onClick={keepEditing}>Keep Editing</Button>
-          <Button size="sm" variant="danger" onClick={confirmDiscard}>Discard</Button>
+          <span className="settings-discard-note text-label-sm text-tertiary">Discard unsaved changes?</span>
+          <Button size="md" onClick={keepEditing}>Keep Editing</Button>
+          <Button size="md" variant="danger" onClick={confirmDiscard}>Discard</Button>
         </div>
       ) : (
         <>
           <div className="settings-dialog-footer">
-            <Button size="sm" onClick={requestClose}>Cancel</Button>
-            <Button size="sm" variant="tinted" disabled={!dirty || hasErrors} onClick={applyChanges}>Apply</Button>
-            <Button size="sm" variant="primary" disabled={hasErrors} onClick={handleOk}>OK</Button>
+            <Button size="md" onClick={requestClose}>Cancel</Button>
+            <Button size="md" disabled={!dirty || hasErrors} onClick={applyChanges}>Apply</Button>
+            <Button size="md" variant="primary" disabled={hasErrors} onClick={handleOk}>OK</Button>
           </div>
         </>
       )}</Modal.Footer>

@@ -53,8 +53,8 @@ function TitleControl() {
   }
 
   return (
-    <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
-      <span className="label-sm max-w-40 truncate text-primary">{title}</span>
+    <Button variant="ghost" size="md" onClick={() => setEditing(true)}>
+      <span className="text-label-md max-w-40 truncate text-primary">{title}</span>
       {dirty ? <span aria-label="Unsaved changes" className="size-1.5 shrink-0 rounded-full bg-brand" /> : null}
     </Button>
   );
@@ -152,7 +152,7 @@ function ProjectSettingsPopover() {
           {THEME_PRESETS.map((preset) => (
             <Tile key={preset.id} selected={presetId === preset.id} aria-label={preset.label} onClick={() => applyPreset(preset.id)}>
               <Tile.Media aspect="3 / 1">
-                <Label.xs weight="strong" className="flex size-full items-center justify-center" style={{ backgroundColor: preset.swatch.background, color: preset.swatch.text }}>Aa</Label.xs>
+                <Label.sm weight="strong" className="flex size-full items-center justify-center" style={{ backgroundColor: preset.swatch.background, color: preset.swatch.text }}>Aa</Label.sm>
               </Tile.Media>
               <Tile.Caption>{preset.label}</Tile.Caption>
             </Tile>

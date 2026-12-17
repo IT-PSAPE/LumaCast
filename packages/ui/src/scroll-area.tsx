@@ -30,7 +30,7 @@ export interface ScrollAreaProps {
 }
 
 const barClasses = 'flex touch-none select-none p-0.5 opacity-0 transition-opacity data-[hovering]:opacity-100 data-[scrolling]:opacity-100 data-[orientation=vertical]:w-scrollbar data-[orientation=horizontal]:h-scrollbar data-[orientation=horizontal]:flex-col motion-reduce:transition-none forced-colors:opacity-100';
-const thumbClasses = 'flex-1 rounded-full bg-tertiary hover:bg-secondary data-[orientation=vertical]:w-full data-[orientation=horizontal]:h-full forced-colors:bg-[ButtonText]';
+const thumbClasses = 'flex-1 rounded-hairline bg-tertiary hover:bg-secondary data-[orientation=vertical]:w-full data-[orientation=horizontal]:h-full forced-colors:bg-[ButtonText]';
 
 export function ScrollArea({
   orientation = 'vertical',

@@ -4,13 +4,15 @@ import { cn } from './cn';
 import { cv } from './cv';
 import { Spinner } from './spinner';
 
-export type ButtonVariant = 'default' | 'success' | 'danger' | 'ghost' | 'primary' | 'tinted' | 'outline';
-export type ButtonSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
-export type ButtonShape = 'box' | 'pill';
+export type ButtonVariant = 'default' | 'primary' | 'ghost' | 'danger';
+export type ButtonSize = 'sm' | 'md' | 'lg';
 
 // One variant matrix drives both `Button` and `Button.Icon`. The
 // `kind` axis ('text' | 'icon') selects the geometry; variant colours, pressed
 // state and fullWidth are shared.
+//
+// Variants: `primary` for the main action of an area (one per area), `default`
+// for other actions, `ghost` for quiet ones, `danger` for stop and delete.
 //
 // Icon position follows child order: an icon before the label leads, after it trails.
 //
@@ -18,8 +20,8 @@ export type ButtonShape = 'box' | 'pill';
 // whenever `disabled` is true). `loading` also sets `disabled` so it cannot be
 // activated, and `data-loading` restores full opacity for that case.
 //
-// Heights (px). Text: xs 22, sm 24, md ~25 (legacy padding), lg 28, xl 34.
-// Icon (square): xs 20, sm 24, md/lg 28, xl 32.
+// Heights (px). Text: sm 22, md 24, lg ~25 (from its padding).
+// Icon (square): sm 20, md 24, lg 28.
 export const buttonVariants = cv({
   base: 'relative cursor-pointer outline-none transition-colors rounded-control focus-visible:ring-2 focus-visible:ring-focus-ring data-disabled:cursor-not-allowed data-disabled:pointer-events-none data-disabled:opacity-50 data-loading:data-disabled:opacity-100',
   variants: {
@@ -31,26 +33,14 @@ export const buttonVariants = cv({
     },
     variant: {
       default: 'bg-tertiary text-primary hover:bg-brand-subtle data-popup-open:bg-surface-pressed',
-      success: 'bg-success-soft text-primary hover:bg-success-soft-hover data-popup-open:bg-success-soft-hover data-popup-open:ring-1 data-popup-open:ring-inset data-popup-open:ring-success-border',
       danger: 'bg-error-soft text-primary hover:bg-error-soft-hover data-popup-open:bg-error-soft-hover data-popup-open:ring-1 data-popup-open:ring-inset data-popup-open:ring-error-border',
       ghost: 'bg-transparent text-secondary hover:bg-surface-hover hover:text-primary data-popup-open:bg-surface-pressed data-popup-open:text-primary',
       primary: 'bg-brand-solid text-on-solid hover:bg-brand-solid-hover active:bg-brand-solid-pressed data-popup-open:bg-brand-solid-pressed focus-visible:outline-solid focus-visible:outline-1 focus-visible:-outline-offset-(--stroke-hairline) focus-visible:outline-on-solid',
-      tinted: 'bg-brand-soft text-primary hover:bg-brand-soft-hover data-popup-open:bg-brand-soft-hover data-popup-open:ring-1 data-popup-open:ring-inset data-popup-open:ring-brand',
-      outline: 'bg-transparent text-primary ring-(length:--stroke-hairline) ring-inset ring-(--border-color-primary) hover:bg-surface-hover data-popup-open:bg-surface-pressed',
     },
     size: {
-      xs: null,
       sm: null,
       md: null,
       lg: null,
-      xl: null,
-    },
-    // Public corner shape (Badge vocabulary). `box` is the base radius.
-    // Named `box` rather than `rounded` so the value can never be mistaken for
-    // a utility class — the radius guard reads class strings, not prop types.
-    shape: {
-      box: null,
-      pill: 'rounded-full',
     },
     // `on` is the visual pressed state.
     on: {
@@ -64,36 +54,28 @@ export const buttonVariants = cv({
   },
   defaultVariants: {
     kind: 'text',
-    shape: 'box',
     variant: 'default',
-    size: 'md',
+    size: 'lg',
     on: false,
     fullWidth: false,
   },
   compoundVariants: [
     // Text geometry.
-    { kind: 'text', size: 'xs', className: 'h-button-xs px-2 label-xs' },
-    { kind: 'text', size: 'sm', className: 'h-control-sm px-2.5 label-xs' },
-    { kind: 'text', size: 'md', className: 'px-3 py-1.5 label-xs' },
-    { kind: 'text', size: 'lg', className: 'h-control-md px-3.5 label-xs' },
-    { kind: 'text', size: 'xl', className: 'h-button-xl px-4 label-sm' },
-    // Icon geometry. md aliases lg since both are 28px.
-    { kind: 'icon', size: 'xs', className: 'inline-flex size-button-icon-xs items-center justify-center *:size-icon-xs' },
-    { kind: 'icon', size: 'sm', className: 'inline-flex size-control-sm items-center justify-center *:size-button-glyph-sm' },
-    { kind: 'icon', size: 'md', className: 'inline-flex size-control-md items-center justify-center *:size-icon-sm' },
-    { kind: 'icon', size: 'lg', className: 'inline-flex size-control-md items-center justify-center *:size-icon-sm' },
-    { kind: 'icon', size: 'xl', className: 'inline-flex size-control-lg items-center justify-center *:size-button-glyph-xl' },
+    { kind: 'text', size: 'sm', className: 'h-button-sm px-2 text-label-sm' },
+    { kind: 'text', size: 'md', className: 'h-control-sm px-2.5 text-label-sm' },
+    { kind: 'text', size: 'lg', className: 'px-3 py-1.5 text-label-sm' },
+    // Icon geometry.
+    { kind: 'icon', size: 'sm', className: 'inline-flex size-button-icon-sm items-center justify-center *:size-icon-sm' },
+    { kind: 'icon', size: 'md', className: 'inline-flex size-control-sm items-center justify-center *:size-button-glyph' },
+    { kind: 'icon', size: 'lg', className: 'inline-flex size-control-md items-center justify-center *:size-icon-md' },
     // Resting text colour: icon ghost is tertiary, text ghost is secondary.
     { kind: 'text', variant: 'ghost', className: 'text-secondary' },
     { kind: 'icon', variant: 'ghost', className: 'text-tertiary' },
     // Pressed / active.
     { variant: 'default', on: true, className: 'bg-surface-pressed text-primary' },
-    { variant: 'success', on: true, className: 'bg-success-soft-hover text-primary ring-1 ring-inset ring-success-border' },
     { variant: 'danger', on: true, className: 'bg-error-soft-hover text-primary ring-1 ring-inset ring-error-border' },
     { variant: 'ghost', on: true, className: 'bg-surface-pressed text-primary' },
     { variant: 'primary', on: true, className: 'bg-brand-solid-pressed' },
-    { variant: 'tinted', on: true, className: 'bg-brand-soft-hover ring-1 ring-inset ring-brand' },
-    { variant: 'outline', on: true, className: 'bg-surface-pressed' },
   ],
 });
 
@@ -102,8 +84,6 @@ interface ButtonSharedProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>
   className?: string;
   /** Forwarded to the underlying `<button>` (React 19 ref prop). */
   ref?: Ref<HTMLButtonElement>;
-  /** Corner shape. `pill` is fully round. Default `box`, the base radius. */
-  shape?: ButtonShape;
   fullWidth?: boolean;
   /** Accessible name (`aria-label`), especially for icon-only buttons. */
   label?: string;
@@ -111,7 +91,7 @@ interface ButtonSharedProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>
   loading?: boolean;
   /** Toggle state. Sets `aria-pressed` and the pressed styling. */
   pressed?: boolean;
-  /** Size scale. `md` (default) is the legacy metric. */
+  /** Default `lg`. */
   size?: ButtonSize;
   variant?: ButtonVariant;
 }
@@ -130,8 +110,7 @@ function renderButton(
     loading = false,
     pressed,
     ref,
-    shape = 'box',
-    size = 'md',
+    size = 'lg',
     type = 'button',
     variant = 'default',
     ...buttonProps
@@ -148,7 +127,7 @@ function renderButton(
       data-loading={loading ? '' : undefined}
       {...buttonProps}
       className={cn(
-        buttonVariants({ kind, shape, variant, size, on: pressed === true, fullWidth }),
+        buttonVariants({ kind, variant, size, on: pressed === true, fullWidth }),
         loading && kind === 'icon' && '[&>:not([data-spinner])]:invisible',
         className,
       )}
@@ -160,7 +139,7 @@ function renderButton(
       ) : children}
       {loading ? (
         <span data-spinner="" aria-hidden="true" className="pointer-events-none absolute inset-0 m-auto grid place-items-center">
-          <Spinner size="sm" />
+          <Spinner size="md" />
         </span>
       ) : null}
     </BaseButton>

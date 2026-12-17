@@ -30,8 +30,11 @@ export interface TileProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>,
 }
 
 export interface TileMediaProps {
-  /** CSS aspect-ratio, e.g. `4 / 3`. Defaults to `1 / 1`. */
+  /** CSS aspect-ratio, e.g. `4 / 3`, or `auto` for the content's own ratio. Defaults to `16 / 9`. */
   aspect?: string;
+  /** Set a width or a height, any CSS length; the other side follows from `aspect`. */
+  width?: string;
+  height?: string;
   className?: string;
   title?: string;
   children: ReactNode;
@@ -60,15 +63,22 @@ const SelectedContext = createContext(false);
 const mediaStyles = cv({
   base: 'relative block overflow-hidden bg-tertiary',
   variants: {
-    orientation: { vertical: 'w-full', horizontal: 'w-24 shrink-0' },
+    // `self-start` keeps a taller caption from stretching the media out of its ratio.
+    orientation: { vertical: '', horizontal: 'shrink-0 self-start' },
+    sized: { true: '', false: '' },
   },
-  defaultVariants: { orientation: 'vertical' },
+  compoundVariants: [
+    { orientation: 'vertical', sized: false, class: 'w-full' },
+    { orientation: 'horizontal', sized: false, class: 'w-32' },
+  ],
+  defaultVariants: { orientation: 'vertical', sized: false },
 });
 
-function Media({ aspect = '1 / 1', className, title, children }: TileMediaProps) {
+function Media({ aspect = '16 / 9', width, height, className, title, children }: TileMediaProps) {
   const orientation = useContext(OrientationContext);
+  const sized = width !== undefined || height !== undefined;
   return (
-    <span title={title} className={cn(mediaStyles({ orientation }), className)} style={{ aspectRatio: aspect }}>
+    <span title={title} className={cn(mediaStyles({ orientation, sized }), className)} style={{ aspectRatio: aspect, width, height }}>
       {children}
     </span>
   );
@@ -79,7 +89,7 @@ function Caption({ className, children }: TilePartProps) {
   return (
     <div className={cn('flex min-w-0 flex-1 items-center px-2 py-1.5 text-left', className)}>
       {typeof children === 'string' || typeof children === 'number'
-        ? <TextLabel.xs tone={selected ? 'primary' : 'secondary'} weight={selected ? 'strong' : 'regular'}>{children}</TextLabel.xs>
+        ? <TextLabel.sm tone={selected ? 'primary' : 'secondary'} weight={selected ? 'strong' : 'regular'}>{children}</TextLabel.sm>
         : children}
     </div>
   );

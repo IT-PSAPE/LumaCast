@@ -1,7 +1,6 @@
-import { CaretDown, Check } from '@phosphor-icons/react';
 import { useEffect, useRef } from 'react';
 import type { AgentModelInfo } from '@lumacast/protocol';
-import { Button, ContextMenu, DropdownMenu } from '@lumacast/ui';
+import { Button, ContextMenu, DropdownMenu, CaretDown, Check } from '@lumacast/ui';
 import { ModelVendorLogo } from '@renderer/features/agent/model-vendor-logo';
 import { useAgentChat } from './agent-chat-context';
 import { savedModel, useModelCatalogs } from './agent-chat-model-catalog';
@@ -24,7 +23,7 @@ export function ModelPicker() {
 
   if (!thread) {
     const error = provider ? catalogs[catalogKey(provider)]?.error : null;
-    return <div className="flex items-center gap-2 self-start px-2 py-1 text-xs text-tertiary"><ModelVendorLogo vendor={selectedModel?.vendor ?? null} className="size-3.5" /><span>{label}</span>{error && provider ? <><span role="alert" title={error} className="text-error">Couldn’t load models.</span><Button variant="ghost" onClick={() => loadCatalog(provider, catalogKey(provider), baseUrlFor(provider), true)}>Retry</Button></> : null}</div>;
+    return <div className="flex items-center gap-2 self-start px-2 py-1 text-body-sm text-tertiary"><ModelVendorLogo vendor={selectedModel?.vendor ?? null} className="size-3.5" /><span>{label}</span>{error && provider ? <><span role="alert" title={error} className="text-error">Couldn’t load models.</span><Button variant="ghost" onClick={() => loadCatalog(provider, catalogKey(provider), baseUrlFor(provider), true)}>Retry</Button></> : null}</div>;
   }
 
   return (
@@ -34,17 +33,17 @@ export function ModelPicker() {
       matchTriggerWidth
       className="max-h-64 min-w-48"
       trigger={(
-        <Button ref={triggerRef} label="Model" variant="ghost" size="xs" shape="pill" disabled={running} className="self-start">
+        <Button ref={triggerRef} label="Model" variant="ghost" size="sm" disabled={running} className="self-start">
           <ModelVendorLogo vendor={selectedModel?.vendor ?? null} className="size-3.5" />
           <span className="max-w-40 truncate">{label}</span>
-          {selectedModel?.isFree ? <span className="rounded-control bg-success-soft px-1 py-0.5 text-annotation font-medium text-success">Free</span> : null}
-          <CaretDown className="size-icon-xs shrink-0 text-tertiary" />
+          {selectedModel?.isFree ? <span className="rounded-control bg-success-soft px-1 py-0.5 text-label-sm text-success">Free</span> : null}
+          <CaretDown className="size-icon-sm shrink-0 text-tertiary" />
         </Button>
       )}
     >
       <ContextMenu.Item disabled={running} onSelect={() => void actions.setThreadModel(thread.id, null, null)}>
         <span className="flex-1">Default</span>
-        {!isOverride ? <Check className="size-icon-sm" /> : null}
+        {!isOverride ? <Check className="size-icon-md" /> : null}
       </ContextMenu.Item>
       <DropdownMenu.Separator />
       {connections.map((connection) => (
@@ -78,16 +77,16 @@ function ProviderModelGroup({ label, models, loading, error, onRetry, shortlist,
     .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true }));
   return (
     <div role="group" aria-label={label}>
-      <div className="px-2 pt-2 pb-1 text-xs font-medium text-tertiary">{label}</div>
-      {loading ? <div className="px-2 py-1 text-xs text-tertiary">Loading…</div> : null}
-      {error ? <DropdownMenu.Row label={`${label} retry`} className="flex items-center gap-2"><span role="alert" title={error} className="flex-1 text-xs text-error">Couldn’t load models.</span><Button variant="ghost" onClick={onRetry}>Retry</Button></DropdownMenu.Row> : null}
-      {!loading && !error && visible.length === 0 ? <div className="px-2 py-1 text-xs text-tertiary">No models available.</div> : null}
+      <div className="px-2 pt-2 pb-1 text-label-sm text-tertiary">{label}</div>
+      {loading ? <div className="px-2 py-1 text-body-sm text-tertiary">Loading…</div> : null}
+      {error ? <DropdownMenu.Row label={`${label} retry`} className="flex items-center gap-2"><span role="alert" title={error} className="flex-1 text-body-sm text-error">Couldn’t load models.</span><Button variant="ghost" onClick={onRetry}>Retry</Button></DropdownMenu.Row> : null}
+      {!loading && !error && visible.length === 0 ? <div className="px-2 py-1 text-body-sm text-tertiary">No models available.</div> : null}
       {visible.map((entry) => (
         <ContextMenu.Item key={entry.id} disabled={disabled} onSelect={() => onSelect(entry.id)}>
           <ModelVendorLogo vendor={entry.vendor} className="size-3.5" />
           <span className="flex-1 truncate">{entry.label}</span>
-          {entry.isFree ? <span className="rounded-control bg-success-soft px-1 py-0.5 text-annotation font-medium text-success">Free</span> : null}
-          {isOverride && activeModel === entry.id ? <Check className="size-icon-sm" /> : null}
+          {entry.isFree ? <span className="rounded-control bg-success-soft px-1 py-0.5 text-label-sm text-success">Free</span> : null}
+          {isOverride && activeModel === entry.id ? <Check className="size-icon-md" /> : null}
         </ContextMenu.Item>
       ))}
     </div>

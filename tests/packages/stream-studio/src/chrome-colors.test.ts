@@ -22,7 +22,7 @@ describe('resolveCssColor', () => {
 });
 
 describe('readMultiviewColors', () => {
-  it('maps program to the error token, preview to the success token and falls back per colour', () => {
+  it('maps program to the success token, preview to the warning token and falls back per colour', () => {
     expect(readMultiviewColors()).toEqual(MULTIVIEW_COLOR_FALLBACKS);
     const tokens: string[] = [];
     vi.spyOn(window, 'getComputedStyle').mockImplementation((element) => {
@@ -31,6 +31,6 @@ describe('readMultiviewColors', () => {
       return { color: 'rgb(9, 9, 9)' } as CSSStyleDeclaration;
     });
     readMultiviewColors();
-    expect(tokens).toEqual(['--color-success', '--color-error', '--border-color-primary', '--background-color-secondary']);
+    expect(tokens).toEqual(['--color-warning', '--color-success', '--border-color-primary', '--background-color-secondary']);
   });
 });

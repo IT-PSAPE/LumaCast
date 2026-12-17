@@ -106,7 +106,7 @@ export function SlideGridTileBody({
             checkerboard
           >
             {isEmpty ? (
-              <div className="absolute inset-0 z-10 grid place-items-center text-sm uppercase tracking-wider text-tertiary">
+              <div className="absolute inset-0 z-10 grid place-items-center text-annotation uppercase text-tertiary">
                 Empty
               </div>
             ) : null}
@@ -116,7 +116,7 @@ export function SlideGridTileBody({
         {isLive ? (
           <Thumbnail.Overlay position="top-left">
             <span className="inline-flex h-5 w-5 items-center justify-center rounded-hairline bg-brand-solid text-on-solid shadow-sm">
-              <Play className="size-icon-xs" />
+              <Play className="size-icon-sm" />
             </span>
           </Thumbnail.Overlay>
         ) : null}
@@ -125,8 +125,8 @@ export function SlideGridTileBody({
         </Thumbnail.Overlay>
         <Thumbnail.Caption className="border-secondary py-0.5" style={tagColors ?? undefined}>
           <div className="flex min-w-0 items-center gap-2">
-            <span className="shrink-0 text-sm font-normal tabular-nums text-tertiary">{index + 1}</span>
-            {isGenerated ? <span className="rounded-control bg-secondary px-1.5 text-xs text-secondary">Auto-generated</span> : null}
+            <span className="shrink-0 text-body-sm tabular-nums text-tertiary">{index + 1}</span>
+            {isGenerated ? <span className="rounded-control bg-secondary px-1.5 text-body-sm text-secondary">Auto-generated</span> : null}
           </div>
         </Thumbnail.Caption>
       </Thumbnail.Tile>

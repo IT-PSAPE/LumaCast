@@ -6,13 +6,13 @@ import { SceneTile } from '../../../../packages/stream-studio/src/library/scene-
 afterEach(cleanup);
 
 describe('SceneTile', () => {
-  it('shows PREVIEW and PROGRAM badges, and reports click and double-click', () => {
+  it('floats a badge for each monitor over the picture, names them, and reports click and double-click', () => {
     const onSelect = vi.fn();
     const onActivate = vi.fn();
-    render(<SceneTile name="Worship" thumbnail={<i />} statuses={['preview', 'program']} selected menuEntries={[]} onSelect={onSelect} onActivate={onActivate} />);
-    expect(screen.getByText('PREVIEW')).toBeTruthy();
-    expect(screen.getByText('PROGRAM')).toBeTruthy();
-    const tile = screen.getByRole('button', { name: 'Worship' });
+    render(<SceneTile name="Worship" thumbnail={<i />} statuses={['program', 'preview']} selected menuEntries={[]} onSelect={onSelect} onActivate={onActivate} />);
+    expect(screen.getByText('Preview')).toHaveClass('bg-warning-solid');
+    expect(screen.getByText('Program')).toHaveClass('bg-success-solid');
+    const tile = screen.getByRole('button', { name: 'Worship, in Program and Preview' });
     fireEvent.click(tile);
     fireEvent.doubleClick(tile);
     expect(onSelect).toHaveBeenCalledTimes(1);
@@ -22,7 +22,7 @@ describe('SceneTile', () => {
   it('opens its menu from the ··· button and from a right click', async () => {
     const onDuplicate = vi.fn();
     render(<SceneTile name="Worship" thumbnail={<i />} statuses={[]} selected={false} menuEntries={[{ id: 'dup', label: 'Duplicate', onSelect: onDuplicate }]} onSelect={() => undefined} />);
-    expect(screen.queryByText('PREVIEW')).toBeNull();
+    expect(screen.queryByText('Preview')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Worship options' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Duplicate' }));
     expect(onDuplicate).toHaveBeenCalledTimes(1);

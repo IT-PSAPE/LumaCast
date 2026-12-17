@@ -1,18 +1,6 @@
-.source-properties .media-playback-scope {
-  color: var(--text-color-secondary);
-  font-size: var(--text-sm);
-}
-
 .source-properties-modal {
   width: min(var(--spacing-width-xl), 94vw);
   max-height: 90vh;
-}
-
-.source-properties-modal .source-properties {
-  min-height: 0;
-  overflow-y: auto;
-  padding: var(--space-3) var(--space-4) var(--space-4);
-  border-top: 0;
 }
 
 .sources-add-modal {
@@ -115,8 +103,8 @@
 }
 
 .sources-add-modal__preview-fallback svg {
-  width: var(--spacing-icon-sm);
-  height: var(--spacing-icon-sm);
+  width: var(--spacing-icon-md);
+  height: var(--spacing-icon-md);
 }
 
 .sources-add-modal__preview-text {
@@ -124,8 +112,9 @@
   max-width: 90%;
   overflow: hidden;
   color: var(--text-color-primary);
-  font-size: var(--text-sm);
-  line-height: 1.25;
+  font-size: var(--text-body-sm);
+  line-height: var(--text-body-sm--line-height);
+  font-weight: var(--text-body-sm--font-weight);
   text-align: center;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
@@ -145,8 +134,8 @@
 
 .sources-add-modal__composition-thumb {
   display: block;
-  width: calc(var(--spacing-icon-xl) + var(--space-2-5));
-  height: var(--spacing-icon-lg);
+  width: calc(calc(var(--spacing) * 8) + var(--space-2-5));
+  height: calc(var(--spacing) * 6);
   flex: 0 0 auto;
   overflow: hidden;
   border: var(--stroke-hairline) solid var(--border-color-primary);
@@ -159,6 +148,8 @@
   padding: var(--space-1-5) var(--space-2);
   color: var(--text-color-tertiary);
   font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+  font-weight: var(--text-caption--font-weight);
 }
 
 @media (max-width: 720px), (max-height: 560px) {
@@ -211,6 +202,6 @@
    slider filling the row beside its mute button. */
 :where(.source-properties) > :not(.property-heading),
 :where(.filter-details) > :not(summary) { margin-top: var(--space-1); }
-.source-properties label[for] { min-width: calc(var(--spacing-icon-xl) * 2); }
+.source-properties label[for] { min-width: calc(calc(var(--spacing) * 8) * 2); }
 .source-properties label[for] + div { min-width: 0; flex-grow: 1; }
 .volume-property > :first-child { min-width: 0; flex: 1; }

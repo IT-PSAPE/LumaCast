@@ -88,8 +88,8 @@ export function AgentSettingsPanel() {
   if (!config) {
     return (
       <div className="flex flex-col gap-2">
-        <p className="text-sm text-tertiary">Loading…</p>
-        {loadError ? <p role="alert" className="text-sm text-error">{loadError}</p> : null}
+        <p className="text-body-sm text-tertiary">Loading…</p>
+        {loadError ? <p role="alert" className="text-body-sm text-error">{loadError}</p> : null}
       </div>
     );
   }
@@ -235,7 +235,7 @@ export function AgentSettingsPanel() {
       <AgentConnections config={config} onConfig={setConfig} statuses={credentialStatuses} onStatuses={setCredentialStatuses} />
 
       <Section.Root>
-        <Section.Header><Label.xs>Custom instructions</Label.xs></Section.Header>
+        <Section.Header><Label.sm>Custom instructions</Label.sm></Section.Header>
         <Section.Body>
           <Textarea
             aria-label="Custom instructions"
@@ -245,12 +245,12 @@ export function AgentSettingsPanel() {
             placeholder="e.g. Keep playlist names in Title Case."
             rows={6}
           />
-          {instructionsError ? <p role="alert" className="text-sm text-error">{instructionsError}</p> : null}
+          {instructionsError ? <p role="alert" className="text-body-sm text-error">{instructionsError}</p> : null}
         </Section.Body>
       </Section.Root>
 
       <Section.Root>
-        <Section.Header><Label.xs>Permissions</Label.xs></Section.Header>
+        <Section.Header><Label.sm>Permissions</Label.sm></Section.Header>
         <Section.Body>
           <Field>
             <Field.Label>Permission tier</Field.Label>
@@ -265,7 +265,7 @@ export function AgentSettingsPanel() {
           <div className="flex flex-col gap-2">
             {ACTION_RISK_CLASSES.map((riskClass) => (
               <div key={riskClass} className="flex items-center justify-between gap-3">
-                <span className="text-sm text-secondary">{RISK_CLASS_LABELS[riskClass]}</span>
+                <span className="text-body-sm text-secondary">{RISK_CLASS_LABELS[riskClass]}</span>
                 <SegmentedControl
                   value={config.inApp.matrix[riskClass]}
                   onValueChange={(value) => handleMatrixRowChange(riskClass, value)}
@@ -281,7 +281,7 @@ export function AgentSettingsPanel() {
             ))}
 
             <div className="flex items-center justify-between gap-3">
-              <span className="text-sm text-secondary">Ask before broadcast while an output is live</span>
+              <span className="text-body-sm text-secondary">Ask before broadcast while an output is live</span>
               <SegmentedControl
                 value={config.inApp.showSafetyInterlock ? 'yes' : 'no'}
                 onValueChange={handleInterlockValueChange}
@@ -295,45 +295,45 @@ export function AgentSettingsPanel() {
             </div>
           </div>
 
-          {permissionsError ? <p role="alert" className="text-sm text-error">{permissionsError}</p> : null}
+          {permissionsError ? <p role="alert" className="text-body-sm text-error">{permissionsError}</p> : null}
         </Section.Body>
       </Section.Root>
 
       <Section.Root>
-        <Section.Header><Label.xs>Folders the assistant can read</Label.xs></Section.Header>
+        <Section.Header><Label.sm>Folders the assistant can read</Label.sm></Section.Header>
         <Section.Body>
           {config.filesystem.allowedRoots.length === 0 ? (
-            <p className="text-sm text-tertiary">No folders granted.</p>
+            <p className="text-body-sm text-tertiary">No folders granted.</p>
           ) : (
             <ul className="flex flex-col gap-1.5">
               {config.filesystem.allowedRoots.map((path) => (
                 <li key={path} className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate font-mono text-sm text-secondary" title={path}>{truncateMiddle(path)}</span>
+                  <span className="min-w-0 truncate font-mono text-body-sm text-secondary" title={path}>{truncateMiddle(path)}</span>
                   <Button variant="danger" onClick={() => void handleRemoveFolder(path)}>Remove</Button>
                 </li>
               ))}
             </ul>
           )}
           <Button onClick={() => void handleAddFolder()}>Add folder…</Button>
-          {filesError ? <p role="alert" className="text-sm text-error">{filesError}</p> : null}
+          {filesError ? <p role="alert" className="text-body-sm text-error">{filesError}</p> : null}
         </Section.Body>
       </Section.Root>
 
       <Section.Root>
         <Section.Header>
           <div className="flex w-full items-center justify-between">
-            <Label.xs>MCP server</Label.xs>
+            <Label.sm>MCP server</Label.sm>
             <Button variant="ghost" onClick={handleCopyMcpSetup}>Copy setup</Button>
           </div>
         </Section.Header>
         <Section.Body>
           <Checkbox checked={mcpStatus?.enabled ?? false} onCheckedChange={handleMcpEnabledChange} label="Enable MCP server" />
 
-          <p className="text-sm text-secondary">{mcpStatus?.running ? `Running on ${mcpStatus.endpoint}` : 'Stopped'}</p>
-          {mcpStatus?.lastError ? <p role="alert" className="text-sm text-error">{mcpStatus.lastError}</p> : null}
+          <p className="text-body-sm text-secondary">{mcpStatus?.running ? `Running on ${mcpStatus.endpoint}` : 'Stopped'}</p>
+          {mcpStatus?.lastError ? <p role="alert" className="text-body-sm text-error">{mcpStatus.lastError}</p> : null}
 
           {clients.length > 0 ? (
-            <table className="w-full text-sm">
+            <table className="w-full text-body-sm">
               <thead>
                 <tr className="text-left text-tertiary">
                   <th className="py-1 font-normal">Name</th>
@@ -379,7 +379,7 @@ export function AgentSettingsPanel() {
                 <Field.Label>Token</Field.Label>
                 <TextField value={revealedClient.token} onValueChange={() => undefined} disabled />
               </Field>
-              <p className="text-sm text-tertiary">This token won&apos;t be shown again.</p>
+              <p className="text-body-sm text-tertiary">This token won&apos;t be shown again.</p>
               <div className="flex items-center gap-2">
                 <Button onClick={handleCopyToken}>Copy token</Button>
                 <Button onClick={handleCopyConfig}>Copy config</Button>
@@ -416,7 +416,7 @@ export function AgentSettingsPanel() {
             <Button onClick={() => setAddingClient(true)}>Add client</Button>
           )}
 
-          {mcpError ? <p role="alert" className="text-sm text-error">{mcpError}</p> : null}
+          {mcpError ? <p role="alert" className="text-body-sm text-error">{mcpError}</p> : null}
         </Section.Body>
       </Section.Root>
     </div>

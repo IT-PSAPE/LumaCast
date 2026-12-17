@@ -1,4 +1,6 @@
-import { Label, ListRow, Panel } from '@lumacast/ui';
+import { useId } from 'react';
+import { Broadcast, CircleHalf, Cpu, Gauge, Image, Keyboard, MonitorArrowUp, Record, Robot, SlidersHorizontal, SpeakerHigh, StackSimple, VideoCamera, type Icon } from '@phosphor-icons/react';
+import { ArrowsDownUp, Label, ListRow, Panel } from '@lumacast/ui';
 import { AppearanceSettingsPanel } from './appearance-settings-panel';
 import { MediaLibrarySettingsPanel } from './media-library-settings-panel';
 import { AgentSettingsPanel } from './agent-settings-panel';
@@ -9,28 +11,59 @@ import { ImportExportPanel } from '../../features/items';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
 import { useWorkbench } from '@renderer/contexts/workbench-context';
 import type { SettingsTabId } from '@renderer/types/ui';
-import { STREAM_SETTINGS_ENTRIES, StreamSettingsOutlet, streamSettingsPageFor } from '../../features/stream-settings';
+import { StreamSettingsOutlet, streamSettingsPageFor } from '../../features/stream-settings';
 
-const CAST_ENTRIES: ReadonlyArray<{ tab: SettingsTabId; label: string }> = [
-  { tab: 'appearance', label: 'Appearance' },
-  { tab: 'output', label: 'Output' },
-  { tab: 'overlays', label: 'Overlays' },
-  { tab: 'media', label: 'Media' },
-  { tab: 'assistant', label: 'Assistant' },
-  { tab: 'observability', label: 'Observability' },
-  { tab: 'transfer', label: 'Import & Export' },
+interface SettingsNavEntry {
+  tab: SettingsTabId;
+  label: string;
+  Icon: Icon;
+}
+
+const NAV_GROUPS: ReadonlyArray<{ label: string; entries: readonly SettingsNavEntry[] }> = [
+  { label: 'Preferences', entries: [
+    { tab: 'appearance', label: 'Appearance', Icon: CircleHalf },
+    { tab: 'stream-hotkeys', label: 'Hotkeys', Icon: Keyboard },
+  ] },
+  { label: 'Production', entries: [
+    { tab: 'output', label: 'Outputs', Icon: MonitorArrowUp },
+    { tab: 'overlays', label: 'Overlays', Icon: StackSimple },
+    { tab: 'media', label: 'Media', Icon: Image },
+  ] },
+  { label: 'Stream', entries: [
+    { tab: 'stream-channels', label: 'Channels', Icon: Broadcast },
+    { tab: 'stream-encoding', label: 'Encoding', Icon: Cpu },
+    { tab: 'stream-recording', label: 'Recording', Icon: Record },
+    { tab: 'stream-video', label: 'Video', Icon: VideoCamera },
+    { tab: 'stream-audio', label: 'Audio', Icon: SpeakerHigh },
+    { tab: 'stream-advanced', label: 'Advanced', Icon: SlidersHorizontal },
+  ] },
+  { label: 'Agentic', entries: [
+    { tab: 'assistant', label: 'Assistant', Icon: Robot },
+  ] },
+  { label: 'System', entries: [
+    { tab: 'transfer', label: 'Import & Export', Icon: ArrowsDownUp },
+    { tab: 'observability', label: 'Observability', Icon: Gauge },
+  ] },
 ];
 
-function SettingsNavRow({ label, selected, onSelect }: { label: string; selected: boolean; onSelect: () => void }) {
+function SettingsNavGroup({ label, entries }: (typeof NAV_GROUPS)[number]) {
+  const { state: { settingsTab }, actions: { setSettingsTab } } = useWorkbench();
+  const labelId = useId();
   return (
-    <ListRow as="button" density="compact" selected={selected} onClick={onSelect}>
-      <ListRow.Content><Label.sm>{label}</Label.sm></ListRow.Content>
-    </ListRow>
+    <div role="group" aria-labelledby={labelId} className="flex flex-col gap-1">
+      <Label.sm id={labelId} tone="muted" className="px-2 pt-3 pb-1">{label}</Label.sm>
+      {entries.map((entry) => (
+        <ListRow key={entry.tab} as="button" density="compact" selected={settingsTab === entry.tab} onClick={() => setSettingsTab(entry.tab)}>
+          <ListRow.Leading><entry.Icon className="size-icon-md" aria-hidden="true" /></ListRow.Leading>
+          <ListRow.Content><Label.md>{entry.label}</Label.md></ListRow.Content>
+        </ListRow>
+      ))}
+    </div>
   );
 }
 
 export function SettingsScreen() {
-  const { state: { settingsTab }, actions: { setSettingsTab } } = useWorkbench();
+  const { state: { settingsTab } } = useWorkbench();
 
   return (
     <section data-ui-region="settings-layout" className="h-full min-h-0 overflow-hidden">
@@ -39,15 +72,7 @@ export function SettingsScreen() {
           <Panel divider="end">
             <Panel.Body padded>
               <nav aria-label="Settings" className="flex w-full flex-col gap-1">
-                {CAST_ENTRIES.map((entry) => (
-                  <SettingsNavRow key={entry.tab} label={entry.label} selected={settingsTab === entry.tab} onSelect={() => setSettingsTab(entry.tab)} />
-                ))}
-                <div role="group" aria-labelledby="settings-stream-group" className="flex flex-col gap-1">
-                  <Label.xs id="settings-stream-group" tone="muted" className="px-2 pt-3 pb-1">Stream</Label.xs>
-                  {STREAM_SETTINGS_ENTRIES.map((entry) => (
-                    <SettingsNavRow key={entry.tab} label={entry.label} selected={settingsTab === entry.tab} onSelect={() => setSettingsTab(entry.tab)} />
-                  ))}
-                </div>
+                {NAV_GROUPS.map((group) => <SettingsNavGroup key={group.label} {...group} />)}
               </nav>
             </Panel.Body>
           </Panel>
@@ -57,7 +82,7 @@ export function SettingsScreen() {
           <main className="h-full min-h-0 overflow-auto px-6 py-5">
             <div className="mx-auto flex max-w-5xl flex-col gap-6">
               <header className="border-b border-primary pb-4">
-                <h1 className="text-lg font-semibold text-primary">Settings</h1>
+                <h1 className="text-label-md font-semibold text-primary">Settings</h1>
               </header>
               {settingsTab === 'appearance' && <AppearanceSettingsPanel />}
               {settingsTab === 'output' && <OutputSettingsPanel />}

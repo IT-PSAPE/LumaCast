@@ -77,7 +77,7 @@ export function ColorField({
     else setRevision((n) => n + 1);
   }
 
-  const swatchSize = size === 'sm' ? 'size-icon-sm' : size === 'md' ? 'size-icon-md' : 'size-icon-lg';
+  const swatchSize = size === 'sm' ? 'size-4' : size === 'md' ? 'size-5' : 'size-6';
   const targetSize = size === 'sm' ? 'size-control-sm' : size === 'md' ? 'size-control-md' : 'size-control-lg';
   const swatchBase = cn('relative block shrink-0 overflow-hidden rounded-control border border-primary', swatchSize);
   const fill = (

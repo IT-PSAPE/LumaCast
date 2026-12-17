@@ -110,7 +110,7 @@ export function OverlayCardBody({ overlay, isActive, isResourceSelected, onActiv
             </SceneFrame>
           </Thumbnail.Body>
           <Thumbnail.Caption>
-            <RenameField ref={renameRef} value={overlay.name} onValueChange={handleRename} className="label-xs" />
+            <RenameField ref={renameRef} value={overlay.name} onValueChange={handleRename} className="text-label-sm" />
           </Thumbnail.Caption>
         </Thumbnail.Tile>
       </div>

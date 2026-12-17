@@ -88,10 +88,10 @@ export function CrashRecoveryBridge() {
       role="status"
       aria-live="polite"
       data-ui-region="crash-recovery-banner"
-      className="pointer-events-auto fixed top-3 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-container border border-primary bg-secondary px-3 py-2 text-sm text-primary shadow-lg"
+      className="pointer-events-auto fixed top-3 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-container border border-primary bg-secondary px-3 py-2 text-body-sm text-primary shadow-lg"
     >
       <span>Cast recovered from a display crash</span>
-      <Button variant="ghost" size="sm" onClick={() => setBannerVisible(false)}>Dismiss</Button>
+      <Button variant="ghost" size="md" onClick={() => setBannerVisible(false)}>Dismiss</Button>
     </div>
   );
 }

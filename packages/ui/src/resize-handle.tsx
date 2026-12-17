@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { cn } from './cn';
 import { cv } from './cv';
 
@@ -134,6 +134,23 @@ export function ResizeHandle({
     onResizeEnd?.();
   };
 
+  // A release this handle never hears about (capture taken away, the button let go outside the window, the window
+  // losing focus mid-drag) must still end the gesture, or the rule stays lit and follows the pointer.
+  const finishRef = useRef(finish);
+  useEffect(() => { finishRef.current = finish; });
+  useEffect(() => {
+    if (!dragging) return;
+    const end = () => finishRef.current();
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    window.addEventListener('blur', end);
+    return () => {
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      window.removeEventListener('blur', end);
+    };
+  }, [dragging]);
+
   const keyGesture = (delta: number, base: number | undefined) => {
     onResizeStart?.('keyboard');
     emit(delta, base);
@@ -173,6 +190,7 @@ export function ResizeHandle({
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const current = drag.current;
     if (!current) return;
+    if (e.buttons === 0) { finish(); return; }
     const position = isHorizontal ? e.clientX : e.clientY;
     emit((position - current.origin) * sign, current.value);
   };
@@ -194,8 +212,14 @@ export function ResizeHandle({
       className={cn(handleStyles({ orientation, variant }), className)}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={finish}
+      onPointerUp={(e) => {
+        finish();
+        // Keep keyboard focus for keyboard users only: after a drag the next arrow key belongs to the canvas or
+        // slides, and a focused handle would light up again on any key press.
+        e.currentTarget.blur();
+      }}
       onPointerCancel={finish}
+      onLostPointerCapture={finish}
       onDoubleClick={() => onReset?.('pointer')}
       onKeyDown={onKeyDown}
     >

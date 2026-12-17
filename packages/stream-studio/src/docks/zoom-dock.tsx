@@ -1,7 +1,6 @@
 /// <reference types="vite/client" />
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
-import { ArrowsClockwise, DotsThree } from '@phosphor-icons/react';
-import { Banner, EmptyState, ListRow, Panel, Button, DropdownMenu, Label, ScrollArea, StatusDot, type MenuEntry, type StatusTone } from '@lumacast/ui';
+import { Banner, EmptyState, ListRow, Panel, Button, DropdownMenu, Label, ScrollArea, StatusDot, type MenuEntry, type StatusTone, ArrowsClockwise, DotsThree } from '@lumacast/ui';
 import type { StreamAPI, StreamRuntimeStatus, StreamServiceSettings, ZoomMeeting } from '@lumacast/stream-model';
 import { useZoomChannel, type ZoomMeetingMetadata } from '../features/channels';
 import { formatElapsed } from '../shared/format-elapsed';
@@ -54,7 +53,7 @@ function displayMeetingTime(value: string): string {
 }
 
 function ZoomBrandIcon() {
-  return <span className="grid size-icon-lg shrink-0 place-items-center overflow-hidden rounded-container bg-provider-zoom" aria-hidden="true">
+  return <span className="grid size-6 shrink-0 place-items-center overflow-hidden rounded-container bg-provider-zoom" aria-hidden="true">
     <img className="block h-auto w-3/4" src={zoomWordmark} alt="" />
   </span>;
 }
@@ -72,8 +71,8 @@ function ZoomMeetingRow({ meeting, selected, disabled, rowRef, onSelect }: {
         <span className="grid size-8 place-items-center rounded-control bg-tertiary" aria-hidden="true"><img className="block size-4" src={calendarIcon} alt="" width="16" height="16" /></span>
       </ListRow.Leading>
       <ListRow.Content className="py-1">
-        <Label.xs tone="primary" weight={selected ? 'strong' : 'regular'}>{meeting.topic}</Label.xs>
-        <Label.xs tone="muted" className="w-full">{displayMeetingTime(meeting.startTime)} · {meeting.durationMinutes} min</Label.xs>
+        <Label.sm tone="primary" weight={selected ? 'strong' : 'regular'}>{meeting.topic}</Label.sm>
+        <Label.sm tone="muted" className="w-full">{displayMeetingTime(meeting.startTime)} · {meeting.durationMinutes} min</Label.sm>
       </ListRow.Content>
     </ListRow>
   </div>;
@@ -97,9 +96,9 @@ function ZoomMeetingDetails({ meeting, status, elapsed, canReturn, onReturn }: {
     <div className="flex min-w-0 flex-col gap-5 px-1 py-2">
       <div className="flex min-w-0 items-start gap-2">
         <span className="grid size-4 shrink-0 place-items-center" aria-hidden="true"><img className="block size-4" src={calendarIcon} alt="" width="16" height="16" /></span>
-        <strong className="label-sm min-w-0 truncate" title={meeting.topic}>{meeting.topic}</strong>
+        <strong className="text-label-md min-w-0 truncate" title={meeting.topic}>{meeting.topic}</strong>
       </div>
-      <div className="label-xs flex min-w-0 items-center gap-2 text-secondary" role="status" aria-live="polite" aria-atomic="true">
+      <div className="text-label-sm flex min-w-0 items-center gap-2 text-secondary" role="status" aria-live="polite" aria-atomic="true">
         <StatusDot tone={STATUS_TONES[status.state]} />
         <span className="min-w-0 truncate">{statusLabel}</span>
       </div>
@@ -107,18 +106,18 @@ function ZoomMeetingDetails({ meeting, status, elapsed, canReturn, onReturn }: {
         <Metric label="Meeting ID" value={meeting.id} title={meeting.id} />
         <Metric label="Scheduled duration" value={`${meeting.durationMinutes} min`} />
       </div>
-      <div className="label-xs text-secondary">{displayMeetingTime(meeting.startTime)}</div>
+      <div className="text-label-sm text-secondary">{displayMeetingTime(meeting.startTime)}</div>
     </div>
     {canReturn && <div className="mt-auto flex min-w-0 px-1">
-      <Button className="w-full justify-center" size="sm" variant="default" onClick={onReturn}>Return</Button>
+      <Button className="w-full justify-center" size="md" variant="default" onClick={onReturn}>Return</Button>
     </div>}
   </section>;
 }
 
 function Metric({ label, value, title }: { label: string; value: string; title?: string }) {
   return <div className="flex min-w-0 flex-1 flex-col gap-2">
-    <Label.xs tone="muted">{label}</Label.xs>
-    <Label.sm tone="primary" weight="strong" className="tabular-nums" title={title}>{value}</Label.sm>
+    <Label.sm tone="muted">{label}</Label.sm>
+    <Label.md tone="primary" weight="strong" className="tabular-nums" title={title}>{value}</Label.md>
   </div>;
 }
 
@@ -167,19 +166,19 @@ export function ZoomDock({
     <Panel.Header data-dock-handle className="cursor-grab select-none">
       <Panel.HeaderContent>
         <ZoomBrandIcon />
-        <Label.sm tone="primary">Zoom</Label.sm>
+        <Label.md tone="primary">Zoom</Label.md>
       </Panel.HeaderContent>
       <Panel.HeaderActions>
-        {account && <Button.Icon variant="ghost" size="sm" label="Refresh meetings" disabled={loading || accountBusy || accountLoading} onClick={() => void channel.refreshMeetings()}><ArrowsClockwise /></Button.Icon>}
-        <DropdownMenu trigger={<Button.Icon variant="ghost" size="md" label="Zoom actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('Zoom', menuItems, onHide)} align="end" />
+        {account && <Button.Icon variant="ghost" size="md" label="Refresh meetings" disabled={loading || accountBusy || accountLoading} onClick={() => void channel.refreshMeetings()}><ArrowsClockwise /></Button.Icon>}
+        <DropdownMenu trigger={<Button.Icon variant="ghost" size="lg" label="Zoom actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('Zoom', menuItems, onHide)} align="end" />
       </Panel.HeaderActions>
     </Panel.Header>
 
     <Panel.Body><ScrollArea className="h-full" viewportClassName={`${DOCK_BODY_VIEWPORT} [&>div]:max-w-full`}><div className="contents" aria-busy={accountLoading || loading}>
       {status.state === 'error' && <Banner className="shrink-0" tone="error" size="sm">{safeStatusMessage}</Banner>}
-      {accountError && account && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>{accountError}</Banner.Content><Banner.Actions><Button size="xs" disabled={meetingChangesLocked || interactionBusy} onClick={() => void channel.retryAccountCheck()}>Retry</Button></Banner.Actions></Banner>}
-      {meetingsError && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>Could not load meetings: {meetingsError}</Banner.Content><Banner.Actions><Button size="xs" disabled={loading || accountBusy || accountLoading} onClick={() => void channel.refreshMeetings()}>Retry</Button></Banner.Actions></Banner>}
-      {selectedMeetingIsStale && visibleMeeting?.id === settings.zoom.selectedMeetingId && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>The selected meeting is unavailable. Return to choose another meeting or refresh the list.</Banner.Content><Banner.Actions><Button size="xs" disabled={loading || accountBusy} onClick={() => void channel.refreshMeetings()}>Refresh</Button></Banner.Actions></Banner>}
+      {accountError && account && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>{accountError}</Banner.Content><Banner.Actions><Button size="sm" disabled={meetingChangesLocked || interactionBusy} onClick={() => void channel.retryAccountCheck()}>Retry</Button></Banner.Actions></Banner>}
+      {meetingsError && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>Could not load meetings: {meetingsError}</Banner.Content><Banner.Actions><Button size="sm" disabled={loading || accountBusy || accountLoading} onClick={() => void channel.refreshMeetings()}>Retry</Button></Banner.Actions></Banner>}
+      {selectedMeetingIsStale && visibleMeeting?.id === settings.zoom.selectedMeetingId && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>The selected meeting is unavailable. Return to choose another meeting or refresh the list.</Banner.Content><Banner.Actions><Button size="sm" disabled={loading || accountBusy} onClick={() => void channel.refreshMeetings()}>Refresh</Button></Banner.Actions></Banner>}
 
       {visibleMeeting ? <ZoomMeetingDetails
         meeting={visibleMeeting}
@@ -193,14 +192,14 @@ export function ZoomDock({
       />
         : accountLoading ? <ZoomNotice title="Loading meetings…" description="Fetching scheduled Zoom meetings." />
           : accountError && !account ? <ZoomNotice title="Could not check Zoom" description={accountError} tone="error">
-            <Button size="sm" onClick={() => void channel.retryAccountCheck()}>Try again</Button>
+            <Button size="md" onClick={() => void channel.retryAccountCheck()}>Try again</Button>
           </ZoomNotice>
             : !account ? <ZoomNotice title="Connect Zoom" description="Connect your account to choose a scheduled meeting.">
-              <Button size="sm" variant="default" onClick={openSettings}>Connect Zoom</Button>
+              <Button size="md" variant="default" onClick={openSettings}>Connect Zoom</Button>
             </ZoomNotice>
               : loading && meetings.length === 0 ? <ZoomNotice title="Loading meetings…" description="Fetching scheduled Zoom meetings." />
                 : meetings.length === 0 && !meetingsError ? <ZoomNotice title="No scheduled meetings" description="Create a meeting to use Zoom output.">
-                  <Button size="sm" variant="default" disabled={!canManageMeetings} onClick={channel.openCreate}>New meeting</Button>
+                  <Button size="md" variant="default" disabled={!canManageMeetings} onClick={channel.openCreate}>New meeting</Button>
                 </ZoomNotice>
                   : <div className="flex min-w-0 flex-col gap-1" role="list" aria-label="Scheduled Zoom meetings">
                     {meetings.map((meeting, index) => <ZoomMeetingRow

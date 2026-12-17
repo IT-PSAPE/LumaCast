@@ -52,7 +52,7 @@ function CropCompositionSection({
       <Accordion.Panel>
         <div className="flex gap-1.5 pb-2.5">
           <Button.Icon
-            size="sm"
+            size="md"
             aria-label="Rotate left"
             title="Rotate left"
             disabled={off}
@@ -63,7 +63,7 @@ function CropCompositionSection({
             <ArrowCounterClockwise size={16} />
           </Button.Icon>
           <Button.Icon
-            size="sm"
+            size="md"
             aria-label="Rotate right"
             title="Rotate right"
             disabled={off}
@@ -74,7 +74,7 @@ function CropCompositionSection({
             <ArrowClockwise size={16} />
           </Button.Icon>
           <Button.Icon
-            size="sm"
+            size="md"
             aria-label="Flip horizontal"
             title="Flip horizontal"
             disabled={off}
@@ -83,7 +83,7 @@ function CropCompositionSection({
             <FlipHorizontal size={16} />
           </Button.Icon>
           <Button.Icon
-            size="sm"
+            size="md"
             aria-label="Flip vertical"
             title="Flip vertical"
             disabled={off}
@@ -140,7 +140,7 @@ function CropCompositionSection({
           Drag crop edges or corners. Rotation keeps the frame inside your photo.
         </p>
         <Button
-          size="sm"
+          size="md"
           fullWidth
           disabled={off || !recipe?.crop}
           onClick={() => onCommit({ crop: null })}
@@ -160,8 +160,7 @@ function LensCorrectionSection({ photo, controls, onAction }: ToolPanelProps) {
         Lens correction
         <Accordion.Actions>
           <Button
-            size="xs"
-            variant="outline"
+            size="sm"
             aria-label="Auto lens correction"
             title="Auto lens correction"
             disabled={disabled || readOnly || photo?.missing}
@@ -173,7 +172,7 @@ function LensCorrectionSection({ photo, controls, onAction }: ToolPanelProps) {
       </Accordion.Header>
       <Accordion.Panel>
         {recipe?.lensProfile ? (
-          <dl className="mb-2 grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1 text-annotation [&_dd]:m-0 [&_dd]:text-secondary [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-tertiary">
+          <dl className="mb-2 grid grid-cols-[max-content_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1 text-caption [&_dd]:m-0 [&_dd]:text-secondary [&_dd]:[overflow-wrap:anywhere] [&_dt]:text-tertiary">
             <dt>Profile</dt>
             <dd>{recipe.lensProfile.name}</dd>
             <dt>Focal length</dt>
@@ -182,11 +181,11 @@ function LensCorrectionSection({ photo, controls, onAction }: ToolPanelProps) {
             <dd>{recipe.lensProfile.source}</dd>
           </dl>
         ) : (
-          <p className="mb-2 text-tertiary text-annotation">No matched profile</p>
+          <p className="mb-2 text-tertiary text-caption">No matched profile</p>
         )}
         {recipe?.lensProfile && (
           <Button
-            size="sm"
+            size="md"
             className="mb-2 ml-auto flex w-fit"
             disabled={disabled || readOnly}
             onClick={() => onCommit({ lensProfile: null })}

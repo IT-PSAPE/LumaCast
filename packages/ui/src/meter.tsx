@@ -69,8 +69,8 @@ export interface AudioMeterProps {
   peakDecayPerSecond?: number;
   size?: 'sm' | 'md';
   label?: string;
-  /** An inactive meter uses a neutral track and signal, distinct from a muted channel. */
-  disabled?: boolean;
+  /** A channel that is not going out: the same bands and level in greys. */
+  inactive?: boolean;
   className?: string;
 }
 
@@ -90,6 +90,13 @@ const TONE_VAR: Record<Tone, string> = {
   warning: 'var(--color-meter-warning)',
   error: 'var(--color-error)',
   brand: 'var(--color-brand)',
+};
+// Greys of an inactive meter. The bands stay apart, so the scale still reads without its colours.
+const INACTIVE_TONE_VAR: Record<Tone, string> = {
+  success: 'color-mix(in srgb, var(--text-color-disabled) 70%, var(--background-color-tertiary))',
+  warning: 'var(--text-color-disabled)',
+  error: 'color-mix(in srgb, var(--text-color-disabled) 45%, var(--background-color-tertiary))',
+  brand: 'var(--text-color-disabled)',
 };
 const SMOOTH_MS = 80;
 const SMOOTH_CLASS = 'transition-[clip-path,transform] ease-linear motion-reduce:transition-none';
@@ -112,7 +119,7 @@ function fractionOf(value: number, min: number, max: number): number {
 
 // One static hard-stop gradient over the whole bar. Built once per (zones, min, max, gap, axis),
 // never per level change; the level only moves a clip-path inset on it.
-function bandGradient(zones: MeterZone[], min: number, max: number, vertical: boolean, gap: number, dimmed: boolean): string | undefined {
+function bandGradient(zones: MeterZone[], min: number, max: number, vertical: boolean, gap: number, dimmed: boolean, tones: Record<Tone, string>): string | undefined {
   if (zones.length === 0) return undefined;
   const stops: string[] = [];
   for (let i = 0; i < zones.length; i++) {
@@ -121,7 +128,7 @@ function bandGradient(zones: MeterZone[], min: number, max: number, vertical: bo
     const start = fractionOf(zone.from, min, max) * 100;
     const next = zones[i + 1];
     const end = next ? fractionOf(next.from, min, max) * 100 : 100;
-    const color = TONE_VAR[zone.tone];
+    const color = tones[zone.tone];
     const c = dimmed ? `color-mix(in srgb, ${color} 40%, transparent)` : color;
     const a = i > 0 && gap > 0 ? `calc(${start}% + ${gap / 2}px)` : `${start}%`;
     const b = next && gap > 0 && end < 100 ? `calc(${end}% - ${gap / 2}px)` : `${end}%`;
@@ -169,8 +176,8 @@ function usePeakHold(value: number, min: number, enabled: boolean, holdMs: numbe
   return peak;
 }
 
-// Ticks only re-render when their own props change, not on every level update.
-const Ticks = memo(function Ticks({
+/** The scale beside a meter. Only re-renders when its own props change, not on every level update. */
+export const MeterScale = memo(function MeterScale({
   ticks,
   min,
   max,
@@ -195,7 +202,7 @@ const Ticks = memo(function Ticks({
           <span
             key={tick.value}
             className={cn(
-              'absolute flex text-xs leading-none text-tertiary whitespace-nowrap',
+              'absolute flex text-body-sm leading-none text-tertiary whitespace-nowrap',
               vertical ? 'left-0 translate-y-1/2 flex-row items-center gap-1' : cn('top-0 flex-col gap-0.5', align),
             )}
             style={vertical ? { bottom: pos } : { left: pos }}
@@ -223,7 +230,7 @@ export const AudioMeter = memo(function AudioMeter({
   peakDecayPerSecond = 20,
   size = 'md',
   label,
-  disabled = false,
+  inactive = false,
   className,
   fill = 'solid',
   ticks,
@@ -233,22 +240,23 @@ export const AudioMeter = memo(function AudioMeter({
   smoothing = false,
 }: AudioMeterProps) {
   const vertical = orientation === 'vertical';
-  const heldPeak = usePeakHold(value, min, !disabled && peakHold && explicitPeak === undefined, peakHoldMs, peakDecayPerSecond);
+  const heldPeak = usePeakHold(value, min, !inactive && peakHold && explicitPeak === undefined, peakHoldMs, peakDecayPerSecond);
   const peak = explicitPeak ?? heldPeak;
   const peakPosition = peak === undefined ? undefined : fractionOf(peak, min, max) >= 1
     ? 'calc(100% - var(--stroke-hairline))' : `${fractionOf(peak, min, max) * 100}%`;
   const fraction = fractionOf(value, min, max);
   const clamped = Math.min(max, Math.max(min, value));
 
-  const banded = fill === 'banded' && !disabled;
+  const banded = fill === 'banded';
+  const tones = inactive ? INACTIVE_TONE_VAR : TONE_VAR;
   const segmented = Boolean(segments && segments > 0);
   const gradient = useMemo(
-    () => (banded ? bandGradient(zones, min, max, vertical, zoneGap, false) : undefined),
-    [banded, zones, min, max, vertical, zoneGap],
+    () => (banded ? bandGradient(zones, min, max, vertical, zoneGap, false, tones) : undefined),
+    [banded, zones, min, max, vertical, zoneGap, tones],
   );
   const track = useMemo(
-    () => disabled || segmented ? undefined : bandGradient(zones, min, max, vertical, zoneGap, true),
-    [disabled, segmented, zones, min, max, vertical, zoneGap],
+    () => segmented ? undefined : bandGradient(zones, min, max, vertical, zoneGap, true, tones),
+    [segmented, zones, min, max, vertical, zoneGap, tones],
   );
   const smoothMs = smoothing === true ? SMOOTH_MS : smoothing === false ? 0 : Math.max(0, smoothing);
 
@@ -264,10 +272,10 @@ export const AudioMeter = memo(function AudioMeter({
         <div
           key={i}
           className={cn('min-h-0 min-w-0 flex-1 rounded-hairline',
-            isLit && (disabled ? 'bg-(--text-color-disabled)' : TONE_BG[tone]),
-            !isLit && (disabled ? 'bg-surface-pressed' : 'bg-tertiary'),
+            isLit && !inactive && TONE_BG[tone],
+            !isLit && 'bg-tertiary',
           )}
-          style={isLit || disabled ? undefined : { backgroundColor: `color-mix(in srgb, ${TONE_VAR[tone]} 40%, var(--background-color-tertiary))` }}
+          style={isLit ? (inactive ? { backgroundColor: tones[tone] } : undefined) : { backgroundColor: `color-mix(in srgb, ${tones[tone]} 40%, var(--background-color-tertiary))` }}
         />,
       );
     }
@@ -290,7 +298,7 @@ export const AudioMeter = memo(function AudioMeter({
       <div
         className={cn(
           'h-full w-full',
-          disabled ? 'bg-(--text-color-disabled)' : TONE_BG[toneAt(zones, clamped)],
+          inactive ? 'bg-(--text-color-disabled)' : TONE_BG[toneAt(zones, clamped)],
           vertical ? 'origin-bottom' : 'origin-left',
           smoothMs > 0 ? SMOOTH_CLASS : null,
         )}
@@ -306,13 +314,13 @@ export const AudioMeter = memo(function AudioMeter({
     <div
       role="meter"
       aria-label={label}
-      aria-valuetext={disabled ? 'Inactive' : undefined}
+      aria-valuetext={inactive ? 'Inactive' : undefined}
       aria-valuemin={min}
       aria-valuemax={max}
       aria-valuenow={clamped}
       className={cn(
         'relative overflow-hidden rounded-hairline',
-        !segmented && (disabled ? 'bg-surface-pressed' : 'bg-tertiary'),
+        !segmented && 'bg-tertiary',
         THICKNESS[orientation][size],
         className,
       )}
@@ -332,7 +340,7 @@ export const AudioMeter = memo(function AudioMeter({
   return (
     <div className={cn('flex gap-1', vertical ? 'h-full flex-row' : 'w-full flex-col')}>
       {meter}
-      <Ticks ticks={ticks} min={min} max={max} vertical={vertical} tickMarks={tickMarks} tickLabels={tickLabels} />
+      <MeterScale ticks={ticks} min={min} max={max} vertical={vertical} tickMarks={tickMarks} tickLabels={tickLabels} />
     </div>
   );
 });

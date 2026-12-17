@@ -37,7 +37,7 @@ export function Transcript() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {state.modelValidation === 'not-found' ? (
-        <div className="mx-3 mt-3 shrink-0 rounded-control bg-tertiary px-3 py-2 text-xs text-secondary">
+        <div className="mx-3 mt-3 shrink-0 rounded-control bg-tertiary px-3 py-2 text-body-sm text-secondary">
           Model {state.activeThread?.model ?? state.config?.model} is no longer available.
         </div>
       ) : null}
@@ -119,7 +119,7 @@ function MessageRow({ message, isActiveRun }: { message: AgentMessage; isActiveR
           if (segment.part.text.length === 0) return null;
           if (isUser) {
             return (
-              <div key={index} className="max-w-[85%] whitespace-pre-wrap wrap-break-word rounded-surface rounded-br-hairline bg-secondary px-3 py-2 text-sm">
+              <div key={index} className="max-w-[85%] whitespace-pre-wrap wrap-break-word rounded-surface rounded-br-hairline bg-secondary px-3 py-2 text-body-sm">
                 {segment.part.text}
               </div>
             );
@@ -131,7 +131,7 @@ function MessageRow({ message, isActiveRun }: { message: AgentMessage; isActiveR
             <div
               key={index}
               className={cn(
-                'w-full text-sm text-primary leading-relaxed',
+                'w-full text-body-sm text-primary',
                 isLastSegment && showCaret &&
                   "[&>*:last-child]:after:ml-0.5 [&>*:last-child]:after:text-brand [&>*:last-child]:after:content-['▍'] [&>*:last-child]:after:animate-chat-caret motion-reduce:[&>*:last-child]:after:animate-none",
               )}
@@ -142,7 +142,7 @@ function MessageRow({ message, isActiveRun }: { message: AgentMessage; isActiveR
         }
         if (segment.kind === 'error') {
           return (
-            <div key={index} className="max-w-[85%] rounded-container bg-error-soft px-3 py-2 text-sm text-error">
+            <div key={index} className="max-w-[85%] rounded-container bg-error-soft px-3 py-2 text-body-sm text-error">
               {segment.part.message}
             </div>
           );
@@ -159,7 +159,7 @@ function MessageRow({ message, isActiveRun }: { message: AgentMessage; isActiveR
 // part is still empty), this is the only sign the model is working.
 function ThinkingTicker() {
   return (
-    <div className="animate-chat-enter motion-reduce:animate-none text-xs">
+    <div className="animate-chat-enter motion-reduce:animate-none text-body-sm">
       <span className="animate-chat-shimmer bg-size-[200%_100%] bg-clip-text text-transparent bg-[linear-gradient(90deg,var(--text-color-tertiary),var(--text-color-primary),var(--text-color-tertiary))]">
         Thinking…
       </span>

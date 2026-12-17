@@ -1,7 +1,6 @@
 import { useEffect, useState, type MouseEventHandler } from 'react';
-import { List } from '@phosphor-icons/react';
 import type { InlineWindowMenuItem } from '@lumacast/protocol';
-import { Button } from '@lumacast/ui';
+import { Button, List } from '@lumacast/ui';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
 // Windows and Linux hide the native menu bar with the custom title bar, so menus render inline there.
@@ -55,14 +54,14 @@ export function InlineMenuBar() {
 
   return (
     <div data-ui-region="inline-menu-bar" data-shortcuts-scope="ignore" className="flex h-full shrink-0 items-stretch">
-      <Button.Icon variant="ghost" size="sm" label="Application menu" aria-haspopup="menu" aria-expanded={activeMenuId === 'application-menu'}
+      <Button.Icon variant="ghost" size="md" label="Application menu" aria-haspopup="menu" aria-expanded={activeMenuId === 'application-menu'}
         data-menu-id="application-menu"
         onClick={handleMenuButtonClick} className="self-center min-[1100px]:hidden">
         <List aria-hidden="true" />
       </Button.Icon>
       <div className="hidden items-stretch min-[1100px]:flex">
         {items.map((item) => (
-          <Button key={item.id} variant="ghost" size="sm" data-menu-id={item.id}
+          <Button key={item.id} variant="ghost" size="md" data-menu-id={item.id}
             pressed={activeMenuId === item.id} onClick={handleMenuButtonClick}>
             {item.label}
           </Button>

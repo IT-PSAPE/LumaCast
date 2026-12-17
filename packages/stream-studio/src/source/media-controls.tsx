@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowCounterClockwise, Pause, Play, Square } from '@phosphor-icons/react';
-import { Field, Select, Slider, StatusDot, Toolbar  } from '@lumacast/ui';
+import { Pause, Play, Square } from '@phosphor-icons/react';
+import { Field, Select, Slider, StatusDot, Toolbar, ArrowCounterClockwise } from '@lumacast/ui';
+import { MONITOR_TONES } from '../shared/monitor-tones';
 import { stopToolbarRovingForIndependentControl } from '../shared/toolbar-keyboard';
 import { runMediaPlaybackCommand, type MediaPlaybackCommand, type PreviewMediaPlaybackState } from './media-playback';
 import { SlideControls } from './slide-controls';
@@ -87,10 +88,10 @@ function scopeLabel(scope: SourceScope): string {
 
 function ScopeIndicator({ scope }: { scope: SourceScope }) {
   if (scope === 'shared') return <span className="inline-flex shrink-0 items-center gap-1" aria-label="Program and Preview">
-    <StatusDot tone="error" label="Program" />
-    <StatusDot tone="brand" label="Preview" />
+    <StatusDot tone={MONITOR_TONES.program} label="Program" />
+    <StatusDot tone={MONITOR_TONES.preview} label="Preview" />
   </span>;
-  return <StatusDot tone={scope === 'program' ? 'error' : 'brand'} label={scopeLabel(scope)} />;
+  return <StatusDot tone={MONITOR_TONES[scope]} label={scopeLabel(scope)} />;
 }
 
 function formatMediaTime(seconds: number): string {
@@ -263,31 +264,31 @@ export function MediaControls({
       {isMedia && <Toolbar.Group label={isPreview ? `Silent Preview ${getKindLabel(selectedChoice.source).toLowerCase()} playback` : 'Program media playback'}
         title={`${sourceName(selectedChoice)} · ${scopeLabel(selectedChoice.scope)}`} data-testid="stage-media-transport">
         {isProgramMedia && <>
-          <Toolbar.Button icon variant="ghost" size="sm" label={ended ? 'Replay media' : paused ? 'Play media' : 'Pause media'}
+          <Toolbar.Button icon variant="ghost" size="md" label={ended ? 'Replay media' : paused ? 'Play media' : 'Pause media'}
             disabled={!programReady} onClick={() => runProgramCommand('toggle')}>
             {paused ? <Play /> : <Pause />}
           </Toolbar.Button>
-          <Toolbar.Button icon variant="ghost" size="sm" label="Restart media" disabled={!programReady}
+          <Toolbar.Button icon variant="ghost" size="md" label="Restart media" disabled={!programReady}
             onClick={() => runProgramCommand('restart')}><ArrowCounterClockwise /></Toolbar.Button>
-          <Toolbar.Button icon variant="ghost" size="sm" label="Stop media" disabled={!programReady}
+          <Toolbar.Button icon variant="ghost" size="md" label="Stop media" disabled={!programReady}
             onClick={() => runProgramCommand('stop')}><Square /></Toolbar.Button>
-          <span className="shrink-0 text-xs tabular-nums text-secondary" role="timer" data-testid="stage-media-time"
+          <span className="shrink-0 text-body-sm tabular-nums text-secondary" role="timer" data-testid="stage-media-time"
             aria-label={`Program ${selectedChoice.source.mediaKind} ${formatMediaTime(programTime.currentTime)} of ${formatMediaTime(programTime.duration)}`}>
             {formatMediaTime(programTime.currentTime)} / {formatMediaTime(programTime.duration)}
           </span>
         </>}
         {isPreview && <>
           {!selectedPreviewElement
-            ? <Toolbar.Button icon variant="ghost" size="sm" label="Play Preview" title="Play Preview · silent"
+            ? <Toolbar.Button icon variant="ghost" size="md" label="Play Preview" title="Play Preview · silent"
               disabled={!previewAvailable} onClick={() => runPreviewCommand('toggle')}><Play /></Toolbar.Button>
             : <>
-              <Toolbar.Button icon variant="ghost" size="sm" label={ended ? 'Replay Preview' : paused ? 'Play Preview' : 'Pause Preview'}
+              <Toolbar.Button icon variant="ghost" size="md" label={ended ? 'Replay Preview' : paused ? 'Play Preview' : 'Pause Preview'}
                 disabled={!previewReady} onClick={() => runPreviewCommand('toggle')}>
                 {paused ? <Play /> : <Pause />}
               </Toolbar.Button>
-              <Toolbar.Button icon variant="ghost" size="sm" label="Restart Preview" disabled={!previewReady}
+              <Toolbar.Button icon variant="ghost" size="md" label="Restart Preview" disabled={!previewReady}
                 onClick={() => runPreviewCommand('restart')}><ArrowCounterClockwise /></Toolbar.Button>
-              <Toolbar.Button icon variant="ghost" size="sm" label="Stop Preview" disabled={!previewReady}
+              <Toolbar.Button icon variant="ghost" size="md" label="Stop Preview" disabled={!previewReady}
                 onClick={() => runPreviewCommand('stop')}><Square /></Toolbar.Button>
             </>}
           {isPreviewMedia && <>
@@ -298,7 +299,7 @@ export function MediaControls({
                   size="sm"
                   className="w-full"
                   min={0}
-                  max={previewDuration > 0 ? previewDuration : 1}
+                  max={previewDuration > 0 ? previewDuration : 100}
                   step={0.1}
                   value={Math.min(previewCurrentTime, previewDuration || 1)}
                   disabled={!previewReady || previewDuration <= 0}
@@ -309,7 +310,7 @@ export function MediaControls({
                 />
               </Field>
             </div>
-            <span className="shrink-0 text-xs tabular-nums text-secondary" role="timer" data-testid="stage-media-time"
+            <span className="shrink-0 text-body-sm tabular-nums text-secondary" role="timer" data-testid="stage-media-time"
               aria-label={`Preview ${selectedChoice.source.mediaKind} ${formatMediaTime(previewCurrentTime)} of ${formatMediaTime(previewDuration)}`}>
               {formatMediaTime(previewCurrentTime)} / {formatMediaTime(previewDuration)}
             </span>

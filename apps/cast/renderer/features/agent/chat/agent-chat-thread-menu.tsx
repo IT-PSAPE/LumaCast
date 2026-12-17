@@ -1,6 +1,5 @@
-import { DotsThree } from '@phosphor-icons/react';
 import type { Id } from '@lumacast/kernel';
-import { Button, DropdownMenu, useConfirm } from '@lumacast/ui';
+import { Button, DropdownMenu, useConfirm, DotsThree } from '@lumacast/ui';
 import { useAgentChat } from './agent-chat-context';
 
 export function HeaderMenu({ threadId, title, onRequestRename }: { threadId: Id; title: string; onRequestRename: () => void }) {

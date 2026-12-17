@@ -1,5 +1,4 @@
-import { CaretDown } from '@phosphor-icons/react';
-import { Checkbox, Label, ListRow, Paragraph } from '@lumacast/ui';
+import { Checkbox, ListRow, Body, CaretDown } from '@lumacast/ui';
 
 export function AdvancedDisclosure({
   open,
@@ -15,14 +14,14 @@ export function AdvancedDisclosure({
   return (
     <div className="rounded-control border border-primary bg-secondary">
       <ListRow as="button" aria-expanded={open} onClick={onToggle}>
-        <ListRow.Content><Label.xs tone="muted" className="uppercase">Advanced</Label.xs></ListRow.Content>
-        <ListRow.Trailing><CaretDown className={`size-icon-sm transition-transform ${open ? 'rotate-180' : ''}`} /></ListRow.Trailing>
+        <ListRow.Content><span className="text-annotation uppercase text-tertiary">Advanced</span></ListRow.Content>
+        <ListRow.Trailing><CaretDown className={`size-icon-md transition-transform ${open ? 'rotate-180' : ''}`} /></ListRow.Trailing>
       </ListRow>
       {open ? (
         <div className="flex flex-col gap-2 border-t border-secondary px-3 py-2">
-          <Paragraph.xs tone="muted">
+          <Body.sm tone="muted">
             By default, only themes used by selected items are bundled. Toggle on to include unused workspace assets.
-          </Paragraph.xs>
+          </Body.sm>
           <Checkbox checked={extras.includeAllThemes} onCheckedChange={(v) => onChange('includeAllThemes', v)} label="Include all themes" />
           <Checkbox checked={extras.includeOverlays} onCheckedChange={(v) => onChange('includeOverlays', v)} label="Include overlays" />
           <Checkbox checked={extras.includeStages} onCheckedChange={(v) => onChange('includeStages', v)} label="Include page layouts (stages)" />

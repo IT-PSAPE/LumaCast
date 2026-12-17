@@ -1,6 +1,7 @@
 import { useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { DotsThree, Waveform } from '@phosphor-icons/react';
-import { Badge, EmptyState, Label, PointContextMenu, Panel, Button, cn, usePointContextMenu, type MenuEntry } from '@lumacast/ui';
+import { EmptyState, Label, PointContextMenu, Panel, Button, cn, usePointContextMenu, type MenuEntry, DotsThree, Waveform } from '@lumacast/ui';
+import { SILENT_LEVEL, type StereoLevel } from '../audio/audio-meter-model';
+import { toggleChannelMonitor, toggleChannelOutput } from '../audio/channel-route';
 import { MixerChannel } from './mixer-channel';
 import { AdvancedAudioDialog } from '../dialogs/advanced-audio-dialog';
 import { buildMixerMenu, parseMixerLayout, MIXER_LAYOUT_STORAGE_KEY, type MixerLayout } from './mixer-menu';
@@ -17,7 +18,7 @@ export interface MixerDockProps {
   /** No longer called by this dock — the title-row button now opens a mixer options menu instead of global settings. Kept so callers can pass their existing handler unchanged. */
   onOpenSettings: (event: ReactMouseEvent<HTMLButtonElement>) => void;
   sources: StreamSource[];
-  meterLevels: Record<string, number>;
+  meterLevels: Record<string, StereoLevel>;
   onUpdateSourceSettings: (sourceId: string, settings: Pick<StreamSource, 'volume' | 'muted'>) => void;
   /** Every audio-capable source in the project, for Advanced Audio Properties. Falls back to `sources` (active-scene only) when omitted. */
   allAudioSources?: StreamSource[];
@@ -27,10 +28,8 @@ export interface MixerDockProps {
   onOpenSourceProperties?: (sourceId: string) => void;
   /** Hides the source from the mixer (not the scene). When omitted, the per-channel menu's "Hide" item is left out. */
   onHideSource?: (sourceId: string) => void;
-  /** Marks mixer edits as staged until the Preview scene transitions to Program. */
-  staged?: boolean;
-  /** Studio keeps the fader separate; Live integrates it into the meter. */
-  studioMode?: boolean;
+  /** Sources in Program. A channel outside it is shown as inactive. Default: every source. */
+  activeSourceIds?: ReadonlySet<string>;
   /**
    * Draws the dock inside the host's own panel instead of this dock's chrome: it receives the options button, the
    * channels and the menus and dialog they open. Left out, the dock draws its own header.
@@ -94,12 +93,11 @@ function buildChannelMenu(source: StreamSource, handlers: {
   return entries;
 }
 
-function readStoredLayout(): MixerLayout | null {
+function readStoredLayout(): MixerLayout {
   try {
-    const storedLayout = window.localStorage.getItem(MIXER_LAYOUT_STORAGE_KEY);
-    return storedLayout === null ? null : parseMixerLayout(storedLayout);
+    return parseMixerLayout(window.localStorage.getItem(MIXER_LAYOUT_STORAGE_KEY));
   } catch {
-    return null;
+    return parseMixerLayout(null);
   }
 }
 
@@ -115,14 +113,10 @@ export function MixerDock({
   onUpdateSourceAudio,
   onOpenSourceProperties,
   onHideSource,
-  staged = false,
-  studioMode = staged,
+  activeSourceIds,
   chrome,
 }: MixerDockProps) {
-  const [layoutPreference, setLayoutPreference] = useState<MixerLayout | null>(readStoredLayout);
-  const layout = layoutPreference ?? (studioMode ? 'horizontal' : 'vertical');
-  // Studio keeps the fader separate and Live integrates it into the meter, in either orientation.
-  const fader = studioMode ? 'separate' : 'on-meter';
+  const [layout, setLayout] = useState<MixerLayout>(readStoredLayout);
   const [advancedAudioOpen, setAdvancedAudioOpen] = useState(false);
   const [activeChannelId, setActiveChannelId] = useState<string | null>(null);
   const titleMenu = usePointContextMenu();
@@ -144,8 +138,7 @@ export function MixerDock({
   };
 
   const toggleLayout = () => {
-    setLayoutPreference((previous) => {
-      const current = previous ?? (studioMode ? 'horizontal' : 'vertical');
+    setLayout((current) => {
       const next: MixerLayout = current === 'horizontal' ? 'vertical' : 'horizontal';
       try { window.localStorage.setItem(MIXER_LAYOUT_STORAGE_KEY, next); } catch { /* ignore */ }
       return next;
@@ -186,27 +179,28 @@ export function MixerDock({
   }) : [];
 
   const menuButton = (
-    <Button.Icon ref={titleMenuButtonRef} variant="ghost" size="md" label="Audio Mixer actions" aria-haspopup="menu" aria-expanded={titleMenu.open} onClick={openTitleMenu}>
-      <DotsThree className="size-icon-sm" />
+    <Button.Icon ref={titleMenuButtonRef} variant="ghost" size="lg" label="Audio Mixer actions" aria-haspopup="menu" aria-expanded={titleMenu.open} onClick={openTitleMenu}>
+      <DotsThree className="size-icon-md" />
     </Button.Icon>
   );
   const body = meteredSources.length === 0
     ? (
       <EmptyState.Root>
-        <EmptyState.Icon><Waveform className="size-icon-md" /></EmptyState.Icon>
+        <EmptyState.Icon><Waveform className="size-icon-lg" /></EmptyState.Icon>
         <EmptyState.Description>Add a microphone or capture source with system audio.</EmptyState.Description>
       </EmptyState.Root>
     )
-    : <div data-layout={layout} className={cn('flex min-h-0 flex-1 gap-1 overflow-auto p-1', layout === 'horizontal' && 'flex-col items-stretch overflow-x-hidden overflow-y-auto')}>{meteredSources.map((source) => (
+    : <div data-layout={layout} className={cn('flex min-h-0 flex-1 overflow-auto', layout === 'horizontal' && 'flex-col overflow-x-hidden')}>{meteredSources.map((source) => (
       <MixerChannel
         key={source.id}
         source={source}
-        level={meterLevels[source.id] ?? 0}
+        level={meterLevels[source.id] ?? SILENT_LEVEL}
         orientation={layout}
-        fader={fader}
+        active={activeSourceIds?.has(source.id) ?? true}
         // Live while dragging; the parent applies and persists each step (no separate commit hook).
-        onVolumeChange={(volume) => updateAudio(source.id, { volume, muted: false })}
-        onToggleMute={() => updateAudio(source.id, { volume: source.volume, muted: !source.muted })}
+        onVolumeChange={(volume) => updateAudio(source.id, { volume })}
+        onToggleOutput={() => updateAudio(source.id, toggleChannelOutput(source))}
+        onToggleMonitor={() => updateAudio(source.id, toggleChannelMonitor(source))}
         onOpenMenu={(event) => openChannelMenu(event, source.id)}
       />
     ))}</div>;
@@ -242,8 +236,7 @@ export function MixerDock({
       <Panel.Header data-dock-handle className="cursor-grab select-none">
         <Panel.HeaderContent>
           <Waveform />
-          <Label.sm tone="primary">Audio Mixer</Label.sm>
-          {staged && <span className="shrink-0" title="Mixer changes are staged until this scene transitions to Program"><Badge size="sm" tone="brand" shape="box">STAGED</Badge></span>}
+          <Label.md tone="primary">Audio Mixer</Label.md>
         </Panel.HeaderContent>
         <Panel.HeaderActions>{menuButton}</Panel.HeaderActions>
       </Panel.Header>

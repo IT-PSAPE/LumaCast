@@ -148,7 +148,7 @@ export function App() {
                   <ListRow.Leading>
                     <Icon size={16} />
                   </ListRow.Leading>
-                  <ListRow.Content><Label.sm tone="primary">{label}</Label.sm></ListRow.Content>
+                  <ListRow.Content><Label.md tone="primary">{label}</Label.md></ListRow.Content>
                   {pending ? <ListRow.Trailing><StatusDot tone="brand" label="Updates available" /></ListRow.Trailing> : null}
                 </ListRow>
               );
@@ -235,7 +235,7 @@ export function App() {
                 : undefined
             }
           >
-            {selfUpdateEntry.busy && <Spinner size="xs" />}
+            {selfUpdateEntry.busy && <Spinner size="sm" />}
             {selfUpdateEntry.label}
           </StatusBar.Item>
         </StatusBar.End>

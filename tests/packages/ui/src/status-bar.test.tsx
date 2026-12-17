@@ -71,7 +71,7 @@ describe('StatusBar', () => {
     const { container, rerender } = render(<StatusBar.Item><i data-testid="ic" />work</StatusBar.Item>);
     expect(container.querySelector('.animate-spin, [class*="animate-spin"]')).toBeNull();
     expect(screen.getByTestId('ic')).toBeTruthy();
-    rerender(<StatusBar.Item><Spinner size="xs" />work</StatusBar.Item>);
+    rerender(<StatusBar.Item><Spinner size="sm" />work</StatusBar.Item>);
     expect(container.querySelector('[class*="animate-spin"]')).not.toBeNull();
     expect(screen.queryByTestId('ic')).toBeNull();
   });

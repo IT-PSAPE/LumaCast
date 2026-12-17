@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { StackSimple } from '@phosphor-icons/react';
 import { AudioMeter, type MeterZone } from '@lumacast/ui';
+import { loudestSide, type StereoLevel } from '../audio/audio-meter-model';
 import type { StreamProject, StreamScene } from '@lumacast/stream-model';
 import { getVisibleSourceIdsForScenes } from '@lumacast/stream-model';
 import { CanvasComposition } from '../canvas/canvas-composition';
@@ -18,22 +19,21 @@ export interface SceneThumbnailProps {
   scene: StreamScene;
   videoElements: Map<string, HTMLVideoElement>;
   imageElements: Map<string, HTMLImageElement>;
-  /** Optional pre-fader activity overlay, keyed by stable source ID. */
-  meterLevels?: Record<string, number>;
+  /** Optional audio activity overlay, keyed by stable source ID. */
+  meterLevels?: Record<string, StereoLevel>;
   /** Reports when this scene's thumbnail needs live capture resources. */
   onVisibilityChange?: (sceneId: string, visible: boolean) => void;
 }
 
-/** Root-sum-square gives one scene-level activity indication without mute/fader weighting. */
-export function aggregateSceneAudioLevel(project: StreamProject, scene: StreamScene, meterLevels: Record<string, number>): number {
+/** Root-sum-square gives one scene-level activity indication from each source's louder side. */
+export function aggregateSceneAudioLevel(project: StreamProject, scene: StreamScene, meterLevels: Record<string, StereoLevel>): number {
   return aggregateVisibleSourceLevels(getVisibleSourceIdsForScenes(project.scenes, [scene.id]), meterLevels);
 }
 
-function aggregateVisibleSourceLevels(visibleSourceIds: ReadonlySet<string>, meterLevels: Record<string, number>): number {
+function aggregateVisibleSourceLevels(visibleSourceIds: ReadonlySet<string>, meterLevels: Record<string, StereoLevel>): number {
   let power = 0;
   for (const sourceId of visibleSourceIds) {
-    const level = meterLevels[sourceId];
-    if (typeof level === 'number' && Number.isFinite(level) && level > 0) power += level * level;
+    power += loudestSide(meterLevels[sourceId]) ** 2;
   }
   return Math.min(1, Math.sqrt(power));
 }
@@ -92,7 +92,7 @@ export function SceneThumbnail({ project, scene, videoElements, imageElements, m
         ) : scene.sources.length === 0 ? (
           <span className="scene-thumbnail-empty">Empty</span>
         ) : (
-          <span className="scene-thumbnail-pending"><StackSimple className="size-icon-sm" /><span>Preview</span></span>
+          <span className="scene-thumbnail-pending"><StackSimple className="size-icon-md" /><span>Preview</span></span>
         )}
         {renderEnabled && scene.sources.length === 0 && <span className="scene-thumbnail-empty">Empty</span>}
       </div>

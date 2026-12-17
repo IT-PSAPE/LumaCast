@@ -181,7 +181,6 @@ describe('TimersPanel readout emphasis', () => {
     render(<TimersPanel />);
     const readout = screen.getByText('-00:05');
     expect(readout.className).toContain('text-error');
-    expect(readout.className).toContain('font-semibold');
   });
 
   it('applies the threshold colour and overrides phase-based emphasis', () => {

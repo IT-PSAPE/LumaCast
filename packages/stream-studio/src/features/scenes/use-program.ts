@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { StreamProject, StreamScene } from '@lumacast/stream-model';
 import {
-  createProgramSnapshot, programConfigurationMatches, programSnapshotToProject, type ProgramSnapshot,
+  createProgramSnapshot, programConfigurationMatches, programSnapshotToProject, withDraftMixer, type ProgramSnapshot,
 } from './program-state';
 
 interface ProgramState {
@@ -32,8 +32,8 @@ export interface UseProgramResult {
 
 /**
  * Keeps the on-air scene graph separate from editable project state. Studio
- * Mode commits only through Transition; single-view mode follows draft edits
- * directly. Program state is session-only and is rebuilt on workspace loads.
+ * Mode commits only through Transition, apart from the mixer, which is always
+ * live; single-view mode follows draft edits directly. Program state is session-only and is rebuilt on workspace loads.
  */
 export function useProgram({ project, workspaceKey }: UseProgramParams): UseProgramResult {
   const [state, setState] = useState<ProgramState>({ workspaceKey: null, snapshot: null, outgoingSnapshot: null });
@@ -59,7 +59,7 @@ export function useProgram({ project, workspaceKey }: UseProgramParams): UseProg
       const snapshot = !project.studioMode
         ? createProgramSnapshot(project, project.liveSceneId)
         : sameWorkspace && current.snapshot
-          ? current.snapshot
+          ? withDraftMixer(current.snapshot, project)
           : createProgramSnapshot(project, project.liveSceneId);
       const next = {
         workspaceKey,

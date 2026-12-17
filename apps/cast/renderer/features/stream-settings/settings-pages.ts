@@ -6,18 +6,17 @@ import type { SettingsTabId, StreamSettingsTabId } from '../../types/ui';
 export interface StreamSettingsEntry {
   page: StreamSettingsPageId;
   tab: StreamSettingsTabId;
-  label: string;
 }
 
-/** The Stream group of the Settings navigation, in the order LumaStream lists its pages. */
+/** Every page the studio draws and the Settings tab that opens it. The Settings screen names and groups the tabs. */
 export const STREAM_SETTINGS_ENTRIES: readonly StreamSettingsEntry[] = [
-  { page: 'channels', tab: 'stream-channels', label: 'Channels' },
-  { page: 'encoding', tab: 'stream-encoding', label: 'Encoding' },
-  { page: 'recording', tab: 'stream-recording', label: 'Recording' },
-  { page: 'video', tab: 'stream-video', label: 'Video' },
-  { page: 'audio', tab: 'stream-audio', label: 'Audio' },
-  { page: 'hotkeys', tab: 'stream-hotkeys', label: 'Hotkeys' },
-  { page: 'advanced', tab: 'stream-advanced', label: 'Advanced' },
+  { page: 'channels', tab: 'stream-channels' },
+  { page: 'encoding', tab: 'stream-encoding' },
+  { page: 'recording', tab: 'stream-recording' },
+  { page: 'video', tab: 'stream-video' },
+  { page: 'audio', tab: 'stream-audio' },
+  { page: 'hotkeys', tab: 'stream-hotkeys' },
+  { page: 'advanced', tab: 'stream-advanced' },
 ];
 
 export function streamSettingsTabFor(page: StreamSettingsPageId): StreamSettingsTabId {

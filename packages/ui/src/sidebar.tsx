@@ -89,7 +89,7 @@ function Group({ children, label, className, ...rest }: SidebarGroupProps) {
   const headingId = useId();
   return (
     <section {...rest} aria-labelledby={headingId} className={cn('flex flex-col gap-1', className)}>
-      <h2 id={headingId} className="min-w-0 truncate px-2 label-xs text-tertiary">{label}</h2>
+      <h2 id={headingId} className="min-w-0 truncate px-2 text-label-sm text-tertiary">{label}</h2>
       {children}
     </section>
   );

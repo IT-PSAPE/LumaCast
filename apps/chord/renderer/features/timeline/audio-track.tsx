@@ -65,20 +65,20 @@ export function AudioTrack({ onImportAudio, onRelinkAudio }: { onImportAudio: ()
   return (
     <div className="flex border-b border-secondary" style={{ height: AUDIO_TRACK_HEIGHT_PX }} data-ui-region="audio-track">
       <div className="flex w-32 shrink-0 flex-col justify-center gap-0.5 border-r border-secondary bg-primary px-2">
-        <span className="label-xs text-secondary">Audio</span>
+        <span className="text-label-sm text-secondary">Audio</span>
         {audio ? (
-          <span className={audioMissing ? 'truncate paragraph-xs text-error' : 'truncate paragraph-xs text-tertiary'} title={audioName}>{audioName}</span>
+          <span className={audioMissing ? 'truncate text-body-sm text-error' : 'truncate text-body-sm text-tertiary'} title={audioName}>{audioName}</span>
         ) : (
-          <Button variant="ghost" size="xs" onClick={onImportAudio} className="w-fit">
+          <Button variant="ghost" size="sm" onClick={onImportAudio} className="w-fit">
             Import audio
           </Button>
         )}
       </div>
       <div className="relative flex-1 overflow-hidden bg-secondary">
         {audio && audioMissing ? (
-          <div role="alert" className="absolute inset-0 flex items-center justify-center gap-2 px-2 paragraph-xs text-error" data-ui-region="audio-missing">
+          <div role="alert" className="absolute inset-0 flex items-center justify-center gap-2 px-2 text-body-sm text-error" data-ui-region="audio-missing">
             <span className="min-w-0 truncate" title={describeMediaFailure('Audio', audioFailure)}>{describeMediaFailure('Audio', audioFailure)}</span>
-            <Button variant="ghost" size="xs" onClick={onRelinkAudio ?? onImportAudio}>
+            <Button variant="ghost" size="sm" onClick={onRelinkAudio ?? onImportAudio}>
               Relink…
             </Button>
           </div>
@@ -88,7 +88,7 @@ export function AudioTrack({ onImportAudio, onRelinkAudio }: { onImportAudio: ()
             {waveform.status === 'ready' ? null : (
               <div
                 role="status"
-                className="pointer-events-none absolute inset-0 flex items-center justify-center paragraph-xs text-tertiary"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center text-body-sm text-tertiary"
                 data-ui-region="waveform-status"
               >
                 {waveform.status === 'unavailable' ? 'Waveform unavailable' : 'Reading waveform…'}
@@ -96,7 +96,7 @@ export function AudioTrack({ onImportAudio, onRelinkAudio }: { onImportAudio: ()
             )}
           </>
         ) : (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center paragraph-xs text-tertiary">
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-body-sm text-tertiary">
             Drop an audio file here
           </div>
         )}

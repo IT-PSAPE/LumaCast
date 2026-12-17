@@ -86,7 +86,7 @@ export function StageListItemBody({
           </SceneFrame>
         </Thumbnail.Body>
         <Thumbnail.Caption>
-          <span className="min-w-0 truncate text-sm text-tertiary">{stage.name}</span>
+          <span className="min-w-0 truncate text-body-sm text-tertiary">{stage.name}</span>
         </Thumbnail.Caption>
       </Thumbnail.Tile>
       <ContextMenu.Portal>

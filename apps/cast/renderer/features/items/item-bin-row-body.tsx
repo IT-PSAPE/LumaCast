@@ -46,7 +46,7 @@ export function ItemBinRowBody<T extends ItemLike>({ item, itemRef, isSelected, 
       >
         <ListRow.Leading><ItemIcon entity={itemRef} /></ListRow.Leading>
         <ListRow.Content>
-          <RenameField ref={renameRef} value={item.title} onValueChange={handleRename} className="label-xs" />
+          <RenameField ref={renameRef} value={item.title} onValueChange={handleRename} className="text-label-sm" />
         </ListRow.Content>
       </ListRow>
       <ItemContextMenuItems

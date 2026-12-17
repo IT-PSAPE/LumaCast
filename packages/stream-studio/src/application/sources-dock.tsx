@@ -1,6 +1,7 @@
 import { SourcesDock, type SourcesDockProps } from '../docks/sources-dock';
 import { canReferenceScene, flattenSourceLeaves, createDefaultTextStyle, desktopAudioCaptureModeForPlatform, supportsApplicationAudioCapture } from '@lumacast/stream-model';
 import type { DesktopAudioCaptureMode, StreamPlatform, StreamProject, StreamScene, StreamSource } from '@lumacast/stream-model';
+import type { StereoLevel } from '../audio/audio-meter-model';
 import { DEFAULT_CHROMA_KEY, DEFAULT_SOURCE_CROP, DEFAULT_SOURCE_FILTERS } from '../shared/source-factory';
 import { getSourceRuntimeId, toRuntimeSource } from '../source/source-runtime';
 import { projectRuntimeRecord } from '../canvas/runtime-projection';
@@ -41,7 +42,7 @@ export interface SourcesDockRuntimeView {
     videoElements: Map<string, HTMLVideoElement>;
     imageElements: Map<string, HTMLImageElement>;
   };
-  meterLevels: Record<string, number>;
+  meterLevels: Record<string, StereoLevel>;
   mediaPlaybackStates: Record<string, { paused: boolean; ended: boolean }>;
   captureStatuses: Readonly<Record<string, SourceStatus>>;
   resourceStatuses: Readonly<Record<string, SourceStatus>>;

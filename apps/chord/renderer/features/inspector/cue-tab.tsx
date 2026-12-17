@@ -72,7 +72,7 @@ export function CueTab() {
         <ScrollArea className="size-full" viewportClassName="[&>div]:flex [&>div]:flex-col [&>div]:divide-y [&>div]:divide-primary">
         <Section density="compact" className="px-3 py-3">
           <Section.Body>
-            <Label.xs className="text-secondary">{selected.length} cues selected</Label.xs>
+            <Label.sm tone="secondary">{selected.length} cues selected</Label.sm>
             <div className="flex gap-1.5">
               {anyLinked ? <Button onClick={() => selected.forEach((cue) => detachCue(cue.id))}>Detach</Button> : null}
               {anyDetached ? <Button onClick={() => selected.forEach((cue) => relinkCue(cue.id))}>Relink</Button> : null}
@@ -202,7 +202,7 @@ function SingleCueEditor({ cue }: { cue: ChordCue }) {
                     min={1}
                     onValueChange={(value) => patchOverrideText({ fontSize: value })}
                   >
-                    <Label.xs tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.xs>
+                    <Label.sm tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.sm>
                   </NumberField>
                 </Field>
                 <Field labelPlacement="hidden">
@@ -285,7 +285,7 @@ function SingleCueEditor({ cue }: { cue: ChordCue }) {
                     min={1}
                     onValueChange={(value) => patchOverrideText({ autoFitMaxFontSize: value })}
                   >
-                    <Label.xs tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.xs>
+                    <Label.sm tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.sm>
                   </NumberField>
                 </Field>
               ) : null}
@@ -312,7 +312,7 @@ function SingleCueEditor({ cue }: { cue: ChordCue }) {
                       min={0}
                       onValueChange={(value) => patchOverrideText({ textStrokeWidth: value })}
                     >
-                      <Label.xs tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.xs>
+                      <Label.sm tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.sm>
                     </NumberField>
                   </Field>
                 </Section.Row>
@@ -341,7 +341,7 @@ function SingleCueEditor({ cue }: { cue: ChordCue }) {
                         min={0}
                         onValueChange={(value) => patchOverrideText({ textShadowBlur: value })}
                       >
-                        <Label.xs tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.xs>
+                        <Label.sm tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.sm>
                       </NumberField>
                     </Field>
                   </Section.Row>
@@ -410,7 +410,7 @@ function SingleCueEditor({ cue }: { cue: ChordCue }) {
                     value={resolved.box.rotation}
                     onValueChange={(value) => patchOverrideBox({ rotation: value })}
                   >
-                    <Label.xs tone="muted" className="pointer-events-none shrink-0 select-none text-right">°</Label.xs>
+                    <Label.sm tone="muted" className="pointer-events-none shrink-0 select-none text-right">°</Label.sm>
                   </NumberField>
                 </Field>
                 <Field labelPlacement="hidden">
@@ -458,7 +458,7 @@ function SingleCueEditor({ cue }: { cue: ChordCue }) {
                   step={50}
                   onValueChange={(value) => patchOverrideTransition({ durationMs: value })}
                 >
-                  <Label.xs tone="muted" className="pointer-events-none shrink-0 select-none text-right">ms</Label.xs>
+                  <Label.sm tone="muted" className="pointer-events-none shrink-0 select-none text-right">ms</Label.sm>
                 </NumberField>
               </Field>
             </Section.Body>

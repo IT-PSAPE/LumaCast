@@ -159,7 +159,7 @@ function Tile({ children, className, onClick, onDoubleClick, selected = false, v
       {slots.overlays.map(renderOverlay)}
       {slots.caption ? (
         <div
-          className={cn('min-w-0 truncate border-t border-primary bg-tertiary px-2 py-1 text-sm text-secondary transition-colors group-hover:text-primary', slots.caption.props.className)}
+          className={cn('min-w-0 truncate border-t border-primary bg-tertiary px-2 py-1 text-body-sm text-secondary transition-colors group-hover:text-primary', slots.caption.props.className)}
           style={slots.caption.props.style}
         >
           {slots.caption.props.children}

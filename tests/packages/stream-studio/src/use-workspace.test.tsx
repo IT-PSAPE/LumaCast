@@ -10,7 +10,7 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 function workspace(collectionId = 'collection-a', profileId = 'profile-a'): StreamWorkspace {
-  return { activeCollectionId: collectionId, collections: [{ id: collectionId, name: collectionId }], activeProfileId: profileId, profiles: [{ id: profileId, name: profileId }], project: createDefaultProject() };
+  return { activeCollectionId: collectionId, collections: [{ id: collectionId, name: collectionId }], activeProfileId: profileId, profiles: [{ id: profileId, name: profileId }], project: { ...createDefaultProject(), studioMode: false } };
 }
 function fixture(initial = workspace()) {
   let close: ((closing: boolean) => Promise<void>) | undefined;

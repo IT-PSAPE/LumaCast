@@ -1,5 +1,6 @@
 import { createContext, useContext, type MouseEvent as ReactMouseEvent } from 'react';
 import type { StreamAPI, StreamProject, StreamScene, StreamSource, StreamPlatform } from '@lumacast/stream-model';
+import type { StereoLevel } from '../audio/audio-meter-model';
 import type { RuntimeProject } from '../source/source-runtime';
 import type { UseCaptureResult } from '../features/capture';
 import type { UseSourcesResult } from '../features/sources';
@@ -41,7 +42,7 @@ export interface WorkbenchDockRuntime {
   programSourceIds: ReadonlySet<string>;
   editorRuntimes: ReadonlyMap<string, MediaStream>;
   editorMediaElements: ReadonlyMap<string, HTMLMediaElement>;
-  editorMeterLevels: Record<string, number>;
+  editorMeterLevels: Record<string, StereoLevel>;
   editorMediaPlaybackStates: Record<string, { paused: boolean; ended: boolean }>;
   /** Runtime-keyed silent Preview audition decoders, overlaid only on Preview. */
   previewVideoElements: ReadonlyMap<string, HTMLVideoElement>;

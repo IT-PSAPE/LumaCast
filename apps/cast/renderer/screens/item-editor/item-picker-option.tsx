@@ -34,8 +34,8 @@ export function ItemPickerOption({
       }}
     >
       <ListRow.Leading><ItemIcon entity={item.itemRef} /></ListRow.Leading>
-      <ListRow.Content><Label.sm className="truncate">{item.title}</Label.sm></ListRow.Content>
-      {isCurrent ? <ListRow.Trailing><Label.xs tone="muted">current</Label.xs></ListRow.Trailing> : null}
+      <ListRow.Content><Label.md className="truncate">{item.title}</Label.md></ListRow.Content>
+      {isCurrent ? <ListRow.Trailing><Label.sm tone="muted">current</Label.sm></ListRow.Trailing> : null}
     </ListRow>
   );
 }

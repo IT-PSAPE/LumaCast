@@ -281,16 +281,16 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
           </div>
         ) : null}
 
-        {kind === 'image' ? <div className="label-xs text-secondary">{`At ${(timeMs / 1000).toFixed(2)}s`}</div> : null}
+        {kind === 'image' ? <div className="text-label-sm text-secondary">{`At ${(timeMs / 1000).toFixed(2)}s`}</div> : null}
 
         {kind !== 'image' ? (
-          <div className="label-xs text-tertiary">{`Estimated size: ${formatBytes(estimatedBytes)}`}</div>
+          <div className="text-label-sm text-tertiary">{`Estimated size: ${formatBytes(estimatedBytes)}`}</div>
         ) : null}
 
         {isBusy ? (
           <div className="flex flex-col gap-2">
             <Progress value={exportJob.percent} label="Export progress" />
-            <div className="flex items-center justify-between label-xs text-secondary">
+            <div className="flex items-center justify-between text-label-sm text-secondary">
               <span>{`${exportJob.status} · ${exportJob.percent}%`}</span>
               <span>{formatEta(exportJob.etaMs)}</span>
             </div>
@@ -310,7 +310,7 @@ export function ExportDialog({ open, onClose }: ExportDialogProps) {
         ) : null}
 
         {exportJob.status === 'failed' && exportJob.error ? (
-          <div className="label-xs text-error">{exportJob.error}</div>
+          <div className="text-label-sm text-error">{exportJob.error}</div>
         ) : null}
       </div>
     </Modal>

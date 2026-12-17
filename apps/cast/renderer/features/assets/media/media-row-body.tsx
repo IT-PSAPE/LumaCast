@@ -56,13 +56,13 @@ export function MediaRowBody(props: MediaItemProps) {
         }}
       >
         <ListRow.Leading>
-          <div className="relative size-icon-xl overflow-hidden rounded-control bg-secondary">
+          <div className="relative size-8 overflow-hidden rounded-control bg-secondary">
             <MediaThumbnail asset={asset} />
           </div>
         </ListRow.Leading>
         <ListRow.Content>
-          <Label.sm>{asset.name}</Label.sm>
-          <Label.xs tone="muted" className="uppercase">{asset.type}</Label.xs>
+          <Label.md>{asset.name}</Label.md>
+          <span className="text-annotation uppercase text-tertiary">{asset.type}</span>
         </ListRow.Content>
       </ListRow>
       <MediaContextMenuItems

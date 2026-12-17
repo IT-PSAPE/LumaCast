@@ -73,7 +73,7 @@ async function mountScreen(options: { onOpenSettings?: () => void; apiOverrides?
   const view = render(
     <TooltipProvider>
       <ConfirmProvider>
-        <StreamStudioProvider api={fake.api} studioMode="always">
+        <StreamStudioProvider api={fake.api}>
           <StreamScreen onOpenSettings={onOpenSettings} />
           <Probe />
         </StreamStudioProvider>
@@ -94,7 +94,7 @@ describe('StreamScreen states', () => {
   it('shows a status while the studio starts, then the screen', async () => {
     const view = render(
       <TooltipProvider><ConfirmProvider>
-        <StreamStudioProvider api={createFakeStreamApi({ loadProject: () => new Promise(() => undefined) }).api} studioMode="always">
+        <StreamStudioProvider api={createFakeStreamApi({ loadProject: () => new Promise(() => undefined) }).api}>
           <StreamScreen onOpenSettings={vi.fn()} />
         </StreamStudioProvider>
       </ConfirmProvider></TooltipProvider>,

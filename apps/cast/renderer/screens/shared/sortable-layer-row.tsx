@@ -107,13 +107,13 @@ export function SortableLayerRow({
               className="flex-1"
             />
           ) : (
-            <Label.sm onDoubleClick={startEditing}>{elementTitle(element)}</Label.sm>
+            <Label.md onDoubleClick={startEditing}>{elementTitle(element)}</Label.md>
           )}
         </ListRow.Content>
         <ListRow.Actions>
           <Button.Icon
             variant="ghost"
-            size="xs"
+            size="sm"
             label={isLocked ? 'Unlock layer' : 'Lock layer'}
             className={cn(
               'text-tertiary',
@@ -125,7 +125,7 @@ export function SortableLayerRow({
           </Button.Icon>
           <Button.Icon
             variant="ghost"
-            size="xs"
+            size="sm"
             label={isHidden ? 'Show layer' : 'Hide layer'}
             className={cn(
               'text-tertiary',

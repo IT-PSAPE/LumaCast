@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { DirectionProvider } from '@base-ui/react/direction-provider';
 import { Slider as BaseSlider } from '@base-ui/react/slider';
-import { Slider } from '@lumacast/ui';
+import { Slider, VolumeMeter } from '@lumacast/ui';
 
 type PointerOptions = ComponentProps<typeof Slider>;
 
@@ -238,13 +238,14 @@ describe('Slider pointer ownership', () => {
     expect(onCommit).toHaveBeenLastCalledWith(79);
   });
 
-  it('uses bottom-to-top geometry for vertical sliders and preserves keyboard steps', () => {
-    const onCommit = vi.fn();
-    render(<Harness orientation="vertical" onCommit={onCommit} />);
-    press(1, 50, 20); release(1, 50, 20);
-    expect(onCommit).toHaveBeenLastCalledWith(80);
-    fireEvent.keyDown(input(), { key: 'ArrowUp' });
-    expect(onCommit).toHaveBeenLastCalledWith(81);
+  it('reads a vertical fader from bottom to top', () => {
+    const onGainChange = vi.fn();
+    render(<VolumeMeter levels={{ left: -12, right: -12 }} gain={1} orientation="vertical" label="Microphone" onGainChange={onGainChange} />);
+    const fader = screen.getByRole('slider', { name: 'Microphone volume' }).parentElement!.parentElement!;
+    fireEvent.pointerDown(fader, pointer(1, 50, 80)); fireEvent.pointerUp(fader, pointer(1, 50, 80, { buttons: 0 }));
+    const low = onGainChange.mock.lastCall![0] as number;
+    fireEvent.pointerDown(fader, pointer(1, 50, 20)); fireEvent.pointerUp(fader, pointer(1, 50, 20, { buttons: 0 }));
+    expect(onGainChange.mock.lastCall![0]).toBeGreaterThan(low);
   });
 
   it.each([
@@ -257,13 +258,13 @@ describe('Slider pointer ownership', () => {
     expect(input()).toHaveAttribute('aria-valuenow', String(value));
     expect(input().parentElement!.style.insetInlineStart).toBe('80%');
     const fill = track().firstElementChild as HTMLElement;
-    expect(fill.style.width).toBe('80%');
+    expect(fill.style.width).toBe('calc(80% + 16px)');
     fireEvent.keyDown(input(), { key: 'End' });
     expect(input()).toHaveAttribute('aria-valuenow', String(max));
-    expect(fill.style.width).toBe('100%');
+    expect(fill.style.width).toBe('calc(100% + 16px)');
     fireEvent.keyDown(input(), { key: 'Home' });
     expect(input()).toHaveAttribute('aria-valuenow', String(min));
-    expect(fill.style.width).toBe('0%');
+    expect(fill.style.width).toBe('calc(0% + 16px)');
     fireEvent.keyDown(input(), { key: 'ArrowRight' });
     expect(input()).toHaveAttribute('aria-valuenow', String(min + 1));
     expect(input()).toHaveFocus();
@@ -272,15 +273,15 @@ describe('Slider pointer ownership', () => {
   it('preserves the Stream bipolar balance fill origin across pointer edits', () => {
     render(<Harness initial={0} min={-100} max={100} fillFrom={0} />);
     const fill = track().firstElementChild as HTMLElement;
-    expect(fill.style.left).toBe('50%');
-    expect(fill.style.width).toBe('0%');
+    expect(fill.style.insetInlineStart).toBe('calc(50% - 8px)');
+    expect(fill.style.width).toBe('calc(0% + 16px)');
     press(1, 25); release(1, 25);
     expect(input()).toHaveAttribute('aria-valuenow', '-50');
-    expect(fill.style.left).toBe('25%');
-    expect(fill.style.width).toBe('25%');
+    expect(fill.style.insetInlineStart).toBe('calc(25% - 8px)');
+    expect(fill.style.width).toBe('calc(25% + 16px)');
     press(1, 80); release(1, 80);
     expect(input()).toHaveAttribute('aria-valuenow', '60');
-    expect(fill.style.left).toBe('50%');
-    expect(fill.style.width).toBe('30%');
+    expect(fill.style.insetInlineStart).toBe('calc(50% - 8px)');
+    expect(fill.style.width).toBe('calc(30% + 16px)');
   });
 });

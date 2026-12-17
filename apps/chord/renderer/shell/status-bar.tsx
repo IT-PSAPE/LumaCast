@@ -22,7 +22,7 @@ export function ShellStatusBar() {
       <StatusBar.Start>
         {exporting ? (
           <StatusBar.Item tone="warning">
-            <Spinner size="xs" />
+            <Spinner size="sm" />
             {exportJob.status === 'finalizing' ? 'Finalizing export…' : `Exporting ${Math.round(exportJob.percent)}%`}
           </StatusBar.Item>
         ) : (

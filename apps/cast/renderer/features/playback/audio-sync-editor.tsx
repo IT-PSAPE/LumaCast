@@ -1,10 +1,10 @@
-import { CaretDown, Crosshair, Trash } from '@phosphor-icons/react';
+import { Crosshair, Trash } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { ItemRef, Slide, SlideElement } from '@lumacast/composition';
 import { createAudioSlideMarker, roundToMs, type AudioSlideMarker, type PlaybackSchedule } from '@lumacast/automation';
 import { formatCues, type CueFormat } from '@lumacast/markers';
-import { Button, DropdownMenu, Switch, Field } from '@lumacast/ui';
+import { Button, DropdownMenu, Switch, Field, CaretDown } from '@lumacast/ui';
 import { FieldInput } from '@renderer/components/form/field';
 import { useAudio } from '../../contexts/playback/playback-context';
 import { usePlaybackSchedules } from '../../contexts/playback-schedules-context';
@@ -470,7 +470,7 @@ export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
 
   return (
     <div className="flex min-w-0 items-center gap-1.5 rounded-control bg-secondary px-1.5 py-1">
-      <span className="w-4 shrink-0 text-right text-annotation tabular-nums text-tertiary">{index + 1}</span>
+      <span className="w-4 shrink-0 text-right text-caption tabular-nums text-tertiary">{index + 1}</span>
       <FieldInput
         type="number"
         min={0}
@@ -485,7 +485,7 @@ export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
         className="w-20"
         ariaLabel={`Marker ${index + 1} time in seconds`}
       />
-      <span className="shrink-0 text-annotation tabular-nums text-tertiary">{formatPlaybackTime(seconds)}</span>
+      <span className="shrink-0 text-caption tabular-nums text-tertiary">{formatPlaybackTime(seconds)}</span>
       <div className="min-w-0 flex-1">
         {hasSlides ? (
           <DropdownMenu
@@ -493,10 +493,10 @@ export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
               <button
                 type="button"
                 aria-label={`Marker ${index + 1} slide`}
-                className="flex h-7 w-full min-w-0 items-center gap-1 rounded-control bg-tertiary px-1.5 text-xs text-secondary"
+                className="flex h-7 w-full min-w-0 items-center gap-1 rounded-control bg-tertiary px-1.5 text-body-sm text-secondary"
               >
                 <span className="flex-1 truncate text-left">{label}</span>
-                <CaretDown className="size-icon-xs shrink-0 text-tertiary" />
+                <CaretDown className="size-icon-sm shrink-0 text-tertiary" />
               </button>
             )}
             entries={controller.boundSlides.map((slide, slideIndex) => ({
@@ -506,7 +506,7 @@ export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
             }))}
           />
         ) : (
-          <span className="flex h-7 w-full min-w-0 items-center rounded-control bg-tertiary px-1.5 text-xs text-tertiary">
+          <span className="flex h-7 w-full min-w-0 items-center rounded-control bg-tertiary px-1.5 text-body-sm text-tertiary">
             {label}
           </span>
         )}
@@ -568,9 +568,9 @@ export function AudioSyncEditor({ controller }: AudioSyncEditorProps) {
       </Field>
       <DropdownMenu
         trigger={(
-          <button type="button" aria-label="Bind item" className="flex h-7 w-44 min-w-0 shrink-0 items-center gap-1 rounded-control bg-tertiary px-2 text-xs text-primary">
+          <button type="button" aria-label="Bind item" className="flex h-7 w-44 min-w-0 shrink-0 items-center gap-1 rounded-control bg-tertiary px-2 text-body-sm text-primary">
             <span className="min-w-0 flex-1 truncate text-left">{itemTriggerLabel(controller)}</span>
-            <CaretDown className="size-icon-xs shrink-0 text-tertiary" />
+            <CaretDown className="size-icon-sm shrink-0 text-tertiary" />
           </button>
         )}
         entries={[
@@ -589,10 +589,10 @@ export function AudioSyncEditor({ controller }: AudioSyncEditorProps) {
           <button
             type="button"
             aria-label="Export lyrics"
-            className="flex h-7 w-32 min-w-0 shrink-0 items-center gap-1 rounded-control bg-tertiary px-2 text-xs text-primary disabled:opacity-50"
+            className="flex h-7 w-32 min-w-0 shrink-0 items-center gap-1 rounded-control bg-tertiary px-2 text-body-sm text-primary disabled:opacity-50"
           >
             <span className="min-w-0 flex-1 truncate text-left">Export lyrics</span>
-            <CaretDown className="size-icon-xs shrink-0 text-tertiary" />
+            <CaretDown className="size-icon-sm shrink-0 text-tertiary" />
           </button>
         )}
         entries={EXPORT_CUE_FORMATS.map(({ format, label }) => ({
@@ -601,7 +601,7 @@ export function AudioSyncEditor({ controller }: AudioSyncEditorProps) {
           onSelect: () => void handleExport(format),
         }))}
       />
-      {exportError ? <span role="alert" className="text-annotation text-error">{exportError}</span> : null}
+      {exportError ? <span role="alert" className="text-caption text-error">{exportError}</span> : null}
     </div>
   );
 }

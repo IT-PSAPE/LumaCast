@@ -63,6 +63,13 @@ describe('RenameField', () => {
     expect(screen.getByText('Deck 1')).toBeTruthy();
   });
 
+  it('keeps Escape from also closing the panel it sits in', () => {
+    const onPanelKeyDown = vi.fn();
+    render(<div onKeyDown={onPanelKeyDown}><RenameField value="Deck 1" onValueChange={vi.fn()} /></div>);
+    fireEvent.keyDown(startRename(), { key: 'Escape' });
+    expect(onPanelKeyDown).not.toHaveBeenCalled();
+  });
+
   it('never commits an unchanged or blank draft', () => {
     const onValueChange = vi.fn();
     render(<RenameField value="Deck 1" onValueChange={onValueChange} />);

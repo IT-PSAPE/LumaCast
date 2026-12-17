@@ -64,7 +64,7 @@ export function ColorSlider({
       >
         <BaseSlider.Track
           ref={interaction.measurementRef}
-          className="relative mx-2 h-3 w-full rounded-full ring-1 ring-inset ring-primary forced-colors:forced-color-adjust-none"
+          className="relative mx-2 h-3 w-full rounded-control ring-1 ring-inset ring-primary forced-colors:forced-color-adjust-none"
           style={ramp}
         >
           <BaseSlider.Thumb

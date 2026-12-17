@@ -89,7 +89,7 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
             {THEME_PRESETS.map((preset) => (
               <Tile key={preset.id} selected={theme.presetId === preset.id} aria-label={preset.label} onClick={() => applyPreset(preset.id)}>
                 <Tile.Media aspect="3 / 1">
-                  <Label.xs weight="strong" className="flex size-full items-center justify-center" style={{ backgroundColor: preset.swatch.background, color: preset.swatch.text }}>Aa</Label.xs>
+                  <Label.sm weight="strong" className="flex size-full items-center justify-center" style={{ backgroundColor: preset.swatch.background, color: preset.swatch.text }}>Aa</Label.sm>
                 </Tile.Media>
                 <Tile.Caption>{preset.label}</Tile.Caption>
               </Tile>
@@ -129,7 +129,7 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
                 min={1}
                 onValueChange={(value) => patchText({ fontSize: value })}
               >
-                <Label.xs tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.xs>
+                <Label.sm tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.sm>
               </NumberField>
             </Field>
             <Field labelPlacement="hidden">
@@ -223,7 +223,7 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
                 min={1}
                 onValueChange={(value) => patchText({ autoFitMaxFontSize: value })}
               >
-                <Label.xs tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.xs>
+                <Label.sm tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.sm>
               </NumberField>
             </Field>
           ) : null}
@@ -265,7 +265,7 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
             <Field labelPlacement="hidden">
               <Field.Label>Rotation</Field.Label>
               <NumberField value={theme.box.rotation} onValueChange={(value) => patchBox({ rotation: value })}>
-                <Label.xs tone="muted" className="pointer-events-none shrink-0 select-none text-right">°</Label.xs>
+                <Label.sm tone="muted" className="pointer-events-none shrink-0 select-none text-right">°</Label.sm>
               </NumberField>
             </Field>
             <Field labelPlacement="hidden">
@@ -312,7 +312,7 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
                   min={0}
                   onValueChange={(value) => patchText({ textStrokeWidth: value })}
                 >
-                  <Label.xs tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.xs>
+                  <Label.sm tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.sm>
                 </NumberField>
               </Field>
             </Section.Row>
@@ -342,7 +342,7 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
                     min={0}
                     onValueChange={(value) => patchText({ textShadowBlur: value })}
                   >
-                    <Label.xs tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.xs>
+                    <Label.sm tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.sm>
                   </NumberField>
                 </Field>
               </Section.Row>
@@ -398,7 +398,7 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
               step={50}
               onValueChange={(value) => patchTransition({ durationMs: value })}
             >
-              <Label.xs tone="muted" className="pointer-events-none shrink-0 select-none text-right">ms</Label.xs>
+              <Label.sm tone="muted" className="pointer-events-none shrink-0 select-none text-right">ms</Label.sm>
             </NumberField>
           </Field>
         </Section.Body>
@@ -432,7 +432,7 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
           ) : (
             <>
               <div className="flex items-center justify-between gap-2">
-                <span className="label-xs min-w-0 flex-1 truncate text-secondary">{background.media.name}</span>
+                <span className="text-label-sm min-w-0 flex-1 truncate text-secondary">{background.media.name}</span>
                 <div className="flex shrink-0 gap-1">
                   <Button variant="ghost" onClick={onImportBackground}>Choose…</Button>
                   <Button.Icon
@@ -477,7 +477,7 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
                   max={40}
                   onValueChange={(value) => patchBackgroundMedia({ blur: value })}
                 >
-                  <Label.xs tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.xs>
+                  <Label.sm tone="muted" className="pointer-events-none shrink-0 select-none text-right">px</Label.sm>
                 </NumberField>
               </Field>
               {background.kind === 'video' ? (

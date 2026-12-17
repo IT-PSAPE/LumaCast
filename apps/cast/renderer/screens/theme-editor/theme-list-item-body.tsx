@@ -92,7 +92,7 @@ export function ThemeListItemBody({
         </Thumbnail.Body>
         <Thumbnail.Caption>
           <div onDoubleClick={handleCaptionDoubleClick}>
-            <span className="min-w-0 truncate text-sm text-tertiary">{theme.name}</span>
+            <span className="min-w-0 truncate text-body-sm text-tertiary">{theme.name}</span>
           </div>
         </Thumbnail.Caption>
       </Thumbnail.Tile>

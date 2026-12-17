@@ -100,7 +100,7 @@ export function ProgramControls({ studioMode, transition, media, slides }: Progr
             <span className="pointer-events-none shrink-0 select-none text-right text-tertiary">ms</span>
           </NumberField>
         </Field>
-        {studioMode && <Toolbar.Button data-testid="stage-take" variant="success" size="sm" aria-label="Transition scene" title="Transition scene" disabled={!transition.canTransition} onClick={() => transition.onTransition()}>Transition <FilmSlate className="size-icon-sm" /></Toolbar.Button>}
+        {studioMode && <Toolbar.Button data-testid="stage-take" variant="primary" size="md" aria-label="Transition scene" title="Transition scene" disabled={!transition.canTransition} onClick={() => transition.onTransition()}>Transition <FilmSlate className="size-icon-md" /></Toolbar.Button>}
       </Toolbar.Group>
       <Toolbar.Spacer />
       <MediaControls

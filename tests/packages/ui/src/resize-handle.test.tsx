@@ -128,8 +128,8 @@ describe('ResizeHandle', () => {
     expect(onResizeMove).not.toHaveBeenCalled();
     fireEvent.pointerDown(h, { clientX: 100, clientY: 10, pointerId: 1 });
     expect(onResizeStart).toHaveBeenCalledWith('pointer');
-    fireEvent.pointerMove(h, { clientX: 130, clientY: 500, pointerId: 1 });
-    fireEvent.pointerMove(h, { clientX: 90, pointerId: 1 });
+    fireEvent.pointerMove(h, { clientX: 130, clientY: 500, pointerId: 1, buttons: 1 });
+    fireEvent.pointerMove(h, { clientX: 90, pointerId: 1, buttons: 1 });
     expect(onResizeMove.mock.calls.map((c) => c[0])).toEqual([30, -10]);
     fireEvent.pointerUp(h, { pointerId: 1 });
     expect(onResizeEnd).toHaveBeenCalledTimes(1);
@@ -140,7 +140,7 @@ describe('ResizeHandle', () => {
     rerender(<ResizeHandle orientation="vertical" reverse onResizeMove={onResizeMove} />);
     h = screen.getByRole('separator');
     fireEvent.pointerDown(h, { clientX: 0, clientY: 100, pointerId: 1 });
-    fireEvent.pointerMove(h, { clientX: 999, clientY: 140, pointerId: 1 });
+    fireEvent.pointerMove(h, { clientX: 999, clientY: 140, pointerId: 1, buttons: 1 });
     expect(onResizeMove).toHaveBeenLastCalledWith(-40);
   });
 
@@ -149,13 +149,41 @@ describe('ResizeHandle', () => {
     render(<ResizeHandle orientation="horizontal" value={300} min={200} max={400} onValueChange={onValueChange} />);
     const h = screen.getByRole('separator');
     fireEvent.pointerDown(h, { clientX: 0, pointerId: 1 });
-    fireEvent.pointerMove(h, { clientX: 50, pointerId: 1 });
+    fireEvent.pointerMove(h, { clientX: 50, pointerId: 1, buttons: 1 });
     expect(onValueChange).toHaveBeenLastCalledWith(350);
-    fireEvent.pointerMove(h, { clientX: 5000, pointerId: 1 });
+    fireEvent.pointerMove(h, { clientX: 5000, pointerId: 1, buttons: 1 });
     expect(onValueChange).toHaveBeenLastCalledWith(400);
     fireEvent.pointerCancel(h, { pointerId: 1 });
     fireEvent.pointerMove(h, { clientX: 0 });
     expect(onValueChange).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['the pointer comes back with no button held', (h: HTMLElement) => fireEvent.pointerMove(h, { clientX: 60, pointerId: 1, buttons: 0 })],
+    ['pointer capture is taken away', (h: HTMLElement) => fireEvent.lostPointerCapture(h, { pointerId: 1 })],
+    ['the button is released outside the handle', () => fireEvent.pointerUp(window, { pointerId: 1 })],
+    ['the window loses focus', () => fireEvent.blur(window)],
+  ])('ends the drag when %s', (_name, release) => {
+    const onResizeEnd = vi.fn();
+    const onResizeMove = vi.fn();
+    render(<ResizeHandle orientation="horizontal" onResizeMove={onResizeMove} onResizeEnd={onResizeEnd} />);
+    const h = screen.getByRole('separator');
+    fireEvent.pointerDown(h, { clientX: 0, pointerId: 1 });
+    expect(h).toHaveAttribute('data-dragging', 'true');
+    release(h);
+    expect(h).toHaveAttribute('data-dragging', 'false');
+    expect(onResizeEnd).toHaveBeenCalledTimes(1);
+    fireEvent.pointerMove(h, { clientX: 90, pointerId: 1, buttons: 1 });
+    expect(onResizeMove).not.toHaveBeenCalled();
+  });
+
+  it('gives up focus after a pointer drag, so the handle does not stay lit', () => {
+    render(<ResizeHandle orientation="horizontal" onResizeMove={() => undefined} />);
+    const h = screen.getByRole('separator');
+    h.focus();
+    fireEvent.pointerDown(h, { clientX: 0, pointerId: 1 });
+    fireEvent.pointerUp(h, { pointerId: 1 });
+    expect(document.activeElement).not.toBe(h);
   });
 
   it('renders a native tooltip without disturbing the accessible name', () => {

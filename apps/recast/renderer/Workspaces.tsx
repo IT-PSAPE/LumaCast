@@ -62,10 +62,10 @@ export function WorkspaceSidebar({ work, change }: NavProps) {
           return <ListRow key={value} as="button" selected={work.workspace === value} disabled={work.busy}
             aria-label={label} onClick={() => change(value)} surfaceProps={{ 'aria-current': work.workspace === value ? 'page' : undefined }}>
             <ListRow.Leading><Icon size={17} aria-hidden="true" /></ListRow.Leading>
-            <ListRow.Content><Label.sm>{label}</Label.sm></ListRow.Content>
-            {work.workspaceCounts[value] > 0 && <ListRow.Trailing><Label.xs tone="muted" className="pe-2 tabular-nums">
+            <ListRow.Content><Label.md>{label}</Label.md></ListRow.Content>
+            {work.workspaceCounts[value] > 0 && <ListRow.Trailing><Label.sm tone="muted" className="pe-2 tabular-nums">
               {work.workspaceCounts[value]}
-            </Label.xs></ListRow.Trailing>}
+            </Label.sm></ListRow.Trailing>}
           </ListRow>;
         })}
       </Sidebar.Group>
@@ -93,7 +93,7 @@ export function ToolPicker({ work, compact = false, chosen = false, change }: {
   if (workspaceModes.length < 2) return null;
   if (compact) {
     return <DropdownMenu align="end" label="File tools"
-      trigger={<Button variant="ghost" size="sm" label={chosen ? `${workspaceTask(workspace, mode).label}, choose tool` : 'Choose tool'}>
+      trigger={<Button variant="ghost" size="md" label={chosen ? `${workspaceTask(workspace, mode).label}, choose tool` : 'Choose tool'}>
         {chosen ? workspaceTask(workspace, mode).label : 'Choose tool'}<CaretDown size={12} aria-hidden="true" />
       </Button>}
       entries={workspaceModes.map((value) => {

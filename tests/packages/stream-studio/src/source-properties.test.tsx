@@ -9,7 +9,7 @@ vi.mock('../../../../packages/stream-studio/src/audio/audio-mixer', () => ({
   AudioMixerEngine: vi.fn(() => { throw new Error('Source properties must not construct an audio engine'); }),
 }));
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); window.localStorage.clear(); });
 
 function mediaSource(): StreamSource {
   return {
@@ -108,7 +108,7 @@ describe('SourceProperties media playback', () => {
   it('disables on-air playback controls for a Preview-only resource', () => {
     const handlers = renderProperties(false);
 
-    expect(document.querySelector('.media-playback-scope')).toHaveTextContent('Starts in Program');
+    expect(screen.getByText('Starts in Program')).toBeInTheDocument();
     const controls = ['Pause', 'Restart', 'Stop'].map((name) => screen.getByRole('button', { name }));
     expect(controls.every((button) => (button as HTMLButtonElement).disabled)).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Restart' }));
@@ -121,7 +121,7 @@ describe('SourceProperties media playback', () => {
   it('keeps playback controls available for the Program resource', () => {
     const { onRestartPlayback } = renderProperties(true);
 
-    expect(document.querySelector('.media-playback-scope')).toHaveTextContent('Program playback');
+    expect(screen.getByText('Program playback')).toBeInTheDocument();
     const restart = screen.getByRole('button', { name: 'Restart' });
     expect(restart).toBeEnabled();
     fireEvent.click(restart);
@@ -130,13 +130,13 @@ describe('SourceProperties media playback', () => {
 
   it.each(['video', 'audio'] as const)('shows the $mediaKind monitoring default before a meter is populated', (mediaKind) => {
     renderProperties(false, { ...mediaSource(), mediaKind });
-    expect(screen.getByRole('combobox', { name: 'Audio Monitoring' })).toHaveTextContent('Monitor and Output');
+    expect(screen.getByRole('combobox', { name: 'Monitoring' })).toHaveTextContent('Monitor and Output');
   });
 
   it('preserves an explicit Off monitoring selection', () => {
     renderProperties(false, { ...mediaSource(), audioMonitoring: 'off' });
 
-    expect(screen.getByRole('combobox', { name: 'Audio Monitoring' })).toHaveTextContent('Off');
+    expect(screen.getByRole('combobox', { name: 'Monitoring' })).toHaveTextContent('Off');
   });
 
   it.each(playbackSources())('defaults the Program reset option off and updates the selected $kind source', (source) => {
@@ -166,9 +166,6 @@ describe('SourceProperties transform', () => {
     const placement = preview.querySelector('.source-transform-preview-box');
 
     expect(screen.getByRole('heading', { name: 'Transform' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Transform' }).closest('details')).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Crop' })).toBeInTheDocument();
-    expect(screen.getByRole('spinbutton', { name: 'Top' })).toBeVisible();
     expect(preview).toHaveAttribute('aria-disabled', 'false');
     expect(preview).toHaveAttribute('tabindex', '0');
     expect(placement).toHaveStyle({ left: '50%', top: '25%', width: '50%', height: '50%' });
@@ -201,6 +198,39 @@ describe('SourceProperties transform', () => {
     expect(screen.getByRole('group', { name: /Canvas placement for Camera/ })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByRole('spinbutton', { name: 'Position X' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Fit to Canvas' })).toBeDisabled();
+  });
+});
+
+describe('SourceProperties sections', () => {
+  const heading = (name: string) => screen.getByRole('button', { name });
+
+  it('lists every group of settings as one flat run of titles', () => {
+    renderProperties(false, { ...mediaSource(), mediaKind: 'video' });
+    expect(screen.getAllByRole('heading').map((node) => node.textContent)).toEqual([
+      'Transform', 'Crop', 'Playback', 'Audio', 'Audio tracks', 'Audio filters', 'Color correction', 'Chroma key',
+    ]);
+  });
+
+  it('opens and closes a section from its title and remembers it for the next source', () => {
+    renderProperties(false, transformSource());
+    expect(heading('Crop')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('spinbutton', { name: 'Top' })).not.toBeInTheDocument();
+    fireEvent.click(heading('Crop'));
+    fireEvent.click(heading('Transform'));
+    expect(screen.getByRole('spinbutton', { name: 'Top' })).toBeInTheDocument();
+    cleanup();
+
+    renderProperties(false, { ...transformSource(), id: 'camera-2', name: 'Second camera' });
+    expect(heading('Crop')).toHaveAttribute('aria-expanded', 'true');
+    expect(heading('Transform')).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('shows the settings of an audio filter only while it is on', () => {
+    renderProperties(false, { ...mediaSource(), audioFilters: { ...mediaSource().audioFilters, noiseGate: true } as StreamSource['audioFilters'] });
+    fireEvent.click(heading('Audio filters'));
+    expect(screen.getByRole('slider', { name: 'Gate opens' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Compressor' })).not.toBeChecked();
+    expect(screen.queryByRole('slider', { name: 'Threshold' })).not.toBeInTheDocument();
   });
 });
 

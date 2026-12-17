@@ -1,5 +1,5 @@
 import { ArrowRight, ArrowSquareOut, CaretDown, CheckCircle, DotsThree, MinusCircle, WarningCircle, X } from '@phosphor-icons/react';
-import { Accordion, Button, Checkbox, DropdownMenu, Label, ListRow, Panel, Paragraph, ScrollArea, Spinner, Tooltip, cn, type MenuEntry } from '@lumacast/ui';
+import { Accordion, Button, Checkbox, DropdownMenu, Label, ListRow, Panel, Body, ScrollArea, Spinner, Tooltip, cn, type MenuEntry } from '@lumacast/ui';
 import { useRef } from 'react';
 import { formats } from '../shared/formats';
 import { categoryIcons } from './icons';
@@ -77,10 +77,10 @@ function FileRow({ item, work, select, remove, register, expandedId, onExpand }:
         surfaceProps={selectable ? { 'aria-current': undefined, 'aria-pressed': work.active?.file.id === file.id } : { 'aria-current': undefined, tabIndex: -1 }}>
         <ListRow.Leading className="file-type-icon"><Icon size={19} aria-hidden="true" /></ListRow.Leading>
         <ListRow.Content>
-          <Label.sm tone="primary" className="truncate" title={file.name}>{file.name}</Label.sm>
-          <Label.xs tone="secondary" className="wrap-anywhere" id={`plan-${file.id}`} title={metadata(file)}>
+          <Label.md tone="primary" className="truncate" title={file.name}>{file.name}</Label.md>
+          <Label.sm tone="secondary" className="wrap-anywhere" id={`plan-${file.id}`} title={metadata(file)}>
             {summary}
-          </Label.xs>
+          </Label.sm>
         </ListRow.Content>
         <ListRow.Actions>
           {isConvert && !why && draft && <div className="flex shrink-0 items-center gap-1">
@@ -94,36 +94,36 @@ function FileRow({ item, work, select, remove, register, expandedId, onExpand }:
                 }} />
             </div>
           </div>}
-          {canExpand && <Button ref={optionsButton} variant="ghost" size="sm" disabled={busy} label={`Options for ${file.name}`}
+          {canExpand && <Button ref={optionsButton} variant="ghost" size="md" disabled={busy} label={`Options for ${file.name}`}
             aria-expanded={expanded} aria-controls={expanded ? optionsId : undefined} onClick={() => onExpand(expanded ? undefined : file.id)}>
             Options <CaretDown size={13} aria-hidden="true" className={cn('text-tertiary', expanded && 'rotate-180')} />
           </Button>}
-          {result?.state === 'working' && <Spinner size="sm" label="Processing" />}
+          {result?.state === 'working' && <Spinner size="md" label="Processing" />}
           {output && <Tooltip content={`Show ${output.name} · ${formatBytes(output.bytes)}`}>
-            <Button variant="ghost" size="sm" className="text-success" label={`${savedLabel}, show ${output.name}`}
+            <Button variant="ghost" size="md" className="text-success" label={`${savedLabel}, show ${output.name}`}
               onClick={() => work.reveal(output.id)}><CheckCircle size={15} aria-hidden="true" />
               <span className={cn(mode !== 'compress' && 'max-[710px]:hidden')}>{savedLabel}</span><ArrowSquareOut size={12} aria-hidden="true" />
             </Button>
           </Tooltip>}
           <Tooltip content="Remove file" disabled={busy}>
-            <Button.Icon variant="ghost" size="sm" disabled={busy} label={`Remove ${file.name}`} onClick={remove}><X aria-hidden="true" /></Button.Icon>
+            <Button.Icon variant="ghost" size="md" disabled={busy} label={`Remove ${file.name}`} onClick={remove}><X aria-hidden="true" /></Button.Icon>
           </Tooltip>
         </ListRow.Actions>
       </ListRow>
     </div>
     {details && <div className="flex flex-wrap items-center gap-2 ps-8 pe-2 pb-1">
-      <Paragraph.xs id={`detail-${file.id}`} tone={error ? 'error' : 'secondary'} className="flex min-w-0 items-start gap-1 wrap-anywhere">
+      <Body.sm id={`detail-${file.id}`} tone={error ? 'error' : 'secondary'} className="flex min-w-0 items-start gap-1 wrap-anywhere">
         {!error && (why ? <MinusCircle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
           : <WarningCircle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />)}{details}
-      </Paragraph.xs>
-      {isConvert && why && <Button variant="outline" size="sm" disabled={busy} onClick={() => work.changeMode('archive')}>
+      </Body.sm>
+      {isConvert && why && <Button size="md" disabled={busy} onClick={() => work.changeMode('archive')}>
         Switch to Archive
       </Button>}
     </div>}
     {expanded && draft && <div id={optionsId} role="region" aria-label={`Conversion options for ${file.name}`} data-file-options={file.id}
       className="mt-1 flex flex-col gap-3 border-t border-secondary py-3 ps-8 pe-2">
       {hasOptions && <OutputSettings mode="convert" item={item} settings={draft} busy={busy} change={(next) => work.changeSettings(next, file.id)} />}
-      {applicable.length > 0 && <Button variant="outline" size="sm" className="w-fit max-w-full whitespace-normal" disabled={busy}
+      {applicable.length > 0 && <Button size="md" className="w-fit max-w-full whitespace-normal" disabled={busy}
         onClick={() => {
           if (hasOptions) optionsButton.current?.focus();
           else {
@@ -155,7 +155,7 @@ export function FileQueue({ work, select, remove, register, expandedId, onExpand
   entries.push({ id: 'clear', label: work.workspace === 'all' ? 'Clear queue' : `Clear ${workspaceLabels[work.workspace].toLowerCase()}`,
     danger: true, onSelect: () => remove(work.items.map(({ file }) => file.id)) });
   const menu = work.items.length > 1 && <DropdownMenu align="end" label="File actions" disabled={work.busy} entries={entries}
-    trigger={<Button variant="ghost" size="sm"><DotsThree size={16} aria-hidden="true" />File actions</Button>} />;
+    trigger={<Button variant="ghost" size="md"><DotsThree size={16} aria-hidden="true" />File actions</Button>} />;
   const list = <ScrollArea aria-label="Files in this workspace" className="queue-list" viewportClassName="queue-list vertical-file-viewport">
     <ul className="list-none divide-y divide-secondary" aria-label="Queued files">
       {work.items.map((item) => <FileRow key={item.file.id} item={item} work={work} select={() => select(item.file.id)}
@@ -168,7 +168,7 @@ export function FileQueue({ work, select, remove, register, expandedId, onExpand
       <Accordion.Item value="files">
         <Accordion.Header>
           Files in this workspace
-          <Label.xs tone="secondary" aria-hidden="true">{work.items.length} {work.items.length === 1 ? 'file' : 'files'} · {work.included.length} included</Label.xs>
+          <Label.sm tone="secondary" aria-hidden="true">{work.items.length} {work.items.length === 1 ? 'file' : 'files'} · {work.included.length} included</Label.sm>
           {menu && <Accordion.Actions>{menu}</Accordion.Actions>}
         </Accordion.Header>
         <Accordion.Panel className="border-t border-secondary px-0 pb-0">{disclosure.open ? list : null}</Accordion.Panel>

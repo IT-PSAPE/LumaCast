@@ -1,9 +1,8 @@
-import { Plus } from '@phosphor-icons/react';
 import { PanelErrorBoundary } from '@renderer/components/feedback/panel-error-boundary';
 import { SlideTimingModal } from '../../features/items';
 import { useCallback, useRef, useState } from 'react';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
-import { Button, EmptyState, DropdownMenu, Panel, ScrollArea, Textarea } from '@lumacast/ui';
+import { Button, EmptyState, DropdownMenu, Panel, ScrollArea, Textarea, Plus } from '@lumacast/ui';
 import { StagePanel } from '../../features/canvas';
 import { useItemEditorScreen } from './screen-context';
 import { ItemPicker } from './item-picker';
@@ -31,7 +30,7 @@ export function ItemEditorScreenContent() {
                     <DropdownMenu
                       align="end"
                       trigger={(
-                        <Button.Icon variant="default" size="sm" label="Add"><Plus /></Button.Icon>
+                        <Button.Icon variant="default" size="md" label="Add"><Plus /></Button.Icon>
                       )}
                       entries={[
                         { id: 'new-lyric', label: 'New lyric', onSelect: () => actions.openCreateItem('lyric') },

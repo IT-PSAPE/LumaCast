@@ -1,6 +1,6 @@
 import { CSPProvider } from '@base-ui/react/csp-provider';
 import { Select as BaseSelect } from '@base-ui/react/select';
-import { CaretDown, Check } from '@phosphor-icons/react';
+import { CaretDown } from './icons';
 import { Children, Fragment, isValidElement, useId, useRef, useState, type FocusEvent, type ReactElement, type ReactNode } from 'react';
 import { cn } from './cn';
 import { cv } from './cv';
@@ -8,7 +8,7 @@ import { useFieldContext } from './field';
 import { useOverlayContainer, useOverlayStackEntry } from './overlay';
 
 const triggerVariants = cv({
-  base: 'inline-flex min-w-0 cursor-pointer items-center justify-between gap-2 rounded-control bg-tertiary text-primary label-xs transition-colors focus:outline-none data-popup-open:bg-surface-pressed data-disabled:cursor-not-allowed data-disabled:pointer-events-none data-disabled:opacity-50',
+  base: 'inline-flex min-w-0 cursor-pointer items-center justify-between gap-2 rounded-control bg-tertiary text-primary text-label-sm transition-colors focus:outline-none data-popup-open:bg-surface-pressed data-disabled:cursor-not-allowed data-disabled:pointer-events-none data-disabled:opacity-50',
   variants: {
     size: {
       sm: 'min-h-control-sm px-2 py-1',
@@ -24,7 +24,7 @@ const triggerVariants = cv({
   defaultVariants: { size: 'md', invalid: false },
 });
 
-const itemStyles = 'flex cursor-pointer select-none items-center justify-between gap-2 rounded-control label-xs px-2 py-1.5 text-secondary outline-none data-[highlighted]:bg-surface-hover data-[highlighted]:text-primary data-[selected]:text-brand data-disabled:cursor-not-allowed data-disabled:opacity-50';
+const itemStyles = 'flex cursor-pointer select-none items-center justify-between gap-2 rounded-control text-label-sm px-2 py-1.5 text-secondary outline-none data-[highlighted]:bg-surface-hover data-[highlighted]:text-primary data-[selected]:text-brand data-disabled:cursor-not-allowed data-disabled:opacity-50';
 
 interface OptionEntry {
   value: unknown;
@@ -36,10 +36,12 @@ export interface SelectOptionProps<T = string> {
   disabled?: boolean;
   /** Required when the label is rich (non-string): typeahead and the accessible name use real text. */
   textValue?: string;
+  /** Shown in the closed trigger instead of the label, when the row says more than the trigger has room for. */
+  selectedLabel?: string;
   children: ReactNode;
 }
 
-/** One selectable row in the popup's Options region. Its children are the label shown in the row and in the trigger. */
+/** One selectable row in the popup's Options region. Its children are the label shown in the row and, without a `selectedLabel`, in the trigger. */
 function SelectOption<T = string>(_: SelectOptionProps<T>): ReactNode {
   return null;
 }
@@ -48,7 +50,7 @@ function SelectOption<T = string>(_: SelectOptionProps<T>): ReactNode {
 function SelectGroup({ label, children }: { label: string; children: ReactNode }) {
   return (
     <BaseSelect.Group>
-      <BaseSelect.GroupLabel className="px-2 py-1 label-xs text-tertiary">{label}</BaseSelect.GroupLabel>
+      <BaseSelect.GroupLabel className="px-2 py-1 text-label-sm text-tertiary">{label}</BaseSelect.GroupLabel>
       {children}
     </BaseSelect.Group>
   );
@@ -100,7 +102,7 @@ function collectOptions(children: ReactNode, out: Array<OptionEntry & { option: 
   for (const child of Children.toArray(children)) {
     if (isElementOf(child, SelectOption)) {
       const option = child as unknown as ReactElement<SelectOptionProps<unknown>>;
-      out.push({ value: option.props.value, label: option.props.children, option });
+      out.push({ value: option.props.value, label: option.props.selectedLabel ?? option.props.children, option });
     } else if (isElementOf(child, SelectGroup) || (isValidElement(child) && child.type === Fragment)) {
       collectOptions((child as ReactElement<{ children?: ReactNode }>).props.children, out);
     } else {
@@ -110,14 +112,13 @@ function collectOptions(children: ReactNode, out: Array<OptionEntry & { option: 
   return out;
 }
 
+// No tick: the selected row is already brand coloured and named in the trigger, and a tick
+// would push trailing content (a status dot) out of line on that one row.
 function SelectRow({ option, index }: { option: SelectOptionProps<unknown>; index: number }) {
   const label = option.textValue ?? (typeof option.children === 'string' ? option.children : undefined);
   return (
     <BaseSelect.Item value={String(index)} label={label} aria-label={option.textValue} disabled={option.disabled} className={itemStyles}>
       <BaseSelect.ItemText className="flex-1 truncate">{option.children}</BaseSelect.ItemText>
-      <BaseSelect.ItemIndicator className="shrink-0">
-        <Check className="size-icon-xs" aria-hidden="true" />
-      </BaseSelect.ItemIndicator>
     </BaseSelect.Item>
   );
 }
@@ -186,7 +187,7 @@ function SelectRoot<T = string>({ value, onValueChange, placeholder, disabled, c
           {content}
           <BaseSelect.Value className="flex-1 truncate text-left">{display}</BaseSelect.Value>
           <BaseSelect.Icon className="shrink-0 text-tertiary">
-            <CaretDown className="size-icon-xs" aria-hidden="true" />
+            <CaretDown className="size-icon-sm" aria-hidden="true" />
           </BaseSelect.Icon>
         </BaseSelect.Trigger>
         <BaseSelect.Portal container={container}>

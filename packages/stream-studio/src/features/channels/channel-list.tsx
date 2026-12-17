@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
-import { Plus } from '@phosphor-icons/react';
-import { Button, DropdownMenu, EmptyState, ScrollArea, type MenuEntry } from '@lumacast/ui';
+import { Button, DropdownMenu, EmptyState, ScrollArea, type MenuEntry, Plus } from '@lumacast/ui';
 import { getStreamService, type RecordingContainer, type StreamRuntimeStatus } from '@lumacast/stream-model';
 import { useStreamStudio } from '../../application/stream-studio-context';
 import { useWorkbenchContext } from '../../application/workbench-context';
@@ -171,7 +170,7 @@ export function ChannelAddMenu() {
   return (
     <DropdownMenu
       disabled={available.length === 0}
-      trigger={<Button.Icon variant="ghost" size="sm" label="Add channel" disabled={available.length === 0}><Plus /></Button.Icon>}
+      trigger={<Button.Icon variant="ghost" size="md" label="Add channel" disabled={available.length === 0}><Plus /></Button.Icon>}
       entries={entries}
       align="end"
     />

@@ -7,7 +7,7 @@ import { useFieldContext } from './field';
 // edits and compact toolbars; use `TextField` for form fields.
 
 const inputStyles = cv({
-  base: 'min-w-0 rounded-control bg-tertiary text-primary label-xs transition-colors placeholder:text-tertiary hover:bg-brand-subtle focus:outline-none focus:ring-1 focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-tertiary motion-reduce:transition-none',
+  base: 'min-w-0 rounded-control bg-tertiary text-primary text-label-sm transition-colors placeholder:text-tertiary hover:bg-brand-subtle focus:outline-none focus:ring-1 focus:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-tertiary motion-reduce:transition-none',
   variants: {
     size: { sm: 'h-control-sm px-2', md: 'h-control-md px-3', lg: 'min-h-control-lg px-2 py-1' },
     invalid: { true: 'ring-1 ring-error focus:ring-error', false: '' },

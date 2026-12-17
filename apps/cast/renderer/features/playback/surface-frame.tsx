@@ -19,11 +19,7 @@ export function SurfaceFrame({ label, checkerboard = false, children }: { label?
       >
         {children}
       </SceneFrame>
-      {label ? (
-        <span className="pointer-events-none absolute left-1.5 top-1.5 z-10 rounded-control bg-surface-floating px-1.5 py-0.5 text-annotation font-medium uppercase tracking-wide text-primary backdrop-blur-sm">
-          {label}
-        </span>
-      ) : null}
+      {label ? <span className="pointer-events-none absolute left-1.5 top-1.5 z-10 flex">{label}</span> : null}
     </div>
   );
 }

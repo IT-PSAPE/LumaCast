@@ -41,11 +41,11 @@ export class ErrorBoundary extends Component<Props, State> {
     return (
       <div role="alert" className="flex items-center justify-center h-full p-8 text-center">
         <div className="flex flex-col gap-4 max-w-md">
-          <h2 className="text-lg font-semibold text-primary">Something went wrong</h2>
-          <p className="text-sm text-secondary">
+          <h2 className="text-label-md font-semibold text-primary">Something went wrong</h2>
+          <p className="text-body-sm text-secondary">
             {this.state.error?.message ?? 'An unexpected error occurred.'}
           </p>
-          <Button variant="tinted" onClick={this.handleReload}>Reload</Button>
+          <Button variant="primary" onClick={this.handleReload}>Reload</Button>
         </div>
       </div>
     );

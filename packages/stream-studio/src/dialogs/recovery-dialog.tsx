@@ -77,14 +77,14 @@ export function RecoveryDialog({ files, onRecover, onDiscard, onClose }: Recover
             <li key={file.name} className="flex items-center justify-between gap-2">
               <span className="min-w-0 truncate">{describeFile(file)}</span>
               <span className="flex shrink-0 gap-1.5">
-                <Button size="xs" aria-label={`Recover ${describeFile(file)}`} onClick={() => onRecover(file.name)}>Recover</Button>
-                <Button size="xs" variant="danger" aria-label={`Discard ${describeFile(file)}`} onClick={() => onDiscard(file.name)}>Discard</Button>
+                <Button size="sm" aria-label={`Recover ${describeFile(file)}`} onClick={() => onRecover(file.name)}>Recover</Button>
+                <Button size="sm" variant="danger" aria-label={`Discard ${describeFile(file)}`} onClick={() => onDiscard(file.name)}>Discard</Button>
               </span>
             </li>
           ))}
         </ul>
       </div>
-          <Modal.Footer>{<Button size="sm" data-decide-later onClick={onClose}>Decide later</Button>}</Modal.Footer>
+          <Modal.Footer>{<Button size="md" data-decide-later onClick={onClose}>Decide later</Button>}</Modal.Footer>
     </Modal>
   );
 }

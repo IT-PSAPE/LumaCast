@@ -40,12 +40,12 @@ export function AppHeader() {
         </div>
       </WindowChrome.Center>
       <WindowChrome.End>
-        <Button size="sm" onClick={() => ui.set({ agentOpen: true })}>
+        <Button size="md" onClick={() => ui.set({ agentOpen: true })}>
           <Robot size={13} />
           Agents
         </Button>
         <Button
-          size="sm"
+          size="md"
           variant="primary"
           disabled={!selectionCount}
           onClick={() => ui.set({ exportIds: [...ui.get().selection] })}

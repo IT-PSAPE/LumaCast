@@ -52,7 +52,7 @@ export function VideoElementInspector() {
     <div>
       <Section.Root>
         <Section.Header>
-          <Label.xs>Playback</Label.xs>
+          <Label.sm>Playback</Label.sm>
         </Section.Header>
         <Section.Body>
           <Section.Row>
@@ -88,7 +88,7 @@ export function VideoElementInspector() {
 
       <Section.Root>
         <Section.Header>
-          <Label.xs>Display</Label.xs>
+          <Label.sm>Display</Label.sm>
         </Section.Header>
         <Section.Body>
           <Section.Row>
@@ -110,7 +110,7 @@ export function VideoElementInspector() {
 
       <Section.Root>
         <Section.Header>
-          <Label.xs>Preview</Label.xs>
+          <Label.sm>Preview</Label.sm>
         </Section.Header>
         <Section.Body>
           <div className="overflow-hidden rounded-control border border-primary bg-black">

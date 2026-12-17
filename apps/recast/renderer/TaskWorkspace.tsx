@@ -1,6 +1,6 @@
 import type { ReactNode, RefObject } from 'react';
 import { CaretLeft, CaretRight } from '@phosphor-icons/react';
-import { Button, Label, Panel, Paragraph, Tooltip } from '@lumacast/ui';
+import { Button, Label, Panel, Body, Tooltip } from '@lumacast/ui';
 import type { Workbench } from './FileQueue';
 import { metadata, unavailable } from './model';
 import { OutputSettings, SourcePreview } from './OutputSettings';
@@ -27,10 +27,10 @@ export function TaskWorkspace({ work, queue, inspector }: {
         <Panel.Header>
           <Panel.HeaderContent className="truncate" title={active.file.name}>{active.file.name}</Panel.HeaderContent>
           {work.eligible.length > 1 && <Panel.HeaderActions>
-            <Tooltip content="Previous file"><Button.Icon variant="ghost" size="sm" disabled={index <= 0}
+            <Tooltip content="Previous file"><Button.Icon variant="ghost" size="md" disabled={index <= 0}
               label="Previous editable file" onClick={() => work.select(work.eligible[index - 1].file.id)}><CaretLeft /></Button.Icon></Tooltip>
-            <Label.xs tone="secondary">{index + 1} / {work.eligible.length}</Label.xs>
-            <Tooltip content="Next file"><Button.Icon variant="ghost" size="sm" disabled={index >= work.eligible.length - 1}
+            <Label.sm tone="secondary">{index + 1} / {work.eligible.length}</Label.sm>
+            <Tooltip content="Next file"><Button.Icon variant="ghost" size="md" disabled={index >= work.eligible.length - 1}
               label="Next editable file" onClick={() => work.select(work.eligible[index + 1].file.id)}><CaretRight /></Button.Icon></Tooltip>
           </Panel.HeaderActions>}
         </Panel.Header>
@@ -41,16 +41,16 @@ export function TaskWorkspace({ work, queue, inspector }: {
         <Panel fill={false} variant="bordered" className="rounded-container">
           <Panel.Header><Panel.HeaderContent>{title}</Panel.HeaderContent></Panel.Header>
           {!editing && <div className="flex min-w-0 flex-col gap-0.5 px-3 pt-3">
-            <Label.sm weight="strong" className="wrap-anywhere">{active.file.name}</Label.sm>
-            <Paragraph.xs tone="secondary">{metadata(active.file)}{active.excluded ? ' · Excluded' : ''}</Paragraph.xs>
+            <Label.md weight="strong" className="wrap-anywhere">{active.file.name}</Label.md>
+            <Body.sm tone="secondary">{metadata(active.file)}{active.excluded ? ' · Excluded' : ''}</Body.sm>
           </div>}
-          {editing && active.excluded && <Paragraph.xs tone="secondary" className="px-3 pt-3">Excluded from export</Paragraph.xs>}
+          {editing && active.excluded && <Body.sm tone="secondary" className="px-3 pt-3">Excluded from export</Body.sm>}
           <Panel.Body padded><OutputSettings key={`${active.file.id}-${mode}`} mode={mode} item={active} settings={settings}
             unavailable={why} busy={busy} change={work.changeSettings} /></Panel.Body>
-          {why && <Panel.Footer><Button variant="outline" size="sm" disabled={busy}
+          {why && <Panel.Footer><Button size="md" disabled={busy}
             onClick={() => work.changeMode('archive')}>Switch to Archive</Button></Panel.Footer>}
           {work.applicable.length > 0 && <Panel.Footer className="py-2">
-            <Button variant="ghost" size="sm" disabled={busy} className="h-auto whitespace-normal text-left"
+            <Button variant="ghost" size="md" disabled={busy} className="h-auto whitespace-normal text-left"
               onClick={() => work.applyToOthers()}>Apply format and quality to {work.applicable.length} other {work.applicable.length === 1 ? 'file' : 'files'}</Button>
           </Panel.Footer>}
         </Panel>

@@ -49,10 +49,10 @@ export function NameDialog({ noun, mode, name, setName, nameMaxLength, deleteCop
         </form>}
       {deleting && error && <Banner tone="error" size="sm" className="mx-4 mb-4 w-auto">{error}</Banner>}
           <Modal.Footer>{<>
-        <Button size="sm" disabled={working} onClick={onClose}>Cancel</Button>
+        <Button size="md" disabled={working} onClick={onClose}>Cancel</Button>
         {deleting
-          ? <Button size="sm" variant="danger" disabled={working || deleteDisabled} onClick={onSubmit}>{working ? 'Deleting…' : `Delete ${noun}`}</Button>
-          : <Button size="sm" variant="primary" type="submit" form={formId} disabled={working}>{working ? 'Saving…' : 'Save'}</Button>}
+          ? <Button size="md" variant="danger" disabled={working || deleteDisabled} onClick={onSubmit}>{working ? 'Deleting…' : `Delete ${noun}`}</Button>
+          : <Button size="md" variant="primary" type="submit" form={formId} disabled={working}>{working ? 'Saving…' : 'Save'}</Button>}
       </>}</Modal.Footer>
     </Modal>
   );

@@ -89,7 +89,7 @@ export function AudioRowBody(props: AudioRowProps) {
       >
         <ListRow.Leading>
           {displaySrc ? (
-            <img src={displaySrc} alt="" className="size-icon-lg rounded-control object-cover" />
+            <img src={displaySrc} alt="" className="size-6 rounded-control object-cover" />
           ) : (
             <MediaAssetIcon
               asset={resolvedAsset}
@@ -97,7 +97,7 @@ export function AudioRowBody(props: AudioRowProps) {
             />
           )}
         </ListRow.Leading>
-        <ListRow.Content><Label.sm>{asset.name}</Label.sm></ListRow.Content>
+        <ListRow.Content><Label.md>{asset.name}</Label.md></ListRow.Content>
       </ListRow>
       <ContextMenu.Portal>
         <ContextMenu.Menu>

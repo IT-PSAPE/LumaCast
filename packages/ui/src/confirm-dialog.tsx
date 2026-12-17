@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Button } from './button';
 import { Modal } from './modal';
-import { Paragraph } from './text';
+import { Body } from './text';
 
 export interface ConfirmOptions {
   title: string;
@@ -69,7 +69,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }): ReactEle
         </div>
       </Modal.Header>
       {options?.details != null ? <Modal.Body className="overflow-auto px-4 py-3">{options.details}</Modal.Body> : null}
-      {error ? <Paragraph.sm tone="error" role="alert" className="px-4 py-2">{error}</Paragraph.sm> : null}
+      {error ? <Body.md tone="error" role="alert" className="px-4 py-2">{error}</Body.md> : null}
       <Modal.Footer>
         <Button variant="ghost" disabled={pending} onClick={() => settle(false)}>{options?.cancelLabel ?? 'Cancel'}</Button>
         <Button variant={options?.tone === 'danger' ? 'danger' : 'primary'} loading={pending} onClick={() => void accept()}>

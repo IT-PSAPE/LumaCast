@@ -69,7 +69,9 @@
 }
 
 .settings-screen .settings-page > .popover-heading > strong {
-  font-size: var(--text-label-sm);
+  font-size: var(--text-label-md);
+  line-height: var(--text-label-md--line-height);
+  font-weight: 600;
 }
 
 .settings-screen .settings-page > :not(:first-child):is(.video-heading, .settings-account) {
@@ -89,7 +91,9 @@
   align-items: center;
   gap: var(--space-2);
   color: var(--text-color-secondary);
-  font-size: var(--text-label-xs);
+  font-size: var(--text-label-sm);
+  line-height: var(--text-label-sm--line-height);
+  font-weight: var(--text-label-sm--font-weight);
 }
 
 .settings-token-legend {
@@ -105,13 +109,19 @@
 
 .settings-token-row dt {
   color: var(--text-color-secondary);
-  font: var(--text-label-xs)/1.4 var(--font-family-sans);
+  font-size: var(--text-label-sm);
+  line-height: var(--text-label-sm--line-height);
+  font-weight: var(--text-label-sm--font-weight);
+  line-height: var(--text-label-sm--line-height);
+  font-weight: var(--text-label-sm--font-weight);
 }
 
 .settings-token-row dd {
   margin: 0;
   color: var(--text-color-tertiary);
-  font-size: var(--text-label-xs);
+  font-size: var(--text-label-sm);
+  line-height: var(--text-label-sm--line-height);
+  font-weight: var(--text-label-sm--font-weight);
 }
 
 .settings-audio-tracks {
@@ -121,8 +131,11 @@
 .settings-supporting-copy {
   margin: calc(-1 * var(--space-1)) 0 0;
   color: var(--text-color-tertiary);
-  font-size: var(--text-label-xs);
-  line-height: 1.45;
+  font-size: var(--text-label-sm);
+  line-height: var(--text-label-sm--line-height);
+  font-weight: var(--text-label-sm--font-weight);
+  line-height: var(--text-label-sm--line-height);
+  font-weight: var(--text-label-sm--font-weight);
 }
 
 .settings-token-details {

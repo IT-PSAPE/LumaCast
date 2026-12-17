@@ -64,9 +64,9 @@ export class PanelErrorBoundary extends Component<Props, State> {
         className="flex h-full min-h-0 w-full items-center justify-center overflow-auto p-4 text-center"
       >
         <div className="flex max-w-xs flex-col items-center gap-2">
-          <div className="text-sm font-semibold text-primary">This panel hit an error</div>
-          <p className="text-xs text-secondary break-words">{this.props.region} stopped rendering. Live output is not affected.</p>
-          <Button variant="primary" size="sm" onClick={this.handleReload}>Reload panel</Button>
+          <div className="text-label-sm font-semibold text-primary">This panel hit an error</div>
+          <p className="text-body-sm text-secondary break-words">{this.props.region} stopped rendering. Live output is not affected.</p>
+          <Button variant="primary" size="md" onClick={this.handleReload}>Reload panel</Button>
         </div>
       </div>
     );

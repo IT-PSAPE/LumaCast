@@ -55,8 +55,8 @@ function Capture({ showMonitor }: { showMonitor: boolean }) {
   </>;
 }
 
-function mount(showMonitor: boolean, props: { studioMode?: 'toggle' | 'always' } = {}, api = createFakeStreamApi().api) {
-  const tree = (show: boolean) => <TooltipProvider><StreamStudioProvider api={api} {...props}><Capture showMonitor={show} /></StreamStudioProvider></TooltipProvider>;
+function mount(showMonitor: boolean, api = createFakeStreamApi().api) {
+  const tree = (show: boolean) => <TooltipProvider><StreamStudioProvider api={api}><Capture showMonitor={show} /></StreamStudioProvider></TooltipProvider>;
   const view = render(tree(showMonitor));
   return { ...view, setMonitor: (show: boolean) => view.rerender(tree(show)) };
 }
@@ -115,30 +115,11 @@ describe('StreamStudioProvider', () => {
     expect([canvas.width, canvas.height]).toEqual([output.width, output.height]);
   });
 
-  it('studioMode "always" shows Preview and Program without writing the stored preference', async () => {
-    const saved: Array<{ studioMode: boolean }> = [];
-    const { api } = createFakeStreamApi({ saveProject: async (_c: string, _p: string, project: { studioMode: boolean }) => { saved.push(project); } });
-    mount(false, { studioMode: 'always' }, api);
-    await settle();
-    const { workbench } = harness!;
-    expect(workbench!.runtime.project.studioMode).toBe(true);
-    act(() => workbench!.features.scenes.addScene());
-    await settle(400);
-    expect(harness!.workbench!.runtime.project.studioMode).toBe(true);
-    expect(harness!.workbench!.features.workspace.project?.scenes).toHaveLength(2);
-    // Studio Mode on: the new scene is previewed, not taken live.
-    expect(harness!.workbench!.runtime.project.liveSceneId).toBe(harness!.workbench!.runtime.project.scenes[0]!.id);
-    act(() => harness!.workbench!.features.scenes.toggleStudioMode());
-    await settle(400);
-    expect(harness!.workbench!.runtime.project.studioMode).toBe(true);
-    expect(saved.length).toBeGreaterThan(0);
-    expect(saved.every((project) => project.studioMode === false)).toBe(true);
-  });
-
-  it('follows the stored Studio Mode by default', async () => {
+  it('starts a new project in Studio Mode and follows the stored choice', async () => {
+    expect(createDefaultProject('win32').studioMode).toBe(true);
     const stored = { ...createDefaultProject('win32'), studioMode: true };
     const { api } = createFakeStreamApi({ loadProject: async () => fakeWorkspace(stored) });
-    mount(false, {}, api);
+    mount(false, api);
     await settle();
     expect(harness!.workbench!.runtime.project.studioMode).toBe(true);
     act(() => harness!.workbench!.features.scenes.toggleStudioMode());

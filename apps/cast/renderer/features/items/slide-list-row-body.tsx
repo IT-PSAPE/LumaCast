@@ -63,18 +63,18 @@ export function SlideOutlineRowBody({ row, scene, isFocused, isSelected, onSelec
         <Thumbnail.Preview className="border-secondary">
           <SceneFrame width={scene.width} height={scene.height} className="bg-tertiary" stageClassName="absolute inset-0" checkerboard>
             {row.elements.length === 0 ? (
-              <div className="absolute inset-0 grid place-items-center text-sm uppercase tracking-wider text-tertiary">Empty</div>
+              <div className="absolute inset-0 grid place-items-center text-annotation uppercase text-tertiary">Empty</div>
             ) : null}
             <LazySceneStage scene={scene} surface="list" className="absolute inset-0" />
           </SceneFrame>
         </Thumbnail.Preview>
         <Thumbnail.Body className="content-center" style={tagColors ?? undefined}>
-          <span className="shrink-0 text-sm font-normal tabular-nums text-tertiary">{row.index + 1}</span>
-          {row.slide.runtimeBlank ? <span className="ml-2 rounded-control bg-secondary px-1.5 text-xs text-secondary">Auto-generated</span> : null}
+          <span className="shrink-0 text-body-sm tabular-nums text-tertiary">{row.index + 1}</span>
+          {row.slide.runtimeBlank ? <span className="ml-2 rounded-control bg-secondary px-1.5 text-body-sm text-secondary">Auto-generated</span> : null}
         </Thumbnail.Body>
         {row.state === 'live' ? (
           <Thumbnail.Overlay position="top-right" className="right-2 top-2">
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-hairline bg-brand-solid text-on-solid shadow-sm"><Play className="size-icon-xs" /></span>
+            <span className="inline-flex h-5 w-5 items-center justify-center rounded-hairline bg-brand-solid text-on-solid shadow-sm"><Play className="size-icon-sm" /></span>
           </Thumbnail.Overlay>
         ) : null}
         <Thumbnail.Overlay position="bottom-left" className="bottom-2 left-2">{renderBindingsBadge(row.slide.id)}</Thumbnail.Overlay>

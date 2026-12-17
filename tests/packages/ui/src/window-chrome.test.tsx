@@ -73,7 +73,7 @@ describe('WindowChrome', () => {
     const title = document.querySelector('[data-slot="title"]')!;
     expect(start.className).toContain('[-webkit-app-region:no-drag]');
     expect(title.className).toContain('[-webkit-app-region:drag]');
-    expect(title).toHaveClass('label-xs', 'font-semibold');
+    expect(title).toHaveClass('text-label-sm', 'font-semibold');
   });
 
   it('defaults and overrides height', () => {

@@ -1,4 +1,3 @@
-import { ArrowDown, ArrowUp, DotsThree } from '@phosphor-icons/react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import type { ThemeOwnerType } from '@lumacast/composition';
 import { FileTrigger } from '../../components/form/file-trigger';
@@ -23,7 +22,7 @@ import {
 import { useGridSize } from '../../hooks/use-grid-size';
 import { BinControlsProvider, BinControlsSearchField, BinControlsViewOptions, type BinGridConfig } from '@renderer/components/controls/bin-controls';
 import { detectMediaFileType } from '../../utils/slides';
-import { Button, cn, ContextMenu, DropdownMenu, Tabs } from '@lumacast/ui';
+import { Button, cn, ContextMenu, DropdownMenu, Tabs, ArrowDown, ArrowUp, DotsThree } from '@lumacast/ui';
 
 const STANDARD_SORT_OPTIONS = [
   { key: 'name', label: 'Name' },
@@ -260,7 +259,7 @@ function MoreActionsMenu({ onImportClick }: { onImportClick: () => void }) {
     <DropdownMenu
       align="end"
       className="min-w-64"
-      trigger={<Button.Icon label="More actions" variant="ghost" size="sm" className="*:size-4"><DotsThree /></Button.Icon>}
+      trigger={<Button.Icon label="More actions" variant="ghost" size="md" className="*:size-4"><DotsThree /></Button.Icon>}
     >
       <MoreActionsMenuContent onImportClick={onImportClick} />
       <DropdownMenu.Separator />
@@ -464,8 +463,8 @@ function SortMenuItem<K extends string>({
   return (
     <ContextMenu.Item onSelect={handleClick}>
       <span className="flex-1">{label}</span>
-      {active && sort.direction === 'asc' && <ArrowUp className="size-icon-sm" />}
-      {active && sort.direction === 'desc' && <ArrowDown className="size-icon-sm" />}
+      {active && sort.direction === 'asc' && <ArrowUp className="size-icon-md" />}
+      {active && sort.direction === 'desc' && <ArrowDown className="size-icon-md" />}
     </ContextMenu.Item>
   );
 }

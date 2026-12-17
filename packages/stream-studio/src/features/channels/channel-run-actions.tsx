@@ -18,14 +18,14 @@ export interface ChannelRunActionsProps {
 export function ChannelRunActions({ name, state, canStart, onStart, onStop, cancelsConnect = false }: ChannelRunActionsProps) {
   if (state === 'connecting' || state === 'live' || state === 'paused') {
     return (
-      <Button.Icon variant="danger" size="md" label={`${state === 'connecting' && cancelsConnect ? 'Cancel' : 'Stop'} ${name}`} onClick={onStop}>
-        <Stop weight="fill" />
+      <Button.Icon variant="danger" size="lg" label={`${state === 'connecting' && cancelsConnect ? 'Cancel' : 'Stop'} ${name}`} onClick={onStop}>
+        <Stop />
       </Button.Icon>
     );
   }
   return (
-    <Button.Icon variant="success" size="md" label={`Start ${name}`} disabled={!canStart} onClick={onStart}>
-      <Play weight="fill" />
+    <Button.Icon size="lg" label={`Start ${name}`} disabled={!canStart} onClick={onStart}>
+      <Play />
     </Button.Icon>
   );
 }

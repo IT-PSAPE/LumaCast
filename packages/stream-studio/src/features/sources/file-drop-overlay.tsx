@@ -1,4 +1,4 @@
-import { UploadSimple } from '@phosphor-icons/react';
+import { UploadSimple } from '@lumacast/ui';
 import './file-drop-overlay.css';
 
 /** Covers the window between its bars, or with `contained` only the nearest positioned parent. */

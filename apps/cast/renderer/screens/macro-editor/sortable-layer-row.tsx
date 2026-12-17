@@ -1,5 +1,4 @@
-import { DotsSixVertical } from '@phosphor-icons/react';
-import { Label, ListRow, type ListRowSurfaceProps } from '@lumacast/ui';
+import { Label, ListRow, type ListRowSurfaceProps, DotsSixVertical } from '@lumacast/ui';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
 import { CUE_KIND_LABELS, describeCue } from '@lumacast/automation';
 import { useSortableItem } from '@renderer/components/layout/sortable-list';
@@ -39,8 +38,8 @@ export function SortableLayerRow({ row, isSelected, onSelect }: SortableLayerRow
         onClick={() => onSelect(row.localId)}
         surfaceProps={{ ...dragActivatorProps, onKeyDown: handleKeyDown, className: 'cursor-grab active:cursor-grabbing' }}
       >
-        <ListRow.Leading><DotsSixVertical className="size-icon-sm" aria-hidden="true" /></ListRow.Leading>
-        <ListRow.Content><Label.sm>{label}</Label.sm></ListRow.Content>
+        <ListRow.Leading><DotsSixVertical className="size-icon-md" aria-hidden="true" /></ListRow.Leading>
+        <ListRow.Content><Label.md>{label}</Label.md></ListRow.Content>
       </ListRow>
     </div>
   );

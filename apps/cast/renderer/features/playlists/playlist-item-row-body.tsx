@@ -108,7 +108,7 @@ export function PlaylistItemRowBody({
           }}
         >
           <ListRow.Leading><ItemIcon entity={itemRef} className="shrink-0" /></ListRow.Leading>
-          <ListRow.Content><RenameField ref={renameRef} value={item.title} onValueChange={handleRename} className="label-xs" /></ListRow.Content>
+          <ListRow.Content><RenameField ref={renameRef} value={item.title} onValueChange={handleRename} className="text-label-sm" /></ListRow.Content>
         </ListRow>
       </div>
       {!overlay ? (

@@ -18,9 +18,9 @@ body { min-width: var(--spacing-width-2xl); min-height: 650px; overflow: hidden;
 .app-shell { width: 100%; height: 100%; display: grid; grid-template-rows: var(--spacing-chrome-title) minmax(0, 1fr) var(--spacing-chrome-status); background: var(--background-color-secondary); }
 .app-shell--loading { grid-template-rows: var(--spacing-chrome-title) minmax(0, 1fr); }
 
-.loading, .fatal { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); color: var(--text-color-secondary); background: var(--background-color-secondary); font-size: var(--text-label-xs); }
+.loading, .fatal { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); color: var(--text-color-secondary); background: var(--background-color-secondary); font-size: var(--text-label-sm); line-height: var(--text-label-sm--line-height); font-weight: var(--text-label-sm--font-weight); }
 .brand-pulse, .fatal-mark { width: var(--space-12); height: var(--space-12); display: grid; place-items: center; border: 0; border-radius: var(--radius-surface); color: var(--color-brand); background: transparent; box-shadow: none; animation: none; }
-.fatal { text-align: center; }.fatal h1 { margin: var(--space-1) 0 0; color: var(--text-color-primary); font-size: var(--text-title-h5); }.fatal p { max-width: var(--spacing-width-lg); color: var(--text-color-secondary); font-size: var(--text-label-xs); }
+.fatal { text-align: center; }.fatal h1 { margin: var(--space-1) 0 0; color: var(--text-color-primary); font-size: var(--text-heading-md); line-height: var(--text-heading-md--line-height); font-weight: var(--text-heading-md--font-weight); }.fatal p { max-width: var(--spacing-width-lg); color: var(--text-color-secondary); font-size: var(--text-label-sm); line-height: var(--text-label-sm--line-height); font-weight: var(--text-label-sm--font-weight); }
 
 /* Chrome never animates for people who ask for reduced motion: pulsing tallies, popovers, resizers and meters all stop. The program canvas is unaffected. */
 @media (prefers-reduced-motion: reduce) {

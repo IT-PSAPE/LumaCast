@@ -29,8 +29,8 @@ export function BrowserSourceDialog({ url, setUrl, onSubmit, onClose }: BrowserS
         </Field></div>
       </form>
           <Modal.Footer>{<>
-        <Button size="sm" onClick={onClose}>Cancel</Button>
-        <Button size="sm" variant="primary" type="submit" form={formId}>Add Source</Button>
+        <Button size="md" onClick={onClose}>Cancel</Button>
+        <Button size="md" variant="primary" type="submit" form={formId}>Add Source</Button>
       </>}</Modal.Footer>
     </Modal>
   );

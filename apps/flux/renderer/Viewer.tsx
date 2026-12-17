@@ -258,7 +258,7 @@ export function Viewer({
                   }
             }
           >
-            {compare && <div className="text-secondary label-xs">Edited</div>}
+            {compare && <div className="text-secondary text-label-sm">Edited</div>}
             <img
               ref={img}
               src={currentSrc}
@@ -300,10 +300,10 @@ export function Viewer({
           </div>
         ) : (
           photo.missing ? (
-            <div role="alert" className="flex flex-col items-center gap-2 text-sm text-primary">
+            <div role="alert" className="flex flex-col items-center gap-2 text-body-sm text-primary">
               <strong>Original missing</strong>
-              <span className="text-tertiary label-xs">{photo.path}</span>
-              <Button size="sm" disabled={busy} onClick={() => onAction("relink")}>
+              <span className="text-tertiary text-label-sm">{photo.path}</span>
+              <Button size="md" disabled={busy} onClick={() => onAction("relink")}>
                 Locate…
               </Button>
             </div>
@@ -314,7 +314,7 @@ export function Viewer({
           )
         )}
         {loading && currentSrc && (
-          <span className="canvas-status pointer-events-none absolute bottom-3.5 right-3.5 rounded-control bg-surface-floating px-2 py-1 text-secondary text-annotation">Rendering…</span>
+          <span className="canvas-status pointer-events-none absolute bottom-3.5 right-3.5 rounded-control bg-surface-floating px-2 py-1 text-secondary text-caption">Rendering…</span>
         )}
         {currentFailure && (
           <Banner tone="error" size="sm" live="assertive" className="absolute inset-x-4 top-4 z-10 w-auto">
@@ -327,11 +327,11 @@ export function Viewer({
               </span>
             </Banner.Content>
             <Banner.Actions>
-              <Button size="sm" onClick={retryPreview}>
+              <Button size="md" onClick={retryPreview}>
                 Retry preview
               </Button>
               {!photo.missing && (
-                <Button size="sm" disabled={busy} onClick={() => onAction("relink")}>
+                <Button size="md" disabled={busy} onClick={() => onAction("relink")}>
                   Relink original
                 </Button>
               )}

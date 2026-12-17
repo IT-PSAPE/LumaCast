@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   getVisibleSourceIdsForScenes, isVideoEncoderAvailableOnPlatform, supportsDisplayCaptureSystemAudio, systemVideoEncoderForPlatform,
-  DEFAULT_STREAM_APP_NAME, VIDEO_ENCODER_OPTIONS, type StreamAPI, type StreamProject,
+  DEFAULT_STREAM_APP_NAME, VIDEO_ENCODER_OPTIONS, type StreamAPI,
 } from '@lumacast/stream-model';
 import { ActionNotifications } from '../action-notifications';
 import { supportsAudioOutputSelection } from '../audio/monitor-device-routing';
@@ -30,7 +30,7 @@ import type { SourceStatus } from '../source/source-availability';
 import { getSourceRuntimeId } from '../source/source-runtime';
 import { AppDialogs } from './app-dialogs';
 import { ProgramHostPortal, useProgramHost } from './program-host';
-import { StreamStudioContext, type StreamStudioContextValue, type StudioModeOption } from './stream-studio-context';
+import { StreamStudioContext, type StreamStudioContextValue } from './stream-studio-context';
 import { useAppCommands } from './use-app-commands';
 import { useEditorRuntimes } from './use-editor-runtimes';
 import { useNdi } from './use-ndi';
@@ -43,11 +43,6 @@ export interface StreamStudioProviderProps {
   appName?: string;
   /** Shown in the About dialog; the dialog falls back to the product name alone when absent. */
   appVersion?: string;
-  /**
-   * `toggle` (default) follows the project's stored Studio Mode. `always` shows Preview and Program regardless and
-   * never writes that preference back, so a host app can force it without changing LumaStream's stored choice.
-   */
-  studioMode?: StudioModeOption;
   /** Called instead of the provider's own Settings state when an app shows settings itself. */
   onOpenSettings?: () => void;
   /** Return true for an output whose failure is already shown on its own card, so no global notification is raised for it. Default: none suppressed. */
@@ -61,19 +56,6 @@ export interface StreamStudioProviderProps {
   children: ReactNode;
 }
 
-const FORCED_STUDIO_MODE = new WeakMap<StreamProject, StreamProject>();
-
-/** The same project with Studio Mode on, one object per stored project so memoised consumers keep their identity. */
-function forceStudioMode(project: StreamProject): StreamProject {
-  if (project.studioMode) return project;
-  let forced = FORCED_STUDIO_MODE.get(project);
-  if (!forced) {
-    forced = { ...project, studioMode: true };
-    FORCED_STUDIO_MODE.set(project, forced);
-  }
-  return forced;
-}
-
 /**
  * Everything a Stream surface needs to run, owned in one place: the project, scenes, sources, playlists, capture,
  * Program and Preview runtimes, recording, streaming, replay buffer, NDI, notifications and the dialogs. It provides
@@ -84,7 +66,7 @@ function forceStudioMode(project: StreamProject): StreamProject {
  * `useStreamApplicationMenu` for the native application menu. Operating-system hotkeys stay here. Render it inside
  * the app's `TooltipProvider` and `OverlayStackProvider`.
  */
-export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, appVersion, studioMode: studioModeOption = 'toggle', onOpenSettings, suppressOutputErrorNotification, runtimeStatsPolling = 'always', children }: StreamStudioProviderProps) {
+export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, appVersion, onOpenSettings, suppressOutputErrorNotification, runtimeStatsPolling = 'always', children }: StreamStudioProviderProps) {
   const platform = api.platform;
   const displayCaptureSystemAudio = supportsDisplayCaptureSystemAudio(platform);
   const systemVideoEncoder = systemVideoEncoderForPlatform(platform);
@@ -134,7 +116,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
     return () => window.clearInterval(timer);
   }, []);
 
-  const baseWorkspace = useWorkspace({
+  const workspace = useWorkspace({
     api,
     setActionError,
     working,
@@ -151,22 +133,6 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
       streaming.setStreamDialogOpen(false);
     },
   });
-  // "Always" shows Preview and Program without ever writing the stored Studio Mode preference back.
-  const alwaysStudio = studioModeOption === 'always';
-  const baseProjectRef = baseWorkspace.projectRef;
-  const forcedProjectRef = useMemo(() => ({ get current() { const stored = baseProjectRef.current; return stored ? forceStudioMode(stored) : null; } }) as RefObject<StreamProject | null>, [baseProjectRef]);
-  const baseSetProjectValue = baseWorkspace.setProjectValue;
-  const forcedSetProjectValue = useCallback((update: (current: StreamProject) => StreamProject) => {
-    baseSetProjectValue((current) => {
-      const view = forceStudioMode(current);
-      const next = update(view);
-      if (next === view) return current;
-      return next.studioMode === current.studioMode ? next : { ...next, studioMode: current.studioMode };
-    });
-  }, [baseSetProjectValue]);
-  const workspace = alwaysStudio
-    ? { ...baseWorkspace, project: baseWorkspace.project && forceStudioMode(baseWorkspace.project), projectRef: forcedProjectRef, setProjectValue: forcedSetProjectValue }
-    : baseWorkspace;
   const { project, setProjectValue, allSources, projectRef } = workspace;
   const workspaceKey = `${workspace.activeCollectionId ?? ''}:${workspace.activeProfileId ?? ''}`;
 
@@ -372,7 +338,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
 
   const studio: StreamStudioContextValue = {
     api, appName, platform, ready, loadingError: workspace.loadingError, retryLoad: workspace.retryLoad,
-    studioMode: studioModeOption, appMenus, hotkeys,
+    appMenus, hotkeys,
     settings: {
       open: settingsOpen, openerRef: settingsOpenerRef, close: () => setSettingsOpen(false),
       videoEncoderOptions, systemVideoEncoder, monitorDeviceSelectionSupported,

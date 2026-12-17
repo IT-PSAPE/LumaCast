@@ -37,7 +37,7 @@ export function CueInspector({ row }: { row: MacroEditorCueRow }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <Section.Root>
-        <Section.Header><Label.xs>Cue</Label.xs></Section.Header>
+        <Section.Header><Label.sm>Cue</Label.sm></Section.Header>
         <Section.Body>
           <Field>
             <Field.Label>Cue type</Field.Label>
@@ -71,7 +71,7 @@ export function CueInspector({ row }: { row: MacroEditorCueRow }) {
         </Section.Body>
       </Section.Root>
       <Section.Root>
-        <Section.Header><Label.xs>Timing</Label.xs></Section.Header>
+        <Section.Header><Label.sm>Timing</Label.sm></Section.Header>
         <Section.Body>
           <FieldInput
             label="Delay before (ms)"
@@ -93,7 +93,7 @@ export function CueInspector({ row }: { row: MacroEditorCueRow }) {
       </Section.Root>
       <div className="mt-auto p-2">
         <Button variant="danger" onClick={handleDelete} className="w-full">
-          <span className="inline-flex items-center gap-1.5"><Trash className="size-icon-sm" />Remove cue</span>
+          <span className="inline-flex items-center gap-1.5"><Trash className="size-icon-md" />Remove cue</span>
         </Button>
       </div>
     </div>

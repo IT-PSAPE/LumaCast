@@ -1,4 +1,4 @@
-import { Button, Modal, Panel, Paragraph, Title } from '@lumacast/ui';
+import { Button, Modal, Panel, Body, Heading } from '@lumacast/ui';
 import { ItemIcon } from '../../components/display/entity-icon';
 
 interface CreateLyricDialogProps {
@@ -29,16 +29,16 @@ export function CreateLyricDialog({ isBusy, isOpen, onClose, onCreateEditableLyr
           <Panel.Body padded className="flex flex-col gap-4">
             <ItemIcon entity="lyric" className="size-icon-lg text-secondary" />
             <div className="flex flex-col gap-1">
-              <Title.h6>Lyric</Title.h6>
-              <Paragraph.sm tone="secondary">
+              <Heading.sm>Lyric</Heading.sm>
+              <Body.md tone="secondary">
                 Start with one slide, or open the lyric editor and generate slides when you save.
-              </Paragraph.sm>
+              </Body.md>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button variant="ghost" onClick={onCreateEmptyLyric} disabled={isBusy}>
                 Empty
               </Button>
-              <Button variant="success" onClick={onCreateEditableLyric} disabled={isBusy}>
+              <Button variant="primary" onClick={onCreateEditableLyric} disabled={isBusy}>
                 Edit
               </Button>
             </div>

@@ -182,15 +182,15 @@ export function CreateItemDialog({ isOpen, type, onClose }: CreateItemDialogProp
           <Button variant="ghost" onClick={onClose} disabled={busy}>Close</Button>
           {type === 'lyric' ? (
             <div className="flex items-center gap-2">
-              <Button variant="success" onClick={() => handleCreate()} disabled={busy}>
+              <Button onClick={() => handleCreate()} disabled={busy}>
                 {busy ? 'Saving…' : 'Save'}
               </Button>
-              <Button variant="success" onClick={() => handleCreate({ thenOpenEditor: true })} disabled={busy}>
+              <Button variant="primary" onClick={() => handleCreate({ thenOpenEditor: true })} disabled={busy}>
                 {busy ? 'Saving…' : 'Save and edit'}
               </Button>
             </div>
           ) : (
-            <Button variant="success" onClick={() => handleCreate()} disabled={busy}>
+            <Button variant="primary" onClick={() => handleCreate()} disabled={busy}>
               {busy ? 'Creating…' : 'New'}
             </Button>
           )}

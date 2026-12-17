@@ -41,15 +41,15 @@ export function FolderBrowser({
   }
   return (
     <div className="flex min-h-0 flex-col gap-1.5 p-2">
-      <Button size="sm" disabled={loading} onClick={() => void browse()}>
+      <Button size="md" disabled={loading} onClick={() => void browse()}>
         <FolderOpen size={13} />
         Explore folders
       </Button>
       {listing && (
         <>
-          <div className="flex items-center gap-1 [&_span]:truncate [&_span]:text-annotation" title={listing.path}>
+          <div className="flex items-center gap-1 [&_span]:truncate [&_span]:text-caption" title={listing.path}>
             <Button.Icon
-              size="sm"
+              size="md"
               aria-label="Parent folder"
               disabled={listing.parent === listing.path || loading}
               onClick={() => void browse(listing.parent)}
@@ -70,7 +70,7 @@ export function FolderBrowser({
                 <ListRow.Leading>
                   <FolderOpen size={13} />
                 </ListRow.Leading>
-                <ListRow.Content><Label.xs tone="primary">{f.name}</Label.xs></ListRow.Content>
+                <ListRow.Content><Label.sm tone="primary">{f.name}</Label.sm></ListRow.Content>
               </ListRow>
             ))}
             {listing.files.map((f) => (
@@ -86,7 +86,7 @@ export function FolderBrowser({
                 <ListRow.Leading>
                   <FileImage size={13} />
                 </ListRow.Leading>
-                <ListRow.Content><Label.xs tone="primary" title={`Import ${f.name}`}>{f.name}</Label.xs></ListRow.Content>
+                <ListRow.Content><Label.sm tone="primary" title={`Import ${f.name}`}>{f.name}</Label.sm></ListRow.Content>
               </ListRow>
             ))}
             {!listing.files.length && !listing.folders.length && (
@@ -94,7 +94,7 @@ export function FolderBrowser({
             )}
           </div>
           <Button
-            size="sm"
+            size="md"
             fullWidth
             disabled={loading}
             onClick={() =>

@@ -179,7 +179,7 @@ export const LyricTrack = memo(function LyricTrack() {
   return (
     <div className="flex border-b border-secondary" style={{ height: LYRIC_TRACK_HEIGHT_PX }} data-ui-region="lyric-track">
       <div className="flex w-32 shrink-0 flex-col justify-center gap-0.5 border-r border-secondary bg-primary px-2">
-        <span className="label-xs text-secondary" title={KEYBOARD_HINT}>Lyrics</span>
+        <span className="text-label-sm text-secondary" title={KEYBOARD_HINT}>Lyrics</span>
         <TimelineLiveRegion />
         <span id={KEYBOARD_HINT_ID} className="sr-only">{KEYBOARD_HINT}</span>
       </div>
@@ -207,7 +207,7 @@ export const LyricTrack = memo(function LyricTrack() {
         onPointerCancel={gestures.onPointerUp}
       >
         {cues.length === 0 ? (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center paragraph-xs text-tertiary">
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-body-sm text-tertiary">
             Drop a lyric file, or add a cue
           </div>
         ) : null}
@@ -231,7 +231,7 @@ export const LyricTrack = memo(function LyricTrack() {
               aria-label={`Cue ${index + 1}, ${formatClock(cue.startMs)}: ${cue.text || 'Empty cue'}`}
               tabIndex={cue.id === tabStopId ? 0 : -1}
               className={cn(
-                'absolute top-1 bottom-1 flex cursor-grab items-center overflow-hidden rounded-control border px-1.5 label-xs text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2',
+                'absolute top-1 bottom-1 flex cursor-grab items-center overflow-hidden rounded-control border px-1.5 text-label-sm text-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2',
                 selected
                   ? 'border-brand bg-brand-soft-hover forced-colors:forced-color-adjust-none forced-colors:border-[Highlight] forced-colors:bg-[Highlight] forced-colors:text-[HighlightText] forced-colors:ring-0 forced-colors:outline-[Highlight] forced-colors:focus-visible:outline-[HighlightText]!'
                   : 'border-secondary bg-tertiary',

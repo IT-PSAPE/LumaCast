@@ -25,8 +25,7 @@ export function EventTimelineSection() {
       headerExtra={(
         <div className="flex items-center gap-2">
           <Button
-            variant={mirrorEventsToConsole ? 'success' : 'outline'}
-            size="xs"
+            size="sm"
             pressed={mirrorEventsToConsole}
             onClick={() => setMirrorEventsToConsole(!mirrorEventsToConsole)}
           >
@@ -46,15 +45,15 @@ export function EventTimelineSection() {
             <SegmentedControl.Label value={'system' satisfies ObsEventCategory}>System</SegmentedControl.Label>
             <SegmentedControl.Label value={'error' satisfies ObsEventCategory}>Errors</SegmentedControl.Label>
           </SegmentedControl>
-          <Button variant="outline" size="xs" onClick={clearEvents}>Clear</Button>
+          <Button size="sm" onClick={clearEvents}>Clear</Button>
         </div>
       )}
     >
       {visible.length === 0 ? (
-        <p className="text-sm text-tertiary">No events yet.</p>
+        <p className="text-body-sm text-tertiary">No events yet.</p>
       ) : (
         <div className="max-h-72 overflow-y-auto rounded-control border border-secondary">
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-left text-body-sm">
             <tbody>
               {visible.map((event) => (
                 <EventRow key={event.id} event={event} />

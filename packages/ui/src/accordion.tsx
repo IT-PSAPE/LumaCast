@@ -1,4 +1,4 @@
-import { CaretRight } from '@phosphor-icons/react';
+import { CaretRight } from './icons';
 import { Accordion as BaseAccordion } from '@base-ui/react/accordion';
 import { Children, createContext, isValidElement, useContext, type ReactNode } from 'react';
 import { cn } from './cn';
@@ -159,7 +159,7 @@ function Chevron() {
   return (
     <CaretRight
       aria-hidden="true"
-      className="size-icon-sm shrink-0 text-tertiary transition-transform motion-reduce:transition-none group-data-[panel-open]/trigger:rotate-90"
+      className="size-icon-md shrink-0 text-tertiary transition-transform motion-reduce:transition-none group-data-[panel-open]/trigger:rotate-90"
     />
   );
 }
@@ -167,7 +167,6 @@ function Chevron() {
 /** A trigger for custom rows. Keep editable controls and actions as siblings. */
 function Trigger({ 'aria-label': ariaLabel, className, headerClassName, children }: AccordionTriggerProps) {
   const { size } = useContext(StyleContext);
-  const HeaderLabel = size === 'sm' ? Label.sm : Label.md;
   return (
     <BaseAccordion.Header className={cn('m-0 flex min-w-0 flex-1', headerClassName)}>
       <BaseAccordion.Trigger aria-label={ariaLabel} className={cn(triggerStyles({ size }), className)}>
@@ -175,7 +174,7 @@ function Trigger({ 'aria-label': ariaLabel, className, headerClassName, children
         {children !== undefined ? (
           <span className="flex min-w-0 flex-1 items-center gap-2">
             {Children.map(children, (child) => typeof child === 'string' || typeof child === 'number'
-              ? <HeaderLabel tone="primary">{child}</HeaderLabel>
+              ? <Label.md tone="primary">{child}</Label.md>
               : child)}
           </span>
         ) : null}

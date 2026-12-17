@@ -52,7 +52,7 @@ export function NdiDialog({ api, appName = DEFAULT_STREAM_APP_NAME, mode, onClos
   return <Modal open onClose={onClose}  size="sm"><Modal.Header><Modal.Title>{mode === 'input' ? 'Add NDI source' : 'NDI Program output'}</Modal.Title></Modal.Header>
     <div className="flex min-h-0 flex-col gap-3 overflow-auto p-4">
       {!api ? <p role="alert">NDI is unavailable in this build.</p> : mode === 'input' ? <>
-        <Button size="sm" disabled={busy} onClick={() => void discover()}>{busy ? 'Finding sources…' : 'Refresh sources'}</Button>
+        <Button size="md" disabled={busy} onClick={() => void discover()}>{busy ? 'Finding sources…' : 'Refresh sources'}</Button>
         {!busy && !error && sources.length === 0 && <p>No NDI sources found on this network.</p>}
         {sources.map((source) => <Button key={`${source.name}:${source.urlAddress ?? ''}`} onClick={() => onSelect(source)}>{source.name}</Button>)}
       </> : <>

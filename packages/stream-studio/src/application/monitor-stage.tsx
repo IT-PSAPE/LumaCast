@@ -4,6 +4,7 @@ import { ArrowSquareOut, Cursor } from '@phosphor-icons/react';
 import { BrowserInteractionOverlay } from '../canvas/browser-interaction';
 import { CanvasComposition } from '../canvas/canvas-composition';
 import { friendlyError } from '../shared/friendly-error';
+import { MONITOR_TONES } from '../shared/monitor-tones';
 import { fitPreviewSize, observeDevicePixelRatio, previewRenderScale } from '../canvas/preview-layout';
 import { BOTTOM_PANEL_MIN_HEIGHT } from '../layout/workbench-layout';
 import { outputRectFromCanvasRect } from '../canvas/output-scaling';
@@ -126,7 +127,7 @@ export function MonitorFrame({ view, centered = false, children }: { view?: Moni
   const selectedSource = sources.selectedSource;
   const browserInteractionSourceId = selectedSource?.kind === 'browser' && activeSceneVisibleSourceIds.has(selectedSource.id)
     ? getSourceRuntimeId(selectedSource, { width: project.output.baseWidth, height: project.output.baseHeight }) : null;
-  const browserInteractionControl = browserInteractionSourceId && <Tooltip content="Interact with browser · Esc to exit"><Button.Icon ref={browserInteractionButtonRef} variant="ghost" size="xs"
+  const browserInteractionControl = browserInteractionSourceId && <Tooltip content="Interact with browser · Esc to exit"><Button.Icon ref={browserInteractionButtonRef} variant="ghost" size="sm"
     label="Interact with browser" pressed={browserInteract} onClick={() => setBrowserInteract((value) => !value)}><Cursor /></Button.Icon></Tooltip>;
   const exitBrowserInteraction = () => {
     setBrowserInteract(false);
@@ -156,10 +157,10 @@ export function PreviewMonitor() {
   return (
     <div className="stage-panel">
       <div className="stage-label" style={{ width: previewSize.width }}>
-        <div className="flex shrink-0 items-center gap-1"><StatusDot tone="brand" /><Label.xs tone="muted">PREVIEW</Label.xs></div>
-        <Label.xs tone="secondary" className="ml-auto" data-stage-scene="">{activeScene.name}</Label.xs>
+        <div className="flex shrink-0 items-center gap-1"><StatusDot tone={MONITOR_TONES.preview} /><Label.sm tone="muted">PREVIEW</Label.sm></div>
+        <Label.sm tone="secondary" className="ml-auto" data-stage-scene="">{activeScene.name}</Label.sm>
         {browserInteractionControl}
-        <Tooltip content="Open preview projector"><Button.Icon variant="ghost" size="xs" label="Open preview projector" onClick={() => multiview.openProjector('preview')}><ArrowSquareOut /></Button.Icon></Tooltip>
+        <Tooltip content="Open preview projector"><Button.Icon variant="ghost" size="sm" label="Open preview projector" onClick={() => multiview.openProjector('preview')}><ArrowSquareOut /></Button.Icon></Tooltip>
       </div>
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- role=application canvas: pointer direct manipulation plus the global Arrow / Alt+Arrow nudge and resize keys */}
       <div className="stage-surface" role="application" tabIndex={0} aria-label={STAGE_LABEL('Preview', activeScene.name)} style={previewSize} onPointerDown={(event) => sources.handleStagePointerDown(event, activeScene)} onPointerMove={sources.handleStagePointerMove} onPointerUp={sources.handleStagePointerUp} onPointerCancel={sources.handleStagePointerUp}>
@@ -188,8 +189,8 @@ export function ProgramMonitor() {
   return (
     <div className="stage-panel program-panel">
       <div className="stage-label" style={{ width: programSize.width }}>
-        <div className="flex shrink-0 items-center gap-1"><StatusDot tone="error" /><Label.xs tone="muted">PROGRAM</Label.xs></div>
-        <Label.xs tone="secondary" className="ml-auto" data-stage-scene="">{liveScene.name}</Label.xs>
+        <div className="flex shrink-0 items-center gap-1"><StatusDot tone={MONITOR_TONES.program} /><Label.sm tone="muted">PROGRAM</Label.sm></div>
+        <Label.sm tone="secondary" className="ml-auto" data-stage-scene="">{liveScene.name}</Label.sm>
         {editable && browserInteractionControl}
       </div>
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- role=application canvas: pointer direct manipulation plus the global Arrow / Alt+Arrow nudge and resize keys */}

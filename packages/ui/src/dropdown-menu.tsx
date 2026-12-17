@@ -149,7 +149,7 @@ function Row({ label, className, children }: DropdownMenuRowProps) {
     <div
       role="group"
       aria-label={label}
-      className={cn('px-2 py-1.5 text-sm text-secondary', className)}
+      className={cn('px-2 py-1.5 text-body-sm text-secondary', className)}
       onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
         if (!KEYS_LEFT_TO_MENU.has(event.key)) event.stopPropagation();
       }}

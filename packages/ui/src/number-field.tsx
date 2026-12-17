@@ -8,21 +8,21 @@ import { useFieldContext } from './field';
 // express commit-on-blur. A text input with `inputMode="decimal"` also avoids
 // native number-input quirks (scroll-wheel edits, locale, 'e' characters).
 
-// Box metrics match Select's trigger: sm = px-2 py-1, md = px-3 py-1.5, label-xs.
+// Box metrics match Select's trigger: sm = px-2 py-1, md = px-3 py-1.5, text-label-sm.
 const boxVariants = cv({
   base: 'flex min-w-0 items-center gap-1.5 rounded-control bg-tertiary text-primary transition-colors focus-within:ring-1 focus-within:ring-focus-ring',
   variants: {
     size: {
-      sm: 'min-h-control-sm label-xs px-2 py-1',
-      md: 'min-h-control-md label-xs px-3 py-1.5',
-      // Roomier form box: 32px tall, 12px/1.25 text (the metrics inspector panels used before the UI-kit move).
-      lg: 'min-h-control-lg px-2 py-1 text-sm',
+      sm: 'min-h-control-sm text-label-sm px-2 py-1',
+      md: 'min-h-control-md text-label-sm px-3 py-1.5',
+      // Roomier form box: 32px tall, 12px/16px body text (the metrics inspector panels used before the UI-kit move).
+      lg: 'min-h-control-lg px-2 py-1 text-body-sm',
     },
   },
   defaultVariants: { size: 'md' },
 });
 
-const inputText = { sm: 'label-xs', md: 'label-xs', lg: 'text-sm' } as const;
+const inputText = { sm: 'text-label-sm', md: 'text-label-sm', lg: 'text-body-sm' } as const;
 
 function clamp(value: number, min?: number, max?: number): number {
   let next = value;

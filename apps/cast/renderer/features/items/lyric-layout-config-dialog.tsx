@@ -1,6 +1,6 @@
-import { ArrowsHorizontal, ArrowsVertical, Stack, TextAa, TextT } from '@phosphor-icons/react';
+import { Stack } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
-import { Button, Label, Select, Modal, Field } from '@lumacast/ui';
+import { Button, Label, Select, Modal, Field, ArrowsHorizontal, ArrowsVertical, TextAa, TextT } from '@lumacast/ui';
 import { FieldIcon, FieldInput } from '../../components/form/field';
 import { Section } from '../../components/layout/inspector-section';
 import { useSystemFonts } from '../../hooks/use-system-fonts';
@@ -57,21 +57,21 @@ export function LyricLayoutConfigDialog({ isOpen, onClose, config, onSave }: Lyr
     ><Modal.Header><Modal.Title>Layout settings</Modal.Title></Modal.Header>
       <div data-ui-region="lyric-layout-config" className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
         <Section.Root>
-          <Section.Header><Label.xs>Text box</Label.xs></Section.Header>
+          <Section.Header><Label.sm>Text box</Label.sm></Section.Header>
           <Section.Body>
             <Section.Row>
               <FieldInput type="number" value={draft.boxWidth} min={LYRIC_LAYOUT_CONFIG_LIMITS.boxWidth.min} max={LYRIC_LAYOUT_CONFIG_LIMITS.boxWidth.max} onChange={(v) => numericPatch('boxWidth', v, DEFAULT_LYRIC_LAYOUT_CONFIG.boxWidth)}>
-                <FieldIcon><ArrowsHorizontal className="size-icon-sm" /></FieldIcon>
+                <FieldIcon><ArrowsHorizontal className="size-icon-md" /></FieldIcon>
               </FieldInput>
               <FieldInput type="number" value={draft.boxHeight} min={LYRIC_LAYOUT_CONFIG_LIMITS.boxHeight.min} max={LYRIC_LAYOUT_CONFIG_LIMITS.boxHeight.max} onChange={(v) => numericPatch('boxHeight', v, DEFAULT_LYRIC_LAYOUT_CONFIG.boxHeight)}>
-                <FieldIcon><ArrowsVertical className="size-icon-sm" /></FieldIcon>
+                <FieldIcon><ArrowsVertical className="size-icon-md" /></FieldIcon>
               </FieldInput>
             </Section.Row>
           </Section.Body>
         </Section.Root>
 
         <Section.Root>
-          <Section.Header><Label.xs>Typography</Label.xs></Section.Header>
+          <Section.Header><Label.sm>Typography</Label.sm></Section.Header>
           <Section.Body>
             <Section.Row>
               <Field labelPlacement="hidden">
@@ -105,21 +105,21 @@ export function LyricLayoutConfigDialog({ isOpen, onClose, config, onSave }: Lyr
             </Section.Row>
             <Section.Row>
               <FieldInput type="number" value={draft.fontSize} min={LYRIC_LAYOUT_CONFIG_LIMITS.fontSize.min} max={LYRIC_LAYOUT_CONFIG_LIMITS.fontSize.max} onChange={(v) => numericPatch('fontSize', v, DEFAULT_LYRIC_LAYOUT_CONFIG.fontSize)}>
-                <FieldIcon><TextT className="size-icon-sm" /></FieldIcon>
+                <FieldIcon><TextT className="size-icon-md" /></FieldIcon>
               </FieldInput>
               <FieldInput type="number" value={draft.lineHeight} min={LYRIC_LAYOUT_CONFIG_LIMITS.lineHeight.min} max={LYRIC_LAYOUT_CONFIG_LIMITS.lineHeight.max} step={0.1} onChange={(v) => numericPatch('lineHeight', v, DEFAULT_LYRIC_LAYOUT_CONFIG.lineHeight)}>
-                <FieldIcon><TextAa className="size-icon-sm" /></FieldIcon>
+                <FieldIcon><TextAa className="size-icon-md" /></FieldIcon>
               </FieldInput>
             </Section.Row>
           </Section.Body>
         </Section.Root>
 
         <Section.Root>
-          <Section.Header><Label.xs>Slide composition</Label.xs></Section.Header>
+          <Section.Header><Label.sm>Slide composition</Label.sm></Section.Header>
           <Section.Body>
             <Section.Row>
               <FieldInput type="number" value={draft.segmentsPerSlide} min={LYRIC_LAYOUT_CONFIG_LIMITS.segmentsPerSlide.min} max={LYRIC_LAYOUT_CONFIG_LIMITS.segmentsPerSlide.max} onChange={(v) => numericPatch('segmentsPerSlide', v, DEFAULT_LYRIC_LAYOUT_CONFIG.segmentsPerSlide)}>
-                <FieldIcon><Stack className="size-icon-sm" /></FieldIcon>
+                <FieldIcon><Stack className="size-icon-md" /></FieldIcon>
               </FieldInput>
             </Section.Row>
           </Section.Body>
@@ -130,7 +130,7 @@ export function LyricLayoutConfigDialog({ isOpen, onClose, config, onSave }: Lyr
           <Button variant="ghost" onClick={handleReset}>Reset</Button>
           <div className="flex items-center gap-2">
             <Button variant="ghost" onClick={onClose}>Cancel</Button>
-            <Button variant="success" onClick={handleSubmit}>Apply</Button>
+            <Button variant="primary" onClick={handleSubmit}>Apply</Button>
           </div>
         </div>
       )}</Modal.Footer>

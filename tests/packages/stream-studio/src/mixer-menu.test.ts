@@ -13,16 +13,16 @@ function findItem(entries: MenuEntry[], id: string): MenuItem {
 }
 
 describe('parseMixerLayout', () => {
-  it('parses the persisted "vertical" value', () => {
-    expect(parseMixerLayout('vertical')).toBe('vertical');
+  it('parses the persisted "horizontal" value', () => {
+    expect(parseMixerLayout('horizontal')).toBe('horizontal');
   });
 
-  it('defaults to "horizontal" for null, unknown values, and garbage', () => {
-    expect(parseMixerLayout(null)).toBe('horizontal');
-    expect(parseMixerLayout(undefined)).toBe('horizontal');
-    expect(parseMixerLayout('horizontal')).toBe('horizontal');
-    expect(parseMixerLayout('')).toBe('horizontal');
-    expect(parseMixerLayout('garbage')).toBe('horizontal');
+  it('defaults to "vertical" for null, unknown values, and garbage', () => {
+    expect(parseMixerLayout(null)).toBe('vertical');
+    expect(parseMixerLayout(undefined)).toBe('vertical');
+    expect(parseMixerLayout('vertical')).toBe('vertical');
+    expect(parseMixerLayout('')).toBe('vertical');
+    expect(parseMixerLayout('garbage')).toBe('vertical');
   });
 
   it('exposes a stable storage key', () => {

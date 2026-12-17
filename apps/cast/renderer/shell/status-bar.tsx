@@ -31,7 +31,7 @@ export function StatusBar() {
         )}
         {streamSummary && !isRunningOperation && displayText === IDLE_STATUS_TEXT ? null : (
           <UiStatusBar.Item>
-            {isRunningOperation && <Spinner size="xs" />}
+            {isRunningOperation && <Spinner size="sm" />}
             <span role="status" aria-live="polite" aria-label="Status">
               {/* Keyed by the message sequence so Take/Clear/etc. announce again even
                   when the text repeats ("All layers cleared" twice). */}

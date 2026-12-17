@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { MixerChannel } from '../../../../packages/stream-studio/src/docks/mixer-channel';
+import { MixerChannel, type MixerChannelProps } from '../../../../packages/stream-studio/src/docks/mixer-channel';
 import { MixerDock, type MixerDockProps } from '../../../../packages/stream-studio/src/docks/mixer-dock';
 import { MIXER_LAYOUT_STORAGE_KEY } from '../../../../packages/stream-studio/src/docks/mixer-menu';
 import type { StreamSource } from '@lumacast/stream-model';
@@ -33,7 +33,7 @@ function renderDock(overrides: Partial<MixerDockProps> = {}) {
   const mic = makeSource('mic', { name: 'Mic' });
   const desktop = makeSource('desktop', { name: 'Desktop Audio', kind: 'desktop-audio' });
   const sources = overrides.sources ?? [mic, desktop];
-  const meterLevels = overrides.meterLevels ?? { mic: 0.5, desktop: 0.1 };
+  const meterLevels = overrides.meterLevels ?? { mic: { left: 0.5, right: 0.25 }, desktop: { left: 0.1, right: 0.1 } };
   const onHide = vi.fn();
   const onOpenSettings = vi.fn();
   const onUpdateSourceSettings = vi.fn();
@@ -56,52 +56,29 @@ async function openTitleMenu() {
 }
 
 describe('MixerDock', () => {
-  it('marks mixer changes as staged only in Preview mode', () => {
-    renderDock({ staged: true });
-    expect(screen.getByText('STAGED').closest('[title]')).toHaveAttribute('title', 'Mixer changes are staged until this scene transitions to Program');
-
-    cleanup();
-    renderDock({ staged: false });
-    expect(screen.queryByText('STAGED')).toBeNull();
-  });
-
-  it('renders an audio meter (role="meter") for each metered source', () => {
+  it('renders a left and a right meter for each metered source', () => {
     renderDock();
-    expect(screen.getAllByRole('meter')).toHaveLength(2);
-  });
-
-  it('keeps Studio faders separate and integrates the Live gain control into each meter', () => {
-    renderDock({ studioMode: true });
-    expect(screen.getByRole('meter', { name: 'Mic level' })).toBeInTheDocument();
+    expect(screen.getAllByRole('meter')).toHaveLength(4);
+    expect(screen.getByRole('meter', { name: 'Mic left level' })).toBeInTheDocument();
     expect(screen.getByRole('slider', { name: 'Mic volume' })).toBeInTheDocument();
-    expect(screen.queryByRole('slider', { name: 'Mic gain' })).toBeNull();
-    const studioStrip = document.querySelector('[data-orientation="horizontal"]');
-    expect(studioStrip).toHaveAttribute('data-fader', 'separate');
-    expect(studioStrip).not.toHaveTextContent('100%');
-    expect(studioStrip?.querySelector('[aria-hidden="true"] span')).toBeNull();
-
-    cleanup();
-    renderDock({ studioMode: false });
-    expect(screen.getByRole('meter', { name: 'Mic level signal' })).toBeInTheDocument();
-    expect(screen.getByRole('slider', { name: 'Mic level gain' })).toBeInTheDocument();
-    expect(screen.queryByRole('slider', { name: 'Mic volume' })).toBeNull();
-    const liveStrip = document.querySelector('[data-orientation="vertical"]');
-    expect(liveStrip).toHaveAttribute('data-fader', 'on-meter');
-    expect(liveStrip?.querySelector('[aria-hidden="true"] span')).toBeNull();
   });
 
-  it('defaults to horizontal in Studio and vertical in Live when no layout is saved', () => {
-    renderDock({ studioMode: true });
-    expect(document.querySelector('[data-layout="horizontal"]')).not.toBeNull();
-
-    cleanup();
-    renderDock({ studioMode: false });
+  it('stands the channels up when no layout is saved', () => {
+    renderDock();
     expect(document.querySelector('[data-layout="vertical"]')).not.toBeNull();
   });
 
+  it('marks the channels outside Program as inactive', () => {
+    renderDock({ activeSourceIds: new Set(['desktop']) });
+    expect(screen.getByRole('meter', { name: 'Mic left level' })).toHaveAttribute('aria-valuetext', 'Inactive');
+    expect(screen.getByRole('meter', { name: 'Desktop Audio left level' })).not.toHaveAttribute('aria-valuetext');
+    expect(screen.getByText('Active')).toBeInTheDocument();
+    expect(screen.getByText('Inactive')).toBeInTheDocument();
+  });
+
   it('skips sources with no entry in meterLevels', () => {
-    renderDock({ meterLevels: { mic: 0.2 } });
-    expect(screen.getAllByRole('meter')).toHaveLength(1);
+    renderDock({ meterLevels: { mic: { left: 0.2, right: 0.2 } } });
+    expect(screen.getAllByRole('meter')).toHaveLength(2);
   });
 
   it('shows the empty state when no sources have a meter level', () => {
@@ -152,47 +129,38 @@ describe('MixerDock', () => {
     expect(within(dialog).getByText('Other Scene Mic')).toBeInTheDocument();
   });
 
-  it('toggles Vertical Layout, persists it to localStorage, and switches the strip layout', async () => {
-    renderDock({ studioMode: true });
-    await openTitleMenu();
-
-    fireEvent.click(screen.getByText('Vertical Layout'));
-    await settle();
-
-    expect(window.localStorage.getItem(MIXER_LAYOUT_STORAGE_KEY)).toBe('vertical');
-    expect(document.querySelector('[data-layout="vertical"]')).not.toBeNull();
-
+  it('toggles Vertical Layout, persists it and lays the channels down and back up', async () => {
+    renderDock();
     await openTitleMenu();
     fireEvent.click(screen.getByText('Vertical Layout'));
     await settle();
-
     expect(window.localStorage.getItem(MIXER_LAYOUT_STORAGE_KEY)).toBe('horizontal');
     expect(document.querySelector('[data-layout="horizontal"]')).not.toBeNull();
-  });
 
-  it('restores a persisted vertical layout on mount', () => {
-    window.localStorage.setItem(MIXER_LAYOUT_STORAGE_KEY, 'vertical');
-    renderDock({ studioMode: true });
+    await openTitleMenu();
+    fireEvent.click(screen.getByText('Vertical Layout'));
+    await settle();
+    expect(window.localStorage.getItem(MIXER_LAYOUT_STORAGE_KEY)).toBe('vertical');
     expect(document.querySelector('[data-layout="vertical"]')).not.toBeNull();
   });
 
-  it('keeps an explicit horizontal layout in Live mode', () => {
+  it('restores a saved horizontal layout', () => {
     window.localStorage.setItem(MIXER_LAYOUT_STORAGE_KEY, 'horizontal');
-    renderDock({ studioMode: false });
+    renderDock();
     expect(document.querySelector('[data-layout="horizontal"]')).not.toBeNull();
   });
 
   it('toggles mute through onUpdateSourceSettings when onUpdateSourceAudio is absent', () => {
     const { onUpdateSourceSettings } = renderDock();
-    fireEvent.click(screen.getByRole('button', { name: 'Mute Mic' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mic output' }));
     expect(onUpdateSourceSettings).toHaveBeenCalledWith('mic', { volume: 1, muted: true });
   });
 
   it('prefers onUpdateSourceAudio over onUpdateSourceSettings when provided', () => {
     const onUpdateSourceAudio = vi.fn();
     const { onUpdateSourceSettings } = renderDock({ onUpdateSourceAudio });
-    fireEvent.click(screen.getByRole('button', { name: 'Mute Mic' }));
-    expect(onUpdateSourceAudio).toHaveBeenCalledWith('mic', { volume: 1, muted: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Mic output' }));
+    expect(onUpdateSourceAudio).toHaveBeenCalledWith('mic', { muted: true, audioMonitoring: 'off' });
     expect(onUpdateSourceSettings).not.toHaveBeenCalled();
   });
 
@@ -241,26 +209,35 @@ describe('MixerDock', () => {
 });
 
 describe('MixerChannel', () => {
-  it.each([
-    ['horizontal', 'separate'],
-    ['horizontal', 'on-meter'],
-    ['vertical', 'separate'],
-    ['vertical', 'on-meter'],
-  ] as const)('renders the %s channel with a %s fader independent of studio mode', (orientation, fader) => {
-    render(
-      <MixerChannel
-        source={makeSource('mic', { name: 'Mic' })}
-        level={0.5}
-        orientation={orientation}
-        fader={fader}
-        onVolumeChange={vi.fn()}
-        onToggleMute={vi.fn()}
-        onOpenMenu={vi.fn()}
-      />,
-    );
+  const channel = (overrides: Partial<MixerChannelProps> = {}) => {
+    const handlers = { onVolumeChange: vi.fn(), onToggleOutput: vi.fn(), onToggleMonitor: vi.fn(), onOpenMenu: vi.fn() };
+    render(<MixerChannel source={makeSource('mic', { name: 'Mic' })} level={{ left: 0.5, right: 0.5 }} orientation="vertical" active {...handlers} {...overrides} />);
+    return handlers;
+  };
+
+  it.each(['horizontal', 'vertical'] as const)('puts the volume handle on the meter in a %s channel, with output and monitor controls', (orientation) => {
+    const { onToggleOutput, onToggleMonitor, onVolumeChange } = channel({ orientation });
     expect(document.querySelector('[data-orientation]')).toHaveAttribute('data-orientation', orientation);
-    expect(document.querySelector('[data-orientation]')).toHaveAttribute('data-fader', fader);
-    expect(screen.queryByRole('slider', { name: 'Mic volume' }) !== null).toBe(fader === 'separate');
-    expect(screen.queryByRole('slider', { name: 'Mic level gain' }) !== null).toBe(fader === 'on-meter');
+    expect(screen.getAllByRole('slider')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Mic output' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Mic monitor' })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Mic output' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mic monitor' }));
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Mic volume' }), { key: 'ArrowDown' });
+    expect(onToggleOutput).toHaveBeenCalledOnce();
+    expect(onToggleMonitor).toHaveBeenCalledOnce();
+    expect(onVolumeChange).toHaveBeenCalledOnce();
+  });
+
+  it('greys the meter of a muted channel and keeps its volume', () => {
+    channel({ source: makeSource('mic', { name: 'Mic', muted: true, volume: 0.5 }) });
+    expect(screen.getByRole('meter', { name: 'Mic left level' })).toHaveAttribute('aria-valuetext', 'Inactive');
+    expect(screen.getByRole('button', { name: 'Mic output' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText('−6.0 dB')).toBeInTheDocument();
+  });
+
+  it('shows a channel turned all the way down as minus infinity', () => {
+    channel({ source: makeSource('mic', { name: 'Mic', volume: 0 }) });
+    expect(screen.getByText('−∞ dB')).toBeInTheDocument();
   });
 });

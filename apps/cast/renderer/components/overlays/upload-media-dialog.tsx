@@ -1,7 +1,7 @@
-import { FilmStrip, Image as ImageIcon, UploadSimple } from '@phosphor-icons/react';
+import { FilmStrip, Image as ImageIcon } from '@phosphor-icons/react';
 import { useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent } from 'react';
-import { Button, EmptyState, Modal } from '@lumacast/ui';
+import { Button, EmptyState, Modal, UploadSimple } from '@lumacast/ui';
 import { FileTrigger } from '../form/file-trigger';
 import { typeFromFile } from '../../utils/slides';
 import { type MediaPickerAssetKind } from './media-picker-types';
@@ -91,9 +91,9 @@ export function UploadMediaDialog({
           onDragLeave={handleDragLeave}
         >
           <EmptyState.Icon>
-            {isUploading && <UploadSimple className="size-icon-md animate-pulse" />}
-            {!isUploading && kind === 'image' && <ImageIcon className="size-icon-md" />}
-            {!isUploading && kind === 'video' && <FilmStrip className="size-icon-md" />}
+            {isUploading && <UploadSimple className="size-icon-lg animate-pulse" />}
+            {!isUploading && kind === 'image' && <ImageIcon className="size-icon-lg" />}
+            {!isUploading && kind === 'video' && <FilmStrip className="size-icon-lg" />}
           </EmptyState.Icon>
           <EmptyState.Title>
             {isUploading ? `Importing ${noun}…` : isDragOver ? `Release to import ${noun}` : `Drop ${noun} here`}
@@ -102,7 +102,7 @@ export function UploadMediaDialog({
             {kind === 'image' ? 'PNG, JPG, GIF, WEBP and other image formats' : 'MP4, MOV, WEBM, M4V and other video formats'}
           </EmptyState.Description>
           <EmptyState.Action>
-            <Button variant="outline" onClick={() => inputRef.current?.click()} disabled={isUploading}>
+            <Button onClick={() => inputRef.current?.click()} disabled={isUploading}>
               Browse
             </Button>
           </EmptyState.Action>
@@ -110,7 +110,7 @@ export function UploadMediaDialog({
       </div>
           <Modal.Footer>{(
         <div className="flex w-full items-center justify-between gap-2">
-          <span className="text-sm text-tertiary">
+          <span className="text-body-sm text-tertiary">
             Imported assets will appear in this picker automatically.
           </span>
           <div className="flex gap-2">

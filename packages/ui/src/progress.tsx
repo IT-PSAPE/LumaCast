@@ -17,13 +17,13 @@ export interface ProgressProps {
 }
 
 const track = cv({
-  base: 'w-full overflow-hidden rounded-full bg-tertiary',
+  base: 'w-full overflow-hidden rounded-hairline bg-tertiary',
   variants: { size: { sm: 'h-1', md: 'h-1.5' } },
   defaultVariants: { size: 'md' },
 });
 
 const fill = cv({
-  base: 'h-full rounded-full',
+  base: 'h-full rounded-hairline',
   variants: {
     tone: { brand: 'bg-brand', success: 'bg-success', warning: 'bg-warning', error: 'bg-error' },
   },
@@ -39,7 +39,7 @@ function defaultFormat(value: number, max: number): string {
 function Value({ format = defaultFormat }: { format?: (value: number, max: number) => string }) {
   const progress = useContext(ProgressValueContext);
   if (!progress) return null;
-  return <Label.xs tone="muted" className="shrink-0 tabular-nums">{format(progress.value, progress.max)}</Label.xs>;
+  return <Label.sm tone="muted" className="shrink-0 tabular-nums">{format(progress.value, progress.max)}</Label.sm>;
 }
 
 function Root({

@@ -434,6 +434,32 @@ describe('CanvasComposition Scene sources', () => {
     expect(frames).toHaveLength(1);
   });
 
+  it('opens a WebGL context only for a scene that draws a keyed source', () => {
+    const { getContext } = installCanvasMocks();
+    const webglRequests = () => getContext.mock.calls.filter(([contextId]) => contextId === 'webgl').length;
+    const project = createDefaultProject();
+    const camera = source('camera', 'camera', { x: 0, y: 0, width: 100, height: 100 });
+    project.scenes[0]!.sources.push(camera);
+    const track = { readyState: 'live', muted: false };
+    const video = { readyState: 4, videoWidth: 100, videoHeight: 100, ended: false, dataset: {}, srcObject: { getVideoTracks: () => [track] } } as unknown as HTMLVideoElement;
+    const videoElements = new Map([[getSourceRuntimeId(camera), video]]);
+
+    const view = render(<CanvasComposition project={project} scene={project.scenes[0]!} videoElements={videoElements} imageElements={new Map()} />);
+    act(() => frames.shift()?.(0));
+    expect(webglRequests()).toBe(0);
+    view.unmount();
+
+    camera.chromaKey = { enabled: true, keyColor: '#00ff00', similarity: 40, smoothness: 8 };
+    frames = [];
+    render(<CanvasComposition project={project} scene={project.scenes[0]!} videoElements={videoElements} imageElements={new Map()} />);
+    act(() => frames.shift()?.(0));
+    act(() => frames.shift()?.(20));
+    // Asked for once even though this WebGL is unavailable, and the picture is still drawn.
+    expect(webglRequests()).toBe(1);
+    const context = contexts.get(document.querySelector<HTMLCanvasElement>('.composition-canvas')!)!;
+    expect(context.drawImage.mock.calls.some(([image]) => image === video)).toBe(true);
+  });
+
   it('caps thumbnail redraws without slowing the default composition rate', () => {
     installCanvasMocks();
     const project = createDefaultProject();

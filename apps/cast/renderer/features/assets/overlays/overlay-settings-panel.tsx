@@ -46,7 +46,7 @@ export function OverlaySettingsPanel() {
   return (
     <section className="flex flex-col gap-3">
       <header className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold text-primary">Overlay defaults</h2>
+        <h2 className="text-label-sm text-primary">Overlay defaults</h2>
       </header>
       <div className="grid gap-4 md:grid-cols-2">
         <Field>

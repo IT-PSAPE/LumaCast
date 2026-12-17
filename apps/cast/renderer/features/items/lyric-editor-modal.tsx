@@ -115,9 +115,8 @@ export function LyricEditorModal({ isOpen, onClose }: LyricEditorModalProps) {
         open
         onClose={() => void requestClose()}
 
-        size="full"
-        className="max-w-4xl"
-
+        size="lg"
+        className="h-full max-w-4xl"
       ><Modal.Header><Modal.Title>Lyric editor</Modal.Title></Modal.Header>
         <div data-ui-region="lyric-editor-modal" className="min-h-0 flex-1 flex flex-col overflow-auto bg-surface-floating">
           <div className="flex shrink-0 items-end justify-between gap-2 border-b border-secondary px-4 py-2">
@@ -142,7 +141,7 @@ export function LyricEditorModal({ isOpen, onClose }: LyricEditorModalProps) {
             </div>
             <div className="flex items-center gap-2">
               <Button variant="ghost" onClick={() => void requestClose()} disabled={isSaving}>Cancel</Button>
-              <Button variant="success" onClick={handleSave} disabled={isSaving}>Save</Button>
+              <Button variant="primary" onClick={handleSave} disabled={isSaving}>Save</Button>
             </div>
           </div>
         )}</Modal.Footer>

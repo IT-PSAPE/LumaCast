@@ -17,6 +17,7 @@ const ALLOWED: Record<string, string> = {
   'features/playback/audio-sync-editor.tsx': 'marker chips and bind-item picker trigger',
   'features/playback/audio-waveform-track.tsx': 'marker flags positioned on the waveform',
   'screens/macro-editor/canvas-cue-card.tsx': 'cue card tile',
+  'screens/settings/theme-card.tsx': 'visually hidden radio input of a theme card, whose label is the whole card',
 };
 
 function files(dir: string): string[] {

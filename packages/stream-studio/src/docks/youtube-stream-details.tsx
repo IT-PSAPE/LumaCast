@@ -59,22 +59,22 @@ export function YouTubeStreamDetails({ title, details, loading = false, outputSt
   const providerHealth = details && providerHealthFresh ? details.health : null;
   const providerHealthLabel = providerHealth ? getHealthLabel(providerHealth) : null;
   const notices = details?.notices ?? [];
-  const titleContent = <><Broadcast className="size-icon-sm shrink-0" aria-hidden="true" /><span className="min-w-0 truncate">{streamTitle || 'Stream details'}</span></>;
-  const titleClass = 'label-sm m-0 flex min-w-0 items-center gap-2 text-primary';
+  const titleContent = <><Broadcast className="size-icon-md shrink-0" aria-hidden="true" /><span className="min-w-0 truncate">{streamTitle || 'Stream details'}</span></>;
+  const titleClass = 'text-label-md m-0 flex min-w-0 items-center gap-2 text-primary';
 
   return (
     <section className={cn('flex min-w-0 flex-col gap-5', onReturn && 'min-h-0 flex-1')} aria-label="Current stream details" aria-busy={loading}>
       {onChooseStream
-        ? <Button variant="ghost" size="sm" className={cn(titleClass, 'youtube-stream-select-button w-full justify-start px-0 hover:text-brand')} aria-label={streamTitle ? `Choose stream: ${streamTitle}` : 'Choose a stream'} onClick={onChooseStream}>{titleContent}</Button>
+        ? <Button variant="ghost" size="md" className={cn(titleClass, 'youtube-stream-select-button w-full justify-start px-0 hover:text-brand')} aria-label={streamTitle ? `Choose stream: ${streamTitle}` : 'Choose a stream'} onClick={onChooseStream}>{titleContent}</Button>
         : <div className={titleClass}>{titleContent}</div>}
       {(outputState || providerHealth) && <div className="flex flex-col gap-2">
         {outputState && outputStateLabel && <div className="flex min-w-0 items-center gap-2" role="status" aria-live="polite" aria-atomic="true" aria-label={`Output status: ${outputStateLabel}`}>
           <StatusDot tone={OUTPUT_STATE_TONES[outputState]} />
-          <span className="label-xs min-w-0 truncate text-secondary">{outputStateLabel}</span>
+          <span className="text-label-sm min-w-0 truncate text-secondary">{outputStateLabel}</span>
         </div>}
         {providerHealth && providerHealthLabel && <div className="flex min-w-0 items-center gap-2" role="status" aria-live="polite" aria-atomic="true" aria-label={`Provider health: ${providerHealthLabel}`}>
           <StatusDot tone={HEALTH_TONES[providerHealth]} />
-          <span className="label-xs min-w-0 truncate text-secondary">YouTube health: {providerHealthLabel}</span>
+          <span className="text-label-sm min-w-0 truncate text-secondary">YouTube health: {providerHealthLabel}</span>
         </div>}
       </div>}
       <div className="flex min-w-0 flex-col gap-2">
@@ -82,7 +82,7 @@ export function YouTubeStreamDetails({ title, details, loading = false, outputSt
           <Metric label="Current viewers" value={formatCount(details?.currentViewers)} />
           <Metric label="Views" value={formatCount(details?.viewCount)} />
         </div>
-        {metricsUnavailableMessage && <p className="label-xs m-0 px-1 text-tertiary">{metricsUnavailableMessage}</p>}
+        {metricsUnavailableMessage && <p className="text-label-sm m-0 px-1 text-tertiary">{metricsUnavailableMessage}</p>}
       </div>
       {notices.map((notice, index) => {
         const severity = getNoticeSeverity(notice.severity);
@@ -98,8 +98,8 @@ export function YouTubeStreamDetails({ title, details, loading = false, outputSt
 function Metric({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-2">
-      <Label.xs tone="muted">{label}</Label.xs>
-      <Label.sm tone="primary" weight="strong" className="tabular-nums">{value}</Label.sm>
+      <Label.sm tone="muted">{label}</Label.sm>
+      <Label.md tone="primary" weight="strong" className="tabular-nums">{value}</Label.md>
     </div>
   );
 }

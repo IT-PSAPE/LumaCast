@@ -1,7 +1,6 @@
 /// <reference types="vite/client" />
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowsClockwise, DotsThree } from '@phosphor-icons/react';
-import { Banner, EmptyState, Panel, ScrollArea, Button, DropdownMenu, Label } from '@lumacast/ui';
+import { Banner, EmptyState, Panel, ScrollArea, Button, DropdownMenu, Label, ArrowsClockwise, DotsThree } from '@lumacast/ui';
 import type { StreamAPI, StreamRuntimeStatus, StreamServiceSettings } from '@lumacast/stream-model';
 import { getStreamService } from '@lumacast/stream-model';
 import { defaultScheduledStartTime, useYouTubeChannel } from '../features/channels';
@@ -113,9 +112,9 @@ export function YouTubeDock({
     body = (
       <>
         {hasStaleSelection && account && !selectionLocked && <Banner tone="warning" size="sm">Selected stream is unavailable.</Banner>}
-        {broadcastsError && account && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>Streams could not be refreshed: {broadcastsError}</Banner.Content><Banner.Actions><Button size="xs" onClick={() => void channel.refreshStreams()}>Retry</Button></Banner.Actions></Banner>}
+        {broadcastsError && account && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>Streams could not be refreshed: {broadcastsError}</Banner.Content><Banner.Actions><Button size="sm" onClick={() => void channel.refreshStreams()}>Retry</Button></Banner.Actions></Banner>}
         {detailsError && account && hasManagedSelection && (
-          <Banner tone="error" size="sm"><Banner.Icon /><Banner.Content>Stream details could not be refreshed: {detailsError}</Banner.Content><Banner.Actions><Button size="xs" onClick={channel.reloadDetails}>Retry details</Button></Banner.Actions></Banner>
+          <Banner tone="error" size="sm"><Banner.Icon /><Banner.Content>Stream details could not be refreshed: {detailsError}</Banner.Content><Banner.Actions><Button size="sm" onClick={channel.reloadDetails}>Retry details</Button></Banner.Actions></Banner>
         )}
         <YouTubeStreamDetails
           title={selectedTitle}
@@ -149,7 +148,7 @@ export function YouTubeDock({
   } else {
     body = (
       <>
-        {broadcastsError && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>Streams could not be refreshed: {broadcastsError}</Banner.Content><Banner.Actions><Button size="xs" onClick={() => void channel.refreshStreams()}>Retry</Button></Banner.Actions></Banner>}
+        {broadcastsError && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>Streams could not be refreshed: {broadcastsError}</Banner.Content><Banner.Actions><Button size="sm" onClick={() => void channel.refreshStreams()}>Retry</Button></Banner.Actions></Banner>}
         <div className="flex min-w-0 flex-col gap-1" role="list" aria-label="Scheduled YouTube streams">
           {scheduledBroadcasts.map((broadcast) => (
             <div role="listitem" key={broadcast.id}>
@@ -169,12 +168,12 @@ export function YouTubeDock({
     <Panel density="compact" divider={divider} className="relative row-start-1 youtube-dock min-w-0 overflow-hidden" style={style}>
       <Panel.Header data-dock-handle className="cursor-grab select-none">
         <Panel.HeaderContent>
-          <img src={youtubeIcon} alt="" className="size-icon-lg shrink-0" draggable={false} />
-          <Label.sm tone="primary">YouTube Live</Label.sm>
+          <img src={youtubeIcon} alt="" className="size-6 shrink-0" draggable={false} />
+          <Label.md tone="primary">YouTube Live</Label.md>
         </Panel.HeaderContent>
         <Panel.HeaderActions>
-          {account && <Button.Icon variant="ghost" size="sm" label="Refresh streams" disabled={refreshBusy} onClick={channel.refresh}><ArrowsClockwise /></Button.Icon>}
-          <DropdownMenu trigger={<Button.Icon variant="ghost" size="md" label="YouTube Live actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('YouTube Live', headerMenuItems, onHide)} align="end" />
+          {account && <Button.Icon variant="ghost" size="md" label="Refresh streams" disabled={refreshBusy} onClick={channel.refresh}><ArrowsClockwise /></Button.Icon>}
+          <DropdownMenu trigger={<Button.Icon variant="ghost" size="lg" label="YouTube Live actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('YouTube Live', headerMenuItems, onHide)} align="end" />
         </Panel.HeaderActions>
       </Panel.Header>
 

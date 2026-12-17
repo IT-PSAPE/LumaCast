@@ -184,3 +184,35 @@ describe('Slider valueText and title', () => {
     expect(screen.getByRole('slider', { name: 'Volume' }).hasAttribute('aria-valuetext')).toBe(false);
   });
 });
+
+describe('Slider inside its bar', () => {
+  const dots = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('[data-slider-dot]')].map((dot) => dot.style.insetInlineStart);
+
+  it('shows its name and value, and is named by the visible text', () => {
+    render(<Slider label="Blur" value={4} onValueChange={() => undefined}><Slider.Value>4px</Slider.Value></Slider>);
+    expect(screen.getByText('Blur')).toBeVisible();
+    expect(screen.getByText('4px')).toBeVisible();
+    expect(screen.getByRole('slider', { name: 'Blur' })).toHaveAttribute('aria-valuenow', '4');
+  });
+
+  it('marks every stop still ahead of a stepped slider', () => {
+    const view = render(<Slider label="Size" value={5} min={4} max={8} onValueChange={() => undefined} />);
+    expect(dots(view.container)).toEqual(['50%', '75%', '100%']);
+    view.rerender(<Slider label="Size" value={8} min={4} max={8} onValueChange={() => undefined} />);
+    expect(dots(view.container)).toEqual([]);
+  });
+
+  it('marks the stops on both sides of a fill that grows from the middle', () => {
+    const { container } = render(<Slider label="Shift" value={1} min={-2} max={2} fillFrom={0} onValueChange={() => undefined} />);
+    expect(dots(container)).toEqual(['0%', '25%', '100%']);
+  });
+
+  it.each([
+    ['many steps', 0, 100, 1],
+    ['fine steps', 1, 100, 0.1],
+    ['one step', 0, 1, 1],
+  ])('stays smooth with %s', (_name, min, max, step) => {
+    const { container } = render(<Slider label="Amount" value={min} min={min} max={max} step={step} onValueChange={() => undefined} />);
+    expect(dots(container)).toEqual([]);
+  });
+});

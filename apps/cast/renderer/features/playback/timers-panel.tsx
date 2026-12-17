@@ -1,8 +1,8 @@
-import { ArrowCounterClockwise, Copy, DotsThree, Pause, Play, Plus, Trash } from '@phosphor-icons/react';
+import { Copy, Pause, Play, Trash } from '@phosphor-icons/react';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { createId, type Id } from '@lumacast/kernel';
 import type { Timer, TimerFormat, TimerKind, TimerReading, TimerRunState, TimerThreshold } from '@lumacast/composition';
-import { Accordion, ColorField, EmptyState, Button, cn, ContextMenu, DropdownMenu, useContextMenuTrigger, Select, Checkbox, Input, useConfirm, Field, Panel } from '@lumacast/ui';
+import { Accordion, ColorField, EmptyState, Button, cn, ContextMenu, DropdownMenu, useContextMenuTrigger, Select, Checkbox, Input, useConfirm, Field, Panel, ArrowCounterClockwise, DotsThree, Plus } from '@lumacast/ui';
 import { BinControlsSearchField, useBinControls } from '@renderer/components/controls/bin-controls';
 import { BinShell } from '@renderer/components/layout/bin-shell';
 import { FieldInput } from '@renderer/components/form/field';
@@ -88,7 +88,7 @@ export function TimersPanel() {
           </Button.Icon>
           <DropdownMenu
             align="end"
-            trigger={<Button.Icon label="More timer actions" variant="ghost" size="sm"><DotsThree /></Button.Icon>}
+            trigger={<Button.Icon label="More timer actions" variant="ghost" size="md"><DotsThree /></Button.Icon>}
           >
             <DropdownMenu.Submenu label="Edit timer" disabled={filtered.length === 0}>
               {filtered.map((timer, index) => (
@@ -173,13 +173,13 @@ function TimerRow({ rowId, timer, runStatus, reading, onToggle, onReset, onRenam
             className="flex-none rounded-control p-1 text-tertiary transition-colors hover:bg-tertiary hover:text-primary"
           />
           <div className="min-w-0 flex-1">
-            <RenameField ref={renameRef} value={timer.name} onValueChange={onRename} label="Timer name" className="label-xs" />
+            <RenameField ref={renameRef} value={timer.name} onValueChange={onRename} label="Timer name" className="text-label-sm" />
           </div>
           <span
             className={cn(
-              'shrink-0 font-mono text-sm tabular-nums',
+              'shrink-0 font-mono text-body-sm tabular-nums',
               !readoutColor && phase === 'idle' && 'text-tertiary',
-              !readoutColor && (phase === 'overrun' || phase === 'finished') && 'font-semibold text-error',
+              !readoutColor && (phase === 'overrun' || phase === 'finished') && 'text-error',
               !readoutColor && (phase === 'running' || phase === 'paused') && 'text-primary',
             )}
             style={readoutColor ? { color: readoutColor } : undefined}
@@ -188,7 +188,6 @@ function TimerRow({ rowId, timer, runStatus, reading, onToggle, onReset, onRenam
           </span>
           <Button.Icon
             label={runStatus === 'running' ? 'Pause' : 'Start'}
-            variant={runStatus === 'running' ? 'default' : 'success'}
             disabled={isCountdownToTime}
             onClick={onToggle}
           >
@@ -206,11 +205,11 @@ function TimerRow({ rowId, timer, runStatus, reading, onToggle, onReset, onRenam
         <ContextMenu.Menu>
           <ContextMenu.Item onSelect={() => { renameRef.current?.startEditing(); }}>Rename</ContextMenu.Item>
           <ContextMenu.Item onSelect={onDuplicate}>
-            <span className="inline-flex items-center gap-1.5"><Copy className="size-icon-sm" />Duplicate</span>
+            <span className="inline-flex items-center gap-1.5"><Copy className="size-icon-md" />Duplicate</span>
           </ContextMenu.Item>
           <ContextMenu.Separator />
           <ContextMenu.Item variant="destructive" onSelect={onDelete}>
-            <span className="inline-flex items-center gap-1.5"><Trash className="size-icon-sm" />Delete</span>
+            <span className="inline-flex items-center gap-1.5"><Trash className="size-icon-md" />Delete</span>
           </ContextMenu.Item>
         </ContextMenu.Menu>
       </ContextMenu.Portal>
@@ -272,7 +271,7 @@ function TimerConfig({ timer, onUpdate }: { timer: Timer; onUpdate: (patch: Time
       )}
 
       {timer.kind === 'countdown-to-time' && (
-        <label htmlFor={targetTimeId} className="flex min-w-0 flex-col gap-0.5 text-sm text-secondary">
+        <label htmlFor={targetTimeId} className="flex min-w-0 flex-col gap-0.5 text-body-sm text-secondary">
           <span className="truncate">Target time</span>
           <Input
             id={targetTimeId}
@@ -329,7 +328,7 @@ function TimerConfig({ timer, onUpdate }: { timer: Timer; onUpdate: (patch: Time
           />
         ))}
         <Button variant="ghost" className="self-start" onClick={handleAddThreshold}>
-          <span className="inline-flex items-center gap-1.5"><Plus className="size-icon-sm" />Add threshold</span>
+          <span className="inline-flex items-center gap-1.5"><Plus className="size-icon-md" />Add threshold</span>
         </Button>
       </div>
     </div>

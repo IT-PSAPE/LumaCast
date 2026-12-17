@@ -1,8 +1,8 @@
-import { CaretDown, MagnifyingGlass } from '@phosphor-icons/react';
+import { MagnifyingGlass } from '@phosphor-icons/react';
 import { useMemo, useRef, useState } from 'react';
 import type { ItemRef } from '@lumacast/composition';
 import { ItemIcon } from '../../components/display/entity-icon';
-import { Button, Popover, TextField } from '@lumacast/ui';
+import { Button, Popover, TextField, CaretDown } from '@lumacast/ui';
 import { useItemEditorScreen } from './screen-context';
 import { ItemPickerOption } from './item-picker-option';
 
@@ -66,7 +66,7 @@ export function ItemPicker() {
       <Button
         ref={triggerRef}
         variant="ghost"
-        size="sm"
+        size="md"
         onClick={open ? handleClose : handleOpen}
         aria-label="Select item"
         aria-haspopup="listbox"
@@ -79,7 +79,7 @@ export function ItemPicker() {
         <span className="min-w-0 flex-1 truncate text-left">
           {state.currentItem?.title ?? 'No item selected'}
         </span>
-        <CaretDown className="size-icon-sm shrink-0 text-tertiary" />
+        <CaretDown className="size-icon-md shrink-0 text-tertiary" />
       </Button>
       <Popover.Root anchor={triggerRef.current} open={open} onOpenChange={(nextOpen) => { if (nextOpen) handleOpen(); else handleClose(); }}>
         <Popover.Content placement="bottom-start" offset={4} axisLock className="w-72 max-w-none overflow-hidden p-0">
@@ -102,12 +102,12 @@ export function ItemPicker() {
                 'data-shortcuts-scope': 'ignore',
               }}
             >
-              <span className="order-first flex shrink-0 items-center text-tertiary"><MagnifyingGlass className="size-icon-sm" /></span>
+              <span className="order-first flex shrink-0 items-center text-tertiary"><MagnifyingGlass className="size-icon-md" /></span>
             </TextField>
           </div>
           <div ref={listRef} id={listboxId} role="listbox" aria-label="Items" className="max-h-72 overflow-y-auto p-1">
             {filtered.length === 0 ? (
-              <div className="px-2 py-1.5 text-sm text-tertiary">No items match.</div>
+              <div className="px-2 py-1.5 text-body-sm text-tertiary">No items match.</div>
             ) : (
               filtered.map((item, index) => (
                 <ItemPickerOption

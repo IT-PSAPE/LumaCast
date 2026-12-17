@@ -1,7 +1,7 @@
-import { List, SlidersHorizontal, SquaresFour } from '@phosphor-icons/react';
+import { SlidersHorizontal, SquaresFour } from '@phosphor-icons/react';
 import { useState } from 'react';
 import { SlideTimingModal } from './slide-timing-modal';
-import { Button, DropdownMenu, Slider, Field } from '@lumacast/ui';
+import { Button, DropdownMenu, Slider, List } from '@lumacast/ui';
 import { useNavigation } from '../../contexts/navigation-context';
 import { useSlides } from '../../contexts/slide-context';
 import { useDeckBrowser } from './deck-browser-context';
@@ -43,7 +43,7 @@ export function DeckBrowserToolbar({ items, showPlaylistTabs }: DeckBrowserToolb
           <DropdownMenu
             align="end"
             className="min-w-64"
-            trigger={<Button.Icon label="View options" variant="default" size="md"><SlidersHorizontal className="size-icon-sm" /></Button.Icon>}
+            trigger={<Button.Icon label="View options" variant="default" size="lg"><SlidersHorizontal className="size-icon-md" /></Button.Icon>}
           >
             <DropdownMenu.Item label="Add slide" disabled={!currentItem} onSelect={handleAddSlide} />
             {currentItemRef?.type === 'lyric' && currentItem ? (
@@ -58,24 +58,22 @@ export function DeckBrowserToolbar({ items, showPlaylistTabs }: DeckBrowserToolb
               <>
                 <DropdownMenu.Separator />
                 <DropdownMenu.Row label="Grid size">
-                  <Field labelPlacement="inline">
-                    <Field.Label>Size</Field.Label>
-                    <Slider
-                      value={gridItemSize}
-                      min={gridSizeMin}
-                      max={gridSizeMax}
-                      step={gridSizeStep}
-                      onValueChange={setGridItemSize}
-                    >
-                      <Slider.Value>{gridItemSize}</Slider.Value>
-                    </Slider>
-                  </Field>
+                  <Slider
+                    label="Size"
+                    value={gridItemSize}
+                    min={gridSizeMin}
+                    max={gridSizeMax}
+                    step={gridSizeStep}
+                    onValueChange={setGridItemSize}
+                  >
+                    <Slider.Value>{gridItemSize}</Slider.Value>
+                  </Slider>
                 </DropdownMenu.Row>
               </>
             )}
             <DropdownMenu.Separator />
-            <DropdownMenu.Item label="Grid" icon={<SquaresFour className="size-icon-sm" />} onSelect={() => setSlideBrowserMode('grid')} />
-            <DropdownMenu.Item label="List" icon={<List className="size-icon-sm" />} onSelect={() => setSlideBrowserMode('list')} />
+            <DropdownMenu.Item label="Grid" icon={<SquaresFour className="size-icon-md" />} onSelect={() => setSlideBrowserMode('grid')} />
+            <DropdownMenu.Item label="List" icon={<List className="size-icon-md" />} onSelect={() => setSlideBrowserMode('list')} />
           </DropdownMenu>
         </div>
       <SlideTimingModal isOpen={timingOpen} onClose={() => setTimingOpen(false)} />

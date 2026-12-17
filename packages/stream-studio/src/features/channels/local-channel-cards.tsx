@@ -65,11 +65,11 @@ export function RecordingChannelCard({ output, onContainerChange, startedAt, pau
         </Select>
       </ChannelCard.Target>
       <ChannelCard.Actions>
-        {state === 'live' ? <Button.Icon size="md" label="Pause recording" onClick={onPause}><Pause weight="fill" /></Button.Icon> : null}
-        {state === 'paused' ? <Button.Icon size="md" label="Resume recording" onClick={onResume}><Play weight="fill" /></Button.Icon> : null}
+        {state === 'live' ? <Button.Icon size="lg" label="Pause recording" onClick={onPause}><Pause /></Button.Icon> : null}
+        {state === 'paused' ? <Button.Icon size="lg" label="Resume recording" onClick={onResume}><Play /></Button.Icon> : null}
         {recording
-          ? <Button.Icon variant="danger" size="md" label="Stop recording" onClick={onStop}><Stop weight="fill" /></Button.Icon>
-          : <Button.Icon variant="success" size="md" label="Start recording" disabled={working || finalizing} onClick={onStart}><Play weight="fill" /></Button.Icon>}
+          ? <Button.Icon variant="danger" size="lg" label="Stop recording" onClick={onStop}><Stop /></Button.Icon>
+          : <Button.Icon size="lg" label="Start recording" disabled={working || finalizing} onClick={onStart}><Play /></Button.Icon>}
       </ChannelCard.Actions>
       {error ? <ChannelCard.Detail tone="error">{error}</ChannelCard.Detail> : detail ? <ChannelCard.Detail>{detail}</ChannelCard.Detail> : null}
     </ChannelCard.Root>
@@ -155,7 +155,7 @@ export function ReplayBufferChannelCard({ seconds, onSecondsChange, startedAt, c
         </Select>
       </ChannelCard.Target>
       <ChannelCard.Actions>
-        {running ? <Button.Icon size="md" label="Save replay" disabled={!canSave || working} onClick={onSave}><FloppyDisk /></Button.Icon> : null}
+        {running ? <Button.Icon size="lg" label="Save replay" disabled={!canSave || working} onClick={onSave}><FloppyDisk /></Button.Icon> : null}
         <ChannelRunActions name="Replay buffer" state={running ? 'live' : 'ready'} canStart={!working} onStart={onStart} onStop={onStop} />
       </ChannelCard.Actions>
       {error ? <ChannelCard.Detail tone="error">{error}</ChannelCard.Detail> : null}

@@ -38,8 +38,8 @@ html {
 body,
 #root {
   font-family: var(--font-body);
-  font-size: var(--text-paragraph-xs);
-  line-height: var(--text-paragraph-xs--line-height);
+  font-size: var(--text-body-sm);
+  line-height: var(--text-body-sm--line-height);
 }
 /* Flux is dark-only, and its base is the shared compact type. */
 :root {

@@ -154,7 +154,7 @@ export function SlideInspector() {
               label="Auto Clear (ms)"
               wide
             />
-            <p className="m-0 text-sm text-tertiary">
+            <p className="m-0 text-body-sm text-tertiary">
               Leave empty to keep the overlay on output until you clear it manually.
             </p>
           </Section.Body>

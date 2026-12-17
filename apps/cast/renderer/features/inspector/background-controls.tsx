@@ -1,8 +1,8 @@
-import { Plus, Trash } from '@phosphor-icons/react';
+import { Trash } from '@phosphor-icons/react';
 import { useState } from 'react';
 import type { MediaAsset, SlideBackground, SlideBackgroundFit, SlideGradient } from '@lumacast/composition';
 import { FieldInput } from '@renderer/components/form/field';
-import { Button, ColorField, Label, Select, Field } from '@lumacast/ui';
+import { Button, ColorField, Label, Select, Field, Plus } from '@lumacast/ui';
 import { MediaPickerDialog, type MediaPickerAssetKind } from '@renderer/components/overlays/media-picker-dialog';
 import { useElements } from '@renderer/contexts/canvas/canvas-context';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
@@ -80,7 +80,7 @@ export function BackgroundControls({ title, background, onChange }: BackgroundCo
   return (
     <Section.Root>
       <Section.Header>
-        <Label.xs>{title}</Label.xs>
+        <Label.sm>{title}</Label.sm>
       </Section.Header>
       <Section.Body>
         <Field labelPlacement="hidden">
@@ -146,12 +146,12 @@ export function BackgroundControls({ title, background, onChange }: BackgroundCo
                   onClick={() => removeStop(index)}
                   disabled={background.gradient.stops.length <= 2}
                 >
-                  <Trash className="size-icon-sm" />
+                  <Trash className="size-icon-md" />
                 </Button.Icon>
               </Section.Row>
             ))}
             <Button onClick={addStop}>
-              <Plus className="size-icon-sm" /> Add stop
+              <Plus className="size-icon-md" /> Add stop
             </Button>
           </>
         ) : null}

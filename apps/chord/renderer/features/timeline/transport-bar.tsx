@@ -61,7 +61,7 @@ export function TransportBar() {
       >
         <Toolbar.Group label="Playback">
           <Toolbar.Button icon label="Previous cue" onClick={goToPreviousCue}><SkipBack /></Toolbar.Button>
-          <Toolbar.Button icon label={playing ? 'Pause' : 'Play'} variant="success" pressed={playing} onClick={togglePlay}>
+          <Toolbar.Button icon label={playing ? 'Pause' : 'Play'} variant="primary" pressed={playing} onClick={togglePlay}>
             {playing ? <Pause /> : <Play />}
           </Toolbar.Button>
           <Toolbar.Button icon label="Next cue" onClick={goToNextCue}><SkipForward /></Toolbar.Button>
@@ -82,7 +82,7 @@ export function TransportBar() {
 
         <Toolbar.Button
           variant="ghost"
-          size="xs"
+          size="sm"
           className="ml-1 shrink-0 tabular-nums"
           onClick={() => setShowFrames((current) => !current)}
           title="Toggle timecode / clock"
@@ -98,7 +98,7 @@ export function TransportBar() {
         >
           Tap
         </Toolbar.Button>
-        {tool === 'tap' ? <span className="shrink-0 label-xs text-tertiary">Tap M to mark</span> : null}
+        {tool === 'tap' ? <span className="shrink-0 text-label-sm text-tertiary">Tap M to mark</span> : null}
 
         <Toolbar.Spacer />
         <Toolbar.Button icon label="Zoom out" onClick={() => zoomBy(1 / ZOOM_WHEEL_FACTOR)}><MagnifyingGlassMinus /></Toolbar.Button>

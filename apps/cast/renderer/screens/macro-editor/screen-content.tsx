@@ -1,8 +1,7 @@
-import { Plus } from '@phosphor-icons/react';
 import { PanelErrorBoundary } from '@renderer/components/feedback/panel-error-boundary';
 import { useEffect } from 'react';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';
-import { Button, EmptyState, DropdownMenu, useConfirm, Panel, ScrollArea } from '@lumacast/ui';
+import { Button, EmptyState, DropdownMenu, useConfirm, Panel, ScrollArea, Plus } from '@lumacast/ui';
 import { useInspector } from '../../features/inspector';
 import { useAutomation } from '../../features/automation';
 import { useMacroEditorScreen } from './screen-context';
@@ -62,7 +61,7 @@ export function MacroEditorScreenContent() {
                     <DropdownMenu
                       align="end"
                       trigger={(
-                        <Button.Icon variant="default" size="sm" label="Add"><Plus /></Button.Icon>
+                        <Button.Icon variant="default" size="md" label="Add"><Plus /></Button.Icon>
                       )}
                       entries={[
                         { id: 'new-macro', label: 'New macro', onSelect: () => { void createMacro(); } },

@@ -1,31 +1,34 @@
-import { Rectangle, SquaresFour } from '@phosphor-icons/react';
+import { Rectangle, Rows, SquaresFour } from '@phosphor-icons/react';
+import { Panel, SegmentedControl } from '@lumacast/ui';
 import { useWorkbench } from '../../contexts/workbench-context';
-import { Button, Panel } from '@lumacast/ui';
 import { SingleSurfacePicker } from './single-surface-picker';
-import { GridDensityControl } from './grid-density-control';
 
-// Program header that owns the single/all view toggle. The per-mode controls
-// are explicit variants so each tree owns its own state shape.
+const LAYOUTS = [
+  { value: 'single', label: 'Single feed', icon: <Rectangle /> },
+  { value: 'stack', label: 'Stacked feeds', icon: <Rows /> },
+  { value: 'grid', label: 'Feed grid', icon: <SquaresFour /> },
+] as const;
+
+/** Chooses how the feeds are laid out and, when one is shown, which one. */
 export function ProgramModeHeader() {
   const {
-    state: { programMode },
-    actions: { setProgramMode },
+    state: { programMode, programGridDensity },
+    actions: { setProgramMode, setProgramGridDensity },
   } = useWorkbench();
+  const layout = programMode === 'single' ? 'single' : programGridDensity === 1 ? 'stack' : 'grid';
 
-  function handleModeToggle() {
-    setProgramMode(programMode === 'single' ? 'all' : 'single');
+  function handleLayoutChange(next: string) {
+    if (next === 'single') { setProgramMode('single'); return; }
+    setProgramGridDensity(next === 'stack' ? 1 : 2);
+    setProgramMode('all');
   }
 
   return (
     <Panel.Subheader>
-      <Button.Icon
-        variant="ghost"
-        label={programMode === 'single' ? 'Switch to all program views' : 'Switch to single program view'}
-        onClick={handleModeToggle}
-      >
-        {programMode === 'single' ? <Rectangle /> : <SquaresFour />}
-      </Button.Icon>
-      {programMode === 'single' ? <SingleSurfacePicker /> : <GridDensityControl />}
+      <SegmentedControl aria-label="Feed layout" value={layout} onValueChange={handleLayoutChange}>
+        {LAYOUTS.map(({ value, label, icon }) => <SegmentedControl.Icon key={value} value={value} title={label} aria-label={label}>{icon}</SegmentedControl.Icon>)}
+      </SegmentedControl>
+      {programMode === 'single' ? <SingleSurfacePicker /> : null}
     </Panel.Subheader>
   );
 }

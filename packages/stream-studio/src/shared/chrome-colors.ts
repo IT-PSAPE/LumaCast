@@ -31,17 +31,17 @@ export interface MultiviewColors {
 
 /** Fallbacks match the dark theme values the multiview used before tokens. */
 export const MULTIVIEW_COLOR_FALLBACKS: MultiviewColors = {
-  preview: '#78adfb',
-  program: '#f06467',
+  preview: '#ff9960',
+  program: '#43d981',
   neutral: '#3a4049',
   placeholder: '#1b1d22',
 };
 
-/** Tally contract: program = red (on air), preview = green. */
+/** Same colours as `MONITOR_TONES`: program is green, preview is orange. */
 export function readMultiviewColors(doc?: Document): MultiviewColors {
   return {
-    preview: resolveCssColor('--color-success', MULTIVIEW_COLOR_FALLBACKS.preview, doc),
-    program: resolveCssColor('--color-error', MULTIVIEW_COLOR_FALLBACKS.program, doc),
+    preview: resolveCssColor('--color-warning', MULTIVIEW_COLOR_FALLBACKS.preview, doc),
+    program: resolveCssColor('--color-success', MULTIVIEW_COLOR_FALLBACKS.program, doc),
     neutral: resolveCssColor('--border-color-primary', MULTIVIEW_COLOR_FALLBACKS.neutral, doc),
     placeholder: resolveCssColor('--background-color-secondary', MULTIVIEW_COLOR_FALLBACKS.placeholder, doc),
   };

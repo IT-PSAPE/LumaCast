@@ -113,8 +113,8 @@ const tabStyles = cv({
       plain: 'data-[active]:text-primary',
     },
     size: {
-      sm: 'label-xs min-h-toolbar-sm px-2',
-      md: 'label-xs min-h-toolbar-md px-3',
+      sm: 'text-label-sm min-h-toolbar-sm px-2',
+      md: 'text-label-sm min-h-toolbar-md px-3',
     },
   },
   compoundVariants: [

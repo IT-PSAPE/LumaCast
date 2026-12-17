@@ -1,4 +1,4 @@
-import { CaretRight } from '@phosphor-icons/react';
+import { CaretRight } from './icons';
 import {
   createContext,
   forwardRef,
@@ -35,7 +35,7 @@ const DEFAULT_VIEWPORT_PADDING = 8;
 // z-index from; this keeps it above ordinary page content in that case.
 const STANDALONE_PORTAL_Z_INDEX = STATIC_OVERLAY_Z_INDEX.popup;
 
-const ITEM_CLASSES = 'flex w-full min-w-0 select-none items-center gap-2 truncate rounded-control px-2 py-1.5 text-left text-sm outline-hidden';
+const ITEM_CLASSES = 'flex w-full min-w-0 select-none items-center gap-2 truncate rounded-control px-2 py-1.5 text-left text-body-sm outline-hidden';
 
 export interface ContextMenuPoint {
   x: number;
@@ -390,9 +390,14 @@ function Positioner({
         // explicit label reference so it cannot override the popup's aria-label.
         aria-labelledby={props['aria-labelledby']}
         data-context-menu-owned="true"
-        // Falls back to whatever had focus before opening when the trigger is a
-        // canvas or another element the hook never attached to.
-        finalFocus={meta.triggerRef}
+        // Leaves focus where a chosen item put it (a rename field, a picker).
+        // Otherwise it goes back to the trigger, or to whatever had it before
+        // opening when the hook never attached to one (a canvas).
+        finalFocus={() => {
+          const active = document.activeElement;
+          const movedOn = active && active !== document.body && !meta.positionerRef.current?.contains(active);
+          return movedOn ? false : meta.triggerRef.current ?? true;
+        }}
         className={cn('pointer-events-auto', className)}
         onContextMenu={handleContextMenu}
         style={style}
@@ -502,7 +507,7 @@ function Submenu({ label, children, disabled = false, className }: SubmenuProps)
         className={cn(menuItemClasses('default', disabled), className)}
       >
         <span className="min-w-0 flex-1 truncate">{label}</span>
-        <CaretRight aria-hidden="true" className="size-icon-xs shrink-0 text-tertiary" />
+        <CaretRight aria-hidden="true" className="size-icon-sm shrink-0 text-tertiary" />
       </Menu.SubmenuTrigger>
       <Portal>
         <Menu.Positioner className="outline-hidden" sideOffset={6}>

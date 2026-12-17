@@ -163,8 +163,8 @@ export function StreamDialog({ project, setProjectValue, platform, working, sett
         </form>
           <Modal.Footer>{<>
         <span className="stream-footer-note">{project.output.width} × {project.output.height} · {project.output.frameRate} FPS</span>
-        <Button size="sm" disabled={working} onClick={onClose}>Cancel</Button>
-        <Button size="sm" variant="primary" type="submit" form={formId} disabled={working || validationMessage !== null}>{working ? 'Connecting…' : 'Start Streaming'}</Button>
+        <Button size="md" disabled={working} onClick={onClose}>Cancel</Button>
+        <Button size="md" variant="primary" type="submit" form={formId} disabled={working || validationMessage !== null}>{working ? 'Connecting…' : 'Start Streaming'}</Button>
       </>}</Modal.Footer>
     </Modal>
   );

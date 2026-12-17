@@ -17,8 +17,8 @@ export function WorkspaceCard({
   return (
     <div className="flex items-center justify-between gap-3 rounded-control border border-primary bg-secondary p-3">
       <div className="flex flex-col gap-0.5">
-        <div className="text-sm font-medium text-primary">Export entire workspace</div>
-        <div className="text-xs text-tertiary">
+        <div className="text-label-sm text-primary">Export entire workspace</div>
+        <div className="text-body-sm text-tertiary">
           {pluralize(itemCount, 'item', 'items')}
           {playlistCount > 0 && <> · {pluralize(playlistCount, 'playlist', 'playlists')}</>}
           {' · includes themes, overlays, page layouts, and referenced media.'}

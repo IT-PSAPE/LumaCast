@@ -99,7 +99,7 @@ function AdvancedAudioRow({ source, onUpdate }: { source: StreamSource; onUpdate
           title={source.muted ? `Unmute ${source.name}` : `Mute ${source.name}`}
           onClick={() => onUpdate(source.id, { muted: !source.muted })}
         >
-          {source.muted ? <SpeakerSlash className="size-icon-sm" /> : <SpeakerHigh className="size-icon-sm" />}
+          {source.muted ? <SpeakerSlash className="size-icon-md" /> : <SpeakerHigh className="size-icon-md" />}
         </Button.Icon>
       </td>
       <td className="advanced-audio-name" title={source.name}>{source.name}</td>

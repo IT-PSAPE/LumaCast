@@ -13,20 +13,16 @@ import type { StatusTone } from './status-dot';
 //   3. apps/cast/renderer/shell/status-bar.tsx (and
 //      app-toolbar.tsx): live = bg-success, idle = bg-error (inverted again).
 //
-// Standardised treatment: `soft` tints at 15%. Default shape is
-// `pill` (rounded-full); `box` is the hairline radius a mark nested inside
-// another shape takes. Colours come only from semantic tokens.
+// Standardised treatment: `soft` tints at 15%, hairline corners. Colours come
+// only from semantic tokens.
 
 const badgeStyles = cv({
-  base: 'inline-flex w-fit shrink-0 items-center whitespace-nowrap label-xs',
+  base: 'inline-flex w-fit shrink-0 items-center whitespace-nowrap rounded-hairline text-label-sm',
   variants: {
     size: {
-      sm: 'gap-1 px-2 py-0.5',
-      md: 'gap-1.5 px-2.5 py-1',
-    },
-    shape: {
-      pill: 'rounded-full',
-      box: 'rounded-hairline',
+      sm: 'gap-1 px-1.5 py-0.5',
+      md: 'gap-1 px-2 py-0.5',
+      lg: 'gap-1.5 px-2.5 py-1',
     },
     tone: {
       neutral: '',
@@ -58,21 +54,20 @@ const badgeStyles = cv({
     { variant: 'outline', tone: 'warning', class: 'ring-warning-border bg-transparent text-warning' },
     { variant: 'outline', tone: 'error', class: 'ring-error-border bg-transparent text-error' },
   ],
-  defaultVariants: { tone: 'neutral', variant: 'soft', size: 'sm', shape: 'pill' },
+  defaultVariants: { tone: 'neutral', variant: 'soft', size: 'md' },
 });
 
 export interface BadgeProps {
   children: ReactNode;
   tone?: StatusTone;
   variant?: 'soft' | 'solid' | 'outline';
-  size?: 'sm' | 'md';
-  shape?: 'pill' | 'box';
+  size?: 'sm' | 'md' | 'lg';
   className?: string;
 }
 
-export function Badge({ children, tone, variant, size, shape, className }: BadgeProps) {
+export function Badge({ children, tone, variant, size, className }: BadgeProps) {
   return (
-    <span className={cn(badgeStyles({ tone, variant, size, shape }), className)}>
+    <span className={cn(badgeStyles({ tone, variant, size }), className)}>
       {children}
     </span>
   );

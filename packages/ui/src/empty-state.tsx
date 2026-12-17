@@ -1,7 +1,7 @@
 import type { HTMLAttributes } from 'react';
 import { cn } from './cn';
 import { cv } from './cv';
-import { Label, Paragraph } from './text';
+import { Label, Body } from './text';
 
 const rootStyles = cv({
   base: 'flex flex-1 flex-col items-center justify-center gap-2 p-4 text-center',
@@ -33,13 +33,13 @@ function Icon({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
 
 function Title({ className, ...props }: HTMLAttributes<HTMLSpanElement>) {
   return (
-    <Label.sm tone="secondary" weight="strong" className={cn('max-w-empty-state-copy whitespace-normal text-center wrap-anywhere', className)} {...props} />
+    <Label.md tone="secondary" weight="strong" className={cn('max-w-empty-state-copy whitespace-normal text-center wrap-anywhere', className)} {...props} />
   );
 }
 
 function Description({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) {
   return (
-    <Paragraph.sm tone="muted" className={cn('max-w-empty-state-copy text-center wrap-anywhere', className)} {...props} />
+    <Body.md tone="muted" className={cn('max-w-empty-state-copy text-center wrap-anywhere', className)} {...props} />
   );
 }
 

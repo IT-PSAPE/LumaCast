@@ -76,7 +76,7 @@ export function Histogram({
       aria-label="Histogram"
       title="RGB distribution of the rendered sRGB preview. Left: shadows. Right: highlights."
     >
-      <div className="flex h-icon-md items-center justify-between text-tertiary text-annotation">
+      <div className="flex h-icon-lg items-center justify-between text-tertiary text-caption">
         <span
           className="flex"
           style={{ color: color(data?.shadowChannels ?? 0) }}
@@ -85,7 +85,7 @@ export function Histogram({
           onBlur={() => onHover(null)}
         >
           <Button.Icon
-            size="sm"
+            size="md"
             className="text-[inherit] hover:text-[inherit] data-[pressed]:text-[inherit]"
             label="Shadow clipping"
             pressed={clipping.shadows}
@@ -104,7 +104,7 @@ export function Histogram({
           onBlur={() => onHover(null)}
         >
           <Button.Icon
-            size="sm"
+            size="md"
             className="text-[inherit] hover:text-[inherit] data-[pressed]:text-[inherit]"
             label="Highlight clipping"
             pressed={clipping.highlights}
@@ -152,7 +152,7 @@ export function Histogram({
           ))}
         </svg>
         {!data && (
-          <span className="pointer-events-none absolute inset-0 grid place-items-center text-tertiary text-annotation">
+          <span className="pointer-events-none absolute inset-0 grid place-items-center text-tertiary text-caption">
             {photo?.missing
               ? "Original missing"
               : photo
@@ -265,7 +265,7 @@ export function Histogram({
           />
         ))}
       </div>
-      <div className="flex h-5.5 items-center justify-between text-tertiary tabular-nums text-annotation" aria-live="off">
+      <div className="flex h-5.5 items-center justify-between text-tertiary tabular-nums text-caption" aria-live="off">
         {active ? (
           <>
             <span>{active[1]}</span>

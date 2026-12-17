@@ -1,4 +1,4 @@
-import { Modal, Paragraph, ScrollArea, Title } from '@lumacast/ui';
+import { Modal, Body, ScrollArea, Heading } from '@lumacast/ui';
 import { categories, formats, outputFormats, toolFor, type Category, type Mode, type Tools } from '../shared/formats';
 import { categoryIcons, modes } from './icons';
 
@@ -17,9 +17,9 @@ export function FormatsDialog({ open, close, tools }: { open: boolean; close: ()
             return <section className="flex items-start gap-3 py-3" key={key}>
               <span className="grid size-8 shrink-0 place-items-center rounded-control bg-secondary text-tertiary"><Icon size={18} aria-hidden="true" /></span>
               <div className="flex min-w-0 flex-col gap-1">
-                <Title.h3 className="label-md" tone="primary">{label}</Title.h3>
-                <Paragraph.xs tone="secondary">{inputs.length ? inputs.map((extension) => extension.toUpperCase()).join(', ') : 'Any regular file'}</Paragraph.xs>
-                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 paragraph-xs">
+                <Heading.lg as="h3" className="text-label-md" tone="primary">{label}</Heading.lg>
+                <Body.sm tone="secondary">{inputs.length ? inputs.map((extension) => extension.toUpperCase()).join(', ') : 'Any regular file'}</Body.sm>
+                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-body-sm">
                   {modeList.filter((mode) => (key === 'archive' ? mode === 'archive' : mode !== 'archive') && outputFormats(key, mode).length > 0)
                     .map((mode) => {
                       const needed = toolFor(key, mode);

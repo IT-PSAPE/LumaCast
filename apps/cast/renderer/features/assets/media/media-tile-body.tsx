@@ -1,6 +1,6 @@
 import type { MediaItemProps } from './media-bin-types';
 import { useMediaContextActions } from './use-media-context-actions';
-import { useContextMenuTrigger, cn, Paragraph } from '@lumacast/ui';
+import { useContextMenuTrigger, cn, Body } from '@lumacast/ui';
 import { Thumbnail } from '../../../components/display/thumbnail';
 import { MediaAssetIcon } from '../../../components/display/entity-icon';
 import { MediaThumbnail } from './media-thumbnail';
@@ -66,9 +66,9 @@ export function MediaTileBody(props: MediaItemProps) {
             <MediaThumbnail asset={asset} />
           </Thumbnail.Body>
           <Thumbnail.Caption>
-            <div className="flex min-w-0 items-center gap-1 text-sm text-secondary">
-              <MediaAssetIcon asset={asset} className="size-icon-xs shrink-0 text-tertiary" />
-              <Paragraph.xs className="truncate">{asset.name}</Paragraph.xs>
+            <div className="flex min-w-0 items-center gap-1 text-body-sm text-secondary">
+              <MediaAssetIcon asset={asset} className="size-icon-sm shrink-0 text-tertiary" />
+              <Body.sm className="truncate">{asset.name}</Body.sm>
             </div>
           </Thumbnail.Caption>
         </Thumbnail.Tile>

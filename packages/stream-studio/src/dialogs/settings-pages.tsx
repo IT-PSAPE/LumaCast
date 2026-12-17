@@ -324,8 +324,8 @@ function RecordingSection({ output, errors, updateOutput, recording, updateRecor
           onValueChange={() => {}}
         >
           <>
-            <Button size="xs" variant="ghost" onClick={recording.onChooseDirectory}>Browse</Button>
-            <Button size="xs" variant="ghost" onClick={recording.onUseDefaultDirectory}>Default</Button>
+            <Button size="sm" variant="ghost" onClick={recording.onChooseDirectory}>Browse</Button>
+            <Button size="sm" variant="ghost" onClick={recording.onUseDefaultDirectory}>Default</Button>
           </>
         </TextField>
       </Field>
@@ -663,7 +663,7 @@ export function HotkeysPage({ project, hotkeys }: { project: StreamProject; hotk
         </Field>
       )))}
       {hotkeys.hotkeyError && <Banner tone="error" size="sm">{hotkeys.hotkeyError}</Banner>}
-      <Button size="sm" variant="tinted" fullWidth disabled={hotkeys.hotkeysWorking || !hotkeys.hotkeyDraft} onClick={hotkeys.onApply}>{hotkeys.hotkeysWorking ? 'Applying…' : 'Apply Hotkeys'}</Button>
+      <Button size="md" variant="primary" fullWidth disabled={hotkeys.hotkeysWorking || !hotkeys.hotkeyDraft} onClick={hotkeys.onApply}>{hotkeys.hotkeysWorking ? 'Applying…' : 'Apply Hotkeys'}</Button>
     </div>
   );
 }
@@ -672,7 +672,7 @@ export function AdvancedPage({ onRemuxRecording }: { onRemuxRecording?: () => vo
   return (
     <div className="settings-page">
       <div className="popover-heading"><strong>Recordings</strong></div>
-      <Button size="sm" variant="default" disabled={!onRemuxRecording} onClick={() => onRemuxRecording?.()}>Convert to MP4…</Button>
+      <Button size="md" variant="default" disabled={!onRemuxRecording} onClick={() => onRemuxRecording?.()}>Convert to MP4…</Button>
       <p className="settings-supporting-copy">Repackages MKV or WebM without re-encoding. The original file stays intact.</p>
       <details className="filter-details settings-token-details">
         <summary>Filename tokens</summary>
@@ -700,12 +700,12 @@ function AccountRow({ label, name, hint, connected, busy, locked, onConnect, onD
   return (
     <section className="settings-account flex min-w-0 flex-col gap-1" aria-label={`${label} account`}>
       <div className="flex min-w-0 items-center justify-between gap-2">
-        <strong className="label-sm text-primary">{label}</strong>
+        <strong className="text-label-md text-primary">{label}</strong>
         {connected
-          ? <Button size="sm" disabled={busy || locked} onClick={onDisconnect}>{busy ? 'Disconnecting…' : 'Disconnect'}</Button>
-          : <Button size="sm" disabled={busy || locked} onClick={onConnect}>{busy ? 'Connecting…' : 'Connect'}</Button>}
+          ? <Button size="md" disabled={busy || locked} onClick={onDisconnect}>{busy ? 'Disconnecting…' : 'Disconnect'}</Button>
+          : <Button size="md" disabled={busy || locked} onClick={onConnect}>{busy ? 'Connecting…' : 'Connect'}</Button>}
       </div>
-      <span className="label-xs text-tertiary">{connected ? name : hint}</span>
+      <span className="text-label-sm text-tertiary">{connected ? name : hint}</span>
       {error && <Banner tone="error" size="sm">{error}</Banner>}
     </section>
   );

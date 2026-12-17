@@ -31,7 +31,7 @@ function project(scenes: StreamScene[]): StreamProject {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('aggregateSceneAudioLevel', () => {
-  it('combines visible source activity across groups and referenced scenes without mute weighting', () => {
+  it('combines visible source activity across groups and referenced scenes', () => {
     const target = scene('target', [source('nested-mic')]);
     const owner = scene('owner', [
       source('group', { kind: 'group', children: [source('mic-a'), source('hidden-mic', { visible: false })] }),
@@ -39,16 +39,16 @@ describe('aggregateSceneAudioLevel', () => {
     ]);
 
     expect(aggregateSceneAudioLevel(project([owner, target]), owner, {
-      'mic-a': 0.4,
-      'nested-mic': 0.3,
-      'hidden-mic': 1,
-      unrelated: 1,
+      'mic-a': { left: 0.4, right: 0.1 },
+      'nested-mic': { left: 0, right: 0.3 },
+      'hidden-mic': { left: 1, right: 1 },
+      unrelated: { left: 1, right: 1 },
     })).toBeCloseTo(0.5);
   });
 
   it('caps combined activity at full scale', () => {
     const sceneWithTwoSources = scene('scene', [source('mic-a'), source('mic-b')]);
-    expect(aggregateSceneAudioLevel(project([sceneWithTwoSources]), sceneWithTwoSources, { 'mic-a': 0.9, 'mic-b': 0.9 })).toBe(1);
+    expect(aggregateSceneAudioLevel(project([sceneWithTwoSources]), sceneWithTwoSources, { 'mic-a': { left: 0.9, right: 0.9 }, 'mic-b': { left: 0.9, right: 0.9 } })).toBe(1);
   });
 });
 
@@ -88,7 +88,7 @@ describe('SceneThumbnail', () => {
       scene={updatedScene}
       videoElements={new Map()}
       imageElements={new Map()}
-      meterLevels={{ mic: 0.5 }}
+      meterLevels={{ mic: { left: 0.5, right: 0.5 } }}
       onVisibilityChange={nextVisibilityChange}
     />);
     expect(observerCount).toBe(1);

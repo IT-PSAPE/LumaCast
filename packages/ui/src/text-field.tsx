@@ -4,7 +4,7 @@ import { cv } from './cv';
 import { useFieldContext } from './field';
 
 // Box metrics and focus treatment mirror `Select`'s trigger literally (sm: px-2
-// py-1, md: px-3 py-1.5, label-xs, rounded-control, bg-tertiary, focus token
+// py-1, md: px-3 py-1.5, text-label-sm, rounded-control, bg-tertiary, focus token
 // ring) so a text field and a select line up in a form row. Horizontal padding
 // sits on the box and vertical padding on the input, so composed content
 // shares the same metrics. `invalid` draws a persistent 1px `error` ring that
@@ -13,10 +13,10 @@ const boxVariants = cv({
   base: 'flex min-w-0 items-center gap-2 rounded-control bg-tertiary text-primary transition-colors',
   variants: {
     size: {
-      sm: 'min-h-control-sm label-xs px-2',
-      md: 'min-h-control-md label-xs px-3',
-      // Roomier form box: 32px tall, 12px/1.25 text (the metrics inspector panels used before the UI-kit move).
-      lg: 'min-h-control-lg px-2 text-sm',
+      sm: 'min-h-control-sm text-label-sm px-2',
+      md: 'min-h-control-md text-label-sm px-3',
+      // Roomier form box: 32px tall, 12px/16px body text (the metrics inspector panels used before the UI-kit move).
+      lg: 'min-h-control-lg px-2 text-body-sm',
     },
     invalid: {
       true: 'ring-1 ring-error',

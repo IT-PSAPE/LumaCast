@@ -1,8 +1,8 @@
-import { Pause, Play, Repeat, SkipBack, SkipForward, SpeakerHigh, SpeakerX } from '@phosphor-icons/react';
+import { Pause, Play, SkipBack, SkipForward, SpeakerHigh, SpeakerX } from '@phosphor-icons/react';
 import { VolumeControl } from './volume-control';
 import { useEffect, useRef, useState } from 'react';
 import { useLatest } from '@renderer/hooks/use-latest';
-import { Button } from '@lumacast/ui';
+import { Button, Repeat } from '@lumacast/ui';
 import { useAudio } from '../../contexts/playback/playback-context';
 import { useWorkbench } from '../../contexts/workbench-context';
 import { AudioWaveformTrack } from './audio-waveform-track';
@@ -109,7 +109,7 @@ export function AudioTransportControls() {
         <Button.Icon variant="ghost" label="Next track" disabled={!hasAudio} onClick={audio.playNext}>
           <SkipForward />
         </Button.Icon>
-        <span className={`min-w-0 flex-1 truncate pl-2 text-xs ${hasAudio ? 'text-secondary' : 'text-tertiary'}`}>
+        <span className={`min-w-0 flex-1 truncate pl-2 text-body-sm ${hasAudio ? 'text-secondary' : 'text-tertiary'}`}>
           {armed?.name ?? 'No audio armed'}
         </span>
         {hasAudio ? <AudioSyncEditor controller={audioSync} /> : null}
@@ -120,7 +120,7 @@ export function AudioTransportControls() {
       <AudioWaveformTrack key={armed?.id ?? 'empty'} src={armed?.src} duration={safeDuration}
         currentTime={isScrubbing ? draftTime : audio.currentTime} disabled={!hasAudio} controller={audioSync}
         onSeek={handleSeek} onScrubStart={handleScrubStart} onScrubEnd={handleScrubEnd} />
-      {audioSync.error ? <div role="alert" className="text-xs text-error">{audioSync.error}</div> : null}
+      {audioSync.error ? <div role="alert" className="text-body-sm text-error">{audioSync.error}</div> : null}
     </div>
   );
 }

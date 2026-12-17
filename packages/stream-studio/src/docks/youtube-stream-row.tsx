@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { Check } from '@phosphor-icons/react';
-import { Label, ListRow } from '@lumacast/ui';
+import { Label, ListRow, Check } from '@lumacast/ui';
 import type { YouTubeBroadcast } from '@lumacast/stream-model';
 
 export interface YouTubeStreamRowProps {
@@ -42,10 +41,10 @@ export function YouTubeStreamRow({ stream, selected = false, disabled = false, o
         </span>
       </ListRow.Leading>
       <ListRow.Content>
-        <Label.xs tone="primary">{stream.title}</Label.xs>
-        <Label.xs tone="muted" className="w-full">{scheduledStart}</Label.xs>
+        <Label.sm tone="primary">{stream.title}</Label.sm>
+        <Label.sm tone="muted" className="w-full">{scheduledStart}</Label.sm>
       </ListRow.Content>
-      {selected && <ListRow.Trailing><Check className="youtube-stream-row__check size-icon-sm text-brand" aria-hidden="true" /></ListRow.Trailing>}
+      {selected && <ListRow.Trailing><Check className="youtube-stream-row__check size-icon-md text-brand" aria-hidden="true" /></ListRow.Trailing>}
     </ListRow>
   );
 }

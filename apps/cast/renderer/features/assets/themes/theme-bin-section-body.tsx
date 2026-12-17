@@ -17,7 +17,7 @@ interface ThemeBinSectionBodyProps {
 export function ThemeBinSectionBody({ section, gridSize, viewMode, onCreate, onApply }: ThemeBinSectionBodyProps) {
   return (
     <div className="flex flex-col gap-1.5">
-      <Label.xs className="px-1 text-tertiary">{section.label}</Label.xs>
+      <Label.sm className="px-1 text-tertiary">{section.label}</Label.sm>
       {section.themes.length === 0 ? (
         <CreateThemeDropZone themeType={section.type} onActivate={onCreate} />
       ) : (

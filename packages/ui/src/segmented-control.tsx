@@ -5,7 +5,7 @@ import { cn } from './cn';
 
 const rootStyles = 'flex items-center gap-0.5 rounded-container bg-surface-hover p-0.5';
 const itemStyles = {
-  label: 'min-h-6 rounded-control px-3 py-1 label-xs',
+  label: 'min-h-6 rounded-control px-3 py-1 text-label-sm',
   icon: 'size-6 rounded-control p-1 *:size-4',
 };
 const FillContext = createContext(false);

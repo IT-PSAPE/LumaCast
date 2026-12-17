@@ -1,14 +1,29 @@
-import { useRef, type PointerEvent, type KeyboardEvent } from 'react';
-import { Field, Button, NumberField, Label, Section } from '@lumacast/ui';
+import { useRef, type PointerEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { CornersOut, Crosshair } from '@phosphor-icons/react';
+import { InspectorSection, Label, NumberField, Toolbar, ArrowCounterClockwise, ArrowUUpLeft } from '@lumacast/ui';
 import { primaryShortcutLabel, type StreamPlatform } from '@lumacast/stream-model';
 import type { StreamSource } from '@lumacast/stream-model';
+import { FieldPrefix, SourcePropertySection } from './source-property-section';
 
-const TRANSFORM_FIELDS = [
-  { key: 'x', label: 'Position X', min: -32768 },
-  { key: 'y', label: 'Position Y', min: -32768 },
-  { key: 'width', label: 'Width', min: 1 },
-  { key: 'height', label: 'Height', min: 1 },
-] as const;
+interface TransformFieldSpec {
+  key: keyof StreamSource['transform'];
+  label: string;
+  prefix: ReactNode;
+  min: number;
+  max: number;
+}
+
+const FIELD_ROWS: ReadonlyArray<readonly TransformFieldSpec[]> = [
+  [
+    { key: 'x', label: 'Position X', prefix: 'X', min: -32768, max: 32768 },
+    { key: 'y', label: 'Position Y', prefix: 'Y', min: -32768, max: 32768 },
+  ],
+  [
+    { key: 'width', label: 'Width', prefix: 'W', min: 1, max: 32768 },
+    { key: 'height', label: 'Height', prefix: 'H', min: 1, max: 32768 },
+  ],
+];
+const ROTATION: TransformFieldSpec = { key: 'rotation', label: 'Rotation', prefix: <ArrowCounterClockwise className="size-icon-sm" />, min: -180, max: 180 };
 
 interface TransformDrag {
   pointerId: number;
@@ -103,77 +118,61 @@ export function SourceTransformSection({
     updatePosition(x, y);
   };
 
+  const field = ({ key, label, prefix, min, max }: TransformFieldSpec) => (
+    <NumberField
+      key={key} size="lg" className="flex-1" aria-label={label} disabled={locked} min={min} max={max} step={1}
+      value={transform[key] ?? 0} onValueChange={(value) => onUpdateSourceTransform(source.id, key, String(value))}
+    >
+      <FieldPrefix>{prefix}</FieldPrefix>
+    </NumberField>
+  );
+
   return (
-    <Section density="compact" className="source-property-section source-transform-section">
-      <Section.Header>Transform</Section.Header>
-      <Section.Body className="source-transform-body">
-        <div className="source-transform-preview-row">
-          {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- A labelled 2D canvas control uses pointer drag and arrow keys; native slider semantics are one-dimensional. */}
-          <div
-            className="source-transform-preview"
-            title="Drag to position · Shift + arrows = 10 px"
-            style={{ width: `${previewWidth}px`, aspectRatio: `${safeCanvasWidth} / ${safeCanvasHeight}` }}
-            role="group"
-            tabIndex={locked ? -1 : 0}
-            aria-disabled={locked}
-            aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
-            aria-label={`Canvas placement for ${source.name}: position ${transform.x}, ${transform.y} on a ${safeCanvasWidth} by ${safeCanvasHeight} canvas. Drag or use arrow keys to reposition; hold Shift to move 10 pixels.`}
-            onPointerDown={onPreviewPointerDown}
-            onPointerMove={onPreviewPointerMove}
-            onPointerUp={onPreviewPointerEnd}
-            onPointerCancel={onPreviewPointerEnd}
-            onLostPointerCapture={onPreviewPointerEnd}
-            onKeyDown={onPreviewKeyDown}
-          >
-            <span
-              className="source-transform-preview-box bg-brand-soft"
-              aria-hidden="true"
-              style={{
-                left: `${(transform.x / safeCanvasWidth) * 100}%`,
-                top: `${(transform.y / safeCanvasHeight) * 100}%`,
-                width: `${(transform.width / safeCanvasWidth) * 100}%`,
-                height: `${(transform.height / safeCanvasHeight) * 100}%`,
-                transform: `rotate(${transform.rotation ?? 0}deg)`,
-              }}
-            />
-          </div>
-          <div className="source-transform-preview-info" aria-hidden="true">
-            <Label.xs tone="muted">Canvas</Label.xs>
-            <Label.sm tone="primary">{safeCanvasWidth} × {safeCanvasHeight}</Label.sm>
-          </div>
+    <SourcePropertySection id="transform" title="Transform">
+      <div className="flex min-w-0 items-center gap-3">
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- A labelled 2D canvas control uses pointer drag and arrow keys; native slider semantics are one-dimensional. */}
+        <div
+          className="source-transform-preview"
+          title="Drag to position · Shift + arrows = 10 px"
+          style={{ width: `${previewWidth}px`, aspectRatio: `${safeCanvasWidth} / ${safeCanvasHeight}` }}
+          role="group"
+          tabIndex={locked ? -1 : 0}
+          aria-disabled={locked}
+          aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
+          aria-label={`Canvas placement for ${source.name}: position ${transform.x}, ${transform.y} on a ${safeCanvasWidth} by ${safeCanvasHeight} canvas. Drag or use arrow keys to reposition; hold Shift to move 10 pixels.`}
+          onPointerDown={onPreviewPointerDown}
+          onPointerMove={onPreviewPointerMove}
+          onPointerUp={onPreviewPointerEnd}
+          onPointerCancel={onPreviewPointerEnd}
+          onLostPointerCapture={onPreviewPointerEnd}
+          onKeyDown={onPreviewKeyDown}
+        >
+          <span
+            className="source-transform-preview-box bg-brand-soft"
+            aria-hidden="true"
+            style={{
+              left: `${(transform.x / safeCanvasWidth) * 100}%`,
+              top: `${(transform.y / safeCanvasHeight) * 100}%`,
+              width: `${(transform.width / safeCanvasWidth) * 100}%`,
+              height: `${(transform.height / safeCanvasHeight) * 100}%`,
+              transform: `rotate(${transform.rotation ?? 0}deg)`,
+            }}
+          />
         </div>
-        <div className="source-transform-grid">
-          {TRANSFORM_FIELDS.map(({ key, label, min }) => <Field key={key} disabled={locked}>
-            <Field.Label>{label}</Field.Label>
-            <NumberField
-              size="sm"
-              disabled={locked}
-              min={min}
-              max={32768}
-              step={1}
-              value={transform[key]}
-              onValueChange={(value) => onUpdateSourceTransform(source.id, key, String(value))}
-            />
-          </Field>)}
-          <Field disabled={locked}>
-            <Field.Label>Rotation</Field.Label>
-            <NumberField
-              size="sm"
-              disabled={locked}
-              min={-180}
-              max={180}
-              step={1}
-              value={transform.rotation ?? 0}
-              onValueChange={(value) => onUpdateSourceTransform(source.id, 'rotation', String(value))}
-            />
-          </Field>
+        <div className="flex min-w-0 flex-col gap-0.5" aria-hidden="true">
+          <Label.sm tone="muted">Canvas</Label.sm>
+          <Label.sm tone="primary">{safeCanvasWidth} × {safeCanvasHeight}</Label.sm>
         </div>
-        <div className="transform-actions">
-          <Button size="xs" variant="outline" title={`Fit to Canvas (${primaryShortcutLabel(platform, 'F')})`} disabled={locked} onClick={() => onFitSource(source)}>Fit to Canvas</Button>
-          <Button size="xs" variant="outline" title={`Center (${primaryShortcutLabel(platform, 'D')})`} disabled={locked} onClick={() => onCenterSource(source)}>Center</Button>
-          <Button size="xs" variant="outline" title={`Reset (${primaryShortcutLabel(platform, 'R')})`} disabled={locked} onClick={() => onResetTransform(source)}>Reset</Button>
-        </div>
-      </Section.Body>
-    </Section>
+      </div>
+      {FIELD_ROWS.map((row) => <InspectorSection.Row key={row[0].key} columns={2}>{row.map(field)}</InspectorSection.Row>)}
+      <InspectorSection.Row columns={2}>
+        {field(ROTATION)}
+        <Toolbar variant="segmented" label="Placement">
+          <Toolbar.Button icon variant="ghost" disabled={locked} label="Fit to Canvas" title={`Fit to Canvas (${primaryShortcutLabel(platform, 'F')})`} onClick={() => onFitSource(source)}><CornersOut /></Toolbar.Button>
+          <Toolbar.Button icon variant="ghost" disabled={locked} label="Center" title={`Center (${primaryShortcutLabel(platform, 'D')})`} onClick={() => onCenterSource(source)}><Crosshair /></Toolbar.Button>
+          <Toolbar.Button icon variant="ghost" disabled={locked} label="Reset" title={`Reset (${primaryShortcutLabel(platform, 'R')})`} onClick={() => onResetTransform(source)}><ArrowUUpLeft /></Toolbar.Button>
+        </Toolbar>
+      </InspectorSection.Row>
+    </SourcePropertySection>
   );
 }

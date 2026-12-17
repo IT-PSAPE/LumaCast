@@ -26,8 +26,8 @@ export function PermissionDialog({
       onClose={onNotNow}
 
     ><Modal.Header><Modal.Title>{`Allow LumaCloud to manage ${descriptor.productName}?`}</Modal.Title></Modal.Header>
-      <p className="paragraph-sm text-secondary">{descriptor.bundleId}</p>
-      <ul className="mt-3 list-disc space-y-1 pl-5 paragraph-sm text-secondary">
+      <p className="text-body-md text-secondary">{descriptor.bundleId}</p>
+      <ul className="mt-3 list-disc space-y-1 pl-5 text-body-md text-secondary">
         {PERMITTED_ACTIONS.map((action) => (
           <li key={action}>{action}</li>
         ))}
@@ -36,7 +36,7 @@ export function PermissionDialog({
         <Button variant="ghost" onClick={onNotNow}>
           Not now
         </Button>
-        <Button variant="tinted" disabled={busy} onClick={onAllow}>
+        <Button variant="primary" disabled={busy} onClick={onAllow}>
           {busy ? "Allowing…" : "Allow"}
         </Button>
       </div>

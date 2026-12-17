@@ -98,11 +98,12 @@ describe('AudioMeter banded', () => {
     expect(meter.style.backgroundImage).toContain('var(--color-meter-warning) 40%');
     expect(fillOf().style.clipPath).toBe('inset(0 100% 0 0)');
 
-    rerender(<AudioMeter value={-12} min={-60} max={0} zones={ZONES} fill="banded" disabled />);
+    rerender(<AudioMeter value={-12} min={-60} max={0} zones={ZONES} fill="banded" inactive />);
     expect(meter).toHaveAttribute('aria-valuetext', 'Inactive');
-    expect(meter).toHaveClass('bg-surface-pressed');
-    expect(meter.style.backgroundImage).toBe('');
-    expect(fillOf()).toHaveClass('bg-(--text-color-disabled)');
+    expect(meter.style.backgroundImage).not.toContain('--color-success');
+    expect(fillOf().style.backgroundImage).toContain('var(--text-color-disabled)');
+    expect(fillOf().style.backgroundImage).not.toContain('--color-meter-warning');
+    expect(fillOf().style.clipPath).toMatch(/^inset\(0 (20|19\.9\d*)% 0 0\)$/);
   });
 });
 

@@ -1,5 +1,5 @@
 import { CheckCircle, DownloadSimple, FolderOpen } from '@phosphor-icons/react';
-import { Banner, Button, Label, Paragraph, Progress, Spinner } from '@lumacast/ui';
+import { Banner, Button, Label, Body, Progress, Spinner } from '@lumacast/ui';
 import { needsEdit } from './model';
 import type { Workbench } from './FileQueue';
 
@@ -25,7 +25,7 @@ export function Notice({ work, hideResultAction = false }: { work: Workbench; hi
   const id = hideResultAction ? undefined : notice.outputId;
   return <Banner tone={notice.tone} size="sm" className="export-notice">
     <Banner.Icon /><Banner.Content><Banner.Description>{notice.text}</Banner.Description></Banner.Content>
-    {(id || notice.viewAll) && <Banner.Actions>{notice.viewAll && <Button variant="ghost" size="sm" onClick={() => work.changeWorkspace('all')}>View all files</Button>}{id && <Button variant="ghost" size="sm" onClick={() => work.reveal(id)}>Show in folder</Button>}</Banner.Actions>}
+    {(id || notice.viewAll) && <Banner.Actions>{notice.viewAll && <Button variant="ghost" size="md" onClick={() => work.changeWorkspace('all')}>View all files</Button>}{id && <Button variant="ghost" size="md" onClick={() => work.reveal(id)}>Show in folder</Button>}</Banner.Actions>}
     <Banner.Dismiss label="Dismiss message" onClick={work.dismissNotice} />
   </Banner>;
 }
@@ -56,32 +56,32 @@ export function ExportBar({ work, reviewInvalid }: { work: Workbench; reviewInva
     <div className="workbench-width flex flex-col gap-2 py-3">
       {!completedNotice && <Notice work={work} hideResultAction={!!savedOutput} />}
       {invalid && <div className="flex items-center justify-end gap-2" role="status">
-        <Paragraph.xs tone="error" className="truncate">Check the settings for {invalid.file.name}.</Paragraph.xs>
-        <Button variant="outline" size="sm" onClick={reviewInvalid}>Review settings</Button>
+        <Body.sm tone="error" className="truncate">Check the settings for {invalid.file.name}.</Body.sm>
+        <Button size="md" onClick={reviewInvalid}>Review settings</Button>
       </div>}
       {progress ? <div className="flex min-w-0 items-center gap-4">
         <div className="flex min-w-0 flex-1 flex-col gap-2" role="status">
-          <Label.sm className="truncate" title={progress.name}>{progress.stopping ? 'Stopping' : 'Exporting'} {progress.current} of {progress.total} · {progress.name}</Label.sm>
+          <Label.md className="truncate" title={progress.name}>{progress.stopping ? 'Stopping' : 'Exporting'} {progress.current} of {progress.total} · {progress.name}</Label.md>
           <Progress size="sm" label="Completed exports" max={progress.total} value={progress.total === 1 ? null : progress.current - 1} />
         </div>
-        <Button variant="outline" size="lg" disabled={progress.stopping} onClick={() => void work.cancel()}>
-          {progress.stopping && <Spinner size="xs" />}{progress.stopping ? 'Stopping…' : 'Cancel export'}
+        <Button size="lg" disabled={progress.stopping} onClick={() => void work.cancel()}>
+          {progress.stopping && <Spinner size="sm" />}{progress.stopping ? 'Stopping…' : 'Cancel export'}
         </Button>
       </div> : <div className="export-actions">
         <div className="flex min-w-0 items-center gap-2">
-          <Label.xs tone="secondary" className="shrink-0">Save to</Label.xs>
-          <Button variant="outline" size="lg" disabled={!path} className="min-w-0" title={path} onClick={() => void work.chooseFolder()}
+          <Label.sm tone="secondary" className="shrink-0">Save to</Label.sm>
+          <Button size="lg" disabled={!path} className="min-w-0" title={path} onClick={() => void work.chooseFolder()}
             label={`Choose output folder, current folder ${folder}`}>
             <FolderOpen size={16} aria-hidden="true" /><span className="truncate">{folder || 'Choose folder'}</span>
           </Button>
         </div>
-        {completedNotice ? <Paragraph.xs role="status" tone="secondary" className="scope-summary flex min-w-0 items-center gap-1.5">
+        {completedNotice ? <Body.sm role="status" tone="secondary" className="scope-summary flex min-w-0 items-center gap-1.5">
           <CheckCircle size={15} className="shrink-0 text-success" aria-hidden="true" />{completedNotice.text}
-        </Paragraph.xs> : <Paragraph.xs tone="secondary" className="scope-summary">{scopeDescription(work)}</Paragraph.xs>}
+        </Body.sm> : <Body.sm tone="secondary" className="scope-summary">{scopeDescription(work)}</Body.sm>}
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <Button variant={savedOutput ? 'ghost' : 'primary'} size={savedOutput ? 'sm' : 'xl'} disabled={!!invalid || !work.targets.length || !path}
+          <Button variant={savedOutput ? 'ghost' : 'primary'} size={savedOutput ? 'md' : 'lg'} disabled={!!invalid || !work.targets.length || !path}
             onClick={() => void work.run()}>{!savedOutput && <DownloadSimple size={16} aria-hidden="true" />}{actionLabel(work)}</Button>
-          {savedOutput && <Button variant="primary" size="xl" onClick={() => void work.reveal(completedNotice?.outputId ?? savedOutput.id)}>
+          {savedOutput && <Button variant="primary" size="lg" onClick={() => void work.reveal(completedNotice?.outputId ?? savedOutput.id)}>
             <FolderOpen size={16} aria-hidden="true" />Show in folder
           </Button>}
         </div>

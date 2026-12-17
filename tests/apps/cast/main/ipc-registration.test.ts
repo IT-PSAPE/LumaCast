@@ -209,7 +209,7 @@ describe('main IPC registration (issue #152)', () => {
     expect(missing, `missing ipcMain.handle registration for: ${missing.join(', ')}`).toEqual([]);
     // Sanity: this is the full operation surface, not a partial list.
     // The exact operation count is pinned to catch accidental contract drift.
-    expect(RPC_CHANNEL_NAMES.length).toBe(146);
+    expect(RPC_CHANNEL_NAMES.length).toBe(147);
   });
 
   it('registers nothing outside the canonical map (extra-registration regression)', () => {

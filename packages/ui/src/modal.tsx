@@ -1,17 +1,17 @@
-import { X } from '@phosphor-icons/react';
+import { X } from './icons';
 import { createContext, useContext, type ReactNode, type RefObject } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
 import { cn } from './cn';
 import { Button } from './button';
 import { useOverlayContainer, useOverlayStackEntry } from './overlay';
-import { Paragraph, Title as TypographyTitle } from './text';
+import { Body as BodyText, Heading } from './text';
 
-export type ModalSize = 'sm' | 'md' | 'lg' | 'full';
+export type ModalSize = 'sm' | 'md' | 'lg';
 export type ModalPlacement = 'center' | 'top';
 
 const SIZE_CLASS: Record<ModalSize, string | undefined> = {
   sm: 'w-[min(var(--spacing-overlay-sm),95vw)] max-h-[min(var(--spacing-overlay-height-sm),88vh)]', md: undefined,
-  lg: 'w-[min(var(--spacing-overlay-lg),95vw)] max-h-[min(var(--spacing-overlay-height-lg),92vh)]', full: 'w-[min(var(--spacing-modal-full),95vw)] h-[92vh] max-h-[92vh]',
+  lg: 'w-[min(var(--spacing-overlay-lg),95vw)] max-h-[min(var(--spacing-overlay-height-lg),92vh)]',
 };
 const PLACEMENT_CLASS: Record<ModalPlacement, string | undefined> = {
   center: undefined, top: 'top-[12vh] [transform:translate(-50%,0)]',
@@ -37,16 +37,16 @@ function Header({ children }: { children: ReactNode }) {
   const { dismissible, closeDisabled } = useContext(ModalContext);
   return <div className="modal-heading">
     <div className="flex min-w-0 flex-1 items-center gap-2">{children}</div>
-    {dismissible ? <Dialog.Close render={<Button.Icon variant="ghost" size="sm" label="Close dialog" disabled={closeDisabled}><X aria-hidden="true" className="size-icon-xs" /></Button.Icon>} /> : null}
+    {dismissible ? <Dialog.Close render={<Button.Icon variant="ghost" size="md" label="Close dialog" disabled={closeDisabled}><X aria-hidden="true" className="size-icon-sm" /></Button.Icon>} /> : null}
   </div>;
 }
 
 function Title({ children, className }: { children: ReactNode; className?: string }) {
-  return <Dialog.Title render={<TypographyTitle.h5 tone="primary" />} className={cn('modal-title', className)}>{children}</Dialog.Title>;
+  return <Dialog.Title render={<Heading.md tone="primary" />} className={cn('modal-title', className)}>{children}</Dialog.Title>;
 }
 
 function Description({ children }: { children: ReactNode }) {
-  return <Dialog.Description render={<Paragraph.sm tone="secondary" />} className="modal-description mt-0.5">{children}</Dialog.Description>;
+  return <Dialog.Description render={<BodyText.md tone="secondary" />} className="modal-description mt-0.5">{children}</Dialog.Description>;
 }
 
 function Body({ children, className }: { children?: ReactNode; className?: string }) {

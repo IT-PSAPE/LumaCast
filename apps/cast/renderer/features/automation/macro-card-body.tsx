@@ -66,11 +66,11 @@ export function MacroCardBody({ macro, isSelected, isResourceSelected, runsOnSta
         >
           <Thumbnail.Body>
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-tertiary text-secondary">
-              <FlowArrow className="size-icon-xl" />
+              <FlowArrow className="size-icon-lg" />
             </div>
           </Thumbnail.Body>
           <Thumbnail.Caption>
-            <RenameField ref={renameRef} value={macro.name} onValueChange={onRename} className="label-xs" />
+            <RenameField ref={renameRef} value={macro.name} onValueChange={onRename} className="text-label-sm" />
           </Thumbnail.Caption>
         </Thumbnail.Tile>
       </div>
@@ -81,7 +81,7 @@ export function MacroCardBody({ macro, isSelected, isResourceSelected, runsOnSta
           <ContextMenu.Item onSelect={() => { void onDuplicateMacro(macro.id); }}>Duplicate</ContextMenu.Item>
           <ContextMenu.Item onSelect={() => { void onRunMacro(macro.id); }}>
             <span className="inline-flex items-center gap-1.5">
-              <Play className="size-icon-sm" />Run now
+              <Play className="size-icon-md" />Run now
             </span>
           </ContextMenu.Item>
           <MenuEntries entries={[{

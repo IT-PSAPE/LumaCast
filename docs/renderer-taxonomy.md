@@ -26,7 +26,7 @@ under More views. The Settings gear opens the full Settings screen.
 [UI specification](./ui-spec.md#2-canonical-workbench-modes) lists the exact
 label-to-mode mapping.
 
-Audience and Stage output toggles are separate from editor navigation.
+The toolbar's output button and Outputs panel are separate from editor navigation.
 The native View menu in `apps/cast/main/application-menu.ts` labels the modes
 Show, Slides, Overlays, Themes, Stage, Macros, and Settings.
 

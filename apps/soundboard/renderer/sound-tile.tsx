@@ -163,9 +163,9 @@ function SoundTileHeader({ onRemove }: { onRemove: () => void }) {
     <Checkbox label={`Select sound ${sound.name}`} hideLabel data-sound-selection="" className="shrink-0" checked={selected} disabled={busy} onCheckedChange={(checked) => toggleSoundSelection(sound.id, checked)} />
     <div className="sound-art"><Waveform size={16} /></div>
     <div className="sound-copy"><h2 title={sound.name}>{sound.name}</h2><p>{recording
-      ? <Button size="xs" variant="success" label={`Cancel shortcut recording for ${sound.name}`} onClick={() => actions.setRecording(false)}>Press a key · Esc</Button>
+      ? <Button size="sm" label={`Cancel shortcut recording for ${sound.name}`} onClick={() => actions.setRecording(false)}>Press a key · Esc</Button>
       : <>{playing && <StatusDot tone="success" />} {audioType(sound.fileName)}{shortcutText && <> · <kbd>{shortcutText}</kbd></>}</>}<span role="status" className="sr-only">{playing ? "Playing" : ""}</span></p></div>
-    <DropdownMenu align="end" entries={menuEntries} trigger={<Button.Icon label={`More actions for ${sound.name}`} variant="ghost" size="sm"><DotsThree /></Button.Icon>} />
+    <DropdownMenu align="end" entries={menuEntries} trigger={<Button.Icon label={`More actions for ${sound.name}`} variant="ghost" size="md"><DotsThree /></Button.Icon>} />
   </div>;
 }
 
@@ -174,7 +174,7 @@ function SoundTileRange() {
   return <>
     <div className="range-row">
       <TrimBar size="sm" startLabel={`Start of ${sound.name}`} endLabel={`End of ${sound.name}`} min={0} max={trackMax} step={0.01} minRange={MIN_RANGE} value={range} disabled={!canEdit} formatValue={formatTimestamp} onValueChange={actions.changeRange} onCommit={actions.commitRange} onCancel={actions.cancelRangePreview} onSeek={actions.seek} position={canEdit && Number.isFinite(current) && trackMax > 0 ? current : null} />
-      <Button.Icon size="sm" variant="ghost" pressed={settings.loop} label={`Loop ${sound.name}`} onClick={() => actions.changeLoop(!settings.loop)} disabled={busy}><Repeat /></Button.Icon>
+      <Button.Icon size="md" variant="ghost" pressed={settings.loop} label={`Loop ${sound.name}`} onClick={() => actions.changeLoop(!settings.loop)} disabled={busy}><Repeat /></Button.Icon>
     </div>
     <div className="time-row"><span>{formatTimestamp(range[0]) || "0:00"}</span><span>{formatTime(current)}</span><span>{duration > 0 ? formatTimestamp(range[1]) || "0:00" : "--:--"}</span></div>
   </>;
@@ -183,11 +183,11 @@ function SoundTileRange() {
 function SoundTileTransport() {
   const { state: { sound, busy, settings, playing, current, canPlay, canEdit }, actions } = useSoundTile();
   return <div className="card-controls">
-    <Button.Icon data-transport="" variant="primary" size="xl" shape="pill" label={playing ? `Pause ${sound.name}` : current > settings.startTime ? `Resume ${sound.name}` : `Play ${sound.name}`} onClick={actions.toggle} disabled={busy || !canPlay}>{playing ? <Pause weight="fill" /> : <Play weight="fill" />}</Button.Icon>
-    <Button.Icon data-transport="" label={`Stop ${sound.name}`} variant="ghost" size="xl" onClick={actions.stop} disabled={busy || !playing && current === settings.startTime}><StopCircle /></Button.Icon>
+    <Button.Icon data-transport="" variant="primary" size="lg" label={playing ? `Pause ${sound.name}` : current > settings.startTime ? `Resume ${sound.name}` : `Play ${sound.name}`} onClick={actions.toggle} disabled={busy || !canPlay}>{playing ? <Pause weight="fill" /> : <Play weight="fill" />}</Button.Icon>
+    <Button.Icon data-transport="" label={`Stop ${sound.name}`} variant="ghost" size="lg" onClick={actions.stop} disabled={busy || !playing && current === settings.startTime}><StopCircle /></Button.Icon>
     <div className={`mark-buttons ${reveal}`}>
-      <Button size="xs" variant="ghost" label={`Set in for ${sound.name}`} onClick={actions.markIn} disabled={!canEdit}>Set in <kbd>I</kbd></Button>
-      <Button size="xs" variant="ghost" label={`Set out for ${sound.name}`} onClick={actions.markOut} disabled={!canEdit}>Set out <kbd>O</kbd></Button>
+      <Button size="sm" variant="ghost" label={`Set in for ${sound.name}`} onClick={actions.markIn} disabled={!canEdit}>Set in <kbd>I</kbd></Button>
+      <Button size="sm" variant="ghost" label={`Set out for ${sound.name}`} onClick={actions.markOut} disabled={!canEdit}>Set out <kbd>O</kbd></Button>
     </div>
   </div>;
 }

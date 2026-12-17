@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from 'react';
-import { ArrowsOutCardinal, Copy, DotsThree, FileAudio, FileVideo, Globe, Headphones, Image as ImageIcon, Images, Layout, MagnifyingGlass, Microphone, Monitor, Plus, PresentationChart, AppWindow, StackSimple, TextT, Webcam, X } from '@phosphor-icons/react';
-import { Button, ContextMenu, DropdownMenu, EmptyState, Field, Label, ListRow, Modal, ScrollArea, Select, TextField, Tile, Title } from '@lumacast/ui';
+import { Copy, FileAudio, FileVideo, Globe, Headphones, Image as ImageIcon, Images, Layout, MagnifyingGlass, Microphone, Monitor, PresentationChart, AppWindow, StackSimple, Webcam } from '@phosphor-icons/react';
+import { Button, ContextMenu, DropdownMenu, EmptyState, Field, Label, ListRow, Modal, ScrollArea, Select, TextField, Tile, Heading, ArrowsOutCardinal, DotsThree, Plus, TextT, X } from '@lumacast/ui';
 import { mediaAssetUrl, type StreamScene, type StreamSource } from '@lumacast/stream-model';
 import { sourceIcon, supportsSourceTransform } from '../source/source-ui';
 import { filterReusableSources, type AddSourceMenuActions, type ReusableSource, type ReusableSourceCategory, type SourceActions } from './sources-dock-model';
@@ -25,23 +25,23 @@ export function SourceActionsMenu({ open, onOpenChange, triggerRef, selectedSour
 }) {
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange} className="source-menu" side="top" align="end" sideOffset={6} label="Source actions"
-      trigger={<Button.Icon ref={triggerRef} variant="ghost" size="md" label="More source actions"><DotsThree className="size-icon-sm" /></Button.Icon>}>
+      trigger={<Button.Icon ref={triggerRef} variant="ghost" size="lg" label="More source actions"><DotsThree className="size-icon-md" /></Button.Icon>}>
       <ContextMenu.Item disabled={!selectedSource} onSelect={() => { if (selectedSource) onProperties(selectedSource.id); }}>Properties</ContextMenu.Item>
       <ContextMenu.Item disabled={!selectedSource} onSelect={() => { if (selectedSource) onFilters(selectedSource.id); }}>Filters</ContextMenu.Item>
       <ContextMenu.Separator />
-      <ContextMenu.Item disabled={!selectedSource} onSelect={() => actions.onCopySource()}><Copy className="size-icon-sm" />Copy Source</ContextMenu.Item>
-      <ContextMenu.Item disabled={!actions.sourceClipboardAvailable || actions.working} onSelect={actions.onPasteSource}><Plus className="size-icon-sm" />Paste Source</ContextMenu.Item>
+      <ContextMenu.Item disabled={!selectedSource} onSelect={() => actions.onCopySource()}><Copy className="size-icon-md" />Copy Source</ContextMenu.Item>
+      <ContextMenu.Item disabled={!actions.sourceClipboardAvailable || actions.working} onSelect={actions.onPasteSource}><Plus className="size-icon-md" />Paste Source</ContextMenu.Item>
       <ContextMenu.Separator />
       {selectedSource?.kind === 'group'
-        ? <ContextMenu.Item onSelect={() => actions.onUngroupSource()}><StackSimple className="size-icon-sm" />Ungroup</ContextMenu.Item>
-        : <ContextMenu.Item disabled={!actions.canGroupSelectedSources} onSelect={actions.onGroupSources}><StackSimple className="size-icon-sm" />Group Sources</ContextMenu.Item>}
+        ? <ContextMenu.Item onSelect={() => actions.onUngroupSource()}><StackSimple className="size-icon-md" />Ungroup</ContextMenu.Item>
+        : <ContextMenu.Item disabled={!actions.canGroupSelectedSources} onSelect={actions.onGroupSources}><StackSimple className="size-icon-md" />Group Sources</ContextMenu.Item>}
       <ContextMenu.Separator />
-      <ContextMenu.Item disabled={!selectedSource || selectedSource.locked || !supportsSourceTransform(selectedSource)} onSelect={() => selectedSource && actions.onFitSource(selectedSource)}><ArrowsOutCardinal className="size-icon-sm" />Fit to Canvas</ContextMenu.Item>
-      <ContextMenu.Item disabled={!selectedSource || selectedSource.locked || !supportsSourceTransform(selectedSource)} onSelect={() => selectedSource && actions.onCenterSource(selectedSource)}><ArrowsOutCardinal className="size-icon-sm" />Center</ContextMenu.Item>
-      <ContextMenu.Item disabled={!selectedSource || selectedSource.locked || !supportsSourceTransform(selectedSource)} onSelect={() => selectedSource && actions.onStretchSource(selectedSource)}><ArrowsOutCardinal className="size-icon-sm" />Stretch to Canvas</ContextMenu.Item>
-      <ContextMenu.Item disabled={!selectedSource || selectedSource.locked || !supportsSourceTransform(selectedSource)} onSelect={() => selectedSource && actions.onResetTransform(selectedSource)}><ArrowsOutCardinal className="size-icon-sm" />Reset Transform</ContextMenu.Item>
+      <ContextMenu.Item disabled={!selectedSource || selectedSource.locked || !supportsSourceTransform(selectedSource)} onSelect={() => selectedSource && actions.onFitSource(selectedSource)}><ArrowsOutCardinal className="size-icon-md" />Fit to Canvas</ContextMenu.Item>
+      <ContextMenu.Item disabled={!selectedSource || selectedSource.locked || !supportsSourceTransform(selectedSource)} onSelect={() => selectedSource && actions.onCenterSource(selectedSource)}><ArrowsOutCardinal className="size-icon-md" />Center</ContextMenu.Item>
+      <ContextMenu.Item disabled={!selectedSource || selectedSource.locked || !supportsSourceTransform(selectedSource)} onSelect={() => selectedSource && actions.onStretchSource(selectedSource)}><ArrowsOutCardinal className="size-icon-md" />Stretch to Canvas</ContextMenu.Item>
+      <ContextMenu.Item disabled={!selectedSource || selectedSource.locked || !supportsSourceTransform(selectedSource)} onSelect={() => selectedSource && actions.onResetTransform(selectedSource)}><ArrowsOutCardinal className="size-icon-md" />Reset Transform</ContextMenu.Item>
       <ContextMenu.Separator />
-      <ContextMenu.Item disabled={!selectedSource} onSelect={actions.onRemoveSelectedSource}><X className="size-icon-sm" />Delete Source</ContextMenu.Item>
+      <ContextMenu.Item disabled={!selectedSource} onSelect={actions.onRemoveSelectedSource}><X className="size-icon-md" />Delete Source</ContextMenu.Item>
       {onHide && <>
         <ContextMenu.Separator />
         <ContextMenu.Item onSelect={onHide}>Hide Sources</ContextMenu.Item>
@@ -79,7 +79,7 @@ function SourceCreateButton({ icon, label, onSelect, thumbnail }: { icon: ReactN
   return (
     <ListRow as="button" aria-label={label} title={label} onClick={onSelect}>
       <ListRow.Leading>{thumbnail ?? <span aria-hidden="true">{icon}</span>}</ListRow.Leading>
-      <ListRow.Content><Label.xs tone="primary">{label}</Label.xs></ListRow.Content>
+      <ListRow.Content><Label.sm tone="primary">{label}</Label.sm></ListRow.Content>
     </ListRow>
   );
 }
@@ -372,57 +372,57 @@ export function AddSourceMenu({ open, onOpenChange, triggerRef, menu }: {
     >
       <Tile.Media aspect="16 / 9"><SourcePreview source={source} menu={menu} /></Tile.Media>
       <Tile.Caption className="flex-col items-stretch gap-0.5">
-        <Label.xs tone="primary">{source.name}</Label.xs>
-        <Label.xs tone="muted">{sourceTypeName(source)} · {sceneName}</Label.xs>
+        <Label.sm tone="primary">{source.name}</Label.sm>
+        <Label.sm tone="muted">{sourceTypeName(source)} · {sceneName}</Label.sm>
       </Tile.Caption>
     </Tile>
   );
 
   return (
     <>
-      <Button.Icon ref={triggerRef} variant="ghost" size="md" label="Add source" onClick={() => onOpenChange(true)}>
-        <Plus className="size-icon-sm" />
+      <Button.Icon ref={triggerRef} variant="ghost" size="lg" label="Add source" onClick={() => onOpenChange(true)}>
+        <Plus className="size-icon-md" />
       </Button.Icon>
       <Modal open={open} onClose={closeByUser} size="lg" className="sources-add-modal" initialFocus={filterRef}>
         <Modal.Header><Modal.Title>Add Source</Modal.Title></Modal.Header>
         <Modal.Body className="sources-add-modal__body">
           <aside className="sources-add-modal__create" aria-label="Create new source">
-            <div className="sources-add-modal__section-heading"><Title.h6 tone="primary">Create new</Title.h6></div>
+            <div className="sources-add-modal__section-heading"><Heading.sm tone="primary">Create new</Heading.sm></div>
             <ScrollArea className="sources-add-modal__create-scroll" aria-label="Create source types" viewportProps={{ tabIndex: 0 }}>
               <div className="sources-add-modal__create-group" role="group" aria-labelledby="sources-add-modal-capture-title">
-                <Label.xs id="sources-add-modal-capture-title" tone="muted" weight="strong" className="mb-1 ml-2">Capture</Label.xs>
-                <SourceCreateButton icon={<Monitor className="size-icon-sm" />} label="Display Capture" onSelect={() => runCreate(() => menu.onOpenCapturePicker('screen'))} />
-                <SourceCreateButton icon={<AppWindow className="size-icon-sm" />} label="Window Capture" onSelect={() => runCreate(() => menu.onOpenCapturePicker('window'))} />
-                {menu.desktopAudioMode !== 'unavailable' && <SourceCreateButton icon={<Headphones className="size-icon-sm" />} label="Audio Output Capture" onSelect={() => runCreate(() => menu.desktopAudioMode === 'system-tap' ? menu.onAddSystemAudioCapture() : menu.onOpenCapturePicker('audio'))} />}
-                {menu.applicationAudioSupported && <SourceCreateButton icon={<Headphones className="size-icon-sm" />} label="Application Audio Capture" onSelect={() => runCreate(menu.onOpenApplicationAudioPicker)} />}
-                <SourceCreateButton icon={<Webcam className="size-icon-sm" />} label="Video Capture Device" onSelect={() => runCreate(menu.onAddCamera)} />
-                <SourceCreateButton icon={<Microphone className="size-icon-sm" />} label="Audio Input Capture" onSelect={() => runCreate(menu.onAddMicrophone)} />
-                {menu.onAddNdi && <SourceCreateButton icon={<Globe className="size-icon-sm" />} label="NDI Source" onSelect={() => runCreate(menu.onAddNdi!)} />}
+                <Label.sm id="sources-add-modal-capture-title" tone="muted" weight="strong" className="mb-1 ml-2">Capture</Label.sm>
+                <SourceCreateButton icon={<Monitor className="size-icon-md" />} label="Display Capture" onSelect={() => runCreate(() => menu.onOpenCapturePicker('screen'))} />
+                <SourceCreateButton icon={<AppWindow className="size-icon-md" />} label="Window Capture" onSelect={() => runCreate(() => menu.onOpenCapturePicker('window'))} />
+                {menu.desktopAudioMode !== 'unavailable' && <SourceCreateButton icon={<Headphones className="size-icon-md" />} label="Audio Output Capture" onSelect={() => runCreate(() => menu.desktopAudioMode === 'system-tap' ? menu.onAddSystemAudioCapture() : menu.onOpenCapturePicker('audio'))} />}
+                {menu.applicationAudioSupported && <SourceCreateButton icon={<Headphones className="size-icon-md" />} label="Application Audio Capture" onSelect={() => runCreate(menu.onOpenApplicationAudioPicker)} />}
+                <SourceCreateButton icon={<Webcam className="size-icon-md" />} label="Video Capture Device" onSelect={() => runCreate(menu.onAddCamera)} />
+                <SourceCreateButton icon={<Microphone className="size-icon-md" />} label="Audio Input Capture" onSelect={() => runCreate(menu.onAddMicrophone)} />
+                {menu.onAddNdi && <SourceCreateButton icon={<Globe className="size-icon-md" />} label="NDI Source" onSelect={() => runCreate(menu.onAddNdi!)} />}
               </div>
               <div className="sources-add-modal__create-group" role="group" aria-labelledby="sources-add-modal-media-title">
-                <Label.xs id="sources-add-modal-media-title" tone="muted" weight="strong" className="mb-1 ml-2">Media</Label.xs>
-                <SourceCreateButton icon={<ImageIcon className="size-icon-sm" />} label="Image" onSelect={() => runCreate(() => menu.onAddMedia('image'))} />
-                <SourceCreateButton icon={<Images className="size-icon-sm" />} label="Image Slideshow" onSelect={() => runCreate(menu.onAddSlideshow)} />
-                <SourceCreateButton icon={<PresentationChart className="size-icon-sm" />} label="Presentation" onSelect={() => runCreate(menu.onAddPresentation)} />
-                <SourceCreateButton icon={<FileVideo className="size-icon-sm" />} label="Media Source" onSelect={() => runCreate(() => menu.onAddMedia('video'))} />
-                <SourceCreateButton icon={<FileAudio className="size-icon-sm" />} label="Audio File" onSelect={() => runCreate(() => menu.onAddMedia('audio'))} />
-                <SourceCreateButton icon={<Globe className="size-icon-sm" />} label="Browser Source" onSelect={() => runCreate(menu.onOpenBrowserDialog)} />
+                <Label.sm id="sources-add-modal-media-title" tone="muted" weight="strong" className="mb-1 ml-2">Media</Label.sm>
+                <SourceCreateButton icon={<ImageIcon className="size-icon-md" />} label="Image" onSelect={() => runCreate(() => menu.onAddMedia('image'))} />
+                <SourceCreateButton icon={<Images className="size-icon-md" />} label="Image Slideshow" onSelect={() => runCreate(menu.onAddSlideshow)} />
+                <SourceCreateButton icon={<PresentationChart className="size-icon-md" />} label="Presentation" onSelect={() => runCreate(menu.onAddPresentation)} />
+                <SourceCreateButton icon={<FileVideo className="size-icon-md" />} label="Media Source" onSelect={() => runCreate(() => menu.onAddMedia('video'))} />
+                <SourceCreateButton icon={<FileAudio className="size-icon-md" />} label="Audio File" onSelect={() => runCreate(() => menu.onAddMedia('audio'))} />
+                <SourceCreateButton icon={<Globe className="size-icon-md" />} label="Browser Source" onSelect={() => runCreate(menu.onOpenBrowserDialog)} />
               </div>
               <div className="sources-add-modal__create-group" role="group" aria-labelledby="sources-add-modal-graphics-title">
-                <Label.xs id="sources-add-modal-graphics-title" tone="muted" weight="strong" className="mb-1 ml-2">Graphics</Label.xs>
-                <SourceCreateButton icon={<TextT className="size-icon-sm" />} label="Text" onSelect={() => runCreate(menu.onAddText)} />
-                <SourceCreateButton icon={<StackSimple className="size-icon-sm" />} label="Color Source" onSelect={() => runCreate(menu.onAddColor)} />
+                <Label.sm id="sources-add-modal-graphics-title" tone="muted" weight="strong" className="mb-1 ml-2">Graphics</Label.sm>
+                <SourceCreateButton icon={<TextT className="size-icon-md" />} label="Text" onSelect={() => runCreate(menu.onAddText)} />
+                <SourceCreateButton icon={<StackSimple className="size-icon-md" />} label="Color Source" onSelect={() => runCreate(menu.onAddColor)} />
               </div>
               <div className="sources-add-modal__create-group" role="group" aria-labelledby="sources-add-modal-compositions-title">
-                <Label.xs id="sources-add-modal-compositions-title" tone="muted" weight="strong" className="mb-1 ml-2">Compositions</Label.xs>
-                {menu.referenceableScenes.map((scene) => <SourceCreateButton key={scene.id} icon={<Layout className="size-icon-sm" />} thumbnail={<CompositionThumbnail scene={scene} menu={menu} />} label={scene.name} onSelect={() => runCreate(() => menu.onAddSceneReference(scene))} />)}
+                <Label.sm id="sources-add-modal-compositions-title" tone="muted" weight="strong" className="mb-1 ml-2">Compositions</Label.sm>
+                {menu.referenceableScenes.map((scene) => <SourceCreateButton key={scene.id} icon={<Layout className="size-icon-md" />} thumbnail={<CompositionThumbnail scene={scene} menu={menu} />} label={scene.name} onSelect={() => runCreate(() => menu.onAddSceneReference(scene))} />)}
                 {menu.referenceableScenes.length === 0 && <p className="sources-add-modal__unavailable">No other compositions available.</p>}
               </div>
             </ScrollArea>
           </aside>
           <section className="sources-add-modal__existing" aria-labelledby="sources-add-modal-existing-title">
             <div className="sources-add-modal__section-heading">
-              <Title.h6 id="sources-add-modal-existing-title" tone="primary">Existing sources</Title.h6>
+              <Heading.sm id="sources-add-modal-existing-title" tone="primary">Existing sources</Heading.sm>
             </div>
             <div className="sources-add-modal__filters">
               <TextField
@@ -435,8 +435,8 @@ export function AddSourceMenu({ open, onOpenChange, triggerRef, menu }: {
                 value={query}
                 onValueChange={setQuery}
               >
-                <MagnifyingGlass className="order-first size-icon-sm shrink-0 text-tertiary" aria-hidden="true" />
-                {query && <Button.Icon size="xs" variant="ghost" label="Clear source filter" onClick={() => setQuery('')}><X /></Button.Icon>}
+                <MagnifyingGlass className="order-first size-icon-md shrink-0 text-tertiary" aria-hidden="true" />
+                {query && <Button.Icon size="sm" variant="ghost" label="Clear source filter" onClick={() => setQuery('')}><X /></Button.Icon>}
               </TextField>
               <Field labelPlacement="hidden" className="w-28 shrink-0">
                 <Field.Label>Source type</Field.Label>
@@ -449,7 +449,7 @@ export function AddSourceMenu({ open, onOpenChange, triggerRef, menu }: {
               {filteredSources.length > 0
                 ? <div className="sources-add-modal__source-list">{filteredSources.map(sourceChoice)}</div>
                 : <EmptyState.Root fill className="min-h-fit">
-                  <EmptyState.Icon><StackSimple className="size-icon-md" /></EmptyState.Icon>
+                  <EmptyState.Icon><StackSimple className="size-icon-lg" /></EmptyState.Icon>
                   <EmptyState.Title>{query ? 'No matches' : 'No reusable sources'}</EmptyState.Title>
                 </EmptyState.Root>}
             </ScrollArea>

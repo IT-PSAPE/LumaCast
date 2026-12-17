@@ -1,8 +1,9 @@
 import { Children, createContext, isValidElement, useContext, useId, type ReactElement, type ReactNode } from 'react';
 import { cn } from './cn';
-import { Label, Paragraph } from './text';
+import { Label, Body } from './text';
 
 export type FieldLabelPlacement = 'top' | 'inline' | 'hidden';
+export type FieldSize = 'sm' | 'md';
 
 export interface FieldContextValue {
   id: string;
@@ -14,6 +15,7 @@ export interface FieldContextValue {
   disabled: boolean;
   required: boolean;
   labelPlacement: FieldLabelPlacement;
+  size: FieldSize;
 }
 
 const FieldContext = createContext<FieldContextValue | null>(null);
@@ -26,6 +28,8 @@ export interface FieldProps {
   /** Optional stable id for the control. Generated when omitted. */
   id?: string;
   labelPlacement?: FieldLabelPlacement;
+  /** Label text size. `sm` matches the 12px text of controls in inspector panels. */
+  size?: FieldSize;
   /** Marks the composed control invalid and links its error message to it. */
   invalid?: boolean;
   required?: boolean;
@@ -34,7 +38,7 @@ export interface FieldProps {
   children: ReactNode;
 }
 
-function FieldRoot({ id: explicitId, labelPlacement = 'top', invalid = false, required = false, disabled = false, className, children }: FieldProps): ReactElement {
+function FieldRoot({ id: explicitId, labelPlacement = 'top', size = 'md', invalid = false, required = false, disabled = false, className, children }: FieldProps): ReactElement {
   const generated = useId();
   const id = explicitId ?? generated;
   const errorId = `${id}-error`;
@@ -46,7 +50,7 @@ function FieldRoot({ id: explicitId, labelPlacement = 'top', invalid = false, re
   const hasError = invalid || hasComposedError;
   const labelledBy = hasComposedLabel ? `${id}-label` : undefined;
   const describedBy = hasComposedError ? errorId : hasComposedHint ? hintId : undefined;
-  const context: FieldContextValue = { id, errorId, hintId, labelledBy, describedBy, invalid: hasError, disabled, required, labelPlacement };
+  const context: FieldContextValue = { id, errorId, hintId, labelledBy, describedBy, invalid: hasError, disabled, required, labelPlacement, size };
 
   // Inline rows wrap so a hint or error takes its own line; a full-width control must share the label's line instead.
   return (
@@ -62,9 +66,10 @@ export interface FieldLabelProps { children: ReactNode; className?: string }
 function FieldLabel({ children, className }: FieldLabelProps): ReactElement {
   const field = useContext(FieldContext);
   if (!field) throw new Error('Field.Label must be rendered inside Field.');
+  const Text = field.size === 'sm' ? Label.sm : Label.md;
   return (
-    <label id={`${field.id}-label`} htmlFor={field.id} className={cn('shrink-0', field.labelPlacement === 'hidden' && 'sr-only', field.disabled && 'opacity-50', className)}>
-      <Label.sm tone="secondary">{children}</Label.sm>{field.required ? <FieldRequired /> : null}
+    <label id={`${field.id}-label`} htmlFor={field.id} className={cn('shrink-0', field.labelPlacement === 'inline' && 'flex items-center', field.labelPlacement === 'hidden' && 'sr-only', field.disabled && 'opacity-50', className)}>
+      <Text tone="secondary">{children}</Text>{field.required ? <FieldRequired /> : null}
     </label>
   );
 }
@@ -73,18 +78,18 @@ export interface FieldHintProps { children: ReactNode; className?: string }
 function FieldHint({ children, className }: FieldHintProps): ReactElement {
   const field = useContext(FieldContext);
   if (!field) throw new Error('Field.Hint must be rendered inside Field.');
-  return <Paragraph.xs id={field.hintId} tone="muted" className={cn('field-hint', field.labelPlacement === 'inline' && 'basis-full', className)}>{children}</Paragraph.xs>;
+  return <Body.sm id={field.hintId} tone="muted" className={cn('field-hint', field.labelPlacement === 'inline' && 'basis-full', className)}>{children}</Body.sm>;
 }
 
 export interface FieldErrorProps { children: ReactNode; className?: string }
 function FieldError({ children, className }: FieldErrorProps): ReactElement {
   const field = useContext(FieldContext);
   if (!field) throw new Error('Field.Error must be rendered inside Field.');
-  return <Paragraph.xs id={field.errorId} role="alert" tone="error" className={cn('field-error', field.labelPlacement === 'inline' && 'basis-full', className)}>{children}</Paragraph.xs>;
+  return <Body.sm id={field.errorId} role="alert" tone="error" className={cn('field-error', field.labelPlacement === 'inline' && 'basis-full', className)}>{children}</Body.sm>;
 }
 
 function FieldRequired(): ReactElement {
-  return <Label.xs aria-hidden="true" tone="error" className="ml-0.5">*</Label.xs>;
+  return <Label.sm aria-hidden="true" tone="error" className="ml-0.5">*</Label.sm>;
 }
 
 export const Field = Object.assign(FieldRoot, {

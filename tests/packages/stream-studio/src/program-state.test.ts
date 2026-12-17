@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createProgramSnapshot, programConfigurationMatches, programSnapshotToProject } from '../../../../packages/stream-studio/src/features/scenes/program-state';
+import { createProgramSnapshot, programConfigurationMatches, programSnapshotToProject, withDraftMixer } from '../../../../packages/stream-studio/src/features/scenes/program-state';
 import type { StreamProject, StreamSource } from '@lumacast/stream-model';
 
 function source(id: string, overrides: Partial<StreamSource> = {}): StreamSource {
@@ -53,6 +53,29 @@ describe('Program snapshots', () => {
     draft.scenes.find((scene) => scene.id === 'nested')!.sources[0]!.volume = 0.25;
     expect(programConfigurationMatches(draft, snapshot)).toBe(false);
     expect(programConfigurationMatches({ ...draft, output: { ...draft.output, width: 1280 } }, snapshot)).toBe(false);
+  });
+
+  it('takes the mixer from the draft and leaves every other edit staged', () => {
+    const draft = project();
+    draft.scenes[1]!.sources.push(source('group', { kind: 'group', children: [source('mic')] }));
+    const snapshot = createProgramSnapshot(draft)!;
+    const media = draft.scenes.find((scene) => scene.id === 'nested')!.sources[0]!;
+    media.volume = 0.25;
+    media.name = 'Renamed';
+    draft.scenes[1]!.sources[1]!.children![0]!.muted = true;
+
+    const mixed = withDraftMixer(snapshot, draft);
+    const nested = mixed.scenes.find((scene) => scene.id === 'nested')!;
+    expect(nested.sources[0]).toMatchObject({ volume: 0.25, name: 'media' });
+    expect(nested.sources[1]!.children![0]!.muted).toBe(true);
+    expect(snapshot.scenes[1]!.sources[0]!.volume).toBe(1);
+  });
+
+  it('keeps the same snapshot when the mixer did not change, so Program is not rebuilt', () => {
+    const draft = project();
+    const snapshot = createProgramSnapshot(draft)!;
+    draft.scenes.find((scene) => scene.id === 'nested')!.sources[0]!.name = 'Renamed';
+    expect(withDraftMixer(snapshot, draft)).toBe(snapshot);
   });
 
   it('returns no snapshot for a missing Program root', () => {

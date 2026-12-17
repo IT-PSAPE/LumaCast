@@ -89,7 +89,7 @@ export function TrimBar({ onSeek, position, onValueChange, disabled, ...slider }
         <span
           data-trim-playhead=""
           aria-hidden="true"
-          className="pointer-events-none absolute left-0 top-1/2 z-0 h-4 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-current text-primary"
+          className="pointer-events-none absolute left-0 top-1/2 z-0 h-4 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-hairline bg-current text-primary"
           style={{ left: `${Math.min(100, Math.max(0, ((position - min) / (max - min)) * 100))}%` }}
         />
       ) : null}

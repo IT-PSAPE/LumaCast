@@ -46,8 +46,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           ? 'flex h-full flex-col items-center justify-center gap-3 bg-primary p-6 text-center text-primary'
           : 'flex size-full min-h-0 flex-col items-center justify-center gap-2 overflow-hidden bg-primary p-4 text-center text-primary'}
       >
-        <p className="label-sm">{`${region} stopped working`}</p>
-        <p className="paragraph-xs max-w-md text-secondary">
+        <p className="text-label-md">{`${region} stopped working`}</p>
+        <p className="text-body-sm max-w-md text-secondary">
           Your project is unchanged and autosave is still running.
         </p>
         <div className="flex gap-2">

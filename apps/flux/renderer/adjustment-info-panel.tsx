@@ -67,7 +67,7 @@ function FileInformationSection({
             </div>
           ))}
         </dl>
-        <Button size="sm" fullWidth className="mt-2" onClick={() => onAction("relink")}>
+        <Button size="md" fullWidth className="mt-2" onClick={() => onAction("relink")}>
           Relink original file
         </Button>
       </Accordion.Panel>

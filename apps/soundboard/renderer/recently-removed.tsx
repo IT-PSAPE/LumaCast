@@ -29,11 +29,11 @@ export function RecentlyRemoved({ open, items, busy, now, onClose, onRestore }: 
                   {item.kind === "board" ? <VinylRecord size={17} /> : <SpeakerHigh size={17} />}
                 </ListRow.Leading>
                 <ListRow.Content>
-                  <Label.sm tone="primary" title={item.name}>{item.name}</Label.sm>
-                  <Label.xs tone="muted" className="w-full">{detail(item)} · {formatRelativeAge(item.removedAt, now)}</Label.xs>
+                  <Label.md tone="primary" title={item.name}>{item.name}</Label.md>
+                  <Label.sm tone="muted" className="w-full">{detail(item)} · {formatRelativeAge(item.removedAt, now)}</Label.sm>
                 </ListRow.Content>
                 <ListRow.Actions>
-                  <Button size="sm" label={`Restore ${item.name}`} disabled={busy} onClick={() => onRestore(item)}>Restore</Button>
+                  <Button size="md" label={`Restore ${item.name}`} disabled={busy} onClick={() => onRestore(item)}>Restore</Button>
                 </ListRow.Actions>
               </ListRow>
             </li>

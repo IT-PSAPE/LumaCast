@@ -4,8 +4,8 @@ import {
   type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent,
   type ReactNode, type SetStateAction,
 } from 'react';
-import { DotsThree, FilmSlate, Plus, StackSimple, Trash } from '@phosphor-icons/react';
-import { Input, Modal, PointContextMenu, Panel, Button, DropdownMenu, Label, ScrollArea, Tile, Tooltip, cn, usePointContextMenu, type MenuEntry, type PointContextMenuTrigger } from '@lumacast/ui';
+import { FilmSlate, StackSimple, Trash } from '@phosphor-icons/react';
+import { Input, Modal, PointContextMenu, Panel, Button, DropdownMenu, Label, ScrollArea, Tile, Tooltip, cn, usePointContextMenu, type MenuEntry, type PointContextMenuTrigger, DotsThree, Plus } from '@lumacast/ui';
 import { moveSelectedIds, useMultiSelection, useMultiSelectionKeyHandler, type SelectionModifiers } from '@lumacast/selection';
 import { reorderSelectionOnDrop } from '../scene/scene-order';
 import { dockMenuEntries } from './dock-header';
@@ -421,15 +421,15 @@ export function ScenesDock({
       <Panel.Header data-dock-handle className="cursor-grab select-none">
         <Panel.HeaderContent>
           <FilmSlate />
-          <Label.sm tone="primary">Scenes</Label.sm>
+          <Label.md tone="primary">Scenes</Label.md>
         </Panel.HeaderContent>
         <Panel.HeaderActions>
-          <Button.Icon variant="ghost" size="md" label="Add scene" onClick={onAddScene}><Plus /></Button.Icon>
-          {selectionCount > 1 && <Tooltip content={`Delete ${selectionCount} selected scenes`}><Button.Icon variant="ghost" size="md" label={`Delete ${selectionCount} selected scenes`} onClick={() => {
+          <Button.Icon variant="ghost" size="lg" label="Add scene" onClick={onAddScene}><Plus /></Button.Icon>
+          {selectionCount > 1 && <Tooltip content={`Delete ${selectionCount} selected scenes`}><Button.Icon variant="ghost" size="lg" label={`Delete ${selectionCount} selected scenes`} onClick={() => {
             const firstSelected = scenes.find((scene) => selection.selectedIds.has(scene.id));
             if (firstSelected) requestRemove(firstSelected);
           }}><Trash /></Button.Icon></Tooltip>}
-          <DropdownMenu trigger={<Button.Icon variant="ghost" size="md" label="Scenes actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('Scenes', [], onHide)} align="end" />
+          <DropdownMenu trigger={<Button.Icon variant="ghost" size="lg" label="Scenes actions"><DotsThree /></Button.Icon>} entries={dockMenuEntries('Scenes', [], onHide)} align="end" />
         </Panel.HeaderActions>
       </Panel.Header>
       <Panel.Body>
@@ -476,13 +476,13 @@ export function ScenesDock({
               onPointerDown={(event) => handleRowPointerDown(event, scene)}
             >
               <Tile.Media aspect="16 / 9" className="scene-thumbnail-slot pointer-events-none grid place-items-center [&>*]:size-full" title={`Preview of ${scene.name}`}>
-                {renderThumbnail?.(scene) ?? <span className="grid place-items-center text-tertiary" aria-hidden="true"><StackSimple className="size-icon-sm" /></span>}
+                {renderThumbnail?.(scene) ?? <span className="grid place-items-center text-tertiary" aria-hidden="true"><StackSimple className="size-icon-md" /></span>}
               </Tile.Media>
               <Tile.Caption className="flex-col items-start justify-center gap-1">
-                <Label.xs tone="primary" weight={isSelected ? 'strong' : 'regular'} className="min-w-0 truncate" title={scene.name}>{scene.name}</Label.xs>
+                <Label.sm tone="primary" weight={isSelected ? 'strong' : 'regular'} className="min-w-0 truncate" title={scene.name}>{scene.name}</Label.sm>
                 <span className="flex min-w-0 flex-wrap items-center gap-1">
-                  {isPreview && <span id={`scene-preview-status-${scene.id}`} className="inline-flex"><Tally state="preview" label="PREVIEW" size="sm" /></span>}
-                  {isLive && <span id={`scene-live-status-${scene.id}`} className="inline-flex"><Tally state="live" label="LIVE" size="sm" /></span>}
+                  {isPreview && <span id={`scene-preview-status-${scene.id}`} className="inline-flex"><Tally state="preview" label="PREVIEW" /></span>}
+                  {isLive && <span id={`scene-live-status-${scene.id}`} className="inline-flex"><Tally state="live" label="LIVE" /></span>}
                 </span>
               </Tile.Caption>
               {isRenaming && <Tile.Overlay className="left-24 right-1 top-1 bottom-1 z-10 flex items-center">
@@ -519,7 +519,7 @@ export function ScenesDock({
         onClose={() => setPendingDeleteIds(null)}
         size="sm"
       ><Modal.Header><Modal.Title>{`Delete ${pendingDeleteIds?.length ?? 0} scenes?`}</Modal.Title></Modal.Header>
-        <div className="label-xs px-4 py-5 leading-normal text-secondary">
+        <div className="text-label-sm px-4 py-5 leading-[1.4] text-secondary">
           Delete {pendingDeleteIds?.length ?? 0} selected scenes and remove their sources and scene references from this collection?
           {pendingDeleteIds?.length === scenes.length - 1 ? ' One scene will remain in the collection.' : ''}
         </div>

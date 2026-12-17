@@ -34,8 +34,14 @@ and `settings`.
 | More views menu | Macros | `macro-editor` |
 | Settings gear | Settings | `settings` |
 
-The separate Audience and Stage toolbar buttons toggle their NDI outputs.
-Their indicators match the output states in the status bar. Enter and Space
+A new installation has two outputs, Audience and Stage. The first has a toolbar
+button that turns it on and off, and it cannot be removed. The Outputs button
+beside it opens a panel with every output: its name,
+status and switch, what it carries and where it goes. Its other settings are in
+its More menu, and an icon beside the name says when it cannot send or leaves
+out layers. The dot is grey when off, green when on, and orange
+when on but unable to send, such as when its display is unplugged; the Outputs
+button shows one for outputs without a button of their own. Enter and Space
 operate the focused output button. Selecting Stage in More views opens the
 stage editor. Settings is a full screen. The router eagerly loads Show and
 lazily loads editors and Settings.
@@ -77,9 +83,17 @@ layers/inspector components rather than the shared scene-element inspector.
 
 ### Settings (`data-ui-region="settings-layout"`)
 
-Sidebar entries: Appearance, Output, Overlays, Media, Assistant, Observability,
-and Import & Export. The selected entry is stored as `settingsTab` in the
-workbench context.
+Sidebar entries, each with an icon, in five groups:
+
+- Preferences: Appearance, Hotkeys
+- Production: Outputs, Overlays, Media
+- Stream: Channels, Encoding, Recording, Video, Audio, Advanced
+- Agentic: Assistant
+- System: Import & Export, Observability
+
+The selected entry is stored as `settingsTab` in the workbench context. Hotkeys
+opens the Stream host's page. Appearance offers the themes as stacked cards,
+each with a small drawing of Show in that theme.
 
 ## 4. Keyboard Shortcuts
 

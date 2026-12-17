@@ -74,7 +74,7 @@ export function TimeRuler() {
             className="pointer-events-none absolute bottom-0 h-full w-px bg-tertiary"
             style={{ left: msToPx(tick.ms - view.scrollMs, view.zoom) }}
           >
-            <span className="absolute bottom-1.5 left-1 whitespace-nowrap label-xs text-tertiary">{tick.label}</span>
+            <span className="absolute bottom-1.5 left-1 whitespace-nowrap text-label-sm text-tertiary">{tick.label}</span>
           </div>
         ))}
       </div>

@@ -70,7 +70,11 @@ export function StageVideo({ source, stream, elements, mediaElements, mediaPlayb
         delete element.dataset.runtimeMediaEnded;
       }
       mediaPositionRestoreRef.current = positionRestore;
+      // A video that has never played has no frame to draw until it seeks, so an off-air scene would show black.
+      const showFirstFrame = () => { if (element.paused && element.currentTime === 0) element.currentTime = 0; };
+      element.addEventListener('loadeddata', showFirstFrame);
       return () => {
+        element.removeEventListener('loadeddata', showFirstFrame);
         rememberMediaPlaybackPosition(
           mediaPlaybackPositions,
           source.id,

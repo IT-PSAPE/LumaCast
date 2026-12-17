@@ -3,10 +3,9 @@
 // its internal parts, named per ADR-0036's compound-component convention even
 // though there is only one call site today. The parts live in sibling
 // `agent-chat-*` files; this module owns the overlay shell and the header.
-import { List, Plus, X } from '@phosphor-icons/react';
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Button, useOverlayContainer, useOverlayStackEntry } from '@lumacast/ui';
+import { Button, useOverlayContainer, useOverlayStackEntry, List, Plus, X } from '@lumacast/ui';
 import { RenameField, type RenameFieldHandle } from '@renderer/components/form/rename-field';
 import { useAgentChat, type AgentChatView } from './agent-chat-context';
 import { Composer } from './agent-chat-composer';
@@ -75,10 +74,10 @@ function Header() {
           ref={renameRef}
           value={activeThread.title}
           onValueChange={(next) => void actions.renameThread(activeThread.id, next)}
-          className="min-w-0 flex-1 px-1 text-sm font-medium text-primary"
+          className="min-w-0 flex-1 px-1 text-label-sm text-primary"
         />
       ) : (
-        <span className="min-w-0 flex-1 truncate px-1 text-sm font-medium text-primary">
+        <span className="min-w-0 flex-1 truncate px-1 text-label-sm text-primary">
           {state.view === 'threads' ? 'Threads' : 'Assistant'}
         </span>
       )}

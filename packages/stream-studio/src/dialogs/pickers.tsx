@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react';
-import { CaretDown, Headphones } from '@phosphor-icons/react';
-import { Field, Checkbox, Label, ListRow, Modal, Button, ScrollArea, Select, Tile  } from '@lumacast/ui';
+import { Headphones } from '@phosphor-icons/react';
+import { Field, Checkbox, Label, ListRow, Modal, Button, ScrollArea, Select, Tile, CaretDown  } from '@lumacast/ui';
 import { WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE, type CaptureAudioMode } from '@lumacast/stream-model';
 import type { AudioApplicationOption, CaptureCursorMode, DesktopSourceOption } from '@lumacast/stream-model';
 import { explicitAudioInputDevices, type InputCaptureKind, type InputDeviceOption } from '../features/capture';
@@ -32,7 +32,7 @@ export interface CapturePickerProps {
   onClose: () => void;
 }
 
-const EMPTY_NOTE = 'label-xs col-span-full grid min-h-width-xs place-items-center text-tertiary';
+const EMPTY_NOTE = 'text-label-sm col-span-full grid min-h-width-xs place-items-center text-tertiary';
 
 const applicationOptionValue = (application: AudioApplicationOption): string => `${application.pid}:${application.path}`;
 
@@ -85,9 +85,9 @@ export function CapturePicker({
         {captureKind === 'window' && <div className="flex flex-col gap-2 border-t border-[var(--border-color-secondary)] px-5 py-4">
           <div className="flex min-h-row-sm items-center gap-2">
             <Checkbox label="Capture audio" checked={false} disabled onCheckedChange={() => undefined} />
-            <Headphones className="size-icon-sm ml-auto text-tertiary" />
+            <Headphones className="size-icon-md ml-auto text-tertiary" />
           </div>
-          <div className="text-sm text-secondary">{WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE}</div>
+          <div className="text-body-sm text-secondary">{WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE}</div>
         </div>}
         {captureKind === 'screen' && hasAudioChoices && <div className="flex flex-col gap-3 border-t border-[var(--border-color-secondary)] px-5 py-4">
           <div className="flex min-h-row-sm items-center gap-2">
@@ -105,7 +105,7 @@ export function CapturePicker({
                 if (defaultMode === 'application') onLoadCaptureAudioApplications();
               }}
             />
-            <Headphones className="size-icon-sm ml-auto text-tertiary" />
+            <Headphones className="size-icon-md ml-auto text-tertiary" />
           </div>
           {captureAudioMode !== 'off' && <>
             <Field labelPlacement="inline" disabled={working || audioSourceOptions.length < 2}>
@@ -143,7 +143,7 @@ export function CapturePicker({
             </>}
           </>}
         </div>}
-        {captureKind !== 'audio' && <div className="label-xs flex min-h-row-lg items-center justify-between gap-2 border-t border-secondary px-5 text-secondary"><span>Capture Cursor</span><Field labelPlacement="hidden">
+        {captureKind !== 'audio' && <div className="text-label-sm flex min-h-row-lg items-center justify-between gap-2 border-t border-secondary px-5 text-secondary"><span>Capture Cursor</span><Field labelPlacement="hidden">
           <Field.Label>Capture cursor</Field.Label>
           <Select
             className="w-width-xs"
@@ -179,8 +179,8 @@ export function InputDevicePicker({ kind, devices, audioDevices, captureAudioEna
           {devices.length === 0
             ? <div className={EMPTY_NOTE}>No devices are available.</div>
             : devices.map((device) => <ListRow key={device.deviceId || device.label} as="button" disabled={working} className="min-h-row-lg border border-primary bg-secondary" onClick={() => onChoose(device)}>
-              <ListRow.Content><Label.xs tone="primary">{device.label}</Label.xs></ListRow.Content>
-              <ListRow.Trailing><CaretDown className="size-icon-sm" /></ListRow.Trailing>
+              <ListRow.Content><Label.sm tone="primary">{device.label}</Label.sm></ListRow.Content>
+              <ListRow.Trailing><CaretDown className="size-icon-md" /></ListRow.Trailing>
             </ListRow>)}
         </ScrollArea>
         {kind === 'camera' && <div className="flex flex-col gap-3 border-t border-[var(--border-color-secondary)] px-5 py-4">
@@ -217,13 +217,13 @@ export interface ApplicationAudioPickerProps {
 export function ApplicationAudioPicker({ options, targetSourceId, runtimesSnapshot, working, onChoose, onClose }: ApplicationAudioPickerProps) {
   return (
     <Modal open size="sm" onClose={onClose} closeDisabled={working}><Modal.Header><Modal.Title>{targetSourceId ? (runtimesSnapshot.has(targetSourceId) ? 'Change application' : 'Reconnect application') : 'Select an application'}</Modal.Title></Modal.Header>
-        <p className="px-5 pt-4 text-sm text-secondary">Captures audio from the selected app, including its other windows.</p>
+        <p className="px-5 pt-4 text-body-sm text-secondary">Captures audio from the selected app, including its other windows.</p>
         <ScrollArea className="max-h-[55vh] min-h-width-xs flex-1" viewportClassName="[&>div]:flex [&>div]:flex-col [&>div]:gap-1 [&>div]:px-4 [&>div]:py-3">
           {options.length === 0
             ? <div className={EMPTY_NOTE}>No apps with audio sessions are available.</div>
             : options.map((application) => <ListRow key={`${application.pid}:${application.path}`} as="button" disabled={working} className="min-h-row-lg border border-primary bg-secondary" onClick={() => onChoose(application)}>
-              <ListRow.Content><Label.xs tone="primary" title={application.path}>{application.name}</Label.xs></ListRow.Content>
-              <ListRow.Trailing><CaretDown className="size-icon-sm" /></ListRow.Trailing>
+              <ListRow.Content><Label.sm tone="primary" title={application.path}>{application.name}</Label.sm></ListRow.Content>
+              <ListRow.Trailing><CaretDown className="size-icon-md" /></ListRow.Trailing>
             </ListRow>)}
         </ScrollArea>
       <Modal.Footer><Button size="lg" disabled={working} onClick={onClose}>Cancel</Button></Modal.Footer>

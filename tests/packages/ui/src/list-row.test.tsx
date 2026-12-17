@@ -6,7 +6,7 @@ afterEach(cleanup);
 
 describe('ListRow', () => {
   it('Content composes truncating Typography labels', () => {
-    render(<ListRow as="button"><ListRow.Content><Label.xs tone="primary">A very long name</Label.xs></ListRow.Content></ListRow>);
+    render(<ListRow as="button"><ListRow.Content><Label.sm tone="primary">A very long name</Label.sm></ListRow.Content></ListRow>);
     const label = screen.getByText('A very long name');
     expect(label.className).toContain('min-w-0');
     expect(label.className).toContain('truncate');
@@ -15,7 +15,7 @@ describe('ListRow', () => {
   it('selected: aria-current, selected surface and strong label', () => {
     const { container } = render(
       <ListRow as="button" selected>
-        <ListRow.Content><Label.xs tone="primary" weight="strong">One</Label.xs></ListRow.Content>
+        <ListRow.Content><Label.sm tone="primary" weight="strong">One</Label.sm></ListRow.Content>
       </ListRow>,
     );
     expect(screen.getByRole('button', { name: 'One' }).getAttribute('aria-current')).toBe('true');
@@ -27,21 +27,21 @@ describe('ListRow', () => {
   });
 
   it('Content strengthens its Label parts only while the row is selected', () => {
-    const { container, rerender } = render(<ListRow as="button" selected><ListRow.Content><Label.xs tone="primary">One</Label.xs></ListRow.Content></ListRow>);
+    const { container, rerender } = render(<ListRow as="button" selected><ListRow.Content><Label.sm tone="primary">One</Label.sm></ListRow.Content></ListRow>);
     const strong = 'group-data-[selected]/row:[&_[class*=label-]]:font-semibold';
     expect(screen.getByText('One').parentElement?.className).toContain(strong);
     expect((container.firstElementChild as HTMLElement).hasAttribute('data-selected')).toBe(true);
-    rerender(<ListRow as="button"><ListRow.Content><Label.xs tone="primary">One</Label.xs></ListRow.Content></ListRow>);
+    rerender(<ListRow as="button"><ListRow.Content><Label.sm tone="primary">One</Label.sm></ListRow.Content></ListRow>);
     expect((container.firstElementChild as HTMLElement).hasAttribute('data-selected')).toBe(false);
   });
 
   it('unselected has no aria-current', () => {
-    render(<ListRow as="button"><ListRow.Content><Label.xs tone="primary">One</Label.xs></ListRow.Content></ListRow>);
+    render(<ListRow as="button"><ListRow.Content><Label.sm tone="primary">One</Label.sm></ListRow.Content></ListRow>);
     expect(screen.getByRole('button', { name: 'One' }).hasAttribute('aria-current')).toBe(false);
   });
 
   it('renders the requested element', () => {
-    const content = <ListRow.Content><Label.xs tone="primary">X</Label.xs></ListRow.Content>;
+    const content = <ListRow.Content><Label.sm tone="primary">X</Label.sm></ListRow.Content>;
     const { rerender } = render(<ListRow as="button" onClick={() => {}}>{content}</ListRow>);
     expect(screen.getByRole('button', { name: 'X' }).tagName).toBe('BUTTON');
     rerender(<ListRow as="a" href="/x">{content}</ListRow>);
@@ -54,7 +54,7 @@ describe('ListRow', () => {
 
   it('disabled button does not fire onClick', () => {
     const onClick = vi.fn();
-    render(<ListRow as="button" disabled onClick={onClick}><ListRow.Content><Label.xs tone="primary">X</Label.xs></ListRow.Content></ListRow>);
+    render(<ListRow as="button" disabled onClick={onClick}><ListRow.Content><Label.sm tone="primary">X</Label.sm></ListRow.Content></ListRow>);
     fireEvent.click(screen.getByRole('button', { name: 'X' }));
     expect(onClick).not.toHaveBeenCalled();
   });
@@ -64,7 +64,7 @@ describe('ListRow', () => {
     const onAction = vi.fn();
     render(
       <ListRow as="button" onClick={onRow}>
-        <ListRow.Content><Label.xs tone="primary">Scene</Label.xs></ListRow.Content>
+        <ListRow.Content><Label.sm tone="primary">Scene</Label.sm></ListRow.Content>
         <ListRow.Actions><button type="button" aria-label="Delete" onClick={onAction} /></ListRow.Actions>
       </ListRow>,
     );
@@ -84,7 +84,7 @@ describe('ListRow', () => {
 
   it('div surface activates with Enter and Space', () => {
     const onClick = vi.fn();
-    render(<ListRow onClick={onClick}><ListRow.Content><Label.xs tone="primary">Row</Label.xs></ListRow.Content></ListRow>);
+    render(<ListRow onClick={onClick}><ListRow.Content><Label.sm tone="primary">Row</Label.sm></ListRow.Content></ListRow>);
     const row = screen.getByRole('button', { name: 'Row' });
     expect(row.tabIndex).toBe(0);
     fireEvent.keyDown(row, { key: 'Enter' });
@@ -95,7 +95,7 @@ describe('ListRow', () => {
   it('actions hide until hover/focus by default but stay in the DOM and tab order', () => {
     render(
       <ListRow onClick={() => {}}>
-        <ListRow.Content><Label.xs tone="primary">Row</Label.xs></ListRow.Content>
+        <ListRow.Content><Label.sm tone="primary">Row</Label.sm></ListRow.Content>
         <ListRow.Actions><button>Revoke</button></ListRow.Actions>
       </ListRow>,
     );
@@ -106,21 +106,21 @@ describe('ListRow', () => {
   });
 
   it('actions="always" are never faded', () => {
-    render(<ListRow actions="always"><ListRow.Content><Label.xs tone="primary">Row</Label.xs></ListRow.Content><ListRow.Actions><button>Update</button></ListRow.Actions></ListRow>);
+    render(<ListRow actions="always"><ListRow.Content><Label.sm tone="primary">Row</Label.sm></ListRow.Content><ListRow.Actions><button>Update</button></ListRow.Actions></ListRow>);
     const wrap = screen.getByRole('button', { name: 'Update' }).parentElement!;
     expect(wrap.className).not.toContain('opacity-0');
   });
 
   it('Content composes an optional secondary line', () => {
-    const { container, rerender } = render(<ListRow><ListRow.Content><Label.sm tone="primary">Name</Label.sm></ListRow.Content></ListRow>);
+    const { container, rerender } = render(<ListRow><ListRow.Content><Label.md tone="primary">Name</Label.md></ListRow.Content></ListRow>);
     expect(container.querySelector('[data-list-row-description]')).toBeNull();
-    rerender(<ListRow><ListRow.Content><Label.sm tone="primary">Name</Label.sm><Label.xs tone="muted" className="w-full">v1.2 installed</Label.xs></ListRow.Content></ListRow>);
+    rerender(<ListRow><ListRow.Content><Label.md tone="primary">Name</Label.md><Label.sm tone="muted" className="w-full">v1.2 installed</Label.sm></ListRow.Content></ListRow>);
     expect(screen.getByText('v1.2 installed').className).toContain('truncate');
     expect(screen.getByText('Name').className).toContain('truncate');
   });
 
   describe('surfaceProps', () => {
-    const label = <ListRow.Content><Label.xs tone="primary">Row</Label.xs></ListRow.Content>;
+    const label = <ListRow.Content><Label.sm tone="primary">Row</Label.sm></ListRow.Content>;
 
     it('puts role, aria, data and handlers on the single focusable surface', () => {
       const onContextMenu = vi.fn();

@@ -27,61 +27,40 @@ describe('VolumeMeter gain mapping', () => {
     expect(dbToGain(6.0206)).toBeCloseTo(2, 3);
   });
 
-  it('exposes the live meter and an accessible slider, and keyboard gain change emits linear gain', () => {
+  it('shows each side and changes the gain from the keyboard', () => {
     const onGainChange = vi.fn();
-    render(<VolumeMeter value={-12} min={-60} max={0} gain={1} label="Microphone" onGainChange={onGainChange} />);
-    expect(screen.getByRole('meter', { name: 'Microphone signal' })).toHaveAttribute('aria-valuenow', '-12');
-    const slider = screen.getByRole('slider', { name: 'Microphone gain' });
-    expect(slider).toHaveAttribute('aria-valuetext', '0.0 dB');
+    render(<VolumeMeter levels={{ left: -12, right: -20 }} gain={0.5} label="Microphone" onGainChange={onGainChange} />);
+    expect(screen.getByRole('meter', { name: 'Microphone left level' })).toHaveAttribute('aria-valuenow', '-12');
+    expect(screen.getByRole('meter', { name: 'Microphone right level' })).toHaveAttribute('aria-valuenow', '-20');
+    const slider = screen.getByRole('slider', { name: 'Microphone volume' });
+    expect(slider).toHaveAttribute('aria-valuetext', '-6.0 dB');
     fireEvent.keyDown(slider, { key: 'ArrowRight' });
-    expect(onGainChange).toHaveBeenCalledWith(expect.closeTo(dbToGain(0.1), 6));
+    expect(onGainChange).toHaveBeenCalledWith(expect.closeTo(dbToGain(-5.9), 2));
   });
 
-  it('announces mute while keeping the saved gain position', () => {
-    render(<VolumeMeter value={-60} gain={1} muted label="Microphone" onGainChange={() => undefined} />);
-    expect(screen.getByRole('slider', { name: 'Microphone gain' })).toHaveAttribute('aria-valuetext', 'Muted');
-    const thumb = screen.getByRole('slider', { name: 'Microphone gain' });
-    expect(thumb).toHaveAttribute('aria-valuenow', '0');
+  it('never shows a level past the handle', () => {
+    render(<VolumeMeter levels={{ left: -3, right: -30 }} gain={dbToGain(-12)} label="Microphone" onGainChange={() => undefined} />);
+    expect(Number(screen.getByRole('meter', { name: 'Microphone left level' }).getAttribute('aria-valuenow'))).toBeCloseTo(-12);
+    expect(screen.getByRole('meter', { name: 'Microphone right level' })).toHaveAttribute('aria-valuenow', '-30');
   });
 
-  it('prevents gain changes on an inactive channel', () => {
+  it('keeps the handle at the top for a source boosted above 0 dB, and still says by how much', () => {
+    render(<VolumeMeter levels={{ left: -3, right: -3 }} gain={2} label="Microphone" onGainChange={() => undefined} />);
+    const slider = screen.getByRole('slider', { name: 'Microphone volume' });
+    expect(slider).toHaveAttribute('aria-valuenow', '0');
+    expect(slider).toHaveAttribute('aria-valuetext', '6.0 dB');
+  });
+
+  it('greys an inactive channel and leaves its volume editable', () => {
     const onGainChange = vi.fn();
-    render(<VolumeMeter value={-60} gain={1} disabled label="Microphone" onGainChange={onGainChange} />);
-    expect(screen.getByRole('meter')).toHaveAttribute('aria-valuetext', 'Inactive');
-    const slider = screen.getByRole('slider', { name: 'Microphone gain' });
-    expect(slider).toBeDisabled();
-    fireEvent.keyDown(slider, { key: 'ArrowRight' });
-    expect(onGainChange).not.toHaveBeenCalled();
+    render(<VolumeMeter levels={{ left: -12, right: -12 }} gain={0.5} inactive label="Microphone" onGainChange={onGainChange} />);
+    for (const meter of screen.getAllByRole('meter')) expect(meter).toHaveAttribute('aria-valuetext', 'Inactive');
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Microphone volume' }), { key: 'ArrowRight' });
+    expect(onGainChange).toHaveBeenCalled();
   });
 
-  it('dims the live signal while muted and keeps the gain handle visible', () => {
-    const { container } = render(<VolumeMeter value={-12} gain={1} muted label="Microphone" onGainChange={() => undefined} />);
-    expect(screen.getByRole('meter').parentElement).toHaveClass('opacity-50');
-    expect(Array.from(container.querySelectorAll<HTMLElement>('*')).some((element) => element.classList.contains('bg-secondary'))).toBe(true);
-  });
-
-  it('applies the selected size to the horizontal and vertical bar and handle track', () => {
-    const { container, rerender } = render(<VolumeMeter value={-12} gain={1} size="sm" label="Microphone" onGainChange={() => undefined} />);
-    expect(container.querySelector('.cursor-ew-resize')).toHaveClass('h-indicator-md');
-    expect(screen.getByRole('meter')).toHaveClass('h-indicator-md');
-    expect(Array.from(container.querySelectorAll<HTMLElement>('*')).some((element) => element.className.toString().includes('hover:ring-(--border-color-strong)'))).toBe(true);
-
-    rerender(<VolumeMeter value={-12} gain={1} size="md" orientation="vertical" label="Microphone" onGainChange={() => undefined} />);
-    expect(container.querySelector('.cursor-ns-resize')).toHaveClass('w-2.5');
-    expect(screen.getByRole('meter')).toHaveClass('w-2.5');
-  });
-});
-
-describe('VolumeMeter thumb', () => {
-  it('is a pill whose long axis spans the meter: wide on vertical, tall on horizontal', () => {
-    const { rerender } = render(<VolumeMeter value={-12} gain={1} orientation="vertical" label="Mic" onGainChange={() => undefined} />);
-    const vertical = screen.getByRole('slider', { name: 'Mic gain' }).parentElement;
-    expect(vertical?.className).toContain('rounded-full');
-    expect(vertical?.className).toContain('w-5');
-    expect(vertical?.className).toContain('h-indicator-md');
-    rerender(<VolumeMeter value={-12} gain={1} label="Mic" onGainChange={() => undefined} />);
-    const horizontal = screen.getByRole('slider', { name: 'Mic gain' }).parentElement;
-    expect(horizontal?.className).toContain('h-5');
-    expect(horizontal?.className).toContain('w-indicator-md');
+  it('prints the scale once, beside both bars', () => {
+    render(<VolumeMeter levels={{ left: -12, right: -12 }} gain={1} ticks={[{ value: 0, label: '0' }, { value: -60, label: '-60' }]} orientation="vertical" label="Microphone" onGainChange={() => undefined} />);
+    expect(screen.getAllByText('-60')).toHaveLength(1);
   });
 });

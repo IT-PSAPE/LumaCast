@@ -10,11 +10,13 @@
 export { clsx, type ClassDictionary, type ClassValue } from './clsx';
 export { cn } from './cn';
 export { cv } from './cv';
-export { Button, type ButtonVariant, type ButtonSize, type ButtonShape, type ButtonRootProps, type IconButtonProps } from './button';
+// Stroke icons, which never draw in duotone, and the provider that draws every other icon that way.
+export * from './icons';
+export { Button, type ButtonVariant, type ButtonSize, type ButtonRootProps, type IconButtonProps } from './button';
 export { SegmentedControl } from './segmented-control';
 export { ToggleGroup, type ToggleGroupProps, type ToggleGroupItemProps } from './toggle-group';
 export { Link, type LinkProps } from './link';
-export { TextBlock, Title, Paragraph, Label, type TextTone, type LabelWeight } from './text';
+export { TextBlock, Heading, Body, Label, type TextTone, type LabelWeight } from './text';
 export { EmptyState } from './empty-state';
 export { Modal, type ModalProps, type ModalSize, type ModalPlacement } from './modal';
 export { Select, type SelectProps, type SelectOptionProps } from './select';
@@ -132,6 +134,7 @@ export {
   type SplitController,
   type UseSplitControllerOptions,
 } from './split';
+export { InspectorSection, type InspectorSectionRootProps } from './inspector-section';
 export { ResizeHandle, type ResizeHandleProps, type ResizeSource } from './resize-handle';
 export {
   WindowChrome,

@@ -8,9 +8,9 @@ export function AudioHealthSection() {
   return (
     <SectionShell title="Audio health" subtitle="Sampled from the same AudioContext that feeds NDI audio.">
       {!audio ? (
-        <p className="text-sm text-tertiary">Audio capture not initialized — start playing audio or video to wake it up.</p>
+        <p className="text-body-sm text-tertiary">Audio capture not initialized — start playing audio or video to wake it up.</p>
       ) : (
-        <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm text-secondary md:grid-cols-4">
+        <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-body-sm text-secondary md:grid-cols-4">
           <Stat label="Context" value={audio.contextState ?? 'n/a'} highlight={audio.contextState !== 'running'} />
           <Stat label="Sample rate" value={`${audio.sampleRate} Hz`} />
           <Stat label="Base latency" value={`${audio.baseLatencyMs.toFixed(1)} ms`} />

@@ -29,7 +29,9 @@
   place-items: center;
   color: var(--text-color-tertiary);
   background: color-mix(in srgb, var(--color-black) 38%, transparent);
-  font-size: var(--text-sm);
+  font-size: var(--text-annotation);
+  line-height: var(--text-annotation--line-height);
+  font-weight: var(--text-annotation--font-weight);
   text-transform: uppercase;
 }
 
@@ -43,8 +45,9 @@
   gap: var(--space-0-5);
   color: var(--text-color-tertiary);
   background: radial-gradient(ellipse at center, var(--background-color-tertiary), var(--color-black));
-  font-size: var(--text-label-xs);
-  line-height: 1;
+  font-size: var(--text-annotation);
+  line-height: var(--text-annotation--line-height);
+  font-weight: var(--text-annotation--font-weight);
   text-transform: uppercase;
 }
 

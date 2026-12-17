@@ -17,11 +17,11 @@ export function LibraryToolbar() {
       <Toolbar.Start>
         <div>
           <h1>
-            <Label.xs tone="primary" className="max-w-width-md max-[1000px]:max-w-width-xs">
+            <Label.sm tone="primary" className="max-w-width-md max-[1000px]:max-w-width-xs">
               {section === "all" ? "All photos" : section === "favorites" ? "Favorites" : section.split(/[\\/]/).pop()}
-            </Label.xs>
+            </Label.sm>
           </h1>
-          <span className="text-tertiary label-xs">
+          <span className="text-tertiary text-label-sm">
             {count} photo{count === 1 ? "" : "s"}
             {selectionCount ? ` · ${selectionCount} selected` : ""}
           </span>

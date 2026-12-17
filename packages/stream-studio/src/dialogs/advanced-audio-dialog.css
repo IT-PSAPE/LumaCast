@@ -17,7 +17,9 @@
   width: 100%;
   min-width: var(--spacing-width-xl);
   border-collapse: collapse;
-  font: var(--text-label-xs)/1.4 var(--font-family-sans);
+  font-size: var(--text-label-sm);
+  line-height: var(--text-label-sm--line-height);
+  font-weight: var(--text-label-sm--font-weight);
   color: var(--text-color-primary);
 }
 
@@ -45,7 +47,7 @@
 }
 
 .advanced-audio-mute-col {
-  width: var(--spacing-icon-xl);
+  width: calc(var(--spacing) * 8);
   text-align: center;
 }
 
