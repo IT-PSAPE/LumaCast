@@ -48,7 +48,7 @@ function workspaceAlias(): Record<string, string> {
   );
 }
 
-// Inlines `*.wasm?inline` as a data URI so the strict CSP never has to allow a fetch for it (the noise suppressor).
+// Embed `*.wasm?inline` for direct decoding by the noise suppressor without a CSP-governed fetch.
 function inlineWasmDataUris(): Plugin {
   return {
     name: 'cast-inline-wasm-data-uris',

@@ -22,6 +22,7 @@ const BUNDLED_PRELOAD_PACKAGES = {
   '@lumacast/stream-model': BUNDLED_MAIN_PACKAGES['@lumacast/stream-model'],
 };
 
+// Embed the noise suppressor's WASM for direct decoding without a CSP-governed fetch.
 function inlineWasmDataUris() {
   return {
     name: 'stream-inline-wasm-data-uris',

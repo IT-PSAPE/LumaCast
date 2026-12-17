@@ -27,7 +27,7 @@ describe('packaged renderer CSP', () => {
   });
 
   it('keeps scripts and objects locked down', () => {
-    expect(directive(csp, 'script-src')).toBe("script-src 'self' blob:");
+    expect(directive(csp, 'script-src')).toBe("script-src 'self' blob: 'wasm-unsafe-eval'");
     expect(directive(csp, 'object-src')).toBe("object-src 'none'");
   });
 });

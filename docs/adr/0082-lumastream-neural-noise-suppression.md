@@ -15,6 +15,10 @@ filter.
 
 - Process microphone audio in Stream's Web Audio mixer with the RNNoise WASM
   worklet distributed by `@sapphi-red/web-noise-suppressor`.
+- Embed both WASM variants and decode them without fetching data URLs. Permit
+  `'wasm-unsafe-eval'` in the Cast and Stream renderer policies so the worklet
+  can compile WebAssembly. JavaScript string evaluation and network permissions
+  remain restricted by the existing policies.
 - Run the mixer at 48 kHz, as required by this RNNoise worklet. Request raw
   microphone audio with Chromium noise suppression and automatic gain control
   disabled.

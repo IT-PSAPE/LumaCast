@@ -1,6 +1,6 @@
 import { ApplicationAudioInputTransport } from './application-audio-input';
 import { AUDIO_TRACKS, type AudioMonitoring, type AudioTrack, type StreamSource } from '@lumacast/stream-model';
-import { RnnoiseWorkletNode, loadRnnoise } from '@sapphi-red/web-noise-suppressor';
+import { RnnoiseWorkletNode } from '@sapphi-red/web-noise-suppressor';
 import rnnoiseWorkletUrl from '@sapphi-red/web-noise-suppressor/rnnoiseWorklet.js?url';
 import rnnoiseWasmUrl from '@sapphi-red/web-noise-suppressor/rnnoise.wasm?inline';
 import rnnoiseSimdWasmUrl from '@sapphi-red/web-noise-suppressor/rnnoise_simd.wasm?inline';
@@ -10,6 +10,7 @@ import { SILENT_LEVEL, type StereoLevel } from './audio-meter-model';
 import { audioRouteOutputGains, connectAudioInput, gainFromDecibels, replaceAudioInputConnection } from './audio-route';
 import { audioTrackGainValues } from './audio-track-routing';
 import { routeMonitorToDevice } from './monitor-device-routing';
+import { loadRnnoiseWasm } from './rnnoise-wasm';
 
 /** Samples per meter reading: longer than the 80 ms between readings at 48 kHz, so no peak falls between two. */
 const METER_WINDOW = 4096;
@@ -398,7 +399,7 @@ export class AudioMixerEngine {
     if (!enabled) return null;
     try {
       this.rnnoiseWorkletReady ??= this.context.audioWorklet.addModule(rnnoiseWorkletUrl);
-      this.rnnoiseWasmReady ??= loadRnnoise({ url: rnnoiseWasmUrl, simdUrl: rnnoiseSimdWasmUrl });
+      this.rnnoiseWasmReady ??= loadRnnoiseWasm({ url: rnnoiseWasmUrl, simdUrl: rnnoiseSimdWasmUrl });
       const [wasmBinary] = await Promise.all([this.rnnoiseWasmReady, this.rnnoiseWorkletReady]);
       return new RnnoiseWorkletNode(this.context, { wasmBinary, maxChannels: 2 });
     } catch {
