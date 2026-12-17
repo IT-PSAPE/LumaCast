@@ -35,14 +35,20 @@ async function createService(fetcher: typeof fetch, openExternal: (rawUrl: strin
   };
 }
 
-async function storeAuth(directory: string, authTokens = tokens): Promise<void> {
-  const value = { tokens: authTokens, account };
+async function storeAuth(directory: string, authTokens = tokens, authAccount = account): Promise<void> {
+  const value = { tokens: authTokens, account: authAccount };
   const encrypted = secureStorage.encryptString(JSON.stringify(value)).toString('base64');
   await writeFile(path.join(directory, 'zoom-auth.json'), JSON.stringify({ version: 1, encrypted }), 'utf8');
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
 }
 
 describe('Zoom Meeting integration', () => {
@@ -157,6 +163,92 @@ describe('Zoom Meeting integration', () => {
     await service.disconnect();
 
     await expect(service.getAccount()).resolves.toBeNull();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe('Zoom provider cancellation', () => {
+  it('times out a stalled response body and aborts its request', async () => {
+    const bodyStarted = deferred<void>();
+    let requestSignal: AbortSignal | null | undefined;
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      requestSignal = init?.signal;
+      return { ok: true, status: 200, json: () => { bodyStarted.resolve(); return new Promise(() => undefined); } } as Response;
+    }) as typeof fetch;
+    const { directory, service } = await createService(fetcher);
+    await storeAuth(directory);
+    vi.useFakeTimers();
+    try {
+      const pending = service.getZak();
+      const rejected = expect(pending).rejects.toThrow('Zoom request timed out');
+      await bodyStarted.promise;
+      await vi.advanceTimersByTimeAsync(20_000);
+      await rejected;
+      expect(requestSignal?.aborted).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('aborts a pending ZAK on cancellation even if the transport ignores abort', async () => {
+    const entered = deferred<void>();
+    const response = deferred<Response>();
+    let requestSignal: AbortSignal | null | undefined;
+    const fetcher = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+      requestSignal = init?.signal;
+      entered.resolve();
+      return response.promise;
+    }) as typeof fetch;
+    const { directory, service } = await createService(fetcher);
+    await storeAuth(directory);
+    const controller = new AbortController();
+    const rejected = expect(service.getZak(controller.signal)).rejects.toThrow('cancelled');
+    await entered.promise;
+    controller.abort(new Error('Zoom output start was cancelled.'));
+    await rejected;
+    expect(requestSignal?.aborted).toBe(true);
+    response.resolve(jsonResponse({ token: 'stale-zak' }));
+  });
+
+  it('does not restore credentials when disconnected during refresh', async () => {
+    const entered = deferred<void>();
+    const response = deferred<Response>();
+    let requestSignal: AbortSignal | null | undefined;
+    const fetcher = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+      requestSignal = init?.signal;
+      entered.resolve();
+      return response.promise;
+    }) as typeof fetch;
+    const { directory, service } = await createService(fetcher);
+    await storeAuth(directory, { ...tokens, expiresAt: 0 });
+    const rejected = expect(service.getZak()).rejects.toThrow('account changed');
+    await entered.promise;
+    await service.disconnect();
+    await rejected;
+    expect(requestSignal?.aborted).toBe(true);
+    response.resolve(jsonResponse({ access_token: 'stale-access', refresh_token: 'stale-refresh' }));
+    await expect(service.getAccount()).resolves.toBeNull();
+  });
+
+  it('rejects a refresh if the stored account was replaced', async () => {
+    const entered = deferred<void>();
+    const response = deferred<Response>();
+    const fetcher = vi.fn(() => { entered.resolve(); return response.promise; }) as typeof fetch;
+    const { directory, service } = await createService(fetcher);
+    await storeAuth(directory, { ...tokens, expiresAt: 0 });
+    const rejected = expect(service.getZak()).rejects.toThrow('account changed');
+    await entered.promise;
+    const replacement = { ...account, userId: 'different-user' };
+    await storeAuth(directory, { ...tokens, accessToken: 'other-access' }, replacement);
+    response.resolve(jsonResponse({ access_token: 'stale-access', refresh_token: 'stale-refresh' }));
+    await rejected;
+    await expect(service.getAccount()).resolves.toEqual(replacement);
+  });
+
+  it('does not request a ZAK for a different account than the startup owner', async () => {
+    const fetcher = vi.fn() as typeof fetch;
+    const { directory, service } = await createService(fetcher);
+    await storeAuth(directory, { ...tokens, expiresAt: 0 });
+    await expect(service.getZak(undefined, 'different-user')).rejects.toThrow('account changed');
     expect(fetcher).not.toHaveBeenCalled();
   });
 });

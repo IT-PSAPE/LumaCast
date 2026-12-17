@@ -39,6 +39,23 @@ interface ZoomSession {
 
 const MAX_VIDEO_PIXELS = 3840 * 2160;
 const MAX_PCM_BYTES = 3840;
+const START_TIMEOUT_MS = 25_000;
+
+// Release the start reservation even if a credential lookup ignores abort.
+function waitForZoomStart<T>(task: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => { signal.removeEventListener('abort', onAbort); reject(signal.reason); };
+    signal.addEventListener('abort', onAbort, { once: true });
+    task.then((value) => {
+      signal.removeEventListener('abort', onAbort);
+      resolve(value);
+    }, (error: unknown) => {
+      signal.removeEventListener('abort', onAbort);
+      reject(error);
+    });
+    if (signal.aborted) onAbort();
+  });
+}
 
 function validSettings(value: StreamOutputSettings): boolean {
   return Number.isInteger(value.width) && Number.isInteger(value.height)
@@ -59,7 +76,7 @@ export interface ZoomSdkPaths {
 
 export class ZoomSdkStreaming {
   private active: ZoomSession | null = null;
-  private starting: symbol | null = null;
+  private starting: AbortController | null = null;
 
   constructor(
     private readonly zoomLive: ZoomLiveService,
@@ -78,26 +95,30 @@ export class ZoomSdkStreaming {
     if (!contents || contents.isDestroyed()) throw new Error('The Stream window is not available.');
     // Reserve before either credential lookup. stopAll can retire this exact
     // attempt without allowing its late result to replace a newer session.
-    const attempt = Symbol('zoom-start');
+    const attempt = new AbortController();
     this.starting = attempt;
+    const timeout = setTimeout(() => attempt.abort(new Error('Zoom output start timed out. Try again.')), START_TIMEOUT_MS);
     try {
-      return await this.startSession(attempt, contents, meetingId, { ...settings });
+      return await waitForZoomStart(this.startSession(attempt, contents, meetingId, { ...settings }), attempt.signal);
     } finally {
+      clearTimeout(timeout);
       if (this.starting === attempt) this.starting = null;
     }
   }
 
-  private async startSession(attempt: symbol, contents: WebContents, meetingId: string, settings: StreamOutputSettings): Promise<string> {
+  private async startSession(attempt: AbortController, contents: WebContents, meetingId: string, settings: StreamOutputSettings): Promise<string> {
     const assertOwner = (): void => {
+      attempt.signal.throwIfAborted();
       if (this.starting !== attempt) throw new Error('Zoom output start was cancelled.');
       if (contents.isDestroyed() || this.getContents() !== contents) {
         throw new Error('The Stream window is not available.');
       }
     };
-    const account = await this.zoomLive.getAccount();
+    const account = await this.zoomLive.getAccount(attempt.signal);
     assertOwner();
     if (!account) throw new Error('Connect a Zoom account before starting a Zoom output.');
-    const [zak, publicAppKey] = await Promise.all([this.zoomLive.getZak(), Promise.resolve(this.zoomLive.getSdkPublicAppKey())]);
+    const publicAppKey = this.zoomLive.getSdkPublicAppKey();
+    const zak = await this.zoomLive.getZak(attempt.signal, account.userId);
     assertOwner();
     const addon = this.loadAddon();
     const id = randomUUID();
@@ -130,13 +151,16 @@ export class ZoomSdkStreaming {
     this.emit({ outputId: 'zoom', state: 'stopped', message: 'Zoom output stopped.' });
   }
 
-  stopAll(): void {
-    const wasStarting = this.starting !== null;
+  cancelPendingStart(): void {
+    const starting = this.starting;
     this.starting = null;
-    if (!this.active) {
-      if (wasStarting) this.emit({ outputId: 'zoom', state: 'stopped', message: 'Zoom output stopped.' });
-      return;
-    }
+    starting?.abort(new Error('Zoom output start was cancelled.'));
+    if (starting && !this.active) this.emit({ outputId: 'zoom', state: 'stopped', message: 'Zoom output stopped.' });
+  }
+
+  stopAll(): void {
+    this.cancelPendingStart();
+    if (!this.active) return;
     const session = this.active;
     this.stopSession(session);
     this.emit({ outputId: 'zoom', state: 'stopped', message: 'Zoom output stopped.' });

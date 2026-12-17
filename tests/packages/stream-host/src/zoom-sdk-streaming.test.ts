@@ -185,6 +185,37 @@ function deferred<T>() {
 }
 
 describe('Zoom SDK startup ownership', () => {
+  it.each(['getAccount', 'getZak'] as const)('cancels a stalled %s immediately and permits a new start', async (method) => {
+    const harness = createHarness();
+    const lookup = vi.spyOn(harness.zoomLive, method);
+    lookup.mockReturnValueOnce(new Promise<never>(() => undefined));
+    const rejected = expect(harness.streaming.start('123456789', outputSettings)).rejects.toThrow('cancelled');
+    await Promise.resolve();
+    const signal = lookup.mock.calls[0]?.[0];
+    expect(signal?.aborted).toBe(false);
+    harness.streaming.stopAll();
+    await rejected;
+    expect(signal?.aborted).toBe(true);
+    expect(harness.streaming.isActive).toBe(false);
+    await harness.streaming.start('987654321', outputSettings);
+    expect(harness.addon.initialize).toHaveBeenCalledOnce();
+    harness.streaming.stopAll();
+  });
+
+  it('times out an unresponsive credential lookup and releases the reservation', async () => {
+    const harness = createHarness();
+    vi.spyOn(harness.zoomLive, 'getZak').mockReturnValueOnce(new Promise(() => undefined));
+    vi.useFakeTimers();
+    try {
+      const rejected = expect(harness.streaming.start('123456789', outputSettings)).rejects.toThrow('timed out');
+      await vi.advanceTimersByTimeAsync(25_000);
+      await rejected;
+      expect(harness.streaming.isActive).toBe(false);
+      expect(harness.addon.initialize).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('reserves the output before asynchronous account lookup', async () => {
     const harness = createHarness();
     const account = deferred<Awaited<ReturnType<ZoomLiveService['getAccount']>>>();
