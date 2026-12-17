@@ -14,7 +14,6 @@ const fakes = vi.hoisted(() => ({
     currentItem: null,
     currentItemRef: null,
     createPresentation: vi.fn(),
-    createEmptyLyric: vi.fn(),
     createPlaylist: vi.fn(),
     createSeparator: vi.fn(),
   },
@@ -51,6 +50,7 @@ const fakes = vi.hoisted(() => ({
       unregister: vi.fn(),
     },
   },
+  lyricEditor: { open: vi.fn(), openNew: vi.fn(), close: vi.fn() },
   deckBrowser: {
     slideBrowserMode: 'grid',
     setSlideBrowserMode: vi.fn(),
@@ -95,6 +95,9 @@ vi.mock('../../../../../apps/cast/renderer/contexts/command-palette-context', ()
 }));
 vi.mock('../../../../../apps/cast/renderer/features/items/deck-browser-context', () => ({
   useDeckBrowser: () => fakes.deckBrowser,
+}));
+vi.mock('../../../../../apps/cast/renderer/features/items/lyric-editor', () => ({
+  useLyricEditor: () => fakes.lyricEditor,
 }));
 vi.mock('../../../../../apps/cast/renderer/hooks/use-clear-all-output', () => ({
   useClearAllOutput: () => fakes.clearAllOutput,
@@ -373,6 +376,12 @@ describe('useAppMenu — modal overlay scope', () => {
     await fireMenu('edit.paste');
     expect(input.value).toBe('aXYc');
     expect(fakes.elements.pasteSelection).not.toHaveBeenCalled();
+  });
+
+  it('opens the lyric editor for File > New Lyric without creating anything', async () => {
+    document.body.focus();
+    await fireMenu('file.newLyric');
+    expect(fakes.lyricEditor.openNew).toHaveBeenCalledTimes(1);
   });
 
   it('does not block file or settings commands', async () => {

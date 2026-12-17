@@ -18,7 +18,7 @@ import { useSlides } from '../contexts/slide-context';
 import { useWorkbench } from '../contexts/workbench-context';
 import { hasClipboardContent } from '../contexts/element/use-element-history';
 import { useCommandPalette } from '../contexts/command-palette-context';
-import { useDeckBrowser } from '../features/items';
+import { useDeckBrowser, useLyricEditor } from '../features/items';
 import { useClearAllOutput } from '../hooks/use-clear-all-output';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
@@ -52,6 +52,7 @@ export function useAppMenu(): void {
   const elements = useElements();
   const workbench = useWorkbench();
   const deckBrowser = useDeckBrowser();
+  const { openNew: openNewLyric } = useLyricEditor();
   const { presentations, lyrics } = useProjectContent();
   const { open: openCommandPalette } = useCommandPalette();
   const clearAllOutput = useClearAllOutput();
@@ -181,7 +182,7 @@ export function useAppMenu(): void {
         await navigation.createPresentation();
         return;
       case 'file.newLyric':
-        await navigation.createEmptyLyric();
+        openNewLyric();
         return;
       case 'file.newPlaylist':
         await navigation.createPlaylist();
@@ -351,7 +352,7 @@ export function useAppMenu(): void {
         toggleOutput(STAGE_CHANNEL_ID);
         return;
     }
-  }, [cast, clearAllOutput, deckBrowser, elements, exportCurrentItem, exportWorkspace, isEditWorkbench, isStreamWorkbench, navigation, openCommandPalette, overlayOpen, slides, toggleOutput, workbench.actions]);
+  }, [cast, clearAllOutput, deckBrowser, elements, exportCurrentItem, exportWorkspace, isEditWorkbench, isStreamWorkbench, navigation, openCommandPalette, openNewLyric, overlayOpen, slides, toggleOutput, workbench.actions]);
 
   // Records menu-chord keydowns so consumeLiveMenuClaim can tell a genuine
   // menu echo (milliseconds after its keydown) from a stale claim that must

@@ -261,6 +261,7 @@ const castApi = {
   renamePresentation: noop,
   renameLyric: noop,
   setLyricBlankSlides: noop,
+  saveLyric: noop,
   movePresentation: noop,
   moveLyric: noop,
   deletePlaylist: noop,

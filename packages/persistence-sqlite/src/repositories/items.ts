@@ -1,8 +1,8 @@
-import { applyThemeToElements, createDefaultThemeElements } from '@lumacast/composition';
-import type { Presentation, Lyric, PresentationTheme, TextElementPayload } from '@lumacast/composition';
+import { applyThemeToElements, createDefaultThemeElements, createLyricTextElement, resolveLinkedSlideElements } from '@lumacast/composition';
+import type { Presentation, Lyric, PresentationTheme, SlideElement, TextElementPayload } from '@lumacast/composition';
 import { createId, nowIso } from '@lumacast/kernel';
 import type { Id } from '@lumacast/kernel';
-import type { ItemCreateInput, ItemCreateResult, LyricBlankSlidesUpdateInput, ItemDuplicateInput, ItemDuplicateResult, SnapshotPatch } from '@lumacast/protocol';
+import type { ItemCreateInput, ItemCreateResult, LyricBlankSlidesUpdateInput, LyricSaveInput, LyricSaveResult, ItemDuplicateInput, ItemDuplicateResult, SnapshotPatch } from '@lumacast/protocol';
 import { defineMethods } from './define';
 import { DEFAULT_W, DEFAULT_H, THEME_TABLE_BY_TYPE, ITEM_TABLE_BY_TYPE, ITEM_OWNER_COLUMN_BY_TYPE, escapeLikePattern, chunkValues, encodeOverrideKeysColumn } from './support';
 import type { ItemOwnerRow, BuildPatchSpec } from './support';
@@ -55,7 +55,38 @@ const SQL = {
       order_index = excluded.order_index,
       created_at = excluded.created_at,
       updated_at = excluded.updated_at`,
+  selectLyricForSave: `SELECT id, title, theme_id, blank_slide_mode FROM lyrics WHERE id = ?`,
+  selectSlideOrderByLyricId: `SELECT id, order_index FROM slides WHERE lyric_id = ?`,
+  insertLyricSlide: `INSERT INTO slides (id, presentation_id, lyric_id, kind, width, height, notes, background_json, background_source, order_index, created_at, updated_at)
+    VALUES (?, NULL, ?, 'lyric', ?, ?, '', ?, ?, ?, ?, ?)`,
+  updateLyricTitleAndBlankMode: `UPDATE lyrics SET title = ?, blank_slide_mode = ?, updated_at = ? WHERE id = ?`,
+  updateSlideOrderIndex: `UPDATE slides SET order_index = ?, updated_at = ? WHERE id = ?`,
+  updateSlideElementPayload: `UPDATE slide_elements SET payload_json = ?, updated_at = ? WHERE id = ?`,
 } as const;
+
+/** The title a lyric gets when it is saved without one. */
+const DEFAULT_LYRIC_TITLE = 'New Lyric';
+
+/**
+ * Whether a text payload renders its rich body, so a plain `text` replacement
+ * has to switch it back to plain to be what actually shows.
+ */
+function holdsRichText(payload: TextElementPayload): boolean {
+  return payload.format === 'rich' || payload.richBody !== undefined;
+}
+
+/** The payload with its plain text replaced; rich content is dropped so the new text wins. */
+function withLyricText(payload: TextElementPayload, text: string): TextElementPayload {
+  if (!holdsRichText(payload)) return { ...payload, text };
+  const { richBody: _richBody, ...rest } = payload;
+  void _richBody;
+  return { ...rest, text, format: 'plain' };
+}
+
+/** The lyric text of a slide is its first top-level text element. */
+function findLyricTextElement(elements: readonly SlideElement[]): SlideElement | null {
+  return elements.find((element) => element.type === 'text') ?? null;
+}
 
 export interface ItemsApi {
   createPresentation(title: string): SnapshotPatch;
@@ -69,6 +100,7 @@ export interface ItemsApi {
   renamePresentation(id: Id, title: string): SnapshotPatch;
   renameLyric(id: Id, title: string): SnapshotPatch;
   setLyricBlankSlides(input: LyricBlankSlidesUpdateInput): SnapshotPatch;
+  saveLyric(input: LyricSaveInput): LyricSaveResult;
 }
 
 export interface ItemsInternals {
@@ -421,6 +453,186 @@ export const itemsApi = defineMethods<ItemsApi>({
       .run(input.mode, nowIso(), input.lyricId);
     if (result.changes === 0) throw new Error(`Lyric not found: ${input.lyricId}`);
     return this.buildPatch({ upsertLyricIds: [input.lyricId] });
+  },
+
+  saveLyric(input: LyricSaveInput): LyricSaveResult {
+    const title = (input.title ?? '').trim() || DEFAULT_LYRIC_TITLE;
+    const requestedThemeId = input.themeId ?? null;
+    const now = nowIso();
+    const insertElement = this.db.prepare(SQL.insertSlideElements);
+
+    const tx = this.db.transaction((): LyricSaveResult => {
+      const existing = input.lyricId
+        ? this.db.prepare(SQL.selectLyricForSave).get(input.lyricId) as { id: string; title: string; theme_id: string | null; blank_slide_mode: string } | undefined
+        : undefined;
+      if (input.lyricId && !existing) throw new Error(`Lyric not found: ${input.lyricId}`);
+      const lyricId: Id = existing?.id ?? createId();
+      const themeChanged = existing ? (existing.theme_id ?? null) !== requestedThemeId : false;
+
+      // The theme the slides resolve against once this save is done.
+      const theme = requestedThemeId ? this.getThemeRowById(THEME_TABLE_BY_TYPE.lyric, requestedThemeId) : null;
+      if (requestedThemeId && !theme && (!existing || themeChanged)) throw new Error(`Theme not found: ${requestedThemeId}`);
+
+      if (!existing && input.playlistId) {
+        const playlistExists = this.db.prepare(SQL.selectIdFromPlaylistsById).get(input.playlistId);
+        if (!playlistExists) throw new Error(`Playlist not found: ${input.playlistId}`);
+      }
+
+      // Every given id must be a stored slide of this lyric, used once.
+      const storedOrder = new Map<Id, number>();
+      if (existing) {
+        for (const row of this.db.prepare(SQL.selectSlideOrderByLyricId).all(lyricId) as Array<{ id: string; order_index: number }>) {
+          storedOrder.set(row.id, row.order_index);
+        }
+      }
+      const keptIds = new Set<Id>();
+      for (const slide of input.slides) {
+        if (!slide.id) continue;
+        if (!storedOrder.has(slide.id)) throw new Error(`Slide ${slide.id} does not belong to lyric ${lyricId}`);
+        if (keptIds.has(slide.id)) throw new Error(`Slide listed more than once: ${slide.id}`);
+        keptIds.add(slide.id);
+      }
+
+      const touchedSlideIds = new Set<Id>();
+      const touchedElementIds = new Set<Id>();
+      const deletedElementIds = new Set<Id>();
+
+      if (!existing) {
+        const currentOrder = (this.db.prepare(SQL.maxOrderIndexOfLyrics).get() as { maxOrder: number | null }).maxOrder ?? -1;
+        this.db
+          .prepare(SQL.insertLyrics2)
+          .run(lyricId, title, requestedThemeId, input.blankSlideMode, currentOrder + 1, now, now);
+      }
+
+      // Removals first so the theme change below has less to rewrite.
+      const removedIds = [...storedOrder.keys()].filter((id) => !keptIds.has(id));
+      for (const id of this.getSlideElementIdsBySlideIds(removedIds)) deletedElementIds.add(id);
+      this.deleteRowsByColumn('slide_elements', 'slide_id', removedIds);
+      this.deleteRowsByIds('slides', removedIds);
+
+      if (existing) {
+        if (themeChanged) {
+          const themePatch = requestedThemeId
+            ? this.applyThemeToItem(requestedThemeId, { type: 'lyric', id: lyricId })
+            : this.detachThemeFromItem({ type: 'lyric', id: lyricId });
+          for (const id of themePatch.deletes.slideElements ?? []) deletedElementIds.add(id);
+          for (const id of keptIds) touchedSlideIds.add(id);
+        }
+        if (existing.title !== title || existing.blank_slide_mode !== input.blankSlideMode) {
+          this.db.prepare(SQL.updateLyricTitleAndBlankMode).run(title, input.blankSlideMode, now, lyricId);
+        }
+      }
+
+      // Text of the kept slides, read once after the theme change.
+      const persistedBySlideId = this.getPersistedSlideElementsBySlideIds([...keptIds], 'saveLyric');
+      const insertLyricSlide = this.db.prepare(SQL.insertLyricSlide);
+      const setOrder = this.db.prepare(SQL.updateSlideOrderIndex);
+      const setPayload = this.db.prepare(SQL.updateSlideElementPayload);
+
+      const insertElementRow = (element: SlideElement): void => {
+        insertElement.run(
+          element.id,
+          element.slideId,
+          element.type,
+          element.x,
+          element.y,
+          element.width,
+          element.height,
+          element.rotation,
+          element.opacity,
+          element.zIndex,
+          element.layer,
+          JSON.stringify(element.payload),
+          element.sourceThemeElementId ?? null,
+          encodeOverrideKeysColumn(element.themeOverrideKeys),
+          element.createdAt,
+          now,
+        );
+        touchedElementIds.add(element.id);
+      };
+
+      const finalSlideIds: Id[] = [];
+      input.slides.forEach((slide, index) => {
+        const text = slide.text;
+        if (slide.id) {
+          finalSlideIds.push(slide.id);
+          if (storedOrder.get(slide.id) !== index) {
+            setOrder.run(index, now, slide.id);
+            touchedSlideIds.add(slide.id);
+          }
+          const persisted = persistedBySlideId.get(slide.id) ?? [];
+          const resolved = theme ? resolveLinkedSlideElements(theme, slide.id, persisted) : persisted;
+          const textElement = findLyricTextElement(resolved);
+          if (!textElement) {
+            if (text.length > 0) insertElementRow(createLyricTextElement(slide.id, text, now));
+            return;
+          }
+          const currentPayload = textElement.payload as TextElementPayload;
+          if (String(currentPayload.text ?? '') === text) return;
+          const stored = persisted.find((element) => element.id === textElement.id);
+          if (stored) {
+            setPayload.run(JSON.stringify(withLyricText(stored.payload as TextElementPayload, text)), now, stored.id);
+            touchedElementIds.add(stored.id);
+            return;
+          }
+          // Still inherited from the theme: store the row under its derived id.
+          insertElementRow({
+            ...textElement,
+            payload: withLyricText(currentPayload, text),
+            themeOverrideKeys: null,
+            createdAt: now,
+            updatedAt: now,
+          });
+          return;
+        }
+
+        const slideId = createId();
+        finalSlideIds.push(slideId);
+        touchedSlideIds.add(slideId);
+        insertLyricSlide.run(
+          slideId,
+          lyricId,
+          theme?.width ?? DEFAULT_W,
+          theme?.height ?? DEFAULT_H,
+          theme?.background ? JSON.stringify(theme.background) : null,
+          theme ? 'theme' : 'local',
+          index,
+          now,
+          now,
+        );
+        const elements = theme ? applyThemeToElements(theme, [], slideId) : [];
+        const textElement = findLyricTextElement(elements);
+        if (textElement) {
+          textElement.payload = withLyricText(textElement.payload as TextElementPayload, text);
+        } else if (!theme || text.length > 0) {
+          elements.push(createLyricTextElement(slideId, text, now));
+        }
+        for (const element of elements) insertElementRow(element);
+      });
+
+      let playlistEntryIds: Id[] | undefined;
+      if (!existing && input.playlistId) {
+        this.insertPlaylistItemRow(input.playlistId, { type: 'lyric', id: lyricId }, input.position);
+        playlistEntryIds = this.getPlaylistRows(input.playlistId).map((row) => row.id);
+      }
+
+      // A theme change rewrites every element of the kept slides.
+      const upsertElementIds = themeChanged
+        ? this.getSlideElementIdsBySlideIds(finalSlideIds)
+        : [...touchedElementIds];
+      const upsertElementIdSet = new Set(upsertElementIds);
+      const patchSpec: BuildPatchSpec = {
+        upsertLyricIds: [lyricId],
+        upsertSlideIds: [...touchedSlideIds],
+        upsertSlideElementIds: upsertElementIds,
+        deletedSlideIds: removedIds,
+        deletedSlideElementIds: [...deletedElementIds].filter((id) => !upsertElementIdSet.has(id)),
+      };
+      if (playlistEntryIds) patchSpec.upsertPlaylistEntryIds = playlistEntryIds;
+      // Built inside the transaction so a failure here rolls the save back.
+      return { itemId: lyricId, patch: this.buildPatch(patchSpec) };
+    });
+    return tx();
   },
 });
 

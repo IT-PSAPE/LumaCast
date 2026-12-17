@@ -1,6 +1,6 @@
 import type { Id } from '@lumacast/kernel';
 import type { LyricBlankSlideMode } from '@lumacast/composition';
-import { ContextMenu, Field, MenuEntries, Select } from '@lumacast/ui';
+import { ContextMenu, MenuEntries } from '@lumacast/ui';
 import { useCast } from '../../contexts/app-context';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
@@ -10,21 +10,6 @@ const BLANK_SLIDE_OPTIONS: Array<{ value: LyricBlankSlideMode; label: string }> 
   { value: 'end', label: 'At end' },
   { value: 'both', label: 'Beginning and end' },
 ];
-
-export function LyricBlankSlidesField({ value, onChange }: {
-  value: LyricBlankSlideMode;
-  onChange: (mode: LyricBlankSlideMode) => void;
-}) {
-  return <Field>
-    <Field.Label>Blank slides</Field.Label>
-    <Select
-      value={value}
-      onValueChange={(mode) => onChange(mode as LyricBlankSlideMode)}
-    >
-      {BLANK_SLIDE_OPTIONS.map((option) => <Select.Option key={String(option.value)} value={option.value}>{option.label}</Select.Option>)}
-    </Select>
-  </Field>;
-}
 
 // Rows are ContextMenu parts, which render identically inside a context menu and a DropdownMenu.
 export function LyricBlankSlidesMenu({ mode, onChange }: {

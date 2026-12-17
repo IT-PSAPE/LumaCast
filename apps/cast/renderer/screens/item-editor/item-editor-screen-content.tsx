@@ -110,7 +110,7 @@ export function ItemEditorScreenContent() {
 
       {/* RIGHT PANEL: INSPECTOR PANEL*/}
       <SplitPanel.Segment id="edit-right" defaultSize={320} minSize={140} collapsible>
-        <PanelErrorBoundary region="Inspector">
+        <PanelErrorBoundary region="Property panel">
           <ItemEditorInspectorPanel />
         </PanelErrorBoundary>
       </SplitPanel.Segment>

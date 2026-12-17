@@ -1,8 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, createEvent, fireEvent, render } from '@testing-library/react'
-import type { ReactNode } from 'react'
-import { SortableBlock } from '../../../../../../apps/cast/renderer/components/form/doc-sortable-block'
+import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react'
+import { SortableBlock, type SortableBlockProps } from '../../../../../../apps/cast/renderer/components/form/doc-sortable-block'
 import type { Block } from '../../../../../../apps/cast/renderer/components/form/doc-editor'
+
+const mocks = vi.hoisted(() => ({ startDrag: vi.fn() }))
+
+vi.mock('@dnd-kit/sortable', () => ({
+    useSortable: () => ({
+        attributes: { role: 'button', tabIndex: 0 },
+        listeners: { onPointerDown: mocks.startDrag, onKeyDown: vi.fn() },
+        setNodeRef: vi.fn(),
+        transform: null,
+        transition: null,
+        isDragging: false,
+    }),
+}))
 
 function fireComposingKeyDown(target: HTMLElement, key: string, extra: Record<string, unknown> = {}) {
     const event = createEvent.keyDown(target, { key, bubbles: true, cancelable: true, ...extra })
@@ -44,420 +56,272 @@ afterEach(() => {
     vi.restoreAllMocks()
 })
 
-function renderBlock(overrides: Partial<{
-    block: Block
-    accessory: ReactNode
-    onUpdate: unknown
-    onSplit: unknown
-    onDelete: unknown
-    onMergeWithPrev: unknown
-    onPaste: unknown
-    onCaretExit: unknown
-    onTextareaFocus: unknown
-    onTextareaBlur: unknown
-}> = {}) {
-    const block: Block = overrides.block ?? { id: 'b1', content: 'hello world' }
-    const onUpdateMock = (overrides.onUpdate ?? vi.fn()) as unknown as ReturnType<typeof vi.fn>
-    const onSplitMock = (overrides.onSplit ?? vi.fn()) as unknown as ReturnType<typeof vi.fn>
-    const onDeleteMock = (overrides.onDelete ?? vi.fn()) as unknown as ReturnType<typeof vi.fn>
-    const onMergeWithPrevMock = (overrides.onMergeWithPrev ?? vi.fn()) as unknown as ReturnType<typeof vi.fn>
-    const onPasteMock = (overrides.onPaste ?? vi.fn()) as unknown as ReturnType<typeof vi.fn>
-    const onCaretExitMock = (overrides.onCaretExit ?? vi.fn()) as unknown as ReturnType<typeof vi.fn>
-    const onTextareaFocusMock = (overrides.onTextareaFocus ?? vi.fn()) as unknown as ReturnType<typeof vi.fn>
-    const onTextareaBlurMock = (overrides.onTextareaBlur ?? vi.fn()) as unknown as ReturnType<typeof vi.fn>
+type Handlers = {
+    onUpdate: ReturnType<typeof vi.fn>
+    onEnter: ReturnType<typeof vi.fn>
+    onBackspaceAtStart: ReturnType<typeof vi.fn>
+    onPaste: ReturnType<typeof vi.fn>
+    onCaretExit: ReturnType<typeof vi.fn>
+    onTextareaBlur: ReturnType<typeof vi.fn>
+    onAction: ReturnType<typeof vi.fn>
+    onActivate: ReturnType<typeof vi.fn>
+}
 
+function renderBlock(overrides: Partial<Handlers & {
+    block: Block
+    isActive: boolean
+    isTooLong: boolean
+    canSplit: boolean
+    canMoveUp: boolean
+    canMoveDown: boolean
+    isOnlyEmpty: boolean
+    disabled: boolean
+}> = {}) {
+    const handlers: Handlers = {
+        onUpdate: overrides.onUpdate ?? vi.fn(),
+        onEnter: overrides.onEnter ?? vi.fn(() => false),
+        onBackspaceAtStart: overrides.onBackspaceAtStart ?? vi.fn(),
+        onPaste: overrides.onPaste ?? vi.fn(),
+        onCaretExit: overrides.onCaretExit ?? vi.fn(() => false),
+        onTextareaBlur: overrides.onTextareaBlur ?? vi.fn(),
+        onAction: overrides.onAction ?? vi.fn(),
+        onActivate: overrides.onActivate ?? vi.fn(),
+    }
+    const block: Block = overrides.block ?? { id: 'b1', content: 'hello world' }
     const utils = render(
         <SortableBlock
             index={0}
             block={block}
+            isActive={overrides.isActive ?? false}
             isSelected={false}
-            rowRef={vi.fn()}
-            contentRef={vi.fn()}
-            accessory={overrides.accessory}
-            onUpdate={onUpdateMock as unknown as (content: string, source?: 'type' | 'paste') => void}
-            onSplit={onSplitMock as unknown as (before: string, after: string) => void}
-            onDelete={onDeleteMock as unknown as () => void}
-            onMergeWithPrev={onMergeWithPrevMock as unknown as (text: string) => void}
-            onPaste={onPasteMock as unknown as (before: string, blocks: string[], after: string) => void}
-            onCaretExit={onCaretExitMock as unknown as (direction: 'up' | 'down') => boolean}
-            onTextareaFocus={onTextareaFocusMock as unknown as () => void}
-            onTextareaBlur={onTextareaBlurMock as unknown as () => void}
+            isTooLong={overrides.isTooLong ?? false}
+            canSplit={overrides.canSplit ?? false}
+            canMoveUp={overrides.canMoveUp ?? true}
+            canMoveDown={overrides.canMoveDown ?? true}
+            isOnlyEmpty={overrides.isOnlyEmpty ?? false}
+            disabled={overrides.disabled ?? false}
+            dragDisabled={false}
+            registerRow={vi.fn()}
+            registerContent={vi.fn()}
+            onSelectAllBlocks={vi.fn()}
+            onTextareaFocus={vi.fn()}
+            {...(handlers as unknown as Pick<SortableBlockProps, keyof Handlers>)}
         />,
     )
     const textarea = utils.container.querySelector('textarea.doc-block') as HTMLTextAreaElement
     if (!textarea) throw new Error('textarea not found')
-    return { ...utils, textarea, onUpdate: onUpdateMock, onSplit: onSplitMock, onDelete: onDeleteMock, onMergeWithPrev: onMergeWithPrevMock, onPaste: onPasteMock, onCaretExit: onCaretExitMock, onTextareaBlur: onTextareaBlurMock }
+    return { ...utils, textarea, ...handlers }
+}
+
+function paste(textarea: HTMLTextAreaElement, text: string) {
+    fireEvent.paste(textarea, {
+        clipboardData: { getData: (type: string) => (type === 'text' ? text : '') },
+    } as unknown as ClipboardEvent)
+}
+
+async function cmdV(textarea: HTMLTextAreaElement) {
+    await act(async () => {
+        fireEvent.keyDown(textarea, { key: 'v', metaKey: true, ctrlKey: false, altKey: false })
+        await Promise.resolve()
+        await Promise.resolve()
+    })
 }
 
 describe('SortableBlock', () => {
-    it('bails out of Enter split while IME is composing (isComposing)', async () => {
-        const onSplit = vi.fn()
-        const { textarea } = renderBlock({ onSplit, block: { id: 'b1', content: 'abc' } })
+    afterEach(() => { mocks.startDrag.mockClear() })
+
+    it('asks the editor about Enter and prevents the newline only when it handled it', () => {
+        const onEnter = vi.fn(() => true)
+        const { textarea } = renderBlock({ block: { id: 'b1', content: 'abcd' }, onEnter })
         textarea.focus()
-        textarea.setSelectionRange(1, 1)
-
-        await act(async () => {
-            fireComposingKeyDown(textarea, 'Enter', { shiftKey: false })
-        })
-        expect(onSplit).not.toHaveBeenCalled()
-    })
-
-    it('bails out of Backspace merge/delete while composing', async () => {
-        const onDelete = vi.fn()
-        const onMergeWithPrev = vi.fn()
-        const { textarea } = renderBlock({
-            block: { id: 'b1', content: '' },
-            onDelete,
-            onMergeWithPrev,
-        })
-        textarea.focus()
-        textarea.setSelectionRange(0, 0)
-
-        await act(async () => {
-            fireComposingKeyDown(textarea, 'Backspace')
-        })
-
-        expect(onDelete).not.toHaveBeenCalled()
-        expect(onMergeWithPrev).not.toHaveBeenCalled()
-
-        // Non-empty case for merge
-        const { textarea: ta2, onMergeWithPrev: merge2 } = renderBlock({
-            block: { id: 'b2', content: 'keep' },
-            onMergeWithPrev: vi.fn(),
-        })
-        ta2.focus()
-        ta2.setSelectionRange(0, 0)
-        await act(async () => {
-            fireComposingKeyDown(ta2, 'Backspace')
-        })
-        expect(merge2).not.toHaveBeenCalled()
-    })
-
-    it('splits multi-line paste via native onPaste using clipboardData', async () => {
-        const onPaste = vi.fn()
-        const onUpdate = vi.fn()
-        const { textarea } = renderBlock({ block: { id: 'b1', content: 'before-after' }, onPaste, onUpdate })
-        textarea.focus()
-        // caret after "before"
-        textarea.setSelectionRange(6, 6)
-
-        const clipboardText = 'line1\n\nline2'
-        await act(async () => {
-            fireEvent.paste(textarea, {
-                clipboardData: {
-                    getData: (type: string) => (type === 'text' ? clipboardText : ''),
-                },
-            } as unknown as ClipboardEvent)
-        })
-
-        // Multi-line should trigger onPaste (split), not onUpdate
-        expect(onPaste).toHaveBeenCalledTimes(1)
-        expect(onPaste).toHaveBeenCalledWith('before', ['line1', 'line2'], '-after')
-        expect(onUpdate).not.toHaveBeenCalled()
-    })
-
-    it('splits multi-line paste with CRLF/CR normalization via onPaste', async () => {
-        const onUpdate = vi.fn()
-        const onPaste = vi.fn()
-        const { textarea } = renderBlock({ block: { id: 'b1', content: 'hi-' }, onUpdate, onPaste })
-        textarea.focus()
-        textarea.setSelectionRange(3, 3)
-
-        await act(async () => {
-            fireEvent.paste(textarea, {
-                clipboardData: {
-                    getData: (type: string) => (type === 'text' ? 'a\r\nb\rc' : ''),
-                },
-            } as unknown as ClipboardEvent)
-        })
-
-        // a\r\nb\rc normalizes to a\nb\nc -> 3 non-empty lines -> splits into 3 blocks
-        expect(onPaste).toHaveBeenCalledTimes(1)
-        expect(onPaste).toHaveBeenCalledWith('hi-', ['a', 'b', 'c'], '')
-        expect(onUpdate).not.toHaveBeenCalled()
-    })
-
-    it('splits multi-line Cmd+V via readClipboardText into blocks', async () => {
-        const onPaste = vi.fn()
-        const readClipboardText = vi.fn().mockResolvedValue('x\r\ny\r')
-        setCastApi({ readClipboardText })
-        const { textarea } = renderBlock({ block: { id: 'b1', content: 'pre' }, onPaste, onUpdate: vi.fn() })
-        textarea.focus()
-        textarea.setSelectionRange(3, 3)
-
-        await act(async () => {
-            fireEvent.keyDown(textarea, { key: 'v', metaKey: true, ctrlKey: false, altKey: false })
-            // flush microtasks for readClipboardText
-            await Promise.resolve()
-            await Promise.resolve()
-        })
-
-        // x\r\ny\r normalizes to x\ny\n -> 2 non-empty lines -> splits into 2 blocks
-        expect(readClipboardText).toHaveBeenCalled()
-        expect(onPaste).toHaveBeenCalledTimes(1)
-        expect(onPaste).toHaveBeenCalledWith('pre', ['x', 'y'], '')
-    })
-
-    it('inserts truly single-line paste verbatim via onUpdate', async () => {
-        const onUpdate = vi.fn()
-        const onPaste = vi.fn()
-        const { textarea } = renderBlock({ block: { id: 'b1', content: 'hi-' }, onUpdate, onPaste })
-        textarea.focus()
-        textarea.setSelectionRange(3, 3)
-
-        await act(async () => {
-            fireEvent.paste(textarea, {
-                clipboardData: {
-                    getData: (type: string) => (type === 'text' ? '  single line  ' : ''),
-                },
-            } as unknown as ClipboardEvent)
-        })
-
-        expect(onPaste).not.toHaveBeenCalled()
-        expect(onUpdate).toHaveBeenCalledTimes(1)
-        expect(onUpdate).toHaveBeenCalledWith('hi-  single line  ', 'paste')
-    })
-
-    it('inserts single-line Cmd+V verbatim via readClipboardText', async () => {
-        const onUpdate = vi.fn()
-        const readClipboardText = vi.fn().mockResolvedValue('  single line  ')
-        setCastApi({ readClipboardText })
-        const { textarea } = renderBlock({ block: { id: 'b1', content: 'pre' }, onUpdate, onPaste: vi.fn() })
-        textarea.focus()
-        textarea.setSelectionRange(3, 3)
-
-        await act(async () => {
-            fireEvent.keyDown(textarea, { key: 'v', metaKey: true, ctrlKey: false, altKey: false })
-            await Promise.resolve()
-            await Promise.resolve()
-        })
-
-        expect(readClipboardText).toHaveBeenCalled()
-        expect(onUpdate).toHaveBeenCalledTimes(1)
-        expect(onUpdate).toHaveBeenCalledWith('pre  single line  ', 'paste')
-    })
-
-    it('trims line edges and ignores blank lines for multi-line lyric paste', async () => {
-        const onUpdate = vi.fn()
-        const onPaste = vi.fn()
-        const { textarea } = renderBlock({ block: { id: 'b1', content: '' }, onUpdate, onPaste })
-        textarea.focus()
-        textarea.setSelectionRange(0, 0)
-
-        await act(async () => {
-            fireEvent.paste(textarea, {
-                clipboardData: {
-                    getData: (type: string) => (type === 'text' ? '  first line  \n \t\n  second line  ' : ''),
-                },
-            } as unknown as ClipboardEvent)
-        })
-
-        expect(onPaste).toHaveBeenCalledWith('', ['first line', 'second line'], '')
-        expect(onUpdate).not.toHaveBeenCalled()
-    })
-
-    it('handles readClipboardText rejection gracefully (does nothing) but logs the failure', async () => {
-        const onUpdate = vi.fn()
-        const onPaste = vi.fn()
-        const clipboardError = new Error('fail')
-        const readClipboardText = vi.fn().mockRejectedValue(clipboardError)
-        setCastApi({ readClipboardText })
-        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
-        const { textarea } = renderBlock({ block: { id: 'b1', content: 'hello' }, onUpdate, onPaste })
-        textarea.focus()
-        textarea.setSelectionRange(0, 0)
-
-        await act(async () => {
-            fireEvent.keyDown(textarea, { key: 'v', metaKey: true, ctrlKey: false, altKey: false })
-            await Promise.resolve()
-            await Promise.resolve()
-        })
-
-        expect(onUpdate).not.toHaveBeenCalled()
-        expect(onPaste).not.toHaveBeenCalled()
-        expect(consoleError).toHaveBeenCalledWith('[DocEditor] clipboard failed', clipboardError)
-    })
-
-    it('Cmd+V multi-line via readClipboardText splits into blocks', async () => {
-        const onPaste = vi.fn()
-        const readClipboardText = vi.fn().mockResolvedValue('a\n\nb')
-        setCastApi({ readClipboardText })
-        const { textarea } = renderBlock({ block: { id: 'b1', content: 'X-Y' }, onPaste, onUpdate: vi.fn() })
-        textarea.focus()
-        textarea.setSelectionRange(1, 1) // after X
-
-        await act(async () => {
-            fireEvent.keyDown(textarea, { key: 'v', metaKey: true, ctrlKey: false, altKey: false })
-            await Promise.resolve()
-            await Promise.resolve()
-        })
-
-        expect(onPaste).toHaveBeenCalledWith('X', ['a', 'b'], '-Y')
-    })
-
-    it('Enter without isComposing still splits normally', async () => {
-        const onSplit = vi.fn()
-        const { textarea } = renderBlock({ block: { id: 'b1', content: 'ab|cd' }, onSplit })
-        textarea.focus()
-        textarea.setSelectionRange(2, 2)
-        // set value to known string so split slices are predictable
-        // block content is 'ab|cd', caret 2 -> before 'ab', after '|cd'
-        await act(async () => {
-            fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false })
-        })
-        expect(onSplit).toHaveBeenCalledTimes(1)
-        expect(onSplit).toHaveBeenCalledWith('ab', '|cd')
-    })
-
-    it('leaves Shift+Enter to the textarea as a soft newline', async () => {
-        const onSplit = vi.fn()
-        const { textarea } = renderBlock({ block: { id: 'b1', content: 'line' }, onSplit })
-        textarea.focus()
-        textarea.setSelectionRange(2, 2)
-
-        const event = createEvent.keyDown(textarea, { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true })
+        textarea.setSelectionRange(1, 3)
+        const event = createEvent.keyDown(textarea, { key: 'Enter', bubbles: true, cancelable: true })
         fireEvent(textarea, event)
+        expect(onEnter).toHaveBeenCalledWith('b1', 1, 3)
+        expect(event.defaultPrevented).toBe(true)
 
-        expect(onSplit).not.toHaveBeenCalled()
-        expect(event.defaultPrevented).toBe(false)
+        onEnter.mockReturnValue(false)
+        const second = createEvent.keyDown(textarea, { key: 'Enter', bubbles: true, cancelable: true })
+        fireEvent(textarea, second)
+        expect(second.defaultPrevented).toBe(false)
     })
 
-    it('Backspace at start on empty text still deletes, and on non-empty still merges', async () => {
-        const onDelete = vi.fn()
-        const onMerge = vi.fn()
-        const { textarea } = renderBlock({ block: { id: 'b1', content: '' }, onDelete, onMergeWithPrev: onMerge })
+    it('leaves Enter alone while IME is composing, with Shift, and with Cmd/Ctrl (save shortcut)', () => {
+        const onEnter = vi.fn(() => true)
+        const { textarea } = renderBlock({ onEnter })
+        textarea.focus()
+        fireComposingKeyDown(textarea, 'Enter')
+        for (const init of [{ shiftKey: true }, { metaKey: true }, { ctrlKey: true }]) {
+            const event = createEvent.keyDown(textarea, { key: 'Enter', bubbles: true, cancelable: true, ...init })
+            fireEvent(textarea, event)
+            expect(event.defaultPrevented).toBe(false)
+        }
+        expect(onEnter).not.toHaveBeenCalled()
+    })
+
+    it('reports Backspace at the start to the editor, but not while composing', () => {
+        const onBackspaceAtStart = vi.fn()
+        const { textarea } = renderBlock({ block: { id: 'b1', content: 'keep' }, onBackspaceAtStart })
         textarea.focus()
         textarea.setSelectionRange(0, 0)
-        await act(async () => {
-            fireEvent.keyDown(textarea, { key: 'Backspace' })
-        })
-        expect(onDelete).toHaveBeenCalledTimes(1)
-        expect(onMerge).not.toHaveBeenCalled()
+        fireComposingKeyDown(textarea, 'Backspace')
+        expect(onBackspaceAtStart).not.toHaveBeenCalled()
+        fireEvent.keyDown(textarea, { key: 'Backspace' })
+        expect(onBackspaceAtStart).toHaveBeenCalledWith('b1')
+    })
 
-        const merge2 = vi.fn()
-        const { textarea: ta2 } = renderBlock({ block: { id: 'b2', content: 'keep' }, onMergeWithPrev: merge2, onDelete: vi.fn() })
-        ta2.focus()
-        ta2.setSelectionRange(0, 0)
-        await act(async () => {
-            fireEvent.keyDown(ta2, { key: 'Backspace' })
-        })
-        expect(merge2).toHaveBeenCalledWith('keep')
+    it('sends native paste and Cmd+V through the same onPaste with the raw text and selection', async () => {
+        const onPaste = vi.fn()
+        const readClipboardText = vi.fn().mockResolvedValue('x\r\ny')
+        setCastApi({ readClipboardText })
+        const { textarea } = renderBlock({ block: { id: 'b1', content: 'before-after' }, onPaste })
+        textarea.focus()
+        textarea.setSelectionRange(6, 7)
+
+        paste(textarea, 'line1\n\nline2')
+        expect(onPaste).toHaveBeenLastCalledWith('b1', 'line1\n\nline2', 6, 7)
+
+        await cmdV(textarea)
+        expect(onPaste).toHaveBeenLastCalledWith('b1', 'x\r\ny', 6, 7)
+        expect(onPaste).toHaveBeenCalledTimes(2)
+    })
+
+    it('stops the native paste insert, and does nothing for empty clipboard text', async () => {
+        const onPaste = vi.fn()
+        const { textarea } = renderBlock({ onPaste })
+        const event = createEvent.paste(textarea, { clipboardData: { getData: () => 'a' } } as unknown as ClipboardEventInit)
+        fireEvent(textarea, event)
+        expect(event.defaultPrevented).toBe(true)
+        onPaste.mockClear()
+        paste(textarea, '')
+        await cmdV(textarea)
+        expect(onPaste).not.toHaveBeenCalled()
+    })
+
+    it('logs and ignores a failed clipboard read on Cmd+V', async () => {
+        const error = new Error('fail')
+        setCastApi({ readClipboardText: vi.fn().mockRejectedValue(error) })
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const onPaste = vi.fn()
+        const { textarea } = renderBlock({ onPaste })
+        await cmdV(textarea)
+        expect(onPaste).not.toHaveBeenCalled()
+        expect(consoleError).toHaveBeenCalledWith('[DocEditor] clipboard failed', error)
+    })
+
+    it('reports typing with the slide id', () => {
+        const onUpdate = vi.fn()
+        const { textarea } = renderBlock({ block: { id: 'b1', content: '' }, onUpdate })
+        fireEvent.change(textarea, { target: { value: 'typed' } })
+        expect(onUpdate).toHaveBeenLastCalledWith('b1', 'typed')
+    })
+
+    it('fires onTextareaBlur when the textarea blurs', () => {
+        const onTextareaBlur = vi.fn()
+        const { textarea } = renderBlock({ onTextareaBlur })
+        textarea.focus()
+        fireEvent.blur(textarea)
+        expect(onTextareaBlur).toHaveBeenCalledTimes(1)
+    })
+
+    it('does nothing from the keyboard while disabled, and the text is read-only', () => {
+        const onEnter = vi.fn(() => true)
+        const onPaste = vi.fn()
+        const { textarea } = renderBlock({ disabled: true, onEnter, onPaste })
+        expect(textarea.readOnly).toBe(true)
+        textarea.focus()
+        fireEvent.keyDown(textarea, { key: 'Enter' })
+        paste(textarea, 'a\nb')
+        expect(onEnter).not.toHaveBeenCalled()
+        expect(onPaste).not.toHaveBeenCalled()
+        expect(screen.queryByRole('button', { name: 'More for slide 1' })).toBeNull()
+    })
+
+    it('shows the Too long badge only when told to', () => {
+        const { rerender, container } = renderBlock({ isTooLong: false })
+        expect(screen.queryByText('Too long')).toBeNull()
+        cleanup()
+        renderBlock({ isTooLong: true })
+        expect(screen.getByText('Too long')).toBeTruthy()
+        void rerender
+        void container
+    })
+
+    it('names the textarea and More after the slide number, and keeps More\'s space when it is hidden', () => {
+        const { container } = renderBlock({ isOnlyEmpty: true, block: { id: 'b1', content: '' } })
+        expect(screen.getByLabelText('Slide 1 lyrics')).toBeTruthy()
+        expect(screen.queryByRole('button', { name: 'More for slide 1' })).toBeNull()
+        expect(container.querySelector('[data-no-drag]')).toBeTruthy()
+        expect((container.querySelector('textarea') as HTMLTextAreaElement).placeholder).toBe('Paste or type lyrics')
+    })
+
+    it('marks the row active, and draws only pointer listeners from dnd-kit', () => {
+        const { container } = renderBlock({ isActive: true })
+        const row = container.querySelector('[data-block-id="b1"]') as HTMLElement
+        expect(row.getAttribute('data-active')).toBe('true')
+        expect(row.getAttribute('role')).toBeNull()
+        expect(row.hasAttribute('tabindex')).toBe(false)
+        fireEvent.keyDown(row, { key: ' ' })
+        expect(mocks.startDrag).not.toHaveBeenCalled()
+        fireEvent.pointerDown(row, { button: 0 })
+        expect(mocks.startDrag).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not start a drag from a press in the textarea that has the caret, or from More', () => {
+        const { textarea } = renderBlock({})
+        fireEvent.pointerDown(textarea, { button: 0 })
+        expect(mocks.startDrag).toHaveBeenCalledTimes(1)
+        textarea.focus()
+        fireEvent.pointerDown(textarea, { button: 0 })
+        expect(mocks.startDrag).toHaveBeenCalledTimes(1)
+        fireEvent.pointerDown(screen.getByRole('button', { name: 'More for slide 1' }), { button: 0 })
+        expect(mocks.startDrag).toHaveBeenCalledTimes(1)
+    })
+
+    it('activates the slide when its More menu opens', async () => {
+        const onActivate = vi.fn()
+        renderBlock({ onActivate })
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'More for slide 1' })) })
+        expect(onActivate).toHaveBeenCalledWith('b1')
     })
 })
 
-// ── Phase 2 ─────────────────────────────────────────────────────────────────
-
-describe('SortableBlock Phase 2', () => {
-    beforeEach(() => {
-        setCastApi({})
-        mockRaf()
-    })
-
-    afterEach(() => {
-        cleanup()
-        vi.restoreAllMocks()
-    })
-
+describe('SortableBlock caret navigation', () => {
     function fireKeyDown(target: HTMLElement, init: Record<string, unknown>) {
         const event = createEvent.keyDown(target, { key: 'ArrowUp', bubbles: true, cancelable: true, ...init })
         fireEvent(target, event)
         return event
     }
 
-    it('ArrowUp on the first line calls onCaretExit("up") and preventDefaults when handled', () => {
+    it('ArrowUp / ArrowDown on the boundary line call onCaretExit and preventDefault when handled', () => {
         const onCaretExit = vi.fn(() => true)
         const { textarea } = renderBlock({ block: { id: 'b1', content: 'hello' }, onCaretExit })
         textarea.focus()
         textarea.setSelectionRange(2, 2)
-        const event = fireKeyDown(textarea, { key: 'ArrowUp' })
-        expect(onCaretExit).toHaveBeenCalledWith('up')
-        expect(event.defaultPrevented).toBe(true)
-    })
-
-    it('ArrowDown on the last line calls onCaretExit("down") and preventDefaults when handled', () => {
-        const onCaretExit = vi.fn(() => true)
-        const { textarea } = renderBlock({ block: { id: 'b1', content: 'hello' }, onCaretExit })
-        textarea.focus()
+        expect(fireKeyDown(textarea, { key: 'ArrowUp' }).defaultPrevented).toBe(true)
+        expect(onCaretExit).toHaveBeenCalledWith('b1', 'up')
         textarea.setSelectionRange(5, 5)
-        const event = fireKeyDown(textarea, { key: 'ArrowDown' })
-        expect(onCaretExit).toHaveBeenCalledWith('down')
-        expect(event.defaultPrevented).toBe(true)
+        expect(fireKeyDown(textarea, { key: 'ArrowDown' }).defaultPrevented).toBe(true)
+        expect(onCaretExit).toHaveBeenLastCalledWith('b1', 'down')
     })
 
-    it('does not preventDefault when onCaretExit reports it could not handle (no neighbour)', () => {
-        const onCaretExit = vi.fn(() => false)
-        const { textarea } = renderBlock({ block: { id: 'b1', content: 'hello' }, onCaretExit })
+    it('does not preventDefault when there is no neighbour', () => {
+        const { textarea } = renderBlock({ block: { id: 'b1', content: 'hello' }, onCaretExit: vi.fn(() => false) })
         textarea.focus()
         textarea.setSelectionRange(0, 0)
-        const event = fireKeyDown(textarea, { key: 'ArrowUp' })
-        expect(onCaretExit).toHaveBeenCalledWith('up')
-        expect(event.defaultPrevented).toBe(false)
+        expect(fireKeyDown(textarea, { key: 'ArrowUp' }).defaultPrevented).toBe(false)
     })
 
-    it('does not call onCaretExit when the caret is not on the boundary line', () => {
+    it('leaves movement inside a multi-line slide alone, and skips it while composing', () => {
         const onCaretExit = vi.fn(() => true)
-        // Newline before the caret → ArrowUp is normal in-textarea movement.
         const { textarea } = renderBlock({ block: { id: 'b1', content: 'line1\nline2' }, onCaretExit })
         textarea.focus()
         textarea.setSelectionRange(8, 8)
         fireKeyDown(textarea, { key: 'ArrowUp' })
-        expect(onCaretExit).not.toHaveBeenCalled()
-
-        // Newline after the caret → ArrowDown is normal in-textarea movement.
         textarea.setSelectionRange(3, 3)
         fireKeyDown(textarea, { key: 'ArrowDown' })
-        expect(onCaretExit).not.toHaveBeenCalled()
-    })
-
-    it('skips caret-exit handling while IME is composing', () => {
-        const onCaretExit = vi.fn(() => true)
-        const { textarea } = renderBlock({ block: { id: 'b1', content: 'hello' }, onCaretExit })
-        textarea.focus()
         textarea.setSelectionRange(0, 0)
         fireComposingKeyDown(textarea, 'ArrowUp')
         expect(onCaretExit).not.toHaveBeenCalled()
-    })
-
-    it('reports the update source: "type" for changes and "paste" for pasted inserts', async () => {
-        const onUpdate = vi.fn()
-        const { textarea } = renderBlock({ block: { id: 'b1', content: '' }, onUpdate })
-        textarea.focus()
-        await act(async () => {
-            fireEvent.change(textarea, { target: { value: 'typed' } })
-        })
-        expect(onUpdate).toHaveBeenLastCalledWith('typed', 'type')
-
-        await act(async () => {
-            fireEvent.paste(textarea, {
-                clipboardData: { getData: (type: string) => (type === 'text' ? 'pasted' : '') },
-            } as unknown as ClipboardEvent)
-        })
-        expect(onUpdate).toHaveBeenLastCalledWith('pasted', 'paste')
-    })
-
-    it('fires onTextareaBlur when the textarea blurs (typing history flush hook)', () => {
-        const onTextareaBlur = vi.fn()
-        const { textarea } = renderBlock({ onTextareaBlur })
-        textarea.focus()
-        expect(onTextareaBlur).not.toHaveBeenCalled()
-        fireEvent.blur(textarea)
-        expect(onTextareaBlur).toHaveBeenCalledTimes(1)
-    })
-
-    it('renders the accessory in a fixed-width end-of-row slot', () => {
-        const { container } = renderBlock({
-            block: { id: 'b1', content: 'x' },
-            accessory: <span data-testid="acc">!</span>,
-        })
-        const slot = container.querySelector('.w-5.shrink-0') as HTMLElement | null
-        expect(slot).toBeTruthy()
-        expect(slot?.querySelector('[data-testid="acc"]')).toBeTruthy()
-    })
-
-    it('renders an empty accessory slot when no accessory is given', () => {
-        const { container } = renderBlock({ block: { id: 'b1', content: 'x' } })
-        const slot = container.querySelector('.w-5.shrink-0') as HTMLElement | null
-        expect(slot).toBeTruthy()
-        expect(slot?.childElementCount).toBe(0)
     })
 })

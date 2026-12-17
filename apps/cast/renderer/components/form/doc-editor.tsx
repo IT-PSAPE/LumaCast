@@ -1,39 +1,64 @@
 import { forwardRef, useImperativeHandle, useState, useRef, useCallback, useEffect, useMemo } from 'react'
-import type { ReactNode } from 'react'
-import { Button, Input, cn } from '@lumacast/ui'
-import { SortableBlock } from './doc-sortable-block'
-import { castApi } from '@renderer/runtime/cast-gateway';
+import type { DragStartEvent } from '@dnd-kit/core'
+import { MagnifyingGlass } from '@phosphor-icons/react'
+import { ArrowUUpLeft, Button, CaretDown, CaretUp, Plus, ScrollArea, Separator, TextAa, TextField, X, cn } from '@lumacast/ui'
+import { SortableBlock, type BlockAction, type BlockHighlight } from './doc-sortable-block'
+import { SortableList, useSortableOrder, type SortableOrderCommit } from '../layout/sortable-list'
+import { castApi } from '@renderer/runtime/cast-gateway'
+import {
+    DEFAULT_LINES_PER_SLIDE,
+    MAX_LINES_PER_SLIDE,
+    MIN_LINES_PER_SLIDE,
+    countLines,
+    groupLyricVerses,
+    normalizeLineBreaks,
+    parseLyricVerses,
+    regroupLyricBlocks,
+    splitLyricInTwo,
+    type LyricSlideBlock,
+} from '@renderer/utils/lyric-lines'
 
 const uid = () => Math.random().toString(36).slice(2, 9)
 
 const MAX_HISTORY_DEPTH = 100
 
-export type Block = { id: string; content: string }
+export type Block = LyricSlideBlock
+
+export interface LyricDocument { blocks: Block[]; linesPerSlide: number }
 
 export type DocEditorHandle = {
-    getBlocks: () => Block[]
-    /** Replaces all content and records a history entry so callers participate in undo. */
-    setBlocks: (next: Block[]) => void
+    /** Lays the song out again at this many lines per slide. One undo step, which also brings the old number back. */
+    setLinesPerSlide: (lines: number) => void
+    /** Makes a slide the active one and scrolls it into view, without moving keyboard focus. */
+    activateBlock: (id: string) => void
+    /** Puts the caret at the end of the active slide. */
+    focus: () => void
 }
 
 type DocEditorProps = {
     initialBlocks?: Block[]
-    onChange?: (blocks: Block[]) => void
-    // Lets the caller size the editor's drag canvas (height/padding). The
-    // editor always fills its width so the marquee can be triggered from the
-    // empty margins, Notion-style; this only tunes the outer surface.
+    initialLinesPerSlide?: number
+    /** Fires on mount and on every change. */
+    onChange?: (doc: LyricDocument) => void
+    /** Fires on mount and whenever the active slide changes. */
+    onActiveBlockChange?: (id: string) => void
+    /** Rows that show the "Too long" badge and can be split. */
+    tooLongIds?: ReadonlySet<string>
+    /** Locked while saving. */
+    disabled?: boolean
     className?: string
-    /** Fired on Cmd/Ctrl+Enter from anywhere inside the editor. */
-    onSubmit?: () => void
-    /** Rendered in a fixed-width slot at the end of each row. */
-    renderBlockAccessory?: (block: Block, index: number) => ReactNode
 }
 
 type FocusSnapshot = { id: string; start: number; end: number }
 
-type HistoryEntry = { blocks: Block[]; focus: FocusSnapshot | null }
+type HistoryEntry = { blocks: Block[]; linesPerSlide: number; focus: FocusSnapshot | null }
 
 type FindMatch = { blockId: string; start: number; end: number }
+
+const END = Number.POSITIVE_INFINITY
+const DRAG_THRESHOLD = 4
+const NO_IDS: ReadonlySet<string> = new Set()
+const ID_SEPARATOR = '\u0000'
 
 function matchesOf(blocks: Block[], needle: string, matchCase: boolean): FindMatch[] {
     if (!needle) return []
@@ -51,14 +76,50 @@ function matchesOf(blocks: Block[], needle: string, matchCase: boolean): FindMat
     return out
 }
 
+const getBlockId = (block: Block) => block.id
+
+function clampLines(lines: number) {
+    return Math.min(MAX_LINES_PER_SLIDE, Math.max(MIN_LINES_PER_SLIDE, Math.round(lines)))
+}
+
+/** The slides a multi-line paste becomes, and where the caret lands: at the end of the pasted text. */
+function layOutPaste(before: string, pasted: string, after: string, linesPerSlide: number) {
+    const slides = groupLyricVerses(parseLyricVerses(`${before}${pasted}${after}`), linesPerSlide)
+    const pastedPrefix = parseLyricVerses(`${before}${pasted}`).flat()
+    const lineIndex = pastedPrefix.length - 1
+    // Text after the caret can continue the last pasted line, so the caret sits
+    // after the pasted part of that line, not at its end.
+    const tailLength = lineIndex >= 0 ? pastedPrefix[lineIndex].length : 0
+    let caretSlide = 0
+    let caretOffset = 0
+    let seen = 0
+    if (lineIndex >= 0) {
+        for (let slide = 0; slide < slides.length; slide += 1) {
+            const lines = slides[slide].content.split('\n')
+            if (lineIndex < seen + lines.length) {
+                const local = lineIndex - seen
+                caretSlide = slide
+                caretOffset = lines.slice(0, local).reduce((total, line) => total + line.length + 1, 0) + Math.min(tailLength, lines[local].length)
+                break
+            }
+            seen += lines.length
+        }
+    }
+    return { slides, caretSlide, caretOffset }
+}
+
 const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor(
-    { initialBlocks, onChange, className, onSubmit, renderBlockAccessory },
+    { initialBlocks, initialLinesPerSlide = DEFAULT_LINES_PER_SLIDE, onChange, onActiveBlockChange, tooLongIds, disabled = false, className },
     ref,
 ) {
     const [blocks, setBlocksState] = useState<Block[]>(
         () => (initialBlocks?.length ? initialBlocks : [{ id: uid(), content: '' }]),
     )
+    const [linesPerSlide, setLinesState] = useState(() => clampLines(initialLinesPerSlide))
+    const [activeId, setActiveIdState] = useState(() => blocks[0].id)
     const [selectedBlockIds, setSelectedBlockIds] = useState<Set<string>>(() => new Set())
+    const [canUndo, setCanUndo] = useState(false)
+    const [canRedo, setCanRedo] = useState(false)
 
     const [marquee, setMarquee] = useState<{ left: number; top: number; width: number; height: number } | null>(null)
 
@@ -69,15 +130,26 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
     const [matchCase, setMatchCase] = useState(false)
     // -1 means no match selected yet; the first "next" selects match 0.
     const [activeMatchIdx, setActiveMatchIdx] = useState(-1)
+    // "6 replaced" shows until the lyrics, the search or the current match change.
+    const [replaced, setReplaced] = useState<{ count: number; blocks: Block[] } | null>(null)
 
     const contentRefs = useRef<Record<string, HTMLTextAreaElement | null>>({})
     const rowRefs = useRef<Record<string, HTMLDivElement | null>>({})
+    // The refs below hold the latest value so handlers shared by every row
+    // never close over stale state. They are written when the state is, not
+    // after the next render, so two steps in one event see each other.
     const blocksRef = useRef(blocks)
+    const linesRef = useRef(linesPerSlide)
+    const activeRef = useRef(activeId)
     const selectedRef = useRef(selectedBlockIds)
+    const disabledRef = useRef(disabled)
+    const tooLongRef = useRef<ReadonlySet<string>>(tooLongIds ?? NO_IDS)
     const rootRef = useRef<HTMLDivElement | null>(null)
+    const listRef = useRef<HTMLDivElement | null>(null)
     const dragRef = useRef<{ startX: number; startY: number; active: boolean } | null>(null)
+    const pressingRowRef = useRef(false)
     const onChangeRef = useRef(onChange)
-    const onSubmitRef = useRef(onSubmit)
+    const onActiveBlockChangeRef = useRef(onActiveBlockChange)
     const findOpenRef = useRef(findOpen)
     const findTextRef = useRef(findText)
     const replaceTextRef = useRef(replaceText)
@@ -87,12 +159,13 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
     const redoStackRef = useRef<HistoryEntry[]>([])
     const typingRef = useRef<{ blockId: string; timer: ReturnType<typeof setTimeout> } | null>(null)
     const findInputRef = useRef<HTMLInputElement | null>(null)
+    const findButtonRef = useRef<HTMLButtonElement | null>(null)
     const dragCleanupRef = useRef<(() => void) | null>(null)
 
-    useEffect(() => { blocksRef.current = blocks }, [blocks])
-    useEffect(() => { selectedRef.current = selectedBlockIds }, [selectedBlockIds])
+    useEffect(() => { disabledRef.current = disabled }, [disabled])
+    useEffect(() => { tooLongRef.current = tooLongIds ?? NO_IDS }, [tooLongIds])
     useEffect(() => { onChangeRef.current = onChange }, [onChange])
-    useEffect(() => { onSubmitRef.current = onSubmit }, [onSubmit])
+    useEffect(() => { onActiveBlockChangeRef.current = onActiveBlockChange }, [onActiveBlockChange])
     useEffect(() => { findOpenRef.current = findOpen }, [findOpen])
     useEffect(() => { findTextRef.current = findText }, [findText])
     useEffect(() => { replaceTextRef.current = replaceText }, [replaceText])
@@ -100,14 +173,51 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
     useEffect(() => { activeMatchIdxRef.current = activeMatchIdx }, [activeMatchIdx])
 
     useEffect(() => {
-        onChangeRef.current?.(blocks)
-    }, [blocks])
+        onChangeRef.current?.({ blocks, linesPerSlide })
+    }, [blocks, linesPerSlide])
+
+    useEffect(() => {
+        onActiveBlockChangeRef.current?.(activeId)
+    }, [activeId])
 
     // Autofocus the find field when the bar opens so typing starts immediately.
+    const focusFind = useCallback(() => {
+        findInputRef.current?.focus()
+        findInputRef.current?.select()
+    }, [])
     useEffect(() => {
         if (!findOpen) return
-        requestAnimationFrame(() => { findInputRef.current?.focus() })
-    }, [findOpen])
+        requestAnimationFrame(focusFind)
+    }, [findOpen, focusFind])
+
+    // ── Document state ──────────────────────────────────────────────
+
+    const setActive = useCallback((id: string) => {
+        if (activeRef.current === id) return
+        activeRef.current = id
+        setActiveIdState(id)
+    }, [])
+
+    /**
+     * Replaces the slides. The active slide stays unless it is gone (or the
+     * caller names another): then the slide that took its place becomes active.
+     */
+    const applyBlocks = useCallback((next: Block[], active?: string) => {
+        const previous = blocksRef.current
+        blocksRef.current = next
+        setBlocksState(next)
+        let target = active ?? activeRef.current
+        if (!next.some(b => b.id === target)) {
+            const oldIndex = Math.max(0, previous.findIndex(b => b.id === activeRef.current))
+            target = next[Math.min(oldIndex, next.length - 1)].id
+        }
+        setActive(target)
+    }, [setActive])
+
+    const applyLines = useCallback((lines: number) => {
+        linesRef.current = lines
+        setLinesState(lines)
+    }, [])
 
     // ── Selection ───────────────────────────────────────────────────
 
@@ -117,6 +227,7 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
     }, [])
 
     const selectAllBlocks = useCallback(() => {
+        if (disabledRef.current) return
         const nextSelection = new Set(blocksRef.current.map(b => b.id))
         selectedRef.current = nextSelection
         setSelectedBlockIds(nextSelection)
@@ -126,10 +237,17 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
 
     const captureFocus = useCallback((): FocusSnapshot | null => {
         const el = document.activeElement
-        if (!(el instanceof HTMLTextAreaElement)) return null
-        const id = Object.keys(contentRefs.current).find(key => contentRefs.current[key] === el)
-        if (!id) return null
-        return { id, start: el.selectionStart, end: el.selectionEnd }
+        if (el instanceof HTMLTextAreaElement) {
+            const id = Object.keys(contentRefs.current).find(key => contentRefs.current[key] === el)
+            if (id) return { id, start: el.selectionStart, end: el.selectionEnd }
+        }
+        // Focus is on a toolbar button or a menu: the caret belongs to the active slide.
+        return { id: activeRef.current, start: END, end: END }
+    }, [])
+
+    const syncHistoryFlags = useCallback(() => {
+        setCanUndo(undoStackRef.current.length > 0)
+        setCanRedo(redoStackRef.current.length > 0)
     }, [])
 
     const flushTyping = useCallback(() => {
@@ -139,16 +257,23 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
         typingRef.current = null
     }, [])
 
+    const snapshot = useCallback((): HistoryEntry => ({
+        blocks: blocksRef.current,
+        linesPerSlide: linesRef.current,
+        focus: captureFocus(),
+    }), [captureFocus])
+
     const pushCommit = useCallback(() => {
         flushTyping()
         const stack = undoStackRef.current
-        stack.push({ blocks: blocksRef.current.map(b => ({ ...b })), focus: captureFocus() })
+        stack.push(snapshot())
         if (stack.length > MAX_HISTORY_DEPTH) stack.shift()
         redoStackRef.current = []
-    }, [captureFocus, flushTyping])
+        syncHistoryFlags()
+    }, [flushTyping, snapshot, syncHistoryFlags])
 
     // Focus/selection that must land AFTER the next commit (undo/redo, the
-    // imperative handle, duplicate, find navigation). Applied in an effect so
+    // imperative handle, new slides, find navigation). Applied in an effect so
     // it never races the DOM update — unlike rAF-deferred focus, this is
     // deterministic for elements that don't exist yet.
     const [pendingFocus, setPendingFocus] = useState<FocusSnapshot | null>(null)
@@ -163,49 +288,45 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
         setPendingFocus(null)
     }, [pendingFocus])
 
-    const applySnapshot = useCallback((entry: HistoryEntry) => {
-        setBlocksState(entry.blocks)
-        // Decide the focus target synchronously from the snapshot itself:
-        // keep the recorded focus when its block survives, else first block.
-        const focus = entry.focus
-        if (focus && entry.blocks.some(b => b.id === focus.id)) {
-            const block = entry.blocks.find(b => b.id === focus.id)!
-            setPendingFocus({ id: focus.id, start: Math.min(focus.start, block.content.length), end: Math.min(focus.end, block.content.length) })
-            return
-        }
-        const first = entry.blocks[0]
-        if (first) setPendingFocus({ id: first.id, start: first.content.length, end: first.content.length })
+    const focusBlock = useCallback((id: string, start: number = END, end: number = start) => {
+        setPendingFocus({ id, start, end })
     }, [])
 
+    const applySnapshot = useCallback((entry: HistoryEntry) => {
+        applyLines(entry.linesPerSlide)
+        const focus = entry.focus
+        if (focus && entry.blocks.some(b => b.id === focus.id)) {
+            applyBlocks(entry.blocks, focus.id)
+            setPendingFocus({ id: focus.id, start: focus.start, end: focus.end })
+            return
+        }
+        applyBlocks(entry.blocks)
+        setPendingFocus({ id: activeRef.current, start: END, end: END })
+    }, [applyBlocks, applyLines])
+
     const undo = useCallback(() => {
+        if (disabledRef.current) return
         flushTyping()
         const entry = undoStackRef.current.pop()
         if (!entry) return
-        redoStackRef.current.push({ blocks: blocksRef.current.map(b => ({ ...b })), focus: captureFocus() })
+        redoStackRef.current.push(snapshot())
         clearSelection()
         applySnapshot(entry)
-    }, [applySnapshot, captureFocus, clearSelection, flushTyping])
+        syncHistoryFlags()
+    }, [applySnapshot, clearSelection, flushTyping, snapshot, syncHistoryFlags])
 
     const redo = useCallback(() => {
+        if (disabledRef.current) return
         flushTyping()
         const entry = redoStackRef.current.pop()
         if (!entry) return
-        undoStackRef.current.push({ blocks: blocksRef.current.map(b => ({ ...b })), focus: captureFocus() })
+        undoStackRef.current.push(snapshot())
         clearSelection()
         applySnapshot(entry)
-    }, [applySnapshot, captureFocus, clearSelection, flushTyping])
+        syncHistoryFlags()
+    }, [applySnapshot, clearSelection, flushTyping, snapshot, syncHistoryFlags])
 
     // ── Focus helpers ───────────────────────────────────────────────
-
-    const focusEnd = useCallback((id: string) => {
-        requestAnimationFrame(() => {
-            const el = contentRefs.current[id]
-            if (!el) return
-            el.focus()
-            const end = el.value.length
-            el.setSelectionRange(end, end)
-        })
-    }, [])
 
     const getFocusedBlockId = useCallback(() => {
         const el = document.activeElement
@@ -217,26 +338,28 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
 
     const deleteBlock = useCallback((id: string) => {
         const curr = blocksRef.current
-        if (curr.length <= 1) return
         const idx = curr.findIndex(b => b.id === id)
+        if (idx === -1) return
+        if (curr.length === 1) {
+            // The only slide is emptied, not removed.
+            if (curr[0].content === '') return
+            pushCommit()
+            applyBlocks([{ id, content: '' }], id)
+            focusBlock(id)
+            return
+        }
         const prevBlock = curr[idx - 1]
         const nextBlock = curr[idx + 1]
+        const neighbour = prevBlock ?? nextBlock
         pushCommit()
-        setBlocksState(prev => prev.filter(b => b.id !== id))
-        if (prevBlock) focusEnd(prevBlock.id)
-        else if (nextBlock) {
-            requestAnimationFrame(() => {
-                const el = contentRefs.current[nextBlock.id]
-                if (!el) return
-                el.focus()
-                el.setSelectionRange(0, 0)
-            })
-        }
-    }, [focusEnd, pushCommit])
+        applyBlocks(curr.filter(b => b.id !== id), neighbour.id)
+        if (prevBlock) focusBlock(prevBlock.id)
+        else focusBlock(nextBlock.id, 0)
+    }, [applyBlocks, focusBlock, pushCommit])
 
     const updateBlockRaw = useCallback((id: string, content: string) => {
-        setBlocksState(prev => prev.map(b => b.id === id ? { ...b, content } : b))
-    }, [])
+        applyBlocks(blocksRef.current.map(b => b.id === id ? { ...b, content } : b))
+    }, [applyBlocks])
 
     const updateBlock = useCallback((id: string, content: string, source: 'type' | 'paste') => {
         if (source === 'paste') {
@@ -258,107 +381,178 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
         updateBlockRaw(id, content)
     }, [pushCommit, updateBlockRaw])
 
-    const splitBlock = useCallback((blockId: string, before: string, after: string) => {
-        const newId = uid()
-        pushCommit()
-        setBlocksState(prev => {
-            const idx = prev.findIndex(b => b.id === blockId)
-            if (idx === -1) return prev
-            const next = [...prev]
-            next[idx] = { ...next[idx], content: before }
-            next.splice(idx + 1, 0, { id: newId, content: after })
-            return next
-        })
-        requestAnimationFrame(() => {
-            const el = contentRefs.current[newId]
-            if (!el) return
-            el.focus()
-            el.setSelectionRange(0, 0)
-        })
-    }, [pushCommit])
+    const handleUpdate = useCallback((id: string, content: string) => {
+        if (disabledRef.current) return
+        updateBlock(id, content, 'type')
+    }, [updateBlock])
 
-    const mergeWithPrev = useCallback((id: string, text: string) => {
+    /** One slide as two, the second one active with the caret at its start. */
+    const splitAt = useCallback((blockId: string, first: string, second: string) => {
+        const curr = blocksRef.current
+        const idx = curr.findIndex(b => b.id === blockId)
+        if (idx === -1) return
+        const created: Block = { id: uid(), content: second }
+        pushCommit()
+        const next = [...curr]
+        next[idx] = { ...curr[idx], content: first }
+        next.splice(idx + 1, 0, created)
+        applyBlocks(next, created.id)
+        focusBlock(created.id, 0)
+    }, [applyBlocks, focusBlock, pushCommit])
+
+    const handleEnter = useCallback((id: string, start: number, end: number): boolean => {
+        if (disabledRef.current) return false
+        const block = blocksRef.current.find(b => b.id === id)
+        if (!block) return false
+        const before = block.content.slice(0, start)
+        const after = block.content.slice(end)
+        const onEmptyLine = (before === '' || before.endsWith('\n')) && (after === '' || after.startsWith('\n'))
+        // Room left on the slide: the textarea adds the line itself.
+        if (!onEmptyLine && countLines(block.content) < linesRef.current) return false
+        // The line break at the split would leave an empty line behind: drop it.
+        splitAt(id, before.replace(/\n$/, ''), after.replace(/^\n/, ''))
+        return true
+    }, [splitAt])
+
+    const handleBackspaceAtStart = useCallback((id: string) => {
+        if (disabledRef.current) return
         const curr = blocksRef.current
         const idx = curr.findIndex(b => b.id === id)
-        if (idx <= 0) return
-        const prevBlock = curr[idx - 1]
-        const mergePoint = prevBlock.content.length
-        pushCommit()
-        setBlocksState(prev => prev
-            .map(b => b.id === prevBlock.id ? { ...b, content: b.content + text } : b)
-            .filter(b => b.id !== id),
-        )
-        requestAnimationFrame(() => {
-            const el = contentRefs.current[prevBlock.id]
-            if (!el) return
-            el.focus()
-            el.setSelectionRange(mergePoint, mergePoint)
-        })
-    }, [pushCommit])
-
-    const pasteIntoBlock = useCallback((blockId: string, before: string, pastedBlocks: string[], after: string) => {
-        const firstLine = `${before}${pastedBlocks[0]}`
-        const middleLines = pastedBlocks.slice(1, -1)
-        const lastLine = pastedBlocks.length > 1 ? `${pastedBlocks[pastedBlocks.length - 1]}${after}` : null
-
-        const newBlocks: Block[] = middleLines.map((line) => ({ id: uid(), content: line }))
-        const lastId = lastLine !== null ? uid() : null
-        if (lastId !== null && lastLine !== null) {
-            newBlocks.push({ id: lastId, content: lastLine })
+        if (idx === -1) return
+        const block = curr[idx]
+        if (block.content === '') {
+            deleteBlock(id)
+            return
         }
-
+        if (idx === 0) return
+        const prevBlock = curr[idx - 1]
+        // The two texts stay on separate lines; an empty slide before adds no blank line.
+        const joined = prevBlock.content === '' ? block.content : `${prevBlock.content}\n${block.content}`
+        const caret = prevBlock.content.length
         pushCommit()
-        setBlocksState(prev => {
-            const idx = prev.findIndex(b => b.id === blockId)
-            if (idx === -1) return prev
-            const updated = [...prev]
-            updated[idx] = { ...updated[idx], content: firstLine }
-            updated.splice(idx + 1, 0, ...newBlocks)
-            return updated
-        })
+        applyBlocks(curr.flatMap(b => b.id === prevBlock.id ? [{ ...b, content: joined }] : b.id === id ? [] : [b]), prevBlock.id)
+        focusBlock(prevBlock.id, caret)
+    }, [applyBlocks, deleteBlock, focusBlock, pushCommit])
 
-        const focusTargetId = lastId ?? blockId
-        requestAnimationFrame(() => {
-            const focusEl = contentRefs.current[focusTargetId]
-            if (!focusEl) return
-            focusEl.focus()
-            const cursorPos = lastLine !== null ? lastLine.length - after.length : firstLine.length
-            focusEl.setSelectionRange(cursorPos, cursorPos)
-        })
-    }, [pushCommit])
+    // One place for every paste: ⌘V and the native event both end up here.
+    const handlePaste = useCallback((id: string, text: string, selectionStart: number, selectionEnd: number) => {
+        if (disabledRef.current) return
+        const block = blocksRef.current.find(b => b.id === id)
+        if (!block) return
+        const value = block.content
+        const start = Math.min(selectionStart, value.length)
+        const end = Math.min(Math.max(selectionEnd, start), value.length)
+        const before = value.slice(0, start)
+        const after = value.slice(end)
+        const normalized = normalizeLineBreaks(text)
+        const pastedLines = normalized.includes('\n') ? parseLyricVerses(normalized).flat() : []
+
+        if (!normalized.includes('\n') || pastedLines.length === 1) {
+            const inserted = pastedLines.length === 1 ? pastedLines[0] : normalized
+            updateBlock(id, `${before}${inserted}${after}`, 'paste')
+            focusBlock(id, start + inserted.length)
+            return
+        }
+        if (pastedLines.length === 0) return
+
+        const { slides, caretSlide, caretOffset } = layOutPaste(before, normalized, after, linesRef.current)
+        const laidOut: Block[] = slides.map((slide, index) => ({
+            id: index === 0 ? id : uid(),
+            content: slide.content,
+            // The first slide opens a verse only when this one did; later ones as the paste groups them.
+            ...((index === 0 ? block.startsVerse : slide.startsVerse) ? { startsVerse: true as const } : {}),
+        }))
+        const curr = blocksRef.current
+        const idx = curr.findIndex(b => b.id === id)
+        pushCommit()
+        applyBlocks([...curr.slice(0, idx), ...laidOut, ...curr.slice(idx + 1)], laidOut[caretSlide].id)
+        focusBlock(laidOut[caretSlide].id, caretOffset)
+    }, [applyBlocks, focusBlock, pushCommit, updateBlock])
+
+    const addSlideBelow = useCallback((id: string) => {
+        const curr = blocksRef.current
+        const idx = curr.findIndex(b => b.id === id)
+        if (idx === -1) return
+        const created: Block = { id: uid(), content: '' }
+        pushCommit()
+        applyBlocks([...curr.slice(0, idx + 1), created, ...curr.slice(idx + 1)], created.id)
+        focusBlock(created.id)
+    }, [applyBlocks, focusBlock, pushCommit])
+
+    const duplicateBlock = useCallback((id: string) => {
+        const curr = blocksRef.current
+        const idx = curr.findIndex(b => b.id === id)
+        if (idx === -1) return
+        const copy: Block = { id: uid(), content: curr[idx].content }
+        pushCommit()
+        applyBlocks([...curr.slice(0, idx + 1), copy, ...curr.slice(idx + 1)], copy.id)
+        focusBlock(copy.id)
+    }, [applyBlocks, focusBlock, pushCommit])
+
+    const splitBlock = useCallback((id: string) => {
+        const curr = blocksRef.current
+        const idx = curr.findIndex(b => b.id === id)
+        if (idx === -1 || !tooLongRef.current.has(id)) return
+        const parts = splitLyricInTwo(curr[idx].content)
+        if (!parts) return
+        const next = [...curr]
+        next[idx] = { ...curr[idx], content: parts[0] }
+        next.splice(idx + 1, 0, { id: uid(), content: parts[1] })
+        pushCommit()
+        applyBlocks(next, id)
+    }, [applyBlocks, pushCommit])
+
+    const moveBlock = useCallback((id: string, direction: 'up' | 'down') => {
+        const curr = blocksRef.current
+        const idx = curr.findIndex(b => b.id === id)
+        const swap = direction === 'up' ? idx - 1 : idx + 1
+        if (idx === -1 || swap < 0 || swap >= curr.length) return
+        const next = [...curr]
+        ;[next[swap], next[idx]] = [next[idx], next[swap]]
+        pushCommit()
+        applyBlocks(next, id)
+    }, [applyBlocks, pushCommit])
+
+    const handleAction = useCallback((id: string, action: BlockAction) => {
+        if (disabledRef.current) return
+        switch (action) {
+            case 'add-below': addSlideBelow(id); break
+            case 'duplicate': duplicateBlock(id); break
+            case 'split': splitBlock(id); break
+            case 'move-up': moveBlock(id, 'up'); break
+            case 'move-down': moveBlock(id, 'down'); break
+            case 'delete': deleteBlock(id); break
+        }
+    }, [addSlideBelow, deleteBlock, duplicateBlock, moveBlock, splitBlock])
+
+    const addSlideBelowActive = useCallback(() => {
+        if (disabledRef.current) return
+        addSlideBelow(activeRef.current)
+    }, [addSlideBelow])
 
     const duplicateBlocks = useCallback(() => {
         const curr = blocksRef.current
         const focusedId = getFocusedBlockId()
         if (focusedId) {
-            const idx = curr.findIndex(b => b.id === focusedId)
-            if (idx === -1) return
-            pushCommit()
-            const dup: Block = { id: uid(), content: curr[idx].content }
-            setBlocksState(prev => {
-                const next = [...prev]
-                next.splice(idx + 1, 0, dup)
-                return next
-            })
-            setPendingFocus({ id: dup.id, start: dup.content.length, end: dup.content.length })
+            duplicateBlock(focusedId)
             return
         }
 
         const selected = selectedRef.current
-        if (selected.size === 0) return
+        if (selected.size === 0) {
+            duplicateBlock(activeRef.current)
+            return
+        }
         const dups = curr.filter(b => selected.has(b.id)).map(b => ({ id: uid(), content: b.content }))
         if (dups.length === 0) return
         let lastSelectedIdx = -1
         curr.forEach((b, i) => { if (selected.has(b.id)) lastSelectedIdx = i })
         pushCommit()
         const dupIds = new Set(dups.map(d => d.id))
-        setBlocksState(prev => {
-            const next = [...prev]
-            next.splice(lastSelectedIdx + 1, 0, ...dups)
-            return next
-        })
+        applyBlocks([...curr.slice(0, lastSelectedIdx + 1), ...dups, ...curr.slice(lastSelectedIdx + 1)])
+        selectedRef.current = dupIds
         setSelectedBlockIds(dupIds)
-    }, [getFocusedBlockId, pushCommit])
+    }, [applyBlocks, duplicateBlock, getFocusedBlockId, pushCommit])
 
     // ── Selection (continued) ───────────────────────────────────────
 
@@ -370,22 +564,19 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
             // Don't allow deleting all — keep one empty block
             pushCommit()
             const keepId = uid()
-            setBlocksState([{ id: keepId, content: '' }])
+            applyBlocks([{ id: keepId, content: '' }], keepId)
             clearSelection()
-            requestAnimationFrame(() => {
-                const el = contentRefs.current[keepId]
-                el?.focus()
-            })
+            focusBlock(keepId)
             return
         }
         const firstSelectedIdx = curr.findIndex(b => selected.has(b.id))
         const focusTargetIdx = Math.max(0, firstSelectedIdx - 1)
         const focusTargetId = curr.filter(b => !selected.has(b.id))[Math.min(focusTargetIdx, curr.length - selected.size - 1)]?.id
         pushCommit()
-        setBlocksState(prev => prev.filter(b => !selected.has(b.id)))
+        applyBlocks(curr.filter(b => !selected.has(b.id)), focusTargetId)
         clearSelection()
-        if (focusTargetId) focusEnd(focusTargetId)
-    }, [clearSelection, focusEnd, pushCommit])
+        if (focusTargetId) focusBlock(focusTargetId)
+    }, [applyBlocks, clearSelection, focusBlock, pushCommit])
 
     const moveSelectedBlocks = useCallback((direction: 'up' | 'down') => {
         const selected = selectedRef.current
@@ -398,17 +589,15 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
         if (direction === 'up' && selectedIndices[0] === 0) return
         if (direction === 'down' && selectedIndices[selectedIndices.length - 1] === curr.length - 1) return
         pushCommit()
-        setBlocksState(prev => {
-            const next = [...prev]
-            const ordered = direction === 'up' ? selectedIndices : [...selectedIndices].reverse()
-            const delta = direction === 'up' ? -1 : 1
-            for (const idx of ordered) {
-                const swap = idx + delta
-                    ;[next[swap], next[idx]] = [next[idx], next[swap]]
-            }
-            return next
-        })
-    }, [pushCommit])
+        const next = [...curr]
+        const ordered = direction === 'up' ? selectedIndices : [...selectedIndices].reverse()
+        const delta = direction === 'up' ? -1 : 1
+        for (const idx of ordered) {
+            const swap = idx + delta
+            ;[next[swap], next[idx]] = [next[idx], next[swap]]
+        }
+        applyBlocks(next)
+    }, [applyBlocks, pushCommit])
 
     // ── Cross-block caret navigation ────────────────────────────────
 
@@ -417,15 +606,24 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
         const idx = curr.findIndex(b => b.id === blockId)
         const target = direction === 'up' ? curr[idx - 1] : curr[idx + 1]
         if (!target) return false
-        requestAnimationFrame(() => {
-            const el = contentRefs.current[target.id]
-            if (!el) return
-            el.focus()
-            const pos = direction === 'up' ? el.value.length : 0
-            el.setSelectionRange(pos, pos)
-        })
+        focusBlock(target.id, direction === 'up' ? END : 0)
         return true
-    }, [])
+    }, [focusBlock])
+
+    // ── Lines per slide ─────────────────────────────────────────────
+
+    const setLinesPerSlide = useCallback((requested: number) => {
+        const lines = clampLines(requested)
+        const curr = blocksRef.current
+        const next = regroupLyricBlocks(curr, lines, uid)
+        const unchanged = lines === linesRef.current
+            && next.length === curr.length
+            && next.every((b, i) => b.id === curr[i].id && b.content === curr[i].content && b.startsVerse === curr[i].startsVerse)
+        if (unchanged) return
+        pushCommit()
+        applyLines(lines)
+        applyBlocks(next)
+    }, [applyBlocks, applyLines, pushCommit])
 
     // ── Find & replace ──────────────────────────────────────────────
 
@@ -435,15 +633,53 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
     // so it never acts on stale state mid-event.
     const matches = useMemo(() => matchesOf(blocks, findText, matchCase), [blocks, findText, matchCase])
 
+    // Stepping through matches never takes focus from the find box.
+    const showMatch = useCallback((blockId: string) => {
+        setActive(blockId)
+        rowRefs.current[blockId]?.scrollIntoView?.({ block: 'nearest' })
+    }, [setActive])
+
+    const highlights = useMemo(() => {
+        if (!findOpen || matches.length === 0) return null
+        const byBlock = new Map<string, BlockHighlight[]>()
+        matches.forEach((match, index) => {
+            const list = byBlock.get(match.blockId) ?? []
+            list.push({ start: match.start, end: match.end, current: index === activeMatchIdx })
+            byBlock.set(match.blockId, list)
+        })
+        return byBlock
+    }, [activeMatchIdx, findOpen, matches])
+    const noMatches = disabled || matches.length === 0
+    const stillReplaced = replaced !== null && replaced.blocks === blocks
+    const findStatus = !findText ? ''
+        : stillReplaced ? `${replaced.count} replaced`
+        : matches.length === 0 ? 'No matches'
+        : activeMatchIdx >= 0 ? `${activeMatchIdx + 1} of ${matches.length}`
+        : `${matches.length} ${matches.length === 1 ? 'match' : 'matches'}`
+
+    const changeFindText = useCallback((value: string) => {
+        setFindText(value)
+        setActiveMatchIdx(-1)
+        activeMatchIdxRef.current = -1
+        setReplaced(null)
+    }, [])
+
+    const toggleMatchCase = useCallback(() => {
+        setMatchCase(v => !v)
+        setActiveMatchIdx(-1)
+        activeMatchIdxRef.current = -1
+        setReplaced(null)
+    }, [])
+
     const gotoMatch = useCallback((index: number) => {
         const ms = computeMatches()
         if (ms.length === 0) return
         const wrapped = ((index % ms.length) + ms.length) % ms.length
         activeMatchIdxRef.current = wrapped
         setActiveMatchIdx(wrapped)
-        const match = ms[wrapped]
-        setPendingFocus({ id: match.blockId, start: match.start, end: match.end })
-    }, [computeMatches])
+        setReplaced(null)
+        showMatch(ms[wrapped].blockId)
+    }, [computeMatches, showMatch])
 
     const findNext = useCallback(() => {
         gotoMatch(activeMatchIdxRef.current + 1)
@@ -457,9 +693,24 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
         setFindOpen(false)
         setActiveMatchIdx(-1)
         activeMatchIdxRef.current = -1
+        setReplaced(null)
+        // The bar takes focus with it: hand it back to the button that opened it.
+        findButtonRef.current?.focus()
+    }, [])
+
+    const openFind = useCallback(() => {
+        if (findOpenRef.current) focusFind()
+        else setFindOpen(true)
+    }, [focusFind])
+
+    // Replace and Replace all turn off with the last match. A button that turns
+    // off drops keyboard focus, so the editor takes it: ⌘Z and Escape keep working.
+    const takeFocusFromButton = useCallback(() => {
+        if (document.activeElement instanceof HTMLButtonElement) rootRef.current?.focus({ preventScroll: true })
     }, [])
 
     const replaceCurrent = useCallback(() => {
+        if (disabledRef.current) return
         const needle = findTextRef.current
         if (!needle) return
         const ms = computeMatches()
@@ -478,13 +729,14 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
             return
         }
         pushCommit()
+        setReplaced(null)
         const replacement = replaceTextRef.current
         const nextContent = block.content.slice(0, match.start) + replacement + block.content.slice(match.end)
         updateBlockRaw(match.blockId, nextContent)
         // Compute the match to advance to synchronously against the already-
         // updated content — no dependence on commit timing.
-        const replacedBlockIdx = blocksRef.current.findIndex(b => b.id === match.blockId)
-        const nextBlocks = blocksRef.current.map((b, i) => (i === replacedBlockIdx ? { ...b, content: nextContent } : b))
+        const nextBlocks = blocksRef.current
+        const replacedBlockIdx = nextBlocks.findIndex(b => b.id === match.blockId)
         const ms2 = matchesOf(nextBlocks, needle, matchCaseRef.current)
         const minStart = match.start + replacement.length
         let idx2 = ms2.findIndex(m2 => {
@@ -495,14 +747,16 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
         if (idx2 === -1) {
             setActiveMatchIdx(-1)
             activeMatchIdxRef.current = -1
+            takeFocusFromButton()
             return
         }
         activeMatchIdxRef.current = idx2
         setActiveMatchIdx(idx2)
-        setPendingFocus({ id: ms2[idx2].blockId, start: ms2[idx2].start, end: ms2[idx2].end })
-    }, [computeMatches, gotoMatch, pushCommit, updateBlockRaw])
+        showMatch(ms2[idx2].blockId)
+    }, [computeMatches, gotoMatch, pushCommit, showMatch, takeFocusFromButton, updateBlockRaw])
 
     const replaceAll = useCallback(() => {
+        if (disabledRef.current) return
         const ms = computeMatches()
         if (ms.length === 0) return
         pushCommit()
@@ -513,7 +767,7 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
             list.push(match)
             byBlock.set(match.blockId, list)
         }
-        const replaced = new Map<string, string>()
+        const changed = new Map<string, string>()
         for (const [blockId, list] of byBlock) {
             const block = blocksRef.current.find(b => b.id === blockId)
             if (!block) continue
@@ -522,12 +776,14 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
             for (const match of [...list].sort((a, b) => b.start - a.start)) {
                 content = content.slice(0, match.start) + replacement + content.slice(match.end)
             }
-            replaced.set(blockId, content)
+            changed.set(blockId, content)
         }
-        setBlocksState(prev => prev.map(b => replaced.has(b.id) ? { ...b, content: replaced.get(b.id)! } : b))
+        applyBlocks(blocksRef.current.map(b => changed.has(b.id) ? { ...b, content: changed.get(b.id)! } : b))
         setActiveMatchIdx(-1)
         activeMatchIdxRef.current = -1
-    }, [computeMatches, pushCommit])
+        setReplaced({ count: ms.length, blocks: blocksRef.current })
+        takeFocusFromButton()
+    }, [applyBlocks, computeMatches, pushCommit, takeFocusFromButton])
 
     // ── Keyboard ────────────────────────────────────────────────────
 
@@ -539,6 +795,9 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
     }, [selectedBlockIds])
 
     const handleRootKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
+        // Keys pressed in the More menu bubble here through its portal: not ours.
+        if (!rootRef.current?.contains(event.target as Node)) return
+        if (disabledRef.current) return
         const isMod = event.metaKey || event.ctrlKey
         const keyLower = event.key.toLowerCase()
         const targetIsTextarea = event.target instanceof HTMLTextAreaElement
@@ -547,7 +806,8 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
         const targetIsFindInput = event.target instanceof HTMLInputElement
 
         // Universal shortcuts — these work inside textareas too so there is a
-        // single consistent history / command surface.
+        // single consistent history / command surface. Cmd/Ctrl+Enter is left
+        // alone: it bubbles to whoever saves.
         if (!targetIsFindInput) {
             if (isMod && !event.altKey && keyLower === 'z') {
                 event.preventDefault()
@@ -568,17 +828,11 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
                 duplicateBlocks()
                 return
             }
-            if (isMod && !event.altKey && event.key === 'Enter') {
-                event.preventDefault()
-                event.stopPropagation()
-                onSubmitRef.current?.()
-                return
-            }
         }
         if (isMod && !event.altKey && keyLower === 'f') {
             event.preventDefault()
             event.stopPropagation()
-            setFindOpen(open => !open)
+            openFind()
             return
         }
         if (event.key === 'Escape' && findOpenRef.current) {
@@ -638,23 +892,62 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
             event.stopPropagation()
             clearSelection()
         }
-    }, [clearSelection, closeFind, deleteSelectedBlocks, duplicateBlocks, moveSelectedBlocks, redo, selectAllBlocks, selectedBlockIds.size, undo])
+    }, [clearSelection, closeFind, deleteSelectedBlocks, duplicateBlocks, moveSelectedBlocks, redo, openFind, selectAllBlocks, selectedBlockIds.size, undo])
 
-    const handleTextareaFocus = useCallback(() => {
-        clearSelection()
-    }, [clearSelection])
+    const handleTextareaFocus = useCallback((id: string) => {
+        setActive(id)
+        // A press that starts a drag keeps the multi-selection, so it can move together.
+        if (!pressingRowRef.current) clearSelection()
+    }, [clearSelection, setActive])
 
     const handleTextareaBlur = useCallback(() => {
         flushTyping()
     }, [flushTyping])
 
-    // ── Marquee (rubber-band) selection ─────────────────────────────
-    // A drag started anywhere in the editor draws a selection rectangle and
-    // selects every block it crosses. Native text selection is suppressed
-    // while the marquee is active. A plain click (no drag past the threshold)
-    // is left untouched so the textarea still focuses normally.
+    const registerRow = useCallback((id: string, el: HTMLDivElement | null) => {
+        if (el) rowRefs.current[id] = el
+        else delete rowRefs.current[id]
+    }, [])
 
-    const DRAG_THRESHOLD = 4
+    const registerContent = useCallback((id: string, el: HTMLTextAreaElement | null) => {
+        if (el) contentRefs.current[id] = el
+        else delete contentRefs.current[id]
+    }, [])
+
+    // ── List pointer handling ───────────────────────────────────────
+
+    const handleListPointerDownCapture = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+        if (event.button !== 0) return
+        const target = event.target as Element
+        if (!target.closest?.('[data-block-id]')) return
+        pressingRowRef.current = true
+        const release = () => {
+            window.removeEventListener('pointerup', release)
+            window.removeEventListener('pointercancel', release)
+            // After the click that follows the press has been handled.
+            setTimeout(() => { pressingRowRef.current = false }, 0)
+        }
+        window.addEventListener('pointerup', release)
+        window.addEventListener('pointercancel', release)
+    }, [])
+
+    // A click on a row outside its text (number, padding) puts the caret at the end of its text.
+    const handleListClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+        if (disabledRef.current) return
+        const target = event.target as Element
+        const row = target.closest?.('[data-block-id]') as HTMLElement | null
+        if (!row || !event.currentTarget.contains(row) || target.closest('[data-no-drag]')) return
+        const id = row.dataset.blockId
+        if (!id) return
+        clearSelection()
+        if (target instanceof HTMLTextAreaElement) return
+        focusBlock(id)
+    }, [clearSelection, focusBlock])
+
+    // ── Marquee (rubber-band) selection ─────────────────────────────
+    // A drag started on empty space in the list (never on a row) draws a
+    // selection rectangle and selects every block it crosses. A plain click
+    // there clears the selection.
 
     const selectBlocksInRect = useCallback((top: number, bottom: number) => {
         const ids = new Set<string>()
@@ -664,6 +957,7 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
             const r = row.getBoundingClientRect()
             if (r.bottom >= top && r.top <= bottom) ids.add(block.id)
         }
+        selectedRef.current = ids
         setSelectedBlockIds(prev => {
             if (prev.size === ids.size && [...ids].every(id => prev.has(id))) return prev
             return ids
@@ -671,13 +965,9 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
     }, [])
 
     const handlePointerDown = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-        if (event.button !== 0) return
-        // A drag that starts inside a block's textarea is a native caret text
-        // selection — leave it to the browser. The marquee is for block selection
-        // and is only armed from the margins / empty space around the textareas.
-        // Find-bar inputs are excluded for the same reason.
-        if (event.target instanceof HTMLTextAreaElement) return
-        if (event.target instanceof HTMLInputElement) return
+        if (event.button !== 0 || disabledRef.current) return
+        // Only the list's own empty space: rows, More and its menu never start a selection box.
+        if (event.target !== event.currentTarget) return
         dragRef.current = { startX: event.clientX, startY: event.clientY, active: false }
 
         const onMove = (e: PointerEvent) => {
@@ -700,11 +990,11 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
             const right = Math.max(drag.startX, e.clientX)
             const top = Math.min(drag.startY, e.clientY)
             const bottom = Math.max(drag.startY, e.clientY)
-            const rootRect = rootRef.current?.getBoundingClientRect()
-            if (rootRect) {
+            const listRect = listRef.current?.getBoundingClientRect()
+            if (listRect) {
                 setMarquee({
-                    left: left - rootRect.left,
-                    top: top - rootRect.top,
+                    left: left - listRect.left,
+                    top: top - listRect.top,
                     width: right - left,
                     height: bottom - top,
                 })
@@ -718,9 +1008,7 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
             dragRef.current = null
             setMarquee(null)
             // A click with no drag on empty space clears the selection.
-            if (drag && !drag.active && !(event.target instanceof HTMLTextAreaElement)) {
-                clearSelection()
-            }
+            if (drag && !drag.active) clearSelection()
         }
 
         dragCleanupRef.current?.()
@@ -740,55 +1028,107 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
         }
     }, [])
 
+    // ── Reordering by dragging ──────────────────────────────────────
+
+    const commitOrder = useCallback(({ orderedIds }: SortableOrderCommit) => {
+        const curr = blocksRef.current
+        const byId = new Map(curr.map(b => [b.id, b]))
+        const placed = new Set(orderedIds)
+        const next = [
+            ...orderedIds.flatMap(id => byId.has(id) ? [byId.get(id)!] : []),
+            ...curr.filter(b => !placed.has(b.id)),
+        ]
+        if (next.length === curr.length && next.every((b, i) => b === curr[i])) return
+        pushCommit()
+        applyBlocks(next)
+    }, [applyBlocks, pushCommit])
+
+    const { items: orderedBlocks, dnd } = useSortableOrder({
+        items: blocks,
+        getId: getBlockId,
+        commit: commitOrder,
+        disabled,
+        selectedIds: selectedBlockIds,
+    })
+
+    // A new array only when the order changes, so typing in a slide does not
+    // refresh every row's sortable context.
+    const idsKey = dnd.ids.join(ID_SEPARATOR)
+    const stableIds = useMemo(() => idsKey.split(ID_SEPARATOR), [idsKey])
+    const dragging = dnd.activeId !== null
+    const dndOnDragStart = dnd.onDragStart
+
+    const handleDragStart = useCallback((event: DragStartEvent) => {
+        // The press that started the drag focused the textarea and may have begun a
+        // text selection: neither survives into the drag.
+        const el = document.activeElement
+        if (el instanceof HTMLTextAreaElement && rootRef.current?.contains(el)) {
+            el.setSelectionRange(el.selectionEnd, el.selectionEnd)
+            el.blur()
+        }
+        window.getSelection()?.removeAllRanges()
+        // Focus stays in the editor, so ⌘Z works straight after the drop.
+        rootRef.current?.focus({ preventScroll: true })
+        setActive(String(event.active.id))
+        dndOnDragStart(event)
+    }, [dndOnDragStart, setActive])
+
     // ── Imperative handle ───────────────────────────────────────────
 
     useImperativeHandle(ref, () => ({
-        getBlocks: () => blocksRef.current.map(b => ({ ...b })),
-        setBlocks: (next: Block[]) => {
-            pushCommit()
-            const sanitized = next.length ? next.map(b => ({ ...b })) : [{ id: uid(), content: '' }]
-            setBlocksState(sanitized)
-            clearSelection()
-            // Preserve focus sanely: keep the focused block when it survives,
-            // otherwise fall back to the first block.
-            const currentFocus = captureFocus()
-            const targetId = currentFocus && sanitized.some(b => b.id === currentFocus.id)
-                ? currentFocus.id
-                : sanitized[0].id
-            const targetBlock = sanitized.find(b => b.id === targetId)!
-            setPendingFocus({ id: targetId, start: targetBlock.content.length, end: targetBlock.content.length })
+        setLinesPerSlide: (lines: number) => {
+            if (disabledRef.current) return
+            setLinesPerSlide(lines)
         },
-    }), [captureFocus, clearSelection, pushCommit])
+        activateBlock: (id: string) => {
+            if (!blocksRef.current.some(b => b.id === id)) return
+            setActive(id)
+            rowRefs.current[id]?.scrollIntoView?.({ block: 'nearest' })
+        },
+        focus: () => { focusBlock(activeRef.current) },
+    }), [focusBlock, setActive, setLinesPerSlide])
 
     // ── Render ──────────────────────────────────────────────────────
 
+    const tooLong = tooLongIds ?? NO_IDS
+    const isOnlyEmpty = blocks.length === 1 && blocks[0].content === ''
+
     return (
-        // Delegation container, not a widget: it receives key and pointer events
-        // bubbling from the blocks (each a real textarea/contenteditable) for
-        // editor-wide shortcuts and marquee selection, so it carries no role.
+        // Delegation container, not a widget: it receives key events bubbling
+        // from the blocks (each a real textarea) for editor-wide shortcuts, so
+        // it carries no role.
         <div
             ref={rootRef}
             role="presentation"
             tabIndex={-1}
             onKeyDown={handleRootKeyDown}
-            onPointerDown={handlePointerDown}
-            className={cn(
-                'relative min-h-full w-full px-6 py-5 outline-none',
-                marquee && 'select-none',
-                className,
-            )}
+            className={cn('relative flex h-full min-h-0 w-full flex-col outline-none', className)}
         >
+            <div className="flex h-10 shrink-0 items-center gap-1 border-b border-secondary px-4">
+                <Button.Icon variant="ghost" size="md" label="Undo" disabled={disabled || !canUndo} onClick={undo}>
+                    <ArrowUUpLeft />
+                </Button.Icon>
+                <Button.Icon variant="ghost" size="md" label="Redo" disabled={disabled || !canRedo} onClick={redo}>
+                    <ArrowUUpLeft mirrored />
+                </Button.Icon>
+                <Separator orientation="vertical" className="h-4 self-auto" />
+                <Button.Icon ref={findButtonRef} variant="ghost" size="md" label="Find and replace" pressed={findOpen} disabled={disabled} onClick={() => { if (findOpen) closeFind(); else setFindOpen(true) }}>
+                    <MagnifyingGlass />
+                </Button.Icon>
+                <div className="flex-1" />
+                <Button size="md" disabled={disabled} onClick={addSlideBelowActive}>
+                    <Plus className="size-icon-md" />
+                    Add slide
+                </Button>
+            </div>
             {findOpen && (
-                <div
-                    data-testid="doc-find-bar"
-                    className="mx-auto mb-2 flex w-full max-w-width-xl items-center gap-1 rounded-container border border-secondary bg-primary px-2 py-1"
-                >
-                    <Input
+                <div data-testid="doc-find-bar" className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] gap-2 border-b border-secondary px-4 py-2">
+                    <TextField
                         size="sm"
                         aria-label="Find"
                         ref={findInputRef}
                         value={findText}
-                        onChange={e => { setFindText(e.target.value); setActiveMatchIdx(-1); activeMatchIdxRef.current = -1 }}
+                        onValueChange={changeFindText}
                         onKeyDown={e => {
                             if (e.key !== 'Enter') return
                             e.preventDefault()
@@ -796,71 +1136,114 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
                             else findNext()
                         }}
                         placeholder="Find"
-                        data-testid="doc-find-input"
-                        className="w-32"
-                    />
-                    <Input
+                        disabled={disabled}
+                        inputProps={{ 'data-testid': 'doc-find-input' }}
+                    >
+                        {findStatus ? (
+                            <span role="status" data-testid="doc-find-count" className="shrink-0 whitespace-nowrap text-label-sm text-tertiary">{findStatus}</span>
+                        ) : null}
+                    </TextField>
+                    <div className="flex items-center gap-1">
+                        <Button.Icon variant="default" size="md" label="Previous match" data-testid="doc-find-prev" disabled={noMatches} onClick={findPrev}>
+                            <CaretUp />
+                        </Button.Icon>
+                        <Button.Icon variant="default" size="md" label="Next match" data-testid="doc-find-next" disabled={noMatches} onClick={findNext}>
+                            <CaretDown />
+                        </Button.Icon>
+                        <Button.Icon
+                            variant="default"
+                            size="md"
+                            label="Match case"
+                            data-testid="doc-find-match-case"
+                            pressed={matchCase}
+                            disabled={disabled}
+                            className={matchCase ? 'bg-brand-soft text-brand hover:bg-brand-soft-hover' : undefined}
+                            onClick={toggleMatchCase}
+                        >
+                            <TextAa />
+                        </Button.Icon>
+                        <Button.Icon variant="ghost" size="md" label="Close find and replace" data-testid="doc-find-close" disabled={disabled} className="ml-auto" onClick={closeFind}>
+                            <X />
+                        </Button.Icon>
+                    </div>
+                    <TextField
                         size="sm"
                         aria-label="Replace with"
                         value={replaceText}
-                        onChange={e => setReplaceText(e.target.value)}
-                        placeholder="Replace"
-                        data-testid="doc-replace-input"
-                        className="w-32"
+                        onValueChange={setReplaceText}
+                        onKeyDown={e => {
+                            if (e.key !== 'Enter') return
+                            e.preventDefault()
+                            replaceCurrent()
+                        }}
+                        placeholder="Replace with"
+                        disabled={disabled}
+                        inputProps={{ 'data-testid': 'doc-replace-input' }}
                     />
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        pressed={matchCase}
-                        aria-label="Match case"
-                        data-testid="doc-find-match-case"
-                        onClick={() => setMatchCase(v => !v)}
-                    >
-                        Aa
-                    </Button>
-                    <Button variant="ghost" size="sm" aria-label="Previous match" data-testid="doc-find-prev" onClick={findPrev}>↑</Button>
-                    <Button variant="ghost" size="sm" aria-label="Next match" data-testid="doc-find-next" onClick={findNext}>↓</Button>
-                    <span data-testid="doc-find-count" className="min-w-10 text-center text-tertiary">
-                        {findText && matches.length > 0 ? `${Math.max(activeMatchIdx + 1, 0)}/${matches.length}` : ''}
-                    </span>
-                    <Button variant="ghost" size="sm" data-testid="doc-find-replace" onClick={replaceCurrent}>Replace</Button>
-                    <Button variant="ghost" size="sm" data-testid="doc-find-replace-all" onClick={replaceAll}>All</Button>
-                    <Button variant="ghost" size="sm" aria-label="Close find" data-testid="doc-find-close" onClick={closeFind}>×</Button>
+                    <div className="flex items-center gap-2">
+                        <Button size="md" data-testid="doc-find-replace" disabled={noMatches} onClick={replaceCurrent}>Replace</Button>
+                        <Button size="md" data-testid="doc-find-replace-all" disabled={noMatches} onClick={replaceAll}>Replace all</Button>
+                    </div>
                 </div>
             )}
-            <div className="mx-auto w-full max-w-width-xl space-y-0.5">
-                {blocks.map((block, index) => (
-                    <SortableBlock
-                        index={index}
-                        key={block.id}
-                        block={block}
-                        isSelected={selectedBlockIds.has(block.id)}
-                        rowRef={el => { rowRefs.current[block.id] = el }}
-                        contentRef={el => { contentRefs.current[block.id] = el }}
-                        accessory={renderBlockAccessory?.(block, index) ?? null}
-                        onUpdate={(content, source) => updateBlock(block.id, content, source ?? 'type')}
-                        onSplit={(before, after) => splitBlock(block.id, before, after)}
-                        onDelete={() => deleteBlock(block.id)}
-                        onMergeWithPrev={text => mergeWithPrev(block.id, text)}
-                        onPaste={(before, pastedBlocks, after) => pasteIntoBlock(block.id, before, pastedBlocks, after)}
-                        onCaretExit={direction => handleCaretExit(block.id, direction)}
-                        onSelectAllBlocks={selectAllBlocks}
-                        onTextareaFocus={handleTextareaFocus}
-                        onTextareaBlur={handleTextareaBlur}
-                    />
-                ))}
-            </div>
-            {marquee && (
-                <div
-                    className="pointer-events-none absolute z-10 rounded-control border border-brand bg-brand-subtle"
-                    style={{
-                        left: marquee.left,
-                        top: marquee.top,
-                        width: marquee.width,
-                        height: marquee.height,
-                    }}
-                />
-            )}
+            <ScrollArea
+                className={cn('flex-1', disabled && 'opacity-50')}
+                viewportClassName="[&>div]:flex [&>div]:min-h-full [&>div]:flex-col"
+            >
+                <SortableList.Root {...dnd} ids={stableIds} onDragStart={handleDragStart} layout="vertical">
+                    {/* The list fills the viewport, so there is always empty space to start a selection box from. */}
+                    <div
+                        ref={listRef}
+                        role="presentation"
+                        data-testid="doc-list"
+                        onPointerDownCapture={handleListPointerDownCapture}
+                        onPointerDown={handlePointerDown}
+                        onClick={handleListClick}
+                        className={cn('relative flex flex-1 flex-col gap-0.5 p-2', (marquee || dragging) && 'select-none')}
+                    >
+                        {orderedBlocks.map((block, index) => (
+                            <SortableBlock
+                                key={block.id}
+                                index={index}
+                                block={block}
+                                isActive={block.id === activeId}
+                                isSelected={selectedBlockIds.has(block.id)}
+                                isTooLong={tooLong.has(block.id)}
+                                canSplit={tooLong.has(block.id) && splitLyricInTwo(block.content) !== null}
+                                canMoveUp={index > 0}
+                                canMoveDown={index < orderedBlocks.length - 1}
+                                isOnlyEmpty={isOnlyEmpty}
+                                highlights={highlights?.get(block.id)}
+                                disabled={disabled}
+                                dragDisabled={dnd.disabled}
+                                registerRow={registerRow}
+                                registerContent={registerContent}
+                                onUpdate={handleUpdate}
+                                onEnter={handleEnter}
+                                onBackspaceAtStart={handleBackspaceAtStart}
+                                onPaste={handlePaste}
+                                onCaretExit={handleCaretExit}
+                                onSelectAllBlocks={selectAllBlocks}
+                                onTextareaFocus={handleTextareaFocus}
+                                onTextareaBlur={handleTextareaBlur}
+                                onActivate={setActive}
+                                onAction={handleAction}
+                            />
+                        ))}
+                        {marquee && (
+                            <div
+                                className="pointer-events-none absolute z-10 rounded-control border border-brand bg-brand-subtle"
+                                style={{
+                                    left: marquee.left,
+                                    top: marquee.top,
+                                    width: marquee.width,
+                                    height: marquee.height,
+                                }}
+                            />
+                        )}
+                    </div>
+                </SortableList.Root>
+            </ScrollArea>
         </div>
     )
 })

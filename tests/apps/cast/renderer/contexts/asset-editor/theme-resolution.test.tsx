@@ -560,3 +560,54 @@ describe('applyThemeToItem call-site boundary', () => {
     }
   });
 });
+
+// ─── Lyric saving with a staged theme ───────────────────────────────
+
+describe('saveLyric theme resolution', () => {
+  const savedPatch = { version: 2, upserts: {}, deletes: {} };
+
+  it('uses the persisted id of a staged theme and applies the returned patch', async () => {
+    const harness = renderThemeHarness(makeSnapshot({ lyricThemes: [] }));
+
+    const persistedId = 'persisted-theme-4';
+    const createTheme = vi.fn().mockImplementation(async (input: { name: string; elements?: SlideElement[] }) => ({
+      version: 1,
+      upserts: { lyricThemes: [{ ...makeTheme(persistedId, input.name), elements: input.elements ?? [] }] },
+      deletes: {},
+    }));
+    const saveLyric = vi.fn().mockResolvedValue({ itemId: 'NEW-L-2', patch: savedPatch });
+    setCastApi({ createTheme, saveLyric });
+
+    await act(async () => {
+      harness.current.theme.setThemeType('lyric');
+      harness.current.theme.createTheme('lyric');
+    });
+    const tempId = harness.current.theme.currentThemeId;
+
+    await act(async () => {
+      await harness.current.navigation.saveLyric({
+        title: 'Song', themeId: tempId as Id, blankSlideMode: 'none', slides: [{ text: 'One' }],
+      });
+    });
+
+    expect(saveLyric).toHaveBeenCalledTimes(1);
+    expect(saveLyric.mock.calls[0][0]).toEqual({ title: 'Song', themeId: persistedId, blankSlideMode: 'none', slides: [{ text: 'One' }] });
+  });
+
+  it('sends no theme as null and lets a failed save reach the caller', async () => {
+    const harness = renderThemeHarness(makeSnapshot());
+    const saveLyric = vi.fn().mockRejectedValueOnce(new Error('disk full')).mockResolvedValue({ itemId: 'L-1', patch: savedPatch });
+    setCastApi({ saveLyric });
+    const input = { lyricId: 'L-1', title: 'Song', themeId: null, blankSlideMode: 'none' as const, slides: [{ id: 's1', text: 'One' }] };
+
+    await act(async () => {
+      await expect(harness.current.navigation.saveLyric(input)).rejects.toThrow('disk full');
+    });
+    await act(async () => {
+      await harness.current.navigation.saveLyric(input);
+    });
+
+    expect(saveLyric).toHaveBeenCalledTimes(2);
+    expect(saveLyric.mock.calls[1][0]).toEqual(input);
+  });
+});

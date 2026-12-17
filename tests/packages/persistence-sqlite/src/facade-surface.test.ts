@@ -82,6 +82,7 @@ const PUBLIC_METHODS = [
   'renameSeparator',
   'restoreFromSnapshot',
   'restoreProjectBackup',
+  'saveLyric',
   'savePlaybackSchedule',
   'searchContent',
   'setLyricBlankSlides',

@@ -114,6 +114,7 @@ export const RPC_INVOKERS: { readonly [M in RpcMethodName]: RpcInvoker } = {
   renamePresentation: rpc('renamePresentation'),
   renameLyric: rpc('renameLyric'),
   setLyricBlankSlides: rpc('setLyricBlankSlides'),
+  saveLyric: rpc('saveLyric'),
   movePresentation: rpc('movePresentation'),
   moveLyric: rpc('moveLyric'),
   deletePlaylist: rpc('deletePlaylist'),

@@ -4,7 +4,7 @@ import { defineHandlers, rpcContext } from './rpc';
 import { ITEM_TYPES, THEME_OWNER_TYPES, decodeItemRef } from './validation';
 import { type ItemRef, type ItemType, type ThemeOwnerType } from '@lumacast/composition';
 import { type Id } from '@lumacast/kernel';
-import { CodecError, type ElementCreateInput, type ElementUpdateInput, type ItemCreateInput, type ItemDuplicateInput, type ItemGetInput, type ItemListInput, type LyricBlankSlidesUpdateInput, type OverlayCreateInput, type OverlayUpdateInput, PLAYLIST_ICON_MAX_LENGTH, type PlaylistGetInput, RPC_MOVE_DIRECTIONS, type SlideBackgroundUpdateInput, type SlideCreateInput, type SlideGetInput, type SlideNotesUpdateInput, type SlideOrderUpdateInput, type StageCreateInput, type StageUpdateInput, type ThemeCreateInput, type ThemeListInput, type ThemeUpdateInput, decodeElementCreateInput, decodeElementUpdateInput, decodeItemCreateInput, decodeItemDuplicateInput, decodeItemGetInput, decodeItemListInput, decodeLyricBlankSlidesUpdateInput, decodeOverlayCreateInput, decodeOverlayUpdateInput, decodePlaylistGetInput, decodeSlideBackgroundUpdateInput, decodeSlideCreateInput, decodeSlideGetInput, decodeSlideNotesUpdateInput, decodeSlideOrderUpdateInput, decodeStageCreateInput, decodeStageUpdateInput, decodeThemeCreateInput, decodeThemeListInput, decodeThemeUpdateInput, expectRpcPrimitiveArgs } from '@lumacast/protocol';
+import { CodecError, type ElementCreateInput, type ElementUpdateInput, type ItemCreateInput, type ItemDuplicateInput, type ItemGetInput, type ItemListInput, type LyricBlankSlidesUpdateInput, type LyricSaveInput, type OverlayCreateInput, type OverlayUpdateInput, PLAYLIST_ICON_MAX_LENGTH, type PlaylistGetInput, RPC_MOVE_DIRECTIONS, type SlideBackgroundUpdateInput, type SlideCreateInput, type SlideGetInput, type SlideNotesUpdateInput, type SlideOrderUpdateInput, type StageCreateInput, type StageUpdateInput, type ThemeCreateInput, type ThemeListInput, type ThemeUpdateInput, decodeElementCreateInput, decodeElementUpdateInput, decodeItemCreateInput, decodeItemDuplicateInput, decodeItemGetInput, decodeItemListInput, decodeLyricBlankSlidesUpdateInput, decodeLyricSaveInput, decodeOverlayCreateInput, decodeOverlayUpdateInput, decodePlaylistGetInput, decodeSlideBackgroundUpdateInput, decodeSlideCreateInput, decodeSlideGetInput, decodeSlideNotesUpdateInput, decodeSlideOrderUpdateInput, decodeStageCreateInput, decodeStageUpdateInput, decodeThemeCreateInput, decodeThemeListInput, decodeThemeUpdateInput, expectRpcPrimitiveArgs } from '@lumacast/protocol';
 
 export function createContentHandlers(ctx: IpcContext) {
   const { repo } = ctx;
@@ -262,6 +262,8 @@ export function createContentHandlers(ctx: IpcContext) {
     },
     setLyricBlankSlides: (_event, input: LyricBlankSlidesUpdateInput) =>
       repo.setLyricBlankSlides(decodeLyricBlankSlidesUpdateInput(input, rpcContext('setLyricBlankSlides'))),
+    saveLyric: (_event, input: LyricSaveInput) =>
+      repo.saveLyric(decodeLyricSaveInput(input, rpcContext('saveLyric'))),
     // Per-type reorder (decision D1): each item table keeps its own
     // `order_index` sequence, so the old cross-type `moveDeckItem` splits
     // one-for-one per table.

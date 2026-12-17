@@ -62,6 +62,7 @@ export const PERSISTENCE_METHODS = [
   'renamePresentation',
   'renameLyric',
   'setLyricBlankSlides',
+  'saveLyric',
   'createSlide',
   'deleteSlide',
   'updateSlideNotes',

@@ -516,8 +516,9 @@ Per-app architecture for `apps/cast` and the packages it is built on (NDI output
   4. Rolls back the owner, slide, and elements together if any validation or write fails — no partially created item is left behind, and nothing is selected or navigated to.
 - The optional `playlist_entries` insert (when `playlistId` is supplied) runs as a deliberately separate transaction immediately after: the lightweight SQLite wrapper's `BEGIN IMMEDIATE`/`COMMIT` does not nest, so the row/element transaction above commits first.
 - The IPC result is `ItemCreateResult = { itemId, patch }`: the created owner's id is returned explicitly alongside the single `SnapshotPatch`, so the renderer never infers it by diffing entity arrays before/after the mutation.
-- Renderer callers — the create-item dialog (`navigation-context.tsx`), legacy app-menu creation (`createPresentation`, `createEmptyLyric`), and playlist-panel creation (`use-playlist-panel-management.ts`) — call the IPC method once, apply the returned `patch` via `mutatePatch`, and select/navigate using the returned `itemId` directly.
+- Renderer callers — the create-item dialog (`navigation-context.tsx`), app-menu creation (`createPresentation`), and playlist-panel creation (`use-playlist-panel-management.ts`) — call the IPC method once, apply the returned `patch` via `mutatePatch`, and select/navigate using the returned `itemId` directly.
 - `createSlide` remains the sole operation for adding a later slide to an existing owner; it is never overloaded with owner creation.
+- `saveLyric(input)` creates or updates a whole lyric (title, theme, blank-slide mode, the complete ordered slide list, and for a new lyric its playlist position) in one SQLite transaction and returns `{ itemId, patch }`; the lyric editor saves through it instead of per-slide calls (ADR-0148).
 
 ### Runtime lyric blank slides
 

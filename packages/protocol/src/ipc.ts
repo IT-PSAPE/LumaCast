@@ -250,6 +250,8 @@ interface RpcMethodSignatures {
   renamePresentation: (id: Id, title: string) => Promise<SnapshotPatch>;
   renameLyric: (id: Id, title: string) => Promise<SnapshotPatch>;
   setLyricBlankSlides: (input: LyricBlankSlidesUpdateInput) => Promise<SnapshotPatch>;
+  // Saves a whole lyric (create or update) in one repository transaction.
+  saveLyric: (input: LyricSaveInput) => Promise<LyricSaveResult>;
   // Per-type reorder (decision D1): each of the two item tables keeps its
   // own `order_index` sequence — there is no cross-type "deck order" left to
   // reorder within, so the old `moveDeckItem` splits one-for-one per table.
@@ -518,6 +520,35 @@ export interface ItemCreateResult {
   patch: SnapshotPatch;
 }
 
+/** One slide of a lyric save. */
+export interface LyricSaveSlideInput {
+  /** The stored slide to keep. Null or omitted creates a slide. */
+  id?: Id | null;
+  text: string;
+}
+
+/**
+ * Saves a whole lyric, create or update, in one repository transaction
+ * (all or nothing; see docs/adr/0148).
+ */
+export interface LyricSaveInput {
+  /** The lyric to update. Null or omitted creates one. */
+  lyricId?: Id | null;
+  title: string;
+  themeId: Id | null;
+  blankSlideMode: LyricBlankSlideMode;
+  /** The complete, ordered list of slides. Stored slides left out are deleted. */
+  slides: LyricSaveSlideInput[];
+  /** New lyrics only. */
+  playlistId?: Id | null;
+  position?: number;
+}
+
+export interface LyricSaveResult {
+  itemId: Id;
+  patch: SnapshotPatch;
+}
+
 // Both current item families support whole-item duplication.
 export interface ItemDuplicateInput {
   type: 'presentation' | 'lyric';
@@ -683,6 +714,7 @@ export const IPC = {
   renamePresentation: 'cast:renamePresentation',
   renameLyric: 'cast:renameLyric',
   setLyricBlankSlides: 'cast:setLyricBlankSlides',
+  saveLyric: 'cast:saveLyric',
   movePresentation: 'cast:movePresentation',
   moveLyric: 'cast:moveLyric',
   deletePlaylist: 'cast:deletePlaylist',

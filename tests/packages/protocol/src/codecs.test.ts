@@ -25,6 +25,7 @@ import {
   decodeItemDuplicateInput,
   decodeItemGetInput,
   decodeItemListInput,
+  decodeLyricSaveInput,
   decodeMacroCreateInput,
   decodeMediaAssetCreateInput,
   decodeMediaAssetListInput,
@@ -1984,5 +1985,37 @@ describe('read-projection RPC inputs', () => {
 
   it('rejects an unknown field on search content', () => {
     expectCodecError(() => decodeSearchContentInput({ query: 'x', kind: 'slide' }, CONTEXT), 'unknown field');
+  });
+});
+
+describe('decodeLyricSaveInput', () => {
+  const valid = { title: 'Song', themeId: null, blankSlideMode: 'none', slides: [{ text: 'One' }] };
+
+  it('decodes a create and an update', () => {
+    expect(decodeLyricSaveInput(valid, CONTEXT)).toEqual(valid);
+    const create = { ...valid, themeId: 'th-1', playlistId: 'pl-1', position: 2, slides: [{ id: null, text: '' }, { text: 'Two' }] };
+    expect(decodeLyricSaveInput(create, CONTEXT)).toEqual(create);
+    const update = { ...valid, lyricId: 'ly-1', slides: [{ id: 'sl-1', text: 'One' }] };
+    expect(decodeLyricSaveInput(update, CONTEXT)).toEqual(update);
+    expect(decodeLyricSaveInput({ ...valid, lyricId: null, playlistId: null }, CONTEXT)).toMatchObject({ lyricId: null, playlistId: null });
+  });
+
+  it('rejects an empty slide list', () => {
+    expectCodecError(() => decodeLyricSaveInput({ ...valid, slides: [] }, CONTEXT), 'slides');
+  });
+
+  it('rejects playlistId and position when updating an existing lyric', () => {
+    expectCodecError(() => decodeLyricSaveInput({ ...valid, lyricId: 'ly-1', playlistId: 'pl-1' }, CONTEXT), 'playlistId');
+    expectCodecError(() => decodeLyricSaveInput({ ...valid, lyricId: 'ly-1', position: 0 }, CONTEXT), 'position');
+  });
+
+  it('rejects unknown keys, bad blank modes and malformed slides', () => {
+    expectCodecError(() => decodeLyricSaveInput({ ...valid, extra: true }, CONTEXT), 'extra');
+    expectCodecError(() => decodeLyricSaveInput({ ...valid, slides: [{ text: 'x', notes: 'no' }] }, CONTEXT), 'notes');
+    expectCodecError(() => decodeLyricSaveInput({ ...valid, blankSlideMode: 'middle' }, CONTEXT), 'blankSlideMode');
+    expectCodecError(() => decodeLyricSaveInput({ ...valid, slides: [{ id: 3, text: 'x' }] }, CONTEXT), 'slides[0].id');
+    expectCodecError(() => decodeLyricSaveInput({ ...valid, slides: [{ id: 'a' }] }, CONTEXT), 'text');
+    expectCodecError(() => decodeLyricSaveInput({ title: 'x', slides: [{ text: 'x' }] }, CONTEXT), 'themeId');
+    expectCodecError(() => decodeLyricSaveInput({ ...valid, position: Number.NaN }, CONTEXT), 'position');
   });
 });

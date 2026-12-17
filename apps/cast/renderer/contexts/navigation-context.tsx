@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { getSlideItemRef } from '@lumacast/composition';
 import type { Id } from '@lumacast/kernel';
 import type { ItemRef, PlaylistRow } from '@lumacast/composition';
+import type { LyricSaveInput } from '@lumacast/protocol';
 import { useCast } from './app-context';
 import { itemRefKey, useProjectContent } from './use-project-content';
 import { useThemeEditor } from './asset-editor/asset-editor-context';
@@ -216,7 +217,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
   }, [mutatePatch, setCurrentPlaylistId, setStatusText, snapshot]);
 
   // Atomic item creation used by both the legacy app-menu commands (File >
-  // New Presentation/Lyric) and the create-item dialog: resolves any staged
+  // New Presentation) and the create-item dialog: resolves any staged
   // theme first, then creates via the single `createItem` operation, which
   // returns the created id directly (never inferred by diffing arrays).
   const createItem = useCallback(async (input: ItemCreateOptions) => {
@@ -266,9 +267,30 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     await createItem({ type: 'presentation', name: 'New Presentation' });
   }, [createItem]);
 
-  const createEmptyLyric = useCallback(async () => {
-    await createItem({ type: 'lyric', name: 'New Lyric' });
-  }, [createItem]);
+  // Saves a whole lyric (new or existing) in one repository transaction. A new
+  // lyric is selected the way `createItem` selects one; an existing lyric stays
+  // where it is. Errors are left to the caller so the editor can stay open.
+  const saveLyric = useCallback(async (input: LyricSaveInput) => {
+    await runOperation('Saving lyrics...', async () => {
+      let resolvedThemeId: Id | null = null;
+      if (input.themeId) {
+        resolvedThemeId = await resolveThemeIdForMutation(input.themeId);
+        if (!resolvedThemeId) {
+          throw new Error('Failed to resolve theme. Theme persistence may have failed.');
+        }
+      }
+
+      const result = await castApi.saveLyric({ ...input, themeId: resolvedThemeId });
+      await mutatePatch(async () => result.patch);
+
+      if (!input.lyricId) {
+        setCurrentDrawerItemRef({ type: 'lyric', id: result.itemId });
+        setContentBrowseSource('project');
+        setRecentlyCreatedId(result.itemId);
+      }
+      setStatusText(input.lyricId ? 'Saved lyrics' : 'Created lyric');
+    });
+  }, [mutatePatch, resolveThemeIdForMutation, runOperation, setStatusText]);
 
   const createSeparator = useCallback(async () => {
     if (!currentPlaylistId) return;
@@ -402,8 +424,8 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     clearRecentlyCreated,
     createPlaylist,
     createPresentation,
-    createEmptyLyric,
     createItem,
+    saveLyric,
     createSeparator,
     renameSeparator,
     setSeparatorColor,
@@ -423,7 +445,6 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     browseItem,
     clearOutputItem,
     clearRecentlyCreated,
-    createEmptyLyric,
     createItem,
     createPlaylist,
     createPresentation,
@@ -436,6 +457,7 @@ export function NavigationProvider({ children }: { children: ReactNode }) {
     renamePlaylist,
     renameSeparator,
     reorderPlaylist,
+    saveLyric,
     selectPlaylistEntry,
     selectPlaylistItem,
     setCurrentPlaylistId,

@@ -58,23 +58,22 @@ function Harness({ type }: { type: ItemType }) {
   return null;
 }
 
-function renderDialog(type: ItemType, options: {
+function renderDialog(type: ItemType = 'presentation', options: {
   snapshot?: AppSnapshot;
   presentationThemes?: PresentationTheme[];
-  lyricThemes?: PresentationTheme[];
   createItem?: ReturnType<typeof vi.fn>;
 } = {}) {
   const createItem = options.createItem ?? vi.fn().mockResolvedValue(undefined);
-  const openLyricEditor = vi.fn();
+  const openNewLyric = vi.fn();
 
   mocks.cast.value = { snapshot: options.snapshot ?? makeSnapshot() };
   mocks.project.value = {
     presentationThemes: options.presentationThemes ?? [],
-    lyricThemes: options.lyricThemes ?? [],
+    lyricThemes: [],
     resolveItemRef: () => null,
   };
   mocks.navigation.value = { createItem };
-  mocks.lyricEditor.value = { open: openLyricEditor };
+  mocks.lyricEditor.value = { open: vi.fn(), openNew: openNewLyric };
 
   render(
     <WorkbenchProvider>
@@ -84,7 +83,7 @@ function renderDialog(type: ItemType, options: {
     </WorkbenchProvider>,
   );
 
-  return { createItem, openLyricEditor };
+  return { createItem, openNewLyric };
 }
 
 // The ui Select is a Base UI select: a combobox trigger that opens a listbox.
@@ -175,34 +174,21 @@ describe('create-item dialog', () => {
     expect(screen.queryByText('Position')).toBeNull();
   });
 
-  it('creates a lyric via "Save and edit" and opens the lyric editor', async () => {
-    const { createItem, openLyricEditor } = renderDialog('lyric');
-
-    fireEvent.change(screen.getByPlaceholderText('New Lyric'), { target: { value: 'My Song' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save and edit' }));
+  it('opens the lyric editor for a lyric and creates nothing', async () => {
+    const { createItem, openNewLyric } = renderDialog('lyric');
     await act(async () => {});
 
-    expect(createItem).toHaveBeenCalledWith({ type: 'lyric', name: 'My Song', themeId: undefined, playlistId: undefined, position: undefined });
-    expect(openLyricEditor).toHaveBeenCalledTimes(1);
+    expect(openNewLyric).toHaveBeenCalledTimes(1);
+    expect(createItem).not.toHaveBeenCalled();
     expect(document.querySelector('[data-ui-region="create-item-dialog"]')).toBeNull();
   });
 
-  it('configures runtime blank slides while creating a lyric', async () => {
-    const { createItem } = renderDialog('lyric');
+  it('keeps the presentation dialog for presentations', () => {
+    const { openNewLyric } = renderDialog('presentation');
 
-    fireEvent.change(screen.getByPlaceholderText('New Lyric'), { target: { value: 'My Song' } });
-    await selectFieldOption('Blank slides', 'Beginning and end');
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await act(async () => {});
-
-    expect(createItem).toHaveBeenCalledWith({
-      type: 'lyric',
-      name: 'My Song',
-      themeId: undefined,
-      blankSlideMode: 'both',
-      playlistId: undefined,
-      position: undefined,
-    });
+    expect(openNewLyric).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Save and edit' })).toBeNull();
+    expect(screen.queryByText('Blank slides')).toBeNull();
   });
 
   it('keeps the dialog open and reports nothing created when the operation rejects', async () => {

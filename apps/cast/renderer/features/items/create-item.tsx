@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
 import type { ItemType } from '@lumacast/composition';
 import { CreateItemDialog } from './create-item-dialog';
+import { useLyricEditor } from './lyric-editor';
 
 interface CreateItemContextValue {
   open: (type: ItemType) => void;
@@ -14,21 +15,24 @@ export function useCreateItem(): CreateItemContextValue {
   return ctx;
 }
 
+// Presentations are made in the small dialog; lyrics open the lyric editor,
+// which creates nothing until it is saved.
 export function CreateItemProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<{ open: boolean; type: ItemType }>({
-    open: false,
-    type: 'presentation',
-  });
+  const { openNew: openNewLyric } = useLyricEditor();
+  const [isOpen, setIsOpen] = useState(false);
 
-  const open = useCallback((type: ItemType) => setState({ open: true, type }), []);
-  const close = useCallback(() => setState((prev) => ({ ...prev, open: false })), []);
+  const open = useCallback((type: ItemType) => {
+    if (type === 'lyric') openNewLyric();
+    else setIsOpen(true);
+  }, [openNewLyric]);
+  const close = useCallback(() => setIsOpen(false), []);
 
   const value = useMemo<CreateItemContextValue>(() => ({ open, close }), [open, close]);
 
   return (
     <CreateItemContext.Provider value={value}>
       {children}
-      <CreateItemDialog isOpen={state.open} type={state.type} onClose={close} />
+      <CreateItemDialog isOpen={isOpen} onClose={close} />
     </CreateItemContext.Provider>
   );
 }

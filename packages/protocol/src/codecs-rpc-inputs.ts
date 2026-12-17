@@ -4,7 +4,7 @@ import { SLIDE_TAG_COLOR_KEYS } from '@lumacast/composition';
 import type { SlideTag, ItemRef, ItemType, Timer, TimerFormat, TimerKind, TimerThreshold } from '@lumacast/composition';
 import type { BundleExportOptions, ElementCreateInput, ElementUpdateInput, ExportTextFileInput, ItemListInput, ItemGetInput, MediaAssetCreateInput, MediaAssetListInput, OverlayCreateInput, OverlayUpdateInput, PlaylistGetInput, SearchContentInput, SlideBackgroundUpdateInput, SlideCreateInput, LyricBlankSlidesUpdateInput, SlideGetInput, SlideNotesUpdateInput, SlideOrderUpdateInput, SlideTagCreateInput, SlideTagAssignInput, SlideTagUpdateInput, StageCreateInput, StageUpdateInput, ThemeCreateInput, ThemeListInput, ThemeUpdateInput, TimerCreateInput, TimerUpdateInput } from './rpc-inputs';
 import type { BundleBrokenReferenceDecision } from './rpc-results';
-import type { InlineWindowMenuBounds, ItemCreateInput, ItemDuplicateInput } from './ipc';
+import type { InlineWindowMenuBounds, ItemCreateInput, ItemDuplicateInput, LyricSaveInput, LyricSaveSlideInput } from './ipc';
 import { child, describe, fail, isRecord, promoteValidated, rejectUnknownKeys } from './codec-core';
 import type { CodecContext } from './codec-core';
 import * as d from './decoder';
@@ -407,6 +407,36 @@ export const decodeItemCreateInput: Decoder<ItemCreateInput> = d.object(
 export const decodeLyricBlankSlidesUpdateInput: Decoder<LyricBlankSlidesUpdateInput> = d.object({
   required: { lyricId: d.nonEmptyString, mode: d.enumOf(LYRIC_BLANK_SLIDE_MODES) },
 });
+
+const decodeLyricSaveSlideInput: Decoder<LyricSaveSlideInput> = d.object({
+  required: { text: d.string },
+  optional: { id: d.nullable(d.nonEmptyString) },
+});
+
+export const decodeLyricSaveInput: Decoder<LyricSaveInput> = d.object(
+  {
+    required: {
+      title: d.string,
+      themeId: d.nullable(d.nonEmptyString),
+      blankSlideMode: d.enumOf(LYRIC_BLANK_SLIDE_MODES),
+      slides: d.arrayOf(decodeLyricSaveSlideInput),
+    },
+    optional: {
+      lyricId: d.nullable(d.nonEmptyString),
+      playlistId: d.nullable(d.nonEmptyString),
+      position: d.finiteNumber,
+    },
+  },
+  {
+    refine: (input, context) => {
+      if (input.slides.length === 0) fail(child(context, 'slides'), 'must contain at least one slide');
+      if (input.lyricId) {
+        if (input.playlistId !== undefined && input.playlistId !== null) fail(child(context, 'playlistId'), 'is only supported when creating a lyric');
+        if (input.position !== undefined) fail(child(context, 'position'), 'is only supported when creating a lyric');
+      }
+    },
+  },
+);
 
 export const decodeItemDuplicateInput: Decoder<ItemDuplicateInput> = d.object({
   required: { type: d.enumOf(RPC_ITEM_DUPLICATE_TYPES), id: d.string },
