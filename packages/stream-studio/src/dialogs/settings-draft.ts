@@ -17,7 +17,7 @@ export interface SettingsDraft {
 }
 
 export function cloneStreamServiceSettings(settings: StreamServiceSettings): StreamServiceSettings {
-  return { ...settings, youtube: { ...settings.youtube }, zoom: { ...settings.zoom } };
+  return { ...settings, streamKeys: { ...settings.streamKeys }, youtube: { ...settings.youtube }, zoom: { ...settings.zoom } };
 }
 
 export function createSettingsDraft(
@@ -89,11 +89,13 @@ export function applySettingsDraft(draft: SettingsDraft, baseline: SettingsDraft
  * two levels separately (both of plain primitive fields) avoids that false
  * positive.
  */
-function streamServiceSettingsDiffer(next: StreamServiceSettings, previous: StreamServiceSettings | null): boolean {
+export function streamServiceSettingsDiffer(next: StreamServiceSettings, previous: StreamServiceSettings | null): boolean {
   if (!previous) return true;
-  const { youtube: nextYoutube, zoom: nextZoom, ...nextRest } = next;
-  const { youtube: previousYoutube, zoom: previousZoom, ...previousRest } = previous;
+  const { youtube: nextYoutube, zoom: nextZoom, streamKeys: nextKeys, ...nextRest } = next;
+  const { youtube: previousYoutube, zoom: previousZoom, streamKeys: previousKeys, ...previousRest } = previous;
   return diffKeys(nextRest, previousRest) !== undefined
+    || Object.keys(nextKeys).length !== Object.keys(previousKeys).length
+    || diffKeys(nextKeys, previousKeys) !== undefined
     || diffKeys(nextYoutube, previousYoutube) !== undefined
     || diffKeys(nextZoom, previousZoom) !== undefined;
 }
@@ -126,6 +128,11 @@ function checkRange(errors: SettingsDraftErrors, field: SettingsErrorField, valu
   }
 }
 
+function checkEvenRange(errors: SettingsDraftErrors, field: SettingsErrorField, value: number, min: number, max: number, label: string): void {
+  checkRange(errors, field, value, min, max, label);
+  if (!errors[field] && (!Number.isInteger(value) || value % 2 !== 0)) errors[field] = `${label} must be an even number.`;
+}
+
 /**
  * Field-level validation for the whole draft. Deliberately does not validate
  * `streamServiceSettings` completeness (an empty stream key is a normal "not
@@ -137,8 +144,8 @@ export function validateSettingsDraft(draft: SettingsDraft, platform: StreamPlat
   const { output } = draft;
   checkRange(errors, 'baseWidth', output.baseWidth, 320, 16384, 'Base width');
   checkRange(errors, 'baseHeight', output.baseHeight, 180, 16384, 'Base height');
-  checkRange(errors, 'width', output.width, SCALED_OUTPUT_LIMITS.minWidth, SCALED_OUTPUT_LIMITS.maxWidth, 'Output width');
-  checkRange(errors, 'height', output.height, SCALED_OUTPUT_LIMITS.minHeight, SCALED_OUTPUT_LIMITS.maxHeight, 'Output height');
+  checkEvenRange(errors, 'width', output.width, SCALED_OUTPUT_LIMITS.minWidth, SCALED_OUTPUT_LIMITS.maxWidth, 'Output width');
+  checkEvenRange(errors, 'height', output.height, SCALED_OUTPUT_LIMITS.minHeight, SCALED_OUTPUT_LIMITS.maxHeight, 'Output height');
   checkRange(errors, 'frameRate', output.frameRate, 1, 240, 'Frame rate');
   checkRange(errors, 'streamVideoBitrateKbps', output.streamVideoBitrateKbps, 250, 50000, 'Video bitrate');
   checkRange(errors, 'streamAudioBitrateKbps', output.streamAudioBitrateKbps, 32, 320, 'Audio bitrate');

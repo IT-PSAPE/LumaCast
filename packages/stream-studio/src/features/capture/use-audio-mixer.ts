@@ -48,6 +48,7 @@ export function useAudioMixer(api: StreamAPI) {
       await api.saveAudioSettings(nextSettings);
     } catch (error) {
       setAudioSettingsError(`Audio settings could not be saved: ${friendlyError(error)}`);
+      throw error;
     }
     if (!mixer.current) return;
     try {

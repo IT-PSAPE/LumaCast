@@ -187,6 +187,16 @@ describe('validateSettingsDraft', () => {
     expect(errors.width).toBeDefined();
   });
 
+  it('requires even scaled output dimensions for streaming and Zoom', () => {
+    const baseline = makeDraft();
+    const invalid = makeDraft({ output: { ...baseline.output, width: 1921, height: 1081 } });
+    const errors = validateSettingsDraft(invalid, 'win32');
+    expect(errors.width).toMatch(/even number/);
+    expect(errors.height).toMatch(/even number/);
+    const valid = makeDraft({ output: { ...baseline.output, width: 320, height: 240 } });
+    expect(validateSettingsDraft(valid, 'win32')).toEqual({});
+  });
+
   it('flags an out-of-range bitrate', () => {
     const baseline = makeDraft();
     const draft = makeDraft({ output: { ...baseline.output, streamVideoBitrateKbps: 1, recordingAudioBitrateKbps: 10000 } });

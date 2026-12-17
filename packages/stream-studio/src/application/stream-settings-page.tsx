@@ -1,13 +1,21 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Banner } from '@lumacast/ui';
+import { getStreamKey, updateStreamServiceSettings } from '@lumacast/stream-model';
 import { STREAM_SETTINGS_PAGES, useYouTubeChannel, useZoomChannel, type StreamSettingsPageId } from '../features/channels';
 import { AdvancedPage, AudioPage, ChannelsPage, EncodingPage, HotkeysPage, RecordingPage, VideoPage } from '../dialogs/settings-pages';
+import type { SettingsDraftErrors } from '../dialogs/settings-draft';
 import { useSettingsDraft, type SettingsDraftController } from '../dialogs/use-settings-draft';
 import { audioSettingsBundle, hotkeysBundle, recordingPreferencesBundle } from './settings-bundles';
 import { useStreamStudio } from './stream-studio-context';
 import { useWorkbenchContext } from './workbench-context';
 
 const AUTO_APPLY_DELAY_MS = 400;
+
+function errorPage(field: keyof SettingsDraftErrors): 'encoding' | 'recording' | 'video' {
+  if (field.startsWith('stream')) return 'encoding';
+  if (field.startsWith('recording')) return 'recording';
+  return 'video';
+}
 
 export { STREAM_SETTINGS_PAGES };
 export type { StreamSettingsPageId };
@@ -52,47 +60,64 @@ export function StreamSettingsPage({ page }: StreamSettingsPageProps) {
 
 function SettingsPageContent({ page }: StreamSettingsPageProps) {
   const { hotkeys, settings } = useStreamStudio();
-  const { platform, features, runtime, actions } = useWorkbenchContext();
+  const { platform, features, runtime } = useWorkbenchContext();
   const { workspace, streaming, capture, recording, replayBuffer } = features;
+  const { registerSettingsCommit } = streaming;
   const draft = useSettingsDraft({
     output: runtime.project.output,
     audioSettings: capture.audioSettings,
     recordingPreferences: recording.recordingPreferences,
     replayBufferDurationSeconds: replayBuffer.replayBufferDurationSeconds,
-    streamServiceSettings: streaming.streamServiceSettings,
+    streamServiceSettings: streaming.streamServiceSettingsLoaded ? streaming.streamServiceSettings : undefined,
     streamLocked: false,
     platform,
   }, {
     setProjectValue: workspace.setProjectValue,
-    onUpdateMonitoringDevice: (deviceId) => void capture.updateMonitoringDevice(deviceId),
+    onUpdateMonitoringDevice: capture.updateMonitoringDevice,
     onFilenameBlur: recording.handleRecordingFilenameBlur,
     setReplayBufferDurationSeconds: replayBuffer.setReplayBufferDurationSeconds,
-    // Only the custom server and key live on these pages: keep the YouTube and Zoom choices made on the cards.
+    // Only the custom server and key live here. Keep other destinations and account choices current.
     onSaveStreamServiceSettings: (next) => {
-      if (streaming.isOutputActive('custom') || actions.hasProviderOperations()) return;
-      streaming.setStreamServiceSettings((current) => ({ ...next, youtube: current.youtube, zoom: current.zoom }));
+      // The fields are disabled while the output runs. Edits made before it
+      // started still need to be saved, even during another provider operation.
+      const custom = updateStreamServiceSettings(next, { service: 'custom' });
+      streaming.setStreamServiceSettings((current) => updateStreamServiceSettings(current, {
+        service: 'custom', customServer: custom.customServer, streamKey: getStreamKey(custom),
+        legacyKeyNeedsReentry: next.legacyKeyNeedsReentry,
+      }));
     },
   });
 
-  const { dirty, hasErrors, apply } = draft;
+  const { hasValidChanges, apply, flush } = draft;
   const applyRef = useRef(apply);
   applyRef.current = apply;
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
   useEffect(() => {
-    if (!dirty || hasErrors) return;
+    if (!hasValidChanges) return;
     const timer = window.setTimeout(() => applyRef.current(), AUTO_APPLY_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [dirty, hasErrors, draft.draft]);
-  // Leaving the page applies what is valid, so a quick edit is never lost.
-  const flushRef = useRef({ dirty, hasErrors });
-  flushRef.current = { dirty, hasErrors };
-  useEffect(() => () => {
-    if (flushRef.current.dirty && !flushRef.current.hasErrors) applyRef.current();
-  }, []);
+  }, [hasValidChanges, draft.draft]);
+  // Navigation and quit can happen before the debounce. Commit valid edits in both cases.
+  useLayoutEffect(() => {
+    let mounted = true;
+    const unregister = registerSettingsCommit(() => {
+      const saving = flushRef.current();
+      if (!mounted) void saving.then(unregister, () => undefined);
+      return saving;
+    });
+    return () => {
+      mounted = false;
+      // Keep a failed or pending save registered so quit can retry or await it.
+      void flushRef.current().then(unregister, () => undefined);
+    };
+  }, [registerSettingsCommit]);
 
   const recordingLocked = recording.recordingStartedAt !== null || recording.recordingFinalizing;
   const encoding = { output: draft.draft.output, errors: draft.errors, updateOutput: draft.updateOutput, videoEncoderOptions: settings.videoEncoderOptions, systemVideoEncoder: settings.systemVideoEncoder, platform };
+  const hiddenErrors = [...new Set((Object.keys(draft.errors) as Array<keyof SettingsDraftErrors>).map(errorPage))].filter((error) => error !== page);
 
-  switch (page) {
+  const renderPage = () => { switch (page) {
     case 'channels':
       return <ChannelsSettings draft={draft} />;
     case 'encoding':
@@ -117,5 +142,9 @@ function SettingsPageContent({ page }: StreamSettingsPageProps) {
       return <AdvancedPage onRemuxRecording={() => void recording.remuxRecording()} />;
     default:
       return <Banner tone="warning" size="sm">Unknown settings page</Banner>;
-  }
+  } };
+  return <>
+    {hiddenErrors.map((error) => <Banner key={error} tone="warning" size="sm">Invalid values on {error[0].toUpperCase() + error.slice(1)} will keep their previous settings.</Banner>)}
+    {renderPage()}
+  </>;
 }

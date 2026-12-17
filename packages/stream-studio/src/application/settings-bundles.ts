@@ -22,7 +22,7 @@ export function audioSettingsBundle(capture: UseCaptureResult, monitorDeviceSele
     audioSettings: capture.audioSettings,
     audioOutputDevices: capture.audioOutputDevices,
     audioSettingsError: capture.audioSettingsError,
-    onUpdateMonitoringDevice: (deviceId) => void capture.updateMonitoringDevice(deviceId),
+    onUpdateMonitoringDevice: capture.updateMonitoringDevice,
   };
 }
 

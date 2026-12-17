@@ -2,9 +2,11 @@ import { type Dispatch, type KeyboardEvent as ReactKeyboardEvent, type SetStateA
 import { Banner, Checkbox, Field, NumberField, Button, SegmentedControl, Select, Slider, Switch, TextField, Textarea } from '@lumacast/ui';
 import type { AudioOutputDeviceOption } from '../audio/audio-output-devices';
 import { SCALED_OUTPUT_LIMITS } from '../canvas/output-scaling';
-import { flattenSourceNodes, AUDIO_TRACKS, getVideoEncoderRateControlModes, normalizeVideoRateControl, VIDEO_RATE_CONTROL_OPTIONS, type AudioTrack, type RecordingContainer, type StreamAudioSettings, type StreamGlobalHotkeys, type StreamHotkeyAction, type StreamOutputConfiguration, type StreamProject, type StreamRecordingPreferences, type StreamServiceSettings, type VideoEncoderFamily, type YouTubeBroadcastDraft, type YouTubePrivacy, hardwareEncodingLabelForPlatform, type StreamPlatform, getStreamService, STREAM_SERVICES, validateStreamServiceSettings, type StreamServiceId } from '@lumacast/stream-model';
+import { flattenSourceNodes, AUDIO_TRACKS, getVideoEncoderRateControlModes, normalizeVideoRateControl, VIDEO_RATE_CONTROL_OPTIONS, type AudioTrack, type RecordingContainer, type StreamAudioSettings, type StreamGlobalHotkeys, type StreamHotkeyAction, type StreamOutputConfiguration, type StreamProject, type StreamRecordingPreferences, type StreamServiceSettings, type VideoEncoderFamily, type YouTubeBroadcastDraft, type YouTubePrivacy, hardwareEncodingLabelForPlatform, type StreamPlatform, getStreamService, getStreamKey, updateStreamServiceSettings, STREAM_SERVICES, validateStreamServiceSettings, type StreamServiceId } from '@lumacast/stream-model';
 import { type SettingsDraftErrors } from './settings-draft';
 import { StreamKeyField } from './stream-key-field';
+import { CustomServerField } from './custom-server-field';
+import { LegacyStreamKeyNotice } from './legacy-stream-key-notice';
 import type { YouTubeChannel, ZoomChannel } from '../features/channels';
 import './settings-dialog.css';
 
@@ -126,14 +128,7 @@ export function StreamPage({
         </Select>
       </Field>
       {settings.service === 'custom' ? (
-        <Field>
-          <Field.Label>Server URL</Field.Label>
-          <TextField
-            placeholder="RTMP(S), srt://, or rist:// URL"
-            value={settings.customServer}
-            onValueChange={(customServer) => onUpdate({ customServer })}
-          />
-        </Field>
+        <CustomServerField value={settings.customServer} onValueChange={(customServer) => onUpdate({ customServer })} />
       ) : (
         <Field>
           <Field.Label>Server</Field.Label>
@@ -145,8 +140,10 @@ export function StreamPage({
           </Select>
         </Field>
       )}
-      <StreamKeyField label={preset.keyLabel} value={settings.streamKey} onValueChange={(streamKey) => onUpdate({ streamKey })} />
-      {validationMessage && <Banner tone="warning" size="sm">{validationMessage}</Banner>}
+      <StreamKeyField label={preset.keyLabel} value={getStreamKey(settings)} onValueChange={(streamKey) => onUpdate({ streamKey })} />
+      {settings.legacyKeyNeedsReentry
+        ? <LegacyStreamKeyNotice onDiscard={() => onUpdate({ legacyKeyNeedsReentry: false })} />
+        : validationMessage && <Banner tone="warning" size="sm">{validationMessage}</Banner>}
       {saveError && <Banner tone="error" size="sm">{saveError}</Banner>}
       {settings.service === 'youtube' && (
         <>
@@ -751,15 +748,9 @@ export function ChannelsPage({ youtube, zoom, settings, customLocked, saveError,
       <div className="popover-heading video-heading"><strong>Custom server</strong></div>
       {settings ? (
         <fieldset className="settings-page settings-stream-fields" disabled={customLocked} aria-label="Custom server">
-          <Field>
-            <Field.Label>Server URL</Field.Label>
-            <TextField
-              placeholder="RTMP(S), srt://, or rist:// URL"
-              value={settings.customServer}
-              onValueChange={(customServer) => onUpdate({ service: 'custom', customServer })}
-            />
-          </Field>
-          <StreamKeyField label="Stream key" value={settings.streamKey} onValueChange={(streamKey) => onUpdate({ service: 'custom', streamKey })} />
+          <CustomServerField value={settings.customServer} onValueChange={(customServer) => onUpdate({ service: 'custom', customServer })} />
+          <StreamKeyField label="Stream key" value={getStreamKey(updateStreamServiceSettings(settings, { service: 'custom' }))} onValueChange={(streamKey) => onUpdate({ service: 'custom', streamKey })} />
+          {settings.legacyKeyNeedsReentry && <LegacyStreamKeyNotice onDiscard={() => onUpdate({ legacyKeyNeedsReentry: false })} />}
           {saveError && <Banner tone="error" size="sm">{saveError}</Banner>}
         </fieldset>
       ) : (
