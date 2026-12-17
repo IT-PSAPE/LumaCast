@@ -1,3 +1,6 @@
+/** Inclusive coordinate limit in the project format. */
+export const MAX_SOURCE_COORDINATE = 32768;
+
 /** Normalizes a source angle to the signed interval [-180, 180). */
 export function normalizeSourceRotation(rotation: number | undefined): number {
   if (rotation === undefined || !Number.isFinite(rotation)) return 0;

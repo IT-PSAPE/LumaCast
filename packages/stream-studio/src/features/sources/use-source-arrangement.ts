@@ -1,7 +1,7 @@
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { duplicateSource } from './source-clipboard';
 import { removeSourceVisibilityHotkeys } from '../../scene/scene-hotkeys';
-import { computeGroupBoundingTransform, findSourceSiblingSelection, flattenSourceLeaves, flattenSourceNodes, groupSourceSiblings, moveSourceTreeNode, removeSourceTreeById, reorderSourceTreeSiblings, ungroupSourceNode, type StreamSource } from '@lumacast/stream-model';
+import { computeGroupBoundingTransform, findSourceSiblingSelection, flattenSourceLeaves, flattenSourceNodes, getSceneReferenceValidationError, groupSourceSiblings, MAX_SOURCE_TEXT_LENGTH, moveSourceTreeNode, removeSourceTreeById, reorderSourceTreeSiblings, ungroupSourceNode, type StreamProject, type StreamSource } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
 import { announce } from '../../shared/announcer';
 import { createSource } from '../../shared/source-factory';
@@ -14,6 +14,14 @@ function selectionSummary(verb: string, name: string, count: number, dx: number,
   return `${verb} ${name}: ${labelA} ${Math.round(a)}, ${labelB} ${Math.round(b)}`;
 }
 
+function getPasteValidationError(project: StreamProject | null, sceneId: string, source: StreamSource): string | null {
+  if (!project?.scenes.some((scene) => scene.id === sceneId)) return 'The target scene is no longer available.';
+  const invalidText = flattenSourceNodes([source]).find((node) => node.text !== undefined && node.text.length > MAX_SOURCE_TEXT_LENGTH);
+  if (invalidText) return `Text in source “${invalidText.name}” exceeds the maximum length.`;
+  const scenes = project.scenes.map((scene) => scene.id === sceneId ? { ...scene, sources: [...scene.sources, source] } : scene);
+  return getSceneReferenceValidationError(scenes);
+}
+
 /** Structural edits on the active scene: remove, nudge/resize, clipboard, z-order, reorder and grouping. */
 export function useSourceArrangement(
   params: UseSourcesParams,
@@ -21,13 +29,15 @@ export function useSourceArrangement(
   setSourceActionsMenuOpen: Dispatch<SetStateAction<boolean>>,
 ) {
   const {
-    project, activeScene, setProjectValue, setActionError,
+    project, projectRef, activeScene, setProjectValue, setActionError,
     runtimes, applicationAudioInputs, applicationAudioSessions, attachRuntime, stopRuntime,
     startApplicationAudioRuntime, startSystemAudioRuntime,
   } = params;
   const { selectedSourceIds, selectedSource, canGroupSelectedSources, selectSource, commitSelection } = selection;
   const [sourceClipboardAvailable, setSourceClipboardAvailable] = useState(false);
   const sourceClipboardRef = useRef<StreamSource | null>(null);
+  const workspaceKeyRef = useRef(params.workspaceKey);
+  workspaceKeyRef.current = params.workspaceKey;
 
   const removeSelectedSource = () => {
     if (selectedSourceIds.length === 0 || !activeScene) return;
@@ -92,8 +102,16 @@ export function useSourceArrangement(
 
   const pasteSource = async () => {
     if (!activeScene || !project || !sourceClipboardRef.current) return;
+    const sceneId = activeScene.id;
+    const workspaceKey = workspaceKeyRef.current;
     const source = duplicateSource(sourceClipboardRef.current);
     setSourceActionsMenuOpen(false);
+    const validationError = getPasteValidationError(projectRef.current, sceneId, source);
+    if (validationError) {
+      setActionError(`Could not paste source: ${validationError}`);
+      return;
+    }
+    const startedRuntimeIds: string[] = [];
     try {
       const originalLeaves = flattenSourceLeaves([sourceClipboardRef.current]);
       const duplicatedLeaves = flattenSourceLeaves([source]);
@@ -101,7 +119,9 @@ export function useSourceArrangement(
         const original = originalLeaves[index]!;
         const duplicate = duplicatedLeaves[index]!;
         const runtime = runtimes.current.get(original.id);
-        if (!runtime || duplicate.kind === 'browser') continue;
+        // Host feeds own their runtime attachments and track lifetimes.
+        if (!runtime || duplicate.kind === 'browser' || duplicate.kind === 'host-feed') continue;
+        startedRuntimeIds.push(duplicate.id);
         if (duplicate.kind === 'application-audio') {
           const session = applicationAudioSessions.current.get(original.id);
           if (!session) throw new Error('The application-audio capture is no longer active.');
@@ -110,16 +130,34 @@ export function useSourceArrangement(
           await startSystemAudioRuntime(duplicate);
         } else await attachRuntime(duplicate, runtime.clone());
       }
+      // Captures may take time. Check the graph again after scene edits or a workspace switch.
+      if (workspaceKeyRef.current !== workspaceKey) throw new Error('The workspace changed.');
+      const error = getPasteValidationError(projectRef.current, sceneId, source);
+      if (error) throw new Error(error);
+      let inserted = false;
+      let insertionError: string | null = null;
+      setProjectValue((current) => {
+        if (workspaceKeyRef.current !== workspaceKey) {
+          insertionError = 'The workspace changed.';
+          return current;
+        }
+        insertionError = getPasteValidationError(current, sceneId, source);
+        if (insertionError) return current;
+        inserted = true;
+        return {
+          ...current,
+          scenes: current.scenes.map((scene) => scene.id === sceneId ? { ...scene, sources: [...scene.sources, source] } : scene),
+        };
+      });
+      // The workspace may decline edits while it is changing or closing.
+      if (!inserted) throw new Error(insertionError ?? 'The workspace is changing or closing.');
     } catch (error) {
-      for (const duplicate of flattenSourceLeaves([source])) stopRuntime(duplicate.id);
-      setActionError(`Could not duplicate source: ${friendlyError(error)}`);
+      for (const id of startedRuntimeIds) stopRuntime(id);
+      setActionError(`Could not paste source: ${friendlyError(error)}`);
       return;
     }
-    setProjectValue((current) => ({
-      ...current,
-      scenes: current.scenes.map((scene) => scene.id === current.activeSceneId ? { ...scene, sources: [...scene.sources, source] } : scene),
-    }));
-    selectSource(source.id);
+    if (projectRef.current?.activeSceneId === sceneId) selectSource(source.id);
+    setActionError('');
   };
 
   const moveSource = (sourceId: string, direction: -1 | 1) => {

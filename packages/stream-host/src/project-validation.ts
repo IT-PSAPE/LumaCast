@@ -4,6 +4,11 @@ import type { MigrationSet } from './schema-migration';
 
 /** Shared primitives and limits for decoding persisted Stream documents. */
 export const MAX_PROJECT_BYTES = 32 * 1024 * 1024;
+// Older builds could write larger projects. Open a bounded set of those files
+// for editing, while keeping the normal save limit unchanged.
+export const MAX_RECOVERY_PROJECT_BYTES = 128 * 1024 * 1024;
+export const MAX_COLLECTION_INDEX_BYTES = 1024 * 1024;
+export const MAX_PROFILE_INDEX_BYTES = 4 * 1024 * 1024;
 export const MAX_COLLECTIONS = MAX_STREAM_SCENE_COLLECTIONS;
 export const COLLECTION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const SOURCE_KINDS = new Set(['display', 'window', 'camera', 'microphone', 'desktop-audio', 'application-audio', 'image', 'slideshow', 'presentation', 'media', 'browser', 'text', 'color', 'group', 'scene', 'ndi', 'host-feed']);

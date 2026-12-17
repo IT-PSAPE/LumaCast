@@ -1,6 +1,6 @@
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { currentSourceSlideIndex } from '../../source/slideshow';
-import { canReferenceScene, type MediaKind, type MediaAsset, type SlideshowImage, type StreamScene, type StreamSource } from '@lumacast/stream-model';
+import { canReferenceScene, flattenSourceNodes, type MediaKind, type MediaAsset, type SlideshowImage, type StreamScene, type StreamSource } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
 import { createSource } from '../../shared/source-factory';
 import { createMediaSource, createPresentationSource, createSlideshowSource } from '../../shared/source-import-factory';
@@ -37,6 +37,23 @@ export function useSourceCreation(
     return source;
   };
 
+  const importTarget = activeScene ? { sceneId: activeScene.id, workspaceKey: params.workspaceKey } : null;
+  const addImportedSource = (source: StreamSource, target: { sceneId: string; workspaceKey: string }) => {
+    const currentProject = projectRef.current;
+    if (workspaceKeyRef.current !== target.workspaceKey || !currentProject?.scenes.some((scene) => scene.id === target.sceneId)) {
+      setActionError('Imported files were not added because the workspace or target scene changed.');
+      return;
+    }
+    setProjectValue((current) => {
+      if (workspaceKeyRef.current !== target.workspaceKey || !current.scenes.some((scene) => scene.id === target.sceneId)) return current;
+      return {
+        ...current,
+        scenes: current.scenes.map((scene) => scene.id === target.sceneId ? { ...scene, sources: [...scene.sources, source] } : scene),
+      };
+    });
+    if (projectRef.current?.activeSceneId === target.sceneId) selectSource(source.id);
+  };
+
   const addSceneReference = (referencedScene: StreamScene) => {
     if (!activeScene || !project || !canReferenceScene(project.scenes, activeScene.id, referencedScene.id)) return;
     addToActiveScene(createSource('scene', project.output, referencedScene.name, { referencedSceneId: referencedScene.id }));
@@ -66,42 +83,42 @@ export function useSourceCreation(
   };
 
   const addMedia = async (kind: MediaKind) => {
-    if (!project || working) return;
+    if (!project || !importTarget || working) return;
     setWorking(true);
     setSourceMenuOpen(false);
     setActionError('');
     try {
       const asset = await api.importMedia(kind);
       if (!asset) return;
-      addToActiveScene(createMediaSource(asset, project.output));
+      addImportedSource(createMediaSource(asset, project.output), importTarget);
     } catch (error) {
       setActionError(`Could not import ${kind}: ${friendlyError(error)}`);
     } finally { setWorking(false); }
   };
 
   const addSlideshow = async () => {
-    if (!project || working) return;
+    if (!project || !importTarget || working) return;
     setWorking(true);
     setSourceMenuOpen(false);
     setActionError('');
     try {
       const assets = await api.importSlideshowImages(100);
       if (assets.length === 0) return;
-      addToActiveScene(createSlideshowSource(assets.map(toSlideshowImage), project.output));
+      addImportedSource(createSlideshowSource(assets.map(toSlideshowImage), project.output), importTarget);
     } catch (error) {
       setActionError(`Could not import slideshow images: ${friendlyError(error)}`);
     } finally { setWorking(false); }
   };
 
   const addPresentation = async () => {
-    if (!project || working) return;
+    if (!project || !importTarget || working) return;
     setWorking(true);
     setSourceMenuOpen(false);
     setActionError('');
     try {
       const presentation = await api.importPresentation();
       if (!presentation) return;
-      addToActiveScene(createPresentationSource(presentation, project.output));
+      addImportedSource(createPresentationSource(presentation, project.output), importTarget);
     } catch (error) {
       setActionError(`Could not import presentation: ${friendlyError(error)}`);
     } finally { setWorking(false); }
@@ -186,6 +203,9 @@ export function useSourceCreation(
     if (working) return;
     const source = allSources.find((item) => item.id === sourceId);
     if (source?.kind !== 'slideshow') return;
+    const scene = projectRef.current?.scenes.find((item) => flattenSourceNodes(item.sources).some((candidate) => candidate.id === sourceId));
+    if (!scene) return;
+    const workspaceKey = params.workspaceKey;
     const remaining = 100 - (source.slideshowImages?.length ?? 0);
     if (remaining < 1) return;
     setWorking(true);
@@ -193,9 +213,21 @@ export function useSourceCreation(
     try {
       const assets = await api.importSlideshowImages(remaining);
       if (assets.length === 0) return;
-      updateSource(sourceId, (source) => source.kind === 'slideshow' && (source.slideshowImages?.length ?? 0) < 100
-        ? { ...source, slideshowImages: [...(source.slideshowImages ?? []), ...assets.map(toSlideshowImage)] }
-        : source);
+      const currentScene = projectRef.current?.scenes.find((item) => item.id === scene.id);
+      const currentSource = currentScene && flattenSourceNodes(currentScene.sources).find((item) => item.id === sourceId && item.kind === 'slideshow');
+      if (workspaceKeyRef.current !== workspaceKey || !currentSource) {
+        setActionError('Imported images were not added because the workspace or target slideshow changed.');
+        return;
+      }
+      const available = Math.max(0, 100 - (currentSource.slideshowImages?.length ?? 0));
+      if (assets.length > available) setActionError('Some images were not added because the slideshow can contain at most 100 images.');
+      if (available === 0) return;
+      updateSource(sourceId, (source) => {
+        if (source.kind !== 'slideshow') return source;
+        const images = source.slideshowImages ?? [];
+        const slots = Math.max(0, 100 - images.length);
+        return slots > 0 ? { ...source, slideshowImages: [...images, ...assets.slice(0, slots).map(toSlideshowImage)] } : source;
+      });
     } catch (error) {
       setActionError(`Could not import slideshow images: ${friendlyError(error)}`);
     } finally { setWorking(false); }

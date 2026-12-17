@@ -1,14 +1,63 @@
 import { mkdir, open, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { type StreamProject, type StreamSource, flattenSourceNodes } from '@lumacast/stream-model';
+import { MAX_COLLECTION_INDEX_BYTES, MAX_PROFILE_INDEX_BYTES, MAX_PROJECT_BYTES, MAX_RECOVERY_PROJECT_BYTES } from './project-validation';
 
-export async function writeJsonAtomic(filePath: string, value: unknown): Promise<void> {
+function prepareJson(value: unknown, limit: number, error: string): string {
+  const json = JSON.stringify(value, null, 2);
+  if (json === undefined || Buffer.byteLength(json, 'utf8') > limit) throw new Error(error);
+  return json;
+}
+
+export function prepareProject(value: unknown): string {
+  return prepareJson(value, MAX_PROJECT_BYTES, 'Stream project is too large to save (32 MiB maximum). Reduce the collection size and try again.');
+}
+
+export function prepareCollectionIndex(value: unknown): string {
+  return prepareJson(value, MAX_COLLECTION_INDEX_BYTES, 'The scene-collection index is too large to save.');
+}
+
+export function prepareProfileIndex(value: unknown): string {
+  return prepareJson(value, MAX_PROFILE_INDEX_BYTES, 'The profile index is too large to save.');
+}
+
+/** Read at most the stated limit, even if the file grows after stat(). */
+export async function readBoundedFile(filePath: string, limit: number, tooLarge: string): Promise<Buffer> {
+  const handle = await open(filePath, 'r');
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > limit) throw new Error(tooLarge);
+    const bytes = Buffer.allocUnsafe(info.size);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const result = await handle.read(bytes, offset, bytes.length - offset, offset);
+      if (result.bytesRead === 0) throw new Error('The Stream file changed while it was being read. Try again.');
+      offset += result.bytesRead;
+    }
+    const extra = await handle.read(Buffer.allocUnsafe(1), 0, 1, offset);
+    if (extra.bytesRead !== 0) throw new Error('The Stream file changed while it was being read. Try again.');
+    return bytes;
+  } finally {
+    await handle.close();
+  }
+}
+
+/** Preserve the original validated bytes when migrating an oversized legacy file. */
+export function prepareLegacyProject(project: StreamProject, original: Buffer): string | Buffer {
+  const json = JSON.stringify(project, null, 2);
+  if (Buffer.byteLength(json, 'utf8') <= MAX_PROJECT_BYTES) return json;
+  if (original.byteLength > MAX_RECOVERY_PROJECT_BYTES) throw new Error('Stream project exceeds the recovery limit.');
+  return original;
+}
+
+/** Contents must be prepared and size-checked before starting a multi-file update. */
+export async function writeJsonAtomic(filePath: string, contents: string | Buffer): Promise<void> {
   await mkdir(path.dirname(filePath), { recursive: true });
   const temporaryPath = `${filePath}.${crypto.randomUUID()}.tmp`;
   try {
     const handle = await open(temporaryPath, 'wx');
     try {
-      await handle.writeFile(JSON.stringify(value, null, 2), 'utf8');
+      await handle.writeFile(contents, 'utf8');
       await handle.sync();
     } finally {
       await handle.close();

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MAX_SOURCE_TEXT_LENGTH } from '@lumacast/stream-model';
 import { decodeSource } from '../../../../packages/stream-host/src/source-decoder';
 
 function source(overrides: Record<string, unknown> = {}) {
@@ -38,5 +39,20 @@ describe('app output sources', () => {
 
   it.each([undefined, '', 7, 'x'.repeat(129)])('rejects %j as the output', (hostFeedId) => {
     expect(() => decodeSource(output(hostFeedId))).toThrow('invalid output source');
+  });
+});
+
+describe('source text validation', () => {
+  const textSource = (text: string) => source({
+    kind: 'text', mediaKind: undefined, assetId: undefined, assetExtension: undefined, name: 'Lower third', text,
+  });
+
+  it('accepts text at the limit and identifies an oversized source inside a group', () => {
+    expect(decodeSource(textSource('x'.repeat(MAX_SOURCE_TEXT_LENGTH))).text).toHaveLength(MAX_SOURCE_TEXT_LENGTH);
+    const group = source({
+      kind: 'group', name: 'Overlay', mediaKind: undefined, assetId: undefined, assetExtension: undefined,
+      children: [textSource('x'.repeat(MAX_SOURCE_TEXT_LENGTH + 1))],
+    });
+    expect(() => decodeSource(group)).toThrow('Project contains invalid text. Source “Lower third”.');
   });
 });

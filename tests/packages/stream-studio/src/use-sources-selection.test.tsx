@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { useSources, type UseSourcesParams } from '../../../../packages/stream-studio/src/features/sources/use-sources';
 import { slideshowImageElementKey } from '../../../../packages/stream-studio/src/source/slideshow';
-import { flattenSourceNodes, createDefaultProject, type StreamAPI, type StreamProject, type StreamSource } from '@lumacast/stream-model';
+import { flattenSourceNodes, createDefaultProject, MAX_SOURCE_TEXT_LENGTH, type StreamAPI, type StreamProject, type StreamSource } from '@lumacast/stream-model';
 import { previewRenderScale } from '../../../../packages/stream-studio/src/canvas/preview-layout';
 
 function makeSource(id: string, x: number, overrides: Partial<StreamSource> = {}): StreamSource {
@@ -34,8 +34,12 @@ function makeProject(sources: StreamSource[]): StreamProject {
 function setup(sources: StreamSource[], platform: StreamAPI['platform'] = 'win32', elements: {
   images?: Map<string, HTMLImageElement>;
   videos?: Map<string, HTMLVideoElement>;
+  runtimes?: Map<string, MediaStream>;
+  isProjectUpdateBlocked?: () => boolean;
 } = {}) {
   const stopRuntime = vi.fn();
+  const attachRuntime = vi.fn<UseSourcesParams['attachRuntime']>().mockResolvedValue(undefined);
+  const setActionError = vi.fn();
   const setterCalls = { count: 0 };
   const videoElements = elements.videos ?? new Map<string, HTMLVideoElement>();
   const imageElements = elements.images ?? new Map<string, HTMLImageElement>();
@@ -45,9 +49,12 @@ function setup(sources: StreamSource[], platform: StreamAPI['platform'] = 'win32
     projectRef.current = project;
     const updateProject = (update: (current: StreamProject) => StreamProject) => {
       setterCalls.count += 1;
-      setProject((current) => current ? update(current) : current);
+      if (!projectRef.current || elements.isProjectUpdateBlocked?.()) return;
+      const next = update(projectRef.current);
+      projectRef.current = next;
+      setProject(next);
     };
-    const scene = project?.scenes[0] ?? null;
+    const scene = project?.scenes.find((item) => item.id === project.activeSceneId) ?? null;
     const sourcesState = useSources({
       api: { platform } as StreamAPI,
       project,
@@ -57,17 +64,17 @@ function setup(sources: StreamSource[], platform: StreamAPI['platform'] = 'win32
       activeScene: scene,
       liveScene: scene,
       setProjectValue: updateProject,
-      setActionError: vi.fn(),
+      setActionError,
       working: false,
       setWorking: vi.fn(),
       videoElements: useRef(videoElements),
       imageElements: useRef(imageElements),
       mediaElements: useRef(new Map()),
-      runtimes: useRef(new Map()),
+      runtimes: useRef(elements.runtimes ?? new Map()),
       mixer: useRef(null),
       applicationAudioInputs: useRef(new Map()),
       applicationAudioSessions: useRef(new Map()),
-      attachRuntime: vi.fn(),
+      attachRuntime,
       stopRuntime,
       startApplicationAudioRuntime: vi.fn(),
       startSystemAudioRuntime: vi.fn(),
@@ -75,7 +82,7 @@ function setup(sources: StreamSource[], platform: StreamAPI['platform'] = 'win32
     } satisfies UseSourcesParams);
     return { project, replaceProject: setProject, sources: sourcesState };
   });
-  return { result, stopRuntime, setterCalls, videoElements, imageElements };
+  return { result, stopRuntime, attachRuntime, setActionError, setterCalls, videoElements, imageElements };
 }
 
 function pointerEvent(target: HTMLDivElement, values: Partial<PointerEvent> = {}) {
@@ -264,6 +271,139 @@ describe('useSources shared selection behavior', () => {
     await act(async () => { await result.current.sources.pasteSource(); });
 
     expect(result.current.project?.scenes[0]?.sources.at(-1)?.name).toBe('Copy of second');
+  });
+
+  it('rejects a pasted group when a nested scene reference would form a cycle', async () => {
+    const reference = makeSource('reference', 0, { kind: 'scene', referencedSceneId: 'target' });
+    const group = makeSource('group', 0, { kind: 'group', children: [reference] });
+    const { result, setActionError, attachRuntime } = setup([group]);
+    act(() => result.current.replaceProject((current) => current && ({
+      ...current, scenes: [...current.scenes, { id: 'target', name: 'Target', sources: [] }],
+    })));
+    act(() => result.current.sources.copySelectedSource('group'));
+    act(() => result.current.replaceProject((current) => current && ({ ...current, activeSceneId: 'target' })));
+
+    await act(async () => { await result.current.sources.pasteSource(); });
+
+    expect(result.current.project?.scenes[1]?.sources).toEqual([]);
+    expect(setActionError).toHaveBeenLastCalledWith(expect.stringMatching(/cycle.*reference/i));
+    expect(attachRuntime).not.toHaveBeenCalled();
+  });
+
+  it('rejects a pasted scene reference after its target was deleted', async () => {
+    const reference = makeSource('reference', 0, { kind: 'scene', referencedSceneId: 'target' });
+    const { result, setActionError } = setup([reference]);
+    act(() => result.current.replaceProject((current) => current && ({
+      ...current, scenes: [...current.scenes, { id: 'target', name: 'Target', sources: [] }],
+    })));
+    act(() => result.current.sources.copySelectedSource('reference'));
+    act(() => result.current.replaceProject((current) => current && ({
+      ...current, scenes: current.scenes.filter((scene) => scene.id !== 'target').map((scene) => ({ ...scene, sources: [] })),
+    })));
+
+    await act(async () => { await result.current.sources.pasteSource(); });
+
+    expect(result.current.project?.scenes[0]?.sources).toEqual([]);
+    expect(setActionError).toHaveBeenLastCalledWith(expect.stringMatching(/does not exist.*reference/i));
+  });
+
+  it('pastes a valid scene reference into another scene', async () => {
+    const reference = makeSource('reference', 0, { kind: 'scene', referencedSceneId: 'target' });
+    const { result, setActionError } = setup([reference]);
+    act(() => result.current.replaceProject((current) => current && ({
+      ...current, scenes: [...current.scenes, { id: 'target', name: 'Target', sources: [] }, { id: 'destination', name: 'Destination', sources: [] }],
+    })));
+    act(() => result.current.sources.copySelectedSource('reference'));
+    act(() => result.current.replaceProject((current) => current && ({ ...current, activeSceneId: 'destination' })));
+
+    await act(async () => { await result.current.sources.pasteSource(); });
+
+    expect(result.current.project?.scenes[2]?.sources[0]).toMatchObject({ kind: 'scene', referencedSceneId: 'target' });
+    expect(setActionError).toHaveBeenLastCalledWith('');
+  });
+
+  it('rejects an oversized text source inside a pasted group', async () => {
+    const text = makeSource('title', 0, { kind: 'text', text: 'x'.repeat(MAX_SOURCE_TEXT_LENGTH + 1) });
+    const group = makeSource('group', 0, { kind: 'group', children: [text] });
+    const { result, setActionError } = setup([group]);
+    act(() => result.current.sources.copySelectedSource('group'));
+
+    await act(async () => { await result.current.sources.pasteSource(); });
+
+    expect(result.current.project?.scenes[0]?.sources).toHaveLength(1);
+    expect(setActionError).toHaveBeenLastCalledWith(expect.stringMatching(/title.*maximum length/i));
+  });
+
+  it('rechecks indirect cycles after asynchronous runtime attachment and releases the copy', async () => {
+    const reference = makeSource('reference', 0, { kind: 'scene', referencedSceneId: 'target' });
+    const image = makeSource('image', 0, { kind: 'image' });
+    const group = makeSource('group', 0, { kind: 'group', children: [reference, image] });
+    const runtime = { clone: vi.fn(() => ({} as MediaStream)) } as unknown as MediaStream;
+    const { result, attachRuntime, stopRuntime, setActionError } = setup([group], 'win32', { runtimes: new Map([['image', runtime]]) });
+    let finishAttachment: (() => void) | undefined;
+    attachRuntime.mockImplementation(() => new Promise<void>((resolve) => { finishAttachment = resolve; }));
+    act(() => result.current.replaceProject((current) => current && ({
+      ...current, scenes: [...current.scenes, { id: 'target', name: 'Target', sources: [] }, { id: 'destination', name: 'Destination', sources: [] }],
+    })));
+    act(() => result.current.sources.copySelectedSource('group'));
+    act(() => result.current.replaceProject((current) => current && ({ ...current, activeSceneId: 'destination' })));
+    let paste: Promise<void> | undefined;
+    act(() => { paste = result.current.sources.pasteSource(); });
+    expect(attachRuntime).toHaveBeenCalledTimes(1);
+    const copiedImageId = attachRuntime.mock.calls[0]![0].id;
+    act(() => result.current.replaceProject((current) => current && ({
+      ...current,
+      scenes: current.scenes.map((scene) => scene.id === 'target' ? {
+        ...scene, sources: [makeSource('back-reference', 0, { kind: 'scene', referencedSceneId: 'destination' })],
+      } : scene),
+    })));
+
+    await act(async () => { finishAttachment?.(); await paste; });
+
+    expect(result.current.project?.scenes[2]?.sources).toEqual([]);
+    expect(stopRuntime).toHaveBeenCalledWith(copiedImageId);
+    expect(setActionError).toHaveBeenLastCalledWith(expect.stringMatching(/cycle/i));
+  });
+
+  it('releases attached runtimes when the workspace declines insertion', async () => {
+    const image = makeSource('image', 0, { kind: 'image' });
+    const runtime = { clone: vi.fn(() => ({} as MediaStream)) } as unknown as MediaStream;
+    let blocked = false;
+    let finishAttachment: (() => void) | undefined;
+    const { result, attachRuntime, stopRuntime, setActionError } = setup([image], 'win32', {
+      runtimes: new Map([['image', runtime]]), isProjectUpdateBlocked: () => blocked,
+    });
+    attachRuntime.mockImplementation(() => new Promise<void>((resolve) => { finishAttachment = resolve; }));
+    act(() => result.current.sources.copySelectedSource('image'));
+    let paste: Promise<void> | undefined;
+    act(() => { paste = result.current.sources.pasteSource(); });
+    const copiedId = attachRuntime.mock.calls[0]![0].id;
+    blocked = true;
+
+    await act(async () => { finishAttachment?.(); await paste; });
+
+    expect(result.current.project?.scenes[0]?.sources).toHaveLength(1);
+    expect(stopRuntime).toHaveBeenCalledWith(copiedId);
+    expect(setActionError).toHaveBeenLastCalledWith(expect.stringMatching(/changing or closing/i));
+  });
+
+  it('leaves host-feed runtime attachment to the feed hook when pasting a group', async () => {
+    const host = makeSource('host', 0, { kind: 'host-feed', hostFeedId: 'program' });
+    const image = makeSource('image', 0, { kind: 'image' });
+    const group = makeSource('group', 0, { kind: 'group', children: [host, image] });
+    const cloneHost = vi.fn(() => ({} as MediaStream));
+    const cloneImage = vi.fn(() => ({} as MediaStream));
+    const runtimes = new Map([['host', { clone: cloneHost } as unknown as MediaStream], ['image', { clone: cloneImage } as unknown as MediaStream]]);
+    const { result, attachRuntime } = setup([group], 'win32', { runtimes });
+    act(() => result.current.sources.copySelectedSource('group'));
+
+    await act(async () => { await result.current.sources.pasteSource(); });
+
+    expect(result.current.project?.scenes[0]?.sources).toHaveLength(2);
+    expect(cloneHost).not.toHaveBeenCalled();
+    expect(cloneImage).toHaveBeenCalledTimes(1);
+    expect(attachRuntime).toHaveBeenCalledTimes(1);
+    expect(attachRuntime.mock.calls[0]?.[0].kind).toBe('image');
   });
 
   it('ungroups the explicitly requested secondary group instead of the primary group', () => {

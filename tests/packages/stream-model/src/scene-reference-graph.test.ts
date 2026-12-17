@@ -47,6 +47,16 @@ describe('scene reference graph', () => {
     ])).toMatch(/cycle/i);
   });
 
+  it('identifies the source that closes a cycle or refers to a missing scene', () => {
+    const nested = source('nested', 'scene', { name: 'Nested reference', referencedSceneId: 'missing' });
+    expect(getSceneReferenceValidationError([scene('one', [source('group', 'group', { children: [nested] })])]))
+      .toContain('Source “Nested reference”.');
+    expect(getSceneReferenceValidationError([
+      scene('one', [source('to-two', 'scene', { referencedSceneId: 'two' })]),
+      scene('two', [source('closing', 'scene', { name: 'Closing reference', referencedSceneId: 'one' })]),
+    ])).toContain('Source “Closing reference”.');
+  });
+
   it('allows exactly the maximum reference depth and rejects one more edge', () => {
     expect(getSceneReferenceValidationError(chain(MAX_SCENE_REFERENCE_DEPTH))).toBeNull();
     expect(getSceneReferenceValidationError(chain(MAX_SCENE_REFERENCE_DEPTH + 1))).toMatch(/maximum nesting depth/i);

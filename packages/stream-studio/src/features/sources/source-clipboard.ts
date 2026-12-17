@@ -1,5 +1,22 @@
-import type { StreamSource } from '@lumacast/stream-model';
-import { transformGroupChildren } from '@lumacast/stream-model';
+import { flattenSourceNodes, MAX_SOURCE_COORDINATE, type StreamSource } from '@lumacast/stream-model';
+
+function isAudioOnly(source: StreamSource): boolean {
+  return source.kind === 'microphone' || source.kind === 'desktop-audio' || source.kind === 'application-audio'
+    || (source.kind === 'media' && source.mediaKind === 'audio');
+}
+
+/** Prefer a visible offset while keeping every source in the group within the project limits. */
+function copyOffset(sources: readonly StreamSource[], axis: 'x' | 'y'): number {
+  let minimum = -Infinity;
+  let maximum = Infinity;
+  for (const source of sources) {
+    minimum = Math.max(minimum, -MAX_SOURCE_COORDINATE - source.transform[axis]);
+    maximum = Math.min(maximum, MAX_SOURCE_COORDINATE - source.transform[axis]);
+  }
+  if (maximum >= 40) return 40;
+  if (minimum <= -40) return -40;
+  return maximum > 0 ? maximum : minimum < 0 ? minimum : 0;
+}
 
 export function duplicateSource(source: StreamSource, id: string = crypto.randomUUID()): StreamSource {
   const copy = structuredClone(source);
@@ -12,11 +29,24 @@ export function duplicateSource(source: StreamSource, id: string = crypto.random
     };
   };
   const duplicated = regenerateIds(copy, id);
-  const transform = { ...duplicated.transform, x: duplicated.transform.x + 40, y: duplicated.transform.y + 40 };
+  // Group children use scene coordinates. Audio-only children have no canvas placement.
+  const positioned = flattenSourceNodes([duplicated]).filter((item) => item === duplicated || !isAudioOnly(item));
+  const dx = copyOffset(positioned, 'x');
+  const dy = copyOffset(positioned, 'y');
+  const moveCopy = (item: StreamSource): StreamSource => {
+    const positioned = item === duplicated || !isAudioOnly(item);
+    return {
+      ...item,
+      ...(positioned ? { transform: {
+        ...item.transform,
+        x: Math.max(-MAX_SOURCE_COORDINATE, Math.min(MAX_SOURCE_COORDINATE, item.transform.x + dx)),
+        y: Math.max(-MAX_SOURCE_COORDINATE, Math.min(MAX_SOURCE_COORDINATE, item.transform.y + dy)),
+      } } : {}),
+      ...(item.kind === 'group' ? { children: (item.children ?? []).map(moveCopy) } : {}),
+    };
+  };
   return {
-    ...duplicated,
+    ...moveCopy(duplicated),
     name: `Copy of ${source.name}`.slice(0, 120),
-    transform,
-    ...(duplicated.kind === 'group' ? { children: transformGroupChildren(duplicated.children ?? [], duplicated.transform, transform) } : {}),
   };
 }

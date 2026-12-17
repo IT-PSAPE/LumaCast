@@ -1,4 +1,4 @@
-import { createDefaultTextStyle, defaultAudioMonitoring, normalizeAudioTracks, type AudioMonitoring, type CameraFrameRatePreset, type CameraResolutionPreset, type CaptureCursorMode, type ChromaKeyFilter, type SourceCrop, type StreamSource, type StreamTextStyle, MAX_SOURCE_GROUP_DEPTH, normalizeSourceRotation, isValidDesktopCaptureTarget, isCaptureResource } from '@lumacast/stream-model';
+import { createDefaultTextStyle, defaultAudioMonitoring, normalizeAudioTracks, type AudioMonitoring, type CameraFrameRatePreset, type CameraResolutionPreset, type CaptureCursorMode, type ChromaKeyFilter, type SourceCrop, type StreamSource, type StreamTextStyle, MAX_SOURCE_COORDINATE, MAX_SOURCE_GROUP_DEPTH, MAX_SOURCE_TEXT_LENGTH, normalizeSourceRotation, isValidDesktopCaptureTarget, isCaptureResource } from '@lumacast/stream-model';
 import { CAMERA_FRAME_RATES, CAMERA_RESOLUTIONS, CAPTURE_CURSOR_MODES, COLLECTION_ID_PATTERN, MEDIA_EXTENSIONS, MEDIA_KINDS, PLAYBACK_RESTART_SOURCE_KINDS, SOURCE_KINDS, finiteNumber, isAbsoluteApplicationPath, isAudioTrackList, isRecord } from './project-validation';
 
 export function decodeSlideImages(value: unknown): NonNullable<StreamSource['slideshowImages']> {
@@ -11,7 +11,22 @@ export function decodeSlideImages(value: unknown): NonNullable<StreamSource['sli
   return value.map((item) => ({ assetId: item.assetId, assetExtension: item.assetExtension, name: item.name }));
 }
 
+class SourceDecodeError extends Error {}
+
+/** Includes the offending source in validation errors, including sources inside groups. */
 export function decodeSource(value: unknown, groupDepth = 0): StreamSource {
+  try {
+    return decodeSourceValue(value, groupDepth);
+  } catch (error) {
+    if (error instanceof SourceDecodeError || !(error instanceof Error) || !isRecord(value)) throw error;
+    const name = typeof value.name === 'string' && value.name ? value.name.slice(0, 120)
+      : typeof value.id === 'string' ? value.id.slice(0, 128) : null;
+    if (!name) throw error;
+    throw new SourceDecodeError(`${error.message} Source “${name}”.`, { cause: error });
+  }
+}
+
+function decodeSourceValue(value: unknown, groupDepth: number): StreamSource {
   if (!isRecord(value) || typeof value.id !== 'string' || value.id.length > 128 || typeof value.name !== 'string' || value.name.length > 120) {
     throw new Error('Project contains an invalid source.');
   }
@@ -22,7 +37,7 @@ export function decodeSource(value: unknown, groupDepth = 0): StreamSource {
   }
   if (value.locked !== undefined && typeof value.locked !== 'boolean') throw new Error('Project contains invalid source lock settings.');
   if (value.balance !== undefined && !finiteNumber(value.balance, -1, 1)) throw new Error('Project contains invalid source audio balance.');
-  if (!isRecord(value.transform) || !finiteNumber(value.transform.x, -32768, 32768) || !finiteNumber(value.transform.y, -32768, 32768)
+  if (!isRecord(value.transform) || !finiteNumber(value.transform.x, -MAX_SOURCE_COORDINATE, MAX_SOURCE_COORDINATE) || !finiteNumber(value.transform.y, -MAX_SOURCE_COORDINATE, MAX_SOURCE_COORDINATE)
     || !finiteNumber(value.transform.width, 1, 32768) || !finiteNumber(value.transform.height, 1, 32768)
     || (value.transform.rotation !== undefined
       && (!finiteNumber(value.transform.rotation, -180, 180) || value.transform.rotation === 180))) {
@@ -153,7 +168,7 @@ export function decodeSource(value: unknown, groupDepth = 0): StreamSource {
   if (incompleteImage || incompleteMedia || incompleteSlideshow || (value.kind === 'presentation' && !presentationSlides) || incompleteBrowser || (value.kind !== 'browser' && value.url !== undefined)) {
     throw new Error('Project contains an incomplete or invalid source.');
   }
-  if (value.text !== undefined && (typeof value.text !== 'string' || value.text.length > 10000)) throw new Error('Project contains invalid text.');
+  if (value.text !== undefined && (typeof value.text !== 'string' || value.text.length > MAX_SOURCE_TEXT_LENGTH)) throw new Error('Project contains invalid text.');
   if (value.color !== undefined && (typeof value.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(value.color))) throw new Error('Project contains an invalid color.');
   let textStyle: StreamTextStyle | undefined;
   if (value.textStyle !== undefined) {

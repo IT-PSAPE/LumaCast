@@ -2,7 +2,7 @@ import type { StreamScene, StreamSource } from './desktop-api';
 
 export const MAX_SCENE_REFERENCE_DEPTH = 32;
 
-type ReferenceSource = Pick<StreamSource, 'id' | 'kind' | 'visible' | 'children'> & {
+type ReferenceSource = Pick<StreamSource, 'id' | 'name' | 'kind' | 'visible' | 'children'> & {
   referencedSceneId?: unknown;
 };
 
@@ -10,7 +10,12 @@ type ReferenceScene = Pick<StreamScene, 'id'> & {
   sources: readonly ReferenceSource[];
 };
 
-type SceneGraph = Map<string, string[]>;
+type SceneReference = { targetId: string; source?: Pick<ReferenceSource, 'id' | 'name'> };
+type SceneGraph = Map<string, SceneReference[]>;
+
+function sourceDescription(source: Pick<ReferenceSource, 'id' | 'name'>): string {
+  return `Source “${source.name || source.id}”.`;
+}
 
 function visitSourceTree(sources: readonly ReferenceSource[], visit: (source: ReferenceSource) => void): void {
   const visited = new WeakSet<object>();
@@ -34,11 +39,11 @@ function createSceneGraph(scenes: readonly ReferenceScene[]): { graph: SceneGrap
     visitSourceTree(scene.sources, (source) => {
       if (error || (source.kind as string) !== 'scene') return;
       if (typeof source.referencedSceneId !== 'string' || source.referencedSceneId.trim().length === 0) {
-        error = 'A scene source must reference a scene.';
+        error = `A scene source must reference a scene. ${sourceDescription(source)}`;
       } else if (!sceneIds.has(source.referencedSceneId)) {
-        error = 'A scene source references a scene that does not exist.';
+        error = `A scene source references a scene that does not exist. ${sourceDescription(source)}`;
       } else {
-        graph.get(scene.id)?.push(source.referencedSceneId);
+        graph.get(scene.id)?.push({ targetId: source.referencedSceneId, source });
       }
     });
     if (error) return { graph, error };
@@ -55,12 +60,15 @@ function validateGraph(graph: SceneGraph): string | null {
     if (state.get(sceneId) === 'done') return { depth: depths.get(sceneId) ?? 0, error: null };
     state.set(sceneId, 'visiting');
     let depth = 0;
-    for (const targetId of graph.get(sceneId) ?? []) {
+    for (const { targetId, source } of graph.get(sceneId) ?? []) {
+      if (state.get(targetId) === 'visiting') {
+        return { depth: 0, error: `Scene references cannot contain a cycle.${source ? ` ${sourceDescription(source)}` : ''}` };
+      }
       const target = visit(targetId);
       if (target.error) return target;
       depth = Math.max(depth, target.depth + 1);
       if (depth > MAX_SCENE_REFERENCE_DEPTH) {
-        return { depth, error: 'Scene references exceed the maximum nesting depth.' };
+        return { depth, error: `Scene references exceed the maximum nesting depth.${source ? ` ${sourceDescription(source)}` : ''}` };
       }
     }
     state.set(sceneId, 'done');
@@ -90,7 +98,7 @@ export function canReferenceScene(
   if (!ownerSceneId || !targetSceneId || ownerSceneId === targetSceneId) return false;
   const { graph, error } = createSceneGraph(scenes);
   if (error || !graph.has(ownerSceneId) || !graph.has(targetSceneId) || validateGraph(graph)) return false;
-  graph.get(ownerSceneId)!.push(targetSceneId);
+  graph.get(ownerSceneId)!.push({ targetId: targetSceneId });
   return validateGraph(graph) === null;
 }
 

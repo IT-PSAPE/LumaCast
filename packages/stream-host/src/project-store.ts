@@ -1,11 +1,11 @@
-import { mkdir, readFile, rm } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import { backupBeforeRewrite, migrateDocument } from './schema-migration';
 import path from 'node:path';
 import { type StreamPlatform, createDefaultProject, MAX_STREAM_PROFILES, type SceneCollectionSummary, type StreamProfile, type StreamProfileDocument, type StreamProfileSummary, type StreamProject, type StreamWorkspace } from '@lumacast/stream-model';
-import { COLLECTION_ID_PATTERN, COLLECTION_INDEX_MIGRATIONS, MAX_COLLECTIONS, MAX_PROJECT_BYTES, PROFILE_INDEX_MIGRATIONS, PROJECT_MIGRATIONS, isRecord } from './project-validation';
+import { COLLECTION_ID_PATTERN, COLLECTION_INDEX_MIGRATIONS, MAX_COLLECTIONS, MAX_COLLECTION_INDEX_BYTES, MAX_PROFILE_INDEX_BYTES, MAX_RECOVERY_PROJECT_BYTES, PROFILE_INDEX_MIGRATIONS, PROJECT_MIGRATIONS, isRecord } from './project-validation';
 import { decodeProject } from './project-decoder';
 import { type CollectionIndex, type ProfileIndex, decodeCollectionIndex, decodeProfileDocument, assertUniqueName, assertUniqueProfileName, decodeProfileIndex, uniqueImportedCollectionName, uniqueImportedProfileName, validateCollectionName, validateProfileName } from './workspace-index';
-import { duplicateProject, writeJsonAtomic } from './project-store-support';
+import { duplicateProject, prepareCollectionIndex, prepareLegacyProject, prepareProfileIndex, prepareProject, readBoundedFile, writeJsonAtomic } from './project-store-support';
 
 export class ProjectStore {
   private readonly collectionsDirectory: string;
@@ -42,6 +42,7 @@ export class ProjectStore {
   save(collectionId: string, profileId: string, value: unknown): Promise<void> {
     const project = decodeProject(value, this.platform);
     return this.serialize(async () => {
+      const projectContents = prepareProject(project);
       const index = await this.ensureIndex();
       const profiles = await this.ensureProfiles(index);
       if (!index.collections.some((collection) => collection.id === collectionId)) throw new Error('The scene collection no longer exists.');
@@ -55,15 +56,18 @@ export class ProjectStore {
       };
       if (JSON.stringify(activeProfile.output) !== JSON.stringify(project.output)
         || JSON.stringify(activeProfile.hotkeys) !== JSON.stringify(project.hotkeys)) {
-        await writeJsonAtomic(this.profilesPath, nextProfiles);
+        const profileContents = prepareProfileIndex(nextProfiles);
+        await writeJsonAtomic(this.profilesPath, profileContents);
         this.profileIndex = nextProfiles;
       }
-      await writeJsonAtomic(this.projectPath(collectionId), project);
+      await writeJsonAtomic(this.projectPath(collectionId), projectContents);
     });
   }
 
   validateImportedProject(value: unknown): StreamProject {
-    return decodeProject(value, this.platform);
+    const project = decodeProject(value, this.platform);
+    prepareProject(project);
+    return project;
   }
 
   exportCollection(id: string): Promise<{ name: string; project: StreamProject }> {
@@ -79,16 +83,19 @@ export class ProjectStore {
     const project = decodeProject(projectValue, this.platform);
     const requestedName = validateCollectionName(nameValue);
     return this.serialize(async () => {
+      prepareProject(project);
       const index = await this.ensureIndex();
       const profiles = await this.ensureProfiles(index);
       if (index.collections.length >= MAX_COLLECTIONS) throw new Error(`Stream supports up to ${MAX_COLLECTIONS} scene collections.`);
       const name = uniqueImportedCollectionName(index, requestedName);
       const collection = { id: crypto.randomUUID(), name };
       const importedProject = this.withProfile(project, this.activeProfile(profiles));
-      await writeJsonAtomic(this.projectPath(collection.id), importedProject);
       const next: CollectionIndex = { ...index, activeCollectionId: collection.id, collections: [...index.collections, collection] };
+      const projectContents = prepareProject(importedProject);
+      const indexContents = prepareCollectionIndex(next);
+      await writeJsonAtomic(this.projectPath(collection.id), projectContents);
       try {
-        await writeJsonAtomic(this.indexPath, next);
+        await writeJsonAtomic(this.indexPath, indexContents);
       } catch (error) {
         await rm(this.projectPath(collection.id), { force: true });
         throw error;
@@ -108,10 +115,12 @@ export class ProjectStore {
       const sourceProject = duplicateCurrent ? await this.readProject(index.activeCollectionId) : null;
       const project = this.withProfile(sourceProject ? duplicateProject(sourceProject) : createDefaultProject(this.platform), this.activeProfile(profiles));
       const collection = { id: crypto.randomUUID(), name };
-      await writeJsonAtomic(this.projectPath(collection.id), project);
       const next: CollectionIndex = { ...index, activeCollectionId: collection.id, collections: [...index.collections, collection] };
+      const projectContents = prepareProject(project);
+      const indexContents = prepareCollectionIndex(next);
+      await writeJsonAtomic(this.projectPath(collection.id), projectContents);
       try {
-        await writeJsonAtomic(this.indexPath, next);
+        await writeJsonAtomic(this.indexPath, indexContents);
       } catch (error) {
         await rm(this.projectPath(collection.id), { force: true });
         throw error;
@@ -128,7 +137,7 @@ export class ProjectStore {
       if (!index.collections.some((collection) => collection.id === id)) throw new Error('The scene collection does not exist.');
       const project = this.withProfile(await this.readProject(id), this.activeProfile(profiles));
       const next = { ...index, activeCollectionId: id };
-      await writeJsonAtomic(this.indexPath, next);
+      await writeJsonAtomic(this.indexPath, prepareCollectionIndex(next));
       this.collectionIndex = next;
       return this.workspace(next, profiles, project);
     });
@@ -141,7 +150,7 @@ export class ProjectStore {
       if (!index.collections.some((collection) => collection.id === id)) throw new Error('The scene collection does not exist.');
       assertUniqueName(index, name, id);
       const next = { ...index, collections: index.collections.map((collection) => collection.id === id ? { ...collection, name } : collection) };
-      await writeJsonAtomic(this.indexPath, next);
+      await writeJsonAtomic(this.indexPath, prepareCollectionIndex(next));
       this.collectionIndex = next;
       return next.collections;
     });
@@ -157,7 +166,7 @@ export class ProjectStore {
       const activeCollectionId = index.activeCollectionId === id ? collections[0]!.id : index.activeCollectionId;
       const project = this.withProfile(await this.readProject(activeCollectionId), this.activeProfile(profiles));
       const next: CollectionIndex = { ...index, activeCollectionId, collections };
-      await writeJsonAtomic(this.indexPath, next);
+      await writeJsonAtomic(this.indexPath, prepareCollectionIndex(next));
       this.collectionIndex = next;
       void rm(this.projectPath(id), { force: true }).catch(() => undefined);
       return this.workspace(next, profiles, project);
@@ -180,7 +189,7 @@ export class ProjectStore {
         hotkeys: duplicateCurrent ? { ...current.hotkeys } : defaults.hotkeys,
       };
       const next: ProfileIndex = { ...profileIndex, activeProfileId: profile.id, profiles: [...profileIndex.profiles, profile] };
-      await writeJsonAtomic(this.profilesPath, next);
+      await writeJsonAtomic(this.profilesPath, prepareProfileIndex(next));
       this.profileIndex = next;
       const project = this.withProfile(await this.readProject(index.activeCollectionId), profile);
       return this.workspace(index, next, project);
@@ -194,7 +203,7 @@ export class ProjectStore {
       const profile = profileIndex.profiles.find((item) => item.id === id);
       if (!profile) throw new Error('The profile does not exist.');
       const next = { ...profileIndex, activeProfileId: id };
-      await writeJsonAtomic(this.profilesPath, next);
+      await writeJsonAtomic(this.profilesPath, prepareProfileIndex(next));
       this.profileIndex = next;
       const project = this.withProfile(await this.readProject(index.activeCollectionId), profile);
       return this.workspace(index, next, project);
@@ -209,7 +218,7 @@ export class ProjectStore {
       if (!profileIndex.profiles.some((profile) => profile.id === id)) throw new Error('The profile does not exist.');
       assertUniqueProfileName(profileIndex, name, id);
       const next = { ...profileIndex, profiles: profileIndex.profiles.map((profile) => profile.id === id ? { ...profile, name } : profile) };
-      await writeJsonAtomic(this.profilesPath, next);
+      await writeJsonAtomic(this.profilesPath, prepareProfileIndex(next));
       this.profileIndex = next;
       return next.profiles.map(({ id: profileId, name: profileName }) => ({ id: profileId, name: profileName }));
     });
@@ -224,7 +233,7 @@ export class ProjectStore {
       const profiles = profileIndex.profiles.filter((profile) => profile.id !== id);
       const activeProfileId = profileIndex.activeProfileId === id ? profiles[0]!.id : profileIndex.activeProfileId;
       const next: ProfileIndex = { ...profileIndex, activeProfileId, profiles };
-      await writeJsonAtomic(this.profilesPath, next);
+      await writeJsonAtomic(this.profilesPath, prepareProfileIndex(next));
       this.profileIndex = next;
       const project = this.withProfile(await this.readProject(index.activeCollectionId), this.activeProfile(next));
       return this.workspace(index, next, project);
@@ -262,7 +271,7 @@ export class ProjectStore {
       };
       const project = this.withProfile(await this.readProject(index.activeCollectionId), profile);
       const next: ProfileIndex = { ...profileIndex, activeProfileId: profile.id, profiles: [...profileIndex.profiles, profile] };
-      await writeJsonAtomic(this.profilesPath, next);
+      await writeJsonAtomic(this.profilesPath, prepareProfileIndex(next));
       this.profileIndex = next;
       return this.workspace(index, next, project);
     });
@@ -278,31 +287,34 @@ export class ProjectStore {
     if (this.collectionIndex) return this.collectionIndex;
     await mkdir(this.collectionsDirectory, { recursive: true });
     try {
-      const bytes = await readFile(this.indexPath);
-      if (bytes.byteLength > 1024 * 1024) throw new Error('The scene-collection index is too large to open.');
+      const bytes = await readBoundedFile(this.indexPath, MAX_COLLECTION_INDEX_BYTES, 'The scene-collection index is too large to open.');
       const migration = migrateDocument(JSON.parse(bytes.toString('utf8')), COLLECTION_INDEX_MIGRATIONS);
-      this.collectionIndex = decodeCollectionIndex(migration.document);
+      const index = decodeCollectionIndex(migration.document);
       if (migration.migrated) {
+        const contents = prepareCollectionIndex(index);
         await backupBeforeRewrite(this.indexPath, migration.fromVersion);
-        await writeJsonAtomic(this.indexPath, this.collectionIndex);
+        await writeJsonAtomic(this.indexPath, contents);
       }
-      return this.collectionIndex;
+      this.collectionIndex = index;
+      return index;
     } catch (error) {
       if (!isRecord(error) || error.code !== 'ENOENT') throw error;
     }
 
     let initial = createDefaultProject(this.platform);
+    let legacyBytes: Buffer | undefined;
     try {
-      const bytes = await readFile(this.legacyPath);
-      if (bytes.byteLength > MAX_PROJECT_BYTES) throw new Error('Stream project is too large to open.');
-      initial = decodeProject(migrateDocument(JSON.parse(bytes.toString('utf8')), PROJECT_MIGRATIONS).document, this.platform);
+      legacyBytes = await readBoundedFile(this.legacyPath, MAX_RECOVERY_PROJECT_BYTES, 'Stream project exceeds the 128 MiB recovery limit. The original file was left untouched.');
+      initial = decodeProject(migrateDocument(JSON.parse(legacyBytes.toString('utf8')), PROJECT_MIGRATIONS).document, this.platform);
     } catch (error) {
       if (!isRecord(error) || error.code !== 'ENOENT') throw error;
     }
     const collection = { id: crypto.randomUUID(), name: 'Scene Collection' };
     const index: CollectionIndex = { version: 1, activeCollectionId: collection.id, collections: [collection] };
-    await writeJsonAtomic(this.projectPath(collection.id), initial);
-    await writeJsonAtomic(this.indexPath, index);
+    const projectContents = legacyBytes ? prepareLegacyProject(initial, legacyBytes) : prepareProject(initial);
+    const indexContents = prepareCollectionIndex(index);
+    await writeJsonAtomic(this.projectPath(collection.id), projectContents);
+    await writeJsonAtomic(this.indexPath, indexContents);
     this.collectionIndex = index;
     return index;
   }
@@ -310,15 +322,16 @@ export class ProjectStore {
   private async ensureProfiles(index: CollectionIndex): Promise<ProfileIndex> {
     if (this.profileIndex) return this.profileIndex;
     try {
-      const bytes = await readFile(this.profilesPath);
-      if (bytes.byteLength > 4 * 1024 * 1024) throw new Error('The profile index is too large to open.');
+      const bytes = await readBoundedFile(this.profilesPath, MAX_PROFILE_INDEX_BYTES, 'The profile index is too large to open.');
       const migration = migrateDocument(JSON.parse(bytes.toString('utf8')), PROFILE_INDEX_MIGRATIONS);
-      this.profileIndex = decodeProfileIndex(migration.document, this.platform);
+      const profiles = decodeProfileIndex(migration.document, this.platform);
       if (migration.migrated) {
+        const contents = prepareProfileIndex(profiles);
         await backupBeforeRewrite(this.profilesPath, migration.fromVersion);
-        await writeJsonAtomic(this.profilesPath, this.profileIndex);
+        await writeJsonAtomic(this.profilesPath, contents);
       }
-      return this.profileIndex;
+      this.profileIndex = profiles;
+      return profiles;
     } catch (error) {
       if (!isRecord(error) || error.code !== 'ENOENT') throw error;
     }
@@ -330,7 +343,7 @@ export class ProjectStore {
       activeProfileId: profileId,
       profiles: [{ id: profileId, name: 'Profile 1', output: legacyProject.output, hotkeys: legacyProject.hotkeys }],
     };
-    await writeJsonAtomic(this.profilesPath, initial);
+    await writeJsonAtomic(this.profilesPath, prepareProfileIndex(initial));
     this.profileIndex = initial;
     return initial;
   }
@@ -361,13 +374,14 @@ export class ProjectStore {
 
   private async readProject(id: string): Promise<StreamProject> {
     const projectPath = this.projectPath(id);
-    const bytes = await readFile(projectPath);
-    if (bytes.byteLength > MAX_PROJECT_BYTES) throw new Error('Stream project is too large to open.');
+    const bytes = await readBoundedFile(projectPath, MAX_RECOVERY_PROJECT_BYTES, 'Stream project exceeds the 128 MiB recovery limit. The original file was left untouched.');
     const migration = migrateDocument(JSON.parse(bytes.toString('utf8')), PROJECT_MIGRATIONS);
     const project = decodeProject(migration.document, this.platform);
     if (migration.migrated) {
+      const contents = prepareLegacyProject(project, bytes);
       await backupBeforeRewrite(projectPath, migration.fromVersion);
-      await writeJsonAtomic(projectPath, project);
+      // Oversized projects remain intact until the operator reduces them below the save limit.
+      if (typeof contents === 'string') await writeJsonAtomic(projectPath, contents);
     }
     return project;
   }
