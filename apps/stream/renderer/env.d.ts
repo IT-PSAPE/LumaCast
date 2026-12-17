@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { StreamAPI } from '../shared/desktop-api';
+import type { StreamAPI } from '@lumacast/stream-model';
 
 declare global {
   interface Window {

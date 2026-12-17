@@ -1,11 +1,12 @@
-import { describe, expect, it } from 'vitest';
-import { decodeSource } from '../../../../apps/stream/main/source-decoder';
-import { duplicateProject } from '../../../../apps/stream/main/project-store-support';
-import { duplicateSource } from '../../../../apps/stream/renderer/features/sources/source-clipboard';
-import { createSourceOccurrence } from '../../../../apps/stream/renderer/features/sources/source-reuse';
-import { cloneSceneSource, createSource, defaultTransform } from '../../../../apps/stream/renderer/shared/source-factory';
-import { getOriginSourceId, getSourceRuntimeId, toRuntimeSource } from '../../../../apps/stream/renderer/source/source-runtime';
-import { createDefaultProject } from '../../../../apps/stream/shared/desktop-api';
+import { describe, expect, it, vi } from 'vitest';
+import { decodeSource, duplicateProject } from '@lumacast/stream-host';
+import {
+  cloneSceneSource, createSource, createSourceOccurrence, defaultTransform, duplicateSource, getOriginSourceId, getSourceRuntimeId, toRuntimeSource,
+} from '@lumacast/stream-studio';
+import { createDefaultProject } from '@lumacast/stream-model';
+
+// The studio entry loads the audio mixer, which needs browser AudioWorklet classes and Vite-only asset imports this node test never uses.
+vi.mock('../../../../packages/stream-studio/src/audio/audio-mixer', () => ({ AudioMixerEngine: class {} }));
 
 describe('Add Existing source placement', () => {
   const output = createDefaultProject().output;

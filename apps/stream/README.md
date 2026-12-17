@@ -15,8 +15,8 @@ with SRT, RIST, and VideoToolbox support for packaging. The audio helper needs
 and need their SDKs.
 
 `npm run dev:stream` keeps its development FFmpeg (including a GPL Homebrew build)
-under `vendor/ffmpeg-development`. Packaging reads the release engine under
-`vendor/ffmpeg`. Media-engine preparation is serialized per target. If a forced
+under `packages/stream-host/vendor/ffmpeg-development`. Packaging reads the release engine under
+`packages/stream-host/vendor/ffmpeg`. Media-engine preparation is serialized per target. If a forced
 stop leaves a preparation lock, confirm no preparation process is running and
 remove the exact lock path reported by the command. Rerunning preparation recovers
 the previous engine when promotion was interrupted.
@@ -47,7 +47,7 @@ Recordings follow the recording preferences (default: the OS Videos folder), not
 ## Verify
 
 ```sh
-npx vitest run tests/apps/stream            # unit and component tests
+npx vitest run tests/apps/stream tests/packages/stream-model tests/packages/stream-studio tests/packages/stream-host   # unit and component tests
 npm run typecheck --workspace apps/stream
 npm run e2e:ci --workspace apps/stream      # recording, workspace, native drops and Studio sources, playback continuity, and media audio routing
 npm run test:ui --workspace apps/stream     # manual: camera and NDI smokes (hardware)

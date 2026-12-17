@@ -1,5 +1,5 @@
-import { AudioMixerEngine } from '../../../../apps/stream/renderer/audio/audio-mixer';
-import { defaultAudioMonitoring } from '../../../../apps/stream/shared/desktop-api';
+import { AudioMixerEngine } from '@lumacast/stream-studio';
+import { defaultAudioMonitoring } from '@lumacast/stream-model';
 
 declare global {
   interface Window {

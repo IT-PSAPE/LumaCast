@@ -24,7 +24,10 @@
       "@lumacast/markers": ["packages/markers/src/index.ts"],
       "@lumacast/photo-model": ["packages/photo-model/src/index.ts"],
       "@lumacast/photo-imaging": ["packages/photo-imaging/src/index.ts"],
-      "@lumacast/photo-library": ["packages/photo-library/src/index.ts"]
+      "@lumacast/photo-library": ["packages/photo-library/src/index.ts"],
+      "@lumacast/stream-model": ["packages/stream-model/src/index.ts"],
+      "@lumacast/stream-studio": ["packages/stream-studio/src/index.ts"],
+      "@lumacast/stream-host": ["packages/stream-host/src/index.ts"]
     }
   },
   "include": [

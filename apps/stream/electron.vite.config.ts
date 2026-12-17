@@ -12,6 +12,14 @@ import { build as viteBuild, type Plugin } from 'vite';
 const BUNDLED_MAIN_PACKAGES = {
   '@lumacast/desktop': path.resolve(__dirname, '../../packages/desktop/src/index.ts'),
   '@lumacast/kernel': path.resolve(__dirname, '../../packages/kernel/src/index.ts'),
+  '@lumacast/stream-model': path.resolve(__dirname, '../../packages/stream-model/src/index.ts'),
+  '@lumacast/stream-host': path.resolve(__dirname, '../../packages/stream-host/src/index.ts'),
+};
+
+// The sandboxed preload may only require Electron's own modules, so stream-model (no Node, no Electron) is
+// bundled into it rather than left as a runtime require.
+const BUNDLED_PRELOAD_PACKAGES = {
+  '@lumacast/stream-model': BUNDLED_MAIN_PACKAGES['@lumacast/stream-model'],
 };
 
 function inlineWasmDataUris() {
@@ -46,7 +54,7 @@ function buildNdiHostBundlePlugin(): Plugin {
             target: 'node22',
             sourcemap: true,
             lib: {
-              entry: path.resolve(__dirname, 'main/ndi-host.ts'),
+              entry: path.resolve(__dirname, '../../packages/stream-host/src/ndi-host.ts'),
               fileName: () => 'ndi-host.js',
               formats: ['cjs'],
             },
@@ -80,7 +88,7 @@ function buildPresentationWorkerPlugin(): Plugin {
             target: 'node22',
             sourcemap: true,
             lib: {
-              entry: path.resolve(__dirname, 'main/presentation-worker.ts'),
+              entry: path.resolve(__dirname, '../../packages/stream-host/src/presentation-worker.ts'),
               fileName: () => 'presentation-worker.js',
               formats: ['cjs'],
             },
@@ -109,7 +117,8 @@ export default defineConfig(({ mode }) => {
     build: { outDir: 'out/main', lib: { entry: path.resolve(__dirname, 'main/index.ts') } },
   },
   preload: {
-    plugins: [externalizeDepsPlugin()],
+    plugins: [externalizeDepsPlugin({ exclude: Object.keys(BUNDLED_PRELOAD_PACKAGES) })],
+    resolve: { alias: BUNDLED_PRELOAD_PACKAGES },
     build: { outDir: 'out/preload', lib: { entry: path.resolve(__dirname, 'main/preload.ts') } },
   },
   renderer: {
@@ -119,6 +128,9 @@ export default defineConfig(({ mode }) => {
       dedupe: ['react', 'react-dom', '@base-ui/react'],
       alias: [
         { find: '@lumacast/selection', replacement: path.resolve(__dirname, '../../packages/selection/src/index.ts') },
+        { find: '@lumacast/stream-model', replacement: path.resolve(__dirname, '../../packages/stream-model/src/index.ts') },
+        { find: '@lumacast/stream-studio/styles.css', replacement: path.resolve(__dirname, '../../packages/stream-studio/src/styles.css') },
+        { find: '@lumacast/stream-studio', replacement: path.resolve(__dirname, '../../packages/stream-studio/src/index.ts') },
         { find: '@lumacast/ui/theme.css', replacement: path.resolve(__dirname, '../../packages/ui/src/theme.css') },
         { find: '@lumacast/ui', replacement: path.resolve(__dirname, '../../packages/ui/src/index.ts') },
       ],

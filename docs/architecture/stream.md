@@ -10,7 +10,9 @@ named scene-collection persistence, media imports, and recording-file writes.
 The renderer uses a typed `window.streamApi` bridge and renders scene layers
 into a canvas for preview, program output, and recording.
 
-The renderer root holds `App.tsx`, `main.tsx` and the shell folders (`application`, `chrome`, `dialogs`, `docks`); everything else is grouped by domain: `canvas/` (composition, stage media, hit testing), `audio/` (mixer, routing and worklet processors), `source/` and `scene/` (pure source and scene models), `layout/` (workbench geometry), `popout/` (multiview and projector windows), `output/`, `shared/`, plus `features/*` hooks behind index entry points. Settings objects arriving over IPC (recording output, stream output, stream service, project) are decoded by `main/ipc-validation.ts` in the handler table before they reach stores or FFmpeg argument building.
+The code is split into three shared packages so another app can reuse it: `packages/stream-model` (IPC contract, shared types, `createStreamApi`), `packages/stream-studio` (the renderer, plus its exported `styles.css`) and `packages/stream-host` (the main-process services, native helpers, `vendor/`, `third-party/` and packaging scripts). `apps/stream` keeps the shell: `main/index.ts`, `preload.ts`, `window.ts`, `data-directory.ts`, `renderer/App.tsx`, `main.tsx`, `chrome/title-bar.tsx` and the app-shell CSS. Each package's only public entry is `src/index.ts`. Paths in the sections below that start with `renderer/` live in `packages/stream-studio/src/`, `main/` in `packages/stream-host/src/` and `shared/` in `packages/stream-model/src/`.
+
+The studio's folders are `application`, `chrome`, `dialogs`, `docks`; everything else is grouped by domain: `canvas/` (composition, stage media, hit testing), `audio/` (mixer, routing and worklet processors), `source/` and `scene/` (pure source and scene models), `layout/` (workbench geometry), `popout/` (multiview and projector windows), `output/`, `shared/`, plus `features/*` hooks behind index entry points. Settings objects arriving over IPC (recording output, stream output, stream service, project) are decoded by `packages/stream-host/src/ipc-validation.ts` in the handler table before they reach stores or FFmpeg argument building.
 
 NDI discovery, receive, and Program output use the optional `@lumacast/ndi-native`
 bridge through a dedicated Electron utility process (ADR-0119). Trusted-renderer
@@ -521,7 +523,7 @@ ADR-0111).
 ## Pipeline health, data loss, and recovery (ADR-0133)
 
 The streaming encode path runs in the renderer (`MediaRecorder`, one IPC write
-per chunk). `ChunkHealthMonitor` (`renderer/features/streaming/chunk-health.ts`)
+per chunk). `ChunkHealthMonitor` (`packages/stream-studio/src/features/streaming/chunk-health.ts`)
 measures chunk spacing, jitter, IPC queue depth, and stalls per output; the
 status bar warns when a stall (3 s without a chunk) or backpressure (3 queued
 writes) occurs and the LIVE item's tooltip carries the figures. If a reconnect
@@ -529,7 +531,7 @@ outage overflows the 64 MB recovery buffer, `StreamOutput` discards the backlog,
 logs it, and flags every later status with `dataLoss`; the title bar and the
 Controls dock keep a warning until the output stops. Recordings that fail to
 finalize leave hidden `.lumastream-recovery-*.webm` files; on launch a dialog
-lists them with Recover and Discard (`main/recovery-files.ts`).
+lists them with Recover and Discard (`packages/stream-host/src/recovery-files.ts`).
 
 `npm run e2e:ci --workspace apps/stream` runs the headless recording smoke
 (`tests/apps/stream/e2e/ci-recording.smoke.mjs`); it needs a display, so use

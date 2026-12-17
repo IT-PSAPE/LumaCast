@@ -35,6 +35,12 @@ const vite = await createServer({
   root: repositoryRoot,
   logLevel: 'error',
   plugins: [audioWasmInlinePlugin()],
+  resolve: {
+    alias: {
+      '@lumacast/stream-model': path.join(repositoryRoot, 'packages/stream-model/src/index.ts'),
+      '@lumacast/stream-studio': path.join(repositoryRoot, 'packages/stream-studio/src/index.ts'),
+    },
+  },
   optimizeDeps: { entries: ['tests/apps/stream/e2e/audio-monitor-path.fixture.html'] },
   server: { host: '127.0.0.1', port: 0, strictPort: false, fs: { allow: [repositoryRoot, runRoot] } },
 });

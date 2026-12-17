@@ -39,16 +39,18 @@ const APP_SCOPED_ALIASES = {
 const NDI_ENGINE_SESSION_ROOTS = ['apps/cast/main/ndi'];
 const NDI_PROTOCOL_FILES = new Set([
   'apps/cast/main/ndi/ndi-protocol.ts',
-  'apps/stream/main/ndi-host-protocol.ts',
+  'packages/stream-host/src/ndi-host-protocol.ts',
 ]);
 const NDI_STREAM_HOST_FILES = new Set([
-  'apps/stream/main/ndi-host.ts',
-  'apps/stream/main/ndi-host-runtime.ts',
+  'packages/stream-host/src/ndi-host.ts',
+  'packages/stream-host/src/ndi-host-runtime.ts',
 ]);
-const NDI_STREAM_NATIVE_FILES = new Set(['apps/stream/main/ndi-host-runtime.ts']);
+const NDI_STREAM_NATIVE_FILES = new Set(['packages/stream-host/src/ndi-host-runtime.ts']);
+// Stream's host code lives in this package; its src is the Stream NDI boundary's file set.
+const NDI_STREAM_HOST_SRC = 'packages/stream-host/src/';
 const NDI_STREAM_COMMAND_FILES = new Set([
   ...NDI_STREAM_HOST_FILES,
-  'apps/stream/main/ndi-bridge.ts',
+  'packages/stream-host/src/ndi-bridge.ts',
 ]);
 
 // Never walked: build output, installed dependencies, and the Playwright
@@ -63,11 +65,12 @@ const NDI_HOST_COMMAND_EXPORTS = new Set(['NdiHostCommand', 'NdiHostEvent']);
 // selection hooks and domain-agnostic selection primitives.
 // konva/react-konva stays exclusive to @lumacast/canvas, and Electron stays
 // banned for every package regardless of membership here.
-const REACT_ALLOWED_PACKAGES = new Set(['canvas', 'selection', 'ui']);
+const REACT_ALLOWED_PACKAGES = new Set(['canvas', 'selection', 'stream-studio', 'ui']);
 const KONVA_ALLOWED_PACKAGES = new Set(['canvas']);
-// @lumacast/desktop is the main-process window helper package; it is the one
-// package that may import Electron.
-const ELECTRON_ALLOWED_PACKAGES = new Set(['desktop']);
+// @lumacast/desktop is the main-process window helper package and
+// @lumacast/stream-host holds LumaStream's main-process services; these are the
+// packages that may import Electron.
+const ELECTRON_ALLOWED_PACKAGES = new Set(['desktop', 'stream-host']);
 
 // The Flux photo packages split into a renderer-safe domain model and two
 // Node-side packages. `photo-imaging` decodes, resizes and encodes image bytes
@@ -96,6 +99,8 @@ const RENDERER_ALLOWED_PACKAGES = new Set([
   'playback',
   'protocol',
   'selection',
+  'stream-model',
+  'stream-studio',
   'suite',
   'ui',
 ]);
@@ -154,7 +159,19 @@ const PACKAGE_DEPENDENCY_DIRECTIONS = {
   // pkg:* zone, and is governed by the engine-session rule below instead.
   // Listed for documentation parity with issue #219's target map.
   engine: ['kernel', 'composition', 'protocol', 'ndi-native'],
+  // LumaStream, split so other apps can reuse it. The model is the IPC contract
+  // and shared types (no Node, no Electron). The studio is the Chromium
+  // renderer; the host is the main-process services and the only one of the
+  // three that may import Electron (ELECTRON_ALLOWED_PACKAGES). The studio and
+  // host never depend on each other: they meet over the typed contract.
+  'stream-model': [],
+  'stream-studio': ['stream-model', 'ui', 'selection', 'playback'],
+  'stream-host': ['stream-model', 'desktop', 'ndi-native'],
 };
+
+// Packages whose `src/features/<name>` folders follow the renderer feature
+// rules (public index, isolation, cycles) exactly like `apps/<app>/renderer/features/<name>`.
+const FEATURE_PACKAGES = new Set(['stream-studio']);
 
 // Feature edges/cycles are structural rules, not transitional exceptions.
 const NEVER_ALLOW_LISTABLE_RULES = new Set([
@@ -267,7 +284,7 @@ function isNdiSessionPath(rel) {
 
 function canImportNdiNative(rel, zone) {
   if (zone === 'pkg:engine') return true;
-  if (rel.startsWith('apps/stream/main/')) return NDI_STREAM_NATIVE_FILES.has(rel);
+  if (rel.startsWith(NDI_STREAM_HOST_SRC)) return NDI_STREAM_NATIVE_FILES.has(rel);
   return zone === 'mainNdi';
 }
 
@@ -301,14 +318,47 @@ function appPrefixOf(rel) {
   return app ? app.dir : null;
 }
 
-// The directory an app id refers to, for messages that name a whole app.
-function appDirOfId(id) {
-  return `apps/${id}`;
+// Where a path's renderer feature folders live: `apps/<app>/renderer/features`
+// or `packages/<pkg>/src/features` for FEATURE_PACKAGES. `scope` is the app or
+// package directory that owns the features, so two scopes may each hold a
+// feature of the same name without sharing a cycle or an isolation boundary.
+function featureLocationOf(rel) {
+  const p = rel.split('/');
+  if (p[0] === 'apps' && p[2] === 'renderer' && p[3] === 'features' && p.length >= 5) {
+    return { scope: `apps/${p[1]}`, root: `apps/${p[1]}/renderer/features`, feature: p[4] };
+  }
+  if (p[0] === 'packages' && FEATURE_PACKAGES.has(p[1]) && p[2] === 'src' && p[3] === 'features' && p.length >= 5) {
+    return { scope: `packages/${p[1]}`, root: `packages/${p[1]}/src/features`, feature: p[4] };
+  }
+  return null;
+}
+
+// The app or package directory a path belongs to (null for repo tooling).
+function scopeOf(rel) {
+  const p = rel.split('/');
+  if ((p[0] === 'apps' || p[0] === 'packages') && p.length >= 2) return `${p[0]}/${p[1]}`;
+  return null;
+}
+
+// Feature folders of a FEATURE_PACKAGES package are feature zones, but they
+// are still package code: the package rules (purity, app boundary, dependency
+// direction, cycles) judge them by their package, not by their zone.
+function packageZoneOf(rel) {
+  const pkg = packageOfPath(rel);
+  return pkg ? 'pkg:' + pkg : null;
+}
+
+// The features directory of a scope (see featureLocationOf).
+function featuresRootOfScope(scope) {
+  return scope.startsWith('packages/') ? `${scope}/src/features` : `${scope}/renderer/features`;
 }
 
 function zoneOf(rel) {
   const p = rel.split('/');
-  if (p[0] === 'packages' && p.length >= 2) return 'pkg:' + p[1];
+  if (p[0] === 'packages' && p.length >= 2) {
+    const location = featureLocationOf(rel);
+    return location ? 'feature:' + location.feature : 'pkg:' + p[1];
+  }
   const app = appOfPath(rel);
   if (!app) return null;
   const sec = p[2];
@@ -757,7 +807,7 @@ export function check(options = {}) {
 
   const publicIndexes = new Set();
   for (const rel of files) {
-    if (/^apps\/[^/]+\/renderer\/features\/[^/]+\/index\.tsx?$/.test(rel)) {
+    if (/^(apps\/[^/]+\/renderer|packages\/[^/]+\/src)\/features\/[^/]+\/index\.tsx?$/.test(rel) && featureLocationOf(rel)) {
       publicIndexes.add(rel.replace(/\/index\.tsx?$/, ''));
     }
   }
@@ -790,8 +840,8 @@ export function check(options = {}) {
     const fromZone = zoneOf(e.from);
     const toRel = e.res.type === 'file' ? normRel(rootDir, e.res.path) : null;
     const toZone = toRel ? zoneOf(toRel) : null;
-    if (fromZone?.startsWith('feature:') && toZone?.startsWith('feature:') && fromZone !== toZone && appOf(e.from) === appOf(toRel)) {
-      featurePairs.push(`${appOf(e.from)} ${fromZone.slice(8)}->${toZone.slice(8)}`);
+    if (fromZone?.startsWith('feature:') && toZone?.startsWith('feature:') && fromZone !== toZone && scopeOf(e.from) === scopeOf(toRel)) {
+      featurePairs.push(`${scopeOf(e.from)} ${fromZone.slice(8)}->${toZone.slice(8)}`);
     }
   }
   const uniqueFeaturePairs = [...new Set(featurePairs)];
@@ -799,9 +849,9 @@ export function check(options = {}) {
 
   const packagePairs = [];
   for (const e of resolvedEdges) {
-    const fromZone = zoneOf(e.from);
-    const toZone = e.res.type === 'file' ? zoneOf(normRel(rootDir, e.res.path)) : null;
-    if (fromZone?.startsWith('pkg:') && toZone?.startsWith('pkg:') && fromZone !== toZone) {
+    const fromZone = packageZoneOf(e.from);
+    const toZone = e.res.type === 'file' ? packageZoneOf(normRel(rootDir, e.res.path)) : null;
+    if (fromZone && toZone && fromZone !== toZone) {
       packagePairs.push(`${fromZone.slice(4)}->${toZone.slice(4)}`);
     }
   }
@@ -812,6 +862,7 @@ export function check(options = {}) {
   for (const e of resolvedEdges) {
     const fromRel = e.from;
     const fromZone = zoneOf(fromRel);
+    const fromPkgZone = packageZoneOf(fromRel);
     const fromApp = appOf(fromRel);
     const fromFeature = fromZone?.startsWith('feature:') ? fromZone.slice(8) : null;
     const res = e.res;
@@ -821,6 +872,7 @@ export function check(options = {}) {
     // which describe code dependencies, stop at `res.type !== 'file'`.
     const toRel = res.type === 'file' || res.type === 'asset' ? normRel(rootDir, res.path) : null;
     const toZone = toRel ? zoneOf(toRel) : null;
+    const toPkgZone = toRel ? packageZoneOf(toRel) : null;
     const toApp = toRel ? appOf(toRel) : null;
     const toFeature = toZone?.startsWith('feature:') ? toZone.slice(8) : null;
 
@@ -847,7 +899,7 @@ export function check(options = {}) {
       }
     }
 
-    const namedRendererPackage = rendererPackageName(res, toZone, e.specifier);
+    const namedRendererPackage = rendererPackageName(res, toPkgZone ?? toZone, e.specifier);
     if (isRendererZone(fromZone) && namedRendererPackage && !RENDERER_ALLOWED_PACKAGES.has(namedRendererPackage)) {
       add(
         'renderer-package-boundary',
@@ -900,7 +952,7 @@ export function check(options = {}) {
     // reported wherever it appears, including for an app that does not exist
     // yet, so a new app is covered without an exemption.
     if (res.type === 'app-module') {
-      if (fromZone?.startsWith('pkg:')) {
+      if (fromPkgZone) {
         add('package-app-boundary', `imports app code through "${e.specifier}"; packages may not depend on any app`);
       } else if (res.detail === 'unresolved-app-alias') {
         add(
@@ -923,8 +975,8 @@ export function check(options = {}) {
     // package-root `index.ts`), plus a stylesheet the export map names. Every
     // other file inside the package is internal, whether the import is code or
     // an asset, so this check runs before the code-only `continue` below.
-    if (toZone?.startsWith('pkg:') && !fromRel.startsWith(`packages/${toZone.slice(4)}/`)) {
-      const toPkg = toZone.slice(4);
+    if (toPkgZone && !fromRel.startsWith(`packages/${toPkgZone.slice(4)}/`)) {
+      const toPkg = toPkgZone.slice(4);
       const entries = packagePublicEntries(rootDir, toPkg);
       if (!entries.has(e.res.path)) {
         const publicList = [...entries]
@@ -955,8 +1007,8 @@ export function check(options = {}) {
       if (k === 'native' && !canImportNdiNative(fromRel, fromZone)) {
         add('engine-session', `imports native module ${e.specifier} outside the NDI native boundary`);
       }
-      if (fromZone?.startsWith('pkg:')) {
-        const fromPkg = fromZone.slice(4);
+      if (fromPkgZone) {
+        const fromPkg = fromPkgZone.slice(4);
         if ((k === 'electron' && !ELECTRON_ALLOWED_PACKAGES.has(fromPkg)) || (k === 'react' && !REACT_ALLOWED_PACKAGES.has(fromPkg))) {
           add('package-purity', `imports ${e.specifier}`);
         }
@@ -1094,8 +1146,9 @@ export function check(options = {}) {
         add('engine-session', `references raw NDI host commands (${cmdNames.join(', ')}) outside the NDI engine-session boundary`);
       }
     }
-    if (toZone?.startsWith('feature:') && toApp === fromApp && !fromZone?.startsWith('feature:')) {
-      const featurePrefix = `${appPrefixOf(toRel)}/renderer/features/` + toFeature;
+    const toFeatureLocation = toRel ? featureLocationOf(toRel) : null;
+    if (toFeatureLocation && toFeatureLocation.scope === scopeOf(fromRel) && !fromZone?.startsWith('feature:')) {
+      const featurePrefix = `${toFeatureLocation.root}/` + toFeature;
       const hasIndex = publicIndexes.has(featurePrefix);
       const isPublicEntry = toRel === featurePrefix + '/index.ts' || toRel === featurePrefix + '/index.tsx';
       if (!hasIndex) {
@@ -1114,20 +1167,20 @@ export function check(options = {}) {
 
     // No package may depend on any app (issue #223 / #219): packages are
     // shared below the apps, and app code is not importable from one.
-    if (fromZone?.startsWith('pkg:') && ((toZone && !toZone.startsWith('pkg:')) || toApp)) {
+    if (fromPkgZone && ((toZone && !toZone.startsWith('pkg:') && !toPkgZone) || toApp)) {
       add('package-app-boundary', `imports application code ${toRel}`);
     }
 
     // A persistence package must never depend on the renderer.
-    if (fromZone?.startsWith('pkg:') && fromZone.slice(4).startsWith('persistence') && isRendererZone(toZone)) {
+    if (fromPkgZone && fromPkgZone.slice(4).startsWith('persistence') && isRendererZone(toZone)) {
       add('persistence-purity', `imports renderer code ${toRel}`);
     }
 
     // Package-to-package dependency direction (issue #219). Default-deny: an
     // unlisted package name has zero permitted package dependencies.
-    if (fromZone?.startsWith('pkg:') && toZone?.startsWith('pkg:') && fromZone !== toZone) {
-      const fromPkg = fromZone.slice(4);
-      const toPkg = toZone.slice(4);
+    if (fromPkgZone && toPkgZone && fromPkgZone !== toPkgZone) {
+      const fromPkg = fromPkgZone.slice(4);
+      const toPkg = toPkgZone.slice(4);
       const allowed = PACKAGE_DEPENDENCY_DIRECTIONS[fromPkg] ?? [];
       if (!allowed.includes(toPkg)) {
         add('package-dependency-direction', `imports package ${toPkg}, which is not on ${fromPkg}'s allowed dependency list (see issue #219)`);
@@ -1139,7 +1192,7 @@ export function check(options = {}) {
     const [appKey, edge] = key.split(' ');
     const [a, b] = edge.split('->');
     if (hasPair.has(`${appKey} ${b}->${a}`)) {
-      const prefix = `${appDirOfId(appKey)}/renderer/features/`;
+      const prefix = `${featuresRootOfScope(appKey)}/`;
       violations.push({
         rule: 'feature-cycle',
         from: prefix + a,
@@ -1501,6 +1554,20 @@ function runSelfTests() {
     }),
     scenario('monorepo/feature-cycle-same-app', 'scenarios/monorepo/feature-cycle-same-app', 'fail', {
       rules: ['feature-isolation', 'feature-cycle'],
+    }),
+    // The LumaStream studio package keeps the renderer feature rules for
+    // packages/stream-studio/src/features/<name>: a cross-feature deep import
+    // and a non-feature deep import are reported, a cycle is reported inside the
+    // package only, and a feature that uses indexes and its own files passes.
+    scenario('monorepo/stream-studio-feature-deep-import', 'scenarios/monorepo/stream-studio-feature-deep-import', 'fail', {
+      rules: ['feature-isolation', 'public-entry'],
+    }),
+    scenario('monorepo/stream-studio-feature-cycle', 'scenarios/monorepo/stream-studio-feature-cycle', 'fail', {
+      rules: ['feature-isolation', 'feature-cycle'],
+    }),
+    scenario('monorepo/stream-packages-allowed', 'scenarios/monorepo/stream-packages-allowed', 'pass'),
+    scenario('monorepo/stream-packages-forbidden', 'scenarios/monorepo/stream-packages-forbidden', 'fail', {
+      rules: ['package-purity', 'package-dependency-direction', 'renderer-isolation'],
     }),
     // @lumacast/ui: React allowed, Konva/Electron banned, kernel-only
     // direction, and a stylesheet public only through its export map.

@@ -59,7 +59,7 @@ per app.
 - Cast's NDI engine-session boundary is `apps/cast/main/ndi` and
   `packages/engine`. The rest of Cast reaches NDI through `NdiServiceLike`,
   and `ndi-service-proxy.ts` is its sole writer of host commands. Stream has
-  an independent adapter: only `apps/stream/main/ndi-host-runtime.ts` imports
+  an independent adapter: only `packages/stream-host/src/ndi-host-runtime.ts` imports
   `@lumacast/ndi-native`; it runs behind `ndi-host.ts` in a utility process
   (ADR-0119). These two files are the only Stream native-host boundary.
   A `main/ndi/` directory in Cloud or Flux remains ordinary main code.

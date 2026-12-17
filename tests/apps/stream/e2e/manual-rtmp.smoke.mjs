@@ -504,7 +504,7 @@ async function main() {
       electronVersion,
       buildFingerprint: fingerprint,
       ffmpegVersion,
-      streamFfmpegPath: 'apps/stream/vendor/ffmpeg/bin/ffmpeg',
+      streamFfmpegPath: 'packages/stream-host/vendor/ffmpeg/bin/ffmpeg',
       loopbackReceiver: {
         protocol: 'rtmp',
         host: '127.0.0.1',

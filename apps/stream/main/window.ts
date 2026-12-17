@@ -1,8 +1,7 @@
 import { app, BrowserWindow, nativeTheme, type BrowserWindowConstructorOptions } from 'electron';
 import path from 'node:path';
-import { projectorTitleForFrameName } from '../shared/projector';
-import { toStreamPlatform } from '../shared/platform-capabilities';
-import { hardenPopupWebContents } from './popup-policy';
+import { projectorTitleForFrameName, toStreamPlatform } from '@lumacast/stream-model';
+import { hardenPopupWebContents } from '@lumacast/stream-host';
 import {
   applyTitleBarOverlay,
   createNavigationPolicy,

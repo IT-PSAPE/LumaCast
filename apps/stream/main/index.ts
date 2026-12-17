@@ -1,35 +1,17 @@
 import { app, dialog, ipcMain, nativeImage, protocol, session, shell, type BrowserWindow } from 'electron';
 import path from 'node:path';
-import { DesktopCaptureController } from './desktop-capture';
-import { BrowserSourceManager } from './browser-sources';
-import { registerStreamIpc } from './ipc';
-import { IPC_CHANNELS } from './ipc-channels';
-import { MediaAssetStore, MEDIA_SCHEME, MEDIA_SCHEME_PRIVILEGES } from './media-assets';
+import {
+  DesktopCaptureController, BrowserSourceManager, registerStreamIpc, MediaAssetStore, MEDIA_SCHEME,
+  MEDIA_SCHEME_PRIVILEGES, ProjectStore, RecordingStore, RecordingRemuxer, StreamOutput, GlobalHotkeyManager,
+  CollectionBundleStore, ApplicationAudioCapture, AudioSettingsStore, RecordingPreferencesStore, StreamSettingsStore,
+  YouTubeLiveService, ZoomLiveService, ZoomSdkStreaming, allowsSpeakerSelection, applyApplicationMenu,
+  registerNdiIpc, configureMediaEngine, PresentationImporter, WorkspaceShutdown, confirmLiveQuit, ShutdownCoordinator,
+  killActiveRecordingFinalizers,
+} from '@lumacast/stream-host';
+import { IPC_CHANNELS, applicationAudioHelperFilename, toStreamPlatform } from '@lumacast/stream-model';
 import { isTrustedRendererUrl, resolveDevServerOrigin } from '@lumacast/desktop';
-import { ProjectStore } from './project-store';
-import { RecordingStore } from './recording-store';
-import { RecordingRemuxer } from './recording-remuxer';
-import { StreamOutput } from './stream-output';
-import { GlobalHotkeyManager } from './global-hotkeys';
-import { CollectionBundleStore } from './collection-bundles';
-import { ApplicationAudioCapture } from './application-audio-capture';
-import { AudioSettingsStore } from './audio-settings-store';
-import { RecordingPreferencesStore } from './recording-preferences-store';
-import { StreamSettingsStore } from './stream-settings-store';
-import { YouTubeLiveService } from './youtube-live';
-import { ZoomLiveService } from './zoom-live';
-import { ZoomSdkStreaming } from './zoom-sdk-streaming';
-import { allowsSpeakerSelection } from './audio-output-permissions';
-import { applyApplicationMenu } from './application-menu';
 import { createMainWindow } from './window';
 import { resolveDataDirectory } from './data-directory';
-import { applicationAudioHelperFilename, toStreamPlatform } from '../shared/platform-capabilities';
-import { registerNdiIpc } from './ndi-bridge';
-import { PresentationImporter } from './presentation-import';
-import { WorkspaceShutdown } from './workspace-shutdown';
-import { confirmLiveQuit } from './live-quit-policy';
-import { ShutdownCoordinator } from './shutdown-coordinator';
-import { killActiveRecordingFinalizers } from './recording-finalizer';
 
 protocol.registerSchemesAsPrivileged([{ scheme: MEDIA_SCHEME, privileges: MEDIA_SCHEME_PRIVILEGES }]);
 app.setName('LumaStream');
@@ -38,11 +20,15 @@ app.setPath('userData', path.join(dataDirectory, 'user-data'));
 
 let mainWindow: BrowserWindow | null = null;
 const platform = toStreamPlatform(process.platform);
+// The host package owns the native helpers, media engine and notices; unpackaged runs read them from its directory.
+const streamHostRoot = path.resolve(app.getAppPath(), '../../packages/stream-host');
+const rendererFile = path.join(__dirname, '../renderer/index.html');
+configureMediaEngine({ vendorDirectory: path.join(streamHostRoot, 'vendor') });
 const projectStore = new ProjectStore(dataDirectory, { platform });
 const audioSettings = new AudioSettingsStore(dataDirectory);
 const recordingPreferences = new RecordingPreferencesStore(dataDirectory);
 const streamSettings = new StreamSettingsStore(dataDirectory);
-const capture = new DesktopCaptureController(() => mainWindow);
+const capture = new DesktopCaptureController(() => mainWindow, rendererFile);
 const mediaAssets = new MediaAssetStore(dataDirectory, () => mainWindow);
 const presentations = new PresentationImporter(mediaAssets, () => mainWindow, path.join(__dirname, 'presentation-worker.js'), {
   fontDirectory: app.isPackaged ? path.join(process.resourcesPath, 'presentation-fonts') : undefined,
@@ -60,7 +46,9 @@ const zoomLive = new ZoomLiveService(
   process.env.LUMASTREAM_ZOOM_CLIENT_ID ?? '',
   process.env.LUMASTREAM_ZOOM_CLIENT_SECRET ?? '',
 );
-const zoomStreaming = new ZoomSdkStreaming(zoomLive, () => mainWindow?.webContents ?? null);
+const zoomStreaming = new ZoomSdkStreaming(zoomLive, () => mainWindow?.webContents ?? null, {
+  developmentAddonDirectory: path.join(streamHostRoot, 'native', 'zoom', 'build', 'Release'),
+});
 const browserSources = new BrowserSourceManager(() => mainWindow?.webContents ?? null);
 const globalHotkeys = new GlobalHotkeyManager(() => mainWindow?.webContents ?? null);
 // Windows ships the .NET WASAPI process-loopback helper; macOS ships the Objective-C Core Audio tap helper.
@@ -68,10 +56,9 @@ const globalHotkeys = new GlobalHotkeyManager(() => mainWindow?.webContents ?? n
 const applicationAudioHelperName = applicationAudioHelperFilename(platform) ?? 'unsupported-audio-helper';
 const applicationAudioHelperPath = app.isPackaged
   ? path.join(process.resourcesPath, 'application-audio', applicationAudioHelperName)
-  : path.join(app.getAppPath(), 'native', platform === 'darwin' ? path.join('audio-tap', 'build') : path.join('audio-loopback', 'publish'), applicationAudioHelperName);
+  : path.join(streamHostRoot, 'native', platform === 'darwin' ? path.join('audio-tap', 'build') : path.join('audio-loopback', 'publish'), applicationAudioHelperName);
 const applicationAudio = new ApplicationAudioCapture(applicationAudioHelperPath);
 const collectionBundles = new CollectionBundleStore(projectStore, mediaAssets, () => mainWindow);
-const rendererFile = path.join(__dirname, '../renderer/index.html');
 const devServerOrigin = resolveDevServerOrigin(process.env.ELECTRON_RENDERER_URL);
 const isTrustedUrl = (url: string) => isTrustedRendererUrl(url, { packagedRendererFile: rendererFile, devServerOrigin });
 const unregisterIpc = registerStreamIpc({

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { IPC_CHANNELS } from '../../../../apps/stream/main/ipc-channels';
+import { IPC_CHANNELS } from '@lumacast/stream-model';
 
 const exposeInMainWorld = vi.fn();
 const invoke = vi.fn();

@@ -25,7 +25,7 @@ export default defineConfig([
     '.local/**',
     'apps/*/output/**',
     'apps/*/resources/**',
-    'apps/stream/native/**',
+    'packages/stream-host/native/**',
     'packages/ndi-native/build/**',
     'packages/ndi-native/vendor/**',
     // Deliberately malformed inputs for the architecture checker's own tests.
@@ -77,7 +77,9 @@ export default defineConfig([
   // repo stays syntactic and fast), so the type program is built for just these
   // files.
   {
-    files: ['apps/*/main/**/*.ts', 'packages/desktop/**/*.ts', 'packages/protocol/**/*.ts', 'packages/persistence-sqlite/**/*.ts', 'packages/engine/**/*.ts', 'tool/**/*.ts'],
+    files: ['apps/*/main/**/*.ts', 'packages/desktop/**/*.ts', 'packages/protocol/**/*.ts', 'packages/persistence-sqlite/**/*.ts', 'packages/engine/**/*.ts', 'packages/stream-host/**/*.ts', 'tool/**/*.ts'],
+    // The ambient yazl declaration is excluded from the root tsconfig (it would shadow @types/yazl for other apps); apps/stream's tsconfig includes it.
+    ignores: ['packages/stream-host/src/yazl.d.ts'],
     languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
     rules: {
       '@typescript-eslint/no-floating-promises': 'error',
@@ -87,7 +89,7 @@ export default defineConfig([
 
   // Renderer and UI code runs in a browser context and uses React hooks.
   {
-    files: ['apps/*/renderer/**/*.{ts,tsx}', 'packages/ui/**/*.{ts,tsx}', 'packages/canvas/**/*.{ts,tsx}'],
+    files: ['apps/*/renderer/**/*.{ts,tsx}', 'packages/ui/**/*.{ts,tsx}', 'packages/canvas/**/*.{ts,tsx}', 'packages/stream-studio/**/*.{ts,tsx}'],
     plugins: { 'react-hooks': reactHooks },
     languageOptions: { globals: { ...globals.browser } },
     rules: {
@@ -98,7 +100,7 @@ export default defineConfig([
 
   // Accessibility and design-system boundary for every React surface.
   {
-    files: ['apps/*/renderer/**/*.{ts,tsx}', 'packages/ui/**/*.{ts,tsx}', 'packages/canvas/**/*.{ts,tsx}'],
+    files: ['apps/*/renderer/**/*.{ts,tsx}', 'packages/ui/**/*.{ts,tsx}', 'packages/canvas/**/*.{ts,tsx}', 'packages/stream-studio/**/*.{ts,tsx}'],
     ...jsxA11y.flatConfigs.recommended,
     rules: { ...jsxA11y.flatConfigs.recommended.rules },
   },
@@ -139,7 +141,7 @@ export default defineConfig([
 
   // Audio worklet processors run in AudioWorkletGlobalScope.
   {
-    files: ['apps/*/renderer/**/*-processor.js'],
+    files: ['apps/*/renderer/**/*-processor.js', 'packages/stream-studio/src/**/*-processor.js'],
     languageOptions: {
       sourceType: 'script',
       globals: {
@@ -158,7 +160,7 @@ export default defineConfig([
     files: [
       'apps/cast/main/ndi/ndi-gpu-output.ts',
       'apps/cast/main/ndi/ndi-service-proxy.ts',
-      'apps/stream/main/ndi-host-runtime.ts',
+      'packages/stream-host/src/ndi-host-runtime.ts',
       'packages/engine/src/ndi-native-module.ts',
     ],
     rules: { '@typescript-eslint/no-require-imports': 'off' },

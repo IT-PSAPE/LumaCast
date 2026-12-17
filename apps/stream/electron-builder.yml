@@ -18,15 +18,15 @@ files:
 extraResources:
   - from: ../../node_modules/@office-kit/pptx-preview/fonts
     to: presentation-fonts
-  - from: third-party/presentation
+  - from: ../../packages/stream-host/third-party/presentation
     to: third-party/presentation
-  - from: vendor/ffmpeg/provenance.json
+  - from: ../../packages/stream-host/vendor/ffmpeg/provenance.json
     to: third-party/ffmpeg/provenance.json
-  - from: third-party/ffmpeg/NOTICE.md
+  - from: ../../packages/stream-host/third-party/ffmpeg/NOTICE.md
     to: third-party/ffmpeg/NOTICE.md
-  - from: third-party/ffmpeg/COPYING.LGPLv3
+  - from: ../../packages/stream-host/third-party/ffmpeg/COPYING.LGPLv3
     to: third-party/ffmpeg/COPYING.LGPLv3
-  - from: third-party/noise-suppression
+  - from: ../../packages/stream-host/third-party/noise-suppression
     to: third-party/noise-suppression
     filter:
       - '*'
@@ -35,16 +35,16 @@ win:
   target: nsis
   artifactName: "${productName}-${version}-${arch}-win.${ext}"
   extraResources:
-    - from: vendor/ffmpeg/bin
+    - from: ../../packages/stream-host/vendor/ffmpeg/bin
       to: media-engine
       filter:
         - ffmpeg.exe
         - '*.dll'
-    - from: native/audio-loopback/publish/AudioLoopback.exe
+    - from: ../../packages/stream-host/native/audio-loopback/publish/AudioLoopback.exe
       to: application-audio/AudioLoopback.exe
-    - from: native/zoom/stage/windows
+    - from: ../../packages/stream-host/native/zoom/stage/windows
       to: zoom-sdk
-    - from: native/zoom/stage/third-party
+    - from: ../../packages/stream-host/native/zoom/stage/third-party
       to: third-party/zoom
 nsis:
   oneClick: true
@@ -75,15 +75,15 @@ mac:
     - Contents/Resources/zoom-sdk/ZoomSDK.framework/Versions/A/ZoomSDK
     - Contents/Resources/zoom-sdk/protobuf.framework/Versions/A/protobuf
   extraResources:
-    - from: vendor/ffmpeg/bin
+    - from: ../../packages/stream-host/vendor/ffmpeg/bin
       to: media-engine
       filter:
         - ffmpeg
-    - from: native/audio-tap/build/lumastream-audio-tap
+    - from: ../../packages/stream-host/native/audio-tap/build/lumastream-audio-tap
       to: application-audio/lumastream-audio-tap
-    - from: native/zoom/stage/macos
+    - from: ../../packages/stream-host/native/zoom/stage/macos
       to: zoom-sdk
-    - from: native/zoom/stage/third-party
+    - from: ../../packages/stream-host/native/zoom/stage/third-party
       to: third-party/zoom
 dmg:
   artifactName: "${productName}-${version}-${arch}-mac.${ext}"

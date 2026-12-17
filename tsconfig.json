@@ -30,6 +30,9 @@
       "@lumacast/playback": ["packages/playback/src/index.ts"],
       "@lumacast/protocol": ["packages/protocol/src/index.ts"],
       "@lumacast/selection": ["packages/selection/src/index.ts"],
+      "@lumacast/stream-host": ["packages/stream-host/src/index.ts"],
+      "@lumacast/stream-model": ["packages/stream-model/src/index.ts"],
+      "@lumacast/stream-studio": ["packages/stream-studio/src/index.ts"],
       "@lumacast/suite": ["packages/suite/src/index.ts"],
       "@lumacast/ui": ["packages/ui/src/index.ts"]
       // @generated-end lumacast-paths
@@ -64,5 +67,5 @@
     "vitest.setup.ts",
     "playwright.config.ts"
   ],
-  "exclude": ["**/node_modules", "**/out", "**/dist", "apps/chord/renderer", "apps/cloud/renderer", "apps/flux/renderer"]
+  "exclude": ["**/node_modules", "**/out", "**/dist", "apps/chord/renderer", "apps/cloud/renderer", "apps/flux/renderer", "packages/stream-host/src/yazl.d.ts"]
 }

@@ -69,7 +69,7 @@ async function sha256(filePath) {
 }
 
 async function buildCurrentNativeAudioHelper(runRoot) {
-  const sourcePath = path.resolve('apps/stream/native/audio-tap/main.m');
+  const sourcePath = path.resolve('packages/stream-host/native/audio-tap/main.m');
   const helperPath = path.join(runRoot, 'native-helper', 'lumastream-audio-tap');
   await fs.mkdir(path.dirname(helperPath), { recursive: true });
   execFileSync('clang', [
@@ -340,7 +340,7 @@ async function runOwnedProcessNativeFixture(runRoot, env) {
       sourceSha256: nativeHelper.sourceSha256,
       binarySha256: nativeHelper.binarySha256,
       builtWithSystemClang: true,
-      sourcePath: 'apps/stream/native/audio-tap/main.m',
+      sourcePath: 'packages/stream-host/native/audio-tap/main.m',
     },
     fixture: {
       applicationOwnedByThisTest: true,
@@ -532,7 +532,7 @@ function makeNativeFixtureSetupFallback(error) {
   return {
     helper: {
       builtWithSystemClang: false,
-      sourcePath: 'apps/stream/native/audio-tap/main.m',
+      sourcePath: 'packages/stream-host/native/audio-tap/main.m',
       setupFailure: error instanceof Error ? error.name : 'native-helper-setup-failed',
     },
     fixture: {

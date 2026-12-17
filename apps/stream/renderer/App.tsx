@@ -1,49 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { Button, Tooltip, TooltipProvider } from '@lumacast/ui';
 import { ArrowSquareOut, FilmSlate, GearSix, Broadcast } from '@phosphor-icons/react';
-import { CanvasComposition } from './canvas/canvas-composition';
-import { RuntimeVideoBank } from './canvas/runtime-video-bank';
-import { resetSlidePlaybackStore } from './source/slideshow';
-import { resolveSlideControlSource, slideControlSources } from './source/slide-control-sources';
-import { TitleBar } from './chrome/title-bar';
-import { LiveIndicator } from './chrome/live-indicator';
-import { OperatorAnnouncer } from './chrome/operator-announcer';
-import { RecoveryDialog } from './dialogs/recovery-dialog';
-import { AppStatusBar } from './application/app-status-bar';
-import { AppDialogs } from './application/app-dialogs';
-import { MonitorStage } from './application/monitor-stage';
-import { SettingsDialogContainer } from './application/settings-dialog-container';
-import { useAppCommands } from './application/use-app-commands';
-import { useEditorRuntimes } from './application/use-editor-runtimes';
-import { useNdi } from './application/use-ndi';
-import { useProviderOperations } from './application/use-provider-operations';
-import { WorkbenchDocks } from './application/workbench-docks';
-import { WorkbenchProvider, type WorkbenchContextValue } from './application/workbench-context';
-import { supportsAudioOutputSelection } from './audio/monitor-device-routing';
-import { multiviewTileCapacityFor } from './popout/multiview-window';
-import { ActionNotifications } from './action-notifications';
-import { getSourceRuntimeId } from './source/source-runtime';
-import type { SourceStatus } from './source/source-availability';
-import { formatElapsed } from './shared/format-elapsed';
-import { recordingElapsedTime } from './output/recording-controls';
-import { getVisibleSourceIdsForScenes } from '../shared/scene-reference-graph';
-import { workbenchRowsTemplate } from './layout/workbench-layout';
 import {
-  isVideoEncoderAvailableOnPlatform, supportsDisplayCaptureSystemAudio, systemVideoEncoderForPlatform,
-} from '../shared/platform-capabilities';
-import { VIDEO_ENCODER_OPTIONS } from '../shared/desktop-api';
+  CanvasComposition, RuntimeVideoBank, resetSlidePlaybackStore, resolveSlideControlSource, slideControlSources,
+  LiveIndicator, OperatorAnnouncer, RecoveryDialog, AppStatusBar, AppDialogs, MonitorStage, SettingsDialogContainer,
+  useAppCommands, useEditorRuntimes, useNdi, useProviderOperations, WorkbenchDocks, WorkbenchProvider,
+  type WorkbenchContextValue, supportsAudioOutputSelection, multiviewTileCapacityFor, ActionNotifications,
+  getSourceRuntimeId, formatElapsed, recordingElapsedTime, workbenchRowsTemplate, useWorkspace, useCapture,
+  FileDropOverlay, useFileDrop, useSources, useProgram, useRuntimeScopes, useScenes, usePreviewAudition,
+  useMultiview, useRecording, useStreaming, useReplayBuffer, useWorkbenchLayout, useRuntimeStats,
+} from '@lumacast/stream-studio';
+import { TitleBar } from './chrome/title-bar';
+import type { SourceStatus } from '@lumacast/stream-studio';
+import {
+  getVisibleSourceIdsForScenes, isVideoEncoderAvailableOnPlatform, supportsDisplayCaptureSystemAudio,
+  systemVideoEncoderForPlatform, VIDEO_ENCODER_OPTIONS,
+} from '@lumacast/stream-model';
 
-import { useWorkspace } from './features/workspace';
-import { useCapture } from './features/capture';
-import { FileDropOverlay, useFileDrop, useSources } from './features/sources';
-import { useProgram, useRuntimeScopes, useScenes } from './features/scenes';
-import { usePreviewAudition } from './features/media';
-import { useMultiview } from './features/multiview';
-import { useRecording } from './features/recording';
-import { useStreaming } from './features/streaming';
-import { useReplayBuffer } from './features/replay-buffer';
-import { useWorkbenchLayout } from './features/workbench';
-import { useRuntimeStats } from './features/status';
 
 // Populated only if the build defines it (no current Vite config does); the
 // About dialog falls back to the product name alone when it's absent.

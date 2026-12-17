@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { List as MenuIcon } from '@phosphor-icons/react';
 import { Button, DropdownMenu, WindowChrome, type MenuEntry, type MenubarMenu } from '@lumacast/ui';
-import type { StreamPlatform } from '../../shared/platform-capabilities';
+import type { StreamPlatform } from '@lumacast/stream-model';
 
 export interface TitleBarProps {
   platform: StreamPlatform;
