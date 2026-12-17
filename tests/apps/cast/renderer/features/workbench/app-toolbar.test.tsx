@@ -4,8 +4,8 @@ import type { WorkbenchMode } from '../../../../../../apps/cast/renderer/types/u
 import type { NdiOutputStatus } from '../../../../../../apps/cast/renderer/utils/ndi-output-status';
 
 // Covers the "Application views" switcher narrowing: the workbench shows the
-// first three screens (Show / Edit / Themes) as segments and hides the
-// remaining three (Overlay / Stage / Macros) behind an icon-only overflow
+// working modes (Show / Edit) as segments and keeps the asset editors
+// (Themes / Overlay / Stage / Macros) behind an icon-only overflow
 // trigger that must stay inside the same group, look like a real segment, and
 // report its pressed state when the current mode lives behind it.
 
@@ -116,14 +116,14 @@ describe('AppToolbar NDI outputs', () => {
 });
 
 describe('AppToolbar "Application views" switcher', () => {
-  it('shows only Show, Edit, and Themes as group segments, with the rest behind the overflow trigger', () => {
+  it('shows only Show and Edit as group segments, with the asset editors behind the overflow trigger', () => {
     const { getByRole } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} />);
     const group = within(getByRole('group', { name: 'Application views' }));
 
-    for (const name of ['Show', 'Edit', 'Themes']) {
+    for (const name of ['Show', 'Edit']) {
       expect(group.getByRole('button', { name })).not.toBeNull();
     }
-    for (const name of ['Overlay', 'Stage', 'Macros']) {
+    for (const name of ['Themes', 'Overlay', 'Stage', 'Macros']) {
       expect(group.queryByRole('button', { name })).toBeNull();
     }
     expect(group.getByRole('button', { name: 'More views' })).not.toBeNull();
@@ -149,8 +149,8 @@ describe('AppToolbar "Application views" switcher', () => {
     expect(trigger.getAttribute('aria-pressed')).toBe('false');
   });
 
-  it('marks the overflow trigger as pressed when the current mode is a hidden screen', () => {
-    mocks.workbenchState.workbenchMode = 'stage-editor';
+  it.each(['theme-editor', 'overlay-editor', 'stage-editor', 'macro-editor'] as const)('marks the overflow trigger as pressed in %s', (mode) => {
+    mocks.workbenchState.workbenchMode = mode;
     const group = within(applicationViewsGroup());
     const trigger = group.getByRole('button', { name: 'More views' });
     expect(trigger.getAttribute('aria-pressed')).toBe('true');
@@ -161,6 +161,7 @@ describe('AppToolbar "Application views" switcher', () => {
     const group = within(getByRole('group', { name: 'Application views' }));
 
     fireEvent.click(group.getByRole('button', { name: 'More views' }));
+    expect(getByRole('menuitem', { name: 'Themes' })).not.toBeNull();
     expect(getByRole('menuitem', { name: 'Overlay' })).not.toBeNull();
     expect(getByRole('menuitem', { name: 'Stage' })).not.toBeNull();
     expect(getByRole('menuitem', { name: 'Macros' })).not.toBeNull();

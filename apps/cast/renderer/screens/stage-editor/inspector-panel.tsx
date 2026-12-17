@@ -49,17 +49,15 @@ export function StageEditorInspectorPanel() {
   return (
     <Panel divider="start" data-ui-region="inspector-panel">
       <Panel.Body className="flex flex-col">
-        <Tabs value={activeInspectorTab} variant="plain" className="contents" onValueChange={handleTabChange}>
+        <Tabs value={activeInspectorTab} className="contents" onValueChange={handleTabChange}>
           <section className="flex min-h-0 flex-1 flex-col">
-            <div className="border-b border-primary">
-              <Tabs.List aria-label="Inspector" className="min-w-0 overflow-x-auto [&>*]:shrink-0">
-                {!hasSelection && <Tabs.Tab value="stage">Stage</Tabs.Tab>}
-                {hasSelection && <Tabs.Tab value="shape">{hasMultiSelection ? 'Selection' : 'Shape'}</Tabs.Tab>}
-                {isTextSelected && <Tabs.Tab value="text">Text</Tabs.Tab>}
-                {isTextSelected && <Tabs.Tab value="binding">Text link</Tabs.Tab>}
-                {isVideoSelected && <Tabs.Tab value="video">Video</Tabs.Tab>}
-              </Tabs.List>
-            </div>
+            <Tabs.List aria-label="Inspector" className="min-w-0 shrink-0 overflow-x-auto scrollbar-hidden [&>*]:shrink-0">
+              {!hasSelection && <Tabs.Tab value="stage">Stage</Tabs.Tab>}
+              {hasSelection && <Tabs.Tab value="shape">{hasMultiSelection ? 'Selection' : 'Shape'}</Tabs.Tab>}
+              {isTextSelected && <Tabs.Tab value="text">Text</Tabs.Tab>}
+              {isTextSelected && <Tabs.Tab value="binding">Text link</Tabs.Tab>}
+              {isVideoSelected && <Tabs.Tab value="video">Video</Tabs.Tab>}
+            </Tabs.List>
             <div className="min-h-0 flex-1 overflow-auto">
               {activeInspectorTab === 'stage' && <StageInspector />}
               {activeInspectorTab === 'shape' && (hasMultiSelection ? <MultiSelectionInspector /> : <ShapeElementInspector />)}

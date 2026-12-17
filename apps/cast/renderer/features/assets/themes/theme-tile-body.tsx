@@ -53,7 +53,7 @@ export function ThemeTileBody(props: ThemeItemProps) {
           if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) onContextMenuTarget?.(theme.id);
         }}
         onTouchStartCapture={() => onContextMenuTarget?.(theme.id)}
-        className="rounded-container focus-visible:ring-2 focus-visible:ring-brand"
+        className="rounded-hairline focus-visible:ring-2 focus-visible:ring-brand"
       >
         <Thumbnail.Tile onClick={handleClick} selected={Boolean(isResourceSelected)}>
           <Thumbnail.Body>

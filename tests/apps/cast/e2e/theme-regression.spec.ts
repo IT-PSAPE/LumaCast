@@ -104,10 +104,15 @@ function getSnapshot(page: Page): Promise<AppSnapshot> {
   return page.evaluate(() => window.castApi.getSnapshot());
 }
 
-// The "Application views" segmented control (Show / Edit / Themes, with
+// The "Application views" segmented control (Show / Edit, with Themes /
 // Overlay / Stage / Macros behind an overflow menu) — the top-level screen
 // switcher.
 async function selectView(page: Page, name: 'Show' | 'Edit' | 'Themes') {
+  if (name === 'Themes') {
+    await page.getByRole('button', { name: 'More views' }).click();
+    await page.getByRole('menuitem', { name, exact: true }).click();
+    return;
+  }
   await page.getByRole('group', { name: 'Application views' }).getByRole('button', { name, exact: true }).click();
 }
 

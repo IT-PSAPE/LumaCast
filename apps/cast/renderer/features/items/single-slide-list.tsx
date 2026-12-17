@@ -124,7 +124,7 @@ export function SingleSlideList({ integrations }: { integrations: SlideBrowserIn
             estimateSize={56}
             activeIndex={currentSlideIndex}
             retainedIndexes={activeRowIndex === -1 ? [] : [activeRowIndex]}
-            itemGap={12}
+            itemGap={4}
             scrollToIndexRef={virtualScrollToIndexRef}
             className="isolate"
             role="list"

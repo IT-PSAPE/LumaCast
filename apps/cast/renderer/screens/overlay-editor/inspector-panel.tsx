@@ -56,9 +56,9 @@ export function OverlayEditorInspectorPanel() {
   return (
     <Panel divider="start" data-ui-region="inspector-panel">
       <Panel.Body className="flex flex-col">
-        <Tabs value={activeInspectorTab} variant="plain" className="contents" onValueChange={handleTabChange}>
+        <Tabs value={activeInspectorTab} className="contents" onValueChange={handleTabChange}>
           <section className="flex min-h-0 flex-1 flex-col">
-            <Tabs.List aria-label="Inspector" className="border-b border-primary min-w-0 overflow-x-auto [&>*]:shrink-0">
+            <Tabs.List aria-label="Inspector" className="min-w-0 shrink-0 overflow-x-auto scrollbar-hidden [&>*]:shrink-0">
               {!hasSelection && <Tabs.Tab value="slide">Overlay</Tabs.Tab>}
               {hasSelection && <Tabs.Tab value="shape">{hasMultiSelection ? 'Selection' : 'Shape'}</Tabs.Tab>}
               {isTextSelected && <Tabs.Tab value="text">Text</Tabs.Tab>}

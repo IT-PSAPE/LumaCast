@@ -54,7 +54,7 @@ export function MacroCardBody({ macro, isSelected, isResourceSelected, runsOnSta
           if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) onContextMenuTarget?.(macro.id);
         }}
         onTouchStartCapture={() => onContextMenuTarget?.(macro.id)}
-        className="rounded-container focus-visible:ring-2 focus-visible:ring-brand"
+        className="rounded-hairline focus-visible:ring-2 focus-visible:ring-brand"
       >
         <Thumbnail.Tile
           onClick={handleSelect}

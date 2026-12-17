@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
-import { Tabs } from '@lumacast/ui';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { Tabs, Toolbar } from '@lumacast/ui';
 
 afterEach(cleanup);
 
@@ -56,7 +56,59 @@ describe('Tabs aria passthrough', () => {
     expect(container.firstElementChild?.className).toContain('flex-row');
     const list = screen.getByRole('tablist', { name: 'Pages' });
     expect(list.className).toContain('flex-col');
-    expect(list.className).toContain('border-r');
+    expect(list.className).toContain('inset-shadow-[-1px_0_0');
     expect(screen.getByRole('tab', { name: 'A' }).className).toContain('w-full');
+  });
+});
+
+describe('Tabs size', () => {
+  const tabs = (size?: 'sm' | 'md') => (
+    <Tabs value="a" onValueChange={() => {}} size={size}>
+      <Tabs.List aria-label="L"><Tabs.Tab value="a">A</Tabs.Tab><Tabs.Tab value="b">B</Tabs.Tab></Tabs.List>
+    </Tabs>
+  );
+
+  it('is small and underlined by default', () => {
+    render(tabs());
+    const tab = screen.getByRole('tab', { name: 'A' });
+    expect(tab).toHaveClass('min-h-toolbar-sm', 'border-b-2');
+  });
+
+  it.each([
+    ['sm', 'min-h-toolbar-sm'],
+    ['md', 'min-h-toolbar-md'],
+    ['lg', 'min-h-toolbar-md'],
+  ] as const)('follows a %s toolbar', (size, expected) => {
+    render(<Toolbar label="Row" size={size}>{tabs()}</Toolbar>);
+    expect(screen.getByRole('tab', { name: 'A' })).toHaveClass(expected);
+  });
+
+  it('lets an explicit size win over the toolbar', () => {
+    render(<Toolbar label="Row" size="lg">{tabs('sm')}</Toolbar>);
+    expect(screen.getByRole('tab', { name: 'A' })).toHaveClass('min-h-toolbar-sm');
+  });
+
+  it('keeps arrow keys inside the tab list when it sits in a toolbar', async () => {
+    render(<Toolbar label="Row" size="sm">{tabs()}<Toolbar.Button>First</Toolbar.Button><Toolbar.Button>Second</Toolbar.Button></Toolbar>);
+    const first = screen.getByRole('tab', { name: 'A' });
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    await act(async () => {});
+    expect(screen.getByRole('tab', { name: 'B' })).toHaveFocus();
+  });
+});
+
+describe('Tabs.List rule', () => {
+  it('draws its own rule, or sits on the one the row draws', () => {
+    const list = (divided?: boolean) => (
+      <Tabs value="a" onValueChange={() => {}}>
+        <Tabs.List aria-label="L" divided={divided}><Tabs.Tab value="a">A</Tabs.Tab></Tabs.List>
+      </Tabs>
+    );
+    const { rerender } = render(list());
+    expect(screen.getByRole('tablist').className).toContain('inset-shadow-[0_-1px_0');
+    rerender(list(false));
+    expect(screen.getByRole('tablist').className).not.toContain('inset-shadow');
+    expect(screen.getByRole('tablist')).toHaveClass('-mb-px', 'self-stretch');
   });
 });

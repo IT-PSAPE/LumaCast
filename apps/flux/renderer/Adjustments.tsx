@@ -105,13 +105,13 @@ export function Adjustments({
       />
       <Tabs value={tab} onValueChange={onTab} className="min-h-0 flex-1">
         <Tabs.List aria-label="Photo tools" className="flex-none">
-          <Tabs.Tab value="Adjustments" className="min-h-9 flex-1">
+          <Tabs.Tab value="Adjustments" className="flex-1">
             Adjustments
           </Tabs.Tab>
-          <Tabs.Tab value="Composition" className="min-h-9 flex-1">
+          <Tabs.Tab value="Composition" className="flex-1">
             Composition
           </Tabs.Tab>
-          <Tabs.Tab value="Info" className="min-h-9 flex-1">
+          <Tabs.Tab value="Info" className="flex-1">
             Info
           </Tabs.Tab>
         </Tabs.List>

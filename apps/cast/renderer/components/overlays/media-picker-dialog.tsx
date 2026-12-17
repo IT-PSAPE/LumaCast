@@ -92,7 +92,7 @@ export function MediaPickerDialog({ assets, kind, onConfirm, onClose, onImportAs
                 {kind === 'video' && 'No videos in the project yet. Upload or import videos to add a video element.'}
               </p>
             ) : (
-              <div role="group" aria-label={kind === 'image' ? 'Project images' : 'Project videos'} className="grid grid-cols-[repeat(auto-fill,minmax(108px,1fr))] gap-3">
+              <div role="group" aria-label={kind === 'image' ? 'Project images' : 'Project videos'} className="grid grid-cols-[repeat(auto-fill,minmax(108px,1fr))] gap-1">
                 {filteredAssets.map((asset) => (
                   <MediaPickerAssetTile
                     key={asset.id}

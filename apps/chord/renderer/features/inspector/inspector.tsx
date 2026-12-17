@@ -21,7 +21,6 @@ export function Inspector({ onImportBackground, onRelinkBackground }: InspectorP
     <Tabs
       value={inspectorTab}
       onValueChange={(value) => setInspectorTab(value as 'cue' | 'theme')}
-      variant="underline"
       className="min-h-0 flex-1"
     >
       <Tabs.List className="shrink-0 px-2">

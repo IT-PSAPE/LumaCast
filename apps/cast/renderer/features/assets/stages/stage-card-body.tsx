@@ -97,7 +97,7 @@ export function StageCardBody({ stage, isActive, isResourceSelected, onActivate,
           if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) onContextMenuTarget?.(stage.id);
         }}
         onTouchStartCapture={() => onContextMenuTarget?.(stage.id)}
-        className="rounded-container focus-visible:ring-2 focus-visible:ring-brand"
+        className="rounded-hairline focus-visible:ring-2 focus-visible:ring-brand"
       >
         <Thumbnail.Tile onClick={handleActivate} onDoubleClick={handleEdit} selected={isActive || Boolean(isResourceSelected)}>
           <Thumbnail.Body>

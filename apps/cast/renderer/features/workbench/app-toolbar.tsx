@@ -84,7 +84,6 @@ export function AppToolbar({ onOpenCommandPalette }: { onOpenCommandPalette: () 
         <SegmentedControl value={workbenchMode} onValueChange={handleWorkbenchModeChange} label="Application views" className={hasNativeCaption ? 'max-[760px]:hidden' : undefined}>
           <SegmentedControl.Label value="show">Show</SegmentedControl.Label>
           <SegmentedControl.Label value="item-editor">Edit</SegmentedControl.Label>
-          <SegmentedControl.Label value="theme-editor">Themes</SegmentedControl.Label>
           <OverflowViewMenu value={workbenchMode} onSelect={handleWorkbenchModeChange} />
         </SegmentedControl>
       </WindowChrome.Start>

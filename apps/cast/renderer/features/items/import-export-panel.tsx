@@ -65,8 +65,8 @@ export function ImportExportPanel() {
 
   return (
     <div className="flex flex-col gap-5">
-      <Tabs value={activeTab} variant="plain" className="contents" onValueChange={(value) => setActiveTab(value as TransferTab)}>
-        <Tabs.List aria-label="Import &amp; export" className="border-b border-primary min-w-0 overflow-x-auto [&>*]:shrink-0">
+      <Tabs value={activeTab} className="contents" onValueChange={(value) => setActiveTab(value as TransferTab)}>
+        <Tabs.List aria-label="Import &amp; export" className="min-w-0 shrink-0 overflow-x-auto scrollbar-hidden [&>*]:shrink-0">
           <Tabs.Tab value="export">Export</Tabs.Tab>
           <Tabs.Tab value="import">Import</Tabs.Tab>
         </Tabs.List>

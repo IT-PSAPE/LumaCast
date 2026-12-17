@@ -23,7 +23,7 @@ export function SurfacesArea() {
   // heights regardless of which surface (Program/Monitor/Stage) lands in them.
   const columnCount = programGridDensity;
   return (
-    <ThumbnailGrid columns={columnCount} className="w-full gap-1">
+    <ThumbnailGrid columns={columnCount} className="w-full">
       {SURFACE_ORDER.map((kind) => (
         <Surface key={kind} kind={kind} label={SURFACE_LABELS[kind]} />
       ))}

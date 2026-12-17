@@ -436,7 +436,7 @@ export function ScenesDock({
       <Panel.Body>
       <ScrollArea className="h-full">
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- delegated key handler: only reacts to Select All / Clear keys bubbling from the focusable scene rows inside */}
-      <div className="dock-list-root px-1.5 py-2" role="group" aria-label="Scenes" onKeyDown={handleSelectionKeys}>
+      <div className="dock-list-root flex flex-col gap-1 px-1.5 py-2" role="group" aria-label="Scenes" onKeyDown={handleSelectionKeys}>
         {scenes.map((scene, index) => {
           const isActive = scene.id === activeSceneId;
           const isMultiSelected = selection.selectedIds.has(scene.id);
@@ -446,7 +446,7 @@ export function ScenesDock({
           const isRenaming = scene.id === renamingId;
           const isLast = index === scenes.length - 1;
           const classNames = cn(
-            'scene-row my-0.5 w-full cursor-grab select-none rounded-control',
+            'scene-row w-full cursor-grab select-none',
             isMultiSelected && 'multi-selected text-primary',
             dragId === scene.id && 'cursor-grabbing opacity-50',
             dropBeforeId === scene.id && 'drag-over-before border-t-brand',

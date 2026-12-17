@@ -60,7 +60,7 @@ function GroupedCollectionGridRow<T>({ section, startIndex, gridItemSize, lastCh
   renderGridItem: (item: T, index: number, section: GroupedVirtualizedCollectionSection<T>) => ReactNode;
 }) {
   return (
-    <div className={lastChunk ? 'pb-3' : 'pb-1.5'}>
+    <div className={lastChunk ? 'pb-3' : 'pb-1'}>
       <ThumbnailGrid columns={gridItemSize} className="w-full">
         {section.items.slice(startIndex, startIndex + gridItemSize).map((item, chunkIndex) => renderGridItem(item, startIndex + chunkIndex, section))}
       </ThumbnailGrid>

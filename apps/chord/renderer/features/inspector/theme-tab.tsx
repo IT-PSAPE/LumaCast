@@ -85,7 +85,7 @@ export function ThemeTab({ onImportBackground, onRelinkBackground }: { onImportB
       <Section density="compact" className="px-3 py-3">
         <Section.Header>Preset</Section.Header>
         <Section.Body>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-1">
             {THEME_PRESETS.map((preset) => (
               <Tile key={preset.id} selected={theme.presetId === preset.id} aria-label={preset.label} onClick={() => applyPreset(preset.id)}>
                 <Tile.Media aspect="3 / 1">

@@ -101,7 +101,7 @@ export function OverlayCardBody({ overlay, isActive, isResourceSelected, onActiv
           if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) onContextMenuTarget?.(overlay.id);
         }}
         onTouchStartCapture={() => onContextMenuTarget?.(overlay.id)}
-        className="rounded-container focus-visible:ring-2 focus-visible:ring-brand"
+        className="rounded-hairline focus-visible:ring-2 focus-visible:ring-brand"
       >
         <Thumbnail.Tile onClick={handleActivate} onDoubleClick={handleEdit} selected={isActive || Boolean(isResourceSelected)}>
           <Thumbnail.Body>

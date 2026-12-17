@@ -20,8 +20,8 @@ Source of truth: `apps/cast/renderer/types/ui.ts`.
 
 ## 2. Toolbar Label to Mode Mapping
 
-`apps/cast/renderer/features/workbench/app-toolbar.tsx` presents Show, Edit,
-and Themes directly. `overflow-view-menu.tsx` adds Overlay, Stage, and Macros
+`apps/cast/renderer/features/workbench/app-toolbar.tsx` presents Show and Edit
+directly. `overflow-view-menu.tsx` adds Themes, Overlay, Stage, and Macros
 under More views. The Settings gear opens the full Settings screen.
 [UI specification](./ui-spec.md#2-canonical-workbench-modes) lists the exact
 label-to-mode mapping.

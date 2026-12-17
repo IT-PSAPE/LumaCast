@@ -37,14 +37,12 @@ export function MacroEditorInspectorPanel() {
   return (
     <Panel divider="start" data-ui-region="macro-inspector-panel">
       <Panel.Body className="flex flex-col">
-        <Tabs value={effectiveTab} variant="plain" className="contents" onValueChange={handleTabChange}>
+        <Tabs value={effectiveTab} className="contents" onValueChange={handleTabChange}>
           <section className="flex min-h-0 flex-1 flex-col">
-            <div className="border-b border-primary">
-              <Tabs.List aria-label="Inspector" className="min-w-0 overflow-x-auto [&>*]:shrink-0">
-                <Tabs.Tab value="properties">Properties</Tabs.Tab>
-                {!selectedRow && <Tabs.Tab value="triggers">Triggers</Tabs.Tab>}
-              </Tabs.List>
-            </div>
+            <Tabs.List aria-label="Inspector" className="min-w-0 shrink-0 overflow-x-auto scrollbar-hidden [&>*]:shrink-0">
+              <Tabs.Tab value="properties">Properties</Tabs.Tab>
+              {!selectedRow && <Tabs.Tab value="triggers">Triggers</Tabs.Tab>}
+            </Tabs.List>
             <div className="min-h-0 flex-1 overflow-auto">
               {effectiveTab === 'properties' && (
                 selectedRow ? <CueInspector row={selectedRow} /> : <MacroInspector />

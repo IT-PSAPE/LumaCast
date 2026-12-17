@@ -37,9 +37,9 @@
 
 .settings-nav {
   min-width: 0;
-  padding: var(--space-2) var(--space-2);
+  /* Flush on the right: the active tab's line sits on the list's own rule. */
+  padding: var(--space-2) 0 var(--space-2) var(--space-2);
   overflow-y: auto;
-  border-right: var(--stroke-hairline) solid var(--border-color-secondary);
   background: var(--background-color-primary);
 }
 
@@ -137,13 +137,16 @@
     flex-direction: row;
     overflow-x: auto;
     overflow-y: hidden;
-    border-right: 0;
-    border-bottom: var(--stroke-hairline) solid var(--border-color-secondary);
-    padding: var(--space-1) var(--space-2);
+    /* The pages run across the top here, so the rule and the active line move to the bottom edge. */
+    box-shadow: inset 0 calc(var(--stroke-hairline) * -1) 0 var(--border-color-primary);
+    padding: 0 var(--space-2);
   }
 
   .settings-nav > [role="tab"] {
     flex: 0 0 auto;
+    width: auto;
+    border-right-width: 0;
+    border-bottom-width: 2px;
   }
 
   .settings-content {

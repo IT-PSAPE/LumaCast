@@ -2,9 +2,13 @@ import { Tabs as BaseTabs } from '@base-ui/react/tabs';
 import { createContext, useContext, type ReactNode } from 'react';
 import { cn } from './cn';
 import { cv } from './cv';
+import { useToolbarSize } from './toolbar';
 
 // Tabs switches between views and owns the panels for them. It is not
 // SegmentedControl, which picks a value and has no panels. Keep them distinct.
+//
+// A tab is as tall as the toolbar row it sits in (sm 36, md 48), so tabs fill
+// the row and the active line lands on its bottom edge.
 
 type Orientation = 'horizontal' | 'vertical';
 type Variant = 'underline' | 'plain';
@@ -15,6 +19,7 @@ export interface TabsProps {
   onValueChange: (value: string) => void;
   orientation?: Orientation;
   variant?: Variant;
+  /** Defaults to the surrounding Toolbar: `sm` in a small one, `md` in a medium or large one. `sm` elsewhere. */
   size?: Size;
   'aria-label'?: string;
   'aria-labelledby'?: string;
@@ -26,6 +31,8 @@ export interface TabsProps {
 export interface TabsListProps {
   'aria-label'?: string;
   'aria-labelledby'?: string;
+  /** Rule along the list's edge (underline only). `false` when the row around the list draws it: the tabs then sit on that rule. Default true. */
+  divided?: boolean;
   className?: string;
   children: ReactNode;
 }
@@ -66,6 +73,8 @@ function useTabsStyle() {
   return context;
 }
 
+// The rule is an inset shadow, not a border: the active line paints over it, so
+// the list stays exactly one tab tall and a scrolling list cannot clip the line.
 const listStyles = cv({
   base: 'flex',
   variants: {
@@ -77,19 +86,21 @@ const listStyles = cv({
       underline: '',
       plain: 'gap-2',
     },
+    divided: { true: '', false: '' },
   },
   compoundVariants: [
-    { variant: 'underline', orientation: 'horizontal', class: 'gap-0 border-b border-primary' },
-    { variant: 'underline', orientation: 'vertical', class: 'gap-0.5 border-r border-primary' },
+    { variant: 'underline', orientation: 'horizontal', divided: true, class: 'inset-shadow-[0_-1px_0_var(--border-color-primary)]' },
+    { variant: 'underline', orientation: 'vertical', divided: true, class: 'inset-shadow-[-1px_0_0_var(--border-color-primary)]' },
+    { variant: 'underline', orientation: 'horizontal', divided: false, class: '-mb-px self-stretch' },
   ],
-  defaultVariants: { orientation: 'horizontal', variant: 'underline' },
+  defaultVariants: { orientation: 'horizontal', variant: 'underline', divided: true },
 });
 
 const tabStyles = cv({
   base: [
     'flex cursor-pointer items-center gap-1.5 outline-none transition-colors',
     'text-tertiary hover:bg-surface-hover hover:text-secondary data-[active]:text-primary',
-    'focus-visible:ring-2 focus-visible:ring-focus-ring',
+    'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring',
     'data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
   ],
   variants: {
@@ -102,15 +113,15 @@ const tabStyles = cv({
       plain: 'data-[active]:text-primary',
     },
     size: {
-      sm: 'label-xs min-h-6 px-2',
-      md: 'label-xs min-h-8 px-3',
+      sm: 'label-xs min-h-toolbar-sm px-2',
+      md: 'label-xs min-h-toolbar-md px-3',
     },
   },
   compoundVariants: [
-    { variant: 'underline', orientation: 'horizontal', class: 'border-b-2 -mb-px' },
-    { variant: 'underline', orientation: 'vertical', class: 'w-full justify-start border-r-2 -mr-px' },
+    { variant: 'underline', orientation: 'horizontal', class: 'border-b-2' },
+    { variant: 'underline', orientation: 'vertical', class: 'w-full justify-start border-r-2' },
   ],
-  defaultVariants: { orientation: 'horizontal', variant: 'underline', size: 'md' },
+  defaultVariants: { orientation: 'horizontal', variant: 'underline', size: 'sm' },
 });
 
 function Root({
@@ -118,13 +129,15 @@ function Root({
   onValueChange,
   orientation = 'horizontal',
   variant = 'underline',
-  size = 'md',
+  size: sizeProp,
   'aria-label': ariaLabel,
   'aria-labelledby': ariaLabelledby,
   'aria-describedby': ariaDescribedby,
   className,
   children,
 }: TabsProps) {
+  const toolbarSize = useToolbarSize();
+  const size = sizeProp ?? (toolbarSize === null || toolbarSize === 'sm' ? 'sm' : 'md');
   return (
     <TabsStyleContext.Provider value={{ orientation, variant, size }}>
       <BaseTabs.Root
@@ -144,14 +157,14 @@ function Root({
   );
 }
 
-function List({ className, children, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledby }: TabsListProps) {
+function List({ divided, className, children, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledby }: TabsListProps) {
   const { orientation, variant } = useTabsStyle();
   return (
     <BaseTabs.List
       activateOnFocus
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledby}
-      className={listStyles({ orientation, variant, className })}>
+      className={listStyles({ orientation, variant, divided, className })}>
       {children}
     </BaseTabs.List>
   );

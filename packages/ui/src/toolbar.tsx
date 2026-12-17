@@ -67,11 +67,20 @@ export interface ToolbarProps extends Omit<HTMLAttributes<HTMLDivElement>, 'chil
 }
 
 // Toolbar.Button follows the toolbar's size: sm 24, md 28, lg 34 (Figma Toolbar card).
-const ToolbarContext = createContext<{
+interface ToolbarStyleValue {
   size: 'sm' | 'md' | 'lg';
   variant: NonNullable<ToolbarProps['variant']>;
   iconTone: NonNullable<ToolbarProps['iconTone']>;
-}>({ size: 'md', variant: 'plain', iconTone: 'default' });
+}
+const ToolbarContext = createContext<ToolbarStyleValue | null>(null);
+const DEFAULT_TOOLBAR: ToolbarStyleValue = { size: 'md', variant: 'plain', iconTone: 'default' };
+
+/** Size of the surrounding toolbar row, or null outside one. `floating` has no fixed height, so it has no size. */
+export function useToolbarSize() {
+  const toolbar = useContext(ToolbarContext);
+  return toolbar && toolbar.variant !== 'floating' ? toolbar.size : null;
+}
+
 const BUTTON_SIZE: Record<'sm' | 'md' | 'lg', ButtonSize> = { sm: 'sm', md: 'lg', lg: 'xl' };
 
 function Root({
@@ -101,7 +110,7 @@ export interface ToolbarButtonProps extends ButtonRootProps {
  * focus, matching the actual rendered element.
  */
 function Action({ icon = false, ref, children, disabled = false, loading = false, size, className, ...buttonProps }: ToolbarButtonProps) {
-  const toolbar = useContext(ToolbarContext);
+  const toolbar = useContext(ToolbarContext) ?? DEFAULT_TOOLBAR;
   const unavailable = disabled || loading;
   const resolvedSize = size ?? (toolbar.variant === 'floating' ? 'lg' : BUTTON_SIZE[toolbar.size]);
   const iconClassName = cn(toolbar.iconTone === 'brand' && !unavailable && '[&>svg]:text-brand', className);

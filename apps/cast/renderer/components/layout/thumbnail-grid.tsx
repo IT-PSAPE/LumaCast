@@ -10,7 +10,7 @@ interface ThumbnailGridProps extends Omit<HTMLAttributes<HTMLDivElement>, 'style
 
 export function ThumbnailGrid({ columns, children, className, ...rest }: ThumbnailGridProps) {
   return (
-    <div className={cn('grid gap-1.5', className)} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }} {...rest} >
+    <div className={cn('grid gap-1', className)} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }} {...rest} >
       {children}
     </div>
   );
@@ -64,7 +64,7 @@ export function VirtualizedThumbnailGrid({
       overscan={overscan}
       activeIndex={activeRowIndex}
       retainedIndexes={retainedRowIndexes}
-      itemGap={6}
+      itemGap={4}
       scrollToIndexRef={scrollToIndexRef}
       className={containerClassName}
       {...rest}

@@ -42,7 +42,7 @@ export interface TilePartProps {
 }
 
 const tileStyles = cv({
-  base: 'group/tile relative isolate flex min-w-0 overflow-hidden rounded-container bg-secondary transition-colors motion-reduce:transition-none after:pointer-events-none after:absolute after:inset-0 after:rounded-container after:content-[""]',
+  base: 'group/tile relative isolate flex min-w-0 overflow-hidden rounded-hairline bg-secondary transition-colors motion-reduce:transition-none after:pointer-events-none after:absolute after:inset-0 after:rounded-hairline after:content-[""]',
   variants: {
     orientation: { vertical: 'flex-col', horizontal: 'flex-row' },
     selected: {

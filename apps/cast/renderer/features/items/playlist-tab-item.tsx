@@ -13,8 +13,8 @@ export function PlaylistTabItem({ items }: { items: PlaylistDeckSequenceItem[] }
   }
 
   return (
-    <Tabs value={currentPlaylistEntryId ?? ''} variant="plain" className="contents" onValueChange={selectPlaylistEntry}>
-      <Tabs.List aria-label="Playlist items" className="min-w-0 overflow-x-auto [&>*]:shrink-0">
+    <Tabs value={currentPlaylistEntryId ?? ''} className="contents" onValueChange={selectPlaylistEntry}>
+      <Tabs.List aria-label="Playlist items" divided={false} className="min-w-0 flex-1 overflow-x-auto scrollbar-hidden [&>*]:shrink-0">
         {items.map((item) => <Tabs.Tab key={item.entryId} value={item.entryId}>{getLabel(item)}</Tabs.Tab>)}
       </Tabs.List>
     </Tabs>

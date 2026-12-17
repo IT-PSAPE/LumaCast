@@ -53,7 +53,7 @@ export function MediaTileBody(props: MediaItemProps) {
           if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) props.onContextMenuTarget?.(asset.id);
         }}
         onTouchStartCapture={() => props.onContextMenuTarget?.(asset.id)}
-        className="rounded-container focus-visible:ring-2 focus-visible:ring-brand"
+        className="rounded-hairline focus-visible:ring-2 focus-visible:ring-brand"
       >
         <Thumbnail.Tile
           onClick={handleAssignLayer}

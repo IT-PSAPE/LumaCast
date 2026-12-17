@@ -113,7 +113,7 @@ export function ItemEditorSlideList({ getScrollElement }: { getScrollElement: ()
           estimateSize={160}
           activeIndex={state.currentSlideIndex}
           retainedIndexes={activeSlideIndex === -1 ? [] : [activeSlideIndex]}
-          itemGap={12}
+          itemGap={4}
           scrollToIndexRef={virtualScrollToIndexRef}
           className="min-w-0 isolate"
           role="grid"

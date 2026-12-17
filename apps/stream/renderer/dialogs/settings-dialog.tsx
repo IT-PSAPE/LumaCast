@@ -241,7 +241,7 @@ export function SettingsDialog({
 
 
     ><Modal.Header><Modal.Title>Settings</Modal.Title></Modal.Header>
-      <Tabs value={page} onValueChange={(next) => selectPage(next as SettingsPage)} orientation="vertical" variant="plain" className="settings-dialog-root">
+      <Tabs value={page} onValueChange={(next) => selectPage(next as SettingsPage)} orientation="vertical" className="settings-dialog-root">
         <Tabs.List className="settings-nav">
           {SETTINGS_PAGES.map((item) => <Tabs.Tab key={item.id} value={item.id}>{item.label}</Tabs.Tab>)}
         </Tabs.List>

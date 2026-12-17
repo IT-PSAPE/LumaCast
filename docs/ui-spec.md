@@ -28,7 +28,7 @@ and `settings`.
 | --- | --- | --- |
 | Primary view control | Show | `show` |
 | Primary view control | Edit | `item-editor` |
-| Primary view control | Themes | `theme-editor` |
+| More views menu | Themes | `theme-editor` |
 | More views menu | Overlay | `overlay-editor` |
 | More views menu | Stage | `stage-editor` |
 | More views menu | Macros | `macro-editor` |

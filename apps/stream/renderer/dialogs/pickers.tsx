@@ -74,7 +74,7 @@ export function CapturePicker({
 
   return (
     <Modal open onClose={onClose}><Modal.Header><Modal.Title>{captureTargetSourceId ? (runtimesSnapshot.has(captureTargetSourceId) ? 'Change capture' : 'Reconnect capture') : captureKind === 'audio' ? 'Select a display for audio' : captureKind === 'screen' ? 'Select a display' : 'Select a window'}</Modal.Title></Modal.Header>
-        <ScrollArea className="min-h-width-sm flex-1" viewportClassName="[&>div]:grid [&>div]:grid-cols-[repeat(auto-fill,minmax(var(--spacing-width-xs),1fr))] [&>div]:gap-3 [&>div]:p-4">
+        <ScrollArea className="min-h-width-sm flex-1" viewportClassName="[&>div]:grid [&>div]:grid-cols-[repeat(auto-fill,minmax(var(--spacing-width-xs),1fr))] [&>div]:gap-1 [&>div]:p-4">
           {captureOptions.length === 0
             ? <div className={EMPTY_NOTE}>No {captureKind === 'window' ? 'windows' : 'displays'} are available.</div>
             : captureOptions.map((option) => <Tile key={option.id} disabled={working || !canCapture} onClick={() => onSelect(option)}>

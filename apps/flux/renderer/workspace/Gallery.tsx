@@ -14,7 +14,7 @@ const revealClasses =
 
 const TILE_ASPECT = 1.4;
 const SCROLL_BUCKET_PX = 96;
-const DEFAULT_GEOMETRY = { gap: 12, padding: 12, extra: 30 };
+const DEFAULT_GEOMETRY = { gap: 4, padding: 12, extra: 30 };
 
 export function Gallery() {
   const ui = useUiStore();
@@ -177,7 +177,7 @@ export function Gallery() {
           ref={gridRef}
           role="group"
           aria-label="Photo grid"
-          className="grid content-start gap-3 p-3 max-[1200px]:gap-2"
+          className="grid content-start gap-1 p-3"
           onFocus={onGridFocus}
           onBlur={onGridBlur}
           style={{

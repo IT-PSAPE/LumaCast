@@ -146,7 +146,7 @@ export function ProgramPanel() {
           <SpeakerX />
         </Toolbar.Button>
       </Toolbar>
-      <Tabs value={bottomTab} variant="plain" className="contents" onValueChange={handleTabChange}>
+      <Tabs value={bottomTab} className="contents" onValueChange={handleTabChange}>
         <BinControlsProvider
           searchValue={searchValue}
           onSearchChange={setSearchValue}
@@ -154,14 +154,12 @@ export function ProgramPanel() {
           onViewModeChange={setViewMode}
           grid={grid}
         >
-          <Panel.Subheader>
-            <Tabs.List aria-label="Bottom panel" className="mr-auto gap-2 min-w-0 overflow-x-auto">
-              <Tabs.Tab value="overlays">Overlays</Tabs.Tab>
-              <Tabs.Tab value="stage">Stage</Tabs.Tab>
-              <Tabs.Tab value="macros">Macros</Tabs.Tab>
-              <Tabs.Tab value="timers">Timers</Tabs.Tab>
-            </Tabs.List>
-          </Panel.Subheader>
+          <Tabs.List aria-label="Bottom panel" className="min-w-0 shrink-0 overflow-x-auto scrollbar-hidden [&>*]:shrink-0">
+            <Tabs.Tab value="overlays">Overlays</Tabs.Tab>
+            <Tabs.Tab value="stage">Stage</Tabs.Tab>
+            <Tabs.Tab value="macros">Macros</Tabs.Tab>
+            <Tabs.Tab value="timers">Timers</Tabs.Tab>
+          </Tabs.List>
           {bottomTab !== 'timers' && (
             <Panel.Subheader>
               <div className="ml-auto w-full min-w-0 max-w-width-md">

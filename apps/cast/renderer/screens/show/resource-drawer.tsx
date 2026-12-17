@@ -154,7 +154,7 @@ function Root({ children }: { children: ReactNode }) {
 
   return (
     <ResourceDrawerContext.Provider value={value}>
-      <Tabs value={drawerTab} variant="plain" className="contents" onValueChange={handleTabChange}>
+      <Tabs value={drawerTab} className="contents" onValueChange={handleTabChange}>
         <BinControlsProvider
           searchValue={searchValue}
           onSearchChange={setSearchValue}
@@ -190,11 +190,11 @@ function Header() {
   const { state } = useDrawer();
 
   return (
-    <div className="flex h-8 items-center gap-1.5 border-b border-primary px-1">
+    <div className="flex h-toolbar-sm items-center gap-1.5 border-b border-primary px-1">
       {/* w-auto overrides Tabs.List's own `w-full`, which would otherwise act as a
           flex basis of 100% and starve the search field. The list shrinks and
           scrolls when the pane is narrow, so the search and More menu stay visible. */}
-      <Tabs.List aria-label="Resource tabs" className="w-auto shrink gap-0.5 min-w-0 overflow-x-auto scrollbar-hidden [&>*]:shrink-0">
+      <Tabs.List aria-label="Resource tabs" divided={false} className="w-auto shrink min-w-0 overflow-x-auto scrollbar-hidden [&>*]:shrink-0">
         <Tabs.Tab value="deck">Deck</Tabs.Tab>
         <Tabs.Tab value="themes">Themes</Tabs.Tab>
         <Tabs.Tab value="image">Images</Tabs.Tab>

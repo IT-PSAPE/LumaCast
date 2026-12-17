@@ -288,7 +288,7 @@ test('Resource editors share centered full-pane empty states and preserve local 
     await expect(editor.locator('[data-pane-id="overlay-list"]').getByText('Watermark', { exact: true })).toBeVisible();
     await expect(editor.locator('[data-ui-region="stage-panel"] canvas').first()).toBeVisible();
 
-    await page.getByRole('group', { name: 'Application views' }).getByRole('button', { name: 'Themes', exact: true }).click();
+    await openView('Themes');
     const themeList = editor.locator('[data-pane-id="theme-list"]');
     await expect(themeList.getByRole('button', { name: 'Create lyric theme', exact: true })).toBeVisible();
     await expect(themeList.getByRole('button', { name: 'Create presentation theme', exact: true })).toBeVisible();

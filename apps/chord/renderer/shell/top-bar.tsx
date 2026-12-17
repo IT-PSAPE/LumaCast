@@ -148,7 +148,7 @@ function ProjectSettingsPopover() {
         </Button>} />
         <Popover.Content placement="bottom-start" offset={6} className="flex w-64 flex-col gap-3">
         <CompositionFields />
-        <div role="group" aria-label={`Theme preset, ${current?.label ?? 'Custom'}`} className="grid grid-cols-3 gap-2">
+        <div role="group" aria-label={`Theme preset, ${current?.label ?? 'Custom'}`} className="grid grid-cols-3 gap-1">
           {THEME_PRESETS.map((preset) => (
             <Tile key={preset.id} selected={presetId === preset.id} aria-label={preset.label} onClick={() => applyPreset(preset.id)}>
               <Tile.Media aspect="3 / 1">
