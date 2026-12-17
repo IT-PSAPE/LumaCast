@@ -28,7 +28,7 @@ vi.mock('electron', () => ({
 const scene = { width: 1920, height: 1080, slide: { id: 'slide' }, nodes: [] } as unknown as NdiGpuSceneSnapshot['scene'];
 function snapshot(revisionId = 'scene:1', takeSequenceId = 1): NdiGpuSceneSnapshot {
   return {
-    name: 'audience', revisionId, scene,
+    name: 'audience', surface: 'program', revisionId, scene,
     binding: { currentSlideText: null, nextSlideText: null, slideNotes: null, timerReadings: {} },
     layerVideo: null,
     telemetry: { captureDurationMs: 0, readbackDurationMs: 0, skippedCaptures: 0,
@@ -46,7 +46,7 @@ beforeEach(() => {
   vi.useFakeTimers(); vi.clearAllMocks(); mocks.windows.length = 0;
   mocks.packaged = false;
   vi.stubEnv('ELECTRON_RENDERER_URL', undefined);
-  state = { audience: true, stage: false };
+  state = { audience: true, stage: false, 'aux-1': false, 'aux-2': false };
   reportError = vi.fn();
   const service = {
     getOutputState: () => ({ ...state }),

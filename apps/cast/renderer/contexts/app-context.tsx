@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useObservabilityPort } from './observability-port';
-import type { AppSnapshot, NdiDiagnostics, NdiOutputConfig, NdiOutputConfigMap, NdiOutputName, NdiOutputState } from '@lumacast/protocol';
+import { NDI_OUTPUT_NAMES, ndiOutputRecord, type AppSnapshot, type NdiDiagnostics, type NdiOutputConfig, type NdiOutputConfigMap, type NdiOutputName, type NdiOutputState } from '@lumacast/protocol';
 import type { SnapshotPatch } from '@lumacast/protocol';
 import type { ThemeMode } from '../types/ui';
 import { useAppStore, useShallow } from './app-store';
@@ -42,8 +42,6 @@ interface NdiSlice {
   state: { outputConfigs: NdiOutputConfigMap; outputState: NdiOutputState };
   actions: {
     setOutputEnabled: (name: NdiOutputName, enabled: boolean) => void;
-    toggleAudienceOutput: () => void;
-    toggleStageOutput: () => void;
     updateOutputConfig: (name: NdiOutputName, config: Partial<NdiOutputConfig>) => void;
   };
 }
@@ -94,7 +92,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [resolvedTheme]);
 
   // NDI diagnostics + output state subscriptions.
-  const lastSenderNamesRef = useRef<{ audience: string | null; stage: string | null }>({ audience: null, stage: null });
+  const lastSenderNamesRef = useRef<Record<NdiOutputName, string | null>>(ndiOutputRecord(() => null));
   const lastErrorRef = useRef<string | null>(null);
   useEffect(() => {
     void castApi.getNdiDiagnostics().then(setNdiDiagnostics).catch((error) => {
@@ -113,7 +111,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // against the previous snapshot — keeps the timeline in sync with
       // the main process without needing dedicated IPC events.
       const prev = lastSenderNamesRef.current;
-      for (const name of ['audience', 'stage'] as const) {
+      for (const name of NDI_OUTPUT_NAMES) {
         const sender = diagnostics.senders[name];
         const previousName = prev[name];
         const nextName = sender?.senderName ?? null;
@@ -218,20 +216,16 @@ export function useNdi(): NdiSlice {
       record('error', 'Failed to toggle NDI output', { name, enabled, error: String(error) }, 'error');
     });
   }, [record, setStoreOutputEnabled]);
-  const toggleAudienceOutput = useCallback(() => setOutputEnabled('audience', !outputState.audience), [outputState.audience, setOutputEnabled]);
-  const toggleStageOutput = useCallback(() => setOutputEnabled('stage', !outputState.stage), [outputState.stage, setOutputEnabled]);
   const updateOutputConfig = useAppStore((s) => s.updateNdiOutputConfig);
   return useMemo(
     () => ({
       state: { outputConfigs, outputState },
       actions: {
         setOutputEnabled,
-        toggleAudienceOutput,
-        toggleStageOutput,
         updateOutputConfig,
       },
     }),
-    [outputConfigs, outputState, setOutputEnabled, toggleAudienceOutput, toggleStageOutput, updateOutputConfig],
+    [outputConfigs, outputState, setOutputEnabled, updateOutputConfig],
   );
 }
 
@@ -267,10 +261,8 @@ export function useNdiLiveState(): NdiLiveStateSlice {
  * key so per-frame diagnostics updates do not re-render subscribers.
  */
 export function useNdiOutputStatus(): Record<NdiOutputName, NdiOutputStatus> {
-  const audienceKey = useAppStore((s) => ndiOutputStatusKey(deriveNdiOutputStatus('audience', s.ndiOutputState, s.ndiDiagnostics)));
-  const stageKey = useAppStore((s) => ndiOutputStatusKey(deriveNdiOutputStatus('stage', s.ndiOutputState, s.ndiDiagnostics)));
-  return useMemo(
-    () => ({ audience: ndiOutputStatusFromKey(audienceKey), stage: ndiOutputStatusFromKey(stageKey) }),
-    [audienceKey, stageKey],
-  );
+  const keys = useAppStore(useShallow((s) => (
+    ndiOutputRecord((name) => ndiOutputStatusKey(deriveNdiOutputStatus(name, s.ndiOutputState, s.ndiDiagnostics)))
+  )));
+  return useMemo(() => ndiOutputRecord((name) => ndiOutputStatusFromKey(keys[name])), [keys]);
 }

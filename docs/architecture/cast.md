@@ -10,7 +10,7 @@ Per-app architecture for `apps/cast` and the packages it is built on (NDI output
   unique temporary file beside the saved configuration before publishing it by
   rename. A process interruption during the write leaves the last complete
   configuration in place.
-- Each enabled audience/stage output has a sandboxed offscreen Chromium window
+- Each enabled NDI output (audience, stage, and two for added channels) has a sandboxed offscreen Chromium window
   rendering the shared `SceneOutputStage`. The workbench sends bounded scene,
   binding and timestamped layer-video controls through `publishNdiGpuScene`;
   its renderer no longer reads or clones video pixel buffers. The output
@@ -790,4 +790,26 @@ holds the host wiring, and the studio itself is `@lumacast/stream-studio` and
 - **Window size.** The workbench is at least 830 px wide, the sum of Stream's
   panel minimums.
 - **NDI.** Stream's NDI runs in its own utility process. It shares no sender,
-  session, or diagnostics with Cast's Audience and Stage senders.
+  session, or diagnostics with Cast's senders.
+
+## Output channels (ADR-0147)
+
+`renderer/contexts/output-channels/` holds the channel model, its stored
+settings, and which channels are on. `renderer/features/outputs/` holds the
+settings page, the first output's toolbar button and the toolbar panel (a card on the page and
+a row in the panel are the same parts, from `output-channel-parts.tsx` and
+`output-menu.tsx`; the shell passes them to `AppToolbar`), and
+`features/playback/` the routes that run in the workbench:
+
+| Route | Where it runs |
+| --- | --- |
+| Show to NDI | The offscreen output windows and native senders described under NDI Telemetry, one per `NDI_OUTPUT_NAMES` entry |
+| Show to a display or to Stream | `show-feed.tsx` draws a captured `SceneOutputStage` |
+| Stream to a display or NDI | `renderer/application/stream/stream-outputs.tsx` |
+
+`main/output-displays.ts` lists displays and places output windows. The renderer
+can only name a display in the window's name (`parseOutputWindowName`); it cannot
+position a window. Turning on a channel fed by Stream starts the Stream host.
+The toolbar, its panel and the menu toggle channels through `useOutputChannelActions`. The
+assistant, which runs outside React's render, tries `setWindowOutputEnabled`
+first and falls back to main's NDI sender when that returns false.

@@ -1,3 +1,4 @@
+import { ndiOutputRecord } from '@lumacast/protocol';
 import type { NdiDiagnostics, NdiOutputConfig, NdiOutputConfigMap, NdiOutputName, NdiOutputState } from '@lumacast/protocol';
 import type { NdiServiceLike } from './ndi-protocol';
 
@@ -7,7 +8,7 @@ import type { NdiServiceLike } from './ndi-protocol';
  */
 export class NoopNdiService implements NdiServiceLike {
   private outputConfigs: NdiOutputConfigMap;
-  private readonly state: NdiOutputState = { audience: false, stage: false };
+  private readonly state: NdiOutputState = ndiOutputRecord(() => false);
   private readonly errorMessage: string;
 
   constructor(outputConfigs: NdiOutputConfigMap, errorMessage: string) {
@@ -31,11 +32,8 @@ export class NoopNdiService implements NdiServiceLike {
       runtimeLoaded: false,
       runtimePath: null,
       activeSender: null,
-      senders: { audience: null, stage: null },
-      availabilityDrops: {
-        audience: { outputDisabled: 0, senderUnavailable: 0 },
-        stage: { outputDisabled: 0, senderUnavailable: 0 },
-      },
+      senders: ndiOutputRecord(() => null),
+      availabilityDrops: ndiOutputRecord(() => ({ outputDisabled: 0, senderUnavailable: 0 })),
       sourceStatus: 'idle',
       lastError: this.errorMessage,
     };

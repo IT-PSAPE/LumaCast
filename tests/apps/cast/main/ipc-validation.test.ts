@@ -13,7 +13,7 @@ function validState(): Record<string, unknown> {
     'hasCurrentPlaylist', 'hasCurrentItem', 'hasCurrentSlide', 'hasMultipleSlides', 'hasEditableSelection',
     'canUndo', 'canRedo', 'canCut', 'canCopy', 'canPaste', 'hasEditableFocus', 'canDuplicate', 'canDelete',
     'canClearSelection', 'canTakeSlide', 'canGoToPreviousSlide', 'canGoToNextSlide', 'canExportWorkspace',
-    'audienceOutputEnabled', 'stageOutputEnabled',
+    'audienceOutputEnabled', 'hasStageOutput', 'stageOutputEnabled',
   ]) state[key] = false;
   return state;
 }

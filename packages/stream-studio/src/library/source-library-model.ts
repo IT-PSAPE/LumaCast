@@ -1,11 +1,12 @@
 import { flattenSourceLeaves, isCaptureResource, type StreamScene, type StreamSource } from '@lumacast/stream-model';
 import { getOriginSourceId } from '../source/source-runtime';
 
-export type SourceGroupId = 'cameras' | 'ndi' | 'media' | 'audio' | 'other';
+export type SourceGroupId = 'cameras' | 'outputs' | 'ndi' | 'media' | 'audio' | 'other';
 
 /** The library's groups, in the order they are listed. */
 export const SOURCE_GROUPS: ReadonlyArray<{ id: SourceGroupId; label: string }> = [
   { id: 'cameras', label: 'Cameras' },
+  { id: 'outputs', label: 'Outputs' },
   { id: 'ndi', label: 'NDI' },
   { id: 'media', label: 'Media and graphics' },
   { id: 'audio', label: 'Audio' },
@@ -31,6 +32,7 @@ export function sourceGroupOf(source: StreamSource): SourceGroupId {
   switch (source.kind) {
     case 'camera': return 'cameras';
     case 'ndi': return 'ndi';
+    case 'host-feed': return 'outputs';
     case 'image': case 'slideshow': case 'presentation': case 'text': case 'color': case 'browser': return 'media';
     case 'media': return source.mediaKind === 'audio' ? 'audio' : 'media';
     case 'microphone': case 'desktop-audio': case 'application-audio': return 'audio';

@@ -83,7 +83,7 @@ export function decodeSource(value: unknown, groupDepth = 0): StreamSource {
     || (value.kind !== 'display' && value.kind !== 'window'))) throw new Error('Project contains invalid cursor capture settings.');
   if (value.deviceId !== undefined && (typeof value.deviceId !== 'string' || value.deviceId.length > 512)) throw new Error('Project contains an invalid media device.');
   if (value.captureAudioEnabled !== undefined && (typeof value.captureAudioEnabled !== 'boolean'
-    || (value.kind !== 'display' && value.kind !== 'window' && value.kind !== 'camera' && value.kind !== 'ndi'))) {
+    || (value.kind !== 'display' && value.kind !== 'window' && value.kind !== 'camera' && value.kind !== 'ndi' && value.kind !== 'host-feed'))) {
     throw new Error('Project contains invalid capture audio settings.');
   }
   if (value.audioDeviceId !== undefined && (value.kind !== 'camera' || typeof value.audioDeviceId !== 'string'
@@ -288,6 +288,9 @@ export function decodeSource(value: unknown, groupDepth = 0): StreamSource {
       || value.ndiUrlAddress.length > 2048 || /[\u0000-\u001f\u007f]/.test(value.ndiUrlAddress))))) {
     throw new Error('Project contains an invalid NDI source.');
   }
+  if (value.kind === 'host-feed' && (typeof value.hostFeedId !== 'string' || !value.hostFeedId || value.hostFeedId.length > 128)) {
+    throw new Error('Project contains an invalid output source.');
+  }
   let children: StreamSource[] | undefined;
   if (value.kind === 'group') {
     if (!Array.isArray(value.children) || value.children.length > 10000) throw new Error('Project contains an invalid source group.');
@@ -331,6 +334,7 @@ export function decodeSource(value: unknown, groupDepth = 0): StreamSource {
     ...(typeof value.captureAudioApplicationPath === 'string' ? { captureAudioApplicationPath: value.captureAudioApplicationPath } : {}),
     ...(value.kind === 'ndi' ? { ndiSourceName: value.ndiSourceName as string,
       ...(typeof value.ndiUrlAddress === 'string' ? { ndiUrlAddress: value.ndiUrlAddress } : {}) } : {}),
+    ...(value.kind === 'host-feed' ? { hostFeedId: value.hostFeedId as string } : {}),
     ...(value.kind === 'application-audio' && typeof value.applicationPath === 'string' ? { applicationPath: value.applicationPath } : {}),
     ...((value.kind === 'display' || value.kind === 'window') ? { cursorMode: (value.cursorMode as CaptureCursorMode | undefined) ?? 'motion' } : {}),
     ...(typeof value.deviceId === 'string' ? { deviceId: value.deviceId } : {}),

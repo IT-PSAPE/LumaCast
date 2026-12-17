@@ -1,10 +1,9 @@
 import type { AppMenuState } from '@lumacast/commands';
 import { type ItemRef, type ItemType, type ThemeOwnerType } from '@lumacast/composition';
-import { type CodecContext, CodecError, type NdiOutputName } from '@lumacast/protocol';
+import { type CodecContext, CodecError } from '@lumacast/protocol';
 
 export const ITEM_TYPES = ['presentation', 'lyric'] as const satisfies readonly ItemType[];
 export const THEME_OWNER_TYPES = ['presentation', 'lyric', 'overlay'] as const satisfies readonly ThemeOwnerType[];
-export const NDI_OUTPUT_NAMES = new Set<NdiOutputName>(['audience', 'stage']);
 
 export function childContext(context: CodecContext, field: string): CodecContext {
   return { ...context, path: context.path ? `${context.path}.${field}` : field };
@@ -41,7 +40,7 @@ const APP_MENU_BOOLEAN_KEYS = [
   'hasCurrentPlaylist', 'hasCurrentItem', 'hasCurrentSlide', 'hasMultipleSlides', 'hasEditableSelection',
   'canUndo', 'canRedo', 'canCut', 'canCopy', 'canPaste', 'hasEditableFocus', 'canDuplicate', 'canDelete',
   'canClearSelection', 'canTakeSlide', 'canGoToPreviousSlide', 'canGoToNextSlide', 'canExportWorkspace',
-  'audienceOutputEnabled', 'stageOutputEnabled',
+  'audienceOutputEnabled', 'hasStageOutput', 'stageOutputEnabled',
 ] as const satisfies readonly (keyof AppMenuState)[];
 
 /** Strict decode of the renderer's menu state: enums and booleans only, unknown keys dropped. */

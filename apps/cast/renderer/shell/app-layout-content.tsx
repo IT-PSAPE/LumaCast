@@ -1,6 +1,7 @@
 import { useCast } from '../contexts/app-context';
 import { useAppMenu } from '../application/use-app-menu';
 import { AgentChatTrigger } from '../features/agent';
+import { OutputToggles } from '../features/outputs';
 import { AppToolbar } from '../features/workbench';
 import { useCommandPalette } from '../contexts/command-palette-context';
 import { StatusBar } from './status-bar';
@@ -15,7 +16,7 @@ export function AppLayoutContent() {
 
   return (
     <div className="relative flex h-screen flex-col">
-      <AppToolbar onOpenCommandPalette={openCommandPalette} assistant={<AgentChatTrigger />} />
+      <AppToolbar onOpenCommandPalette={openCommandPalette} outputs={<OutputToggles />} assistant={<AgentChatTrigger />} />
       <main className="min-h-0 flex-1">
         {snapshot ? (
           <>
@@ -26,18 +27,18 @@ export function AppLayoutContent() {
         ) : snapshotLoadError && !isLoadingSnapshot ? (
           <div className="flex h-full items-center justify-center p-6">
             <div className="flex max-w-xl flex-col gap-3 rounded-container border border-secondary bg-secondary p-5 text-left">
-              <div className="text-base font-semibold text-primary">LumaCast could not load its project data.</div>
-              <div className="text-sm text-secondary">
+              <div className="text-label-md font-semibold text-primary">LumaCast could not load its project data.</div>
+              <div className="text-body-sm text-secondary">
                 {snapshotLoadError}
               </div>
-              <div className="text-xs text-tertiary">
+              <div className="text-body-sm text-tertiary">
                 This often points to a corrupted or incompatible local database on this machine.
               </div>
               <div>
                 <Button
                   variant="primary"
                   onClick={() => { void retrySnapshotLoad(); }}
-                  className="text-sm"
+                  className="text-body-sm"
                 >
                   Retry startup
                 </Button>

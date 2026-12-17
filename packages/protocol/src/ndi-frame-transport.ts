@@ -1,4 +1,5 @@
 import { NDI_OUTPUT_HEIGHT, NDI_OUTPUT_WIDTH } from './ndi';
+import { isNdiOutputName } from './ndi-observability';
 import type { NdiFrameRelease, NdiFrameTelemetry, NdiOutputName } from './ndi-observability';
 import { sanitizeNdiFrameTelemetry } from './codecs';
 
@@ -73,10 +74,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function isOutputName(value: unknown): value is NdiOutputName {
-  return value === 'audience' || value === 'stage';
-}
-
 export function isNdiFrameTransportAttemptId(value: unknown): value is string {
   return typeof value === 'string'
     && value.length > 0
@@ -100,7 +97,7 @@ export function isNdiFrameTransportPortAnnouncement(
   if (!isRecord(value)) return false;
   return value.type === NDI_FRAME_TRANSPORT_WINDOW_MESSAGE
     && value.version === NDI_FRAME_TRANSPORT_VERSION
-    && isOutputName(value.name);
+    && isNdiOutputName(value.name);
 }
 
 /**

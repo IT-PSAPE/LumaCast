@@ -1,4 +1,5 @@
 import { SourcesDock, type SourcesDockProps } from '../docks/sources-dock';
+import type { AddSourceMenuActions } from '../docks/sources-dock-model';
 import { canReferenceScene, flattenSourceLeaves, createDefaultTextStyle, desktopAudioCaptureModeForPlatform, supportsApplicationAudioCapture } from '@lumacast/stream-model';
 import type { DesktopAudioCaptureMode, StreamPlatform, StreamProject, StreamScene, StreamSource } from '@lumacast/stream-model';
 import type { StereoLevel } from '../audio/audio-meter-model';
@@ -60,6 +61,7 @@ export interface SourcesDockContainerProps {
   ndi: NdiDockState;
   runtime: SourcesDockRuntimeView;
   workbench: WorkbenchDockState;
+  hostFeeds: NonNullable<AddSourceMenuActions['hostFeeds']>;
   onOpenNdiInput: () => void;
   onOpenSourceProperties: (sourceId: string) => void;
   /** Draws the dock in the host's own panels; see `SourcesDockProps.chrome`. */
@@ -78,6 +80,7 @@ export function createSourcesDockProps({
   ndi,
   runtime,
   workbench,
+  hostFeeds,
   onOpenNdiInput,
   onOpenSourceProperties,
   chrome,
@@ -146,6 +149,7 @@ export function createSourcesDockProps({
       onReuseSource: sourceFeature.reuseSource,
       project: runtime.galleryPreview?.project,
       previewElements: runtime.galleryPreview,
+      hostFeeds: { ...hostFeeds, onAdd: (id) => { sourceFeature.setSourceMenuOpen(false); hostFeeds.onAdd(id); } },
       onAddNdi: () => { sourceFeature.setSourceMenuOpen(false); onOpenNdiInput(); },
       desktopAudioMode,
       applicationAudioSupported,
@@ -248,6 +252,7 @@ export function ConnectedSourcesDock({ chrome }: { chrome?: SourcesDockProps['ch
       resourceStatuses,
     }}
     workbench={workbench}
+    hostFeeds={actions.hostFeeds}
     onOpenNdiInput={actions.openNdiInput}
     onOpenSourceProperties={actions.openSourceProperties}
     chrome={chrome}

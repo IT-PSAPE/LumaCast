@@ -6,6 +6,7 @@ import { useWorkbench } from '../../contexts/workbench-context';
 import { streamSettingsTabFor } from '../../features/stream-settings';
 import { StreamScreen } from '../../screens/stream/page';
 import { StreamBoundary } from './stream-boundary';
+import { StreamOutputs, StreamOutputsFailure, useCastFeeds } from './stream-outputs';
 import { StreamPlace, type StreamPlacement } from './stream-place';
 import { StreamFiguresPublisher, StreamShortcutGate, StreamSummaryPublisher } from './stream-publishers';
 import { StreamStartPanel } from './stream-start-panel';
@@ -30,6 +31,7 @@ export default function StreamRuntime({ placement, settingsPage }: StreamRuntime
   const { start, retry } = useStreamRuntimeStart();
   const { actions: { setSettingsTab, setWorkbenchMode }, overlayStack } = useWorkbench();
   const channels = useChannelVisibility();
+  const castFeeds = useCastFeeds();
 
   const openSettings = useCallback((page: StreamSettingsPageId) => {
     setSettingsTab(streamSettingsTabFor(page));
@@ -44,7 +46,13 @@ export default function StreamRuntime({ placement, settingsPage }: StreamRuntime
   const suppressOutputErrorNotification = useCallback((outputId: string) => suppressRef.current(outputId), []);
 
   if (start.status !== 'started') {
-    return <StreamPlace placement={placement}><StreamStartPanel failure={start.status === 'failed' ? start.message : undefined} onRetry={retry} /></StreamPlace>;
+    const failure = start.status === 'failed' ? start.message : undefined;
+    return (
+      <>
+        {failure !== undefined ? <StreamOutputsFailure message={failure} /> : null}
+        <StreamPlace placement={placement}><StreamStartPanel failure={failure} onRetry={retry} /></StreamPlace>
+      </>
+    );
   }
 
   return (
@@ -55,9 +63,11 @@ export default function StreamRuntime({ placement, settingsPage }: StreamRuntime
         onOpenSettings={() => openSettings('channels')}
         suppressOutputErrorNotification={suppressOutputErrorNotification}
         runtimeStatsPolling="on-demand"
+        hostFeeds={castFeeds}
       >
         <StreamFiguresPublisher />
         <StreamSummaryPublisher />
+        <StreamOutputs />
         <StreamShortcutGate active={placement === 'screen' && overlayStack.stack.length === 0} />
         <StreamPlace placement={placement}>
           <StreamBoundary fallback={(message, reset) => <StreamStartPanel failure={message} onRetry={reset} />}>

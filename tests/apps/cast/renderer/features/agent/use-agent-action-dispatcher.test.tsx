@@ -128,7 +128,10 @@ vi.mock('../../../../../../apps/cast/renderer/contexts/workbench-context', async
 
 vi.mock('../../../../../../apps/cast/renderer/contexts/app-context', () => ({
   useCast: () => ({ snapshot: h.state.snapshot, canUndo: true, canRedo: false, ...h.cast }),
-  useNdi: () => ({ state: { outputState: h.state.outputState }, actions: {} }),
+  useNdiOutputStatus: () => ({
+    audience: { kind: h.state.outputState.audience ? 'ready' : 'off' },
+    stage: { kind: h.state.outputState.stage ? 'ready' : 'off' },
+  }),
 }));
 
 vi.mock('../../../../../../apps/cast/renderer/contexts/slide-context', () => ({
@@ -232,6 +235,7 @@ vi.mock('../../../../../../apps/cast/renderer/contexts/timers/timers-context', (
   useTimers: () => h.timers,
 }));
 
+const { DEFAULT_OUTPUT_CHANNELS, useOutputChannelsStore } = await import('../../../../../../apps/cast/renderer/contexts/output-channels');
 const { AgentActionDispatcher } = await import('../../../../../../apps/cast/renderer/application/agent/agent-action-dispatcher');
 
 // ─── Harness ────────────────────────────────────────────────────────
@@ -286,6 +290,7 @@ beforeEach(() => {
     onAgentBatch: vi.fn((callback: Emit<AgentBatchEvent>) => { emitBatch = callback; return () => {}; }),
     onAgentActionCancelled: vi.fn((callback: Emit<{ requestId: string }>) => { emitCancelled = callback; return () => {}; }),
     createPlaylist: vi.fn(async () => patchWith('playlists', ['pl-1'])),
+    setNdiOutputEnabled: vi.fn(async () => ({ audience: true })),
     deletePlaylist: vi.fn(async () => patchWith('playlists', [], ['pl-1'])),
     listPlaylists: vi.fn(async () => [{ id: 'pl-1', name: 'Sunday' }]),
     createItem: vi.fn(async () => ({ itemId: 'item-9', patch: patchWith('presentations', ['item-9']) })),
@@ -608,6 +613,31 @@ describe('show-safety interlock', () => {
 
     const response = await dispatch({ actionId: 'slide.take', params: {}, interlockEnabled: false });
     expect(response).toMatchObject({ outcome: 'succeeded' });
+  });
+});
+
+describe('output.setEnabled', () => {
+  const [audience] = DEFAULT_OUTPUT_CHANNELS;
+  afterEach(() => useOutputChannelsStore.setState({ channels: DEFAULT_OUTPUT_CHANNELS, activeIds: new Set() }));
+
+  it('reaches main for an output sent over NDI', async () => {
+    await dispatch({ actionId: 'output.setEnabled', params: { name: 'audience', enabled: true } });
+    expect(castApi.setNdiOutputEnabled).toHaveBeenCalledWith('audience', true);
+  });
+
+  it('switches an output assigned to a display here, not its idle NDI sender', async () => {
+    useOutputChannelsStore.setState({ channels: [{ ...audience!, destination: { kind: 'display', displayId: '5', displayName: 'Projector' } }] });
+    const response = await dispatch({ actionId: 'output.setEnabled', params: { name: 'audience', enabled: true } });
+    expect(response).toMatchObject({ outcome: 'succeeded' });
+    expect([...useOutputChannelsStore.getState().activeIds]).toEqual(['audience']);
+    expect(castApi.setNdiOutputEnabled).not.toHaveBeenCalled();
+  });
+
+  it('fails for an output that was removed, instead of turning on its NDI sender', async () => {
+    useOutputChannelsStore.setState({ channels: [audience!] });
+    const response = await dispatch({ actionId: 'output.setEnabled', params: { name: 'stage', enabled: true } });
+    expect(response).toMatchObject({ outcome: 'failed' });
+    expect(castApi.setNdiOutputEnabled).not.toHaveBeenCalled();
   });
 });
 

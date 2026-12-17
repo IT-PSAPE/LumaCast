@@ -7,7 +7,7 @@ const fakes = vi.hoisted(() => ({
   cast: { canUndo: false, canRedo: false, undo: vi.fn(), redo: vi.fn(), setStatusText: vi.fn() },
   ndi: {
     state: { outputState: { audience: false, stage: false } },
-    actions: { toggleAudienceOutput: vi.fn(), toggleStageOutput: vi.fn() },
+    actions: { setOutputEnabled: vi.fn() },
   },
   navigation: {
     currentPlaylistId: null,
@@ -67,6 +67,10 @@ const fakes = vi.hoisted(() => ({
 vi.mock('../../../../../apps/cast/renderer/contexts/app-context', () => ({
   useCast: () => fakes.cast,
   useNdi: () => fakes.ndi,
+  useNdiOutputStatus: () => ({
+    audience: { kind: fakes.ndi.state.outputState.audience ? 'ready' : 'off' },
+    stage: { kind: fakes.ndi.state.outputState.stage ? 'ready' : 'off' },
+  }),
 }));
 vi.mock('../../../../../apps/cast/renderer/contexts/canvas/canvas-context', () => ({
   useElements: () => fakes.elements,
@@ -97,6 +101,7 @@ vi.mock('../../../../../apps/cast/renderer/hooks/use-clear-all-output', () => ({
 }));
 
 import { useAppMenu } from '../../../../../apps/cast/renderer/application/use-app-menu';
+import { useOutputChannelsStore } from '../../../../../apps/cast/renderer/contexts/output-channels';
 
 const execCommandMock = vi.fn();
 let menuHandler: ((commandId: AppMenuCommandId) => Promise<void>) | null = null;
@@ -166,6 +171,27 @@ describe('useAppMenu — playback.clearAllLayers', () => {
     document.body.focus();
     await fireMenu('playback.clearAllLayers');
     expect(fakes.clearAllOutput).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useAppMenu — output commands', () => {
+  it('turns the Audience and Stage channels on and off, wherever they are sent', async () => {
+    const before = useOutputChannelsStore.getState();
+    try {
+      await fireMenu('playback.toggleStageOutput');
+      expect(fakes.ndi.actions.setOutputEnabled).toHaveBeenCalledWith('stage', true);
+
+      useOutputChannelsStore.setState({
+        channels: before.channels.map((channel) => (channel.id === 'audience' ? { ...channel, destination: { kind: 'stream' as const } } : channel)),
+      });
+      fakes.ndi.actions.setOutputEnabled.mockClear();
+      await fireMenu('playback.toggleAudienceOutput');
+      expect(useOutputChannelsStore.getState().activeIds.has('audience')).toBe(true);
+      expect(fakes.ndi.actions.setOutputEnabled).not.toHaveBeenCalled();
+    } finally {
+      useOutputChannelsStore.setState(before, true);
+      sessionStorage.clear();
+    }
   });
 });
 

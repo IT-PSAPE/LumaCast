@@ -45,5 +45,6 @@ export function createSourceOccurrence(source: StreamSource, output: StreamProje
     applicationPath: source.applicationPath,
     ndiSourceName: source.ndiSourceName,
     ndiUrlAddress: source.ndiUrlAddress,
+    hostFeedId: source.hostFeedId,
   });
 }

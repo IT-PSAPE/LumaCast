@@ -9,5 +9,6 @@ export function captureAudioEnabledForMixer(source: StreamSource, platform: Stre
     || (source.kind === 'camera' && source.captureAudioEnabled === true)
     || ((source.kind === 'display' || source.kind === 'window') && captureAudioModeForSource(source, platform) !== 'off')
     || (source.kind === 'ndi' && source.captureAudioEnabled !== false)
+    || (source.kind === 'host-feed' && source.captureAudioEnabled === true)
     || (source.kind === 'browser' && source.browserAudioEnabled === true);
 }

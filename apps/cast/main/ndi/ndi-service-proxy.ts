@@ -1,4 +1,5 @@
 import { MessageChannelMain, utilityProcess, type MessagePortMain, type UtilityProcess } from 'electron';
+import { ndiOutputRecord } from '@lumacast/protocol';
 import type {
   NdiDiagnostics,
   NdiGpuTransport,
@@ -35,7 +36,7 @@ export class NdiServiceProxy implements NdiServiceLike {
   private teardownStarted = false;
   private hostKilled = false;
   private teardownTimer: ReturnType<typeof setTimeout> | null = null;
-  private cachedOutputState: NdiOutputState = { audience: false, stage: false };
+  private cachedOutputState: NdiOutputState = ndiOutputRecord(() => false);
   private cachedOutputConfigs: NdiOutputConfigMap;
   private cachedDiagnostics: NdiDiagnostics;
   private readonly onOutputConfigsChanged: (configs: NdiOutputConfigMap) => void;
@@ -332,17 +333,14 @@ function stripTrailingNewline(text: string): string {
 
 function createInitialDiagnostics(configs: NdiOutputConfigMap): NdiDiagnostics {
   return {
-    outputState: { audience: false, stage: false },
+    outputState: ndiOutputRecord(() => false),
     outputConfig: { ...configs.audience },
     outputConfigs: { ...configs },
     runtimeLoaded: false,
     runtimePath: null,
     activeSender: null,
-    senders: { audience: null, stage: null },
-    availabilityDrops: {
-      audience: { outputDisabled: 0, senderUnavailable: 0 },
-      stage: { outputDisabled: 0, senderUnavailable: 0 },
-    },
+    senders: ndiOutputRecord(() => null),
+    availabilityDrops: ndiOutputRecord(() => ({ outputDisabled: 0, senderUnavailable: 0 })),
     sourceStatus: 'idle',
     lastError: null,
   };

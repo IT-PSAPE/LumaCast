@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, renderHook, waitFor } from '@testing-library/react';
 import type { NdiDiagnostics } from '@lumacast/protocol';
-import { createDefaultNdiOutputConfigs } from '@lumacast/protocol';
+import { createDefaultNdiOutputConfigs, ndiOutputRecord } from '@lumacast/protocol';
 import { AppProvider, useAppStore, useCast, useNdi, useNdiLiveState } from '../../../../../apps/cast/renderer/contexts/app-context';
 
 const { recordObsEvent, matchMediaMock, defaultMediaQuery } = vi.hoisted(() => {
@@ -47,13 +47,14 @@ function createDiagnostics({
   lastError?: string | null;
 } = {}): NdiDiagnostics {
   return {
-    outputState: { audience: false, stage: false },
+    outputState: ndiOutputRecord(() => false),
     outputConfig: { senderName: 'Audience', withAlpha: false },
     outputConfigs: createDefaultNdiOutputConfigs(),
     runtimeLoaded: true,
     runtimePath: '/ndi/runtime',
     activeSender: null,
     senders: {
+      ...ndiOutputRecord(() => null),
       audience: audienceSenderName
         ? {
             senderName: audienceSenderName,
@@ -197,10 +198,7 @@ function createDiagnostics({
           }
         : null,
     },
-    availabilityDrops: {
-      audience: { outputDisabled: 0, senderUnavailable: 0 },
-      stage: { outputDisabled: 0, senderUnavailable: 0 },
-    },
+    availabilityDrops: ndiOutputRecord(() => ({ outputDisabled: 0, senderUnavailable: 0 })),
     sourceStatus: 'idle',
     lastError,
   };
@@ -254,7 +252,7 @@ describe('app-context selectors', () => {
     expect(renders).toBe(1);
 
     act(() => {
-      useAppStore.setState({ ndiOutputState: { audience: true, stage: false } });
+      useAppStore.setState({ ndiOutputState: { ...ndiOutputRecord(() => false), audience: true } });
     });
 
     expect(renders).toBe(2);
@@ -268,7 +266,7 @@ describe('app-context selectors', () => {
     Object.defineProperty(window, 'castApi', { configurable: true, value: { setNdiOutputEnabled } });
     const { result } = renderHook(() => useNdi());
 
-    act(() => result.current.actions.toggleAudienceOutput());
+    act(() => result.current.actions.setOutputEnabled('audience', true));
     await waitFor(() => expect(setNdiOutputEnabled).toHaveBeenCalledWith('audience', true));
     await waitFor(() => expect(useAppStore.getState().ndiOutputState.audience).toBe(true));
 

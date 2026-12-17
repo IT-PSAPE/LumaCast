@@ -13,6 +13,7 @@ describe('sourceGroupOf', () => {
   it.each([
     [source('a', 'camera', 'Cam'), 'cameras'],
     [source('a', 'ndi', 'LumaCast Audience'), 'ndi'],
+    [source('a', 'host-feed', 'Audience', { hostFeedId: 'audience' }), 'outputs'],
     [source('a', 'image', 'Logo'), 'media'],
     [source('a', 'text', 'Lower third'), 'media'],
     [source('a', 'media', 'Intro', { mediaKind: 'video' }), 'media'],

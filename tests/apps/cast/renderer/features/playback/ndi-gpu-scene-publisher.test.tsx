@@ -41,7 +41,7 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 describe('useNdiGpuScenePublisher', () => {
   it('announces layer video before the source player has loaded', () => {
     mocks.source.mockReturnValue('/clip.mp4');
-    renderHook(() => useNdiGpuScenePublisher('audience', true, scene, binding, null));
+    renderHook(() => useNdiGpuScenePublisher('audience', 'program', true, scene, binding, null));
     expect(publish.mock.lastCall![0].layerVideo).toEqual(expect.objectContaining({ src: '/clip.mp4', currentTime: 0, playing: false }));
   });
 
@@ -51,7 +51,7 @@ describe('useNdiGpuScenePublisher', () => {
       loop: true, playbackRate: 1.5, observedAtMs: Date.now() };
     mocks.collectSessions.mockReturnValue([session]);
     mocks.getClocks.mockReturnValue([clock]);
-    renderHook(() => useNdiGpuScenePublisher('audience', true, scene, binding, null));
+    renderHook(() => useNdiGpuScenePublisher('audience', 'program', true, scene, binding, null));
     expect(publish.mock.lastCall![0].authoredVideoClocks).toEqual([clock]);
     expect(mocks.getClocks).toHaveBeenCalledWith([session], expect.any(Number));
 
@@ -63,7 +63,7 @@ describe('useNdiGpuScenePublisher', () => {
   });
 
   it('does not subscribe to authored Program clocks for Stage', () => {
-    renderHook(() => useNdiGpuScenePublisher('stage', true, scene, binding, null));
+    renderHook(() => useNdiGpuScenePublisher('stage', 'stage', true, scene, binding, null));
     expect(mocks.clockSubscriber).toBeNull();
     expect(publish.mock.lastCall![0]).not.toHaveProperty('authoredVideoClocks');
   });
@@ -72,7 +72,7 @@ describe('useNdiGpuScenePublisher', () => {
     const claim = { sequenceId: 9, slideId: 'slide-1', outputScopeKey: 'entry:1', sessionId: 'session', kind: 'manual', takeIssuedAtMs: Date.now() };
     mocks.claim.mockReturnValue(claim);
     mocks.hasPending.mockReturnValue(true);
-    renderHook(() => useNdiGpuScenePublisher('audience', true, scene, binding, 'entry:1'));
+    renderHook(() => useNdiGpuScenePublisher('audience', 'program', true, scene, binding, 'entry:1'));
     const initial = publish.mock.lastCall![0];
     act(() => vi.advanceTimersByTime(200));
     expect(publish.mock.calls.map(([value]) => value.revisionId)).toEqual([initial.revisionId, initial.revisionId, initial.revisionId]);
@@ -86,7 +86,7 @@ describe('useNdiGpuScenePublisher', () => {
 
   it('does not consume a stale take after its output scope changes', () => {
     mocks.claim.mockReturnValue({ sequenceId: 3, slideId: 'slide-1', outputScopeKey: 'entry:old', sessionId: 'session', kind: 'manual', takeIssuedAtMs: Date.now() });
-    const hook = renderHook(({ scope }) => useNdiGpuScenePublisher('audience', true, scene, binding, scope), { initialProps: { scope: 'entry:old' } });
+    const hook = renderHook(({ scope }) => useNdiGpuScenePublisher('audience', 'program', true, scene, binding, scope), { initialProps: { scope: 'entry:old' } });
     const revisionId = publish.mock.lastCall![0].revisionId;
     hook.rerender({ scope: 'entry:new' });
     act(() => release({ name: 'audience', accepted: true, attemptId: `${revisionId}:1` }));

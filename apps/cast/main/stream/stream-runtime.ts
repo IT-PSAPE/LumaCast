@@ -49,7 +49,7 @@ export function createCastStreamHost({ userDataPath, getWindow, windowIcon }: Ca
 
 /** Handles the renderer's one-time `cast:stream:start`, from the workbench window only. Returns the unregister function. */
 export function registerStreamStartHandler(
-  host: Pick<StreamHost, 'start' | 'registerMediaProtocol'>,
+  host: Pick<StreamHost, 'start'>,
   getWindow: () => BrowserWindow | null,
 ): () => void {
   ipcMain.handle(STREAM_CHANNELS.start, (event: IpcMainInvokeEvent) => {
@@ -59,7 +59,6 @@ export function registerStreamStartHandler(
       throw new Error('The stream runtime starts only from the workbench window.');
     }
     host.start();
-    host.registerMediaProtocol();
   });
   return () => ipcMain.removeHandler(STREAM_CHANNELS.start);
 }

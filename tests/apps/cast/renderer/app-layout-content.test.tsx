@@ -31,6 +31,8 @@ vi.mock('../../../../apps/cast/renderer/features/workbench/app-toolbar', () => (
   ),
 }));
 
+vi.mock('../../../../apps/cast/renderer/features/outputs', () => ({ OutputToggles: () => null }));
+
 vi.mock('../../../../apps/cast/renderer/shell/status-bar', () => ({
   StatusBar: () => <div data-testid="status-bar" />,
 }));

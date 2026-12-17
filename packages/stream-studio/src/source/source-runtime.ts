@@ -76,6 +76,7 @@ function resourceDescriptor(source: SourceWithRuntimeMetadata, browserViewport?:
     captureBindingId: source.kind === 'display' || source.kind === 'window' ? source.captureBindingId ?? null : null,
     ndiSourceName: source.ndiSourceName ?? null,
     ndiUrlAddress: source.ndiUrlAddress ?? null,
+    hostFeedId: source.hostFeedId ?? null,
     applicationPath: source.applicationPath ?? null,
     cursorMode: source.kind === 'display' || source.kind === 'window' ? source.cursorMode ?? 'motion' : null,
     deviceId: source.deviceId ?? null,

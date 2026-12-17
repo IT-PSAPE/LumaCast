@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { decodeNdiGpuSceneSnapshot, sceneVideoSource } from '../../../../packages/protocol/src/ndi-gpu';
 function snapshot(): {
   name: 'audience';
+  surface: string;
   revisionId: string;
   scene: { width: number; height: number; slide: { id: string }; nodes: unknown[] };
   binding: { currentSlideText: string | null; nextSlideText: string | null; slideNotes: string | null; timerReadings: Record<string, unknown> };
   layerVideo: unknown;
   authoredVideoClocks?: unknown;
 } {
-  return { name: 'audience', revisionId: 'revision:1', scene: { width: 1920, height: 1080, slide: { id: 'slide' }, nodes: [] }, binding: { currentSlideText: null, nextSlideText: null, slideNotes: null, timerReadings: {} }, layerVideo: null };
+  return { name: 'audience', surface: 'program', revisionId: 'revision:1', scene: { width: 1920, height: 1080, slide: { id: 'slide' }, nodes: [] }, binding: { currentSlideText: null, nextSlideText: null, slideNotes: null, timerReadings: {} }, layerVideo: null };
 }
 function node() { return { id: 'node', element: { id: 'node', type: 'video', x: 0, y: 0, width: 1920, height: 1080, opacity: 1, rotation: 0, payload: { src: 'cast-media://managed/example.mp4' } }, visual: {} }; }
 describe('GPU scene trust boundary', () => {
@@ -18,7 +19,7 @@ describe('GPU scene trust boundary', () => {
       ended: false, loop: true, playbackRate: 2, observedAtMs: Date.now(), reason: 'play' }];
     expect(decodeNdiGpuSceneSnapshot(value)).toMatchObject(value);
   });
-  it.each([null, {}, { ...snapshot(), name: 'other' }, { ...snapshot(), revisionId: '' }, { ...snapshot(), scene: { width: Infinity, height: 1080, slide: {}, nodes: [] } }, { ...snapshot(), binding: { timerReadings: [] } }, { ...snapshot(), layerVideo: { src: 'video', currentTime: NaN } }])('rejects malformed envelopes %j', (value) => { expect(decodeNdiGpuSceneSnapshot(value)).toBeNull(); });
+  it.each([null, {}, { ...snapshot(), name: 'other' }, { ...snapshot(), surface: 'audience' }, { ...snapshot(), revisionId: '' }, { ...snapshot(), scene: { width: Infinity, height: 1080, slide: {}, nodes: [] } }, { ...snapshot(), binding: { timerReadings: [] } }, { ...snapshot(), layerVideo: { src: 'video', currentTime: NaN } }])('rejects malformed envelopes %j', (value) => { expect(decodeNdiGpuSceneSnapshot(value)).toBeNull(); });
   it('bounds nodes and payload size without overflowing recursive traversal', () => {
     const value = snapshot(); value.scene.nodes = Array(10001).fill(node());
     expect(decodeNdiGpuSceneSnapshot(value)).toBeNull();

@@ -225,6 +225,7 @@ describe('NDI output configuration requests', () => {
     mocks.listeners.get('message')?.({ type: 'outputConfigsChanged', outputConfigs: audienceEdit });
 
     expect(proxy.getOutputConfigs()).toEqual({
+      ...outputConfigs,
       audience: { ...outputConfigs.audience, senderName: 'Broadcast' },
       stage: { ...outputConfigs.stage, withAlpha: true },
     });

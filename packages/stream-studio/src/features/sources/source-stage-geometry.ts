@@ -102,7 +102,7 @@ export function cropDimensionsForSource(
     const image = imageElements.get(slideshowImageElementKey(source.id, slides, index));
     width = image?.naturalWidth ?? 0;
     height = image?.naturalHeight ?? 0;
-  } else if (source.kind === 'display' || source.kind === 'window' || source.kind === 'camera' || source.kind === 'ndi'
+  } else if (source.kind === 'display' || source.kind === 'window' || source.kind === 'camera' || source.kind === 'ndi' || source.kind === 'host-feed'
     || (source.kind === 'media' && source.mediaKind === 'video')) {
     const video = videoElements.get(source.id);
     width = video?.videoWidth ?? 0;

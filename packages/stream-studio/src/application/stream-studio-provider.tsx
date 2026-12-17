@@ -9,7 +9,7 @@ import { CanvasComposition } from '../canvas/canvas-composition';
 import { RuntimeVideoBank } from '../canvas/runtime-video-bank';
 import { OperatorAnnouncer } from '../chrome/operator-announcer';
 import { RecoveryDialog } from '../dialogs/recovery-dialog';
-import { useCapture } from '../features/capture';
+import { useCapture, useHostFeeds, type HostFeed } from '../features/capture';
 import { usePreviewAudition } from '../features/media';
 import { useMultiview } from '../features/multiview';
 import { usePlaylists } from '../features/playlists';
@@ -23,6 +23,7 @@ import { useWorkbenchLayout } from '../features/workbench';
 import { useWorkspace } from '../features/workspace';
 import { recordingElapsedTime } from '../output/recording-controls';
 import { formatElapsed } from '../shared/format-elapsed';
+import { createSource } from '../shared/source-factory';
 import { multiviewTileCapacityFor } from '../popout/multiview-window';
 import { resolveSlideControlSource, slideControlSources } from '../source/slide-control-sources';
 import { resetSlidePlaybackStore } from '../source/slideshow';
@@ -36,6 +37,8 @@ import { useEditorRuntimes } from './use-editor-runtimes';
 import { useNdi } from './use-ndi';
 import { useProviderOperations } from './use-provider-operations';
 import { WorkbenchProvider, type WorkbenchContextValue } from './workbench-context';
+
+const NO_HOST_FEEDS: readonly HostFeed[] = [];
 
 export interface StreamStudioProviderProps {
   api: StreamAPI;
@@ -53,6 +56,8 @@ export interface StreamStudioProviderProps {
    * the same process counters.
    */
   runtimeStatsPolling?: 'always' | 'on-demand';
+  /** The host app's own pictures, offered as sources under its name. */
+  hostFeeds?: readonly HostFeed[];
   children: ReactNode;
 }
 
@@ -66,7 +71,7 @@ export interface StreamStudioProviderProps {
  * `useStreamApplicationMenu` for the native application menu. Operating-system hotkeys stay here. Render it inside
  * the app's `TooltipProvider` and `OverlayStackProvider`.
  */
-export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, appVersion, onOpenSettings, suppressOutputErrorNotification, runtimeStatsPolling = 'always', children }: StreamStudioProviderProps) {
+export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, appVersion, onOpenSettings, suppressOutputErrorNotification, runtimeStatsPolling = 'always', hostFeeds = NO_HOST_FEEDS, children }: StreamStudioProviderProps) {
   const platform = api.platform;
   const displayCaptureSystemAudio = supportsDisplayCaptureSystemAudio(platform);
   const systemVideoEncoder = systemVideoEncoderForPlatform(platform);
@@ -192,6 +197,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
   const ndiActiveIds = useMemo(() => new Set([...activeSourceIds, ...retainedSourceIds]), [activeSourceIds, retainedSourceIds]);
   const ndi = useNdi({ api: api.ndi, sources: runtimeSources, activeIds: ndiActiveIds, capture,
     programCanvas: programCanvasRef, project: program.programProject, onError: setActionError });
+  useHostFeeds({ feeds: hostFeeds, sources: runtimeSources, activeIds: ndiActiveIds, attachRuntime: capture.attachRuntime, stopRuntime: capture.stopRuntime, onStatus: reportResourceStatus });
   const previewAudition = usePreviewAudition({
     sources: visibleEditorRuntimeSources, previewSourceIds: previewMediaSourceIds,
     previewOriginSourceIds: draftOriginIds, scopeKey: workspaceKey, onError: setActionError,
@@ -322,6 +328,10 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
     },
     actions: {
       openSettings: (event) => openSettings(event.currentTarget),
+      hostFeeds: { label: appName, feeds: hostFeeds, onAdd: (id) => {
+        const feed = hostFeeds.find((candidate) => candidate.id === id);
+        if (feed) sources.addToActiveScene(createSource('host-feed', loaded.project.output, feed.name, { hostFeedId: feed.id, captureAudioEnabled: feed.audible }));
+      } },
       openNdiInput: () => setNdiDialog('input'),
       openNdiOutput: () => setNdiDialog('output'),
       openSourceProperties,

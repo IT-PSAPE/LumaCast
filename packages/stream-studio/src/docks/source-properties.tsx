@@ -31,6 +31,7 @@ const clampInt = (value: number, min: number, max: number): number => Math.max(m
 
 function sourceTypeLabel(source: StreamSource): string {
   if (source.kind === 'media') return source.mediaKind === 'audio' ? 'Audio file' : 'Video file';
+  if (source.kind === 'host-feed') return 'App Output';
   return source.kind.split('-').map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(' ');
 }
 

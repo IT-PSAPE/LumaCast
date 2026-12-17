@@ -32,7 +32,7 @@ vi.mock('../../../../../apps/cast/renderer/rendering/scene-video-playback', () =
 const scene = { width: 1920, height: 1080, slide: { id: 'slide' }, nodes: [] } as unknown as NdiGpuSceneSnapshot['scene'];
 const binding = { currentSlideText: null, nextSlideText: null, slideNotes: null, timerReadings: {} };
 function snapshot(revisionId: string, playing = false, time = 7): NdiGpuSceneSnapshot {
-  return { name: 'audience', revisionId, scene, binding,
+  return { name: 'audience', surface: 'program', revisionId, scene, binding,
     layerVideo: { src: '/clip.mp4', currentTime: time, playing, loop: true, playbackRate: 1.25, observedAtMs: Date.now() } };
 }
 function videoElement(readyState: number): HTMLVideoElement {

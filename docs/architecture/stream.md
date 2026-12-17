@@ -90,8 +90,10 @@ and browser frames draw in active Preview and thumbnail scopes. Only Program
 media playback and slideshow clocks advance; retained outgoing visuals may
 continue through the end of their transition. Browser page audio and every
 audio output sink, including the local monitor, are gated to Program. Source
-audio meters are pre-fader, so they show capture activity independently of
-staged mute, volume, and routing changes. Transition switches audio to the
+audio meters in the Sources list are pre-fader, so they show capture activity
+independently of mute and volume. The mixer shows the same level after volume,
+on the scale its volume handle uses. Mute, volume, balance, monitoring, and track
+routing reach Program at once (`withDraftMixer`). Transition switches audio to the
 incoming Program when it begins. Unavailable cameras show standard color bars,
 missing images show a broken-image placeholder, and unavailable audio/source
 rows report their state; brief color-coded action notifications replace
@@ -265,8 +267,7 @@ audio mixer. Each source can route to any of six independent program buses after
 its source fader, processing, and balance controls. The program bus then splits
 to the local monitor; Studio preview sources stay out of every program bus and
 the local monitor until transitioned. Per-source monitoring can be Off, Monitor
-Only, or Monitor and Output for Program sources. Meters read before source mute
-and volume. Older collections default source routing to Track 1. When a saved
+Only, or Monitor and Output for Program sources. Older collections default source routing to Track 1. When a saved
 monitoring choice is absent, audio/video files default to Monitor and Output
 so their audio is audible locally; camera, microphone, and other capture
 sources default to Off to avoid feeding live input back to the speakers. Saved

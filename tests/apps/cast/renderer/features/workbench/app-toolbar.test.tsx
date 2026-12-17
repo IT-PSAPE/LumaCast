@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, within } from '@testing-library/react';
+import { DuotoneIcons } from '@lumacast/ui';
 import type { WorkbenchMode } from '../../../../../../apps/cast/renderer/types/ui';
 import type { NdiOutputStatus } from '../../../../../../apps/cast/renderer/utils/ndi-output-status';
 
@@ -18,8 +19,8 @@ const mocks = vi.hoisted(() => {
     },
     isPanelVisible: vi.fn(() => true),
     togglePanel: vi.fn(),
-    toggleAudienceOutput: vi.fn(),
-    toggleStageOutput: vi.fn(),
+    outputState: { audience: false, stage: false } as Record<string, boolean>,
+    setOutputEnabled: vi.fn(),
     outputStatuses: { audience: { kind: 'off' }, stage: { kind: 'off' } } as Record<'audience' | 'stage', NdiOutputStatus>,
     overlayStack: {
       rootElement: null as HTMLElement | null,
@@ -41,8 +42,8 @@ vi.mock('../../../../../../apps/cast/renderer/contexts/workbench-context', () =>
 
 vi.mock('../../../../../../apps/cast/renderer/contexts/app-context', () => ({
   useNdi: () => ({
-    state: { outputState: {} },
-    actions: { toggleAudienceOutput: mocks.toggleAudienceOutput, toggleStageOutput: mocks.toggleStageOutput },
+    state: { outputState: mocks.outputState },
+    actions: { setOutputEnabled: mocks.setOutputEnabled },
   }),
   useNdiOutputStatus: () => mocks.outputStatuses,
 }));
@@ -62,6 +63,7 @@ vi.mock('../../../../../../apps/cast/renderer/components/layout/panel-split/spli
 // shortcut label, so the global must exist before the component module loads.
 (window as unknown as { castApi: { platform: string } }).castApi = { platform: 'darwin' };
 const { AppToolbar } = await import('../../../../../../apps/cast/renderer/features/workbench/app-toolbar');
+const { OutputToggles } = await import('../../../../../../apps/cast/renderer/features/outputs/output-toggles');
 const noCommandPalette = () => undefined;
 const assistantTrigger = <button type="button" aria-label="Assistant" />;
 
@@ -76,30 +78,28 @@ afterEach(() => {
 });
 
 function applicationViewsGroup() {
-  return render(<AppToolbar onOpenCommandPalette={noCommandPalette} />).getByRole('group', { name: 'Application views' });
+  return render(<AppToolbar onOpenCommandPalette={noCommandPalette} />, { wrapper: DuotoneIcons }).getByRole('group', { name: 'Application views' });
 }
 
-describe('AppToolbar NDI outputs', () => {
-  it('reflects each output state and toggles only the requested output', () => {
-    mocks.outputStatuses.audience = { kind: 'live' };
-    const { getByRole, rerender } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} />);
-    const audience = getByRole('button', { name: 'Audience', pressed: true });
-    const stage = getByRole('button', { name: 'Stage', pressed: false });
-    expect(audience).toHaveAccessibleDescription('Audience live');
-    expect(stage).toHaveAccessibleDescription('Stage off');
-    expect(stage.querySelector('[aria-hidden="true"]')).toHaveClass('bg-current', 'text-tertiary');
+describe('AppToolbar outputs', () => {
+  it('reflects and toggles the first output, and leaves the others to the panel', () => {
+    const { getByRole, queryByRole, rerender } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} outputs={<OutputToggles />} />);
+    const audience = getByRole('button', { name: 'Audience', pressed: false });
+    expect(audience).toHaveAccessibleDescription('Audience off');
+    expect(audience.querySelector('[aria-hidden="true"]')).toHaveClass('bg-current', 'text-tertiary');
+    expect(queryByRole('button', { name: 'Stage' })).toBeNull();
 
-    fireEvent.click(stage);
-    expect(mocks.toggleStageOutput).toHaveBeenCalledOnce();
-    expect(mocks.toggleAudienceOutput).not.toHaveBeenCalled();
+    fireEvent.click(audience);
+    expect(mocks.setOutputEnabled.mock.calls).toEqual([['audience', true]]);
 
-    mocks.outputStatuses.stage = { kind: 'unavailable', reason: 'runtime-missing', message: 'NDI runtime missing' };
-    rerender(<AppToolbar onOpenCommandPalette={noCommandPalette} />);
-    expect(getByRole('button', { name: 'Stage', pressed: true })).toHaveAccessibleDescription('Stage unavailable: NDI runtime missing');
+    mocks.outputStatuses = { audience: { kind: 'unavailable', reason: 'runtime-missing', message: 'NDI runtime missing' }, stage: { kind: 'live' } };
+    rerender(<AppToolbar onOpenCommandPalette={noCommandPalette} outputs={<OutputToggles />} />);
+    expect(getByRole('button', { name: 'Audience', pressed: true })).toHaveAccessibleDescription('Audience unavailable: NDI runtime missing');
+    expect(getByRole('button', { name: 'Outputs' }).title).toBe('Outputs · Stage live');
   });
 
   it('keeps activation keys on the focused toggle while other shortcuts still reach the workbench', () => {
-    const { getByRole } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} />);
+    const { getByRole } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} outputs={<OutputToggles />} />);
     const button = getByRole('button', { name: 'Audience' });
     const shortcut = vi.fn();
     window.addEventListener('keydown', shortcut);
@@ -120,22 +120,20 @@ describe('AppToolbar output colours', () => {
   const dotOf = (button: HTMLElement) => button.querySelector('[aria-hidden="true"]');
 
   it.each([
-    ['off', 'border-primary', 'text-tertiary'],
+    ['off', 'border-transparent', 'text-tertiary'],
     ['ready', 'border-success-border', 'bg-success'],
     ['live', 'border-success-border', 'bg-success'],
   ] as const)('%s: border and dot follow the neutral / green rule', (kind, border, dot) => {
     mocks.outputStatuses = { audience: { kind }, stage: { kind } };
-    const { getByRole } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} />);
-    for (const name of ['Audience', 'Stage']) {
-      const button = getByRole('button', { name });
-      expect(button).toHaveClass(border);
-      expect(dotOf(button)).toHaveClass(dot);
-    }
+    const { getByRole } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} outputs={<OutputToggles />} />);
+    const button = getByRole('button', { name: 'Audience' });
+    expect(button).toHaveClass(border);
+    expect(dotOf(button)).toHaveClass(dot);
   });
 
   it('shows amber when switched on but failing', () => {
     mocks.outputStatuses = { audience: { kind: 'unavailable', reason: 'error', message: 'Sender failed' }, stage: { kind: 'off' } };
-    const { getByRole } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} />);
+    const { getByRole } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} outputs={<OutputToggles />} />);
     const audience = getByRole('button', { name: 'Audience' });
     expect(audience).toHaveClass('border-warning-border');
     expect(dotOf(audience)).toHaveClass('bg-warning');
@@ -143,11 +141,8 @@ describe('AppToolbar output colours', () => {
 
   it.each(['off', 'ready', 'live'] as const)('never uses red in the %s state', (kind) => {
     mocks.outputStatuses = { audience: { kind }, stage: { kind } };
-    const { getByRole } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} />);
-    for (const name of ['Audience', 'Stage']) {
-      const button = getByRole('button', { name });
-      expect(button.outerHTML).not.toMatch(/error/);
-    }
+    const { getByRole } = render(<AppToolbar onOpenCommandPalette={noCommandPalette} outputs={<OutputToggles />} />);
+    expect(getByRole('button', { name: 'Audience' }).outerHTML).not.toMatch(/error/);
   });
 });
 
@@ -168,7 +163,7 @@ describe('AppToolbar "Application views" switcher', () => {
     for (const name of ['Show', 'Stream', 'Edit']) {
       const button = group.getByRole('button', { name });
       expect(button.firstElementChild?.tagName.toLowerCase()).toBe('svg');
-      expect(button.firstElementChild).toHaveClass('size-icon-sm');
+      expect(button.firstElementChild).toHaveClass('size-icon-md');
       expect(button.querySelector('svg')?.innerHTML).toContain('opacity');
     }
     const order = ['Show', 'Stream', 'Edit'].map((name) => group.getByRole('button', { name }));

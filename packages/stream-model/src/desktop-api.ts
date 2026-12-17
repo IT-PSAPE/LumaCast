@@ -11,7 +11,7 @@ import { DEFAULT_STREAM_APP_NAME } from './projector';
 import type { SerializedMenuItem } from './application-menu';
 export type CaptureKind = 'screen' | 'window';
 export type CaptureCursorMode = 'never' | 'motion' | 'always';
-export type SourceKind = 'display' | 'window' | 'camera' | 'microphone' | 'desktop-audio' | 'application-audio' | 'image' | 'slideshow' | 'presentation' | 'media' | 'browser' | 'text' | 'color' | 'group' | 'scene' | 'ndi';
+export type SourceKind = 'display' | 'window' | 'camera' | 'microphone' | 'desktop-audio' | 'application-audio' | 'image' | 'slideshow' | 'presentation' | 'media' | 'browser' | 'text' | 'color' | 'group' | 'scene' | 'ndi' | 'host-feed';
 export type MediaKind = 'image' | 'video' | 'audio';
 export type RecordingContainer = 'webm' | 'mkv' | 'mp4';
 export type AudioMonitoring = 'off' | 'monitor-only' | 'monitor-and-output';
@@ -267,6 +267,8 @@ export interface StreamSource {
   captureResourceId?: string;
   ndiSourceName?: string;
   ndiUrlAddress?: string;
+  /** The picture of the app hosting the studio, by the id that app gave it. */
+  hostFeedId?: string;
   applicationPath?: string;
   cursorMode?: CaptureCursorMode;
   deviceId?: string;

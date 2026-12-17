@@ -28,3 +28,15 @@ describe('source audio monitoring defaults', () => {
     expect(decodeSource(source({ kind: 'microphone', mediaKind: undefined, assetId: undefined, assetExtension: undefined })).audioMonitoring).toBe('off');
   });
 });
+
+describe('app output sources', () => {
+  const output = (hostFeedId: unknown) => source({ kind: 'host-feed', mediaKind: undefined, assetId: undefined, assetExtension: undefined, hostFeedId });
+
+  it('keeps the output a source shows', () => {
+    expect(decodeSource(output('audience'))).toMatchObject({ kind: 'host-feed', hostFeedId: 'audience' });
+  });
+
+  it.each([undefined, '', 7, 'x'.repeat(129)])('rejects %j as the output', (hostFeedId) => {
+    expect(() => decodeSource(output(hostFeedId))).toThrow('invalid output source');
+  });
+});

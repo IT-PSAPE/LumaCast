@@ -68,6 +68,7 @@ vi.mock('../../../../../../apps/cast/renderer/screens/stream/page', () => ({
 }));
 
 import { StreamHost } from '../../../../../../apps/cast/renderer/application/stream';
+import { useOutputChannelsStore } from '../../../../../../apps/cast/renderer/contexts/output-channels';
 import { StreamSettingsOutlet } from '../../../../../../apps/cast/renderer/features/stream-settings';
 import { publishStreamSummary, useStreamSummary } from '../../../../../../apps/cast/renderer/features/observability';
 
@@ -134,7 +135,26 @@ describe('StreamHost — first visit', () => {
     expect(startStreamRuntime).toHaveBeenCalledTimes(1);
     expect(fakes.providerMounts).toBe(1);
     expect(screen.getByTestId('provider').contains(screen.getByTestId('stream-screen'))).toBe(true);
-    expect(fakes.providerProps).toMatchObject({ studioMode: 'always', api: { fake: true } });
+    expect(fakes.providerProps).toMatchObject({ api: { fake: true } });
+  });
+
+  it('starts behind another screen for an output fed by Stream, and only once it is on', async () => {
+    const before = useOutputChannelsStore.getState();
+    const channel = { id: 'projector', name: 'Projector', input: 'stream-program' as const, hiddenLayers: [], destination: { kind: 'display' as const, displayId: null, displayName: null }, autoStart: false };
+    useOutputChannelsStore.setState({ channels: [channel], activeIds: new Set() });
+    fakes.studio = { ...fakes.studio, ready: false };
+    try {
+      render(<Harness />);
+      await act(async () => {});
+      expect(startStreamRuntime).not.toHaveBeenCalled();
+      act(() => useOutputChannelsStore.setState({ activeIds: new Set(['projector']) }));
+      await screen.findByTestId('provider');
+      expect(startStreamRuntime).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('stream-screen')).toBeNull();
+    } finally {
+      cleanup();
+      useOutputChannelsStore.setState(before, true);
+    }
   });
 
   it('runs the runtime start before the studio gets window.streamApi', async () => {

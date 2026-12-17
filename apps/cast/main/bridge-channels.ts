@@ -16,3 +16,25 @@ export const STREAM_CHANNELS = {
   /** Starts the stream runtime in main. Resolves once its IPC handlers exist. */
   start: 'cast:stream:start',
 } as const;
+
+export const OUTPUT_DISPLAY_CHANNELS = {
+  list: 'cast:output-displays:list',
+  changed: 'cast:output-displays:changed',
+} as const;
+
+/** A connected display, as the output settings list it. */
+export interface OutputDisplay {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  /** LumaCast's own window is on this display. */
+  hostsWorkbench: boolean;
+}
+
+const OUTPUT_WINDOW_NAME = /^lumacast-output:([^:]+):/;
+
+/** The display an output window's name asks for, or null for any other window. The renderer builds the same name. */
+export function parseOutputWindowName(frameName: string): string | null {
+  return OUTPUT_WINDOW_NAME.exec(frameName)?.[1] ?? null;
+}

@@ -29,7 +29,7 @@ import type {
   ProjectOverview,
   StageSummary,
 } from '@lumacast/protocol';
-import { createDefaultAgentConfig, createDefaultNdiOutputConfigs } from '@lumacast/protocol';
+import { createDefaultAgentConfig, createDefaultNdiOutputConfigs, ndiOutputRecord } from '@lumacast/protocol';
 
 declare global {
   interface Window {
@@ -125,7 +125,7 @@ const noop = async (..._args: unknown[]): Promise<never> => undefined as never;
 const noopVoid = (..._args: unknown[]): void => {};
 const noSubscription = (..._args: unknown[]): (() => void) => () => {};
 
-const defaultNdiOutputState: NdiOutputState = { audience: false, stage: false };
+const defaultNdiOutputState: NdiOutputState = ndiOutputRecord(() => false);
 
 const defaultNdiDiagnostics: NdiDiagnostics = {
   outputState: defaultNdiOutputState,
@@ -134,11 +134,8 @@ const defaultNdiDiagnostics: NdiDiagnostics = {
   runtimeLoaded: false,
   runtimePath: null,
   activeSender: null,
-  senders: { audience: null, stage: null },
-  availabilityDrops: {
-    audience: { outputDisabled: 0, senderUnavailable: 0 },
-    stage: { outputDisabled: 0, senderUnavailable: 0 },
-  },
+  senders: ndiOutputRecord(() => null),
+  availabilityDrops: ndiOutputRecord(() => ({ outputDisabled: 0, senderUnavailable: 0 })),
   sourceStatus: 'idle',
   lastError: null,
 };

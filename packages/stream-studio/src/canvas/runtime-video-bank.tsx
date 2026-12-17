@@ -69,7 +69,7 @@ export function RuntimeVideoBank({ sources, runtimes, elements, mediaElements, p
         && previewVisibleSourceIds.has(source.id) && previewAuditionIds.has(source.id))
       .map((source) => <StagePreviewMedia key={source.id} source={source} elements={previewElements}
         onElement={onPreviewMediaElement} onPlaybackState={onPreviewMediaPlaybackState} />)}
-    {sourceList.filter((source) => ['display', 'window', 'camera', 'ndi'].includes(source.kind) || (source.kind === 'media' && source.mediaKind === 'video')).map((source) => (
+    {sourceList.filter((source) => ['display', 'window', 'camera', 'ndi', 'host-feed'].includes(source.kind) || (source.kind === 'media' && source.mediaKind === 'video')).map((source) => (
       <StageVideo key={source.id} source={source} stream={runtimes.get(source.id)} elements={elements} mediaElements={mediaElements} mediaPlaybackPositions={mediaPlaybackPositions.current} isActive={includes(activeSourceIds, source)} isPlaybackActive={includes(playbackSourceIds, source)} programActive={includes(programSourceIds, source)} onMediaElement={onMediaElement} onMediaPlaybackState={onMediaPlaybackState} onSourceStatus={onSourceStatus} />
     ))}
     {sourceList.filter((source) => source.kind === 'media' && source.mediaKind === 'audio').map((source) => (

@@ -72,10 +72,11 @@ creating another player for each scene.
   content in active Preview and thumbnail scopes. Gate every audio sink,
   including program buses and local monitoring, to Program; browser page audio
   must also remain inaudible in Preview. Show source audio meters after source
-  processing and before source mute, volume, and output routing, so staged
-  fader edits do not change the pre-fader capture level.
-  Mute, volume, balance, filters, monitoring, and track-routing edits remain
-  staged until Transition. An explicit Preview audition uses a separate muted
+  processing. The mixer shows them after volume, so a level never passes the
+  volume handle; the Sources list shows them before it.
+  Mute, volume, balance, monitoring, and track-routing edits reach Program at
+  once, because a fader acts on what is heard now. Filters and every visual edit
+  remain staged until Transition. An explicit Preview audition uses a separate muted
   decoder disconnected from the mixer, with the Preview canvas showing its
   video frame while preserving the Program playhead.
 - Render scene thumbnails through the shared compositor and runtime media bank.

@@ -42,6 +42,7 @@ describe('SourcesDockContainer composition', () => {
     const retrySource = vi.fn();
     const toggleDock = vi.fn();
     const openNdiInput = vi.fn();
+    const addHostFeed = vi.fn();
     const openSourceProperties = vi.fn();
     const props = createSourcesDockProps({
       project,
@@ -71,6 +72,7 @@ describe('SourcesDockContainer composition', () => {
         resizerForDock: () => undefined,
         dockDragOpacity: () => undefined,
       },
+      hostFeeds: { label: 'LumaCast', feeds: [{ id: 'feed', name: 'Audience' }], onAdd: addHostFeed },
       onOpenNdiInput: openNdiInput,
       onOpenSourceProperties: openSourceProperties,
     });
@@ -78,6 +80,8 @@ describe('SourcesDockContainer composition', () => {
     props.addSourceMenu.onAddNdi?.();
     expect(action).toHaveBeenCalledWith(false);
     expect(openNdiInput).toHaveBeenCalledOnce();
+    props.addSourceMenu.hostFeeds?.onAdd('feed');
+    expect(addHostFeed).toHaveBeenCalledWith('feed');
     props.addSourceMenu.onOpenCapturePicker('screen', source.id);
     expect(action).toHaveBeenCalledWith('screen', source.id);
     props.properties.onReconnectNdi?.(source);

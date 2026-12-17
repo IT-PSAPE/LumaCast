@@ -53,4 +53,4 @@ separate from Show playlists, which hold presentations and lyrics.
 LumaCast now ships the media engine, capture helpers, and the Zoom SDK, and its
 main process composes Stream's permission, window, and quit rules with its own.
 A change to a Stream package must be checked in both apps. LumaCast's own
-picture reaches a scene through NDI; it is not yet a built-in source.
+picture reaches a scene as an output channel sent to Stream (ADR-0147).

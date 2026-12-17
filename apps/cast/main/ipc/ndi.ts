@@ -2,8 +2,8 @@
 import { assertTrustedIpcSender } from '../security';
 import { type IpcContext } from './context';
 import { defineHandlers, rpcContext } from './rpc';
-import { NDI_OUTPUT_NAMES, assertNdiAudioShape, assertNdiFrameDimensions } from './validation';
-import { IPC, NDI_AUDIO_TRANSPORT_PORT_CHANNEL, NDI_AUDIO_TRANSPORT_VERSION, NDI_AUDIO_TRANSPORT_WINDOW_MESSAGE, NDI_EVENTS, NDI_FRAME_TRANSPORT_PORT_CHANNEL, NDI_FRAME_TRANSPORT_VERSION, NDI_FRAME_TRANSPORT_WINDOW_MESSAGE, type NdiDiagnostics, type NdiFrameTelemetry, type NdiOutputConfig, type NdiOutputName, decodeNdiGpuSceneSnapshot, decodeNdiOutputConfigInput, decodeNdiOutputName, expectRpcPrimitiveArgs, sanitizeNdiFrameTelemetry } from '@lumacast/protocol';
+import { assertNdiAudioShape, assertNdiFrameDimensions } from './validation';
+import { IPC, NDI_AUDIO_TRANSPORT_PORT_CHANNEL, NDI_AUDIO_TRANSPORT_VERSION, NDI_AUDIO_TRANSPORT_WINDOW_MESSAGE, NDI_EVENTS, NDI_FRAME_TRANSPORT_PORT_CHANNEL, NDI_FRAME_TRANSPORT_VERSION, NDI_FRAME_TRANSPORT_WINDOW_MESSAGE, type NdiDiagnostics, type NdiFrameTelemetry, type NdiOutputConfig, type NdiOutputName, decodeNdiGpuSceneSnapshot, decodeNdiOutputConfigInput, decodeNdiOutputName, expectRpcPrimitiveArgs, isNdiOutputName, sanitizeNdiFrameTelemetry } from '@lumacast/protocol';
 import { type MessagePortMain, ipcMain } from 'electron';
 
 export function createNdiHandlers(ctx: IpcContext) {
@@ -63,7 +63,7 @@ export function registerNdiChannels(ctx: IpcContext): void {
         throw new Error('NDI frame transport request must be an object');
       }
       const name = (payload as { name?: unknown }).name;
-      if (typeof name !== 'string' || !NDI_OUTPUT_NAMES.has(name as NdiOutputName)) {
+      if (!isNdiOutputName(name)) {
         throw new Error(`Invalid NDI output name: ${String(name)}`);
       }
       const senderFrame = event.senderFrame;
@@ -100,7 +100,7 @@ export function registerNdiChannels(ctx: IpcContext): void {
         throw new Error('NDI audio transport request must be an object');
       }
       const name = (payload as { name?: unknown }).name;
-      if (typeof name !== 'string' || !NDI_OUTPUT_NAMES.has(name as NdiOutputName)) {
+      if (!isNdiOutputName(name)) {
         throw new Error(`Invalid NDI output name: ${String(name)}`);
       }
       const senderFrame = event.senderFrame;
@@ -145,7 +145,7 @@ export function registerNdiChannels(ctx: IpcContext): void {
         throw new Error('NDI frame payload must be an object');
       }
       const { name, buffer, width, height, telemetry } = payload;
-      if (!NDI_OUTPUT_NAMES.has(name)) {
+      if (!isNdiOutputName(name)) {
         throw new Error(`Invalid NDI output name: ${String(name)}`);
       }
       if (!(buffer instanceof ArrayBuffer)) {
@@ -181,7 +181,7 @@ export function registerNdiChannels(ctx: IpcContext): void {
           throw new Error('NDI audio payload must be an object');
         }
         const { name, buffer, sampleRate, channels, samplesPerChannel } = payload;
-        if (!NDI_OUTPUT_NAMES.has(name)) {
+        if (!isNdiOutputName(name)) {
           throw new Error(`Invalid NDI output name: ${String(name)}`);
         }
         if (!(buffer instanceof ArrayBuffer)) {

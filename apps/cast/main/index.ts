@@ -10,6 +10,7 @@ import { disposeIpcHandlers, registerIpcHandlers } from './ipc';
 import { installPermissionPolicy } from './permissions';
 import { createRendererRecovery } from './renderer-recovery';
 import { QuitGate, createStreamQuitPreparation } from './stream/quit-gate';
+import { createOutputDisplays } from './output-displays';
 import { createCastStreamHost, registerStreamStartHandler } from './stream/stream-runtime';
 import { createRecoveryStateStore } from './recovery-state';
 import { initializeLogger, getLogFilePath } from './logger';
@@ -87,6 +88,7 @@ let isShuttingDown = false;
 const recoveryState = createRecoveryStateStore();
 // Costs nothing until the renderer first opens Stream (`cast:stream:start`), then runs until quit.
 const streamHost = createCastStreamHost({ userDataPath, getWindow: () => mainWindow, windowIcon: getAppIcon() });
+const outputDisplays = createOutputDisplays(() => mainWindow);
 const showStreamSaveError = (error: unknown): void => {
   dialog.showErrorBox(`${APP_NAME} could not save Stream settings`, error instanceof Error ? error.message : 'Stream settings could not be saved. Try again.');
 };
@@ -344,10 +346,14 @@ function createMainWindow(): void {
     console.warn('[security] denied navigation to untrusted origin', { scheme: describeUrlSchemeForLogging(url) });
   });
 
-  // Stream's projector and multiview windows (blank, named, hardened) are the only windows the workbench may open.
+  // Output windows, and Stream's projector and multiview windows (blank, named, hardened), are the only windows the
+  // workbench may open. The stream host hardens every one of them.
   // Attaching also ends Stream's outputs when this page reloads or crashes: it was drawing them.
   streamHost.attachWindow(window);
+  outputDisplays.attachWindow(window);
   window.webContents.setWindowOpenHandler((details) => {
+    const outputWindow = outputDisplays.windowOpenPolicy(details);
+    if (outputWindow) return outputWindow;
     const streamWindow = streamHost.windowOpenPolicy(details);
     if (streamWindow.action === 'allow') return streamWindow;
     const { url } = details;
@@ -404,7 +410,10 @@ app.whenReady().then(() => {
     streamHost.permissions,
   );
   session.defaultSession.setDisplayMediaRequestHandler(streamHost.displayMediaHandler);
+  // Before the window loads: a page cannot reach a scheme that is handled after it loaded.
+  streamHost.registerMediaProtocol();
   unregisterStreamStart = registerStreamStartHandler(streamHost, () => (isShuttingDown ? null : mainWindow));
+  outputDisplays.start();
 
   // Managed media only (issue #159): the URL carries an opaque capability id
   // that `resolveTrustedCastMediaRequest` resolves through the main-owned
@@ -552,6 +561,7 @@ app.on('before-quit', (event) => {
 app.on('will-quit', () => {
   streamHost.killAll();
   unregisterStreamStart?.();
+  outputDisplays.stop();
   streamHost.unregister();
   teardownNdi('will-quit');
 });

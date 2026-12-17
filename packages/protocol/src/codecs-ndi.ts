@@ -1,7 +1,8 @@
 // NDI telemetry sanitizers and output-config codecs.
 
-import { NDI_RENDERER_FRAME_DROP_REASONS, NDI_TAKE_KINDS, NDI_TAKE_REASONS } from './ndi-observability';
+import { NDI_OUTPUT_NAMES, NDI_RENDERER_FRAME_DROP_REASONS, NDI_TAKE_KINDS, NDI_TAKE_REASONS, ndiOutputRecord } from './ndi-observability';
 import type { NdiFrameDropReasonCounts, NdiFrameTelemetry, NdiOutputConfig, NdiOutputConfigMap, NdiOutputName } from './ndi-observability';
+import { NDI_OUTPUT_DEFINITIONS } from './ndi';
 import { child, fail, isRecord, promoteValidated, rejectUnknownKeys } from './codec-core';
 import type { CodecContext } from './codec-core';
 import { checkOptionalFields, expectBoolean, expectEnum, expectString } from './codecs-primitives';
@@ -18,7 +19,6 @@ import { checkOptionalFields, expectBoolean, expectEnum, expectString } from './
 // tolerant stored preferences" case named in issue #150's fixed decisions.
 // ---------------------------------------------------------------------------
 
-const RPC_NDI_OUTPUT_NAMES: readonly NdiOutputName[] = ['audience', 'stage'];
 const MAX_NDI_TELEMETRY_COUNT = Number.MAX_SAFE_INTEGER;
 const MAX_NDI_TELEMETRY_DURATION_MS = 60_000;
 const MAX_NDI_TELEMETRY_TIMESTAMP_MS = 8_640_000_000_000_000;
@@ -143,7 +143,7 @@ export function sanitizeNdiFrameTelemetry(value: unknown): NdiFrameTelemetry | u
 }
 
 export function decodeNdiOutputName(value: unknown, context: CodecContext, field = 'name'): NdiOutputName {
-  return expectEnum(value, context, field, RPC_NDI_OUTPUT_NAMES);
+  return expectEnum(value, context, field, NDI_OUTPUT_NAMES);
 }
 
 export function decodeNdiOutputConfigInput(value: unknown, context: CodecContext): Partial<NdiOutputConfig> {
@@ -165,13 +165,16 @@ function decodeStoredNdiOutputConfigEntry(value: unknown, context: CodecContext)
 /**
  * Decodes the persisted NDI output config file's `outputs` map. Both
  * `audience` and `stage` must be present with a valid `senderName` and
- * `withAlpha`; any other key, at any level of this shape, is tolerated and
- * ignored rather than rejected (see the section comment above).
+ * `withAlpha`. The senders for added channels may be missing, as in a file
+ * written before they existed, and take their defaults; any other key, at any
+ * level of this shape, is tolerated and ignored rather than rejected (see the
+ * section comment above).
  */
 export function decodeStoredNdiOutputConfigMap(value: unknown, context: CodecContext): NdiOutputConfigMap {
   if (!isRecord(value)) fail(context, 'must be an object');
-  return {
-    audience: decodeStoredNdiOutputConfigEntry(value.audience, child(context, 'audience')),
-    stage: decodeStoredNdiOutputConfigEntry(value.stage, child(context, 'stage')),
-  };
+  return ndiOutputRecord((name) => (
+    value[name] === undefined && name !== 'audience' && name !== 'stage'
+      ? { senderName: NDI_OUTPUT_DEFINITIONS[name].senderName, withAlpha: NDI_OUTPUT_DEFINITIONS[name].withAlpha }
+      : decodeStoredNdiOutputConfigEntry(value[name], child(context, name))
+  ));
 }

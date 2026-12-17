@@ -4,10 +4,7 @@ import { useWorkbench } from '../../contexts/workbench-context';
 import type { WorkbenchMode } from '../../types/ui';
 import type { PaneId, SplitId } from '@renderer/components/layout/panel-split/workbench-panel-layout';
 import { usePanelRoute } from '@renderer/components/layout/panel-split/split-panel';
-import { Button, Label, SegmentedControl, StatusDot, ToggleGroup, WindowChrome, cv } from '@lumacast/ui';
-import type { NdiOutputName } from '@lumacast/protocol';
-import { useNdi, useNdiOutputStatus } from '@renderer/contexts/app-context';
-import { ndiOutputStatusLabel, ndiOutputTone, type NdiOutputStatus } from '@renderer/utils/ndi-output-status';
+import { Button, Label, SegmentedControl, ToggleGroup, WindowChrome } from '@lumacast/ui';
 import { InlineMenuBar } from './inline-menu-bar';
 import { OverflowViewMenu } from './overflow-view-menu';
 import { MAIN_MODES } from './workbench-modes';
@@ -15,44 +12,6 @@ import { castApi } from '@renderer/runtime/cast-gateway';
 
 const isMac = castApi?.platform === 'darwin';
 const hasNativeCaption = castApi?.platform === 'win32' || castApi?.platform === 'linux';
-
-// Neutral when off, green when on (live or ready), amber when on but failing.
-// Never red: the dot (`ndiOutputTone`) and the border follow the same rule.
-const outputBorderStyles = cv({
-  base: 'border px-2',
-  variants: {
-    status: {
-      live: 'border-success-border',
-      ready: 'border-success-border',
-      unavailable: 'border-warning-border',
-      off: 'border-primary',
-    },
-  },
-});
-
-function OutputToggle({ name, label, status, onToggle }: { name: NdiOutputName; label: string; status: NdiOutputStatus; onToggle: () => void }) {
-  const text = ndiOutputStatusLabel(label, status);
-  return (
-    <Button
-      size="sm"
-      onClick={onToggle}
-      onKeyDown={(event) => {
-        // Let the focused toggle handle its activation keys before the global Take shortcut.
-        if ((event.key === 'Enter' || event.key === ' ') && !(event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)) {
-          event.stopPropagation();
-        }
-      }}
-      className={outputBorderStyles({ status: status.kind })}
-      pressed={status.kind !== 'off'}
-      title={status.kind === 'unavailable' && status.message ? `${text}: ${status.message}` : text}
-      data-output={name}
-      data-output-status={status.kind}
-    >
-      <StatusDot tone={ndiOutputTone[status.kind]} size="md" />
-      {label}
-    </Button>
-  );
-}
 
 interface PanelToggleProps {
   id: 'left' | 'right' | 'bottom';
@@ -64,14 +23,14 @@ interface PanelToggleProps {
 
 interface AppToolbarProps {
   onOpenCommandPalette: () => void;
+  /** The output channels' toggles and panel, first in the end group. */
+  outputs?: ReactNode;
   /** The assistant's icon button, placed between the panel toggles and Settings. */
   assistant?: ReactNode;
 }
 
-export function AppToolbar({ onOpenCommandPalette, assistant }: AppToolbarProps) {
+export function AppToolbar({ onOpenCommandPalette, outputs, assistant }: AppToolbarProps) {
   const { state: { workbenchMode }, actions: { setWorkbenchMode } } = useWorkbench();
-  const { actions: { toggleAudienceOutput, toggleStageOutput } } = useNdi();
-  const outputStatus = useNdiOutputStatus();
 
   function handleWorkbenchModeChange(nextValue: string | string[]) {
     if (Array.isArray(nextValue)) return;
@@ -119,8 +78,7 @@ export function AppToolbar({ onOpenCommandPalette, assistant }: AppToolbarProps)
       </WindowChrome.Center>
 
       <WindowChrome.End>
-        <OutputToggle name="audience" label="Audience" status={outputStatus.audience} onToggle={toggleAudienceOutput} />
-        <OutputToggle name="stage" label="Stage" status={outputStatus.stage} onToggle={toggleStageOutput} />
+        {outputs}
 
         <PanelVisibilityControls mode={workbenchMode} />
 

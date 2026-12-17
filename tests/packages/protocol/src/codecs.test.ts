@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createDefaultNdiOutputConfigs } from '@lumacast/protocol';
 import {
   CodecError,
   BUNDLE_FORMAT,
@@ -1109,10 +1110,16 @@ describe('NDI RPC input vs. persisted config file: unknown-field policy contrast
       },
       CONTEXT,
     );
-    expect(decoded).toEqual({
+    expect(decoded).toMatchObject({
       audience: { senderName: 'Cast Audience', withAlpha: false },
       stage: { senderName: 'Cast Stage', withAlpha: true },
     });
+    expect(decoded.audience).not.toHaveProperty('groupName');
+  });
+
+  it('decodeStoredNdiOutputConfigMap gives a file saved before senders were added their defaults', () => {
+    const stored = { audience: { senderName: 'A', withAlpha: false }, stage: { senderName: 'S', withAlpha: true } };
+    expect(decodeStoredNdiOutputConfigMap(stored, CONTEXT)).toEqual({ ...createDefaultNdiOutputConfigs(), ...stored });
   });
 
   it('decodeStoredNdiOutputConfigMap still rejects a wrong-typed known field', () => {

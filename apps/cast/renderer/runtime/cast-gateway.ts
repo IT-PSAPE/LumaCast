@@ -41,7 +41,22 @@ export interface CastStreamRuntimeApi {
   startStreamRuntime: () => Promise<void>;
 }
 
-export type CastApi = MainApi & Partial<CastRecoveryApi> & Partial<CastStreamRuntimeApi>;
+/** A connected display an output can fill. */
+export interface OutputDisplay {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  /** LumaCast's own window is on this display. */
+  hostsWorkbench: boolean;
+}
+
+export interface CastOutputDisplaysApi {
+  listOutputDisplays: () => Promise<OutputDisplay[]>;
+  onOutputDisplaysChanged: (callback: (displays: OutputDisplay[]) => void) => () => void;
+}
+
+export type CastApi = MainApi & Partial<CastRecoveryApi> & Partial<CastStreamRuntimeApi> & Partial<CastOutputDisplaysApi>;
 
 /** The live bridge, or `undefined` outside Electron (browser preview, tests). */
 export function getCastApi(): CastApi | undefined {

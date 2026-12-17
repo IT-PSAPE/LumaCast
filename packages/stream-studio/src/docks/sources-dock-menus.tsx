@@ -72,6 +72,7 @@ function sourceTypeName(source: StreamSource): string {
   if (source.kind === 'text') return 'Text';
   if (source.kind === 'color') return 'Color Source';
   if (source.kind === 'ndi') return 'NDI Source';
+  if (source.kind === 'host-feed') return 'App Output';
   return source.kind;
 }
 
@@ -399,6 +400,10 @@ export function AddSourceMenu({ open, onOpenChange, triggerRef, menu }: {
                 <SourceCreateButton icon={<Microphone className="size-icon-md" />} label="Audio Input Capture" onSelect={() => runCreate(menu.onAddMicrophone)} />
                 {menu.onAddNdi && <SourceCreateButton icon={<Globe className="size-icon-md" />} label="NDI Source" onSelect={() => runCreate(menu.onAddNdi!)} />}
               </div>
+              {menu.hostFeeds && menu.hostFeeds.feeds.length > 0 && <div className="sources-add-modal__create-group" role="group" aria-labelledby="sources-add-modal-host-title">
+                <Label.sm id="sources-add-modal-host-title" tone="muted" weight="strong" className="mb-1 ml-2">{menu.hostFeeds.label}</Label.sm>
+                {menu.hostFeeds.feeds.map((feed) => <SourceCreateButton key={feed.id} icon={sourceIcon('host-feed')} label={feed.name} onSelect={() => runCreate(() => menu.hostFeeds!.onAdd(feed.id))} />)}
+              </div>}
               <div className="sources-add-modal__create-group" role="group" aria-labelledby="sources-add-modal-media-title">
                 <Label.sm id="sources-add-modal-media-title" tone="muted" weight="strong" className="mb-1 ml-2">Media</Label.sm>
                 <SourceCreateButton icon={<ImageIcon className="size-icon-md" />} label="Image" onSelect={() => runCreate(() => menu.onAddMedia('image'))} />

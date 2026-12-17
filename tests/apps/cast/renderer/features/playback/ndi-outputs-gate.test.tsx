@@ -17,8 +17,9 @@ vi.mock('@lumacast/ui', () => ({
 }));
 
 vi.mock('../../../../../../apps/cast/renderer/contexts/app-context', () => ({
+  useNdiOutputStatus: vi.fn(),
   useNdi: () => ({
-    state: { outputState: mocks.outputState },
+    state: { outputState: { ...mocks.outputState } },
     actions: { setOutputEnabled: mocks.setOutputEnabled },
   }),
   useNdiDiagnostics: () => mocks.diagnostics,
@@ -32,6 +33,7 @@ vi.mock('../../../../../../apps/cast/renderer/features/playback/ndi-outputs', ()
   NdiOutputs: () => <div data-testid="ndi-outputs" />,
 }));
 
+const { DEFAULT_OUTPUT_CHANNELS, useOutputChannelsStore } = await import('../../../../../../apps/cast/renderer/contexts/output-channels');
 const { NdiOutputsGate } = await import('../../../../../../apps/cast/renderer/features/playback/ndi-outputs-gate');
 
 beforeEach(() => {
@@ -39,6 +41,7 @@ beforeEach(() => {
   mocks.outputState.audience = false;
   mocks.outputState.stage = false;
   mocks.diagnostics = null;
+  useOutputChannelsStore.setState({ channels: DEFAULT_OUTPUT_CHANNELS });
 });
 
 afterEach(() => {
@@ -64,6 +67,17 @@ describe('NdiOutputsGate', () => {
 
     await waitFor(() => expect(view.queryByTestId('ndi-outputs')).toBeNull());
     expect(Array.from(mocks.setNdiAudioEnabledOutputs.mock.calls.at(-1)?.[0] as Set<string>)).toEqual([]);
+  });
+
+  it('sends sound with Program on whichever sender carries it, and never with Preview or Stage', async () => {
+    const [audience, stage] = DEFAULT_OUTPUT_CHANNELS;
+    useOutputChannelsStore.setState({ channels: [{ ...audience!, input: 'show-preview' }, { ...stage!, input: 'show-program' }] });
+    mocks.outputState.audience = true;
+    mocks.outputState.stage = true;
+    render(<NdiOutputsGate />);
+
+    await waitFor(() => expect(mocks.setNdiAudioEnabledOutputs).toHaveBeenCalled());
+    expect(Array.from(mocks.setNdiAudioEnabledOutputs.mock.calls.at(-1)?.[0] as Set<string>)).toEqual(['stage']);
   });
 
   it('clears audience audio routing when the gate unmounts from an enabled state', async () => {

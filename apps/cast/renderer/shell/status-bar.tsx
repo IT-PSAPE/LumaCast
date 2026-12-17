@@ -1,21 +1,15 @@
 import { Spinner, StatusBar as UiStatusBar, StatusDot, StatusFigures } from '@lumacast/ui';
-import type { NdiOutputName } from '@lumacast/protocol';
-import { useNdiOutputStatus, useStatusBarState } from '../contexts/app-context';
+import { useStatusBarState } from '../contexts/app-context';
+import { useOutputChannels } from '../contexts/output-channels';
 import { ndiOutputStatusLabel } from '../utils/ndi-output-status';
 import { useStatusFigures, useStreamSummary } from '../features/observability';
 
 // The store's idle text. Stream's summary takes its place so the bar does not read "Live · stream healthy | Ready".
 const IDLE_STATUS_TEXT = 'Ready';
 
-const OUTPUTS: ReadonlyArray<{ name: NdiOutputName; label: string }> = [
-  { name: 'audience', label: 'Audience' },
-  { name: 'stage', label: 'Stage' },
-];
-
 export function StatusBar() {
   const { isRunningOperation, operationText, statusText, statusSeq } = useStatusBarState();
-  const statuses = useNdiOutputStatus();
-  const labels = OUTPUTS.map(({ name, label }) => ndiOutputStatusLabel(label, statuses[name]));
+  const labels = useOutputChannels().map(({ channel, status }) => ndiOutputStatusLabel(channel.name, status));
   const figures = useStatusFigures();
   const streamSummary = useStreamSummary();
   const displayText = isRunningOperation ? operationText ?? 'Processing...' : statusText;

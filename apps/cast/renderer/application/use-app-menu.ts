@@ -9,7 +9,8 @@ import {
   pasteClipboardTextIntoEditable,
   tryNativeEditCommand,
 } from '../utils/menu-editable';
-import { useCast, useNdi } from '../contexts/app-context';
+import { useCast } from '../contexts/app-context';
+import { AUDIENCE_CHANNEL_ID, STAGE_CHANNEL_ID, useOutputChannelActions, useOutputChannels } from '../contexts/output-channels';
 import { useElements } from '../contexts/canvas/canvas-context';
 import { useNavigation } from '../contexts/navigation-context';
 import { useProjectContent } from '../contexts/use-project-content';
@@ -40,7 +41,12 @@ export function useAppMenu(): void {
   // once a 400-model catalog was on screen.
   const [isEditableTargetFocused, setEditableTargetFocused] = useState(hasEditableFocus);
   const cast = useCast();
-  const ndi = useNdi();
+  const { toggle: toggleOutput } = useOutputChannelActions();
+  const outputs = useOutputChannels();
+  const isOutputOn = (id: string) => outputs.some(({ channel, status }) => channel.id === id && status.kind !== 'off');
+  const audienceOutputEnabled = isOutputOn(AUDIENCE_CHANNEL_ID);
+  const hasStageOutput = outputs.some(({ channel }) => channel.id === STAGE_CHANNEL_ID);
+  const stageOutputEnabled = isOutputOn(STAGE_CHANNEL_ID);
   const navigation = useNavigation();
   const slides = useSlides();
   const elements = useElements();
@@ -89,25 +95,27 @@ export function useAppMenu(): void {
     canGoToPreviousSlide: !isStreamWorkbench && slides.currentSlideIndex > 0,
     canGoToNextSlide: !isStreamWorkbench && slides.currentSlideIndex >= 0 && slides.currentSlideIndex < slides.slides.length - 1,
     canExportWorkspace: itemCount > 0,
-    audienceOutputEnabled: ndi.state.outputState.audience,
-    stageOutputEnabled: ndi.state.outputState.stage,
+    audienceOutputEnabled,
+    hasStageOutput,
+    stageOutputEnabled,
   }), [
+    audienceOutputEnabled,
     cast.canRedo,
     cast.canUndo,
     deckBrowser.slideBrowserMode,
     itemCount,
     hasElementSelection,
+    hasStageOutput,
     isEditWorkbench,
     isShowWorkbench,
     isStreamWorkbench,
     isEditableTargetFocused,
     navigation.currentItem,
     navigation.currentPlaylistId,
-    ndi.state.outputState.audience,
-    ndi.state.outputState.stage,
     slides.currentSlide,
     slides.currentSlideIndex,
     slides.slides.length,
+    stageOutputEnabled,
     workbench.state.workbenchMode,
   ]);
 
@@ -336,14 +344,14 @@ export function useAppMenu(): void {
         return;
       case 'playback.toggleAudienceOutput':
         if (outOfScope) return;
-        ndi.actions.toggleAudienceOutput();
+        toggleOutput(AUDIENCE_CHANNEL_ID);
         return;
       case 'playback.toggleStageOutput':
         if (outOfScope) return;
-        ndi.actions.toggleStageOutput();
+        toggleOutput(STAGE_CHANNEL_ID);
         return;
     }
-  }, [cast, clearAllOutput, deckBrowser, elements, exportCurrentItem, exportWorkspace, isEditWorkbench, isStreamWorkbench, navigation, ndi.actions, openCommandPalette, overlayOpen, slides, workbench.actions]);
+  }, [cast, clearAllOutput, deckBrowser, elements, exportCurrentItem, exportWorkspace, isEditWorkbench, isStreamWorkbench, navigation, openCommandPalette, overlayOpen, slides, toggleOutput, workbench.actions]);
 
   // Records menu-chord keydowns so consumeLiveMenuClaim can tell a genuine
   // menu echo (milliseconds after its keydown) from a stale claim that must

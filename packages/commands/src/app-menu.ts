@@ -70,5 +70,7 @@ export interface AppMenuState {
   canGoToNextSlide: boolean;
   canExportWorkspace: boolean;
   audienceOutputEnabled: boolean;
+  /** False once Stage has been removed from the outputs. */
+  hasStageOutput: boolean;
   stageOutputEnabled: boolean;
 }

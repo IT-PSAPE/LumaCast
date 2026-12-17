@@ -34,7 +34,7 @@ export interface SourceGalleryPreviewElements {
 export function reusableSourceCategory(source: StreamSource): ReusableSourceCategory | null {
   if (source.kind === 'group' || source.kind === 'scene') return null;
   if (source.kind === 'display' || source.kind === 'window' || source.kind === 'camera' || source.kind === 'microphone'
-    || source.kind === 'desktop-audio' || source.kind === 'application-audio' || source.kind === 'ndi') return 'capture';
+    || source.kind === 'desktop-audio' || source.kind === 'application-audio' || source.kind === 'ndi' || source.kind === 'host-feed') return 'capture';
   if (source.kind === 'text' || source.kind === 'color') return 'graphics';
   return 'media';
 }
@@ -129,6 +129,8 @@ export interface SourceActions {
 
 export interface AddSourceMenuActions {
   onAddNdi?: () => void;
+  /** Pictures of the app hosting the studio, offered under its name. */
+  hostFeeds?: { label: string; feeds: ReadonlyArray<{ id: string; name: string }>; onAdd: (id: string) => void };
   desktopAudioMode: DesktopAudioCaptureMode;
   applicationAudioSupported: boolean;
   onOpenCapturePicker: (kind: 'screen' | 'window' | 'audio', targetSourceId?: string) => void;

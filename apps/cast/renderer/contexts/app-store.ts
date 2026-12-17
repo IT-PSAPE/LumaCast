@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
-import { createDefaultNdiOutputConfigs } from '@lumacast/protocol';
+import { createDefaultNdiOutputConfigs, ndiOutputRecord } from '@lumacast/protocol';
 import {
   applyPatch,
   invertPatch,
@@ -233,7 +233,7 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
   resolvedTheme: resolveTheme(initialThemeMode, initialSystemPref),
   ndiDiagnostics: null,
   ndiOutputConfigs: createDefaultNdiOutputConfigs(),
-  ndiOutputState: { audience: false, stage: false },
+  ndiOutputState: ndiOutputRecord(() => false),
 
   mutate: (action) => {
     const run = async () => {

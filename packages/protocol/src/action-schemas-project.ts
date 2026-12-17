@@ -4,7 +4,7 @@ import type { SlideElementType, SlideBackgroundSource, SlideKind } from '@lumaca
 import { s } from './schema';
 import type { Schema } from './schema';
 import type { SearchContentInput, BundleExportOptions } from './rpc-inputs';
-import type { NdiOutputName, NdiOutputConfig } from './ndi-observability';
+import type { NdiOutputConfig } from './ndi-observability';
 import type { BundleBrokenReferenceDecision, BundleBrokenReferenceAction } from './rpc-results';
 import type { ProjectBackup, ProjectBackupTables, ProjectBackupItemRow, ProjectBackupSlideRow, ProjectBackupSlideElementRow, ProjectBackupPlaylistRow, ProjectBackupPlaylistEntryRow, ProjectBackupMediaAssetRow, ProjectBackupOverlayRow, ProjectBackupThemeRow, ProjectBackupStageRow, ProjectBackupSlideTagRow, ProjectBackupTimerRow, ProjectBackupCueRow, ProjectBackupMacroRow, ProjectBackupMacroStepRow, ProjectBackupTriggerBindingRow, ProjectBackupPlaybackScheduleRow } from './project-backup';
 import { idSchema } from './action-schemas-common';
@@ -292,8 +292,8 @@ export const projectRestoreBackupSchema = s.object({
 // Output / NDI
 // ---------------------------------------------------------------------------
 
-const NDI_OUTPUT_NAME_VALUES = ['audience', 'stage'] as const satisfies readonly NdiOutputName[];
-const ndiOutputNameSchema = s.enum(NDI_OUTPUT_NAME_VALUES);
+// The two built-in outputs. Outputs an operator adds have no fixed name an action could use.
+const ndiOutputNameSchema = s.enum(['audience', 'stage']);
 
 export const outputSetEnabledSchema = s.object({ name: ndiOutputNameSchema, enabled: s.boolean() });
 

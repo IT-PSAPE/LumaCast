@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks';
-import { NDI_OUTPUT_HEIGHT, NDI_OUTPUT_ORDER, NDI_OUTPUT_WIDTH, NDI_VIDEO_FRAME_INTERVAL_MS, sanitizeNdiFrameTelemetry } from '@lumacast/protocol';
+import { NDI_OUTPUT_HEIGHT, NDI_OUTPUT_ORDER, NDI_OUTPUT_WIDTH, NDI_VIDEO_FRAME_INTERVAL_MS, ndiOutputRecord, sanitizeNdiFrameTelemetry } from '@lumacast/protocol';
 import type { NdiActiveSenderDiagnostics, NdiSharedTextureHandle, NdiGpuTransport, NdiGpuFrameResult, NdiDiagnostics, NdiFrameRelease, NdiFrameReleaseReason, NdiFrameTelemetry, NdiOutputConfig, NdiOutputAvailabilityDropCounts, NdiOutputConfigMap, NdiOutputName, NdiOutputState, NdiSourceStatus } from '@lumacast/protocol';
 import { defaultNdiModuleLoader } from './ndi-native-module';
 import type { NdiNativeModule } from './ndi-native-module';
@@ -70,17 +70,17 @@ export interface BlackoutOptions {
   destroy?: boolean;
 }
 
+/** Told apart when two senders are given one name: receivers list them by name. */
+const DUPLICATE_NAME_SUFFIXES: Record<NdiOutputName, string> = { audience: 'Audience', stage: 'Stage', 'aux-1': 'Output 3', 'aux-2': 'Output 4' };
+
 export class NdiService {
   private module: NdiNativeModule | null = null;
   private runtimeLoaded = false;
   private runtimePath: string | null = null;
   private asyncVideoSend = false;
-  private outputState: NdiOutputState = { audience: false, stage: false };
+  private outputState: NdiOutputState = ndiOutputRecord(() => false);
   private outputConfigs: NdiOutputConfigMap;
-  private availabilityDrops: Record<NdiOutputName, NdiOutputAvailabilityDropCounts> = {
-    audience: { outputDisabled: 0, senderUnavailable: 0 },
-    stage: { outputDisabled: 0, senderUnavailable: 0 },
-  };
+  private availabilityDrops: Record<NdiOutputName, NdiOutputAvailabilityDropCounts> = ndiOutputRecord(() => ({ outputDisabled: 0, senderUnavailable: 0 }));
   private onOutputConfigsChanged: (configs: NdiOutputConfigMap) => void;
   private moduleLoader: () => NdiNativeModule;
   private readonly gpuRequired: boolean;
@@ -396,17 +396,10 @@ export class NdiService {
   }
 
   getDiagnostics(): NdiDiagnostics {
-    const senderDiagnostics: Record<NdiOutputName, NdiActiveSenderDiagnostics | null> = {
-      audience: this.cloneSenderDiagnosticsForOutput('audience'),
-      stage: this.cloneSenderDiagnosticsForOutput('stage'),
-    };
-    const primaryOutput = senderDiagnostics.audience
-      ? 'audience'
-      : senderDiagnostics.stage
-        ? 'stage'
-        : this.outputState.audience
-          ? 'audience'
-          : 'stage';
+    const senderDiagnostics: Record<NdiOutputName, NdiActiveSenderDiagnostics | null> = ndiOutputRecord((name) => this.cloneSenderDiagnosticsForOutput(name));
+    const primaryOutput = NDI_OUTPUT_ORDER.find((name) => senderDiagnostics[name])
+      ?? NDI_OUTPUT_ORDER.find((name) => this.outputState[name])
+      ?? 'stage';
     return {
       outputState: this.getOutputState(),
       outputConfig: { ...this.outputConfigs[primaryOutput] },
@@ -415,10 +408,7 @@ export class NdiService {
       runtimePath: this.runtimePath,
       activeSender: senderDiagnostics[primaryOutput],
       senders: senderDiagnostics,
-      availabilityDrops: {
-        audience: { ...this.availabilityDrops.audience },
-        stage: { ...this.availabilityDrops.stage },
-      },
+      availabilityDrops: ndiOutputRecord((name) => ({ ...this.availabilityDrops[name] })),
       sourceStatus: this.sourceStatus,
       lastError: this.lastError,
     };
@@ -747,8 +737,7 @@ export class NdiService {
       return requestedName;
     }
 
-    const suffix = name === 'audience' ? 'Audience' : 'Stage';
-    return `${requestedName} (${suffix})`;
+    return `${requestedName} (${DUPLICATE_NAME_SUFFIXES[name]})`;
   }
 
   private isValidAudioPayload(

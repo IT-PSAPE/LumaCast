@@ -58,6 +58,7 @@ function makeState(overrides: Partial<AppMenuState> = {}): AppMenuState {
     canGoToNextSlide: false,
     canExportWorkspace: false,
     audienceOutputEnabled: false,
+    hasStageOutput: true,
     stageOutputEnabled: false,
     ...overrides,
   };
@@ -248,6 +249,16 @@ describe('createApplicationMenu', () => {
     expect(clearAll('stream').enabled).toBe(false);
     expect(clearAll('show').enabled).not.toBe(false);
     expect(clearAll('item-editor').enabled).not.toBe(false);
+  });
+
+  it('lists Stage Output only while there is a Stage output', () => {
+    const labels = (hasStageOutput: boolean) => {
+      resetApplicationMenuState();
+      createApplicationMenu(null, makeState({ hasStageOutput }));
+      return flattenMenuItems(lastTemplate()).map((item) => item.label).filter((label) => label?.endsWith(' Output'));
+    };
+    expect(labels(true)).toEqual(['Audience Output', 'Stage Output']);
+    expect(labels(false)).toEqual(['Audience Output']);
   });
 
   it('includes platform roles in the file menu', () => {

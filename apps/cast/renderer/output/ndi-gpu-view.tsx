@@ -68,9 +68,9 @@ export function NdiGpuView() {
   }, [video]);
   const onDraw = useCallback(() => window.ndiGpuApi?.ready(snapshot?.revisionId), [snapshot?.revisionId]);
   if (!snapshot) return null;
-  const stage = <SceneOutputStage scene={snapshot.scene} surface={snapshot.name === 'audience' ? 'ndi-show' : 'ndi-stage'} width={size.width} height={size.height} redrawVersion={redrawVersion} onDraw={onDraw} />;
+  const stage = <SceneOutputStage scene={snapshot.scene} surface={snapshot.surface === 'program' ? 'ndi-show' : 'ndi-stage'} width={size.width} height={size.height} redrawVersion={redrawVersion} onDraw={onDraw} />;
   return <BindingProvider value={snapshot.binding}>
-    {snapshot.name === 'audience'
+    {snapshot.surface === 'program'
       ? <SceneVideoPlayback scene={snapshot.scene} surface="ndi-show" audible={false} authoredVideoClocks={snapshot.authoredVideoClocks}>{stage}</SceneVideoPlayback>
       : stage}
   </BindingProvider>;

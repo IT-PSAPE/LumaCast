@@ -1,15 +1,14 @@
-import { Suspense, lazy, useEffect, useRef } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef } from 'react';
 import { useToast } from '@lumacast/ui';
-import type { NdiDiagnostics, NdiOutputName } from '@lumacast/protocol';
+import { NDI_OUTPUT_NAMES, type NdiDiagnostics, type NdiOutputName } from '@lumacast/protocol';
 import { useNdi, useNdiDiagnostics } from '../../contexts/app-context';
+import { useOutputChannelsStore, usesNativeNdi } from '../../contexts/output-channels';
 import { NDI_TOOLS_URL, ndiFailure } from '../../utils/ndi-output-status';
 import { setNdiAudioEnabledOutputs } from '../../runtime/ndi-audio-capture';
 
 const NdiOutputs = lazy(() =>
   import('./ndi-outputs').then((module) => ({ default: module.NdiOutputs })),
 );
-
-const OUTPUT_NAMES: readonly NdiOutputName[] = ['audience', 'stage'];
 
 /**
  * An output toggled on while the NDI runtime cannot load must not look "on".
@@ -26,7 +25,7 @@ function useNdiRuntimeFailureGuard(): void {
   const baseline = useRef(new Map<NdiOutputName, NdiDiagnostics | null>());
 
   useEffect(() => {
-    for (const name of OUTPUT_NAMES) {
+    for (const name of NDI_OUTPUT_NAMES) {
       if (!outputState[name]) {
         baseline.current.delete(name);
         continue;
@@ -53,25 +52,29 @@ function useNdiRuntimeFailureGuard(): void {
 
 export function NdiOutputsGate() {
   const { state: { outputState } } = useNdi();
+  const channels = useOutputChannelsStore((state) => state.channels);
   useNdiRuntimeFailureGuard();
 
+  const sending = useMemo(
+    () => channels.filter(usesNativeNdi).filter((channel) => outputState[channel.destination.sender]),
+    [channels, outputState],
+  );
+  // Program's sound goes with its picture. Preview and Stage are silent.
+  const audibleKey = sending.filter(({ input }) => input === 'show-program').map(({ destination }) => destination.sender).join();
+
   useEffect(() => {
-    const enabled = new Set<NdiOutputName>();
-    if (outputState.audience) enabled.add('audience');
-    setNdiAudioEnabledOutputs(enabled);
+    setNdiAudioEnabledOutputs(new Set(NDI_OUTPUT_NAMES.filter((name) => audibleKey.split(',').includes(name))));
 
     return () => {
       setNdiAudioEnabledOutputs(new Set<NdiOutputName>());
     };
-  }, [outputState.audience]);
+  }, [audibleKey]);
 
-  if (!outputState.audience && !outputState.stage) {
-    return null;
-  }
+  if (sending.length === 0) return null;
 
   return (
     <Suspense fallback={null}>
-      <NdiOutputs />
+      <NdiOutputs channels={sending} />
     </Suspense>
   );
 }

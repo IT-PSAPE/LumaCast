@@ -154,7 +154,7 @@ function drawSources(
       }
     } else {
       const video = overlayVideos?.get(runtimeSourceId) ?? videos.get(runtimeSourceId);
-      const isCaptureSource = source.kind === 'camera' || source.kind === 'display' || source.kind === 'window' || source.kind === 'ndi';
+      const isCaptureSource = source.kind === 'camera' || source.kind === 'display' || source.kind === 'window' || source.kind === 'ndi' || source.kind === 'host-feed';
       const hasLiveCaptureTrack = isCaptureSource && hasLiveVideoTrack(video);
       const hasVideoFrame = video
         && (!isCaptureSource || hasLiveCaptureTrack)

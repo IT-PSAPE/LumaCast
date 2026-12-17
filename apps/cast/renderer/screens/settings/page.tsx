@@ -5,7 +5,7 @@ import { AppearanceSettingsPanel } from './appearance-settings-panel';
 import { MediaLibrarySettingsPanel } from './media-library-settings-panel';
 import { AgentSettingsPanel } from './agent-settings-panel';
 import { ObservabilityPanel } from '../../features/observability';
-import { OutputSettingsPanel } from '../../features/playback';
+import { OutputSettingsPanel } from '../../features/outputs';
 import { OverlaySettingsPanel } from '../../features/assets';
 import { ImportExportPanel } from '../../features/items';
 import { SplitPanel } from '@renderer/components/layout/panel-split/split-panel';

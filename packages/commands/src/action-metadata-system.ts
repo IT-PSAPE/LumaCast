@@ -163,7 +163,7 @@ export const SYSTEM_ACTION_METADATA = {
   'output.setEnabled': {
     id: 'output.setEnabled',
     title: 'Enable or disable output',
-    description: 'Turns the named NDI output (audience or stage) on or off. This changes what is currently broadcast. Returns the resulting output state.',
+    description: 'Turns the named output (audience or stage) on or off, wherever it is assigned: NDI, a display or Stream. This changes what is currently broadcast. Returns the resulting output state.',
     risk: 'broadcast',
     site: 'main',
   },

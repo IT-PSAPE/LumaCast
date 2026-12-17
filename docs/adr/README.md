@@ -64,6 +64,7 @@ Numbers are unique across all areas, and a new record takes the next free number
 | 0138 | [Signed release manifest, pinned trust key, and replace recovery](0138-signed-release-manifest-and-pinned-trust-key.md) | Accepted |
 | 0141 | [Removals survive restarts, and the Flux journal records patches](0141-persisted-removals-and-journal-patches.md) | Accepted |
 | 0143 | [Cast playback sessions for authored video](0143-cast-authored-video-sessions.md) | Accepted |
+| 0147 | [LumaCast outputs are channels with an input and a destination](0147-output-channels.md) | Accepted |
 
 ## Stream
 

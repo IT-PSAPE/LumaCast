@@ -2,6 +2,7 @@ import { createContext, useContext, type MouseEvent as ReactMouseEvent } from 'r
 import type { StreamAPI, StreamProject, StreamScene, StreamSource, StreamPlatform } from '@lumacast/stream-model';
 import type { StereoLevel } from '../audio/audio-meter-model';
 import type { RuntimeProject } from '../source/source-runtime';
+import type { AddSourceMenuActions } from '../docks/sources-dock-model';
 import type { UseCaptureResult } from '../features/capture';
 import type { UseSourcesResult } from '../features/sources';
 import type { useWorkspace } from '../features/workspace';
@@ -62,6 +63,7 @@ export interface WorkbenchDockRuntime {
 
 export interface WorkbenchDockActions {
   openSettings: (event: ReactMouseEvent<HTMLButtonElement>) => void;
+  hostFeeds: NonNullable<AddSourceMenuActions['hostFeeds']>;
   openNdiInput: () => void;
   openNdiOutput: () => void;
   openSourceProperties: (sourceId: string) => void;

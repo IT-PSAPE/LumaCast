@@ -1,4 +1,5 @@
 import type { BindingValue, RenderScene, RenderNode } from '@lumacast/composition';
+import { isNdiOutputName } from './ndi-observability';
 import type { NdiFrameTelemetry, NdiOutputName } from './ndi-observability';
 import { isNdiFrameTransportAttemptId } from './ndi-frame-transport';
 import { sanitizeNdiFrameTelemetry } from './codecs';
@@ -42,6 +43,8 @@ export interface NdiGpuAuthoredVideoClock {
 }
 export interface NdiGpuSceneSnapshot {
   name: NdiOutputName;
+  /** How the scene is drawn: `program` plays its videos in step with Program, `stage` does not. */
+  surface: 'program' | 'stage';
   revisionId: string;
   scene: RenderScene;
   binding: BindingValue;
@@ -70,7 +73,7 @@ function finite(value: unknown, min: number, max: number): value is number {
 
 /** Scene descriptions are bounded renderer data; native handles never enter this channel. */
 export function decodeNdiGpuSceneSnapshot(value: unknown): NdiGpuSceneSnapshot | null {
-  if (!record(value) || (value.name !== 'audience' && value.name !== 'stage')
+  if (!record(value) || !isNdiOutputName(value.name) || (value.surface !== 'program' && value.surface !== 'stage')
       || !isNdiFrameTransportAttemptId(value.revisionId) || !record(value.scene) || !record(value.binding)) return null;
   const scene = value.scene;
   if (!finite(scene.width, 1, 16384) || !finite(scene.height, 1, 16384)
@@ -115,7 +118,7 @@ export function decodeNdiGpuSceneSnapshot(value: unknown): NdiGpuSceneSnapshot |
   } catch { return null; }
   const telemetry = sanitizeNdiFrameTelemetry(value.telemetry);
   return {
-    name: value.name, revisionId: value.revisionId,
+    name: value.name, surface: value.surface, revisionId: value.revisionId,
     scene: scene as unknown as RenderScene, binding: value.binding as unknown as BindingValue,
     layerVideo: video as NdiGpuSceneSnapshot['layerVideo'],
     authoredVideoClocks: authoredVideoClocks as NdiGpuAuthoredVideoClock[],

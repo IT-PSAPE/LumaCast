@@ -50,6 +50,7 @@ export { LiveIndicator } from './chrome/live-indicator';
 export { OperatorAnnouncer } from './chrome/operator-announcer';
 export { RecoveryDialog } from './dialogs/recovery-dialog';
 export { useCapture } from './features/capture';
+export type { HostFeed } from './features/capture';
 export { ChannelAddMenu, ChannelCard, ChannelList, CHANNEL_KINDS, STREAM_SETTINGS_PAGES, useChannelVisibility, useYouTubeChannel, useZoomChannel } from './features/channels';
 export type { ChannelKind, ChannelListProps, ChannelState, ChannelVisibility, StreamSettingsPageId, YouTubeChannel, ZoomChannel } from './features/channels';
 export { usePreviewAudition } from './features/media';

@@ -6,7 +6,7 @@ import type { MigrationSet } from './schema-migration';
 export const MAX_PROJECT_BYTES = 32 * 1024 * 1024;
 export const MAX_COLLECTIONS = MAX_STREAM_SCENE_COLLECTIONS;
 export const COLLECTION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-export const SOURCE_KINDS = new Set(['display', 'window', 'camera', 'microphone', 'desktop-audio', 'application-audio', 'image', 'slideshow', 'presentation', 'media', 'browser', 'text', 'color', 'group', 'scene', 'ndi']);
+export const SOURCE_KINDS = new Set(['display', 'window', 'camera', 'microphone', 'desktop-audio', 'application-audio', 'image', 'slideshow', 'presentation', 'media', 'browser', 'text', 'color', 'group', 'scene', 'ndi', 'host-feed']);
 export const PLAYBACK_RESTART_SOURCE_KINDS = new Set(['media', 'browser', 'slideshow', 'presentation']);
 export const MEDIA_KINDS = new Set(['image', 'video', 'audio']);
 export const MEDIA_EXTENSIONS: Record<string, string[]> = {

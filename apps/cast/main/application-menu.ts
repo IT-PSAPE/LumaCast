@@ -53,6 +53,7 @@ const DEFAULT_APP_MENU_STATE: AppMenuState = {
   canGoToNextSlide: false,
   canExportWorkspace: false,
   audienceOutputEnabled: false,
+  hasStageOutput: true,
   stageOutputEnabled: false,
 };
 
@@ -327,11 +328,11 @@ function buildPlaybackMenu(state: AppMenuState): SerializableMenuItem[] {
       type: 'checkbox',
       checked: state.audienceOutputEnabled,
     }),
-    commandDescriptor('playback.toggleStageOutput', {
+    ...(state.hasStageOutput ? [commandDescriptor('playback.toggleStageOutput', {
       label: 'Stage Output',
       type: 'checkbox',
       checked: state.stageOutputEnabled,
-    }),
+    })] : []),
   ];
 }
 

@@ -13,6 +13,7 @@
 
 import {
   NDI_AUDIO_TRANSPORT_VERSION,
+  NDI_OUTPUT_NAMES,
   isNdiAudioTransportPortAnnouncement,
   type NdiOutputName,
 } from '@lumacast/protocol';
@@ -36,6 +37,7 @@ type EnabledOutputs = ReadonlySet<NdiOutputName>;
 // AudioWorklet module-loading path.
 const WORKLET_CODE = `
 const NDI_AUDIO_TRANSPORT_VERSION = ${NDI_AUDIO_TRANSPORT_VERSION};
+const NDI_OUTPUT_NAMES = ${JSON.stringify(NDI_OUTPUT_NAMES)};
 class NdiAudioProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
@@ -54,18 +56,18 @@ class NdiAudioProcessor extends AudioWorkletProcessor {
   handleControl(data) {
     if (!data || typeof data !== 'object') return;
     if (data.type === 'set-enabled-outputs' && Array.isArray(data.names)) {
-      const next = new Set(data.names.filter((name) => name === 'audience' || name === 'stage'));
+      const next = new Set(data.names.filter((name) => NDI_OUTPUT_NAMES.includes(name)));
       for (const name of this.transports.keys()) {
         if (!next.has(name)) this.closeTransport(name, false);
       }
       this.enabledOutputs = next;
       return;
     }
-    if (data.type === 'attach-transport' && (data.name === 'audience' || data.name === 'stage') && data.port) {
+    if (data.type === 'attach-transport' && NDI_OUTPUT_NAMES.includes(data.name) && data.port) {
       this.attachTransport(data.name, data.port);
       return;
     }
-    if (data.type === 'reset-transport' && (data.name === 'audience' || data.name === 'stage')) {
+    if (data.type === 'reset-transport' && NDI_OUTPUT_NAMES.includes(data.name)) {
       this.closeTransport(data.name, false);
       return;
     }
@@ -244,6 +246,21 @@ export function getActiveNdiAudioContext():
   | null {
   if (!activeContext) return null;
   return { ctx: activeContext.ctx, analyser: activeContext.analyser };
+}
+
+/** Program's sound as a stream, for an output that is not NDI. Null when the audio system cannot start. */
+export async function openProgramAudioFeed(): Promise<{ stream: MediaStream; close: () => void } | null> {
+  const capture = await ensureContext();
+  if (!capture) return null;
+  const destination = capture.ctx.createMediaStreamDestination();
+  capture.mixGain.connect(destination);
+  return {
+    stream: destination.stream,
+    close: () => {
+      try { capture.mixGain.disconnect(destination); } catch { /* The context has already closed. */ }
+      for (const track of destination.stream.getTracks()) track.stop();
+    },
+  };
 }
 
 // Outputs that should receive audio. Updated externally when the user toggles

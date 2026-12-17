@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'ele
 import { AGENT_ACTION_EVENTS, AGENT_EVENTS, APP_MENU_EVENTS, IPC, MEDIA_DERIVATIVE_EVENTS, MEDIA_LIBRARY_EVENTS, NDI_AUDIO_TRANSPORT_PORT_CHANNEL, NDI_EVENTS, NDI_FRAME_TRANSPORT_PORT_CHANNEL, PERSISTENCE_CHANNELS, PERSISTENCE_EVENTS, isNdiAudioTransportPortAnnouncement, isNdiFrameTransportPortAnnouncement, type AgentActionCancelledEvent, type AgentActionRequest, type AgentActionResponse, type AgentBatchEvent, type ItemCreateInput, type ItemCreateResult, type ItemDuplicateInput, type ItemDuplicateResult, type LyricBlankSlidesUpdateInput, type MainApi, type ProjectRestoreResult } from '@lumacast/protocol';
 import type { SnapshotPatch } from '@lumacast/protocol';
 import { createStreamApi } from '@lumacast/stream-model';
-import { PATH_GRANT_CHANNELS, RECOVERY_CHANNELS, STREAM_CHANNELS } from './bridge-channels';
+import { OUTPUT_DISPLAY_CHANNELS, PATH_GRANT_CHANNELS, RECOVERY_CHANNELS, STREAM_CHANNELS, type OutputDisplay } from './bridge-channels';
 import type { RecoveryInfo, LiveRecoveryState } from './recovery-state';
 import type {
   AgentConfig,
@@ -413,7 +413,16 @@ const streamRuntimeApi = {
   startStreamRuntime: () => ipcRenderer.invoke(STREAM_CHANNELS.start) as Promise<void>,
 };
 
-contextBridge.exposeInMainWorld('castApi', { ...api, ...recoveryApi, ...streamRuntimeApi });
+const outputDisplaysApi = {
+  listOutputDisplays: () => ipcRenderer.invoke(OUTPUT_DISPLAY_CHANNELS.list) as Promise<OutputDisplay[]>,
+  onOutputDisplaysChanged: (callback: (displays: OutputDisplay[]) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, displays: OutputDisplay[]) => callback(displays);
+    ipcRenderer.on(OUTPUT_DISPLAY_CHANNELS.changed, listener);
+    return () => { ipcRenderer.removeListener(OUTPUT_DISPLAY_CHANNELS.changed, listener); };
+  },
+};
+
+contextBridge.exposeInMainWorld('castApi', { ...api, ...recoveryApi, ...streamRuntimeApi, ...outputDisplaysApi });
 // The studio's API, built from the same channels LumaStream's preload uses. Until the runtime starts, main answers
 // none of them.
 contextBridge.exposeInMainWorld('streamApi', createStreamApi({
