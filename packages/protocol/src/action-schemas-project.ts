@@ -3,6 +3,9 @@
 import type { SlideElementType, SlideBackgroundSource, SlideKind } from '@lumacast/composition';
 import { s } from './schema';
 import type { Schema } from './schema';
+import { fail } from './codecs';
+import { PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION, ProjectBackupValidationError } from './project-backup-specs';
+import { validateProjectBackup } from './project-backup-validation';
 import type { SearchContentInput, BundleExportOptions } from './rpc-inputs';
 import type { NdiOutputConfig } from './ndi-observability';
 import type { BundleBrokenReferenceDecision, BundleBrokenReferenceAction } from './rpc-results';
@@ -57,13 +60,17 @@ function backupTimestampProps() {
   return { created_at: s.string(), updated_at: s.string() };
 }
 
-const projectBackupItemRowSchema = s.object({
+const projectBackupItemRowProps = {
   id: idSchema,
   title: s.string(),
   theme_id: s.nullable(idSchema),
   order_index: s.number(),
-  blank_slide_mode: s.optional(s.enum(['none', 'start', 'end', 'both'] as const)),
   ...backupTimestampProps(),
+};
+const projectBackupItemRowSchema = s.object(projectBackupItemRowProps) satisfies Schema<ProjectBackupItemRow>;
+const projectBackupLyricRowSchema = s.object({
+  ...projectBackupItemRowProps,
+  blank_slide_mode: s.enum(['none', 'start', 'end', 'both'] as const),
 }) satisfies Schema<ProjectBackupItemRow>;
 
 const SLIDE_KIND_VALUES = [
@@ -247,7 +254,7 @@ const projectBackupPlaybackScheduleRowSchema = s.object({
 
 const projectBackupTablesSchema = s.object({
   presentations: s.array(projectBackupItemRowSchema),
-  lyrics: s.array(projectBackupItemRowSchema),
+  lyrics: s.array(projectBackupLyricRowSchema),
   slides: s.array(projectBackupSlideRowSchema),
   slide_elements: s.array(projectBackupSlideElementRowSchema),
   slide_tags: s.array(projectBackupSlideTagRowSchema),
@@ -268,12 +275,39 @@ const projectBackupTablesSchema = s.object({
   playback_schedules: s.array(projectBackupPlaybackScheduleRowSchema),
 }) satisfies Schema<ProjectBackupTables>;
 
-export const projectRestoreBackupSchema = s.object({
+const currentProjectBackupSchema = s.object({
   format: s.literal('cast-project-backup'),
   version: s.literal(3),
-  schemaVersion: s.number().describe('The database PRAGMA user_version this backup was exported at'),
+  schemaVersion: s.literal(PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION).describe('The database PRAGMA user_version this backup was exported at'),
   tables: projectBackupTablesSchema,
 }) satisfies Schema<ProjectBackup>;
+
+// The advertised tool schema describes the current export format. Existing
+// backups may use older supported formats, which must be validated and
+// normalized before applying the current action contract.
+function restoreBackupSchema(description?: string): Schema<ProjectBackup> {
+  return {
+    decode(value, context) {
+      let backup: ProjectBackup;
+      try {
+        backup = validateProjectBackup(value);
+      } catch (error) {
+        if (error instanceof ProjectBackupValidationError) fail(context, error.message);
+        throw error;
+      }
+      return currentProjectBackupSchema.decode(backup, context);
+    },
+    toJsonSchema() {
+      const json = currentProjectBackupSchema.toJsonSchema();
+      return description === undefined ? json : { ...json, description };
+    },
+    describe: restoreBackupSchema,
+  };
+}
+
+export const projectRestoreBackupSchema = restoreBackupSchema(
+  'Current project backup format. Existing format v2 backups at schemas 30–32 and v3 backups at schemas 33–38 are validated and normalized before restoration.',
+);
 
 // ---------------------------------------------------------------------------
 // Output / NDI
