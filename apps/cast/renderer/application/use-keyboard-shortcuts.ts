@@ -35,8 +35,9 @@ export function useKeyboardShortcuts(): void {
   const { state: { workbenchMode }, overlayStack } = useWorkbench();
   const isEditSlideBrowser = workbenchMode === 'item-editor' || workbenchMode === 'overlay-editor' || workbenchMode === 'theme-editor' || workbenchMode === 'stage-editor';
   const isShowMode = workbenchMode === 'show';
-  // Stream mode owns the keyboard (see `useStreamShortcuts` in the stream host). Only the command palette stays.
-  const isStreamMode = workbenchMode === 'stream';
+  // Stream owns its shortcuts, and Settings controls own their activation keys.
+  // Neither screen may dispatch shortcuts to the Show project or output.
+  const showShortcutsDisabled = workbenchMode === 'stream' || workbenchMode === 'settings';
   const clearAllOutput = useClearAllOutput();
 
   useEffect(() => {
@@ -49,9 +50,9 @@ export function useKeyboardShortcuts(): void {
         // Even then a modal overlay can leave the native menu able to fire an
         // app command underneath it (macOS accelerators cannot be
         // unregistered), so neutralize the parallel menu command too.
-        if (overlayStack.stack.length > 0) {
+        if (overlayStack.stack.length > 0 || showShortcutsDisabled) {
           const menuCommand = menuCommandForEvent(event);
-          if (menuCommand) menuCommandClaimRegistry.claim(menuCommand);
+          if (menuCommand && (overlayStack.stack.length > 0 || menuCommand !== 'edit.copy')) menuCommandClaimRegistry.claim(menuCommand);
         }
         return;
       }
@@ -144,7 +145,7 @@ export function useKeyboardShortcuts(): void {
       };
 
       for (const def of SHORTCUTS) {
-        if (isStreamMode && def.id !== 'openCommandPalette') continue;
+        if (showShortcutsDisabled && def.id !== 'openCommandPalette') continue;
         if (def.context === 'editSlideBrowser' && !isEditSlideBrowser) continue;
         if (def.context === 'editWithSelection' && !(isEditSlideBrowser && selectedElementId)) continue;
         const match = matchesShortcut(event, def);
@@ -159,7 +160,7 @@ export function useKeyboardShortcuts(): void {
 
       // The key was not Cast's to act on. Claim the parallel native-menu command so its echo does not run either.
       // Copy stays unclaimed: its echo also copies plain selected text, which works in every mode.
-      if (isStreamMode) {
+      if (showShortcutsDisabled) {
         const menuCommand = menuCommandForEvent(event);
         if (menuCommand && menuCommand !== 'edit.copy') menuCommandClaimRegistry.claim(menuCommand);
       }
@@ -167,5 +168,5 @@ export function useKeyboardShortcuts(): void {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isEditSlideBrowser, isShowMode, isStreamMode, workbenchMode, overlayStack, slides.length, selectedElementId, effectiveElements, selectElements, currentSlide, activateSlide, takeSlide, clearAllOutput, goNext, goPrev, clearSelection, deleteSelected, deleteSlide, setSlideBrowserMode, setStatusText, nudgeSelection, copySelection, cutSelection, pasteSelection, duplicateSelection, groupSelection, ungroupSelection, undo, redo, globalUndoAction, globalRedoAction, openCommandPalette]);
+  }, [isEditSlideBrowser, isShowMode, showShortcutsDisabled, overlayStack, slides.length, selectedElementId, effectiveElements, selectElements, currentSlide, activateSlide, takeSlide, clearAllOutput, goNext, goPrev, clearSelection, deleteSelected, deleteSlide, setSlideBrowserMode, setStatusText, nudgeSelection, copySelection, cutSelection, pasteSelection, duplicateSelection, groupSelection, ungroupSelection, undo, redo, globalUndoAction, globalRedoAction, openCommandPalette]);
 }

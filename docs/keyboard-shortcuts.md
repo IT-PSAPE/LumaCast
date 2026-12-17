@@ -108,9 +108,10 @@ inside an element marked `data-shortcuts-scope="ignore"`. Modifier matching is
 exact: an omitted modifier must not be pressed; `any` allows either state
 (e.g. nudge arrows tolerate Shift).
 
-`context` column: `always` fires in every workbench mode; `editSlideBrowser`
-fires only in `item-editor`, `overlay-editor`, `theme-editor`, or
-`stage-editor` mode; `editWithSelection` additionally requires an active
+`context` column: `always` fires in Show and editor modes. Stream and Settings
+leave Show shortcuts inactive, while the command palette remains available.
+`editSlideBrowser` fires only in `item-editor`, `overlay-editor`, `theme-editor`,
+or `stage-editor` mode. `editWithSelection` additionally requires an active
 element selection.
 
 | Action | Mac | Windows/Linux | Context |

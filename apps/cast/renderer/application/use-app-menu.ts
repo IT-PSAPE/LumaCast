@@ -22,8 +22,8 @@ import { useDeckBrowser, useLyricEditor } from '../features/items';
 import { useClearAllOutput } from '../hooks/use-clear-all-output';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
-/** Edit and Playback commands that act on Show's slides and selection; Stream mode leaves them to its own shortcuts. */
-const STREAM_BLOCKED_MENU_COMMANDS: ReadonlySet<AppMenuCommandId> = new Set<AppMenuCommandId>([
+/** Commands that act on Show's slides or selection. */
+const SHOW_MENU_COMMANDS: ReadonlySet<AppMenuCommandId> = new Set<AppMenuCommandId>([
   'edit.undo', 'edit.redo', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.duplicate', 'edit.delete', 'edit.clearSelection',
   'playback.takeSlide', 'playback.previousSlide', 'playback.nextSlide', 'playback.clearAllLayers',
 ]);
@@ -63,8 +63,8 @@ export function useAppMenu(): void {
     || workbench.state.workbenchMode === 'theme-editor'
     || workbench.state.workbenchMode === 'stage-editor';
   const isShowWorkbench = workbench.state.workbenchMode === 'show';
-  // Stream mode owns the keyboard and the Edit and Playback commands: none of them may act on Show's slides.
-  const isStreamWorkbench = workbench.state.workbenchMode === 'stream';
+  // Stream and Settings must not dispatch commands to Show's slides.
+  const showCommandsDisabled = workbench.state.workbenchMode === 'stream' || workbench.state.workbenchMode === 'settings';
   const hasElementSelection = elements.selectedElementIds.length > 0;
   const itemCount = presentations.length + lyrics.length;
 
@@ -76,8 +76,8 @@ export function useAppMenu(): void {
     hasCurrentSlide: slides.currentSlide !== null,
     hasMultipleSlides: slides.slides.length > 1,
     hasEditableSelection: hasElementSelection,
-    canUndo: isStreamWorkbench ? isEditableTargetFocused : cast.canUndo || (isEditWorkbench && hasElementSelection) || isEditableTargetFocused,
-    canRedo: isStreamWorkbench ? isEditableTargetFocused : cast.canRedo || isEditableTargetFocused,
+    canUndo: showCommandsDisabled ? isEditableTargetFocused : cast.canUndo || (isEditWorkbench && hasElementSelection) || isEditableTargetFocused,
+    canRedo: showCommandsDisabled ? isEditableTargetFocused : cast.canRedo || isEditableTargetFocused,
     canCut: isEditableTargetFocused || (isEditWorkbench && hasElementSelection),
     // Always allow Copy: Electron disables menu accelerators when this is
     // false, so gating it on focus would suppress Cmd+C for plain DOM text
@@ -92,9 +92,9 @@ export function useAppMenu(): void {
       || (isEditWorkbench && hasElementSelection)
       || ((isEditWorkbench || isShowWorkbench) && slides.currentSlide !== null),
     canClearSelection: isEditWorkbench && hasElementSelection,
-    canTakeSlide: !isStreamWorkbench && slides.currentSlide !== null,
-    canGoToPreviousSlide: !isStreamWorkbench && slides.currentSlideIndex > 0,
-    canGoToNextSlide: !isStreamWorkbench && slides.currentSlideIndex >= 0 && slides.currentSlideIndex < slides.slides.length - 1,
+    canTakeSlide: !showCommandsDisabled && slides.currentSlide !== null,
+    canGoToPreviousSlide: !showCommandsDisabled && slides.currentSlideIndex > 0,
+    canGoToNextSlide: !showCommandsDisabled && slides.currentSlideIndex >= 0 && slides.currentSlideIndex < slides.slides.length - 1,
     canExportWorkspace: itemCount > 0,
     audienceOutputEnabled,
     hasStageOutput,
@@ -109,7 +109,7 @@ export function useAppMenu(): void {
     hasStageOutput,
     isEditWorkbench,
     isShowWorkbench,
-    isStreamWorkbench,
+    showCommandsDisabled,
     isEditableTargetFocused,
     navigation.currentItem,
     navigation.currentPlaylistId,
@@ -171,9 +171,10 @@ export function useAppMenu(): void {
     const activeElement = document.activeElement as HTMLElement | null;
     const editableTarget = getMenuEditableTarget(activeElement);
     const outOfScope = isMenuScopeIgnored(activeElement) || overlayOpen;
-    // In Stream mode the Edit commands reach text fields only, and the Playback commands that act on Show's slides
-    // do nothing. File, view and settings commands still work.
-    if (isStreamWorkbench && !editableTarget && STREAM_BLOCKED_MENU_COMMANDS.has(commandId)) {
+    // Text fields retain native editing. Playback and selection commands never reach Show from these screens,
+    // including when a non-text input has focus or a native accelerator echoes a keydown.
+    if (showCommandsDisabled && SHOW_MENU_COMMANDS.has(commandId)
+      && (!editableTarget || commandId.startsWith('playback.') || commandId === 'edit.clearSelection')) {
       if (commandId === 'edit.copy') tryNativeEditCommand('copy');
       return;
     }
@@ -352,7 +353,7 @@ export function useAppMenu(): void {
         toggleOutput(STAGE_CHANNEL_ID);
         return;
     }
-  }, [cast, clearAllOutput, deckBrowser, elements, exportCurrentItem, exportWorkspace, isEditWorkbench, isStreamWorkbench, navigation, openCommandPalette, openNewLyric, overlayOpen, slides, toggleOutput, workbench.actions]);
+  }, [cast, clearAllOutput, deckBrowser, elements, exportCurrentItem, exportWorkspace, isEditWorkbench, showCommandsDisabled, navigation, openCommandPalette, openNewLyric, overlayOpen, slides, toggleOutput, workbench.actions]);
 
   // Records menu-chord keydowns so consumeLiveMenuClaim can tell a genuine
   // menu echo (milliseconds after its keydown) from a stale claim that must

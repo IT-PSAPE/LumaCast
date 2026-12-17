@@ -342,9 +342,9 @@ describe('useKeyboardShortcuts — group/ungroup', () => {
   });
 });
 
-describe('useKeyboardShortcuts — Stream mode', () => {
+describe.each(['stream', 'settings'])('useKeyboardShortcuts — %s mode', (mode) => {
   beforeEach(() => {
-    fakes.workbench.state.workbenchMode = 'stream';
+    fakes.workbench.state.workbenchMode = mode;
     fakes.slides.slides = [{ id: 's1' }, { id: 's2' }] as never;
     fakes.slides.currentSlide = { id: 's1' } as never;
     fakes.elements.selectedElementId = 'visible';
@@ -357,45 +357,43 @@ describe('useKeyboardShortcuts — Stream mode', () => {
     fakes.elements.selectedElementId = null;
   });
 
-  it.each([
-    ['Take', 'Enter', {}],
-    ['next slide', 'ArrowRight', {}],
-    ['previous slide', 'ArrowLeft', {}],
-    ['jump to slide 2', '2', { metaKey: true }],
-    ['delete', 'Delete', {}],
-    ['nudge up', 'ArrowUp', {}],
-    ['nudge down', 'ArrowDown', { shiftKey: true }],
-    ['undo', 'z', { metaKey: true }],
-    ['redo', 'z', { metaKey: true, shiftKey: true }],
-    ['copy', 'c', { metaKey: true }],
-    ['paste', 'v', { metaKey: true }],
-    ['clear all layers', 'Backspace', { metaKey: true, shiftKey: true }],
-  ] as const)('does not act on Show\'s slides for %s', (_name, key, modifiers) => {
+  it('leaves Show navigation, editing and playback shortcuts to the current screen', () => {
     renderHook(() => useKeyboardShortcuts());
-
-    dispatchOn(document.body, keyDown(key, modifiers));
-
-    expect(fakes.slides.takeSlide).not.toHaveBeenCalled();
-    expect(fakes.slides.goNext).not.toHaveBeenCalled();
-    expect(fakes.slides.goPrev).not.toHaveBeenCalled();
-    expect(fakes.slides.activateSlide).not.toHaveBeenCalled();
-    expect(fakes.slides.deleteSlide).not.toHaveBeenCalled();
-    expect(fakes.elements.deleteSelected).not.toHaveBeenCalled();
-    expect(fakes.elements.nudgeSelection).not.toHaveBeenCalled();
-    expect(fakes.elements.undo).not.toHaveBeenCalled();
-    expect(fakes.elements.redo).not.toHaveBeenCalled();
-    expect(fakes.elements.copySelection).not.toHaveBeenCalled();
-    expect(fakes.elements.pasteSelection).not.toHaveBeenCalled();
-    expect(fakes.cast.undo).not.toHaveBeenCalled();
-    expect(fakes.cast.redo).not.toHaveBeenCalled();
-    expect(fakes.clearAllOutput).not.toHaveBeenCalled();
+    const showActions = {
+      take: fakes.slides.takeSlide, next: fakes.slides.goNext, previous: fakes.slides.goPrev,
+      jump: fakes.slides.activateSlide, deleteSlide: fakes.slides.deleteSlide,
+      deleteSelection: fakes.elements.deleteSelected, nudge: fakes.elements.nudgeSelection,
+      undo: fakes.elements.undo, redo: fakes.elements.redo, copy: fakes.elements.copySelection,
+      paste: fakes.elements.pasteSelection, undoProject: fakes.cast.undo, redoProject: fakes.cast.redo,
+      clearAll: fakes.clearAllOutput,
+    };
+    for (const event of [
+      keyDown('Enter'), keyDown('ArrowRight'), keyDown('ArrowLeft'), keyDown('2'), keyDown('Delete'),
+      keyDown('ArrowUp'), keyDown('ArrowDown', { shiftKey: true }), keyDown('z', { metaKey: true }),
+      keyDown('z', { metaKey: true, shiftKey: true }), keyDown('c', { metaKey: true }),
+      keyDown('v', { metaKey: true }), keyDown('Backspace', { metaKey: true, shiftKey: true }),
+    ]) {
+      menuCommandClaimRegistry.reset();
+      dispatchOn(document.body, event);
+      expect(event.defaultPrevented, event.key).toBe(false);
+      for (const [action, handler] of Object.entries(showActions)) {
+        expect(handler, `${event.key} triggered ${action}`).not.toHaveBeenCalled();
+      }
+    }
   });
 
-  it('leaves the key unprevented so Stream\'s own shortcuts can take it', () => {
+  it.each(['Enter', ' '])('leaves %s on a focused button to its native activation', (key) => {
+    const button = document.createElement('button');
+    document.body.appendChild(button);
+    button.focus();
     renderHook(() => useKeyboardShortcuts());
-    const event = keyDown('Delete');
-    dispatchOn(document.body, event);
+
+    const event = keyDown(key);
+    dispatchOn(button, event);
+
     expect(event.defaultPrevented).toBe(false);
+    expect(fakes.slides.takeSlide).not.toHaveBeenCalled();
+    if (key === 'Enter') expect(menuCommandClaimRegistry.consume('playback.takeSlide')).toBe(true);
   });
 
   it('claims the parallel native-menu command for the chords that would act on Show, but not plain copy', () => {
@@ -417,18 +415,26 @@ describe('useKeyboardShortcuts — Stream mode', () => {
     expect(fakes.commandPalette.open).toHaveBeenCalledTimes(1);
     expect(event.defaultPrevented).toBe(true);
   });
+});
 
-  it.each([
-    ['Enter', {}, () => fakes.slides.takeSlide],
-    ['ArrowRight', {}, () => fakes.slides.goNext],
-    ['ArrowLeft', {}, () => fakes.slides.goPrev],
-    ['Delete', {}, () => fakes.slides.deleteSlide],
-    ['Backspace', { metaKey: true, shiftKey: true }, () => fakes.clearAllOutput],
-  ] as const)('acts on the same %s chord in Show (the control for the cases above)', (key, modifiers, action) => {
-    fakes.workbench.state.workbenchMode = 'show';
-    fakes.elements.selectedElementId = null;
+it('still dispatches playback, delete and clear shortcuts in Show', () => {
+  fakes.slides.slides = [{ id: 's1' }, { id: 's2' }] as never;
+  fakes.slides.currentSlide = { id: 's1' } as never;
+  fakes.slides.deleteSlide.mockResolvedValue(undefined);
+  try {
     renderHook(() => useKeyboardShortcuts());
-    dispatchOn(document.body, keyDown(key, modifiers));
-    expect(action()).toHaveBeenCalledTimes(1);
-  });
+    for (const [event, action] of [
+      [keyDown('Enter'), fakes.slides.takeSlide],
+      [keyDown('ArrowRight'), fakes.slides.goNext],
+      [keyDown('ArrowLeft'), fakes.slides.goPrev],
+      [keyDown('Delete'), fakes.slides.deleteSlide],
+      [keyDown('Backspace', { metaKey: true, shiftKey: true }), fakes.clearAllOutput],
+    ] as const) {
+      dispatchOn(document.body, event);
+      expect(action, event.key).toHaveBeenCalledTimes(1);
+    }
+  } finally {
+    fakes.slides.slides = [];
+    fakes.slides.currentSlide = null;
+  }
 });

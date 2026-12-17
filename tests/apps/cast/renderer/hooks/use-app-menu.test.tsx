@@ -72,6 +72,15 @@ vi.mock('../../../../../apps/cast/renderer/contexts/app-context', () => ({
     stage: { kind: fakes.ndi.state.outputState.stage ? 'ready' : 'off' },
   }),
 }));
+vi.mock('../../../../../apps/cast/renderer/contexts/app-store', () => ({
+  useAppStore: { getState: () => ({
+    ndiOutputState: fakes.ndi.state.outputState,
+    setNdiOutputEnabled: async (name: string, enabled: boolean) => {
+      fakes.ndi.actions.setOutputEnabled(name, enabled);
+      fakes.ndi.state.outputState = { ...fakes.ndi.state.outputState, [name]: enabled };
+    },
+  }) },
+}));
 vi.mock('../../../../../apps/cast/renderer/contexts/canvas/canvas-context', () => ({
   useElements: () => fakes.elements,
 }));
@@ -104,6 +113,7 @@ vi.mock('../../../../../apps/cast/renderer/hooks/use-clear-all-output', () => ({
 }));
 
 import { useAppMenu } from '../../../../../apps/cast/renderer/application/use-app-menu';
+import { useKeyboardShortcuts } from '../../../../../apps/cast/renderer/application/use-keyboard-shortcuts';
 import { useOutputChannelsStore } from '../../../../../apps/cast/renderer/contexts/output-channels';
 
 const execCommandMock = vi.fn();
@@ -141,6 +151,7 @@ function focusInput(value = '', selection?: [number, number]): HTMLInputElement 
 }
 
 beforeEach(() => {
+  fakes.ndi.state.outputState = { audience: false, stage: false };
   execCommandMock.mockReset();
   execCommandMock.mockReturnValue(false);
   Object.defineProperty(document, 'execCommand', {
@@ -433,14 +444,14 @@ describe('useAppMenu — stale menu claims', () => {
   });
 });
 
-describe('useAppMenu — Stream mode', () => {
+describe.each(['stream', 'settings'])('useAppMenu — %s mode', (mode) => {
   function lastMenuState(): Record<string, unknown> {
     const calls = (window.castApi.updateAppMenuState as unknown as { mock: { calls: unknown[][] } }).mock.calls;
     return calls[calls.length - 1][0] as Record<string, unknown>;
   }
 
   beforeEach(() => {
-    fakes.workbench.state.workbenchMode = 'stream';
+    fakes.workbench.state.workbenchMode = mode;
     fakes.cast.canUndo = true;
     fakes.cast.canRedo = true;
     (fakes.slides as { currentSlide: unknown }).currentSlide = { id: 's1' };
@@ -462,7 +473,7 @@ describe('useAppMenu — Stream mode', () => {
 
   it('reports the mode and disables every command that would act on Show\'s slides', () => {
     expect(lastMenuState()).toMatchObject({
-      workbenchMode: 'stream',
+      workbenchMode: mode,
       canUndo: false,
       canRedo: false,
       canCut: false,
@@ -476,37 +487,25 @@ describe('useAppMenu — Stream mode', () => {
     });
   });
 
-  it.each([
-    ['playback.takeSlide'],
-    ['playback.previousSlide'],
-    ['playback.nextSlide'],
-    ['playback.clearAllLayers'],
-    ['edit.undo'],
-    ['edit.redo'],
-    ['edit.cut'],
-    ['edit.copy'],
-    ['edit.paste'],
-    ['edit.duplicate'],
-    ['edit.delete'],
-    ['edit.clearSelection'],
-  ] as const)('ignores %s from the native menu', async (commandId) => {
+  it('ignores native Show commands while this screen owns the menu', async () => {
     document.body.focus();
-    await fireMenu(commandId);
-    expect(fakes.slides.takeSlide).not.toHaveBeenCalled();
-    expect(fakes.slides.goPrev).not.toHaveBeenCalled();
-    expect(fakes.slides.goNext).not.toHaveBeenCalled();
-    expect(fakes.slides.deleteSlide).not.toHaveBeenCalled();
-    expect(fakes.clearAllOutput).not.toHaveBeenCalled();
-    expect(fakes.cast.undo).not.toHaveBeenCalled();
-    expect(fakes.cast.redo).not.toHaveBeenCalled();
-    expect(fakes.elements.undo).not.toHaveBeenCalled();
-    expect(fakes.elements.redo).not.toHaveBeenCalled();
-    expect(fakes.elements.cutSelection).not.toHaveBeenCalled();
-    expect(fakes.elements.copySelection).not.toHaveBeenCalled();
-    expect(fakes.elements.pasteSelection).not.toHaveBeenCalled();
-    expect(fakes.elements.duplicateSelection).not.toHaveBeenCalled();
-    expect(fakes.elements.deleteSelected).not.toHaveBeenCalled();
-    expect(fakes.elements.clearSelection).not.toHaveBeenCalled();
+    const showActions = {
+      take: fakes.slides.takeSlide, previous: fakes.slides.goPrev, next: fakes.slides.goNext,
+      deleteSlide: fakes.slides.deleteSlide, clearAll: fakes.clearAllOutput,
+      undoProject: fakes.cast.undo, redoProject: fakes.cast.redo, undo: fakes.elements.undo,
+      redo: fakes.elements.redo, cut: fakes.elements.cutSelection, copy: fakes.elements.copySelection,
+      paste: fakes.elements.pasteSelection, duplicate: fakes.elements.duplicateSelection,
+      deleteSelection: fakes.elements.deleteSelected, clearSelection: fakes.elements.clearSelection,
+    };
+    for (const commandId of [
+      'playback.takeSlide', 'playback.previousSlide', 'playback.nextSlide', 'playback.clearAllLayers',
+      'edit.undo', 'edit.redo', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.duplicate', 'edit.delete', 'edit.clearSelection',
+    ] as const) {
+      await fireMenu(commandId);
+      for (const [action, handler] of Object.entries(showActions)) {
+        expect(handler, `${commandId} triggered ${action}`).not.toHaveBeenCalled();
+      }
+    }
   });
 
   it('still copies plain selected text', async () => {
@@ -514,6 +513,32 @@ describe('useAppMenu — Stream mode', () => {
     execCommandMock.mockReturnValue(true);
     await fireMenu('edit.copy');
     expect(execCommandMock).toHaveBeenCalledWith('copy', false, undefined);
+  });
+
+  it.each(['Enter', ' '])('leaves %s on a button unprevented and ignores a native Take echo', async (key) => {
+    const button = document.createElement('button');
+    document.body.appendChild(button);
+    button.focus();
+    renderHook(() => useKeyboardShortcuts());
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    act(() => { button.dispatchEvent(event); });
+
+    await fireMenu('playback.takeSlide');
+    expect(event.defaultPrevented).toBe(false);
+    expect(fakes.slides.takeSlide).not.toHaveBeenCalled();
+  });
+
+  it('blocks playback even when a non-text input has focus', async () => {
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    document.body.appendChild(checkbox);
+    checkbox.focus();
+    await fireMenu('playback.takeSlide');
+    await fireMenu('playback.nextSlide');
+    await fireMenu('edit.clearSelection');
+    expect(fakes.slides.takeSlide).not.toHaveBeenCalled();
+    expect(fakes.slides.goNext).not.toHaveBeenCalled();
+    expect(fakes.elements.clearSelection).not.toHaveBeenCalled();
   });
 
   it('leaves text editing in a focused field alone', async () => {
