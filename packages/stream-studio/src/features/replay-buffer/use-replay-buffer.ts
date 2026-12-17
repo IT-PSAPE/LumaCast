@@ -2,24 +2,24 @@ import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetSta
 import type { AudioMixerEngine } from '../../audio/audio-mixer';
 import type { AudioTrack, RecordingTrackId, StreamAPI, StreamProject } from '@lumacast/stream-model';
 import { friendlyError } from '../../shared/friendly-error';
-
-interface ReplayChunk {
-  at: number;
-  blob: Blob;
-}
+import { WebmReplayBuffer } from './webm-replay-buffer';
 
 interface ReplayChannel {
   track: RecordingTrackId;
   recorder: MediaRecorder;
   captureStream: MediaStream;
-  header: Blob | null;
-  chunks: ReplayChunk[];
+  buffer: WebmReplayBuffer;
+  processing: Promise<void>;
+  startedAt: number;
 }
 
 interface ActiveReplayBuffer {
   channels: ReplayChannel[];
   startedAt: number;
   stoppedChannels: number;
+  failure: Error | null;
+  finished: Promise<Error | null>;
+  complete: (error: Error | null) => void;
 }
 
 export interface UseReplayBufferParams {
@@ -28,6 +28,7 @@ export interface UseReplayBufferParams {
   programCanvasRef: RefObject<HTMLCanvasElement | null>;
   ensureMixer: () => AudioMixerEngine;
   setActionError: (message: string) => void;
+  isClosing?: () => boolean;
   working: boolean;
   setWorking: Dispatch<SetStateAction<boolean>>;
 }
@@ -42,11 +43,13 @@ export interface UseReplayBufferResult {
   startReplayBuffer: () => Promise<void>;
   stopReplayBuffer: () => void;
   saveReplay: () => Promise<void>;
+  /** Stop the buffer and await pending starts and replay saves. */
+  drainForShutdown: () => Promise<void>;
   /** Whether the replay buffer is currently running — feeds `useWorkspace`'s collection/profile-switch gate. */
   isActive: () => boolean;
 }
 
-/** The rolling replay buffer: start/stop, the `canSaveReplay` gate, and saving the trailing window to a recording. Mirrors the former inline App.tsx implementation exactly. */
+/** The rolling replay buffer: start/stop, the `canSaveReplay` gate, and saving the trailing window to a recording. */
 export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferResult {
   const { api, project, programCanvasRef, ensureMixer, setActionError, working, setWorking } = params;
   const [replayBufferError, setReplayBufferError] = useState<string | null>(null);
@@ -58,13 +61,16 @@ export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferR
   const [replayBufferRevision, setReplayBufferRevision] = useState(0);
 
   const replayBuffer = useRef<ActiveReplayBuffer | null>(null);
+  const pendingStart = useRef<Promise<void> | null>(null);
+  const pendingSave = useRef<Promise<Error | null> | null>(null);
+  const draining = useRef<Promise<void> | null>(null);
 
   useEffect(() => () => {
     replayBuffer.current?.channels.forEach(({ recorder }) => { if (recorder.state === 'recording') recorder.stop(); });
   }, []);
 
-  const startReplayBuffer = async () => {
-    if (!project || replayBuffer.current || working) return;
+  const startReplaySession = async () => {
+    if (!project) return;
     const canvas = programCanvasRef.current;
     if (!canvas) { fail('Program output is not ready.'); return; }
     setWorking(true);
@@ -84,10 +90,13 @@ export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferR
       if (project.output.recordingAudioTracks.length > 0 && !audioMimeType) throw new Error('This system does not provide a supported WebM replay audio encoder.');
       const channels: ReplayChannel[] = [{
         track: 0,
-        recorder: new MediaRecorder(new MediaStream(videoStream.getVideoTracks()), { mimeType: videoMimeType, videoBitsPerSecond: 8_000_000 }),
+        recorder: new MediaRecorder(new MediaStream(videoStream.getVideoTracks()), {
+          mimeType: videoMimeType, videoBitsPerSecond: 8_000_000, videoKeyFrameIntervalDuration: 1000,
+        } as MediaRecorderOptions),
         captureStream: videoStream,
-        header: null,
-        chunks: [],
+        buffer: new WebmReplayBuffer('video', replayBufferDurationSeconds, project.output.frameRate),
+        processing: Promise.resolve(),
+        startedAt: 0,
       }];
       for (const track of project.output.recordingAudioTracks) {
         const capture = new MediaStream(audioMixer.destinationFor(track).stream.getAudioTracks().map((audioTrack) => audioTrack.clone()));
@@ -96,25 +105,33 @@ export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferR
           track,
           recorder: new MediaRecorder(capture, { mimeType: audioMimeType!, audioBitsPerSecond: project.output.recordingAudioBitrateKbps * 1000 }),
           captureStream: capture,
-          header: null,
-          chunks: [],
+          buffer: new WebmReplayBuffer('audio', replayBufferDurationSeconds, project.output.frameRate),
+          processing: Promise.resolve(),
+          startedAt: 0,
         });
       }
-      const active: ActiveReplayBuffer = { channels, startedAt: Date.now(), stoppedChannels: 0 };
+      let complete!: ActiveReplayBuffer['complete'];
+      const finished = new Promise<Error | null>((resolve) => { complete = resolve; });
+      const active: ActiveReplayBuffer = { channels, startedAt: Date.now(), stoppedChannels: 0, failure: null, finished, complete };
       activeSession = active;
       replayBuffer.current = active;
       const stopAll = () => channels.forEach(({ recorder }) => { if (recorder.state === 'recording') recorder.stop(); });
       for (const channel of channels) {
         channel.recorder.addEventListener('dataavailable', (event) => {
           if (event.data.size === 0) return;
-          channel.header ??= event.data;
-          channel.chunks.push({ at: Date.now(), blob: event.data });
-          const cutoff = Date.now() - replayBufferDurationSeconds * 1000;
-          while (channel.chunks.length > 1 && channel.chunks[1]!.at < cutoff) channel.chunks.splice(1, 1);
-          setReplayBufferRevision((value) => value + 1);
+          channel.processing = channel.processing.then(async () => {
+            if (active.failure) return;
+            channel.buffer.append(await event.data.arrayBuffer());
+            setReplayBufferRevision((value) => value + 1);
+          }).catch((error: unknown) => {
+            active.failure ??= error instanceof Error ? error : new Error('Replay media could not be read.');
+            fail(active.failure.message);
+            stopAll();
+          });
         });
         channel.recorder.addEventListener('error', () => {
-          fail('Replay buffer stopped because a media encoder failed.');
+          active.failure ??= new Error('Replay buffer stopped because a media encoder failed.');
+          fail(active.failure.message);
           stopAll();
         });
         channel.recorder.addEventListener('stop', () => {
@@ -124,19 +141,22 @@ export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferR
           if (replayBuffer.current === active) replayBuffer.current = null;
           setReplayBufferStartedAt(null);
           setReplayBufferRevision((value) => value + 1);
+          active.complete(active.failure);
         }, { once: true });
       }
-      for (const { recorder } of channels) {
-        recorder.start(1000);
+      for (const channel of channels) {
+        channel.startedAt = performance.now();
+        channel.recorder.start(1000);
         startedChannels += 1;
       }
       setReplayBufferStartedAt(active.startedAt);
     } catch (error) {
       if (activeSession && startedChannels > 0) {
+        activeSession.failure = new Error(`Could not start every replay track: ${friendlyError(error)}`);
         activeSession.stoppedChannels += activeSession.channels.length - startedChannels;
         activeSession.channels.slice(0, startedChannels).forEach(({ recorder }) => { if (recorder.state === 'recording') recorder.stop(); });
         setReplayBufferStartedAt(activeSession.startedAt);
-        fail(`Could not start every replay track: ${friendlyError(error)}`);
+        fail(activeSession.failure.message);
         return;
       }
       if (activeSession && replayBuffer.current === activeSession) replayBuffer.current = null;
@@ -145,53 +165,111 @@ export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferR
     } finally { setWorking(false); }
   };
 
+  const startReplayBuffer = async () => {
+    if (!project || replayBuffer.current || pendingStart.current || draining.current || working || params.isClosing?.()) return;
+    const operation = startReplaySession();
+    pendingStart.current = operation;
+    try { await operation; }
+    finally { if (pendingStart.current === operation) pendingStart.current = null; }
+  };
+
   const stopReplayBuffer = () => {
     const active = replayBuffer.current;
     active?.channels.forEach(({ recorder }) => { if (recorder.state === 'recording') recorder.stop(); });
   };
 
-  const saveReplay = async () => {
+  const saveReplaySession = async (): Promise<Error | null> => {
     const active = replayBuffer.current;
     const videoChannel = active?.channels.find((channel) => channel.track === 0);
-    if (!project || !active || !videoChannel?.header || videoChannel.chunks.length === 0 || working) return;
+    if (!project || !active || !videoChannel) return null;
     setWorking(true);
     setActionError('');
     setReplayBufferError(null);
     let file: { id: string; name: string } | null = null;
+    let closeAttempted = false;
     try {
-      const channelsToSave = active.channels.filter((channel) => channel.track === 0 || (channel.header !== null && channel.chunks.length > 0));
+      // Parse every timeslice already delivered before taking a consistent snapshot.
+      await Promise.all(active.channels.map((channel) => channel.processing));
+      if (active.failure) throw active.failure;
+      const start = videoChannel.buffer.videoStart();
+      if (start === null) throw new Error('No video keyframe is available yet.');
+      const snapshots = active.channels.map((channel) => {
+        const trackStart = start + (videoChannel.startedAt - channel.startedAt) / 1000;
+        const blob = channel.buffer.snapshot(trackStart);
+        if (!blob) throw new Error(channel.track === 0 ? 'No video keyframe is available yet.' : 'A replay audio track is not ready yet.');
+        return { track: channel.track, blob };
+      });
       file = await api.openRecording({
         container: project.output.recordingContainer,
         frameRate: project.output.frameRate,
         videoBitrateKbps: project.output.recordingVideoBitrateKbps,
         audioBitrateKbps: project.output.recordingAudioBitrateKbps,
-        audioTracks: channelsToSave.filter((channel) => channel.track !== 0).map((channel) => channel.track as AudioTrack),
+        audioTracks: snapshots.filter((item) => item.track !== 0).map((item) => item.track as AudioTrack),
         rateControl: project.output.recordingRateControl,
         encoder: project.output.recordingVideoEncoder,
         encoderQuality: project.output.recordingEncoderQuality,
         hardwareEncoding: project.output.recordingHardwareEncoding,
         keyframeIntervalSeconds: project.output.recordingKeyframeIntervalSeconds,
       });
-      if (!file) return;
-      const cutoff = Date.now() - replayBufferDurationSeconds * 1000;
-      for (const channel of channelsToSave) {
-        const payloads = [channel.header!, ...channel.chunks.filter((chunk) => chunk.at >= cutoff && chunk.blob !== channel.header).map((chunk) => chunk.blob)];
-        for (const payload of payloads) await api.writeRecordingChunk(file.id, channel.track, await payload.arrayBuffer());
+      if (!file) return null;
+      for (const { track, blob } of snapshots) {
+        // The recording IPC accepts at most 16 MiB per write.
+        for (let offset = 0; offset < blob.size; offset += 1024 * 1024) {
+          await api.writeRecordingChunk(file.id, track, await blob.slice(offset, offset + 1024 * 1024).arrayBuffer());
+        }
       }
+      closeAttempted = true;
       const name = await api.closeRecording(file.id);
-      file = null;
       setActionError(`Saved replay ${name}`);
+      return null;
     } catch (error) {
-      if (file) await api.closeRecording(file.id).catch(() => undefined);
-      fail(`Replay could not be saved: ${friendlyError(error)}`);
+      let detail = friendlyError(error);
+      if (file && !closeAttempted) {
+        try {
+          const name = await api.closeRecording(file.id);
+          detail += ` Partial replay saved as ${name}.`;
+        } catch (closeError) { detail += ` ${friendlyError(closeError)}`; }
+      }
+      const failure = new Error(`Replay could not be saved: ${detail}`);
+      fail(failure.message);
+      return failure;
     } finally { setWorking(false); }
   };
 
-  const canSaveReplay = replayBufferRevision > 0 && Boolean(replayBuffer.current?.channels.some((channel) => channel.track === 0 && channel.header));
+  const saveReplay = async () => {
+    if (working || pendingSave.current || draining.current || params.isClosing?.()) return;
+    const operation = saveReplaySession();
+    pendingSave.current = operation;
+    try { await operation; }
+    finally { if (pendingSave.current === operation) pendingSave.current = null; }
+  };
+
+  const drainForShutdown = () => {
+    if (draining.current) return draining.current;
+    const saving = pendingSave.current;
+    const stopping = replayBuffer.current;
+    const operation = (async () => {
+      await pendingStart.current;
+      const active = replayBuffer.current ?? stopping;
+      if (replayBuffer.current) stopReplayBuffer();
+      const [bufferFailure, saveFailure] = await Promise.all([active?.finished ?? null, saving]);
+      if (bufferFailure && saveFailure) throw new Error(`${bufferFailure.message} ${saveFailure.message}`);
+      if (bufferFailure || saveFailure) throw bufferFailure ?? saveFailure;
+    })();
+    draining.current = operation;
+    const clear = () => { if (draining.current === operation) draining.current = null; };
+    void operation.then(clear, clear);
+    return operation;
+  };
+
+  const canSaveReplay = replayBufferRevision > 0 && Boolean(
+    replayBuffer.current?.channels.some((channel) => channel.track === 0 && channel.buffer.videoStart() !== null)
+    && replayBuffer.current.channels.every((channel) => channel.buffer.ready),
+  );
 
   return {
     replayBufferStartedAt, replayBufferDurationSeconds, setReplayBufferDurationSeconds, canSaveReplay, replayBufferError,
-    startReplayBuffer, stopReplayBuffer, saveReplay,
+    startReplayBuffer, stopReplayBuffer, saveReplay, drainForShutdown,
     isActive: () => replayBuffer.current !== null,
   };
 }
