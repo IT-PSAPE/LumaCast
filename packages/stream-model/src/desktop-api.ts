@@ -242,6 +242,9 @@ export function createDefaultTextStyle(platform: StreamPlatform = 'win32'): Stre
   };
 }
 
+/** Maximum text length accepted by the project format. */
+export const MAX_SOURCE_TEXT_LENGTH = 10000;
+
 export interface StreamSource {
   id: string;
   name: string;
@@ -437,12 +440,14 @@ export interface StreamRuntimeStatus {
   /** Frames the encoder reported as dropped since the output started (accumulated across reconnects). */
   droppedFrames?: number;
   message?: string;
-  /** Set (and kept set until the output stops) once reconnect-recovery overflowed and some video was discarded. */
+  /** Set until the output stops when video was discarded during reconnection. */
   dataLoss?: boolean;
   /** 1-based reconnect attempt while the output is retrying after a dropped connection. */
   reconnectAttempt?: number;
   /** Delay before the next reconnect attempt starts, in milliseconds. */
   nextRetryMs?: number;
+  /** A newly spawned encoder needs a fresh MediaRecorder stream with this generation. */
+  captureGeneration?: number;
 }
 
 export interface RecoveryFile {
@@ -531,7 +536,8 @@ export interface StreamAPI {
   createZoomMeeting(draft: ZoomMeetingDraft): Promise<ZoomMeeting>;
   startZoomStreaming(meetingId: string, settings: StreamOutputSettings): Promise<string>;
   stopZoomStreaming(id: string): Promise<void>;
-  writeStreamingChunk(id: string, bytes: ArrayBuffer): Promise<void>;
+  writeStreamingChunk(id: string, bytes: ArrayBuffer, captureGeneration?: number): Promise<void>;
+  cancelStreamStart(provider: 'youtube' | 'zoom'): Promise<void>;
   stopStreaming(id: string): Promise<void>;
   setGlobalHotkeys(hotkeys: StreamGlobalHotkeys, sceneSwitchHotkeys: Record<string, string>, sourceVisibilityHotkeys: Record<string, string>): Promise<void>;
   onGlobalHotkey(listener: (action: StreamHotkeyAction) => void): () => void;
@@ -540,7 +546,8 @@ export interface StreamAPI {
   sendBrowserSourceInput(id: string, input: BrowserSourceInput): Promise<void>;
   setBrowserSourceActivity(id: string, activity: BrowserSourceActivity): Promise<void>;
   resetBrowserSource(id: string): Promise<void>;
-  getBrowserSourceAudioCaptureId(id: string): Promise<string>;
+  /** Returns null when the source navigated while the audio grant was waiting. */
+  getBrowserSourceAudioCaptureId(id: string): Promise<string | null>;
   closeBrowserSource(id: string): Promise<void>;
   onBrowserSourceFrame(listener: (id: string, frame: ArrayBuffer) => void): () => void;
   loadStreamServiceSettings(): Promise<StreamServiceSettings>;
@@ -667,6 +674,12 @@ export interface StreamServiceSettings {
   serverId: string;
   customServer: string;
   streamKey: string;
+  /** Destination that owns the displayed key. A changed destination cannot reuse it. */
+  streamKeyDestination: string;
+  /** Keys indexed by their preset server or exact custom server URL. */
+  streamKeys: Record<string, string>;
+  /** An older shared key had no reliable destination and must be entered again. */
+  legacyKeyNeedsReentry: boolean;
   youtube: YouTubeBroadcastDraft;
   zoom: ZoomMeetingDraft;
 }
@@ -677,6 +690,9 @@ export function createDefaultStreamServiceSettings(): StreamServiceSettings {
     serverId: 'primary',
     customServer: '',
     streamKey: '',
+    streamKeyDestination: 'youtube:primary',
+    streamKeys: {},
+    legacyKeyNeedsReentry: false,
     youtube: { title: '', description: '', privacy: 'unlisted', broadcastId: '', scheduledStartTime: '' },
     zoom: { selectedMeetingId: '', topic: '', startTime: '', durationMinutes: 60 },
   };

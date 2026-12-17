@@ -34,7 +34,9 @@ export function createStreamApi({ ipcRenderer, getPathForFile, platform, postWin
       const handler = (_event: StreamIpcEvent, requestId: number, closing = true) => {
         void Promise.resolve().then(() => listener(closing)).then(
           () => { if (closing) ipcRenderer.send(IPC_CHANNELS.projectFlushed, requestId, true); },
-          () => { if (closing) ipcRenderer.send(IPC_CHANNELS.projectFlushed, requestId, false); },
+          (error: unknown) => {
+            if (closing) ipcRenderer.send(IPC_CHANNELS.projectFlushed, requestId, false, error instanceof Error ? error.message : undefined);
+          },
         );
       };
       ipcRenderer.on(IPC_CHANNELS.flushProject, handler);
@@ -99,7 +101,8 @@ export function createStreamApi({ ipcRenderer, getPathForFile, platform, postWin
     createZoomMeeting: (draft) => ipcRenderer.invoke(IPC_CHANNELS.createZoomMeeting, draft),
     startZoomStreaming: (meetingId, settings) => ipcRenderer.invoke(IPC_CHANNELS.startZoomStreaming, meetingId, settings),
     stopZoomStreaming: (id) => ipcRenderer.invoke(IPC_CHANNELS.stopZoomStreaming, id),
-    writeStreamingChunk: (id, bytes) => ipcRenderer.invoke(IPC_CHANNELS.writeStreamingChunk, id, bytes),
+    writeStreamingChunk: (id, bytes, captureGeneration) => ipcRenderer.invoke(IPC_CHANNELS.writeStreamingChunk, id, bytes, captureGeneration),
+    cancelStreamStart: (provider) => ipcRenderer.invoke(IPC_CHANNELS.cancelStreamStart, provider),
     stopStreaming: (id) => ipcRenderer.invoke(IPC_CHANNELS.stopStreaming, id),
     setGlobalHotkeys: (hotkeys, sceneSwitchHotkeys, sourceVisibilityHotkeys) => ipcRenderer.invoke(IPC_CHANNELS.setGlobalHotkeys, hotkeys, sceneSwitchHotkeys, sourceVisibilityHotkeys),
     onGlobalHotkey(listener) {

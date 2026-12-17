@@ -49,7 +49,8 @@ export function ZoomChannelCard({ api, settings, onChange, status, outputActive,
   const options: ZoomMeetingMetadata[] = selected && !meetings.some((meeting: ZoomMeeting) => meeting.id === selected.id) ? [selected, ...meetings] : meetings;
 
   let detail: { tone: 'default' | 'error'; text: string } | null = null;
-  if (status.state === 'error') detail = { tone: 'error', text: channel.statusMessage };
+  if (channel.unavailableReason) detail = { tone: 'default', text: channel.unavailableReason };
+  else if (status.state === 'error') detail = { tone: 'error', text: channel.statusMessage };
   else if (status.state === 'connecting') detail = { tone: 'default', text: status.message ?? 'Connecting to Zoom.' };
   else if (status.state === 'live') detail = { tone: 'default', text: joinDetail([formatKbps(status.bitrateKbps)]) };
   else if (channel.accountError) detail = { tone: 'error', text: channel.accountError };
@@ -58,7 +59,7 @@ export function ZoomChannelCard({ api, settings, onChange, status, outputActive,
 
   const badge = state === 'live' && startedAt !== null ? `Live ${formatElapsed(now - startedAt, 'full')}` : undefined;
   const menu: MenuEntry[] = [
-    { id: 'zoom.refresh', label: 'Refresh meetings', disabled: !account || loading || accountLoading, onSelect: () => void channel.refreshMeetings() },
+    { id: 'zoom.refresh', label: 'Refresh meetings', disabled: Boolean(channel.unavailableReason) || !account || loading || accountLoading, onSelect: () => void channel.refreshMeetings() },
     { id: 'zoom.new', label: 'New meeting…', disabled: !channel.canManageMeetings, onSelect: channel.openCreate },
     { id: 'zoom.settings', label: 'Settings', onSelect: () => onOpenSettings('channels') },
     ...(onRemove ? [{ separator: true } as const, { id: 'zoom.remove', label: 'Remove', danger: true, disabled: running || outputActive, onSelect: onRemove }] : []),
@@ -66,8 +67,8 @@ export function ZoomChannelCard({ api, settings, onChange, status, outputActive,
 
   return (
     <ChannelCard.Root state={state} aria-label="Zoom">
-      <ChannelCard.Header icon={CHANNEL_ICONS.zoom} name="Zoom" status={badge} menu={menu} />
-      {state === 'disconnected'
+      <ChannelCard.Header icon={CHANNEL_ICONS.zoom} name="Zoom" status={channel.unavailableReason ? 'Unavailable' : badge} menu={menu} />
+      {channel.unavailableReason ? null : state === 'disconnected'
         ? <ChannelCard.Target><Button fullWidth onClick={() => onOpenSettings('channels')}>Connect</Button></ChannelCard.Target>
         : <>
           <ChannelCard.Target>

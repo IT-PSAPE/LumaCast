@@ -34,10 +34,10 @@ interface StreamingSession {
   /** Frames dropped by earlier processes before reconnects, so the total survives respawns. */
   droppedFramesBase: number;
   externallyLive: boolean;
-  webmHeader: Buffer | null;
-  recoveryChunks: Buffer[];
-  recoveryBytes: number;
-  /** Sticky: set once the recovery buffer overflowed and video was discarded during an outage. */
+  captureGeneration: number;
+  receivedMedia: boolean;
+  hasProgress: boolean;
+  /** Sticky once media was discarded during an outage. */
   dataLost: boolean;
   retryCount: number;
   retryTimer: NodeJS.Timeout | null;
@@ -53,7 +53,6 @@ export interface StreamOutputRetryOptions {
   /** Fraction of each delay randomised in both directions. */
   retryJitter: number;
   random: () => number;
-  maxRecoveryBufferBytes: number;
   startupTimeoutMs: number;
 }
 
@@ -63,9 +62,13 @@ const DEFAULT_RETRY_OPTIONS: StreamOutputRetryOptions = {
   maxRetryDelayMs: 15_000,
   retryJitter: 0.25,
   random: Math.random,
-  maxRecoveryBufferBytes: 64 * 1024 * 1024,
   startupTimeoutMs: 30_000,
 };
+
+const WRITE_TIMEOUT_MS = 10_000;
+const STOP_WRITE_GRACE_MS = 2_000;
+const STOP_PROCESS_GRACE_MS = 12_000;
+const STOP_KILL_GRACE_MS = 2_000;
 
 const SRT_QUERY_OPTIONS = new Set([
   'mode', 'latency', 'rcvlatency', 'peerlatency', 'passphrase', 'pbkeylen', 'streamid', 'maxbw', 'oheadbw',
@@ -157,7 +160,7 @@ export class StreamOutput {
     const session: StreamingSession = {
       id: randomUUID(), outputId, statusMode, destination, settings, child, closed, close, stopping: false, stopTask: null, failure: null, progressBuffer: '', bitrateKbps: 0, droppedFrames: 0, droppedFramesBase: 0,
       externallyLive: false,
-      webmHeader: null, recoveryChunks: [], recoveryBytes: 0, dataLost: false, retryCount: 0, retryTimer: null, startupTimer: null, reconnecting: false,
+      captureGeneration: 0, receivedMedia: false, hasProgress: false, dataLost: false, retryCount: 0, retryTimer: null, startupTimer: null, reconnecting: false,
     };
     this.active.set(session.id, session);
     session.startupTimer = setTimeout(() => this.failStartup(session), this.retryOptions.startupTimeoutMs);
@@ -167,7 +170,7 @@ export class StreamOutput {
     return session.id;
   }
 
-  async write(id: string, value: unknown): Promise<void> {
+  async write(id: string, value: unknown, captureGeneration: unknown = 0): Promise<void> {
     const session = this.requireSession(id);
     if (session.failure) throw session.failure;
     if (session.stopping) throw new Error('The stream output is stopping.');
@@ -177,22 +180,31 @@ export class StreamOutput {
     else throw new Error('Stream data must be binary.');
     if (bytes.byteLength > 16 * 1024 * 1024) throw new Error('Stream media chunk is too large.');
     if (bytes.byteLength === 0) return;
-
-    const isHeader = session.webmHeader === null;
-    if (isHeader) session.webmHeader = Buffer.from(bytes);
-    if (session.reconnecting || !this.isProcessAlive(session.child)) {
-      if (!isHeader) this.bufferForRecovery(session, bytes);
+    if (typeof captureGeneration !== 'number' || !Number.isSafeInteger(captureGeneration)
+      || captureGeneration < 0 || captureGeneration > session.captureGeneration) {
+      throw new Error('The stream capture generation is invalid.');
+    }
+    // Chunks from an older recorder can arrive after the replacement encoder
+    // starts. They cannot be combined with its new WebM stream.
+    if (captureGeneration !== session.captureGeneration || session.reconnecting) {
+      this.markDataLoss(session);
+      return;
+    }
+    if (!this.isProcessAlive(session.child) || session.child.stdin.destroyed) {
+      this.scheduleReconnect(session, session.child);
+      this.markDataLoss(session);
       if (session.failure) throw session.failure;
       return;
     }
 
+    session.receivedMedia = true;
     const child = session.child;
     try {
       await this.writeTo(child, bytes);
     } catch {
       if (session.stopping) return;
       this.scheduleReconnect(session, child);
-      if (!isHeader) this.bufferForRecovery(session, bytes);
+      this.markDataLoss(session);
     }
     if (session.failure) throw session.failure;
   }
@@ -209,7 +221,7 @@ export class StreamOutput {
       if (session.retryTimer) clearTimeout(session.retryTimer);
       session.retryTimer = null;
       session.stopping = true;
-      try { session.child.kill(); } catch { /* The encoder may already have exited. */ }
+      this.terminateProcess(session.child);
       session.close();
     }
     this.active.clear();
@@ -224,24 +236,40 @@ export class StreamOutput {
   }
 
   private async finishStopping(session: StreamingSession): Promise<void> {
+    let writeGrace: NodeJS.Timeout | undefined;
     if (!session.stopping) {
       session.stopping = true;
       session.reconnecting = false;
       this.clearStartupTimer(session);
       if (session.retryTimer) clearTimeout(session.retryTimer);
       session.retryTimer = null;
-      if (this.isProcessAlive(session.child)) session.child.stdin.end();
-      else session.close();
+      const child = session.child;
+      if (!this.isProcessAlive(child)) session.close();
+      else if (child.stdin.destroyed) this.terminateProcess(child);
+      else {
+        // Let an in-flight write finish before closing stdin. A blocked pipe
+        // must not prevent the encoder from receiving a stop.
+        if (child.stdin.writableLength > 0) {
+          writeGrace = setTimeout(() => {
+            if (child.stdin.writableLength > 0) this.terminateProcess(child);
+          }, STOP_WRITE_GRACE_MS);
+        }
+        try { child.stdin.end(); }
+        catch { this.terminateProcess(child); }
+      }
     }
     let timeout: NodeJS.Timeout | undefined;
     await Promise.race([
       session.closed,
-      new Promise<void>((resolve) => { timeout = setTimeout(resolve, 12000); }),
+      new Promise<void>((resolve) => { timeout = setTimeout(resolve, STOP_PROCESS_GRACE_MS); }),
     ]);
     if (timeout) clearTimeout(timeout);
-    if (this.isProcessAlive(session.child)) session.child.kill();
+    if (writeGrace) clearTimeout(writeGrace);
+    if (this.isProcessAlive(session.child)) this.terminateProcess(session.child);
     if (this.isProcessAlive(session.child)) {
-      await Promise.race([session.closed, new Promise<void>((resolve) => setTimeout(resolve, 2000))]);
+      let killTimeout: NodeJS.Timeout | undefined;
+      await Promise.race([session.closed, new Promise<void>((resolve) => { killTimeout = setTimeout(resolve, STOP_KILL_GRACE_MS); })]);
+      if (killTimeout) clearTimeout(killTimeout);
     }
     this.active.delete(session.id);
     if (session.failure) this.sendStatus({ state: 'error', message: session.failure.message }, session.outputId, session);
@@ -287,7 +315,7 @@ export class StreamOutput {
     // and the stream to emit an asynchronous `error` event as well.
     child.stdin.on('error', () => this.scheduleReconnect(session, child));
     child.stderr.on('data', (chunk: Buffer) => {
-      if (!this.isActive(session) || session.child !== child || session.failure || session.stopping) return;
+      if (!this.isActive(session) || session.child !== child || session.failure || session.stopping || session.reconnecting) return;
       session.progressBuffer += chunk.toString('utf8');
       const lines = session.progressBuffer.split(/\r?\n/);
       session.progressBuffer = lines.pop() ?? '';
@@ -299,6 +327,7 @@ export class StreamOutput {
         if (line.startsWith('progress=') && line !== 'progress=end') sawProgress = true;
       }
       if (sawProgress) {
+        session.hasProgress = true;
         this.clearStartupTimer(session);
         if (session.statusMode === 'transport' || session.externallyLive) {
           this.sendStatus({ state: 'live', bitrateKbps: session.bitrateKbps, droppedFrames: totalDroppedFrames(session) }, session.outputId, session);
@@ -319,6 +348,7 @@ export class StreamOutput {
   private scheduleReconnect(session: StreamingSession, failedChild: OutputProcess): void {
     if (!this.isActive(session) || session.stopping || session.failure || session.child !== failedChild || session.retryTimer) return;
     session.reconnecting = true;
+    if (session.hasProgress) this.clearStartupTimer(session);
     if (session.retryCount >= this.retryOptions.maxRetries) {
       this.failSession(session, new Error('The stream could not reconnect after several attempts. Check the server URL and your network connection.'));
       return;
@@ -354,52 +384,38 @@ export class StreamOutput {
       session.progressBuffer = '';
       session.droppedFramesBase = totalDroppedFrames(session);
       session.droppedFrames = 0;
+      session.captureGeneration += 1;
+      session.receivedMedia = false;
+      session.reconnecting = false;
       this.watchProcess(session, child);
-      void this.replayAfterReconnect(session, child);
-    }, delay);
-  }
-
-  private async replayAfterReconnect(session: StreamingSession, child: OutputProcess): Promise<void> {
-    try {
-      if (session.webmHeader) await this.writeTo(child, session.webmHeader);
-      while (session.recoveryChunks.length > 0 && this.isActive(session) && session.child === child && !session.stopping) {
-        const next = session.recoveryChunks[0]!;
-        await this.writeTo(child, next);
-        if (session.recoveryChunks[0] === next) {
-          session.recoveryChunks.shift();
-          session.recoveryBytes -= next.byteLength;
-        }
+      if (session.hasProgress) {
+        // A replacement can also stall before producing its first progress record.
+        session.startupTimer = setTimeout(() => {
+          session.startupTimer = null;
+          this.scheduleReconnect(session, child);
+        }, this.retryOptions.startupTimeoutMs);
+        session.startupTimer.unref?.();
       }
-      if (this.isActive(session) && session.child === child && !session.stopping) session.reconnecting = false;
-    } catch {
-      this.scheduleReconnect(session, child);
-    }
+      // A new WebM demuxer needs the complete stream from a new recorder.
+      // The renderer tags subsequent chunks so late data from the old recorder is ignored.
+      this.sendStatus({
+        state: 'connecting',
+        reconnectAttempt: session.retryCount,
+        captureGeneration: session.captureGeneration,
+        message: 'Restarting stream capture.',
+      }, session.outputId, session);
+    }, delay);
+    if (this.isProcessAlive(failedChild)) this.terminateProcess(failedChild);
   }
 
-  private bufferForRecovery(session: StreamingSession, bytes: Buffer): void {
-    if (session.recoveryBytes + bytes.byteLength > this.retryOptions.maxRecoveryBufferBytes) {
-      // Keep retrying through a long outage: discard the stale backlog (the
-      // header is replayed separately) rather than ending the broadcast. The
-      // loss is surfaced to the operator (sticky `dataLoss` status) and logged.
-      const discardedBytes = session.recoveryBytes + bytes.byteLength;
-      session.recoveryChunks = [];
-      session.recoveryBytes = 0;
-      this.markDataLoss(session, discardedBytes);
-      if (bytes.byteLength > this.retryOptions.maxRecoveryBufferBytes) return;
-    }
-    session.recoveryChunks.push(Buffer.from(bytes));
-    session.recoveryBytes += bytes.byteLength;
-  }
-
-  private markDataLoss(session: StreamingSession, discardedBytes: number): void {
-    const firstLoss = !session.dataLost;
+  private markDataLoss(session: StreamingSession): void {
+    if (session.dataLost || session.failure || session.stopping || !this.isActive(session)) return;
     session.dataLost = true;
-    console.warn(`[StreamOutput] Recovery buffer full on output "${session.outputId}"; discarded ${discardedBytes} bytes of video while reconnecting.`);
-    if (!firstLoss) return;
+    if (!session.reconnecting) return;
     this.sendStatus({
       state: 'connecting',
       ...(session.retryCount > 0 ? { reconnectAttempt: session.retryCount } : {}),
-      message: 'Some video was lost while reconnecting.',
+      message: 'Video sent during reconnection was discarded.',
     }, session.outputId, session);
   }
 
@@ -410,14 +426,14 @@ export class StreamOutput {
     if (session.retryTimer) clearTimeout(session.retryTimer);
     session.retryTimer = null;
     this.sendStatus({ state: 'error', message: error.message }, session.outputId, session);
-    if (this.isProcessAlive(session.child)) session.child.kill();
+    if (this.isProcessAlive(session.child)) this.terminateProcess(session.child);
     session.close();
   }
 
   private failStartup(session: StreamingSession): void {
     session.startupTimer = null;
     if (!this.isActive(session) || session.stopping || session.failure) return;
-    const message = session.webmHeader === null
+    const message = !session.receivedMedia
       ? 'No media reached the streaming encoder. Check the program output and try again.'
       : 'The streaming encoder did not start sending data. Check the server and output settings, then try again.';
     this.failSession(session, new Error(message));
@@ -431,13 +447,41 @@ export class StreamOutput {
   private writeTo(child: OutputProcess, bytes: Buffer): Promise<void> {
     if (child.stdin.destroyed || child.stdin.writableEnded) return Promise.reject(new Error('The stream output is no longer accepting media.'));
     return new Promise<void>((resolve, reject) => {
-      try { child.stdin.write(bytes, (error) => error ? reject(error) : resolve()); }
-      catch (error) { reject(error); }
+      let settled = false;
+      const finish = (error?: Error | null) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        child.stdin.off('close', onClose);
+        child.stdin.off('error', onError);
+        child.off('close', onClose);
+        if (error) reject(error);
+        else resolve();
+      };
+      const onClose = () => finish(new Error('The stream output is no longer accepting media.'));
+      const onError = (error: Error) => finish(error);
+      const timeout = setTimeout(() => {
+        finish(new Error('The streaming encoder stopped accepting media.'));
+        this.terminateProcess(child);
+      }, WRITE_TIMEOUT_MS);
+      child.stdin.once('close', onClose);
+      child.stdin.once('error', onError);
+      child.once('close', onClose);
+      try { child.stdin.write(bytes, finish); }
+      catch (error) { finish(error instanceof Error ? error : new Error(String(error))); }
     });
   }
 
   private isProcessAlive(child: OutputProcess): boolean {
-    return child.exitCode === null && child.signalCode === null && !child.stdin.destroyed;
+    return child.exitCode === null && child.signalCode === null;
+  }
+
+  private terminateProcess(child: OutputProcess): void {
+    // stdin can already be destroyed while the encoder is still running.
+    try { child.stdin.destroy(); } catch { /* The pipe may already be closed. */ }
+    if (this.isProcessAlive(child)) {
+      try { child.kill('SIGKILL'); } catch { /* The encoder may already have exited. */ }
+    }
   }
 
   private requireSession(id: string): StreamingSession {

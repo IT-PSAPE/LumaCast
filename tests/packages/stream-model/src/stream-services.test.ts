@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultStreamServiceSettings, type StreamServiceSettings } from '../../../../packages/stream-model/src/desktop-api';
-import { getStreamService, resolveStreamDestination, STREAM_SERVICES, validateStreamServiceSettings } from '../../../../packages/stream-model/src/stream-services';
+import { getStreamKey, getStreamService, resolveStreamDestination, STREAM_SERVICES, updateStreamServiceSettings, validateStreamServiceSettings } from '../../../../packages/stream-model/src/stream-services';
 
 function withSettings(patch: Partial<StreamServiceSettings>): StreamServiceSettings {
-  return { ...createDefaultStreamServiceSettings(), ...patch };
+  return updateStreamServiceSettings(createDefaultStreamServiceSettings(), patch);
 }
 
 describe('STREAM_SERVICES presets', () => {
@@ -78,6 +78,63 @@ describe('resolveStreamDestination', () => {
   it('returns null for an empty or invalid custom server', () => {
     expect(resolveStreamDestination(withSettings({ service: 'custom', customServer: '' }))).toBeNull();
     expect(resolveStreamDestination(withSettings({ service: 'custom', customServer: 'not a url' }))).toBeNull();
+  });
+
+  it('keeps manual keys with their destination across provider and server switches', () => {
+    let settings = withSettings({ service: 'custom', customServer: 'rtmp://example.com/live', streamKey: 'custom-key' });
+    expect(resolveStreamDestination(settings)).toBe('rtmp://example.com/live/custom-key');
+    settings = updateStreamServiceSettings(settings, { service: 'youtube' });
+    expect(getStreamKey(settings)).toBe('');
+    expect(resolveStreamDestination(settings)).toBeNull();
+    settings = updateStreamServiceSettings(settings, { streamKey: 'youtube-key' });
+    settings = updateStreamServiceSettings(settings, { serverId: 'legacy' });
+    expect(resolveStreamDestination(settings)).toBeNull();
+    settings = updateStreamServiceSettings(settings, { service: 'custom' });
+    expect(getStreamKey(settings)).toBe('custom-key');
+    settings = updateStreamServiceSettings(settings, { customServer: 'rtmp://other.example/live' });
+    expect(getStreamKey(settings)).toBe('');
+    expect(resolveStreamDestination(settings)).toBeNull();
+    settings = updateStreamServiceSettings(settings, { streamKey: 'other-key' });
+    settings = updateStreamServiceSettings(settings, { service: 'youtube' });
+    expect(resolveStreamDestination(settings)).toBe('rtmps://a.rtmps.youtube.com:443/live2/youtube-key');
+    expect(resolveStreamDestination({ ...settings, service: 'twitch', serverId: 'default' })).toBeNull();
+  });
+
+  it('does not use a displayed key after a direct destination change', () => {
+    const settings = withSettings({ streamKey: 'youtube-key' });
+    expect(resolveStreamDestination({ ...settings, service: 'custom', customServer: 'rtmp://other.example/live' })).toBeNull();
+    const custom = withSettings({ service: 'custom', customServer: 'rtmp://example.com/live', streamKey: 'custom-key' });
+    expect(resolveStreamDestination({ ...custom, service: 'youtube', serverId: 'primary' })).toBeNull();
+    expect(resolveStreamDestination({ ...custom, customServer: 'rtmp://other.example/live' })).toBeNull();
+  });
+
+  it('supports a complete custom RTMP URL without a separate key', () => {
+    expect(resolveStreamDestination(withSettings({ service: 'custom', customServer: 'rtmps://example.com/live/key' })))
+      .toBe('rtmps://example.com/live/key');
+    expect(validateStreamServiceSettings(withSettings({ service: 'custom', customServer: 'rtmp://example.com/live' })))
+      .toBe('Enter a stream key or a complete RTMP destination.');
+  });
+
+  it('requires re-entry of legacy keys and accepts a newly entered custom URL', () => {
+    const legacy = { ...createDefaultStreamServiceSettings(), legacyKeyNeedsReentry: true };
+    expect(resolveStreamDestination(legacy)).toBeNull();
+    expect(validateStreamServiceSettings(legacy)).toMatch(/legacy key/);
+    const keyed = updateStreamServiceSettings(legacy, { streamKey: 'new-key' });
+    expect(resolveStreamDestination(keyed)).toContain('/new-key');
+    for (const customServer of ['srt://example.com:9000', 'rist://example.com:9000', 'rtmps://example.com/live/new-key']) {
+      const custom = updateStreamServiceSettings(legacy, { service: 'custom', customServer });
+      expect(custom.legacyKeyNeedsReentry).toBe(false);
+      expect(resolveStreamDestination(custom)).toBe(customServer);
+    }
+    expect(resolveStreamDestination(updateStreamServiceSettings(legacy, { service: 'custom', customServer: 'rtmp://example.com/live' }))).toBeNull();
+  });
+
+  it('rejects an oversized custom URL without truncating it into a destination', () => {
+    const customServer = 'rtmps://example.com/live/' + 'x'.repeat(2048);
+    const settings = updateStreamServiceSettings(createDefaultStreamServiceSettings(), { service: 'custom', customServer });
+    expect(settings.customServer).toBe(customServer);
+    expect(resolveStreamDestination(settings)).toBeNull();
+    expect(validateStreamServiceSettings(settings)).toBe('Server URL must be 2,048 characters or fewer.');
   });
 });
 

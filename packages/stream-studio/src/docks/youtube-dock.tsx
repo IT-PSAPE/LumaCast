@@ -87,7 +87,7 @@ export function YouTubeDock({
     displayedBroadcast, hasManagedSelection, hasStaleSelection, canUseManualOutput, selectionLocked, refreshBusy,
   } = channel;
 
-  const manualServer = getStreamService('youtube').servers.find((server) => server.id === settings.serverId);
+  const manualServer = getStreamService('youtube').servers.find((server) => server.id === youtubeSettings.serverId);
   const manualTitle = manualServer?.url.startsWith('rtmp:') ? 'Manual RTMP' : 'Manual RTMPS';
   const hasManualOutputState = !hasManagedSelection && status.state !== 'stopped';
   const showManualDetails = canUseManualOutput || hasManualOutputState;
@@ -187,7 +187,7 @@ export function YouTubeDock({
         readClipboardText={api.readClipboardText}
         error={settingsError}
         settings={youtubeSettings}
-        onChange={(nextSettings) => onChange({ ...nextSettings, service: 'youtube' })}
+        onChange={onChange}
         onConnect={() => { void channel.connectAccount(); }}
         onDisconnect={() => { void channel.disconnectAccount(); }}
         onClose={() => setSettingsOpen(false)}

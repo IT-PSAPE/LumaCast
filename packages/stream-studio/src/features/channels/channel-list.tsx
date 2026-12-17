@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Button, DropdownMenu, EmptyState, ScrollArea, type MenuEntry, Plus } from '@lumacast/ui';
-import { getStreamService, type RecordingContainer, type StreamRuntimeStatus } from '@lumacast/stream-model';
+import { getStreamService, updateStreamServiceSettings, type RecordingContainer, type StreamRuntimeStatus } from '@lumacast/stream-model';
 import { useStreamStudio } from '../../application/stream-studio-context';
 import { useWorkbenchContext } from '../../application/workbench-context';
 import { friendlyError } from '../../shared/friendly-error';
@@ -48,7 +48,7 @@ export function ChannelList({ onOpenSettings, recordingWrittenBytes, freeDiskByt
           api={api}
           settings={streaming.streamServiceSettings}
           onChange={(next) => {
-            if (!streaming.isOutputActive('youtube')) streaming.setStreamServiceSettings((current) => ({ ...current, service: next.service, youtube: next.youtube }));
+            if (!streaming.isOutputActive('youtube')) streaming.setStreamServiceSettings((current) => updateStreamServiceSettings(current, { service: next.service, serverId: next.serverId, youtube: next.youtube }));
           }}
           status={status('youtube')}
           outputActive={streaming.isOutputActive('youtube')}
@@ -109,9 +109,10 @@ export function ChannelList({ onOpenSettings, recordingWrittenBytes, freeDiskByt
           name={ndiName}
           onNameChange={setNdiName}
           unavailable={!api.ndi}
-          sending={ndi.sending}
-          starting={ndi.starting}
-          stopping={ndi.stopping}
+          inUse={ndi.sendOwner !== null && !ndi.studioOwnsSender}
+          sending={ndi.studioOwnsSender && ndi.sending}
+          starting={ndi.studioOwnsSender && ndi.starting}
+          stopping={ndi.studioOwnsSender && ndi.stopping}
           output={runtime.project.output}
           error={ndi.sendError}
           onStart={(name) => void ndi.startSending(name, 1)}

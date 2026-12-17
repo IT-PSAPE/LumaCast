@@ -15,6 +15,8 @@ export interface UseZoomChannelParams {
 }
 
 export interface ZoomChannel {
+  /** The native Zoom output is unavailable on this platform. */
+  unavailableReason: string | null;
   account: ZoomAccount | null;
   meetings: ZoomMeeting[];
   accountLoading: boolean;
@@ -59,9 +61,10 @@ export interface ZoomChannel {
  * the Zoom channel card; they differ only in what they draw.
  */
 export function useZoomChannel({ api, settings, onChange, status, selectionLocked = false, onOperationStart }: UseZoomChannelParams): ZoomChannel {
+  const unavailableReason = api.platform === 'linux' ? 'Zoom output is supported on Windows and macOS only.' : null;
   const [account, setAccount] = useState<ZoomAccount | null>(null);
   const [meetings, setMeetings] = useState<ZoomMeeting[]>([]);
-  const [accountLoading, setAccountLoading] = useState(true);
+  const [accountLoading, setAccountLoading] = useState(!unavailableReason);
   const [loading, setLoading] = useState(false);
   const [accountBusy, setAccountBusy] = useState(false);
   const [createBusy, setCreateBusy] = useState(false);
@@ -84,7 +87,7 @@ export function useZoomChannel({ api, settings, onChange, status, selectionLocke
   const requestId = useRef(0);
   const mounted = useRef(true);
   const outputActive = status.state === 'live' || status.state === 'connecting';
-  const meetingChangesLocked = outputActive || selectionLocked;
+  const meetingChangesLocked = outputActive || selectionLocked || Boolean(unavailableReason);
   const meetingChangesLockedRef = useRef(meetingChangesLocked);
   meetingChangesLockedRef.current = meetingChangesLocked;
   const interactionBusy = accountBusy || loading || accountLoading;
@@ -93,6 +96,10 @@ export function useZoomChannel({ api, settings, onChange, status, selectionLocke
   useEffect(() => {
     mounted.current = true;
     const id = ++requestId.current;
+    if (unavailableReason) {
+      setAccountLoading(false);
+      return () => { mounted.current = false; requestId.current += 1; };
+    }
     void api.getZoomAccount().then(async (connected) => {
       if (!mounted.current || id !== requestId.current) return;
       setAccount(connected);
@@ -116,7 +123,7 @@ export function useZoomChannel({ api, settings, onChange, status, selectionLocke
       }
     });
     return () => { mounted.current = false; requestId.current += 1; };
-  }, [api]);
+  }, [api, unavailableReason]);
 
   const selectedMeeting = meetings.find((meeting) => meeting.id === settings.zoom.selectedMeetingId) ?? null;
   useEffect(() => {
@@ -208,10 +215,11 @@ export function useZoomChannel({ api, settings, onChange, status, selectionLocke
   }
 
   const refreshMeetings = useCallback(async () => {
+    if (unavailableReason) return;
     const id = ++requestId.current;
     setMeetingsError('');
     await loadMeetings(id);
-  }, [loadMeetings]);
+  }, [loadMeetings, unavailableReason]);
 
   async function connectAccount(): Promise<void> {
     if (meetingChangesLocked) return;
@@ -303,7 +311,7 @@ export function useZoomChannel({ api, settings, onChange, status, selectionLocke
   }
 
   return {
-    account, meetings, accountLoading, loading, accountBusy, createBusy, accountError, meetingsError, createError, createOpen,
+    unavailableReason, account, meetings, accountLoading, loading, accountBusy, createBusy, accountError: unavailableReason ?? accountError, meetingsError, createError, createOpen,
     outputActive, meetingChangesLocked, interactionBusy, canManageMeetings, selectedMeeting, retainedMeeting, selectableMeeting,
     selectedMeetingIsStale, detailsMeetingId, visibleMeeting, statusMessage,
     retryAccountCheck, refreshMeetings, connectAccount, disconnectAccount, createMeeting, selectMeeting,

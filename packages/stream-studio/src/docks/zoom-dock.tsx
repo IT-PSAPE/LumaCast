@@ -180,7 +180,8 @@ export function ZoomDock({
       {meetingsError && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>Could not load meetings: {meetingsError}</Banner.Content><Banner.Actions><Button size="sm" disabled={loading || accountBusy || accountLoading} onClick={() => void channel.refreshMeetings()}>Retry</Button></Banner.Actions></Banner>}
       {selectedMeetingIsStale && visibleMeeting?.id === settings.zoom.selectedMeetingId && <Banner tone="warning" size="sm"><Banner.Icon /><Banner.Content>The selected meeting is unavailable. Return to choose another meeting or refresh the list.</Banner.Content><Banner.Actions><Button size="sm" disabled={loading || accountBusy} onClick={() => void channel.refreshMeetings()}>Refresh</Button></Banner.Actions></Banner>}
 
-      {visibleMeeting ? <ZoomMeetingDetails
+      {channel.unavailableReason ? <ZoomNotice title="Zoom unavailable" description={channel.unavailableReason} />
+        : visibleMeeting ? <ZoomMeetingDetails
         meeting={visibleMeeting}
         status={status}
         elapsed={elapsed}

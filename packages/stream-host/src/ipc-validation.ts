@@ -1,5 +1,5 @@
 /** Shared argument validators for the Stream IPC surface. Each throws the given user-facing message. */
-import { isAudioTrack, isVideoEncoderFamily, supportsVideoRateControl, type AudioTrack, type RecordingOutputSettings, type StreamOutputSettings, type StreamProject, type StreamServiceSettings } from '@lumacast/stream-model';
+import { isAudioTrack, isStreamKeyDestination, isVideoEncoderFamily, MAX_CUSTOM_STREAM_SERVER_LENGTH, supportsVideoRateControl, type AudioTrack, type RecordingOutputSettings, type StreamOutputSettings, type StreamProject, type StreamServiceSettings } from '@lumacast/stream-model';
 
 export const MAX_ID_LENGTH = 128;
 export const MAX_SOURCE_ID_LENGTH = 256;
@@ -92,11 +92,24 @@ export function decodeStreamServiceSettingsPayload(value: unknown): StreamServic
   const raw = requireRecord(value, message);
   const youtube = requireRecord(raw.youtube, message);
   const zoom = requireRecord(raw.zoom, message);
+  const rawKeys = requireRecord(raw.streamKeys, message);
+  const streamKeys: Record<string, string> = {};
+  const entries = Object.entries(rawKeys);
+  if (entries.length > 6 || entries.filter(([key]) => key.startsWith('custom:')).length > 1) throw new Error(message);
+  for (const [destination, key] of entries) {
+    if (!isStreamKeyDestination(destination)) throw new Error(message);
+    streamKeys[destination] = requireBoundedString(key, 512, message);
+  }
+  const streamKeyDestination = requireBoundedString(raw.streamKeyDestination, 2055, message);
+  if (streamKeyDestination && !isStreamKeyDestination(streamKeyDestination)) throw new Error(message);
   return {
     service: requireOneOf(raw.service, ['youtube', 'twitch', 'kick', 'facebook', 'custom'] as const, message),
     serverId: requireBoundedString(raw.serverId, MAX_ID_LENGTH, message),
-    customServer: requireBoundedString(raw.customServer, 2048, message),
+    customServer: requireBoundedString(raw.customServer, MAX_CUSTOM_STREAM_SERVER_LENGTH, message),
     streamKey: requireBoundedString(raw.streamKey, 512, message),
+    streamKeyDestination,
+    streamKeys,
+    legacyKeyNeedsReentry: requireBoolean(raw.legacyKeyNeedsReentry, message),
     youtube: {
       title: requireBoundedString(youtube.title, 100, message),
       description: requireBoundedString(youtube.description, 5000, message),

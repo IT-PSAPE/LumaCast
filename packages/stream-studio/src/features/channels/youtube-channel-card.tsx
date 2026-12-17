@@ -57,7 +57,7 @@ export function YouTubeChannelCard({ api, settings, onChange, status, outputActi
   const options = displayedBroadcast && !scheduledBroadcasts.some((broadcast) => broadcast.id === displayedBroadcast.id)
     ? [displayedBroadcast, ...scheduledBroadcasts]
     : scheduledBroadcasts;
-  const manualServer = getStreamService('youtube').servers.find((server) => server.id === settings.serverId);
+  const manualServer = getStreamService('youtube').servers.find((server) => server.id === channel.youtubeSettings.serverId);
   const manualTitle = manualServer?.url.startsWith('rtmp:') ? 'Manual RTMP' : 'Manual RTMPS';
   const canStart = !selectionLocked && !loading && (Boolean(broadcastId) || manual);
 

@@ -1,6 +1,7 @@
 import type { StreamServiceSettings } from './desktop-api';
 
 export type StreamServiceId = 'youtube' | 'twitch' | 'kick' | 'facebook' | 'custom';
+export const MAX_CUSTOM_STREAM_SERVER_LENGTH = 2048;
 
 export interface StreamServer {
   id: string;
@@ -81,6 +82,75 @@ export function getStreamService(id: StreamServiceId): StreamServicePreset {
   return preset;
 }
 
+/** Identifies the exact destination to which a manual key belongs. */
+export function streamKeyDestination(settings: Pick<StreamServiceSettings, 'service' | 'serverId' | 'customServer'>): string {
+  if (settings.service === 'custom') {
+    const server = settings.customServer.trim();
+    return server && settings.customServer.length <= MAX_CUSTOM_STREAM_SERVER_LENGTH ? `custom:${server}` : '';
+  }
+  const preset = getStreamService(settings.service);
+  return preset.servers.some((server) => server.id === settings.serverId)
+    ? `${settings.service}:${settings.serverId}` : '';
+}
+
+export function isStreamKeyDestination(value: string): boolean {
+  if (value.startsWith('custom:')) {
+    const server = value.slice('custom:'.length);
+    return server.length > 0 && server.length <= MAX_CUSTOM_STREAM_SERVER_LENGTH && server === server.trim();
+  }
+  return STREAM_SERVICES.some((service) => service.servers.some((server) => value === `${service.id}:${server.id}`));
+}
+
+/** Never use a key from the displayed field after its destination has changed. */
+export function getStreamKey(settings: StreamServiceSettings): string {
+  const destination = streamKeyDestination(settings);
+  if (!destination) return '';
+  return settings.streamKeyDestination === destination
+    ? settings.streamKey : settings.streamKeys[destination] ?? '';
+}
+
+/**
+ * Apply a settings edit while retaining keys for their original destinations.
+ * A custom URL change never carries its previous key to the new URL.
+ */
+export function updateStreamServiceSettings(settings: StreamServiceSettings, patch: Partial<StreamServiceSettings>): StreamServiceSettings {
+  const keys = { ...settings.streamKeys };
+  if (isStreamKeyDestination(settings.streamKeyDestination)) {
+    if (settings.streamKey) keys[settings.streamKeyDestination] = settings.streamKey;
+    else delete keys[settings.streamKeyDestination];
+  }
+  const next = { ...settings, ...patch };
+  if (patch.service && patch.service !== settings.service && patch.serverId === undefined) {
+    const servers = getStreamService(patch.service).servers;
+    const lastUsed = Object.keys(keys).reverse().find((destination) =>
+      servers.some((server) => destination === `${patch.service}:${server.id}`));
+    next.serverId = servers.find((server) => lastUsed === `${patch.service}:${server.id}`)?.id
+      ?? servers[0]?.id ?? '';
+  }
+  const destination = streamKeyDestination(next);
+  const enteredCompleteCustomUrl = patch.customServer !== undefined && patch.customServer !== settings.customServer && next.service === 'custom'
+    && next.customServer.length <= MAX_CUSTOM_STREAM_SERVER_LENGTH
+    && isValidStreamDestination(next.customServer.trim()) && isCompleteCustomDestination(next.customServer.trim());
+  if (patch.streamKey !== undefined && destination) {
+    // Retain at most one custom key. Its URL remains bound even while the URL is edited.
+    if (destination.startsWith('custom:') && patch.streamKey) {
+      for (const key of Object.keys(keys)) if (key.startsWith('custom:') && key !== destination) delete keys[key];
+    }
+    if (patch.streamKey) keys[destination] = patch.streamKey;
+    else delete keys[destination];
+  }
+  const streamKey = destination ? keys[destination] ?? '' : '';
+  if (destination) delete keys[destination];
+  return {
+    ...next,
+    legacyKeyNeedsReentry: (patch.streamKey?.trim() && destination) || enteredCompleteCustomUrl || patch.legacyKeyNeedsReentry === false
+      ? false : settings.legacyKeyNeedsReentry,
+    streamKey,
+    streamKeyDestination: destination,
+    streamKeys: keys,
+  };
+}
+
 function joinServerAndKey(serverUrl: string, key: string): string {
   const trimmedServer = serverUrl.replace(/\/+$/, '');
   return `${trimmedServer}/${encodeURIComponent(key)}`;
@@ -118,6 +188,17 @@ function isValidStreamDestination(value: string): boolean {
   return Boolean(url.hostname) && Boolean(url.pathname) && url.pathname !== '/' && !url.search;
 }
 
+/** RTMP needs an application path and a key when supplied as one URL. */
+function isCompleteCustomDestination(server: string): boolean {
+  try {
+    const url = new URL(server);
+    return url.protocol !== 'rtmp:' && url.protocol !== 'rtmps:'
+      || url.pathname.split('/').filter(Boolean).length >= 2;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Builds the final server+key destination for a preset service, or the custom
  * server (with the key appended when present) for `service: 'custom'`.
@@ -126,10 +207,13 @@ function isValidStreamDestination(value: string): boolean {
  * fail `isValidStreamDestination`.
  */
 export function resolveStreamDestination(settings: StreamServiceSettings): string | null {
-  const key = settings.streamKey.trim();
+  if (settings.legacyKeyNeedsReentry) return null;
+  if (settings.service === 'custom' && settings.customServer.length > MAX_CUSTOM_STREAM_SERVER_LENGTH) return null;
+  const key = getStreamKey(settings).trim();
   if (settings.service === 'custom') {
     const server = settings.customServer.trim();
     if (!server) return null;
+    if (!key && !isCompleteCustomDestination(server)) return null;
     const destination = key ? joinServerAndKey(server, key) : server;
     return isValidStreamDestination(destination) ? destination : null;
   }
@@ -143,10 +227,15 @@ export function resolveStreamDestination(settings: StreamServiceSettings): strin
 
 /** Returns a user-facing error message, or null when the settings are ready to stream. */
 export function validateStreamServiceSettings(settings: StreamServiceSettings): string | null {
+  if (settings.legacyKeyNeedsReentry) return 'Enter a stream key again. The saved legacy key could not be assigned to a destination safely.';
   if (settings.service === 'custom') {
+    if (settings.customServer.length > MAX_CUSTOM_STREAM_SERVER_LENGTH) return 'Server URL must be 2,048 characters or fewer.';
     const server = settings.customServer.trim();
     if (!server) return 'Enter a server URL.';
-    const key = settings.streamKey.trim();
+    const key = getStreamKey(settings).trim();
+    if (!key && !isCompleteCustomDestination(server)) {
+      return isValidStreamDestination(server) ? 'Enter a stream key or a complete RTMP destination.' : 'Enter a valid RTMP, RTMPS, SRT, or RIST server URL.';
+    }
     const destination = key ? joinServerAndKey(server, key) : server;
     if (!isValidStreamDestination(destination)) return 'Enter a valid RTMP, RTMPS, SRT, or RIST server URL.';
     return null;
@@ -154,7 +243,7 @@ export function validateStreamServiceSettings(settings: StreamServiceSettings): 
   const preset = getStreamService(settings.service);
   const server = preset.servers.find((candidate) => candidate.id === settings.serverId);
   if (!server) return 'Select an ingest server.';
-  const key = settings.streamKey.trim();
+  const key = getStreamKey(settings).trim();
   if (!key) return 'Enter a stream key.';
   if (!isValidStreamDestination(joinServerAndKey(server.url, key))) return 'Enter a valid stream key.';
   return null;

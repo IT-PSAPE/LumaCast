@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
-import { getStreamService, resolveStreamDestination, validateStreamServiceSettings, createDefaultStreamServiceSettings, type StreamAPI, type StreamOutputSettings, type StreamProject, type StreamRuntimeStatus, type StreamServiceSettings } from '@lumacast/stream-model';
+import { flushSync } from 'react-dom';
+import { getStreamService, resolveStreamDestination, updateStreamServiceSettings, validateStreamServiceSettings, createDefaultStreamServiceSettings, type StreamAPI, type StreamOutputSettings, type StreamProject, type StreamRuntimeStatus, type StreamServiceSettings } from '@lumacast/stream-model';
 import type { StreamServiceId } from '@lumacast/stream-model';
 import type { AudioMixerEngine } from '../../audio/audio-mixer';
 import { buildStreamOutputSettings, aggregateOutputStatuses, outputFailureMessage, visibleOutputStatus } from './output-status';
@@ -12,14 +13,34 @@ interface ActiveStreaming {
   id: string;
   outputId: string;
   recorder: MediaRecorder;
+  captureGeneration: number;
+  restartCapture: (generation: number) => void;
   captureStream: MediaStream;
   startedAt: number;
   writeQueue: Promise<void>;
+  discardWrites: boolean;
   failure: unknown;
   health: ChunkHealthMonitor;
 }
 
+const STREAM_DRAIN_TIMEOUT_MS = 5_000;
+const STREAM_STOP_TIMEOUT_MS = 20_000;
+
+async function waitForStreamTask(task: Promise<void>, timeoutMs: number, message: string): Promise<void> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      task,
+      new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error(message)), timeoutMs); }),
+    ]);
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+}
+
 export interface UseStreamingParams {
+  isClosing?: () => boolean;
+  hasProviderOperations?: () => boolean;
   api: StreamAPI;
   project: StreamProject | null;
   programCanvasRef: RefObject<HTMLCanvasElement | null>;
@@ -33,6 +54,7 @@ export interface UseStreamingParams {
 }
 
 export interface UseStreamingResult {
+  cancelPendingStarts: () => void;
   streamingStartedAt: number | null;
   streamStatus: StreamRuntimeStatus;
   /** Last stream-service settings save failure (for example the key could not be stored securely), or null. */
@@ -47,7 +69,12 @@ export interface UseStreamingResult {
   setStreamDialogOpen: Dispatch<SetStateAction<boolean>>;
   openStreamDialog: () => void;
   streamServiceSettings: StreamServiceSettings;
+  streamServiceSettingsLoaded: boolean;
   setStreamServiceSettings: Dispatch<SetStateAction<StreamServiceSettings>>;
+  /** Registers the visible settings draft to be committed before a shutdown save. */
+  registerSettingsCommit: (commit: () => void | Promise<void>) => () => void;
+  /** Commits the visible draft and waits for the latest service settings to be saved. */
+  flushSettings: () => Promise<void>;
   streamServiceLabel: string;
   startStreaming: (destination: string, settings: StreamOutputSettings, outputId?: string) => Promise<void>;
   startPreparedStreaming: (startOutput: () => Promise<string>, outputId: string, settings?: StreamOutputSettings) => Promise<void>;
@@ -61,7 +88,7 @@ export interface UseStreamingResult {
   isOutputActive: (outputId: string) => boolean;
 }
 
-/** Live streaming: destination/key settings (loaded from and saved to the stream-settings store), start/stop, and connection status. Mirrors the former inline App.tsx implementation exactly. */
+/** Live streaming: destination/key settings (loaded from and saved to the stream-settings store), start/stop, and connection status. */
 export function useStreaming(params: UseStreamingParams): UseStreamingResult {
   const { api, project, programCanvasRef, ensureMixer, setActionError, suppressOutputErrorNotification } = params;
   const suppressRef = useRef(suppressOutputErrorNotification);
@@ -76,7 +103,14 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
   const [streamSettingsSaveError, setStreamSettingsSaveError] = useState<string | null>(null);
   const [reconnectCounts, setReconnectCounts] = useState<Record<string, number>>({});
   const [streamDialogOpen, setStreamDialogOpen] = useState(false);
-  const [streamServiceSettings, setStreamServiceSettings] = useState<StreamServiceSettings>(createDefaultStreamServiceSettings);
+  const [streamServiceSettings, setStreamServiceSettingsState] = useState<StreamServiceSettings>(createDefaultStreamServiceSettings);
+  const latestSettingsRef = useRef(streamServiceSettings);
+  const setStreamServiceSettings = useCallback<Dispatch<SetStateAction<StreamServiceSettings>>>((update) => {
+    const next = typeof update === 'function' ? update(latestSettingsRef.current) : update;
+    latestSettingsRef.current = next;
+    setStreamServiceSettingsState(next);
+  }, []);
+  const [streamServiceSettingsLoaded, setStreamServiceSettingsLoaded] = useState(false);
 
   const streaming = useRef(new Map<string, ActiveStreaming>());
   const zoomStreaming = useRef<ActiveZoomStreaming | null>(null);
@@ -91,6 +125,9 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
   // and without this, the save effect's 600ms timer could write those defaults
   // over the real stored settings if it fires before the load settles.
   const streamServiceSettingsLoadedRef = useRef(false);
+  const savedSettingsRef = useRef<StreamServiceSettings | null>(null);
+  const settingsSaveQueue = useRef<Promise<void>>(Promise.resolve());
+  const settingsCommits = useRef(new Set<() => void | Promise<void>>());
 
   const refreshStreamingStartedAt = () => {
     const startedAt = [
@@ -103,33 +140,84 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
   const { disposeZoomStreaming, actions: zoomActions, startZoomStreaming } = useZoomOutput({
     api, mountedRef, startingOutputs, cancelledStartingOutputs, outputsEverLive, outputStatusRef,
     setOutputStatuses, setReconnectCounts, refreshStreamingStartedAt, setActionError, reportFailure, zoomStreaming,
-  }, { project, programCanvasRef, ensureMixer, setStreamDialogOpen });
+  }, { project, programCanvasRef, ensureMixer, setStreamDialogOpen, isClosing: params.isClosing });
 
 
   useEffect(() => {
     let active = true;
     void api.loadStreamServiceSettings().then((settings) => {
-      if (active) setStreamServiceSettings(settings);
+      if (!active) return;
+      streamServiceSettingsLoadedRef.current = true;
+      savedSettingsRef.current = settings;
+      setStreamServiceSettings(settings);
+      setStreamServiceSettingsLoaded(true);
     }).catch((error) => {
       if (active) setActionError(`Stream service settings could not be loaded: ${friendlyError(error)}`);
-    }).finally(() => {
-      if (active) streamServiceSettingsLoadedRef.current = true;
     });
     return () => { active = false; };
+  }, [api, setActionError, setStreamServiceSettings]);
+
+  const saveSettings = useCallback((): Promise<void> => {
+    if (!streamServiceSettingsLoadedRef.current) return Promise.resolve();
+    const settings = latestSettingsRef.current;
+    const saving = settingsSaveQueue.current.then(async () => {
+      if (savedSettingsRef.current === settings) return;
+      try {
+        await api.saveStreamServiceSettings(settings);
+        savedSettingsRef.current = settings;
+        setStreamSettingsSaveError(null);
+      } catch (error) {
+        const message = ipcErrorMessage(error);
+        setStreamSettingsSaveError(message);
+        // A locked keychain must leave the encrypted file untouched. Keep the
+        // edits in memory and let the operator close the app to unlock it.
+        const errorName = error instanceof Error ? error.name + ' ' + error.message : '';
+        if (errorName.includes('StreamCredentialsLockedError')) {
+          savedSettingsRef.current = settings;
+          setActionError(message);
+          return;
+        }
+        if (errorName.includes('StreamKeyNotPersistedError')) {
+          savedSettingsRef.current = settings;
+          return;
+        }
+        throw error;
+      }
+    });
+    settingsSaveQueue.current = saving.catch(() => undefined);
+    return saving;
   }, [api, setActionError]);
 
+  const registerSettingsCommit = useCallback((commit: () => void | Promise<void>) => {
+    settingsCommits.current.add(commit);
+    return () => { settingsCommits.current.delete(commit); };
+  }, []);
+
+  const flushSettings = useCallback(async () => {
+    // Commit buffered page edits and let React publish any service changes before reading the latest value.
+    const pending: Promise<void>[] = [];
+    flushSync(() => {
+      for (const commit of settingsCommits.current) {
+        const saving = commit();
+        if (saving) pending.push(saving);
+      }
+    });
+    await Promise.all([...pending, saveSettings()]);
+  }, [saveSettings]);
+
   useEffect(() => {
-    if (!streamServiceSettingsLoadedRef.current) return;
+    if (!streamServiceSettingsLoaded) return;
     const timer = window.setTimeout(() => {
-      void api.saveStreamServiceSettings(streamServiceSettings)
-        .then(() => setStreamSettingsSaveError(null))
-        .catch((error) => setStreamSettingsSaveError(ipcErrorMessage(error)));
+      void saveSettings().catch(() => undefined);
     }, 600);
     return () => window.clearTimeout(timer);
-  }, [api, streamServiceSettings]);
+  }, [saveSettings, streamServiceSettings, streamServiceSettingsLoaded]);
 
   useEffect(() => api.onStreamStatus((status) => {
     const outputId = status.outputId ?? 'primary';
+    if (status.captureGeneration !== undefined) {
+      streaming.current.get(outputId)?.restartCapture(status.captureGeneration);
+    }
     const visibleStatus = visibleOutputStatus(status, outputId);
     const previousState = outputStatusRef.current[outputId]?.state ?? 'stopped';
     outputStatusRef.current[outputId] = visibleStatus;
@@ -182,7 +270,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
   }, [api, zoomActions]);
 
   const startPreparedStreaming = async (startOutput: () => Promise<string>, outputId: string, settings?: StreamOutputSettings) => {
-    if (!project || streaming.current.has(outputId) || startingOutputs.current.has(outputId)) return;
+    if (params.isClosing?.() || !project || streaming.current.has(outputId) || startingOutputs.current.has(outputId)) return;
     const canvas = programCanvasRef.current;
     if (!canvas) { setActionError('Program output is not ready.'); return; }
     startingOutputs.current.add(outputId);
@@ -203,6 +291,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
     try {
       const audioMixer = ensureMixer();
       await audioMixer.resume();
+      if (params.isClosing?.()) { stopStreaming(outputId); return; }
       if (cancelledStartingOutputs.current.has(outputId)) return;
       const videoStream = canvas.captureStream(project.output.frameRate);
       captureStream = new MediaStream([...videoStream.getVideoTracks(), ...audioMixer.destinationFor(project.output.streamAudioTrack).stream.getAudioTracks().map((track) => track.clone())]);
@@ -214,6 +303,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
         return;
       }
       streamId = await startOutput();
+      if (params.isClosing?.()) cancelledStartingOutputs.current.add(outputId);
       const latestOutputStatus = outputStatusRef.current[outputId];
       if (cancelledStartingOutputs.current.has(outputId) || latestOutputStatus?.state === 'error' || latestOutputStatus?.state === 'stopped') {
         await api.stopStreaming(streamId).catch(() => undefined);
@@ -226,41 +316,85 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
         }
         return;
       }
-      const recorder = new MediaRecorder(captureStream, { mimeType, videoBitsPerSecond: streamSettings.videoBitrateKbps * 1000, audioBitsPerSecond: streamSettings.audioBitrateKbps * 1000 });
-      const active: ActiveStreaming = { id: streamId, outputId, recorder, captureStream, startedAt: Date.now(), writeQueue: Promise.resolve(), failure: null, health: new ChunkHealthMonitor(() => performance.now()) };
+      const recorderOptions = { mimeType, videoBitsPerSecond: streamSettings.videoBitrateKbps * 1000, audioBitsPerSecond: streamSettings.audioBitrateKbps * 1000 };
+      const recorder = new MediaRecorder(captureStream, recorderOptions);
+      const active: ActiveStreaming = { id: streamId, outputId, recorder, captureGeneration: 0, restartCapture: () => undefined, captureStream, startedAt: Date.now(), writeQueue: Promise.resolve(), discardWrites: false, failure: null, health: new ChunkHealthMonitor(() => performance.now()) };
       streaming.current.set(outputId, active);
-      recorder.addEventListener('dataavailable', (event) => {
-        if (event.data.size === 0) return;
-        active.health.chunkArrived();
-        active.writeQueue = active.writeQueue.then(async () => {
-          const writeStartedAt = performance.now();
-          try {
-            await api.writeStreamingChunk(active.id, await event.data.arrayBuffer());
-          } finally {
-            active.health.writeFinished(performance.now() - writeStartedAt);
-          }
-        }).catch((error) => {
-          active.failure = error;
-          const message = outputFailureMessage(outputId, error, `${outputId === 'youtube' ? 'YouTube' : 'Stream'} output failed. Check the connection and try again.`);
-          reportFailure(outputId, `Stream output failed: ${message}`);
-          if (recorder.state === 'recording') recorder.stop();
+      const bindRecorder = (currentRecorder: MediaRecorder, generation: number) => {
+        const health = active.health;
+        currentRecorder.addEventListener('dataavailable', (event) => {
+          if (event.data.size === 0 || active.recorder !== currentRecorder) return;
+          health.chunkArrived();
+          active.writeQueue = active.writeQueue.then(async () => {
+            const writeStartedAt = performance.now();
+            try {
+              if (active.discardWrites || active.recorder !== currentRecorder) return;
+              const bytes = await event.data.arrayBuffer();
+              if (!active.discardWrites && active.recorder === currentRecorder) await api.writeStreamingChunk(active.id, bytes, generation);
+            } finally {
+              health.writeFinished(performance.now() - writeStartedAt);
+            }
+          }).catch((error) => {
+            if (active.discardWrites || active.recorder !== currentRecorder) return;
+            active.failure = error;
+            const message = outputFailureMessage(outputId, error, `${outputId === 'youtube' ? 'YouTube' : 'Stream'} output failed. Check the connection and try again.`);
+            reportFailure(outputId, `Stream output failed: ${message}`);
+            if (currentRecorder.state === 'recording') currentRecorder.stop();
+          });
         });
-      });
-      recorder.addEventListener('stop', () => {
-        void (async () => {
-          try {
-            await active.writeQueue;
-            await api.stopStreaming(active.id);
-          } catch (error) {
-            const message = outputFailureMessage(outputId, active.failure ?? error, `${outputId === 'youtube' ? 'YouTube' : 'Stream'} output could not stop cleanly. Try again.`);
-            reportFailure(outputId, `Stream could not stop cleanly: ${message}`);
-          } finally {
-            active.captureStream.getTracks().forEach((track) => track.stop());
-            if (streaming.current.get(outputId) === active) streaming.current.delete(outputId);
-            refreshStreamingStartedAt();
-          }
-        })();
-      }, { once: true });
+        currentRecorder.addEventListener('stop', () => {
+          if (active.recorder !== currentRecorder) return;
+          void (async () => {
+            try {
+              // Preserve the final recorder chunk when writes are healthy. If a
+              // write stalls, stop the host independently and abandon queued data.
+              await waitForStreamTask(active.writeQueue, STREAM_DRAIN_TIMEOUT_MS, 'Stream media did not finish writing in time.');
+            } catch (error) {
+              active.discardWrites = true;
+              const message = outputFailureMessage(outputId, error, 'Stream media did not finish writing in time.');
+              reportFailure(outputId, message);
+            }
+            try {
+              await waitForStreamTask(api.stopStreaming(active.id), STREAM_STOP_TIMEOUT_MS, 'The streaming encoder did not stop in time.');
+            } catch (error) {
+              const message = outputFailureMessage(outputId, active.failure ?? error, `${outputId === 'youtube' ? 'YouTube' : 'Stream'} output could not stop cleanly. Try again.`);
+              reportFailure(outputId, `Stream could not stop cleanly: ${message}`);
+              if (mountedRef.current && streaming.current.get(outputId) === active) {
+                const failed = { state: 'error' as const, outputId, message };
+                outputStatusRef.current[outputId] = failed;
+                setOutputStatuses((previous) => ({ ...previous, [outputId]: failed }));
+              }
+            } finally {
+              active.captureStream.getTracks().forEach((track) => track.stop());
+              if (streaming.current.get(outputId) === active) streaming.current.delete(outputId);
+              refreshStreamingStartedAt();
+            }
+          })();
+        }, { once: true });
+      };
+      active.restartCapture = (generation) => {
+        if (!Number.isSafeInteger(generation) || generation <= active.captureGeneration || active.recorder.state !== 'recording') return;
+        const previous = active.recorder;
+        try {
+          const replacement = new MediaRecorder(active.captureStream, recorderOptions);
+          active.recorder = replacement;
+          active.writeQueue = Promise.resolve();
+          active.health = new ChunkHealthMonitor(() => performance.now());
+          bindRecorder(replacement, generation);
+          replacement.start(1000);
+          active.captureGeneration = generation;
+        } catch (error) {
+          active.recorder = previous;
+          active.failure = error;
+          const message = outputFailureMessage(outputId, error, 'Stream capture could not restart.');
+          reportFailure(outputId, `Stream capture could not restart: ${message}`);
+          if (previous.state === 'recording') previous.stop();
+          return;
+        }
+        // The old recorder's final chunks and stop event belong to the old stream.
+        if (previous.state === 'recording') previous.stop();
+      };
+      bindRecorder(recorder, 0);
       recorder.start(1000);
       setStreamingStartedAt((current) => current === null ? active.startedAt : Math.min(current, active.startedAt));
       setStreamDialogOpen(false);
@@ -297,6 +431,11 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
     const starting = outputId ? [outputId] : [...startingOutputs.current];
     for (const id of starting) {
       if (!startingOutputs.current.has(id)) continue;
+      if (!cancelledStartingOutputs.current.has(id) && (id === 'youtube' || id === 'zoom')) {
+        // A connecting provider has no session ID yet. Retire that request
+        // before it can bind an ingest or initialize the SDK.
+        void api.cancelStreamStart(id).catch(() => undefined);
+      }
       cancelledStartingOutputs.current.add(id);
       const stopped = { state: 'stopped' as const, outputId: id };
       outputStatusRef.current[id] = stopped;
@@ -317,6 +456,11 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
   };
 
   const goLiveForService = (service: StreamServiceId | 'zoom') => {
+    if (params.isClosing?.()) return;
+    if (params.hasProviderOperations?.()) {
+      setActionError('Finish connecting or creating destinations before starting.');
+      return;
+    }
     if (!project) return;
     if (service === 'zoom') {
       if (!streamServiceSettings.zoom.selectedMeetingId) {
@@ -326,7 +470,7 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
       void startZoomStreaming(streamServiceSettings.zoom.selectedMeetingId, buildStreamOutputSettings(project.output));
       return;
     }
-    const settings = { ...streamServiceSettings, service };
+    const settings = updateStreamServiceSettings(streamServiceSettings, { service });
     const outputSettings = buildStreamOutputSettings(project.output);
     if (service === 'youtube' && settings.youtube.broadcastId) {
       void startPreparedStreaming(() => api.startYouTubeStreaming(settings.youtube.broadcastId, outputSettings), 'youtube', outputSettings);
@@ -383,7 +527,8 @@ export function useStreaming(params: UseStreamingParams): UseStreamingResult {
       ...(zoomStreaming.current?.started ? [['zoom', zoomStreaming.current.startedAt]] : []),
     ]), reconnectCount, streamHealth,
     streamDialogOpen, setStreamDialogOpen, openStreamDialog,
-    streamServiceSettings, setStreamServiceSettings, streamServiceLabel,
+    streamServiceSettings, streamServiceSettingsLoaded, setStreamServiceSettings, streamServiceLabel, registerSettingsCommit, flushSettings,
+    cancelPendingStarts: () => { for (const id of startingOutputs.current) stopStreaming(id); },
     startStreaming, startPreparedStreaming, stopStreaming, goLive, goLiveForService, startSelectedDestinations,
     isActive: () => streaming.current.size > 0 || zoomStreaming.current !== null || startingOutputs.current.size > 0,
     isOutputActive,

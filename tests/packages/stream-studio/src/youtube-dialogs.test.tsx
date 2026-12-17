@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CreateYouTubeStreamDialog, YouTubeSettingsDialog, type YouTubeSettingsDialogProps } from '../../../../packages/stream-studio/src/docks/youtube-dialogs';
-import { createDefaultStreamServiceSettings, type YouTubeBroadcastDraft } from '@lumacast/stream-model';
+import { createDefaultStreamServiceSettings, updateStreamServiceSettings, type YouTubeBroadcastDraft } from '@lumacast/stream-model';
 
 afterEach(cleanup);
 
@@ -45,8 +45,16 @@ function renderYouTubeSettingsDialog(overrides: Partial<YouTubeSettingsDialogPro
 }
 
 describe('YouTubeSettingsDialog clipboard paste', () => {
+  it('explains the legacy key and lets the operator discard it', () => {
+    const settings = { ...createDefaultStreamServiceSettings(), legacyKeyNeedsReentry: true };
+    const { props } = renderYouTubeSettingsDialog({ settings });
+    expect(screen.getByText(/previous stream key could not be assigned safely/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Discard old key' }));
+    expect(props.onChange).toHaveBeenCalledWith({ ...settings, legacyKeyNeedsReentry: false });
+  });
+
   it('pastes non-empty clipboard text into the stream key and preserves other settings', async () => {
-    const settings = { ...createDefaultStreamServiceSettings(), serverId: 'legacy', streamKey: 'old-key' };
+    const settings = updateStreamServiceSettings(createDefaultStreamServiceSettings(), { serverId: 'legacy', streamKey: 'old-key' });
     const readClipboardText = vi.fn().mockResolvedValue('new-key');
     const { props } = renderYouTubeSettingsDialog({ settings, readClipboardText });
 

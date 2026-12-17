@@ -81,6 +81,8 @@ export interface StreamIpcDependencies {
   zoomLive: ZoomLiveService;
   zoomStreaming: ZoomSdkStreaming;
   getContents: () => WebContents | null;
+  isClosing?: () => boolean;
+  acceptsRecordingOpens?: () => boolean;
   isTrustedUrl: (url: string) => boolean;
   /** Channels another host owns (an embedding app's quit and native menu). They are not registered here. */
   excludeChannels?: readonly string[];
@@ -243,7 +245,12 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
 
     // Streaming and providers
     [IPC_CHANNELS.startStreaming, (_, destination: string, settings: StreamOutputSettings, outputId?: string) => streamOutput.start(destination, decodeStreamOutputSettings(settings), outputId)],
-    [IPC_CHANNELS.writeStreamingChunk, (_, id: string, bytes: ArrayBuffer) => streamOutput.write(streamId(id), bytes)],
+    [IPC_CHANNELS.writeStreamingChunk, (_, id: string, bytes: ArrayBuffer, captureGeneration: unknown) => streamOutput.write(streamId(id), bytes, captureGeneration)],
+    [IPC_CHANNELS.cancelStreamStart, (_, provider: unknown) => {
+      if (provider === 'youtube') return youtubeLive.cancelPendingStart();
+      if (provider === 'zoom') return zoomStreaming.cancelPendingStart();
+      throw new Error('Invalid streaming provider.');
+    }],
     [IPC_CHANNELS.stopStreaming, (_, id: string) => youtubeLive.stopStreaming(streamId(id))],
     [IPC_CHANNELS.getYouTubeAccount, () => youtubeLive.getAccount()],
     [IPC_CHANNELS.connectYouTubeAccount, () => youtubeLive.connect()],
@@ -268,7 +275,16 @@ export function registerStreamIpc(dependencies: StreamIpcDependencies): () => vo
     [IPC_CHANNELS.getBrowserSourceAudioCaptureId, (contents, id: string) => browserSources.getAudioCaptureId(id, contents)],
     [IPC_CHANNELS.closeBrowserSource, (_, id: string) => { browserSources.close(requireId(id, 'Invalid browser source.')); }],
   ];
-  const handlers: Array<[string, IpcHandler]> = table.filter(([channel]) => !excludeChannels.includes(channel)).map(([channel, run]) => [channel, (event, ...args) => run(authorize(event), ...args)]);
+  // A delayed renderer startup must not outlive stopAll on reload or quit.
+  // Recording/replay saves in progress still have to finish opening and writing.
+  const starts = new Set<string>([IPC_CHANNELS.startStreaming, IPC_CHANNELS.startYouTubeStreaming, IPC_CHANNELS.startZoomStreaming]);
+  const handlers: Array<[string, IpcHandler]> = table.filter(([channel]) => !excludeChannels.includes(channel))
+    .map(([channel, run]) => [channel, (event, ...args) => {
+      const contents = authorize(event);
+      if (starts.has(channel) && dependencies.isClosing?.()) throw new Error('Stream is closing.');
+      if (channel === IPC_CHANNELS.openRecording && dependencies.acceptsRecordingOpens?.() === false) throw new Error('Stream is closing.');
+      return run(contents, ...args);
+    }]);
   for (const [channel, handler] of handlers) ipcMain.handle(channel, handler);
   return () => { for (const [channel] of handlers) ipcMain.removeHandler(channel); };
 }

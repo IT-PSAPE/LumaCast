@@ -26,6 +26,9 @@ const settings: StreamOutputSettings = {
 class FakeOutputProcess extends EventEmitter {
   readonly writtenChunks: Buffer[] = [];
   failNextWrite = false;
+  holdNextWrite = false;
+  releaseWrite: (() => void) | null = null;
+  stallFinal = false;
   exitCode: number | null = null;
   signalCode: NodeJS.Signals | null = null;
   readonly stderr = new PassThrough();
@@ -38,9 +41,15 @@ class FakeOutputProcess extends EventEmitter {
         return;
       }
       this.writtenChunks.push(Buffer.from(chunk));
+      if (this.holdNextWrite) {
+        this.holdNextWrite = false;
+        this.releaseWrite = () => callback();
+        return;
+      }
       callback();
     },
     final: (callback) => {
+      if (this.stallFinal) return;
       this.exitCode = 0;
       queueMicrotask(() => this.emit('close', 0, null));
       callback();
@@ -61,7 +70,6 @@ class FakeOutputProcess extends EventEmitter {
 
 function harness(
   maxRetries = 2,
-  maxRecoveryBufferBytes = 1024 * 1024,
   retryDelayMs = 0,
   destination = 'rtmps://example.com/live/key',
   outputSettings = settings,
@@ -83,7 +91,7 @@ function harness(
   const output = new StreamOutput(
     () => contents as unknown as WebContents,
     spawnProcess as unknown as typeof import('node:child_process').spawn,
-    { maxRetries, retryDelayMs, maxRecoveryBufferBytes, startupTimeoutMs, retryJitter: 0, ...extraRetryOptions },
+    { maxRetries, retryDelayMs, startupTimeoutMs, retryJitter: 0, ...extraRetryOptions },
   );
   const id = output.start(destination, outputSettings, outputId, statusMode);
   return { output, id, children, statuses, spawnProcess, argumentsList };
@@ -105,12 +113,12 @@ function chunk(value: string): ArrayBuffer {
 
 describe('Stream output destination and reconnect', () => {
   it.each([1, 59.94, 240])('accepts %s FPS and passes the configured frame rate to FFmpeg', (frameRate) => {
-    const { argumentsList } = harness(2, 1024 * 1024, 0, 'rtmps://example.com/live/key', { ...settings, frameRate });
+    const { argumentsList } = harness(2, 0, 'rtmps://example.com/live/key', { ...settings, frameRate });
     expect(argumentsList[0]?.slice(argumentsList[0]!.indexOf('-r'), argumentsList[0]!.indexOf('-r') + 2)).toEqual(['-r', String(frameRate)]);
   });
 
   it.each([0, 0.99, 240.01, Number.NaN, Number.POSITIVE_INFINITY])('rejects invalid stream frame rates (%s)', (frameRate) => {
-    expect(() => harness(2, 1024 * 1024, 0, 'rtmps://example.com/live/key', { ...settings, frameRate })).toThrow(/outside the supported range/);
+    expect(() => harness(2, 0, 'rtmps://example.com/live/key', { ...settings, frameRate })).toThrow(/outside the supported range/);
   });
 
   it('keeps RTMP output on FLV', () => {
@@ -120,13 +128,13 @@ describe('Stream output destination and reconnect', () => {
   });
 
   it('accepts SRT host and port with FFmpeg query options and selects MPEG-TS', () => {
-    const { argumentsList } = harness(2, 1024 * 1024, 0, 'srt://stream.example:9000?mode=caller&latency=120000');
+    const { argumentsList } = harness(2, 0, 'srt://stream.example:9000?mode=caller&latency=120000');
 
     expect(argumentsList[0]?.slice(-2)).toEqual(['mpegts', 'srt://stream.example:9000?mode=caller&latency=120000']);
   });
 
   it('accepts RIST host and port with FFmpeg query options and selects MPEG-TS', () => {
-    const { argumentsList } = harness(2, 1024 * 1024, 0, 'rist://stream.example:9001?buffer_size=2000&fifo_size=1024');
+    const { argumentsList } = harness(2, 0, 'rist://stream.example:9001?buffer_size=2000&fifo_size=1024');
 
     expect(argumentsList[0]?.slice(-2)).toEqual(['mpegts', 'rist://stream.example:9001?buffer_size=2000&fifo_size=1024']);
   });
@@ -139,7 +147,7 @@ describe('Stream output destination and reconnect', () => {
     ['containing user information', 'srt://user:secret@stream.example:9000'],
     ['containing a fragment', 'srt://stream.example:9000#channel'],
   ])('rejects SRT URLs %s', (_reason, destination) => {
-    expect(() => harness(2, 1024 * 1024, 0, destination)).toThrow();
+    expect(() => harness(2, 0, destination)).toThrow();
   });
 
   it.each([
@@ -150,27 +158,38 @@ describe('Stream output destination and reconnect', () => {
     ['containing user information', 'rist://user:secret@stream.example:9001'],
     ['containing a fragment', 'rist://stream.example:9001#channel'],
   ])('rejects RIST URLs %s', (_reason, destination) => {
-    expect(() => harness(2, 1024 * 1024, 0, destination)).toThrow();
+    expect(() => harness(2, 0, destination)).toThrow();
   });
 
   it('continues to reject query options and fragments on RTMP destinations', () => {
-    expect(() => harness(2, 1024 * 1024, 0, 'rtmp://stream.example/live/key?token=secret')).toThrow();
-    expect(() => harness(2, 1024 * 1024, 0, 'rtmp://stream.example/live/key#channel')).toThrow();
-    expect(() => harness(2, 1024 * 1024, 0, 'rtmp://user:secret@stream.example/live/key')).toThrow();
+    expect(() => harness(2, 0, 'rtmp://stream.example/live/key?token=secret')).toThrow();
+    expect(() => harness(2, 0, 'rtmp://stream.example/live/key#channel')).toThrow();
+    expect(() => harness(2, 0, 'rtmp://user:secret@stream.example/live/key')).toThrow();
   });
 
-  it('restarts after a transient exit and re-feeds the WebM header and buffered media', async () => {
-    const { output, id, children } = harness();
+  it('requires a fresh recorder stream after a transient exit and ignores late chunks', async () => {
+    const { output, id, children, statuses } = harness();
     await output.write(id, chunk('webm-header'));
     await output.write(id, chunk('media-before-drop'));
     children[0]!.fail();
     await output.write(id, chunk('media-during-reconnect'));
-    await waitFor(() => children.length === 2 && children[1]!.writtenChunks.length === 2);
+    await waitFor(() => children.length === 2);
+    expect(statuses.at(-1)).toMatchObject({ state: 'connecting', captureGeneration: 1 });
+    await output.write(id, chunk('late-old-media'), 0);
+    await output.write(id, chunk('fresh-header'), 1);
+    await output.write(id, chunk('fresh-media'), 1);
+    expect(children[1]!.writtenChunks.map((part) => part.toString())).toEqual(['fresh-header', 'fresh-media']);
+    await output.stop(id);
+  });
 
-    expect(children[1]!.writtenChunks.map((part) => part.toString())).toEqual([
-      'webm-header',
-      'media-during-reconnect',
-    ]);
+  it('ignores progress from an encoder while it is being replaced', async () => {
+    vi.useFakeTimers();
+    const { output, id, children, statuses } = harness(2, 1_000);
+    await output.write(id, chunk('header'));
+    children[0]!.emit('error', new Error('encoder failed'));
+    const statusCount = statuses.length;
+    children[0]!.stderr.write('progress=continue\n');
+    expect(statuses).toHaveLength(statusCount);
     await output.stop(id);
   });
 
@@ -179,9 +198,9 @@ describe('Stream output destination and reconnect', () => {
     children[0]!.failNextWrite = true;
 
     await expect(output.write(id, chunk('webm-header'))).resolves.toBeUndefined();
-    await waitFor(() => children.length === 2 && children[1]!.writtenChunks.length === 1);
-
-    expect(children[1]!.writtenChunks[0]?.toString()).toBe('webm-header');
+    await waitFor(() => children.length === 2);
+    await output.write(id, chunk('fresh-header'), 1);
+    expect(children[1]!.writtenChunks[0]?.toString()).toBe('fresh-header');
     await output.stop(id);
   });
 
@@ -212,9 +231,83 @@ describe('Stream output destination and reconnect', () => {
     expect(children).toHaveLength(1);
   });
 
+  it('bounds a blocked write after progress and permits reconnecting', async () => {
+    vi.useFakeTimers();
+    const { output, id, children, statuses } = harness();
+    await output.write(id, chunk('header'));
+    children[0]!.stderr.write('progress=continue\n');
+    children[0]!.holdNextWrite = true;
+    const writing = output.write(id, chunk('blocked'));
+
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(children[0]!.kill).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await writing;
+    expect(children[0]!.kill).toHaveBeenCalledWith('SIGKILL');
+    expect(statuses.some((status) => status.state === 'connecting' && status.reconnectAttempt === 1)).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(children).toHaveLength(2);
+    await output.stop(id);
+  });
+
+  it('allows a healthy pending write to flush on stop', async () => {
+    vi.useFakeTimers();
+    const { output, id, children } = harness();
+    await output.write(id, chunk('header'));
+    children[0]!.holdNextWrite = true;
+    const writing = output.write(id, chunk('tail'));
+    const stopping = output.stop(id);
+    await vi.advanceTimersByTimeAsync(1_000);
+    children[0]!.releaseWrite?.();
+
+    await Promise.all([writing, stopping]);
+    expect(children[0]!.kill).not.toHaveBeenCalled();
+    expect(children[0]!.writtenChunks.map((part) => part.toString())).toEqual(['header', 'tail']);
+    expect(output.activeCount).toBe(0);
+  });
+
+  it('cancels a blocked pipe on stop and allows the output to restart', async () => {
+    vi.useFakeTimers();
+    const { output, id, children, statuses } = harness();
+    await output.write(id, chunk('header'));
+    children[0]!.stderr.write('progress=continue\n');
+    children[0]!.holdNextWrite = true;
+    const writing = output.write(id, chunk('blocked'));
+    const stopping = output.stop(id);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    await Promise.all([writing, stopping]);
+    expect(children[0]!.stdin.destroyed).toBe(true);
+    expect(children[0]!.kill).toHaveBeenCalledWith('SIGKILL');
+    expect(statuses.at(-1)).toMatchObject({ state: 'stopped' });
+    expect(output.activeCount).toBe(0);
+    const restarted = output.start('rtmp://example.com/live/key', settings);
+    await output.stop(restarted);
+  });
+
+  it('kills a running encoder even if its stdin was already destroyed', async () => {
+    const { output, id, children } = harness();
+    children[0]!.stdin.destroy();
+    await output.stop(id);
+    expect(children[0]!.kill).toHaveBeenCalledWith('SIGKILL');
+    expect(output.activeCount).toBe(0);
+  });
+
+  it('releases the session when the encoder never exits after being killed', async () => {
+    vi.useFakeTimers();
+    const { output, id, children } = harness();
+    children[0]!.stallFinal = true;
+    children[0]!.kill.mockImplementation(() => true);
+    const stopping = output.stop(id);
+    await vi.advanceTimersByTimeAsync(14_000);
+    await stopping;
+    expect(children[0]!.kill).toHaveBeenCalledWith('SIGKILL');
+    expect(output.activeCount).toBe(0);
+  });
+
   it('fails startup after the deadline when no media reaches the encoder', async () => {
     vi.useFakeTimers();
-    const { output, id, children, statuses } = harness(2, 1024 * 1024, 0, undefined, settings, 100);
+    const { output, id, children, statuses } = harness(2, 0, undefined, settings, 100);
 
     await vi.advanceTimersByTimeAsync(100);
 
@@ -228,7 +321,7 @@ describe('Stream output destination and reconnect', () => {
 
   it('reports a separate startup error when media arrives but FFmpeg never reports progress', async () => {
     vi.useFakeTimers();
-    const { output, id, children, statuses } = harness(2, 1024 * 1024, 0, undefined, settings, 100);
+    const { output, id, children, statuses } = harness(2, 0, undefined, settings, 100);
     await output.write(id, chunk('webm-header'));
 
     await vi.advanceTimersByTimeAsync(100);
@@ -243,7 +336,7 @@ describe('Stream output destination and reconnect', () => {
 
   it('ignores late FFmpeg progress after the startup deadline has failed the session', async () => {
     vi.useFakeTimers();
-    const { output, id, children, statuses } = harness(2, 1024 * 1024, 0, undefined, settings, 100);
+    const { output, id, children, statuses } = harness(2, 0, undefined, settings, 100);
     await output.write(id, chunk('webm-header'));
 
     await vi.advanceTimersByTimeAsync(100);
@@ -258,7 +351,7 @@ describe('Stream output destination and reconnect', () => {
 
   it('clears the startup deadline on the first FFmpeg progress record', async () => {
     vi.useFakeTimers();
-    const { output, id, children, statuses } = harness(2, 1024 * 1024, 0, undefined, settings, 100);
+    const { output, id, children, statuses } = harness(2, 0, undefined, settings, 100);
     await output.write(id, chunk('webm-header'));
     children[0]!.stderr.write('bitrate=1000kbits/s\nprogress=continue\n');
 
@@ -270,13 +363,14 @@ describe('Stream output destination and reconnect', () => {
   });
 
   it('reports dropped frames from progress and accumulates them across reconnects', async () => {
-    const { output, id, children, statuses } = harness(2, 1024 * 1024, 0);
+    const { output, id, children, statuses } = harness(2, 0);
     await output.write(id, chunk('webm-header'));
     children[0]!.stderr.write('bitrate=1000kbits/s\ndrop_frames=5\nprogress=continue\n');
     expect(statuses.at(-1)).toMatchObject({ state: 'live', droppedFrames: 5 });
 
     children[0]!.fail();
     await waitFor(() => children.length === 2);
+    await output.write(id, chunk('fresh-header'), 1);
     children[1]!.stderr.write('drop_frames=3\nprogress=continue\n');
     expect(statuses.at(-1)).toMatchObject({ state: 'live', droppedFrames: 8 });
     await output.stop(id);
@@ -284,7 +378,7 @@ describe('Stream output destination and reconnect', () => {
 
   it('clears startup timeout on progress in external mode without bypassing provider status gating', async () => {
     vi.useFakeTimers();
-    const { output, id, children, statuses } = harness(2, 1024 * 1024, 0, undefined, settings, 100, 'youtube', 'external');
+    const { output, id, children, statuses } = harness(2, 0, undefined, settings, 100, 'youtube', 'external');
     await output.write(id, chunk('webm-header'));
     children[0]!.stderr.write('progress=continue\n');
 
@@ -299,12 +393,13 @@ describe('Stream output destination and reconnect', () => {
 
   it('does not reset the startup deadline when reconnect retries start new children', async () => {
     vi.useFakeTimers();
-    const { output, id, children, statuses } = harness(5, 1024 * 1024, 30, undefined, settings, 50);
+    const { output, id, children, statuses } = harness(5, 30, undefined, settings, 50);
     await output.write(id, chunk('webm-header'));
     children[0]!.fail();
 
     await vi.advanceTimersByTimeAsync(30);
     expect(children).toHaveLength(2);
+    await output.write(id, chunk('fresh-header'), 1);
     // A late progress record from the failed child must not cancel this session's deadline.
     children[0]!.stderr.write('progress=continue\n');
     await vi.advanceTimersByTimeAsync(20);
@@ -318,13 +413,33 @@ describe('Stream output destination and reconnect', () => {
     await output.stop(id);
   });
 
+  it('retries a replacement that never reports progress after a live stream', async () => {
+    vi.useFakeTimers();
+    const { output, id, children, statuses } = harness(3, 10, undefined, settings, 100);
+    await output.write(id, chunk('header'));
+    children[0]!.stderr.write('progress=continue\n');
+    children[0]!.fail();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(children).toHaveLength(2);
+    await output.write(id, chunk('fresh-header'), 1);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(children[1]!.kill).toHaveBeenCalledWith('SIGKILL');
+    expect(statuses.at(-1)).toMatchObject({ state: 'connecting', reconnectAttempt: 2 });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(children).toHaveLength(3);
+    await output.write(id, chunk('second-fresh-header'), 2);
+    children[2]!.stderr.write('progress=continue\n');
+    expect(statuses.at(-1)).toMatchObject({ state: 'live' });
+    await output.stop(id);
+  });
+
   it('clears startup deadlines on stop, stopAll, and provider-reported failure', async () => {
     vi.useFakeTimers();
-    const stopped = harness(2, 1024 * 1024, 0, undefined, settings, 100);
+    const stopped = harness(2, 0, undefined, settings, 100);
     await stopped.output.stop(stopped.id);
-    const allStopped = harness(2, 1024 * 1024, 0, undefined, settings, 100, 'zoom');
+    const allStopped = harness(2, 0, undefined, settings, 100, 'zoom');
     await allStopped.output.stopAll();
-    const providerFailed = harness(2, 1024 * 1024, 0, undefined, settings, 100, 'youtube', 'external');
+    const providerFailed = harness(2, 0, undefined, settings, 100, 'youtube', 'external');
     providerFailed.output.reportStatus(providerFailed.id, { state: 'error', message: 'YouTube did not detect an incoming video stream.' });
 
     await vi.advanceTimersByTimeAsync(100);
@@ -373,7 +488,7 @@ describe('Stream output destination and reconnect', () => {
   });
 
   it('waits for provider confirmation before first live status, then restores live after reconnect', async () => {
-    const { output, children, statuses } = harness(2, 1024 * 1024, 0);
+    const { output, children, statuses } = harness(2, 0);
     const id = output.start('rtmps://example.com/provider/key', settings, 'youtube', 'external');
     await output.write(id, chunk('webm-header'));
     children[1]!.stderr.write('bitrate=1000kbits/s\nprogress=continue\n');
@@ -382,51 +497,47 @@ describe('Stream output destination and reconnect', () => {
     output.reportStatus(id, { state: 'live' });
     children[1]!.fail();
     await output.write(id, chunk('media-during-reconnect'));
-    await waitFor(() => children.length === 3 && children[2]!.writtenChunks.length === 2);
+    await waitFor(() => children.length === 3);
+    await output.write(id, chunk('fresh-header'), 1);
     children[2]!.stderr.write('bitrate=1000kbits/s\nprogress=continue\n');
 
     expect(statuses.filter((status) => status.outputId === 'youtube' && status.state === 'live')).toHaveLength(2);
     await output.stop(id);
   });
 
-  it('discards the stale backlog instead of ending the stream when the recovery buffer fills', async () => {
-    const { output, id, children, statuses } = harness(Number.POSITIVE_INFINITY, 4, 10_000);
-    await output.write(id, chunk('h'));
-    children[0]!.emit('error', new Error('transient encoder error'));
-
-    await expect(output.write(id, chunk('aaa'))).resolves.toBeUndefined();
-    await expect(output.write(id, chunk('bbb'))).resolves.toBeUndefined();
-
-    expect(statuses.some((status) => status.state === 'error')).toBe(false);
-    expect(output.activeCount).toBe(1);
-    await output.stop(id);
-  });
-
-  it('flags data loss once, logs it, and keeps the flag on later statuses until the output stops', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const { output, id, children, statuses } = harness(Number.POSITIVE_INFINITY, 4, 10_000);
+  it('flags discarded outage media once and keeps the flag after a fresh capture starts', async () => {
+    vi.useFakeTimers();
+    const { output, id, children, statuses } = harness(Number.POSITIVE_INFINITY, 10_000);
     await output.write(id, chunk('h'));
     children[0]!.emit('error', new Error('transient encoder error'));
     await output.write(id, chunk('aaa'));
-    expect(statuses.some((status) => status.dataLoss)).toBe(false);
     await output.write(id, chunk('bbb'));
     await output.write(id, chunk('ccc'));
 
     const flagged = statuses.filter((status) => status.dataLoss);
     expect(flagged).toHaveLength(1);
-    expect(flagged[0]).toMatchObject({ state: 'connecting', message: 'Some video was lost while reconnecting.' });
-    expect(warn).toHaveBeenCalledTimes(2);
-    expect(warn.mock.calls[0]![0]).toContain('Recovery buffer full');
+    expect(flagged[0]).toMatchObject({ state: 'connecting', message: 'Video sent during reconnection was discarded.' });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await output.write(id, chunk('fresh-header'), 1);
+    children[1]!.stderr.write('progress=continue\n');
+    expect(statuses.at(-1)).toMatchObject({ state: 'live', dataLoss: true });
     await output.stop(id);
     expect(statuses.at(-1)).toMatchObject({ state: 'stopped' });
     expect(statuses.at(-1)?.dataLoss).toBeUndefined();
-    warn.mockRestore();
+  });
+
+  it('rejects invalid or future capture generations', async () => {
+    const { output, id } = harness();
+    for (const generation of [-1, 1, 0.5, '0', null]) {
+      await expect(output.write(id, chunk('media'), generation)).rejects.toThrow('capture generation');
+    }
+    await output.stop(id);
   });
 
   it('keeps retrying indefinitely with capped, jittered backoff and reports each attempt', async () => {
     vi.useFakeTimers();
     const { output, id, children, statuses } = harness(
-      Number.POSITIVE_INFINITY, 1024 * 1024, 1000, undefined, settings, 10_000_000, 'primary', 'transport',
+      Number.POSITIVE_INFINITY, 1000, undefined, settings, 10_000_000, 'primary', 'transport',
       { maxRetryDelayMs: 4000, retryJitter: 0.25, random: () => 1 },
     );
     await output.write(id, chunk('webm-header'));
@@ -435,7 +546,7 @@ describe('Stream output destination and reconnect', () => {
       await vi.advanceTimersByTimeAsync(5001);
       expect(children).toHaveLength(attempt + 1);
     }
-    const attempts = statuses.filter((status) => status.reconnectAttempt !== undefined);
+    const attempts = statuses.filter((status) => status.nextRetryMs !== undefined);
     expect(attempts.map((status) => status.reconnectAttempt)).toEqual(Array.from({ length: 12 }, (_, index) => index + 1));
     expect(attempts.map((status) => status.nextRetryMs).slice(0, 5)).toEqual([1250, 2500, 5000, 5000, 5000]);
     expect(statuses.some((status) => status.state === 'error')).toBe(false);
@@ -444,7 +555,7 @@ describe('Stream output destination and reconnect', () => {
 
   it('killAll terminates every encoder synchronously and clears retry timers', async () => {
     vi.useFakeTimers();
-    const { output, id, children } = harness(Number.POSITIVE_INFINITY, 1024 * 1024, 1000);
+    const { output, id, children } = harness(Number.POSITIVE_INFINITY, 1000);
     await output.write(id, chunk('webm-header'));
     children[0]!.fail();
     output.killAll();

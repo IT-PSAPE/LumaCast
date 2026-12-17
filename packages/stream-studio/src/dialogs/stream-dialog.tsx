@@ -1,7 +1,9 @@
 import { useId } from 'react';
-import { Field, Banner, Checkbox, Modal, NumberField, Button, Select, Slider, TextField  } from '@lumacast/ui';
+import { Field, Banner, Checkbox, Modal, NumberField, Button, Select, Slider } from '@lumacast/ui';
 import { StreamKeyField } from './stream-key-field';
-import { hardwareEncodingLabelForPlatform, type StreamPlatform, getStreamService, STREAM_SERVICES, validateStreamServiceSettings, type StreamServiceId, AUDIO_TRACKS, getVideoEncoderRateControlModes, normalizeVideoRateControl, VIDEO_RATE_CONTROL_OPTIONS, type AudioTrack, type StreamProject, type StreamServiceSettings, type VideoEncoderFamily } from '@lumacast/stream-model';
+import { CustomServerField } from './custom-server-field';
+import { LegacyStreamKeyNotice } from './legacy-stream-key-notice';
+import { hardwareEncodingLabelForPlatform, type StreamPlatform, getStreamService, getStreamKey, updateStreamServiceSettings, STREAM_SERVICES, validateStreamServiceSettings, type StreamServiceId, AUDIO_TRACKS, getVideoEncoderRateControlModes, normalizeVideoRateControl, VIDEO_RATE_CONTROL_OPTIONS, type AudioTrack, type StreamProject, type StreamServiceSettings, type VideoEncoderFamily } from '@lumacast/stream-model';
 
 export interface StreamDialogProps {
   project: StreamProject;
@@ -24,7 +26,7 @@ export function StreamDialog({ project, setProjectValue, platform, working, sett
   const validationMessage = validateStreamServiceSettings(settings);
 
   function update(patch: Partial<StreamServiceSettings>): void {
-    onChangeSettings({ ...settings, ...patch });
+    onChangeSettings(updateStreamServiceSettings(settings, patch));
   }
 
   function updateOutput(patch: Partial<StreamProject['output']>): void {
@@ -32,8 +34,7 @@ export function StreamDialog({ project, setProjectValue, platform, working, sett
   }
 
   function updateService(service: StreamServiceId): void {
-    const nextPreset = getStreamService(service);
-    onChangeSettings({ ...settings, service, serverId: nextPreset.servers[0]?.id ?? '' });
+    update({ service });
   }
 
   return (
@@ -65,16 +66,11 @@ export function StreamDialog({ project, setProjectValue, platform, working, sett
                 {preset.servers.map((server) => <Select.Option key={server.id} value={server.id}>{server.label}</Select.Option>)}
               </Select>
             </Field>}
-            <StreamKeyField label={preset.keyLabel} value={settings.streamKey} onValueChange={(streamKey) => update({ streamKey })} />
-            {settings.service === 'custom' && <Field>
-              <Field.Label>Server URL</Field.Label>
-              <TextField
-                placeholder="RTMP(S) URL, srt://host:port, or rist://host:port"
-                value={settings.customServer}
-                onValueChange={(customServer) => update({ customServer })}
-              />
-            </Field>}
-            {validationMessage && <Banner tone="error" size="sm">{validationMessage}</Banner>}
+            <StreamKeyField label={preset.keyLabel} value={getStreamKey(settings)} onValueChange={(streamKey) => update({ streamKey })} />
+            {settings.service === 'custom' && <CustomServerField value={settings.customServer} onValueChange={(customServer) => update({ customServer })} />}
+            {settings.legacyKeyNeedsReentry
+              ? <LegacyStreamKeyNotice onDiscard={() => update({ legacyKeyNeedsReentry: false })} />
+              : validationMessage && <Banner tone="error" size="sm">{validationMessage}</Banner>}
             {saveError && <Banner tone="error" size="sm">{saveError}</Banner>}
             <div className="stream-bitrate-grid">
               <Field disabled={project.output.streamRateControl === 'quality'}>

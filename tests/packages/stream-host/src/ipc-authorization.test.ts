@@ -70,7 +70,7 @@ describe('Stream IPC sender authorization', () => {
 });
 
 describe('Stream IPC argument validation at the handler table', () => {
-  function registerWithSpies() {
+  function registerWithSpies(isClosing = () => false, acceptsRecordingOpens = () => true) {
     const frame = { url: 'app://trusted' };
     const contents = { mainFrame: frame, id: 1 };
     const spies = {
@@ -78,10 +78,10 @@ describe('Stream IPC argument validation at the handler table', () => {
       recordings: { open: vi.fn(async () => ({ id: 'r', name: 'n' })) },
       streamOutput: { start: vi.fn(() => 'stream-id') },
       streamSettings: { save: vi.fn(async (value: unknown) => value) },
-      youtubeLive: { startBroadcast: vi.fn(async () => 'yt') },
-      zoomStreaming: { start: vi.fn(async () => 'zm') },
+      youtubeLive: { cancelPendingStart: vi.fn(), startBroadcast: vi.fn(async () => 'yt') },
+      zoomStreaming: { cancelPendingStart: vi.fn(), start: vi.fn(async () => 'zm') },
     };
-    const dependencies = { ...spies, getContents: () => contents, isTrustedUrl: (url: string) => url === 'app://trusted' };
+    const dependencies = { ...spies, isClosing, acceptsRecordingOpens, getContents: () => contents, isTrustedUrl: (url: string) => url === 'app://trusted' };
     (registerStreamIpc as unknown as (dependencies: unknown) => () => void)(dependencies);
     const handlers = new Map((electron.ipcMain.handle.mock.calls as Array<[string, Handler]>));
     const invoke = (channel: string, ...args: unknown[]) => Promise.resolve().then(() => handlers.get(channel)!({ sender: contents, senderFrame: frame } as unknown as IpcMainInvokeEvent, ...args));
@@ -96,6 +96,27 @@ describe('Stream IPC argument validation at the handler table', () => {
     container: 'mkv', frameRate: 30, videoBitrateKbps: 8000, audioBitrateKbps: 160, audioTracks: [1],
     rateControl: 'cbr', encoder: 'libopenh264', encoderQuality: 60, hardwareEncoding: false, keyframeIntervalSeconds: 2,
   };
+
+  it('cancels only the chosen provider startup', async () => {
+    const { spies, invoke } = registerWithSpies();
+    await invoke(IPC_CHANNELS.cancelStreamStart, 'youtube');
+    expect(spies.youtubeLive.cancelPendingStart).toHaveBeenCalledOnce();
+    expect(spies.zoomStreaming.cancelPendingStart).not.toHaveBeenCalled();
+    await invoke(IPC_CHANNELS.cancelStreamStart, 'zoom');
+    expect(spies.zoomStreaming.cancelPendingStart).toHaveBeenCalledOnce();
+    await expect(invoke(IPC_CHANNELS.cancelStreamStart, 'unknown')).rejects.toThrow('Invalid streaming provider.');
+  });
+
+  it('rejects late live output starts during close while letting an accepted replay save open', async () => {
+    let draining = true;
+    const { invoke } = registerWithSpies(() => true, () => draining);
+    for (const channel of [IPC_CHANNELS.startStreaming, IPC_CHANNELS.startYouTubeStreaming, IPC_CHANNELS.startZoomStreaming]) {
+      await expect(invoke(channel, '123', streamOutput)).rejects.toThrow('Stream is closing.');
+    }
+    await expect(invoke(IPC_CHANNELS.openRecording, recordingOutput)).resolves.toMatchObject({ id: 'r' });
+    draining = false;
+    await expect(invoke(IPC_CHANNELS.openRecording, recordingOutput)).rejects.toThrow('Stream is closing.');
+  });
 
   it.each([null, 'x', [], { ...streamOutput, encoder: '; rm -rf /' }, { ...streamOutput, width: 'wide' }])('rejects malformed stream output settings before ffmpeg argument building (%j)', async (bad) => {
     const { spies, invoke } = registerWithSpies();

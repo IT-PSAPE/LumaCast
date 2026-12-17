@@ -21,6 +21,7 @@ interface Harness {
   settings: StreamServiceSettings;
   recording: { startedAt: number | null; pausedAt: number | null; finalizing: boolean };
   replayStartedAt: number | null;
+  ndiInUse?: boolean;
   errors?: { recording?: string | null; replay?: string | null; ndi?: string | null };
 }
 
@@ -70,7 +71,8 @@ function makeContext(h: Harness, spies: Record<string, ReturnType<typeof vi.fn>>
         stopReplayBuffer: spies.stopReplay,
         saveReplay: spies.saveReplay,
       },
-      ndi: { sendError: h.errors?.ndi ?? null, sending: false, starting: false, stopping: false, startSending: vi.fn(), stopSending: vi.fn() },
+      ndi: { sendError: h.errors?.ndi ?? null, sending: false, starting: false, stopping: false,
+        sendOwner: h.ndiInUse ? Symbol('Cast output') : null, studioOwnsSender: false, startSending: vi.fn(), stopSending: vi.fn() },
     },
     runtime: { project, clockNow: 1_000_000, recordingDuration: '00:05' },
     actions: { beginProviderOperation: () => () => undefined, setActionError: vi.fn() },
@@ -230,6 +232,17 @@ describe('ChannelList', () => {
   it('names the default NDI sender after the hosting app', () => {
     setup({}, 'LumaCast');
     expect(screen.getByRole('textbox', { name: 'NDI sender name' })).toHaveValue('LumaCast Program');
+  });
+
+  it('disables the Stream NDI control while another output owns the sender', () => {
+    const { harness, update } = setup({ ndiInUse: true });
+    const ndi = card('NDI');
+    expect(ndi).toHaveAttribute('data-state', 'disconnected');
+    expect(within(ndi).getByText('Stream NDI is in use by another output.')).toBeInTheDocument();
+    expect(within(ndi).getByRole('button', { name: 'Start NDI' })).toBeDisabled();
+    expect(within(ndi).queryByRole('button', { name: 'Stop NDI' })).not.toBeInTheDocument();
+    update({ ...harness, ndiInUse: false });
+    expect(within(ndi).getByRole('button', { name: 'Start NDI' })).toBeEnabled();
   });
 
   it('keeps LumaStream Program as the default sender name', () => {

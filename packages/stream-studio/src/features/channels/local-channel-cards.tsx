@@ -1,7 +1,7 @@
 import { FloppyDisk, Pause, Play, Stop } from '@phosphor-icons/react';
 import { Button, Select, TextField, type MenuEntry } from '@lumacast/ui';
 import type { RecordingContainer, StreamProject, StreamRuntimeStatus, StreamServiceSettings } from '@lumacast/stream-model';
-import { validateStreamServiceSettings } from '@lumacast/stream-model';
+import { updateStreamServiceSettings, validateStreamServiceSettings } from '@lumacast/stream-model';
 import { formatElapsed } from '../../shared/format-elapsed';
 import { ndiOutputFrameRate, ndiOutputSize } from '../../output/ndi-media';
 import { ChannelCard, type ChannelState } from './channel-card';
@@ -82,6 +82,8 @@ export interface NdiChannelCardProps {
   onNameChange(name: string): void;
   /** NDI is not part of this build. */
   unavailable?: boolean;
+  /** A Cast output currently owns Stream's single NDI sender. */
+  inUse?: boolean;
   sending: boolean;
   starting: boolean;
   stopping: boolean;
@@ -96,14 +98,14 @@ export interface NdiChannelCardProps {
 const NDI_AUDIO_TRACK = 1;
 
 /** The NDI channel: the sender name, start and stop. */
-export function NdiChannelCard({ name, onNameChange, unavailable = false, sending, starting, stopping, output, onStart, onStop, onRemove, error }: NdiChannelCardProps) {
+export function NdiChannelCard({ name, onNameChange, unavailable = false, inUse = false, sending, starting, stopping, output, onStart, onStop, onRemove, error }: NdiChannelCardProps) {
   const busy = sending || starting || stopping;
-  const runState: ChannelState = unavailable ? 'disconnected' : sending ? 'live' : busy ? 'connecting' : 'ready';
+  const runState: ChannelState = unavailable || inUse ? 'disconnected' : sending ? 'live' : busy ? 'connecting' : 'ready';
   const state: ChannelState = error && runState === 'ready' ? 'failed' : runState;
   const size = output ? ndiOutputSize(output.width, output.height) : null;
   const detail = sending && output && size ? `${size.height}p${ndiOutputFrameRate(output.frameRate)} · Track ${NDI_AUDIO_TRACK}` : '';
   const trimmed = name.trim();
-  const badge = unavailable ? 'Unavailable' : sending ? 'Sending' : stopping ? 'Stopping' : starting ? 'Starting' : undefined;
+  const badge = unavailable || inUse ? 'Unavailable' : sending ? 'Sending' : stopping ? 'Stopping' : starting ? 'Starting' : undefined;
   return (
     <ChannelCard.Root state={state} aria-label="NDI">
       <ChannelCard.Header icon={CHANNEL_ICONS.ndi} name="NDI" status={badge} statusTone={sending ? 'success' : undefined} menu={removeEntries('ndi.remove', busy, onRemove)} />
@@ -112,10 +114,10 @@ export function NdiChannelCard({ name, onNameChange, unavailable = false, sendin
           <TextField aria-label="NDI sender name" value={name} maxLength={128} disabled={busy} onValueChange={onNameChange} />
         </ChannelCard.Target>
         <ChannelCard.Actions>
-          <ChannelRunActions name="NDI" state={runState} canStart={Boolean(trimmed) && Boolean(output)} onStart={() => onStart(trimmed)} onStop={onStop} />
+          <ChannelRunActions name="NDI" state={runState} canStart={!inUse && Boolean(trimmed) && Boolean(output)} onStart={() => onStart(trimmed)} onStop={onStop} />
         </ChannelCard.Actions>
       </>}
-      {error ? <ChannelCard.Detail tone="error">{error}</ChannelCard.Detail> : detail ? <ChannelCard.Detail>{detail}</ChannelCard.Detail> : null}
+      {inUse ? <ChannelCard.Detail>Stream NDI is in use by another output.</ChannelCard.Detail> : error ? <ChannelCard.Detail tone="error">{error}</ChannelCard.Detail> : detail ? <ChannelCard.Detail>{detail}</ChannelCard.Detail> : null}
     </ChannelCard.Root>
   );
 }
@@ -175,22 +177,22 @@ export interface CustomServerChannelCardProps {
   onRemove?: () => void;
 }
 
-/** `live.example.com/app` from `rtmp://live.example.com/app`; the whole text when it is not a URL. */
+/** Show only the host. Paths, query options and user information can contain credentials. */
 export function customServerName(server: string): string {
-  const trimmed = server.trim();
   try {
-    const url = new URL(trimmed);
-    const path = url.pathname.replace(/\/+$/, '');
-    return url.host ? `${url.host}${path}` : trimmed;
-  } catch {
-    return trimmed;
-  }
+    if (/[\u0000-\u001f\u007f]/.test(server)) return 'Custom server';
+    const url = new URL(server.trim());
+    const supported = ['rtmp:', 'rtmps:', 'srt:', 'rist:'].includes(url.protocol);
+    // Non-special URL schemes can retain percent escapes in the host.
+    const safeHost = /^(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:.]+\])$/.test(url.hostname);
+    return supported && safeHost ? url.host : 'Custom server';
+  } catch { return 'Custom server'; }
 }
 
 /** The custom server channel: the configured RTMP(S), SRT or RIST server, start and stop. */
 export function CustomServerChannelCard({ settings, status, outputActive, startedAt, now, onGoLive, onStop, onOpenSettings, onRemove }: CustomServerChannelCardProps) {
   const running = status.state === 'connecting' || status.state === 'live';
-  const configured = validateStreamServiceSettings({ ...settings, service: 'custom' }) === null;
+  const configured = validateStreamServiceSettings(updateStreamServiceSettings(settings, { service: 'custom' })) === null;
   const state: ChannelState = status.state === 'live' ? 'live'
     : status.state === 'connecting' ? 'connecting'
       : status.state === 'error' ? 'failed'

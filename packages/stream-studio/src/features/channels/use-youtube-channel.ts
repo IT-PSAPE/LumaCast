@@ -8,7 +8,7 @@ import type {
   YouTubeBroadcastDraft,
   YouTubeLiveDetails,
 } from '@lumacast/stream-model';
-import { validateStreamServiceSettings } from '@lumacast/stream-model';
+import { updateStreamServiceSettings, validateStreamServiceSettings } from '@lumacast/stream-model';
 import { providerErrorMessage } from '../../shared/provider-error';
 
 const DETAILS_POLL_INTERVAL_MS = 30_000;
@@ -154,7 +154,7 @@ export function useYouTubeChannel({ api, settings, onChange, status, outputActiv
     return () => { broadcastRequestId.current += 1; };
   }, [refreshStreams]);
 
-  const youtubeSettings: StreamServiceSettings = settings.service === 'youtube' ? settings : { ...settings, service: 'youtube' };
+  const youtubeSettings = updateStreamServiceSettings(settings, { service: 'youtube' });
   const accountChannelId = account?.channelId ?? '';
   const details = detailsResult?.broadcastId === settings.youtube.broadcastId ? detailsResult.details : null;
   const validationMessage = validateStreamServiceSettings(youtubeSettings);
@@ -227,7 +227,7 @@ export function useYouTubeChannel({ api, settings, onChange, status, outputActiv
 
   function updateYoutubeDraft(patch: Partial<StreamServiceSettings['youtube']>): void {
     const current = latestSettings.current;
-    const next: StreamServiceSettings = { ...current, service: 'youtube', youtube: { ...current.youtube, ...patch } };
+    const next = updateStreamServiceSettings(current, { service: 'youtube', youtube: { ...current.youtube, ...patch } });
     latestSettings.current = next;
     onChange(next);
   }

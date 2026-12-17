@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
   createDefaultStreamServiceSettings,
+  updateStreamServiceSettings,
   type StreamAPI,
   type StreamRuntimeStatus,
   type StreamServiceSettings,
@@ -80,11 +81,10 @@ function createApi(overrides: Partial<YouTubeAPI> = {}): StreamAPI {
 
 function renderDock(overrides: DockOverrides = {}) {
   const defaultSettings = createDefaultStreamServiceSettings();
-  const settings: StreamServiceSettings = {
-    ...defaultSettings,
+  const settings: StreamServiceSettings = updateStreamServiceSettings(defaultSettings, {
     ...overrides.settings,
     youtube: { ...defaultSettings.youtube, ...overrides.settings?.youtube },
-  };
+  });
   const api = createApi(overrides.api);
   const onChange = vi.fn();
   const onGoLive = overrides.onGoLive ?? vi.fn();

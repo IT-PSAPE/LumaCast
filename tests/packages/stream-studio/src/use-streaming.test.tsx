@@ -3,6 +3,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import {
   createDefaultProject,
   createDefaultStreamServiceSettings,
+  updateStreamServiceSettings,
   type StreamAPI,
   type StreamProject,
   type StreamRuntimeStatus,
@@ -72,12 +73,11 @@ function installStreamingMediaFakes() {
 
 function makeSettings(overrides: Partial<StreamServiceSettings> = {}): StreamServiceSettings {
   const defaults = createDefaultStreamServiceSettings();
-  return {
-    ...defaults,
+  return updateStreamServiceSettings(defaults, {
     ...overrides,
     youtube: { ...defaults.youtube, ...overrides.youtube },
     zoom: { ...defaults.zoom, ...overrides.zoom },
-  };
+  });
 }
 
 function renderStreaming({
@@ -106,6 +106,7 @@ function renderStreaming({
     startYouTubeStreaming,
     startZoomStreaming,
     writeStreamingChunk: vi.fn().mockResolvedValue(undefined),
+    cancelStreamStart: vi.fn().mockResolvedValue(undefined),
     stopStreaming: vi.fn().mockResolvedValue(undefined),
     stopZoomStreaming: vi.fn().mockResolvedValue(undefined),
   } as unknown as StreamAPI;
@@ -232,6 +233,7 @@ describe('useStreaming selected destinations', () => {
     act(() => result.current.startSelectedDestinations());
     await waitFor(() => expect(api.startZoomStreaming).toHaveBeenCalledOnce());
     act(() => result.current.stopStreaming('zoom'));
+    expect(api.cancelStreamStart).toHaveBeenCalledExactlyOnceWith('zoom');
     await act(async () => { zoomStart.resolve('zoom-session'); await zoomStart.promise; });
 
     await waitFor(() => expect(api.stopZoomStreaming).toHaveBeenCalledWith('zoom-session'));
@@ -244,7 +246,28 @@ describe('useStreaming selected destinations', () => {
 });
 
 describe('useStreaming independent outputs', () => {
+  it('never starts manual YouTube with a custom key or a custom server with a YouTube key', async () => {
+    const custom = makeSettings({
+      service: 'custom', customServer: 'rtmp://live.example.com/app', streamKey: 'custom-key',
+    });
+    const first = renderStreaming({ settings: custom });
+    await waitFor(() => expect(first.result.current.streamServiceSettings.streamKey).toBe('custom-key'));
+    act(() => first.result.current.goLiveForService('youtube'));
+    expect(first.api.startStreaming).not.toHaveBeenCalled();
+    expect(first.setActionError).toHaveBeenCalledWith('Enter a stream key.');
+
+    const youtube = makeSettings({
+      service: 'youtube', customServer: 'rtmp://live.example.com/app', streamKey: 'youtube-key',
+    });
+    const second = renderStreaming({ settings: youtube });
+    await waitFor(() => expect(second.result.current.streamServiceSettings.streamKey).toBe('youtube-key'));
+    act(() => second.result.current.goLiveForService('custom'));
+    expect(second.api.startStreaming).not.toHaveBeenCalled();
+    expect(second.setActionError).toHaveBeenCalledWith('Enter a stream key or a complete RTMP destination.');
+  });
+
   const youtubeAndCustom = () => makeSettings({
+    service: 'custom',
     customServer: 'rtmp://live.example.com/app',
     streamKey: 'key',
     youtube: { ...createDefaultStreamServiceSettings().youtube, broadcastId: 'broadcast-1' },

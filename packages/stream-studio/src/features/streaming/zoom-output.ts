@@ -54,6 +54,7 @@ export interface OutputTracking {
 }
 
 export interface ZoomOutputParams {
+  isClosing?: () => boolean;
   project: StreamProject | null;
   programCanvasRef: RefObject<HTMLCanvasElement | null>;
   ensureMixer: () => AudioMixerEngine;
@@ -174,7 +175,11 @@ export function useZoomOutput(tracking: OutputTracking, params: ZoomOutputParams
 
   const startZoomStreaming = async (meetingId: string, settings: StreamOutputSettings) => {
     const outputId = 'zoom';
-    if (!project || zoomStreaming.current || startingOutputs.current.has(outputId)) return;
+    if (params.isClosing?.() || !project || zoomStreaming.current || startingOutputs.current.has(outputId)) return;
+    if (api.platform === 'linux') {
+      setActionError('Zoom output is supported on Windows and macOS only.');
+      return;
+    }
     const canvas = programCanvasRef.current;
     if (!canvas) { setActionError('Program output is not ready.'); return; }
     startingOutputs.current.add(outputId);
@@ -193,39 +198,40 @@ export function useZoomOutput(tracking: OutputTracking, params: ZoomOutputParams
     let audioTrack: MediaStreamTrack | null = null;
     let mediaPort: MessagePort | null = null;
     let id: string | null = null;
+    const releaseStartingSession = async () => {
+      if (id) discardZoomMediaPort(id);
+      mediaPort?.close();
+      mediaPort = null;
+      audioTrack?.stop();
+      audioTrack = null;
+      if (id) await api.stopZoomStreaming(id).catch(() => undefined);
+      if (cancelledStartingOutputs.current.has(outputId) && mountedRef.current) {
+        const stopped = { state: 'stopped' as const, outputId };
+        outputStatusRef.current[outputId] = stopped;
+        setOutputStatuses((previous) => ({ ...previous, [outputId]: stopped }));
+      }
+    };
+    const startIsTerminal = () => {
+      const status = outputStatusRef.current[outputId]?.state;
+      if (params.isClosing?.()) cancelledStartingOutputs.current.add(outputId);
+      return cancelledStartingOutputs.current.has(outputId) || status === 'error' || status === 'stopped';
+    };
     try {
       const mixer = ensureMixer();
       await mixer.resume();
-      if (cancelledStartingOutputs.current.has(outputId)) return;
+      if (startIsTerminal()) { await releaseStartingSession(); return; }
       const sourceTrack = mixer.destinationFor(project.output.streamAudioTrack).stream.getAudioTracks()[0];
       if (!sourceTrack) throw new Error('The selected Zoom audio track is not available.');
       audioTrack = sourceTrack.clone();
       id = await api.startZoomStreaming(meetingId, settings);
-      const latestStatus = outputStatusRef.current[outputId];
-      if (cancelledStartingOutputs.current.has(outputId) || latestStatus?.state === 'error' || latestStatus?.state === 'stopped') {
-        discardZoomMediaPort(id);
-        await api.stopZoomStreaming(id).catch(() => undefined);
-        audioTrack.stop();
-        audioTrack = null;
-        if (cancelledStartingOutputs.current.has(outputId) && mountedRef.current) {
-          const stopped = { state: 'stopped' as const, outputId };
-          outputStatusRef.current[outputId] = stopped;
-          setOutputStatuses((previous) => ({ ...previous, [outputId]: stopped }));
-        }
+      if (startIsTerminal()) {
+        await releaseStartingSession();
         return;
       }
       mediaPort = await waitForZoomMediaPort(id);
-      if (cancelledStartingOutputs.current.has(outputId)) {
-        mediaPort.close();
-        mediaPort = null;
-        await api.stopZoomStreaming(id).catch(() => undefined);
-        audioTrack.stop();
-        audioTrack = null;
-        if (mountedRef.current) {
-          const stopped = { state: 'stopped' as const, outputId };
-          outputStatusRef.current[outputId] = stopped;
-          setOutputStatuses((previous) => ({ ...previous, [outputId]: stopped }));
-        }
+      // A terminal SDK event can arrive while the media port is in transit.
+      if (startIsTerminal()) {
+        await releaseStartingSession();
         return;
       }
       const active: ActiveZoomStreaming = {
@@ -251,18 +257,9 @@ export function useZoomOutput(tracking: OutputTracking, params: ZoomOutputParams
       if (currentStatus?.state === 'live') startZoomMediaRef.current(active);
       setStreamDialogOpen(false);
     } catch (error) {
-      if (id) discardZoomMediaPort(id);
-      mediaPort?.close();
-      audioTrack?.stop();
-      if (id) await api.stopZoomStreaming(id).catch(() => undefined);
-      if (cancelledStartingOutputs.current.has(outputId)) {
-        if (mountedRef.current) {
-          const stopped = { state: 'stopped' as const, outputId };
-          outputStatusRef.current[outputId] = stopped;
-          setOutputStatuses((previous) => ({ ...previous, [outputId]: stopped }));
-        }
-        return;
-      }
+      const terminal = startIsTerminal();
+      await releaseStartingSession();
+      if (terminal || cancelledStartingOutputs.current.has(outputId)) return;
       const failureMessage = providerErrorMessage('Zoom', error, 'Zoom output could not start. Check the meeting and output settings, then try again.');
       const failed = { state: 'error' as const, outputId, message: failureMessage };
       outputStatusRef.current[outputId] = failed;

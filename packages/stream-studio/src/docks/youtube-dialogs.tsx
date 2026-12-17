@@ -2,7 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } f
 import { ClipboardText, Eye, EyeSlash } from '@phosphor-icons/react';
 import { Banner, Field, Input, Modal, Button, Select, Textarea, TextField, Tooltip } from '@lumacast/ui';
 import type { StreamServiceSettings, YouTubeAccount, YouTubeBroadcastDraft, YouTubePrivacy } from '@lumacast/stream-model';
-import { getStreamService } from '@lumacast/stream-model';
+import { getStreamKey, getStreamService, updateStreamServiceSettings } from '@lumacast/stream-model';
+import { LegacyStreamKeyNotice } from '../dialogs/legacy-stream-key-notice';
 
 const PRIVACY_OPTIONS: ReadonlyArray<{ value: YouTubePrivacy; label: string }> = [
   { value: 'public', label: 'Public' },
@@ -60,7 +61,7 @@ export function YouTubeSettingsDialog({ open, account, busy, readOnly = false, r
   function update(patch: Partial<StreamServiceSettings>): void {
     if (readOnlyRef.current) return;
     settingsRevisionRef.current += 1;
-    const nextSettings = { ...settingsRef.current, service: 'youtube' as const, ...patch };
+    const nextSettings = updateStreamServiceSettings(settingsRef.current, { service: 'youtube', ...patch });
     settingsRef.current = nextSettings;
     onChange(nextSettings);
   }
@@ -106,6 +107,7 @@ export function YouTubeSettingsDialog({ open, account, busy, readOnly = false, r
         <section className="flex min-w-0 flex-col gap-2" aria-labelledby="youtube-manual-heading">
           <h3 id="youtube-manual-heading" className={DIALOG_HEADING}>Manual streaming</h3>
           <p className={DIALOG_NOTE}>Used when no YouTube account is connected.</p>
+          {settings.legacyKeyNeedsReentry && !readOnly && <LegacyStreamKeyNotice onDiscard={() => update({ legacyKeyNeedsReentry: false })} />}
           <Field disabled={readOnly}>
             <Field.Label>YouTube ingest server</Field.Label>
             <Select
@@ -127,7 +129,7 @@ export function YouTubeSettingsDialog({ open, account, busy, readOnly = false, r
               spellCheck={false}
               maxLength={512}
               disabled={readOnly}
-              value={settings.streamKey}
+              value={getStreamKey(updateStreamServiceSettings(settings, { service: 'youtube' }))}
               onValueChange={(streamKey) => {
               setPasteFailed(false);
               update({ streamKey });

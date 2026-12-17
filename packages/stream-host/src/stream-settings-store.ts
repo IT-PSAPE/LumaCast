@@ -1,20 +1,27 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { createDefaultStreamServiceSettings, type StreamServiceSettings, type YouTubePrivacy, STREAM_SERVICES, getStreamService, type StreamServiceId } from '@lumacast/stream-model';
+import {
+  createDefaultStreamServiceSettings, type StreamServiceSettings, type YouTubePrivacy,
+  STREAM_SERVICES, getStreamService, type StreamServiceId, isStreamKeyDestination, MAX_CUSTOM_STREAM_SERVER_LENGTH,
+  updateStreamServiceSettings,
+} from '@lumacast/stream-model';
 import { electronSecureStorage, type SecureStorage } from './secure-storage';
 
-type StreamKeyEncoding = 'safe-storage' | 'plain';
-
 interface PersistedStreamServiceSettings {
-  version: 1;
+  version: 2;
   service: StreamServiceId;
   serverId: string;
+  /** Custom URLs may contain a key or passphrase, so they are encrypted too. */
+  encryptedCredentials: string;
+  legacyKeyNeedsReentry: boolean;
+  youtube: StreamServiceSettings['youtube'];
+  zoom: StreamServiceSettings['zoom'];
+}
+
+interface StreamCredentials {
   customServer: string;
-  streamKeyEncoding: StreamKeyEncoding;
-  streamKey: string;
-  youtube: { title: string; description: string; privacy: YouTubePrivacy; broadcastId: string; scheduledStartTime: string };
-  zoom?: { selectedMeetingId?: string; topic?: string; startTime?: string; durationMinutes?: number };
+  streamKeys: Record<string, string>;
 }
 
 function clampString(value: unknown, maxLength: number): string {
@@ -25,37 +32,34 @@ function normalizePrivacy(value: unknown): YouTubePrivacy {
   return value === 'public' || value === 'unlisted' || value === 'private' ? value : 'unlisted';
 }
 
-function normalizeServiceId(value: unknown): StreamServiceId {
-  return STREAM_SERVICES.some((service) => service.id === value) ? (value as StreamServiceId) : 'youtube';
+function decodeKeys(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const keys: Record<string, string> = {};
+  let customFound = false;
+  for (const [destination, key] of Object.entries(value)) {
+    if (!isStreamKeyDestination(destination) || typeof key !== 'string' || !key) continue;
+    if (destination.startsWith('custom:')) {
+      if (customFound) continue;
+      customFound = true;
+    }
+    keys[destination] = key.slice(0, 512);
+  }
+  return keys;
 }
 
-function normalizeServerId(service: StreamServiceId, value: unknown): string {
+/** Normalize non-secret settings without assigning keys to fallback destinations. */
+function decodeStreamServiceSettings(value: unknown, keys: Record<string, string>): StreamServiceSettings {
+  const raw = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  const service = STREAM_SERVICES.find((preset) => preset.id === raw.service)?.id ?? 'youtube';
   const preset = getStreamService(service);
-  if (preset.servers.some((server) => server.id === value)) return value as string;
-  return preset.servers[0]?.id ?? '';
-}
-
-/**
- * Normalizes an arbitrary (already-decrypted) settings payload into a valid
- * `StreamServiceSettings`: an unrecognized shape becomes full defaults, and an
- * unknown service/server id or oversized string is clamped rather than
- * rejected, so a corrupt or stale persisted file degrades gracefully instead
- * of blocking the dock from loading.
- */
-function decodeStreamServiceSettings(value: unknown): StreamServiceSettings {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return createDefaultStreamServiceSettings();
-  const raw = value as Record<string, unknown>;
-  const service = normalizeServiceId(raw.service);
-  const serverId = normalizeServerId(service, raw.serverId);
-  const customServer = clampString(raw.customServer, 2048);
-  const streamKey = clampString(raw.streamKey, 512);
-  const youtubeRaw = raw.youtube && typeof raw.youtube === 'object' && !Array.isArray(raw.youtube) ? (raw.youtube as Record<string, unknown>) : {};
-  const zoomRaw = raw.zoom && typeof raw.zoom === 'object' && !Array.isArray(raw.zoom) ? (raw.zoom as Record<string, unknown>) : {};
-  return {
-    service,
-    serverId,
-    customServer,
-    streamKey,
+  const serverId = preset.servers.some((server) => server.id === raw.serverId)
+    ? raw.serverId as string : preset.servers[0]?.id ?? '';
+  const youtubeRaw = raw.youtube && typeof raw.youtube === 'object' && !Array.isArray(raw.youtube) ? raw.youtube as Record<string, unknown> : {};
+  const zoomRaw = raw.zoom && typeof raw.zoom === 'object' && !Array.isArray(raw.zoom) ? raw.zoom as Record<string, unknown> : {};
+  const settings: StreamServiceSettings = {
+    service, serverId, customServer: typeof raw.customServer === 'string' && raw.customServer.length <= MAX_CUSTOM_STREAM_SERVER_LENGTH ? raw.customServer : '',
+    streamKey: '', streamKeyDestination: '', streamKeys: decodeKeys(keys),
+    legacyKeyNeedsReentry: raw.legacyKeyNeedsReentry === true,
     youtube: {
       title: clampString(youtubeRaw.title, 100),
       description: clampString(youtubeRaw.description, 5000),
@@ -68,113 +72,157 @@ function decodeStreamServiceSettings(value: unknown): StreamServiceSettings {
       topic: clampString(zoomRaw.topic, 200),
       startTime: clampString(zoomRaw.startTime, 64),
       durationMinutes: typeof zoomRaw.durationMinutes === 'number' && Number.isInteger(zoomRaw.durationMinutes)
-        ? Math.max(1, Math.min(1440, zoomRaw.durationMinutes))
-        : 60,
+        ? Math.max(1, Math.min(1440, zoomRaw.durationMinutes)) : 60,
     },
   };
+  return updateStreamServiceSettings(settings, {});
 }
 
 /** Thrown after a save when the stream key could only be kept in memory. */
 export class StreamKeyNotPersistedError extends Error {
   constructor() {
-    super('Secure storage is unavailable on this system, so the stream key was not saved to disk. It is kept for this session only; enter it again after restarting.');
+    super('Secure storage is unavailable on this system, so the stream key or custom server URL was not saved to disk. It is kept for this session only. Enter it again after restarting.');
     this.name = 'StreamKeyNotPersistedError';
   }
 }
 
-function encodeStreamKey(streamKey: string, secureStorage: SecureStorage): { encoding: StreamKeyEncoding; value: string } | null {
-  if (streamKey === '') return { encoding: 'safe-storage', value: '' };
-  if (!secureStorage.isEncryptionAvailable()) return null;
-  return { encoding: 'safe-storage', value: secureStorage.encryptString(streamKey).toString('base64') };
-}
-
-function decodeStreamKey(encoding: unknown, value: unknown, secureStorage: SecureStorage): string {
-  const raw = typeof value === 'string' ? value : '';
-  if (raw === '') return '';
-  if (encoding === 'safe-storage') {
-    if (!secureStorage.isEncryptionAvailable()) return '';
-    try {
-      return secureStorage.decryptString(Buffer.from(raw, 'base64'));
-    } catch {
-      return '';
-    }
+/** Existing encrypted credentials could not be read, so replacing them is unsafe. */
+export class StreamCredentialsLockedError extends Error {
+  constructor() {
+    super('Saved stream credentials could not be unlocked. Changes to streaming destinations apply only to this session. Unlock the system keychain and restart the app before saving.');
+    this.name = 'StreamCredentialsLockedError';
   }
-  return raw;
 }
 
 /**
- * Stores the YouTube Live Control Panel's stream service settings at
- * `<dataDirectory>/stream-settings.json`, written atomically following the
- * pattern in `recording-preferences-store.ts`. The stream key is encrypted at
- * rest with Electron's `safeStorage` (OS keychain-backed) whenever it is
- * available. When it is not, the key is never written to disk: the other
- * settings are saved, the key is held in memory for the session, and `save()`
- * rejects with `StreamKeyNotPersistedError`. Legacy plain-text files are still
- * read so existing users keep their key until the next save. The key is never
- * logged. Unlike `RecordingPreferencesStore`, `load()` never
- * throws: a missing, oversized, corrupt, or otherwise malformed file falls
- * back to defaults rather than surfacing a decode error, since this store
- * backs a dock that should always render something usable.
+ * Stores streaming destinations at <dataDirectory>/stream-settings.json.
+ * Keys and custom URLs are encrypted with Electron safeStorage. Without encryption they remain
+ * in memory for this session and are never written to disk. Shared version 1
+ * keys require re-entry because their intended destination is unknown.
  */
 export class StreamSettingsStore {
   private readonly filePath: string;
   private saveQueue: Promise<void> = Promise.resolve();
-  /** Stream key that could not be persisted; survives only for this session. */
-  private sessionStreamKey: string | null = null;
+  private sessionCredentials: StreamCredentials | null = null;
+  private credentialsChecked = false;
+  private credentialsLocked = false;
+  private hasStoredCredentials = false;
 
   constructor(private readonly dataDirectory: string, private readonly secureStorage: SecureStorage = electronSecureStorage) {
     this.filePath = path.join(dataDirectory, 'stream-settings.json');
   }
 
   async load(): Promise<StreamServiceSettings> {
+    let credentialsLocked = false;
+    let hasStoredCredentials = false;
     try {
       const bytes = await readFile(this.filePath);
       if (bytes.length > 64 * 1024) throw new Error('Stream service settings file is too large.');
       const parsed: unknown = JSON.parse(bytes.toString('utf8'));
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || (parsed as { version?: unknown }).version !== 1) {
-        return createDefaultStreamServiceSettings();
-      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return createDefaultStreamServiceSettings();
       const record = parsed as Record<string, unknown>;
-      const decodedKey = decodeStreamKey(record.streamKeyEncoding, record.streamKey, this.secureStorage);
-      const streamKey = decodedKey === '' && this.sessionStreamKey !== null ? this.sessionStreamKey : decodedKey;
-      return decodeStreamServiceSettings({ ...record, streamKey });
-    } catch {
+      let keys: Record<string, string> = {};
+      if (record.version === 2) {
+        let customServer = '';
+        hasStoredCredentials = Boolean(record.encryptedCredentials);
+        if (typeof record.encryptedCredentials !== 'string') {
+          credentialsLocked = true;
+        } else if (record.encryptedCredentials) {
+          try {
+            if (!this.secureStorage.isEncryptionAvailable()) throw new Error('Secure storage unavailable.');
+            const credentials: unknown = JSON.parse(this.secureStorage.decryptString(Buffer.from(record.encryptedCredentials, 'base64')));
+            if (!credentials || typeof credentials !== 'object' || Array.isArray(credentials)) throw new Error('Invalid credentials.');
+            const raw = credentials as Record<string, unknown>;
+            if (typeof raw.customServer !== 'string' || raw.customServer.length > MAX_CUSTOM_STREAM_SERVER_LENGTH
+              || !raw.streamKeys || typeof raw.streamKeys !== 'object' || Array.isArray(raw.streamKeys)) {
+              throw new Error('Invalid credentials.');
+            }
+            const entries = Object.entries(raw.streamKeys);
+            if (entries.length > 6 || entries.filter(([destination]) => destination.startsWith('custom:')).length > 1
+              || entries.some(([destination, key]) => !isStreamKeyDestination(destination) || typeof key !== 'string' || key.length > 512)) {
+              throw new Error('Invalid credentials.');
+            }
+            keys = decodeKeys(raw.streamKeys);
+            customServer = clampString(raw.customServer, 2048);
+          } catch {
+            // Retain the opaque ciphertext on disk until it can be read.
+            credentialsLocked = true;
+          }
+        }
+        const credentials = this.sessionCredentials ?? { customServer, streamKeys: keys };
+        return decodeStreamServiceSettings({ ...record, customServer: credentials.customServer }, credentials.streamKeys);
+      } else if (record.version === 1) {
+        hasStoredCredentials = Boolean(record.customServer || record.streamKey);
+        // Never truncate a URL that may contain an embedded key.
+        if (typeof record.customServer === 'string' && record.customServer.length > MAX_CUSTOM_STREAM_SERVER_LENGTH) credentialsLocked = true;
+        // The old shared key has no trustworthy destination, even when the
+        // selected service looks valid. Never expose it as a usable key.
+        if (record.streamKeyEncoding === 'safe-storage' && record.streamKey) {
+          try {
+            if (!this.secureStorage.isEncryptionAvailable()) throw new Error('Secure storage unavailable.');
+            this.secureStorage.decryptString(Buffer.from(String(record.streamKey), 'base64'));
+          } catch {
+            credentialsLocked = true;
+          }
+        }
+        return decodeStreamServiceSettings({ ...record, legacyKeyNeedsReentry: Boolean(record.streamKey) }, {});
+      } else return createDefaultStreamServiceSettings();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') credentialsLocked = true;
       return createDefaultStreamServiceSettings();
+    } finally {
+      this.credentialsLocked = credentialsLocked;
+      this.hasStoredCredentials = hasStoredCredentials;
+      this.credentialsChecked = true;
     }
   }
 
   async save(value: unknown): Promise<StreamServiceSettings> {
-    const settings = decodeStreamServiceSettings(value);
-    const saving = this.saveQueue.then(() => this.persist(settings));
+    const raw = value && typeof value === 'object' && !Array.isArray(value) ? value as Partial<StreamServiceSettings> : {};
+    if (typeof raw.customServer === 'string' && raw.customServer.length > MAX_CUSTOM_STREAM_SERVER_LENGTH) {
+      throw new Error('Server URL must be 2,048 characters or fewer.');
+    }
+    const keys = decodeKeys(raw.streamKeys);
+    if (typeof raw.streamKeyDestination === 'string' && isStreamKeyDestination(raw.streamKeyDestination) && typeof raw.streamKey === 'string') {
+      if (raw.streamKey) keys[raw.streamKeyDestination] = raw.streamKey.slice(0, 512);
+      else delete keys[raw.streamKeyDestination];
+    }
+    const settings = decodeStreamServiceSettings(value, keys);
+    const saving = this.saveQueue.then(async () => {
+      // The host may receive a save before the renderer has loaded settings.
+      if (!this.credentialsChecked) await this.load();
+      if (this.credentialsLocked) throw new StreamCredentialsLockedError();
+      return this.persist(settings);
+    });
     this.saveQueue = saving.then(() => undefined, () => undefined);
     const persisted = await saving;
     if (!persisted) throw new StreamKeyNotPersistedError();
     return settings;
   }
 
-  /** Returns false when the stream key could not be written to disk. */
   private async persist(settings: StreamServiceSettings): Promise<boolean> {
     await mkdir(this.dataDirectory, { recursive: true });
-    const encoded = encodeStreamKey(settings.streamKey, this.secureStorage);
-    this.sessionStreamKey = encoded ? null : settings.streamKey;
-    const encryptedKey = encoded ?? { encoding: 'safe-storage' as const, value: '' };
+    const keys = { ...settings.streamKeys };
+    if (settings.streamKey && settings.streamKeyDestination) keys[settings.streamKeyDestination] = settings.streamKey;
+    const credentials: StreamCredentials = { customServer: settings.customServer, streamKeys: keys };
+    const hasCredentials = Boolean(settings.customServer || Object.keys(keys).length);
+    const canPersist = !hasCredentials || this.secureStorage.isEncryptionAvailable();
+    if (!canPersist && this.hasStoredCredentials) throw new StreamCredentialsLockedError();
+    const encryptedCredentials = hasCredentials && canPersist
+      ? this.secureStorage.encryptString(JSON.stringify(credentials)).toString('base64') : '';
+    this.sessionCredentials = canPersist ? null : credentials;
     const payload: PersistedStreamServiceSettings = {
-      version: 1,
-      service: settings.service,
-      serverId: settings.serverId,
-      customServer: settings.customServer,
-      streamKeyEncoding: encryptedKey.encoding,
-      streamKey: encryptedKey.value,
-      youtube: settings.youtube,
-      zoom: settings.zoom,
+      version: 2, service: settings.service, serverId: settings.serverId,
+      encryptedCredentials, legacyKeyNeedsReentry: settings.legacyKeyNeedsReentry, youtube: settings.youtube, zoom: settings.zoom,
     };
     const temporaryPath = `${this.filePath}.${randomUUID()}.tmp`;
     try {
       await writeFile(temporaryPath, JSON.stringify(payload), 'utf8');
       await rename(temporaryPath, this.filePath);
+      this.hasStoredCredentials = Boolean(encryptedCredentials);
     } finally {
       await rm(temporaryPath, { force: true }).catch(() => undefined);
     }
-    return encoded !== null;
+    return canPersist;
   }
 }
