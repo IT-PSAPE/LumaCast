@@ -92,29 +92,78 @@ Keep every app's exact Electron dependency and Flux's explicit builder runtime
 pin aligned with the root lockfile. Resolve test binaries from the app's
 manifest so npm hoisting cannot select another app's runtime.
 
-Release-enabled apps package Windows, macOS, and Linux with the same formula.
-The workflow pins Node.js through `.nvmrc` and runs
-`electron-builder --projectDir apps/<app>` with `--win`, `--mac`, or `--linux`.
+Release-enabled apps package Windows, macOS, and Linux. The workflow pins
+Node.js through `.nvmrc` and runs electron-builder with `--win`, `--mac`, or
+`--linux`. Cast packages from its app directory after preparing its Stream resources.
 
 | Runner | Output | Architecture |
 | --- | --- | --- |
 | `windows-latest` | NSIS installer | x64 |
-| `macos-14` | DMG and ZIP | x64 |
+| `macos-14` | DMG and ZIP | Runner architecture |
 | `ubuntu-latest` | AppImage and DEB | x64 |
 
 Each platform uploads its installer, archive, blockmap, and `latest*.yml`
 metadata under an app-specific artifact name (`release-<app>-<platform>`). The
 version job combines them into one `<app>-v<version>` release.
 
-**Cast's Stream mode needs binaries this workflow does not prepare yet.**
-Packaging copies a media engine (FFmpeg), an application-audio helper, and the
-Zoom SDK from `packages/stream-host`, and silently leaves out what is missing.
-An installer built here would open Stream but could not record, stream, or
-capture application audio. Before releasing Cast with Stream, run
-`prepare:media-engine` and `prepare:application-audio` (and
-`prepare:zoom-native` for Zoom) before "Package application". The Windows
-engine downloads itself; macOS needs a hosted static LGPL FFmpeg passed as
-`LUMASTREAM_MEDIA_ENGINE`.
+### Cast Stream resources
+
+Cast requires approved release bundles. Create a ZIP for each runner platform
+and architecture, review its redistribution rights, then pin its SHA-256 in
+repository variables. The ZIP root contains the following files.
+
+| Path | Contents |
+| --- | --- |
+| `bundle.json` | `{"format":1,"platform":"darwin","arch":"x64"}`, matching the runner and target |
+| `ffmpeg/bin/ffmpeg` or `ffmpeg/bin/ffmpeg.exe` | LGPL FFmpeg with SRT and RIST output, AAC, and the platform encoders checked by `prepare-media-engine.mjs` |
+| `ffmpeg/bin/*.dll` | Windows shared-build DLLs, if applicable |
+| `ffmpeg/third-party/NOTICE.md` and `COPYING.LGPL` | Notices and applicable license for the exact build |
+| `ffmpeg/third-party/corresponding-source.tar.gz` and `build-materials.tar.gz` | Complete corresponding source and build materials for the exact binary and its dependencies |
+| `zoom-sdk/SDK/` | Windows x64 SDK root containing `h`, `lib/sdk.lib`, and `bin`, or macOS SDK root containing `ZoomSDK.framework` and `protobuf.framework` |
+| `zoom-sdk/OSS-LICENSE.pdf` | Zoom SDK notices approved for redistribution |
+
+Zoom files are required on Windows and macOS only. Preserve macOS framework
+symlinks in the ZIP. macOS FFmpeg must link only system libraries. Linux x64
+FFmpeg must link only the base C/C++ runtime, and the build checks its
+dependencies with `readelf`. Build against a compatible Linux baseline.
+Application audio and Zoom are unavailable on Linux. The release script builds
+the audio helper and Zoom addon on supported platforms using the native toolchain.
+
+Configure these repository variables before releasing Cast.
+
+- `CAST_WINDOWS_BUNDLE_URL`, `CAST_MACOS_BUNDLE_URL`, `CAST_LINUX_BUNDLE_URL`
+  contain HTTPS ZIP URLs.
+- `CAST_WINDOWS_BUNDLE_SHA256`, `CAST_MACOS_BUNDLE_SHA256`,
+  `CAST_LINUX_BUNDLE_SHA256` contain the corresponding 64-character digests.
+- `LUMASTREAM_GOOGLE_CLIENT_ID` is the public Google OAuth client ID.
+- `LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID` is the public Zoom client ID for
+  Windows and macOS builds.
+
+For a private GitHub release asset, use its
+`https://api.github.com/repos/OWNER/REPO/releases/assets/ID` URL and set the
+optional `CAST_RELEASE_BUNDLE_TOKEN` secret to a token with read access to
+that repository's release assets. The token is used only for the GitHub API
+request. Public HTTPS assets need no token. Keep SDK bundles private when
+their terms require it. Do not place OAuth client secrets in these variables.
+
+For a local package, export the public IDs and `CAST_RELEASE_BUNDLE_SHA256`,
+then set exactly one of `CAST_RELEASE_BUNDLE_URL` or
+`CAST_RELEASE_BUNDLE_PATH` to the approved ZIP. Run
+`npm run build:ndi-native`, then `npm run dist:mac --workspace apps/cast` or
+the matching `dist:win` or `dist:linux` command on the target platform.
+Windows needs the .NET 8 SDK and
+Visual Studio build tools, macOS needs Xcode command line tools, and Linux
+needs `binutils`. Packaging checks the copied resources before creating
+installers. Missing configuration, mismatched checksums or architecture,
+unsupported FFmpeg features, and missing resources fail the release.
+Windows preserves the approved FFmpeg executable's original bytes during
+signing so the packaged checksum remains verifiable. The app and installer
+retain their configured signing behavior.
+
+The default Windows FFmpeg download used by the standalone Stream preparation
+script does not include the full corresponding source package. Do not
+distribute it until the applicable LGPL materials are provided. Cast releases
+use the approved bundle instead.
 
 Only Cast builds the native NDI addon (`npm run build:ndi-native`). Installer
 names and the Cast product ID (`com.lumacast.app`, `LumaCast-<version>-<mac|win|linux>.<ext>`)

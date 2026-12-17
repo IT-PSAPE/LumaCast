@@ -20,6 +20,13 @@ describe('Stream media engine source resolution', () => {
     expect(source.kind).toBe('unsupported');
   });
 
+  it('prefers an explicitly approved Windows x64 engine over the default download', () => {
+    const source = resolveMediaEngineSource({
+      platform: 'win32', arch: 'x64', env: { LUMASTREAM_MEDIA_ENGINE: 'C:/sdk/ffmpeg.exe' }, development: false,
+    });
+    expect(source).toEqual({ kind: 'explicit', executable: 'C:/sdk/ffmpeg.exe' });
+  });
+
   it('uses an explicit executable on macOS when LUMASTREAM_MEDIA_ENGINE is set, even outside development', () => {
     const source = resolveMediaEngineSource({
       platform: 'darwin', arch: 'arm64', env: { LUMASTREAM_MEDIA_ENGINE: '/opt/lumastream/ffmpeg' }, development: false,
@@ -38,10 +45,17 @@ describe('Stream media engine source resolution', () => {
     expect((source as { reason: string }).reason).toContain('LUMASTREAM_MEDIA_ENGINE');
   });
 
-  it('is unsupported on Linux', () => {
+  it('requires an explicit Linux engine for release', () => {
     const source = resolveMediaEngineSource({ platform: 'linux', arch: 'x64', env: {}, development: false });
     expect(source.kind).toBe('unsupported');
-    expect((source as { reason: string }).reason).toContain('linux');
+    expect((source as { reason: string }).reason).toContain('LUMASTREAM_MEDIA_ENGINE');
+  });
+
+  it('uses the explicit Linux engine when configured', () => {
+    const source = resolveMediaEngineSource({
+      platform: 'linux', arch: 'x64', env: { LUMASTREAM_MEDIA_ENGINE: '/opt/ffmpeg' }, development: false,
+    });
+    expect(source).toEqual({ kind: 'explicit', executable: '/opt/ffmpeg' });
   });
 });
 
@@ -100,6 +114,16 @@ describe('Stream macOS media engine self-containment check', () => {
       '\t/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (compatibility version 150.0.0, current version 1953.0.0)',
     ].join('\n');
     expect(() => assertSelfContainedMachO(otoolOutput)).not.toThrow();
+  });
+
+  it('accepts system libraries in universal binaries', () => {
+    const output = [
+      '/opt/ffmpeg (architecture x86_64):',
+      '\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0)',
+      '/opt/ffmpeg (architecture arm64):',
+      '\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0)',
+    ].join('\n');
+    expect(() => assertSelfContainedMachO(output)).not.toThrow();
   });
 
   it('rejects a binary that links a Homebrew dylib', () => {

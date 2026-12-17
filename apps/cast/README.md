@@ -35,7 +35,7 @@ npm run lint
 npx vitest run tests/apps/cast
 npm run check:architecture
 npm run test:e2e       # Playwright against the built app
-npm run dist:mac       # or dist:win / dist:linux (see docs/release-setup.md)
+npm run dist:mac --workspace apps/cast  # or dist:win / dist:linux
 ```
 
 `npm run dev` unsets `ELECTRON_RUN_AS_NODE` for you. Run from a plain shell if you
@@ -47,9 +47,11 @@ LumaCast hosts LumaStream's runtime (`@lumacast/stream-host`) in its own main pr
 renderer first calls `castApi.startStreamRuntime()`; then it keeps its data in `<userData>/stream` and runs until quit.
 Opening Show or Edit never starts it, so no camera, microphone or screen permission is requested. Its NDI host and
 presentation worker are bundled as `stream-ndi-host.js` and `stream-presentation-worker.js` next to Cast's own
-`ndi-host.js`. Packaging `dist:mac` and `dist:win` first runs `prepare:media-engine` and `prepare:application-audio`;
-run `prepare:zoom-native` as well (it needs `ZOOM_MEETING_SDK_ROOT`) to ship Zoom streaming. The Google and Zoom public
-client IDs come from `LUMASTREAM_GOOGLE_CLIENT_ID` and `LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID` at build time.
+`ndi-host.js`. Release packaging prepares and verifies the platform's FFmpeg,
+audio helper and Zoom SDK from an approved bundle. Linux supports FFmpeg
+streaming and recording, while application audio and Zoom are unavailable.
+Set the public client IDs and bundle configuration described in
+[`docs/release-setup.md`](../../docs/release-setup.md#cast-stream-resources).
 
 ### Profiles (isolated user data)
 

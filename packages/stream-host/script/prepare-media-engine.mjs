@@ -44,8 +44,7 @@ function verifyEngine(executable, { allowGpl }) {
   if (configuration.gpl && !allowGpl) throw new Error('The Stream media engine was built with GPL or nonfree components and cannot be redistributed with LumaStream.');
   const license = probe(executable, '-L');
   if (!configuration.gpl && !/Lesser General Public License|LGPL/i.test(license)) throw new Error('The Stream media engine did not identify itself as an LGPL build.');
-  const licenseVersion = license.match(/Lesser General Public License[\s\S]*?version (\d+) of the License/i)?.[1]
-    ?? license.match(/Lesser General Public License[\s\S]*?version (\d+) or later/i)?.[1];
+  const licenseVersion = license.match(/Lesser General Public License[\s\S]*?\bversion\s+(\d+(?:\.\d+)?)/i)?.[1];
   assertRequiredOutputProtocols(probe(executable, '-protocols'));
   assertRequiredEncoders(probe(executable, '-encoders'), platform);
   return { configuration, licenseVersion, version: version.match(/^ffmpeg version (\S+)/)?.[1] ?? 'unknown' };
@@ -127,6 +126,7 @@ async function prepareExplicitEngine(sourceExecutable) {
   const resolved = path.resolve(sourceExecutable);
   await access(resolved);
   const verified = verifyEngine(resolved, { allowGpl: false });
+  if (!verified.licenseVersion) throw new Error('The Stream media engine did not report its LGPL version.');
   if (platform === 'darwin') {
     try {
       assertSelfContainedMachO(execFileSync('otool', ['-L', resolved], execOptions));
@@ -136,25 +136,40 @@ async function prepareExplicitEngine(sourceExecutable) {
     }
   }
   const sha256 = await sha256File(resolved);
+  const sourceFiles = [{ source: resolved, name: executableName }];
+  if (platform === 'win32') {
+    const sourceDirectory = path.dirname(resolved);
+    const dlls = (await readdir(sourceDirectory, { withFileTypes: true }))
+      .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.dll'))
+      .sort((left, right) => left.name.localeCompare(right.name));
+    if (verified.configuration.shared && dlls.length === 0) {
+      throw new Error('The shared Windows media engine is missing its DLLs.');
+    }
+    sourceFiles.push(...dlls.map((entry) => ({ source: path.join(sourceDirectory, entry.name), name: entry.name })));
+  }
+  const files = Object.fromEntries(await Promise.all(sourceFiles.map(async ({ source, name }) => [name, await sha256File(source)])));
   const existing = await readMarker();
   if (existing?.source === 'explicit'
     && existing.sha256 === sha256
-    && await fileMatchesSha256(executablePath, sha256)) {
+    && JSON.stringify(existing.files) === JSON.stringify(files)
+    && (await Promise.all(Object.entries(files).map(([name, digest]) =>
+      fileMatchesSha256(path.join(vendorDirectory, 'bin', name), digest)))).every(Boolean)) {
     console.log(`Stream media engine ${verified.version} is already prepared.`);
     return;
   }
   const stagingDirectory = await createStagingDirectory(vendorDirectory);
   try {
     await mkdir(path.join(stagingDirectory, 'bin'), { recursive: true });
-    await copyFile(resolved, path.join(stagingDirectory, 'bin', executableName));
+    await Promise.all(sourceFiles.map(({ source, name }) => copyFile(source, path.join(stagingDirectory, 'bin', name))));
     await chmod(path.join(stagingDirectory, 'bin', executableName), 0o755);
     await writeFile(path.join(stagingDirectory, 'provenance.json'), JSON.stringify({
       source: 'explicit',
       platform: `${platform}-${process.arch}`,
       version: verified.version,
       sha256,
-      origin: resolved,
-      license: `LGPL-${verified.licenseVersion ?? '2'}.0-or-later; static ${platform} ${process.arch} build`,
+      executableSha256: sha256,
+      files,
+      license: `LGPL-${verified.licenseVersion.includes('.') ? verified.licenseVersion : `${verified.licenseVersion}.0`}-or-later; ${verified.configuration.shared ? 'shared' : 'static'} ${platform} ${process.arch} build`,
       sourceRepository: 'https://github.com/FFmpeg/FFmpeg',
     }, null, 2), 'utf8');
     assertAppTarget(vendorDirectory);
@@ -162,7 +177,7 @@ async function prepareExplicitEngine(sourceExecutable) {
   } finally {
     await rm(stagingDirectory, { recursive: true, force: true });
   }
-  console.log(`Prepared Stream media engine ${verified.version} from ${resolved}.`);
+  console.log(`Prepared Stream media engine ${verified.version}.`);
 }
 
 /** Development only: link the ffmpeg on PATH so `npm run dev` works without a redistributable bundle. */

@@ -48,7 +48,7 @@ if (platform === 'win32') {
   await cp(path.join(sdkRoot, 'bin'), path.join(stageDirectory, 'bin'), { recursive: true });
 } else {
   for (const name of ['ZoomSDK.framework', 'protobuf.framework']) {
-    await cp(path.join(sdkRoot, name), path.join(stageDirectory, name), { recursive: true, dereference: false });
+    await cp(path.join(sdkRoot, name), path.join(stageDirectory, name), { recursive: true, dereference: false, verbatimSymlinks: true });
   }
   // The addon loads the vendor frameworks beside itself via its @loader_path runpath.
 }

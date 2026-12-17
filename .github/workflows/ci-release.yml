@@ -184,7 +184,7 @@ jobs:
           # Every app packages Windows, macOS, and Linux with the same formula.
           # Signing secrets are optional; unsigned artifacts are produced when
           # they are absent. Only Cast builds the native NDI addon.
-          MATRIX='{"include":[{"os":"windows-latest","platform":"windows","builder_flag":"--win"},{"os":"macos-14","platform":"macos","builder_flag":"--mac"},{"os":"ubuntu-latest","platform":"linux","builder_flag":"--linux"}]}'
+          MATRIX='{"include":[{"os":"windows-latest","platform":"windows","builder_flag":"--win","bundle_prefix":"WINDOWS"},{"os":"macos-14","platform":"macos","builder_flag":"--mac","bundle_prefix":"MACOS"},{"os":"ubuntu-latest","platform":"linux","builder_flag":"--linux","bundle_prefix":"LINUX"}]}'
           echo "matrix=$MATRIX" >> "$GITHUB_OUTPUT"
 
   package:
@@ -201,6 +201,8 @@ jobs:
 
     env:
       APP: ${{ inputs.app }}
+      LUMASTREAM_GOOGLE_CLIENT_ID: ${{ inputs.app == 'cast' && vars.LUMASTREAM_GOOGLE_CLIENT_ID || '' }}
+      LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID: ${{ inputs.app == 'cast' && vars.LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID || '' }}
 
     steps:
       - name: Checkout
@@ -233,11 +235,19 @@ jobs:
 
       - name: Install Linux graphics headers
         if: inputs.app == 'cast' && matrix.platform == 'linux'
-        run: sudo apt-get update && sudo apt-get install -y libegl-dev libgles-dev
+        run: sudo apt-get update && sudo apt-get install -y libegl-dev libgles-dev binutils
 
       - name: Build native NDI addon
         if: inputs.app == 'cast'
         run: npm run build:ndi-native
+
+      - name: Prepare approved Cast Stream resources
+        if: inputs.app == 'cast'
+        env:
+          CAST_RELEASE_BUNDLE_URL: ${{ vars[format('CAST_{0}_BUNDLE_URL', matrix.bundle_prefix)] }}
+          CAST_RELEASE_BUNDLE_SHA256: ${{ vars[format('CAST_{0}_BUNDLE_SHA256', matrix.bundle_prefix)] }}
+          CAST_RELEASE_BUNDLE_TOKEN: ${{ startsWith(vars[format('CAST_{0}_BUNDLE_URL', matrix.bundle_prefix)], 'https://api.github.com/repos/') && secrets.CAST_RELEASE_BUNDLE_TOKEN || '' }}
+        run: npm run prepare:cast-release --workspace apps/cast
 
       - name: Build application
         run: npm run build:${{ inputs.app }}
@@ -284,7 +294,16 @@ jobs:
             echo "::warning title=Unsigned Windows release::Windows signing secrets (WIN_CSC_LINK) are absent, so this Windows build is unsigned and SmartScreen will warn users. The release still publishes by owner decision."
           fi
 
+      - name: Package Cast
+        if: inputs.app == 'cast'
+        working-directory: apps/cast
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: npx electron-builder --publish never ${{ matrix.builder_flag }}
+
       - name: Package application
+        if: inputs.app != 'cast'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

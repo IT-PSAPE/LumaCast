@@ -102,10 +102,17 @@ describe('Stream explicit media engine preparation', () => {
     const vendorDirectory = path.join(appDirectory, 'vendor', 'ffmpeg');
     const developmentVendorDirectory = path.join(appDirectory, 'vendor', 'ffmpeg-development');
     const sourceExecutable = path.join(scratch, 'fixture-ffmpeg');
+    const toolsDirectory = path.join(scratch, 'tools');
     const repositoryScriptDirectory = path.join(repoDirectory, 'packages', 'stream-host', 'script');
     await mkdir(scriptDirectory, { recursive: true });
     for (const file of ['prepare-media-engine.mjs', 'media-engine-platform.mjs', 'media-engine-staging.mjs']) {
       await copyFile(path.join(repositoryScriptDirectory, file), path.join(scriptDirectory, file));
+    }
+    if (process.platform === 'darwin') {
+      await mkdir(toolsDirectory);
+      const otool = path.join(toolsDirectory, 'otool');
+      await writeFile(otool, '#!/bin/sh\nprintf "fixture:\\n\\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0)\\n"\n');
+      await chmod(otool, 0o755);
     }
 
     const writeFixtureEngine = async (version: string, sourceRevision: string) => {
@@ -114,7 +121,7 @@ describe('Stream explicit media engine preparation', () => {
     };
     const prepare = (args: string[] = []) => execFileSync(process.execPath, [path.join(scriptDirectory, 'prepare-media-engine.mjs'), ...args], {
       cwd: appDirectory,
-      env: { ...process.env, LUMASTREAM_MEDIA_ENGINE: sourceExecutable },
+      env: { ...process.env, LUMASTREAM_MEDIA_ENGINE: sourceExecutable, PATH: `${toolsDirectory}${path.delimiter}${process.env.PATH}` },
       encoding: 'utf8',
     });
     const readVendorExecutable = () => readFile(path.join(vendorDirectory, 'bin', 'ffmpeg'));

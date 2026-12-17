@@ -31,6 +31,8 @@ deb:
 
 electronUpdaterCompatibility: ">=2.16"
 
+afterPack: ../../packages/stream-host/script/verify-cast-package.mjs
+
 files:
   - out/**/*
   - resources/**/*
@@ -41,9 +43,11 @@ extraResources:
     to: .
     filter:
       - "**/*"
-  # The stream runtime's notices and fonts ship on every platform; its media engine and audio helper are platform
-  # specific and are listed under `win:` and `mac:` below. Run the prepare:* scripts first (the dist:win and dist:mac
-  # scripts do): a missing source is skipped, which leaves Stream without recording and capture.
+  # Release preparation supplies the approved FFmpeg notices and source materials.
+  - from: ../../packages/stream-host/vendor/ffmpeg/provenance.json
+    to: third-party/ffmpeg/provenance.json
+  - from: ../../packages/stream-host/vendor/ffmpeg/third-party
+    to: third-party/ffmpeg
   - from: ../../node_modules/@office-kit/pptx-preview/fonts
     to: presentation-fonts
   - from: ../../packages/stream-host/third-party/presentation
@@ -61,6 +65,9 @@ mac:
     - zip
   hardenedRuntime: true
   gatekeeperAssess: false
+  # These directories contain only notices, source archives and fonts.
+  signIgnore:
+    - '/Contents/Resources/(third-party|presentation-fonts)/'
   # Cameras, microphones and Core Audio taps for Stream's capture sources, with the JIT entitlements Electron needs.
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
@@ -70,18 +77,12 @@ mac:
     NSMicrophoneUsageDescription: LumaCast uses the microphone for Stream's Audio Input Capture sources.
     NSAudioCaptureUsageDescription: LumaCast records application and system audio for Stream's Audio Output Capture and Application Audio Capture sources.
     NSScreenCaptureUsageDescription: LumaCast records displays and windows for Stream's Display Capture and Window Capture sources.
-  # No `binaries:` list: signing already walks every binary in the bundle, and a listed file that is missing fails it.
+  # Signing walks the native binaries in the bundle.
   extraResources:
     - from: ../../packages/stream-host/vendor/ffmpeg/bin
       to: media-engine
       filter:
         - ffmpeg
-    - from: ../../packages/stream-host/vendor/ffmpeg/provenance.json
-      to: third-party/ffmpeg/provenance.json
-    - from: ../../packages/stream-host/third-party/ffmpeg/NOTICE.md
-      to: third-party/ffmpeg/NOTICE.md
-    - from: ../../packages/stream-host/third-party/ffmpeg/COPYING.LGPLv3
-      to: third-party/ffmpeg/COPYING.LGPLv3
     - from: ../../packages/stream-host/native/audio-tap/build/lumastream-audio-tap
       to: application-audio/lumastream-audio-tap
     - from: ../../packages/stream-host/native/zoom/stage/macos
@@ -94,6 +95,10 @@ dmg:
 
 win:
   icon: resources/icon.ico
+  # Preserve the approved FFmpeg bytes for the post-pack checksum check.
+  # The application and other executables retain normal signing.
+  signExts:
+    - '!ffmpeg.exe'
   target:
     - nsis
   artifactName: "${productName}-${version}-win.${ext}"
@@ -103,12 +108,6 @@ win:
       filter:
         - ffmpeg.exe
         - '*.dll'
-    - from: ../../packages/stream-host/vendor/ffmpeg/provenance.json
-      to: third-party/ffmpeg/provenance.json
-    - from: ../../packages/stream-host/third-party/ffmpeg/NOTICE.md
-      to: third-party/ffmpeg/NOTICE.md
-    - from: ../../packages/stream-host/third-party/ffmpeg/COPYING.LGPLv3
-      to: third-party/ffmpeg/COPYING.LGPLv3
     - from: ../../packages/stream-host/native/audio-loopback/publish/AudioLoopback.exe
       to: application-audio/AudioLoopback.exe
     - from: ../../packages/stream-host/native/zoom/stage/windows
@@ -133,3 +132,8 @@ linux:
     - AppImage
     - deb
   artifactName: "${productName}-${version}-linux.${ext}"
+  extraResources:
+    - from: ../../packages/stream-host/vendor/ffmpeg/bin
+      to: media-engine
+      filter:
+        - ffmpeg

@@ -1,11 +1,9 @@
 /**
  * Describes where the Stream media engine (FFmpeg) comes from on each host.
  *
- * Windows x64 downloads a pinned LGPL shared build. macOS has no public LGPL
- * build that also carries the SRT and RIST outputs Stream requires, so the macOS
- * engine is supplied explicitly: `LUMASTREAM_MEDIA_ENGINE` names a static LGPL
- * `ffmpeg` to copy into the vendor tree, or, for local development only, the
- * `ffmpeg` on PATH is linked in place and checked for the required features.
+ * Windows x64 defaults to a pinned LGPL shared build. Release bundles may
+ * supply an explicit engine on every platform. macOS and Linux require an
+ * explicit engine; macOS development can also use the engine on PATH.
  */
 
 export const REQUIRED_OUTPUT_PROTOCOLS = ['rist', 'srt'];
@@ -56,11 +54,15 @@ export function mediaEngineExecutableName(platform) {
  * @returns {{ kind: 'download'; bundle: typeof WINDOWS_BUNDLE } | { kind: 'explicit'; executable: string } | { kind: 'path'; command: string } | { kind: 'unsupported'; reason: string }}
  */
 export function resolveMediaEngineSource(host) {
+  const explicit = host.env.LUMASTREAM_MEDIA_ENGINE?.trim();
   if (host.platform === 'win32') {
     if (host.arch !== 'x64') return { kind: 'unsupported', reason: 'The bundled Windows media engine supports x64 only.' };
+    if (explicit) return { kind: 'explicit', executable: explicit };
     return { kind: 'download', bundle: WINDOWS_BUNDLE };
   }
-  const explicit = host.env.LUMASTREAM_MEDIA_ENGINE?.trim();
+  if (host.platform !== 'darwin' && host.platform !== 'linux') {
+    return { kind: 'unsupported', reason: `The Stream media engine is not supported on ${host.platform}.` };
+  }
   if (explicit) return { kind: 'explicit', executable: explicit };
   if (host.platform === 'darwin') {
     if (host.development) return { kind: 'path', command: 'ffmpeg' };
@@ -69,7 +71,10 @@ export function resolveMediaEngineSource(host) {
       reason: 'No redistributable macOS media engine is configured. Set LUMASTREAM_MEDIA_ENGINE to a static LGPL FFmpeg built with --enable-libsrt --enable-librist and VideoToolbox, or run `npm run dev` to use the ffmpeg on PATH for development.',
     };
   }
-  return { kind: 'unsupported', reason: `The Stream media engine is not supported on ${host.platform}.` };
+  return {
+    kind: 'unsupported',
+    reason: 'No redistributable Linux media engine is configured. Set LUMASTREAM_MEDIA_ENGINE to a self-contained LGPL FFmpeg with SRT, RIST, OpenH264 and AAC.',
+  };
 }
 
 /** Parses `ffmpeg -version` configuration flags into licensing facts. */
@@ -84,6 +89,7 @@ export function inspectBuildConfiguration(versionOutput) {
 /** Checks that `otool -L` output references only system libraries, so the binary runs on any Mac. */
 export function assertSelfContainedMachO(otoolOutput) {
   const external = otoolOutput.split(/\r?\n/).slice(1)
+    .filter((line) => !/^\S.*:\s*$/.test(line))
     .map((line) => line.trim().split(' (')[0])
     .filter((entry) => entry && !entry.startsWith('/usr/lib/') && !entry.startsWith('/System/Library/'));
   if (external.length > 0) {

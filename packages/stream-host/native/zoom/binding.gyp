@@ -30,14 +30,9 @@
         }],
         ["OS=='mac'", {
           "sources": ["macos/zoom-sdk-bridge.mm"],
-          "include_dirs": [".", "<(zoom_sdk_root)"],
-          "link_settings": {
-            "libraries": [
-              "-F<(zoom_sdk_root)",
-              "-framework ZoomSDK",
-              "-framework protobuf"
-            ]
-          },
+          "include_dirs": ["."],
+          "mac_framework_dirs": ["<(zoom_sdk_root)"],
+          "libraries": ["-framework ZoomSDK", "-framework protobuf"],
           "xcode_settings": {
             "CLANG_CXX_LANGUAGE_STANDARD": "c++17",
             "CLANG_CXX_LIBRARY": "libc++",

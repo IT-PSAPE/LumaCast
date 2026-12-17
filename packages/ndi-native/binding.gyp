@@ -6,7 +6,7 @@
       "conditions": [
         ["OS=='mac'", {
           "sources": ["src/gpu-texture-mac.mm"],
-          "link_settings": { "libraries": ["-framework Metal", "-framework IOSurface", "-framework Foundation"] }
+          "libraries": ["-framework Metal", "-framework IOSurface", "-framework Foundation"]
         }],
         ["OS=='win'", {
           "sources": ["src/gpu-texture-win.cc"],
