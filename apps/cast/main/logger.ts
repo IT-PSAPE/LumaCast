@@ -46,6 +46,12 @@ export function initializeLogger(baseDir: string, options: LoggerInitOptions = {
   logFilePath = path.join(logsDir, `session-${sessionStamp}.log`);
   try {
     writeStream = fs.createWriteStream(logFilePath, { flags: 'a' });
+    // The file opens after this returns. macOS can refuse the Documents folder, or the disk can fill up later: the
+    // session goes on without a log file, because an unhandled stream error would quit the app.
+    writeStream.on('error', (error) => {
+      writeStream = null;
+      console.error('[logger] Log file is unavailable:', error);
+    });
     sessionStartByteOffset = 0;
   } catch (error) {
     writeStream = null;

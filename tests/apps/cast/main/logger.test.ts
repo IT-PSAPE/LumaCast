@@ -65,6 +65,24 @@ afterEach(async () => {
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
+describe('a log file that cannot be written', () => {
+  it('is reported once and never quits the app', async () => {
+    const { initializeLogger } = await loadLogger();
+    const createWriteStream = fs.createWriteStream.bind(fs);
+    const open = vi.spyOn(fs, 'createWriteStream').mockImplementation((_file, options) => createWriteStream(path.join(tempDir, 'missing', 'session.log'), options));
+    const printed = vi.fn();
+    console.error = printed;
+    initializeLogger(tempDir);
+    open.mockRestore();
+
+    // Without a listener the failed open would surface here as an uncaught exception.
+    await vi.waitFor(() => expect(printed).toHaveBeenCalledWith('[logger] Log file is unavailable:', expect.anything()));
+    console.error('after the failure');
+    expect(printed).toHaveBeenLastCalledWith('after the failure');
+    expect(printed.mock.calls.filter(([message]) => message === '[logger] Log file is unavailable:')).toHaveLength(1);
+  });
+});
+
 describe('logger + redaction integration', () => {
   it('never writes a registered secret to the session log file', async () => {
     const { registerSecretForRedaction } = await import('../../../../apps/cast/main/redaction');
