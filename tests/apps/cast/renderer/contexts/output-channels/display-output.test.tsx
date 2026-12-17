@@ -63,6 +63,19 @@ describe('useDisplayOutput', () => {
     expect(store().reports.audience).toEqual({ kind: 'live' });
   });
 
+  it('stays disconnected when another display has the same name', () => {
+    renderHook(() => useDisplayOutput(channel, stream));
+    act(() => store().setDisplays([{ ...projector, id: '9' }]));
+    expect(popup.close).toHaveBeenCalledOnce();
+    expect(open).toHaveBeenCalledOnce();
+    expect(store().reports.audience).toEqual({ kind: 'unavailable', message: 'The display is not connected.' });
+    expect(store().activeIds.has('audience')).toBe(true);
+
+    popup = fakePopup();
+    act(() => store().setDisplays([projector]));
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
   it('says when no display is chosen or the window is refused', () => {
     renderHook(() => useDisplayOutput({ ...channel, destination: { kind: 'display', displayId: null, displayName: null } }, stream));
     expect(open).not.toHaveBeenCalled();
@@ -71,5 +84,12 @@ describe('useDisplayOutput', () => {
     open.mockReturnValue(null);
     renderHook(() => useDisplayOutput(channel, stream));
     expect(store().reports.audience).toEqual({ kind: 'unavailable', message: 'The output window could not be opened.' });
+  });
+
+  it('handles a window destroyed while its display is being removed', () => {
+    popup.closed = true;
+    renderHook(() => useDisplayOutput(channel, stream));
+    expect(store().reports.audience).toEqual({ kind: 'unavailable', message: 'The output window could not be opened.' });
+    expect(popup.document.querySelector('video')).toBeNull();
   });
 });

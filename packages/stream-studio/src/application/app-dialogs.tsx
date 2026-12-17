@@ -32,7 +32,8 @@ export function AppDialogs({
   const { project, activeScene, providerOperationCount, editorRuntimes } = runtime;
   return <>
     {ndiDialog && <NdiDialog api={api.ndi} appName={appName} mode={ndiDialog} onClose={() => setNdiDialog(null)}
-      sending={ndi.sending} starting={ndi.starting} stopping={ndi.stopping} onStart={ndi.startSending} onStop={ndi.stopSending}
+      sending={ndi.studioOwnsSender && ndi.sending} starting={ndi.studioOwnsSender && ndi.starting} stopping={ndi.studioOwnsSender && ndi.stopping}
+      inUse={ndi.sendOwner !== null && !ndi.studioOwnsSender} onStart={ndi.startSending} onStop={ndi.stopSending}
       output={program.programProject?.output} onSelect={(choice) => {
         sources.addToActiveScene(createSource('ndi', project.output, choice.name.slice(0, 120),
           { ndiSourceName: choice.name, ndiUrlAddress: choice.urlAddress, captureAudioEnabled: true }));
@@ -119,7 +120,7 @@ export function AppDialogs({
       captureCursorMode={capture.captureCursorMode}
       setCaptureCursorMode={capture.setCaptureCursorMode}
       onSelect={(option) => void capture.addDesktopCapture(option)}
-      onClose={() => { capture.setCaptureOptions(null); capture.setCaptureKind(null); capture.setCaptureTargetSourceId(null); }}
+      onClose={capture.resetPicker}
     />}
 
     {capture.inputDevicePicker && <InputDevicePicker

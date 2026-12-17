@@ -43,6 +43,7 @@ type ReceiverSession = {
 };
 type UtilityProcessFork = typeof utilityProcess.fork;
 export type NdiIpcOptions = {
+  isClosing?: () => boolean;
   fork?: UtilityProcessFork;
   ipc?: Pick<typeof ipcMain, 'handle' | 'removeHandler'>;
   requestTimeoutMs?: number;
@@ -52,6 +53,7 @@ export type NdiIpcOptions = {
 };
 
 export interface NdiIpcRegistration {
+  readonly isSending: boolean;
   unregister(): void;
   close(): Promise<void>;
 }
@@ -211,6 +213,8 @@ class NdiBridge {
   private receiverStarts = 0;
   private sender: { id: string; senderName: string; settings: NdiSendSettings } | null = null;
   private senderStarting = false;
+
+  get isSending(): boolean { return this.senderStarting || this.sender !== null; }
 
   constructor(
     private readonly host: NdiUtilityClient,
@@ -386,7 +390,11 @@ export function registerNdiIpc(
     [IPC_CHANNELS.ndiStartReceive, (event, source: NdiSource, includeAudio?: unknown) => { authorize(event); return bridge.startReceive(source, includeAudio); }],
     [IPC_CHANNELS.ndiReadFrame, (event, id: string) => { authorize(event); return bridge.readFrame(id); }],
     [IPC_CHANNELS.ndiStopReceive, (event, id: string) => { authorize(event); return bridge.stopReceive(id); }],
-    [IPC_CHANNELS.ndiStartSend, (event, settings: NdiSendSettings) => { authorize(event); return bridge.startSend(settings); }],
+    [IPC_CHANNELS.ndiStartSend, (event, settings: NdiSendSettings) => {
+      authorize(event);
+      if (options.isClosing?.()) throw new Error('Stream is closing.');
+      return bridge.startSend(settings);
+    }],
     [IPC_CHANNELS.ndiSendVideo, (event, id: string, frame: Parameters<StreamNdiAPI['sendVideo']>[1]) => { authorize(event); return bridge.sendVideo(id, frame); }],
     [IPC_CHANNELS.ndiSendAudio, (event, id: string, frame: Parameters<StreamNdiAPI['sendAudio']>[1]) => { authorize(event); return bridge.sendAudio(id, frame); }],
     [IPC_CHANNELS.ndiStopSend, (event, id: string) => { authorize(event); return bridge.stopSend(id); }],
@@ -395,6 +403,7 @@ export function registerNdiIpc(
 
   let unregistered = false;
   return {
+    get isSending() { return bridge.isSending; },
     unregister() {
       if (unregistered) return;
       unregistered = true;

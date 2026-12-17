@@ -47,11 +47,11 @@ describe('routes', () => {
     expect(ndiSenderFor('b', channels)).toBe('aux-2');
   });
 
-  it('finds a display again by name when its id changed, but not when two share the name', () => {
+  it('never substitutes a display with the same name when the saved id is missing', () => {
     const display = (id: string, name: string) => ({ id, name, width: 1920, height: 1080, hostsWorkbench: false });
     const wanted = { kind: 'display', displayId: '7', displayName: 'Projector' } as const;
     expect(resolveDisplay(wanted, [display('1', 'Built-in'), display('7', 'Other')])?.id).toBe('7');
-    expect(resolveDisplay(wanted, [display('1', 'Built-in'), display('9', 'Projector')])?.id).toBe('9');
+    expect(resolveDisplay(wanted, [display('1', 'Built-in'), display('9', 'Projector')])).toBeNull();
     expect(resolveDisplay(wanted, [display('8', 'Projector'), display('9', 'Projector')])).toBeNull();
     expect(resolveDisplay({ ...wanted, displayId: null }, [display('9', 'Projector')])).toBeNull();
   });

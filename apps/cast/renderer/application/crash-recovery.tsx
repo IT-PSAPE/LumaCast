@@ -3,19 +3,8 @@ import { Button } from '@lumacast/ui';
 import { useCast } from '../contexts/app-context';
 import { useNavigationActions, useNavigationState } from '../contexts/navigation-context';
 import { useSlides } from '../contexts/slide-context';
-import { castApi, type LiveRecoveryState, type RecoveryInfo } from '@renderer/runtime/cast-gateway';
-
-// The main process hands recovery info out once per renderer boot. React
-// StrictMode runs effects twice in development, so the one-shot request is
-// memoised for the lifetime of this renderer.
-let recoveryInfoRequest: Promise<RecoveryInfo> | null = null;
-export function requestRecoveryInfo(): Promise<RecoveryInfo> {
-  recoveryInfoRequest ??= castApi.takeRecoveryInfo?.() ?? Promise.resolve({ recovered: false, liveState: null });
-  return recoveryInfoRequest;
-}
-export function resetRecoveryInfoRequestForTests(): void {
-  recoveryInfoRequest = null;
-}
+import { castApi, type LiveRecoveryState } from '@renderer/runtime/cast-gateway';
+import { requestRecoveryInfo } from '../runtime/recovery-info';
 
 type Phase = 'checking' | 'restoring' | 'idle';
 

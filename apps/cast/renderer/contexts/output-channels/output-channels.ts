@@ -13,7 +13,7 @@ export type OutputLayer = (typeof OUTPUT_LAYERS)[number];
 export type OutputDestination =
   /** The sender's name and alpha live with the NDI configuration in main, under this sender. */
   | { kind: 'ndi'; sender: NdiOutputName }
-  /** The name is kept so an unplugged display can still be named, and found again under a new id. */
+  /** The name is kept so an unplugged display can still be identified in settings. */
   | { kind: 'display'; displayId: string | null; displayName: string | null }
   /** Offered in Stream as a source. */
   | { kind: 'stream' };
@@ -71,13 +71,10 @@ export function ndiSenderFor(channelId: string, channels: readonly OutputChannel
   return ADDED_CHANNEL_SENDERS.find((sender) => !taken.has(sender)) ?? null;
 }
 
-/** Finds a channel's display by id, or by name when the system has given the same display a new id. */
+/** Display names can be generated or shared by multiple monitors. Only the saved id selects a display. */
 export function resolveDisplay(destination: OutputDestination, displays: readonly OutputDisplay[]): OutputDisplay | null {
   if (destination.kind !== 'display' || destination.displayId === null) return null;
-  const exact = displays.find((display) => display.id === destination.displayId);
-  if (exact) return exact;
-  const named = displays.filter((display) => display.name === destination.displayName);
-  return named.length === 1 ? named[0]! : null;
+  return displays.find((display) => display.id === destination.displayId) ?? null;
 }
 
 export function nextChannelName(channels: readonly OutputChannel[]): string {

@@ -3,7 +3,7 @@ import { Field, Modal, Button, Select, TextField  } from '@lumacast/ui';
 import { DEFAULT_STREAM_APP_NAME, type AudioTrack, StreamProject, NdiSource, StreamNdiAPI } from '@lumacast/stream-model';
 import { ndiOutputFrameRate, ndiOutputSize } from '../output/ndi-media';
 
-export function NdiDialog({ api, appName = DEFAULT_STREAM_APP_NAME, mode, onClose, onSelect, sending, starting, stopping = false, onStart, onStop, output }: {
+export function NdiDialog({ api, appName = DEFAULT_STREAM_APP_NAME, mode, onClose, onSelect, sending, starting, stopping = false, inUse = false, onStart, onStop, output }: {
   api?: StreamNdiAPI;
   /** Names the default sender: `<appName> Program`. */
   appName?: string;
@@ -13,6 +13,7 @@ export function NdiDialog({ api, appName = DEFAULT_STREAM_APP_NAME, mode, onClos
   sending: boolean;
   starting: boolean;
   stopping?: boolean;
+  inUse?: boolean;
   onStart: (name: string, track: AudioTrack) => Promise<void>;
   onStop: () => Promise<void>;
   output?: StreamProject['output'];
@@ -71,10 +72,10 @@ export function NdiDialog({ api, appName = DEFAULT_STREAM_APP_NAME, mode, onClos
           </Select>
         </Field>
         {size && output && <p>{size.width} × {size.height} · {ndiOutputFrameRate(output.frameRate)} FPS · Stereo</p>}
-        <p role="status">{stopping ? 'Stopping NDI…' : sending ? 'Broadcasting Program over NDI' : starting ? 'Starting NDI…' : 'NDI output stopped'}</p>
+        <p role="status">{inUse ? 'Stream NDI is in use by another output.' : stopping ? 'Stopping NDI…' : sending ? 'Broadcasting Program over NDI' : starting ? 'Starting NDI…' : 'NDI output stopped'}</p>
         {sending || starting || stopping
           ? <Button disabled={stopping} onClick={() => void onStop()}>Stop NDI output</Button>
-          : <Button disabled={!name.trim() || name.length > 128 || !output} onClick={() => void onStart(name, track)}>Start NDI output</Button>}
+          : <Button disabled={inUse || !name.trim() || name.length > 128 || !output} onClick={() => void onStart(name, track)}>Start NDI output</Button>}
       </>}
       {error && <p role="alert">{error}</p>}
     </div>

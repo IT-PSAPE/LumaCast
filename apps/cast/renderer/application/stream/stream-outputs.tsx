@@ -69,40 +69,39 @@ function NdiOutput({ channel, sender }: { channel: OutputChannel; sender: keyof 
   const { senderName } = outputConfigs[sender];
   const { id } = channel;
   const report = useOutputChannelsStore((state) => state.report);
-  const setActive = useOutputChannelsStore((state) => state.setActive);
-  const [blocked, setBlocked] = useState(false);
-  const sendingHere = useRef(false);
-  const stopped = useRef<Promise<void>>(Promise.resolve());
+  const owner = useRef(Symbol(`Stream NDI output ${id}`)).current;
+  const attempted = useRef(false);
   const ndiRef = useRef(ndi);
   ndiRef.current = ndi;
 
+  // Release only this route's sender, including a start that is still pending.
   useEffect(() => {
-    let wanted = true;
-    let started = false;
-    void (async () => {
-      await stopped.current;
-      if (ndiRef.current.stopping) await ndiRef.current.stopSending();
-      if (!wanted) return;
-      if (ndiRef.current.sending || ndiRef.current.starting) { setBlocked(true); return; }
-      started = true;
-      await ndiRef.current.startSending(senderName, 1);
-    })();
     return () => {
-      wanted = false;
-      sendingHere.current = false;
-      setBlocked(false);
-      if (started) stopped.current = ndiRef.current.stopSending();
+      attempted.current = false;
+      void ndiRef.current.stopSending(owner);
+      ndiRef.current.clearSendError(owner);
     };
-  }, [senderName]);
+  }, [owner, senderName]);
 
-  const { sending, sendError } = ndi;
   useEffect(() => {
-    if (blocked) report(id, { kind: 'unavailable', message: 'Stream is already sending over NDI. Stop that first.' });
-    else if (sendError) report(id, { kind: 'unavailable', message: sendError });
-    else if (sending) { sendingHere.current = true; report(id, { kind: 'live' }); }
-    // Stopped from Stream's own NDI channel: this output is off too.
-    else if (sendingHere.current) setActive(id, false);
-  }, [blocked, id, report, sendError, sending, setActive]);
+    const currentOwner = ndiRef.current.getSendOwner();
+    if (currentOwner !== null && currentOwner !== owner) return;
+    if (currentOwner === owner || attempted.current) return;
+    attempted.current = true;
+    // startSending reserves synchronously. Another route in this same effect
+    // pass will see the reservation through getSendOwner().
+    void ndiRef.current.startSending(senderName, 1, owner);
+  }, [owner, senderName, ndi.sendOwner, ndi.sendRevision]);
+
+  const { sending, sendOwner, sendErrors } = ndi;
+  const blocked = sendOwner !== null && sendOwner !== owner;
+  const error = sendErrors.get(owner);
+  useEffect(() => {
+    if (blocked) report(id, { kind: 'unavailable', message: 'Stream NDI is in use by another output. Stop it to retry.' });
+    else if (error) report(id, { kind: 'unavailable', message: error });
+    else if (sendOwner === owner && sending) report(id, { kind: 'live' });
+    else report(id, null);
+  }, [blocked, error, id, owner, report, sendOwner, sending]);
   useEffect(() => () => report(id, null), [id, report]);
   return null;
 }

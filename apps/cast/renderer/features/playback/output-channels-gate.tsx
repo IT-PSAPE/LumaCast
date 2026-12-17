@@ -1,5 +1,7 @@
-import { Suspense, lazy, useEffect } from 'react';
-import { isStreamInput, usesNativeNdi, useOutputChannelActions, useOutputChannelsStore } from '../../contexts/output-channels';
+import { Suspense, lazy, useEffect, useRef } from 'react';
+import { useToast } from '@lumacast/ui';
+import { requestRecoveryInfo } from '../../runtime/recovery-info';
+import { isStreamInput, setOutputChannelEnabled, usesNativeNdi, useOutputChannelActions, useOutputChannelsStore } from '../../contexts/output-channels';
 import { castApi } from '../../runtime/cast-gateway';
 
 const ShowFeedOutput = lazy(() => import('./show-feed').then((module) => ({ default: module.ShowFeedOutput })));
@@ -17,12 +19,44 @@ function useConnectedDisplays(): void {
 function useLaunchOutputs(): void {
   const launching = useOutputChannelsStore((state) => state.launching);
   const { setEnabled } = useOutputChannelActions();
+  const { toast } = useToast();
+  const handled = useRef(false);
   useEffect(() => {
-    if (!launching) return;
-    const { channels, finishLaunch } = useOutputChannelsStore.getState();
-    for (const channel of channels) if (channel.autoStart) setEnabled(channel.id, true);
-    finishLaunch();
-  }, [launching, setEnabled]);
+    if (handled.current) return;
+    let cancelled = false;
+    void requestRecoveryInfo().then((info) => {
+      if (cancelled) return;
+      handled.current = true;
+      const { channels, finishLaunch } = useOutputChannelsStore.getState();
+      if (info.recovered) {
+        // Main blacks out Show NDI before reloading. Stream NDI is excluded
+        // from restored window channels. Neither starts again on recovery.
+        const stops = channels.filter(usesNativeNdi).map((channel) => setOutputChannelEnabled(channel.id, false));
+        void Promise.allSettled(stops).then((results) => {
+          const failed = results.some((result) => result.status === 'rejected');
+          toast({
+            id: 'show-ndi-recovery', tone: 'warning', duration: null,
+            title: failed ? 'Check NDI outputs' : 'NDI outputs were left off',
+            description: failed
+              ? 'Recovery could not confirm every output was off. Check the outputs before continuing.'
+              : 'Turn on any Show or Stream NDI outputs you need after recovery.',
+          });
+        });
+      } else if (launching) {
+        for (const channel of channels) if (channel.autoStart) setEnabled(channel.id, true);
+      }
+      if (launching) finishLaunch();
+    }).catch((error: unknown) => {
+      if (cancelled) return;
+      handled.current = true;
+      console.error('[outputs] Recovery status could not be checked:', error);
+      if (launching) {
+        useOutputChannelsStore.getState().finishLaunch();
+        toast({ tone: 'warning', title: 'Output auto-start skipped', description: 'Check the outputs and turn on any you need.' });
+      }
+    });
+    return () => { cancelled = true; };
+  }, [launching, setEnabled, toast]);
 }
 
 /** Runs the channels this window draws from Show. Those fed by Stream run inside its runtime. */

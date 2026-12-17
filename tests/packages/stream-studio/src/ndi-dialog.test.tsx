@@ -51,4 +51,14 @@ describe('NDI controls', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop NDI output' }));
     await waitFor(() => expect(callbacks.onStop).toHaveBeenCalledTimes(1));
   });
+
+  it('does not offer to stop or start another output’s sender', () => {
+    const callbacks = props();
+    const output = { width: 1920, height: 1080, frameRate: 30 } as never;
+    render(<OverlayStackProvider><NdiDialog {...callbacks} api={apiMock()} mode="output" output={output} inUse /></OverlayStackProvider>);
+    expect(screen.getByRole('status')).toHaveTextContent('Stream NDI is in use by another output.');
+    expect(screen.getByRole('button', { name: 'Start NDI output' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Stop NDI output' })).not.toBeInTheDocument();
+    expect(callbacks.onStop).not.toHaveBeenCalled();
+  });
 });

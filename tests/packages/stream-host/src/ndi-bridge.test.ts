@@ -139,6 +139,7 @@ describe('NDI utility bridge', () => {
     expect(h.utility.messages.find((message) => message.type === 'startReceive' && message.includeAudio === false)).toMatchObject({ includeAudio: false });
     await h.invoke(IPC_CHANNELS.ndiStopReceive, silentReceiverId);
 
+    expect(h.registration.isSending).toBe(false);
     const senderId = await h.invoke(IPC_CHANNELS.ndiStartSend, {
       senderName: 'LumaStream Program',
       width: 2,
@@ -146,6 +147,7 @@ describe('NDI utility bridge', () => {
       frameRateN: 30,
       frameRateD: 1,
     }) as string;
+    expect(h.registration.isSending).toBe(true);
     expect(senderId).not.toBe('LumaStream Program');
     const rgba = new Uint8Array(16);
     await h.invoke(IPC_CHANNELS.ndiSendVideo, senderId, { width: 2, height: 2, data: rgba });
@@ -156,6 +158,7 @@ describe('NDI utility bridge', () => {
       samplesPerChannel: 2,
     });
     await h.invoke(IPC_CHANNELS.ndiStopSend, senderId);
+    expect(h.registration.isSending).toBe(false);
 
     expect(h.utility.messages.find((message) => message.type === 'startSend')).toMatchObject({
       settings: { senderName: 'LumaStream Program', frameRateN: 30, frameRateD: 1 },

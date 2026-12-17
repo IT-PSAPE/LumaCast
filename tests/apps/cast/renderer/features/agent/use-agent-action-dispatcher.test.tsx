@@ -58,6 +58,7 @@ const h = vi.hoisted(() => {
       endHistoryBatch: note('endHistoryBatch'),
       undo: note('undo', async () => undefined),
       redo: note('redo', async () => undefined),
+      setStatusText: note('setStatusText'),
     },
     slideActions: {
       takeSlide: note('takeSlide'),
@@ -220,7 +221,7 @@ vi.mock('../../../../../../apps/cast/renderer/components/layout/panel-split/spli
 }));
 
 vi.mock('../../../../../../apps/cast/renderer/features/automation/automation-context', () => ({
-  useAutomation: () => ({ actions: { ...h.automation, runCue: vi.fn() } }),
+  useAutomation: () => ({ state: { automations: [{ id: 'automation-1' }] }, actions: { ...h.automation, runCue: vi.fn() } }),
 }));
 
 vi.mock('../../../../../../apps/cast/renderer/contexts/command-palette-context', () => ({
@@ -457,6 +458,31 @@ describe('renderer-site execution', () => {
   it('runs an automation through the automation context', async () => {
     await dispatch({ actionId: 'automation.run', params: { automationId: 'automation-1' }, decision: 'auto' });
     expect(h.automation.runAutomation).toHaveBeenCalledWith('automation-1');
+  });
+
+  it('acknowledges a running automation so Cancel All can reach it', async () => {
+    let finish!: (value: undefined) => void;
+    const pending = new Promise<undefined>((resolve) => { finish = resolve; });
+    h.automation.runAutomation.mockImplementationOnce(() => pending);
+    try {
+      const response = await dispatch({ requestId: 'run', actionId: 'automation.run', params: { automationId: 'automation-1' } });
+      expect(response).toMatchObject({ outcome: 'succeeded' });
+      const cancelled = await dispatch({ requestId: 'cancel', actionId: 'automation.cancelAll', params: {} });
+      expect(cancelled).toMatchObject({ outcome: 'succeeded', result: { cancelled: true } });
+      expect(h.automation.cancelActiveAutomations).toHaveBeenCalledTimes(1);
+    } finally {
+      finish(undefined);
+    }
+  });
+
+  it('reports asynchronous automation failures and rejects an unknown automation', async () => {
+    h.automation.runAutomation.mockRejectedValueOnce(new Error('playback failed'));
+    const started = await dispatch({ requestId: 'run', actionId: 'automation.run', params: { automationId: 'automation-1' } });
+    expect(started).toMatchObject({ outcome: 'succeeded' });
+    expect(h.cast.setStatusText).toHaveBeenCalledWith('Automation failed: playback failed');
+    const missing = await dispatch({ requestId: 'missing', actionId: 'automation.run', params: { automationId: 'missing' } });
+    expect(missing).toMatchObject({ outcome: 'denied', reason: 'invalid-params' });
+    expect(h.automation.runAutomation).toHaveBeenCalledTimes(1);
   });
 
   it('groups elements through the canvas context', async () => {

@@ -40,10 +40,19 @@ function withEntry<T>(record: Readonly<Record<string, T>>, id: string, value: T 
 }
 
 export const useOutputChannelsStore = create<OutputChannelsState>((set, get) => {
+  const channels = parseOutputChannels(window.localStorage.getItem(CHANNELS_KEY));
   const restored = readActiveIds();
+  const activeIds = new Set(channels.filter((channel) => channel.destination.kind !== 'ndi' && restored?.has(channel.id)).map(({ id }) => id));
+  if (restored && restored.size !== activeIds.size) {
+    // Remove stopped senders from the saved session too, so a later route
+    // change cannot bring one back as a display or Stream feed on reload.
+    try { window.sessionStorage.setItem(ACTIVE_KEY, JSON.stringify([...activeIds])); } catch { /* Storage is unavailable. */ }
+  }
   return {
-    channels: parseOutputChannels(window.localStorage.getItem(CHANNELS_KEY)),
-    activeIds: restored ?? new Set(),
+    channels,
+    // Both Show and Stream NDI senders require an explicit enable after
+    // recovery. Other window-drawn channels retain their session state.
+    activeIds,
     launching: restored === null,
     displays: [],
     reports: {},
@@ -54,6 +63,8 @@ export const useOutputChannelsStore = create<OutputChannelsState>((set, get) => 
       set({ channels: named });
     },
     setActive: (id, active) => {
+      const channel = get().channels.find((candidate) => candidate.id === id);
+      if (active && (!channel || usesNativeNdi(channel))) return;
       const activeIds = new Set(get().activeIds);
       if (active) activeIds.add(id); else activeIds.delete(id);
       window.sessionStorage.setItem(ACTIVE_KEY, JSON.stringify([...activeIds]));

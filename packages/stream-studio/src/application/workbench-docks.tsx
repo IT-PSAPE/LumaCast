@@ -1,4 +1,4 @@
-import { getStreamService } from '@lumacast/stream-model';
+import { getStreamKey, getStreamService, updateStreamServiceSettings } from '@lumacast/stream-model';
 import { dockColumnsMinWidth, dockColumnsTemplate, dockGridColumn } from '../layout/workbench-layout';
 import { formatElapsed } from '../shared/format-elapsed';
 import { friendlyError } from '../shared/friendly-error';
@@ -84,7 +84,10 @@ export function WorkbenchDocks() {
           onHide={() => workbench.toggleDock('youtube')}
           settings={streaming.streamServiceSettings}
           onChange={(next) => {
-            if (!streaming.isOutputActive('youtube')) streaming.setStreamServiceSettings((current) => ({ ...next, zoom: current.zoom }));
+            if (!streaming.isOutputActive('youtube')) streaming.setStreamServiceSettings((current) => updateStreamServiceSettings(current, {
+              service: 'youtube', serverId: next.serverId, streamKey: getStreamKey(next), youtube: next.youtube,
+              legacyKeyNeedsReentry: next.legacyKeyNeedsReentry,
+            }));
           }}
           status={streaming.outputStatuses.youtube ?? { state: 'stopped' }}
           selectionLocked={streaming.isOutputActive('youtube')}
@@ -120,9 +123,9 @@ export function WorkbenchDocks() {
         />}
 
         {visibleDockIds.includes('controls') && <ControlsDock
-          ndiSending={ndi.sending}
-          ndiStarting={ndi.starting}
-          ndiStopping={ndi.stopping}
+          ndiSending={ndi.studioOwnsSender && ndi.sending}
+          ndiStarting={ndi.studioOwnsSender && ndi.starting}
+          ndiStopping={ndi.studioOwnsSender && ndi.stopping}
           onOpenNdiOutput={actions.openNdiOutput}
           style={dockStyle(workbench, 'controls')}
           divider={dockDivider('controls', lastDockId)}

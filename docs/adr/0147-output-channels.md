@@ -56,6 +56,13 @@ alpha stay in main's NDI configuration.
 
 A channel fed by Stream starts the Stream runtime, at launch if it turns on
 then. A display output draws in the workbench renderer, so it stops if that
-renderer does; native NDI from Show is unaffected by this path. The assistant
+renderer does. After renderer recovery, Show and Stream NDI outputs remain
+off until the operator turns them on again. Other window-drawn channels
+restore their previous on state. A fresh launch still follows each channel's
+auto-start setting.
+
+Route changes wait for the previous native sender to switch off before
+moving an active channel. If the stop cannot be confirmed, the channel keeps
+its previous route so the operator can check it. The assistant
 and the application menu can turn only Audience and Stage on and off, and Stage
 only until it is removed.

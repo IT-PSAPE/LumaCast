@@ -15,7 +15,7 @@ export function openOutputWindow({ displayId, channelId, stream, onClosed }: {
   displayId: string; channelId: string; stream: MediaStream; onClosed: () => void;
 }): OutputWindow | null {
   const popup = window.open('about:blank', outputWindowName(displayId, channelId), 'popup');
-  if (!popup) return null;
+  if (!popup || popup.closed) return null;
   const { document: page } = popup;
   page.title = 'LumaCast output';
   page.documentElement.setAttribute('style', 'width:100%;height:100%;overflow:hidden;background:#000');

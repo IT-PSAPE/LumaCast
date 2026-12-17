@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CrashRecoveryBridge, resetRecoveryInfoRequestForTests } from '../../../../../apps/cast/renderer/application/crash-recovery';
+import { resetRecoveryInfoRequestForTests } from '../../../../../apps/cast/renderer/runtime/recovery-info';
+import { CrashRecoveryBridge } from '../../../../../apps/cast/renderer/application/crash-recovery';
 
 const mocks = vi.hoisted(() => ({
   snapshot: { playlistEntries: [] as Array<{ id: string; playlistId: string }> } as { playlistEntries: Array<{ id: string; playlistId: string }> } | null,

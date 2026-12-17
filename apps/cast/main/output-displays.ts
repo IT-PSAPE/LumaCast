@@ -1,4 +1,4 @@
-import { ipcMain, screen, type BrowserWindow, type Display, type WindowOpenHandlerResponse } from 'electron';
+import { ipcMain, screen, type BrowserWindow, type Display, type Rectangle, type WindowOpenHandlerResponse } from 'electron';
 import { createSecureWebPreferences } from '@lumacast/desktop';
 import { OUTPUT_DISPLAY_CHANNELS, parseOutputWindowName, type OutputDisplay } from './bridge-channels';
 import { safeHandle } from './ipc/rpc';
@@ -12,6 +12,11 @@ function describeDisplays(workbench: BrowserWindow | null): OutputDisplay[] {
     height: Math.round(display.size.height * display.scaleFactor),
     hostsWorkbench: display.id === workbenchDisplay,
   }));
+}
+
+function containsBounds(outer: Rectangle, inner: Rectangle): boolean {
+  return outer.x <= inner.x && outer.y <= inner.y &&
+    outer.x + outer.width >= inner.x + inner.width && outer.y + outer.height >= inner.y + inner.height;
 }
 
 /**
@@ -74,12 +79,40 @@ export function createOutputDisplays(getWindow: () => BrowserWindow | null) {
     },
     /** Shows output windows without taking the keyboard from the workbench, and follows the workbench between displays. */
     attachWindow(window: BrowserWindow): void {
+      let handledOutputEscape = false;
       window.on('moved', announce);
+      window.on('blur', () => { handledOutputEscape = false; });
+      window.webContents.on('before-input-event', (event, input) => {
+        if (input.key !== 'Escape') return;
+        if (input.type === 'keyUp') {
+          if (handledOutputEscape) { handledOutputEscape = false; event.preventDefault(); }
+          return;
+        }
+        if (input.type !== 'keyDown' || input.isComposing || input.alt || input.control || input.meta || input.shift || window.isDestroyed()) return;
+        if (input.isAutoRepeat && handledOutputEscape) { event.preventDefault(); return; }
+        handledOutputEscape = false;
+        const workbenchBounds = window.getBounds();
+        const displayId = String(screen.getDisplayMatching(workbenchBounds).id);
+        // Escape belongs to the workbench unless one visible output fully covers it.
+        const covering = [...windows].reverse().find(([popup, id]) =>
+          id === displayId && !popup.isDestroyed() && popup.isVisible() && containsBounds(popup.getBounds(), workbenchBounds)
+        )?.[0];
+        if (!covering) return;
+        event.preventDefault();
+        if (!input.isAutoRepeat) { handledOutputEscape = true; covering.destroy(); }
+      });
       window.webContents.on('did-create-window', (popup, { frameName }) => {
         const displayId = parseOutputWindowName(frameName);
+        if (displayId === null) return;
         const display = screen.getAllDisplays().find((candidate) => String(candidate.id) === displayId);
-        if (displayId === null || !display) return;
+        if (!display) { popup.destroy(); return; }
         windows.set(popup, displayId);
+        // A clicked output becomes the topmost one on its display.
+        popup.on('focus', () => {
+          if (!windows.has(popup)) return;
+          windows.delete(popup);
+          windows.set(popup, displayId);
+        });
         popup.once('closed', () => windows.delete(popup));
         // Above the menu bar and Dock or taskbar of that display.
         popup.setAlwaysOnTop(true, 'screen-saver');

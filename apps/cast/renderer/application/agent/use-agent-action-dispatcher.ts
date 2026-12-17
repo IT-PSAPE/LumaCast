@@ -27,7 +27,7 @@ import type {
 } from '@lumacast/protocol';
 import { ACTION_RPC_BINDINGS, isSnapshotPatch } from '@lumacast/protocol';
 import { useCast } from '../../contexts/app-context';
-import { setWindowOutputEnabled, useOutputChannels, useOutputChannelsStore } from '../../contexts/output-channels';
+import { setOutputChannelEnabled, useOutputChannels } from '../../contexts/output-channels';
 import { useAssetEditor } from '../../contexts/asset-editor/asset-editor-context';
 import { useElements } from '../../contexts/canvas/canvas-context';
 import { useNavigation } from '../../contexts/navigation-context';
@@ -112,12 +112,7 @@ function buildArgs(binding: ActionRpcBinding, params: Record<string, unknown>): 
 
 async function invokeMainAction(actionId: MainActionId, params: Record<string, unknown>): Promise<unknown> {
   if (actionId === 'output.setEnabled') {
-    const name = String(params.name);
-    const enabled = params.enabled === true;
-    // Main would still turn on a removed output's NDI sender, with nothing to send.
-    if (!useOutputChannelsStore.getState().channels.some(({ id }) => id === name)) throw new Error(`There is no ${name} output; it was removed`);
-    // Main only knows the NDI senders; an output assigned elsewhere is switched here.
-    if (setWindowOutputEnabled(name, enabled)) return { [name]: enabled };
+    return setOutputChannelEnabled(String(params.name), params.enabled === true);
   }
   const binding = ACTION_RPC_BINDINGS[actionId];
   if (!binding.method) throw new Error('Not implemented');

@@ -65,6 +65,56 @@ function setup() {
 }
 
 describe('NDI resource lifecycle', () => {
+  it('reserves the sender synchronously and allows only its owner to stop it', async () => {
+    const { api, options } = setup(); options.sources = [];
+    const creation = deferred<string>();
+    vi.mocked(api.startSend).mockReturnValueOnce(creation.promise);
+    const owner = Symbol('route');
+    const other = Symbol('other route');
+    const { result } = renderHook(() => useNdi(options));
+    let starting!: Promise<void>;
+    act(() => {
+      starting = result.current.startSending('Route', 1, owner);
+      void result.current.startSending('Other', 1, other);
+      void result.current.startSending('Stream control', 1);
+      void result.current.stopSending(other);
+      void result.current.stopSending();
+      expect(result.current.getSendOwner()).toBe(owner);
+    });
+    expect(api.startSend).toHaveBeenCalledTimes(1);
+    expect(api.stopSend).not.toHaveBeenCalled();
+    expect(result.current.sendOwner).toBe(owner);
+    expect(result.current.studioOwnsSender).toBe(false);
+    await act(async () => { creation.resolve('route-send'); await starting; });
+    expect(result.current.sending).toBe(true);
+    await act(async () => { await result.current.stopSending(); });
+    expect(api.stopSend).not.toHaveBeenCalled();
+    await act(async () => { await result.current.stopSending(owner); });
+    expect(api.stopSend).toHaveBeenCalledWith('route-send');
+    expect(result.current.sendOwner).toBeNull();
+    await act(async () => { await result.current.startSending('Stream control', 1); });
+    expect(result.current.studioOwnsSender).toBe(true);
+    await act(async () => { await result.current.stopSending(owner); });
+    expect(result.current.sending).toBe(true);
+    await act(async () => { await result.current.stopSending(); });
+    expect(api.stopSend).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps errors scoped to the requester when another sender starts', async () => {
+    const { api, options } = setup(); options.sources = [];
+    vi.mocked(api.startSend).mockRejectedValueOnce(new Error('Route failed'));
+    const owner = Symbol('route');
+    const { result } = renderHook(() => useNdi(options));
+    await act(async () => { await result.current.startSending('Route', 1, owner); });
+    expect(result.current.sendErrors.get(owner)).toContain('Route failed');
+    expect(result.current.sendError).toBeNull();
+    await act(async () => { await result.current.startSending('Stream control', 1); });
+    expect(result.current.sendErrors.get(owner)).toContain('Route failed');
+    expect(result.current.sendError).toBeNull();
+    act(() => result.current.clearSendError(owner));
+    expect(result.current.sendErrors.has(owner)).toBe(false);
+  });
+
   it('closes a late receiver without attaching it after the source is removed', async () => {
     const { api, capture, options } = setup();
     const pending = deferred<string>(); vi.mocked(api.startReceive).mockReturnValue(pending.promise);

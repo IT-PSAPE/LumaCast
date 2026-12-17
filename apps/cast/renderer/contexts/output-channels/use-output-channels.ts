@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 import type { NdiOutputName } from '@lumacast/protocol';
 import type { NdiOutputStatus } from '../../utils/ndi-output-status';
-import { useNdi, useNdiOutputStatus } from '../app-context';
+import { useNdiOutputStatus } from '../app-context';
+import { useAppStore } from '../app-store';
 import { destinationsFor, isRequiredChannel, MAX_OUTPUT_CHANNELS, ndiSenderFor, nextChannelName, usesNativeNdi, type OutputChannel, type OutputDestination, type OutputDestinationKind, type OutputInput } from './output-channels';
 import { useOutputChannelsStore, type OutputReport } from './output-channels-store';
 
@@ -57,48 +58,96 @@ function nativeSender(channel: OutputChannel): NdiOutputName | null {
   return usesNativeNdi(channel) ? channel.destination.sender : null;
 }
 
+// All channel actions share the queue, including actions from different mounted
+// controls. Native IPC updates the app store only after main acknowledges it.
+let pendingAction: Promise<void> | null = null;
+
+function runChannelAction(action: () => void | Promise<void>): void | Promise<void> {
+  const result = pendingAction ? pendingAction.then(action) : action();
+  if (!result) return;
+  const task = result.then(() => undefined, () => undefined);
+  pendingAction = task;
+  void task.then(() => { if (pendingAction === task) pendingAction = null; });
+  return result;
+}
+
+function queueChannelAction(action: () => void | Promise<void>): void {
+  try {
+    const result = runChannelAction(action);
+    if (result) void result.catch((error: unknown) => { console.error('[outputs] Channel action failed:', error); });
+  } catch (error) {
+    console.error('[outputs] Channel action failed:', error);
+  }
+}
+
+const channelStore = useOutputChannelsStore.getState;
+const findChannel = (id: string) => channelStore().channels.find((channel) => channel.id === id);
+
+function channelIsOn(channel: OutputChannel): boolean {
+  const sender = nativeSender(channel);
+  return sender ? useAppStore.getState().ndiOutputState[sender] : channelStore().activeIds.has(channel.id);
+}
+
+function switchChannel(channel: OutputChannel, enabled: boolean): void | Promise<void> {
+  const sender = nativeSender(channel);
+  if (sender) {
+    return useAppStore.getState().setNdiOutputEnabled(sender, enabled).then(() => {
+      if (useAppStore.getState().ndiOutputState[sender] !== enabled) {
+        throw new Error(`NDI sender ${sender} did not switch ${enabled ? 'on' : 'off'}`);
+      }
+    });
+  }
+  channelStore().setActive(channel.id, enabled);
+}
+
+/** Also used by the agent so a command cannot race a route change in the controls. */
+export async function setOutputChannelEnabled(id: string, enabled: boolean): Promise<Readonly<Record<string, boolean>>> {
+  let result: Readonly<Record<string, boolean>> = {};
+  await runChannelAction(async () => {
+    const channel = findChannel(id);
+    if (!channel) throw new Error(`There is no ${id} output; it was removed`);
+    await switchChannel(channel, enabled);
+    result = nativeSender(channel) ? useAppStore.getState().ndiOutputState : { [id]: enabled };
+  });
+  return result;
+}
+
 export function useOutputChannelActions(): OutputChannelActions {
-  const { state: { outputState }, actions: { setOutputEnabled } } = useNdi();
   return useMemo(() => {
-    const store = useOutputChannelsStore.getState;
-    const find = (id: string) => store().channels.find((channel) => channel.id === id);
-    const isOn = (channel: OutputChannel) => {
-      const sender = nativeSender(channel);
-      return sender ? outputState[sender] : store().activeIds.has(channel.id);
-    };
-    const switchTo = (channel: OutputChannel, enabled: boolean) => {
-      const sender = nativeSender(channel);
-      if (sender) setOutputEnabled(sender, enabled); else store().setActive(channel.id, enabled);
-    };
+    const store = channelStore;
+    const find = findChannel;
     const replace = (next: OutputChannel) => {
       const before = find(next.id);
       if (!before) return;
       // A channel that is on stays on over its new route: the old sender or window must not be left running.
-      const moves = isOn(before) && nativeSender(before) !== nativeSender(next);
-      if (moves) switchTo(before, false);
-      store().saveChannels(store().channels.map((channel) => (channel.id === next.id ? next : channel)));
-      if (moves) switchTo(next, true);
+      const moves = channelIsOn(before) && nativeSender(before) !== nativeSender(next);
+      const save = () => store().saveChannels(store().channels.map((channel) => (channel.id === next.id ? next : channel)));
+      if (!moves) { save(); return; }
+      const stopped = switchChannel(before, false);
+      if (stopped) return stopped.then(() => { save(); return switchChannel(next, true); });
+      save();
+      return switchChannel(next, true);
     };
     return {
-      setEnabled: (id, enabled) => { const channel = find(id); if (channel) switchTo(channel, enabled); },
-      toggle: (id) => { const channel = find(id); if (channel) switchTo(channel, !isOn(channel)); },
-      update: (id, patch) => { const channel = find(id); if (channel) replace({ ...channel, ...patch }); },
-      setInput: (id, input) => {
+      setEnabled: (id, enabled) => queueChannelAction(() => { const channel = find(id); if (channel) return switchChannel(channel, enabled); }),
+      toggle: (id) => queueChannelAction(() => { const channel = find(id); if (channel) return switchChannel(channel, !channelIsOn(channel)); }),
+      update: (id, patch) => queueChannelAction(() => { const channel = find(id); if (channel) return replace({ ...channel, ...patch }); }),
+      setInput: (id, input) => queueChannelAction(() => {
         const channel = find(id);
         if (!channel) return;
         const destination = destinationsFor(input).includes(channel.destination.kind) ? channel.destination : destinationOf('display', channel, store().channels)!;
-        replace({ ...channel, input, destination });
-      },
-      setDestination: (id, kind) => {
+        return replace({ ...channel, input, destination });
+      }),
+      setDestination: (id, kind) => queueChannelAction(() => {
         const channel = find(id);
         const destination = channel && destinationOf(kind, channel, store().channels);
-        if (channel && destination) replace({ ...channel, destination });
-      },
-      setDisplay: (id, displayId) => {
+        if (channel && destination) return replace({ ...channel, destination });
+      }),
+      setDisplay: (id, displayId) => queueChannelAction(() => {
         const channel = find(id);
         const display = store().displays.find((candidate) => candidate.id === displayId);
-        if (channel && display) replace({ ...channel, destination: { kind: 'display', displayId, displayName: display.name } });
-      },
+        if (channel && display) return replace({ ...channel, destination: { kind: 'display', displayId, displayName: display.name } });
+      }),
       add: () => {
         const { channels } = store();
         if (channels.length >= MAX_OUTPUT_CHANNELS) return null;
@@ -109,12 +158,15 @@ export function useOutputChannelActions(): OutputChannelActions {
         }]);
         return id;
       },
-      remove: (id) => {
+      remove: (id) => queueChannelAction(() => {
         const channel = find(id);
         if (!channel || isRequiredChannel(id)) return;
-        switchTo(channel, false);
-        store().saveChannels(store().channels.filter((candidate) => candidate.id !== id));
-      },
+        const remove = () => store().saveChannels(store().channels.filter((candidate) => candidate.id !== id));
+        if (!channelIsOn(channel)) { remove(); return; }
+        const stopped = switchChannel(channel, false);
+        if (stopped) return stopped.then(remove);
+        remove();
+      }),
     };
-  }, [outputState, setOutputEnabled]);
+  }, []);
 }

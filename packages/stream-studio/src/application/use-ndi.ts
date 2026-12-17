@@ -5,7 +5,7 @@ import { ndiAudioChannels, ndiOutputFrameRate, ndiOutputSize, ndiVideoRgba } fro
 import ndiOutputProcessorUrl from '../audio/ndi-output-processor.js?url';
 
 type ReceiveSession = { cancelled: boolean; id?: string; creation?: Promise<string>; stopTask?: Promise<void>; close: () => Promise<void> };
-type SendSession = { cancelled: boolean; id?: string; creation?: Promise<string>; stopTask?: Promise<void>; timer?: ReturnType<typeof setTimeout>; context?: AudioContext; node?: AudioWorkletNode; input?: MediaStreamAudioSourceNode };
+type SendSession = { owner: symbol; cancelled: boolean; id?: string; creation?: Promise<string>; stopTask?: Promise<void>; timer?: ReturnType<typeof setTimeout>; context?: AudioContext; node?: AudioWorkletNode; input?: MediaStreamAudioSourceNode };
 
 export function useNdi({ api, sources, activeIds, capture, programCanvas, project, onError }: {
   api?: StreamNdiAPI;
@@ -21,15 +21,27 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
   const receivers = useRef(new Map<string, ReceiveSession>());
   const receiverTeardowns = useRef(new Set<Promise<void>>());
   const sender = useRef<SendSession | null>(null);
+  const studioOwner = useRef(Symbol('Stream NDI control'));
+  const [sendOwner, setSendOwner] = useState<symbol | null>(null);
+  const [sendRevision, setSendRevision] = useState(0);
+  const [sendErrors, setSendErrors] = useState<ReadonlyMap<symbol, string>>(() => new Map());
   const [sending, setSending] = useState(false);
   const [starting, setStarting] = useState(false);
   const [stopping, setStopping] = useState(false);
   const [sourceErrors, setSourceErrors] = useState<Record<string, string>>({});
   const [retry, setRetry] = useState(0);
 
-  const stopSending = useCallback(async () => {
+  // The ref reserves the sender synchronously, before React publishes its next state.
+  const getSendOwner = useCallback(() => sender.current?.owner ?? null, []);
+  const clearSendError = useCallback((owner: symbol) => {
+    setSendErrors((errors) => {
+      if (!errors.has(owner)) return errors;
+      const next = new Map(errors); next.delete(owner); return next;
+    });
+  }, []);
+  const stopSending = useCallback(async (owner = studioOwner.current) => {
     const session = sender.current;
-    if (!session) return;
+    if (!session || session.owner !== owner) return;
     if (session.stopTask) return session.stopTask;
     session.cancelled = true;
     setSending(false);
@@ -45,6 +57,9 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
       if (id) await api?.stopSend(id).catch((error) => current.current.onError(`NDI output: ${String(error)}`));
       if (sender.current === session) {
         sender.current = null;
+        setSendOwner(null);
+        // Notify waiters even when React batches acquisition and release.
+        setSendRevision((revision) => revision + 1);
         setStopping(false);
       }
     })();
@@ -164,18 +179,25 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
   useEffect(() => () => {
     for (const session of receivers.current.values()) session.close();
     receivers.current.clear();
-    void stopSending();
+    if (sender.current) void stopSending(sender.current.owner);
   }, [api, stopSending]);
 
-  const [sendError, setSendError] = useState<string | null>(null);
-  /** The notification stays; the channel card shows the same failure until the next attempt. */
-  const reportSendError = (message: string) => { setSendError(message); current.current.onError(message); };
+  /** Errors belong to the requester, even if another output later acquires the sender. */
+  const reportSendError = (owner: symbol, message: string) => {
+    setSendErrors((errors) => new Map(errors).set(owner, message));
+    current.current.onError(message);
+  };
 
-  const startSending = async (senderName: string, audioTrack: AudioTrack) => {
-    if (!api || sender.current || !current.current.project || !programCanvas.current) return;
-    setSendError(null);
-    const session: SendSession = { cancelled: false };
+  const startSending = async (senderName: string, audioTrack: AudioTrack, owner = studioOwner.current) => {
+    if (sender.current) return;
+    clearSendError(owner);
+    if (!api || !current.current.project || !programCanvas.current) {
+      reportSendError(owner, !api ? 'NDI is unavailable in this build.' : 'NDI Program is not ready.');
+      return;
+    }
+    const session: SendSession = { owner, cancelled: false };
     sender.current = session;
+    setSendOwner(owner);
     setStarting(true);
     try {
       const output = current.current.project.output;
@@ -200,7 +222,7 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
         if (session.cancelled || audioInFlight || !session.id) return;
         audioInFlight = true;
         void api.sendAudio(session.id, data).catch((error) => {
-          if (!session.cancelled) { reportSendError(`NDI output: ${String(error)}`); void stopSending(); }
+          if (!session.cancelled) { reportSendError(owner, `NDI output: ${String(error)}`); void stopSending(owner); }
         }).finally(() => { audioInFlight = false; });
       };
       input.connect(node); node.connect(context.destination);
@@ -218,14 +240,14 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
           }
           if (!session.cancelled) session.timer = setTimeout(() => void send(), Math.max(0, 1000 / fps - (performance.now() - started)));
         } catch (error) {
-          if (!session.cancelled) { reportSendError(`NDI output: ${String(error)}`); await stopSending(); }
+          if (!session.cancelled) { reportSendError(owner, `NDI output: ${String(error)}`); await stopSending(owner); }
         }
       };
       setSending(true); setStarting(false);
       void send();
     } catch (error) {
-      if (!session.cancelled) reportSendError(`NDI output: ${String(error)}`);
-      if (sender.current === session) await stopSending();
+      if (!session.cancelled) reportSendError(owner, `NDI output: ${String(error)}`);
+      if (sender.current === session) await stopSending(owner);
     }
   };
 
@@ -234,5 +256,10 @@ export function useNdi({ api, sources, activeIds, capture, programCanvas, projec
     receivers.current.delete(runtimeId);
     setRetry((value) => value + 1);
   };
-  return { sending, starting, stopping, sendError, sourceErrors, startSending, stopSending, retrySource };
+  const studioOwnsSender = sendOwner === studioOwner.current;
+  return {
+    sending, starting, stopping, sendOwner, sendRevision, studioOwnsSender,
+    sendError: sendErrors.get(studioOwner.current) ?? null, sendErrors,
+    sourceErrors, startSending, stopSending, getSendOwner, clearSendError, retrySource,
+  };
 }
