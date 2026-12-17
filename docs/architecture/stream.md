@@ -16,6 +16,24 @@ The code is split into three shared packages so another app can reuse it: `packa
 
 The studio's folders are `application`, `chrome`, `dialogs`, `docks`; everything else is grouped by domain: `canvas/` (composition, stage media, hit testing), `audio/` (mixer, routing and worklet processors), `source/` and `scene/` (pure source and scene models), `layout/` (workbench geometry), `popout/` (multiview and projector windows), `output/`, `shared/`, plus `features/*` hooks behind index entry points. Settings objects arriving over IPC (recording output, stream output, stream service, project) are decoded by `packages/stream-host/src/ipc-validation.ts` in the handler table before they reach stores or FFmpeg argument building.
 
+Manual streaming keys belong to a specific preset server or exact custom URL.
+Changing the destination restores only its own key. A custom RTMP URL without
+a separate key must include both the application path and stream key. SRT and
+RIST may use a URL without a separate key.
+
+The host encrypts keys and the custom URL together using Electron safeStorage.
+Without secure storage they remain available for the current session and the
+settings save reports that they were not persisted. On the next save, version 1
+settings are written in the encrypted version 2 format. Version 1 used one
+shared key, so its destination cannot be established reliably. Operators must
+enter a new key, enter a complete custom URL without a separate key, or discard the old key
+before starting manual output. The old key is never used.
+
+If existing encrypted credentials cannot be read, the host refuses to replace
+the settings file. Unlock the system keychain and reload streaming settings
+before saving. Changes made while locked apply only to the current session.
+This also applies when encryption becomes unavailable after credentials were loaded.
+
 NDI discovery, receive, and Program output use the optional `@lumacast/ndi-native`
 bridge through a dedicated Electron utility process (ADR-0119). Trusted-renderer
 IPC validates bounded frames and opaque session IDs; native failures reject
@@ -223,19 +241,25 @@ saves cannot overwrite a newly selected profile. Collection switching flushes
 the current project before changing the active ID. The renderer queues each edit
 synchronously under its API session and collection/profile owner; a single
 250 ms autosave drain serializes revisions and retains failed writes for retry.
-Native close, application quit, Windows session-close, and renderer reload
-requests keep the renderer alive for a scoped flush acknowledgement, then drain
-accepted store operations before teardown. The renderer prevents DOM unload;
-main approves a persisted close/quit or reissues one reload of the app document. A reload, like a quit, first asks
-before it ends a live output or a recording. A save failure or a 10-second renderer timeout
-keeps the window open. The studio tells main while it is mounted; without one there is nothing to save and main does
-not wait. When the page is gone (a committed reload or a crash), the host ends its outputs and finalizes its
-recordings; a denied or cancelled navigation leaves them running. Forced termination cannot recover unsent renderer state.
+On ordinary close, quit or reload, main confirms live outputs, including Stream
+NDI. The mounted studio commits pending settings and flushes the project before
+stopping recorders. It acknowledges the request once recording tails and pending
+replay saves have finished. Main drains the stores before teardown. A failed
+save or a 10-second renderer timeout keeps the window open. During a progressing
+export, main offers cancellation and the encoder has a two-minute idle timeout.
+Windows session end and termination signals skip confirmation and retain tracks
+for recovery when export would delay exit. A crash can lose unsent renderer
+data. The host ends the lost page's outputs and finalizes accepted data
+(ADR-0150).
+
+Collection writes check formatted UTF-8 bytes against the 32 MiB file limit
+before replacing data. Older oversized collections up to 128 MiB can open
+for reduction. Larger files are left intact.
 Initial project-load failures retain window chrome and offer Retry; late load
 responses from replaced sessions or superseded requests are ignored.
 Startup migrates the previous
 single `scene-collection.json` file without deleting it. Switching profiles or
-collections is blocked during stream, recording, or replay output; a collection
+collections is blocked during streaming, recording, replay or NDI output. A collection
 switch also stops capture tracks, clears mixer routes, and releases the previous
 collection's browser sources. Profiles import and export through a versioned
 `.lumaprofile` JSON document; main limits file size and validates the complete
@@ -369,11 +393,11 @@ mixer. Browser viewports are capped at 1920×1080 before JPEG transfer
 
 Replay Buffer uses a video-only `MediaRecorder` on the same program canvas and a
 separate audio-only recorder for each selected recording track. The renderer
-retains each stream's WebM initialization chunk plus the configured rolling
-window (5, 15, 30, or 60 seconds); Save Replay writes those streams through the
-same main recording store and muxes them into the selected recording container.
-The buffers stay in renderer memory and are discarded when stopped or when
-Stream exits (ADR-0054, ADR-0065, ADR-0087).
+retains complete WebM packets for the configured window (5, 15, 30 or 60
+seconds), with a five-second keyframe allowance and a 128 MiB limit per track.
+Save Replay aligns audio to the selected video keyframe and rebases timestamps
+before sending each track to the recording store for the chosen container.
+Stopping the buffer releases the media (ADR-0054, ADR-0087, ADR-0150).
 
 Global hotkeys for opening stream controls and toggling recording/replay are
 stored with the active output profile. Collection-specific scene-switch and
@@ -403,10 +427,10 @@ destination is transient, IPC accepts only the validated stream session, and
 status updates omit the endpoint and raw engine
 errors. The runtime is resolved only from Stream's bundled media-engine
 directory, never from `PATH` (ADR-0053). If the encoder process exits
-unexpectedly, Stream retries with bounded exponential backoff and replays the
-WebM header plus a bounded in-memory media buffer into the replacement process.
-User stop cancels pending retries; retry exhaustion or a full recovery buffer
-ends the session with a status error (ADR-0098). Stream and MP4 recording settings
+unexpectedly, Stream retries with bounded exponential backoff. Each replacement
+requests a new recorder generation with a fresh WebM header. Main rejects stale
+media from earlier generations. Stop cancels pending retries (ADR-0150).
+Stream and MP4 recording settings
 persist an H.264 encoder family, rate-control mode, encoder quality, optional
 Media Foundation hardware encoding, and keyframe interval. The encoder argument
 builder translates those settings to Media Foundation, NVIDIA NVENC, Intel Quick
@@ -517,9 +541,9 @@ the live scene for recording, streaming, and replay capture (ADR-0084).
 
 Recording, streaming, replay, and the program projector share a persistent
 full-resolution output canvas that is independent of monitor layout changes.
-In Studio Mode, the preview projector mirrors the already-rendered Preview
-canvas in its own dedicated, sandboxed window. It closes when Studio Mode ends
-or Multiview replaces the Preview canvas. Both projectors keep the configured
+The provider also keeps a full-resolution Preview canvas while a projector or
+Multiview needs it. This keeps the same capture alive when switching to Show.
+The Preview projector closes when Studio Mode ends. Both projectors keep the configured
 aspect ratio with letterboxing when their window shape differs. The window-open
 policy admits only inherited-origin blank documents; other renderer popups
 remain denied. Projectors reuse existing canvas and capture sources rather
@@ -533,9 +557,8 @@ per chunk). `ChunkHealthMonitor` (`packages/stream-studio/src/features/streaming
 measures chunk spacing, jitter, IPC queue depth, and stalls per output; the
 status bar warns when a stall (3 s without a chunk) or backpressure (3 queued
 writes) occurs and the LIVE item's tooltip carries the figures. If a reconnect
-outage overflows the 64 MB recovery buffer, `StreamOutput` discards the backlog,
-logs it, and flags every later status with `dataLoss`; the title bar and the
-Controls dock keep a warning until the output stops. Recordings that fail to
+discards media, `StreamOutput` flags later statuses with `dataLoss`. The title
+bar and Controls dock keep a warning until the output stops. Recordings that fail to
 finalize leave hidden `.lumastream-recovery-*.webm` files; on launch a dialog
 lists them with Recover and Discard (`packages/stream-host/src/recovery-files.ts`).
 

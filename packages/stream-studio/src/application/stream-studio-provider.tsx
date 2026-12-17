@@ -30,6 +30,7 @@ import { resetSlidePlaybackStore } from '../source/slideshow';
 import type { SourceStatus } from '../source/source-availability';
 import { getSourceRuntimeId } from '../source/source-runtime';
 import { AppDialogs } from './app-dialogs';
+import { PreviewOutputCanvas } from './preview-output-canvas';
 import { ProgramHostPortal, useProgramHost } from './program-host';
 import { StreamStudioContext, type StreamStudioContextValue } from './stream-studio-context';
 import { useAppCommands } from './use-app-commands';
@@ -96,6 +97,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
   const programHost = useProgramHost();
   const programCanvasRef = useRef<HTMLCanvasElement>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement>(null);
+  const previewOutputCanvasRef = useRef<HTMLCanvasElement>(null);
   const videoElements = useRef(new Map<string, HTMLVideoElement>());
   const mediaElements = useRef(new Map<string, HTMLMediaElement>());
   const imageElements = useRef(new Map<string, HTMLImageElement>());
@@ -126,7 +128,15 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
     setActionError,
     working,
     setWorking,
-    isOutputActive: () => recording.isActive() || streaming.isActive() || replayBuffer.isActive(),
+    isOutputActive: () => recording.isActive() || streaming.isActive() || replayBuffer.isActive() || ndi.starting || ndi.sending || ndi.stopping,
+    flushSettings: () => streaming.flushSettings(),
+    drainRecordings: async () => {
+      streaming.cancelPendingStarts();
+      const results = await Promise.allSettled([recording.drainForShutdown(), replayBuffer.drainForShutdown()]);
+      const failures = results.flatMap((result) => result.status === 'rejected'
+        ? [result.reason instanceof Error ? result.reason.message : 'Recording could not be completed.'] : []);
+      if (failures.length) throw new Error(failures.join('\n'));
+    },
     onWorkspaceChanging: () => {
       capture.resetForWorkspaceChange();
       program.resetForWorkspaceChange();
@@ -197,7 +207,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
   const ndiActiveIds = useMemo(() => new Set([...activeSourceIds, ...retainedSourceIds]), [activeSourceIds, retainedSourceIds]);
   const ndi = useNdi({ api: api.ndi, sources: runtimeSources, activeIds: ndiActiveIds, capture,
     programCanvas: programCanvasRef, project: program.programProject, onError: setActionError });
-  useHostFeeds({ feeds: hostFeeds, sources: runtimeSources, activeIds: ndiActiveIds, attachRuntime: capture.attachRuntime, stopRuntime: capture.stopRuntime, onStatus: reportResourceStatus });
+  useHostFeeds({ scopeKey: workspaceKey, feeds: hostFeeds, sources: runtimeSources, activeIds: ndiActiveIds, attachRuntime: capture.attachRuntime, stopHostFeedRuntime: capture.stopHostFeedRuntime, onStatus: reportResourceStatus });
   const previewAudition = usePreviewAudition({
     sources: visibleEditorRuntimeSources, previewSourceIds: previewMediaSourceIds,
     previewOriginSourceIds: draftOriginIds, scopeKey: workspaceKey, onError: setActionError,
@@ -236,7 +246,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
 
   const multiview = useMultiview({
     project, projectRef, programSceneId: program.programSceneId, programFrameRate: program.programProject?.output.frameRate ?? null,
-    previewCanvasRef, programCanvasRef, chooseScene: scenes.chooseScene, transitionToScene: scenes.transitionToScene, setActionError,
+    previewOutputCanvasRef, programCanvasRef, chooseScene: scenes.chooseScene, transitionToScene: scenes.transitionToScene, setActionError,
     multiviewWindowOpen, setMultiviewWindowOpen, appName,
   });
 
@@ -255,8 +265,11 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
     (outputId: string) => channelListMounts.current > 0 && suppressOutputErrorNotification?.(outputId) === true,
     [suppressOutputErrorNotification],
   );
-  const recording = useRecording({ api, appName, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, working, setWorking });
-  const streaming = useStreaming({ api, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, suppressOutputErrorNotification: suppressWhenCardMounted });
+  const recording = useRecording({ api, isClosing: workspace.isClosing, appName, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, working, setWorking });
+  const streaming = useStreaming({
+    api, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError,
+    suppressOutputErrorNotification: suppressWhenCardMounted, isClosing: workspace.isClosing, hasProviderOperations: providerOperations.hasOperations,
+  });
   const startSelectedDestinations = () => {
     if (providerOperations.hasOperations()) {
       setActionError('Finish connecting or creating destinations before starting.');
@@ -264,7 +277,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
     }
     streaming.startSelectedDestinations();
   };
-  const replayBuffer = useReplayBuffer({ api, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, working, setWorking });
+  const replayBuffer = useReplayBuffer({ api, isClosing: workspace.isClosing, project: program.programProject, programCanvasRef, ensureMixer: capture.ensureMixer, setActionError, working, setWorking });
 
   const runtimeStats = useRuntimeStats({ api, enabled: runtimeStatsPolling === 'always' || channelListMounted || recording.recordingStartedAt !== null });
 
@@ -374,6 +387,7 @@ export function StreamStudioProvider({ api, appName = DEFAULT_STREAM_APP_NAME, a
         {/* Where the Program canvas rests while no monitor shows it. Off the visible page, not hidden: it keeps painting at full size. */}
         <div ref={programHost.parkingRef} className="program-offscreen" aria-hidden="true" />
         {loaded && <>
+          {multiview.previewCaptureActive && <PreviewOutputCanvas ref={previewOutputCanvasRef} />}
           <ProgramHostPortal host={programHost}>
             <CanvasComposition ref={programCanvasRef} project={runtimeProgramProject!}
               scene={runtimeProgramProject!.scenes.find((scene) => scene.id === loaded.liveScene.id)!}

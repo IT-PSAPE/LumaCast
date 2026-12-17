@@ -3,10 +3,13 @@ import { QuitGate, createStreamQuitPreparation } from '../../../../apps/cast/mai
 
 function fixture(started = true) {
   const quit = vi.fn();
+  const flushWork = vi.fn(async (): Promise<void> => undefined);
+  const prepareForTermination = vi.fn();
+  const onForceError = vi.fn();
   let settle: (proceed: boolean) => void = () => undefined;
   const prepare = vi.fn(() => new Promise<boolean>((resolve) => { settle = resolve; }));
-  const gate = new QuitGate({ hasStreamRuntime: () => started, prepare, quit });
-  return { gate, quit, prepare, settle: (proceed: boolean) => settle(proceed) };
+  const gate = new QuitGate({ hasStreamRuntime: () => started, prepare, flush: flushWork, prepareForTermination, onForceError, quit });
+  return { gate, quit, prepare, flushWork, prepareForTermination, onForceError, settle: (proceed: boolean) => settle(proceed) };
 }
 const event = () => ({ preventDefault: vi.fn() });
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -65,13 +68,71 @@ describe('quit gate', () => {
     expect(f.prepare).toHaveBeenCalledTimes(1);
   });
 
-  it('signals and fatal errors approve without asking', () => {
+  it('fatal errors approve without asking', () => {
     const f = fixture();
     f.gate.approve();
     const e = event();
     expect(f.gate.handleBeforeQuit(e)).toBe(true);
     expect(e.preventDefault).not.toHaveBeenCalled();
     expect(f.prepare).not.toHaveBeenCalled();
+  });
+
+  it.each(['quit', 'window close'] as const)('forces a save without waiting for an open %s confirmation', async (request) => {
+    const f = fixture();
+    let release!: () => void;
+    f.flushWork.mockReturnValueOnce(new Promise<void>((resolve) => { release = resolve; }));
+    const closing = request === 'window close' ? f.gate.prepareWindowClose() : null;
+    if (request === 'quit') f.gate.handleBeforeQuit(event());
+    f.gate.forceQuit();
+    f.gate.forceQuit();
+    expect(f.prepareForTermination).toHaveBeenCalledOnce();
+    expect(f.flushWork).toHaveBeenCalledOnce();
+    expect(f.prepareForTermination.mock.invocationCallOrder[0]).toBeLessThan(f.flushWork.mock.invocationCallOrder[0]!);
+    const duringSave = event();
+    expect(f.gate.handleBeforeQuit(duringSave)).toBe(false);
+    expect(duringSave.preventDefault).toHaveBeenCalledOnce();
+    expect(f.quit).not.toHaveBeenCalled();
+    release();
+    await flush();
+    expect(f.gate.approved).toBe(true);
+    expect(f.quit).toHaveBeenCalledOnce();
+    // A late answer must not start another quit or close the window independently.
+    f.settle(true);
+    if (closing) expect(await closing).toBe(false);
+    await flush();
+    expect(f.quit).toHaveBeenCalledOnce();
+  });
+
+  it('reports a failed forced save and continues quitting', async () => {
+    const f = fixture();
+    const error = new Error('disk full');
+    f.flushWork.mockRejectedValueOnce(error);
+    f.gate.forceQuit();
+    await flush();
+    expect(f.onForceError).toHaveBeenCalledWith(error);
+    expect(f.quit).toHaveBeenCalledOnce();
+    expect(f.gate.approved).toBe(true);
+    expect(f.prepare).not.toHaveBeenCalled();
+  });
+
+  it('does not flush a runtime that never started on forced quit', async () => {
+    const f = fixture(false);
+    f.gate.forceQuit();
+    await flush();
+    expect(f.flushWork).not.toHaveBeenCalled();
+    expect(f.prepareForTermination).not.toHaveBeenCalled();
+    expect(f.quit).toHaveBeenCalledOnce();
+  });
+
+  it('marks termination if a signal arrives after normal approval', async () => {
+    const f = fixture();
+    f.gate.handleBeforeQuit(event());
+    f.settle(true);
+    await flush();
+    f.gate.forceQuit();
+    expect(f.prepareForTermination).toHaveBeenCalledOnce();
+    expect(f.flushWork).not.toHaveBeenCalled();
+    expect(f.quit).toHaveBeenCalledOnce();
   });
 
   it('window close follows the same confirmation and does not ask while a quit dialog is open', async () => {
@@ -141,5 +202,31 @@ describe('stream quit preparation', () => {
     const host = { confirmQuit: async () => true, flush: async () => { throw failure; } };
     expect(await createStreamQuitPreparation(host, onSaveError)()).toBe(false);
     expect(onSaveError).toHaveBeenCalledWith(failure);
+  });
+
+  it('ignores a late confirmation or save error after a forced quit', async () => {
+    let current = true;
+    let confirm!: (answer: boolean) => void;
+    const host = {
+      confirmQuit: vi.fn(() => new Promise<boolean>((resolve) => { confirm = resolve; })),
+      flush: vi.fn(async (): Promise<void> => undefined),
+    };
+    const onSaveError = vi.fn();
+    const preparing = createStreamQuitPreparation(host, onSaveError)(() => current);
+    current = false;
+    confirm(true);
+    expect(await preparing).toBe(false);
+    expect(host.flush).not.toHaveBeenCalled();
+
+    current = true;
+    let reject!: (error: Error) => void;
+    host.confirmQuit.mockResolvedValueOnce(true);
+    host.flush.mockReturnValueOnce(new Promise<void>((_resolve, rejectSave) => { reject = rejectSave; }));
+    const saving = createStreamQuitPreparation(host, onSaveError)(() => current);
+    await Promise.resolve();
+    current = false;
+    reject(new Error('disk full'));
+    expect(await saving).toBe(false);
+    expect(onSaveError).not.toHaveBeenCalled();
   });
 });

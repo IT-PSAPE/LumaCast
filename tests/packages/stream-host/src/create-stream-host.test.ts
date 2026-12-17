@@ -61,10 +61,10 @@ function fixture(overrides: Partial<StreamHostOptions> = {}) {
   const contents = fakeContents(7);
   const window = { webContents: contents, isDestroyed: () => false } as unknown as BrowserWindow;
   const order: string[] = [];
-  const ndiClients: Array<{ unregister: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }> = [];
+  const ndiClients: Array<{ isSending: boolean; unregister: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }> = [];
   const registerIpc = vi.fn(() => vi.fn());
   const registerNdi = vi.fn(() => {
-    const client = { unregister: vi.fn(() => order.push('ndi-unregister')), close: vi.fn(async () => { order.push('ndi-close'); }) };
+    const client = { isSending: false, unregister: vi.fn(() => order.push('ndi-unregister')), close: vi.fn(async () => { order.push('ndi-close'); }) };
     ndiClients.push(client);
     return client;
   });
@@ -205,6 +205,19 @@ describe('createStreamHost quit and teardown', () => {
     expect(await f.host.confirmQuit()).toBe(true);
   });
 
+  it('asks before closing or reloading with only a Stream NDI sender running', async () => {
+    const f = fixture();
+    f.host.start();
+    f.ndiClients[0]!.isSending = true;
+    f.showMessageBox.mockResolvedValue({ response: 1 });
+    expect(await f.host.confirmQuit()).toBe(false);
+    expect(await f.host.confirmReload()).toBe(false);
+    expect(f.showMessageBox.mock.calls.map(([prompt]) => prompt.message)).toEqual([
+      'Stop an NDI output and quit?', 'Stop an NDI output and reload?',
+    ]);
+    expect(f.ndiClients[0]!.close).not.toHaveBeenCalled();
+  });
+
   it('counts a Zoom output as live, and asks before a reload ends it', async () => {
     const f = fixture();
     f.host.start();
@@ -287,7 +300,10 @@ describe('createStreamHost quit and teardown', () => {
     const f = fixture();
     f.host.start();
     f.services.youtubeLive.stopAll.mockRejectedValueOnce(new Error('network'));
-    await expect(f.host.teardown()).resolves.toBeUndefined();
+    const first = f.host.teardown();
+    expect(f.host.teardown()).toBe(first);
+    await expect(first).rejects.toThrow('network');
+    expect(f.services.youtubeLive.stopAll).toHaveBeenCalledTimes(1);
     expect(f.services.recordings.closeAll).toHaveBeenCalled();
     expect(f.services.zoomStreaming.stopAll).toHaveBeenCalled();
   });

@@ -45,7 +45,7 @@ streamHost.start();
 let closeTask: Promise<void> | null = null;
 let closeApproved = false;
 const showSaveError = (error: unknown) => {
-  dialog.showErrorBox('Stream could not save project settings', error instanceof Error ? error.message : 'Project settings could not be saved. Try closing Stream again.');
+  dialog.showErrorBox('Stream could not save your work', error instanceof Error ? error.message : 'Stream work could not be saved. Try closing Stream again.');
 };
 const shutdown = new ShutdownCoordinator({
   liveActivity: () => streamHost.liveActivity(),
@@ -53,8 +53,18 @@ const shutdown = new ShutdownCoordinator({
   flush: () => streamHost.flush(),
   teardown: () => streamHost.teardown(),
   killAll: () => streamHost.killAll(),
+  prepareForTermination: () => streamHost.prepareForTermination(),
   quit: () => app.quit(),
-  onError: showSaveError,
+  onError: (error, phase, forced) => {
+    if (forced) {
+      console.error(`[stream] forced shutdown ${phase} failed`, error);
+    } else if (phase === 'teardown') {
+      console.error('[stream] output teardown failed', error);
+      dialog.showErrorBox('Stream could not finish stopping outputs', error instanceof Error ? error.message : 'Check the recording directory before restarting Stream.');
+    } else {
+      showSaveError(error);
+    }
+  },
 });
 app.on('before-quit', (event) => shutdown.handleBeforeQuit(event));
 // Termination signals and process exit never leave encoder or helper children behind.

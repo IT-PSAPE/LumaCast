@@ -1,39 +1,44 @@
-import { describe, expect, it, vi } from 'vitest';
+// @vitest-environment node
+import { EventEmitter } from 'node:events';
+import { expect, it, vi } from 'vitest';
+import { RECOVERY_CHANNELS } from '../../../../apps/cast/main/bridge-channels';
 import { createRecoveryStateStore } from '../../../../apps/cast/main/recovery-state';
+import { attachUnloadGate } from '../../../../packages/stream-host/src/unload-gate';
+import { registerRendererBridgeChannels } from '../../../../apps/cast/main/ipc/renderer-bridge';
+import { createPathGrantRegistry } from '../../../../apps/cast/main/path-grants';
 
-vi.mock('electron', () => ({ ipcMain: { on: vi.fn(), handle: vi.fn() } }));
+const channels = vi.hoisted(() => new Map<string, (event: unknown) => void>());
+vi.mock('electron', () => ({ ipcMain: { on: (channel: string, listener: (event: unknown) => void) => channels.set(channel, listener) } }));
 vi.mock('../../../../apps/cast/main/security', () => ({ assertTrustedIpcSender: vi.fn() }));
 vi.mock('../../../../apps/cast/main/ipc/rpc', () => ({ safeHandle: vi.fn() }));
 
-const { reloadRendererThroughRecovery } = await import('../../../../apps/cast/main/ipc/renderer-bridge');
-
-describe('reloadRendererThroughRecovery', () => {
-  it('blacks out NDI, then arms the recovered flag, then reloads so the live slide is restored', async () => {
-    const store = createRecoveryStateStore();
-    const live = { itemRef: { type: 'presentation' as const, id: 'p1' }, playlistEntryId: null, slideId: 's1' };
-    store.reportLiveState(live);
-    const order: string[] = [];
-    const mark = store.markRecovered.bind(store);
-    store.markRecovered = () => { order.push('mark'); mark(); };
-
-    const blackout = async () => { await Promise.resolve(); order.push('blackout'); };
-    await expect(reloadRendererThroughRecovery(store, () => order.push('reload'), blackout)).resolves.toBe(true);
-    expect(order).toEqual(['blackout', 'mark', 'reload']);
-    expect(store.takeRecoveryInfo()).toEqual({ recovered: true, liveState: live });
+it('sends root error-boundary reloads through confirmation before blackout and recovery, even without beforeunload', async () => {
+  const recoveryState = createRecoveryStateStore();
+  const live = { itemRef: { type: 'presentation' as const, id: 'p1' }, playlistEntryId: null, slideId: 's1' };
+  const order: string[] = [];
+  const contents = Object.assign(new EventEmitter(), {
+    reload: () => order.push('reload'), reloadIgnoringCache: vi.fn(), isDestroyed: () => false,
   });
-
-  it('still reloads when the blackout rejects', async () => {
-    const store = createRecoveryStateStore();
-    const reload = vi.fn();
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    await expect(reloadRendererThroughRecovery(store, reload, () => Promise.reject(new Error('ndi down')))).resolves.toBe(true);
-    expect(reload).toHaveBeenCalledOnce();
-    log.mockRestore();
+  const confirmReload = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+  const request = attachUnloadGate(contents as never, {
+    confirmReload, flush: async () => { order.push('flush'); }, resume: vi.fn(),
+  }, {
+    isApproved: () => false, isClosing: () => false, onError: vi.fn(),
+    beforeReload: async () => { order.push('blackout'); },
+    onReload: () => { order.push('mark'); recoveryState.markRecovered(); },
   });
-
-  it('does nothing without a reload hook', async () => {
-    const store = createRecoveryStateStore();
-    await expect(reloadRendererThroughRecovery(store, undefined)).resolves.toBe(false);
-    expect(store.takeRecoveryInfo().recovered).toBe(false);
+  let pending: Promise<void> | undefined;
+  registerRendererBridgeChannels({
+    pathGrants: createPathGrantRegistry(), recoveryState, reloadRenderer: () => (pending = request()),
   });
+  const reload = channels.get(RECOVERY_CHANNELS.reloadRenderer)!;
+  reload({});
+  await pending;
+  expect(order).toEqual([]);
+  expect(recoveryState.takeRecoveryInfo().recovered).toBe(false);
+  recoveryState.reportLiveState(live);
+  reload({});
+  await pending;
+  expect(order).toEqual(['flush', 'blackout', 'mark', 'reload']);
+  expect(recoveryState.takeRecoveryInfo()).toEqual({ recovered: true, liveState: live });
 });

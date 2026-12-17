@@ -6,8 +6,13 @@
 export interface QuitGateDeps {
   /** True once the stream runtime exists; before that there is nothing to confirm or save. */
   hasStreamRuntime(): boolean;
-  /** Confirms stopping live outputs (when any) and saves the stream project. Resolves false to cancel. */
-  prepare(): Promise<boolean>;
+  /** Confirms and saves, unless a forced quit supersedes the request. */
+  prepare(isCurrent: () => boolean): Promise<boolean>;
+  /** Saves accepted work without waiting for a confirmation. */
+  flush(): Promise<void>;
+  /** Marks termination and cancels recording encoding. */
+  prepareForTermination(): void;
+  onForceError(error: unknown): void;
   /** Starts the quit again once it is approved. */
   quit(): void;
 }
@@ -19,19 +24,47 @@ export class QuitGate {
   private preparing: Promise<boolean> | null = null;
   /** A quit arrived while a window close was being confirmed. */
   private quitRequested = false;
+  private forced = false;
 
   constructor(private readonly deps: QuitGateDeps) {}
 
   get approved(): boolean { return this.approvedFlag; }
+  get isForced(): boolean { return this.forced; }
   /** The confirmation or the save is under way. */
   get isPreparing(): boolean { return this.preparing !== null; }
 
   /** Marks the quit approved without asking: termination signals and fatal errors never wait for a dialog. */
   approve(): void { this.approvedFlag = true; }
 
+  /** Signals and session end must save without waiting for an open confirmation. */
+  forceQuit(): void {
+    if (this.forced) return;
+    this.forced = true;
+    if (this.deps.hasStreamRuntime()) {
+      try { this.deps.prepareForTermination(); }
+      catch (error) { this.deps.onForceError(error); }
+    }
+    if (this.approvedFlag) return;
+    void (async () => {
+      try {
+        if (this.deps.hasStreamRuntime()) await this.deps.flush();
+      } catch (error) {
+        this.deps.onForceError(error);
+      }
+      if (!this.approvedFlag) {
+        this.approvedFlag = true;
+        this.deps.quit();
+      }
+    })();
+  }
+
   /** `before-quit`. Returns true when Cast's own shutdown may begin now. */
   handleBeforeQuit(event: Preventable): boolean {
     if (this.approvedFlag) return true;
+    if (this.forced) {
+      event.preventDefault();
+      return false;
+    }
     if (!this.deps.hasStreamRuntime()) {
       this.approvedFlag = true;
       return true;
@@ -41,12 +74,12 @@ export class QuitGate {
       this.quitRequested = true;
       return false;
     }
-    this.preparing = this.deps.prepare().then(
+    this.preparing = this.deps.prepare(() => !this.forced).then(
       (proceed) => proceed,
       () => false,
     ).then((proceed) => {
       this.preparing = null;
-      if (!proceed) return false;
+      if (!proceed || this.forced) return false;
       this.approvedFlag = true;
       this.deps.quit();
       return true;
@@ -61,11 +94,12 @@ export class QuitGate {
    */
   async prepareWindowClose(): Promise<boolean> {
     if (this.approvedFlag || !this.deps.hasStreamRuntime()) return true;
-    if (this.preparing) return false;
+    if (this.preparing || this.forced) return false;
     this.quitRequested = false;
-    this.preparing = this.deps.prepare().catch(() => false);
+    this.preparing = this.deps.prepare(() => !this.forced).catch(() => false);
     try {
       const proceed = await this.preparing;
+      if (this.forced) return false;
       if (!proceed || !this.quitRequested) return proceed;
       this.approvedFlag = true;
       this.deps.quit();
@@ -83,15 +117,15 @@ export class QuitGate {
 export function createStreamQuitPreparation(
   host: { confirmQuit(): Promise<boolean>; flush(): Promise<void> },
   onSaveError: (error: unknown) => void,
-): () => Promise<boolean> {
-  return async () => {
-    if (!(await host.confirmQuit())) return false;
+): (isCurrent?: () => boolean) => Promise<boolean> {
+  return async (isCurrent = () => true) => {
+    if (!(await host.confirmQuit()) || !isCurrent()) return false;
     try {
       await host.flush();
     } catch (error) {
-      onSaveError(error);
+      if (isCurrent()) onSaveError(error);
       return false;
     }
-    return true;
+    return isCurrent();
   };
 }

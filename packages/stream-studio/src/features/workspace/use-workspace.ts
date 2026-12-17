@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { sceneEditorState, SceneHistory, type SceneEditorState } from './scene-history';
 import { flattenSourceNodes } from '@lumacast/stream-model';
 import type {
@@ -16,11 +16,16 @@ export interface UseWorkspaceParams {
   setWorking: (working: boolean) => void;
   /** True while recording, streaming, or the replay buffer is active — gates profile/collection switches. */
   isOutputActive: () => boolean;
+  /** Commit staged controls while project edits are still accepted, before the final save. */
+  flushSettings?: () => Promise<void>;
+  /** Called only after a successful save, while the renderer can still send its final chunks. */
+  drainRecordings?: () => Promise<void>;
   /** Tears down runtime/selection/dialog state owned by other features ahead of a scene-collection switch. */
   onWorkspaceChanging: () => void;
 }
 
 export interface UseWorkspaceResult {
+  isClosing: () => boolean;
   project: StreamProject | null;
   setProjectValue: (update: (current: StreamProject) => StreamProject) => void;
   allSources: StreamSource[];
@@ -102,6 +107,11 @@ export function useWorkspace(params: UseWorkspaceParams): UseWorkspaceResult {
   const workspaceChangingRef = useRef(false);
   const workspaceClosingRef = useRef(false);
   const closeRequestRef = useRef(0);
+  const isClosing = useCallback(() => workspaceClosingRef.current, []);
+  // Recorder and settings hooks use this workspace themselves. Keep their latest
+  // callbacks without detaching the IPC listener on every render.
+  const shutdown = useRef(params);
+  useLayoutEffect(() => { shutdown.current = params; });
   const autosave = useMemo(() => new WorkspaceAutosave(api), [api]);
   const activeAutosaveRef = useRef(autosave);
 
@@ -170,13 +180,24 @@ export function useWorkspace(params: UseWorkspaceParams): UseWorkspaceResult {
     if (typeof api.onProjectFlush === 'function') window.addEventListener('beforeunload', beforeUnload);
     const unsubscribe = api.onProjectFlush?.(async (closing) => {
       const request = ++closeRequestRef.current;
-      workspaceClosingRef.current = closing;
-      if (!closing) return;
-      try { await autosave.flush(); }
-      catch (error) {
+      if (!closing) { workspaceClosingRef.current = false; return; }
+      let draining = false;
+      try {
+        // Visible draft commits are synchronous. Freeze subsequent edits while
+        // waiting for any settings writes, including service credentials.
+        const settings = shutdown.current.flushSettings?.();
+        workspaceClosingRef.current = true;
+        if (settings) await settings;
+        if (request !== closeRequestRef.current) return;
+        await autosave.flush();
+        if (request !== closeRequestRef.current) return;
+        draining = true;
+        await shutdown.current.drainRecordings?.();
+      } catch (error) {
         if (request === closeRequestRef.current) {
           workspaceClosingRef.current = false;
-          reportError(error);
+          if (draining) setActionError(`Could not finish recording: ${friendlyError(error)}`);
+          else reportError(error);
         }
         throw error;
       }
@@ -430,7 +451,7 @@ export function useWorkspace(params: UseWorkspaceParams): UseWorkspaceResult {
   };
 
   return {
-    project, setProjectValue, allSources, allSourcesRef, projectRef, loadingError, retryLoad,
+    isClosing, project, setProjectValue, allSources, allSourcesRef, projectRef, loadingError, retryLoad,
     activeCollectionId, collections, activeCollection, activeProfileId, profiles, activeProfile,
     collectionDialog, setCollectionDialog, profileDialog, setProfileDialog,
     collectionNameDraft, setCollectionNameDraft, profileNameDraft, setProfileNameDraft,

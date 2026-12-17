@@ -1,3 +1,4 @@
+import { workbenchReloadHandlers } from '../../../../apps/cast/main/stream/workbench-reload';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MenuItemConstructorOptions } from 'electron';
 import type { AppMenuState } from '@lumacast/commands';
@@ -120,6 +121,29 @@ afterEach(() => {
   (app as unknown as { isPackaged: boolean }).isPackaged = false;
 });
 
+it('routes reload and force reload through the workbench gate', () => {
+  const window = makeWindow();
+  const requestReload = vi.fn(async (_ignoreCache?: boolean) => undefined);
+  workbenchReloadHandlers.set(window, requestReload);
+  createApplicationMenu(window, makeState());
+  const items = flattenMenuItems(lastTemplate());
+  const reload = items.find((item) => item.id === 'reload-workbench')!;
+  const force = items.find((item) => item.id === 'force-reload-workbench')!;
+  expect(reload.role).toBeUndefined();
+  expect(force.role).toBeUndefined();
+  expect(reload.enabled).toBe(true);
+  invokeClick(reload);
+  invokeClick(force);
+  expect(requestReload.mock.calls).toEqual([[false], [true]]);
+});
+
+it('disables reload without a workbench handler', () => {
+  createApplicationMenu(makeWindow(), makeState());
+  const items = flattenMenuItems(lastTemplate());
+  expect(items.find((item) => item.id === 'reload-workbench')?.enabled).toBe(false);
+  expect(items.find((item) => item.id === 'force-reload-workbench')?.enabled).toBe(false);
+});
+
 describe('applicationMenuDescriptorsEqual', () => {
   it('treats structurally identical descriptors as equal regardless of object identity', () => {
     const item = (): SerializableMenuItem => ({ id: 'file', label: 'File', submenu: [{ commandId: 'file.newPresentation', label: 'New Presentation' }] });
@@ -239,7 +263,7 @@ describe('createApplicationMenu', () => {
     expect(viewItems('show').map((item) => item.checked)).toEqual([true, false, false]);
   });
 
-  it('disables Clear All Layers in Stream mode and keeps it enabled elsewhere', () => {
+  it('disables Clear All Layers in Stream and Settings and keeps it enabled in Show and editors', () => {
     const clearAll = (mode: AppMenuState['workbenchMode']) => {
       resetApplicationMenuState();
       createApplicationMenu(null, makeState({ workbenchMode: mode }));
@@ -247,6 +271,7 @@ describe('createApplicationMenu', () => {
     };
 
     expect(clearAll('stream').enabled).toBe(false);
+    expect(clearAll('settings').enabled).toBe(false);
     expect(clearAll('show').enabled).not.toBe(false);
     expect(clearAll('item-editor').enabled).not.toBe(false);
   });

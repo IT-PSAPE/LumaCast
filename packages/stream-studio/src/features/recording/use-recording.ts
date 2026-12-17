@@ -14,6 +14,8 @@ interface ActiveRecording {
   writeQueue: Promise<void>;
   failure: unknown;
   stoppedChannels: number;
+  finished: Promise<Error | null>;
+  complete: (error: Error | null) => void;
 }
 
 export interface UseRecordingParams {
@@ -24,6 +26,7 @@ export interface UseRecordingParams {
   programCanvasRef: RefObject<HTMLCanvasElement | null>;
   ensureMixer: () => AudioMixerEngine;
   setActionError: (message: string) => void;
+  isClosing?: () => boolean;
   working: boolean;
   setWorking: Dispatch<SetStateAction<boolean>>;
 }
@@ -40,6 +43,8 @@ export interface UseRecordingResult {
   recordingPreferencesError: string;
   startRecording: () => Promise<void>;
   stopRecording: () => void;
+  /** Stop recording and await pending opens, final chunks, and file finalization. */
+  drainForShutdown: () => Promise<void>;
   pauseRecording: () => void;
   resumeRecording: () => void;
   showRecordingsFolder: () => void;
@@ -51,7 +56,7 @@ export interface UseRecordingResult {
   remuxRecording: () => Promise<void>;
   chooseRecordingDirectory: () => Promise<void>;
   useDefaultRecordingDirectory: () => Promise<void>;
-  handleRecordingFilenameBlur: (filenameFormat: string) => void;
+  handleRecordingFilenameBlur: (filenameFormat: string) => Promise<void>;
   /** Whether a recording is currently in progress — feeds `useWorkspace`'s collection/profile-switch gate. */
   isActive: () => boolean;
   /** Whether a recording is actively writing right now (false while paused, unlike `isActive`) — feeds the Ctrl+Shift+R hotkey. */
@@ -75,6 +80,8 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
   const [recoveryFiles, setRecoveryFiles] = useState<RecoveryFile[]>([]);
 
   const recording = useRef<ActiveRecording | null>(null);
+  const pendingStart = useRef<Promise<void> | null>(null);
+  const draining = useRef<Promise<void> | null>(null);
   const recordingPreferencesRef = useRef(recordingPreferences);
   recordingPreferencesRef.current = recordingPreferences;
 
@@ -109,16 +116,17 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
     } catch (error) {
       setRecordingPreferences(recordingPreferencesRef.current);
       setRecordingPreferencesError(`Recording preferences could not be saved: ${friendlyError(error)}`);
+      throw error;
     }
   };
 
-  const handleRecordingFilenameBlur = (filenameFormat: string) => {
+  const handleRecordingFilenameBlur = async (filenameFormat: string) => {
     if (!validateRecordingFilenameFormat(filenameFormat)) {
       setRecordingPreferences(recordingPreferencesRef.current);
       setRecordingPreferencesError('Use a valid filename format.');
       return;
     }
-    void persistRecordingFilenameFormat(filenameFormat);
+    await persistRecordingFilenameFormat(filenameFormat);
   };
 
   const chooseRecordingDirectory = async () => {
@@ -144,8 +152,8 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
     }
   };
 
-  const startRecording = async () => {
-    if (!project || recording.current || working) return;
+  const startRecordingSession = async () => {
+    if (!project) return;
     const canvas = programCanvasRef.current;
     if (!canvas) { fail('Program output is not ready.'); return; }
     setWorking(true);
@@ -191,7 +199,9 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
           captureStream: capture,
         });
       }
-      const active: ActiveRecording = { id: file.id, channels, startedAt: Date.now(), pausedAt: null, accumulatedPauseMs: 0, writeQueue: Promise.resolve(), failure: null, stoppedChannels: 0 };
+      let complete!: ActiveRecording['complete'];
+      const finished = new Promise<Error | null>((resolve) => { complete = resolve; });
+      const active: ActiveRecording = { id: file.id, channels, startedAt: Date.now(), pausedAt: null, accumulatedPauseMs: 0, writeQueue: Promise.resolve(), failure: null, stoppedChannels: 0, finished, complete };
       activeSession = active;
       recording.current = active;
       const stopAll = () => stopRecordingChannels(channels);
@@ -200,19 +210,21 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
         if (active.stoppedChannels !== channels.length) return;
         setRecordingFinalizing(true);
         void (async () => {
+          let failure: Error | null = null;
           try {
             await active.writeQueue;
-            if (active.failure) throw active.failure;
             const name = await api.closeRecording(active.id);
-            setRecordingError(null);
-            setActionError(`Saved ${name}`);
-          } catch (error) {
-            try {
-              const name = await api.closeRecording(active.id);
-              fail(`Saved partial recording ${name}. ${friendlyError(active.failure ?? error)}`);
-            } catch (closeError) {
-              fail(`Recording could not be completed: ${friendlyError(active.failure ?? closeError)}`);
+            if (active.failure) {
+              failure = new Error(`Saved partial recording ${name}. ${friendlyError(active.failure)}`);
+              fail(failure.message);
+            } else {
+              setRecordingError(null);
+              setActionError(`Saved ${name}`);
             }
+          } catch (error) {
+            const detail = friendlyError(error);
+            failure = new Error(`Recording could not be completed: ${detail}${active.failure ? ` ${friendlyError(active.failure)}` : ''}`);
+            fail(failure.message);
           } finally {
             active.channels.forEach((channel) => channel.captureStream.getTracks().forEach((track) => track.stop()));
             if (recording.current === active) recording.current = null;
@@ -220,6 +232,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
             setRecordingPausedAt(null);
             setRecordingAccumulatedPauseMs(0);
             setRecordingFinalizing(false);
+            active.complete(failure);
           }
         })();
       };
@@ -229,7 +242,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
           active.writeQueue = active.writeQueue.then(async () => {
             await api.writeRecordingChunk(active.id, channel.track, await event.data.arrayBuffer());
           }).catch((error) => {
-            active.failure = error;
+            active.failure ??= error;
             fail(`Recording write failed: ${friendlyError(error)}`);
             stopAll();
           });
@@ -260,14 +273,47 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
       }
       if (activeSession && recording.current === activeSession) recording.current = null;
       captureStreams.forEach((stream) => stream.getTracks().forEach((track) => track.stop()));
-      if (file) await api.abortRecording(file.id).catch(() => undefined);
+      if (file) {
+        try { await api.abortRecording(file.id); }
+        catch (abortError) {
+          const failure = new Error(`Could not start recording: ${friendlyError(error)} Recording cleanup failed: ${friendlyError(abortError)}`);
+          fail(failure.message);
+          throw failure;
+        }
+      }
       fail(`Could not start recording: ${friendlyError(error)}`);
     } finally { setWorking(false); }
+  };
+
+  const startRecording = async () => {
+    if (!project || recording.current || pendingStart.current || draining.current || working || params.isClosing?.()) return;
+    const operation = startRecordingSession();
+    pendingStart.current = operation;
+    try { await operation; }
+    catch { /* The session reports cleanup failures and shutdown also observes them. */ }
+    finally { if (pendingStart.current === operation) pendingStart.current = null; }
   };
 
   const stopRecording = () => {
     const active = recording.current;
     if (active) stopRecordingChannels(active.channels);
+  };
+
+  const drainForShutdown = () => {
+    if (draining.current) return draining.current;
+    const stopping = recording.current;
+    const operation = (async () => {
+      await pendingStart.current;
+      const active = recording.current ?? stopping;
+      if (!active) return;
+      stopRecordingChannels(active.channels);
+      const failure = await active.finished;
+      if (failure) throw failure;
+    })();
+    draining.current = operation;
+    const clear = () => { if (draining.current === operation) draining.current = null; };
+    void operation.then(clear, clear);
+    return operation;
   };
 
   const showRecordingsFolder = () => {
@@ -334,7 +380,7 @@ export function useRecording(params: UseRecordingParams): UseRecordingResult {
   return {
     recordingStartedAt, recordingPausedAt, recordingAccumulatedPauseMs, recordingFinalizing,
     recordingPreferences, setRecordingPreferences, recordingPreferencesError, recordingError,
-    startRecording, stopRecording, pauseRecording, resumeRecording,
+    startRecording, stopRecording, drainForShutdown, pauseRecording, resumeRecording,
     showRecordingsFolder, recoveryFiles, recoverRecordingFile, discardRecoveryFile, dismissRecoveryFiles: () => setRecoveryFiles([]), remuxRecording, chooseRecordingDirectory, useDefaultRecordingDirectory,
     handleRecordingFilenameBlur,
     isActive: () => recording.current !== null,

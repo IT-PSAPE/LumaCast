@@ -154,9 +154,11 @@ export interface StreamHost {
   /** The same question for a reload, which ends every output too. */
   confirmReload(): Promise<boolean>;
   /** Saves the project: asks the renderer to flush, then drains the stores. Rejects when it cannot be saved. */
-  flush(): Promise<void>;
+  flush(owner?: 'close' | 'reload'): Promise<void>;
+  /** Only for termination signals or OS session end. Retain source tracks instead of waiting for a long export. */
+  prepareForTermination(): void;
   /** Lets the studio accept edits again after a flush whose close or reload did not happen. */
-  resume(): void;
+  resume(owner?: 'reload'): void;
   /** Ends every output and helper gracefully. Safe to call again; the runtime can be used afterwards. */
   teardown(): Promise<void>;
   /** Synchronous last resort: kills every encoder and helper process. Idempotent. */
@@ -236,12 +238,15 @@ export function createStreamHost(options: StreamHostOptions): StreamHost {
   let unregisterIpc: (() => void) | null = null;
   let ndi: NdiIpcRegistration | null = null;
   let workspaceShutdown: WorkspaceShutdown | null = null;
+  let tearingDown: Promise<void> | null = null;
   let mediaProtocolRegistered = false;
 
+  const isClosing = () => Boolean(tearingDown || workspaceShutdown?.isClosing);
   const registerNdi = (): NdiIpcRegistration => (overrides.registerNdi ?? registerNdiIpc)(
     () => getWindow()?.webContents ?? null,
     isTrustedUrl,
     options.resources.ndiHost,
+    { isClosing },
   );
 
   const isWorkbench = (webContents: WebContents): boolean => {
@@ -303,13 +308,28 @@ export function createStreamHost(options: StreamHostOptions): StreamHost {
       try {
         unregisterIpc = (overrides.registerIpc ?? registerStreamIpc)({
           ...built,
+          isClosing,
+          acceptsRecordingOpens: () => !tearingDown && (workspaceShutdown?.acceptsRecordingOpens ?? true),
           getContents,
           isTrustedUrl,
           recordingDirectory: () => host.recordingDirectory(),
           excludeChannels: options.mode === 'embedded' ? EMBEDDED_EXCLUDED_CHANNELS : undefined,
         });
         ndi = registerNdi();
-        workspaceShutdown = new WorkspaceShutdown(ipcMain, getContents, isTrustedUrl, () => built.projectStore.flush());
+        workspaceShutdown = new WorkspaceShutdown(ipcMain, getContents, isTrustedUrl, () => built.projectStore.flush(), undefined, {
+          isExporting: () => built.recordings.isExporting,
+          offerCancellation(signal) {
+            const window = getWindow();
+            if (!window || window.isDestroyed()) return;
+            void showMessageBox({
+              type: 'warning', message: 'Recording export is still running.',
+              detail: 'Stopping export keeps the original WebM tracks for recovery and cancels closing.',
+              buttons: ['Stop export', 'Keep waiting'], defaultId: 1, cancelId: 1, noLink: true, signal,
+            }).then(({ response }) => {
+              if (!signal.aborted && response === 0 && built.recordings.isExporting) built.recordings.cancelFinalizations();
+            }).catch(() => undefined);
+          },
+        });
       } catch (error) {
         // Half a runtime is not started: undo it, so the next start() tries again instead of reporting success.
         host.unregister();
@@ -360,24 +380,46 @@ export function createStreamHost(options: StreamHostOptions): StreamHost {
     },
     isHelperWindow: (window) => helperWindows.has(window),
     liveActivity: () => services
-      ? { streamOutputs: services.streamOutput.activeCount + (services.zoomStreaming.isActive ? 1 : 0), recordings: services.recordings.activeCount }
+      ? {
+        streamOutputs: services.streamOutput.activeCount + (services.zoomStreaming.isActive ? 1 : 0) + (services.youtubeLive.isStarting ? 1 : 0),
+        recordings: services.recordings.activeCount,
+        ...(ndi?.isSending ? { ndiSending: true } : {}),
+      }
       : NO_ACTIVITY,
     confirmQuit: async (activity = host.liveActivity()) => !isLive(activity) || confirmLiveQuit(activity, showMessageBox),
     confirmReload: () => confirmLiveQuit(host.liveActivity(), showMessageBox, 'reload'),
-    flush: () => workspaceShutdown?.flush() ?? Promise.resolve(),
-    resume: () => workspaceShutdown?.resume(),
-    async teardown() {
-      if (!services) return;
+    flush: (owner) => workspaceShutdown?.flush(owner) ?? Promise.resolve(),
+    prepareForTermination() {
+      workspaceShutdown?.prepareForTermination();
+      services?.recordings.prepareForTermination();
+    },
+    resume: (owner) => workspaceShutdown?.resume(owner),
+    teardown() {
+      if (tearingDown) return tearingDown;
+      if (!services) return Promise.resolve();
       const { browserSources, applicationAudio, youtubeLive, streamOutput, recordings, zoomStreaming, globalHotkeys } = services;
-      browserSources.closeAll();
-      applicationAudio.stopAll();
-      globalHotkeys.unregisterAll();
       const closing = ndi;
-      // A closed NDI client cannot be reused, so a fresh one takes over for an app that keeps running.
-      closing?.unregister();
-      ndi = registerNdi();
-      await Promise.allSettled([youtubeLive.stopAll(), streamOutput.stopAll(), recordings.closeAll(), closing?.close()]);
-      zoomStreaming.stopAll();
+      const tasks = [
+        () => browserSources.closeAll(),
+        () => applicationAudio.stopAll(),
+        () => globalHotkeys.unregisterAll(),
+        () => zoomStreaming.stopAll(),
+        () => youtubeLive.stopAll(),
+        () => streamOutput.stopAll(),
+        () => recordings.closeAll(),
+        async () => {
+          // Replace the closed NDI client for reloads and later windows on macOS.
+          closing?.unregister();
+          try { ndi = registerNdi(); }
+          finally { await closing?.close(); }
+        },
+      ];
+      tearingDown = Promise.allSettled(tasks.map(async (stop) => stop())).then((results) => {
+        const errors = results.flatMap((result) => result.status === 'rejected' ? [result.reason] : []);
+        if (errors.length) throw new AggregateError(errors, errors.map((error: unknown) =>
+          error instanceof Error ? error.message : 'An output could not be stopped.').join('\n'));
+      }).finally(() => { tearingDown = null; });
+      return tearingDown;
     },
     killAll() {
       if (!services) return;

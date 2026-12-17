@@ -39,6 +39,44 @@ describe('workspace persistence ownership', () => {
     expect(f.api.saveProject).toHaveBeenCalledTimes(1);
   });
 
+  it('commits visible controls before locking and waits for the project and both recorder drains', async () => {
+    const f = fixture();
+    const writing = deferred<void>();
+    const stopping = deferred<void>();
+    const drainRecordings = vi.fn(() => stopping.promise);
+    f.api.saveProject.mockReturnValueOnce(writing.promise);
+    const flushSettings = vi.fn(async () => {
+      result.current.setProjectValue((project) => ({ ...project, studioMode: true }));
+    });
+    const { result } = renderHook(() => useWorkspace({ ...f.params, flushSettings, drainRecordings }));
+    await act(async () => {});
+    const acknowledged = vi.fn();
+    let closing!: Promise<void>;
+    await act(async () => { closing = f.close().then(acknowledged); });
+    expect(result.current.isClosing()).toBe(true);
+    expect(f.api.saveProject).toHaveBeenCalledWith('collection-a', 'profile-a', expect.objectContaining({ studioMode: true }));
+    expect(drainRecordings).not.toHaveBeenCalled();
+    await act(async () => { writing.resolve(); });
+    expect(drainRecordings).toHaveBeenCalledOnce();
+    expect(acknowledged).not.toHaveBeenCalled();
+    await act(async () => { stopping.resolve(); await closing; });
+    expect(acknowledged).toHaveBeenCalledOnce();
+  });
+
+  it('does not stop a recorder after a timed out save resumes the workspace', async () => {
+    const f = fixture();
+    const writing = deferred<void>();
+    const drainRecordings = vi.fn();
+    const { result } = renderHook(() => useWorkspace({ ...f.params, flushSettings: () => writing.promise, drainRecordings }));
+    await act(async () => {});
+    const closing = f.close();
+    await f.close(false);
+    writing.resolve();
+    await closing;
+    expect(result.current.isClosing()).toBe(false);
+    expect(drainRecordings).not.toHaveBeenCalled();
+  });
+
   it('drains the newest revision queued while a write is pending in order', async () => {
     const f = fixture();
     const write = deferred<void>();
@@ -59,10 +97,12 @@ describe('workspace persistence ownership', () => {
   it('retains a failed final revision and resumes editing for a second close attempt', async () => {
     const f = fixture();
     f.api.saveProject.mockRejectedValueOnce(new Error('Disk unavailable'));
-    const { result } = renderHook(() => useWorkspace(f.params));
+    const drainRecordings = vi.fn();
+    const { result } = renderHook(() => useWorkspace({ ...f.params, drainRecordings }));
     await act(async () => {});
     act(() => result.current.setProjectValue((project) => ({ ...project, studioMode: true })));
     await act(async () => { await expect(f.close()).rejects.toThrow('Disk unavailable'); });
+    expect(drainRecordings).not.toHaveBeenCalled();
     expect(f.params.setActionError).toHaveBeenCalledWith('Could not save project settings: Disk unavailable');
     await act(async () => {
       result.current.setProjectValue((project) => ({ ...project, studioMode: false }));

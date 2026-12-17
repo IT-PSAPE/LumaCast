@@ -145,6 +145,7 @@ Numbers are unique across all areas, and a new record takes the next free number
 | 0133 | [Stream pipeline health, data-loss signalling, and recording recovery](0133-stream-pipeline-health-data-loss-and-recording-recovery.md) | Accepted |
 | 0139 | [Stream is dark-only, and its data directory is overridable](0139-stream-dark-only-interface-and-data-directory-override.md) | Accepted |
 | 0146 | [LumaCast hosts LumaStream's studio as its Stream mode](0146-stream-mode-inside-lumacast.md) | Accepted |
+| 0150 | [Stream recording shutdown and WebM continuity](0150-stream-recording-and-webm-continuity.md) | Implemented |
 
 ## Chord
 

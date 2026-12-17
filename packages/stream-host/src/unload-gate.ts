@@ -8,6 +8,10 @@ export interface UnloadGateDependencies {
   isClosing: () => boolean;
   /** Reports a project that could not be saved; the page stays. */
   onError: (error: unknown) => void;
+  /** Runs only after the operator approves and the project is saved. */
+  beforeReload?: () => void | Promise<void>;
+  /** Arms renderer recovery immediately before the reload. */
+  onReload?: () => void;
 }
 
 /**
@@ -16,20 +20,42 @@ export interface UnloadGateDependencies {
  * and a reload is issued again once the operator agreed to stop what is live and the project is saved.
  */
 export function attachUnloadGate(
-  contents: Pick<WebContents, 'on' | 'reload' | 'isDestroyed'>,
+  contents: Pick<WebContents, 'on' | 'reload' | 'reloadIgnoringCache' | 'isDestroyed'>,
   host: Pick<StreamHost, 'confirmReload' | 'flush' | 'resume'>,
   deps: UnloadGateDependencies,
-): void {
+): (ignoreCache?: boolean) => Promise<void> {
   let reloadTask: Promise<void> | null = null;
   let reloadApproved = false;
-  const reload = async (): Promise<void> => {
-    if (!(await host.confirmReload())) return;
-    await host.flush();
-    // The close or quit saves again when it goes ahead; if it is cancelled, the page must accept edits.
-    if (deps.isClosing()) { host.resume(); return; }
+  const reload = async (ignoreCache: boolean): Promise<void> => {
+    if (!(await host.confirmReload()) || deps.isClosing()) return;
+    await host.flush('reload');
+    // A confirmed close owns the same flush. Release only a reload-owned freeze.
+    if (deps.isClosing()) { host.resume('reload'); return; }
     if (contents.isDestroyed()) return;
+    try {
+      await deps.beforeReload?.();
+    } catch (error) {
+      host.resume('reload');
+      throw error;
+    }
+    if (deps.isClosing()) { host.resume('reload'); return; }
+    if (contents.isDestroyed()) return;
+    deps.onReload?.();
     reloadApproved = true;
-    contents.reload();
+    try {
+      if (ignoreCache) contents.reloadIgnoringCache();
+      else contents.reload();
+    } catch (error) {
+      reloadApproved = false;
+      host.resume('reload');
+      throw error;
+    }
+  };
+  const requestReload = (ignoreCache = false): Promise<void> => {
+    if (reloadTask) return reloadTask;
+    if (deps.isClosing()) return Promise.resolve();
+    reloadTask = reload(ignoreCache).catch(deps.onError).finally(() => { reloadTask = null; });
+    return reloadTask;
   };
   contents.on('will-prevent-unload', (event: Event) => {
     if (deps.isApproved() || reloadApproved) {
@@ -38,7 +64,10 @@ export function attachUnloadGate(
       event.preventDefault();
       return;
     }
-    if (reloadTask || deps.isClosing()) return;
-    reloadTask = reload().catch(deps.onError).finally(() => { reloadTask = null; });
+    void requestReload();
   });
+  // A page without a beforeunload handler may reload without emitting
+  // will-prevent-unload. Do not carry approval into the next page.
+  contents.on('did-navigate', () => { reloadApproved = false; });
+  return requestReload;
 }

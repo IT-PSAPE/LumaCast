@@ -96,13 +96,8 @@ describe('what LumaCast must not take from LumaStream', () => {
     expect(index).toMatch(/!streamHost\.isHelperWindow\(window\)\) window\.hide\(\)/);
   });
 
-  it('asks before anything of Cast shuts down, and leaves lost-page cleanup to the stream host', () => {
+  it('leaves lost-page cleanup to the stream host', () => {
     const index = readFileSync(path.join(mainDir, 'index.ts'), 'utf8');
-    const beforeQuit = index.slice(index.indexOf("app.on('before-quit'"));
-    expect(beforeQuit.indexOf('quitGate.handleBeforeQuit(event)')).toBeGreaterThan(-1);
-    expect(beforeQuit.indexOf('quitGate.handleBeforeQuit(event)')).toBeLessThan(beforeQuit.indexOf('isShuttingDown = true'));
-    expect(beforeQuit.indexOf('quitGate.handleBeforeQuit(event)')).toBeLessThan(beforeQuit.indexOf("teardownNdi('before-quit')"));
-    expect(beforeQuit.indexOf('streamHost.teardown()')).toBeLessThan(beforeQuit.indexOf('disposeIpcHandlers()'));
     expect(index).toContain('streamHost.attachWindow(window)');
     expect(index).toContain('attachUnloadGate(window.webContents, streamHost, {');
     // A reload that is refused or fails to save must find its outputs still running.

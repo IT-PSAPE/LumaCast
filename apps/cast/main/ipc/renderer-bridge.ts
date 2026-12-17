@@ -13,33 +13,8 @@ import { ipcMain } from 'electron';
 export interface RendererBridgeDeps {
   pathGrants: PathGrantRegistry;
   recoveryState: RecoveryStateStore;
-  /** Reloads the main window's renderer; absent in headless registrations. */
-  reloadRenderer?: () => void;
-  /** NDI blackout awaited before the reload. */
-  blackoutNdi?: () => void | Promise<void>;
-}
-
-/**
- * A renderer-initiated reload (the root error boundary's Reload) must go through
- * the same recovery path as a crash: arm the one-shot `recovered` flag first so
- * the fresh renderer restores the last reported live slide, then reload.
- */
-export async function reloadRendererThroughRecovery(
-  recoveryState: RecoveryStateStore,
-  reload: (() => void) | undefined,
-  blackoutNdi?: () => void | Promise<void>,
-): Promise<boolean> {
-  if (!reload) return false;
-  // Receivers go black before the renderer (the NDI frame source) is torn
-  // down, matching the crash path; a failed blackout never blocks the reload.
-  try {
-    await blackoutNdi?.();
-  } catch (error) {
-    console.error('NDI blackout failed during renderer reload', error);
-  }
-  recoveryState.markRecovered();
-  reload();
-  return true;
+  /** Use the workbench gate even when the root error boundary has unmounted the studio. */
+  reloadRenderer?: () => Promise<void> | undefined;
 }
 
 export function registerRendererBridgeChannels(deps: RendererBridgeDeps): void {
@@ -52,7 +27,7 @@ export function registerRendererBridgeChannels(deps: RendererBridgeDeps): void {
       console.error(`[IPC ${RECOVERY_CHANNELS.reloadRenderer}]`, error);
       return;
     }
-    void reloadRendererThroughRecovery(recoveryState, deps.reloadRenderer, deps.blackoutNdi).catch((error: unknown) => {
+    void deps.reloadRenderer?.()?.catch((error: unknown) => {
       console.error(`[IPC ${RECOVERY_CHANNELS.reloadRenderer}]`, error);
     });
   });

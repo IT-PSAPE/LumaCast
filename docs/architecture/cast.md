@@ -786,14 +786,15 @@ holds the host wiring, and the studio itself is `@lumacast/stream-studio` and
   database, snapshots, and project backup do not include it.
 - **Permissions.** Camera, microphone, and screen capture are denied until the
   host has started, and then follow the host's source-scoped rules.
-- **Quit.** `QuitGate` confirms stopping live channels and saves the stream
-  project before Cast sets `isShuttingDown` or tears down NDI. Cancelling
-  leaves every output as it was. Closing the window and reloading ask the same
-  question (`attachUnloadGate`).
+- **Quit.** `QuitGate` confirms live channels, flushes settings and the project,
+  and awaits recording tails and replay saves before Cast tears down outputs.
+  Cancelling the initial confirmation leaves live outputs running. The window
+  close and reload paths use the same flush (ADR-0150).
 - **Window size.** The workbench is at least 830 px wide, the sum of Stream's
   panel minimums.
-- **NDI.** Stream's NDI runs in its own utility process. It shares no sender,
-  session, or diagnostics with Cast's senders.
+- **NDI.** Stream has one sender in its own utility process. Its owner can
+  stop it. Other routes wait until it is free. After renderer recovery, Show
+  and Stream NDI stay off until the operator enables them (ADR-0147).
 
 ## Output channels (ADR-0147)
 

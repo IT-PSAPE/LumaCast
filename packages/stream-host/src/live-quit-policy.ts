@@ -5,6 +5,7 @@
 export interface LiveActivity {
   streamOutputs: number;
   recordings: number;
+  ndiSending?: boolean;
 }
 
 /** What ends the live outputs: leaving the app, or reloading the page that draws them. */
@@ -12,6 +13,7 @@ export type LiveStopAction = 'quit' | 'reload';
 
 export interface LiveQuitPrompt {
   type: 'warning';
+  signal?: AbortSignal;
   message: string;
   detail: string;
   buttons: [string, string];
@@ -23,7 +25,7 @@ export interface LiveQuitPrompt {
 export const STOP_AND_QUIT_INDEX = 0;
 
 export function isLive(activity: LiveActivity): boolean {
-  return activity.streamOutputs > 0 || activity.recordings > 0;
+  return activity.streamOutputs > 0 || activity.recordings > 0 || activity.ndiSending === true;
 }
 
 function plural(count: number, singular: string, pluralForm: string): string {
@@ -34,7 +36,8 @@ export function describeLiveActivity(activity: LiveActivity): string {
   const parts: string[] = [];
   if (activity.streamOutputs > 0) parts.push(activity.streamOutputs === 1 ? 'a live stream' : `${activity.streamOutputs} live streams`);
   if (activity.recordings > 0) parts.push(activity.recordings === 1 ? 'a recording' : `${activity.recordings} recordings`);
-  return parts.join(' and ');
+  if (activity.ndiSending) parts.push('an NDI output');
+  return parts.length > 2 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts.join(' and ');
 }
 
 export function buildLiveQuitPrompt(activity: LiveActivity, action: LiveStopAction = 'quit'): LiveQuitPrompt {
@@ -43,7 +46,7 @@ export function buildLiveQuitPrompt(activity: LiveActivity, action: LiveStopActi
   return {
     type: 'warning',
     message: `Stop ${description} and ${action}?`,
-    detail: `${action === 'quit' ? 'Quitting' : 'Reloading'} ends ${plural(activity.streamOutputs + activity.recordings, 'it', 'them')} immediately.${ending}`,
+    detail: `${action === 'quit' ? 'Quitting' : 'Reloading'} ends ${plural(activity.streamOutputs + activity.recordings + (activity.ndiSending ? 1 : 0), 'it', 'them')} immediately.${ending}`,
     buttons: [`Stop and ${action}`, 'Cancel'],
     defaultId: 1,
     cancelId: 1,

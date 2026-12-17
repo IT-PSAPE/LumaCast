@@ -12,6 +12,7 @@ import { createNdiHandlers, registerNdiChannels } from './ndi';
 import { createProjectHandlers } from './project';
 import { createShellHandlers } from './shell';
 import { registerRendererBridgeChannels } from './renderer-bridge';
+import { workbenchReloadHandlers } from '../stream/workbench-reload';
 import { createPathGrantRegistry } from '../path-grants';
 import { createRecoveryStateStore } from '../recovery-state';
 import { type RpcHandlerMap, registerRpcHandlers } from './rpc';
@@ -121,10 +122,9 @@ export const registerIpcHandlers = (
   registerRendererBridgeChannels({
     pathGrants,
     recoveryState: options.recoveryState ?? createRecoveryStateStore(),
-    blackoutNdi: options.blackoutNdi,
     reloadRenderer: () => {
       const window = getMainWindow();
-      if (window && !window.isDestroyed()) window.webContents.reload();
+      if (window && !window.isDestroyed()) return workbenchReloadHandlers.get(window)?.();
     },
   });
 

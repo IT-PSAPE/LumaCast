@@ -1,3 +1,4 @@
+import { workbenchReloadHandlers } from './stream/workbench-reload';
 import { app, BrowserWindow, Menu, type MenuItemConstructorOptions, shell } from 'electron';
 import { APP_MENU_EVENTS, type InlineWindowMenuBounds } from '@lumacast/protocol';
 import type { AppMenuCommandId, AppMenuState } from '@lumacast/commands';
@@ -282,8 +283,8 @@ function buildViewMenu(state: AppMenuState): SerializableMenuItem[] {
       ],
     },
     { type: 'separator' },
-    { role: 'reload' },
-    { role: 'forceReload' },
+    { id: 'reload-workbench', label: 'Reload', accelerator: 'CmdOrCtrl+R' },
+    { id: 'force-reload-workbench', label: 'Force Reload', accelerator: 'CmdOrCtrl+Shift+R' },
     { role: 'toggleDevTools' },
     { type: 'separator' },
     { role: 'resetZoom' },
@@ -319,8 +320,8 @@ function buildPlaybackMenu(state: AppMenuState): SerializableMenuItem[] {
       label: 'Clear All Layers',
       accelerator: 'CmdOrCtrl+Shift+Backspace',
       registerAccelerator: false,
-      // Stream mode owns the keyboard: nothing here may act on Show's output.
-      enabled: state.workbenchMode !== 'stream',
+      // Stream and Settings cannot act on Show's output.
+      enabled: state.workbenchMode !== 'stream' && state.workbenchMode !== 'settings',
     }),
     { type: 'separator' },
     commandDescriptor('playback.toggleAudienceOutput', {
@@ -465,6 +466,18 @@ function toMenuTemplateItem(item: SerializableMenuItem, browserWindow: BrowserWi
 
   if (item.id === 'learn-more') {
     return { ...base, click: () => { void shell.openExternal('https://github.com/IT-PSAPE/LumaCast'); } };
+  }
+
+  if (item.id === 'reload-workbench' || item.id === 'force-reload-workbench') {
+    const ignoreCache = item.id === 'force-reload-workbench';
+    return {
+      ...base,
+      enabled: !!browserWindow && workbenchReloadHandlers.has(browserWindow),
+      click: () => {
+        if (!browserWindow || browserWindow.isDestroyed()) return;
+        void workbenchReloadHandlers.get(browserWindow)?.(ignoreCache);
+      },
+    };
   }
 
   if (item.submenu) {

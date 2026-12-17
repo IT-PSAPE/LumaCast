@@ -115,6 +115,49 @@ describe('StreamStudioProvider', () => {
     expect([canvas.width, canvas.height]).toEqual([output.width, output.height]);
   });
 
+  it('keeps the projector Preview canvas painting when the monitor unmounts and returns', async () => {
+    const captureDescriptor = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'captureStream');
+    const stop = vi.fn();
+    const stream = { getTracks: () => [{ stop }] } as unknown as MediaStream;
+    const capture = vi.fn(function (this: HTMLCanvasElement, _frameRate: number) { return stream; });
+    Object.defineProperty(HTMLCanvasElement.prototype, 'captureStream', { configurable: true, value: capture });
+    const popup = { document: document.implementation.createHTMLDocument(), closed: false, focus: vi.fn(), close: vi.fn() };
+    vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    try {
+      const { setMonitor } = mount(true);
+      await settle();
+      const monitorCanvas = document.querySelector('.stage-surface canvas');
+      act(() => harness!.workbench!.features.multiview.openProjector('preview'));
+      const outputCanvas = capture.mock.instances[0]!;
+      const { width, height } = harness!.workbench!.runtime.project.output;
+      expect(outputCanvas).not.toBe(monitorCanvas);
+      expect(outputCanvas.closest('.program-offscreen')).not.toBeNull();
+      expect([outputCanvas.width, outputCanvas.height]).toEqual([width, height]);
+      const paints = () => contexts.get(outputCanvas)!.fillRect.mock.calls.length;
+      await settle();
+      const before = paints();
+
+      setMonitor(false);
+      await settle();
+      expect(outputCanvas.isConnected).toBe(true);
+      expect(paints()).toBeGreaterThan(before);
+      setMonitor(true);
+      await settle();
+      expect(outputCanvas.isConnected).toBe(true);
+      expect(capture).toHaveBeenCalledOnce();
+      expect(stop).not.toHaveBeenCalled();
+
+      act(() => harness!.workbench!.features.scenes.toggleStudioMode());
+      await settle(20);
+      expect(outputCanvas.isConnected).toBe(false);
+      expect(stop).toHaveBeenCalledOnce();
+    } finally {
+      if (captureDescriptor) Object.defineProperty(HTMLCanvasElement.prototype, 'captureStream', captureDescriptor);
+      else Reflect.deleteProperty(HTMLCanvasElement.prototype, 'captureStream');
+    }
+  });
+
   it('starts a new project in Studio Mode and follows the stored choice', async () => {
     expect(createDefaultProject('win32').studioMode).toBe(true);
     const stored = { ...createDefaultProject('win32'), studioMode: true };

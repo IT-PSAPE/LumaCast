@@ -5,6 +5,7 @@ import { applyTitleBarOverlay, windowChromeOptions } from '@lumacast/desktop';
 import { STREAM_HOST_SCHEMES, attachUnloadGate } from '@lumacast/stream-host';
 import { PERSISTENCE_EVENTS, type PersistenceProgress } from '@lumacast/protocol';
 import { createApplicationMenu } from './application-menu';
+import { workbenchReloadHandlers } from './stream/workbench-reload';
 import { createWorkbenchWebPreferences } from './web-preferences';
 import { disposeIpcHandlers, registerIpcHandlers } from './ipc';
 import { installPermissionPolicy } from './permissions';
@@ -90,11 +91,20 @@ const recoveryState = createRecoveryStateStore();
 const streamHost = createCastStreamHost({ userDataPath, getWindow: () => mainWindow, windowIcon: getAppIcon() });
 const outputDisplays = createOutputDisplays(() => mainWindow);
 const showStreamSaveError = (error: unknown): void => {
-  dialog.showErrorBox(`${APP_NAME} could not save Stream settings`, error instanceof Error ? error.message : 'Stream settings could not be saved. Try again.');
+  dialog.showErrorBox(`${APP_NAME} could not save Stream work`, error instanceof Error ? error.message : 'Stream work could not be saved. Try again.');
+};
+const reportStreamTeardownError = (error: unknown, suppressDialog = false): void => {
+  console.error('[Main process stream teardown failure]', error);
+  if (!quitGate.isForced && !suppressDialog) {
+    dialog.showErrorBox(`${APP_NAME} could not finish stopping Stream`, error instanceof Error ? error.message : 'Some Stream outputs could not be stopped. Check the recording directory before restarting.');
+  }
 };
 const quitGate = new QuitGate({
   hasStreamRuntime: () => streamHost.started,
   prepare: createStreamQuitPreparation(streamHost, showStreamSaveError),
+  flush: () => streamHost.flush(),
+  prepareForTermination: () => streamHost.prepareForTermination(),
+  onForceError: (error) => console.error('[Main process forced stream save failure]', error),
   quit: () => app.quit(),
 });
 let unregisterStreamStart: (() => void) | null = null;
@@ -186,14 +196,8 @@ process.on('exit', () => {
   teardownNdi('exit');
 });
 
-if (process.platform !== 'win32') {
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-    process.on(signal, () => {
-      quitGate.approve();
-      teardownNdi(signal);
-      app.quit();
-    });
-  }
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => { if (!persistenceShutdownComplete) quitGate.forceQuit(); });
 }
 
 function getAppIcon(): string {
@@ -372,19 +376,31 @@ function createMainWindow(): void {
     if (windowCloseTask) return;
     windowCloseTask = quitGate.prepareWindowClose().then(async (proceed) => {
       if (!proceed) return;
-      // Confirmed and saved: an output that will not end cleanly does not keep the window open.
-      await streamHost.teardown().catch((error: unknown) => console.error('[window] stream teardown failed', error));
+      // Confirmed and saved: report any output that could not finish before closing.
+      await streamHost.teardown().catch((error: unknown) => reportStreamTeardownError(error, isShuttingDown));
+      if (quitGate.isForced) return;
       windowCloseApproved = true;
       if (!window.isDestroyed()) window.close();
     }).catch((error: unknown) => {
       console.error('[window] close preparation failed', error);
     }).finally(() => { windowCloseTask = null; });
   });
-  attachUnloadGate(window.webContents, streamHost, {
+  // Windows session shutdown can bypass before-quit unless the window defers it.
+  window.on('query-session-end', (event) => {
+    event.preventDefault();
+    if (!persistenceShutdownComplete) quitGate.forceQuit();
+  });
+  const requestReload = attachUnloadGate(window.webContents, streamHost, {
     isApproved: () => windowCloseApproved || quitGate.approved,
     isClosing: () => windowCloseTask !== null || quitGate.isPreparing,
     onError: showStreamSaveError,
+    beforeReload: async () => {
+      try { await blackoutNdiOutputs(); }
+      catch (error) { console.error('NDI blackout failed during renderer reload', error); }
+    },
+    onReload: () => recoveryState.markRecovered(),
   });
+  workbenchReloadHandlers.set(window, requestReload);
 
   loadRendererView(window, cliOptions.rendererView);
   window.on('closed', () => {
@@ -491,7 +507,6 @@ app.whenReady().then(() => {
         onPersistenceProgress: reportPersistenceProgress,
         getLatestPersistenceProgress: () => latestPersistenceProgress,
         recoveryState,
-        blackoutNdi: blackoutNdiOutputs,
         publishNdiGpuScene: (snapshot) => ndiGpuOutput?.publish(snapshot),
         saveNdiOutputConfigs: (configs) => ndiConfigStore.save(configs),
         getRecordingDirectory: () => streamHost.recordingDirectory(),
@@ -529,6 +544,7 @@ app.on('window-all-closed', () => {
 app.on('before-quit', (event) => {
   // Confirmation and the stream save come first: cancelling must leave NDI and every output running.
   if (!quitGate.handleBeforeQuit(event)) return;
+  const wasShuttingDown = isShuttingDown;
   isShuttingDown = true;
   teardownNdi('before-quit');
   if (persistenceShutdownComplete) return;
@@ -542,7 +558,7 @@ app.on('before-quit', (event) => {
   persistenceShutdownPromise = (async () => {
     // Stream outputs end first (recordings finalize), then Cast's own drain.
     await streamHost.teardown().catch((error: unknown) => {
-      console.error('[Main process stream teardown failure]', error);
+      reportStreamTeardownError(error, wasShuttingDown);
     });
     streamHost.killAll();
     await disposeIpcHandlers();

@@ -14,7 +14,8 @@ function fixture({ mounted = true } = {}) {
   const ipc = new EventEmitter();
   const contents = Object.assign(new EventEmitter(), { isDestroyed: () => false, isCrashed: (): boolean => false, mainFrame: { url: 'app://trusted' }, send: vi.fn() });
   const drain = vi.fn().mockResolvedValue(undefined);
-  const shutdown = new WorkspaceShutdown(ipc as unknown as IpcMain, () => contents as unknown as WebContents, (url) => url === 'app://trusted', drain, 100);
+  const recordingExport = { isExporting: vi.fn(() => false), offerCancellation: vi.fn<(signal: AbortSignal) => void>() };
+  const shutdown = new WorkspaceShutdown(ipc as unknown as IpcMain, () => contents as unknown as WebContents, (url) => url === 'app://trusted', drain, 100, recordingExport);
   const ack = (saved = true, id = contents.send.mock.calls[0]?.[1], sender = contents, frame = contents.mainFrame) => {
     ipc.emit(IPC_CHANNELS.projectFlushed, { sender, senderFrame: frame } as unknown as IpcMainEvent, id, saved);
   };
@@ -22,7 +23,7 @@ function fixture({ mounted = true } = {}) {
     ipc.emit(IPC_CHANNELS.projectFlushListening, { sender, senderFrame: sender.mainFrame } as unknown as IpcMainEvent, listening);
   };
   if (mounted) listen(true);
-  return { ipc, contents, drain, shutdown, ack, listen };
+  return { ipc, contents, drain, shutdown, ack, listen, recordingExport };
 }
 afterEach(() => vi.useRealTimers());
 
@@ -47,6 +48,49 @@ describe('Stream graceful workspace shutdown', () => {
     expect(f.ipc.listenerCount(IPC_CHANNELS.projectFlushed)).toBe(0);
     expect(f.contents.listenerCount('destroyed')).toBe(0);
     expect(f.contents.listenerCount('render-process-gone')).toBe(0);
+  });
+
+  it('keeps a close frozen when it takes over a reload and rejects new recording opens after the drain', async () => {
+    const f = fixture();
+    const reload = f.shutdown.flush('reload');
+    expect(f.shutdown.acceptsRecordingOpens).toBe(true);
+    expect(f.shutdown.flush()).toBe(reload);
+    f.ack();
+    await reload;
+    f.shutdown.resume('reload');
+    expect(f.shutdown.isClosing).toBe(true);
+    expect(f.shutdown.acceptsRecordingOpens).toBe(false);
+    expect(f.contents.send).toHaveBeenCalledTimes(1);
+    f.shutdown.pageLost();
+    expect(f.shutdown.acceptsRecordingOpens).toBe(true);
+  });
+
+  it('keeps starts blocked after a forced export interruption', async () => {
+    const f = fixture();
+    const pending = f.shutdown.flush();
+    f.shutdown.prepareForTermination();
+    f.ack(false);
+    await expect(pending).rejects.toThrow();
+    expect(f.shutdown.isClosing).toBe(true);
+    expect(f.shutdown.acceptsRecordingOpens).toBe(false);
+    expect(f.contents.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows progressing exports to finish, dismisses the cancel prompt and surfaces recovery details', async () => {
+    vi.useFakeTimers();
+    const f = fixture();
+    f.recordingExport.isExporting.mockReturnValue(true);
+    const flush = f.shutdown.flush();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(f.recordingExport.offerCancellation).toHaveBeenCalledOnce();
+    const signal = f.recordingExport.offerCancellation.mock.calls[0]![0];
+    expect(signal.aborted).toBe(false);
+    const detail = 'Recording export cancelled. Recovery WebM files: video.webm.';
+    f.ipc.emit(IPC_CHANNELS.projectFlushed, { sender: f.contents, senderFrame: f.contents.mainFrame }, 1, false, detail);
+    await expect(flush).rejects.toThrow(detail);
+    expect(signal.aborted).toBe(true);
+    expect(f.contents.send).toHaveBeenLastCalledWith(IPC_CHANNELS.flushProject, 1, false);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('rejects a failed final save, resumes edits, and allows the next close attempt', async () => {
