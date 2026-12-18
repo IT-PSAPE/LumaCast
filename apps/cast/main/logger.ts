@@ -122,12 +122,20 @@ export function readLogSession(filePath: string, offset: number, limit: number):
     throw new Error('Refusing to read file outside logs directory');
   }
 
-  let stat: fs.Stats;
+  let stat: fs.Stats | undefined;
+  let realFile: string;
   try {
-    stat = fs.statSync(resolved);
+    const realDir = fs.realpathSync(dir);
+    realFile = fs.realpathSync(resolved);
+    const relative = path.relative(realDir, realFile);
+    if (relative && relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative)) {
+      stat = fs.statSync(realFile);
+    }
   } catch (error) {
     throw new Error(`Log file not found: ${(error as Error).message}`, { cause: error });
   }
+  if (!stat) throw new Error('Refusing to read file outside logs directory');
+  if (!stat.isFile()) throw new Error('Log path is not a file');
 
   const totalBytes = stat.size;
   let startByte = offset;
@@ -148,7 +156,7 @@ export function readLogSession(filePath: string, offset: number, limit: number):
   const buffer = Buffer.alloc(length);
   let fd = -1;
   try {
-    fd = fs.openSync(resolved, 'r');
+    fd = fs.openSync(realFile, 'r');
     fs.readSync(fd, buffer, 0, length, startByte);
   } finally {
     if (fd >= 0) fs.closeSync(fd);
@@ -160,7 +168,7 @@ export function readLogSession(filePath: string, offset: number, limit: number):
   // returned offset will pick it up cleanly.
   if (offset < 0 && startByte > 0) {
     const firstNewline = text.indexOf('\n');
-    if (firstNewline > 0) {
+    if (firstNewline >= 0) {
       text = text.slice(firstNewline + 1);
     }
   }

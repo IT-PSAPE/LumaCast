@@ -151,7 +151,9 @@ function redactValueInternal(
   }
 
   if (depth >= MAX_DEPTH) {
-    return value;
+    // Returning the original object here would expose its unredacted children
+    // when the logger serializes it. Bound traversal without exposing data.
+    return '[truncated]';
   }
 
   // `seen` tracks the current ancestor path, not every object visited, so a

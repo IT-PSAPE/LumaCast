@@ -22,6 +22,7 @@ import { resolveAppIdentity } from './app-identity';
 import { PersistenceServiceProxy } from './persistence/persistence-service-proxy';
 import { startPersistenceShell } from './persistence/start-persistence-shell';
 import { forkPersistenceHost } from './persistence/utility-process-transport';
+import { describeLibraryFailure } from './persistence/library-failure';
 import {
   createForbiddenResponse,
   createNotFoundResponse,
@@ -75,6 +76,7 @@ const ndiConfigStore = new NdiConfigStore(userDataPath);
 let ndiService: NdiServiceLike | null = null;
 let ndiGpuOutput: NdiGpuOutput | null = null;
 let ndiGpuResetPromise: Promise<void> | null = null;
+let ndiTeardownPromise: Promise<void> | null = null;
 let persistenceService: PersistenceServiceProxy | null = null;
 let latestPersistenceProgress: PersistenceProgress | null = null;
 let persistenceShutdownPromise: Promise<void> | null = null;
@@ -84,8 +86,27 @@ const recoveryState = createRecoveryStateStore();
 // Costs nothing until the renderer first opens Stream (`cast:stream:start`), then runs until quit.
 const streamHost = createCastStreamHost({ userDataPath, getWindow: () => mainWindow, windowIcon: getAppIcon() });
 const outputDisplays = createOutputDisplays(() => mainWindow);
+const streamSaveErrorMessage = (error: unknown): string => (
+  error instanceof Error ? error.message : 'Stream work could not be saved. Try again.'
+);
 const showStreamSaveError = (error: unknown): void => {
-  dialog.showErrorBox(`${APP_NAME} could not save Stream work`, error instanceof Error ? error.message : 'Stream work could not be saved. Try again.');
+  dialog.showErrorBox(`${APP_NAME} could not save Stream work`, streamSaveErrorMessage(error));
+};
+/** Quit and window close may go ahead without saving, but only when the operator chooses to. */
+const confirmDiscardStreamWork = async (error: unknown): Promise<boolean> => {
+  const options = {
+    type: 'warning' as const,
+    title: APP_NAME,
+    message: `${APP_NAME} could not save Stream work`,
+    detail: `${streamSaveErrorMessage(error)}\n\nIf you continue, unsaved Stream changes will be lost.`,
+    buttons: ['Cancel', 'Continue Without Saving'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  };
+  const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+  const { response } = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options);
+  return response === 1;
 };
 const reportStreamTeardownError = (error: unknown, suppressDialog = false): void => {
   console.error('[Main process stream teardown failure]', error);
@@ -95,7 +116,7 @@ const reportStreamTeardownError = (error: unknown, suppressDialog = false): void
 };
 const quitGate = new QuitGate({
   hasStreamRuntime: () => streamHost.started,
-  prepare: createStreamQuitPreparation(streamHost, showStreamSaveError),
+  prepare: createStreamQuitPreparation(streamHost, confirmDiscardStreamWork),
   flush: () => streamHost.flush(),
   prepareForTermination: () => streamHost.prepareForTermination(),
   onForceError: (error) => console.error('[Main process forced stream save failure]', error),
@@ -115,7 +136,10 @@ function resetGpuOutput(): Promise<void> {
   if (ndiGpuResetPromise) return ndiGpuResetPromise;
   const output = ndiGpuOutput;
   ndiGpuOutput = null;
-  ndiGpuResetPromise = stopWorkbenchNdi(output, ndiService).finally(() => {
+  ndiGpuResetPromise = stopWorkbenchNdi(output, ndiService).catch((error: unknown) => {
+    // A lost device must not block recovery or a later macOS activation.
+    console.error('[Main process NDI blackout failed]', error);
+  }).finally(() => {
     ndiGpuResetPromise = null;
     if (!isShuttingDown && mainWindow && !mainWindow.isDestroyed() && ndiService instanceof NdiServiceProxy) {
       ndiGpuOutput = new NdiGpuOutput(ndiService, __dirname);
@@ -128,15 +152,17 @@ function teardownNdi(reason: string, error?: unknown) {
   if (error !== undefined) {
     console.error(`[Main process ${reason}]`, error);
   }
-  if (!ndiService) return;
+  if (!ndiService || ndiTeardownPromise) return;
+  const service = ndiService;
   console.log(`[Main process NDI teardown] reason=${reason}`);
-  try {
-    // destroy() now performs its own best-effort blackout burst before
-    // releasing the native sender, so receivers see a clean cutoff.
-    void (ndiGpuOutput?.stop() ?? ndiGpuResetPromise ?? Promise.resolve()).finally(() => ndiService?.destroy());
-  } catch (destroyError) {
-    console.error('[Main process NDI teardown failure]', destroyError);
-  }
+  ndiTeardownPromise = (async () => {
+    try {
+      await (ndiGpuOutput?.stop() ?? ndiGpuResetPromise);
+    } finally {
+      // Release the native sender even when the GPU device was lost.
+      service.destroy();
+    }
+  })().catch((error: unknown) => console.error('[Main process NDI teardown failure]', error));
 }
 
 function reportPersistenceProgress(progress: PersistenceProgress): void {
@@ -177,6 +203,19 @@ function quitAfterFatalMainProcessError(reason: string, error: unknown): void {
   exit();
 }
 
+/** A library that cannot be used ends the app; the operator is told why instead of watching the window vanish. */
+function quitAfterLibraryFailure(error: unknown, databasePath: string): void {
+  if (!isShuttingDown) {
+    const { message, detail } = describeLibraryFailure(error, { appName: APP_NAME, databasePath, logPath: getLogFilePath() });
+    try {
+      dialog.showErrorBox(message, detail);
+    } catch (dialogError) {
+      console.error('[Main process library failure dialog]', dialogError);
+    }
+  }
+  quitAfterFatalMainProcessError('persistence host failure', error);
+}
+
 process.on('uncaughtException', (error) => {
   quitAfterFatalMainProcessError('uncaughtException', error);
 });
@@ -186,6 +225,9 @@ process.on('unhandledRejection', (reason) => {
 });
 
 process.on('exit', () => {
+  // app.exit() skips before-quit. A utility host exiting during teardown
+  // must not open a blocking library-failure dialog.
+  isShuttingDown = true;
   streamHost.killAll();
   teardownNdi('exit');
 });
@@ -254,7 +296,7 @@ function createMainWindow(): void {
 
   window.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     if (!isMainFrame) return;
-    console.error('[renderer] did-fail-load', { errorCode, errorDescription, validatedURL });
+    console.error('[renderer] did-fail-load', { errorCode, errorDescription, scheme: describeUrlSchemeForLogging(validatedURL) });
     showWindow('did-fail-load');
   });
   // The renderer is the source of NDI frames, so a crash or hang blacks out
@@ -262,10 +304,7 @@ function createMainWindow(): void {
   // (Reload / Quit) if it fails again inside the loop window.
   const recovery = createRendererRecovery({
     now: () => Date.now(),
-    beforeRecovery: async () => {
-      try { await blackoutNdiOutputs(); }
-      catch (error) { console.error('[renderer-recovery] NDI blackout failed during renderer recovery', error); }
-    },
+    beforeRecovery: async () => { await blackoutNdiOutputs(); },
     reload: () => {
       recoveryState.markRecovered();
       if (!window.isDestroyed()) window.webContents.reload();
@@ -339,7 +378,9 @@ function createMainWindow(): void {
     if (streamWindow.action === 'allow') return streamWindow;
     const { url } = details;
     if (isApprovedExternalUrl(url)) {
-      void shell.openExternal(url);
+      void shell.openExternal(url).catch(() => {
+        console.warn('[window] failed to open external link', { scheme: describeUrlSchemeForLogging(url) });
+      });
     } else {
       console.warn('[security] denied window-open request', { scheme: describeUrlSchemeForLogging(url) });
     }
@@ -371,22 +412,25 @@ function createMainWindow(): void {
     isApproved: () => windowCloseApproved || quitGate.approved,
     isClosing: () => windowCloseTask !== null || quitGate.isPreparing,
     onError: showStreamSaveError,
-    beforeReload: async () => {
-      try { await blackoutNdiOutputs(); }
-      catch (error) { console.error('NDI blackout failed during renderer reload', error); }
-    },
+    beforeReload: blackoutNdiOutputs,
     onReload: () => recoveryState.markRecovered(),
   });
   workbenchReloadHandlers.set(window, requestReload);
 
   const devServerUrl = getDevServerUrl();
-  if (devServerUrl) void window.loadURL(new URL(devServerUrl).toString());
-  else void window.loadFile(path.join(__dirname, '../renderer/index.html'));
+  const load = devServerUrl
+    ? window.loadURL(new URL(devServerUrl).toString())
+    : window.loadFile(path.join(__dirname, '../renderer/index.html'));
+  // Electron also rejects the load promise on did-fail-load or a cancelled
+  // navigation. Avoid escalating either to a fatal unhandled rejection.
+  void load.catch(() => showWindow('load-rejected'));
   window.on('closed', () => {
     windowCloseApproved = false;
     if (mainWindow === window) {
       mainWindow = null;
-      void resetGpuOutput().finally(() => { if (process.platform !== 'darwin') app.quit(); });
+      if (!isShuttingDown) {
+        void resetGpuOutput().then(() => { if (process.platform !== 'darwin') app.quit(); });
+      }
     }
   });
 }
@@ -451,21 +495,23 @@ app.whenReady().then(() => {
       hostModulePath: path.join(__dirname, 'ndi-host.js'),
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
     console.error('[Main process NDI init failed — continuing without NDI]', error);
-    ndiService = new NoopNdiService(initialNdiConfigs, `NDI service unavailable: ${message}`);
+    ndiService = new NoopNdiService(initialNdiConfigs,
+      'NDI output service could not start. Restart LumaCast to use NDI outputs again.',
+      { hostRestartRequired: true });
   }
   if (ndiService instanceof NdiServiceProxy) ndiGpuOutput = new NdiGpuOutput(ndiService, __dirname);
+  const databasePath = path.join(userDataPath, 'lumacast.sqlite');
   persistenceService = startPersistenceShell({
     createService: () => {
       const service = new PersistenceServiceProxy({
         transport: forkPersistenceHost(path.join(__dirname, 'persistence-host.js')),
         repositoryOptions: {
-          dbPath: path.join(userDataPath, 'lumacast.sqlite'),
+          dbPath: databasePath,
           userDataPath,
           documentsPath: documentsDataDir,
         },
-        onFatal: (error) => quitAfterFatalMainProcessError('persistence host failure', error),
+        onFatal: (error) => quitAfterLibraryFailure(error, databasePath),
         onShutdownDelayed: () => {
           for (const window of BrowserWindow.getAllWindows()) {
             // Stream's projector, multiview and browser-source windows stay up until their outputs end.
@@ -540,9 +586,11 @@ app.on('before-quit', (event) => {
       reportStreamTeardownError(error, wasShuttingDown);
     });
     streamHost.killAll();
-    await disposeIpcHandlers();
+    await disposeIpcHandlers().catch((error: unknown) => {
+      console.error('[Main process IPC shutdown failure]', error);
+    });
     await persistenceService?.whenIdle(PERSISTENCE_DRAIN_TIMEOUT_MS);
-    await Promise.all([persistenceService?.destroy(2_000) ?? Promise.resolve(), ndiGpuOutput?.stop() ?? ndiGpuResetPromise ?? Promise.resolve()]);
+    await Promise.all([persistenceService?.destroy(2_000), ndiTeardownPromise]);
   })()
     .catch((error) => {
       console.error('[Main process persistence shutdown failure]', error);

@@ -64,6 +64,8 @@ function guessContentType(filePath: string): string {
 }
 
 function parseSingleByteRange(rangeHeader: string, fileSize: number): { start: number; end: number } | null {
+  // No byte range can be satisfied by an empty file, including a suffix range.
+  if (fileSize <= 0) return null;
   const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
   if (!match) return null;
   const [, rawStart, rawEnd] = match;
