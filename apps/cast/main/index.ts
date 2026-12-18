@@ -42,21 +42,16 @@ protocol.registerSchemesAsPrivileged([
   ...STREAM_HOST_SCHEMES,
 ]);
 
-interface CliOptions {
-  rendererView: 'app' | 'ui-spec';
-  userDataDir: string | null;
-}
-
-type RendererView = CliOptions['rendererView'];
-
 const { name: APP_NAME, id: APP_ID } = resolveAppIdentity(import.meta.env);
-const cliOptions = resolveCliOptions(process.argv);
+const userDataOverride = process.argv.slice(2).reverse().find((arg) => arg.startsWith('--user-data-dir='))
+  ?.slice('--user-data-dir='.length).trim();
 app.setName(APP_NAME);
-if (cliOptions.userDataDir) {
-  app.setPath('userData', path.resolve(cliOptions.userDataDir));
+if (userDataOverride) {
+  app.setPath('userData', path.resolve(userDataOverride));
 }
 
-const documentsDataDir = path.join(app.getPath('documents'), APP_NAME);
+// The OS Documents folder can be independent of HOME and --user-data-dir.
+const documentsDataDir = path.join(process.env.LUMACAST_DOCUMENTS_DIR || app.getPath('documents'), APP_NAME);
 try {
   fs.mkdirSync(documentsDataDir, { recursive: true });
 } catch (error) {
@@ -224,29 +219,9 @@ function createRendererWindowOptions(width: number, height: number): BrowserWind
     // in the renderer (inline-menu-bar.tsx) since no native menu bar remains.
     ...windowChromeOptions(process.platform),
     // The preload is one bundled file that needs only contextBridge,
-    // ipcRenderer, webUtils and process.platform, so the sandbox stays on
-    // (ADR-0007 amendment).
+    // ipcRenderer, webUtils and process.platform, so the sandbox stays on.
     webPreferences: createWorkbenchWebPreferences(path.join(__dirname, '../preload/preload.js')),
   };
-}
-
-function loadRendererView(window: BrowserWindow, view: RendererView): void {
-  const devServerUrl = getDevServerUrl();
-  if (devServerUrl) {
-    const targetUrl = new URL(devServerUrl);
-    if (view !== 'app') {
-      targetUrl.searchParams.set('view', view);
-    }
-    void window.loadURL(targetUrl.toString());
-    return;
-  }
-
-  const rendererFile = path.join(__dirname, '../renderer/index.html');
-  if (view !== 'app') {
-    void window.loadFile(rendererFile, { query: { view } });
-    return;
-  }
-  void window.loadFile(rendererFile);
 }
 
 function createMainWindow(): void {
@@ -404,7 +379,9 @@ function createMainWindow(): void {
   });
   workbenchReloadHandlers.set(window, requestReload);
 
-  loadRendererView(window, cliOptions.rendererView);
+  const devServerUrl = getDevServerUrl();
+  if (devServerUrl) void window.loadURL(new URL(devServerUrl).toString());
+  else void window.loadFile(path.join(__dirname, '../renderer/index.html'));
   window.on('closed', () => {
     windowCloseApproved = false;
     if (mainWindow === window) {
@@ -583,22 +560,3 @@ app.on('will-quit', () => {
   streamHost.unregister();
   teardownNdi('will-quit');
 });
-
-function resolveCliOptions(argv: string[]): CliOptions {
-  let rendererView: CliOptions['rendererView'] = 'app';
-  let userDataDir: string | null = null;
-
-  for (const arg of argv.slice(2)) {
-    if (arg === '--ui-spec') {
-      rendererView = 'ui-spec';
-      continue;
-    }
-
-    if (arg.startsWith('--user-data-dir=')) {
-      const value = arg.slice('--user-data-dir='.length).trim();
-      userDataDir = value ? value : null;
-    }
-  }
-
-  return { rendererView, userDataDir };
-}

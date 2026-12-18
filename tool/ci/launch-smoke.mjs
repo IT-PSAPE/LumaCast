@@ -1,17 +1,7 @@
 #!/usr/bin/env node
 
-// Launch smoke: starts the built Electron app exactly as shipped (its
-// package.json `main`, the app's pinned Electron), with a throwaway profile,
-// and proves the process is alive, a first window appears, its renderer
-// finishes loading and paints something, and no renderer crashes during a
-// short settle period. It is the cheapest check that catches the failures unit
-// tests cannot: a main-process throw at startup, a preload that fails to load,
-// a renderer bundle that does not boot, a window that never shows.
-//
-//   node tool/ci/launch-smoke.mjs --app <name> [--timeout <ms>] [--settle <ms>]
-//
-// Build first (`npm run build:<app>`); tool/ci/run.mjs does that, and runs this
-// as its `launch` step under xvfb on Linux.
+// Check each built app with its pinned Electron and a disposable profile.
+// Invoked only by the launch step with --e2e or directly via --app <name>.
 
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -54,6 +44,12 @@ export function profileLaunchConfig(profileDir, { platform = process.platform, n
   if (noSandbox) args.push('--no-sandbox');
   const env = {
     HOME: profileDir,
+    LUMACAST_DOCUMENTS_DIR: path.join(profileDir, 'Documents'),
+    // These overrides take precedence over Chromium's user-data flag.
+    LUMACHORD_DATA_DIR: profileDir,
+    LUMAFLUX_DATA_DIR: profileDir,
+    LUMASOUNDBOARD_DATA_DIR: profileDir,
+    LUMASTREAM_DATA_DIR: profileDir,
     XDG_CONFIG_HOME: path.join(profileDir, 'config'),
     XDG_CACHE_HOME: path.join(profileDir, 'cache'),
     ...(platform === 'win32' ? { APPDATA: path.join(profileDir, 'appdata'), LOCALAPPDATA: path.join(profileDir, 'localappdata') } : {}),
@@ -84,25 +80,22 @@ export async function launchSmoke(appName, { timeoutMs = DEFAULT_TIMEOUT_MS, set
       env: { ...process.env, ...profile.env },
       timeout: timeoutMs,
     });
-    let exited = null;
-    electronApp.process().once('exit', (code, signal) => { exited = { code, signal }; });
-
+    electronApp.process().once('exit', (code, signal) => {
+      problems.push(`exited during startup (${code ?? signal})`);
+    });
     const page = await electronApp.firstWindow({ timeout: timeoutMs });
     page.on('crash', () => problems.push('renderer crashed'));
-    page.on('pageerror', (error) => problems.push(`uncaught renderer error: ${error.message}`));
-    await page.waitForLoadState('domcontentloaded', { timeout: timeoutMs });
-    await new Promise((resolve) => setTimeout(resolve, settleMs));
+    page.on('pageerror', (error) => problems.push(error.message));
 
-    if (exited) problems.push(`app exited during startup (code ${exited.code}, signal ${exited.signal})`);
-    const painted = await page.evaluate(() => {
-      const root = document.getElementById('root') ?? document.body;
-      return { ready: document.readyState, children: root.childElementCount, text: (document.body.innerText ?? '').trim().length };
-    });
-    if (painted.ready !== 'complete' && painted.ready !== 'interactive') problems.push(`document never finished loading (${painted.ready})`);
-    if (painted.children === 0 && painted.text === 0) problems.push('renderer produced no content');
+    // All seven renderers mount into #root. An empty shell or a script tag
+    // in the document body is insufficient evidence of a successful boot.
+    const content = page.locator('#root :visible').first();
+    await content.waitFor({ state: 'visible', timeout: timeoutMs });
+    await new Promise((resolve) => setTimeout(resolve, settleMs));
+    if (!await content.isVisible()) problems.push('renderer went blank after startup');
     const crashed = await electronApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => w.webContents.isCrashed()).length);
     if (crashed > 0) problems.push(`${crashed} window(s) report a crashed renderer`);
-    return { app: appName, windows: electronApp.windows().length, problems };
+    return { app: appName, windows: electronApp.windows().length, problems: [...problems] };
   } finally {
     if (electronApp) {
       // app.exit skips beforeunload/close prompts (Stream asks before closing a live workspace), which a graceful close would trip over.
