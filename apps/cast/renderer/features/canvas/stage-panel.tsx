@@ -1,4 +1,5 @@
 import { FilmStrip, Image, Square } from '@phosphor-icons/react';
+import { useCallback } from 'react';
 import { useStagePanelController } from '@lumacast/canvas';
 import { Label, Toolbar, EmptyState, TextT } from '@lumacast/ui';
 import { MediaPickerDialog } from '../../components/overlays/media-picker-dialog';
@@ -16,8 +17,11 @@ export function StagePanel() {
   const activeEditorSource = useActiveEditorSource();
   const { selectedElement, elementDraft, createFromMedia, importMedia, createText, createShape } = useElements();
   const { mediaAssets } = useProjectContent();
+  const importPickerMedia = useCallback((files: FileList, kind?: 'image' | 'video') => (
+    importMedia(files, kind, { rejectOnNoImports: true })
+  ), [importMedia]);
   const { actions, state } = useStagePanelController({
-    activeEditorSource, selectedElement, elementDraft, createFromMedia, importMedia, mediaAssets,
+    activeEditorSource, selectedElement, elementDraft, createFromMedia, importMedia: importPickerMedia, mediaAssets,
   });
   const { x, y, width, height } = state.selectionMetrics;
 

@@ -289,6 +289,16 @@ function mergePayload(
     if (key in persistedPayload) Reflect.set(merged, key, persistedPayload[key]);
     else Reflect.deleteProperty(merged, key);
   }
+  // A pinned source and its asset link describe one media selection. Older
+  // overrides may contain only src, in which case the theme's link must fall
+  // away with its source.
+  if ((themeElement.type === 'image' || themeElement.type === 'video')
+    && (overrideKeys.has('src') || overrideKeys.has('mediaAssetId'))) {
+    for (const key of ['src', 'mediaAssetId']) {
+      if (key in persistedPayload) Reflect.set(merged, key, persistedPayload[key]);
+      else Reflect.deleteProperty(merged, key);
+    }
+  }
   return merged;
 }
 

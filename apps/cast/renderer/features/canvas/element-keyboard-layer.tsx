@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { SlideElement } from '@lumacast/composition';
 import type { ElementUpdateInput } from '@lumacast/protocol';
+import { menuCommandClaimRegistry, menuCommandForEvent } from '@lumacast/commands';
 import { cn } from '@lumacast/ui';
 import { describeElement, describeGeometry, describeSelection } from './element-accessibility';
 
@@ -18,7 +19,7 @@ interface ElementKeyboardLayerProps {
   clearSelection: () => void;
   nudge: (dx: number, dy: number) => Promise<void>;
   commitUpdates: (updates: ElementUpdateInput[]) => Promise<void>;
-  deleteSelected: () => Promise<void>;
+  deleteSelected: () => Promise<number>;
 }
 
 const ARROWS: Record<string, readonly [number, number]> = {
@@ -49,6 +50,12 @@ export function ElementKeyboardLayer({
 }: ElementKeyboardLayerProps) {
   const helpId = useId();
   const optionRefs = useRef(new Map<Id, HTMLDivElement>());
+  const listboxRef = useRef<HTMLDivElement>(null);
+  const pendingDeleteFocus = useRef<{
+    focusedId: Id;
+    selectedIds: readonly Id[];
+    candidates: Id[];
+  } | null>(null);
   const [focusedId, setFocusedId] = useState<Id | null>(null);
   const [message, setMessage] = useState('');
   const previousSelection = useRef<string>(selectedIds.join(','));
@@ -59,6 +66,22 @@ export function ElementKeyboardLayer({
     previousSelection.current = selectionKey;
     setMessage(describeSelection(elements, selectedIds));
   }, [elements, selectedIds, selectionKey]);
+
+  useLayoutEffect(() => {
+    const pending = pendingDeleteFocus.current;
+    if (!pending || !pending.selectedIds.some((id) => !elements.some((element) => element.id === id))) return;
+    pendingDeleteFocus.current = null;
+    const active = document.activeElement;
+    if (active !== document.body && active !== listboxRef.current && active !== optionRefs.current.get(pending.focusedId)) return;
+    const nextId = pending.candidates.find((id) => optionRefs.current.has(id));
+    if (nextId) {
+      setFocusedId(nextId);
+      optionRefs.current.get(nextId)?.focus();
+    } else {
+      setFocusedId(null);
+      listboxRef.current?.focus();
+    }
+  }, [elements]);
 
   const tabStopId = (focusedId && elements.some((element) => element.id === focusedId) ? focusedId : null)
     ?? selectedIds.find((id) => elements.some((element) => element.id === id))
@@ -88,7 +111,12 @@ export function ElementKeyboardLayer({
   const onKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>, element: SlideElement, index: number) => {
     const step = event.shiftKey ? 10 : 1;
     const arrow = ARROWS[event.key];
-    const handled = (): void => { event.preventDefault(); event.stopPropagation(); };
+    const handled = (): void => {
+      event.preventDefault();
+      event.stopPropagation();
+      const command = menuCommandForEvent(event.nativeEvent);
+      if (command) menuCommandClaimRegistry.claim(command);
+    };
 
     if (arrow && !event.metaKey && !event.ctrlKey) {
       handled();
@@ -96,13 +124,18 @@ export function ElementKeyboardLayer({
       // that is not selected (it was deselected or the selection came from a
       // pointer click elsewhere), the first press selects it.
       if (!selectedIds.includes(element.id)) { selectElements([element.id]); return; }
+      const target = elements.find((item) => selectedIds.includes(item.id) && !item.payload.locked);
+      if (!target) { setMessage(`${describeElement(element)} is locked.`); return; }
       if (event.altKey) void resize(arrow[0] * step, arrow[1] * step).catch(() => undefined);
       else void nudge(arrow[0] * step, arrow[1] * step).then(() => {
-        setMessage(describeGeometry({ ...element, x: element.x + arrow[0] * step, y: element.y + arrow[1] * step }));
+        setMessage(describeGeometry({ ...target, x: target.x + arrow[0] * step, y: target.y + arrow[1] * step }));
       }).catch(() => undefined);
       return;
     }
-    if (event.altKey || event.metaKey && event.key !== ' ') return;
+    // Leave modified application shortcuts to the window handler. Space keeps
+    // its local multi-selection modifiers, and arrows were handled above.
+    if (event.altKey) return;
+    if (event.key !== ' ' && (event.metaKey || event.ctrlKey || event.shiftKey)) return;
 
     switch (event.key) {
       case 'PageDown': handled(); if (index < elements.length - 1) focusElement(elements[index + 1].id); return;
@@ -126,11 +159,31 @@ export function ElementKeyboardLayer({
       case 'Backspace': {
         handled();
         if (!selectedIds.includes(element.id)) { selectElements([element.id]); return; }
-        const fallback = elements[index + 1] ?? elements[index - 1] ?? null;
-        void deleteSelected().then(() => {
-          setMessage(`Deleted ${describeElement(element)}. Press Command or Control Z to undo.`);
-          if (fallback) setFocusedId(fallback.id);
-        }).catch(() => undefined);
+        if (pendingDeleteFocus.current) return;
+        setMessage('');
+        const pending = {
+          focusedId: element.id,
+          selectedIds: [...selectedIds],
+          candidates: [
+            element.id,
+            ...elements.slice(index + 1).map((item) => item.id),
+            ...elements.slice(0, index).reverse().map((item) => item.id),
+          ],
+        };
+        pendingDeleteFocus.current = pending;
+        void deleteSelected().then((count) => {
+          if (count === 0) {
+            if (pendingDeleteFocus.current === pending) pendingDeleteFocus.current = null;
+            if (selectedIds.every((id) => elements.find((item) => item.id === id)?.payload.locked)) {
+              setMessage(`${describeElement(element)} is locked.`);
+            }
+            return;
+          }
+          const deleted = selectedIds.length === 1 ? describeElement(element) : `${count} element${count === 1 ? '' : 's'}`;
+          setMessage(`Deleted ${deleted}. Press Command or Control Z to undo.`);
+        }).catch(() => {
+          if (pendingDeleteFocus.current === pending) pendingDeleteFocus.current = null;
+        });
         return;
       }
       default:
@@ -143,10 +196,20 @@ export function ElementKeyboardLayer({
         Page Up and Page Down move between elements. Arrow keys move the selection, Alt plus arrows resize it, Shift makes the step 10 pixels, Delete removes it and Escape clears the selection.
       </span>
       <div
+        ref={listboxRef}
         role="listbox"
+        tabIndex={-1}
         aria-label="Slide elements"
         aria-multiselectable="true"
         aria-describedby={helpId}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget || (event.key !== 'Delete' && event.key !== 'Backspace')
+            || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const command = menuCommandForEvent(event.nativeEvent);
+          if (command) menuCommandClaimRegistry.claim(command);
+        }}
         className="pointer-events-none absolute inset-0"
       >
         {elements.map((element, index) => (

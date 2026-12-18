@@ -113,10 +113,10 @@ export function newSlideShapeElement(slideId: Id) {
 
 export function newSlideMediaElement(slideId: Id, asset: MediaAsset, x: number, y: number) {
   if (asset.type === 'image') {
-    return newElement(slideId, 'image', { x, y, width: 640, height: 360 }, 10, 'media', { src: asset.src });
+    return newElement(slideId, 'image', { x, y, width: 640, height: 360 }, 10, 'media', { src: asset.src, mediaAssetId: asset.id });
   }
   if (asset.type === 'video') {
-    return newElement(slideId, 'video', { x, y, width: 960, height: 540 }, 10, 'media', { src: asset.src, autoplay: true, loop: true, muted: false, playbackRate: 1 });
+    return newElement(slideId, 'video', { x, y, width: 960, height: 540 }, 10, 'media', { src: asset.src, mediaAssetId: asset.id, autoplay: true, loop: true, muted: false, playbackRate: 1 });
   }
   return createTextElement(slideId, {
     text: `[AUDIO] ${asset.name}`,

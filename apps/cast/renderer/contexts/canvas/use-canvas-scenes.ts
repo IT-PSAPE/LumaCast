@@ -1,17 +1,21 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Id } from '@lumacast/kernel';
-import type { RenderScene, SceneSurface, Slide, SlideElement } from '@lumacast/composition';
+import type { MediaAsset, Overlay, RenderScene, SceneSurface, Slide, SlideElement } from '@lumacast/composition';
+import { getSlideItemRef, slideElementsText } from '@lumacast/composition';
 import type { ActiveEditorSource } from '@lumacast/canvas';
+import type { AppSnapshot } from '@lumacast/protocol';
 import { buildLayeredRenderScene, buildRenderScene, buildThumbnailScene } from '../../rendering/build-render-scene';
 import { useMediaProxyMap } from '../../hooks/use-media-proxy-map';
 import { useDeckEditor } from '../asset-editor/asset-editor-context';
+import { useCast } from '../app-context';
+import { useAppStore } from '../app-store';
 import { usePresentationRenderLayer } from '../playback/playback-context';
 import { useSlides } from '../slide-context';
 import { useTimers } from '../timers/timers-context';
 import { useProjectContent } from '../use-project-content';
 import { useWorkbench } from '../workbench-context';
 import { EMPTY_SLIDE_ELEMENTS, thumbnailSourcePolicy } from './canvas-helpers';
-import type { RenderSceneValue } from './scene-contexts';
+import type { RenderSceneValue, SlideBindingValue } from './scene-contexts';
 
 interface UseCanvasScenesInput {
   activeEditorSource: ActiveEditorSource;
@@ -22,16 +26,34 @@ interface UseCanvasScenesInput {
   currentDeckSlideId: Id | null;
 }
 
+/** The inputs on Program when editing begins. Playback membership stays fixed until editing ends. */
+interface ProgramSceneInputs {
+  slide: Slide | null;
+  contentElements: SlideElement[];
+  nextSlide: Slide | null;
+  nextElements: SlideElement[];
+  videoAsset: MediaAsset | null;
+  videoPlayback: ReturnType<typeof usePresentationRenderLayer>['videoLayerPlayback'];
+  mediaAsset: MediaAsset | null;
+  overlays: Array<{ overlay: Overlay; opacityMultiplier: number; stackOrder: number; startedAt: number }>;
+  includeContent: boolean;
+  timerReadings: ReturnType<typeof useTimers>['readings'];
+  proxyMediaBySource: ReadonlyMap<string, string>;
+}
+
 /** Builds the edit / show / live / program / thumbnail render scenes. */
 export function useCanvasScenes({
   activeEditorSource, baseElements, effectiveElements, draftElements, isDeckEdit, currentDeckSlideId,
 }: UseCanvasScenesInput): RenderSceneValue {
-  const { currentSlide, liveSlide, liveElements, slideElementsById } = useSlides();
+  const { currentSlide, liveSlide, liveElements, nextLiveSlide, slideElementsById } = useSlides();
   const {
     liveSlideElementsBySlideId: projectLiveElementsBySlideId,
     liveSlidesById: projectLiveSlidesById,
     resolveElementsForSlide,
   } = useProjectContent();
+  // Program must never use the live theme draft projection when a save completes.
+  const persistedProject = useProjectContent({ includeThemeDrafts: false });
+  const { snapshot } = useCast();
   const { getSlideElements } = useDeckEditor();
   const { mediaLayerAsset, videoLayerAsset, videoLayerPlayback, activeOverlays, contentLayerVisible } = usePresentationRenderLayer();
   const { state: { workbenchMode } } = useWorkbench();
@@ -81,36 +103,105 @@ export function useCanvasScenes({
 
   // Stream is not editing: what LumaCast has on air keeps updating exactly as in Show.
   const isEditing = workbenchMode !== 'show' && workbenchMode !== 'stream';
-  const [frozenProgramScene, setFrozenProgramScene] = useState<RenderScene | null>(null);
-  const pendingCommitRef = useRef(false);
-  // Latest live scene, so the freeze effect below fires only on edit-mode flips.
-  const liveSceneRef = useRef(liveScene);
-  useEffect(() => {
-    liveSceneRef.current = liveScene;
-  }, [liveScene]);
-
-  useEffect(() => {
-    if (isEditing) {
-      setFrozenProgramScene(liveSceneRef.current);
-    } else {
-      setFrozenProgramScene(null);
-      pendingCommitRef.current = false;
-    }
-  }, [isEditing]);
-
-  useEffect(() => {
-    if (pendingCommitRef.current && isEditing) {
-      setFrozenProgramScene(liveScene);
-      pendingCommitRef.current = false;
-    }
-  }, [isEditing, liveScene]);
+  const liveSlideId = liveSlide?.id ?? null;
+  const isEditingRef = useRef(isEditing);
+  isEditingRef.current = isEditing;
+  const liveSlideIdRef = useRef(liveSlideId);
+  liveSlideIdRef.current = liveSlideId;
+  const [frozenInputs, setFrozenInputs] = useState<ProgramSceneInputs | null>(null);
+  const [commitRequest, setCommitRequest] = useState<{
+    snapshot: AppSnapshot | null;
+    mode: typeof workbenchMode;
+    slideId: Id | null;
+  } | null>(null);
+  const persistedInputs = useMemo<ProgramSceneInputs>(() => ({
+    slide: liveSlide ? (persistedProject.liveSlidesById.get(liveSlide.id) ?? liveSlide) : null,
+    contentElements: liveSlide ? (persistedProject.liveSlideElementsBySlideId.get(liveSlide.id) ?? []) : [],
+    nextSlide: nextLiveSlide ? (persistedProject.liveSlidesById.get(nextLiveSlide.id) ?? nextLiveSlide) : null,
+    nextElements: nextLiveSlide ? (persistedProject.liveSlideElementsBySlideId.get(nextLiveSlide.id) ?? []) : [],
+    videoAsset: videoLayerAsset,
+    videoPlayback: videoLayerPlayback,
+    mediaAsset: mediaLayerAsset,
+    overlays: activeOverlays.map((layer) => ({
+      overlay: layer.overlay, opacityMultiplier: 1, stackOrder: layer.stackOrder, startedAt: layer.startedAt,
+    })),
+    includeContent: contentLayerVisible,
+    timerReadings,
+    proxyMediaBySource: mediaProxyBySource,
+  }), [activeOverlays, contentLayerVisible, liveSlide, mediaLayerAsset, mediaProxyBySource, nextLiveSlide,
+    persistedProject, timerReadings, videoLayerAsset, videoLayerPlayback]);
+  const latestInputsRef = useRef(persistedInputs);
+  latestInputsRef.current = persistedInputs;
+  useLayoutEffect(() => {
+    // An explicit take starts a new freeze, even if the editor stays open.
+    // Clearing the live slide also discards its frozen inputs and pending save.
+    setFrozenInputs(isEditing && liveSlideId !== null ? latestInputsRef.current : null);
+    setCommitRequest(null);
+  }, [isEditing, liveSlideId]);
 
   const commitProgramScene = useCallback(() => {
-    pendingCommitRef.current = true;
-  }, []);
+    if (isEditingRef.current && liveSlideIdRef.current === liveSlideId) {
+      // A push updates the store before its promise resolves. React may have
+      // rendered that snapshot already, or may still be rendering the old one.
+      setCommitRequest({ snapshot: useAppStore.getState().snapshot, mode: workbenchMode, slideId: liveSlideId });
+    }
+  }, [liveSlideId, workbenchMode]);
 
-  const hasLiveProgram = liveSlide !== null;
-  const programScene = !hasLiveProgram ? liveScene : isEditing && frozenProgramScene ? frozenProgramScene : liveScene;
+  useEffect(() => {
+    if (!isEditing || !commitRequest || commitRequest.slideId !== liveSlideId) return;
+    // A later store snapshot can supersede the requested one before React
+    // renders it. In that case the current store snapshot is also safe to use.
+    if (snapshot !== commitRequest.snapshot && snapshot !== useAppStore.getState().snapshot) return;
+    setFrozenInputs((previous) => {
+      if (!previous) return latestInputsRef.current;
+      if (commitRequest.mode === 'item-editor' || commitRequest.mode === 'theme-editor') {
+        if (!previous.slide) return previous;
+        const slideId = previous.slide.id;
+        const slide = persistedProject.liveSlidesById.get(slideId) ?? previous.slide;
+        const itemSlides = persistedProject.slidesForItemRef(getSlideItemRef(slide));
+        const slideIndex = itemSlides.findIndex((item) => item.id === slideId);
+        const nextSlide = slideIndex >= 0 ? itemSlides[slideIndex + 1] ?? null : null;
+        return {
+          ...previous,
+          slide,
+          contentElements: persistedProject.liveSlideElementsBySlideId.get(slideId) ?? previous.contentElements,
+          nextSlide: nextSlide ? (persistedProject.liveSlidesById.get(nextSlide.id) ?? nextSlide) : null,
+          nextElements: nextSlide ? (persistedProject.liveSlideElementsBySlideId.get(nextSlide.id) ?? []) : [],
+        };
+      }
+      if (commitRequest.mode === 'overlay-editor') {
+        return {
+          ...previous,
+          overlays: previous.overlays.flatMap((layer) => {
+            const overlay = persistedProject.overlaysById.get(layer.overlay.id);
+            return overlay ? [{ ...layer, overlay }] : [];
+          }),
+        };
+      }
+      return previous;
+    });
+    setCommitRequest(null);
+  }, [commitRequest, isEditing, liveSlideId, persistedProject, snapshot]);
+
+  const frozenProgramScene = useMemo(() => frozenInputs
+    ? buildLayeredRenderScene(
+      { ...frozenInputs, includeContent: contentLayerVisible, timerReadings },
+      { proxyMediaBySource: frozenInputs.proxyMediaBySource },
+    )
+    : null, [contentLayerVisible, frozenInputs, timerReadings]);
+
+  const persistedProgramScene = useMemo(() => (
+    buildLayeredRenderScene(persistedInputs, { proxyMediaBySource: persistedInputs.proxyMediaBySource })
+  ), [persistedInputs]);
+  // Never render a previous slide's freeze while the new take is being committed.
+  const useFrozenProgram = isEditing && liveSlideId !== null && frozenInputs?.slide?.id === liveSlideId;
+  const programInputs = useFrozenProgram && frozenInputs ? frozenInputs : persistedInputs;
+  const programScene = useFrozenProgram && frozenProgramScene ? frozenProgramScene : persistedProgramScene;
+  const programSlideBinding = useMemo<SlideBindingValue>(() => ({
+    currentSlideText: programInputs.slide ? slideElementsText(programInputs.contentElements) : null,
+    nextSlideText: programInputs.nextSlide ? slideElementsText(programInputs.nextElements) : null,
+    slideNotes: programInputs.slide?.notes ?? null,
+  }), [programInputs.slide, programInputs.contentElements, programInputs.nextSlide, programInputs.nextElements]);
 
   // Thumbnail scene cache keyed by slide id. Each entry remembers every
   // reference that contributes to the built scene. `stableArray` in
@@ -155,6 +246,6 @@ export function useCanvasScenes({
   }, [currentSlide?.id, effectiveElements, getSlideElements, mediaProxyBySource, projectLiveElementsBySlideId, projectLiveSlidesById, resolveElementsForSlide]);
 
   return useMemo<RenderSceneValue>(() => ({
-    editScene, showScene, liveScene, programScene, getThumbnailScene, commitProgramScene,
-  }), [commitProgramScene, editScene, getThumbnailScene, liveScene, programScene, showScene]);
+    editScene, showScene, liveScene, programScene, programSlideBinding, getThumbnailScene, commitProgramScene,
+  }), [commitProgramScene, editScene, getThumbnailScene, liveScene, programScene, programSlideBinding, showScene]);
 }

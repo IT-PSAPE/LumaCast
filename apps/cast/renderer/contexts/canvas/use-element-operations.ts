@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { AlignEdge, AlignTarget, DistributeAxis, RichBody, SlideElement, TextElementPayload } from '@lumacast/composition';
 import type { ElementCreateInput, ElementUpdateInput } from '@lumacast/protocol';
-import { alignElements, applyVisualPayload, distributeElements, groupElements, readVisualPayload, richBodyToText, ungroupElement } from '@lumacast/composition';
+import { alignElements, applyVisualPayload, cloneElementsWithNewIds, distributeElements, groupElements, readVisualPayload, richBodyToText, ungroupElement } from '@lumacast/composition';
 import type { ActiveEditorSource } from '@lumacast/canvas';
 import { createId } from '../../utils/create-id';
 import type { useCast } from '../app-context';
@@ -24,7 +24,6 @@ interface UseElementOperationsInput {
   history: ReturnType<typeof useElementHistory>;
   setElementPayloadDraft: React.Dispatch<React.SetStateAction<SlideElement['payload'] | null>>;
   setDraftElements: React.Dispatch<React.SetStateAction<DraftElementMap>>;
-  saveElementUpdate: (input: ElementUpdateInput) => Promise<void>;
   mutatePatch: ReturnType<typeof useCast>['mutatePatch'];
   setStatusText: (text: string) => void;
 }
@@ -35,6 +34,7 @@ function toCreateInput(element: SlideElement): ElementCreateInput {
     x: element.x, y: element.y, width: element.width, height: element.height,
     rotation: element.rotation, opacity: element.opacity, zIndex: element.zIndex,
     layer: element.layer, payload: element.payload,
+    sourceThemeElementId: element.sourceThemeElementId, themeOverrideKeys: element.themeOverrideKeys,
   };
 }
 
@@ -46,7 +46,7 @@ function toCreateInput(element: SlideElement): ElementCreateInput {
  */
 export function useElementOperations({
   activeEditorSource, isLyricsPresentation, baseElements, effectiveElements,
-  selection, history, setElementPayloadDraft, setDraftElements, saveElementUpdate, mutatePatch, setStatusText,
+  selection, history, setElementPayloadDraft, setDraftElements, mutatePatch, setStatusText,
 }: UseElementOperationsInput) {
   const hasEditableSource = activeEditorSource.editable && activeEditorSource.hasSource;
   const primarySelectedElementId = selection.primarySelectedElementId;
@@ -57,9 +57,9 @@ export function useElementOperations({
       .filter((id) => !protectedLyricTextIds.has(id));
     if (targetIds.length === 0 && protectedLyricTextIds.size > 0) {
       setStatusText('Lyrics always keep one text layer. Hide it instead of deleting it.');
-      return;
+      return 0;
     }
-    if (targetIds.length === 0) return;
+    if (targetIds.length === 0) return 0;
     history.pushHistorySnapshot();
     if (hasEditableSource) {
       activeEditorSource.replaceElements(activeEditorSource.elements.filter((el) => !targetIds.includes(el.id)));
@@ -69,21 +69,25 @@ export function useElementOperations({
     setStatusText('Deleted selected object(s)');
     selection.selectElements(selection.selectedElementIds.filter((id) => protectedLyricTextIds.has(id)));
     setDraftElements({});
+    return targetIds.length;
   }, [activeEditorSource, effectiveElements, hasEditableSource, history, isLyricsPresentation, mutatePatch, selection, setDraftElements, setStatusText]);
 
   const writeVisualState = useCallback(async (id: Id, patch: { visible: boolean } | { locked: boolean }) => {
     const target = effectiveElements.find((el) => el.id === id);
-    if (!target) return;
-    const nextVisualState = { ...readVisualPayload(target.type, target.payload), ...patch };
+    if (!target) return false;
+    const visualState = readVisualPayload(target.type, target.payload);
+    if (('visible' in patch && visualState.visible === patch.visible)
+      || ('locked' in patch && visualState.locked === patch.locked)) return false;
+    const nextVisualState = { ...visualState, ...patch };
     const nextPayload = applyVisualPayload(target.type, target.payload, nextVisualState);
-    await saveElementUpdate({ id, payload: nextPayload });
+    await history.commitElementUpdates([{ id, payload: nextPayload }]);
     if (primarySelectedElementId === id) setElementPayloadDraft(nextPayload);
-  }, [effectiveElements, primarySelectedElementId, saveElementUpdate, setElementPayloadDraft]);
+    return true;
+  }, [effectiveElements, history, primarySelectedElementId, setElementPayloadDraft]);
 
   const toggleElementVisibility = useCallback(async (id: Id, visible: boolean) => {
     if (!effectiveElements.some((el) => el.id === id)) return;
-    await writeVisualState(id, { visible });
-    setStatusText(visible ? 'Object shown' : 'Object hidden');
+    if (await writeVisualState(id, { visible })) setStatusText(visible ? 'Object shown' : 'Object hidden');
   }, [effectiveElements, setStatusText, writeVisualState]);
 
   const toggleElementLock = useCallback(async (id: Id, locked: boolean) => {
@@ -94,10 +98,11 @@ export function useElementOperations({
     const target = effectiveElements.find((el) => el.id === id);
     if (!target) return;
     const trimmed = name.trim();
+    if ((target.payload.name ?? '') === trimmed) return;
     const nextPayload = { ...target.payload, name: trimmed.length > 0 ? trimmed : undefined };
-    await saveElementUpdate({ id, payload: nextPayload });
+    await history.commitElementUpdates([{ id, payload: nextPayload }]);
     if (primarySelectedElementId === id) setElementPayloadDraft(nextPayload);
-  }, [effectiveElements, primarySelectedElementId, saveElementUpdate, setElementPayloadDraft]);
+  }, [effectiveElements, history, primarySelectedElementId, setElementPayloadDraft]);
 
   // The agent-facing `element.setRichText` action's write path: always
   // authors a rich body (unlike the inline editor's write-on-first-rich-edit
@@ -166,15 +171,33 @@ export function useElementOperations({
     const targetId = groupId ?? primarySelectedElementId;
     const group = targetId ? baseElements.find((el) => el.id === targetId) : null;
     if (!group || group.type !== 'group' || group.payload.locked) return [];
-    const children = ungroupElement(group);
+    const lifted = ungroupElement(group);
+    const restoredIds = new Set<Id>();
+    const timestamp = new Date().toISOString();
+    const children = activeEditorSource.mode === 'theme-editor' ? lifted : lifted.map((child) => {
+      // Grouping a linked slide leaves hidden source rows behind. Restore the
+      // matching row when lifting its child so the theme link remains unique.
+      const original = !group.sourceThemeElementId && child.sourceThemeElementId
+        ? baseElements.find((element) => element.id !== group.id && element.type === child.type
+          && element.sourceThemeElementId === child.sourceThemeElementId && element.payload.visible === false)
+        : undefined;
+      // A child of a theme-linked group has no top-level theme counterpart.
+      // Detach it when lifting so the slide resolver retains its appearance.
+      const copy = cloneElementsWithNewIds([child], group.slideId, timestamp, {
+        detachFromTheme: Boolean(child.sourceThemeElementId && !original),
+      })[0];
+      if (!original) return copy;
+      restoredIds.add(original.id);
+      return { ...copy, id: original.id };
+    });
     if (children.length === 0) return [];
-    const nextElements = [...baseElements.filter((el) => el.id !== group.id), ...children];
+    const nextElements = [...baseElements.filter((el) => el.id !== group.id && !restoredIds.has(el.id)), ...children];
 
     history.pushHistorySnapshot();
     if (hasEditableSource) {
       activeEditorSource.replaceElements(nextElements);
     } else {
-      await mutatePatch(() => castApi.deleteElementsBatch([group.id]));
+      await mutatePatch(() => castApi.deleteElementsBatch([group.id, ...restoredIds]));
       const creates = children.map(toCreateInput);
       await mutatePatch(() => castApi.createElementsBatch(creates));
     }

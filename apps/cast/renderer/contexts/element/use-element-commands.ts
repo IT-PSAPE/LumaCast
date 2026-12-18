@@ -2,7 +2,8 @@ import { useCallback } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { ItemRef, MediaAsset, SlideElement } from '@lumacast/composition';
 import type { SnapshotPatch } from '@lumacast/protocol';
-import { castMediaSrc, getOverlayDefaults, typeFromFile } from '../../utils/slides';
+import type { MediaImportOptions } from '../../types/element-context.types';
+import { castMediaSrc, detectMediaFileType, getOverlayDefaults, isMediaFileCandidate } from '../../utils/slides';
 import { useProjectContent } from '../use-project-content';
 import { useWorkbench } from '../workbench-context';
 import type { ActiveEditorSource } from '@lumacast/canvas';
@@ -140,8 +141,8 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
       const width = asset.type === 'image' ? 640 : 960;
       const height = asset.type === 'image' ? 360 : 540;
       const payload = asset.type === 'video'
-        ? { src: asset.src, autoplay: true, loop: true, muted: false, playbackRate: 1 }
-        : { src: asset.src };
+        ? { src: asset.src, mediaAssetId: asset.id, autoplay: true, loop: true, muted: false, playbackRate: 1 }
+        : { src: asset.src, mediaAssetId: asset.id };
       addToSource(newOverlayElement(currentOverlay.id, elementType, x, y, width, height, nextOverlayZIndex(currentOverlay.elements, 10), payload));
       setStatusText(`Added ${asset.type} overlay`);
       return;
@@ -182,21 +183,32 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
     setStatusText(enabled ? 'Overlay enabled' : 'Overlay disabled');
   }, [mutatePatch, setStatusText]);
 
-  const importMedia = useCallback(async (files: FileList | readonly File[]) => {
+  const importMedia = useCallback(async (files: FileList | readonly File[], kind?: MediaAsset['type'], options?: MediaImportOptions) => {
     if (files.length === 0) return;
+    function reportNoImports(message: string) {
+      setStatusText(message);
+      if (options?.rejectOnNoImports) throw new Error(message);
+    }
     let importedCount = 0;
     let skippedCount = 0;
+    let unsupportedCount = 0;
     let failedCount = 0;
+    let firstFailure: string | null = null;
     for (const file of Array.from(files)) {
-      const src = resolvePersistentMediaSource(file);
-      if (!src) {
-        skippedCount += 1;
+      const type = kind ? (isMediaFileCandidate(file, kind) ? kind : null) : detectMediaFileType(file);
+      if (!type) {
+        unsupportedCount += 1;
         continue;
       }
       try {
+        const src = resolvePersistentMediaSource(file);
+        if (!src) {
+          skippedCount += 1;
+          continue;
+        }
         await mutatePatch(() => castApi.createMediaAsset({
           name: file.name,
-          type: typeFromFile(file),
+          type,
           src,
         }));
         importedCount += 1;
@@ -206,25 +218,31 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
         // abandon the rest of the selection.
         console.error('[importMedia] Failed to import media file:', error);
         failedCount += 1;
+        firstFailure ??= error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '') : null;
       }
     }
-    if (importedCount > 0 && skippedCount === 0 && failedCount === 0) {
+    if (importedCount > 0 && skippedCount === 0 && unsupportedCount === 0 && failedCount === 0) {
       setStatusText('Media imported');
       return;
     }
     if (importedCount > 0) {
       const problems = [
-        failedCount > 0 ? `${failedCount} could not be copied` : null,
+        failedCount > 0 ? `${failedCount} could not be imported` : null,
         skippedCount > 0 ? `skipped ${skippedCount} without file paths` : null,
+        unsupportedCount > 0 ? `skipped ${unsupportedCount} unsupported file(s)` : null,
       ].filter((part): part is string => part !== null);
       setStatusText(`Imported ${importedCount} media item(s); ${problems.join('; ')}.`);
       return;
     }
     if (failedCount > 0) {
-      setStatusText('No media imported. The selected files could not be copied into the media library.');
+      reportNoImports(`No media imported. ${firstFailure ?? 'The selected files could not be imported.'}`);
       return;
     }
-    setStatusText('No media imported. Selected files did not expose absolute file paths.');
+    if (unsupportedCount > 0) {
+      reportNoImports('No media imported. Select supported image, video, or audio files with local paths.');
+      return;
+    }
+    reportNoImports('No media imported. Selected files did not expose absolute file paths.');
   }, [mutatePatch, setStatusText]);
 
   const deleteMedia = useCallback(async (id: Id) => {
@@ -242,7 +260,7 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
       await mutatePatch(() => castApi.updateMediaAssetSrc(id, src));
     } catch (error) {
       console.error('[changeMediaSrc] Failed to replace media source:', error);
-      setStatusText('Media source not updated. The selected file could not be copied into the media library.');
+      setStatusText(`Media source not updated. ${error instanceof Error ? error.message : 'The selected file could not be copied.'}`);
       return;
     }
     setStatusText('Media source updated');

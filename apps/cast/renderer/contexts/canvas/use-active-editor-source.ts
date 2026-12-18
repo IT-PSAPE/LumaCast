@@ -25,12 +25,8 @@ export function useActiveEditorSource(): ActiveEditorSource {
   const { getSlideElements, replaceSlideElements } = useDeckEditor();
   const { themeType, currentTheme, replaceThemeElements } = useThemeEditor();
   const { currentStage, replaceStageElements } = useStageEditor();
-  const { presentationThemesById, lyricThemesById, overlayThemesById, overlaysById, stagesById, liveSlideElementsBySlideId } = useProjectContent();
+  const { liveSlideElementsBySlideId } = useProjectContent();
   const { state: { workbenchMode } } = useWorkbench();
-
-  const themesById = themeType === 'lyric' ? lyricThemesById
-    : themeType === 'overlay' ? overlayThemesById
-    : presentationThemesById;
 
   return useMemo<ActiveEditorSource>(() => {
     if (workbenchMode === 'item-editor') {
@@ -77,7 +73,7 @@ export function useActiveEditorSource(): ActiveEditorSource {
         // width/height instead would shrink the canvas to the overlay's
         // bounding box and break the editing view.
         frame: currentOverlay
-          ? { width: LAYER_PREVIEW_SLIDE.width, height: LAYER_PREVIEW_SLIDE.height, background: overlaysById.get(currentOverlay.id)?.background ?? null }
+          ? { width: LAYER_PREVIEW_SLIDE.width, height: LAYER_PREVIEW_SLIDE.height, background: currentOverlay.background ?? null }
           : null,
         elements: currentOverlay ? overlayToLayerElements(currentOverlay) : [],
         replaceElements: (elements) => {
@@ -105,7 +101,7 @@ export function useActiveEditorSource(): ActiveEditorSource {
         entityId: currentTheme?.id ?? null,
         hasSource: Boolean(currentTheme),
         frame: currentTheme
-          ? { width: currentTheme.width, height: currentTheme.height, background: themesById.get(currentTheme.id)?.background ?? null }
+          ? { width: currentTheme.width, height: currentTheme.height, background: currentTheme.background ?? null }
           : null,
         elements: currentTheme?.elements ?? [],
         replaceElements: (elements) => {
@@ -133,7 +129,7 @@ export function useActiveEditorSource(): ActiveEditorSource {
         entityId: currentStage?.id ?? null,
         hasSource: Boolean(currentStage),
         frame: currentStage
-          ? { width: currentStage.width, height: currentStage.height, background: stagesById.get(currentStage.id)?.background ?? null }
+          ? { width: currentStage.width, height: currentStage.height, background: currentStage.background ?? null }
           : null,
         elements: currentStage?.elements ?? [],
         replaceElements: (elements) => {
@@ -174,9 +170,6 @@ export function useActiveEditorSource(): ActiveEditorSource {
     currentStage,
     currentTheme,
     themeType,
-    themesById,
-    overlaysById,
-    stagesById,
     getSlideElements,
     liveSlideElementsBySlideId,
     replaceSlideElements,

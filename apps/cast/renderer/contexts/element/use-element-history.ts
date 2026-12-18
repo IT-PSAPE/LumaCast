@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { Id } from '@lumacast/kernel';
-import type { SlideElement } from '@lumacast/composition';
+import { cloneElementsWithNewIds, type SlideElement } from '@lumacast/composition';
 import type { AppSnapshot, ElementCreateInput, ElementUpdateInput } from '@lumacast/protocol';
 import type { SnapshotPatch } from '@lumacast/protocol';
-import { createId } from '../../utils/create-id';
 import { buildSnapshotDiff } from './element-history-utils';
 import { cloneElements, payloadSignature } from '../../utils/element-context-utils';
 import { castApi } from '@renderer/runtime/cast-gateway';
@@ -89,6 +88,14 @@ export function clearDraftElementsSyncedWithBase(currentDrafts: DraftPatchMap, b
   return changed ? next : currentDrafts;
 }
 
+function changesElement(update: ElementUpdateInput, element: SlideElement): boolean {
+  const fields = ['x', 'y', 'width', 'height', 'rotation', 'opacity', 'zIndex', 'layer'] as const;
+  return fields.some((field) => update[field] !== undefined && update[field] !== element[field])
+    || (update.payload !== undefined && payloadSignature(update.payload) !== payloadSignature(element.payload))
+    || (update.themeOverrideKeys !== undefined
+      && JSON.stringify(update.themeOverrideKeys ?? null) !== JSON.stringify(element.themeOverrideKeys ?? null));
+}
+
 interface UseElementHistoryInput {
   baseElements: SlideElement[];
   effectiveElements: SlideElement[];
@@ -127,6 +134,8 @@ export function useElementHistory({
 }: UseElementHistoryInput) {
   const historyPastRef = useRef<SlideElement[][]>([]);
   const historyFutureRef = useRef<SlideElement[][]>([]);
+  const historyKeyRef = useRef(historyKey);
+  historyKeyRef.current = historyKey;
   const pasteCountRef = useRef(0);
 
   useEffect(() => {
@@ -139,11 +148,15 @@ export function useElementHistory({
     setDraftElements((current) => clearDraftElementsSyncedWithBase(current, baseElements));
   }, [baseElements, setDraftElements]);
 
-  const pushHistorySnapshot = useCallback(() => {
-    historyPastRef.current.push(cloneElements(baseElements));
+  const recordHistorySnapshot = useCallback((snapshot: SlideElement[]) => {
+    historyPastRef.current.push(snapshot);
     if (historyPastRef.current.length > HISTORY_LIMIT) historyPastRef.current.shift();
     historyFutureRef.current = [];
-  }, [baseElements]);
+  }, []);
+
+  const pushHistorySnapshot = useCallback(() => {
+    recordHistorySnapshot(cloneElements(baseElements));
+  }, [baseElements, recordHistorySnapshot]);
 
   const applySnapshot = useCallback(async (target: SlideElement[]) => {
     if (replaceElements) {
@@ -164,10 +177,18 @@ export function useElementHistory({
   }, [baseElements, mutatePatch, replaceElements, setCanvasInteracting, setDraftElements]);
 
   const commitElementUpdates = useCallback(async (updates: ElementUpdateInput[], withHistory = true) => {
-    if (updates.length === 0) return;
-    if (withHistory) pushHistorySnapshot();
-    await saveElementUpdates(updates);
-  }, [pushHistorySnapshot, saveElementUpdates]);
+    const changed = updates.filter((update) => {
+      const element = baseElements.find((candidate) => candidate.id === update.id);
+      return element && changesElement(update, element);
+    });
+    if (changed.length === 0) return;
+    // Capture the state before the write, and publish it only after the write
+    // succeeds. Failed writes must not consume an undo step or discard redo.
+    const snapshot = withHistory ? cloneElements(baseElements) : null;
+    const key = historyKey;
+    await saveElementUpdates(changed);
+    if (snapshot && historyKeyRef.current === key) recordHistorySnapshot(snapshot);
+  }, [baseElements, historyKey, recordHistorySnapshot, saveElementUpdates]);
 
   const copySelection = useCallback(() => {
     const targets = baseElements.filter((element) => selectedElementIds.includes(element.id));
@@ -181,8 +202,9 @@ export function useElementHistory({
     if (!hasActiveEditorSource || !activeEditorEntityId || sources.length === 0) return [] as Id[];
     pushHistorySnapshot();
     const timestamp = new Date().toISOString();
-    const creates: ElementCreateInput[] = sources.map((element) => ({
-      id: createId(),
+    const copies = cloneElementsWithNewIds(sources, activeEditorEntityId, timestamp, { detachFromTheme: true });
+    const creates: ElementCreateInput[] = copies.map((element) => ({
+      id: element.id,
       slideId: activeEditorEntityId,
       type: element.type,
       x: element.x + offset,
@@ -193,7 +215,7 @@ export function useElementHistory({
       opacity: element.opacity,
       zIndex: element.zIndex,
       layer: element.layer,
-      payload: JSON.parse(JSON.stringify(element.payload)) as SlideElement['payload'],
+      payload: element.payload,
     }));
     if (replaceElements) {
       await replaceElements([...baseElements, ...creates.map((input) => ({

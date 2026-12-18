@@ -24,10 +24,10 @@ export function InlineTextToolbar({ toolbarRef, left, top, rangeStyle, box, font
 
   const handleFormattingToggle = (value: string | string[]) => {
     const next = Array.isArray(value) ? value : [value];
-    if (next.includes('bold') !== activeFormatting.includes('bold')) onToggle({ weight: rangeStyle?.bold.value ? 400 : 700 });
-    else if (next.includes('italic') !== activeFormatting.includes('italic')) onToggle({ italic: !rangeStyle?.italic.value });
-    else if (next.includes('underline') !== activeFormatting.includes('underline')) onToggle({ underline: !rangeStyle?.underline.value });
-    else if (next.includes('strikethrough') !== activeFormatting.includes('strikethrough')) onToggle({ strikethrough: !rangeStyle?.strikethrough.value });
+    if (next.includes('bold') !== activeFormatting.includes('bold')) onToggle({ weight: next.includes('bold') ? 700 : 400 });
+    else if (next.includes('italic') !== activeFormatting.includes('italic')) onToggle({ italic: next.includes('italic') });
+    else if (next.includes('underline') !== activeFormatting.includes('underline')) onToggle({ underline: next.includes('underline') });
+    else if (next.includes('strikethrough') !== activeFormatting.includes('strikethrough')) onToggle({ strikethrough: next.includes('strikethrough') });
   };
 
   return (

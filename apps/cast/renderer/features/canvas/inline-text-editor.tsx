@@ -24,7 +24,7 @@ import {
   placeRange,
   rangesEqual,
   readRange,
-  splitBlockAt,
+  splitBlockSelection,
 } from './inline-text-model';
 import {
   JUSTIFY_FOR_VERTICAL_ALIGN,
@@ -209,6 +209,9 @@ export function InlineTextEditor({ editingTextId, effectiveElements, sceneOffset
   }, [syncRange]);
 
   const handleKeyDown = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
+    // Let the IME consume its confirmation and cancellation keys. Some
+    // browsers send keyCode 229 even after compositionend.
+    if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       committedRef.current = true;
@@ -228,7 +231,7 @@ export function InlineTextEditor({ editingTextId, effectiveElements, sceneOffset
       const current = readRange(root) ?? range;
       if (!current) return;
       const caret = current.start;
-      const next = splitBlockAt(bodyRef.current, caret);
+      const next = splitBlockSelection(bodyRef.current, current);
       renderBody(next, { start: { block: caret.block + 1, offset: 0 }, end: { block: caret.block + 1, offset: 0 } });
       syncRange();
     }

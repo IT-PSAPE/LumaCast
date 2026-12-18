@@ -1,12 +1,15 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import type { Id } from '@lumacast/kernel';
-import type { RenderScene, SceneSurface } from '@lumacast/composition';
+import type { BindingValue, RenderScene, SceneSurface } from '@lumacast/composition';
+
+export type SlideBindingValue = Omit<BindingValue, 'timerReadings'>;
 
 export interface RenderSceneValue {
   editScene: RenderScene;
   showScene: RenderScene;
   liveScene: RenderScene;
   programScene: RenderScene;
+  programSlideBinding: SlideBindingValue;
   getThumbnailScene: (slideId: Id, surface: SceneSurface) => RenderScene | null;
   commitProgramScene: () => void;
 }
@@ -16,17 +19,20 @@ export interface RenderSceneValue {
 const CanvasScenesContext = createContext<RenderSceneValue | null>(null);
 const CanvasShowSceneContext = createContext<RenderScene | null>(null);
 const CanvasProgramSceneContext = createContext<RenderScene | null>(null);
+const CanvasProgramSlideBindingContext = createContext<SlideBindingValue | null>(null);
 const CanvasThumbnailSceneContext = createContext<RenderSceneValue['getThumbnailScene'] | null>(null);
 
 export function SceneContextsProvider({ value, children }: { value: RenderSceneValue; children: ReactNode }) {
   return (
     <CanvasShowSceneContext.Provider value={value.showScene}>
       <CanvasProgramSceneContext.Provider value={value.programScene}>
-        <CanvasThumbnailSceneContext.Provider value={value.getThumbnailScene}>
-          <CanvasScenesContext.Provider value={value}>
-            {children}
-          </CanvasScenesContext.Provider>
-        </CanvasThumbnailSceneContext.Provider>
+        <CanvasProgramSlideBindingContext.Provider value={value.programSlideBinding}>
+          <CanvasThumbnailSceneContext.Provider value={value.getThumbnailScene}>
+            <CanvasScenesContext.Provider value={value}>
+              {children}
+            </CanvasScenesContext.Provider>
+          </CanvasThumbnailSceneContext.Provider>
+        </CanvasProgramSlideBindingContext.Provider>
       </CanvasProgramSceneContext.Provider>
     </CanvasShowSceneContext.Provider>
   );
@@ -45,6 +51,9 @@ export function useShowScene(): RenderScene {
 }
 export function useProgramScene(): RenderScene {
   return useRequired(useContext(CanvasProgramSceneContext), 'useProgramScene');
+}
+export function useProgramSlideBinding(): SlideBindingValue {
+  return useRequired(useContext(CanvasProgramSlideBindingContext), 'useProgramSlideBinding');
 }
 export function useThumbnailScene(): RenderSceneValue['getThumbnailScene'] {
   return useRequired(useContext(CanvasThumbnailSceneContext), 'useThumbnailScene');

@@ -113,6 +113,8 @@ export interface TextElementPayload extends ElementVisualPayload {
 
 export interface ImageElementPayload extends ElementVisualPayload {
   src: string;
+  /** The selected library asset, when this element was created from the media bin. */
+  mediaAssetId?: Id | null;
   /** Object-fit mode for the image inside its element bounds. Default 'cover'. */
   fit?: SlideBackgroundFit;
   /** Optional normalized source rectangle. Null explicitly clears an inherited crop. */
@@ -123,6 +125,8 @@ export interface ImageElementPayload extends ElementVisualPayload {
 
 export interface VideoElementPayload extends ElementVisualPayload {
   src: string;
+  /** The selected library asset, when this element was created from the media bin. */
+  mediaAssetId?: Id | null;
   autoplay: boolean;
   loop: boolean;
   muted?: boolean;

@@ -57,14 +57,6 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
     clearSelection();
   }, [activeEditorSource, isOverlayEdit, clearSelection, selection.primarySelectedElementId]);
 
-  const saveElementUpdate = useCallback(async (input: ElementUpdateInput) => {
-    if (activeEditorSource.editable && activeEditorSource.hasSource) {
-      activeEditorSource.replaceElements(applyElementUpdates(activeEditorSource.elements, [input]));
-      return;
-    }
-    await mutatePatch(() => castApi.updateElement(input));
-  }, [activeEditorSource, mutatePatch]);
-
   const saveElementUpdates = useCallback(async (updates: ElementUpdateInput[]) => {
     if (updates.length === 0) return;
     if (activeEditorSource.editable && activeEditorSource.hasSource) {
@@ -76,16 +68,6 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
       return castApi.updateElementsBatch(updates);
     });
   }, [activeEditorSource, mutatePatch]);
-
-  const inspector = useElementInspectorSync({
-    selectedElementId: selection.primarySelectedElementId,
-    isMultiSelection: selection.selectedElementIds.length > 1,
-    baseElements,
-    isCanvasInteracting,
-    draftElements,
-    setDraftElements,
-    saveElementUpdate,
-  });
 
   const history = useElementHistory({
     baseElements,
@@ -105,10 +87,26 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
       : undefined,
   });
 
+  const { commitElementUpdates } = history;
+  const saveInspectorUpdate = useCallback(
+    (input: ElementUpdateInput) => commitElementUpdates([input]),
+    [commitElementUpdates],
+  );
+  const inspector = useElementInspectorSync({
+    selectedElementId: selection.primarySelectedElementId,
+    sourceKey: activeEditorSource.historyKey,
+    isMultiSelection: selection.selectedElementIds.length > 1,
+    baseElements,
+    isCanvasInteracting,
+    draftElements,
+    setDraftElements,
+    saveElementUpdate: saveInspectorUpdate,
+  });
+
   const operations = useElementOperations({
     activeEditorSource, isLyricsPresentation, baseElements, effectiveElements,
     selection, history, setElementPayloadDraft: inspector.setElementPayloadDraft,
-    setDraftElements, saveElementUpdate, mutatePatch, setStatusText,
+    setDraftElements, mutatePatch, setStatusText,
   });
 
   const commands = useElementCommands({

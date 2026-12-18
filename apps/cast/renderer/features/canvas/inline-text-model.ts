@@ -1,5 +1,5 @@
 import type { RichBody, RichBlock, RichRun, RichBoxStyle, RichPosition, RichRange } from '@lumacast/composition';
-import { resolveRun } from '@lumacast/composition';
+import { normalizeRange, resolveRun } from '@lumacast/composition';
 
 // ── Model ⇄ contentEditable DOM ──────────────────────────────
 // Pure (DOM-only) conversion between the rich body model and the editor's
@@ -43,7 +43,8 @@ function runSpanHtml(run: RichRun, box: RichBoxStyle): string {
   const styleParts = [
     `font-weight:${resolved.weight}`,
     `font-style:${resolved.italic ? 'italic' : 'normal'}`,
-    `color:${resolved.color}`,
+    // A persisted color must remain a single CSS value.
+    `color:${/[;{}\\'"<>]/.test(resolved.color) ? 'inherit' : resolved.color}`,
   ];
   const decorations = [resolved.underline ? 'underline' : '', resolved.strikethrough ? 'line-through' : ''].filter(Boolean);
   styleParts.push(`text-decoration:${decorations.length > 0 ? decorations.join(' ') : 'none'}`);
@@ -59,12 +60,12 @@ function runSpanHtml(run: RichRun, box: RichBoxStyle): string {
   }
   const data: string[] = [];
   if (run.color !== undefined) data.push(`data-c="${escapeHtml(run.color)}"`);
-  if (run.weight !== undefined) data.push(`data-w="${run.weight}"`);
+  if (run.weight !== undefined) data.push(`data-w="${escapeHtml(String(run.weight))}"`);
   if (run.italic !== undefined) data.push(`data-i="${run.italic ? 1 : 0}"`);
   if (run.underline !== undefined) data.push(`data-u="${run.underline ? 1 : 0}"`);
   if (run.strikethrough !== undefined) data.push(`data-s="${run.strikethrough ? 1 : 0}"`);
-  if (run.fontSize !== undefined) data.push(`data-fs="${run.fontSize}"`);
-  const attrs = [`style="${styleParts.join(';')}"`, ...data].join(' ');
+  if (run.fontSize !== undefined) data.push(`data-fs="${escapeHtml(String(run.fontSize))}"`);
+  const attrs = [`style="${escapeHtml(styleParts.join(';'))}"`, ...data].join(' ');
   return `<span ${attrs}>${escapeHtml(run.text)}</span>`;
 }
 
@@ -169,7 +170,23 @@ function blockIndexOf(root: HTMLElement, container: Node): number {
   return Math.max(0, Array.prototype.indexOf.call(root.children, el));
 }
 
-function positionOf(root: HTMLElement, container: Node, offset: number): RichPosition {
+function positionOf(root: HTMLElement, container: Node, offset: number, preferPrevious = false): RichPosition {
+  // Browsers represent Select All and selections spanning block boundaries
+  // with endpoints on the editing host itself.
+  if (container === root) {
+    const blocks = Array.from(root.children);
+    const children = Array.from(root.childNodes);
+    // A non-collapsed selection ending between blocks covers the preceding
+    // block. Using the next block's start would also format its list style.
+    if (preferPrevious) {
+      const previous = children.slice(0, offset).reverse().find((node) => blocks.includes(node as Element));
+      if (previous) return { block: blocks.indexOf(previous as Element), offset: previous.textContent?.length ?? 0 };
+    }
+    const next = children.slice(offset).find((node) => blocks.includes(node as Element));
+    if (next) return { block: blocks.indexOf(next as Element), offset: 0 };
+    const last = blocks[blocks.length - 1];
+    return { block: Math.max(0, blocks.length - 1), offset: last?.textContent?.length ?? 0 };
+  }
   const blockIndex = blockIndexOf(root, container);
   const blockEl = root.children[blockIndex] ?? root;
   const range = document.createRange();
@@ -186,7 +203,7 @@ export function richRangeFromDom(root: HTMLElement, domRange: Range): RichRange 
   if (!root.contains(domRange.startContainer) || !root.contains(domRange.endContainer)) return null;
   return {
     start: positionOf(root, domRange.startContainer, domRange.startOffset),
-    end: positionOf(root, domRange.endContainer, domRange.endOffset),
+    end: positionOf(root, domRange.endContainer, domRange.endOffset, !domRange.collapsed),
   };
 }
 
@@ -273,4 +290,20 @@ export function splitBlockAt(body: RichBody, position: RichPosition): RichBody {
     result.push({ runs: after.length ? after : [{ text: '' }], indent: 0, ...carryList });
   });
   return result;
+}
+
+// Enter replaces the selected text with a block break. Keep the start
+// block's list style and the run styles on either side of the selection.
+export function splitBlockSelection(body: RichBody, range: RichRange): RichBody {
+  const { start, end } = normalizeRange(range);
+  if (!body[start.block] || !body[end.block]) return body;
+  if (start.block === end.block && start.offset === end.offset) return splitBlockAt(body, start);
+  const atStart = splitBlockAt(body, start);
+  const atEnd = splitBlockAt(body, end);
+  return [
+    ...body.slice(0, start.block),
+    atStart[start.block],
+    { ...atStart[start.block + 1], runs: atEnd[end.block + 1].runs },
+    ...body.slice(end.block + 1),
+  ];
 }

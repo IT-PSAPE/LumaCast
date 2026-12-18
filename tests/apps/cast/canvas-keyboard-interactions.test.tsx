@@ -1,0 +1,138 @@
+// @vitest-environment jsdom
+import { useState } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { SlideElement } from '@lumacast/composition';
+import { ElementKeyboardLayer } from '../../../apps/cast/renderer/features/canvas/element-keyboard-layer';
+import { describeElement, describeGeometry, describeSelection } from '../../../apps/cast/renderer/features/canvas/element-accessibility';
+
+function item(id: string, locked = false): SlideElement {
+  return {
+    id, slideId: 's', type: 'text', x: 10.5, y: 20.2, width: 18, height: 30, rotation: 45,
+    opacity: 1, zIndex: 0, layer: 'content', createdAt: '', updatedAt: '',
+    payload: { text: id, fontFamily: 'Arial', fontSize: 20, color: '#fff', alignment: 'left', locked },
+  };
+}
+
+function setup(initial = [item('A'), item('B'), item('C')], selected = ['A']) {
+  const nudge = vi.fn(async (_x: number, _y: number) => undefined);
+  const commitUpdates = vi.fn(async () => undefined);
+  const deletion = vi.fn<() => Promise<number>>(async () => 0);
+  let updateElements: (elements: SlideElement[]) => void = () => undefined;
+  function Harness() {
+    const [elements, setElements] = useState(initial);
+    const [selection, setSelection] = useState(selected);
+    updateElements = setElements;
+    return <>
+      <button>Outside</button>
+      <ElementKeyboardLayer elements={elements} selectedIds={selection}
+        sceneOffsetX={5} sceneOffsetY={10} sceneScale={2}
+        selectElements={setSelection} clearSelection={() => setSelection([])}
+        nudge={nudge} commitUpdates={commitUpdates} deleteSelected={deletion} />
+    </>;
+  }
+  render(<Harness />);
+  return { nudge, commitUpdates, deletion, updateElements: (elements: SlideElement[]) => updateElements(elements) };
+}
+
+const option = (name: string) => screen.getByRole('option', { name: new RegExp(name) });
+afterEach(cleanup);
+
+describe('canvas keyboard interactions', () => {
+  it('describes layer names, visibility, locking and rounded geometry', () => {
+    const named = { ...item('A'), payload: { ...item('A').payload, name: '  Title  ', locked: true, visible: false } };
+    expect(describeElement(named)).toBe('Text element: Title (locked, hidden)');
+    expect(describeGeometry(named)).toBe('Text element: Title (locked, hidden), position 11, 20, size 18 by 30');
+    expect(describeSelection([named, item('B')], [])).toBe('Selection cleared');
+    expect(describeSelection([named, item('B')], ['A', 'B'])).toBe('2 elements selected');
+    expect(describeSelection([named, item('B')], ['B'])).toBe('Text element: B, selected, 2 of 2');
+    expect(describeElement({ ...item('A'), type: 'shape', payload: { fillColor: '#fff', borderColor: '#000', borderWidth: 1, borderRadius: 0 } }))
+      .toBe('Shape element');
+  });
+
+  it('moves focus and selection through page and boundary navigation', () => {
+    setup();
+    option('A').focus();
+    fireEvent.keyDown(option('A'), { key: 'PageUp' });
+    expect(document.activeElement).toBe(option('A'));
+    fireEvent.keyDown(option('A'), { key: 'End' });
+    expect(document.activeElement).toBe(option('C'));
+    expect(option('C').getAttribute('aria-selected')).toBe('true');
+    expect(option('C').tabIndex).toBe(0);
+    fireEvent.keyDown(option('C'), { key: 'PageDown' });
+    fireEvent.keyDown(option('C'), { key: 'PageUp' });
+    expect(document.activeElement).toBe(option('B'));
+    fireEvent.keyDown(option('B'), { key: 'Home' });
+    expect(document.activeElement).toBe(option('A'));
+    fireEvent.keyDown(option('A'), { key: 'Escape' });
+    expect(option('A').getAttribute('aria-selected')).toBe('false');
+    expect(screen.getByRole('status').textContent).toBe('Selection cleared');
+    fireEvent.keyDown(option('B'), { key: 'Enter' });
+    expect(option('B').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('selects before moving, scales keyboard steps and clamps resizing', async () => {
+    const { nudge, commitUpdates } = setup([item('A'), item('B', true)], ['A', 'B']);
+    fireEvent.keyDown(option('A'), { key: 'ArrowLeft', altKey: true, shiftKey: true });
+    expect(commitUpdates).toHaveBeenCalledWith([{ id: 'A', width: 16, height: 30 }]);
+    fireEvent.keyDown(option('B'), { key: 'ArrowDown', shiftKey: true });
+    await waitFor(() => expect(nudge).toHaveBeenCalledWith(0, 10));
+    fireEvent.keyDown(option('A'), { key: 'Escape' });
+    fireEvent.keyDown(option('A'), { key: 'ArrowRight' });
+    expect(nudge).toHaveBeenCalledTimes(1);
+    expect(option('A').getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(option('A'), { key: 'ArrowRight' });
+    await waitFor(() => expect(nudge).toHaveBeenLastCalledWith(1, 0));
+  });
+
+  it('reports locked deletion and recovers from a failed deletion', async () => {
+    const { deletion } = setup([item('A', true)], ['A']);
+    deletion.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce(0);
+    fireEvent.keyDown(option('A'), { key: 'Delete' });
+    await act(async () => {});
+    fireEvent.keyDown(option('A'), { key: 'Backspace' });
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/locked/));
+    expect(deletion).toHaveBeenCalledTimes(2);
+  });
+
+  it('recovers from failed moves and resizes without announcing a successful move', async () => {
+    const { nudge, commitUpdates } = setup();
+    nudge.mockRejectedValueOnce(new Error('move failed'));
+    commitUpdates.mockRejectedValueOnce(new Error('resize failed'));
+    await act(async () => {
+      fireEvent.keyDown(option('A'), { key: 'ArrowRight' });
+      fireEvent.keyDown(option('A'), { key: 'ArrowRight', altKey: true });
+    });
+    expect(screen.getByRole('status').textContent).not.toMatch(/position/);
+    fireEvent.keyDown(option('A'), { key: 'ArrowDown' });
+    await waitFor(() => expect(screen.getByRole('status').textContent).toMatch(/position 11, 21/));
+    expect(nudge).toHaveBeenCalledTimes(2);
+    expect(commitUpdates).toHaveBeenCalledOnce();
+  });
+
+  it('focuses the previous element after deleting the last option', async () => {
+    const { deletion, updateElements } = setup([item('A'), item('B'), item('C')], ['C']);
+    deletion.mockResolvedValueOnce(1);
+    option('C').focus();
+    fireEvent.keyDown(option('C'), { key: 'Delete' });
+    act(() => updateElements([item('A'), item('B')]));
+    await waitFor(() => expect(document.activeElement).toBe(option('B')));
+    expect(deletion).toHaveBeenCalledOnce();
+  });
+
+  it('keeps focus outside the canvas when a pending deletion completes', async () => {
+    const { deletion, updateElements } = setup();
+    let resolve!: (count: number) => void;
+    deletion.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    option('A').focus();
+    fireEvent.keyDown(option('A'), { key: 'Delete' });
+    fireEvent.keyDown(option('A'), { key: 'Delete' });
+    expect(deletion).toHaveBeenCalledOnce();
+    const outside = screen.getByRole('button', { name: 'Outside' });
+    outside.focus();
+    act(() => updateElements([item('B'), item('C')]));
+    await act(async () => resolve(1));
+    expect(document.activeElement).toBe(outside);
+    expect(screen.getByRole('status').textContent).toMatch(/Deleted Text element: A/);
+  });
+});

@@ -3,6 +3,11 @@ import type { AlignEdge, AlignTarget, DistributeAxis, MediaAsset, RichBody, Slid
 import type { ElementUpdateInput } from '@lumacast/protocol';
 import type { ElementInspectorDraft } from './ui';
 
+export interface MediaImportOptions {
+  /** Reject when no files were imported, so a picker can remain open for retry. */
+  rejectOnNoImports?: boolean;
+}
+
 export interface ElementContextValue {
   selectedElementId: Id | null;
   selectedElementIds: Id[];
@@ -25,7 +30,7 @@ export interface ElementContextValue {
   setLockAspectRatio: React.Dispatch<React.SetStateAction<boolean>>;
   setCanvasInteracting: React.Dispatch<React.SetStateAction<boolean>>;
   commitElementUpdates: (updates: ElementUpdateInput[], withHistory?: boolean) => Promise<void>;
-  deleteSelected: () => Promise<void>;
+  deleteSelected: () => Promise<number>;
   toggleElementVisibility: (id: Id, visible: boolean) => Promise<void>;
   toggleElementLock: (id: Id, locked: boolean) => Promise<void>;
   renameElement: (id: Id, name: string) => Promise<void>;
@@ -47,7 +52,7 @@ export interface ElementContextValue {
   createFromMedia: (asset: MediaAsset, x: number, y: number) => Promise<void>;
   createOverlay: () => Promise<void>;
   toggleOverlay: (overlayId: Id, enabled: boolean) => Promise<void>;
-  importMedia: (files: FileList | readonly File[]) => Promise<void>;
+  importMedia: (files: FileList | readonly File[], kind?: MediaAsset['type'], options?: MediaImportOptions) => Promise<void>;
   deleteMedia: (id: Id) => Promise<void>;
   changeMediaSrc: (id: Id, file: File) => Promise<void>;
 }

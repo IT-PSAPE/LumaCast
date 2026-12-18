@@ -45,6 +45,7 @@ export * from './binding-values';
 export * from './clone';
 export * from './element-geometry';
 export * from './element-payload';
+export * from './element-text';
 export * from './items';
 export * from './playlist-item-reference';
 export * from './presentation-layers';

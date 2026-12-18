@@ -75,14 +75,20 @@ export function useMultiSelectionKeyHandler({
       || target.closest('input, textarea, select, [contenteditable="true"]')
     )) return;
 
-    if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'a') {
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'a') {
       event.preventDefault();
       event.stopPropagation();
       selectAll();
       return;
     }
 
-    if (event.key === 'Escape') {
+    if (event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
+      // The keyboard sensor listens on document. Let it cancel the gesture
+      // before a later Escape clears the collection's selection.
+      if (target instanceof HTMLElement && (
+        event.currentTarget.ownerDocument.querySelector('[data-sortable-dragging]')
+        || event.currentTarget.querySelector('[aria-roledescription="sortable"][aria-pressed="true"]')
+      )) return;
       event.preventDefault();
       event.stopPropagation();
       if (selectedCount > 0) clearSelection();
