@@ -144,6 +144,7 @@ function FlowCanvas({ automation }: { automation: Automation }) {
     },
     onKeyDown: (event: KeyboardEvent) => {
       if (event.key !== 'Delete' && event.key !== 'Backspace') return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
       if (!isRunning && canRemove(node)) removeNode(node);
     },

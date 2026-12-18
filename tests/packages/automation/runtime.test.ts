@@ -15,12 +15,35 @@ function setup() {
     setMediaLayerAsset: vi.fn(), armVideo: vi.fn(), clearVideo: vi.fn(),
     armAudio: vi.fn(), clearAudio: vi.fn(), setCurrentStageId: vi.fn(), clearLayer: vi.fn(), clearAllLayers: vi.fn(),
   };
-  const clock = { now: () => 1000, setTimeout: vi.fn(() => 7), clearTimeout: vi.fn() };
+  const clock = { now: () => 1000, setTimeout: vi.fn((_callback: () => void, _ms: number) => 7), clearTimeout: vi.fn() };
   const onProgress = vi.fn();
   return { playback, clock, onProgress, runtime: createAutomationRuntime(() => ({ playback, clock, onProgress })) };
 }
 
 describe('automation runs', () => {
+  it('clears audio and layers without expiring the slide-scoped run that issued the cue', async () => {
+    const { runtime, playback, clock } = setup();
+    const clearAll: Cue = { ...cue, id: 'clear', kind: 'layer.clearAll', payload: {} };
+    const sequence: Automation = { ...automation, steps: [
+      { id: 'clear', kind: 'cue', cueId: 'clear' },
+      { id: 'wait', kind: 'wait', durationMs: 100 },
+      { id: 'after', kind: 'cue', cueId: 'cue' },
+    ] };
+    const done = runtime.startAutomationRun(sequence, (id) => id === 'clear' ? clearAll : cue, {
+      scope: 'slide', boundContextId: 'one', onScopeExit: 'cancel',
+    });
+
+    expect(playback.clearAudio).toHaveBeenCalledTimes(1);
+    expect(playback.clearAllLayers).toHaveBeenCalledTimes(1);
+    expect(runtime.runs.size).toBe(1);
+    const resume = clock.setTimeout.mock.calls[0]?.[0] as (() => void) | undefined;
+    expect(resume).toBeDefined();
+    resume?.();
+    await done;
+    expect(playback.activateOverlay).toHaveBeenCalledWith('overlay');
+    expect(runtime.runs.size).toBe(0);
+  });
+
   it('reverts applied cues and wakes waits when the slide scope exits', async () => {
     const { runtime, playback, clock, onProgress } = setup();
     const done = runtime.startAutomationRun(automation, () => cue, { scope: 'slide', boundContextId: 'one', onScopeExit: 'revert' });

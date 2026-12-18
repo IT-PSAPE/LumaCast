@@ -22,7 +22,8 @@ export function AutomationEditorScreenContent() {
   useEffect(() => {
     if (!selection) return;
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== 'Escape') return;
+      if (event.defaultPrevented || event.key !== 'Escape'
+        || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       const target = event.target as HTMLElement | null;
       const tag = target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.getAttribute('contenteditable') === 'true') return;

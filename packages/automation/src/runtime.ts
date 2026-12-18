@@ -262,6 +262,7 @@ export function createAutomationRuntime(getPorts: () => AutomationRuntimePorts):
         playback.clearLayer((cue.payload as { layer: CueClearLayer }).layer);
         break;
       case 'layer.clearAll':
+        playback.clearAudio();
         playback.clearAllLayers();
         break;
       case 'flow.lifecycle':
