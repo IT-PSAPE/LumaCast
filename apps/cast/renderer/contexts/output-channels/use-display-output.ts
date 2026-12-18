@@ -16,7 +16,7 @@ export function useDisplayOutput(channel: OutputChannel, stream: MediaStream | n
     if (destination.kind !== 'display') return;
     if (displayId === null) {
       report(id, { kind: 'unavailable', message: chosen ? 'The display is not connected.' : 'No display is chosen.' });
-      return;
+      return () => report(id, null);
     }
     if (!stream) return;
     const output = openOutputWindow({ displayId, channelId: id, stream, onClosed: () => setActive(id, false) });

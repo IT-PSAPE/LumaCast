@@ -12,7 +12,7 @@ import type { NdiDiagnostics, NdiOutputName, NdiOutputState } from '@lumacast/pr
  */
 export type NdiOutputStatus =
   | { kind: 'off' }
-  | { kind: 'unavailable'; reason: 'runtime-missing' | 'error'; message: string | null }
+  | { kind: 'unavailable'; reason: 'runtime-missing' | 'host-restarting' | 'host-restart-required' | 'error'; message: string | null }
   | { kind: 'ready' }
   | { kind: 'live' };
 
@@ -31,7 +31,7 @@ type SenderDiagnostics = NdiDiagnostics['senders'][NdiOutputName];
 
 export function isSenderLive(sender: SenderDiagnostics | null | undefined): boolean {
   if (!sender) return false;
-  if (sender.connectionCount === 0) return false;
+  if (sender.connectionCount === null || sender.connectionCount <= 0) return false;
   return sender.performance.framesSent > 0;
 }
 
@@ -40,9 +40,11 @@ export function isSenderLive(sender: SenderDiagnostics | null | undefined): bool
  * runtime is reported by main as `runtimeLoaded: false` plus the loader error.
  */
 export function ndiFailure(
-  diagnostics: Pick<NdiDiagnostics, 'runtimeLoaded' | 'lastError'> | null,
+  diagnostics: Pick<NdiDiagnostics, 'runtimeLoaded' | 'lastError' | 'hostRestartRequired' | 'hostRestarting'> | null,
 ): Extract<NdiOutputStatus, { kind: 'unavailable' }> | null {
   if (!diagnostics || !diagnostics.lastError) return null;
+  if (diagnostics.hostRestarting) return null;
+  if (diagnostics.hostRestartRequired) return { kind: 'unavailable', reason: 'host-restart-required', message: diagnostics.lastError };
   if (!diagnostics.runtimeLoaded) return { kind: 'unavailable', reason: 'runtime-missing', message: diagnostics.lastError };
   return null;
 }
@@ -53,6 +55,9 @@ export function deriveNdiOutputStatus(
   diagnostics: NdiDiagnostics | null,
 ): NdiOutputStatus {
   if (!outputState[name]) return { kind: 'off' };
+  if (diagnostics?.hostRestarting) {
+    return { kind: 'unavailable', reason: 'host-restarting', message: 'NDI output service is restarting.' };
+  }
   const sender = diagnostics?.senders[name] ?? null;
   if (isSenderLive(sender)) return { kind: 'live' };
   const failure = ndiFailure(diagnostics);
@@ -66,7 +71,7 @@ export function deriveNdiOutputStatus(
 export function ndiOutputStatusLabel(label: string, status: NdiOutputStatus): string {
   switch (status.kind) {
     case 'off': return `${label} off`;
-    case 'unavailable': return `${label} unavailable`;
+    case 'unavailable': return status.reason === 'host-restarting' ? `${label} restarting` : `${label} unavailable`;
     case 'ready': return `${label} ready`;
     case 'live': return `${label} live`;
   }
@@ -81,7 +86,8 @@ export function ndiOutputStatusFromKey(key: string): NdiOutputStatus {
   if (key.startsWith('unavailable|')) {
     const [, reason, ...rest] = key.split('|');
     const message = rest.join('|');
-    return { kind: 'unavailable', reason: reason === 'runtime-missing' ? 'runtime-missing' : 'error', message: message || null };
+    const failureReason = reason === 'runtime-missing' || reason === 'host-restarting' || reason === 'host-restart-required' ? reason : 'error';
+    return { kind: 'unavailable', reason: failureReason, message: message || null };
   }
   return { kind: key as 'off' | 'ready' | 'live' };
 }

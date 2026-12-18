@@ -13,7 +13,7 @@ export function synchronizeLayerVideo(element: HTMLVideoElement, video: LayerVid
   element.loop = video.loop;
   element.playbackRate = video.playbackRate;
   if (element.readyState < HTMLMediaElement.HAVE_METADATA) return false;
-  const seek = target !== null && shouldSeekMediaClock(element.currentTime, target, video.playing);
+  const seek = target !== null && shouldSeekMediaClock(element.currentTime, target, video.playing, video.loop ? element.duration : undefined);
   if (seek) element.currentTime = target;
   if (video.playing && element.paused) void element.play().catch((error) => console.error('[NDI video play]', error));
   else if (!video.playing && !element.paused) element.pause();

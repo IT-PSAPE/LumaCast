@@ -278,6 +278,7 @@ parentPort.on('message', (event: { data: NdiHostCommand; ports?: MessagePortMain
     service = new NdiService({
       gpuRequired: true,
       outputConfigs: cmd.outputConfigs,
+      senderNameHints: cmd.senderNameHints,
       onOutputConfigsChanged: (outputConfigs) => {
         emit({ type: 'outputConfigsChanged', outputConfigs });
       },
@@ -286,7 +287,7 @@ parentPort.on('message', (event: { data: NdiHostCommand; ports?: MessagePortMain
       emit({ type: 'outputStateChanged', outputState });
     });
     service.onDiagnosticsChanged((diagnostics) => {
-      emit({ type: 'diagnosticsChanged', diagnostics });
+      emit({ type: 'diagnosticsChanged', diagnostics, senderNameHints: service?.getSenderNameHints() });
     });
     service.onFrameReleased(routeFrameRelease);
     emit({

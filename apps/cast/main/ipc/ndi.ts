@@ -39,10 +39,14 @@ export function registerNdiChannels(ctx: IpcContext): void {
     window.webContents.send(NDI_EVENTS.frameReleased, release);
   });
   ndiService.onOutputStateChanged((state) => {
-    getMainWindow()?.webContents.send(NDI_EVENTS.outputStateChanged, state);
+    const window = getMainWindow();
+    if (!window || window.isDestroyed()) return;
+    window.webContents.send(NDI_EVENTS.outputStateChanged, state);
   });
   ndiService.onDiagnosticsChanged((diagnostics) => {
-    getMainWindow()?.webContents.send(NDI_EVENTS.diagnosticsChanged, diagnostics);
+    const window = getMainWindow();
+    if (!window || window.isDestroyed()) return;
+    window.webContents.send(NDI_EVENTS.diagnosticsChanged, diagnostics);
   });
 
   ipcMain.on(IPC.publishNdiGpuScene, (event, payload: unknown) => {

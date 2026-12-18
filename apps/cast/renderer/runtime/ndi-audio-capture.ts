@@ -17,7 +17,7 @@ import {
   isNdiAudioTransportPortAnnouncement,
   type NdiOutputName,
 } from '@lumacast/protocol';
-import { castApi } from '@renderer/runtime/cast-gateway';
+import { castApi, reportCastError } from '@renderer/runtime/cast-gateway';
 
 const TARGET_SAMPLE_RATE = 48000;
 const FRAME_SAMPLES = 1024; // ~21 ms at 48 kHz
@@ -64,7 +64,7 @@ class NdiAudioProcessor extends AudioWorkletProcessor {
       return;
     }
     if (data.type === 'attach-transport' && NDI_OUTPUT_NAMES.includes(data.name) && data.port) {
-      this.attachTransport(data.name, data.port);
+      this.attachTransport(data.name, data.port, data.id);
       return;
     }
     if (data.type === 'reset-transport' && NDI_OUTPUT_NAMES.includes(data.name)) {
@@ -75,11 +75,12 @@ class NdiAudioProcessor extends AudioWorkletProcessor {
       for (const name of [...this.transports.keys()]) this.closeTransport(name, false);
     }
   }
-  attachTransport(name, port) {
+  attachTransport(name, port, id) {
     this.closeTransport(name, false);
-    const transport = { port, ready: false };
+    const transport = { port, id, ready: false };
     this.transports.set(name, transport);
     port.onmessage = (event) => {
+      if (this.transports.get(name) !== transport) return;
       const message = event.data;
       if (
         message
@@ -88,7 +89,7 @@ class NdiAudioProcessor extends AudioWorkletProcessor {
         && message.name === name
       ) {
         transport.ready = true;
-        this.port.postMessage({ type: 'transport-ready', name });
+        this.port.postMessage({ type: 'transport-ready', name, id });
         return;
       }
       this.failTransport(name, transport);
@@ -113,7 +114,7 @@ class NdiAudioProcessor extends AudioWorkletProcessor {
     transport.port.onmessageerror = null;
     try { transport.port.postMessage({ type: 'close', name }); } catch {}
     try { transport.port.close(); } catch {}
-    if (reportFallback) this.port.postMessage({ type: 'transport-fallback', name });
+    if (reportFallback) this.port.postMessage({ type: 'transport-fallback', name, id: transport.id });
   }
   copyPlanarFrame() {
     const frame = new Float32Array(this.channels * this.frameSamples);
@@ -197,12 +198,21 @@ interface AudioCaptureContext {
   monitorGain: GainNode;
   worklet: AudioWorkletNode;
   analyser: AnalyserNode;
+  programFeeds: Set<ProgramAudioFeed>;
+  resumePending: Promise<void> | null;
+  resumeFailureReported: boolean;
+}
+
+interface ProgramAudioFeed {
+  close(): void;
+  onUnavailable?: () => void;
 }
 
 interface AudioSourceLease {
   monitorEnabled: boolean;
   captureConnected: boolean;
   onCaptureConnected?: () => void;
+  onCaptureDisconnected?: () => void;
 }
 
 interface SourceRecord {
@@ -211,6 +221,7 @@ interface SourceRecord {
   monitorGain: GainNode | null;
   monitorConnected: boolean;
   monitorFallbackConnected: boolean;
+  monitorFailureReported: boolean;
   captureConnected: boolean;
   context: AudioContext | null;
   legacyLease: NdiAudioElementLease | null;
@@ -219,7 +230,7 @@ interface SourceRecord {
 export interface NdiAudioElementLease {
   /** Gate local speaker output without stopping the NDI capture route. */
   setMonitorEnabled(enabled: boolean): void;
-  /** True once capture and its independent speaker-monitor route are ready. */
+  /** True when the running capture bus receives this element, independently of monitoring. */
   isCaptureConnected(): boolean;
   release(): void;
 }
@@ -228,14 +239,21 @@ export interface NdiAudioElementOptions {
   /** Starts muted at the local speaker monitor while capture is connected. */
   monitorEnabled?: boolean;
   onCaptureConnected?: () => void;
+  /** Called when the audio device closes after this lease was connected. */
+  onCaptureDisconnected?: () => void;
 }
 
 let initPromise: Promise<AudioCaptureContext | null> | null = null;
 let activeContext: AudioCaptureContext | null = null;
 const sources = new WeakMap<HTMLMediaElement, SourceRecord>();
+// Keep active leases available when audio startup is retried.
+const retainedSources = new Map<HTMLMediaElement, SourceRecord>();
+const reportedClosedContexts = new WeakSet<AudioContext>();
 const pendingTransportPorts = new Map<NdiOutputName, MessagePort>();
 const requestedTransportOutputs = new Set<NdiOutputName>();
 const readyTransportOutputs = new Set<NdiOutputName>();
+const transportIds = new Map<NdiOutputName, number>();
+let nextTransportId = 0;
 const transportRetryTimers = new Map<NdiOutputName, ReturnType<typeof setTimeout>>();
 
 // Read-only handle for the observability page so it can sample the same
@@ -249,35 +267,83 @@ export function getActiveNdiAudioContext():
 }
 
 /** Program's sound as a stream, for an output that is not NDI. Null when the audio system cannot start. */
-export async function openProgramAudioFeed(): Promise<{ stream: MediaStream; close: () => void } | null> {
+export async function openProgramAudioFeed(onUnavailable?: () => void): Promise<{ stream: MediaStream; close: () => void } | null> {
   const capture = await ensureContext();
   if (!capture) return null;
-  const destination = capture.ctx.createMediaStreamDestination();
-  capture.mixGain.connect(destination);
-  return {
-    stream: destination.stream,
+  if (capture.ctx.state !== 'running') {
+    requestAudioResume(capture);
+    return null;
+  }
+  // A new destination would otherwise look live while an existing media
+  // element remains bound to a closed context and cannot reach this bus.
+  if (!connectRetainedSources(capture)) return null;
+  let destination: MediaStreamAudioDestinationNode | null = null;
+  try {
+    destination = capture.ctx.createMediaStreamDestination();
+    capture.mixGain.connect(destination);
+  } catch (error) {
+    for (const track of destination?.stream.getTracks() ?? []) track.stop();
+    console.error('[ndi-audio-capture] Program audio feed failed:', error);
+    return null;
+  }
+  const feedDestination = destination;
+  let closed = false;
+  const feed: ProgramAudioFeed = {
     close: () => {
-      try { capture.mixGain.disconnect(destination); } catch { /* The context has already closed. */ }
-      for (const track of destination.stream.getTracks()) track.stop();
+      if (closed) return;
+      closed = true;
+      capture.programFeeds.delete(feed);
+      try { capture.mixGain.disconnect(feedDestination); } catch { /* The context has already closed. */ }
+      for (const track of feedDestination.stream.getTracks()) track.stop();
     },
+    ...(onUnavailable ? { onUnavailable } : {}),
   };
+  capture.programFeeds.add(feed);
+  return { stream: feedDestination.stream, close: feed.close };
+}
+
+function invalidateProgramFeeds(capture: AudioCaptureContext): void {
+  for (const feed of [...capture.programFeeds]) {
+    feed.close();
+    try { feed.onUnavailable?.(); } catch (error) {
+      console.error('[ndi-audio-capture] program feed callback failed:', error);
+    }
+  }
 }
 
 // Outputs that should receive audio. Updated externally when the user toggles
 // NDI outputs on/off. We always run capture (so the speaker output stays
 // hooked up via Web Audio) but only ship frames to outputs in this set.
 let enabledOutputs: EnabledOutputs = new Set();
+let audioFailureReported = false;
+
+function reportNdiAudioUnavailable(): void {
+  if (enabledOutputs.size === 0 || audioFailureReported) return;
+  audioFailureReported = true;
+  reportCastError('NDI audio capture', new Error('Audio capture could not start. Check the audio device, then turn the NDI output off and on to retry.'));
+}
 
 export function setNdiAudioEnabledOutputs(outputs: EnabledOutputs): void {
   const next = new Set(outputs);
+  const enabling = [...next].some((name) => !enabledOutputs.has(name));
+  if (enabling) audioFailureReported = false;
   for (const name of enabledOutputs) {
     if (next.has(name)) continue;
     disableAudioTransport(name);
   }
   enabledOutputs = next;
+  if (activeContext?.ctx.state === 'closed') resetClosedContext(activeContext);
   activeContext?.worklet.port.postMessage({ type: 'set-enabled-outputs', names: [...next] });
   if (activeContext) {
     for (const name of next) requestAudioTransport(name);
+  }
+  if (enabling && retainedSources.size > 0) {
+    // A retained element may have arrived during a failed device startup.
+    // Enabling NDI gives it another chance without opening audio for an idle app.
+    void ensureContext().then((capture) => {
+      if (!enabledOutputs.size) return;
+      if (!capture || (!connectRetainedSources(capture) && capture.ctx.state === 'running')) reportNdiAudioUnavailable();
+    }).catch(() => reportNdiAudioUnavailable());
   }
 }
 
@@ -294,6 +360,7 @@ function scheduleTransportRetry(name: NdiOutputName): void {
     transportRetryTimers.delete(name);
     requestedTransportOutputs.delete(name);
     readyTransportOutputs.delete(name);
+    transportIds.delete(name);
     activeContext?.worklet.port.postMessage({ type: 'reset-transport', name });
     requestAudioTransport(name);
   }, AUDIO_TRANSPORT_RETRY_MS));
@@ -318,8 +385,11 @@ function attachAudioTransport(name: NdiOutputName, port: MessagePort): void {
     return;
   }
   try {
-    capture.worklet.port.postMessage({ type: 'attach-transport', name, port }, [port]);
+    const id = ++nextTransportId;
+    transportIds.set(name, id);
+    capture.worklet.port.postMessage({ type: 'attach-transport', name, port, id }, [port]);
   } catch {
+    transportIds.delete(name);
     port.close();
     scheduleTransportRetry(name);
   }
@@ -329,6 +399,7 @@ function disableAudioTransport(name: NdiOutputName): void {
   clearTransportRetry(name);
   requestedTransportOutputs.delete(name);
   readyTransportOutputs.delete(name);
+  transportIds.delete(name);
   pendingTransportPorts.get(name)?.close();
   pendingTransportPorts.delete(name);
   activeContext?.worklet.port.postMessage({ type: 'reset-transport', name });
@@ -363,9 +434,25 @@ if (transportListenerWindow.__lumacastNdiAudioTransportHandler) {
 transportListenerWindow.__lumacastNdiAudioTransportHandler = handleAudioTransportPort;
 window.addEventListener('message', handleAudioTransportPort);
 
+function reportClosedAudioContext(ctx: AudioContext): void {
+  if (reportedClosedContexts.has(ctx)) return;
+  reportedClosedContexts.add(ctx);
+  reportCastError('Audio capture', new Error('The audio device stopped. Reload LumaCast to restore audio playback and capture.'));
+}
+
 function resetClosedContext(capture: AudioCaptureContext): void {
   try { capture.worklet.port.postMessage({ type: 'reset-transports' }); } catch { /* closed context */ }
+  const lostFeed = capture.programFeeds.size > 0;
+  invalidateProgramFeeds(capture);
+  let lostSource = false;
+  for (const record of retainedSources.values()) {
+    if (record.source) lostSource = true;
+    notifyCaptureDisconnected(record);
+    disconnectSourceRoutes(record);
+  }
+  if (lostSource || lostFeed) reportClosedAudioContext(capture.ctx);
   readyTransportOutputs.clear();
+  transportIds.clear();
   activeContext = null;
   initPromise = null;
   for (const name of enabledOutputs) scheduleTransportRetry(name);
@@ -376,7 +463,7 @@ async function ensureContext(): Promise<AudioCaptureContext | null> {
     resetClosedContext(activeContext);
   }
   if (initPromise) return initPromise;
-  initPromise = (async () => {
+  const initializing = (async () => {
     let ctx: AudioContext;
     try {
       ctx = new AudioContext({ sampleRate: TARGET_SAMPLE_RATE });
@@ -385,13 +472,14 @@ async function ensureContext(): Promise<AudioCaptureContext | null> {
       return null;
     }
 
-    const blob = new Blob([WORKLET_CODE], { type: 'application/javascript' });
-    const url = URL.createObjectURL(blob);
+    let url: string | null = null;
     try {
+      const blob = new Blob([WORKLET_CODE], { type: 'application/javascript' });
+      url = URL.createObjectURL(blob);
       await ctx.audioWorklet.addModule(url);
     } catch (error) {
       console.error('[ndi-audio-capture] addModule failed:', error);
-      URL.revokeObjectURL(url);
+      if (url) URL.revokeObjectURL(url);
       try { await ctx.close(); } catch { /* ignore */ }
       return null;
     }
@@ -437,10 +525,11 @@ async function ensureContext(): Promise<AudioCaptureContext | null> {
             channels: number;
             samplesPerChannel: number;
           }
-        | { type: 'transport-ready' | 'transport-fallback'; name: NdiOutputName }
+        | { type: 'transport-ready' | 'transport-fallback'; name: NdiOutputName; id: number }
         | undefined;
       if (!data) return;
       if (data.type === 'transport-ready') {
+        if (transportIds.get(data.name) !== data.id) return;
         if (!enabledOutputs.has(data.name)) {
           worklet.port.postMessage({ type: 'reset-transport', name: data.name });
           return;
@@ -451,6 +540,8 @@ async function ensureContext(): Promise<AudioCaptureContext | null> {
         return;
       }
       if (data.type === 'transport-fallback') {
+        if (transportIds.get(data.name) !== data.id) return;
+        transportIds.delete(data.name);
         requestedTransportOutputs.delete(data.name);
         readyTransportOutputs.delete(data.name);
         scheduleTransportRetry(data.name);
@@ -470,8 +561,36 @@ async function ensureContext(): Promise<AudioCaptureContext | null> {
       }
     };
 
-    const capture: AudioCaptureContext = { ctx, mixGain, monitorGain, worklet, analyser };
+    const capture: AudioCaptureContext = { ctx, mixGain, monitorGain, worklet, analyser, programFeeds: new Set(), resumePending: null, resumeFailureReported: false };
     activeContext = capture;
+    const retryOnGesture = () => requestAudioResume(capture, true);
+    const watchGestures = () => {
+      window.addEventListener('pointerdown', retryOnGesture, true);
+      window.addEventListener('keydown', retryOnGesture, true);
+    };
+    const stopWatchingGestures = () => {
+      window.removeEventListener('pointerdown', retryOnGesture, true);
+      window.removeEventListener('keydown', retryOnGesture, true);
+    };
+    const onStateChange = () => {
+      if (ctx.state === 'running') {
+        stopWatchingGestures();
+        markRunningSources(capture);
+        return;
+      }
+      if (ctx.state !== 'closed') {
+        watchGestures();
+        invalidateProgramFeeds(capture);
+        for (const record of retainedSources.values()) if (record.context === ctx) notifyCaptureDisconnected(record);
+        return;
+      }
+      stopWatchingGestures();
+      ctx.removeEventListener?.('statechange', onStateChange);
+      if (activeContext === capture) resetClosedContext(capture);
+    };
+    ctx.addEventListener?.('statechange', onStateChange);
+    if (ctx.state !== 'running' && ctx.state !== 'closed') watchGestures();
+    for (const [element, record] of retainedSources) connectSourceRoutes(element, record, capture);
     capture.worklet.port.postMessage({ type: 'set-enabled-outputs', names: [...enabledOutputs] });
     for (const [name, port] of pendingTransportPorts) {
       pendingTransportPorts.delete(name);
@@ -480,7 +599,12 @@ async function ensureContext(): Promise<AudioCaptureContext | null> {
     for (const name of enabledOutputs) requestAudioTransport(name);
     return capture;
   })();
-  return initPromise;
+  initPromise = initializing;
+  // A failed device or worklet startup can recover on the next attempt.
+  // Do not clear a newer initialization if the context was reset meanwhile.
+  const clearFailedInitialization = () => { if (initPromise === initializing) initPromise = null; };
+  void initializing.then((capture) => { if (!capture) clearFailedInitialization(); }, clearFailedInitialization);
+  return initializing;
 }
 
 function getSourceRecord(element: HTMLMediaElement): SourceRecord {
@@ -492,6 +616,7 @@ function getSourceRecord(element: HTMLMediaElement): SourceRecord {
       monitorGain: null,
       monitorConnected: false,
       monitorFallbackConnected: false,
+      monitorFailureReported: false,
       captureConnected: false,
       context: null,
       legacyLease: null,
@@ -501,12 +626,25 @@ function getSourceRecord(element: HTMLMediaElement): SourceRecord {
   return record;
 }
 
-function setSourceMonitorGain(record: SourceRecord): void {
-  if (!record.monitorGain) return;
+function syncSourceMonitor(record: SourceRecord): void {
+  const enabled = [...record.leases].some((lease) => lease.monitorEnabled);
+  if (record.monitorGain) {
+    try {
+      record.monitorGain.gain.value = enabled ? 1 : 0;
+    } catch (error) {
+      console.error('[ndi-audio-capture] speaker monitor gain update failed:', error);
+    }
+  }
+  // Muting the element would silence its captured samples too. If the
+  // monitor node failed, switch only the direct speaker connection.
+  const fallback = enabled && !record.monitorConnected;
+  if (!record.source || !record.context || fallback === record.monitorFallbackConnected) return;
   try {
-    record.monitorGain.gain.value = [...record.leases].some((lease) => lease.monitorEnabled) ? 1 : 0;
+    if (fallback) record.source.connect(record.context.destination);
+    else record.source.disconnect(record.context.destination);
+    record.monitorFallbackConnected = fallback;
   } catch (error) {
-    console.error('[ndi-audio-capture] speaker monitor gain update failed:', error);
+    console.error('[ndi-audio-capture] local audio fallback update failed:', error);
   }
 }
 
@@ -519,7 +657,18 @@ function disconnectSourceRoutes(record: SourceRecord): void {
   for (const lease of record.leases) lease.captureConnected = false;
 }
 
+function notifyCaptureDisconnected(record: SourceRecord): void {
+  for (const lease of record.leases) {
+    if (!lease.captureConnected) continue;
+    lease.captureConnected = false;
+    try { lease.onCaptureDisconnected?.(); } catch (error) {
+      console.error('[ndi-audio-capture] capture-disconnected callback failed:', error);
+    }
+  }
+}
+
 function markCaptureConnected(record: SourceRecord): void {
+  if (record.context?.state !== 'running') return;
   for (const lease of record.leases) {
     if (lease.captureConnected) continue;
     lease.captureConnected = true;
@@ -527,6 +676,38 @@ function markCaptureConnected(record: SourceRecord): void {
       console.error('[ndi-audio-capture] capture-ready callback failed:', error);
     }
   }
+}
+
+function markRunningSources(capture: AudioCaptureContext): void {
+  if (activeContext !== capture || capture.ctx.state !== 'running') return;
+  capture.resumeFailureReported = false;
+  audioFailureReported = false;
+  for (const record of retainedSources.values()) {
+    if (record.context !== capture.ctx) continue;
+    // Visibility may have changed while the audio device was suspended.
+    syncSourceMonitor(record);
+    if (record.captureConnected) markCaptureConnected(record);
+  }
+}
+
+function requestAudioResume(capture: AudioCaptureContext, gesture = false): void {
+  if (capture.ctx.state === 'running' || capture.ctx.state === 'closed' || (capture.resumePending && !gesture)) return;
+  const failed = () => {
+    if (capture.ctx.state === 'running' || capture.ctx.state === 'closed' || capture.resumeFailureReported) return;
+    capture.resumeFailureReported = true;
+    if (enabledOutputs.size) reportNdiAudioUnavailable();
+    else reportCastError('Audio playback', new Error('Audio could not resume. Interact with LumaCast or check the audio device.'));
+  };
+  let attempt: Promise<void>;
+  try { attempt = capture.ctx.resume(); } catch { failed(); return; }
+  capture.resumePending = attempt;
+  void attempt.then(() => {
+    if (capture.resumePending === attempt) capture.resumePending = null;
+    markRunningSources(capture);
+  }, () => {
+    if (capture.resumePending === attempt) capture.resumePending = null;
+    failed();
+  });
 }
 
 function connectSourceRoutes(
@@ -537,7 +718,13 @@ function connectSourceRoutes(
   if (record.leases.size === 0) return;
   if (record.context && record.context !== capture.ctx) {
     disconnectSourceRoutes(record);
-    record.source = null;
+    // A media element can be bound to only one source node for its lifetime,
+    // even after that node's context closes. Its owner must replace the element.
+    if (record.source) {
+      reportClosedAudioContext(record.context);
+      invalidateProgramFeeds(capture);
+      return;
+    }
     record.monitorGain = null;
     record.monitorFallbackConnected = false;
     record.context = null;
@@ -549,6 +736,7 @@ function connectSourceRoutes(
     } catch (error) {
       // No source node means the element keeps its native speaker route.
       console.error('[ndi-audio-capture] createMediaElementSource failed:', error);
+      invalidateProgramFeeds(capture);
       return;
     }
   }
@@ -560,33 +748,16 @@ function connectSourceRoutes(
     }
   }
 
-  if (record.monitorGain) {
-    setSourceMonitorGain(record);
-  }
   if (!record.monitorConnected && record.monitorGain) {
     try {
       record.source.connect(record.monitorGain);
       record.monitorGain.connect(capture.monitorGain);
       record.monitorConnected = true;
-      if (record.monitorFallbackConnected) {
-        try { record.source.disconnect(capture.ctx.destination); } catch { /* ignore */ }
-        record.monitorFallbackConnected = false;
-      }
     } catch (error) {
       console.error('[ndi-audio-capture] speaker monitor connect failed:', error);
     }
   }
-  if (!record.monitorConnected && !record.monitorFallbackConnected) {
-    try {
-      // Keep the visible Program's native speaker path usable if Web Audio
-      // cannot build its independent monitor route. The Program remains muted
-      // while hidden until the full route reports ready.
-      record.source.connect(capture.ctx.destination);
-      record.monitorFallbackConnected = true;
-    } catch (error) {
-      console.error('[ndi-audio-capture] local audio fallback connect failed:', error);
-    }
-  }
+  syncSourceMonitor(record);
   if (!record.captureConnected) {
     try {
       record.source.connect(capture.mixGain);
@@ -595,10 +766,28 @@ function connectSourceRoutes(
       console.error('[ndi-audio-capture] NDI source connect failed:', error);
     }
   }
-  if (record.monitorConnected && record.captureConnected) markCaptureConnected(record);
-  if (capture.ctx.state === 'suspended') {
-    void capture.ctx.resume().catch(() => undefined);
+  if (record.monitorConnected) {
+    record.monitorFailureReported = false;
+  } else if (record.captureConnected && !record.monitorFailureReported) {
+    record.monitorFailureReported = true;
+    reportCastError('Audio monitoring', new Error('Local audio monitoring is unavailable. Check the audio device and retry playback.'));
   }
+  if (record.captureConnected) markCaptureConnected(record);
+  else invalidateProgramFeeds(capture);
+  requestAudioResume(capture);
+}
+
+function connectRetainedSources(capture: AudioCaptureContext): boolean {
+  if (capture.ctx.state !== 'running') {
+    requestAudioResume(capture);
+    return false;
+  }
+  let ready = true;
+  for (const [element, record] of retainedSources) {
+    if (!record.captureConnected || !record.monitorConnected) connectSourceRoutes(element, record, capture);
+    if (!record.captureConnected || record.context !== capture.ctx) ready = false;
+  }
+  return ready;
 }
 
 /**
@@ -613,31 +802,53 @@ export function retainNdiAudioElement(
   const record = getSourceRecord(element);
   const lease: AudioSourceLease = {
     monitorEnabled: options.monitorEnabled ?? false,
-    captureConnected: record.captureConnected && record.monitorConnected,
+    captureConnected: record.captureConnected && record.context?.state === 'running',
     ...(options.onCaptureConnected ? { onCaptureConnected: options.onCaptureConnected } : {}),
+    ...(options.onCaptureDisconnected ? { onCaptureDisconnected: options.onCaptureDisconnected } : {}),
   };
   record.leases.add(lease);
-  setSourceMonitorGain(record);
+  retainedSources.set(element, record);
+  if (record.leases.size > 1) syncSourceMonitor(record);
 
   void ensureContext().then((capture) => {
-    if (!capture || !record.leases.has(lease)) return;
+    if (!record.leases.has(lease)) return;
+    if (!capture) { reportNdiAudioUnavailable(); return; }
     connectSourceRoutes(element, record, capture);
+    if (!record.captureConnected) reportNdiAudioUnavailable();
+  }).catch((error: unknown) => {
+    if (enabledOutputs.size) reportNdiAudioUnavailable();
+    else reportCastError('Audio capture', error);
   });
 
+  // Local-only playback has no Stream feed to retry a failed monitor.
+  // Layer media keeps its lease across pauses and source replacements.
+  const retryMonitor = () => {
+    if (!lease.monitorEnabled || record.monitorConnected || !activeContext) return;
+    if (record.context === activeContext.ctx && record.context.state === 'running') {
+      connectSourceRoutes(element, record, activeContext);
+    }
+  };
+  element.addEventListener('play', retryMonitor);
   let released = false;
   return {
     setMonitorEnabled(enabled) {
       if (released) return;
+      const enabling = enabled && !lease.monitorEnabled;
       lease.monitorEnabled = enabled;
-      setSourceMonitorGain(record);
+      if (enabling && !record.monitorConnected) retryMonitor();
+      else syncSourceMonitor(record);
     },
     isCaptureConnected() { return lease.captureConnected; },
     release() {
       if (released) return;
       released = true;
+      element.removeEventListener('play', retryMonitor);
       record.leases.delete(lease);
-      setSourceMonitorGain(record);
-      if (record.leases.size === 0) disconnectSourceRoutes(record);
+      syncSourceMonitor(record);
+      if (record.leases.size === 0) {
+        retainedSources.delete(element);
+        disconnectSourceRoutes(record);
+      }
     },
   };
 }

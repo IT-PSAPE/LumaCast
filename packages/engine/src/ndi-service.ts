@@ -3,6 +3,7 @@ import { NDI_OUTPUT_HEIGHT, NDI_OUTPUT_ORDER, NDI_OUTPUT_WIDTH, NDI_VIDEO_FRAME_
 import type { NdiActiveSenderDiagnostics, NdiSharedTextureHandle, NdiGpuTransport, NdiGpuFrameResult, NdiDiagnostics, NdiFrameRelease, NdiFrameReleaseReason, NdiFrameTelemetry, NdiOutputConfig, NdiOutputAvailabilityDropCounts, NdiOutputConfigMap, NdiOutputName, NdiOutputState, NdiSourceStatus } from '@lumacast/protocol';
 import { defaultNdiModuleLoader } from './ndi-native-module';
 import type { NdiNativeModule } from './ndi-native-module';
+import type { NdiSenderNameHints } from './ndi-protocol';
 import { RollingAverage, RollingSampleBuffer, percentile, standardDeviation, saturatingAddInt } from './ndi-sampling';
 import { createEmptySenderPerformanceDiagnostics, createEmptyPipelineLastSamples, mergeFrameDropReasons, recordPipelineSpans, planAcceptedCorrelationAggregation, createEmptySenderAudioDiagnostics, cloneSenderDiagnostics, cloneSenderPerformance } from './ndi-diagnostics';
 import type { SenderState } from './ndi-diagnostics';
@@ -56,9 +57,16 @@ type FrameReleasedCallback = (release: NdiFrameRelease) => void;
 
 interface NdiServiceOptions {
   outputConfigs: NdiOutputConfigMap;
+  senderNameHints?: NdiSenderNameHints;
   onOutputConfigsChanged: (configs: NdiOutputConfigMap) => void;
   moduleLoader?: () => NdiNativeModule;
   gpuRequired?: boolean;
+}
+
+interface BlackoutTarget {
+  name: NdiOutputName;
+  sender: SenderState;
+  enableVersion: number;
 }
 
 export interface BlackoutOptions {
@@ -83,10 +91,22 @@ export class NdiService {
   private moduleLoader: () => NdiNativeModule;
   private readonly gpuRequired: boolean;
   private senders: Map<NdiOutputName, SenderState> = new Map();
+  // The requested name can differ from the advertised name when it collided
+  // with another live sender. Keep both for the lifetime of the sender.
+  private senderRequestedNames = new WeakMap<SenderState, string>();
+  private senderNameHints: NdiSenderNameHints;
   private sourceStatus: NdiSourceStatus = 'idle';
   private lastError: string | null = null;
   private heartbeatTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatDeadlineMs = 0;
+  // A blackout must never replay the previous live frame. Other senders can
+  // continue their heartbeat while a targeted blackout is in progress.
+  private blackedOutSenders = new WeakSet<SenderState>();
+  private activeBlackouts = new Map<NdiOutputName, number>();
+  private blackoutVersions = new WeakMap<SenderState, number>();
+  private outputEnableVersions = new Map<NdiOutputName, number>();
+  private deferredSenderRebuild = false;
+  private cancelBlackoutWaits = new Set<() => void>();
   private diagnosticsTimer: ReturnType<typeof setTimeout> | null = null;
   private lastDiagnosticsEmitAt = 0;
   private destroyed = false;
@@ -102,6 +122,7 @@ export class NdiService {
 
   constructor(options: NdiServiceOptions) {
     this.outputConfigs = options.outputConfigs;
+    this.senderNameHints = { ...options.senderNameHints };
     this.onOutputConfigsChanged = options.onOutputConfigsChanged;
     this.moduleLoader = options.moduleLoader ?? defaultNdiModuleLoader;
     this.gpuRequired = options.gpuRequired ?? false;
@@ -115,8 +136,20 @@ export class NdiService {
     return { ...this.outputConfigs };
   }
 
+  getSenderNameHints(): NdiSenderNameHints {
+    const hints: NdiSenderNameHints = {};
+    for (const [name, sender] of this.senders) {
+      const requestedName = this.senderRequestedNames.get(sender);
+      if (requestedName !== undefined) hints[name] = { requestedName, senderName: sender.diagnostics.senderName };
+    }
+    return hints;
+  }
+
   setOutputEnabled(name: NdiOutputName, enabled: boolean): NdiOutputState {
+    if (this.destroyed) return this.getOutputState();
+    this.outputEnableVersions.set(name, (this.outputEnableVersions.get(name) ?? 0) + 1);
     this.outputState[name] = enabled;
+    if (!enabled) delete this.senderNameHints[name];
 
     if (enabled) {
       this.rebuildActiveSenders();
@@ -130,7 +163,7 @@ export class NdiService {
       if (this.allOutputsDisabled()) {
         this.stopHeartbeat();
         this.sourceStatus = 'idle';
-      }
+      } else this.startHeartbeat();
     }
 
     this.emitStateChange();
@@ -141,11 +174,13 @@ export class NdiService {
   updateOutputConfig(name: NdiOutputName, config: Partial<NdiOutputConfig>): NdiOutputConfigMap {
     const current = this.outputConfigs[name];
     const updated = { ...current, ...config };
+    if (this.senderNameHints[name]?.requestedName !== updated.senderName.trim()) delete this.senderNameHints[name];
     this.outputConfigs = { ...this.outputConfigs, [name]: updated };
     this.onOutputConfigsChanged(this.outputConfigs);
 
     if (this.outputState[name]) {
       this.rebuildActiveSenders();
+      this.startHeartbeat();
     }
 
     this.emitDiagnosticsChange();
@@ -166,6 +201,10 @@ export class NdiService {
 
     const sender = this.senders.get(name);
     if (!sender) {
+      this.releaseUnavailableFrame(name, attemptId, 'senderUnavailable');
+      return;
+    }
+    if (this.activeBlackouts.has(name)) {
       this.releaseUnavailableFrame(name, attemptId, 'senderUnavailable');
       return;
     }
@@ -208,11 +247,13 @@ export class NdiService {
     }
 
     sender.lastFrame = rgba;
+    this.blackedOutSenders.delete(sender);
     sender.lastFrameWidth = width;
     sender.lastFrameHeight = height;
     sender.lastFrameReceivedAt = Date.now();
     this.sourceStatus = 'live';
     this.lastError = null;
+    this.startHeartbeat();
 
     const sendReason = this.sendFrame(name, rgba, width, height, false, sanitizedTelemetry);
     this.queueDiagnosticsEmit();
@@ -255,14 +296,21 @@ export class NdiService {
 
   async receiveSharedTextureFrame(name: NdiOutputName, handle: NdiSharedTextureHandle, format: string, telemetry: NdiFrameTelemetry): Promise<void> {
     const sender = this.senders.get(name);
+    const blackoutVersion = sender ? this.blackoutVersions.get(sender) : undefined;
     const sanitized = sanitizeNdiFrameTelemetry(telemetry);
     let reason: NdiFrameReleaseReason = 'senderUnavailable';
     let result: NdiGpuFrameResult | undefined;
     let handedOff = false;
     try {
-      if (sender?.gpuFrameInFlight) await sender.gpuFrameInFlight;
+      // A queued submission must be checked again after each in-flight job.
+      // Blackout can begin and end while the submission is waiting.
+      while (sender?.gpuFrameInFlight && !this.activeBlackouts.has(name)
+          && this.blackoutVersions.get(sender) === blackoutVersion) {
+        await sender.gpuFrameInFlight.catch(() => {});
+      }
       if (!this.outputState[name]) reason = 'outputDisabled';
-      else if (!this.destroyed && sender && this.senders.get(name) === sender && this.module?.sendSharedTextureFrame) {
+      else if (!this.destroyed && sender && this.senders.get(name) === sender && !this.activeBlackouts.has(name)
+          && this.blackoutVersions.get(sender) === blackoutVersion && this.module?.sendSharedTextureFrame) {
         sender.lastFrameReceivedAt = Date.now();
         sender.diagnostics.performance.framesCaptured += 1;
         const send = this.module.sendSharedTextureFrame;
@@ -272,6 +320,8 @@ export class NdiService {
           if (this.senders.get(name) !== sender || this.destroyed) return;
           sender.hasGpuFrame = true;
           sender.lastFrame = null;
+          if (this.blackoutVersions.get(sender) === blackoutVersion) this.blackedOutSenders.delete(sender);
+          this.startHeartbeat();
           this.recordGpuSend(sender, result, false, sanitized);
           reason = 'sent';
           this.sourceStatus = 'live';
@@ -334,6 +384,7 @@ export class NdiService {
 
     const sender = this.senders.get(name);
     if (!sender) return;
+    if (this.activeBlackouts.has(name)) return;
 
     if (!this.isValidAudioPayload(samples, sampleRate, channels, samplesPerChannel)) {
       sender.diagnostics.audio.audioFramesRejected += 1;
@@ -424,17 +475,18 @@ export class NdiService {
   flushBlackoutAndDestroy(target?: NdiOutputName, opts?: BlackoutOptions): void {
     const plan = this.beginBlackout(target, opts);
     if (!plan) return;
-    for (const name of plan.targets) {
-      const sender = this.senders.get(name);
-      if (!sender) continue;
-      const frames = this.blackoutFramesFor(sender);
-      for (let i = 0; i < plan.frameCount; i++) {
-        if (performance.now() - plan.startedAt > plan.totalBudgetMs) break;
-        if (!this.sendBlackoutFrame(sender, frames)) break;
-        if (i < plan.frameCount - 1 && plan.intervalMs > 0) this.sleepSync(plan.intervalMs);
+    try {
+      for (const { name, sender } of plan.targets) {
+        const frames = this.blackoutFramesFor(sender);
+        for (let i = 0; i < plan.frameCount; i++) {
+          if (this.senders.get(name) !== sender || performance.now() - plan.startedAt > plan.totalBudgetMs) break;
+          if (!this.sendBlackoutFrame(sender, frames)) break;
+          if (i < plan.frameCount - 1 && plan.intervalMs > 0) this.sleepSync(plan.intervalMs);
+        }
       }
+    } finally {
+      this.finishBlackout(plan);
     }
-    this.finishBlackout(plan);
   }
 
   // Same burst as `flushBlackoutAndDestroy`, but the gaps between frames are
@@ -443,28 +495,62 @@ export class NdiService {
   async flushBlackoutAndDestroyAsync(target?: NdiOutputName, opts?: BlackoutOptions): Promise<void> {
     const plan = this.beginBlackout(target, opts);
     if (!plan) return;
-    for (const name of plan.targets) {
-      const sender = this.senders.get(name);
-      if (!sender) continue;
-      const frames = this.blackoutFramesFor(sender);
-      for (let i = 0; i < plan.frameCount; i++) {
-        if (performance.now() - plan.startedAt > plan.totalBudgetMs) break;
+    try {
+      // Native GPU sends and replays can complete after their JS call returns.
+      // Drain them before the first black frame while new live input is gated.
+      const pending = plan.targets.flatMap(({ sender }) => sender.gpuFrameInFlight ? [sender.gpuFrameInFlight] : []);
+      if (pending.length && !await this.waitForBlackoutGpu(pending, plan)) {
         if (this.destroyed) return;
-        if (!this.sendBlackoutFrame(sender, frames)) break;
-        if (i < plan.frameCount - 1 && plan.intervalMs > 0) await new Promise<void>((resolve) => setTimeout(resolve, plan.intervalMs));
+        throw new Error('NDI blackout timed out waiting for GPU sends');
       }
+      for (const { name, sender } of plan.targets) {
+        const frames = this.blackoutFramesFor(sender);
+        for (let i = 0; i < plan.frameCount; i++) {
+          if (this.destroyed || this.senders.get(name) !== sender || performance.now() - plan.startedAt > plan.totalBudgetMs) break;
+          if (!this.sendBlackoutFrame(sender, frames)) break;
+          if (i < plan.frameCount - 1 && plan.intervalMs > 0) await new Promise<void>((resolve) => setTimeout(resolve, plan.intervalMs));
+        }
+      }
+    } finally {
+      this.finishBlackout(plan);
     }
-    if (this.destroyed) return;
-    this.finishBlackout(plan);
+  }
+
+  private async waitForBlackoutGpu(pending: Promise<void>[], plan: { startedAt: number; totalBudgetMs: number }): Promise<boolean> {
+    const remainingMs = plan.totalBudgetMs - (performance.now() - plan.startedAt);
+    if (remainingMs <= 0) return false;
+    let timer: ReturnType<typeof setTimeout>;
+    let cancel: () => void;
+    const canceledOrTimedOut = new Promise<boolean>((resolve) => {
+      cancel = () => { clearTimeout(timer); resolve(false); };
+      timer = setTimeout(cancel, remainingMs);
+      this.cancelBlackoutWaits.add(cancel);
+    });
+    try {
+      const drained = await Promise.race([Promise.allSettled(pending).then(() => true), canceledOrTimedOut]);
+      return drained && performance.now() - plan.startedAt <= plan.totalBudgetMs;
+    } finally {
+      cancel!();
+      this.cancelBlackoutWaits.delete(cancel!);
+    }
   }
 
   private beginBlackout(target: NdiOutputName | undefined, opts: BlackoutOptions | undefined) {
     if (this.destroyed) return null;
-    const targets = target ? [target] : NDI_OUTPUT_ORDER.filter((name) => this.senders.has(name));
+    const targets: BlackoutTarget[] = [];
+    for (const name of NDI_OUTPUT_ORDER) {
+      if (target && target !== name) continue;
+      const sender = this.senders.get(name);
+      if (!sender) continue;
+      targets.push({ name, sender, enableVersion: this.outputEnableVersions.get(name) ?? 0 });
+      this.blackedOutSenders.add(sender);
+      this.activeBlackouts.set(name, (this.activeBlackouts.get(name) ?? 0) + 1);
+      this.blackoutVersions.set(sender, (this.blackoutVersions.get(sender) ?? 0) + 1);
+    }
     if (targets.length === 0) return null;
-    // Stop heartbeat first — otherwise the timer would resurrect the
-    // pre-blackout frame on the next tick.
-    this.stopHeartbeat();
+    // Keep the timer for unaffected senders. Stop it when no live sender
+    // remains, including a full shutdown or the last targeted blackout.
+    if (!this.hasHeartbeatSender()) this.stopHeartbeat();
     return {
       targets,
       frameCount: opts?.frameCount ?? DEFAULT_BLACKOUT_FRAME_COUNT,
@@ -508,9 +594,29 @@ export class NdiService {
     return true;
   }
 
-  private finishBlackout(plan: { targets: NdiOutputName[]; destroyAfter: boolean }): void {
-    if (!plan.destroyAfter) return;
-    for (const name of plan.targets) this.destroySenderForOutput(name);
+  private finishBlackout(plan: { targets: BlackoutTarget[]; destroyAfter: boolean }): void {
+    let stateChanged = false;
+    for (const { name, sender, enableVersion } of plan.targets) {
+      const remaining = (this.activeBlackouts.get(name) ?? 1) - 1;
+      if (remaining > 0) this.activeBlackouts.set(name, remaining);
+      else this.activeBlackouts.delete(name);
+      if (plan.destroyAfter) {
+        if (this.senders.get(name) === sender) this.destroySenderForOutput(name);
+        // A later explicit enable takes precedence over this blackout.
+        if ((this.outputEnableVersions.get(name) ?? 0) === enableVersion && this.outputState[name]) {
+          this.outputState[name] = false;
+          stateChanged = true;
+        }
+      }
+    }
+    if (!this.destroyed && (plan.destroyAfter || this.deferredSenderRebuild)) {
+      this.rebuildActiveSenders();
+      this.startHeartbeat();
+    }
+    if (stateChanged) {
+      this.emitStateChange();
+      this.emitDiagnosticsChange();
+    }
   }
 
   destroy(): void {
@@ -527,6 +633,7 @@ export class NdiService {
     }
 
     this.destroyed = true;
+    for (const cancel of this.cancelBlackoutWaits) cancel();
     this.stopHeartbeat();
     this.stopDiagnosticsTimer();
 
@@ -572,7 +679,7 @@ export class NdiService {
     this.asyncVideoSend = info?.asyncVideoSend ?? false;
   }
 
-  private ensureSender(name: NdiOutputName): void {
+  private ensureSender(name: NdiOutputName, senderName: string): void {
     if (!this.loadModuleIfNeeded()) return;
     if (this.senders.has(name)) return;
     if (this.gpuRequired && !this.module?.getSharedTextureSupport?.()) {
@@ -581,7 +688,6 @@ export class NdiService {
     }
 
     const config = this.outputConfigs[name];
-    const senderName = this.resolveSenderName(name);
     const width = NDI_OUTPUT_WIDTH;
     const height = NDI_OUTPUT_HEIGHT;
 
@@ -594,7 +700,7 @@ export class NdiService {
       });
       this.refreshRuntimeInfo();
       console.log(`[NdiService] Sender created`, JSON.stringify({ output: name, senderName, width, height, withAlpha: config.withAlpha }));
-      this.senders.set(name, {
+      const sender: SenderState = {
         diagnostics: {
           senderName,
           width,
@@ -641,7 +747,10 @@ export class NdiService {
         pipelineLastSamples: createEmptyPipelineLastSamples(),
         acceptedTakeKeys: [],
         acceptedTakeKeySet: new Set(),
-      });
+      };
+      this.senders.set(name, sender);
+      this.senderRequestedNames.set(sender, config.senderName.trim());
+      delete this.senderNameHints[name];
       this.lastError = null;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -672,17 +781,36 @@ export class NdiService {
   }
 
   private rebuildActiveSenders(): void {
-    const enabledOutputs = NDI_OUTPUT_ORDER.filter((name) => this.outputState[name]);
+    if (this.destroyed) return;
+    this.deferredSenderRebuild = this.activeBlackouts.size > 0;
+    const senderNames = this.resolveSenderNames();
     const previousFrames = new Map(this.senders);
 
-    for (const name of [...this.senders.keys()]) {
-      this.destroySenderForOutput(name);
+    // Keep unaffected native senders alive. Their GPU caches and in-flight
+    // work belong to the native sender and cannot be copied on recreation.
+    for (const [name, sender] of this.senders) {
+      // A blackout owns this sender until it finishes. Apply configuration
+      // changes after the burst, so its destroy operation cannot be bypassed.
+      if (this.activeBlackouts.has(name)) continue;
+      if (senderNames.get(name) !== sender.diagnostics.senderName
+          || this.outputConfigs[name].withAlpha !== sender.diagnostics.withAlpha) {
+        this.destroySenderForOutput(name);
+      }
     }
 
-    for (const name of enabledOutputs) {
-      this.ensureSender(name);
+    for (const [name, senderName] of senderNames) {
+      if (this.activeBlackouts.has(name)) continue;
+      const existing = this.senders.get(name);
+      if (existing) {
+        this.senderRequestedNames.set(existing, this.outputConfigs[name].senderName.trim());
+        continue;
+      }
+      this.ensureSender(name, senderName);
       const restored = this.senders.get(name);
       const previous = previousFrames.get(name);
+      if (restored && (this.activeBlackouts.has(name) || (previous && this.blackedOutSenders.has(previous)))) {
+        this.blackedOutSenders.add(restored);
+      }
       if (!restored || !previous) continue;
       restored.lastFrame = previous.lastFrame ? new Uint8Array(previous.lastFrame) : null;
       restored.lastFrameWidth = previous.lastFrameWidth;
@@ -699,24 +827,47 @@ export class NdiService {
     }
   }
 
-  private resolveSenderName(name: NdiOutputName): string {
-    const requestedName = this.outputConfigs[name].senderName.trim();
-    let duplicateCount = 0;
-    for (const outputName of NDI_OUTPUT_ORDER) {
-      if (!this.outputState[outputName]) continue;
-      const candidate = this.outputConfigs[outputName].senderName.trim();
-      if (candidate !== requestedName) continue;
-      duplicateCount += 1;
-      if (outputName === name) {
-        break;
+  private resolveSenderNames(): Map<NdiOutputName, string> {
+    const enabled = NDI_OUTPUT_ORDER.filter((name) => this.outputState[name]);
+    // Reserve configured names so a generated suffix cannot take another
+    // output's literal name.
+    const reserved = new Set(enabled.map((name) => this.outputConfigs[name].senderName.trim()));
+    const used = new Set<string>();
+    const names = new Map<NdiOutputName, string>();
+    // Keep advertised names for running senders unless their requested name
+    // changed. New outputs must yield to names receivers may already use.
+    for (const [name, sender] of this.senders) {
+      const requested = this.outputConfigs[name].senderName.trim();
+      const heldForBlackout = this.activeBlackouts.has(name);
+      const unchanged = this.senderRequestedNames.get(sender) === requested
+        || sender.diagnostics.senderName === requested;
+      if (!heldForBlackout && (!this.outputState[name] || !unchanged)) continue;
+      used.add(sender.diagnostics.senderName);
+      if (this.outputState[name]) names.set(name, sender.diagnostics.senderName);
+    }
+    // Reserve startup hints even for outputs whose enable command has not
+    // arrived yet. Replay order must not change the names receivers use.
+    for (const name of NDI_OUTPUT_ORDER) {
+      const hint = this.senderNameHints[name];
+      if (!hint || hint.requestedName !== this.outputConfigs[name].senderName.trim()
+          || !hint.senderName || used.has(hint.senderName)) continue;
+      used.add(hint.senderName);
+      if (this.outputState[name] && !names.has(name)) names.set(name, hint.senderName);
+    }
+    for (const name of enabled) {
+      if (this.activeBlackouts.has(name) || names.has(name)) continue;
+      const requested = this.outputConfigs[name].senderName.trim();
+      let resolved = requested;
+      if (used.has(resolved)) {
+        const suffixed = `${requested} (${DUPLICATE_NAME_SUFFIXES[name]})`;
+        resolved = suffixed;
+        let counter = 2;
+        while (used.has(resolved) || reserved.has(resolved)) resolved = `${suffixed} (${counter++})`;
       }
+      used.add(resolved);
+      names.set(name, resolved);
     }
-
-    if (duplicateCount <= 1) {
-      return requestedName;
-    }
-
-    return `${requestedName} (${DUPLICATE_NAME_SUFFIXES[name]})`;
+    return names;
   }
 
   private isValidAudioPayload(
@@ -815,10 +966,18 @@ export class NdiService {
     }
   }
 
+  private hasHeartbeatSender(): boolean {
+    for (const [name, sender] of this.senders) {
+      if (this.outputState[name] && !this.activeBlackouts.has(name) && !this.blackedOutSenders.has(sender)) return true;
+    }
+    return false;
+  }
+
   private startHeartbeat(): void {
-    if (this.heartbeatTimer) return;
+    if (this.destroyed || this.heartbeatTimer || !this.hasHeartbeatSender()) return;
     this.heartbeatDeadlineMs = performance.now() + HEARTBEAT_INTERVAL_MS;
     const scheduleNextHeartbeat = () => {
+      if (this.destroyed || this.heartbeatTimer || !this.hasHeartbeatSender()) return;
       const delayMs = Math.max(0, this.heartbeatDeadlineMs - performance.now());
       this.heartbeatTimer = setTimeout(() => {
         this.heartbeatTimer = null;
@@ -832,10 +991,11 @@ export class NdiService {
         let replayedFrame = false;
 
         for (const [name, sender] of this.senders) {
-          if (!this.outputState[name]) continue;
+          if (!this.outputState[name] || this.activeBlackouts.has(name) || this.blackedOutSenders.has(sender)) continue;
           if (now - sender.lastFrameReceivedAt <= HEARTBEAT_STALL_THRESHOLD_MS) continue;
           if (sender.hasGpuFrame && !sender.gpuFrameInFlight && this.module?.replaySharedTextureFrame) {
-            const job = this.module.replaySharedTextureFrame(sender.diagnostics.senderName).then((result) => {
+            // The native binding may throw before returning a promise.
+            const job = (async () => this.module!.replaySharedTextureFrame!(sender.diagnostics.senderName))().then((result) => {
               if (this.senders.get(name) === sender && !this.destroyed) {
                 this.recordGpuSend(sender, result, true);
                 this.queueDiagnosticsEmit();

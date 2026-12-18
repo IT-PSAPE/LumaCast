@@ -29,6 +29,7 @@ export class GpuFrameQueue<T extends FrameLease> {
   private replaced = 0;
   private failed = 0;
   private lastError: string | null = null;
+  private releaseFailure: { error: unknown } | null = null;
   private measuredFrames = 0;
   private firstMeasuredAt = 0;
   private lastMeasuredAt = 0;
@@ -38,12 +39,30 @@ export class GpuFrameQueue<T extends FrameLease> {
   private readonly totalSamples: number[] = [];
   private readonly intervalSamples: number[] = [];
 
-  constructor(private readonly submit: (frame: T) => Promise<GpuFrameResult>, private readonly warmupFrames = 30) {}
+  constructor(
+    private readonly submit: (frame: T) => Promise<GpuFrameResult>,
+    private readonly warmupFrames = 30,
+    private readonly onReleaseError?: (error: unknown) => void,
+  ) {}
+
+  /** Release rejected textures through the same error path as queued leases. */
+  releaseFrame(frame: FrameLease): void {
+    try {
+      frame.release();
+    } catch (error) {
+      this.lastError = error instanceof Error ? error.message : String(error);
+      if (!this.releaseFailure) {
+        this.releaseFailure = { error };
+        try { this.onReleaseError?.(error); }
+        catch (reportError) { console.error('[GpuFrameQueue] Failed to report texture release error:', reportError); }
+      }
+    }
+  }
 
   offer(frame: T): void {
-    if (this.stopped) { frame.release(); return; }
+    if (this.stopped) { this.releaseFrame(frame); return; }
     this.received += 1;
-    if (this.pending) { this.pending.release(); this.replaced += 1; }
+    if (this.pending) { this.releaseFrame(this.pending); this.replaced += 1; }
     this.pending = frame;
     if (!this.draining) this.startDrain();
   }
@@ -58,14 +77,16 @@ export class GpuFrameQueue<T extends FrameLease> {
   async flush(): Promise<void> { while (this.draining) await this.draining; }
 
   discardPending(): void {
-    this.pending?.release();
+    const frame = this.pending;
     this.pending = null;
+    if (frame) this.releaseFrame(frame);
   }
 
   async stop(): Promise<void> {
     this.stopped = true;
     this.discardPending();
     await this.flush();
+    if (this.releaseFailure) throw this.releaseFailure.error;
   }
 
   report() {
@@ -102,7 +123,7 @@ export class GpuFrameQueue<T extends FrameLease> {
         this.failed += 1;
         this.lastError = error instanceof Error ? error.message : String(error);
       } finally {
-        frame.release();
+        this.releaseFrame(frame);
       }
     }
   }

@@ -221,6 +221,12 @@ export interface NdiDiagnostics {
   availabilityDrops: Record<NdiOutputName, NdiOutputAvailabilityDropCounts>;
   sourceStatus: NdiSourceStatus;
   lastError: string | null;
+  /** The output host exhausted its restart attempts. Restart the app to recover. */
+  hostRestartRequired?: boolean;
+  /** The output host is being restarted automatically. */
+  hostRestarting?: boolean;
+  /** Changes when the output host exits and existing direct transports become invalid. */
+  hostGeneration?: number;
 }
 
 export interface SystemProcessMetrics {

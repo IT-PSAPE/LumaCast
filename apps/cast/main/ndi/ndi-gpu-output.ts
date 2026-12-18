@@ -14,6 +14,15 @@ import { createNdiGpuWebPreferences } from '../web-preferences';
 interface Lease { texture: OffscreenSharedTexture; frame: GpuFrameMetadata; snapshot: NdiGpuSceneSnapshot; refreshId: number; release(): void }
 interface Output { window: BrowserWindow; refresh: GpuFrameRefresh; queue: GpuFrameQueue<Lease>; snapshot: NdiGpuSceneSnapshot; committed: NdiGpuSceneSnapshot | null; ready: boolean }
 
+function attemptCleanup(errors: unknown[], cleanup: () => void): void {
+  try { cleanup(); } catch (error) { errors.push(error); }
+}
+
+function throwCleanupErrors(errors: unknown[]): void {
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, 'Failed to stop NDI GPU output');
+}
+
 /** Electron owns texture leases; the utility host owns imported native surfaces. */
 export class NdiGpuOutput {
   private outputs = new Map<NdiOutputName, Output>();
@@ -81,13 +90,21 @@ export class NdiGpuOutput {
 
   private async stopImpl(): Promise<void> {
     this.stopped = true;
-    this.unsubscribe();
-    ipcMain.removeListener(NDI_GPU_SCENE_READY_CHANNEL, this.onReady);
+    const errors: unknown[] = [];
+    attemptCleanup(errors, this.unsubscribe);
+    attemptCleanup(errors, () => ipcMain.removeListener(NDI_GPU_SCENE_READY_CHANNEL, this.onReady));
     const outputs = [...this.outputs.values()];
-    for (const output of outputs) { output.refresh.stop(); if (!output.window.isDestroyed()) output.window.webContents.stopPainting(); }
-    await Promise.all(outputs.map((output) => output.queue.stop()));
-    for (const output of outputs) if (!output.window.isDestroyed()) output.window.destroy();
+    for (const output of outputs) {
+      attemptCleanup(errors, () => output.refresh.stop());
+      attemptCleanup(errors, () => { if (!output.window.isDestroyed()) output.window.webContents.stopPainting(); });
+    }
+    const drained = await Promise.allSettled(outputs.map((output) => output.queue.stop()));
+    for (const result of drained) if (result.status === 'rejected') errors.push(result.reason);
+    for (const output of outputs) {
+      attemptCleanup(errors, () => { if (!output.window.isDestroyed()) output.window.destroy(); });
+    }
     this.outputs.clear();
+    throwCleanupErrors(errors);
   }
 
   private requestFrame(output: Output, force = false): void {
@@ -151,6 +168,8 @@ export class NdiGpuOutput {
         output.refresh.accept(lease.refreshId);
         return result;
       } finally { if (!handedOff) nativeModule().discardSharedTexture(handle); }
+    }, 30, (error) => {
+      this.service.reportGpuSourceError(`NDI ${snapshot.name} texture release failed: ${error instanceof Error ? error.message : String(error)}`);
     });
     const refresh = new GpuFrameRefresh(() => {
       if (this.stopped || window.isDestroyed() || !this.service.getOutputState()[snapshot.name]) return;
@@ -166,23 +185,34 @@ export class NdiGpuOutput {
         const [contentWidth] = window.getContentSize();
         const factor = info.codedSize.width / contentWidth;
         if (factor > 0 && Number.isFinite(factor)) window.setContentSize(Math.round(NDI_OUTPUT_WIDTH / factor), Math.round(NDI_OUTPUT_HEIGHT / factor));
-        texture.release(); return;
+        queue.releaseFrame(texture); return;
       }
       const frame = readGpuFrameMetadata(info, process.platform);
-      if (!output.committed || !this.service.getOutputState()[snapshot.name] || !frame) { texture.release(); return; }
+      if (!output.committed || !this.service.getOutputState()[snapshot.name] || !frame) { queue.releaseFrame(texture); return; }
       queue.offer({ texture, frame, snapshot: output.committed, refreshId: refresh.id, release: () => texture.release() });
     });
-    window.webContents.on('render-process-gone', () => {
-      refresh.stop();
-      void queue.stop().finally(() => {
-        if (!window.isDestroyed()) window.destroy();
-        this.outputs.delete(snapshot.name);
-        this.service.reportGpuSourceError(`NDI ${snapshot.name} renderer exited unexpectedly`);
-        this.service.setOutputEnabled(snapshot.name, false);
-      });
+    let failed = false;
+    const failRenderer = (reason: string) => {
+      if (this.stopped || failed) return;
+      failed = true;
+      void (async () => {
+        const errors: unknown[] = [];
+        attemptCleanup(errors, () => refresh.stop());
+        try { await queue.stop(); } catch (error) { errors.push(error); }
+        attemptCleanup(errors, () => { if (!window.isDestroyed()) window.destroy(); });
+        if (this.outputs.get(snapshot.name) === output) this.outputs.delete(snapshot.name);
+        if (!this.stopped) {
+          attemptCleanup(errors, () => this.service.reportGpuSourceError(`NDI ${snapshot.name} ${reason}`));
+          attemptCleanup(errors, () => this.service.setOutputEnabled(snapshot.name, false));
+        }
+        throwCleanupErrors(errors);
+      })().catch((error: unknown) => console.error(`[ndi-gpu:${snapshot.name}] Renderer cleanup failed:`, error));
+    };
+    window.webContents.on('render-process-gone', () => failRenderer('renderer exited unexpectedly'));
+    window.webContents.on('did-fail-load', (_event, _code, description, _url, isMainFrame) => {
+      if (isMainFrame) failRenderer(`renderer failed: ${description}`);
     });
-    window.webContents.on('did-fail-load', (_event, _code, description) => this.service.reportGpuSourceError(`NDI ${snapshot.name} renderer failed: ${description}`));
-    window.webContents.on('preload-error', (_event, _path, error) => this.service.reportGpuSourceError(`NDI ${snapshot.name} preload failed: ${error.message}`));
+    window.webContents.on('preload-error', () => failRenderer('preload failed'));
     window.webContents.on('console-message', (event) => console.log(`[ndi-gpu:${snapshot.name}] ${event.message}`));
     const devServerUrl = getDevServerUrl();
     const url = devServerUrl
@@ -190,7 +220,9 @@ export class NdiGpuOutput {
       : pathToFileURL(path.join(this.mainDirectory, '../renderer/index.html'));
     url.searchParams.set('view', 'ndi-output');
     url.searchParams.set('output', snapshot.name);
-    void window.loadURL(url.toString());
+    // A single failed navigation can emit did-fail-load and reject loadURL.
+    // Contain both signals here so the rest of the show stays on air.
+    void window.loadURL(url.toString()).catch(() => failRenderer('renderer failed to load'));
     return output;
   }
 }

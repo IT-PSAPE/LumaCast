@@ -23,6 +23,7 @@ export type {
   NdiServiceLike,
   NdiHostCommand,
   NdiHostEvent,
+  NdiSenderNameHints,
   BlackoutFlushOptions,
 } from './ndi-protocol';
 export { NdiConfigStore } from './ndi-config-store';

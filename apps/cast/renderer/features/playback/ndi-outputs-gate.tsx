@@ -11,20 +11,32 @@ const NdiOutputs = lazy(() =>
 );
 
 /**
- * An output toggled on while the NDI runtime cannot load must not look "on".
- * Main reports the failure asynchronously through diagnostics, so after an
- * output is enabled the next diagnostics update that carries a runtime failure
- * switches the toggle back off and shows a persistent error with the install
- * link. A diagnostics snapshot that predates the toggle is ignored (a stale
- * `lastError` from an earlier attempt must not bounce a fresh enable).
+ * Main reports failures asynchronously through diagnostics. A new runtime
+ * failure switches the output off. An exhausted host needs an app restart,
+ * including when its outputs are already off.
  */
 function useNdiRuntimeFailureGuard(): void {
   const { state: { outputState }, actions: { setOutputEnabled } } = useNdi();
   const diagnostics = useNdiDiagnostics();
   const { toast } = useToast();
   const baseline = useRef(new Map<NdiOutputName, NdiDiagnostics | null>());
+  const notifiedHostFailure = useRef<NdiDiagnostics | null>(null);
 
   useEffect(() => {
+    const failure = ndiFailure(diagnostics);
+    if (failure?.reason === 'host-restart-required') {
+      if (notifiedHostFailure.current !== diagnostics) {
+        notifiedHostFailure.current = diagnostics;
+        toast({
+          id: 'ndi-host-restart-required',
+          tone: 'error',
+          duration: null,
+          title: 'NDI output service stopped',
+          description: failure.message ?? 'Restart LumaCast to use NDI outputs again.',
+        });
+      }
+      return;
+    }
     for (const name of NDI_OUTPUT_NAMES) {
       if (!outputState[name]) {
         baseline.current.delete(name);
@@ -35,8 +47,7 @@ function useNdiRuntimeFailureGuard(): void {
         continue;
       }
       if (diagnostics === baseline.current.get(name)) continue;
-      const failure = ndiFailure(diagnostics);
-      if (!failure) continue;
+      if (failure?.reason !== 'runtime-missing') continue;
       baseline.current.delete(name);
       setOutputEnabled(name, false);
       toast({
@@ -52,6 +63,7 @@ function useNdiRuntimeFailureGuard(): void {
 
 export function NdiOutputsGate() {
   const { state: { outputState } } = useNdi();
+  const hostGeneration = useNdiDiagnostics()?.hostGeneration;
   const channels = useOutputChannelsStore((state) => state.channels);
   useNdiRuntimeFailureGuard();
 
@@ -68,7 +80,8 @@ export function NdiOutputsGate() {
     return () => {
       setNdiAudioEnabledOutputs(new Set<NdiOutputName>());
     };
-  }, [audibleKey]);
+  // A host exit invalidates direct ports even when the audible outputs are unchanged.
+  }, [audibleKey, hostGeneration]);
 
   if (sending.length === 0) return null;
 

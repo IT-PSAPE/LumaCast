@@ -101,9 +101,14 @@ function switchChannel(channel: OutputChannel, enabled: boolean): void | Promise
 }
 
 /** Also used by the agent so a command cannot race a route change in the controls. */
-export async function setOutputChannelEnabled(id: string, enabled: boolean): Promise<Readonly<Record<string, boolean>>> {
-  let result: Readonly<Record<string, boolean>> = {};
+export function setOutputChannelEnabled(id: string, enabled: boolean): Promise<Readonly<Record<string, boolean>>>;
+export function setOutputChannelEnabled(id: string, enabled: boolean, canSwitch: () => boolean): Promise<Readonly<Record<string, boolean>> | null>;
+export async function setOutputChannelEnabled(id: string, enabled: boolean, canSwitch?: () => boolean): Promise<Readonly<Record<string, boolean>> | null> {
+  let result: Readonly<Record<string, boolean>> | null = null;
   await runChannelAction(async () => {
+    // A queued agent command may have been cancelled or need fresh approval.
+    // Release the channel queue before the caller asks for permission.
+    if (canSwitch && !canSwitch()) return;
     const channel = findChannel(id);
     if (!channel) throw new Error(`There is no ${id} output; it was removed`);
     await switchChannel(channel, enabled);
@@ -141,7 +146,7 @@ export function useOutputChannelActions(): OutputChannelActions {
       setDestination: (id, kind) => queueChannelAction(() => {
         const channel = find(id);
         const destination = channel && destinationOf(kind, channel, store().channels);
-        if (channel && destination) return replace({ ...channel, destination });
+        if (channel && destination && destinationsFor(channel.input).includes(kind)) return replace({ ...channel, destination });
       }),
       setDisplay: (id, displayId) => queueChannelAction(() => {
         const channel = find(id);

@@ -10,10 +10,12 @@ export class NoopNdiService implements NdiServiceLike {
   private outputConfigs: NdiOutputConfigMap;
   private readonly state: NdiOutputState = ndiOutputRecord(() => false);
   private readonly errorMessage: string;
+  private readonly hostRestartRequired: boolean;
 
-  constructor(outputConfigs: NdiOutputConfigMap, errorMessage: string) {
+  constructor(outputConfigs: NdiOutputConfigMap, errorMessage: string, options: { hostRestartRequired?: boolean } = {}) {
     this.outputConfigs = outputConfigs;
     this.errorMessage = errorMessage;
+    this.hostRestartRequired = options.hostRestartRequired ?? false;
   }
 
   getOutputState(): NdiOutputState {
@@ -36,6 +38,7 @@ export class NoopNdiService implements NdiServiceLike {
       availabilityDrops: ndiOutputRecord(() => ({ outputDisabled: 0, senderUnavailable: 0 })),
       sourceStatus: 'idle',
       lastError: this.errorMessage,
+      ...(this.hostRestartRequired ? { hostRestartRequired: true } : {}),
     };
   }
 

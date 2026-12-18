@@ -5,7 +5,7 @@ import { withoutLayers, type OutputChannel } from '../../contexts/output-channel
 import { useNavigation } from '../../contexts/navigation-context';
 import { useNdiGpuScenePublisher } from './ndi-gpu-scene-publisher';
 import { useProgramOutput } from './use-program-output';
-import { useProgramBindingValue, useStageBindingValue, useStageScene } from './use-stage-scene';
+import { useLiveBindingValue, useProgramBindingValue, useStageBindingValue, useStageScene } from './use-stage-scene';
 import { buildNdiTakeScopeKey } from '../../utils/ndi-take-correlation';
 
 export interface NdiChannel extends OutputChannel {
@@ -32,7 +32,7 @@ function ProgramSender({ channel }: { channel: NdiChannel }) {
 }
 
 function PreviewSender({ channel }: { channel: NdiChannel }) {
-  useNdiGpuScenePublisher(channel.destination.sender, 'stage', true, useShowScene(), useProgramBindingValue(), null);
+  useNdiGpuScenePublisher(channel.destination.sender, 'stage', true, useShowScene(), useLiveBindingValue(), null);
   return null;
 }
 

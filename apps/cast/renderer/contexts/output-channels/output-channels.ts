@@ -153,5 +153,5 @@ export function parseOutputChannels(raw: string | null): OutputChannel[] {
   if (channels.length === 0) return [...DEFAULT_OUTPUT_CHANNELS];
   const isAudience = ({ id }: OutputChannel) => id === AUDIENCE_CHANNEL_ID;
   const audience = channels.find(isAudience) ?? DEFAULT_OUTPUT_CHANNELS.find(isAudience)!;
-  return [audience, ...channels.filter((channel) => channel !== audience)];
+  return [audience, ...channels.filter((channel) => channel !== audience).slice(0, MAX_OUTPUT_CHANNELS - 1)];
 }
