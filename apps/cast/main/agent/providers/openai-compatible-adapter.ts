@@ -276,6 +276,8 @@ export class OpenAiCompatibleAdapter implements ProviderAdapter {
     const toolCallsByIndex = new Map<number, ToolCallAccumulator>();
     const textChunks: string[] = [];
     let finishReason: string | null = null;
+    let conflictingFinishReasons = false;
+    let sawRefusal = false;
     let usage: { inputTokens: number | null; outputTokens: number | null } | null = null;
 
     const idle = withIdleTimeout(request.signal, this.streamIdleTimeoutMs);
@@ -290,11 +292,12 @@ export class OpenAiCompatibleAdapter implements ProviderAdapter {
         }
         const choice = chunk.choices?.[0];
         const progress = choice?.delta as (typeof choice.delta & { reasoning?: string; reasoning_content?: string; reasoning_details?: unknown[] }) | undefined;
-        if (progress?.content || progress?.tool_calls?.length || progress?.reasoning || progress?.reasoning_content || progress?.reasoning_details?.length || choice?.finish_reason || chunk.usage) {
+        if (progress?.content || progress?.refusal || progress?.tool_calls?.length || progress?.reasoning || progress?.reasoning_content || progress?.reasoning_details?.length || choice?.finish_reason || chunk.usage) {
           idle.reset();
         }
         if (choice) {
           const delta = choice.delta;
+          if (delta?.refusal) sawRefusal = true;
           if (delta?.content) {
             textChunks.push(delta.content);
             yield { type: 'text_delta', text: delta.content };
@@ -319,6 +322,7 @@ export class OpenAiCompatibleAdapter implements ProviderAdapter {
             }
           }
           if (choice.finish_reason) {
+            if (finishReason !== null && finishReason !== choice.finish_reason) conflictingFinishReasons = true;
             finishReason = choice.finish_reason;
           }
         }
@@ -353,7 +357,9 @@ export class OpenAiCompatibleAdapter implements ProviderAdapter {
       } else if (finishReason === null) {
         yield { type: 'error', code: 'provider', message: 'Stream ended without a finish reason' };
       } else {
-        yield { type: 'done', stopReason: mapFinishReason(finishReason), assistant: assistantParts };
+        const reason = sawRefusal ? 'refusal' : mapFinishReason(finishReason);
+        const malformedCall = assistantParts.some((part) => part.type === 'tool_call' && part.parseError !== null);
+        yield { type: 'done', stopReason: conflictingFinishReasons || (reason === 'tool_use' && malformedCall) ? 'other' : reason, assistant: assistantParts };
       }
     } catch (error) {
       if (idle.didTimeout()) {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { ActionRiskClass } from '@lumacast/commands';
 import { ACTION_RISK_CLASSES } from '@lumacast/commands';
 import { AGENT_PERMISSION_TIERS, matrixForTier, tierForMatrix } from '@lumacast/protocol';
@@ -10,9 +10,10 @@ import type {
   AgentPermissionDecision,
   AgentPermissionMatrix,
   AgentPermissionTier,
+  AgentPrincipalPermissions,
 } from '@lumacast/protocol';
 import { Button, SegmentedControl, Label, Select, Checkbox, TextField, Textarea, useConfirm, Field } from '@lumacast/ui';
-import { AgentConnections } from './agent-connections';
+import { AgentConnections, waitForAgentConnectionWrites } from './agent-connections';
 import { Section } from '@renderer/components/layout/inspector-section';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
@@ -40,6 +41,44 @@ function formatTimestamp(iso: string): string {
   return new Date(iso).toLocaleString();
 }
 
+interface SettingWrites<T> {
+  confirmed: T;
+  version: number;
+  settledVersion: number;
+  pending: Promise<void>;
+}
+
+function settingWrites<T>(confirmed: T): SettingWrites<T> {
+  return { confirmed, version: 0, settledVersion: 0, pending: Promise.resolve() };
+}
+
+// Writes run in order so a later failure can restore the last value actually
+// accepted by the server, even when several edits were submitted together.
+function enqueueSettingWrite<T>(
+  writes: SettingWrites<T>,
+  save: () => Promise<T>,
+  onSuccess: (value: T) => void,
+  onFailure: (value: T, error: unknown) => void,
+): void {
+  const version = ++writes.version;
+  writes.pending = writes.pending.then(async () => {
+    try {
+      writes.confirmed = await save();
+      writes.settledVersion = version;
+      if (version === writes.version) onSuccess(writes.confirmed);
+    } catch (error) {
+      writes.settledVersion = version;
+      if (version === writes.version) onFailure(writes.confirmed, error);
+    }
+  });
+}
+
+// Settings can close and reopen while writes are still in flight. Keep the
+// queues across panel instances so a later panel cannot overtake older edits.
+const instructionWrites = settingWrites('');
+const permissionWrites = settingWrites<AgentPrincipalPermissions | null>(null);
+const mcpWrites = settingWrites<AgentMcpStatus | null>(null);
+
 export function AgentSettingsPanel() {
   const confirm = useConfirm();
 
@@ -65,12 +104,17 @@ export function AgentSettingsPanel() {
     let cancelled = false;
     async function load() {
       try {
+        await Promise.all([instructionWrites.pending, permissionWrites.pending, mcpWrites.pending, waitForAgentConnectionWrites()]);
+        if (cancelled) return;
         const [nextConfig, statuses, status] = await Promise.all([
           castApi.agentGetConfig(),
           castApi.agentGetCredentialStatus(),
           castApi.agentGetMcpStatus(),
         ]);
         if (cancelled) return;
+        instructionWrites.confirmed = nextConfig.instructions;
+        permissionWrites.confirmed = nextConfig.inApp;
+        mcpWrites.confirmed = status;
         setConfig(nextConfig);
         setInstructionsDraft(nextConfig.instructions);
         setCredentialStatuses(statuses);
@@ -83,7 +127,27 @@ export function AgentSettingsPanel() {
     return () => { cancelled = true; };
   }, []);
 
-  useEffect(() => castApi.onAgentMcpStatus(setMcpStatus), []);
+  const acceptMcpStatus = useCallback((status: AgentMcpStatus) => {
+    const writes = mcpWrites;
+    writes.confirmed = status;
+    setMcpStatus((current) => writes.settledVersion < writes.version && current
+      ? { ...status, enabled: current.enabled }
+      : status);
+  }, []);
+  useEffect(() => castApi.onAgentMcpStatus(acceptMcpStatus), [acceptMcpStatus]);
+
+  // Connection writes return a full config snapshot. Keep edits owned by
+  // other settings controls when applying that snapshot.
+  const acceptConnectionConfig = useCallback((next: AgentConfig) => {
+    setConfig((current) => current ? {
+      ...current,
+      provider: next.provider,
+      model: next.model,
+      baseUrl: next.baseUrl,
+      providerBaseUrls: next.providerBaseUrls,
+      composerModels: next.composerModels,
+    } : next);
+  }, []);
 
   if (!config) {
     return (
@@ -100,16 +164,30 @@ export function AgentSettingsPanel() {
 
   function handleInstructionsBlur() {
     if (!config || instructionsDraft === config.instructions) return;
-    setConfig({ ...config, instructions: instructionsDraft });
+    const submitted = instructionsDraft;
+    setConfig((current) => current ? { ...current, instructions: submitted } : current);
     setInstructionsError(null);
-    castApi.agentUpdateConfig({ instructions: instructionsDraft }).catch((error) => setInstructionsError(errorMessage(error)));
+    enqueueSettingWrite(instructionWrites,
+      async () => (await castApi.agentUpdateConfig({ instructions: submitted })).instructions,
+      (instructions) => setConfig((current) => current ? { ...current, instructions } : current),
+      (instructions, error) => {
+        setConfig((current) => current ? { ...current, instructions } : current);
+        setInstructionsError(errorMessage(error));
+      });
   }
 
   function commitInApp(matrix: AgentPermissionMatrix, showSafetyInterlock: boolean) {
     if (!config) return;
-    setConfig({ ...config, inApp: { matrix, showSafetyInterlock } });
+    const submitted = { matrix, showSafetyInterlock };
+    setConfig((current) => current ? { ...current, inApp: submitted } : current);
     setPermissionsError(null);
-    castApi.agentUpdateConfig({ inApp: { matrix, showSafetyInterlock } }).catch((error) => setPermissionsError(errorMessage(error)));
+    enqueueSettingWrite(permissionWrites,
+      async () => (await castApi.agentUpdateConfig({ inApp: submitted })).inApp,
+      (inApp) => { if (inApp) setConfig((current) => current ? { ...current, inApp } : current); },
+      (inApp, error) => {
+        if (inApp) setConfig((current) => current ? { ...current, inApp } : current);
+        setPermissionsError(errorMessage(error));
+      });
   }
 
   function handleTierChange(value: string) {
@@ -140,7 +218,7 @@ export function AgentSettingsPanel() {
     setFilesError(null);
     try {
       const next = await castApi.agentGrantFilesystemRoot();
-      if (next) setConfig(next);
+      if (next) setConfig((current) => current ? { ...current, filesystem: next.filesystem } : next);
     } catch (error) {
       setFilesError(errorMessage(error));
     }
@@ -159,16 +237,22 @@ export function AgentSettingsPanel() {
   async function refreshMcpStatus() {
     try {
       const status = await castApi.agentGetMcpStatus();
-      setMcpStatus(status);
+      acceptMcpStatus(status);
     } catch (error) {
       setMcpError(errorMessage(error));
     }
   }
 
   function handleMcpEnabledChange(checked: boolean) {
-    setMcpStatus((prev) => prev ? { ...prev, enabled: checked } : prev);
+    if (!mcpStatus) return;
+    setMcpStatus((current) => current ? { ...current, enabled: checked } : current);
     setMcpError(null);
-    castApi.agentSetMcpEnabled({ enabled: checked }).then(setMcpStatus).catch((error) => setMcpError(errorMessage(error)));
+    enqueueSettingWrite(mcpWrites, () => castApi.agentSetMcpEnabled({ enabled: checked }),
+      (status) => { if (status) acceptMcpStatus(status); },
+      (status, error) => {
+        setMcpStatus(status);
+        setMcpError(errorMessage(error));
+      });
   }
 
   function handleClientTierChange(client: AgentMcpClient, value: string) {
@@ -176,7 +260,7 @@ export function AgentSettingsPanel() {
     const permissions = { matrix: matrixForTier(value as AgentPermissionTier), showSafetyInterlock: client.permissions.showSafetyInterlock };
     setMcpError(null);
     castApi.agentUpdateMcpClientPermissions({ clientId: client.id, permissions })
-      .then(setMcpStatus)
+      .then(acceptMcpStatus)
       .catch((error) => setMcpError(errorMessage(error)));
   }
 
@@ -191,7 +275,7 @@ export function AgentSettingsPanel() {
     setMcpError(null);
     try {
       const status = await castApi.agentRevokeMcpClient({ clientId: client.id });
-      setMcpStatus(status);
+      acceptMcpStatus(status);
     } catch (error) {
       setMcpError(errorMessage(error));
     }
@@ -232,7 +316,7 @@ export function AgentSettingsPanel() {
 
   return (
     <div className="flex max-w-3xl flex-col gap-6">
-      <AgentConnections config={config} onConfig={setConfig} statuses={credentialStatuses} onStatuses={setCredentialStatuses} />
+      <AgentConnections config={config} onConfig={acceptConnectionConfig} statuses={credentialStatuses} onStatuses={setCredentialStatuses} />
 
       <Section.Root>
         <Section.Header><Label.sm>Custom instructions</Label.sm></Section.Header>

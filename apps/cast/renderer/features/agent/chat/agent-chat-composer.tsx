@@ -1,5 +1,5 @@
 import { Square } from '@phosphor-icons/react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { Button, ArrowUp } from '@lumacast/ui';
 import { useWorkbench } from '@renderer/contexts/workbench-context';
 import { useAgentChat } from './agent-chat-context';
@@ -21,7 +21,8 @@ function autoGrowTextarea(el: HTMLTextAreaElement | null): void {
 export function Composer() {
   const { state, actions, isRunning } = useAgentChat();
   const { actions: workbenchActions } = useWorkbench();
-  const [text, setText] = useState('');
+  const text = state.draft;
+  const setText = actions.setDraft;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const threadId = state.activeThread?.id ?? null;
   const running = threadId ? isRunning(threadId) : false;
@@ -30,9 +31,54 @@ export function Composer() {
     autoGrowTextarea(textareaRef.current);
   }, [text]);
 
+  const failure = state.sendFailure;
+  const unassignedNotice = state.unassignedDraft ? (
+    <div className="mx-3 mb-3 space-y-2 rounded-container border border-primary bg-secondary px-3 py-2 text-body-sm">
+      <div className="text-secondary">Unsent draft from a new conversation</div>
+      <div className="max-h-20 overflow-y-auto whitespace-pre-wrap break-words text-primary">{state.unassignedDraft}</div>
+      <div className="flex gap-2">
+        <Button variant="default" disabled={text.length > 0} onClick={actions.restoreUnassignedDraft}>Restore draft here</Button>
+        <Button variant="ghost" onClick={actions.discardUnassignedDraft}>Discard</Button>
+      </div>
+    </div>
+  ) : null;
+  const failureNotice = failure ? (
+    <div className="mx-3 mb-3 space-y-2 rounded-container border border-primary bg-secondary px-3 py-2 text-body-sm">
+      <div role="alert" className="text-error" title={failure.message}>
+        {failure.operation === 'send'
+          ? 'Couldn’t confirm message delivery. Check the conversation before sending again.'
+          : 'Couldn’t create the conversation.'}
+        <div className="text-secondary">{failure.message}</div>
+      </div>
+      <div className="flex gap-2">
+        <Button variant="default" disabled={text.length > 0 || state.sending} onClick={() => {
+          setText(failure.text);
+          actions.dismissSendFailure(failure.id);
+        }}>{failure.threadId === null && state.threadId !== null ? 'Restore draft here' : 'Restore draft'}</Button>
+        {failure.threadId ? (
+          <Button variant="default" disabled={state.sending || state.refreshing} onClick={() => void actions.refreshThread(failure.threadId!)}>
+            {state.refreshing ? 'Refreshing…' : 'Refresh conversation'}
+          </Button>
+        ) : null}
+        <Button variant="ghost" onClick={() => actions.dismissSendFailure(failure.id)}>Dismiss</Button>
+      </div>
+      {state.refreshError ? <div role="alert" className="text-error">Couldn’t refresh the conversation. {state.refreshError}</div> : null}
+    </div>
+  ) : null;
+
+  if (state.configError) {
+    return <>{unassignedNotice}{failureNotice}<div className="mx-3 mb-3 flex items-center justify-between gap-2 rounded-container border border-primary bg-secondary px-3 py-2 text-body-sm">
+      <span role="alert" title={state.configError} className="text-error">Couldn’t load assistant settings.</span>
+      <Button variant="default" onClick={actions.reloadConfig}>Retry</Button>
+    </div></>;
+  }
+  if (state.configLoading) {
+    return <>{unassignedNotice}{failureNotice}<div role="status" className="mx-3 mb-3 text-body-sm text-tertiary">Loading assistant settings…</div></>;
+  }
   const effectiveConfig = state.config ? { ...state.config, provider: state.activeThread?.provider ?? state.config.provider, model: state.activeThread?.model ?? state.config.model } : null;
   if (!isConfigured(effectiveConfig, state.credentialStatuses)) {
     return (
+      <>{unassignedNotice}{failureNotice}
       <div className="mx-3 mb-3 flex shrink-0 items-center justify-between gap-2 rounded-container border border-primary bg-secondary px-3 py-2 text-body-sm text-secondary">
         <span>Assistant isn&rsquo;t configured.</span>
         <Button
@@ -46,10 +92,12 @@ export function Composer() {
           Open settings
         </Button>
       </div>
+      </>
     );
   }
 
   function commitSend() {
+    if (state.sending || state.refreshing || running) return;
     const trimmed = text.trim();
     if (trimmed.length === 0) return;
     setText('');
@@ -81,10 +129,11 @@ export function Composer() {
   }
 
   return (
-    <div className="mx-3 mb-3 shrink-0 rounded-container border border-primary bg-secondary transition-colors focus-within:border-brand">
+    <>{unassignedNotice}{failureNotice}<div className="mx-3 mb-3 shrink-0 rounded-container border border-primary bg-secondary transition-colors focus-within:border-brand">
       <textarea
         ref={textareaRef}
         value={text}
+        disabled={state.sending}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={handleKeyDown}
         placeholder="Message the assistant"
@@ -99,12 +148,13 @@ export function Composer() {
           variant={running ? 'default' : 'primary'}
           size="lg"
           onClick={handleSendOrStop}
-          disabled={!running && text.trim().length === 0}
+          disabled={!running && (state.sending || state.refreshing || text.trim().length === 0)}
           className={running ? 'shrink-0' : 'shrink-0 data-disabled:opacity-40'}
         >
           {running ? <Square className="size-icon-sm fill-current" /> : <ArrowUp className="size-icon-md" />}
         </Button.Icon>
       </div>
     </div>
+    </>
   );
 }

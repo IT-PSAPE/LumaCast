@@ -20,7 +20,9 @@ interface GeminiContent {
 }
 
 interface GeminiStreamChunk {
+  promptFeedback?: { blockReason?: string };
   candidates?: Array<{
+    index?: number;
     content?: { parts?: GeminiPart[] };
     finishReason?: string;
   }>;
@@ -66,10 +68,9 @@ function toGeminiContents(messages: ProviderMessage[]): GeminiContent[] {
 }
 
 function mapStopReason(reason: string | undefined, hasToolCalls: boolean): ProviderStopReason {
-  if (hasToolCalls) return 'tool_use';
   if (reason === 'MAX_TOKENS') return 'max_tokens';
   if (reason === 'SAFETY' || reason === 'BLOCKLIST' || reason === 'PROHIBITED_CONTENT') return 'refusal';
-  if (reason === 'STOP') return 'end_turn';
+  if (reason === 'STOP') return hasToolCalls ? 'tool_use' : 'end_turn';
   return 'other';
 }
 
@@ -78,25 +79,33 @@ async function* readSseData(response: Response): AsyncIterable<string> {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
-  while (true) {
-    const { done, value } = await reader.read();
-    buffer += decoder.decode(value, { stream: !done });
-    const frames = buffer.split(/\r?\n\r?\n/);
-    buffer = frames.pop() ?? '';
-    for (const frame of frames) {
-      const data = frame
-        .split(/\r?\n/)
-        .filter((line) => line.startsWith('data:'))
-        .map((line) => line.slice(5).trimStart())
-        .join('\n');
+  let completed = false;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      completed = done;
+      buffer += decoder.decode(value, { stream: !done });
+      const frames = buffer.split(/\r?\n\r?\n/);
+      buffer = frames.pop() ?? '';
+      for (const frame of frames) {
+        const data = frame
+          .split(/\r?\n/)
+          .filter((line) => line.startsWith('data:'))
+          .map((line) => line.slice(5).trimStart())
+          .join('\n');
+        if (data === '[DONE]') return;
+        if (data) yield data;
+      }
+      if (done) break;
+    }
+    const trailing = buffer.trim();
+    if (trailing.startsWith('data:')) {
+      const data = trailing.slice(5).trimStart();
       if (data && data !== '[DONE]') yield data;
     }
-    if (done) break;
-  }
-  const trailing = buffer.trim();
-  if (trailing.startsWith('data:')) {
-    const data = trailing.slice(5).trimStart();
-    if (data && data !== '[DONE]') yield data;
+  } finally {
+    if (!completed) await reader.cancel().catch(() => {});
+    reader.releaseLock();
   }
 }
 
@@ -155,8 +164,9 @@ export class GoogleGeminiAdapter {
         },
       );
     } catch (error) {
-      yield failure(error, 'network');
+      const event = failure(error, 'network');
       timeout.dispose();
+      yield event;
       return;
     }
 
@@ -176,17 +186,28 @@ export class GoogleGeminiAdapter {
       const assistant: AssistantPart[] = [];
       const textChunks: string[] = [];
       let finishReason: string | undefined;
+      let promptBlocked = false;
+      let ambiguousCandidates = false;
       let usage: { inputTokens: number | null; outputTokens: number | null } | null = null;
       let toolCallSequence = 0;
 
       for await (const data of readSseData(response)) {
         const chunk = JSON.parse(data) as GeminiStreamChunk;
-        if (chunk.error?.message) {
-          yield { type: 'error', code: 'provider', message: chunk.error.message };
+        if (chunk.error) {
+          yield { type: 'error', code: 'provider', message: chunk.error.message || 'Gemini stream failed' };
           return;
         }
-        for (const candidate of chunk.candidates ?? []) {
-          if (candidate.finishReason) finishReason = candidate.finishReason;
+        const blockReason = chunk.promptFeedback?.blockReason;
+        if (blockReason && blockReason !== 'BLOCK_REASON_UNSPECIFIED') promptBlocked = true;
+        if ((chunk.candidates?.length ?? 0) > 1 || chunk.candidates?.some((candidate) => candidate.index !== undefined && candidate.index !== 0)) {
+          ambiguousCandidates = true;
+        }
+        for (const candidate of ambiguousCandidates ? [] : (chunk.candidates ?? [])) {
+          // A later STOP cannot make an earlier incomplete or blocked
+          // candidate safe to execute.
+          if (candidate.finishReason && (finishReason === undefined || finishReason === 'STOP' || candidate.finishReason !== 'STOP')) {
+            finishReason = candidate.finishReason;
+          }
           for (const part of candidate.content?.parts ?? []) {
             if (part.text) {
               textChunks.push(part.text);
@@ -217,14 +238,15 @@ export class GoogleGeminiAdapter {
         }
       }
 
-      if (!finishReason) {
+      if (!finishReason && !promptBlocked && !ambiguousCandidates) {
         yield { type: 'error', code: 'provider', message: 'OpenCode Zen Gemini stream ended before completion' };
         return;
       }
       const text = textChunks.join('');
       if (text) assistant.unshift({ type: 'text', text });
       if (usage) yield { type: 'usage', ...usage };
-      yield { type: 'done', stopReason: mapStopReason(finishReason, assistant.some((part) => part.type === 'tool_call')), assistant };
+      const stopReason = promptBlocked ? 'refusal' : ambiguousCandidates ? 'other' : mapStopReason(finishReason, assistant.some((part) => part.type === 'tool_call'));
+      yield { type: 'done', stopReason, assistant };
     } catch (error) {
       yield failure(error, 'provider');
     } finally {

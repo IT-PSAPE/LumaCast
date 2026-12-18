@@ -15,6 +15,17 @@ export function ThreadList() {
     await actions.deleteThread(thread.id);
   }
 
+  const errorNotice = state.threadsError ? (
+      <div className="m-3 flex items-center justify-between gap-2 text-body-sm">
+        <span role="alert" title={state.threadsError} className="text-error">Couldn’t load conversations.</span>
+        <Button variant="default" onClick={() => void actions.reloadThreads()}>Retry</Button>
+      </div>
+  ) : null;
+  if (state.threadsError && state.threads.length === 0) return errorNotice;
+  if (state.threadsLoading && state.threads.length === 0) {
+    return <div className="m-3 text-body-sm text-tertiary">Loading conversations…</div>;
+  }
+
   if (state.threads.length === 0) {
     return (
       <EmptyState.Root className="flex-1">
@@ -26,6 +37,7 @@ export function ThreadList() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      {errorNotice}
       {state.threads.map((thread) => (
         // A `<div role="button">`, not a `<button>`: it hosts the per-row
         // delete button as a real child control, and a button cannot nest

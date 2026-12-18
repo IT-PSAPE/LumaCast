@@ -12,7 +12,7 @@ export const SYSTEM_ACTION_METADATA = defineActions('main', {
   'cue.update': {
     title: 'Update cue',
     description: 'Updates an existing cue’s properties. The cue must exist; returns the snapshot patch with the update.',
-    risk: 'write',
+    risk: 'broadcast',
   },
   'cue.delete': {
     title: 'Delete cue',
@@ -32,7 +32,7 @@ export const SYSTEM_ACTION_METADATA = defineActions('main', {
   'automation.update': {
     title: 'Update automation',
     description: 'Updates an existing automation’s properties or replaces all of its steps. Steps are cues, waits, parallel steps (branches that run together) and decisions on the time of day, and may be nested; send the whole list, with the ids of steps you keep. The automation must exist; returns the snapshot patch with the update.',
-    risk: 'write',
+    risk: 'broadcast',
   },
   'automation.delete': {
     title: 'Delete automation',
@@ -52,7 +52,7 @@ export const SYSTEM_ACTION_METADATA = defineActions('main', {
   'triggerBinding.create': {
     title: 'Create trigger binding',
     description: 'Creates a binding from an automation trigger event to a cue or automation. Returns the snapshot patch with the new binding.',
-    risk: 'write',
+    risk: 'broadcast',
   },
   'triggerBinding.delete': {
     title: 'Delete trigger binding',
@@ -67,7 +67,7 @@ export const SYSTEM_ACTION_METADATA = defineActions('main', {
   'schedule.save': {
     title: 'Save playback schedule',
     description: 'Creates or updates a playback schedule (identified by the schedule’s own id). Returns the snapshot patch with the saved schedule.',
-    risk: 'write',
+    risk: 'broadcast',
   },
   'schedule.delete': {
     title: 'Delete playback schedule',
@@ -107,12 +107,12 @@ export const SYSTEM_ACTION_METADATA = defineActions('main', {
   },
   'project.importBundle': {
     title: 'Import bundle',
-    description: 'Merges a previously inspected bundle’s items into the current project, applying the given decisions for any broken references. Not reversible through routine undo. Returns the resulting full snapshot.',
+    description: 'Merges a previously inspected bundle’s items into the current project, applying the given decisions for any broken references. Returns the resulting project row counts.',
     risk: 'destructive',
   },
   'project.restoreBackup': {
     title: 'Restore project backup',
-    description: 'Restores the project database from a validated backup, replacing current project state. The pre-recovery database is retained as a timestamped sibling file, but this is not routine undo. Returns the restore result, including the retained pre-recovery database path.',
+    description: 'Restores the project database from a validated backup, replacing current project state. The pre-recovery database is retained as a timestamped sibling file, but this is not routine undo. Returns the restored project row counts.',
     risk: 'destructive',
   },
   // --- Output (main) ---

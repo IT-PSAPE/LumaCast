@@ -15,6 +15,12 @@ import { CodecError, decodeAgentThread, deriveThreadTitle, type CodecContext } f
 const THREADS_DIR = path.join('agent', 'threads');
 const DEFAULT_TITLE = 'New chat';
 
+// IDs are both renderer inputs and on-disk names. Keep each one a single
+// portable filename component, including when scanning older conversations.
+function isThreadId(id: string): boolean {
+  return /^[a-zA-Z0-9_-]+$/.test(id);
+}
+
 function threadContext(operation: string): CodecContext {
   return { boundary: 'agent-thread', operation, path: '' };
 }
@@ -65,9 +71,9 @@ export class AgentThreadStore {
     let entries: string[];
     try {
       entries = fs.readdirSync(this.rootPath);
-    } catch {
-      // No threads directory yet (first run) — nothing to list.
-      return [];
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw new Error('Could not read the conversation list.', { cause: error });
     }
 
     const seenIds = new Set<string>();
@@ -76,14 +82,10 @@ export class AgentThreadStore {
     for (const entry of entries) {
       if (!entry.endsWith('.json')) continue;
       const id = entry.slice(0, -'.json'.length);
+      if (!isThreadId(id)) continue;
+      const stat = this.threadStat(id);
+      if (!stat) continue;
       seenIds.add(id);
-
-      let stat: fs.Stats;
-      try {
-        stat = fs.statSync(this.filePath(id));
-      } catch {
-        continue;
-      }
       const key = `${stat.mtimeMs}:${stat.size}`;
 
       const cached = this.cache.get(id);
@@ -92,7 +94,7 @@ export class AgentThreadStore {
         continue;
       }
 
-      const thread = this.readThreadFile(id);
+      const thread = this.readThreadFile(id, stat);
       if (!thread) continue;
       const summary = summaryOf(thread);
       this.cache.set(id, { key, summary });
@@ -187,6 +189,9 @@ export class AgentThreadStore {
 
   delete(threadId: Id): void {
     this.cache.delete(threadId);
+    // On a case-insensitive volume a different ID can resolve to the same
+    // file. Apply the same identity check as reads and updates before unlinking.
+    if (!this.readThreadFile(threadId)) return;
     try {
       fs.unlinkSync(this.filePath(threadId));
     } catch (error) {
@@ -201,17 +206,31 @@ export class AgentThreadStore {
   }
 
   private filePath(id: Id): string {
+    if (!isThreadId(id)) throw new Error('Invalid thread id.');
     return path.join(this.rootPath, `${id}.json`);
   }
 
-  /** Reads, parses, and decodes one thread file. Returns `null` (never throws) for a missing, unparseable, or invalid file; the latter two are quarantined. */
-  private readThreadFile(id: Id): AgentThread | null {
+  private threadStat(id: Id): fs.Stats | null {
+    const filePath = this.filePath(id);
+    try {
+      const stat = fs.lstatSync(filePath);
+      return stat.isFile() ? stat : null;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw new Error('Could not inspect the conversation.', { cause: error });
+    }
+  }
+
+  /** Missing or invalid conversations return null. Storage failures can be retried. */
+  private readThreadFile(id: Id, stat = this.threadStat(id)): AgentThread | null {
+    if (!stat) return null;
     const filePath = this.filePath(id);
     let raw: string;
     try {
       raw = fs.readFileSync(filePath, 'utf-8');
-    } catch {
-      return null;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw new Error('Could not read the conversation.', { cause: error });
     }
 
     let parsed: unknown;
@@ -224,7 +243,12 @@ export class AgentThreadStore {
     }
 
     try {
-      return decodeAgentThread(parsed, threadContext('load'));
+      const thread = decodeAgentThread(parsed, threadContext('load'));
+      if (thread.id !== id) {
+        console.warn(`[AgentThreadStore] Mismatched thread id in ${id}.json, skipping.`);
+        return null;
+      }
+      return thread;
     } catch (error) {
       if (error instanceof CodecError) {
         console.warn(`[AgentThreadStore] Invalid thread file ${id}.json, skipping:`, error.message);
@@ -249,9 +273,16 @@ export class AgentThreadStore {
   private writeThreadFile(thread: AgentThread): void {
     fs.mkdirSync(this.rootPath, { recursive: true });
     const filePath = this.filePath(thread.id);
-    const tempPath = `${filePath}.tmp`;
-    fs.writeFileSync(tempPath, JSON.stringify(thread, null, 2), 'utf-8');
-    fs.renameSync(tempPath, filePath);
+    const tempPath = `${filePath}.${createId()}.tmp`;
+    try {
+      fs.writeFileSync(tempPath, JSON.stringify(thread, null, 2), { flag: 'wx', mode: 0o600 });
+      fs.renameSync(tempPath, filePath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+        try { fs.unlinkSync(tempPath); } catch { /* Preserve the original failure. */ }
+      }
+      throw error;
+    }
     // Force the next list() to re-stat and re-read rather than trust a cache
     // entry keyed by the pre-write mtime/size.
     this.cache.delete(thread.id);

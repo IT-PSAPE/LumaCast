@@ -295,6 +295,7 @@ export async function executeRendererAction(
     case 'layer.clearContent':
       return clearLayer(contexts, 'content');
     case 'layer.clearAll': {
+      audio.clearAudio();
       layers.clearAllLayers();
       return { cleared: 'all' };
     }

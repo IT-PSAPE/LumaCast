@@ -12,22 +12,21 @@
 // begin/end events ride the same queue so a batch cannot close while the
 // actions inside it are still pending.
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import type { Id } from '@lumacast/kernel';
 import type { ActionId, ActionMetadata, ActionRiskClass } from '@lumacast/commands';
-import { ACTION_METADATA } from '@lumacast/commands';
+import { ACTION_METADATA, isPlaybackAutomationEdit } from '@lumacast/commands';
 import type {
   AgentActionRequest,
   AgentActionResponse,
   AgentBatchEvent,
-  AgentChangeSummary,
   ActionRpcBinding,
   MainActionId,
   RendererActionId,
-  SnapshotPatch,
 } from '@lumacast/protocol';
 import { ACTION_RPC_BINDINGS, isSnapshotPatch } from '@lumacast/protocol';
 import { useCast } from '../../contexts/app-context';
-import { setOutputChannelEnabled, useOutputChannels } from '../../contexts/output-channels';
+import { setOutputChannelEnabled, useOutputChannelsStore } from '../../contexts/output-channels';
+import { usesNativeNdi } from '../../contexts/output-channels/output-channels';
+import { useAppStore } from '../../contexts/app-store';
 import { useAssetEditor } from '../../contexts/asset-editor/asset-editor-context';
 import { useElements } from '../../contexts/canvas/canvas-context';
 import { useNavigation } from '../../contexts/navigation-context';
@@ -40,7 +39,9 @@ import { usePanelRoute } from '../../components/layout/panel-split/split-panel';
 import { useAutomation } from '../../features/automation';
 import { useCommandPalette } from '../../contexts/command-palette-context';
 import { useLyricEditor } from '../../features/items';
-import { requestAgentPermission, denyAllAgentPermissionPrompts } from '../../features/agent';
+import { cancelAgentPermissionPrompt, requestAgentPermission, denyAllAgentPermissionPrompts } from '../../features/agent';
+import { cancelledResponse } from './permission-gate';
+import { runAgentMutation } from './agent-mutation';
 import { invokeRpc } from './rpc-invokers';
 import { resolveAssetIdReferences } from './asset-id-resolution';
 import {
@@ -64,39 +65,13 @@ function paramsRecord(params: unknown): Record<string, unknown> {
   return params;
 }
 
-// ─── Result normalization ───────────────────────────────────────────
-
-/**
- * Replaces a `SnapshotPatch` with the ids it touched. A patch carries whole
- * rows for every table it wrote; handing that to a model burns context on data
- * it did not ask for and cannot act on. The ids are what a follow-up action
- * needs.
- */
-function summarizePatch(patch: SnapshotPatch): AgentChangeSummary {
-  const changed: AgentChangeSummary['changed'] = {};
-  const entryFor = (table: string) => {
-    const existing = changed[table];
-    if (existing) return existing;
-    const created = { upserted: [] as string[], deleted: [] as string[] };
-    changed[table] = created;
-    return created;
-  };
-
-  for (const [table, rows] of Object.entries(patch.upserts)) {
-    if (!rows || rows.length === 0) continue;
-    entryFor(table).upserted = rows.map((row) => row.id);
-  }
-  for (const [table, ids] of Object.entries(patch.deletes)) {
-    if (!ids || ids.length === 0) continue;
-    entryFor(table).deleted = [...ids];
-  }
-  return { ok: true, changed };
-}
-
-function asItemResult(value: unknown): { itemId: Id; patch: SnapshotPatch } | null {
-  if (!isRecord(value) || typeof value.itemId !== 'string') return null;
-  if (!isSnapshotPatch(value.patch)) return null;
-  return { itemId: value.itemId as Id, patch: value.patch };
+/** Read the stores directly so an output change need not wait for a render. */
+function hasEnabledOutput(): boolean {
+  const { channels, activeIds } = useOutputChannelsStore.getState();
+  const { ndiOutputState } = useAppStore.getState();
+  return channels.some((channel) => usesNativeNdi(channel)
+    ? ndiOutputState[channel.destination.sender]
+    : activeIds.has(channel.id));
 }
 
 // ─── Main-site argument building ────────────────────────────────────
@@ -111,9 +86,6 @@ function buildArgs(binding: ActionRpcBinding, params: Record<string, unknown>): 
 }
 
 async function invokeMainAction(actionId: MainActionId, params: Record<string, unknown>): Promise<unknown> {
-  if (actionId === 'output.setEnabled') {
-    return setOutputChannelEnabled(String(params.name), params.enabled === true);
-  }
   const binding = ACTION_RPC_BINDINGS[actionId];
   if (!binding.method) throw new Error('Not implemented');
 
@@ -132,7 +104,6 @@ async function invokeMainAction(actionId: MainActionId, params: Record<string, u
  */
 export function useAgentActionDispatcher(): void {
   const cast = useCast();
-  const outputs = useOutputChannels();
   const slides = useSlides();
   const navigation = useNavigation();
   const playback = usePlayback();
@@ -188,13 +159,12 @@ export function useAgentActionDispatcher(): void {
   contextsRef.current = contexts;
   const flushRef = useRef(flushStagedEdits);
   flushRef.current = flushStagedEdits;
-  const outputEnabledRef = useRef(false);
-  outputEnabledRef.current = outputs.some(({ status }) => status.kind !== 'off');
 
   const queueRef = useRef<QueueItem[]>([]);
   const cancelledRef = useRef(new Set<string>());
   const openBatchesRef = useRef(new Set<string>());
   const drainingRef = useRef(false);
+  const lifecycleRef = useRef(0);
 
   const respond = useCallback(async (response: AgentActionResponse) => {
     cancelledRef.current.delete(response.requestId);
@@ -209,66 +179,115 @@ export function useAgentActionDispatcher(): void {
 
   const runAction = useCallback(async (request: AgentActionRequest): Promise<AgentActionResponse> => {
     const { requestId, actionId } = request;
+    const lifecycle = lifecycleRef.current;
+    const isCancelled = (id: string) => cancelledRef.current.has(id) || lifecycleRef.current !== lifecycle;
     const metadata: ActionMetadata | undefined = ACTION_METADATA[actionId as ActionId];
     if (!metadata) return { requestId, outcome: 'denied', reason: 'unknown-action' };
 
-    // Show-safety interlock: a broadcast action is what puts pixels in front
-    // of an audience, so while an output is live it always asks — even when
-    // the principal's matrix says `auto` — and the prompt withholds "Always
-    // allow" so the grant cannot outlive the show.
-    const interlock = metadata.risk === 'broadcast' && request.interlockEnabled && outputEnabledRef.current;
-    const decision = interlock ? 'ask' : request.decision;
-
+    // The output can start while a prompt, editor flush or store mutation is
+    // pending. Re-check before dispatch, and discard a standing grant if a new
+    // interlocked prompt becomes necessary.
+    const needsInterlock = () => metadata.risk === 'broadcast' && request.interlockEnabled && hasEnabledOutput();
+    const playbackEdit = isPlaybackAutomationEdit(actionId);
+    const isMutation = actionId !== 'clipboard.write' && (metadata.risk === 'write' || metadata.risk === 'destructive'
+      || actionId === 'media.import' || actionId === 'media.replaceSource' || playbackEdit);
+    let interlock = false;
+    let needsApproval = request.decision === 'ask';
+    let flushed = false;
     let alwaysAllow: ActionRiskClass | undefined;
-    if (decision === 'ask') {
-      const answer = await requestAgentPermission({
-        principal: request.principal,
-        actionId: metadata.id,
-        title: metadata.title,
-        risk: metadata.risk,
-        params: request.params,
-        interlock,
-      });
-      if (answer === 'deny') {
-        return { requestId, outcome: 'denied', reason: interlock ? 'interlock' : 'user' };
-      }
-      if (answer === 'always-allow') alwaysAllow = metadata.risk;
-    }
-
-    const isMutation = metadata.risk === 'write' || metadata.risk === 'destructive';
 
     try {
-      const params = paramsRecord(request.params);
-
-      if (metadata.site === 'main') {
-        if (isMutation) await flushRef.current();
-        // Agent-facing media references are asset ids; the RPC contract wants
-        // the snapshot's masked `src`. Resolved for every main action, since
-        // the shapes that nest a media reference (elements, backgrounds,
-        // themes, overlays, stages) are not worth enumerating per action.
-        const mediaAssets = contextsRef.current.cast.snapshot?.mediaAssets ?? [];
-        const resolved = resolveAssetIdReferences(params, (assetId) => (
-          mediaAssets.find((asset) => asset.id === assetId)?.src ?? null
-        ));
-        const raw = await invokeMainAction(actionId as MainActionId, resolved);
-
-        // Route anything carrying a patch through the store so the agent's
-        // change lands in undo history alongside the user's own edits.
-        const itemResult = asItemResult(raw);
-        if (itemResult) {
-          await contextsRef.current.cast.mutatePatch(async () => itemResult.patch);
-          const summary = summarizePatch(itemResult.patch);
-          return { requestId, outcome: 'succeeded', result: { ...summary, itemId: itemResult.itemId }, ...(alwaysAllow ? { alwaysAllow } : {}) };
+      for (;;) {
+        const stale = cancelledResponse(requestId, isCancelled);
+        if (stale) return stale;
+        if (!interlock && needsInterlock()) {
+          interlock = true;
+          needsApproval = true;
+          flushed = false;
+          alwaysAllow = undefined;
         }
-        if (isSnapshotPatch(raw)) {
-          await contextsRef.current.cast.mutatePatch(async () => raw);
-          return { requestId, outcome: 'succeeded', result: summarizePatch(raw), ...(alwaysAllow ? { alwaysAllow } : {}) };
+        if (needsApproval) {
+          const allowAlways = !interlock && !playbackEdit;
+          const answer = await requestAgentPermission({
+            principal: request.principal,
+            actionId: metadata.id,
+            title: metadata.title,
+            risk: metadata.risk,
+            params: request.params,
+            interlock,
+            allowAlways,
+            requestId,
+          });
+          const stale = cancelledResponse(requestId, isCancelled);
+          if (stale) return stale;
+          if (answer === 'deny' || (answer === 'always-allow' && !allowAlways)) {
+            return { requestId, outcome: 'denied', reason: interlock ? 'interlock' : 'user' };
+          }
+          if (answer === 'always-allow') alwaysAllow = metadata.risk;
+          needsApproval = false;
+          continue;
         }
-        return { requestId, outcome: 'succeeded', result: raw ?? null, ...(alwaysAllow ? { alwaysAllow } : {}) };
+
+        const params = paramsRecord(request.params);
+
+        if (metadata.site === 'main') {
+          if (isMutation && !flushed) {
+            // Staged edits belong to the user and must be saved before the
+            // agent's mutation enters the store queue.
+            await flushRef.current();
+            flushed = true;
+            continue;
+          }
+
+          // Agent-facing media references are asset ids; the RPC wants the
+          // snapshot's masked src. Resolve them against the latest snapshot.
+          const invoke = (mediaAssets: NonNullable<typeof contextsRef.current.cast.snapshot>['mediaAssets']) => {
+            const resolved = resolveAssetIdReferences(params, (assetId) => (
+              mediaAssets.find((asset) => asset.id === assetId)?.src ?? null
+            ));
+            return invokeMainAction(actionId as MainActionId, resolved);
+          };
+
+          if (isMutation) {
+            let retryForInterlock = false;
+            const batchId = request.batchId !== null && openBatchesRef.current.has(request.batchId)
+              ? request.batchId : null;
+            const result = await runAgentMutation(contextsRef.current.cast, actionId as MainActionId, batchId, async (snapshot) => {
+              // The store may have been busy with a user edit. Never hold its
+              // queue while asking for permission, and never invoke a request
+              // that was cancelled while waiting for its turn.
+              if (isCancelled(requestId)) return null;
+              if (!interlock && needsInterlock()) {
+                retryForInterlock = true;
+                return null;
+              }
+              return invoke(snapshot.mediaAssets);
+            });
+            if (retryForInterlock) continue;
+            return { requestId, outcome: 'succeeded', result: result ?? null, ...(alwaysAllow ? { alwaysAllow } : {}) };
+          }
+
+          if (actionId === 'output.setEnabled') {
+            const result = await setOutputChannelEnabled(String(params.name), params.enabled === true,
+              () => !isCancelled(requestId) && (interlock || !needsInterlock()));
+            // The channel queue released us without switching. Recheck the
+            // request outside that queue and ask if the show became live.
+            if (result === null) continue;
+            return { requestId, outcome: 'succeeded', result, ...(alwaysAllow ? { alwaysAllow } : {}) };
+          }
+
+          const raw = await invoke(contextsRef.current.cast.snapshot?.mediaAssets ?? []);
+          if (actionId === 'media.ensureDerivative' && isRecord(raw) && isSnapshotPatch(raw.patch)) {
+            await contextsRef.current.cast.applyPatchLocally(raw.patch);
+            const { patch: _patch, ...result } = raw;
+            return { requestId, outcome: 'succeeded', result, ...(alwaysAllow ? { alwaysAllow } : {}) };
+          }
+          return { requestId, outcome: 'succeeded', result: raw ?? null, ...(alwaysAllow ? { alwaysAllow } : {}) };
+        }
+
+        const result = await executeRendererAction(actionId as RendererActionId, params, contextsRef.current);
+        return { requestId, outcome: 'succeeded', result: result ?? null, ...(alwaysAllow ? { alwaysAllow } : {}) };
       }
-
-      const result = await executeRendererAction(actionId as RendererActionId, params, contextsRef.current);
-      return { requestId, outcome: 'succeeded', result: result ?? null, ...(alwaysAllow ? { alwaysAllow } : {}) };
     } catch (error) {
       if (error instanceof InvalidActionParamsError) {
         return { requestId, outcome: 'denied', reason: 'invalid-params' };
@@ -288,16 +307,14 @@ export function useAgentActionDispatcher(): void {
 
         if (item.kind === 'batch') {
           const { batchId, phase } = item.event;
-          // Unbalanced events (a duplicate begin, an end for a batch that was
-          // never opened) are dropped rather than allowed to unbalance the
-          // store's nesting counter.
+          // Track logical batches only. Store mutations attach their own
+          // history entries, so user edits remain independent while idle or
+          // while a permission prompt is open.
           if (phase === 'begin') {
             if (openBatchesRef.current.has(batchId)) continue;
             openBatchesRef.current.add(batchId);
-            contextsRef.current.cast.beginHistoryBatch();
           } else {
             if (!openBatchesRef.current.delete(batchId)) continue;
-            contextsRef.current.cast.endHistoryBatch();
           }
           continue;
         }
@@ -308,10 +325,11 @@ export function useAgentActionDispatcher(): void {
           continue;
         }
 
+        const lifecycle = lifecycleRef.current;
         const response = await runAction(request);
         // Cancelled while it ran: report the cancellation, not the outcome —
         // main has already stopped waiting for this request.
-        if (cancelledRef.current.has(request.requestId)) {
+        if (cancelledRef.current.has(request.requestId) || lifecycleRef.current !== lifecycle) {
           await respond({ requestId: request.requestId, outcome: 'cancelled' });
           continue;
         }
@@ -344,6 +362,8 @@ export function useAgentActionDispatcher(): void {
 
     const unsubscribeCancelled = castApi.onAgentActionCancelled(({ requestId }) => {
       cancelled.add(requestId);
+      // Closes the open prompt (if this request is showing one) as a denial.
+      cancelAgentPermissionPrompt(requestId);
       const index = queue.findIndex((item) => item.kind === 'action' && item.request.requestId === requestId);
       if (index === -1) return;
       queue.splice(index, 1);
@@ -354,14 +374,13 @@ export function useAgentActionDispatcher(): void {
       unsubscribeRequest();
       unsubscribeBatch();
       unsubscribeCancelled();
+      lifecycleRef.current += 1;
+      for (const item of queue) {
+        if (item.kind === 'action') void respond({ requestId: item.request.requestId, outcome: 'cancelled' });
+      }
       queue.length = 0;
       cancelled.clear();
-      // Close every batch this dispatcher opened, or the store's nesting
-      // counter stays above zero and the user's own edits stop reaching undo.
-      for (const batchId of [...openBatches]) {
-        openBatches.delete(batchId);
-        contextsRef.current.cast.endHistoryBatch();
-      }
+      openBatches.clear();
       denyAllAgentPermissionPrompts();
     };
   }, [drain, respond]);

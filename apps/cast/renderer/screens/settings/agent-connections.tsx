@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { AGENT_PROVIDERS, agentProviderBaseUrl, inferModelVendor, prettifyModelId } from '@lumacast/protocol';
-import type { AgentConfig, AgentConfigUpdate, AgentCredentialStatus, AgentModelInfo, AgentProviderId } from '@lumacast/protocol';
+import type { AgentConfig, AgentSettingsUpdate, AgentCredentialStatus, AgentModelInfo, AgentProviderId } from '@lumacast/protocol';
 import { Badge, Button, Checkbox, Label, Select, TextField, Field } from '@lumacast/ui';
 import { FieldInput } from '@renderer/components/form/field';
 import { ModelVendorLogo } from '../../features/agent';
@@ -8,7 +8,14 @@ import { Section } from '@renderer/components/layout/inspector-section';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
-type Commit = (patch: AgentConfigUpdate) => Promise<void>;
+type Commit = (patch: AgentSettingsUpdate) => Promise<void>;
+
+// Preserve writes across settings panel remounts.
+let connectionWrites: Promise<void> = Promise.resolve();
+
+export function waitForAgentConnectionWrites(): Promise<void> {
+  return connectionWrites.catch(() => {});
+}
 
 export function AgentConnections({ config, onConfig, statuses, onStatuses }: {
   config: AgentConfig; onConfig: (config: AgentConfig) => void;
@@ -16,7 +23,6 @@ export function AgentConnections({ config, onConfig, statuses, onStatuses }: {
 }) {
   const current = useRef(config);
   current.current = config;
-  const queue = useRef(Promise.resolve());
   const revision = useRef(0);
   const [adding, setAdding] = useState(false);
   const [draftProvider, setDraftProvider] = useState<AgentProviderId>('anthropic');
@@ -28,7 +34,7 @@ export function AgentConnections({ config, onConfig, statuses, onStatuses }: {
     current.current = next;
     onConfig(next);
     const version = ++revision.current;
-    const pending = queue.current.catch(() => {}).then(async () => {
+    const pending = connectionWrites.catch(() => {}).then(async () => {
       try {
         const saved = await castApi.agentUpdateConfig(patch);
         if (revision.current === version) { current.current = saved; onConfig(saved); }
@@ -38,7 +44,7 @@ export function AgentConnections({ config, onConfig, statuses, onStatuses }: {
         throw error;
       }
     });
-    queue.current = pending;
+    connectionWrites = pending;
     return pending;
   };
   // A ref-backed callback keeps catalog rows stable while edits remain sequential.

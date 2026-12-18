@@ -6,12 +6,12 @@ export const CANVAS_ACTION_METADATA = defineActions('renderer', {
   // --- Canvas grouping/align, rich text, and slide rendering (renderer) ---
   'slide.render': {
     title: 'Render slide',
-    description: 'Renders a single slide to an image at the given size. The slide must exist; returns the rendered image. Read-only — does not change what is live.',
+    description: 'Renders a single slide to an image at the given size. Output and capture buffers are limited to 8192 pixels per axis and 16,777,216 pixels total. Read-only, with no change to live output.',
     risk: 'read',
   },
   'slide.renderContactSheet': {
     title: 'Render slide contact sheet',
-    description: 'Renders thumbnail images for every slide in an item as a single contact sheet. Read-only — does not change what is live.',
+    description: 'Renders up to 256 requested slides as a single contact sheet. The sheet is limited to 8192 pixels per axis and 16,777,216 pixels total. Read-only, with no change to live output.',
     risk: 'read',
   },
   'element.setRichText': {
@@ -113,7 +113,7 @@ export const CANVAS_ACTION_METADATA = defineActions('renderer', {
   },
   'layer.clearAll': {
     title: 'Clear all layers',
-    description: 'Clears every live-show layer (slide, overlays, and media) on the armed output at once, taking the output to black. This changes what the audience sees right now.',
+    description: 'Clears the live-show layers and stops audio, taking the output to black. This changes what the audience sees and hears right now.',
     risk: 'broadcast',
   },
   // --- Video transport (renderer) ---

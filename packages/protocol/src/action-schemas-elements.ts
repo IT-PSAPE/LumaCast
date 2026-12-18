@@ -130,9 +130,9 @@ const textElementPayloadSchema = s.object({
 }) satisfies Schema<TextElementPayload>;
 
 /** Agent-facing deviation: `src` (a session-scoped `cast-media://` token) replaced by a stable `assetId`. */
-export type AgentImageElementPayload = Omit<ImageElementPayload, 'src'> & { assetId: Id };
+export type AgentImageElementPayload = Omit<ImageElementPayload, 'src' | 'mediaAssetId'> & { assetId: Id };
 /** Agent-facing deviation: `src` replaced by a stable `assetId`. */
-export type AgentVideoElementPayload = Omit<VideoElementPayload, 'src'> & { assetId: Id };
+export type AgentVideoElementPayload = Omit<VideoElementPayload, 'src' | 'mediaAssetId'> & { assetId: Id };
 
 const agentImageElementPayloadSchema = s.object({
   ...visualPayloadProps,

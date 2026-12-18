@@ -1,4 +1,5 @@
 /** Agent runtime, credentials, filesystem grants and the MCP host. */
+import { validateMediaSourceKind } from '../media-validation';
 import { AgentActionBroker } from '../agent/action-broker';
 import { AgentConfigStore } from '../agent/agent-config-store';
 import { AgentRuntime } from '../agent/agent-runtime';
@@ -14,7 +15,7 @@ import { getAgentActionBroker, getAgentMcpService, getAgentRuntime, setAgentActi
 import { type IpcContext } from './context';
 import { defineHandlers, rpcContext } from './rpc';
 import { createId, nowIso } from '@lumacast/kernel';
-import { AGENT_EVENTS, type AgentActionResponse, type AgentConfig, type AgentConfigUpdate, type AgentExtractDocumentInput, type AgentFilesystemRootInput, type AgentImportMediaInput, type AgentListModelsInput, type AgentMcpClient, type AgentMcpClientCreateInput, type AgentMcpClientCreated, type AgentMcpClientIdInput, type AgentMcpClientPermissionsInput, type AgentMcpEnabledInput, type AgentMcpStatus, type AgentProviderInput, type AgentRenameThreadInput, type AgentReplaceMediaSourceInput, type AgentSendMessageInput, type AgentSetCredentialInput, type AgentSetThreadModelInput, type AgentThreadCreateInput, type AgentThreadIdInput, type AgentValidateModelInput, agentProviderBaseUrl, decodeAgentActionResponse, decodeAgentConfigUpdate, decodeAgentExtractDocumentInput, decodeAgentFilesystemRootInput, decodeAgentImportMediaInput, decodeAgentListModelsInput, decodeAgentMcpClientCreateInput, decodeAgentMcpClientIdInput, decodeAgentMcpClientPermissionsInput, decodeAgentMcpEnabledInput, decodeAgentProviderInput, decodeAgentRenameThreadInput, decodeAgentReplaceMediaSourceInput, decodeAgentSendMessageInput, decodeAgentSetCredentialInput, decodeAgentSetThreadModelInput, decodeAgentThreadCreateInput, decodeAgentThreadIdInput, decodeAgentValidateModelInput, matrixForTier } from '@lumacast/protocol';
+import { AGENT_EVENTS, type AgentActionResponse, type AgentConfig, type AgentSettingsUpdate, type AgentExtractDocumentInput, type AgentFilesystemRootInput, type AgentImportMediaInput, type AgentListModelsInput, type AgentMcpClient, type AgentMcpClientCreateInput, type AgentMcpClientCreated, type AgentMcpClientIdInput, type AgentMcpClientPermissionsInput, type AgentMcpEnabledInput, type AgentMcpStatus, type AgentProviderInput, type AgentRenameThreadInput, type AgentReplaceMediaSourceInput, type AgentSendMessageInput, type AgentSetCredentialInput, type AgentSetThreadModelInput, type AgentThreadCreateInput, type AgentThreadIdInput, type AgentValidateModelInput, agentProviderBaseUrl, decodeAgentActionResponse, decodeAgentConfigUpdate, decodeAgentExtractDocumentInput, decodeAgentFilesystemRootInput, decodeAgentImportMediaInput, decodeAgentListModelsInput, decodeAgentMcpClientCreateInput, decodeAgentMcpClientIdInput, decodeAgentMcpClientPermissionsInput, decodeAgentMcpEnabledInput, decodeAgentProviderInput, decodeAgentRenameThreadInput, decodeAgentReplaceMediaSourceInput, decodeAgentSendMessageInput, decodeAgentSetCredentialInput, decodeAgentSetThreadModelInput, decodeAgentThreadCreateInput, decodeAgentThreadIdInput, decodeAgentValidateModelInput, matrixForTier } from '@lumacast/protocol';
 import { app, safeStorage } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { basename, join } from 'node:path';
@@ -113,9 +114,7 @@ export function createAgentHandlers(ctx: IpcContext) {
   /** Stops in-flight agent runs and the MCP host so nothing issues new writes during shutdown. */
   async function dispose(): Promise<void> {
     try {
-      for (const thread of agentThreadStore.list()) {
-        if (runtime.isRunning(thread.id)) runtime.stopGeneration(thread.id);
-      }
+      runtime.stopAll();
     } catch (error) {
       console.error('[IPC dispose] stopping agent runs failed', error);
     }
@@ -164,8 +163,17 @@ export function createAgentHandlers(ctx: IpcContext) {
 
     // --- Agent configuration and credentials -------------------------------
     agentGetConfig: () => agentConfigStore.load(),
-    agentUpdateConfig: (_event, update: AgentConfigUpdate) =>
-      agentConfigStore.update(decodeAgentConfigUpdate(update, rpcContext('agentUpdateConfig'))),
+    agentUpdateConfig: (_event, update: AgentSettingsUpdate) => {
+      const patch = decodeAgentConfigUpdate(update, rpcContext('agentUpdateConfig'));
+      const config = agentConfigStore.update(patch);
+      if (patch.inApp) {
+        // Runs and pending prompts belong to the previous policy. A new
+        // explicit Ask must also override any earlier “Always allow”.
+        runtime.stopAll();
+        agentGrants.clear('in-app');
+      }
+      return config;
+    },
     agentGetCredentialStatus: () => agentCredentialStore.status(),
     agentSetCredential: (_event, input: AgentSetCredentialInput) => {
       const { provider, apiKey } = decodeAgentSetCredentialInput(input, rpcContext('agentSetCredential'));
@@ -228,8 +236,11 @@ export function createAgentHandlers(ctx: IpcContext) {
       });
       const type = decoded.type ?? authorized.detectedType;
       if (!type) throw new Error(`Could not determine a media type for ${basename(authorized.path)}`);
-      const src = await mediaLibrary.adopt(authorized.path);
-      const patch = await repo.createMediaAsset({ name: decoded.name ?? basename(authorized.path), type, src });
+      const patch = await mediaLibrary.withRepository(repo, async (original) => {
+        await validateMediaSourceKind(authorized.path, type);
+        const src = await mediaLibrary.adopt(authorized.path);
+        return original.createMediaAsset({ name: decoded.name ?? basename(authorized.path), type, src });
+      });
       const assetId = patch.upserts.mediaAssets?.[0]?.id;
       if (assetId) mediaDerivatives.schedule(assetId);
       return patch;
@@ -237,7 +248,12 @@ export function createAgentHandlers(ctx: IpcContext) {
     agentReplaceMediaSource: async (_event, input: AgentReplaceMediaSourceInput) => {
       const decoded = decodeAgentReplaceMediaSourceInput(input, rpcContext('agentReplaceMediaSource'));
       const authorized = await agentPathAuthorizer.authorizeRead(decoded.path, { purpose: 'media' });
-      const patch = await repo.updateMediaAssetSrc(decoded.id, await mediaLibrary.adopt(authorized.path));
+      const patch = await mediaLibrary.withRepository(repo, async (original) => {
+        const asset = await original.getMediaAsset(decoded.id);
+        if (!asset) throw new Error('Media asset not found.');
+        await validateMediaSourceKind(authorized.path, asset.type);
+        return original.updateMediaAssetSrc(decoded.id, await mediaLibrary.adopt(authorized.path));
+      });
       mediaDerivatives.invalidate(decoded.id);
       mediaDerivatives.schedule(decoded.id);
       return patch;
@@ -294,6 +310,7 @@ export function createAgentHandlers(ctx: IpcContext) {
       const current = agentConfigStore.load();
       agentConfigStore.update({ mcp: { clients: current.mcp.clients.filter((client) => client.id !== clientId) } });
       // A revoked client's standing "always allow" answers die with it.
+      mcp.cancelClientCalls(clientId);
       agentGrants.clear(`mcp:${clientId}`);
       getAgentMcpService()?.refreshClients?.();
       return mcpStatus();
@@ -311,6 +328,7 @@ export function createAgentHandlers(ctx: IpcContext) {
         },
       });
       // Narrowing the matrix must not leave a wider session grant standing.
+      mcp.cancelClientCalls(clientId);
       agentGrants.clear(`mcp:${clientId}`);
       getAgentMcpService()?.refreshClients?.();
       return mcpStatus();

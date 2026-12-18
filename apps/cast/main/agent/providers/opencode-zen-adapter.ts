@@ -87,6 +87,8 @@ export class OpenCodeZenAdapter implements ProviderAdapter {
   private readonly requestTimeoutMs: number;
   private readonly metadataByModel = new Map<string, ModelsDevModel>();
   private metadataLoaded = false;
+  private metadataFailures = 0;
+  private metadataRetryAt = 0;
 
   constructor(options: ProviderAdapterOptions, dependencies?: Partial<OpenCodeZenDependencies>) {
     this.apiKey = options.apiKey;
@@ -98,7 +100,8 @@ export class OpenCodeZenAdapter implements ProviderAdapter {
         case 'responses':
           return new OpenAiResponsesAdapter(delegateOptions);
         case 'messages':
-          return new AnthropicAdapter(delegateOptions);
+          // The Anthropic SDK adds /v1/messages to its base URL.
+          return new AnthropicAdapter({ ...delegateOptions, baseUrl: delegateOptions.baseUrl?.replace(/\/v1$/, '') ?? null });
         case 'gemini':
           return new GoogleGeminiAdapter(delegateOptions);
         case 'chat-completions':
@@ -108,13 +111,17 @@ export class OpenCodeZenAdapter implements ProviderAdapter {
   }
 
   private async loadMetadata(signal?: AbortSignal): Promise<void> {
-    if (this.metadataLoaded) return;
+    if (signal?.aborted) throw new ProviderError('aborted', 'OpenCode Zen model loading was cancelled');
+    if (this.metadataLoaded || Date.now() < this.metadataRetryAt) return;
     const timeout = withRequestTimeout(signal, this.requestTimeoutMs);
     try {
       const metadataResponse = await this.fetcher(MODELS_DEV_URL, { signal: timeout.signal });
       if (!metadataResponse.ok) return;
-      const metadataJson = await metadataResponse.json() as { opencode?: { models?: Record<string, ModelsDevModel> } };
-      for (const [modelId, metadata] of Object.entries(metadataJson.opencode?.models ?? {})) {
+      const metadataJson = await metadataResponse.json() as { opencode?: { models?: Record<string, ModelsDevModel> } } | null;
+      if (signal?.aborted) throw new ProviderError('aborted', 'OpenCode Zen model loading was cancelled');
+      const models = metadataJson?.opencode?.models;
+      if (!models || typeof models !== 'object' || Array.isArray(models)) return;
+      for (const [modelId, metadata] of Object.entries(models)) {
         this.metadataByModel.set(modelId, metadata);
       }
       this.metadataLoaded = true;
@@ -124,6 +131,12 @@ export class OpenCodeZenAdapter implements ProviderAdapter {
       // available if Models.dev is temporarily unreachable.
     } finally {
       timeout.dispose();
+      // Optional enrichment must not delay every subsequent chat turn while
+      // the catalog is unavailable. Retry with a bounded delay after failures.
+      if (!this.metadataLoaded && !signal?.aborted) {
+        this.metadataFailures = Math.min(this.metadataFailures + 1, 6);
+        this.metadataRetryAt = Date.now() + Math.min(30_000, 1_000 * 2 ** (this.metadataFailures - 1));
+      }
     }
   }
 
@@ -155,7 +168,7 @@ export class OpenCodeZenAdapter implements ProviderAdapter {
     } finally {
       timeout.dispose();
     }
-    if (!Array.isArray(liveJson.data)) throw new ProviderError('provider', 'OpenCode Zen returned an invalid model catalog');
+    if (!liveJson || !Array.isArray(liveJson.data)) throw new ProviderError('provider', 'OpenCode Zen returned an invalid model catalog');
 
     await this.loadMetadata(signal);
 
@@ -189,9 +202,14 @@ export class OpenCodeZenAdapter implements ProviderAdapter {
   }
 
   async *chat(request: ProviderChatRequest): AsyncIterable<ProviderStreamEvent> {
-    await this.loadMetadata(request.signal);
-    const protocol = protocolFor(request.model, this.metadataByModel.get(request.model));
-    const delegate = this.createDelegate(protocol, { apiKey: this.apiKey, baseUrl: this.baseUrl });
-    yield* delegate.chat(request);
+    try {
+      await this.loadMetadata(request.signal);
+      const protocol = protocolFor(request.model, this.metadataByModel.get(request.model));
+      const delegate = this.createDelegate(protocol, { apiKey: this.apiKey, baseUrl: this.baseUrl });
+      yield* delegate.chat(request);
+    } catch (error) {
+      const code = request.signal.aborted ? 'aborted' : error instanceof ProviderError ? error.code : 'provider';
+      yield { type: 'error', code, message: error instanceof Error ? error.message : String(error) };
+    }
   }
 }

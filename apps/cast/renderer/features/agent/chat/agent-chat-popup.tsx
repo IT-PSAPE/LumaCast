@@ -42,8 +42,18 @@ function Root() {
       className="pointer-events-auto fixed right-3 top-chrome-title mt-1.5 flex h-width-xl max-h-[calc(100vh-4.5rem)] w-width-lg min-w-width-md max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-surface border border-primary bg-primary shadow-2xl"
     >
       <Header />
+      {state.actionError ? (
+        <div role="alert" className="mx-3 mt-3 rounded-control bg-error-soft px-3 py-2 text-body-sm text-error">{state.actionError}</div>
+      ) : null}
       {state.view === 'threads' ? (
         <ThreadList />
+      ) : state.threadId && !state.activeThread ? (
+        <div className="m-3 flex items-center justify-between gap-2 text-body-sm">
+          {state.threadLoadError ? <>
+            <span role="alert" title={state.threadLoadError.message} className="text-error">Couldn’t load conversation.</span>
+            <Button variant="default" onClick={() => void actions.selectThread(state.threadId!)}>Retry</Button>
+          </> : <span className="text-tertiary">Loading conversation…</span>}
+        </div>
       ) : (
         <>
           <Transcript />

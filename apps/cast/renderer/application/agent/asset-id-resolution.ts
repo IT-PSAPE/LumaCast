@@ -30,10 +30,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 /**
  * Deep-copies `value`, replacing `{ type: 'image' | 'video', assetId }` with
- * `{ type, src }` wherever the object carries no `src` of its own (the
+ * `{ type, src, mediaAssetId }` wherever the object carries no `src` of its own (the
  * agent-facing background/media-layer shape), and replacing
  * `{ type: 'image' | 'video', payload: { assetId } }` with
- * `{ type, payload: { src } }` wherever `payload` itself carries no `src`
+ * `{ type, payload: { src, mediaAssetId } }` wherever `payload` itself carries no `src`
  * (the agent-facing element shape, e.g. `AgentElementCreateInput` /
  * `AgentSlideElement`, where `assetId` lives one level down from the sibling
  * `type` field). An object that already has a `src` in the relevant place is
@@ -64,13 +64,16 @@ function walk(value: unknown, srcForAssetId: (assetId: Id) => string | null): un
   if (isMediaReference && typeof next.assetId === 'string' && next.src === undefined) {
     const assetId = next.assetId as Id;
     next.src = resolveAssetId(assetId, srcForAssetId);
+    next.mediaAssetId = assetId;
     delete next.assetId;
   }
   const payload = next.payload;
-  if (isMediaReference && isRecord(payload) && typeof payload.assetId === 'string' && payload.src === undefined) {
+  // Element updates carry the element id and payload without a type.
+  const isElementUpdate = next.type === undefined && typeof next.id === 'string';
+  if ((isMediaReference || isElementUpdate) && isRecord(payload) && typeof payload.assetId === 'string' && payload.src === undefined) {
     const assetId = payload.assetId as Id;
     const { assetId: _assetId, ...rest } = payload;
-    next.payload = { ...rest, src: resolveAssetId(assetId, srcForAssetId) };
+    next.payload = { ...rest, src: resolveAssetId(assetId, srcForAssetId), mediaAssetId: assetId };
   }
   return next;
 }

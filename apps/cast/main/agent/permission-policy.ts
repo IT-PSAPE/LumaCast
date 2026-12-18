@@ -5,7 +5,7 @@ import type {
   AgentPrincipal,
   AgentPrincipalPermissions,
 } from '@lumacast/protocol';
-import type { ActionRiskClass } from '@lumacast/commands';
+import { ACTION_METADATA, isPlaybackAutomationEdit, type ActionId, type ActionRiskClass } from '@lumacast/commands';
 
 /**
  * Resolves *whether* an agent principal may run an action, ahead of the
@@ -105,6 +105,22 @@ export function decideAction(
   if (configured === 'deny') return { decision: 'deny', interlockEnabled };
   if (configured === 'auto' || grants.has(key, risk)) return { decision: 'auto', interlockEnabled };
   return { decision: 'ask', interlockEnabled };
+}
+
+export function decideToolAction(
+  permissions: AgentPrincipalPermissions,
+  grants: SessionGrants,
+  key: PrincipalKey,
+  actionId: ActionId,
+) {
+  const risk = ACTION_METADATA[actionId].risk;
+  const primary = decideAction(permissions, grants, key, risk);
+  if (!isPlaybackAutomationEdit(actionId)) return { ...primary, grantableRisk: risk };
+  const write = decideAction(permissions, grants, key, 'write');
+  const decision = primary.decision === 'deny' || write.decision === 'deny' ? 'deny'
+    : primary.decision === 'ask' || write.decision === 'ask' ? 'ask' : 'auto';
+  // A single answer cannot grant two independent classes of access.
+  return { ...primary, decision, grantableRisk: null } as const;
 }
 
 // ---------------------------------------------------------------------------

@@ -5,13 +5,19 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import {
   CallToolRequestSchema,
+  CancelledNotificationSchema,
   ListResourcesRequestSchema,
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
   isInitializeRequest,
+  isJSONRPCErrorResponse,
+  isJSONRPCRequest,
+  isJSONRPCResultResponse,
   type CallToolResult,
   type ImageContent,
+  type JSONRPCMessage,
   type ReadResourceResult,
+  type RequestId,
   type TextContent,
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
@@ -59,6 +65,12 @@ interface SessionEntry {
   server: Server;
   transport: StreamableHTTPServerTransport;
   clientId: string;
+  batches: Map<RequestId, ResponseBatch>;
+}
+
+interface ResponseBatch {
+  remaining: Set<RequestId>;
+  cancelled: Array<{ id: RequestId; message: JSONRPCMessage }>;
 }
 
 let httpServer: http.Server | null = null;
@@ -134,19 +146,33 @@ function noteClientSeen(clientId: string): void {
 // Main <-> host call correlation
 // ---------------------------------------------------------------------------
 
-function sendCall(message: Extract<McpHostEvent, { type: 'call' }>): Promise<McpCallResult> {
+function cancelCall(requestId: string): void {
+  const resolve = pendingCalls.get(requestId);
+  if (!resolve) return;
+  pendingCalls.delete(requestId);
+  emit({ type: 'cancel-call', requestId });
+  resolve({ ok: false, error: 'Cancelled' });
+}
+
+function sendCall(message: Extract<McpHostEvent, { type: 'call' }>, signal: AbortSignal): Promise<McpCallResult> {
+  if (signal.aborted) return Promise.resolve({ ok: false, error: 'Cancelled' });
   return new Promise<McpCallResult>((resolve) => {
-    pendingCalls.set(message.requestId, resolve);
+    const onAbort = () => cancelCall(message.requestId);
+    pendingCalls.set(message.requestId, (result) => {
+      signal.removeEventListener('abort', onAbort);
+      resolve(result);
+    });
+    signal.addEventListener('abort', onAbort, { once: true });
     emit(message);
   });
 }
 
-function callTool(clientId: string, actionId: string, params: unknown): Promise<McpCallResult> {
-  return sendCall({ type: 'call', requestId: crypto.randomUUID(), clientId, kind: 'tool', actionId, params });
+function callTool(clientId: string, actionId: string, params: unknown, signal: AbortSignal): Promise<McpCallResult> {
+  return sendCall({ type: 'call', requestId: crypto.randomUUID(), clientId, kind: 'tool', actionId, params }, signal);
 }
 
-function readResource(clientId: string, uri: string): Promise<McpCallResult> {
-  return sendCall({ type: 'call', requestId: crypto.randomUUID(), clientId, kind: 'resource', uri });
+function readResource(clientId: string, uri: string, signal: AbortSignal): Promise<McpCallResult> {
+  return sendCall({ type: 'call', requestId: crypto.randomUUID(), clientId, kind: 'resource', uri }, signal);
 }
 
 function toToolContent(content: McpContent): TextContent | ImageContent {
@@ -167,8 +193,20 @@ function toResourceContents(uri: string, content: McpContent[]): ReadResourceRes
 // Per-session MCP server
 // ---------------------------------------------------------------------------
 
-function createMcpServer(client: McpHostClient): Server {
+function createMcpServer(client: McpHostClient, calls: Map<RequestId, AbortController>): Server {
   const server = new Server({ name: HOST_NAME, version: HOST_VERSION }, { capabilities: { tools: {}, resources: {} } });
+
+  // Keep the SDK's signal live so the transport can release its request
+  // correlation without sending a response to a client that cancelled it.
+  // The SDK's default cancellation handler skips valid IDs such as 0 and ''.
+  server.setNotificationHandler(CancelledNotificationSchema, ({ params }) => {
+    if (params.requestId !== undefined) calls.get(params.requestId)?.abort();
+  });
+
+  const callSignal = (requestId: RequestId, signal: AbortSignal): AbortSignal => {
+    const call = calls.get(requestId);
+    return call ? AbortSignal.any([signal, call.signal]) : signal;
+  };
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: currentTools.map(
@@ -180,8 +218,8 @@ function createMcpServer(client: McpHostClient): Server {
     ),
   }));
 
-  server.setRequestHandler(CallToolRequestSchema, async (request): Promise<CallToolResult> => {
-    const result = await callTool(client.id, request.params.name, request.params.arguments ?? {});
+  server.setRequestHandler(CallToolRequestSchema, async (request, extra): Promise<CallToolResult> => {
+    const result = await callTool(client.id, request.params.name, request.params.arguments ?? {}, callSignal(extra.requestId, extra.signal));
     if (!result.ok) return { content: [{ type: 'text', text: result.error }], isError: true };
     return { content: result.content.map(toToolContent), isError: false };
   });
@@ -195,9 +233,9 @@ function createMcpServer(client: McpHostClient): Server {
     })),
   }));
 
-  server.setRequestHandler(ReadResourceRequestSchema, async (request): Promise<ReadResourceResult> => {
+  server.setRequestHandler(ReadResourceRequestSchema, async (request, extra): Promise<ReadResourceResult> => {
     const uri = request.params.uri;
-    const result = await readResource(client.id, uri);
+    const result = await readResource(client.id, uri, callSignal(extra.requestId, extra.signal));
     if (!result.ok) throw new Error(result.error);
     return { contents: toResourceContents(uri, result.content) };
   });
@@ -254,7 +292,16 @@ async function handleMcpRequest(req: http.IncomingMessage, res: http.ServerRespo
     }
   }
   if (existing) {
-    await existing.transport.handleRequest(req, res, body);
+    const ids = Array.isArray(body) ? body.filter(isJSONRPCRequest).map((request) => request.id) : [];
+    const batch: ResponseBatch | undefined = ids.length > 1
+      ? { remaining: new Set(ids), cancelled: [] }
+      : undefined;
+    if (batch) for (const id of ids) existing.batches.set(id, batch);
+    try {
+      await existing.transport.handleRequest(req, res, body);
+    } finally {
+      if (batch) for (const id of ids) if (existing.batches.get(id) === batch) existing.batches.delete(id);
+    }
     return;
   }
   if (!isInitializeRequest(body)) {
@@ -262,7 +309,9 @@ async function handleMcpRequest(req: http.IncomingMessage, res: http.ServerRespo
     return;
   }
 
-  const server = createMcpServer(client);
+  const calls = new Map<RequestId, AbortController>();
+  const batches = new Map<RequestId, ResponseBatch>();
+  const server = createMcpServer(client, calls);
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: () => crypto.randomUUID(),
     maxRequestBodySize: MCP_REQUEST_LIMITS.maxBytes,
@@ -270,6 +319,7 @@ async function handleMcpRequest(req: http.IncomingMessage, res: http.ServerRespo
   let closed = false;
   transport.onclose = () => {
     closed = true;
+    calls.clear();
     if (transport.sessionId) sessions.delete(transport.sessionId);
   };
   let retained = false;
@@ -284,10 +334,57 @@ async function handleMcpRequest(req: http.IncomingMessage, res: http.ServerRespo
   res.once('close', onResponseClose);
   try {
     await server.connect(transport);
+    // Register before the SDK schedules handlers, so an immediately following
+    // cancellation cannot race the start of a tool or resource call.
+    const receive = transport.onmessage;
+    transport.onmessage = (message, extra) => {
+      if (isJSONRPCRequest(message) && (message.method === 'tools/call' || message.method === 'resources/read')) {
+        calls.set(message.id, new AbortController());
+      }
+      receive?.(message, extra);
+    };
+    const send = transport.send.bind(transport);
+    const discard = async (cancelled: ResponseBatch['cancelled']): Promise<void> => {
+      // A POST can contain multiple requests. Close its stream only after
+      // every other response has been sent, then release the SDK correlations.
+      transport.closeSSEStream(cancelled[0]!.id);
+      for (const response of cancelled) {
+        try {
+          await send(response.message);
+        } catch (error) {
+          if (!(error instanceof Error) || !error.message.startsWith('No connection established for request ID:')) throw error;
+        }
+      }
+    };
+    transport.send = async (message, options) => {
+      if (!(isJSONRPCResultResponse(message) || isJSONRPCErrorResponse(message)) || message.id === undefined) {
+        await send(message, options);
+        return;
+      }
+      const id = message.id;
+      const batch = batches.get(id);
+      try {
+        const cancelled = calls.get(id)?.signal.aborted === true;
+        if (batch) {
+          if (cancelled) batch.cancelled.push({ id, message });
+          else await send(message, options);
+          batch.remaining.delete(id);
+          if (batch.remaining.size === 0 && batch.cancelled.length > 0) await discard(batch.cancelled);
+        } else if (cancelled) {
+          await discard([{ id, message }]);
+        } else {
+          await send(message, options);
+        }
+      } finally {
+        // Also release entries for requests rejected by SDK validation before
+        // an application handler was called.
+        calls.delete(id);
+      }
+    };
     if (aborted || res.destroyed) return;
     await transport.handleRequest(req, res, body);
     if (transport.sessionId && !closed && !aborted && (!res.destroyed || res.writableFinished)) {
-      sessions.set(transport.sessionId, { server, transport, clientId: client.id });
+      sessions.set(transport.sessionId, { server, transport, clientId: client.id, batches });
       retained = true;
     }
   } finally {
@@ -351,7 +448,7 @@ async function stopServer(): Promise<void> {
     }
   }
   sessions.clear();
-  pendingCalls.clear();
+  for (const requestId of pendingCalls.keys()) cancelCall(requestId);
   const server = httpServer;
   httpServer = null;
   if (server) {

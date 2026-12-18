@@ -1,9 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AgentConfig, AgentConfigUpdate } from '@lumacast/protocol';
-import { agentProviderBaseUrl, CodecError, createDefaultAgentConfig, decodeAgentConfig, type CodecContext } from '@lumacast/protocol';
+import { agentProviderBaseUrl, CodecError, createDefaultAgentConfig, decodeAgentConfig, matrixForTier, type CodecContext } from '@lumacast/protocol';
 
 const CONFIG_FILE = 'agent-config.json';
+
+function disabledConfig(): AgentConfig {
+  const config = createDefaultAgentConfig();
+  config.inApp.matrix = matrixForTier('off');
+  return config;
+}
 
 function agentConfigContext(operation: string): CodecContext {
   return { boundary: 'agent-config', operation, path: '' };
@@ -21,9 +27,8 @@ function agentConfigContext(operation: string): CodecContext {
  * tolerant operator preferences), a corrupt or invalid agent-config file is
  * not healed field by field: this file also carries permission grants, so a
  * partially-trusted merge could silently resurrect a stale grant. Instead a
- * failed decode discards the file's authority entirely and falls back to
- * `createDefaultAgentConfig()` — safe defaults — while preserving the bad
- * file as `<file>.bak` so it stays diagnosable.
+ * failed decode disables the assistant and preserves the bad file as
+ * `<file>.bak`. First-run settings would grant unrestricted access.
  */
 export class AgentConfigStore {
   private readonly filePath: string;
@@ -36,30 +41,30 @@ export class AgentConfigStore {
     let raw: string;
     try {
       raw = fs.readFileSync(this.filePath, 'utf-8');
-    } catch {
-      // No file yet (first run) or unreadable — defaults, nothing to back up.
-      return createDefaultAgentConfig();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return createDefaultAgentConfig();
+      return disabledConfig();
     }
 
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw) as unknown;
     } catch (error) {
-      console.warn('[AgentConfigStore] Config file is not valid JSON, using defaults:', error);
+      console.warn('[AgentConfigStore] Config file is not valid JSON, disabling assistant:', error);
       this.backupBadFile(raw);
-      return createDefaultAgentConfig();
+      return disabledConfig();
     }
 
     try {
       return decodeAgentConfig(parsed, agentConfigContext('load'));
     } catch (error) {
       if (error instanceof CodecError) {
-        console.warn('[AgentConfigStore] Invalid config file, using defaults:', error.message);
+        console.warn('[AgentConfigStore] Invalid config file, disabling assistant:', error.message);
       } else {
-        console.warn('[AgentConfigStore] Invalid config file, using defaults:', error);
+        console.warn('[AgentConfigStore] Invalid config file, disabling assistant:', error);
       }
       this.backupBadFile(raw);
-      return createDefaultAgentConfig();
+      return disabledConfig();
     }
   }
 

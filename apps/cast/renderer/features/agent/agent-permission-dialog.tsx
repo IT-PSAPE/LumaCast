@@ -6,65 +6,12 @@
 // more than one can be outstanding while the user is still reading the first.
 // The queue shows them one at a time in arrival order.
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
-import type { ActionId, ActionRiskClass } from '@lumacast/commands';
-import { describeAgentPrincipal, type AgentPrincipal } from '@lumacast/protocol';
+import type { ActionRiskClass } from '@lumacast/commands';
+import { describeAgentPrincipal } from '@lumacast/protocol';
+import { getQueue, popAgentPermission, subscribe, type AgentPermissionAnswer } from './permission-queue';
 import { Modal, Button, cn } from '@lumacast/ui';
 
-export type AgentPermissionAnswer = 'allow-once' | 'always-allow' | 'deny';
-
-export interface AgentPermissionPrompt {
-  principal: AgentPrincipal;
-  actionId: ActionId;
-  /** The action's human title from `ACTION_METADATA`. */
-  title: string;
-  risk: ActionRiskClass;
-  params: unknown;
-  /**
-   * Set when an output is live and the interlock forced this prompt. The
-   * decision is then per-action only — "Always allow" is withheld, because a
-   * standing grant is exactly what the interlock exists to prevent.
-   */
-  interlock: boolean;
-}
-
-interface QueueEntry {
-  prompt: AgentPermissionPrompt;
-  resolve: (answer: AgentPermissionAnswer) => void;
-}
-
-let queue: readonly QueueEntry[] = [];
-const subscribers = new Set<() => void>();
-
-function publish(next: readonly QueueEntry[]): void {
-  queue = next;
-  for (const notify of subscribers) notify();
-}
-
-function subscribe(notify: () => void): () => void {
-  subscribers.add(notify);
-  return () => { subscribers.delete(notify); };
-}
-
-function getQueue(): readonly QueueEntry[] {
-  return queue;
-}
-
-/** Queues a prompt and resolves with the user's answer once it reaches the front. */
-export function requestAgentPermission(prompt: AgentPermissionPrompt): Promise<AgentPermissionAnswer> {
-  return new Promise<AgentPermissionAnswer>((resolve) => {
-    publish([...queue, { prompt, resolve }]);
-  });
-}
-
-/**
- * Denies and clears every queued prompt. Used when the dispatcher unmounts, so
- * a pending request is answered rather than left hanging in main.
- */
-export function denyAllAgentPermissionPrompts(): void {
-  const pending = queue;
-  publish([]);
-  for (const entry of pending) entry.resolve('deny');
-}
+export { denyAllAgentPermissionPrompts, requestAgentPermission, type AgentPermissionAnswer, type AgentPermissionPrompt } from './permission-queue';
 
 const RISK_LABELS: Record<ActionRiskClass, string> = {
   read: 'Read',
@@ -100,11 +47,8 @@ export function AgentPermissionDialog() {
   const current = entries[0] ?? null;
 
   const answer = useCallback((value: AgentPermissionAnswer) => {
-    const [head, ...rest] = queue;
-    if (!head) return;
-    publish(rest);
-    head.resolve(value);
-  }, []);
+    if (current) popAgentPermission(value, current.prompt);
+  }, [current]);
 
   const hasPrompt = current !== null;
   // The dialog is not dismissible (a stray backdrop click must not answer a
@@ -119,7 +63,7 @@ export function AgentPermissionDialog() {
         event.preventDefault();
         answer('deny');
       } else if (event.key === 'Enter') {
-        if ((event.target as HTMLElement | null)?.closest('button')) return;
+        if (event.target instanceof Element && event.target.closest('button')) return;
         event.preventDefault();
         answer('allow-once');
       }
@@ -160,7 +104,7 @@ export function AgentPermissionDialog() {
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-primary px-4 py-3">
           <Button variant="ghost" onClick={() => answer('deny')}>Deny</Button>
-          {prompt.interlock ? null : (
+          {prompt.interlock || prompt.allowAlways === false ? null : (
             <Button variant="default" onClick={() => answer('always-allow')}>
               {`Always allow ${prompt.risk}`}
             </Button>

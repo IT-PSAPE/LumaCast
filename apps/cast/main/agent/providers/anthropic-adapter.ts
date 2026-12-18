@@ -87,17 +87,8 @@ function buildAssistantParts(content: Anthropic.ContentBlock[], finishedToolCall
     if (block.type === 'text') {
       parts.push({ type: 'text', text: block.text });
     } else if (block.type === 'tool_use') {
-      // Defensive fallback — every tool_use block should have gone through a
-      // content_block_start/stop pair during streaming. If one somehow
-      // didn't, fall back to the SDK's own already-parsed `input`.
-      parts.push(finishedToolCalls.get(block.id) ?? {
-        type: 'tool_call',
-        id: block.id,
-        name: block.name,
-        arguments: block.input,
-        rawArguments: JSON.stringify(block.input ?? null),
-        parseError: null,
-      });
+      const part = finishedToolCalls.get(block.id);
+      if (part) parts.push(part);
     }
     // Other block types (thinking, redacted_thinking, server-tool blocks,
     // etc.) are intentionally not represented in the provider-neutral
@@ -180,6 +171,7 @@ export class AnthropicAdapter implements ProviderAdapter {
     // `done` event's assistant parts can carry the same rawArguments/
     // parseError that were already streamed via tool_call_end.
     const finishedToolCalls = new Map<string, ToolCallPart>();
+    const stopReasons = new Set<Anthropic.StopReason>();
 
     try {
       for await (const event of stream) {
@@ -216,6 +208,7 @@ export class AnthropicAdapter implements ProviderAdapter {
             break;
           }
           case 'message_delta': {
+            if (event.delta.stop_reason) stopReasons.add(event.delta.stop_reason);
             yield {
               type: 'usage',
               inputTokens: event.usage.input_tokens ?? null,
@@ -232,9 +225,16 @@ export class AnthropicAdapter implements ProviderAdapter {
       }
 
       const finalMessage = await stream.finalMessage();
+      const toolBlocks = finalMessage.content.filter((block) => block.type === 'tool_use');
+      if (pendingToolCalls.size > 0 || toolBlocks.length !== finishedToolCalls.size || toolBlocks.some((block) => !finishedToolCalls.has(block.id))) {
+        yield { type: 'error', code: 'provider', message: 'Anthropic stream ended with an incomplete tool call' };
+        return;
+      }
+      const malformedCall = [...finishedToolCalls.values()].some((part) => part.parseError !== null);
+      const reason = mapStopReason(finalMessage.stop_reason);
       yield {
         type: 'done',
-        stopReason: mapStopReason(finalMessage.stop_reason),
+        stopReason: stopReasons.size > 1 || (reason === 'tool_use' && malformedCall) ? 'other' : reason,
         assistant: buildAssistantParts(finalMessage.content, finishedToolCalls),
       };
     } catch (error) {

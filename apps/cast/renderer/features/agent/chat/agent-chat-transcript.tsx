@@ -100,6 +100,8 @@ function MessageRow({ message, isActiveRun }: { message: AgentMessage; isActiveR
   const isUser = message.role === 'user';
   const segments = groupMessageParts(message.parts);
   const lastPart = message.parts[message.parts.length - 1] as AgentMessagePart | undefined;
+  const lastSegment = segments[segments.length - 1];
+  const lastToolGroupSettled = lastSegment?.kind === 'tool_calls' && lastSegment.parts.every((part) => isToolCallSettled(part.status));
   // The ticker narrates only what the transcript can't already say for
   // itself: an in-progress ActivityGroup already shows "Listing…" in its own
   // header, and a non-empty text part gets its own caret instead (below).
@@ -108,7 +110,7 @@ function MessageRow({ message, isActiveRun }: { message: AgentMessage; isActiveR
     isActiveRun &&
     !isUser &&
     (lastPart === undefined ||
-      (lastPart.type === 'tool_call' && isToolCallSettled(lastPart.status)) ||
+      lastToolGroupSettled ||
       (lastPart.type === 'text' && lastPart.text.length === 0));
 
   return (

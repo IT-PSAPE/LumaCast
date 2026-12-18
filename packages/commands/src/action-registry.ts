@@ -37,6 +37,13 @@ export const ACTION_METADATA: Readonly<Record<ActionId, ActionMetadata>> = {
   ...EDITOR_ACTION_METADATA,
 };
 
+// These edits can change live playback later without a further operator
+// action. They require both permission to edit and permission to broadcast.
+export function isPlaybackAutomationEdit(actionId: ActionId): boolean {
+  return actionId === 'triggerBinding.create' || actionId === 'cue.update'
+    || actionId === 'automation.update' || actionId === 'schedule.save';
+}
+
 export const ACTION_IDS: readonly ActionId[] = Object.keys(ACTION_METADATA) as ActionId[];
 
 // `ShortcutActionId` predates this registry (see the package-level TODO this
