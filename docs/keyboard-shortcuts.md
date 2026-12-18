@@ -1,5 +1,8 @@
 # LumaCast Keyboard Shortcuts
 
+Open **Settings → Shortcuts** for the reference on your platform. Global Stream
+hotkeys are configured separately under **Settings → Stream → Hotkeys**.
+
 The native menu lives in `apps/cast/main/application-menu.ts` and the renderer
 uses `packages/commands/src/shortcuts.ts`. When both claim a shortcut, the
 renderer handles the keystroke. Register overlapping shortcuts in
@@ -15,14 +18,22 @@ Windows/Linux.
 | Action | Accelerator | Notes |
 | --- | --- | --- |
 | New Presentation | CmdOrCtrl+N | |
-| New Lyric | — | |
-| New Playlist | — | always enabled (playlists are global; no library scoping) |
-| New Separator | — | enabled only with a current playlist |
+| New Lyric | CmdOrCtrl+Shift+L | |
+| New Playlist | CmdOrCtrl+Shift+P | always enabled (playlists are global; no library scoping) |
+| New Separator | CmdOrCtrl+Shift+S | enabled only with a current playlist |
 | New Slide | CmdOrCtrl+Shift+N | enabled only with a current item |
-| Export Current Item… | — | enabled only with a current item |
-| Export Workspace… | — | enabled only when export is available |
+| Export Current Item… | CmdOrCtrl+E | enabled only with a current item |
+| Export Workspace… | CmdOrCtrl+Shift+E | enabled only when export is available |
 | Settings | CmdOrCtrl+, | |
 | Close (macOS) / Quit (Windows, Linux) | native role default | |
+
+Creation and export shortcuts are available in Show and the editors. They follow
+the File menu’s selection requirements and work from playlist and Deck rows.
+Text fields, open dialogs, other ignored regions, Stream and Settings keep their
+own keys. Holding a shortcut does not repeat it. The File menu remains clickable.
+
+The File menu and Settings reference share `packages/commands/src/file-shortcuts.ts`.
+`use-app-menu.ts` dispatches the same actions for keypresses and menu clicks.
 
 ### Edit
 
@@ -41,7 +52,7 @@ Windows/Linux.
 
 ### View
 
-Workbench mode switch (radio items, no accelerator): Show, Slides, Overlays,
+Workbench mode switch (radio items, no accelerator): Show, Stream, Slides, Overlays,
 Themes, Stage, Automations, Settings.
 
 The Slide Browser Layout switch selects Grid or List. The Show page always
@@ -58,7 +69,7 @@ their platform-default accelerators.
 | Take Slide | Enter | enabled only when a slide can be taken |
 | Previous Slide | Left Arrow | enabled only when a previous slide exists |
 | Next Slide | Right Arrow | enabled only when a next slide exists |
-| Clear All Layers (black output) | CmdOrCtrl+Shift+Backspace | always enabled; stops audio and clears every layer |
+| Clear All Layers (black output) | CmdOrCtrl+Shift+Backspace | Enabled except in Stream and Settings. Stops audio and clears every layer. |
 | Audience Output (toggle) | — | |
 | Stage Output (toggle) | — | |
 
@@ -92,9 +103,11 @@ fields keep their normal editing shortcuts.
 Defined in `packages/commands/src/shortcuts.ts` and dispatched by
 `use-keyboard-shortcuts.ts`. All entries are suppressed when the focused
 element is an `<input>`, `<textarea>`, a `contenteditable` region, or is
-inside an element marked `data-shortcuts-scope="ignore"`. Modifier matching is
-exact: an omitted modifier must not be pressed; `any` allows either state
-(e.g. nudge arrows tolerate Shift).
+inside an element marked `data-shortcuts-scope="ignore"`. An open modal or text composition
+also suspends these shortcuts. Enter and Space activate the focused control.
+Lists, tabs, sliders and similar controls keep their navigation, type-ahead,
+Delete and Backspace keys. Modifier matching is exact. Only modifiers marked
+`any` can be pressed or released (e.g. nudge arrows tolerate Shift).
 
 `context` column: `always` fires in Show and editor modes. Stream and Settings
 leave Show shortcuts inactive, while the command palette remains available.
@@ -108,15 +121,17 @@ element selection.
 | Cut | Cmd+X | Ctrl+X | editWithSelection |
 | Paste | Cmd+V | Ctrl+V | editSlideBrowser |
 | Duplicate | Cmd+D | Ctrl+D | editWithSelection |
+| Group selection | Cmd+G | Ctrl+G | editWithSelection |
+| Ungroup selection | Cmd+Shift+G | Ctrl+Shift+G | editWithSelection |
 | Undo | Cmd+Z | Ctrl+Z | editSlideBrowser |
 | Redo | Cmd+Shift+Z | Ctrl+Shift+Z | editSlideBrowser |
 | Undo (app-wide) | Cmd+Z | Ctrl+Z | always |
 | Redo (app-wide) | Cmd+Shift+Z | Ctrl+Shift+Z | always |
 | Open command palette | Cmd+K | Ctrl+K | always |
-| Switch slide view (grid / list) | Alt+1–2 | Alt+1–2 | always |
-| Take selected slide | Enter / Space | Enter / Space | always |
-| Take slide by index | 1–9 | 1–9 | always |
-| Clear all layers (black output) | Cmd+Shift+Backspace | Ctrl+Shift+Backspace | always |
+| Switch slide view (grid / list) | Option+1–2 | Alt+1–2 | always |
+| Take selected slide | Enter / Space | Enter / Space | always, outside focused controls |
+| Activate slide by number | 1–9 | 1–9 | always |
+| Clear all layers (black output) | Cmd+Shift+Backspace | Ctrl+Shift+Backspace | always, except Stream and Settings |
 | Delete selected element or slide | Delete / Backspace | Delete / Backspace | always |
 | Clear selection | Escape | Escape | editWithSelection |
 | Nudge right (editing) or next slide | Right Arrow | Right Arrow | always |
@@ -124,11 +139,16 @@ element selection.
 | Nudge selection up (Shift = 10px) | Up Arrow | Up Arrow | editWithSelection |
 | Nudge selection down (Shift = 10px) | Down Arrow | Down Arrow | editWithSelection |
 
+Number keys activate the chosen slide live and fire `slide.activate`. Enter or
+Space takes the selection and also fires `slide.take`.
+
 Note: `clearAllLayers` runs the same action as the program panel's "Clear all
 layers" button (`useClearAllOutput`: stops audio, clears the content, media,
 video and overlay layers, and signals that no slide is live). It is a modified
 chord on purpose, so a stray keypress cannot blank a live output; plain
 Delete/Backspace remains `deleteSelected`.
+The Clear All chord does nothing in regions marked to ignore shortcuts, including
+the asset bins.
 
 Note: `deleteSelected` fires in Show to delete the current slide and in
 edit modes to delete the selected element (else the current slide);
@@ -169,6 +189,16 @@ path to selecting elements, including reordering.
 
 ## Workbench keyboard operation
 
+- **Automation flow.** Delete or Backspace on a removable step or path removes
+  it. The trigger, Otherwise path and paths at the minimum count are protected.
+  Nodes cannot be removed while running. Modified Delete/Backspace never removes
+  a node.
+- **Bin and timer context rows.** Delete or Backspace invokes the row's delete
+  action only when the context-menu wrapper itself has focus. A focused tile or
+  child field does not invoke it. Use the tile's context menu to delete it.
+  Modified Delete/Backspace never invokes this action. Show shortcuts pause
+  while a timer control has focus. Delete and Backspace on Start or Reset
+  leave the current slide untouched.
 - **Panel and dock resize.** Every split handle is a focusable separator (Tab to it,
   then Arrow keys resize the adjacent panes, Shift makes the step 10 times larger,
   Home/End jump to the minimum or maximum, Enter resets). Handles have a visible

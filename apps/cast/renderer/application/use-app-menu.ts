@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { type AppMenuCommandId, type AppMenuState } from '@lumacast/commands';
+import { FILE_SHORTCUTS, fileCommandEnabled, fileCommandForEvent, menuCommandClaimRegistry, type AppMenuCommandId, type AppMenuState } from '@lumacast/commands';
 import {
   consumeLiveMenuClaim,
   getMenuEditableTarget,
@@ -20,7 +20,7 @@ import { hasClipboardContent } from '../contexts/element/use-element-history';
 import { useCommandPalette } from '../contexts/command-palette-context';
 import { useDeckBrowser, useLyricEditor } from '../features/items';
 import { useClearAllOutput } from '../hooks/use-clear-all-output';
-import { castApi } from '@renderer/runtime/cast-gateway';
+import { castApi, guarded } from '@renderer/runtime/cast-gateway';
 
 /** Commands that act on Show's slides or selection. */
 const SHOW_MENU_COMMANDS: ReadonlySet<AppMenuCommandId> = new Set<AppMenuCommandId>([
@@ -159,10 +159,6 @@ export function useAppMenu(): void {
   }, [cast, itemCount, lyrics, presentations]);
 
   const handleMenuCommand = useCallback(async (commandId: AppMenuCommandId) => {
-    // Drops the duplicate menu IPC that follows a keyboard chord the
-    // shortcut hook already handled. Stale claims (no matching recent
-    // keydown) are ignored so an explicit mouse click is never swallowed.
-    if (consumeLiveMenuClaim(commandId)) return;
     // Fire-time focus snapshot: a focused editable field owns its edit
     // commands even when the native execCommand reports failure, and an
     // open modal overlay or scope-ignored region owns everything except
@@ -355,17 +351,40 @@ export function useAppMenu(): void {
     }
   }, [cast, clearAllOutput, deckBrowser, elements, exportCurrentItem, exportWorkspace, isEditWorkbench, showCommandsDisabled, navigation, openCommandPalette, openNewLyric, overlayOpen, slides, toggleOutput, workbench.actions]);
 
-  // Records menu-chord keydowns so consumeLiveMenuClaim can tell a genuine
-  // menu echo (milliseconds after its keydown) from a stale claim that must
-  // not swallow an explicit mouse click. Capture phase so overlay-consumed
-  // keys are still observed.
   useEffect(() => {
-    window.addEventListener('keydown', noteMenuCommandKeydown, true);
-    return () => window.removeEventListener('keydown', noteMenuCommandKeydown, true);
-  }, []);
+    function onCapture(event: KeyboardEvent) {
+      noteMenuCommandKeydown(event);
+      // Claim even cancelled or locally consumed keys. macOS can still send
+      // a native menu command when registerAccelerator is false.
+      const command = fileCommandForEvent(event);
+      if (command) menuCommandClaimRegistry.claim(command);
+    }
+
+    function onFileShortcut(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.repeat || event.isComposing || overlayOpen || showCommandsDisabled) return;
+      const command = fileCommandForEvent(event);
+      if (!command || !fileCommandEnabled(command, menuState)) return;
+      if (castApi.platform === 'darwin' ? !event.metaKey : !event.ctrlKey) return;
+      if (getMenuEditableTarget(event.target)) return;
+      // A playlist or Deck row can export the item it just opened without
+      // enabling Show's playback and deletion keys in the surrounding bin.
+      const ignored = event.target instanceof Element ? event.target.closest('[data-shortcuts-scope="ignore"]') : null;
+      if (ignored && !ignored.hasAttribute('data-file-shortcuts')) return;
+      event.preventDefault();
+      void guarded(FILE_SHORTCUTS[command].label, () => handleMenuCommand(command));
+    }
+
+    window.addEventListener('keydown', onCapture, true);
+    window.addEventListener('keydown', onFileShortcut);
+    return () => {
+      window.removeEventListener('keydown', onCapture, true);
+      window.removeEventListener('keydown', onFileShortcut);
+    };
+  }, [handleMenuCommand, menuState, overlayOpen, showCommandsDisabled]);
 
   useEffect(() => {
     return castApi.onAppMenuCommand((commandId) => {
+      if (consumeLiveMenuClaim(commandId)) return;
       void handleMenuCommand(commandId);
     });
   }, [handleMenuCommand]);

@@ -1,7 +1,9 @@
 import { useCallback, useRef, useState } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { PlaylistRow } from '@lumacast/composition';
+import { getPlaylistEntryItemRef } from '@lumacast/composition';
 import { useNavigation } from '../../contexts/navigation-context';
+import { useProjectContent } from '../../contexts/use-project-content';
 import { SortableList, useSortableOrder, VIRTUALIZED_SORTABLE_MEASURING } from '../../components/layout/sortable-list';
 import { commitSelectedReorder } from '@lumacast/selection';
 import { EmptyState, useConfirm } from '@lumacast/ui';
@@ -45,6 +47,12 @@ export function PlaylistRowList({
   getScrollElement: () => HTMLElement | null;
 }) {
   const { addItemToPlaylist, movePlaylistRow, removePlaylistRow } = useNavigation();
+  const { resolveItemRef } = useProjectContent();
+  const getRowLabel = useCallback((id: Id) => {
+    const row = persistedRows.find((candidate) => candidate.id === id);
+    if (!row) return null;
+    return row.kind === 'separator' ? row.label : resolveItemRef(getPlaylistEntryItemRef(row))?.title ?? null;
+  }, [persistedRows, resolveItemRef]);
   const confirm = useConfirm();
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const virtualScrollToIndexRef = useRef<((index: number) => void) | null>(null);
@@ -198,6 +206,7 @@ export function PlaylistRowList({
   return (
     <SortableList.Root
       {...dnd}
+      getItemLabel={getRowLabel}
       measuring={VIRTUALIZED_SORTABLE_MEASURING}
       activeId={dnd.activeId}
       virtualizedKeyboard={{
@@ -215,7 +224,7 @@ export function PlaylistRowList({
       <div
         role="presentation"
         data-testid="playlist-row-drop-surface"
-        data-shortcuts-scope="ignore"
+        data-shortcuts-scope="ignore" data-file-shortcuts="allow"
         className="h-full min-h-0 w-full p-2"
         onKeyDown={handleSelectionKeys}
         onDragOver={handleContainerDragOver}

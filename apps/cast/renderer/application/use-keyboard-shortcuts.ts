@@ -7,6 +7,7 @@ import { useDeckBrowser } from '../features/items';
 import { useClearAllOutput } from '../hooks/use-clear-all-output';
 import { useCommandPalette } from '../contexts/command-palette-context';
 import { useWorkbench } from '../contexts/workbench-context';
+import { controlOwnsShortcutKey, isContextMenuDeleteTrigger } from './keyboard-shortcut-target';
 
 function isEditableTarget(target: HTMLElement | null): boolean {
   if (!target) return false;
@@ -15,12 +16,9 @@ function isEditableTarget(target: HTMLElement | null): boolean {
   return target.closest<HTMLElement>('[contenteditable="true"]') !== null;
 }
 
-// Only block shortcuts when the target is a text-editing surface or has been
-// explicitly opted out (data-shortcuts-scope="ignore"). Buttons and other
-// interactive controls do NOT block — otherwise pressing Backspace right after
-// clicking a slide/element button would hit the focused button and skip the
-// delete shortcut entirely.
-function isInteractiveTarget(target: HTMLElement | null): boolean {
+// Text fields and opted-out regions own all their keys. Buttons and slide
+// tiles retain app shortcuts for keys their controls do not use.
+function isExcludedTarget(target: HTMLElement | null): boolean {
   if (!target) return false;
   if (isEditableTarget(target)) return true;
   return target.closest('[data-shortcuts-scope="ignore"]') !== null;
@@ -41,23 +39,33 @@ export function useKeyboardShortcuts(): void {
   const clearAllOutput = useClearAllOutput();
 
   useEffect(() => {
+    function isOwnedKey(event: KeyboardEvent): boolean {
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      return event.isComposing || isExcludedTarget(target) || controlOwnsShortcutKey(event, target) || overlayStack.stack.length > 0;
+    }
+
+    function claimMenuCommand(event: KeyboardEvent) {
+      const menuCommand = menuCommandForEvent(event);
+      if (menuCommand) menuCommandClaimRegistry.claim(menuCommand);
+    }
+
+    function onKeyDownCapture(event: KeyboardEvent) {
+      // Some controls stop propagation. Claim the native accelerator before
+      // their handlers run so a menu echo cannot act on the slide underneath.
+      if (isOwnedKey(event) || isContextMenuDeleteTrigger(event)) claimMenuCommand(event);
+    }
+
     function onKeyDown(event: KeyboardEvent) {
       // A component that already consumed this key owns it. Overlays listen on
       // `document`, which runs before this `window` listener, so without this
       // guard Escape would close the topmost dialog *and* clear the canvas
       // selection behind it from the same keypress.
       if (event.defaultPrevented) {
-        // Even then a modal overlay can leave the native menu able to fire an
-        // app command underneath it (macOS accelerators cannot be
-        // unregistered), so neutralize the parallel menu command too.
-        if (overlayStack.stack.length > 0 || showShortcutsDisabled) {
-          const menuCommand = menuCommandForEvent(event);
-          if (menuCommand && (overlayStack.stack.length > 0 || menuCommand !== 'edit.copy')) menuCommandClaimRegistry.claim(menuCommand);
-        }
+        // Local controls can consume a key before it reaches this listener.
+        // The native menu can still send its matching accelerator command.
+        claimMenuCommand(event);
         return;
       }
-
-      const target = event.target instanceof HTMLElement ? event.target : null;
 
       // Editable surfaces, scope-ignored regions, and open modal overlays are
       // out of scope for the app-level dispatcher. The browser owns editing
@@ -66,11 +74,10 @@ export function useKeyboardShortcuts(): void {
       // IPC here. We do claim the parallel native-menu command so the
       // duplicate macOS menu IPC is dropped instead of falling through to a
       // canvas/app action underneath.
-      if (isInteractiveTarget(target) || overlayStack.stack.length > 0) {
-        const menuCommand = menuCommandForEvent(event);
-        if (menuCommand) menuCommandClaimRegistry.claim(menuCommand);
-        return;
-      }
+      // Activation and navigation belong to the focused control. Leave the
+      // event untouched for its native default or local keyboard handler, and
+      // claim any parallel native-menu accelerator.
+      if (isOwnedKey(event)) return;
 
       if (isEditSlideBrowser && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'a') {
         selectElements(effectiveElements.filter((element) => !element.payload.locked && element.payload.visible !== false).map((element) => element.id));
@@ -166,7 +173,11 @@ export function useKeyboardShortcuts(): void {
       }
     }
 
+    window.addEventListener('keydown', onKeyDownCapture, true);
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDownCapture, true);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, [isEditSlideBrowser, isShowMode, showShortcutsDisabled, overlayStack, slides.length, selectedElementId, effectiveElements, selectElements, currentSlide, activateSlide, takeSlide, clearAllOutput, goNext, goPrev, clearSelection, deleteSelected, deleteSlide, setSlideBrowserMode, setStatusText, nudgeSelection, copySelection, cutSelection, pasteSelection, duplicateSelection, groupSelection, ungroupSelection, undo, redo, globalUndoAction, globalRedoAction, openCommandPalette]);
 }

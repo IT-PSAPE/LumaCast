@@ -19,14 +19,15 @@ function isEditableTargetScoped(target: HTMLElement | null): boolean {
 // controls, with modifier keys, on auto-repeat, once consumed, or while an
 // overlay is open.
 function canRecordAudioMarker(event: KeyboardEvent): boolean {
-  if (event.repeat) return false;
+  if (event.repeat || event.isComposing) return false;
   if (event.key !== 'm' && event.key !== 'M') return false;
   if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return false;
   const target = event.target;
   if (!(target instanceof Element)) return false;
   if (isEditableTargetScoped(target as HTMLElement)) return false;
-  if (target.closest('[data-shortcuts-scope="ignore"]')) return false;
-  return target.closest('[data-shortcuts-scope="audio-focus"]') !== null;
+  // The bin opts out of Show keys, then opts its track list into M. An
+  // ignored control nested in the transport still owns its own keys.
+  return target.closest('[data-shortcuts-scope]')?.getAttribute('data-shortcuts-scope') === 'audio-focus';
 }
 
 // Transport for the armed audio asset. It mirrors the video transport (same

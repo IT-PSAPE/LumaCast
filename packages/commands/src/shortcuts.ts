@@ -146,7 +146,7 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
     context: 'always',
     key: '1-2',
     modifiers: { meta: false, alt: true, shift: false },
-    accelerator: { mac: 'Alt+1-2', other: 'Alt+1-2' },
+    accelerator: { mac: 'Option+1–2', other: 'Alt+1–2' },
   },
   {
     id: 'takeSlide',
@@ -213,7 +213,7 @@ export const SHORTCUTS: readonly ShortcutDefinition[] = [
   },
   {
     id: 'activateSlide',
-    label: 'Take slide by index',
+    label: 'Activate slide by number',
     category: 'playback',
     context: 'always',
     key: '1-9',

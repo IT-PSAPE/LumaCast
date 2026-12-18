@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { workbenchReloadHandlers } from './stream/workbench-reload';
 import { app, BrowserWindow, Menu, type MenuItemConstructorOptions, shell } from 'electron';
 import { APP_MENU_EVENTS, type InlineWindowMenuBounds } from '@lumacast/protocol';
-import type { AppMenuCommandId, AppMenuState } from '@lumacast/commands';
+import { FILE_SHORTCUTS, fileCommandEnabled, type AppMenuCommandId, type AppMenuState, type FileCommandId } from '@lumacast/commands';
 
 export interface InlineWindowMenuItem {
   id: string;
@@ -76,36 +76,26 @@ function commandDescriptor(
 }
 
 function buildFileMenu(state: AppMenuState): SerializableMenuItem[] {
+  function fileItem(id: FileCommandId): SerializableMenuItem {
+    const { label, accelerator } = FILE_SHORTCUTS[id];
+    return commandDescriptor(id, {
+      label,
+      accelerator: state.workbenchMode === 'stream' || state.workbenchMode === 'settings' ? undefined : accelerator,
+      registerAccelerator: false,
+      enabled: fileCommandEnabled(id, state),
+    });
+  }
+
   return [
-    commandDescriptor('file.newPresentation', {
-      label: 'New Presentation',
-      accelerator: 'CmdOrCtrl+N',
-    }),
-    commandDescriptor('file.newLyric', {
-      label: 'New Lyric',
-    }),
+    fileItem('file.newPresentation'),
+    fileItem('file.newLyric'),
     { type: 'separator' },
-    commandDescriptor('file.newPlaylist', {
-      label: 'New Playlist',
-    }),
-    commandDescriptor('file.newSeparator', {
-      label: 'New Separator',
-      enabled: state.hasCurrentPlaylist,
-    }),
-    commandDescriptor('file.newSlide', {
-      label: 'New Slide',
-      accelerator: 'CmdOrCtrl+Shift+N',
-      enabled: state.hasCurrentItem,
-    }),
+    fileItem('file.newPlaylist'),
+    fileItem('file.newSeparator'),
+    fileItem('file.newSlide'),
     { type: 'separator' },
-    commandDescriptor('file.exportCurrentItem', {
-      label: 'Export Current Item…',
-      enabled: state.hasCurrentItem,
-    }),
-    commandDescriptor('file.exportWorkspace', {
-      label: 'Export Workspace…',
-      enabled: state.canExportWorkspace,
-    }),
+    fileItem('file.exportCurrentItem'),
+    fileItem('file.exportWorkspace'),
     { type: 'separator' },
     commandDescriptor('app.openSettings', {
       label: 'Settings',

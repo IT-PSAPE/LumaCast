@@ -8,6 +8,11 @@ export function matchesShortcut(event: KeyboardEvent, def: ShortcutDefinition): 
   if (!modifierMatches(modifiers.meta, metaPressed)) return false;
   if (!modifierMatches(modifiers.shift, event.shiftKey)) return false;
   if (!modifierMatches(modifiers.alt, event.altKey)) return false;
+  // Option+1/2 can produce ¡/™ on macOS. Use the number row for the
+  // layout switch only. A symbol without Option must never take a slide.
+  if (def.id === 'setSlideBrowserMode' && (event.code === 'Digit1' || event.code === 'Digit2')) {
+    return event.code.slice(-1);
+  }
   return matchesKey(event.key, def.key);
 }
 

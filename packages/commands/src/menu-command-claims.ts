@@ -1,5 +1,6 @@
 import type { ShortcutActionId } from './shortcuts';
 import type { AppMenuCommandId } from './app-menu';
+import { fileCommandForEvent } from './file-shortcuts';
 
 // The native menu chords that would re-trigger an app action underneath a
 // context the renderer decided should not reach the app dispatcher (an
@@ -12,6 +13,8 @@ import type { AppMenuCommandId } from './app-menu';
 export function menuCommandForEvent(event: KeyboardEvent): AppMenuCommandId | null {
   const meta = event.metaKey || event.ctrlKey;
   if (meta && !event.altKey) {
+    const fileCommand = fileCommandForEvent(event);
+    if (fileCommand) return fileCommand;
     const key = event.key.toLowerCase();
     if (event.shiftKey && key === 'backspace') return 'playback.clearAllLayers';
     if (key === 'z') return event.shiftKey ? 'edit.redo' : 'edit.undo';

@@ -2,6 +2,7 @@ import { useId } from 'react';
 import { Broadcast, CircleHalf, Cpu, Gauge, Image, Keyboard, MonitorArrowUp, Record, Robot, SlidersHorizontal, SpeakerHigh, StackSimple, VideoCamera, type Icon } from '@phosphor-icons/react';
 import { ArrowsDownUp, Label, ListRow, Panel } from '@lumacast/ui';
 import { AppearanceSettingsPanel } from './appearance-settings-panel';
+import { KeyboardShortcutsPanel } from './keyboard-shortcuts-panel';
 import { MediaLibrarySettingsPanel } from './media-library-settings-panel';
 import { AgentSettingsPanel } from './agent-settings-panel';
 import { ObservabilityPanel } from '../../features/observability';
@@ -22,7 +23,7 @@ interface SettingsNavEntry {
 const NAV_GROUPS: ReadonlyArray<{ label: string; entries: readonly SettingsNavEntry[] }> = [
   { label: 'Preferences', entries: [
     { tab: 'appearance', label: 'Appearance', Icon: CircleHalf },
-    { tab: 'stream-hotkeys', label: 'Hotkeys', Icon: Keyboard },
+    { tab: 'shortcuts', label: 'Shortcuts', Icon: Keyboard },
   ] },
   { label: 'Production', entries: [
     { tab: 'output', label: 'Outputs', Icon: MonitorArrowUp },
@@ -35,6 +36,7 @@ const NAV_GROUPS: ReadonlyArray<{ label: string; entries: readonly SettingsNavEn
     { tab: 'stream-recording', label: 'Recording', Icon: Record },
     { tab: 'stream-video', label: 'Video', Icon: VideoCamera },
     { tab: 'stream-audio', label: 'Audio', Icon: SpeakerHigh },
+    { tab: 'stream-hotkeys', label: 'Hotkeys', Icon: Keyboard },
     { tab: 'stream-advanced', label: 'Advanced', Icon: SlidersHorizontal },
   ] },
   { label: 'Agentic', entries: [
@@ -85,6 +87,7 @@ export function SettingsScreen() {
                 <h1 className="text-label-md font-semibold text-primary">Settings</h1>
               </header>
               {settingsTab === 'appearance' && <AppearanceSettingsPanel />}
+              {settingsTab === 'shortcuts' && <KeyboardShortcutsPanel />}
               {settingsTab === 'output' && <OutputSettingsPanel />}
               {settingsTab === 'overlays' && <OverlaySettingsPanel />}
               {settingsTab === 'media' && <MediaLibrarySettingsPanel />}

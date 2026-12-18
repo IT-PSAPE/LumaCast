@@ -24,6 +24,7 @@ export function PlaylistPanels() {
   const { createPlaylist, reorderPlaylist } = useNavigation();
   const { snapshot } = useCast();
   const { playlists: orderedPlaylists } = useProjectContent();
+  const getPlaylistLabel = useCallback((id: Id) => orderedPlaylists.find((playlist) => playlist.id === id)?.name ?? null, [orderedPlaylists]);
   const { deletePlaylist, movePlaylist } = usePlaylistPanelManagement();
   const confirm = useConfirm();
   const orderedPlaylistIds = orderedPlaylists.map(playlistId);
@@ -94,7 +95,7 @@ export function PlaylistPanels() {
     selectedIds: selection.selectedIds,
   });
 
-  function handleCreate() { void createPlaylist(); }
+  function handleCreate() { void createPlaylist().catch(() => undefined); }
 
   if (!snapshot) return null;
 
@@ -117,11 +118,11 @@ export function PlaylistPanels() {
                 viewportClassName="p-2 scroll-p-2"
                 aria-label="Playlists"
                 viewportRole="list"
-                viewportProps={{ 'data-shortcuts-scope': 'ignore' }}
+                viewportProps={{ 'data-shortcuts-scope': 'ignore', 'data-file-shortcuts': 'allow' }}
                 onViewportKeyDown={handleSelectionKeys}
               >
                 <>
-                  <SortableList.Root {...dnd}>
+                  <SortableList.Root {...dnd} getItemLabel={getPlaylistLabel}>
                     {playlists.map((playlist) => (
                       <PlaylistRow
                         key={playlist.id}

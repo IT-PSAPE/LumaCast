@@ -112,7 +112,7 @@ export function DeckBinPanel() {
 
   return (
     <BinShell>
-      <BinShell.Content data-shortcuts-scope="ignore" onKeyDown={handleSelectionKeys}>
+      <BinShell.Content data-shortcuts-scope="ignore" data-file-shortcuts="allow" onKeyDown={handleSelectionKeys}>
         <GroupedVirtualizedCollection
           sections={virtualSections}
           mode={viewMode}

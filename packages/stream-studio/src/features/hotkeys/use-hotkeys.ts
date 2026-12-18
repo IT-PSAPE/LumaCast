@@ -288,7 +288,7 @@ export function useHotkeys(params: UseHotkeysParams): UseHotkeysResult {
         && isSourceTransformableInTree(activeScene.sources, selected.id);
       if (modifier && canTransformSelected) {
         if (event.code === 'KeyF') { event.preventDefault(); context.fitSource(selected); return; }
-        if (event.code === 'KeyS') { event.preventDefault(); context.stretchSource(selected); return; }
+        if (event.code === 'KeyS' && !event.shiftKey && !event.altKey) { event.preventDefault(); context.stretchSource(selected); return; }
         if (event.code === 'KeyD') { event.preventDefault(); context.centerSource(selected); return; }
         if (event.code === 'KeyR') { event.preventDefault(); context.updateSource(selected.id, (source) => ({ ...source, transform: defaultTransform(source.kind, activeProject.output, source.mediaKind) })); return; }
       }
