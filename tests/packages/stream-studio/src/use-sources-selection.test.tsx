@@ -109,6 +109,13 @@ function stage() {
   return target;
 }
 
+/** Selects a source, presses on the stage, then moves the pointer once. */
+function dragSelected(result: ReturnType<typeof setup>['result'], target: HTMLDivElement, sourceId: string, down: Partial<PointerEvent>, move: Partial<PointerEvent>) {
+  act(() => result.current.sources.selectSource(sourceId));
+  act(() => result.current.sources.handleStagePointerDown(pointerEvent(target, down), result.current.project!.scenes[0]!));
+  act(() => result.current.sources.handleStagePointerMove(pointerEvent(target, move)));
+}
+
 function resizeHandle(handle: string): HTMLElement {
   const element = document.createElement('span');
   element.setAttribute('data-resize-handle', handle);
@@ -442,9 +449,7 @@ describe('useSources shared selection behavior', () => {
     });
     const { result } = setup([group]);
     const target = stage();
-    act(() => result.current.sources.selectSource('group'));
-    act(() => result.current.sources.handleStagePointerDown(pointerEvent(target, { clientX: 30, clientY: 15 }), result.current.project!.scenes[0]!));
-    act(() => result.current.sources.handleStagePointerMove(pointerEvent(target, { clientX: 40, clientY: 15 })));
+    dragSelected(result, target, 'group', { clientX: 30, clientY: 15 }, { clientX: 40, clientY: 15 });
     act(() => result.current.replaceProject((current) => current ? ({
       ...current,
       scenes: current.scenes.map((scene) => scene.id !== 'scene' ? scene : ({
@@ -466,9 +471,7 @@ describe('useSources shared selection behavior', () => {
   it('snaps a source move to a stationary visible source edge and clears its guide on pointer up', () => {
     const { result } = setup([makeSource('moving', 0), makeSource('target', 35)]);
     const target = stage();
-    act(() => result.current.sources.selectSource('moving'));
-    act(() => result.current.sources.handleStagePointerDown(pointerEvent(target, { clientX: 5, clientY: 15 }), result.current.project!.scenes[0]!));
-    act(() => result.current.sources.handleStagePointerMove(pointerEvent(target, { clientX: 18, clientY: 15 })));
+    dragSelected(result, target, 'moving', { clientX: 5, clientY: 15 }, { clientX: 18, clientY: 15 });
 
     expect(result.current.project?.scenes[0]?.sources[0]?.transform.x).toBe(15);
     expect(result.current.sources.snapGuides).toEqual([{ axis: 'x', position: 35 }, { axis: 'y', position: 10 }]);
@@ -484,9 +487,7 @@ describe('useSources shared selection behavior', () => {
     });
     const { result } = setup([group]);
     const target = stage();
-    act(() => result.current.sources.selectSource('group'));
-    act(() => result.current.sources.handleStagePointerDown(pointerEvent(target, { clientX: 15, clientY: 15 }), result.current.project!.scenes[0]!));
-    act(() => result.current.sources.handleStagePointerMove(pointerEvent(target, { clientX: 20, clientY: 15 })));
+    dragSelected(result, target, 'group', { clientX: 15, clientY: 15 }, { clientX: 20, clientY: 15 });
 
     const moved = result.current.project?.scenes[0]?.sources[0];
     expect(moved?.kind === 'group' ? moved.children?.[0]?.transform.x : -1).toBe(15);
@@ -514,9 +515,7 @@ describe('useSources shared selection behavior', () => {
   it('uses Alt to bypass move snapping', () => {
     const { result } = setup([makeSource('moving', 5)]);
     const target = stage();
-    act(() => result.current.sources.selectSource('moving'));
-    act(() => result.current.sources.handleStagePointerDown(pointerEvent(target, { clientX: 10, clientY: 15 }), result.current.project!.scenes[0]!));
-    act(() => result.current.sources.handleStagePointerMove(pointerEvent(target, { clientX: 8, clientY: 15, altKey: true })));
+    dragSelected(result, target, 'moving', { clientX: 10, clientY: 15 }, { clientX: 8, clientY: 15, altKey: true });
 
     expect(result.current.project?.scenes[0]?.sources[0]?.transform.x).toBe(3);
     expect(result.current.sources.snapGuides).toEqual([]);
@@ -527,11 +526,7 @@ describe('useSources shared selection behavior', () => {
     const other = makeSource('other', 50, { transform: { x: 50, y: 10, width: 10, height: 20 } });
     const { result } = setup([moving, other]);
     const target = stage();
-    act(() => result.current.sources.selectSource('moving'));
-    act(() => result.current.sources.handleStagePointerDown(pointerEvent(target, {
-      target: resizeHandle('e'), clientX: 30, clientY: 20,
-    }), result.current.project!.scenes[0]!));
-    act(() => result.current.sources.handleStagePointerMove(pointerEvent(target, { clientX: 48, clientY: 20 })));
+    dragSelected(result, target, 'moving', {target: resizeHandle('e'), clientX: 30, clientY: 20 }, { clientX: 48, clientY: 20 });
 
     expect(result.current.project?.scenes[0]?.sources[0]?.transform).toMatchObject({ x: 10, width: 40 });
     expect(result.current.sources.snapGuides).toEqual([{ axis: 'x', position: 50 }]);
@@ -542,11 +537,7 @@ describe('useSources shared selection behavior', () => {
     const other = makeSource('other', 50, { transform: { x: 50, y: 10, width: 10, height: 20 } });
     const { result } = setup([moving, other]);
     const target = stage();
-    act(() => result.current.sources.selectSource('moving'));
-    act(() => result.current.sources.handleStagePointerDown(pointerEvent(target, {
-      target: resizeHandle('e'), clientX: 30, clientY: 20,
-    }), result.current.project!.scenes[0]!));
-    act(() => result.current.sources.handleStagePointerMove(pointerEvent(target, { clientX: 48, clientY: 20, altKey: true })));
+    dragSelected(result, target, 'moving', {target: resizeHandle('e'), clientX: 30, clientY: 20 }, { clientX: 48, clientY: 20, altKey: true });
 
     expect(result.current.project?.scenes[0]?.sources[0]?.transform.width).toBe(38);
     expect(result.current.sources.snapGuides).toEqual([]);
@@ -556,11 +547,7 @@ describe('useSources shared selection behavior', () => {
     const moving = makeSource('moving', 20, { transform: { x: 20, y: 20, width: 20, height: 10 } });
     const { result } = setup([moving]);
     const target = stage();
-    act(() => result.current.sources.selectSource('moving'));
-    act(() => result.current.sources.handleStagePointerDown(pointerEvent(target, {
-      target: resizeHandle('se'), clientX: 40, clientY: 30, shiftKey: true,
-    }), result.current.project!.scenes[0]!));
-    act(() => result.current.sources.handleStagePointerMove(pointerEvent(target, { clientX: 50, clientY: 45 })));
+    dragSelected(result, target, 'moving', {target: resizeHandle('se'), clientX: 40, clientY: 30, shiftKey: true }, { clientX: 50, clientY: 45 });
 
     const transform = result.current.project?.scenes[0]?.sources[0]?.transform;
     expect(transform).toMatchObject({ x: 20, y: 20, width: 50, height: 25 });
@@ -578,11 +565,7 @@ describe('useSources shared selection behavior', () => {
     });
     const { result } = setup([group]);
     const target = stage();
-    act(() => result.current.sources.selectSource('group'));
-    act(() => result.current.sources.handleStagePointerDown(pointerEvent(target, {
-      target: resizeHandle('se'), clientX: 60, clientY: 30, shiftKey: true,
-    }), result.current.project!.scenes[0]!));
-    act(() => result.current.sources.handleStagePointerMove(pointerEvent(target, { clientX: 70, clientY: 34 })));
+    dragSelected(result, target, 'group', {target: resizeHandle('se'), clientX: 60, clientY: 30, shiftKey: true }, { clientX: 70, clientY: 34 });
 
     const resized = result.current.project?.scenes[0]?.sources[0];
     expect(resized!.transform.width / resized!.transform.height).toBeCloseTo(2.5);
@@ -621,11 +604,7 @@ describe('useSources shared selection behavior', () => {
     });
     const { result } = setup([image], 'darwin');
     const target = stage();
-    act(() => result.current.sources.selectSource('image'));
-    act(() => result.current.sources.handleStagePointerDown(pointerEvent(target, {
-      target: resizeHandle('e'), clientX: 30, clientY: 30, metaKey: true,
-    }), result.current.project!.scenes[0]!));
-    act(() => result.current.sources.handleStagePointerMove(pointerEvent(target, { clientX: 40, clientY: 30 })));
+    dragSelected(result, target, 'image', {target: resizeHandle('e'), clientX: 30, clientY: 30, metaKey: true }, { clientX: 40, clientY: 30 });
 
     const resized = result.current.project?.scenes[0]?.sources[0];
     expect(resized?.crop).toBeUndefined();
@@ -643,11 +622,7 @@ describe('useSources shared selection behavior', () => {
     const images = new Map([[slideshowImageElementKey('slides', [slide], 0), imageWithSize(200, 100)]]);
     const { result } = setup([presentation], 'darwin', { images });
     const target = stage();
-    act(() => result.current.sources.selectSource('slides'));
-    act(() => result.current.sources.handleStagePointerDown(pointerEvent(target, {
-      target: resizeHandle('e'), clientX: 110, clientY: 45, metaKey: true,
-    }), result.current.project!.scenes[0]!));
-    act(() => result.current.sources.handleStagePointerMove(pointerEvent(target, { clientX: 105, clientY: 45, altKey: true })));
+    dragSelected(result, target, 'slides', {target: resizeHandle('e'), clientX: 110, clientY: 45, metaKey: true }, { clientX: 105, clientY: 45, altKey: true });
 
     expect(result.current.project?.scenes[0]?.sources[0]?.crop?.right).toBe(10);
   });
@@ -660,11 +635,7 @@ describe('useSources shared selection behavior', () => {
     const videos = new Map([['camera', { videoWidth: 200, videoHeight: 100 } as HTMLVideoElement]]);
     const { result } = setup([camera], 'win32', { videos });
     const target = stage();
-    act(() => result.current.sources.selectSource('camera'));
-    act(() => result.current.sources.handleStagePointerDown(pointerEvent(target, {
-      target: resizeHandle('e'), clientX: 110, clientY: 45, ctrlKey: true,
-    }), result.current.project!.scenes[0]!));
-    act(() => result.current.sources.handleStagePointerMove(pointerEvent(target, { clientX: 105, clientY: 45, altKey: true })));
+    dragSelected(result, target, 'camera', {target: resizeHandle('e'), clientX: 110, clientY: 45, ctrlKey: true }, { clientX: 105, clientY: 45, altKey: true });
 
     expect(result.current.project?.scenes[0]?.sources[0]?.crop?.right).toBe(10);
   });
@@ -680,11 +651,7 @@ describe('useSources shared selection behavior', () => {
     const images = new Map([['image', imageWithSize(100, 100)]]);
     const { result } = setup([image, targetSource], 'win32', { images });
     const target = stage();
-    act(() => result.current.sources.selectSource('image'));
-    act(() => result.current.sources.handleStagePointerDown(pointerEvent(target, {
-      target: resizeHandle('e'), clientX: 1010, clientY: 60, ctrlKey: true,
-    }), result.current.project!.scenes[0]!));
-    act(() => result.current.sources.handleStagePointerMove(pointerEvent(target, { clientX: 1005, clientY: 60 })));
+    dragSelected(result, target, 'image', {target: resizeHandle('e'), clientX: 1010, clientY: 60, ctrlKey: true }, { clientX: 1005, clientY: 60 });
 
     const cropped = result.current.project?.scenes[0]?.sources[0];
     expect(cropped?.crop?.right).toBe(1);

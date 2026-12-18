@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect } from 'vitest';
 import type { Id } from '@lumacast/kernel';
 import type { CastRepository } from '../../../../packages/persistence-sqlite/src/store';
-import { createTestRepository } from '../../../../packages/persistence-sqlite/src/test-support';
+import { repositoryTest } from './repository-test';
+
+const it = repositoryTest();
 
 // Covers #214's group 2: `updateAutomation`, `deleteMediaAsset`,
 // `updateMediaAssetSrc`, `updateOverlay`, `updateStage`, and
@@ -50,209 +52,119 @@ function createStage(repo: CastRepository, name = 'Stage'): Id {
 }
 
 describe('CastRepository.updateAutomation (#214)', () => {
-  it('throws for an unresolvable automation id', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      expect(() => repo.updateAutomation({ id: 'no-such-automation', name: 'Renamed' }))
-        .toThrow(/Automation not found: no-such-automation/);
-    } finally {
-      close();
-      cleanup();
-    }
+  it('throws for an unresolvable automation id', ({ repo }) => {
+    expect(() => repo.updateAutomation({ id: 'no-such-automation', name: 'Renamed' }))
+      .toThrow(/Automation not found: no-such-automation/);
   });
 
-  it('updates an existing automation without throwing', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const automationId = createAutomation(repo);
-      const patch = repo.updateAutomation({ id: automationId, name: 'Renamed' });
-      expect(patch.upserts.automations?.[0]?.name).toBe('Renamed');
-    } finally {
-      close();
-      cleanup();
-    }
+  it('updates an existing automation without throwing', ({ repo }) => {
+    const automationId = createAutomation(repo);
+    const patch = repo.updateAutomation({ id: automationId, name: 'Renamed' });
+    expect(patch.upserts.automations?.[0]?.name).toBe('Renamed');
   });
 });
 
 describe('CastRepository.deleteMediaAsset (#214)', () => {
-  it('throws for an unresolvable asset id', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      expect(() => repo.deleteMediaAsset('no-such-asset'))
-        .toThrow(/Media asset not found: no-such-asset/);
-    } finally {
-      close();
-      cleanup();
-    }
+  it('throws for an unresolvable asset id', ({ repo }) => {
+    expect(() => repo.deleteMediaAsset('no-such-asset'))
+      .toThrow(/Media asset not found: no-such-asset/);
   });
 
-  it('deletes an existing asset without throwing', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const assetId = createMediaAsset(repo);
-      const patch = repo.deleteMediaAsset(assetId);
-      expect(patch.deletes.mediaAssets).toContain(assetId);
-    } finally {
-      close();
-      cleanup();
-    }
+  it('deletes an existing asset without throwing', ({ repo }) => {
+    const assetId = createMediaAsset(repo);
+    const patch = repo.deleteMediaAsset(assetId);
+    expect(patch.deletes.mediaAssets).toContain(assetId);
   });
 
-  it('throws for an id that was already deleted, distinguishing failure from no-change', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const assetId = createMediaAsset(repo);
-      repo.deleteMediaAsset(assetId);
-      // The first delete removed the row; a second delete of the same id is
-      // a failed lookup, not a repeatable no-op.
-      expect(() => repo.deleteMediaAsset(assetId))
-        .toThrow(/Media asset not found: /);
-    } finally {
-      close();
-      cleanup();
-    }
+  it('throws for an id that was already deleted, distinguishing failure from no-change', ({ repo }) => {
+    const assetId = createMediaAsset(repo);
+    repo.deleteMediaAsset(assetId);
+    // The first delete removed the row; a second delete of the same id is
+    // a failed lookup, not a repeatable no-op.
+    expect(() => repo.deleteMediaAsset(assetId))
+      .toThrow(/Media asset not found: /);
   });
 });
 
 describe('CastRepository.updateMediaAssetSrc (#214)', () => {
-  it('throws for an unresolvable asset id', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      expect(() => repo.updateMediaAssetSrc('no-such-asset', 'file:///replacement'))
-        .toThrow(/Media asset not found: no-such-asset/);
-    } finally {
-      close();
-      cleanup();
-    }
+  it('throws for an unresolvable asset id', ({ repo }) => {
+    expect(() => repo.updateMediaAssetSrc('no-such-asset', 'file:///replacement'))
+      .toThrow(/Media asset not found: no-such-asset/);
   });
 
-  it('updates an existing asset without throwing', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const assetId = createMediaAsset(repo);
-      const patch = repo.updateMediaAssetSrc(assetId, 'file:///replacement');
-      expect(patch.upserts.mediaAssets?.[0]?.src).toBe('file:///replacement');
-      expect(patch.upserts.mediaAssets?.[0]?.width).toBeNull();
-      expect(patch.upserts.mediaAssets?.[0]?.height).toBeNull();
-      expect(patch.upserts.mediaAssets?.[0]?.duration).toBeNull();
-      expect(patch.upserts.mediaAssets?.[0]?.codec).toBeNull();
-    } finally {
-      close();
-      cleanup();
-    }
+  it('updates an existing asset without throwing', ({ repo }) => {
+    const assetId = createMediaAsset(repo);
+    const patch = repo.updateMediaAssetSrc(assetId, 'file:///replacement');
+    expect(patch.upserts.mediaAssets?.[0]?.src).toBe('file:///replacement');
+    expect(patch.upserts.mediaAssets?.[0]?.width).toBeNull();
+    expect(patch.upserts.mediaAssets?.[0]?.height).toBeNull();
+    expect(patch.upserts.mediaAssets?.[0]?.duration).toBeNull();
+    expect(patch.upserts.mediaAssets?.[0]?.codec).toBeNull();
   });
 
-  it('throws for a missing id while leaving an existing asset untouched', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const assetId = createMediaAsset(repo);
-      expect(() => repo.updateMediaAssetSrc('no-such-asset', 'file:///replacement'))
-        .toThrow(/Media asset not found: no-such-asset/);
-      const patch = repo.updateMediaAssetSrc(assetId, 'file:///same');
-      expect(patch.upserts.mediaAssets?.[0]?.src).toBe('file:///same');
-    } finally {
-      close();
-      cleanup();
-    }
+  it('throws for a missing id while leaving an existing asset untouched', ({ repo }) => {
+    const assetId = createMediaAsset(repo);
+    expect(() => repo.updateMediaAssetSrc('no-such-asset', 'file:///replacement'))
+      .toThrow(/Media asset not found: no-such-asset/);
+    const patch = repo.updateMediaAssetSrc(assetId, 'file:///same');
+    expect(patch.upserts.mediaAssets?.[0]?.src).toBe('file:///same');
   });
 
-  it('clears persisted metadata when a source is replaced', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const assetId = createMediaAsset(repo, 'video');
-      repo.updateMediaAssetMetadata(assetId, 'file:///asset', {
-        width: 1280,
-        height: 720,
-        duration: 12.5,
-        codec: 'h264',
-      });
+  it('clears persisted metadata when a source is replaced', ({ repo }) => {
+    const assetId = createMediaAsset(repo, 'video');
+    repo.updateMediaAssetMetadata(assetId, 'file:///asset', {
+      width: 1280,
+      height: 720,
+      duration: 12.5,
+      codec: 'h264',
+    });
 
-      const patch = repo.updateMediaAssetSrc(assetId, 'file:///replacement');
-      expect(patch.upserts.mediaAssets?.[0]).toMatchObject({
-        width: null,
-        height: null,
-        duration: null,
-        codec: null,
-      });
-    } finally {
-      close();
-      cleanup();
-    }
+    const patch = repo.updateMediaAssetSrc(assetId, 'file:///replacement');
+    expect(patch.upserts.mediaAssets?.[0]).toMatchObject({
+      width: null,
+      height: null,
+      duration: null,
+      codec: null,
+    });
   });
 });
 
 describe('CastRepository.updateOverlay (#214)', () => {
-  it('throws for an unresolvable overlay id', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      expect(() => repo.updateOverlay({ id: 'no-such-overlay', name: 'Renamed' }))
-        .toThrow(/Overlay not found: no-such-overlay/);
-    } finally {
-      close();
-      cleanup();
-    }
+  it('throws for an unresolvable overlay id', ({ repo }) => {
+    expect(() => repo.updateOverlay({ id: 'no-such-overlay', name: 'Renamed' }))
+      .toThrow(/Overlay not found: no-such-overlay/);
   });
 
-  it('updates an existing overlay without throwing', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const overlayId = createOverlay(repo);
-      const patch = repo.updateOverlay({ id: overlayId, name: 'Renamed' });
-      expect(patch.upserts.overlays?.[0]?.name).toBe('Renamed');
-    } finally {
-      close();
-      cleanup();
-    }
+  it('updates an existing overlay without throwing', ({ repo }) => {
+    const overlayId = createOverlay(repo);
+    const patch = repo.updateOverlay({ id: overlayId, name: 'Renamed' });
+    expect(patch.upserts.overlays?.[0]?.name).toBe('Renamed');
   });
 });
 
 describe('CastRepository.updateStage (#214)', () => {
-  it('throws for an unresolvable stage id', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      expect(() => repo.updateStage({ id: 'no-such-stage', name: 'Renamed' }))
-        .toThrow(/Stage not found: no-such-stage/);
-    } finally {
-      close();
-      cleanup();
-    }
+  it('throws for an unresolvable stage id', ({ repo }) => {
+    expect(() => repo.updateStage({ id: 'no-such-stage', name: 'Renamed' }))
+      .toThrow(/Stage not found: no-such-stage/);
   });
 
-  it('updates an existing stage without throwing', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const stageId = createStage(repo);
-      const patch = repo.updateStage({ id: stageId, name: 'Renamed' });
-      expect(patch.upserts.stages?.[0]?.name).toBe('Renamed');
-    } finally {
-      close();
-      cleanup();
-    }
+  it('updates an existing stage without throwing', ({ repo }) => {
+    const stageId = createStage(repo);
+    const patch = repo.updateStage({ id: stageId, name: 'Renamed' });
+    expect(patch.upserts.stages?.[0]?.name).toBe('Renamed');
   });
 });
 
 describe('CastRepository.duplicateStage (#214)', () => {
-  it('throws for an unresolvable stage id', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      expect(() => repo.duplicateStage('no-such-stage'))
-        .toThrow(/Stage not found: no-such-stage/);
-    } finally {
-      close();
-      cleanup();
-    }
+  it('throws for an unresolvable stage id', ({ repo }) => {
+    expect(() => repo.duplicateStage('no-such-stage'))
+      .toThrow(/Stage not found: no-such-stage/);
   });
 
-  it('duplicates an existing stage without throwing', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const stageId = createStage(repo, 'Sunday');
-      const patch = repo.duplicateStage(stageId);
-      const duplicate = patch.upserts.stages?.find((stage) => stage.id !== stageId);
-      expect(duplicate?.name).toBe('Sunday copy');
-    } finally {
-      close();
-      cleanup();
-    }
+  it('duplicates an existing stage without throwing', ({ repo }) => {
+    const stageId = createStage(repo, 'Sunday');
+    const patch = repo.duplicateStage(stageId);
+    const duplicate = patch.upserts.stages?.find((stage) => stage.id !== stageId);
+    expect(duplicate?.name).toBe('Sunday copy');
   });
 });

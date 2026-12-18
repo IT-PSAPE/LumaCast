@@ -89,7 +89,7 @@ vi.mock('../../../../../../apps/cast/renderer/features/items/sortable-slide-outl
   ),
 }));
 
-vi.mock('../../../../../../apps/cast/renderer/features/items/slide-list-row', () => ({
+vi.mock('../../../../../../apps/cast/renderer/features/items/slide-list-row-body', () => ({
   SlideOutlineRow: ({ row }: { row: { slide: { id: string } } }) => <div>overlay:{row.slide.id}</div>,
 }));
 

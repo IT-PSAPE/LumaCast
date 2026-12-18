@@ -53,8 +53,6 @@ describe('GoogleGeminiAdapter', () => {
 
     await expect(collect(adapter.chat(chatRequest))).resolves.toEqual([
       { type: 'text_delta', text: 'Hello' },
-      { type: 'tool_call_start', id: 'gemini-call-0-0', name: 'search' },
-      { type: 'tool_call_delta', id: 'gemini-call-0-0', argumentsDelta: '{"q":"weather"}' },
       { type: 'tool_call_end', id: 'gemini-call-0-0', name: 'search', arguments: { q: 'weather' }, rawArguments: '{"q":"weather"}', parseError: null },
       { type: 'usage', inputTokens: 9, outputTokens: 4 },
       {

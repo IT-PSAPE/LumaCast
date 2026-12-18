@@ -1,6 +1,6 @@
 import { maskManagedMediaResult, resolveManagedMediaArgs } from '../media-capability';
 import { assertTrustedIpcSender } from '../security';
-import { type CodecContext, IPC, NDI_FRAME_CHANNEL_NAMES, type RpcOperations } from '@lumacast/protocol';
+import { type CodecContext, IPC, type PrimitiveArgSpec, RPC_CHANNEL_NAMES, type RpcOperations, expectRpcPrimitiveArgs } from '@lumacast/protocol';
 import { type IpcMainInvokeEvent, ipcMain } from 'electron';
 
 export function safeHandle<Args extends unknown[], R>(
@@ -47,16 +47,13 @@ type RpcHandlerFn<K extends RpcChannelName> = (
 
 export type RpcHandlerMap = { [K in RpcChannelName]: RpcHandlerFn<K> };
 
-const NDI_FRAME_CHANNEL_NAME_SET = new Set<string>(NDI_FRAME_CHANNEL_NAMES);
-
 /**
  * Registers every operation in `handlers` through `safeHandle`, driven by the
  * `IPC` map rather than a hand-maintained sequence of `safeHandle(IPC.x, ...)`
- * calls. Iterating `IPC` (skipping the four frame/control channels) rather than
- * `Object.keys(handlers)` means a rogue registration under a channel string
- * absent from `IPC` is structurally impossible from inside this function.
- * Frame channels are excluded by construction — `NDI_FRAME_CHANNEL_NAME_SET`
- * is checked before dispatch — so the NDI frame/control channels can never
+ * calls. Iterating `RPC_CHANNEL_NAMES` (every `IPC` key except the frame/control
+ * channels) rather than `Object.keys(handlers)` means a rogue registration under
+ * a channel string absent from `IPC` is structurally impossible from inside this
+ * function. Frame channels are excluded by construction, so the NDI frame/control channels can never
  * reach this path; they are registered directly via `ipcMain.on` below,
  * exactly as before.
  *
@@ -91,13 +88,11 @@ export function registerRpcHandlers(
   handlers: RpcHandlerMap,
   transformResult: (result: unknown) => unknown = (result) => result,
 ): void {
-  for (const key of Object.keys(IPC) as (keyof typeof IPC)[]) {
-    if (NDI_FRAME_CHANNEL_NAME_SET.has(key)) continue;
-    const operation = key as RpcChannelName;
+  for (const operation of RPC_CHANNEL_NAMES) {
     const handler = handlers[operation] as AnyRpcHandler;
     const resolvesOwnMedia = SELF_RESOLVING_MEDIA_OPERATIONS.has(operation);
 
-    safeHandle(IPC[key], async (event: IpcMainInvokeEvent, ...args: unknown[]) => {
+    safeHandle(IPC[operation], async (event: IpcMainInvokeEvent, ...args: unknown[]) => {
       const resolvedArgs = resolvesOwnMedia ? args : resolveManagedMediaArgs(args);
       const result = await handler(event, ...(resolvedArgs as never[]));
       return maskManagedMediaResult(transformResult(result));
@@ -119,3 +114,31 @@ export function defineHandlers<K extends RpcChannelName>(handlers: Pick<RpcHandl
   return handlers;
 }
 
+
+/** The one-string-argument spec that most pass-through operations use (`id`, `playlistId`, ...). */
+export const stringArg = (name: string): PrimitiveArgSpec => ({ name, kind: 'string' });
+
+/**
+ * Handlers that only validate their arguments and forward them to the repository
+ * method of the same name. An array validates positional primitive arguments
+ * (`[]` forwards none); a function decodes the single object argument. Either
+ * way the repository only ever sees validated values, and the error context
+ * names the operation exactly as a hand-written handler would.
+ */
+export function repoHandlers<R extends object, K extends RpcChannelName & keyof R>(
+  repo: R,
+  forwards: Record<K, readonly PrimitiveArgSpec[] | ((value: unknown, context: CodecContext) => unknown)>,
+): Pick<RpcHandlerMap, K> {
+  const methods = repo as unknown as Record<string, (...args: unknown[]) => unknown>;
+  const handlers = Object.entries(forwards).map(([operation, forward]) => {
+    const handler = (_event: IpcMainInvokeEvent, ...args: unknown[]) => {
+      const context = rpcContext(operation);
+      if (typeof forward === 'function') return methods[operation](forward(args[0], context));
+      const values = (forward as readonly PrimitiveArgSpec[]).map((_, index) => args[index]);
+      expectRpcPrimitiveArgs(values, forward as readonly PrimitiveArgSpec[], context);
+      return methods[operation](...values);
+    };
+    return [operation, handler] as const;
+  });
+  return Object.fromEntries(handlers) as unknown as Pick<RpcHandlerMap, K>;
+}

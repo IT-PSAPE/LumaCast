@@ -8,120 +8,105 @@ function buildOverlayRenderNodeId(overlayId: string, stackOrder: number, element
 }
 
 const mocks = vi.hoisted(() => {
+  // Every shape node in this scene has the same payload flags, visual flags and timestamps; only the values below vary.
+  const shapeNode = (renderId: string, element: {
+    id: string;
+    slideId: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    opacity: number;
+    zIndex: number;
+    fillColor: string;
+  }) => ({
+    id: renderId,
+    element: {
+      id: element.id,
+      slideId: element.slideId,
+      type: 'shape',
+      x: element.x,
+      y: element.y,
+      width: element.width,
+      height: element.height,
+      rotation: 0,
+      opacity: element.opacity,
+      zIndex: element.zIndex,
+      layer: 'content',
+      payload: {
+        fillEnabled: true,
+        fillColor: element.fillColor,
+        strokeEnabled: false,
+        locked: false,
+        visible: true,
+        flipX: false,
+        flipY: false,
+      },
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    } as never,
+    visual: { visible: true, locked: false, flipX: false, flipY: false } as never,
+    isVideo: false,
+  });
+
   const programScene: RenderScene = {
     slide: { background: null } as never,
     width: 1920,
     height: 1080,
     nodes: [
-      {
-        id: buildOverlayRenderNodeId('overlay-1', 0, 'overlay-node-1'),
-        element: {
-          id: 'overlay-node-1',
-          slideId: 'overlay-slide',
-          type: 'shape',
-          x: 0,
-          y: 0,
-          width: 300,
-          height: 180,
-          rotation: 0,
-          opacity: 0.8,
-          zIndex: 10,
-          layer: 'content',
-          payload: {
-            fillEnabled: true,
-            fillColor: '#FFFFFF',
-            strokeEnabled: false,
-            locked: false,
-            visible: true,
-            flipX: false,
-            flipY: false,
-          },
-          createdAt: '2026-01-01T00:00:00.000Z',
-          updatedAt: '2026-01-01T00:00:00.000Z',
-        } as never,
-        visual: { visible: true, locked: false, flipX: false, flipY: false } as never,
-        isVideo: false,
-      },
-      {
-        id: buildOverlayRenderNodeId('overlay-2', 1, 'overlay-node-1'),
-        element: {
-          id: 'overlay-node-1',
-          slideId: 'overlay-slide',
-          type: 'shape',
-          x: 10,
-          y: 10,
-          width: 300,
-          height: 180,
-          rotation: 0,
-          opacity: 0.6,
-          zIndex: 11,
-          layer: 'content',
-          payload: {
-            fillEnabled: true,
-            fillColor: '#FF0000',
-            strokeEnabled: false,
-            locked: false,
-            visible: true,
-            flipX: false,
-            flipY: false,
-          },
-          createdAt: '2026-01-01T00:00:00.000Z',
-          updatedAt: '2026-01-01T00:00:00.000Z',
-        } as never,
-        visual: { visible: true, locked: false, flipX: false, flipY: false } as never,
-        isVideo: false,
-      },
-      {
-        id: 'content-node-1',
-        element: {
-          id: 'overlay-node-1',
-          slideId: 'slide-1',
-          type: 'shape',
-          x: 20,
-          y: 30,
-          width: 400,
-          height: 200,
-          rotation: 0,
-          opacity: 0.9,
-          zIndex: 0,
-          layer: 'content',
-          payload: {
-            fillEnabled: true,
-            fillColor: '#00FF00',
-            strokeEnabled: false,
-            locked: false,
-            visible: true,
-            flipX: false,
-            flipY: false,
-          },
-          createdAt: '2026-01-01T00:00:00.000Z',
-          updatedAt: '2026-01-01T00:00:00.000Z',
-        } as never,
-        visual: { visible: true, locked: false, flipX: false, flipY: false } as never,
-        isVideo: false,
-      },
+      shapeNode(buildOverlayRenderNodeId('overlay-1', 0, 'overlay-node-1'), {
+        id: 'overlay-node-1',
+        slideId: 'overlay-slide',
+        x: 0,
+        y: 0,
+        width: 300,
+        height: 180,
+        opacity: 0.8,
+        zIndex: 10,
+        fillColor: '#FFFFFF',
+      }),
+      shapeNode(buildOverlayRenderNodeId('overlay-2', 1, 'overlay-node-1'), {
+        id: 'overlay-node-1',
+        slideId: 'overlay-slide',
+        x: 10,
+        y: 10,
+        width: 300,
+        height: 180,
+        opacity: 0.6,
+        zIndex: 11,
+        fillColor: '#FF0000',
+      }),
+      shapeNode('content-node-1', {
+        id: 'overlay-node-1',
+        slideId: 'slide-1',
+        x: 20,
+        y: 30,
+        width: 400,
+        height: 200,
+        opacity: 0.9,
+        zIndex: 0,
+        fillColor: '#00FF00',
+      }),
     ],
   };
 
-  return {
-    outputConfigs: { audience: { withAlpha: false } },
-    currentOutputItemRef: { id: 'item-1', type: 'presentation' },
-    liveSlide: { id: 'slide-1' },
-    programScene,
-    activeOverlays: [
+  const overlayRecord = (id: string, name: string, order: number) => ({
+    id,
+    slideId: 'overlay-slide',
+    name,
+    enabled: true,
+    order,
+    elements: [{ id: 'overlay-node-1' } as never],
+    animation: { kind: 'dissolve', durationMs: 400, autoClearDurationMs: null },
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  });
+
+  function buildActiveOverlays() {
+    return [
       {
         overlayId: 'overlay-1',
-        overlay: {
-          id: 'overlay-1',
-          slideId: 'overlay-slide',
-          name: 'Overlay 1',
-          enabled: true,
-          order: 0,
-          elements: [{ id: 'overlay-node-1' } as never],
-          animation: { kind: 'dissolve', durationMs: 400, autoClearDurationMs: null },
-          createdAt: '2026-01-01T00:00:00.000Z',
-          updatedAt: '2026-01-01T00:00:00.000Z',
-        } as never,
+        overlay: overlayRecord('overlay-1', 'Overlay 1', 0) as never,
         opacityMultiplier: 0.5,
         name: 'Overlay 1',
         state: 'entering',
@@ -131,17 +116,7 @@ const mocks = vi.hoisted(() => {
       },
       {
         overlayId: 'overlay-2',
-        overlay: {
-          id: 'overlay-2',
-          slideId: 'overlay-slide',
-          name: 'Overlay 2',
-          enabled: true,
-          order: 1,
-          elements: [{ id: 'overlay-node-1' } as never],
-          animation: { kind: 'dissolve', durationMs: 400, autoClearDurationMs: null },
-          createdAt: '2026-01-01T00:00:00.000Z',
-          updatedAt: '2026-01-01T00:00:00.000Z',
-        } as never,
+        overlay: overlayRecord('overlay-2', 'Overlay 2', 1) as never,
         opacityMultiplier: 0.25,
         name: 'Overlay 2',
         state: 'exiting',
@@ -149,7 +124,16 @@ const mocks = vi.hoisted(() => {
         remainingAutoClearMs: null,
         stackOrder: 1,
       },
-    ],
+    ];
+  }
+
+  return {
+    outputConfigs: { audience: { withAlpha: false } },
+    currentOutputItemRef: { id: 'item-1', type: 'presentation' },
+    liveSlide: { id: 'slide-1' },
+    programScene,
+    activeOverlays: buildActiveOverlays(),
+    buildActiveOverlays,
   };
 });
 
@@ -185,28 +169,7 @@ vi.mock('../../../../../../apps/cast/renderer/contexts/playback/playback-context
 
 describe('useProgramOutput overlay opacity', () => {
   beforeEach(() => {
-    mocks.activeOverlays = [
-      {
-        overlayId: 'overlay-1',
-        overlay: mocks.activeOverlays[0]!.overlay,
-        opacityMultiplier: 0.5,
-        name: 'Overlay 1',
-        state: 'entering',
-        startedAt: 0,
-        remainingAutoClearMs: null,
-        stackOrder: 0,
-      },
-      {
-        overlayId: 'overlay-2',
-        overlay: mocks.activeOverlays[1]!.overlay,
-        opacityMultiplier: 0.25,
-        name: 'Overlay 2',
-        state: 'exiting',
-        startedAt: 50,
-        remainingAutoClearMs: null,
-        stackOrder: 1,
-      },
-    ];
+    mocks.activeOverlays = mocks.buildActiveOverlays();
   });
 
   afterEach(() => {

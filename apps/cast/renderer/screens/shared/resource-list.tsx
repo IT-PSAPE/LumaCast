@@ -1,0 +1,82 @@
+import { Fragment, useCallback, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import type { Id } from '@lumacast/kernel';
+import { commitSelectedReorder, useMultiSelection, useMultiSelectionKeyHandler, type SelectionModifiers } from '@lumacast/selection';
+import { SortableList, useSortableOrder, type SortableOrderCommit } from '@renderer/components/layout/sortable-list';
+
+const resourceId = (item: { id: Id }) => item.id;
+
+export interface ResourceRowProps {
+  isActive: boolean;
+  selection: ReturnType<typeof useMultiSelection>;
+  onSelect: (event: ReactMouseEvent<HTMLElement>) => void;
+  onContextMenu: (event: ReactMouseEvent<HTMLElement>) => void;
+}
+
+interface ResourceListProps<T extends { id: Id }> {
+  items: T[];
+  currentId: Id | null;
+  /** Keys the multi-selection; lists that sit side by side need different scopes. */
+  scope: string;
+  ariaLabel: string;
+  reorder: (id: Id, index: number) => Promise<unknown>;
+  /** Opens the clicked resource in the editor. Modified clicks only adjust the selection. */
+  onOpen: (id: Id) => void;
+  renderRow: (item: T, row: ResourceRowProps) => ReactNode;
+}
+
+/** The sortable, multi-selectable list on the left of the overlay, stage and theme editors. */
+export function ResourceList<T extends { id: Id }>({ items: sourceItems, currentId, scope, ariaLabel, reorder, onOpen, renderRow }: ResourceListProps<T>) {
+  const selection = useMultiSelection(sourceItems.map((item) => item.id), scope);
+  const selectItem = selection.select;
+  const handleSelectionKeys = useMultiSelectionKeyHandler({
+    selectedCount: selection.selectedIds.size,
+    selectAll: selection.selectAll,
+    clearSelection: selection.clearSelection,
+  });
+
+  const commitReorder = useCallback(
+    // Unguarded: a rejection is what reverts the optimistic order.
+    (change: SortableOrderCommit) => commitSelectedReorder(change, reorder),
+    [reorder],
+  );
+
+  const { items, dnd } = useSortableOrder({
+    items: sourceItems,
+    getId: resourceId,
+    commit: commitReorder,
+    selectedIds: selection.selectedIds,
+  });
+
+  const handleSelect = useCallback((id: Id, event: ReactMouseEvent<HTMLElement>) => {
+    const modifiers: SelectionModifiers = { shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey };
+    selectItem(id, modifiers);
+    if (!modifiers.shiftKey && !modifiers.metaKey && !modifiers.ctrlKey) onOpen(id);
+  }, [onOpen, selectItem]);
+
+  const handleContextMenu = useCallback((id: Id, event: ReactMouseEvent<HTMLElement>) => {
+    const modifiers: SelectionModifiers = { shiftKey: event.shiftKey, metaKey: event.metaKey, ctrlKey: event.ctrlKey };
+    if (modifiers.shiftKey || modifiers.metaKey || modifiers.ctrlKey) {
+      selectItem(id, modifiers);
+    } else if (!selection.selectedIds.has(id)) {
+      selectItem(id);
+      onOpen(id);
+    }
+  }, [onOpen, selectItem, selection.selectedIds]);
+
+  return (
+    <SortableList.Root {...dnd}>
+      <div className="grid min-w-0 grid-cols-1 content-start gap-1" role="grid" tabIndex={-1} aria-label={ariaLabel} data-shortcuts-scope="ignore" onKeyDown={handleSelectionKeys}>
+        {items.map((item) => (
+          <Fragment key={item.id}>
+            {renderRow(item, {
+              isActive: item.id === currentId,
+              selection,
+              onSelect: (event) => handleSelect(item.id, event),
+              onContextMenu: (event) => handleContextMenu(item.id, event),
+            })}
+          </Fragment>
+        ))}
+      </div>
+    </SortableList.Root>
+  );
+}

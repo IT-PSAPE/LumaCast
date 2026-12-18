@@ -1,35 +1,25 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  currentSlideshowElapsedMs, currentSlideshowSlideIndex, currentSourceSlideIndex, forgetSlideshow,
-  forgetSourceSlideshows, forgetUnusedSlidePlaybacks, getSlidePlaybackRevision,
-  isSourceSlideAutoAdvancing, navigateSlidePlayback, navigateSourceSlide, releaseSlidePlaybackConfig,
-  seedSlidePlaybackFromProgram, setSlideshowActive, setSlidePlaybackActive, setSourceSlideshowAutoAdvance,
+  currentSourceSlideIndex, forgetUnusedSlidePlaybacks, getSlidePlaybackRevision,
+  isSourceSlideAutoAdvancing, navigateSlidePlayback, releaseSlidePlaybackConfig, resetSlidePlaybackStore,
+  seedSlidePlaybackFromProgram, setSlidePlaybackActive, setSourceSlideshowAutoAdvance,
   slideshowImageElementKey, slideshowSlideIndex, sourceSlideImages, slidePlaybackKey,
   subscribeSlidePlayback, syncSlidePlaybackConfig,
 } from '../../../../packages/stream-studio/src/source/slideshow';
 import { getSourceRuntimeId } from '../../../../packages/stream-studio/src/source/source-runtime';
 import type { StreamSource } from '@lumacast/stream-model';
 
-const createdSources: StreamSource[] = [];
-
 function slideSource(overrides: Partial<StreamSource> = {}): StreamSource {
-  const source: StreamSource = {
+  return {
     id: crypto.randomUUID(), name: 'Slides', kind: 'slideshow', visible: true, muted: false, volume: 1,
     transform: { x: 0, y: 0, width: 1920, height: 1080 }, slideshowIntervalSeconds: 1,
     slideshowImages: ['first', 'second', 'third'].map((assetId) => ({ assetId, assetExtension: 'png', name: assetId })),
     ...overrides,
   };
-  createdSources.push(source);
-  return source;
 }
 
-afterEach(() => {
-  for (const source of createdSources) forgetSourceSlideshows(getSourceRuntimeId(source));
-  createdSources.length = 0;
-  forgetSlideshow('program-slideshow-clock-test');
-  forgetSlideshow('shared-runtime-slideshow-clock-test');
-});
+afterEach(resetSlidePlaybackStore);
 
 describe('Stream image slideshow timing', () => {
   it('advances after each configured interval and loops to the first image', () => {
@@ -52,37 +42,6 @@ describe('Stream image slideshow timing', () => {
 
     expect(slideshowImageElementKey('slideshow', slides, 1)).toBe('slideshow:second');
     expect(slideshowImageElementKey('slideshow', slides, -1)).toBe('slideshow');
-  });
-
-  it('does not advance from render reads and pauses its clock outside Program', () => {
-    const sourceId = 'program-slideshow-clock-test';
-    forgetSlideshow(sourceId);
-
-    expect(currentSlideshowSlideIndex(sourceId, 4, 1, true, 4_000)).toBe(0);
-    setSlideshowActive(sourceId, false, 4_000);
-    expect(currentSlideshowElapsedMs(sourceId, 8_000)).toBe(0);
-
-    setSlideshowActive(sourceId, true, 8_000);
-    expect(currentSlideshowSlideIndex(sourceId, 4, 1, true, 9_500)).toBe(1);
-    setSlideshowActive(sourceId, false, 10_500);
-    expect(currentSlideshowElapsedMs(sourceId, 30_000)).toBe(2_500);
-    expect(currentSlideshowSlideIndex(sourceId, 4, 1, true, 30_000)).toBe(2);
-
-    setSlideshowActive(sourceId, true, 50_000);
-    expect(currentSlideshowElapsedMs(sourceId, 50_500)).toBe(3_000);
-  });
-
-  it('keeps one active clock through repeated Program updates for the same runtime source', () => {
-    const sourceId = 'shared-runtime-slideshow-clock-test';
-    forgetSlideshow(sourceId);
-
-    setSlideshowActive(sourceId, true, 1_000);
-    setSlideshowActive(sourceId, true, 1_500);
-    expect(currentSlideshowElapsedMs(sourceId, 2_000)).toBe(1_000);
-
-    setSlideshowActive(sourceId, false, 2_000);
-    setSlideshowActive(sourceId, false, 2_500);
-    expect(currentSlideshowElapsedMs(sourceId, 9_000)).toBe(1_000);
   });
 });
 
@@ -217,15 +176,6 @@ describe('Stream runtime slide cursor', () => {
     expect(listener).toHaveBeenCalledTimes(1);
     expect(getSlidePlaybackRevision(matching)).toBe(initialRevision + 1);
     unsubscribe();
-  });
-
-  it('retains the source-based helper for property editors without changing its input', () => {
-    const source = slideSource({ slideIndex: 1, slideshowAutoAdvance: true });
-    const before = structuredClone(source);
-    const manual = navigateSourceSlide(source, 'next');
-    expect(manual.slideIndex).toBe(2);
-    expect(manual.slideshowAutoAdvance).toBe(false);
-    expect(source).toEqual(before);
   });
 
   it('evicts an inactive cursor only when no view references it', () => {

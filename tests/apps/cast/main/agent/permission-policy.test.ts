@@ -8,7 +8,6 @@ import {
   hashMcpToken,
   principalKey,
   resolvePrincipalPermissions,
-  verifyMcpToken,
 } from '../../../../../apps/cast/main/agent/permission-policy';
 
 const IN_APP: AgentPrincipal = { kind: 'in-app', threadId: 'thread-1' };
@@ -145,25 +144,9 @@ describe('decideAction', () => {
   });
 });
 
-describe('verifyMcpToken', () => {
+describe('hashMcpToken', () => {
   it('hashes with sha256 hex', () => {
     expect(hashMcpToken('token-1')).toBe(crypto.createHash('sha256').update('token-1', 'utf-8').digest('hex'));
     expect(hashMcpToken('token-1')).toMatch(/^[0-9a-f]{64}$/);
-  });
-
-  it('finds the client whose stored hash matches', () => {
-    const config = configWith([client({ id: 'a', tokenHash: hashMcpToken('aaa') }), client({ id: 'b', tokenHash: hashMcpToken('bbb') })]);
-    expect(verifyMcpToken(config, 'bbb')?.id).toBe('b');
-  });
-
-  it('rejects an unknown token, an empty token, and a raw hash replayed as a token', () => {
-    const config = configWith([client({ tokenHash: hashMcpToken('aaa') })]);
-    expect(verifyMcpToken(config, 'nope')).toBeNull();
-    expect(verifyMcpToken(config, '')).toBeNull();
-    expect(verifyMcpToken(config, hashMcpToken('aaa'))).toBeNull();
-  });
-
-  it('rejects every token when no client is configured', () => {
-    expect(verifyMcpToken(configWith([]), 'aaa')).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { Button, Link, Tooltip } from '@lumacast/ui';
+import { Button, Tooltip } from '@lumacast/ui';
 
 afterEach(cleanup);
 
@@ -22,23 +22,5 @@ describe('Button', () => {
     const button = screen.getByRole('button', { name: 'Settings' });
     expect(button.tagName).toBe('BUTTON');
     expect(button.hasAttribute('title')).toBe(false);
-  });
-});
-
-describe('Link', () => {
-  it('renders navigation as a brand anchor', () => {
-    render(<Link href="/settings">Settings</Link>);
-    const link = screen.getByRole('link', { name: 'Settings' });
-    expect(link.getAttribute('href')).toBe('/settings');
-    expect(link.className).toContain('text-brand');
-  });
-
-  it('disables navigation and removes it from the tab order', () => {
-    render(<Link href="/settings" disabled>Settings</Link>);
-    const link = screen.getByRole('link', { name: 'Settings' });
-    expect(link.getAttribute('href')).toBeNull();
-    expect(link.getAttribute('aria-disabled')).toBe('true');
-    expect(link.tabIndex).toBe(-1);
-    expect(fireEvent.click(link)).toBe(true);
   });
 });

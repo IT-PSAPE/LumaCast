@@ -15,5 +15,5 @@ export const getAgentRuntime = (): AgentRuntime | null => agentRuntime;
 export const getAgentMcpService = (): AgentMcpServiceLike | null => agentMcpService;
 export const setAgentActionBroker = (broker: AgentActionBroker | null): void => { agentActionBroker = broker; };
 export const setAgentRuntime = (runtime: AgentRuntime | null): void => { agentRuntime = runtime; };
-/** Replaces the default `NoopMcpService` once the real host is available. */
+/** Called once the real MCP host is available; until then `getAgentMcpService` answers `null`. */
 export const setAgentMcpService = (service: AgentMcpServiceLike): void => { agentMcpService = service; };

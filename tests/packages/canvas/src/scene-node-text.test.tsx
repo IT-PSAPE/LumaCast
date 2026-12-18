@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import type { RenderNode, TextElementPayload, VisualPayloadState } from '@lumacast/composition';
-import * as composition from '@lumacast/composition';
 
 let lastShapeProps: Record<string, unknown> | null = null;
 let lastRectProps: Record<string, unknown> | null = null;
 let fontWidthScale = 0.5;
+// Every layout pass measures text; draws do not. Counting measurements proves layout work is not repeated.
+let measureCalls = 0;
 
 vi.mock('react-konva', () => ({
   Rect: (props: Record<string, unknown>) => {
@@ -19,14 +20,6 @@ vi.mock('react-konva', () => ({
   // Only needed so scene-node-content's media branch can be imported below.
   Image: () => null,
 }));
-
-vi.mock('@lumacast/composition', async () => {
-  const actual = await vi.importActual<typeof import('@lumacast/composition')>('@lumacast/composition');
-  return {
-    ...actual,
-    wrapRuns: vi.fn(actual.wrapRuns),
-  };
-});
 
 vi.mock('../../../../packages/canvas/src/use-font-availability-epoch', () => ({
   useFontAvailabilityEpoch: vi.fn(() => 0),
@@ -94,6 +87,11 @@ function renderNode(payloadOverrides: Partial<TextElementPayload> = {}, nodeOver
   };
 }
 
+// A node whose frame is width x height, with the text payload given directly.
+function renderFramedNode(payload: Partial<TextElementPayload>, width: number, height = 100): RenderNode {
+  return renderNode({}, { element: { ...renderNode().element, width, height, payload: textPayload(payload) } });
+}
+
 type RecordedOp =
   | { type: 'fillText'; text: string; x: number; y: number; font: string; color: string }
   | { type: 'strokeText'; text: string; x: number; y: number; font: string; color: string; width: number }
@@ -153,6 +151,7 @@ class RecordingCanvasContext {
   }
 
   measureText(text: string): TextMetrics {
+    measureCalls += 1;
     const size = Number.parseFloat(/(\d+(?:\.\d+)?)px/.exec(this.font)?.[1] ?? '16');
     const weight = Number.parseInt(/(?:^| )(\d{3})(?: |$)/.exec(this.font)?.[1] ?? '400', 10);
     const italicScale = this.font.includes('italic') ? 1.1 : 1;
@@ -177,6 +176,10 @@ function cloneNode(node: RenderNode): RenderNode {
     },
     bindingOverride: node.bindingOverride ? { ...node.bindingOverride } : undefined,
   };
+}
+
+function withPayload(patch: Partial<TextElementPayload>) {
+  return (node: RenderNode) => cloneNode({ ...node, element: { ...node.element, payload: { ...(node.element.payload as TextElementPayload), ...patch } } });
 }
 
 function renderScene(node: RenderNode) {
@@ -208,21 +211,20 @@ function fillTextStrings(ctx: RecordingCanvasContext): string[] {
     .map((op) => op.text);
 }
 
-const wrapRunsMock = vi.mocked(composition.wrapRuns);
 const useFontAvailabilityEpochMock = vi.mocked(useFontAvailabilityEpoch);
 const sceneFuncMutations: Array<[string, (node: RenderNode) => RenderNode]> = [
-  ['body', (node) => cloneNode({ ...node, element: { ...node.element, payload: { ...(node.element.payload as TextElementPayload), text: 'Changed text' } } })],
-  ['box', (node) => cloneNode({ ...node, element: { ...node.element, payload: { ...(node.element.payload as TextElementPayload), color: '#00ffaa' } } })],
+  ['body', withPayload({ text: 'Changed text' })],
+  ['box', withPayload({ color: '#00ffaa' })],
   ['width', (node) => cloneNode({ ...node, element: { ...node.element, width: 320 } })],
   ['frame height', (node) => cloneNode({ ...node, element: { ...node.element, height: 140 } })],
-  ['line height', (node) => cloneNode({ ...node, element: { ...node.element, payload: { ...(node.element.payload as TextElementPayload), lineHeight: 1.5 } } })],
-  ['alignment', (node) => cloneNode({ ...node, element: { ...node.element, payload: { ...(node.element.payload as TextElementPayload), alignment: 'center' } } })],
-  ['vertical alignment', (node) => cloneNode({ ...node, element: { ...node.element, payload: { ...(node.element.payload as TextElementPayload), verticalAlign: 'bottom' } } })],
-  ['stroke enabled', (node) => cloneNode({ ...node, element: { ...node.element, payload: { ...(node.element.payload as TextElementPayload), textStrokeEnabled: true, textStrokeWidth: 2 } } })],
-  ['resolved stroke width', (node) => cloneNode({ ...node, element: { ...node.element, payload: { ...(node.element.payload as TextElementPayload), textStrokeEnabled: true, textStrokeWidth: 3 } } })],
-  ['fill-after stroke mode', (node) => cloneNode({ ...node, element: { ...node.element, payload: { ...(node.element.payload as TextElementPayload), textStrokeEnabled: true, textStrokeWidth: 2, textStrokePosition: 'outside' } } })],
-  ['stroke color', (node) => cloneNode({ ...node, element: { ...node.element, payload: { ...(node.element.payload as TextElementPayload), textStrokeEnabled: true, textStrokeWidth: 2, textStrokeColor: '#ff00aa' } } })],
-  ['inside stroke canvas', (node) => cloneNode({ ...node, element: { ...node.element, payload: { ...(node.element.payload as TextElementPayload), textStrokeEnabled: true, textStrokeWidth: 2, textStrokePosition: 'inside' } } })],
+  ['line height', withPayload({ lineHeight: 1.5 })],
+  ['alignment', withPayload({ alignment: 'center' })],
+  ['vertical alignment', withPayload({ verticalAlign: 'bottom' })],
+  ['stroke enabled', withPayload({ textStrokeEnabled: true, textStrokeWidth: 2 })],
+  ['resolved stroke width', withPayload({ textStrokeEnabled: true, textStrokeWidth: 3 })],
+  ['fill-after stroke mode', withPayload({ textStrokeEnabled: true, textStrokeWidth: 2, textStrokePosition: 'outside' })],
+  ['stroke color', withPayload({ textStrokeEnabled: true, textStrokeWidth: 2, textStrokeColor: '#ff00aa' })],
+  ['inside stroke canvas', withPayload({ textStrokeEnabled: true, textStrokeWidth: 2, textStrokePosition: 'inside' })],
 ];
 
 describe('SceneNodeText', () => {
@@ -230,7 +232,7 @@ describe('SceneNodeText', () => {
     lastRectProps = null;
     lastShapeProps = null;
     fontWidthScale = 0.5;
-    wrapRunsMock.mockClear();
+    measureCalls = 0;
     useFontAvailabilityEpochMock.mockReturnValue(0);
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation((contextId) => {
       if (contextId !== '2d') return null;
@@ -285,13 +287,14 @@ describe('SceneNodeText', () => {
     });
     const { rerender } = renderScene(node);
 
-    expect(wrapRunsMock).toHaveBeenCalledTimes(1);
+    const firstPass = measureCalls;
+    expect(firstPass).toBeGreaterThan(0);
 
     rerender(<SceneNodeText node={cloneNode(node)} />);
-    expect(wrapRunsMock).toHaveBeenCalledTimes(1);
+    expect(measureCalls).toBe(firstPass);
 
     rerender(<SceneNodeText node={cloneNode({ ...node, element: { ...node.element, width: 260 } })} />);
-    expect(wrapRunsMock).toHaveBeenCalledTimes(2);
+    expect(measureCalls).toBeGreaterThan(firstPass);
   });
 
   it('draws plain text unchanged through the scene callback', () => {
@@ -327,73 +330,46 @@ describe('SceneNodeText', () => {
     ]);
   });
 
-  it('draws bound text from the resolved binding value', () => {
-    const node = renderNode(
-      {
-        text: 'Fallback',
-        binding: { kind: 'current-slide-text' },
-      },
-      { bindingOverride: { currentSlideText: 'Resolved binding' } },
-    );
-    const { shapeProps } = renderScene(node);
+  const timerBinding = { kind: 'timer', timerId: 'timer-1' } as const;
+  type BindingCase = [title: string, payload: Partial<TextElementPayload>, bindingOverride: RenderNode['bindingOverride'], text: string, color?: string];
+
+  it.each<BindingCase>([
+    [
+      'draws bound text from the resolved binding value',
+      { text: 'Fallback', binding: { kind: 'current-slide-text' } },
+      { currentSlideText: 'Resolved binding' },
+      'Resolved binding',
+    ],
+    [
+      'draws a linked timer reading, recoloured while a threshold is active',
+      { text: 'Fallback', color: '#ffffff', binding: timerBinding },
+      { timerReadings: { 'timer-1': { seconds: 5, text: '00:05', phase: 'overrun', color: '#ff0000' } } },
+      '00:05',
+      '#ff0000',
+    ],
+    [
+      "keeps the element's own fill when the timer reading has no active threshold",
+      { text: 'Fallback', color: '#ffffff', binding: timerBinding },
+      { timerReadings: { 'timer-1': { seconds: 30, text: '00:30', phase: 'running', color: null } } },
+      '00:30',
+      '#ffffff',
+    ],
+    [
+      'renders "--:--" for a linked timer with no reading and no legacy fallback',
+      { text: 'Fallback', binding: { kind: 'timer', timerId: 'timer-missing' } },
+      undefined,
+      '--:--',
+    ],
+  ])('%s', (_title, payload, bindingOverride, text, color) => {
+    const { shapeProps } = renderScene(renderNode(payload, bindingOverride ? { bindingOverride } : undefined));
     const ctx = invokeSceneFunc(shapeProps);
 
-    expect(fillTextStrings(ctx).join(' ')).toBe('Resolved binding');
-  });
-
-  it('draws a linked timer reading, recoloured while a threshold is active', () => {
-    const node = renderNode(
-      {
-        text: 'Fallback',
-        color: '#ffffff',
-        binding: { kind: 'timer', timerId: 'timer-1' },
-      },
-      {
-        bindingOverride: {
-          timerReadings: { 'timer-1': { seconds: 5, text: '00:05', phase: 'overrun', color: '#ff0000' } },
-        },
-      },
-    );
-    const { shapeProps } = renderScene(node);
-    const ctx = invokeSceneFunc(shapeProps);
-
-    expect(fillTextStrings(ctx).join(' ')).toBe('00:05');
-    expect(ctx.ops.filter((op) => op.type === 'fillText')).toEqual(
-      expect.arrayContaining([expect.objectContaining({ color: '#ff0000' })]),
-    );
-  });
-
-  it('keeps the element\'s own fill when the timer reading has no active threshold', () => {
-    const node = renderNode(
-      {
-        text: 'Fallback',
-        color: '#ffffff',
-        binding: { kind: 'timer', timerId: 'timer-1' },
-      },
-      {
-        bindingOverride: {
-          timerReadings: { 'timer-1': { seconds: 30, text: '00:30', phase: 'running', color: null } },
-        },
-      },
-    );
-    const { shapeProps } = renderScene(node);
-    const ctx = invokeSceneFunc(shapeProps);
-
-    expect(fillTextStrings(ctx).join(' ')).toBe('00:30');
-    expect(ctx.ops.filter((op) => op.type === 'fillText')).toEqual(
-      expect.arrayContaining([expect.objectContaining({ color: '#ffffff' })]),
-    );
-  });
-
-  it('renders "--:--" for a linked timer with no reading and no legacy fallback', () => {
-    const node = renderNode({
-      text: 'Fallback',
-      binding: { kind: 'timer', timerId: 'timer-missing' },
-    });
-    const { shapeProps } = renderScene(node);
-    const ctx = invokeSceneFunc(shapeProps);
-
-    expect(fillTextStrings(ctx).join(' ')).toBe('--:--');
+    expect(fillTextStrings(ctx).join(' ')).toBe(text);
+    if (color) {
+      expect(ctx.ops.filter((op) => op.type === 'fillText')).toEqual(
+        expect.arrayContaining([expect.objectContaining({ color })]),
+      );
+    }
   });
 
   it('computes wrapped layout once per render and reuses it across repeated draws', () => {
@@ -405,28 +381,24 @@ describe('SceneNodeText', () => {
       }],
     }));
 
-    expect(wrapRunsMock).toHaveBeenCalledTimes(1);
+    const firstPass = measureCalls;
+    expect(firstPass).toBeGreaterThan(0);
 
     invokeSceneFunc(shapeProps);
     invokeSceneFunc(shapeProps);
     invokeSceneFunc(shapeProps);
 
-    expect(wrapRunsMock).toHaveBeenCalledTimes(1);
+    expect(measureCalls).toBe(firstPass);
   });
 
   it('recomputes layout when the font epoch changes and the font metrics change', () => {
     fontWidthScale = 0.2;
-    const node = renderNode({ text: 'AA AA AA' }, {
-      element: {
-        ...renderNode().element,
-        width: 80,
-        payload: textPayload({ text: 'AA AA AA' }),
-      },
-    });
+    const node = renderFramedNode({ text: 'AA AA AA' }, 80);
     const { rerender, shapeProps } = renderScene(node);
     const firstSceneFunc = shapeProps.sceneFunc;
 
-    expect(wrapRunsMock).toHaveBeenCalledTimes(1);
+    const firstPass = measureCalls;
+    expect(firstPass).toBeGreaterThan(0);
     expect(invokeSceneFunc(shapeProps).ops.filter((op) => op.type === 'fillText')).toEqual([
       expect.objectContaining({ type: 'fillText', text: 'AA AA AA' }),
     ]);
@@ -436,7 +408,7 @@ describe('SceneNodeText', () => {
     rerender(<SceneNodeText node={cloneNode(node)} />);
 
     expect(lastShapeProps?.sceneFunc).not.toBe(firstSceneFunc);
-    expect(wrapRunsMock).toHaveBeenCalledTimes(2);
+    expect(measureCalls).toBeGreaterThan(firstPass);
     expect(invokeSceneFunc(lastShapeProps!).ops.filter((op) => op.type === 'fillText')).toEqual([
       expect.objectContaining({ type: 'fillText', text: 'AA AA' }),
       expect.objectContaining({ type: 'fillText', text: 'AA' }),
@@ -444,26 +416,13 @@ describe('SceneNodeText', () => {
   });
 
   it('uses an auto-fit font size inside the scene callback', () => {
-    const { shapeProps } = renderScene(renderNode({
+    const { shapeProps } = renderScene(renderFramedNode({
       text: 'A long line that must shrink to fit',
       autoFit: true,
       autoFitMaxFontSize: 40,
       fontSize: 40,
       lineHeight: 1.1,
-    }, {
-      element: {
-        ...renderNode().element,
-        width: 120,
-        height: 44,
-        payload: textPayload({
-          text: 'A long line that must shrink to fit',
-          autoFit: true,
-          autoFitMaxFontSize: 40,
-          fontSize: 40,
-          lineHeight: 1.1,
-        }),
-      },
-    }));
+    }, 120, 44));
     const ctx = invokeSceneFunc(shapeProps);
     const firstFill = ctx.ops.find((op) => op.type === 'fillText');
     const firstFontSize = Number.parseFloat(/(\d+(?:\.\d+)?)px/.exec((firstFill as Extract<RecordedOp, { type: 'fillText' }>).font)![1]);
@@ -472,7 +431,7 @@ describe('SceneNodeText', () => {
   });
 
   it('uses list-marker-aware rich layout when auto-fitting rich text', () => {
-    const { shapeProps } = renderScene(renderNode({
+    const { shapeProps } = renderScene(renderFramedNode({
       autoFit: true,
       autoFitMaxFontSize: 40,
       fontSize: 40,
@@ -483,25 +442,7 @@ describe('SceneNodeText', () => {
         listType: 'bullet',
         runs: [{ text: 'AA A' }],
       }],
-    }, {
-      element: {
-        ...renderNode().element,
-        width: 80,
-        height: 50,
-        payload: textPayload({
-          autoFit: true,
-          autoFitMaxFontSize: 40,
-          fontSize: 40,
-          lineHeight: 1.25,
-          format: 'rich',
-          richBody: [{
-            indent: 0,
-            listType: 'bullet',
-            runs: [{ text: 'AA A' }],
-          }],
-        }),
-      },
-    }));
+    }, 80, 50));
     const ctx = invokeSceneFunc(shapeProps);
     const firstFill = ctx.ops.find((op) => op.type === 'fillText' && op.text !== '• ');
     const firstFontSize = Number.parseFloat(/(\d+(?:\.\d+)?)px/.exec((firstFill as Extract<RecordedOp, { type: 'fillText' }>).font)![1]);
@@ -510,7 +451,7 @@ describe('SceneNodeText', () => {
   });
 
   it('uses styled rich-run widths when auto-fitting rich text', () => {
-    const { shapeProps } = renderScene(renderNode({
+    const { shapeProps } = renderScene(renderFramedNode({
       autoFit: true,
       autoFitMaxFontSize: 40,
       fontSize: 40,
@@ -520,24 +461,7 @@ describe('SceneNodeText', () => {
         indent: 0,
         runs: [{ text: 'WWWW', weight: 700, italic: true }],
       }],
-    }, {
-      element: {
-        ...renderNode().element,
-        width: 90,
-        height: 50,
-        payload: textPayload({
-          autoFit: true,
-          autoFitMaxFontSize: 40,
-          fontSize: 40,
-          lineHeight: 1.25,
-          format: 'rich',
-          richBody: [{
-            indent: 0,
-            runs: [{ text: 'WWWW', weight: 700, italic: true }],
-          }],
-        }),
-      },
-    }));
+    }, 90, 50));
     const ctx = invokeSceneFunc(shapeProps);
     const firstFill = ctx.ops.find((op) => op.type === 'fillText');
     const firstFontSize = Number.parseFloat(/(\d+(?:\.\d+)?)px/.exec((firstFill as Extract<RecordedOp, { type: 'fillText' }>).font)![1]);
@@ -546,53 +470,26 @@ describe('SceneNodeText', () => {
   });
 
   it('uses rich layout metrics when reserving list-marker width for the content frame', () => {
-    const { shapeProps } = renderScene(renderNode({
+    const { shapeProps } = renderScene(renderFramedNode({
       format: 'rich',
       richBody: [{
         indent: 0,
         listType: 'bullet',
         runs: [{ text: 'AA A' }],
       }],
-    }, {
-      element: {
-        ...renderNode().element,
-        width: 80,
-        height: 20,
-        payload: textPayload({
-          format: 'rich',
-          richBody: [{
-            indent: 0,
-            listType: 'bullet',
-            runs: [{ text: 'AA A' }],
-          }],
-        }),
-      },
-    }));
+    }, 80, 20));
 
     expect(shapeProps.height).toBe(80);
   });
 
   it('uses styled rich-run metrics when expanding the content frame height', () => {
-    const { shapeProps } = renderScene(renderNode({
+    const { shapeProps } = renderScene(renderFramedNode({
       format: 'rich',
       richBody: [{
         indent: 0,
         runs: [{ text: 'WWWW', weight: 700, italic: true }],
       }],
-    }, {
-      element: {
-        ...renderNode().element,
-        width: 80,
-        height: 20,
-        payload: textPayload({
-          format: 'rich',
-          richBody: [{
-            indent: 0,
-            runs: [{ text: 'WWWW', weight: 700, italic: true }],
-          }],
-        }),
-      },
-    }));
+    }, 80, 20));
 
     expect(shapeProps.height).toBe(80);
   });
@@ -663,25 +560,13 @@ describe('SceneNodeText', () => {
   });
 
   it('advances each line by its own largest resolved size', () => {
-    const { shapeProps } = renderScene(renderNode({
+    const { shapeProps } = renderScene(renderFramedNode({
       format: 'rich',
       richBody: [
         { indent: 0, runs: [{ text: 'first', fontSize: 64 }] },
         { indent: 0, runs: [{ text: 'second' }] },
       ],
-    }, {
-      element: {
-        ...renderNode().element,
-        height: 20,
-        payload: textPayload({
-          format: 'rich',
-          richBody: [
-            { indent: 0, runs: [{ text: 'first', fontSize: 64 }] },
-            { indent: 0, runs: [{ text: 'second' }] },
-          ],
-        }),
-      },
-    }));
+    }, 240, 20));
     const ctx = invokeSceneFunc(shapeProps);
     const fillOps = ctx.ops.filter((op) => op.type === 'fillText') as Extract<RecordedOp, { type: 'fillText' }>[];
     expect(fillOps).toHaveLength(2);
@@ -699,19 +584,10 @@ describe('SceneNodeText', () => {
   });
 
   it('advances an all-shrunken line at its own resolved size, not the box size', () => {
-    const { shapeProps } = renderScene(renderNode({
+    const { shapeProps } = renderScene(renderFramedNode({
       format: 'rich',
       richBody: [{ indent: 0, runs: [{ text: 'tiny', fontSize: 16 }] }],
-    }, {
-      element: {
-        ...renderNode().element,
-        height: 20,
-        payload: textPayload({
-          format: 'rich',
-          richBody: [{ indent: 0, runs: [{ text: 'tiny', fontSize: 16 }] }],
-        }),
-      },
-    }));
+    }, 240, 20));
     const ctx = invokeSceneFunc(shapeProps);
     const fillOp = ctx.ops.find((op): op is Extract<RecordedOp, { type: 'fillText' }> => op.type === 'fillText')!;
     // lineMax = 16 (not the box's 32): layoutHeight = 20, frame = max(20, 16, 20) = 20,
@@ -722,19 +598,10 @@ describe('SceneNodeText', () => {
   });
 
   it('anchors a list-marker line at the box size even when all runs are shrunken', () => {
-    const { shapeProps } = renderScene(renderNode({
+    const { shapeProps } = renderScene(renderFramedNode({
       format: 'rich',
       richBody: [{ indent: 0, listType: 'bullet', runs: [{ text: 'tiny', fontSize: 16 }] }],
-    }, {
-      element: {
-        ...renderNode().element,
-        height: 20,
-        payload: textPayload({
-          format: 'rich',
-          richBody: [{ indent: 0, listType: 'bullet', runs: [{ text: 'tiny', fontSize: 16 }] }],
-        }),
-      },
-    }));
+    }, 240, 20));
     const ctx = invokeSceneFunc(shapeProps);
     const fillOps = ctx.ops.filter((op): op is Extract<RecordedOp, { type: 'fillText' }> => op.type === 'fillText');
     expect(fillOps).toHaveLength(2);
@@ -749,15 +616,7 @@ describe('SceneNodeText', () => {
   });
 
   it('keeps uniform-size layout pixel-identical to the single-size arithmetic', () => {
-    const payload = textPayload({ text: 'Hello', fontSize: 32, lineHeight: 1.25 });
-    const node = renderNode({}, {
-      element: {
-        ...renderNode().element,
-        width: 240,
-        height: 100,
-        payload,
-      },
-    });
+    const node = renderFramedNode({ text: 'Hello', fontSize: 32, lineHeight: 1.25 }, 240, 100);
     const { shapeProps } = renderScene(node);
     const ctx = invokeSceneFunc(shapeProps);
     const fillOp = ctx.ops.find((op) => op.type === 'fillText') as Extract<RecordedOp, { type: 'fillText' }>;
@@ -774,27 +633,13 @@ describe('SceneNodeText', () => {
     expect(fillOp.font).toBe('400 32px Inter');
 
     // Two uniform lines: use two plain blocks, each one line
-    const node2 = renderNode({
+    const { shapeProps: shapeProps2 } = renderScene(renderFramedNode({
       format: 'rich',
       richBody: [
         { indent: 0, runs: [{ text: 'a' }] },
         { indent: 0, runs: [{ text: 'b' }] },
       ],
-    }, {
-      element: {
-        ...renderNode().element,
-        width: 240,
-        height: 20,
-        payload: textPayload({
-          format: 'rich',
-          richBody: [
-            { indent: 0, runs: [{ text: 'a' }] },
-            { indent: 0, runs: [{ text: 'b' }] },
-          ],
-        }),
-      },
-    });
-    const { shapeProps: shapeProps2 } = renderScene(node2);
+    }, 240, 20));
     const ctx2 = invokeSceneFunc(shapeProps2);
     const fills2 = ctx2.ops.filter((op) => op.type === 'fillText') as Extract<RecordedOp, { type: 'fillText' }>[];
     const delta = fills2[1].y - fills2[0].y;
@@ -853,7 +698,7 @@ describe('SceneNodeText', () => {
   it('scales an explicit run size proportionally when auto-fitting', () => {
     const authored = 40;
     const explicit = 80;
-    const { shapeProps } = renderScene(renderNode({
+    const { shapeProps } = renderScene(renderFramedNode({
       autoFit: true,
       autoFitMaxFontSize: authored,
       fontSize: authored,
@@ -866,27 +711,7 @@ describe('SceneNodeText', () => {
           { text: 'BB', fontSize: explicit },
         ],
       }],
-    }, {
-      element: {
-        ...renderNode().element,
-        width: 120,
-        height: 44,
-        payload: textPayload({
-          autoFit: true,
-          autoFitMaxFontSize: authored,
-          fontSize: authored,
-          lineHeight: 1.1,
-          format: 'rich',
-          richBody: [{
-            indent: 0,
-            runs: [
-              { text: 'AA AA AA AA AA AA AA AA AA' },
-              { text: 'BB', fontSize: explicit },
-            ],
-          }],
-        }),
-      },
-    }));
+    }, 120, 44));
     const ctx = invokeSceneFunc(shapeProps);
     const fills = ctx.ops.filter((op) => op.type === 'fillText') as Extract<RecordedOp, { type: 'fillText' }>[];
     // Find the two distinct font sizes

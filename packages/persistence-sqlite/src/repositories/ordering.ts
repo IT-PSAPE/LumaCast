@@ -19,14 +19,12 @@ type ItemTableName = typeof ITEM_TABLE_BY_TYPE[ItemType];
 export interface OrderingInternals {
   normalizeSlideOrder(ownerColumn: 'presentation_id' | 'lyric_id', ownerId: Id): void;
   moveItemOrder(table: ItemTableName | 'playlists', id: Id, direction: 'up' | 'down'): Id[];
-  normalizeItemOrder(table: ItemTableName): void;
-  getNextOrderIndex(table: 'overlays' | 'automations'): number;
+  normalizeItemOrder(table: ItemTableName | ThemeTableName): void;
+  getNextOrderIndex(table: 'overlays' | 'automations' | ThemeTableName): number;
   normalizeOrderIndexWithinTransaction(table: 'overlays' | 'automations'): Id[];
   normalizeOrderIndex(table: 'overlays' | 'automations'): Id[];
   setFlatTableOrder(table: 'overlays' | 'automations', id: Id, newOrder: number, label: string): Id[];
-  getNextThemeOrderIndex(table: ThemeTableName): number;
   getNextMediaAssetOrderIndex(): number;
-  normalizeThemeOrder(table: ThemeTableName): void;
 }
 
 export const orderingInternals = defineMethods<OrderingInternals>({
@@ -59,31 +57,29 @@ export const orderingInternals = defineMethods<OrderingInternals>({
 
     const n = neighbor as { id: string; order_index: number };
     const now = nowIso();
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       this.db.prepare(`UPDATE ${table} SET order_index = ?, updated_at = ? WHERE id = ?`).run(n.order_index, now, current.id);
       this.db.prepare(`UPDATE ${table} SET order_index = ?, updated_at = ? WHERE id = ?`).run(current.order_index, now, n.id);
-    });
-    tx();
+    })();
     return [current.id, n.id];
   },
 
-  /** Densely renumbers one item table's order_index 0..n after a delete. */
-  normalizeItemOrder(table: ItemTableName): void {
+  /** Densely renumbers one item or theme table's order_index 0..n after a delete. */
+  normalizeItemOrder(table: ItemTableName | ThemeTableName): void {
     const rows = this.db.prepare(`SELECT id FROM ${table} ORDER BY order_index ASC, created_at ASC`).all() as Array<{ id: string }>;
     const update = this.db.prepare(`UPDATE ${table} SET order_index = ?, updated_at = ? WHERE id = ?`);
     const now = nowIso();
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       rows.forEach((row, index) => update.run(index, now, row.id));
-    });
-    tx();
+    })();
   },
 
   /**
-   * Next appended position for one of the flat, globally-ordered tables
-   * (`overlays`/`automations`). Mirrors getNextThemeOrderIndex for the two tables
-   * that gained an `order_index` in the v28 `list-order-index` migration.
+   * Next appended position for one of the flat, globally-ordered tables:
+   * `overlays`/`automations` (which gained an `order_index` in the v28
+   * `list-order-index` migration) and the three theme tables.
    */
-  getNextOrderIndex(table: 'overlays' | 'automations'): number {
+  getNextOrderIndex(table: 'overlays' | 'automations' | ThemeTableName): number {
     const row = this.db.prepare(`SELECT MAX(order_index) AS maxOrder FROM ${table}`).get() as { maxOrder: number | null };
     return (row.maxOrder ?? -1) + 1;
   },
@@ -111,10 +107,9 @@ export const orderingInternals = defineMethods<OrderingInternals>({
 
   normalizeOrderIndex(table: 'overlays' | 'automations'): Id[] {
     let changed: Id[] = [];
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       changed = this.normalizeOrderIndexWithinTransaction(table);
-    });
-    tx();
+    })();
     return changed;
   },
 
@@ -139,17 +134,11 @@ export const orderingInternals = defineMethods<OrderingInternals>({
     reordered.splice(targetOrder, 0, siblings[currentIndex]);
 
     const update = this.db.prepare(`UPDATE ${table} SET order_index = ? WHERE id = ?`);
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       reordered.forEach((sibling, index) => update.run(index, sibling.id));
-    });
-    tx();
+    })();
 
     return reordered.map((sibling) => sibling.id);
-  },
-
-  getNextThemeOrderIndex(table: ThemeTableName): number {
-    const row = this.db.prepare(`SELECT MAX(order_index) AS maxOrder FROM ${table}`).get() as { maxOrder: number | null };
-    return (row.maxOrder ?? -1) + 1;
   },
 
   getNextMediaAssetOrderIndex(): number {
@@ -159,15 +148,5 @@ export const orderingInternals = defineMethods<OrderingInternals>({
       )
       .get() as { maxOrder: number | null };
     return (row.maxOrder ?? -1) + 1;
-  },
-
-  normalizeThemeOrder(table: ThemeTableName): void {
-    const rows = this.db.prepare(`SELECT id FROM ${table} ORDER BY order_index ASC, created_at ASC`).all() as Array<{ id: string }>;
-    const update = this.db.prepare(`UPDATE ${table} SET order_index = ?, updated_at = ? WHERE id = ?`);
-    const now = nowIso();
-    const tx = this.db.transaction(() => {
-      rows.forEach((row, index) => update.run(index, now, row.id));
-    });
-    tx();
   },
 });

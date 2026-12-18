@@ -357,7 +357,7 @@ export type RpcOperations = {
   };
 };
 
-type RpcSurface = {
+export type RpcSurface = {
   [K in keyof RpcOperations]: (...args: RpcOperations[K]['input']) => Promise<RpcOperations[K]['output']>;
 };
 
@@ -403,28 +403,6 @@ export interface AgentActionEventPayloads {
   cancelled: AgentActionCancelledEvent;
 }
 
-type NdiEventSurface = {
-  onNdiOutputStateChanged: (callback: (state: NdiEventPayloads['outputStateChanged']) => void) => () => void;
-  onNdiDiagnosticsChanged: (callback: (diagnostics: NdiEventPayloads['diagnosticsChanged']) => void) => () => void;
-  onNdiFrameReleased: (callback: (release: NdiEventPayloads['frameReleased']) => void) => () => void;
-};
-
-type AppMenuEventSurface = {
-  onAppMenuCommand: (callback: (commandId: AppMenuEventPayloads['command']) => void) => () => void;
-};
-
-type MediaDerivativeEventSurface = {
-  onMediaDerivativeProgress: (callback: (progress: MediaDerivativeEventPayloads['progress']) => void) => () => void;
-};
-
-type MediaLibraryEventSurface = {
-  onMediaLibraryProgress: (callback: (progress: MediaLibraryEventPayloads['progress']) => void) => () => void;
-};
-
-type PersistenceEventSurface = {
-  onPersistenceProgress: (callback: (progress: PersistenceEventPayloads['progress']) => void) => () => void;
-};
-
 // In-app agent runtime events (main -> renderer, one-way). A run's output is
 // streamed rather than returned, and the MCP host's status changes without
 // anyone asking.
@@ -433,15 +411,21 @@ export interface AgentEventPayloads {
   mcpStatus: AgentMcpStatus;
 }
 
-type AgentEventSurface = {
-  onAgentThreadEvent: (callback: (event: AgentEventPayloads['threadEvent']) => void) => () => void;
-  onAgentMcpStatus: (callback: (status: AgentEventPayloads['mcpStatus']) => void) => () => void;
-};
+type Subscribe<T> = (callback: (payload: T) => void) => () => void;
 
-type AgentActionEventSurface = {
-  onAgentActionRequest: (callback: (request: AgentActionEventPayloads['request']) => void) => () => void;
-  onAgentBatch: (callback: (event: AgentActionEventPayloads['batch']) => void) => () => void;
-  onAgentActionCancelled: (callback: (event: AgentActionEventPayloads['cancelled']) => void) => () => void;
+type EventSurface = {
+  onNdiOutputStateChanged: Subscribe<NdiEventPayloads['outputStateChanged']>;
+  onNdiDiagnosticsChanged: Subscribe<NdiEventPayloads['diagnosticsChanged']>;
+  onNdiFrameReleased: Subscribe<NdiEventPayloads['frameReleased']>;
+  onAppMenuCommand: Subscribe<AppMenuEventPayloads['command']>;
+  onMediaDerivativeProgress: Subscribe<MediaDerivativeEventPayloads['progress']>;
+  onMediaLibraryProgress: Subscribe<MediaLibraryEventPayloads['progress']>;
+  onPersistenceProgress: Subscribe<PersistenceEventPayloads['progress']>;
+  onAgentActionRequest: Subscribe<AgentActionEventPayloads['request']>;
+  onAgentBatch: Subscribe<AgentActionEventPayloads['batch']>;
+  onAgentActionCancelled: Subscribe<AgentActionEventPayloads['cancelled']>;
+  onAgentThreadEvent: Subscribe<AgentEventPayloads['threadEvent']>;
+  onAgentMcpStatus: Subscribe<AgentEventPayloads['mcpStatus']>;
 };
 
 // High-frequency frame/message channel contracts (renderer -> main, one-way,
@@ -496,7 +480,7 @@ interface MainUtilApi {
 // mistyped member fails compilation there. `app/renderer/env.d.ts` types
 // `window.castApi` as `MainApi`, so existing renderer call sites stay typed
 // against exactly this shape.
-export type MainApi = RpcSurface & NdiEventSurface & AppMenuEventSurface & MediaDerivativeEventSurface & MediaLibraryEventSurface & PersistenceEventSurface & AgentActionEventSurface & AgentEventSurface & NdiFrameSurface & MainUtilApi;
+export type MainApi = RpcSurface & EventSurface & NdiFrameSurface & MainUtilApi;
 
 // #219 item-model refactor decision D8: replaces `DeckItemCreateWithThemeInput`
 // — no `collectionId`/`groupId` (collections and library-grouped playlists
@@ -837,6 +821,11 @@ export const NDI_FRAME_CHANNEL_NAMES = ['publishNdiGpuScene', 'requestNdiFrameTr
 
 type FrameChannelName = (typeof NDI_FRAME_CHANNEL_NAMES)[number];
 type RpcChannelName = Exclude<keyof typeof IPC, FrameChannelName>;
+
+/** Every request/response operation name (all `IPC` keys except the frame channels). */
+export const RPC_CHANNEL_NAMES = (Object.keys(IPC) as (keyof typeof IPC)[]).filter(
+  (name): name is RpcChannelName => !(NDI_FRAME_CHANNEL_NAMES as readonly string[]).includes(name),
+);
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
 type AssertTrue<T extends true> = T;

@@ -1,3 +1,4 @@
+import { withContextMenu } from '@renderer/components/layout/with-context-menu';
 import { useMemo, useRef } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { Stage } from '@lumacast/composition';
@@ -122,3 +123,5 @@ export function StageCardBody({ stage, isActive, isResourceSelected, onActivate,
     </>
   );
 }
+
+export const StageCard = withContextMenu(StageCardBody, 'StageCard', { memo: true });

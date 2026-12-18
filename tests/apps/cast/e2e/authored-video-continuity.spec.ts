@@ -1,11 +1,9 @@
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { _electron, expect, test, type Page } from '@playwright/test';
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { launchCast } from '../../../support/cast-e2e';
 
-const APP_ENTRY = path.resolve('apps/cast');
-const requireFromCast = createRequire(path.join(APP_ENTRY, 'package.json'));
 
 type VideoProbeRow = {
   id: number;
@@ -124,9 +122,7 @@ function installAuthoredVideoProbe(): void {
   Object.defineProperty(window, '__castAuthoredVideoProbe', { value: probe, configurable: true });
 }
 
-type ElectronApp = Awaited<ReturnType<typeof _electron.launch>>;
-
-function audienceOutputWindows(app: ElectronApp): Page[] {
+function audienceOutputWindows(app: ElectronApplication): Page[] {
   return app.windows().filter((page) => {
     try {
       const url = new URL(page.url());
@@ -137,7 +133,7 @@ function audienceOutputWindows(app: ElectronApp): Page[] {
   });
 }
 
-async function waitForAudienceOutputWindow(app: ElectronApp): Promise<Page> {
+async function waitForAudienceOutputWindow(app: ElectronApplication): Promise<Page> {
   let outputPage: Page | undefined;
   await expect.poll(() => {
     outputPage = audienceOutputWindows(app)[0];
@@ -366,14 +362,13 @@ test('same-source authored video continues on the existing decoder across taken 
   const inheritedEnv = Object.fromEntries(
     Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
-  let app: Awaited<ReturnType<typeof _electron.launch>> | undefined;
+  let app: ElectronApplication | undefined;
   try {
     if (mockAudioEnabled) {
       expect(mockRuntimePath, 'the macOS runner must point Electron at the mock NDI runtime').toBeTruthy();
     }
-    app = await _electron.launch({
-      executablePath: process.env.ELECTRON_BINARY ?? requireFromCast('electron') as string,
-      args: ['--autoplay-policy=no-user-gesture-required', APP_ENTRY, `--user-data-dir=${path.join(workspace, 'profile')}`],
+    app = await launchCast(path.join(workspace, 'profile'), {
+      args: ['--autoplay-policy=no-user-gesture-required'],
       env: mockAudioEnabled ? {
         ...inheritedEnv,
         CAST_NDI_RUNTIME_PATH: mockRuntimePath!,

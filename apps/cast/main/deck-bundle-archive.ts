@@ -1,15 +1,13 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { crc32 } from 'node:zlib';
-import { validateBundleManifest, validateProjectBackup } from '@lumacast/protocol';
+import { validateBundleManifest } from '@lumacast/protocol';
 import type { CodecContext } from '@lumacast/protocol';
-import type { ProjectBackup } from '@lumacast/protocol';
 import type { BundleManifest } from '@lumacast/protocol';
 
 const END_OF_CENTRAL_DIRECTORY_SIGNATURE = 0x06054b50;
 const CENTRAL_DIRECTORY_SIGNATURE = 0x02014b50;
 const LOCAL_FILE_HEADER_SIGNATURE = 0x04034b50;
 const MANIFEST_ENTRY_NAME = 'manifest.json';
-const BACKUP_ENTRY_NAME = 'backup.json';
 
 async function writeSingleEntryZip(filePath: string, entryName: string, data: Buffer): Promise<void> {
   const entryNameBuffer = Buffer.from(entryName, 'utf8');
@@ -167,25 +165,4 @@ export async function readDeckBundleArchive(filePath: string): Promise<BundleMan
 
 function archiveContext(operation: string): CodecContext {
   return { boundary: 'bundle-archive', operation, path: 'manifest' };
-}
-
-export async function writeProjectBackupArchive(filePath: string, backup: ProjectBackup): Promise<void> {
-  validateProjectBackup(backup);
-  const data = Buffer.from(JSON.stringify(backup, null, 2), 'utf8');
-  await writeSingleEntryZip(filePath, BACKUP_ENTRY_NAME, data);
-}
-
-export async function readProjectBackupArchive(filePath: string): Promise<ProjectBackup> {
-  const { entryName, data } = await readSingleEntryZip(filePath);
-  if (entryName !== BACKUP_ENTRY_NAME) {
-    throw new Error('Invalid backup entry.');
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(data.toString('utf8'));
-  } catch (error) {
-    throw new Error(`Invalid backup document: ${(error as Error).message}`, { cause: error });
-  }
-  return validateProjectBackup(parsed);
 }

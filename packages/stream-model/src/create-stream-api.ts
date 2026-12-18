@@ -5,6 +5,34 @@ import { IPC_CHANNELS } from './ipc-channels';
 import { toStreamPlatform } from './platform-capabilities';
 import type { StreamIpcEvent, StreamIpcRenderer } from './ipc-port';
 
+/** StreamAPI methods that forward their arguments unchanged to the IPC channel of the same name. */
+const INVOKE_METHODS = [
+  'readClipboardText', 'quit', 'loadProject', 'saveProject',
+  'loadAudioSettings', 'saveAudioSettings', 'loadRecordingPreferences', 'saveRecordingFilenameFormat',
+  'chooseRecordingDirectory', 'useDefaultRecordingDirectory', 'showRecordingsFolder', 'listRecoveryFiles',
+  'recoverRecordingFile', 'discardRecoveryFile', 'createCollection', 'activateCollection',
+  'renameCollection', 'deleteCollection', 'importCollection', 'exportCollection',
+  'createProfile', 'activateProfile', 'renameProfile', 'deleteProfile',
+  'importProfile', 'exportProfile', 'listDesktopSources', 'resolveDesktopCapture',
+  'prepareDesktopCapture', 'listAudioApplications', 'importMedia', 'importSlideshowImages',
+  'importPresentation', 'remuxRecording', 'openRecording', 'writeRecordingChunk',
+  'closeRecording', 'abortRecording', 'startStreaming', 'getYouTubeAccount',
+  'connectYouTubeAccount', 'disconnectYouTubeAccount', 'listYouTubeBroadcasts', 'getYouTubeLiveDetails',
+  'createYouTubeBroadcast', 'startYouTubeStreaming', 'getZoomAccount', 'connectZoomAccount',
+  'disconnectZoomAccount', 'listZoomMeetings', 'createZoomMeeting', 'startZoomStreaming',
+  'stopZoomStreaming', 'writeStreamingChunk', 'cancelStreamStart', 'stopStreaming',
+  'setGlobalHotkeys', 'createBrowserSource', 'sendBrowserSourceInput', 'setBrowserSourceActivity',
+  'resetBrowserSource', 'getBrowserSourceAudioCaptureId', 'closeBrowserSource', 'loadStreamServiceSettings',
+  'saveStreamServiceSettings', 'openExternal', 'setApplicationMenu',
+] as const;
+type InvokeMethod = (typeof INVOKE_METHODS)[number];
+/** Methods with their own wiring below. */
+type CustomPromiseMethod = 'importDroppedFiles' | 'getRuntimeStats' | 'startApplicationAudioCapture' | 'startSystemAudioCapture' | 'stopApplicationAudioCapture';
+type PromiseMethod = { [K in keyof StreamAPI]-?: StreamAPI[K] extends (...args: never[]) => Promise<unknown> ? K : never }[keyof StreamAPI];
+/** Compile-time check: every promise-returning StreamAPI method is either forwarded or wired by hand, never silently missing. */
+const invokeMethodsCoverStreamApi: Exclude<PromiseMethod, InvokeMethod | CustomPromiseMethod> extends never ? true : never = true;
+void invokeMethodsCoverStreamApi;
+
 export interface StreamApiPort {
   ipcRenderer: StreamIpcRenderer;
   /** Resolves a dropped `File` to its path (Electron: `webUtils.getPathForFile`). */
@@ -24,12 +52,11 @@ export function createStreamApi({ ipcRenderer, getPathForFile, platform, postWin
   const applicationAudioRelay = new ApplicationAudioRelay(ipcRenderer);
   const post = postWindowMessage ?? ((message, targetOrigin, transfer) => window.postMessage(message, targetOrigin, transfer));
 
+  const forwarded = Object.fromEntries(INVOKE_METHODS.map((name) => [name, (...args: unknown[]) => ipcRenderer.invoke(IPC_CHANNELS[name], ...args)])) as unknown as Pick<StreamAPI, InvokeMethod>;
+
   const api: StreamAPI = {
+    ...forwarded,
     platform: toStreamPlatform(platform),
-    readClipboardText: () => ipcRenderer.invoke(IPC_CHANNELS.readClipboardText),
-    quit: () => ipcRenderer.invoke(IPC_CHANNELS.quit),
-    loadProject: () => ipcRenderer.invoke(IPC_CHANNELS.loadProject),
-    saveProject: (collectionId, profileId, project) => ipcRenderer.invoke(IPC_CHANNELS.saveProject, collectionId, profileId, project),
     onProjectFlush(listener) {
       const handler = (_event: StreamIpcEvent, requestId: number, closing = true) => {
         void Promise.resolve().then(() => listener(closing)).then(
@@ -47,64 +74,11 @@ export function createStreamApi({ ipcRenderer, getPathForFile, platform, postWin
         ipcRenderer.send(IPC_CHANNELS.projectFlushListening, false);
       };
     },
-    loadAudioSettings: () => ipcRenderer.invoke(IPC_CHANNELS.loadAudioSettings),
-    saveAudioSettings: (settings) => ipcRenderer.invoke(IPC_CHANNELS.saveAudioSettings, settings),
-    loadRecordingPreferences: () => ipcRenderer.invoke(IPC_CHANNELS.loadRecordingPreferences),
-    saveRecordingFilenameFormat: (filenameFormat) => ipcRenderer.invoke(IPC_CHANNELS.saveRecordingFilenameFormat, filenameFormat),
-    chooseRecordingDirectory: () => ipcRenderer.invoke(IPC_CHANNELS.chooseRecordingDirectory),
-    useDefaultRecordingDirectory: () => ipcRenderer.invoke(IPC_CHANNELS.useDefaultRecordingDirectory),
-    showRecordingsFolder: () => ipcRenderer.invoke(IPC_CHANNELS.showRecordingsFolder),
-    listRecoveryFiles: () => ipcRenderer.invoke(IPC_CHANNELS.listRecoveryFiles),
-    recoverRecordingFile: (name) => ipcRenderer.invoke(IPC_CHANNELS.recoverRecordingFile, name),
-    discardRecoveryFile: (name) => ipcRenderer.invoke(IPC_CHANNELS.discardRecoveryFile, name),
-    createCollection: (name, duplicateCurrent) => ipcRenderer.invoke(IPC_CHANNELS.createCollection, name, duplicateCurrent),
-    activateCollection: (id) => ipcRenderer.invoke(IPC_CHANNELS.activateCollection, id),
-    renameCollection: (id, name) => ipcRenderer.invoke(IPC_CHANNELS.renameCollection, id, name),
-    deleteCollection: (id) => ipcRenderer.invoke(IPC_CHANNELS.deleteCollection, id),
-    importCollection: () => ipcRenderer.invoke(IPC_CHANNELS.importCollection),
-    exportCollection: (id) => ipcRenderer.invoke(IPC_CHANNELS.exportCollection, id),
-    createProfile: (name, duplicateCurrent) => ipcRenderer.invoke(IPC_CHANNELS.createProfile, name, duplicateCurrent),
-    activateProfile: (id) => ipcRenderer.invoke(IPC_CHANNELS.activateProfile, id),
-    renameProfile: (id, name) => ipcRenderer.invoke(IPC_CHANNELS.renameProfile, id, name),
-    deleteProfile: (id) => ipcRenderer.invoke(IPC_CHANNELS.deleteProfile, id),
-    importProfile: () => ipcRenderer.invoke(IPC_CHANNELS.importProfile),
-    exportProfile: (id) => ipcRenderer.invoke(IPC_CHANNELS.exportProfile, id),
-    listDesktopSources: (kind) => ipcRenderer.invoke(IPC_CHANNELS.listDesktopSources, kind),
-    resolveDesktopCapture: (kind, captureId, target, legacySourceName) => ipcRenderer.invoke(IPC_CHANNELS.resolveDesktopCapture, kind, captureId, target, legacySourceName),
-    prepareDesktopCapture: (sourceId, includeSystemAudio, mode) => ipcRenderer.invoke(IPC_CHANNELS.prepareDesktopCapture, sourceId, includeSystemAudio, mode),
-    listAudioApplications: () => ipcRenderer.invoke(IPC_CHANNELS.listAudioApplications),
     startApplicationAudioCapture: (sourceId, pid, applicationPath) => applicationAudioRelay.start(IPC_CHANNELS.startApplicationAudioCapture, sourceId, [pid, applicationPath]),
     startSystemAudioCapture: (sourceId) => applicationAudioRelay.start(IPC_CHANNELS.startSystemAudioCapture, sourceId, []),
     stopApplicationAudioCapture: (sourceId) => applicationAudioRelay.stop(sourceId),
     onApplicationAudioFrame: (listener) => applicationAudioRelay.subscribe(listener),
-    importMedia: (kind) => ipcRenderer.invoke(IPC_CHANNELS.importMedia, kind),
-    importSlideshowImages: (maxImages) => ipcRenderer.invoke(IPC_CHANNELS.importSlideshowImages, maxImages),
-    importPresentation: () => ipcRenderer.invoke(IPC_CHANNELS.importPresentation),
     importDroppedFiles: (files) => ipcRenderer.invoke(IPC_CHANNELS.importDroppedFiles, files.map((file) => getPathForFile(file))),
-    remuxRecording: () => ipcRenderer.invoke(IPC_CHANNELS.remuxRecording),
-    openRecording: (settings) => ipcRenderer.invoke(IPC_CHANNELS.openRecording, settings),
-    writeRecordingChunk: (id, track, bytes) => ipcRenderer.invoke(IPC_CHANNELS.writeRecordingChunk, id, track, bytes),
-    closeRecording: (id) => ipcRenderer.invoke(IPC_CHANNELS.closeRecording, id),
-    abortRecording: (id) => ipcRenderer.invoke(IPC_CHANNELS.abortRecording, id),
-    startStreaming: (destination, settings, outputId) => ipcRenderer.invoke(IPC_CHANNELS.startStreaming, destination, settings, outputId),
-    getYouTubeAccount: () => ipcRenderer.invoke(IPC_CHANNELS.getYouTubeAccount),
-    connectYouTubeAccount: () => ipcRenderer.invoke(IPC_CHANNELS.connectYouTubeAccount),
-    disconnectYouTubeAccount: () => ipcRenderer.invoke(IPC_CHANNELS.disconnectYouTubeAccount),
-    listYouTubeBroadcasts: () => ipcRenderer.invoke(IPC_CHANNELS.listYouTubeBroadcasts),
-    getYouTubeLiveDetails: (broadcastId) => ipcRenderer.invoke(IPC_CHANNELS.getYouTubeLiveDetails, broadcastId),
-    createYouTubeBroadcast: (draft) => ipcRenderer.invoke(IPC_CHANNELS.createYouTubeBroadcast, draft),
-    startYouTubeStreaming: (broadcastId, settings) => ipcRenderer.invoke(IPC_CHANNELS.startYouTubeStreaming, broadcastId, settings),
-    getZoomAccount: () => ipcRenderer.invoke(IPC_CHANNELS.getZoomAccount),
-    connectZoomAccount: () => ipcRenderer.invoke(IPC_CHANNELS.connectZoomAccount),
-    disconnectZoomAccount: () => ipcRenderer.invoke(IPC_CHANNELS.disconnectZoomAccount),
-    listZoomMeetings: () => ipcRenderer.invoke(IPC_CHANNELS.listZoomMeetings),
-    createZoomMeeting: (draft) => ipcRenderer.invoke(IPC_CHANNELS.createZoomMeeting, draft),
-    startZoomStreaming: (meetingId, settings) => ipcRenderer.invoke(IPC_CHANNELS.startZoomStreaming, meetingId, settings),
-    stopZoomStreaming: (id) => ipcRenderer.invoke(IPC_CHANNELS.stopZoomStreaming, id),
-    writeStreamingChunk: (id, bytes, captureGeneration) => ipcRenderer.invoke(IPC_CHANNELS.writeStreamingChunk, id, bytes, captureGeneration),
-    cancelStreamStart: (provider) => ipcRenderer.invoke(IPC_CHANNELS.cancelStreamStart, provider),
-    stopStreaming: (id) => ipcRenderer.invoke(IPC_CHANNELS.stopStreaming, id),
-    setGlobalHotkeys: (hotkeys, sceneSwitchHotkeys, sourceVisibilityHotkeys) => ipcRenderer.invoke(IPC_CHANNELS.setGlobalHotkeys, hotkeys, sceneSwitchHotkeys, sourceVisibilityHotkeys),
     onGlobalHotkey(listener) {
       const handler = (_event: StreamIpcEvent, action: Parameters<typeof listener>[0]) => listener(action);
       ipcRenderer.on(IPC_CHANNELS.globalHotkey, handler);
@@ -115,22 +89,12 @@ export function createStreamApi({ ipcRenderer, getPathForFile, platform, postWin
       ipcRenderer.on(IPC_CHANNELS.streamStatus, handler);
       return () => ipcRenderer.removeListener(IPC_CHANNELS.streamStatus, handler);
     },
-    createBrowserSource: (id, url, width, height) => ipcRenderer.invoke(IPC_CHANNELS.createBrowserSource, id, url, width, height),
-    sendBrowserSourceInput: (id, input) => ipcRenderer.invoke(IPC_CHANNELS.sendBrowserSourceInput, id, input),
-    setBrowserSourceActivity: (id, activity) => ipcRenderer.invoke(IPC_CHANNELS.setBrowserSourceActivity, id, activity),
-    resetBrowserSource: (id) => ipcRenderer.invoke(IPC_CHANNELS.resetBrowserSource, id),
-    getBrowserSourceAudioCaptureId: (id) => ipcRenderer.invoke(IPC_CHANNELS.getBrowserSourceAudioCaptureId, id),
-    closeBrowserSource: (id) => ipcRenderer.invoke(IPC_CHANNELS.closeBrowserSource, id),
     onBrowserSourceFrame(listener) {
       const handler = (_event: StreamIpcEvent, id: string, frame: ArrayBuffer) => listener(id, frame);
       ipcRenderer.on(IPC_CHANNELS.browserSourceFrame, handler);
       return () => ipcRenderer.removeListener(IPC_CHANNELS.browserSourceFrame, handler);
     },
-    loadStreamServiceSettings: () => ipcRenderer.invoke(IPC_CHANNELS.loadStreamServiceSettings),
-    saveStreamServiceSettings: (settings) => ipcRenderer.invoke(IPC_CHANNELS.saveStreamServiceSettings, settings),
-    openExternal: (url) => ipcRenderer.invoke(IPC_CHANNELS.openExternal, url),
     getRuntimeStats: () => ipcRenderer.invoke(IPC_CHANNELS.runtimeStats),
-    setApplicationMenu: (template) => ipcRenderer.invoke(IPC_CHANNELS.setApplicationMenu, template),
     onMenuAction(listener) {
       const handler = (_event: StreamIpcEvent, id: string) => listener(id);
       ipcRenderer.on(IPC_CHANNELS.menuAction, handler);

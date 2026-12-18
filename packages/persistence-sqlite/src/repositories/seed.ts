@@ -1,15 +1,13 @@
 import { makePlaylistItemReference, toPlaylistItemOwnerColumns } from '@lumacast/composition';
 import { createId, nowIso } from '@lumacast/kernel';
 import { defineMethods } from './define';
-import { DEFAULT_W, DEFAULT_H } from './support';
+import { DEFAULT_W, DEFAULT_H, INSERT_SLIDE_ELEMENT_SQL } from './support';
 
 /** Named SQL statements for this module. */
 const SQL = {
   countPlaylists: `SELECT COUNT(*) AS count FROM playlists`,
   insertPresentations: `INSERT INTO presentations (id, title, theme_id, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
   insertSlides: `INSERT INTO slides (id, presentation_id, lyric_id, kind, width, height, notes, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  insertSlideElements: `INSERT INTO slide_elements (id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, theme_override_keys_json, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   insertPlaylists: `INSERT INTO playlists (id, name, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
   insertPlaylistEntries: `INSERT INTO playlist_entries (id, playlist_id, kind, presentation_id, lyric_id, order_index, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -52,9 +50,7 @@ export const seedInternals = defineMethods<SeedInternals>({
       });
 
       this.db
-        .prepare(
-          SQL.insertSlideElements
-        )
+        .prepare(INSERT_SLIDE_ELEMENT_SQL)
         .run(createId(), slideId, 'text', 200, 430, 1520, 120, 0, 1, 10, 'content', titlePayload, null, null, now, now);
 
       const shapePayload = JSON.stringify({
@@ -65,9 +61,7 @@ export const seedInternals = defineMethods<SeedInternals>({
       });
 
       this.db
-        .prepare(
-          SQL.insertSlideElements
-        )
+        .prepare(INSERT_SLIDE_ELEMENT_SQL)
         .run(createId(), slideId, 'shape', 160, 380, 1600, 220, 0, 1, 1, 'background', shapePayload, null, null, now, now);
 
       this.db
@@ -98,9 +92,7 @@ export const seedInternals = defineMethods<SeedInternals>({
         );
       this.createContainerSlide(overlaySlideId, 'overlay', overlayId, DEFAULT_W, DEFAULT_H, now);
       this.db
-        .prepare(
-          SQL.insertSlideElements
-        )
+        .prepare(INSERT_SLIDE_ELEMENT_SQL)
         .run(
           createId(),
           overlaySlideId,

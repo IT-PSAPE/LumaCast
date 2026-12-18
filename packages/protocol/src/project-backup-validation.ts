@@ -17,6 +17,63 @@ export function describeProjectBackupValue(value: unknown): string {
   return String(value);
 }
 
+/**
+ * Checks one row against its column specs: a row object, exactly the spec'd
+ * columns, and each value's type, nullability and enum domain. `fail` supplies
+ * the error type, so the current and legacy (v1) backup validators share this.
+ */
+export function assertBackupRowColumns(
+  row: unknown,
+  path: string,
+  specs: readonly ProjectBackupColumnSpec[],
+  fail: (message: string) => never,
+): Record<string, unknown> {
+  if (typeof row !== 'object' || row === null || Array.isArray(row)) fail(`${path} must be a row object.`);
+  const record = row as Record<string, unknown>;
+  const actualKeys = Object.keys(record).sort();
+  const expectedKeys = specs.map((spec) => spec.name).sort();
+  if (actualKeys.length !== expectedKeys.length || expectedKeys.some((key, index) => key !== actualKeys[index])) {
+    fail(`${path} must have exactly the columns [${expectedKeys.join(', ')}], got [${actualKeys.join(', ')}].`);
+  }
+  for (const spec of specs) {
+    const value = record[spec.name];
+    const columnPath = `${path}.${spec.name}`;
+    if (value === null) {
+      if (!spec.nullable) fail(`${columnPath} must not be null.`);
+      continue;
+    }
+    switch (spec.type) {
+      case 'string':
+        if (typeof value !== 'string') fail(`${columnPath} must be a string, got ${describeProjectBackupValue(value)}.`);
+        break;
+      case 'number':
+        if (typeof value !== 'number' || !Number.isFinite(value)) fail(`${columnPath} must be a finite number, got ${describeProjectBackupValue(value)}.`);
+        break;
+      case 'json-string':
+        if (typeof value !== 'string') fail(`${columnPath} must be a JSON string, got ${describeProjectBackupValue(value)}.`);
+        try {
+          JSON.parse(value as string);
+        } catch (error) {
+          fail(`${columnPath} is not valid JSON (${(error as Error).message}).`);
+        }
+        break;
+      case 'enum':
+        if (typeof value !== 'string' || !spec.enum?.includes(value)) {
+          fail(`${columnPath} must be one of [${spec.enum?.join(', ')}], got ${describeProjectBackupValue(value)}.`);
+        }
+        break;
+      case 'flag':
+        if (value !== 0 && value !== 1) fail(`${columnPath} must be 0 or 1, got ${describeProjectBackupValue(value)}.`);
+        break;
+    }
+  }
+  return record;
+}
+
+function failProjectBackup(message: string): never {
+  throw new ProjectBackupValidationError(`Invalid project backup: ${message}`);
+}
+
 function assertProjectBackupRow(
   row: unknown,
   tableName: string,
@@ -24,74 +81,7 @@ function assertProjectBackupRow(
   columnSpecs: Record<string, readonly ProjectBackupColumnSpec[]> = PROJECT_BACKUP_COLUMN_SPECS,
 ): void {
   const path = `tables.${tableName}[${rowIndex}]`;
-  if (typeof row !== 'object' || row === null || Array.isArray(row)) {
-    throw new ProjectBackupValidationError(`Invalid project backup: ${path} must be a row object.`);
-  }
-  const record = row as Record<string, unknown>;
-  const specs = columnSpecs[tableName];
-  const actualKeys = Object.keys(record).sort();
-  const expectedKeys = specs.map((spec) => spec.name).sort();
-  if (actualKeys.length !== expectedKeys.length || expectedKeys.some((key, index) => key !== actualKeys[index])) {
-    throw new ProjectBackupValidationError(
-      `Invalid project backup: ${path} must have exactly the columns [${expectedKeys.join(', ')}], got [${actualKeys.join(', ')}].`,
-    );
-  }
-  for (const spec of specs) {
-    const value = record[spec.name];
-    const columnPath = `${path}.${spec.name}`;
-    const isNull = value === null;
-    if (isNull) {
-      if (!spec.nullable) {
-        throw new ProjectBackupValidationError(`Invalid project backup: ${columnPath} must not be null.`);
-      }
-      continue;
-    }
-    switch (spec.type) {
-      case 'string':
-        if (typeof value !== 'string') {
-          throw new ProjectBackupValidationError(
-            `Invalid project backup: ${columnPath} must be a string, got ${describeProjectBackupValue(value)}.`,
-          );
-        }
-        break;
-      case 'number':
-        if (typeof value !== 'number' || !Number.isFinite(value)) {
-          throw new ProjectBackupValidationError(
-            `Invalid project backup: ${columnPath} must be a finite number, got ${describeProjectBackupValue(value)}.`,
-          );
-        }
-        break;
-      case 'json-string':
-        if (typeof value !== 'string') {
-          throw new ProjectBackupValidationError(
-            `Invalid project backup: ${columnPath} must be a JSON string, got ${describeProjectBackupValue(value)}.`,
-          );
-        }
-        try {
-          JSON.parse(value);
-        } catch (error) {
-          throw new ProjectBackupValidationError(
-            `Invalid project backup: ${columnPath} is not valid JSON (${(error as Error).message}).`,
-          );
-        }
-        break;
-      case 'enum': {
-        if (typeof value !== 'string' || !spec.enum?.includes(value)) {
-          throw new ProjectBackupValidationError(
-            `Invalid project backup: ${columnPath} must be one of [${spec.enum?.join(', ')}], got ${describeProjectBackupValue(value)}.`,
-          );
-        }
-        break;
-      }
-      case 'flag':
-        if (value !== 0 && value !== 1) {
-          throw new ProjectBackupValidationError(
-            `Invalid project backup: ${columnPath} must be 0 or 1, got ${describeProjectBackupValue(value)}.`,
-          );
-        }
-        break;
-    }
-  }
+  const record = assertBackupRowColumns(row, path, columnSpecs[tableName], failProjectBackup);
   const isCurrentRowShape = columnSpecs === PROJECT_BACKUP_COLUMN_SPECS || columnSpecs === PROJECT_BACKUP_SCHEMA_36_COLUMN_SPECS || columnSpecs === PROJECT_BACKUP_SCHEMA_37_COLUMN_SPECS;
   if (columnSpecs === PROJECT_BACKUP_COLUMN_SPECS && tableName === 'automations') {
     try {
@@ -185,18 +175,14 @@ function validateProjectBackupEnvelopeBeforeAutomations(input: unknown): ValidPr
 
   const schemaVersion = candidate.schemaVersion;
   const isCurrentSchema = isCurrentFormat && schemaVersion === PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION;
-  const isPreAutomationsSchema = isCurrentFormat && schemaVersion === PROJECT_BACKUP_PRE_AUTOMATIONS_SCHEMA_VERSION;
-  const isPreIconSchema = isCurrentFormat && schemaVersion === PROJECT_BACKUP_PRE_PLAYLIST_ICON_SCHEMA_VERSION;
-  const isPreTimersSchema = isCurrentFormat && schemaVersion === PROJECT_BACKUP_PRE_TIMERS_SCHEMA_VERSION;
-  const isPreRuntimeBlankSchema = isCurrentFormat && schemaVersion === PROJECT_BACKUP_PRE_RUNTIME_BLANK_SCHEMA_VERSION;
-  const isPreSlideTagSchema = isCurrentFormat && schemaVersion === PROJECT_BACKUP_PRE_SLIDE_TAG_SCHEMA_VERSION;
+  const stage = isCurrentFormat ? PRE_AUTOMATIONS_STAGES.find((candidateStage) => candidateStage.schemaVersion === schemaVersion) : undefined;
   const isLegacyV2Schema = typeof schemaVersion === 'number'
     && isLegacyV2Format
     && Number.isInteger(schemaVersion)
     && schemaVersion >= PROJECT_BACKUP_EARLIEST_SUPPORTED_SCHEMA_VERSION
     && schemaVersion <= PROJECT_BACKUP_PREVIOUS_SCHEMA_VERSION;
   const isEarliestSchema = schemaVersion === PROJECT_BACKUP_EARLIEST_SUPPORTED_SCHEMA_VERSION;
-  if (!isCurrentSchema && !isPreAutomationsSchema && !isPreIconSchema && !isPreTimersSchema && !isPreRuntimeBlankSchema && !isPreSlideTagSchema && !isLegacyV2Schema) {
+  if (!isCurrentSchema && !stage && !isLegacyV2Schema) {
     throw new ProjectBackupValidationError(
       `Unsupported backup format/schema version combination: version ${describeProjectBackupValue(candidate.version)}, schema ${describeProjectBackupValue(schemaVersion)}.`,
     );
@@ -227,15 +213,11 @@ function validateProjectBackupEnvelopeBeforeAutomations(input: unknown): ValidPr
   // override metadata, so nothing is silently lost).
   const expectedKeys = isCurrentSchema
     ? PROJECT_BACKUP_TABLE_KEYS
-    : isPreAutomationsSchema || isPreIconSchema
-      ? PROJECT_BACKUP_SCHEMA_37_TABLE_KEYS
-      : isPreTimersSchema || isPreRuntimeBlankSchema
-      ? PROJECT_BACKUP_SCHEMA_35_TABLE_KEYS
-      : isPreSlideTagSchema
-        ? PROJECT_BACKUP_SCHEMA_33_TABLE_KEYS
-        : isEarliestSchema
-          ? PROJECT_BACKUP_TABLE_KEYS_V30
-          : LEGACY_V2_PROJECT_BACKUP_TABLE_KEYS;
+    : stage
+      ? stage.tableKeys
+      : isEarliestSchema
+        ? PROJECT_BACKUP_TABLE_KEYS_V30
+        : LEGACY_V2_PROJECT_BACKUP_TABLE_KEYS;
   const actualTableKeys = Object.keys(tablesRecord).sort();
   const expectedTableKeys = expectedKeys.slice().sort();
   if (
@@ -251,96 +233,14 @@ function validateProjectBackupEnvelopeBeforeAutomations(input: unknown): ValidPr
     return { backup: input as ProjectBackup, tables: tablesRecord, backfillLegacyOverrides: false };
   }
 
-  // Schema 37 is the current shape with `actions` and `action_steps` where 38
-  // has `automations`; `validateProjectBackupEnvelope` converts it.
-  if (isPreAutomationsSchema) {
-    for (const tableName of expectedKeys) {
-      const rows = tablesRecord[tableName];
-      if (!Array.isArray(rows)) throw new ProjectBackupValidationError(`Invalid project backup: tables.${tableName} must be an array.`);
-      rows.forEach((row, rowIndex) => assertProjectBackupRow(row, tableName, rowIndex, PROJECT_BACKUP_SCHEMA_37_COLUMN_SPECS));
-    }
-    const normalized: ProjectBackup = {
-      format: PROJECT_BACKUP_FORMAT,
-      version: PROJECT_BACKUP_VERSION,
-      schemaVersion: PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION,
-      tables: promoteValidated<ProjectBackupTables>(tablesRecord),
-    };
-    return { backup: normalized, tables: tablesRecord, backfillLegacyOverrides: false };
-  }
-
-  if (isPreIconSchema) {
-    for (const tableName of expectedKeys) {
-      const rows = tablesRecord[tableName];
-      if (!Array.isArray(rows)) throw new ProjectBackupValidationError(`Invalid project backup: tables.${tableName} must be an array.`);
-      rows.forEach((row, rowIndex) => assertProjectBackupRow(row, tableName, rowIndex, PROJECT_BACKUP_SCHEMA_36_COLUMN_SPECS));
-    }
-    const normalizedTables: Record<string, unknown> = { ...tablesRecord, playlists: withNullPlaylistIcons(tablesRecord.playlists) };
-    const normalized: ProjectBackup = {
-      format: PROJECT_BACKUP_FORMAT,
-      version: PROJECT_BACKUP_VERSION,
-      schemaVersion: PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION,
-      tables: promoteValidated<ProjectBackupTables>(normalizedTables),
-    };
-    return { backup: normalized, tables: normalizedTables, backfillLegacyOverrides: false };
-  }
-
-  if (isPreTimersSchema) {
-    for (const tableName of expectedKeys) {
-      const rows = tablesRecord[tableName];
-      if (!Array.isArray(rows)) throw new ProjectBackupValidationError(`Invalid project backup: tables.${tableName} must be an array.`);
-      rows.forEach((row, rowIndex) => assertProjectBackupRow(row, tableName, rowIndex, PROJECT_BACKUP_COLUMN_SPECS_BEFORE_TIMERS));
-    }
-    const normalizedTables: Record<string, unknown> = { ...tablesRecord, playlists: withNullPlaylistIcons(tablesRecord.playlists), timers: [] };
-    const normalized: ProjectBackup = {
-      format: PROJECT_BACKUP_FORMAT,
-      version: PROJECT_BACKUP_VERSION,
-      schemaVersion: PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION,
-      tables: promoteValidated<ProjectBackupTables>(normalizedTables),
-    };
-    return { backup: normalized, tables: normalizedTables, backfillLegacyOverrides: false };
-  }
-
-  if (isPreRuntimeBlankSchema) {
-    for (const tableName of expectedKeys) {
-      const rows = tablesRecord[tableName];
-      if (!Array.isArray(rows)) throw new ProjectBackupValidationError(`Invalid project backup: tables.${tableName} must be an array.`);
-      rows.forEach((row, rowIndex) => assertProjectBackupRow(row, tableName, rowIndex, PROJECT_BACKUP_SCHEMA_34_COLUMN_SPECS));
-    }
-    const normalizedTables: Record<string, unknown> = { ...tablesRecord, playlists: withNullPlaylistIcons(tablesRecord.playlists), timers: [] };
-    normalizedTables.lyrics = (tablesRecord.lyrics as Array<Record<string, unknown>>)
-      .map((row) => ({ ...row, blank_slide_mode: 'none' }));
-    const normalized: ProjectBackup = {
-      format: PROJECT_BACKUP_FORMAT,
-      version: PROJECT_BACKUP_VERSION,
-      schemaVersion: PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION,
-      tables: promoteValidated<ProjectBackupTables>(normalizedTables),
-    };
-    return { backup: normalized, tables: normalizedTables, backfillLegacyOverrides: false };
-  }
-
-  if (isPreSlideTagSchema) {
-    for (const tableName of expectedKeys) {
-      const rows = tablesRecord[tableName];
-      if (!Array.isArray(rows)) {
-        throw new ProjectBackupValidationError(`Invalid project backup: tables.${tableName} must be an array.`);
-      }
-      rows.forEach((row, rowIndex) => assertProjectBackupRow(row, tableName, rowIndex, PROJECT_BACKUP_SCHEMA_33_COLUMN_SPECS));
-    }
-    const normalizedTables: Record<string, unknown> = {};
-    for (const tableName of PROJECT_BACKUP_SCHEMA_37_TABLE_KEYS) normalizedTables[tableName] = tablesRecord[tableName] ?? [];
-    normalizedTables.slides = (tablesRecord.slides as Array<Record<string, unknown>>)
-      .map((row) => ({ ...row, tag_id: null }));
-    normalizedTables.slide_tags = [];
-    normalizedTables.playlists = withNullPlaylistIcons(tablesRecord.playlists);
-    normalizedTables.lyrics = (tablesRecord.lyrics as Array<Record<string, unknown>>)
-      .map((row) => ({ ...row, blank_slide_mode: 'none' }));
-    const normalized: ProjectBackup = {
-      format: PROJECT_BACKUP_FORMAT,
-      version: PROJECT_BACKUP_VERSION,
-      schemaVersion: PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION,
-      tables: promoteValidated<ProjectBackupTables>(normalizedTables),
-    };
-    return { backup: normalized, tables: normalizedTables, backfillLegacyOverrides: false };
+  // Schemas 33 to 37 are the current shape minus the tables and columns later
+  // migrations added; each stage lists the specs it validates against and the
+  // normalizers that bring it forward. `validateProjectBackupEnvelope` then
+  // converts schema-37 `actions` rows to automations.
+  if (stage) {
+    assertTableRows(tablesRecord, expectedKeys, stage.specs);
+    const normalizedTables = stage.normalizers.reduce<Record<string, unknown>>((tables, normalize) => normalize(tables), tablesRecord);
+    return { backup: asCurrentBackup(normalizedTables), tables: normalizedTables, backfillLegacyOverrides: false };
   }
 
   const legacySpecs = schemaVersion === 32
@@ -349,13 +249,7 @@ function validateProjectBackupEnvelopeBeforeAutomations(input: unknown): ValidPr
         ...LEGACY_V2_PROJECT_BACKUP_COLUMN_SPECS,
         slide_elements: LEGACY_V2_PROJECT_BACKUP_COLUMN_SPECS.slide_elements.filter((spec) => spec.name !== 'theme_override_keys_json'),
       };
-  for (const tableName of expectedKeys) {
-    const rows = tablesRecord[tableName];
-    if (!Array.isArray(rows)) {
-      throw new ProjectBackupValidationError(`Invalid project backup: tables.${tableName} must be an array.`);
-    }
-    rows.forEach((row, rowIndex) => assertProjectBackupRow(row, tableName, rowIndex, legacySpecs));
-  }
+  assertTableRows(tablesRecord, expectedKeys, legacySpecs);
 
   const legacySlides = tablesRecord.slides as Array<Record<string, unknown>>;
   legacySlides.forEach((row, rowIndex) => {
@@ -388,15 +282,15 @@ function validateProjectBackupEnvelopeBeforeAutomations(input: unknown): ValidPr
       return !referencesDiscardedSlide(row.steps_json) && !referencesDiscardedSlide(row.markers_json);
     });
 
-  const normalizedTables: Record<string, unknown> = {};
+  const migrated: Record<string, unknown> = {};
   for (const tableName of PROJECT_BACKUP_SCHEMA_37_TABLE_KEYS) {
-    normalizedTables[tableName] = tablesRecord[tableName] ?? [];
+    migrated[tableName] = tablesRecord[tableName] ?? [];
   }
-  normalizedTables.slides = legacySlides
+  migrated.slides = legacySlides
     .filter((row) => !discardedSlideIds.has(row.id as Id))
     .map(({ talk_id: _talkId, talk_theme_id: _talkThemeId, ...row }) => ({ ...row, tag_id: null }));
-  normalizedTables.slide_tags = [];
-  normalizedTables.slide_elements = legacyElements
+  migrated.slide_tags = [];
+  migrated.slide_elements = legacyElements
     .filter((row) => !discardedSlideIds.has(row.slide_id as Id))
     .map((row) => {
       const sourceWasDiscarded = typeof row.source_theme_element_id === 'string' && discardedElementIds.has(row.source_theme_element_id);
@@ -406,22 +300,14 @@ function validateProjectBackupEnvelopeBeforeAutomations(input: unknown): ValidPr
         theme_override_keys_json: schemaVersion === 32 && !sourceWasDiscarded ? row.theme_override_keys_json : null,
       };
     });
-  normalizedTables.playlist_entries = (tablesRecord.playlist_entries as Array<Record<string, unknown>>)
+  migrated.playlist_entries = (tablesRecord.playlist_entries as Array<Record<string, unknown>>)
     .filter((row) => row.talk_id === null)
     .map(({ talk_id: _talkId, ...row }) => row);
-  normalizedTables.trigger_bindings = (tablesRecord.trigger_bindings as Array<Record<string, unknown>>)
+  migrated.trigger_bindings = (tablesRecord.trigger_bindings as Array<Record<string, unknown>>)
     .filter((row) => typeof row.source_id !== 'string' || !discardedSlideIds.has(row.source_id));
-  normalizedTables.playback_schedules = schedules;
-  normalizedTables.playlists = withNullPlaylistIcons(tablesRecord.playlists);
-  normalizedTables.lyrics = (tablesRecord.lyrics as Array<Record<string, unknown>>)
-    .map((row) => ({ ...row, blank_slide_mode: 'none' }));
-  const normalized: ProjectBackup = {
-    format: PROJECT_BACKUP_FORMAT,
-    version: PROJECT_BACKUP_VERSION,
-    schemaVersion: PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION,
-    tables: promoteValidated<ProjectBackup['tables']>(normalizedTables),
-  };
-  return { backup: normalized, tables: normalizedTables, backfillLegacyOverrides: schemaVersion < 32 };
+  migrated.playback_schedules = schedules;
+  const normalizedTables = withNoBlankSlides(withNullPlaylistIcons(migrated));
+  return { backup: asCurrentBackup(normalizedTables), tables: normalizedTables, backfillLegacyOverrides: (schemaVersion as number) < 32 };
 }
 
 /**
@@ -466,19 +352,60 @@ function validateProjectBackupEnvelope(input: unknown): ValidProjectBackupEnvelo
   const envelope = validateProjectBackupEnvelopeBeforeAutomations(input);
   if (!Array.isArray(envelope.tables.actions)) return envelope;
   const tables = convertLegacyAutomationTables(envelope.tables);
-  const backup: ProjectBackup = {
+  return { ...envelope, backup: asCurrentBackup(tables), tables };
+}
+
+function asCurrentBackup(tables: Record<string, unknown>): ProjectBackup {
+  return {
     format: PROJECT_BACKUP_FORMAT,
     version: PROJECT_BACKUP_VERSION,
     schemaVersion: PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION,
     tables: promoteValidated<ProjectBackupTables>(tables),
   };
-  return { ...envelope, backup, tables };
 }
 
-/** Older documents predate `playlists.icon`: every playlist row imports with the default (null) icon. */
-function withNullPlaylistIcons(rows: unknown): Array<Record<string, unknown>> {
-  return (rows as Array<Record<string, unknown>>).map((row) => ({ ...row, icon: null }));
+function assertTableRows(
+  tables: Record<string, unknown>,
+  tableKeys: readonly string[],
+  specs: Record<string, readonly ProjectBackupColumnSpec[]>,
+): void {
+  for (const tableName of tableKeys) {
+    const rows = tables[tableName];
+    if (!Array.isArray(rows)) throw new ProjectBackupValidationError(`Invalid project backup: tables.${tableName} must be an array.`);
+    rows.forEach((row, rowIndex) => assertProjectBackupRow(row, tableName, rowIndex, specs));
+  }
 }
+
+type Tables = Record<string, unknown>;
+type TableNormalizer = (tables: Tables) => Tables;
+
+const mapRows = (rows: unknown, map: (row: Record<string, unknown>) => Record<string, unknown>) => (rows as Array<Record<string, unknown>>).map(map);
+
+/** Older documents predate `playlists.icon`: every playlist row imports with the default (null) icon. */
+const withNullPlaylistIcons: TableNormalizer = (tables) => ({ ...tables, playlists: mapRows(tables.playlists, (row) => ({ ...row, icon: null })) });
+/** Documents before schema 36 have no `timers` table. */
+const withEmptyTimers: TableNormalizer = (tables) => ({ ...tables, timers: [] });
+/** Documents before schema 35 have no `lyrics.blank_slide_mode`; every lyric imports with `none`. */
+const withNoBlankSlides: TableNormalizer = (tables) => ({ ...tables, lyrics: mapRows(tables.lyrics, (row) => ({ ...row, blank_slide_mode: 'none' })) });
+/** Documents before schema 34 have no `slide_tags` table and no `slides.tag_id`. */
+const withNoSlideTags: TableNormalizer = (tables) => ({ ...tables, slides: mapRows(tables.slides, (row) => ({ ...row, tag_id: null })), slide_tags: [] });
+
+interface PreAutomationsStage {
+  schemaVersion: number;
+  tableKeys: readonly string[];
+  specs: Record<string, readonly ProjectBackupColumnSpec[]>;
+  /** Applied in order; each stage includes every older stage's normalizers. */
+  normalizers: readonly TableNormalizer[];
+}
+
+/** The supported current-format schemas older than 38, newest first. */
+const PRE_AUTOMATIONS_STAGES: readonly PreAutomationsStage[] = [
+  { schemaVersion: PROJECT_BACKUP_PRE_AUTOMATIONS_SCHEMA_VERSION, tableKeys: PROJECT_BACKUP_SCHEMA_37_TABLE_KEYS, specs: PROJECT_BACKUP_SCHEMA_37_COLUMN_SPECS, normalizers: [] },
+  { schemaVersion: PROJECT_BACKUP_PRE_PLAYLIST_ICON_SCHEMA_VERSION, tableKeys: PROJECT_BACKUP_SCHEMA_37_TABLE_KEYS, specs: PROJECT_BACKUP_SCHEMA_36_COLUMN_SPECS, normalizers: [withNullPlaylistIcons] },
+  { schemaVersion: PROJECT_BACKUP_PRE_TIMERS_SCHEMA_VERSION, tableKeys: PROJECT_BACKUP_SCHEMA_35_TABLE_KEYS, specs: PROJECT_BACKUP_COLUMN_SPECS_BEFORE_TIMERS, normalizers: [withNullPlaylistIcons, withEmptyTimers] },
+  { schemaVersion: PROJECT_BACKUP_PRE_RUNTIME_BLANK_SCHEMA_VERSION, tableKeys: PROJECT_BACKUP_SCHEMA_35_TABLE_KEYS, specs: PROJECT_BACKUP_SCHEMA_34_COLUMN_SPECS, normalizers: [withNullPlaylistIcons, withEmptyTimers, withNoBlankSlides] },
+  { schemaVersion: PROJECT_BACKUP_PRE_SLIDE_TAG_SCHEMA_VERSION, tableKeys: PROJECT_BACKUP_SCHEMA_33_TABLE_KEYS, specs: PROJECT_BACKUP_SCHEMA_33_COLUMN_SPECS, normalizers: [withNullPlaylistIcons, withEmptyTimers, withNoBlankSlides, withNoSlideTags] },
+];
 
 function assertProjectBackupSlideOwner(
   row: ProjectBackupTables['slides'][number],

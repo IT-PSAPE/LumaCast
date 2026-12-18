@@ -1,7 +1,7 @@
 import { app, BrowserWindow, dialog, Menu, nativeImage, nativeTheme, protocol, session, shell, type BrowserWindowConstructorOptions } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { applyTitleBarOverlay, windowChromeOptions } from '@lumacast/desktop';
+import { applyTitleBarOverlay, createRendererRecovery, windowChromeOptions } from '@lumacast/desktop';
 import { STREAM_HOST_SCHEMES, attachUnloadGate } from '@lumacast/stream-host';
 import { PERSISTENCE_EVENTS, type PersistenceProgress } from '@lumacast/protocol';
 import { createApplicationMenu } from './application-menu';
@@ -9,7 +9,6 @@ import { workbenchReloadHandlers } from './stream/workbench-reload';
 import { createWorkbenchWebPreferences } from './web-preferences';
 import { disposeIpcHandlers, registerIpcHandlers } from './ipc';
 import { installPermissionPolicy } from './permissions';
-import { createRendererRecovery } from './renderer-recovery';
 import { QuitGate, createStreamQuitPreparation } from './stream/quit-gate';
 import { createOutputDisplays } from './output-displays';
 import { createCastStreamHost, registerStreamStartHandler } from './stream/stream-runtime';
@@ -288,7 +287,10 @@ function createMainWindow(): void {
   // (Reload / Quit) if it fails again inside the loop window.
   const recovery = createRendererRecovery({
     now: () => Date.now(),
-    blackoutNdi: blackoutNdiOutputs,
+    beforeRecovery: async () => {
+      try { await blackoutNdiOutputs(); }
+      catch (error) { console.error('[renderer-recovery] NDI blackout failed during renderer recovery', error); }
+    },
     reload: () => {
       recoveryState.markRecovered();
       if (!window.isDestroyed()) window.webContents.reload();

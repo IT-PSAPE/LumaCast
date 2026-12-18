@@ -69,11 +69,6 @@ interface RootProps {
   zIndex?: number;
 }
 
-interface TriggerProps extends HTMLAttributes<HTMLDivElement> {
-  disabled?: boolean;
-  longPressDelay?: number;
-}
-
 interface PositionerProps extends HTMLAttributes<HTMLDivElement> {
   viewportPadding?: number;
 }
@@ -190,138 +185,6 @@ function Root({
         {children}
       </Menu.Root>
     </ContextMenuContext.Provider>
-  );
-}
-
-function Trigger({
-  children,
-  className,
-  disabled = false,
-  longPressDelay = DEFAULT_LONG_PRESS_DELAY,
-  onContextMenu,
-  onKeyDown,
-  onTouchCancel,
-  onTouchEnd,
-  onTouchMove,
-  onTouchStart,
-  style,
-  ...props
-}: TriggerProps) {
-  const { actions, meta, state } = useContextMenu();
-  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const touchOriginRef = useRef<ContextMenuPoint | null>(null);
-
-  const clearLongPress = useCallback(() => {
-    if (longPressTimerRef.current) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-  }, []);
-
-  const openFromElement = useCallback((element: HTMLElement) => {
-    const rect = element.getBoundingClientRect();
-
-    actions.openAt({
-      x: Math.round(rect.left + rect.width / 2),
-      y: Math.round(rect.top + Math.min(rect.height, 24) / 2),
-    });
-  }, [actions]);
-
-  function handleContextMenu(event: ReactMouseEvent<HTMLDivElement>) {
-    onContextMenu?.(event);
-
-    if (event.defaultPrevented || disabled) {
-      return;
-    }
-
-    event.preventDefault();
-    actions.openAt({ x: event.clientX, y: event.clientY });
-  }
-
-  function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
-    onKeyDown?.(event);
-
-    if (event.defaultPrevented || disabled) {
-      return;
-    }
-
-    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
-      event.preventDefault();
-      openFromElement(event.currentTarget);
-    }
-  }
-
-  function handleTouchStart(event: ReactTouchEvent<HTMLDivElement>) {
-    onTouchStart?.(event);
-
-    if (event.defaultPrevented || disabled || event.touches.length !== 1) {
-      return;
-    }
-
-    const touch = event.touches[0];
-    touchOriginRef.current = { x: touch.clientX, y: touch.clientY };
-    clearLongPress();
-    longPressTimerRef.current = setTimeout(() => {
-      if (!touchOriginRef.current) {
-        return;
-      }
-
-      actions.openAt(touchOriginRef.current);
-      touchOriginRef.current = null;
-      longPressTimerRef.current = null;
-    }, longPressDelay);
-  }
-
-  function handleTouchMove(event: ReactTouchEvent<HTMLDivElement>) {
-    onTouchMove?.(event);
-
-    if (!touchOriginRef.current || event.touches.length !== 1) {
-      return;
-    }
-
-    const touch = event.touches[0];
-    const deltaX = Math.abs(touch.clientX - touchOriginRef.current.x);
-    const deltaY = Math.abs(touch.clientY - touchOriginRef.current.y);
-
-    if (deltaX > 10 || deltaY > 10) {
-      touchOriginRef.current = null;
-      clearLongPress();
-    }
-  }
-
-  function handleTouchEnd(event: ReactTouchEvent<HTMLDivElement>) {
-    onTouchEnd?.(event);
-    touchOriginRef.current = null;
-    clearLongPress();
-  }
-
-  function handleTouchCancel(event: ReactTouchEvent<HTMLDivElement>) {
-    onTouchCancel?.(event);
-    touchOriginRef.current = null;
-    clearLongPress();
-  }
-
-  useEffect(() => {
-    return clearLongPress;
-  }, [clearLongPress]);
-
-  return (
-    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- the trigger wraps arbitrary content; it only adds context-menu and long-press gestures
-    <div
-      {...props}
-      ref={meta.triggerRef}
-      className={className}
-      onContextMenu={handleContextMenu}
-      onKeyDown={handleKeyDown}
-      onTouchCancel={handleTouchCancel}
-      onTouchEnd={handleTouchEnd}
-      onTouchMove={handleTouchMove}
-      onTouchStart={handleTouchStart}
-      style={{ ...style, WebkitTouchCallout: 'none' }}
-      data-state={state.open ? 'open' : 'closed'}
-    >
-      {children}
-    </div>
   );
 }
 
@@ -634,7 +497,6 @@ export const ContextMenu = Object.assign(Root, {
   Portal,
   Positioner,
   Root,
-  Trigger,
   Menu: MenuSurface,
   Item,
   Separator,

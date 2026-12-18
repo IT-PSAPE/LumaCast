@@ -87,7 +87,3 @@ export type ActiveEditorSource =
   | ThemeEditorSource
   | StageEditorSource
   | InactiveEditorSource;
-
-export function isEditorWorkbenchMode(mode: string): mode is EditorWorkbenchMode {
-  return mode === 'item-editor' || mode === 'overlay-editor' || mode === 'theme-editor' || mode === 'stage-editor';
-}

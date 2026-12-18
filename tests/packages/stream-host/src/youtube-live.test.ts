@@ -6,7 +6,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { StreamOutputSettings } from '@lumacast/stream-model';
 import { StreamOutput } from '../../../../packages/stream-host/src/stream-output';
-import { YouTubeLiveService, createYouTubePkce } from '../../../../packages/stream-host/src/youtube-live';
+import { YouTubeLiveService } from '../../../../packages/stream-host/src/youtube-live';
 
 const temporaryDirectories: string[] = [];
 const authTokens = { accessToken: 'access-token', refreshToken: 'refresh-token', expiresAt: Date.now() + 60 * 60 * 1000 };
@@ -75,12 +75,6 @@ function requestUrl(input: RequestInfo | URL): URL {
 }
 
 describe('YouTube Live integration', () => {
-  it('creates an S256 PKCE challenge from a high-entropy verifier', () => {
-    const { verifier, challenge } = createYouTubePkce();
-    expect(verifier).toMatch(/^[A-Za-z0-9_-]{40,60}$/);
-    expect(challenge).toBe(createHash('sha256').update(verifier, 'ascii').digest('base64url'));
-  });
-
   it('connects through a state-checked loopback OAuth callback and encrypts refresh credentials', async () => {
     const requests: Array<{ url: string; init?: RequestInit }> = [];
     const fetcher: typeof fetch = vi.fn(async (input, init) => {

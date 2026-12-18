@@ -59,7 +59,6 @@ interface SessionEntry {
   server: Server;
   transport: StreamableHTTPServerTransport;
   clientId: string;
-  clientName: string;
 }
 
 let httpServer: http.Server | null = null;
@@ -74,7 +73,7 @@ const lastClientSeenAt = new Map<string, number>();
 // ---------------------------------------------------------------------------
 // Token verification — deliberately re-implemented rather than imported from
 // `apps/cast/main/agent/permission-policy.ts` (same sha256-hex algorithm as
-// `hashMcpToken`/`verifyMcpToken` there). The host is bundled standalone
+// `hashMcpToken` there). The host is bundled standalone
 // (`electron.vite.config.ts`) and stays decoupled from the rest of
 // `apps/cast/main/agent`; the two copies must move in step, the same convention
 // `resolveLocalMediaSourcePath` uses across the persistence utility-process
@@ -288,7 +287,7 @@ async function handleMcpRequest(req: http.IncomingMessage, res: http.ServerRespo
     if (aborted || res.destroyed) return;
     await transport.handleRequest(req, res, body);
     if (transport.sessionId && !closed && !aborted && (!res.destroyed || res.writableFinished)) {
-      sessions.set(transport.sessionId, { server, transport, clientId: client.id, clientName: client.name });
+      sessions.set(transport.sessionId, { server, transport, clientId: client.id });
       retained = true;
     }
   } finally {

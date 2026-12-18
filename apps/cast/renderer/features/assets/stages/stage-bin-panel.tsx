@@ -11,7 +11,7 @@ import { filterByText } from '../../../utils/filter-by-text';
 import { BinPanelLayout } from '@renderer/components/layout/collection-layout';
 import { BinShell } from '@renderer/components/layout/bin-shell';
 import { useBinControls } from '@renderer/components/controls/bin-controls';
-import { StageCard } from './stage-card';
+import { StageCard } from './stage-card-body';
 import { runSelectionActions, useMultiSelectionKeyHandler } from '@lumacast/selection';
 
 export function StageBinPanel() {

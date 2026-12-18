@@ -1,8 +1,7 @@
-import { useRef, useState } from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { useSources, type UseSourcesParams } from '../../../../packages/stream-studio/src/features/sources/use-sources';
-import { flattenSourceNodes, createDefaultProject, type ImportedPresentation, type MediaAsset, type SlideshowImage, type StreamAPI, type StreamProject, type StreamSource } from '@lumacast/stream-model';
+import { useSourcesHarness } from './support/use-sources-harness';
+import { createDefaultProject, type ImportedPresentation, type MediaAsset, type SlideshowImage, type StreamAPI, type StreamSource } from '@lumacast/stream-model';
 
 afterEach(cleanup);
 
@@ -32,40 +31,11 @@ function setup(sources: StreamSource[] = []) {
   };
   const setActionError = vi.fn();
   const { result } = renderHook(() => {
-    const [project, setProject] = useState<StreamProject>(() => {
+    const { sources: state, project, working } = useSourcesHarness({ api, setActionError, workspaceKey: 'collection:profile', createProject: () => {
       const initial = createDefaultProject();
       initial.scenes[0]!.sources = sources;
       return initial;
-    });
-    const [working, setWorking] = useState(false);
-    const projectRef = useRef<StreamProject | null>(project);
-    projectRef.current = project;
-    const scene = project.scenes[0]!;
-    const state = useSources({
-      api: api as unknown as StreamAPI,
-      project,
-      projectRef,
-      workspaceKey: 'collection:profile',
-      allSources: flattenSourceNodes(scene.sources),
-      activeScene: scene,
-      liveScene: scene,
-      setProjectValue: (update) => setProject(update),
-      setActionError,
-      working,
-      setWorking,
-      videoElements: useRef(new Map()),
-      imageElements: useRef(new Map()),
-      mediaElements: useRef(new Map()),
-      runtimes: useRef(new Map()),
-      mixer: useRef(null),
-      applicationAudioInputs: useRef(new Map()),
-      applicationAudioSessions: useRef(new Map()),
-      attachRuntime: vi.fn(),
-      stopRuntime: vi.fn(),
-      startApplicationAudioRuntime: vi.fn(),
-      startSystemAudioRuntime: vi.fn(),
-      clearNoiseSuppressionPreference: vi.fn(),
-    } satisfies UseSourcesParams);
+    } });
     return { state, project, working };
   });
   return { result, api, setActionError };

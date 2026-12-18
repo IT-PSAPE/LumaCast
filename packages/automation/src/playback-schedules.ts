@@ -23,17 +23,6 @@ export function createAudioSlideMarker(timeMs: number): AudioSlideMarker {
   return { id: createId(), timeMs, slideId: null };
 }
 
-export function createAudioSyncSchedule(audioAssetId: Id): PlaybackSchedule {
-  return {
-    id: `audio:${audioAssetId}`,
-    itemRef: null,
-    enabled: false,
-    kind: 'audio-sync',
-    audioAssetId,
-    markers: [],
-  };
-}
-
 /** Resolve one destination, including after seeks; never replay skipped cues. */
 export function resolveAudioMarker(markers: readonly AudioSlideMarker[], timeMs: number): AudioSlideMarker | null {
   if (!Number.isFinite(timeMs) || timeMs < 0) return null;
@@ -42,9 +31,4 @@ export function resolveAudioMarker(markers: readonly AudioSlideMarker[], timeMs:
     if (marker.timeMs <= timeMs && (!match || marker.timeMs > match.timeMs)) match = marker;
   }
   return match;
-}
-
-export function nextTimedSlide(steps: readonly SlideTimingStep[], slideId: Id): SlideTimingStep | null {
-  const index = steps.findIndex(step => step.slideId === slideId);
-  return index >= 0 ? steps[index + 1] ?? null : null;
 }

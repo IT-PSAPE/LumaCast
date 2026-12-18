@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   METER_FLOOR_DB,
   METER_ZONES,
-  dbToFraction,
   linearToDb,
 } from '../../../../packages/stream-studio/src/audio/audio-meter-model';
 
@@ -28,28 +27,6 @@ describe('linearToDb', () => {
 
   it('matches the standard 20*log10 formula within range', () => {
     expect(linearToDb(0.5)).toBeCloseTo(20 * Math.log10(0.5), 5);
-  });
-});
-
-describe('dbToFraction', () => {
-  it('maps the floor to 0', () => {
-    expect(dbToFraction(METER_FLOOR_DB)).toBe(0);
-  });
-
-  it('maps 0dB to 1', () => {
-    expect(dbToFraction(0)).toBe(1);
-  });
-
-  it('maps the midpoint to 0.5', () => {
-    expect(dbToFraction(-30)).toBeCloseTo(0.5, 5);
-  });
-
-  it('clamps values below the floor to 0', () => {
-    expect(dbToFraction(-120)).toBe(0);
-  });
-
-  it('clamps values above 0dB to 1', () => {
-    expect(dbToFraction(12)).toBe(1);
   });
 });
 

@@ -2,7 +2,7 @@
 
 import { SLIDE_TAG_COLOR_KEYS } from '@lumacast/composition';
 import type { SlideTag, ItemRef, ItemType, Timer, TimerFormat, TimerKind, TimerThreshold } from '@lumacast/composition';
-import type { BundleExportOptions, ElementCreateInput, ElementUpdateInput, ExportTextFileInput, ItemListInput, ItemGetInput, MediaAssetCreateInput, MediaAssetListInput, OverlayCreateInput, OverlayUpdateInput, PlaylistGetInput, SearchContentInput, SlideBackgroundUpdateInput, SlideCreateInput, LyricBlankSlidesUpdateInput, SlideGetInput, SlideNotesUpdateInput, SlideOrderUpdateInput, SlideTagCreateInput, SlideTagAssignInput, SlideTagUpdateInput, StageCreateInput, StageUpdateInput, ThemeCreateInput, ThemeListInput, ThemeUpdateInput, TimerCreateInput, TimerUpdateInput } from './rpc-inputs';
+import type { ElementCreateInput, ElementUpdateInput, ExportTextFileInput } from './rpc-inputs';
 import type { BundleBrokenReferenceDecision } from './rpc-results';
 import type { InlineWindowMenuBounds, ItemCreateInput, ItemDuplicateInput, LyricSaveInput, LyricSaveSlideInput } from './ipc';
 import { child, describe, fail, isRecord, promoteValidated, rejectUnknownKeys } from './codec-core';
@@ -136,7 +136,7 @@ export function decodeExportTextFileInput(value: unknown, context: CodecContext)
 // Slides
 // ---------------------------------------------------------------------------
 
-export const decodeSlideCreateInput: Decoder<SlideCreateInput> = d.object({
+export const decodeSlideCreateInput = d.object({
   optional: {
     presentationId: d.nullable(d.string),
     lyricId: d.nullable(d.string),
@@ -145,16 +145,16 @@ export const decodeSlideCreateInput: Decoder<SlideCreateInput> = d.object({
   },
 });
 
-export const decodeSlideNotesUpdateInput: Decoder<SlideNotesUpdateInput> = d.object({
+export const decodeSlideNotesUpdateInput = d.object({
   required: { slideId: d.string, notes: d.string },
 });
 
 /** Reuses decodeSlideBackground for the nested `background` shape. */
-export const decodeSlideBackgroundUpdateInput: Decoder<SlideBackgroundUpdateInput> = d.object({
+export const decodeSlideBackgroundUpdateInput = d.object({
   required: { slideId: d.string, background: d.nullable(decodeSlideBackground) },
 });
 
-export const decodeSlideOrderUpdateInput: Decoder<SlideOrderUpdateInput> = d.object({
+export const decodeSlideOrderUpdateInput = d.object({
   required: { slideId: d.string, newOrder: d.finiteNumber },
 });
 
@@ -236,21 +236,21 @@ export function decodeElementUpdateInput(value: unknown, context: CodecContext):
 
 const RPC_MEDIA_ASSET_TYPES = ['image', 'video', 'audio'] as const;
 
-export const decodeMediaAssetCreateInput: Decoder<MediaAssetCreateInput> = d.object({
+export const decodeMediaAssetCreateInput = d.object({
   required: { name: d.string, type: d.enumOf(RPC_MEDIA_ASSET_TYPES), src: d.string },
 });
 
-export const decodeOverlayCreateInput: Decoder<OverlayCreateInput> = d.object({
+export const decodeOverlayCreateInput = d.object({
   required: { name: d.string },
   optional: { elements: d.arrayOf(decodeSlideElement), animation: decodeOverlayAnimation },
 });
 
-export const decodeOverlayUpdateInput: Decoder<OverlayUpdateInput> = d.object({
+export const decodeOverlayUpdateInput = d.object({
   required: { id: d.string },
   optional: { name: d.string, elements: d.arrayOf(decodeSlideElement), animation: decodeOverlayAnimation },
 });
 
-export const decodeThemeCreateInput: Decoder<ThemeCreateInput> = d.object({
+export const decodeThemeCreateInput = d.object({
   required: { name: d.string, themeType: d.enumOf(THEME_OWNER_TYPES) },
   optional: {
     width: d.finiteNumber,
@@ -260,7 +260,7 @@ export const decodeThemeCreateInput: Decoder<ThemeCreateInput> = d.object({
   },
 });
 
-export const decodeThemeUpdateInput: Decoder<ThemeUpdateInput> = d.object({
+export const decodeThemeUpdateInput = d.object({
   required: { id: d.string, themeType: d.enumOf(THEME_OWNER_TYPES) },
   optional: {
     name: d.string,
@@ -271,12 +271,12 @@ export const decodeThemeUpdateInput: Decoder<ThemeUpdateInput> = d.object({
   },
 });
 
-export const decodeStageCreateInput: Decoder<StageCreateInput> = d.object({
+export const decodeStageCreateInput = d.object({
   required: { name: d.string },
   optional: { width: d.finiteNumber, height: d.finiteNumber, elements: d.arrayOf(decodeSlideElement) },
 });
 
-export const decodeStageUpdateInput: Decoder<StageUpdateInput> = d.object({
+export const decodeStageUpdateInput = d.object({
   required: { id: d.string },
   optional: { name: d.string, width: d.finiteNumber, height: d.finiteNumber, elements: d.arrayOf(decodeSlideElement) },
 });
@@ -285,16 +285,16 @@ export const decodeStageUpdateInput: Decoder<StageUpdateInput> = d.object({
 // Slide Tags
 // ---------------------------------------------------------------------------
 
-export const decodeSlideTagCreateInput: Decoder<SlideTagCreateInput> = d.object({
+export const decodeSlideTagCreateInput = d.object({
   required: { name: d.nonEmptyString, colorKey: d.enumOf(SLIDE_TAG_COLOR_KEYS) },
 });
 
-export const decodeSlideTagUpdateInput: Decoder<SlideTagUpdateInput> = d.object({
+export const decodeSlideTagUpdateInput = d.object({
   required: { id: d.nonEmptyString },
   optional: { name: d.nonEmptyString, colorKey: d.enumOf(SLIDE_TAG_COLOR_KEYS), order: d.finiteNumber },
 });
 
-export const decodeSlideTagAssignInput: Decoder<SlideTagAssignInput> = d.object(
+export const decodeSlideTagAssignInput = d.object(
   {
     required: {
       slideIds: d.arrayOf(d.nonEmptyString),
@@ -345,13 +345,13 @@ const TIMER_CREATE_UPDATE_FIELDS = {
   thresholds: d.arrayOf(decodeTimerThreshold),
 };
 
-export const decodeTimerCreateInput: Decoder<TimerCreateInput> = d.object({
+export const decodeTimerCreateInput = d.object({
   optional: {
     ...TIMER_CREATE_UPDATE_FIELDS,
   },
 });
 
-export const decodeTimerUpdateInput: Decoder<TimerUpdateInput> = d.object({
+export const decodeTimerUpdateInput = d.object({
   required: { id: d.nonEmptyString },
   optional: {
     ...TIMER_CREATE_UPDATE_FIELDS,
@@ -404,7 +404,7 @@ export const decodeItemCreateInput: Decoder<ItemCreateInput> = d.object(
   },
 );
 
-export const decodeLyricBlankSlidesUpdateInput: Decoder<LyricBlankSlidesUpdateInput> = d.object({
+export const decodeLyricBlankSlidesUpdateInput = d.object({
   required: { lyricId: d.nonEmptyString, mode: d.enumOf(LYRIC_BLANK_SLIDE_MODES) },
 });
 
@@ -468,11 +468,11 @@ const decodeItemRefValue: Decoder<ItemRef> = d.object({
   required: { type: d.enumOf(RPC_ITEM_CREATE_TYPES), id: d.nonEmptyString },
 });
 
-export const decodePlaylistGetInput: Decoder<PlaylistGetInput> = d.object({
+export const decodePlaylistGetInput = d.object({
   required: { id: d.nonEmptyString },
 });
 
-export const decodeItemListInput: Decoder<ItemListInput> = d.object({
+export const decodeItemListInput = d.object({
   optional: {
     type: d.enumOf(RPC_ITEM_CREATE_TYPES),
     query: d.string,
@@ -481,17 +481,17 @@ export const decodeItemListInput: Decoder<ItemListInput> = d.object({
   },
 });
 
-export const decodeItemGetInput: Decoder<ItemGetInput> = d.object({
+export const decodeItemGetInput = d.object({
   required: { ref: decodeItemRefValue },
   optional: { includeSlides: d.boolean, includeElements: d.boolean },
 });
 
-export const decodeSlideGetInput: Decoder<SlideGetInput> = d.object({
+export const decodeSlideGetInput = d.object({
   required: { slideId: d.nonEmptyString },
   optional: { includeElements: d.boolean },
 });
 
-export const decodeMediaAssetListInput: Decoder<MediaAssetListInput> = d.object({
+export const decodeMediaAssetListInput = d.object({
   optional: {
     type: d.enumOf(RPC_MEDIA_ASSET_TYPES),
     query: d.string,
@@ -500,11 +500,11 @@ export const decodeMediaAssetListInput: Decoder<MediaAssetListInput> = d.object(
   },
 });
 
-export const decodeThemeListInput: Decoder<ThemeListInput> = d.object({
+export const decodeThemeListInput = d.object({
   optional: { ownerType: d.enumOf(THEME_OWNER_TYPES) },
 });
 
-export const decodeSearchContentInput: Decoder<SearchContentInput> = d.object({
+export const decodeSearchContentInput = d.object({
   required: { query: d.nonEmptyString },
   optional: { limit: d.nonNegativeNumber },
 });
@@ -515,7 +515,7 @@ export const decodeSearchContentInput: Decoder<SearchContentInput> = d.object({
 // once read off disk; these cover the surrounding renderer-supplied args).
 // ---------------------------------------------------------------------------
 
-export const decodeBundleExportOptions: Decoder<BundleExportOptions> = d.object({
+export const decodeBundleExportOptions = d.object({
   optional: {
     includeAllThemes: d.boolean,
     includeOverlays: d.boolean,

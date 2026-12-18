@@ -1,3 +1,4 @@
+import { withContextMenu } from '@renderer/components/layout/with-context-menu';
 import { useEffect, useRef } from 'react';
 import { ItemIcon } from '../../components/display/entity-icon';
 import { Thumbnail } from '../../components/display/thumbnail';
@@ -86,3 +87,5 @@ export function ItemBinTileBody<T extends ItemLike>({ item, itemRef, slides, isS
     </>
   );
 }
+
+export const ItemBinTile = withContextMenu(ItemBinTileBody, 'ItemBinTile') as typeof ItemBinTileBody;

@@ -8,8 +8,8 @@ import { itemRefKey } from '../../contexts/use-project-content';
 import { useMultiSelection, useMultiSelectionKeyHandler } from '@lumacast/selection';
 import { useCreateItem } from './create-item';
 import { CreateItemDropZone } from './create-item-drop-zone';
-import { ItemBinRow } from './item-bin-row';
-import { ItemBinTile } from './item-bin-tile';
+import { ItemBinRow } from './item-bin-row-body';
+import { ItemBinTile } from './item-bin-tile-body';
 import type { ItemLike } from './item-bin-types';
 import { useDeckBin } from './use-deck-bin';
 

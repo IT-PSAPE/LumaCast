@@ -1,3 +1,4 @@
+import { withContextMenu } from '@renderer/components/layout/with-context-menu';
 import { Play } from '@phosphor-icons/react';
 import type { CSSProperties, HTMLAttributes, Ref } from 'react';
 import type { Id } from '@lumacast/kernel';
@@ -85,3 +86,5 @@ export function SlideOutlineRowBody({ row, scene, isFocused, isSelected, onSelec
     </>
   );
 }
+
+export const SlideOutlineRow = withContextMenu(SlideOutlineRowBody, 'SlideOutlineRow', { memo: true, bypass: (props) => Boolean(props.overlay) });

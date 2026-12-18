@@ -4,14 +4,12 @@ import { useThumbnailScene } from '../../contexts/canvas/canvas-context';
 import { useOutlineView } from './use-slide-list-view';
 import { SortableList, useSortableOrder, VIRTUALIZED_SORTABLE_MEASURING } from '@renderer/components/layout/sortable-list';
 import { EmptyState, ScrollArea } from '@lumacast/ui';
-import { SlideOutlineRow } from './slide-list-row';
+import { SlideOutlineRow } from './slide-list-row-body';
 import { SortableSlideOutlineRow } from './sortable-slide-outline-row';
 import { outlineRowId, useSlideReorderCommit } from './use-slide-reorder';
 import { VirtualizedList } from '@renderer/components/layout/virtualized-list';
 import { useNavigation } from '../../contexts/navigation-context';
-import { useSlideRangeSelection } from '../../hooks/use-slide-range-selection';
-import { useSlideSelectionKeyboard } from '../../hooks/use-slide-selection-keyboard';
-import { useSlideBulkActions } from './use-slide-bulk-actions';
+import { useSlideListSelection } from './use-slide-list-selection';
 import type { SlideBrowserIntegrations } from './slide-browser-integrations';
 
 export function SingleSlideList({ integrations }: { integrations: SlideBrowserIntegrations }) {
@@ -25,31 +23,14 @@ export function SingleSlideList({ integrations }: { integrations: SlideBrowserIn
   const scrollToIndex = useCallback((index: number) => {
     virtualScrollToIndexRef.current?.(index);
   }, []);
-  const slideIds = useMemo(() => persistedRows.map((row) => row.slide.id), [persistedRows]);
-  const selection = useSlideRangeSelection(
-    slideIds,
-    currentSlideIndex,
-    currentItemRef ? `${currentItemRef.type}:${currentItemRef.id}` : null,
-  );
-  const authoredSlideIds = useMemo(() => persistedRows
-    .filter((row) => !row.slide.runtimeBlank)
-    .map((row) => row.slide.id), [persistedRows]);
   const slides = useMemo(() => persistedRows.map((row) => row.slide), [persistedRows]);
-  const keyboardActionSlideIds = useMemo(() => selection.selectedSlideIds.size > 0
-    ? authoredSlideIds.filter((id) => selection.selectedSlideIds.has(id))
-    : persistedRows[currentSlideIndex] && !persistedRows[currentSlideIndex].slide.runtimeBlank
-      ? [persistedRows[currentSlideIndex].slide.id]
-      : [], [authoredSlideIds, currentSlideIndex, persistedRows, selection.selectedSlideIds]);
-  const bulkActions = useSlideBulkActions({ slides, duplicateSlide, deleteSlide });
-  const handleSelectionKeys = useSlideSelectionKeyboard({
-    selectAll: () => selection.selectAll(authoredSlideIds),
-    clearSelection: selection.clearSelection,
-    duplicateSelected: () => bulkActions.duplicateSlides(keyboardActionSlideIds),
-    deleteSelected: () => bulkActions.deleteSlides(keyboardActionSlideIds),
+  const { slideIds, selection, handleSelectionKeys, selectedIds } = useSlideListSelection({
+    slides,
+    currentSlideIndex,
+    scopeKey: currentItemRef ? `${currentItemRef.type}:${currentItemRef.id}` : null,
+    duplicateSlide,
+    deleteSlide,
   });
-  const selectedIds = useMemo(() => new Set(persistedRows
-    .filter((row) => !row.slide.runtimeBlank && selection.selectedSlideIds.has(row.slide.id))
-    .map((row) => row.slide.id)), [persistedRows, selection.selectedSlideIds]);
   const currentSlideId = persistedRows[currentSlideIndex]?.slide.id ?? null;
   const { items: rows, dnd } = useSortableOrder({
     items: persistedRows,

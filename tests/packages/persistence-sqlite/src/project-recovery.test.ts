@@ -28,6 +28,15 @@ function untrustedBackup(value: unknown): ProjectBackup {
   return value as ProjectBackup;
 }
 
+function thrownBy(attempt: () => unknown): Error {
+  try {
+    attempt();
+  } catch (caught) {
+    return caught as Error;
+  }
+  throw new Error('expected restore to fail');
+}
+
 function rawDb(target: CastRepository): SqliteDatabase {
   return repositoryDatabase(target);
 }
@@ -94,25 +103,22 @@ function seedMaximalFixture(db: SqliteDatabase): void {
   db.prepare('INSERT INTO lyric_themes (id, name, width, height, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .run('ltheme-1', 'Song Background', 1920, 1080, 0, T1, T1);
 
-  db.prepare('INSERT INTO presentations (id, title, theme_id, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run('pres-1', 'Announcements', 'ptheme-1', 0, T0, T0);
-  db.prepare('INSERT INTO presentations (id, title, theme_id, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run('pres-2', 'Welcome', null, 1, T1, T1);
+  const insertPresentation = db.prepare('INSERT INTO presentations (id, title, theme_id, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)');
+  insertPresentation.run('pres-1', 'Announcements', 'ptheme-1', 0, T0, T0);
+  insertPresentation.run('pres-2', 'Welcome', null, 1, T1, T1);
   db.prepare('INSERT INTO lyrics (id, title, theme_id, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
     .run('lyric-1', 'Great Is Thy Faithfulness', 'ltheme-1', 0, T0, T0);
 
   db.prepare('INSERT INTO overlays (id, name, enabled, animation_json, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .run('overlay-1', 'Watermark', 1, JSON.stringify({ kind: 'dissolve', durationMs: 500 }), 0, T0, T0);
 
-  db.prepare('INSERT INTO stages (id, name, width, height, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run('stage-1', 'Audience', 1920, 1080, 0, T0, T0);
-  db.prepare('INSERT INTO stages (id, name, width, height, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run('stage-2', 'Stage Left', 1920, 1080, 1, T1, T1);
+  const insertStage = db.prepare('INSERT INTO stages (id, name, width, height, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  insertStage.run('stage-1', 'Audience', 1920, 1080, 0, T0, T0);
+  insertStage.run('stage-2', 'Stage Left', 1920, 1080, 1, T1, T1);
 
-  db.prepare('INSERT INTO playlists (id, name, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
-    .run('pl-1', 'Sunday Service', 0, T0, T0);
-  db.prepare('INSERT INTO playlists (id, name, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
-    .run('pl-2', 'Archive', 1, T2, T2);
+  const insertPlaylist = db.prepare('INSERT INTO playlists (id, name, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?)');
+  insertPlaylist.run('pl-1', 'Sunday Service', 0, T0, T0);
+  insertPlaylist.run('pl-2', 'Archive', 1, T2, T2);
 
   const insertSlide = db.prepare(
     `INSERT INTO slides
@@ -131,23 +137,17 @@ function seedMaximalFixture(db: SqliteDatabase): void {
     .run('tag-1', 'Chorus', 'blue', 0, T2, T2);
   db.prepare('UPDATE slides SET tag_id = ? WHERE id = ?').run('tag-1', 'slide-pres-1');
 
-  db.prepare(
+  const insertPlaylistEntry = db.prepare(
     'INSERT INTO playlist_entries (id, playlist_id, kind, presentation_id, lyric_id, label, color_key, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-  ).run('sep-1', 'pl-1', 'separator', null, null, 'Opening', 'blue', 0, T0, T0);
-  db.prepare(
-    'INSERT INTO playlist_entries (id, playlist_id, kind, presentation_id, lyric_id, label, color_key, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-  ).run('entry-1', 'pl-1', 'item', 'pres-1', null, null, null, 1, T1, T1);
-  db.prepare(
-    'INSERT INTO playlist_entries (id, playlist_id, kind, presentation_id, lyric_id, label, color_key, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-  ).run('entry-2', 'pl-1', 'item', null, 'lyric-1', null, null, 2, T2, T2);
-  db.prepare(
-    'INSERT INTO playlist_entries (id, playlist_id, kind, presentation_id, lyric_id, label, color_key, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-  ).run('entry-3', 'pl-2', 'item', null, 'lyric-1', null, null, 0, T2, T2);
+  );
+  insertPlaylistEntry.run('sep-1', 'pl-1', 'separator', null, null, 'Opening', 'blue', 0, T0, T0);
+  insertPlaylistEntry.run('entry-1', 'pl-1', 'item', 'pres-1', null, null, null, 1, T1, T1);
+  insertPlaylistEntry.run('entry-2', 'pl-1', 'item', null, 'lyric-1', null, null, 2, T2, T2);
+  insertPlaylistEntry.run('entry-3', 'pl-2', 'item', null, 'lyric-1', null, null, 0, T2, T2);
 
-  db.prepare('INSERT INTO image_assets (id, name, src, width, height, duration, codec, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run('image-1', 'Logo', 'cast-media://image-1', 400, 240, null, null, 0, T0, T0);
-  db.prepare('INSERT INTO image_assets (id, name, src, width, height, duration, codec, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run('image-2', 'Backdrop', 'cast-media://image-2', 1920, 1080, null, null, 1, T1, T1);
+  const insertImageAsset = db.prepare('INSERT INTO image_assets (id, name, src, width, height, duration, codec, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  insertImageAsset.run('image-1', 'Logo', 'cast-media://image-1', 400, 240, null, null, 0, T0, T0);
+  insertImageAsset.run('image-2', 'Backdrop', 'cast-media://image-2', 1920, 1080, null, null, 1, T1, T1);
   db.prepare('INSERT INTO video_assets (id, name, src, width, height, duration, codec, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run('video-1', 'Intro', 'cast-media://video-1', 1280, 720, 12.5, 'h264', 0, T0, T0);
   db.prepare('INSERT INTO audio_assets (id, name, src, width, height, duration, codec, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -165,12 +165,10 @@ function seedMaximalFixture(db: SqliteDatabase): void {
   insertElement.run('elem-pres-3', 'slide-pres-2', 'shape', 0, 0, 1920, 1080, 0, 1, 1, 'background', JSON.stringify({ fillColor: '#101820CC' }), null, T2, T2);
   insertElement.run('elem-lyric-1', 'slide-lyric-1', 'text', 100, 100, 900, 60, 0, 1, 10, 'content', JSON.stringify(TEXT_PAYLOAD), 't-elem-2', T3, T3);
 
-  db.prepare('INSERT INTO cues (id, kind, payload_json, failure_policy, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run('cue-1', 'overlay.activate', JSON.stringify(CUE_1_PAYLOAD), 'continue', T0, T0);
-  db.prepare('INSERT INTO cues (id, kind, payload_json, failure_policy, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run('cue-2', 'mediaLayer.set', JSON.stringify(CUE_2_PAYLOAD), 'abort', T1, T1);
-  db.prepare('INSERT INTO cues (id, kind, payload_json, failure_policy, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)')
-    .run('cue-3', 'flow.lifecycle', JSON.stringify(CUE_3_PAYLOAD), 'continue', T2, T2);
+  const insertCue = db.prepare('INSERT INTO cues (id, kind, payload_json, failure_policy, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)');
+  insertCue.run('cue-1', 'overlay.activate', JSON.stringify(CUE_1_PAYLOAD), 'continue', T0, T0);
+  insertCue.run('cue-2', 'mediaLayer.set', JSON.stringify(CUE_2_PAYLOAD), 'abort', T1, T1);
+  insertCue.run('cue-3', 'flow.lifecycle', JSON.stringify(CUE_3_PAYLOAD), 'continue', T2, T2);
 
   db.prepare(
     `INSERT INTO automations (id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, steps_json, order_index, created_at, updated_at)
@@ -181,18 +179,13 @@ function seedMaximalFixture(db: SqliteDatabase): void {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run('automation-2', 'Slide Loop', 'Loop the slide', 'slide', 'revert', 1, 3, JSON.stringify(FIXTURE_AUTOMATION_2_STEPS), 1, T1, T1);
 
-  db.prepare(
+  const insertTriggerBinding = db.prepare(
     `INSERT INTO trigger_bindings (id, trigger_type, source_id, target_type, target_id, config_json, enabled, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run('binding-1', 'slide.take', null, 'automation', 'automation-1', JSON.stringify(BINDING_1_CONFIG), 1, T0, T0);
-  db.prepare(
-    `INSERT INTO trigger_bindings (id, trigger_type, source_id, target_type, target_id, config_json, enabled, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run('binding-2', 'slide.activate', 'slide-pres-1', 'cue', 'cue-3', '{}', 0, T1, T1);
-  db.prepare(
-    `INSERT INTO trigger_bindings (id, trigger_type, source_id, target_type, target_id, config_json, enabled, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run('binding-3', 'app.startup', null, 'automation', 'automation-2', '{}', 1, T2, T2);
+  );
+  insertTriggerBinding.run('binding-1', 'slide.take', null, 'automation', 'automation-1', JSON.stringify(BINDING_1_CONFIG), 1, T0, T0);
+  insertTriggerBinding.run('binding-2', 'slide.activate', 'slide-pres-1', 'cue', 'cue-3', '{}', 0, T1, T1);
+  insertTriggerBinding.run('binding-3', 'app.startup', null, 'automation', 'automation-2', '{}', 1, T2, T2);
 }
 
 function restoreSiblingPattern(marker: string): RegExp {
@@ -609,14 +602,7 @@ describe('project recovery restore (#146, backup v3)', () => {
         },
       };
 
-      const error = (() => {
-        try {
-          repo.restoreProjectBackup(backup, { hooks });
-        } catch (caught) {
-          return caught as Error;
-        }
-        throw new Error('expected restore to fail');
-      })();
+      const error = thrownBy(() => repo.restoreProjectBackup(backup, { hooks }));
 
       expect(error).toBeInstanceOf(ProjectBackupValidationError);
       expect(error.message).toMatch(/slide_elements/);
@@ -641,14 +627,7 @@ describe('project recovery restore (#146, backup v3)', () => {
         },
       };
 
-      const error = (() => {
-        try {
-          repo.restoreProjectBackup(backup, { hooks });
-        } catch (caught) {
-          return caught as Error;
-        }
-        throw new Error('expected restore to fail');
-      })();
+      const error = thrownBy(() => repo.restoreProjectBackup(backup, { hooks }));
 
       expect(error).toBeInstanceOf(ProjectBackupValidationError);
       expect(error.message).toMatch(/foreign_key_check/);
@@ -762,8 +741,12 @@ describe('project recovery restore (#146, backup v3)', () => {
 
 const LEGACY_T0 = '2025-01-01T00:00:00.000Z';
 
+function legacyRow(overrides: Record<string, unknown> = {}) {
+  return { created_at: LEGACY_T0, updated_at: LEGACY_T0, ...overrides };
+}
+
 function buildLegacyProjectBackupV1(): ProjectBackup {
-  const row = (overrides: Record<string, unknown> = {}) => ({ created_at: LEGACY_T0, updated_at: LEGACY_T0, ...overrides });
+  const row = legacyRow;
   return untrustedBackup({
     format: PROJECT_BACKUP_FORMAT,
     version: 1,
@@ -878,7 +861,7 @@ describe('legacy (v1) project backup import (#219 item-model refactor, wave K)',
   it('restores a v1/schema-22 backup with automation steps the same way the migration converts them', () => {
     const legacy = buildLegacyProjectBackupV1();
     const tables = legacy.tables as unknown as Record<string, Array<Record<string, unknown>>>;
-    const row = (overrides: Record<string, unknown>) => ({ created_at: LEGACY_T0, updated_at: LEGACY_T0, ...overrides });
+    const row = legacyRow;
     tables.cues = [
       row({ id: 'cue-1', kind: 'overlay.clearAll', payload_json: '{}', failure_policy: 'continue' }),
       row({ id: 'cue-2', kind: 'overlay.clearAll', payload_json: '{}', failure_policy: 'continue' }),

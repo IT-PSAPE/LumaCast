@@ -155,6 +155,52 @@ function emptySnapshot() {
   };
 }
 
+type MediaAssetFixture = {
+  id: string;
+  name: string;
+  type: 'image' | 'video';
+  src: string;
+  thumbnailSrc?: string | null;
+  width: number;
+  height: number;
+  duration: number | null;
+  codec: string | null;
+  order: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+function mediaAssetFixture(fields: Pick<MediaAssetFixture, 'id' | 'name' | 'src'> & Partial<MediaAssetFixture>): MediaAssetFixture {
+  return {
+    type: 'image',
+    width: 640,
+    height: 360,
+    duration: null,
+    codec: null,
+    order: 0,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    ...fields,
+  };
+}
+
+function resetRegistrations(): void {
+  handleRegistrations.clear();
+  onRegistrations.clear();
+}
+
+function requireHandler(channel: string): InvokeHandler {
+  const handler = handleRegistrations.get(channel);
+  expect(handler).toBeDefined();
+  return handler!;
+}
+
+function requireListener(channel: string): OnListener {
+  const listener = onRegistrations.get(channel);
+  expect(listener).toBeDefined();
+  return listener!;
+}
+
 function makeFakeNdiService(): NdiServiceLike {
   return {
     getOutputState: vi.fn(),
@@ -174,8 +220,7 @@ function makeFakeNdiService(): NdiServiceLike {
 
 describe('main IPC registration (issue #152)', () => {
   beforeEach(() => {
-    handleRegistrations.clear();
-    onRegistrations.clear();
+    resetRegistrations();
     vi.clearAllMocks();
 
     // A minimal repo stub is enough: every test either checks registration
@@ -307,8 +352,7 @@ describe('main IPC registration (issue #152)', () => {
     const close = vi.fn();
     const port = { close } as unknown as MessagePortMain;
     createNdiFrameTransport.mockReturnValue(port);
-    const listener = onRegistrations.get(IPC.requestNdiFrameTransport);
-    expect(listener).toBeDefined();
+    const listener = requireListener(IPC.requestNdiFrameTransport);
 
     listener!({ senderFrame: { postMessage } }, { name: 'audience' });
 
@@ -331,8 +375,7 @@ describe('main IPC registration (issue #152)', () => {
   });
 
   it('does not create a transport without a sender frame and closes a port when transfer fails', () => {
-    const listener = onRegistrations.get(IPC.requestNdiFrameTransport);
-    expect(listener).toBeDefined();
+    const listener = requireListener(IPC.requestNdiFrameTransport);
 
     listener!({ senderFrame: null }, { name: 'audience' });
     expect(createNdiFrameTransport).not.toHaveBeenCalled();
@@ -352,8 +395,7 @@ describe('main IPC registration (issue #152)', () => {
     const close = vi.fn();
     const port = { close } as unknown as MessagePortMain;
     createNdiAudioTransport.mockReturnValue(port);
-    const listener = onRegistrations.get(IPC.requestNdiAudioTransport);
-    expect(listener).toBeDefined();
+    const listener = requireListener(IPC.requestNdiAudioTransport);
 
     listener!({ senderFrame: { postMessage } }, { name: 'audience' });
 
@@ -376,8 +418,7 @@ describe('main IPC registration (issue #152)', () => {
   });
 
   it('does not create an audio transport without a sender frame and closes a port when transfer fails', () => {
-    const listener = onRegistrations.get(IPC.requestNdiAudioTransport);
-    expect(listener).toBeDefined();
+    const listener = requireListener(IPC.requestNdiAudioTransport);
 
     listener!({ senderFrame: null }, { name: 'audience' });
     expect(createNdiAudioTransport).not.toHaveBeenCalled();
@@ -400,8 +441,7 @@ describe('main IPC registration (issue #152)', () => {
       completed: 4,
       total: 8,
     };
-    const listener = onRegistrations.get(PERSISTENCE_CHANNELS.subscribe);
-    expect(listener).toBeDefined();
+    const listener = requireListener(PERSISTENCE_CHANNELS.subscribe);
 
     listener!({
       sender: {
@@ -419,8 +459,7 @@ describe('main IPC registration (issue #152)', () => {
     repositoryMethods.getSnapshot = vi.fn(() => new Promise<ReturnType<typeof emptySnapshot>>((resolve) => {
       resolveSnapshot = resolve;
     }));
-    const handler = handleRegistrations.get(IPC.getSnapshot);
-    expect(handler).toBeDefined();
+    const handler = requireHandler(IPC.getSnapshot);
 
     const pending = handler!(fakeEvent());
     expect(reportedPersistenceProgress).toEqual([{
@@ -448,8 +487,7 @@ describe('main IPC registration (issue #152)', () => {
   });
 
   it('serializes a typed CodecError instead of swallowing it, after malformed input is rejected before repository code', async () => {
-    const handler = handleRegistrations.get(IPC.deleteCue);
-    expect(handler).toBeDefined();
+    const handler = requireHandler(IPC.deleteCue);
 
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -478,10 +516,8 @@ describe('main IPC registration (issue #152)', () => {
       deletes: {},
     }));
 
-    const create = handleRegistrations.get(IPC.createSlideTag);
-    const assign = handleRegistrations.get(IPC.assignSlideTags);
-    expect(create).toBeDefined();
-    expect(assign).toBeDefined();
+    const create = requireHandler(IPC.createSlideTag);
+    const assign = requireHandler(IPC.assignSlideTags);
 
     await expect(create!(fakeEvent(), { name: '', colorKey: 'blue' })).rejects.toThrow(/createSlideTag.*name/);
     expect(repositoryMethods.createSlideTag).not.toHaveBeenCalled();
@@ -506,8 +542,7 @@ describe('main IPC registration (issue #152)', () => {
       order.push('delete');
       return { version: 1, upserts: {}, deletes: { mediaAssets: ['asset-1'] } };
     });
-    const handler = handleRegistrations.get(IPC.deleteMediaAsset);
-    expect(handler).toBeDefined();
+    const handler = requireHandler(IPC.deleteMediaAsset);
 
     await handler!(fakeEvent(), 'asset-1');
     expect(order).toEqual(['delete']);
@@ -534,26 +569,18 @@ describe('main IPC registration (issue #152)', () => {
     repositoryMethods.applyPatch = vi.fn(async () => {
       order.push('apply');
     });
-    const handler = handleRegistrations.get(IPC.applySnapshotPatch);
-    expect(handler).toBeDefined();
+    const handler = requireHandler(IPC.applySnapshotPatch);
 
     await handler!(fakeEvent(), {
       version: 1,
       deletes: {},
       upserts: {
-        mediaAssets: [{
+        mediaAssets: [mediaAssetFixture({
           id: 'asset-1',
           name: 'Asset 1',
-          type: 'image',
           src: 'cast-media://%2Fnew.mp4',
-          width: 640,
-          height: 360,
-          duration: null,
-          codec: null,
-          order: 0,
-          createdAt: '2026-01-01T00:00:00.000Z',
           updatedAt: '2026-01-02T00:00:00.000Z',
-        }],
+        })],
       },
     });
 
@@ -636,8 +663,7 @@ describe('main IPC registration (issue #152)', () => {
   });
 
   it('masks progress patches before sending them to the renderer', () => {
-    handleRegistrations.clear();
-    onRegistrations.clear();
+    resetRegistrations();
     const send = vi.fn();
     const progressListeners: Array<(progress: MediaDerivativeProgress) => void> = [];
     vi.spyOn(MediaDerivativeService.prototype, 'onProgress').mockImplementation(function (listener) {
@@ -669,20 +695,12 @@ describe('main IPC registration (issue #152)', () => {
         version: 1,
         deletes: {},
         upserts: {
-          mediaAssets: [{
+          mediaAssets: [mediaAssetFixture({
             id: 'asset-progress',
             name: 'Progress asset',
-            type: 'image',
             src: '/tmp/progress-source.png',
             thumbnailSrc: '/tmp/thumbs/progress-thumb.png',
-            width: 640,
-            height: 360,
-            duration: null,
-            codec: null,
-            order: 0,
-            createdAt: '2026-01-01T00:00:00.000Z',
-            updatedAt: '2026-01-01T00:00:00.000Z',
-          }],
+          })],
         },
       },
     });
@@ -709,8 +727,7 @@ describe('main IPC registration (issue #152)', () => {
   });
 
   it('starts the media library adoption pass at most once, no matter how many times the renderer subscribes', () => {
-    handleRegistrations.clear();
-    onRegistrations.clear();
+    resetRegistrations();
     const adoptExistingAssets = vi.spyOn(MediaLibraryService.prototype, 'adoptExistingAssets')
       .mockResolvedValue({ adopted: 0, unreadable: 0, failed: 0, cancelled: false });
 
@@ -721,8 +738,7 @@ describe('main IPC registration (issue #152)', () => {
       { getLatestPersistenceProgress: () => latestPersistenceProgress },
     );
 
-    const subscribeListener = onRegistrations.get(PERSISTENCE_CHANNELS.subscribe);
-    expect(subscribeListener).toBeDefined();
+    const subscribeListener = requireListener(PERSISTENCE_CHANNELS.subscribe);
 
     const fakeSubscribeEvent = { sender: { isDestroyed: () => false, send: vi.fn() } };
     // A second window subscribing (or the same one subscribing twice) must
@@ -739,27 +755,13 @@ describe('main IPC registration (issue #152)', () => {
   });
 
   it('backfills media derivatives once after startup adoption completes', async () => {
-    handleRegistrations.clear();
-    onRegistrations.clear();
+    resetRegistrations();
     const mediaAssets = [
-      {
-        id: 'legacy-image',
-        name: 'Legacy image',
-        type: 'image' as const,
-        src: 'cast-media://library/image.png',
-        thumbnailSrc: null,
-        width: 640,
-        height: 360,
-        duration: null,
-        codec: null,
-        order: 0,
-        createdAt: '2026-01-01T00:00:00.000Z',
-        updatedAt: '2026-01-01T00:00:00.000Z',
-      },
-      {
+      mediaAssetFixture({ id: 'legacy-image', name: 'Legacy image', src: 'cast-media://library/image.png', thumbnailSrc: null }),
+      mediaAssetFixture({
         id: 'legacy-video',
         name: 'Legacy video',
-        type: 'video' as const,
+        type: 'video',
         src: 'cast-media://library/video.mp4',
         thumbnailSrc: null,
         width: 1920,
@@ -767,9 +769,7 @@ describe('main IPC registration (issue #152)', () => {
         duration: 12,
         codec: 'h264',
         order: 1,
-        createdAt: '2026-01-01T00:00:00.000Z',
-        updatedAt: '2026-01-01T00:00:00.000Z',
-      },
+      }),
     ];
     repositoryMethods.getSnapshot = vi.fn().mockResolvedValue({ ...emptySnapshot(), mediaAssets });
     const adoptExistingAssets = vi.spyOn(MediaLibraryService.prototype, 'adoptExistingAssets')
@@ -787,8 +787,7 @@ describe('main IPC registration (issue #152)', () => {
       { getLatestPersistenceProgress: () => latestPersistenceProgress },
     );
 
-    const subscribeListener = onRegistrations.get(PERSISTENCE_CHANNELS.subscribe);
-    expect(subscribeListener).toBeDefined();
+    const subscribeListener = requireListener(PERSISTENCE_CHANNELS.subscribe);
     const fakeSubscribeEvent = { sender: { isDestroyed: () => false, send: vi.fn() } };
     subscribeListener!(fakeSubscribeEvent);
     subscribeListener!(fakeSubscribeEvent);
@@ -801,24 +800,15 @@ describe('main IPC registration (issue #152)', () => {
   });
 
   it('still backfills managed assets when startup adoption fails', async () => {
-    handleRegistrations.clear();
-    onRegistrations.clear();
+    resetRegistrations();
     repositoryMethods.getSnapshot = vi.fn().mockResolvedValue({
       ...emptySnapshot(),
-      mediaAssets: [{
+      mediaAssets: [mediaAssetFixture({
         id: 'managed-image',
         name: 'Managed image',
-        type: 'image',
         src: 'cast-media://library/image.png',
         thumbnailSrc: null,
-        width: 640,
-        height: 360,
-        duration: null,
-        codec: null,
-        order: 0,
-        createdAt: '2026-01-01T00:00:00.000Z',
-        updatedAt: '2026-01-01T00:00:00.000Z',
-      }],
+      })],
     });
     vi.spyOn(MediaLibraryService.prototype, 'adoptExistingAssets').mockRejectedValue(new Error('adoption failed'));
     const scheduleBatch = vi.spyOn(MediaDerivativeService.prototype, 'scheduleBatch').mockImplementation(() => {});
@@ -839,8 +829,7 @@ describe('main IPC registration (issue #152)', () => {
   });
 
   it('does not start the derivative backfill after the renderer window is gone', async () => {
-    handleRegistrations.clear();
-    onRegistrations.clear();
+    resetRegistrations();
     let destroyed = false;
     const adoptExistingAssets = vi.spyOn(MediaLibraryService.prototype, 'adoptExistingAssets')
       .mockResolvedValue({ adopted: 0, unreadable: 0, failed: 0, cancelled: true });
@@ -862,8 +851,7 @@ describe('main IPC registration (issue #152)', () => {
   });
 
   it('masks media library adoption progress before sending it to the renderer', () => {
-    handleRegistrations.clear();
-    onRegistrations.clear();
+    resetRegistrations();
     const send = vi.fn();
     let capturedOnProgress: ((progress: MediaLibraryProgress) => void) | undefined;
     vi.spyOn(MediaLibraryService.prototype, 'adoptExistingAssets').mockImplementation(async (_repo, options = {}) => {
@@ -893,20 +881,12 @@ describe('main IPC registration (issue #152)', () => {
         version: 1,
         deletes: {},
         upserts: {
-          mediaAssets: [{
+          mediaAssets: [mediaAssetFixture({
             id: 'asset-adopted',
             name: 'Adopted asset',
-            type: 'image',
             src: '/Users/someone/Pictures/original.png',
             thumbnailSrc: null,
-            width: 640,
-            height: 360,
-            duration: null,
-            codec: null,
-            order: 0,
-            createdAt: '2026-01-01T00:00:00.000Z',
-            updatedAt: '2026-01-01T00:00:00.000Z',
-          }],
+          })],
         },
       },
     });
@@ -940,27 +920,18 @@ describe('main IPC registration (issue #152)', () => {
     repositoryMethods.getMediaAsset = vi.fn().mockResolvedValue(null);
     repositoryMethods.applyPatch = vi.fn().mockResolvedValue(undefined);
     const scheduleBatchSpy = vi.spyOn(MediaDerivativeService.prototype, 'scheduleBatch').mockImplementation(() => {});
-    const handler = handleRegistrations.get(IPC.applySnapshotPatch);
-    expect(handler).toBeDefined();
+    const handler = requireHandler(IPC.applySnapshotPatch);
 
     await expect(handler!(fakeEvent(), {
       version: 1,
       deletes: {},
       upserts: {
-        mediaAssets: [{
+        mediaAssets: [mediaAssetFixture({
           id: 'asset-delete',
           name: 'Deleted asset',
-          type: 'image',
           src: maskedSrc,
           thumbnailSrc: maskedThumbnail,
-          width: 640,
-          height: 360,
-          duration: null,
-          codec: null,
-          order: 0,
-          createdAt: '2026-01-01T00:00:00.000Z',
-          updatedAt: '2026-01-01T00:00:00.000Z',
-        }],
+        })],
       },
     })).resolves.toBeUndefined();
 
@@ -988,27 +959,18 @@ describe('main IPC registration (issue #152)', () => {
     repositoryMethods.applyPatch = vi.fn().mockResolvedValue(undefined);
     const invalidateManySpy = vi.spyOn(MediaDerivativeService.prototype, 'invalidateMany').mockImplementation(() => {});
     const scheduleBatchSpy = vi.spyOn(MediaDerivativeService.prototype, 'scheduleBatch').mockImplementation(() => {});
-    const handler = handleRegistrations.get(IPC.applySnapshotPatch);
-    expect(handler).toBeDefined();
+    const handler = requireHandler(IPC.applySnapshotPatch);
 
     await expect(handler!(fakeEvent(), {
       version: 1,
       deletes: {},
       upserts: {
-        mediaAssets: [{
+        mediaAssets: [mediaAssetFixture({
           id: 'asset-replace',
           name: 'Replaced asset',
-          type: 'image',
           src: maskedOldSource,
           thumbnailSrc: maskedOldThumbnail,
-          width: 640,
-          height: 360,
-          duration: null,
-          codec: null,
-          order: 0,
-          createdAt: '2026-01-01T00:00:00.000Z',
-          updatedAt: '2026-01-01T00:00:00.000Z',
-        }],
+        })],
       },
     })).resolves.toBeUndefined();
 
@@ -1031,8 +993,7 @@ describe('main IPC registration (issue #152)', () => {
       mediaAssets: [{ id: 'asset-1', src: 'cast-media://%2Fold.mp4' }],
     });
     repositoryMethods.restoreFromSnapshot = vi.fn().mockResolvedValue(emptySnapshot());
-    const handler = handleRegistrations.get(IPC.restoreFromSnapshot);
-    expect(handler).toBeDefined();
+    const handler = requireHandler(IPC.restoreFromSnapshot);
 
     await handler!(fakeEvent(), emptySnapshot());
 

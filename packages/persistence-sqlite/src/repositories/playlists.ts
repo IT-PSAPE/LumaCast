@@ -4,7 +4,7 @@ import { createId, nowIso } from '@lumacast/kernel';
 import type { Id } from '@lumacast/kernel';
 import type { SnapshotPatch } from '@lumacast/protocol';
 import { defineMethods } from './define';
-import { chunkValues } from './support';
+import { byListOrder, queryByIds, upsertSql } from './support';
 
 /** Named SQL statements for this module. */
 const SQL = {
@@ -39,27 +39,8 @@ const SQL = {
     FROM playlist_entries pe
     JOIN playlists p ON p.id = pe.playlist_id
     ORDER BY p.order_index ASC, p.created_at ASC, pe.order_index ASC`,
-  upsertPlaylists: `INSERT INTO playlists (id, name, icon, order_index, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      name = excluded.name,
-      icon = excluded.icon,
-      order_index = excluded.order_index,
-      created_at = excluded.created_at,
-      updated_at = excluded.updated_at`,
-  upsertPlaylistEntries: `INSERT INTO playlist_entries
-     (id, playlist_id, kind, presentation_id, lyric_id, label, color_key, order_index, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      playlist_id = excluded.playlist_id,
-      kind = excluded.kind,
-      presentation_id = excluded.presentation_id,
-      lyric_id = excluded.lyric_id,
-      label = excluded.label,
-      color_key = excluded.color_key,
-      order_index = excluded.order_index,
-      created_at = excluded.created_at,
-      updated_at = excluded.updated_at`,
+  upsertPlaylists: upsertSql('playlists', ['id', 'name', 'icon', 'order_index', 'created_at', 'updated_at']),
+  upsertPlaylistEntries: upsertSql('playlist_entries', ['id', 'playlist_id', 'kind', 'presentation_id', 'lyric_id', 'label', 'color_key', 'order_index', 'created_at', 'updated_at']),
 } as const;
 
 export interface PlaylistsApi {
@@ -166,12 +147,11 @@ export const playlistsApi = defineMethods<PlaylistsApi>({
     reordered.splice(targetOrder, 0, siblings[currentIndex]);
 
     const now = nowIso();
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       reordered.forEach((sibling, index) => {
         this.db.prepare(SQL.updatePlaylistEntriesById).run(index, now, sibling.id);
       });
-    });
-    tx();
+    })();
 
     return this.buildPatch({ upsertPlaylistEntryIds: reordered.map((sibling) => sibling.id) });
   },
@@ -217,12 +197,11 @@ export const playlistsApi = defineMethods<PlaylistsApi>({
     const reordered = siblings.filter((_, index) => index !== currentIndex);
     reordered.splice(targetOrder, 0, siblings[currentIndex]);
 
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       reordered.forEach((sibling, index) => {
         this.db.prepare(SQL.updatePlaylistsById).run(index, now, sibling.id);
       });
-    });
-    tx();
+    })();
 
     return this.buildPatch({ upsertPlaylistIds: reordered.map((sibling) => sibling.id) });
   },
@@ -270,15 +249,14 @@ export const playlistsInternals = defineMethods<PlaylistsInternals>({
     const siblingCount = (this.db.prepare(SQL.countPlaylistEntriesByPlaylistId).get(playlistId) as { count: number }).count;
     const order = position === undefined ? siblingCount : Math.max(0, Math.min(position, siblingCount));
 
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       this.db.prepare(SQL.updatePlaylistEntriesByPlaylistId).run(now, playlistId, order);
       this.db
         .prepare(
           SQL.insertPlaylistEntries2
         )
         .run(id, playlistId, owner.presentationId, owner.lyricId, order, now, now);
-    });
-    tx();
+    })();
     return id;
   },
 
@@ -289,15 +267,14 @@ export const playlistsInternals = defineMethods<PlaylistsInternals>({
       .all(playlistId) as Array<{ id: string; order_index: number }>;
     const now = nowIso();
     const changed: Id[] = [];
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       rows.forEach((row, index) => {
         if (row.order_index !== index) {
           this.db.prepare(SQL.updatePlaylistEntriesById).run(index, now, row.id);
           changed.push(row.id);
         }
       });
-    });
-    tx();
+    })();
     return changed;
   },
 
@@ -317,16 +294,7 @@ export const playlistsInternals = defineMethods<PlaylistsInternals>({
 
   getPlaylistsByIds(ids: Id[]): Playlist[] {
     if (ids.length === 0) return [];
-    const rows = chunkValues(ids).flatMap((idChunk) => {
-      const placeholders = idChunk.map(() => '?').join(',');
-      return this.db
-        .prepare(`SELECT id, name, icon, order_index, created_at, updated_at FROM playlists WHERE id IN (${placeholders}) ORDER BY order_index ASC, created_at ASC`)
-        .all(...idChunk) as Array<{ id: string; name: string; icon: string | null; order_index: number; created_at: string; updated_at: string }>;
-    }).sort((left, right) =>
-      left.order_index - right.order_index
-      || left.created_at.localeCompare(right.created_at)
-      || left.id.localeCompare(right.id)
-    );
+    const rows = queryByIds<{ id: string; name: string; icon: string | null; order_index: number; created_at: string; updated_at: string }>(this.db, ids, (placeholders) => `SELECT id, name, icon, order_index, created_at, updated_at FROM playlists WHERE id IN (${placeholders}) ORDER BY order_index ASC, created_at ASC`).sort(byListOrder);
     return rows.map((row) => ({
       id: row.id,
       name: row.name,
@@ -411,20 +379,13 @@ export const playlistsInternals = defineMethods<PlaylistsInternals>({
 
   getPlaylistRowsByIds(ids: Id[]): PlaylistRow[] {
     if (ids.length === 0) return [];
-    const rows = chunkValues(ids).flatMap((idChunk) => {
-      const placeholders = idChunk.map(() => '?').join(',');
-      return this.db
-        .prepare(
-          `SELECT id, playlist_id, kind, presentation_id, lyric_id, label, color_key, order_index, created_at, updated_at
-           FROM playlist_entries WHERE id IN (${placeholders}) ORDER BY created_at ASC, id ASC`
-        )
-        .all(...idChunk) as Array<{
+    const rows = queryByIds<{
           id: string; playlist_id: string; kind: 'item' | 'separator';
           presentation_id: string | null; lyric_id: string | null;
           label: string | null; color_key: string | null; order_index: number;
           created_at: string; updated_at: string;
-        }>;
-    }).sort((left, right) =>
+        }>(this.db, ids, (placeholders) => `SELECT id, playlist_id, kind, presentation_id, lyric_id, label, color_key, order_index, created_at, updated_at
+           FROM playlist_entries WHERE id IN (${placeholders}) ORDER BY created_at ASC, id ASC`).sort((left, right) =>
       left.created_at.localeCompare(right.created_at)
       || left.id.localeCompare(right.id)
     );

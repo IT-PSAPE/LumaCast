@@ -1,8 +1,8 @@
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import type { ZoomAccount, ZoomMeeting, ZoomMeetingDraft } from '@lumacast/stream-model';
+import { EncryptedAuthFile, base64Url, createPkce, receiveAuthorizationCode, secureEquals, writeOAuthResponse, type AuthorizationResult, type OAuthTokens } from './oauth-support';
 import { electronSecureStorage, type SecureStorage } from './secure-storage';
 
 const ZOOM_AUTH = 'https://zoom.us/oauth/authorize';
@@ -12,29 +12,9 @@ const ZOOM_SCOPES = ['meeting:read:list_meetings', 'meeting:write:meeting', 'use
 const MAX_OAUTH_WAIT_MS = 5 * 60 * 1000;
 const PROVIDER_TIMEOUT_MS = 20_000;
 
-interface OAuthTokens { accessToken: string; refreshToken: string; expiresAt: number; }
-interface StoredZoomAccount { version: 1; encrypted: string; }
 interface StoredZoomAuth { tokens: OAuthTokens; account: ZoomAccount; }
 interface ZoomApiError { code?: number; message?: string; }
 interface ZoomMeetingResource { id?: number | string; topic?: string; start_time?: string; duration?: number; status?: string; }
-
-function base64Url(value: Buffer): string { return value.toString('base64url'); }
-
-export function createZoomPkce(): { verifier: string; challenge: string } {
-  const verifier = base64Url(randomBytes(32));
-  return { verifier, challenge: base64Url(createHash('sha256').update(verifier, 'ascii').digest()) };
-}
-
-function secureEquals(left: string, right: string): boolean {
-  const a = Buffer.from(left);
-  const b = Buffer.from(right);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
-
-function writeOAuthResponse(response: ServerResponse, message: string): void {
-  response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-  response.end(`<!doctype html><html><head><meta charset="utf-8"><title>Sign-in</title></head><body><p>${message}</p><p>You can return to the app.</p></body></html>`);
-}
 
 function parseZoomError(value: unknown, status: number): Error {
   const body = value && typeof value === 'object' ? value as ZoomApiError : {};
@@ -102,7 +82,7 @@ async function withZoomProviderDeadline<T>(parent: AbortSignal | undefined, oper
 }
 
 export class ZoomLiveService {
-  private readonly authFile: string;
+  private readonly authStore: EncryptedAuthFile<StoredZoomAuth>;
   private connectTask: Promise<ZoomAccount> | null = null;
   private connectController: AbortController | null = null;
   private disconnectTask: Promise<void> | null = null;
@@ -111,7 +91,7 @@ export class ZoomLiveService {
   private authWrites: Promise<void> = Promise.resolve();
 
   constructor(
-    private readonly dataDirectory: string,
+    dataDirectory: string,
     private readonly publicClientId: string,
     private readonly openExternal: (url: string) => Promise<void>,
     private readonly fetcher: typeof fetch = fetch,
@@ -119,13 +99,13 @@ export class ZoomLiveService {
     private readonly confidentialClientId = '',
     private readonly clientSecret = '',
   ) {
-    this.authFile = path.join(dataDirectory, 'zoom-auth.json');
+    this.authStore = new EncryptedAuthFile(dataDirectory, path.join(dataDirectory, 'zoom-auth.json'), secureStorage, (value) => Boolean(value.account?.userId), 'Zoom');
   }
 
   async getAccount(signal?: AbortSignal): Promise<ZoomAccount | null> {
     if (this.disconnectTask) return null;
     const generation = this.authGeneration;
-    const stored = await this.loadAuth(signal);
+    const stored = await this.authStore.load(signal);
     signal?.throwIfAborted();
     return generation === this.authGeneration ? stored?.account ?? null : null;
   }
@@ -165,7 +145,7 @@ export class ZoomLiveService {
     this.invalidateAuth();
     // Zoom's token revocation endpoint requires a client secret. A public desktop
     // PKCE client must never ship that secret, so remove only this device's copy.
-    const task = this.withAuthWrite(() => rm(this.authFile, { force: true })).finally(() => {
+    const task = this.withAuthWrite(() => this.authStore.remove()).finally(() => {
       if (this.disconnectTask === task) this.disconnectTask = null;
     });
     this.disconnectTask = task;
@@ -211,9 +191,27 @@ export class ZoomLiveService {
   private async authorize(signal: AbortSignal, generation: number): Promise<ZoomAccount> {
     if (!this.publicClientId) throw new Error('Zoom account connection is not configured. Set LUMASTREAM_ZOOM_PUBLIC_CLIENT_ID and rebuild the app.');
     if (!this.secureStorage.isEncryptionAvailable()) throw new Error('Secure credential storage is unavailable on this device, so Zoom cannot be connected safely.');
-    const { verifier, challenge } = createZoomPkce();
+    const { verifier, challenge } = createPkce();
     const state = base64Url(randomBytes(32));
-    const { code, redirectUri } = await this.receiveAuthorizationCode(state, challenge, signal);
+    const { code, redirectUri } = await receiveAuthorizationCode({
+      provider: 'Zoom',
+      signal,
+      openExternal: this.openExternal,
+      authorizationUrl: (redirectUri) => {
+        const url = new URL(ZOOM_AUTH);
+        url.search = new URLSearchParams({
+          client_id: this.oauthClientId(),
+          redirect_uri: redirectUri,
+          response_type: 'code',
+          scope: ZOOM_SCOPES.join(' '),
+          code_challenge: challenge,
+          code_challenge_method: 'S256',
+          state,
+        }).toString();
+        return url.toString();
+      },
+      handleCallback: (request, response, complete) => this.handleOAuthCallback(request, response, state, complete),
+    });
     signal.throwIfAborted();
     const useConfidentialClient = Boolean(this.confidentialClientId && this.clientSecret);
     const tokenParameters = new URLSearchParams({
@@ -254,80 +252,38 @@ export class ZoomLiveService {
     return account;
   }
 
-  private receiveAuthorizationCode(state: string, challenge: string, signal: AbortSignal): Promise<{ code: string; redirectUri: string }> {
-    return new Promise((resolve, reject) => {
-      const server = createServer((request, response) => {
-        this.handleOAuthCallback(request, response, state, finish);
-      });
-      let settled = false;
-      function finish(result: { code: string; redirectUri: string } | { error: Error }): void {
-        if (settled) return;
-        settled = true;
-        signal.removeEventListener('abort', onAbort);
-        server.close();
-        if ('error' in result) reject(result.error);
-        else resolve(result);
-      }
-      function onAbort(): void { finish({ error: signal.reason instanceof Error ? signal.reason : new Error('Zoom sign-in was cancelled.') }); }
-      server.on('error', (error) => finish({ error }));
-      signal.addEventListener('abort', onAbort, { once: true });
-      if (signal.aborted) { onAbort(); return; }
-      server.listen(0, '127.0.0.1', () => {
-        if (settled) return;
-        const address = server.address();
-        if (!address || typeof address === 'string') { finish({ error: new Error('Could not open a secure local sign-in callback.') }); return; }
-        const redirectUri = `http://127.0.0.1:${address.port}/oauth2callback`;
-        const url = new URL(ZOOM_AUTH);
-        url.search = new URLSearchParams({
-          client_id: this.oauthClientId(),
-          redirect_uri: redirectUri,
-          response_type: 'code',
-          scope: ZOOM_SCOPES.join(' '),
-          code_challenge: challenge,
-          code_challenge_method: 'S256',
-          state,
-        }).toString();
-        try {
-          void this.openExternal(url.toString()).catch((error: unknown) => finish({ error: error instanceof Error ? error : new Error('Could not open the system browser for Zoom sign-in.') }));
-        } catch (error) {
-          finish({ error: error instanceof Error ? error : new Error('Could not open the system browser for Zoom sign-in.') });
-        }
-      });
-    });
-  }
-
   private handleOAuthCallback(
     request: IncomingMessage,
     response: ServerResponse,
     expectedState: string,
-    complete: (result: { code: string; redirectUri: string } | { error: Error }) => void,
+    complete: (result: AuthorizationResult) => void,
   ): void {
     const remoteAddress = request.socket.remoteAddress ?? '';
-    if (!remoteAddress.includes('127.0.0.1')) { writeOAuthResponse(response, 'Invalid sign-in response.'); return; }
+    if (!remoteAddress.includes('127.0.0.1')) { writeOAuthResponse(response, 200, 'Invalid sign-in response.'); return; }
     let callbackUrl: URL;
     try { callbackUrl = new URL(request.url ?? '/', 'http://127.0.0.1'); }
-    catch { writeOAuthResponse(response, 'Invalid sign-in response.'); return; }
+    catch { writeOAuthResponse(response, 200, 'Invalid sign-in response.'); return; }
     if (request.method !== 'GET' || callbackUrl.pathname !== '/oauth2callback') { response.writeHead(404, { 'cache-control': 'no-store' }); response.end('Not found.'); return; }
     const state = callbackUrl.searchParams.get('state') ?? '';
     const code = callbackUrl.searchParams.get('code') ?? '';
     if (!secureEquals(state, expectedState)) {
-      writeOAuthResponse(response, 'Sign-in could not be verified. Return to the app and try again.');
+      writeOAuthResponse(response, 200, 'Sign-in could not be verified. Return to the app and try again.');
       complete({ error: new Error('Zoom sign-in could not be verified. Try connecting again.') });
       return;
     }
     if (callbackUrl.searchParams.has('error')) {
-      writeOAuthResponse(response, 'Zoom sign-in was cancelled.');
+      writeOAuthResponse(response, 200, 'Zoom sign-in was cancelled.');
       complete({ error: new Error('Zoom sign-in was cancelled.') });
       return;
     }
     if (!code) {
-      writeOAuthResponse(response, 'No authorization code was returned.');
+      writeOAuthResponse(response, 200, 'No authorization code was returned.');
       complete({ error: new Error('Zoom did not return an authorization code.') });
       return;
     }
     const port = request.socket.localPort;
-    if (!port) { writeOAuthResponse(response, 'Invalid sign-in callback.'); complete({ error: new Error('The Zoom sign-in callback was invalid.') }); return; }
-    writeOAuthResponse(response, 'Zoom is connected.');
+    if (!port) { writeOAuthResponse(response, 200, 'Invalid sign-in callback.'); complete({ error: new Error('The Zoom sign-in callback was invalid.') }); return; }
+    writeOAuthResponse(response, 200, 'Zoom is connected.');
     complete({ code, redirectUri: `http://127.0.0.1:${port}/oauth2callback` });
   }
 
@@ -368,7 +324,7 @@ export class ZoomLiveService {
     if (this.disconnectTask) await this.disconnectTask;
     signal.throwIfAborted();
     this.assertAuthGeneration(generation);
-    const stored = await this.loadAuth(signal);
+    const stored = await this.authStore.load(signal);
     signal.throwIfAborted();
     this.assertAuthGeneration(generation);
     if (!stored) throw new Error('Connect a Zoom account first.');
@@ -400,7 +356,7 @@ export class ZoomLiveService {
     return this.withAuthWrite(async () => {
       signal.throwIfAborted();
       this.assertAuthGeneration(generation);
-      const stored = await this.loadAuth(signal);
+      const stored = await this.authStore.load(signal);
       signal.throwIfAborted();
       this.assertAuthGeneration(generation);
       if (!stored || stored.account.userId !== current.account.userId) throw new Error('The Zoom account changed. Try again.');
@@ -414,19 +370,6 @@ export class ZoomLiveService {
 
   private oauthClientId(): string {
     return this.confidentialClientId && this.clientSecret ? this.confidentialClientId : this.publicClientId;
-  }
-
-  private async loadAuth(signal?: AbortSignal): Promise<StoredZoomAuth | null> {
-    signal?.throwIfAborted();
-    if (!this.secureStorage.isEncryptionAvailable()) return null;
-    try {
-      const raw = JSON.parse(await readFile(this.authFile, { encoding: 'utf8', signal })) as StoredZoomAccount;
-      signal?.throwIfAborted();
-      if (raw.version !== 1 || typeof raw.encrypted !== 'string') return null;
-      const value = JSON.parse(this.secureStorage.decryptString(Buffer.from(raw.encrypted, 'base64'))) as StoredZoomAuth;
-      if (!value?.tokens?.accessToken || !value.tokens.refreshToken || !Number.isFinite(value.tokens.expiresAt) || !value.account?.userId) return null;
-      return value;
-    } catch { signal?.throwIfAborted(); return null; }
   }
 
   private assertAuthGeneration(generation: number): void {
@@ -446,18 +389,10 @@ export class ZoomLiveService {
     return result;
   }
 
-  private async saveAuth(value: StoredZoomAuth, generation: number, signal: AbortSignal): Promise<void> {
-    signal.throwIfAborted();
-    this.assertAuthGeneration(generation);
-    if (!this.secureStorage.isEncryptionAvailable()) throw new Error('Secure credential storage became unavailable. Reconnect Zoom after enabling OS secure storage.');
-    await mkdir(this.dataDirectory, { recursive: true });
-    const temporary = `${this.authFile}.${randomBytes(8).toString('hex')}.tmp`;
-    const record: StoredZoomAccount = { version: 1, encrypted: this.secureStorage.encryptString(JSON.stringify(value)).toString('base64') };
-    try {
-      await writeFile(temporary, JSON.stringify(record), { encoding: 'utf8', mode: 0o600 });
+  private saveAuth(value: StoredZoomAuth, generation: number, signal: AbortSignal): Promise<void> {
+    return this.authStore.save(value, () => {
       signal.throwIfAborted();
       this.assertAuthGeneration(generation);
-      await rename(temporary, this.authFile);
-    } finally { await rm(temporary, { force: true }).catch(() => undefined); }
+    });
   }
 }

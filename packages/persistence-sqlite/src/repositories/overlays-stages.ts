@@ -4,7 +4,8 @@ import { decodeOverlayAnimationJson } from '@lumacast/protocol';
 import type { OverlayCreateInput, OverlayUpdateInput, StageCreateInput, StageUpdateInput, SnapshotPatch } from '@lumacast/protocol';
 import type { SlideElement, Overlay, Stage } from '@lumacast/composition';
 import { defineMethods } from './define';
-import { DEFAULT_W, DEFAULT_H, chunkValues, persistedContext, normalizeOverlayAnimation } from './support';
+import type { SizedContainerRow } from './support';
+import { DEFAULT_W, DEFAULT_H, persistedContext, normalizeOverlayAnimation, byListOrder, queryByIds, SIZED_CONTAINER_COLUMNS, toSizedContainer, upsertSql } from './support';
 
 /** Named SQL statements for this module. */
 const SQL = {
@@ -27,31 +28,9 @@ const SQL = {
   selectIdFromStages2: `SELECT id FROM stages ORDER BY order_index ASC, created_at ASC, id ASC`,
   updateStagesById2: `UPDATE stages SET order_index = ? WHERE id = ?`,
   selectStagesById2: `SELECT id, name, width, height FROM stages WHERE id = ?`,
-  selectOverlays: `SELECT id, name, enabled, animation_json, order_index, created_at, updated_at
-    FROM overlays
-    ORDER BY order_index ASC, created_at ASC, id ASC`,
-  selectStages2: `SELECT id, name, width, height, order_index, created_at, updated_at
-    FROM stages
-    ORDER BY order_index ASC, created_at ASC`,
   selectIdAndOrderIndexFromStages: `SELECT id, order_index FROM stages ORDER BY order_index ASC, created_at ASC, id ASC`,
-  upsertOverlays: `INSERT INTO overlays (id, name, enabled, animation_json, order_index, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      name = excluded.name,
-      enabled = excluded.enabled,
-      animation_json = excluded.animation_json,
-      order_index = excluded.order_index,
-      created_at = excluded.created_at,
-      updated_at = excluded.updated_at`,
-  upsertStages: `INSERT INTO stages (id, name, width, height, order_index, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      name = excluded.name,
-      width = excluded.width,
-      height = excluded.height,
-      order_index = excluded.order_index,
-      created_at = excluded.created_at,
-      updated_at = excluded.updated_at`,
+  upsertOverlays: upsertSql('overlays', ['id', 'name', 'enabled', 'animation_json', 'order_index', 'created_at', 'updated_at']),
+  upsertStages: upsertSql('stages', ['id', 'name', 'width', 'height', 'order_index', 'created_at', 'updated_at']),
 } as const;
 
 export interface OverlaysStagesApi {
@@ -73,7 +52,20 @@ export interface OverlaysStagesApi {
   duplicateStage(stageId: Id): SnapshotPatch;
 }
 
+interface OverlayRow {
+  id: string;
+  name: string;
+  enabled: number;
+  animation_json: string;
+  order_index: number;
+  created_at: string;
+  updated_at: string;
+}
+
+const SELECT_OVERLAYS = 'SELECT id, name, enabled, animation_json, order_index, created_at, updated_at FROM overlays';
+
 export interface OverlaysStagesInternals {
+  toOverlays(rows: OverlayRow[], operation: string): Overlay[];
   getOverlaysByIds(ids: Id[]): Overlay[];
   getOverlays(): Overlay[];
   getStages(): Stage[];
@@ -94,7 +86,7 @@ export const overlaysStagesApi = defineMethods<OverlaysStagesApi>({
 
     const nextOrder = this.getNextOrderIndex('overlays');
 
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       this.db
         .prepare(
           SQL.insertOverlays
@@ -110,8 +102,7 @@ export const overlaysStagesApi = defineMethods<OverlaysStagesApi>({
         );
       this.createContainerSlide(slideId, 'overlay', overlayId, DEFAULT_W, DEFAULT_H, now);
       this.replaceContainerElements(slideId, elements, now);
-    });
-    tx();
+    })();
 
     return this.buildPatch({ upsertOverlayIds: [overlayId] });
   },
@@ -131,7 +122,7 @@ export const overlaysStagesApi = defineMethods<OverlaysStagesApi>({
 
     const slideId = `${input.id}:slide`;
     const now = nowIso();
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       if (input.elements !== undefined) {
         this.replaceContainerElements(slideId, input.elements, now);
       }
@@ -145,8 +136,7 @@ export const overlaysStagesApi = defineMethods<OverlaysStagesApi>({
           now,
           input.id,
         );
-    });
-    tx();
+    })();
 
     return this.buildPatch({ upsertOverlayIds: [input.id] });
   },
@@ -160,12 +150,11 @@ export const overlaysStagesApi = defineMethods<OverlaysStagesApi>({
 
   deleteOverlay(overlayId: Id): SnapshotPatch {
     const slideId = `${overlayId}:slide`;
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       // Drop the owning slide first (its overlay_id FK references the overlay).
       this.deleteContainerSlide(slideId);
       this.db.prepare(SQL.deleteOverlaysById).run(overlayId);
-    });
-    tx();
+    })();
     const upsertOverlayIds = this.normalizeOrderIndex('overlays');
     return this.buildPatch({ deletedOverlayIds: [overlayId], upsertOverlayIds });
   },
@@ -193,7 +182,7 @@ export const overlaysStagesApi = defineMethods<OverlaysStagesApi>({
       .prepare(SQL.selectStages)
       .get() as { next_order: number };
 
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       this.db
         .prepare(
           SQL.insertStages
@@ -201,8 +190,7 @@ export const overlaysStagesApi = defineMethods<OverlaysStagesApi>({
         .run(stageId, input.name, width, height, nextOrderRow.next_order, now, now);
       this.createContainerSlide(slideId, 'stage', stageId, width, height, now);
       this.replaceContainerElements(slideId, elements, now);
-    });
-    tx();
+    })();
 
     return this.buildPatch({ upsertStageIds: [stageId] });
   },
@@ -226,7 +214,7 @@ export const overlaysStagesApi = defineMethods<OverlaysStagesApi>({
     const now = nowIso();
     const width = input.width ?? existing.width;
     const height = input.height ?? existing.height;
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       if (input.elements !== undefined) {
         this.replaceContainerElements(slideId, input.elements, now);
       }
@@ -244,8 +232,7 @@ export const overlaysStagesApi = defineMethods<OverlaysStagesApi>({
           now,
           input.id,
         );
-    });
-    tx();
+    })();
 
     return this.buildPatch({ upsertStageIds: [input.id] });
   },
@@ -254,12 +241,11 @@ export const overlaysStagesApi = defineMethods<OverlaysStagesApi>({
     const exists = this.db.prepare(SQL.selectIdFromStagesById).get(stageId);
     if (!exists) throw new Error(`Stage not found: ${stageId}`);
     const slideId = `${stageId}:slide`;
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       // Drop the owning slide first (its stage_id FK references the stage).
       this.deleteContainerSlide(slideId);
       this.db.prepare(SQL.deleteStagesById).run(stageId);
-    });
-    tx();
+    })();
     this.normalizeStageOrder();
     const remainingStageIds = (this.db.prepare(SQL.selectIdFromStages).all() as Array<{ id: string }>).map((row) => row.id);
     return this.buildPatch({ deletedStageIds: [stageId], upsertStageIds: remainingStageIds });
@@ -284,10 +270,9 @@ export const overlaysStagesApi = defineMethods<OverlaysStagesApi>({
     reordered.splice(targetOrder, 0, siblings[currentIndex]);
 
     const update = this.db.prepare(SQL.updateStagesById2);
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       reordered.forEach((sibling, index) => update.run(index, sibling.id));
-    });
-    tx();
+    })();
 
     return this.buildPatch({ upsertStageIds: reordered.map((sibling) => sibling.id) });
   },
@@ -317,7 +302,7 @@ export const overlaysStagesApi = defineMethods<OverlaysStagesApi>({
       updatedAt: now,
     }));
 
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       this.db
         .prepare(
           SQL.insertStages
@@ -325,8 +310,7 @@ export const overlaysStagesApi = defineMethods<OverlaysStagesApi>({
         .run(newId, `${existing.name} copy`, existing.width, existing.height, nextOrderRow.next_order, now, now);
       this.createContainerSlide(newSlideId, 'stage', newId, existing.width, existing.height, now);
       this.replaceContainerElements(newSlideId, clonedElements, now);
-    });
-    tx();
+    })();
 
     return this.buildPatch({ upsertStageIds: [newId] });
   },
@@ -335,162 +319,51 @@ export const overlaysStagesApi = defineMethods<OverlaysStagesApi>({
 export const overlaysStagesInternals = defineMethods<OverlaysStagesInternals>({
   getOverlaysByIds(ids: Id[]): Overlay[] {
     if (ids.length === 0) return [];
-    const rows = chunkValues(ids).flatMap((idChunk) => {
-      const placeholders = idChunk.map(() => '?').join(',');
-      return this.db
-        .prepare(`SELECT id, name, enabled, animation_json, order_index, created_at, updated_at FROM overlays WHERE id IN (${placeholders}) ORDER BY order_index ASC, created_at ASC, id ASC`)
-        .all(...idChunk) as Array<{ id: string; name: string; enabled: number; animation_json: string; order_index: number; created_at: string; updated_at: string }>;
-    }).sort((left, right) =>
-      left.order_index - right.order_index
-      || left.created_at.localeCompare(right.created_at)
-      || left.id.localeCompare(right.id)
-    );
-    const slideIds = rows.map((row) => `${row.id}:slide`);
-    const elementsBySlideId = this.getSlideElementsBySlideIdsMap(slideIds, 'getOverlaysByIds');
-    const backgroundsBySlideId = this.getSlideBackgroundsBySlideIds(slideIds, 'getOverlaysByIds');
-    return rows.map((row) => {
-      const slideId = `${row.id}:slide`;
-      return {
-        id: row.id,
-        slideId,
-        name: row.name,
-        enabled: row.enabled === 1,
-        order: row.order_index,
-        elements: elementsBySlideId.get(slideId) ?? [],
-        background: backgroundsBySlideId.get(slideId) ?? null,
-        animation: normalizeOverlayAnimation(decodeOverlayAnimationJson(row.animation_json, persistedContext('getOverlaysByIds', `overlays.${row.id}.animation_json`))),
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-      };
-    });
+    const rows = queryByIds<OverlayRow>(this.db, ids, (placeholders) => `${SELECT_OVERLAYS} WHERE id IN (${placeholders}) ORDER BY order_index ASC, created_at ASC, id ASC`).sort(byListOrder);
+    return this.toOverlays(rows, 'getOverlaysByIds');
   },
 
   getOverlays(): Overlay[] {
-    const rows = this.db
-      .prepare(
-        SQL.selectOverlays
-      )
-      .all() as Array<{
-      id: string;
-      name: string;
-      enabled: number;
-      animation_json: string;
-      order_index: number;
-      created_at: string;
-      updated_at: string;
-    }>;
-    const slideIds = rows.map((row) => `${row.id}:slide`);
-    const elementsBySlideId = this.getSlideElementsBySlideIdsMap(slideIds, 'getOverlays');
-    const backgroundsBySlideId = this.getSlideBackgroundsBySlideIds(slideIds, 'getOverlays');
+    return this.toOverlays(this.db.prepare(`${SELECT_OVERLAYS} ORDER BY order_index ASC, created_at ASC, id ASC`).all<OverlayRow>(), 'getOverlays');
+  },
 
-    return rows.map((row) => {
-      const slideId = `${row.id}:slide`;
-      return {
-        id: row.id,
-        slideId,
-        name: row.name,
-        enabled: row.enabled === 1,
-        order: row.order_index,
-        elements: elementsBySlideId.get(slideId) ?? [],
-        background: backgroundsBySlideId.get(slideId) ?? null,
-        animation: normalizeOverlayAnimation(decodeOverlayAnimationJson(row.animation_json, persistedContext('getOverlays', `overlays.${row.id}.animation_json`))),
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-      };
-    });
+  toOverlays(rows: OverlayRow[], operation: string): Overlay[] {
+    return this.withContainerSlides(rows, operation, (row, slide) => ({
+      id: row.id,
+      slideId: slide.slideId,
+      name: row.name,
+      enabled: row.enabled === 1,
+      order: row.order_index,
+      elements: slide.elements,
+      background: slide.background,
+      animation: normalizeOverlayAnimation(decodeOverlayAnimationJson(row.animation_json, persistedContext(operation, `overlays.${row.id}.animation_json`))),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
   },
 
   getStages(): Stage[] {
     const rows = this.db
-      .prepare(
-        SQL.selectStages2
-      )
-      .all() as Array<{
-      id: string;
-      name: string;
-      width: number;
-      height: number;
-      order_index: number;
-      created_at: string;
-      updated_at: string;
-    }>;
-    const slideIds = rows.map((row) => `${row.id}:slide`);
-    const elementsBySlideId = this.getSlideElementsBySlideIdsMap(slideIds, 'getStages');
-    const backgroundsBySlideId = this.getSlideBackgroundsBySlideIds(slideIds, 'getStages');
-
-    return rows.map((row) => {
-      const slideId = `${row.id}:slide`;
-      return {
-        id: row.id,
-        slideId,
-        name: row.name,
-        width: row.width,
-        height: row.height,
-        order: row.order_index,
-        elements: elementsBySlideId.get(slideId) ?? [],
-        background: backgroundsBySlideId.get(slideId) ?? null,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-      };
-    });
+      .prepare(`SELECT ${SIZED_CONTAINER_COLUMNS} FROM stages ORDER BY order_index ASC, created_at ASC`)
+      .all<SizedContainerRow>();
+    return this.withContainerSlides(rows, 'getStages', toSizedContainer);
   },
 
   getStagesByIds(ids: Id[]): Stage[] {
     if (ids.length === 0) return [];
-    const rows = chunkValues(ids).flatMap((idChunk) => {
-      const placeholders = idChunk.map(() => '?').join(',');
-      return this.db
-        .prepare(
-          `SELECT id, name, width, height, order_index, created_at, updated_at
-           FROM stages
-           WHERE id IN (${placeholders})
-           ORDER BY order_index ASC, created_at ASC`
-        )
-        .all(...idChunk) as Array<{
-          id: string;
-          name: string;
-          width: number;
-          height: number;
-          order_index: number;
-          created_at: string;
-          updated_at: string;
-        }>;
-    }).sort((left, right) =>
-      left.order_index - right.order_index
-      || left.created_at.localeCompare(right.created_at)
-      || left.id.localeCompare(right.id)
-    );
-    const slideIds = rows.map((row) => `${row.id}:slide`);
-    const elementsBySlideId = this.getSlideElementsBySlideIdsMap(slideIds, 'getStagesByIds');
-    const backgroundsBySlideId = this.getSlideBackgroundsBySlideIds(slideIds, 'getStagesByIds');
-
-    return rows.map((row) => {
-      const slideId = `${row.id}:slide`;
-      return {
-        id: row.id,
-        slideId,
-        name: row.name,
-        width: row.width,
-        height: row.height,
-        order: row.order_index,
-        elements: elementsBySlideId.get(slideId) ?? [],
-        background: backgroundsBySlideId.get(slideId) ?? null,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-      };
-    });
+    const rows = queryByIds<SizedContainerRow>(this.db, ids, (placeholders) => `SELECT ${SIZED_CONTAINER_COLUMNS} FROM stages WHERE id IN (${placeholders}) ORDER BY order_index ASC, created_at ASC`).sort(byListOrder);
+    return this.withContainerSlides(rows, 'getStagesByIds', toSizedContainer);
   },
 
   normalizeStageOrder(): void {
     const rows = this.db.prepare(SQL.selectIdAndOrderIndexFromStages).all() as Array<{ id: string; order_index: number }>;
     const update = this.db.prepare(SQL.updateStagesById2);
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       rows.forEach((row, index) => {
         if (row.order_index === index) return;
         update.run(index, row.id);
       });
-    });
-    tx();
+    })();
   },
 
   upsertOverlayRows(rows: readonly Overlay[] | undefined): void {

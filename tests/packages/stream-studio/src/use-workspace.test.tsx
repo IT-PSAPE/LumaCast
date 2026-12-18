@@ -2,13 +2,8 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useWorkspace } from '../../../../packages/stream-studio/src/features/workspace/use-workspace';
 import { createDefaultProject, type StreamAPI, type StreamWorkspace } from '@lumacast/stream-model';
+import { deferred } from './support/deferred';
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
-  return { promise, resolve, reject };
-}
 function workspace(collectionId = 'collection-a', profileId = 'profile-a'): StreamWorkspace {
   return { activeCollectionId: collectionId, collections: [{ id: collectionId, name: collectionId }], activeProfileId: profileId, profiles: [{ id: profileId, name: profileId }], project: { ...createDefaultProject(), studioMode: false } };
 }

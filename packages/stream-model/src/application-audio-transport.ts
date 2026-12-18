@@ -1,5 +1,4 @@
 /** Interleaved stereo float32 at 48 kHz. Queue bounds exclude stream/OS buffers. */
-export const APPLICATION_AUDIO_FRAME_BYTES = 8;
 export const APPLICATION_AUDIO_PACKET_BYTES = 7680;
 export const APPLICATION_AUDIO_WINDOW_PACKETS = 5;
 export const APPLICATION_AUDIO_PACKET_MS = 20;

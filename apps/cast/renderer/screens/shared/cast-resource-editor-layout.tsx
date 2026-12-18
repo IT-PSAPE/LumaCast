@@ -8,12 +8,10 @@ interface CastResourceEditorLayoutProps {
   listPaneId: string;
   layersPaneId: string;
   listTitle: string;
-  addActionId: string;
-  createActionLabel: string;
-  emptyTitle: string;
-  emptyDescription: string;
-  hasItems: boolean;
-  onCreate: () => void;
+  /** The entries of the + menu. */
+  createEntries: Array<{ id: string; label: string; onSelect: () => void }>;
+  /** Shown in place of the list while there is nothing to list. Leave out when the list draws its own empty state. */
+  emptyState?: { title: string; description: string } | null;
   listContent: ReactNode;
   layersContent: ReactNode;
   canvasContent: ReactNode;
@@ -25,12 +23,8 @@ export function CastResourceEditorLayout({
   listPaneId,
   layersPaneId,
   listTitle,
-  addActionId,
-  createActionLabel,
-  emptyTitle,
-  emptyDescription,
-  hasItems,
-  onCreate,
+  createEntries,
+  emptyState,
   listContent,
   layersContent,
   canvasContent,
@@ -51,22 +45,20 @@ export function CastResourceEditorLayout({
                       trigger={(
                         <Button.Icon variant="default" size="md" label="Add"><Plus /></Button.Icon>
                       )}
-                      entries={[
-                        { id: addActionId, label: createActionLabel, onSelect: onCreate },
-                      ]}
+                      entries={createEntries}
                     />
                   </Panel.HeaderActions>
                 </Panel.Header>
                 <Panel.Body className="flex flex-col items-start scrollbar-hidden">
-                  {hasItems ? (
+                  {emptyState ? (
+                    <EmptyState.Root fill>
+                      <EmptyState.Title>{emptyState.title}</EmptyState.Title>
+                      <EmptyState.Description>{emptyState.description}</EmptyState.Description>
+                    </EmptyState.Root>
+                  ) : (
                     <ScrollArea className="size-full" viewportClassName="p-2 scroll-p-2">
                       {listContent}
                     </ScrollArea>
-                  ) : (
-                    <EmptyState.Root fill>
-                      <EmptyState.Title>{emptyTitle}</EmptyState.Title>
-                      <EmptyState.Description>{emptyDescription}</EmptyState.Description>
-                    </EmptyState.Root>
                   )}
                 </Panel.Body>
               </Panel>

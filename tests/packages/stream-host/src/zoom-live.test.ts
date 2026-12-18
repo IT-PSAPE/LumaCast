@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ZoomLiveService, createZoomPkce } from '../../../../packages/stream-host/src/zoom-live';
+import { ZoomLiveService } from '../../../../packages/stream-host/src/zoom-live';
 
 const temporaryDirectories: string[] = [];
 const tokens = { accessToken: 'access-token', refreshToken: 'refresh-token', expiresAt: Date.now() + 60 * 60 * 1000 };
@@ -52,12 +52,6 @@ function deferred<T>() {
 }
 
 describe('Zoom Meeting integration', () => {
-  it('creates an S256 PKCE challenge from a high-entropy verifier', () => {
-    const { verifier, challenge } = createZoomPkce();
-    expect(verifier).toMatch(/^[A-Za-z0-9_-]{40,60}$/);
-    expect(challenge).toBe(createHash('sha256').update(verifier, 'ascii').digest('base64url'));
-  });
-
   it('connects with state-checked loopback PKCE and stores refresh credentials encrypted', async () => {
     const requests: Array<{ url: string; init?: RequestInit }> = [];
     const fetcher: typeof fetch = vi.fn(async (input, init) => {

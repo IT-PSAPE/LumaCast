@@ -5,16 +5,7 @@ import type { AudioMixerEngine } from '../../../../packages/stream-studio/src/au
 import { useRecording } from '../../../../packages/stream-studio/src/features/recording';
 import { useReplayBuffer } from '../../../../packages/stream-studio/src/features/replay-buffer';
 import { webmFixture } from './webm-replay-fixture';
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-}
+import { deferred } from './support/deferred';
 
 class FakeTrack {
   stop = vi.fn();

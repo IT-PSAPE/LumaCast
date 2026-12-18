@@ -104,10 +104,6 @@ function readNormalizedMediaRect(value: unknown): MediaCrop | null {
   return { x, y, width, height };
 }
 
-export function supportsVisualStyling(type: SlideElement['type']): boolean {
-  return type === 'shape' || type === 'text';
-}
-
 export function readVisualPayload(type: SlideElement['type'], payload: SlideElementPayload): VisualPayloadState {
   const shapePayload = payload as Partial<ShapeElementPayload>;
   const textPayload = payload as Partial<TextElementPayload>;

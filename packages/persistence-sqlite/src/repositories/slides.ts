@@ -4,14 +4,11 @@ import { createId, nowIso } from '@lumacast/kernel';
 import type { Id } from '@lumacast/kernel';
 import type { SlideBackgroundUpdateInput, SlideCreateInput, SlideNotesUpdateInput, SlideOrderUpdateInput, SnapshotPatch } from '@lumacast/protocol';
 import { defineMethods } from './define';
-import { DEFAULT_W, DEFAULT_H, THEME_TABLE_BY_TYPE, ITEM_OWNER_COLUMN_BY_TYPE, encodeOverrideKeysColumn } from './support';
+import { DEFAULT_W, DEFAULT_H, THEME_TABLE_BY_TYPE, ITEM_OWNER_COLUMN_BY_TYPE, INSERT_SLIDE_ELEMENT_SQL, slideElementParams, upsertSql } from './support';
 import type { ContainerKind, ItemOwnerRow } from './support';
 
 /** Named SQL statements for this module. */
 const SQL = {
-  insertSlideElements: `INSERT INTO slide_elements
-    (id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, theme_override_keys_json, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   insertSlides: `INSERT INTO slides (id, presentation_id, lyric_id, kind, width, height, notes, background_json, background_source, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   selectPresentationIdAndLyricIdFromSlidesById: `SELECT presentation_id, lyric_id FROM slides WHERE id = ?`,
   deleteSlideElementsBySlideId: `DELETE FROM slide_elements WHERE slide_id = ?`,
@@ -32,41 +29,8 @@ const SQL = {
   insertSlides3: `INSERT INTO slides (id, presentation_id, lyric_id, presentation_theme_id, lyric_theme_id, overlay_theme_id, overlay_id, stage_id, kind, width, height, notes, order_index, created_at, updated_at)
     VALUES (?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, '', 0, ?, ?)`,
   updateSlidesById4: `UPDATE slides SET width = ?, height = ?, updated_at = ? WHERE id = ?`,
-  upsertSlides: `INSERT INTO slides
-     (id, presentation_id, lyric_id, kind, width, height, notes, background_json, background_source, order_index, tag_id, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      presentation_id = excluded.presentation_id,
-      lyric_id = excluded.lyric_id,
-      kind = excluded.kind,
-      width = excluded.width,
-      height = excluded.height,
-      notes = excluded.notes,
-      background_json = excluded.background_json,
-      background_source = excluded.background_source,
-      order_index = excluded.order_index,
-      tag_id = excluded.tag_id,
-      created_at = excluded.created_at,
-      updated_at = excluded.updated_at`,
-  upsertSlideElements: `INSERT INTO slide_elements
-     (id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, theme_override_keys_json, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      slide_id = excluded.slide_id,
-      type = excluded.type,
-      x = excluded.x,
-      y = excluded.y,
-      width = excluded.width,
-      height = excluded.height,
-      rotation = excluded.rotation,
-      opacity = excluded.opacity,
-      z_index = excluded.z_index,
-      layer = excluded.layer,
-      payload_json = excluded.payload_json,
-      source_theme_element_id = excluded.source_theme_element_id,
-      theme_override_keys_json = excluded.theme_override_keys_json,
-      created_at = excluded.created_at,
-      updated_at = excluded.updated_at`,
+  upsertSlides: upsertSql('slides', ['id', 'presentation_id', 'lyric_id', 'kind', 'width', 'height', 'notes', 'background_json', 'background_source', 'order_index', 'tag_id', 'created_at', 'updated_at']),
+  upsertSlideElements: upsertSql('slide_elements', ['id', 'slide_id', 'type', 'x', 'y', 'width', 'height', 'rotation', 'opacity', 'z_index', 'layer', 'payload_json', 'source_theme_element_id', 'theme_override_keys_json', 'created_at', 'updated_at']),
   upsertSlides2: `INSERT INTO slides
      (id, presentation_id, lyric_id, presentation_theme_id, lyric_theme_id, overlay_theme_id, overlay_id, stage_id, kind, width, height, notes, background_json, background_source, order_index, created_at, updated_at)
     VALUES (?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, 0, ?, ?)
@@ -136,10 +100,6 @@ export const slidesApi = defineMethods<SlidesApi>({
     const ownerColumn = ITEM_OWNER_COLUMN_BY_TYPE[owner.type];
     const currentOrder = (this.db.prepare(`SELECT MAX(order_index) AS maxOrder FROM slides WHERE ${ownerColumn} = ?`).get(owner.id) as { maxOrder: number | null }).maxOrder ?? -1;
     const theme = owner.themeId ? this.getThemeRowById(THEME_TABLE_BY_TYPE[owner.type], owner.themeId) : null;
-    const insertElement = this.db.prepare(
-      SQL.insertSlideElements
-    );
-
     this.db
       .prepare(
         SQL.insertSlides
@@ -180,26 +140,7 @@ export const slidesApi = defineMethods<SlidesApi>({
         }]
         : [];
 
-    for (const element of initialElements) {
-      insertElement.run(
-        element.id,
-        slideId,
-        element.type,
-        element.x,
-        element.y,
-        element.width,
-        element.height,
-        element.rotation,
-        element.opacity,
-        element.zIndex,
-        element.layer,
-        JSON.stringify(element.payload),
-        element.sourceThemeElementId ?? null,
-        encodeOverrideKeysColumn(element.themeOverrideKeys),
-        now,
-        now,
-      );
-    }
+    this.insertSlideElementsRows(initialElements.map((element) => ({ ...element, slideId, createdAt: now })), now);
 
     return this.buildPatch({
       upsertSlideIds: [slideId],
@@ -314,9 +255,7 @@ export const slidesApi = defineMethods<SlidesApi>({
     const insertSlide = this.db.prepare(
       SQL.insertSlides2
     );
-    const insertElement = this.db.prepare(
-      SQL.insertSlideElements
-    );
+    const insertElement = this.db.prepare(INSERT_SLIDE_ELEMENT_SQL);
 
     const newElementIds: Id[] = [];
     const tx = this.db.transaction(() => {
@@ -462,28 +401,19 @@ export const slidesInternals = defineMethods<SlidesInternals>({
 
   replaceContainerElements(slideId: Id, elements: SlideElement[], now: string): void {
     this.db.prepare(SQL.deleteSlideElementsBySlideId).run(slideId);
-    const insert = this.db.prepare(
-      SQL.insertSlideElements
-    );
+    const insert = this.db.prepare(INSERT_SLIDE_ELEMENT_SQL);
     for (const element of elements) {
-      insert.run(
-        element.id ?? createId(),
+      insert.run(...slideElementParams({
+        ...element,
+        id: element.id ?? createId(),
         slideId,
-        element.type,
-        element.x,
-        element.y,
-        element.width,
-        element.height,
-        element.rotation ?? 0,
-        element.opacity ?? 1,
-        element.zIndex ?? 0,
-        element.layer ?? 'content',
-        JSON.stringify(element.payload),
-        element.sourceThemeElementId ?? null,
-        encodeOverrideKeysColumn(element.themeOverrideKeys),
-        element.createdAt ?? now,
-        element.updatedAt ?? now,
-      );
+        rotation: element.rotation ?? 0,
+        opacity: element.opacity ?? 1,
+        zIndex: element.zIndex ?? 0,
+        layer: element.layer ?? 'content',
+        createdAt: element.createdAt ?? now,
+        updatedAt: element.updatedAt ?? now,
+      }));
     }
   },
 
@@ -509,29 +439,8 @@ export const slidesInternals = defineMethods<SlidesInternals>({
 
   insertSlideElementsRows(elements: readonly SlideElement[], now: string): void {
     if (elements.length === 0) return;
-    const insertElement = this.db.prepare(
-      SQL.insertSlideElements
-    );
-    for (const element of elements) {
-      insertElement.run(
-        element.id,
-        element.slideId,
-        element.type,
-        element.x,
-        element.y,
-        element.width,
-        element.height,
-        element.rotation,
-        element.opacity,
-        element.zIndex,
-        element.layer,
-        JSON.stringify(element.payload),
-        element.sourceThemeElementId ?? null,
-        encodeOverrideKeysColumn(element.themeOverrideKeys),
-        element.createdAt,
-        now,
-      );
-    }
+    const insertElement = this.db.prepare(INSERT_SLIDE_ELEMENT_SQL);
+    for (const element of elements) insertElement.run(...slideElementParams({ ...element, updatedAt: now }));
   },
 
   upsertSlideRows(rows: readonly Slide[] | undefined): void {
@@ -564,24 +473,7 @@ export const slidesInternals = defineMethods<SlidesInternals>({
       SQL.upsertSlideElements
     );
     for (const row of rows) {
-      upsert.run(
-        row.id,
-        row.slideId,
-        row.type,
-        row.x,
-        row.y,
-        row.width,
-        row.height,
-        row.rotation,
-        row.opacity,
-        row.zIndex,
-        row.layer,
-        JSON.stringify(row.payload),
-        row.sourceThemeElementId ?? null,
-        encodeOverrideKeysColumn(row.themeOverrideKeys),
-        row.createdAt,
-        row.updatedAt,
-      );
+      upsert.run(...slideElementParams(row));
     }
   },
 

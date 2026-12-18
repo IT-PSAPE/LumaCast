@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useObservabilityPort } from './observability-port';
-import { NDI_OUTPUT_NAMES, ndiOutputRecord, type AppSnapshot, type NdiDiagnostics, type NdiOutputConfig, type NdiOutputConfigMap, type NdiOutputName, type NdiOutputState } from '@lumacast/protocol';
-import type { SnapshotPatch } from '@lumacast/protocol';
+import { NDI_OUTPUT_NAMES, ndiOutputRecord, type NdiDiagnostics, type NdiOutputConfig, type NdiOutputConfigMap, type NdiOutputName, type NdiOutputState } from '@lumacast/protocol';
 import type { ThemeMode } from '../types/ui';
-import { useAppStore, useShallow } from './app-store';
+import { useAppStore, useShallow, type AppStoreState } from './app-store';
 import { castApi } from '@renderer/runtime/cast-gateway';
 import {
   deriveNdiOutputStatus,
-  isSenderLive,
   ndiOutputStatusFromKey,
   ndiOutputStatusKey,
   type NdiOutputStatus,
@@ -15,23 +13,10 @@ import {
 
 // ─── Types ──────────────────────────────────────────────────────────
 
-interface CastSlice {
-  snapshot: AppSnapshot | null;
-  isLoadingSnapshot: boolean;
-  snapshotLoadError: string | null;
-  canUndo: boolean;
-  canRedo: boolean;
-  mutate: (action: () => Promise<AppSnapshot>) => Promise<AppSnapshot>;
-  mutatePatch: (action: () => Promise<SnapshotPatch>) => Promise<AppSnapshot>;
-  applyPatchLocally: (patch: SnapshotPatch) => Promise<AppSnapshot | null>;
-  beginHistoryBatch: () => void;
-  endHistoryBatch: () => void;
-  undo: () => Promise<void>;
-  redo: () => Promise<void>;
-  runOperation: <T>(text: string, action: () => Promise<T>) => Promise<T>;
-  setStatusText: (text: string) => void;
-  retrySnapshotLoad: () => Promise<void>;
-}
+type CastSlice = Pick<AppStoreState,
+  | 'snapshot' | 'isLoadingSnapshot' | 'snapshotLoadError' | 'canUndo' | 'canRedo'
+  | 'mutate' | 'mutatePatch' | 'applyPatchLocally' | 'beginHistoryBatch' | 'endHistoryBatch'
+  | 'undo' | 'redo' | 'runOperation' | 'setStatusText' | 'retrySnapshotLoad'>;
 
 interface ThemeSlice {
   state: { themeMode: ThemeMode; resolvedTheme: 'light' | 'dark' };
@@ -46,17 +31,7 @@ interface NdiSlice {
   };
 }
 
-interface StatusBarStateSlice {
-  isRunningOperation: boolean;
-  operationText: string | null;
-  statusText: string;
-  statusSeq: number;
-}
-
-interface NdiLiveStateSlice {
-  audienceLive: boolean;
-  stageLive: boolean;
-}
+type StatusBarStateSlice = Pick<AppStoreState, 'isRunningOperation' | 'operationText' | 'statusText' | 'statusSeq'>;
 
 // ─── Provider (bootstrap-only; state lives in zustand store) ────────
 
@@ -244,15 +219,6 @@ export function useStatusBarState(): StatusBarStateSlice {
 
 export function useNdiDiagnostics(): NdiDiagnostics | null {
   return useAppStore((s) => s.ndiDiagnostics);
-}
-
-export function useNdiLiveState(): NdiLiveStateSlice {
-  return useAppStore(
-    useShallow((s) => ({
-      audienceLive: isSenderLive(s.ndiDiagnostics?.senders.audience ?? null),
-      stageLive: isSenderLive(s.ndiDiagnostics?.senders.stage ?? null),
-    })),
-  );
 }
 
 /**

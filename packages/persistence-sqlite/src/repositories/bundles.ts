@@ -8,7 +8,7 @@ import type { Id } from '@lumacast/kernel';
 import { SqliteDatabase } from '../sqlite';
 import { isBrokenMediaSource, toCastMediaSource } from '../media-source-utils';
 import { defineMethods } from './define';
-import { DEFAULT_W, DEFAULT_H, THEME_TABLE_BY_TYPE, ITEM_TABLE_BY_TYPE, ITEM_OWNER_COLUMN_BY_TYPE, themeContainerKind, persistedContext, encodeOverrideKeysColumn, normalizeOverlayAnimation } from './support';
+import { DEFAULT_W, DEFAULT_H, THEME_TABLE_BY_TYPE, ITEM_TABLE_BY_TYPE, ITEM_OWNER_COLUMN_BY_TYPE, themeContainerKind, persistedContext, INSERT_SLIDE_ELEMENT_SQL, slideElementParams, normalizeOverlayAnimation } from './support';
 
 /** Named SQL statements for this module. */
 const SQL = {
@@ -19,9 +19,6 @@ const SQL = {
   insertLyrics: `INSERT INTO lyrics (id, title, theme_id, blank_slide_mode, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
   insertSlides: `INSERT INTO slides (id, presentation_id, lyric_id, kind, width, height, notes, background_json, background_source, order_index, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  insertSlideElements: `INSERT INTO slide_elements
-    (id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, theme_override_keys_json, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   insertImageAssets: `INSERT INTO image_assets (id, name, src, width, height, duration, codec, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   insertVideoAssets: `INSERT INTO video_assets (id, name, src, width, height, duration, codec, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   insertAudioAssets: `INSERT INTO audio_assets (id, name, src, width, height, duration, codec, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -332,9 +329,7 @@ export const bundlesApi = defineMethods<BundlesApi>({
     const insertSlide = this.db.prepare(
       SQL.insertSlides
     );
-    const insertElement = this.db.prepare(
-      SQL.insertSlideElements
-    );
+    const insertElement = this.db.prepare(INSERT_SLIDE_ELEMENT_SQL);
     const insertImageAsset = this.db.prepare(
       SQL.insertImageAssets
     );
@@ -375,9 +370,9 @@ export const bundlesApi = defineMethods<BundlesApi>({
       lyric: (this.db.prepare(SQL.selectLyrics).get() as { next_order: number }).next_order,
     };
     const nextOrderByThemeType: Record<ThemeOwnerType, number> = {
-      presentation: this.getNextThemeOrderIndex('presentation_themes'),
-      lyric: this.getNextThemeOrderIndex('lyric_themes'),
-      overlay: this.getNextThemeOrderIndex('overlay_themes'),
+      presentation: this.getNextOrderIndex('presentation_themes'),
+      lyric: this.getNextOrderIndex('lyric_themes'),
+      overlay: this.getNextOrderIndex('overlay_themes'),
     };
 
     const tx = this.db.transaction(() => {
@@ -479,24 +474,14 @@ export const bundlesApi = defineMethods<BundlesApi>({
                 const resolvedSourceThemeElementId = mappedProvenance && item.themeId && mappedProvenance.originalThemeId === item.themeId
                   ? mappedProvenance.newId
                   : null;
-                insertElement.run(
-                  nextElement.id,
-                  newSlideId,
-                  nextElement.type,
-                  nextElement.x,
-                  nextElement.y,
-                  nextElement.width,
-                  nextElement.height,
-                  nextElement.rotation,
-                  nextElement.opacity,
-                  nextElement.zIndex,
-                  nextElement.layer,
-                  JSON.stringify(nextElement.payload),
-                  resolvedSourceThemeElementId,
-                  resolvedSourceThemeElementId ? encodeOverrideKeysColumn(nextElement.themeOverrideKeys) : null,
-                  now,
-                  now,
-                );
+                insertElement.run(...slideElementParams({
+                  ...nextElement,
+                  slideId: newSlideId,
+                  sourceThemeElementId: resolvedSourceThemeElementId,
+                  themeOverrideKeys: resolvedSourceThemeElementId ? nextElement.themeOverrideKeys : null,
+                  createdAt: now,
+                  updatedAt: now,
+                }));
               });
             });
         });

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createDefaultStreamServiceSettings, type StreamAPI, type StreamRuntimeStatus, type StreamServiceSettings, type ZoomAccount, type ZoomMeeting } from '@lumacast/stream-model';
 import { ZoomDock } from '../../../../packages/stream-studio/src/docks/zoom-dock';
+import { deferred } from './support/deferred';
 
 afterEach(() => {
   cleanup();
@@ -12,12 +13,6 @@ afterEach(() => {
 const account: ZoomAccount = { userId: 'zoom-user', displayName: 'Host', email: 'host@example.com' };
 const meeting: ZoomMeeting = { id: 'meeting-1', topic: 'Town hall', startTime: '2030-10-20T14:00:00Z', durationMinutes: 60, status: 'waiting' };
 const nextMeeting: ZoomMeeting = { id: 'meeting-2', topic: 'Product launch', startTime: '2030-10-21T15:00:00Z', durationMinutes: 45, status: 'waiting' };
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => { resolve = done; });
-  return { promise, resolve };
-}
 
 function renderDock({
   settings: patch,

@@ -4,19 +4,31 @@ import { decodeSlideElementPayload, decodeSlideElementPayloadJson } from '@lumac
 import type { ElementCreateInput, ElementUpdateInput, SnapshotPatch } from '@lumacast/protocol';
 import type { SlideElement } from '@lumacast/composition';
 import { defineMethods } from './define';
-import { persistedContext, resolvedInputContext, encodeOverrideKeysColumn } from './support';
+import type { RepositoryContext } from './context';
+import { persistedContext, resolvedInputContext, encodeOverrideKeysColumn, INSERT_SLIDE_ELEMENT_SQL, slideElementParams } from './support';
 
 /** Named SQL statements for this module. */
 const SQL = {
-  insertSlideElements: `INSERT INTO slide_elements
-    (id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, theme_override_keys_json, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   selectSlideElementsById: `SELECT * FROM slide_elements WHERE id = ?`,
   updateSlideElementsById: `UPDATE slide_elements
     SET x = ?, y = ?, width = ?, height = ?, rotation = ?, opacity = ?, z_index = ?, layer = ?, payload_json = ?, theme_override_keys_json = ?, updated_at = ?
     WHERE id = ?`,
   deleteSlideElementsById: `DELETE FROM slide_elements WHERE id = ?`,
 } as const;
+
+/** `INSERT_SLIDE_ELEMENT_SQL` parameters for a new element, with the defaults a create input may omit. */
+function newElementParams(repo: RepositoryContext, input: ElementCreateInput, id: Id, now: string): unknown[] {
+  return slideElementParams({
+    ...input,
+    id,
+    rotation: input.rotation ?? 0,
+    opacity: input.opacity ?? 1,
+    zIndex: input.zIndex ?? 0,
+    layer: input.layer ?? repo.inferLayer(input.type),
+    createdAt: now,
+    updatedAt: now,
+  } as SlideElement);
+}
 
 export interface ElementsApi {
   createElement(input: ElementCreateInput): SnapshotPatch;
@@ -33,60 +45,20 @@ export const elementsApi = defineMethods<ElementsApi>({
   createElement(input: ElementCreateInput): SnapshotPatch {
     const now = nowIso();
     const newId = input.id ?? createId();
-    this.db
-      .prepare(
-        SQL.insertSlideElements
-      )
-      .run(
-        newId,
-        input.slideId,
-        input.type,
-        input.x,
-        input.y,
-        input.width,
-        input.height,
-        input.rotation ?? 0,
-        input.opacity ?? 1,
-        input.zIndex ?? 0,
-        input.layer ?? this.inferLayer(input.type),
-        JSON.stringify(input.payload),
-        input.sourceThemeElementId ?? null,
-        encodeOverrideKeysColumn(input.themeOverrideKeys),
-        now,
-        now
-      );
+    this.db.prepare(INSERT_SLIDE_ELEMENT_SQL).run(...newElementParams(this, input, newId, now));
     return this.buildPatch({ upsertSlideElementIds: [newId] });
   },
 
   createElementsBatch(inputs: ElementCreateInput[]): SnapshotPatch {
     if (inputs.length === 0) return this.buildPatch({});
     const now = nowIso();
-    const insert = this.db.prepare(
-      SQL.insertSlideElements
-    );
+    const insert = this.db.prepare(INSERT_SLIDE_ELEMENT_SQL);
     const newIds: Id[] = [];
     const tx = this.db.transaction((batchInputs: ElementCreateInput[]) => {
       for (const input of batchInputs) {
         const newId = input.id ?? createId();
         newIds.push(newId);
-        insert.run(
-          newId,
-          input.slideId,
-          input.type,
-          input.x,
-          input.y,
-          input.width,
-          input.height,
-          input.rotation ?? 0,
-          input.opacity ?? 1,
-          input.zIndex ?? 0,
-          input.layer ?? this.inferLayer(input.type),
-          JSON.stringify(input.payload),
-          input.sourceThemeElementId ?? null,
-          encodeOverrideKeysColumn(input.themeOverrideKeys),
-          now,
-          now
-        );
+        insert.run(...newElementParams(this, input, newId, now));
       }
     });
     tx(inputs);

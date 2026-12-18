@@ -3,14 +3,9 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { createDefaultStreamServiceSettings, type StreamAPI, type StreamServiceSettings, type ZoomMeeting } from '@lumacast/stream-model';
 import { useYouTubeChannel } from '../../../../packages/stream-studio/src/features/channels/use-youtube-channel';
 import { useZoomChannel } from '../../../../packages/stream-studio/src/features/channels/use-zoom-channel';
+import { deferred } from './support/deferred';
 
 afterEach(cleanup);
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => { resolve = done; });
-  return { promise, resolve };
-}
 
 const STOPPED = { state: 'stopped' } as const;
 

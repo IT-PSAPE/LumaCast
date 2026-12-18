@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, render, renderHook, waitFor } from '@testing-library/react';
-import type { NdiDiagnostics } from '@lumacast/protocol';
+import type { NdiActiveSenderDiagnostics, NdiDiagnostics } from '@lumacast/protocol';
 import { createDefaultNdiOutputConfigs, ndiOutputRecord } from '@lumacast/protocol';
-import { AppProvider, useAppStore, useCast, useNdi, useNdiLiveState } from '../../../../../apps/cast/renderer/contexts/app-context';
+import { createEmptySenderAudioDiagnostics, createEmptySenderPerformanceDiagnostics } from '../../../../../packages/engine/src/ndi-diagnostics';
+import { AppProvider, useAppStore, useCast, useNdi } from '../../../../../apps/cast/renderer/contexts/app-context';
 
 const { recordObsEvent, matchMediaMock, defaultMediaQuery } = vi.hoisted(() => {
   const mediaQuery = {
@@ -28,6 +29,21 @@ vi.mock('../../../../../apps/cast/renderer/contexts/observability-port', () => (
 }));
 
 const baselineState = useAppStore.getState();
+
+function createSender(senderName: string, connectionCount: number | null, framesSent: number): NdiActiveSenderDiagnostics {
+  return {
+    senderName,
+    width: 1920,
+    height: 1080,
+    withAlpha: false,
+    asyncVideoSend: false,
+    connectionCount,
+    tally: null,
+    startedAtMs: 1,
+    performance: { ...createEmptySenderPerformanceDiagnostics(), framesSent },
+    audio: { ...createEmptySenderAudioDiagnostics(), lastSampleRate: 48000, lastChannels: 2 },
+  };
+}
 
 function createDiagnostics({
   audienceSenderName = null,
@@ -55,148 +71,8 @@ function createDiagnostics({
     activeSender: null,
     senders: {
       ...ndiOutputRecord(() => null),
-      audience: audienceSenderName
-        ? {
-            senderName: audienceSenderName,
-            width: 1920,
-            height: 1080,
-            withAlpha: false,
-            asyncVideoSend: false,
-            connectionCount: audienceConnectionCount,
-            tally: null,
-            startedAtMs: 1,
-            performance: {
-              framesCaptured: 0,
-              framesSent: audienceFramesSent,
-              framesReplayed: 0,
-              framesRejected: 0,
-              skippedCaptures: 0,
-              framesDroppedBackpressure: 0,
-              correctiveFrameRetries: 0,
-              frameDrops: {
-                backpressure: 0,
-                ackTimeout: 0,
-                captureFailed: 0,
-                bitmapFailed: 0,
-                invalidPayload: 0,
-                outputDisabled: 0,
-                senderUnavailable: 0,
-                nativeSendFailed: 0,
-              },
-              bytesReceived: 0,
-              cacheCopyBytes: 0,
-              avgCaptureDurationMs: 0,
-              avgReadbackDurationMs: 0,
-              avgSendDurationMs: 0,
-              p50SendDurationMs: 0,
-              p95SendDurationMs: 0,
-              p99SendDurationMs: 0,
-              sendIntervalJitterMs: 0,
-              lastFrameBytes: 0,
-              minFrameBytes: 0,
-              maxFrameBytes: 0,
-              blackoutFramesSent: 0,
-              pipeline: {
-                frameAgeAtNativeSend: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                signatureToNativeSend: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                activateToNativeSend: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                takeToNativeSend: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                takeReasonToNativeSend: {
-                  sequential: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                  jump: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                  crossItem: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                  automation: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                },
-                captureToRendererSend: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                rendererToMainIpc: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                mainHandler: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                mainToHostIpc: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                directWorkerToHostIpc: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                hostToNative: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-              },
-            },
-            audio: {
-              audioFramesReceived: 0,
-              audioFramesSent: 0,
-              audioFramesRejected: 0,
-              audioSamplesSent: 0,
-              audioSilenceFramesSent: 0,
-              lastSampleRate: 48000,
-              lastChannels: 2,
-            },
-          }
-        : null,
-      stage: stageSenderName
-        ? {
-            senderName: stageSenderName,
-            width: 1920,
-            height: 1080,
-            withAlpha: false,
-            asyncVideoSend: false,
-            connectionCount: stageConnectionCount,
-            tally: null,
-            startedAtMs: 1,
-            performance: {
-              framesCaptured: 0,
-              framesSent: stageFramesSent,
-              framesReplayed: 0,
-              framesRejected: 0,
-              skippedCaptures: 0,
-              framesDroppedBackpressure: 0,
-              correctiveFrameRetries: 0,
-              frameDrops: {
-                backpressure: 0,
-                ackTimeout: 0,
-                captureFailed: 0,
-                bitmapFailed: 0,
-                invalidPayload: 0,
-                outputDisabled: 0,
-                senderUnavailable: 0,
-                nativeSendFailed: 0,
-              },
-              bytesReceived: 0,
-              cacheCopyBytes: 0,
-              avgCaptureDurationMs: 0,
-              avgReadbackDurationMs: 0,
-              avgSendDurationMs: 0,
-              p50SendDurationMs: 0,
-              p95SendDurationMs: 0,
-              p99SendDurationMs: 0,
-              sendIntervalJitterMs: 0,
-              lastFrameBytes: 0,
-              minFrameBytes: 0,
-              maxFrameBytes: 0,
-              blackoutFramesSent: 0,
-              pipeline: {
-                frameAgeAtNativeSend: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                signatureToNativeSend: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                activateToNativeSend: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                takeToNativeSend: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                takeReasonToNativeSend: {
-                  sequential: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                  jump: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                  crossItem: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                  automation: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                },
-                captureToRendererSend: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                rendererToMainIpc: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                mainHandler: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                mainToHostIpc: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                directWorkerToHostIpc: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-                hostToNative: { p50: 0, p95: 0, lastMs: 0, count: 0 },
-              },
-            },
-            audio: {
-              audioFramesReceived: 0,
-              audioFramesSent: 0,
-              audioFramesRejected: 0,
-              audioSamplesSent: 0,
-              audioSilenceFramesSent: 0,
-              lastSampleRate: 48000,
-              lastChannels: 2,
-            },
-          }
-        : null,
+      audience: audienceSenderName ? createSender(audienceSenderName, audienceConnectionCount, audienceFramesSent) : null,
+      stage: stageSenderName ? createSender(stageSenderName, stageConnectionCount, stageFramesSent) : null,
     },
     availabilityDrops: ndiOutputRecord(() => ({ outputDisabled: 0, senderUnavailable: 0 })),
     sourceStatus: 'idle',
@@ -277,39 +153,13 @@ describe('app-context selectors', () => {
     expect(recordObsEvent).toHaveBeenCalledWith('ndi', 'NDI output enabled', { name: 'audience' });
     expect(recordObsEvent).toHaveBeenCalledWith('ndi', 'NDI output enabled', { name: 'stage' });
   });
-
-  it('keeps derived NDI live state stable when only sender counters change', () => {
-    useAppStore.setState({
-      ndiDiagnostics: createDiagnostics({ audienceSenderName: 'Audience', audienceFramesSent: 1 }),
-    });
-
-    let renders = 0;
-    const { result } = renderHook(() => {
-      renders += 1;
-      return useNdiLiveState();
-    });
-
-    act(() => {
-      useAppStore.setState({
-        ndiDiagnostics: createDiagnostics({ audienceSenderName: 'Audience', audienceFramesSent: 2 }),
-      });
-    });
-
-    expect(renders).toBe(1);
-    expect(result.current.audienceLive).toBe(true);
-
-    act(() => {
-      useAppStore.setState({
-        ndiDiagnostics: createDiagnostics({ audienceSenderName: 'Audience', audienceFramesSent: 0 }),
-      });
-    });
-
-    expect(renders).toBe(2);
-    expect(result.current.audienceLive).toBe(false);
-  });
 });
 
 describe('AppProvider observability synthesis', () => {
+  beforeEach(() => {
+    recordObsEvent.mockReset();
+  });
+
   it('records every sender-name and lastError transition while diagnostics stream', async () => {
     const onNdiDiagnosticsChanged = vi.fn();
     const onNdiOutputStateChanged = vi.fn();

@@ -1,8 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, vi } from 'vitest';
 import type { Id } from '@lumacast/kernel';
 import type { SlideElement } from '@lumacast/composition';
-import { createTestRepository, repositoryDatabase } from '../../../../packages/persistence-sqlite/src/test-support';
+import { repositoryDatabase } from '../../../../packages/persistence-sqlite/src/test-support';
 import type { CastRepository } from '../../../../packages/persistence-sqlite/src/store';
+import { repositoryTest } from './repository-test';
+import { failOnPrepare } from './repository-helpers';
+
+const it = repositoryTest({ seed: false });
 
 function collectSqlExecutions(repo: CastRepository) {
   const db = repositoryDatabase(repo);
@@ -50,22 +54,6 @@ function countSqlExecutionsMatching(executions: ReadonlyMap<string, number>, pat
   return count;
 }
 
-function failOnPrepare(target: CastRepository, match: string, occurrence = 1): () => void {
-  const db = repositoryDatabase(target);
-  const original = db.prepare.bind(db);
-  let seen = 0;
-  const spy = vi.spyOn(db, 'prepare').mockImplementation((sql: string) => {
-    if (sql.includes(match)) {
-      seen += 1;
-      if (seen === occurrence) {
-        throw new Error(`forced failure: ${match} #${occurrence}`);
-      }
-    }
-    return original(sql);
-  });
-  return () => spy.mockRestore();
-}
-
 function makeThemeElement(id: Id, text: string, zIndex: number): SlideElement {
   const now = new Date().toISOString();
   return {
@@ -95,439 +83,344 @@ function makeThemeElement(id: Id, text: string, zIndex: number): SlideElement {
 
 const SQLITE_VARIABLE_LIMIT_BOUNDARY = 1005;
 
+function createClearAllCue(repo: CastRepository): Id {
+  return repo.createCue({ kind: 'overlay.clearAll', payload: {} }).upserts.cues![0]!.id;
+}
+
+function createCueAndAutomation(repo: CastRepository): { cueId: Id; automationId: Id } {
+  const cueId = createClearAllCue(repo);
+  const automationId = repo.createAutomation({
+    name: 'Automation',
+    description: '',
+    steps: [{ kind: 'cue', cueId }],
+  }).upserts.automations![0]!.id;
+  return { cueId, automationId };
+}
+
+function createSlideTakeBinding(repo: CastRepository, sourceId: string, targetType: 'cue' | 'automation', targetId: Id) {
+  return repo.createTriggerBinding({
+    triggerType: 'slide.take',
+    sourceId,
+    targetType,
+    targetId,
+    config: {},
+  });
+}
+
+function createPresentationTheme(repo: CastRepository): Id {
+  return repo.createTheme({
+    name: 'Presentation Theme',
+    themeType: 'presentation',
+    width: 1920,
+    height: 1080,
+    elements: [makeThemeElement('theme-el-1', 'Theme', 1)],
+  }).upserts.presentationThemes![0]!.id;
+}
+
+function duplicateFirstSlideTwice(repo: CastRepository, itemId: Id): void {
+  const firstSlide = repo.getSnapshot().slides.find((slide) => slide.presentationId === itemId)!;
+  repo.duplicateSlide(firstSlide.id);
+  repo.duplicateSlide(firstSlide.id);
+}
+
 describe('Issue #240 repository regressions', () => {
-  it('builds cue, automation, and trigger-binding patches from direct id reads instead of full-table scans', () => {
-    const { repository: repo, close, cleanup } = createTestRepository({ seed: false });
-    try {
-      const cueSql = collectSqlExecutions(repo);
-      const cuePatch = repo.createCue({ kind: 'overlay.clearAll', payload: {} });
-      cueSql.restore();
-      expect(cuePatch.upserts.cues).toHaveLength(1);
-      expect(countSqlExecutionsMatching(cueSql.executions, /FROM cues ORDER BY updated_at DESC/)).toBe(0);
-      expect(countSqlExecutionsMatching(cueSql.executions, /FROM cues WHERE id IN \(\?\)/)).toBe(1);
+  it('builds cue, automation, and trigger-binding patches from direct id reads instead of full-table scans', ({ repo }) => {
+    const cueSql = collectSqlExecutions(repo);
+    const cuePatch = repo.createCue({ kind: 'overlay.clearAll', payload: {} });
+    cueSql.restore();
+    expect(cuePatch.upserts.cues).toHaveLength(1);
+    expect(countSqlExecutionsMatching(cueSql.executions, /FROM cues ORDER BY updated_at DESC/)).toBe(0);
+    expect(countSqlExecutionsMatching(cueSql.executions, /FROM cues WHERE id IN \(\?\)/)).toBe(1);
 
-      const cueId = cuePatch.upserts.cues![0]!.id;
-      const automationSql = collectSqlExecutions(repo);
-      const automationPatch = repo.createAutomation({
-        name: 'Automation',
-        description: '',
-        steps: [{ kind: 'cue', cueId }],
-      });
-      automationSql.restore();
-      expect(automationPatch.upserts.automations).toHaveLength(1);
-      expect(countSqlExecutionsMatching(automationSql.executions, /FROM automations ORDER BY order_index ASC/)).toBe(0);
-      expect(countSqlExecutionsMatching(automationSql.executions, /FROM automations WHERE id IN \(\?\)/)).toBe(1);
+    const cueId = cuePatch.upserts.cues![0]!.id;
+    const automationSql = collectSqlExecutions(repo);
+    const automationPatch = repo.createAutomation({
+      name: 'Automation',
+      description: '',
+      steps: [{ kind: 'cue', cueId }],
+    });
+    automationSql.restore();
+    expect(automationPatch.upserts.automations).toHaveLength(1);
+    expect(countSqlExecutionsMatching(automationSql.executions, /FROM automations ORDER BY order_index ASC/)).toBe(0);
+    expect(countSqlExecutionsMatching(automationSql.executions, /FROM automations WHERE id IN \(\?\)/)).toBe(1);
 
-      const automationId = automationPatch.upserts.automations![0]!.id;
-      const bindingSql = collectSqlExecutions(repo);
-      const bindingPatch = repo.createTriggerBinding({
-        triggerType: 'slide.take',
-        sourceId: 'KeyK',
-        targetType: 'automation',
-        targetId: automationId,
-        config: {},
-      });
-      bindingSql.restore();
-      expect(bindingPatch.upserts.triggerBindings).toHaveLength(1);
-      expect(countSqlExecutionsMatching(bindingSql.executions, /FROM trigger_bindings ORDER BY created_at ASC/)).toBe(0);
-      expect(countSqlExecutionsMatching(bindingSql.executions, /FROM trigger_bindings WHERE id IN \(\?\)/)).toBe(1);
-    } finally {
-      close();
-      cleanup();
-    }
+    const automationId = automationPatch.upserts.automations![0]!.id;
+    const bindingSql = collectSqlExecutions(repo);
+    const bindingPatch = repo.createTriggerBinding({
+      triggerType: 'slide.take',
+      sourceId: 'KeyK',
+      targetType: 'automation',
+      targetId: automationId,
+      config: {},
+    });
+    bindingSql.restore();
+    expect(bindingPatch.upserts.triggerBindings).toHaveLength(1);
+    expect(countSqlExecutionsMatching(bindingSql.executions, /FROM trigger_bindings ORDER BY created_at ASC/)).toBe(0);
+    expect(countSqlExecutionsMatching(bindingSql.executions, /FROM trigger_bindings WHERE id IN \(\?\)/)).toBe(1);
   });
 
-  it('deletes a cue after dependent automation steps and cue bindings are removed, preserving FK validity and patch semantics', () => {
-    const { repository: repo, close, cleanup } = createTestRepository({ seed: false });
-    try {
-      const cueId = repo.createCue({ kind: 'overlay.clearAll', payload: {} }).upserts.cues![0]!.id;
-      const automationId = repo.createAutomation({
-        name: 'Automation',
-        description: '',
-        steps: [{ kind: 'cue', cueId }],
-      }).upserts.automations![0]!.id;
-      const bindingId = repo.createTriggerBinding({
-        triggerType: 'slide.take',
-        sourceId: 'KeyC',
-        targetType: 'cue',
-        targetId: cueId,
-        config: {},
-      }).upserts.triggerBindings![0]!.id;
+  it('deletes a cue after dependent automation steps and cue bindings are removed, preserving FK validity and patch semantics', ({ repo }) => {
+    const { cueId, automationId } = createCueAndAutomation(repo);
+    const bindingId = createSlideTakeBinding(repo, 'KeyC', 'cue', cueId).upserts.triggerBindings![0]!.id;
 
-      const patch = repo.deleteCue(cueId);
-      const snapshot = repo.getSnapshot();
-      const foreignKeyViolations = repositoryDatabase(repo).prepare('PRAGMA foreign_key_check').all();
+    const patch = repo.deleteCue(cueId);
+    const snapshot = repo.getSnapshot();
+    const foreignKeyViolations = repositoryDatabase(repo).prepare('PRAGMA foreign_key_check').all();
 
-      expect(patch.deletes.cues).toEqual([cueId]);
-      expect(patch.deletes.triggerBindings).toEqual([bindingId]);
-      expect(patch.upserts.automations?.map((automation) => automation.id)).toEqual([automationId]);
-      expect(snapshot.cues.some((cue) => cue.id === cueId)).toBe(false);
-      expect(snapshot.automations.find((automation) => automation.id === automationId)?.steps).toHaveLength(0);
-      expect(snapshot.triggerBindings.some((binding) => binding.id === bindingId)).toBe(false);
-      expect(foreignKeyViolations).toEqual([]);
-    } finally {
-      close();
-      cleanup();
-    }
+    expect(patch.deletes.cues).toEqual([cueId]);
+    expect(patch.deletes.triggerBindings).toEqual([bindingId]);
+    expect(patch.upserts.automations?.map((automation) => automation.id)).toEqual([automationId]);
+    expect(snapshot.cues.some((cue) => cue.id === cueId)).toBe(false);
+    expect(snapshot.automations.find((automation) => automation.id === automationId)?.steps).toHaveLength(0);
+    expect(snapshot.triggerBindings.some((binding) => binding.id === bindingId)).toBe(false);
+    expect(foreignKeyViolations).toEqual([]);
   });
 
-  it('rolls back cue deletion if cleanup fails after automation steps were removed but before the parent cue is deleted', () => {
-    const { repository: repo, close, cleanup } = createTestRepository({ seed: false });
+  it('rolls back cue deletion if cleanup fails after automation steps were removed but before the parent cue is deleted', ({ repo }) => {
+    const { cueId, automationId } = createCueAndAutomation(repo);
+    createSlideTakeBinding(repo, 'KeyC', 'cue', cueId);
+
+    const restore = failOnPrepare(repo, "DELETE FROM trigger_bindings WHERE target_type = 'cue' AND target_id = ?");
     try {
-      const cueId = repo.createCue({ kind: 'overlay.clearAll', payload: {} }).upserts.cues![0]!.id;
-      const automationId = repo.createAutomation({
-        name: 'Automation',
-        description: '',
-        steps: [{ kind: 'cue', cueId }],
-      }).upserts.automations![0]!.id;
-      repo.createTriggerBinding({
-        triggerType: 'slide.take',
-        sourceId: 'KeyC',
-        targetType: 'cue',
-        targetId: cueId,
-        config: {},
-      });
-
-      const restore = failOnPrepare(repo, "DELETE FROM trigger_bindings WHERE target_type = 'cue' AND target_id = ?");
-      try {
-        expect(() => repo.deleteCue(cueId)).toThrow(/forced failure/);
-      } finally {
-        restore();
-      }
-
-      const snapshot = repo.getSnapshot();
-      expect(snapshot.cues.some((cue) => cue.id === cueId)).toBe(true);
-      expect(snapshot.automations.find((automation) => automation.id === automationId)?.steps).toHaveLength(1);
-      expect(snapshot.triggerBindings.some((binding) => binding.targetType === 'cue' && binding.targetId === cueId)).toBe(true);
+      expect(() => repo.deleteCue(cueId)).toThrow(/forced failure/);
     } finally {
-      close();
-      cleanup();
+      restore();
     }
+
+    const snapshot = repo.getSnapshot();
+    expect(snapshot.cues.some((cue) => cue.id === cueId)).toBe(true);
+    expect(snapshot.automations.find((automation) => automation.id === automationId)?.steps).toHaveLength(1);
+    expect(snapshot.triggerBindings.some((binding) => binding.targetType === 'cue' && binding.targetId === cueId)).toBe(true);
   });
 
-  it('rolls back automation deletion if a later delete step fails', () => {
-    const { repository: repo, close, cleanup } = createTestRepository({ seed: false });
+  it('rolls back automation deletion if a later delete step fails', ({ repo }) => {
+    const { automationId } = createCueAndAutomation(repo);
+    createSlideTakeBinding(repo, 'KeyM', 'automation', automationId);
+
+    const restore = failOnPrepare(repo, "DELETE FROM trigger_bindings WHERE target_type = 'automation' AND target_id = ?");
     try {
-      const cueId = repo.createCue({ kind: 'overlay.clearAll', payload: {} }).upserts.cues![0]!.id;
-      const automationId = repo.createAutomation({
-        name: 'Automation',
-        description: '',
-        steps: [{ kind: 'cue', cueId }],
-      }).upserts.automations![0]!.id;
-      repo.createTriggerBinding({
-        triggerType: 'slide.take',
-        sourceId: 'KeyM',
-        targetType: 'automation',
-        targetId: automationId,
-        config: {},
-      });
-
-      const restore = failOnPrepare(repo, "DELETE FROM trigger_bindings WHERE target_type = 'automation' AND target_id = ?");
-      try {
-        expect(() => repo.deleteAutomation(automationId)).toThrow(/forced failure/);
-      } finally {
-        restore();
-      }
-
-      const snapshot = repo.getSnapshot();
-      expect(snapshot.automations.some((automation) => automation.id === automationId)).toBe(true);
-      expect(snapshot.triggerBindings.some((binding) => binding.targetType === 'automation' && binding.targetId === automationId)).toBe(true);
+      expect(() => repo.deleteAutomation(automationId)).toThrow(/forced failure/);
     } finally {
-      close();
-      cleanup();
+      restore();
     }
+
+    const snapshot = repo.getSnapshot();
+    expect(snapshot.automations.some((automation) => automation.id === automationId)).toBe(true);
+    expect(snapshot.triggerBindings.some((binding) => binding.targetType === 'automation' && binding.targetId === automationId)).toBe(true);
   });
 
-  it('deletes and renormalizes automations inside one outer transaction without nested-transaction errors', () => {
-    const { repository: repo, close, cleanup } = createTestRepository({ seed: false });
-    try {
-      const alphaId = repo.createAutomation({ name: 'Alpha', description: '', steps: [] }).upserts.automations![0]!.id;
-      const betaId = repo.createAutomation({ name: 'Beta', description: '', steps: [] }).upserts.automations![0]!.id;
-      const gammaId = repo.createAutomation({ name: 'Gamma', description: '', steps: [] }).upserts.automations![0]!.id;
+  it('deletes and renormalizes automations inside one outer transaction without nested-transaction errors', ({ repo }) => {
+    const alphaId = repo.createAutomation({ name: 'Alpha', description: '', steps: [] }).upserts.automations![0]!.id;
+    const betaId = repo.createAutomation({ name: 'Beta', description: '', steps: [] }).upserts.automations![0]!.id;
+    const gammaId = repo.createAutomation({ name: 'Gamma', description: '', steps: [] }).upserts.automations![0]!.id;
 
-      expect(() => repo.deleteAutomation(betaId)).not.toThrow();
+    expect(() => repo.deleteAutomation(betaId)).not.toThrow();
 
-      const automations = repo.getSnapshot().automations;
-      expect(automations.some((automation) => automation.id === betaId)).toBe(false);
-      expect(automations.find((automation) => automation.id === alphaId)?.order).toBe(0);
-      expect(automations.find((automation) => automation.id === gammaId)?.order).toBe(1);
-    } finally {
-      close();
-      cleanup();
-    }
+    const automations = repo.getSnapshot().automations;
+    expect(automations.some((automation) => automation.id === betaId)).toBe(false);
+    expect(automations.find((automation) => automation.id === alphaId)?.order).toBe(0);
+    expect(automations.find((automation) => automation.id === gammaId)?.order).toBe(1);
   });
 
-  it('loads container themes, overlays, and stages without per-container slide reads during snapshot assembly', () => {
-    const { repository: repo, close, cleanup } = createTestRepository({ seed: false });
-    try {
-      repo.createTheme({ name: 'Presentation Theme', themeType: 'presentation', width: 1920, height: 1080, elements: [makeThemeElement('pt-1', 'P', 1)] });
-      repo.createTheme({ name: 'Lyric Theme', themeType: 'lyric', width: 1920, height: 1080, elements: [makeThemeElement('lt-1', 'L', 1)] });
-      repo.createOverlay({ name: 'Overlay', elements: [makeThemeElement('ov-1', 'O', 1)] });
-      repo.createStage({ name: 'Stage', width: 1920, height: 1080, elements: [makeThemeElement('st-1', 'S', 1)] });
+  it('loads container themes, overlays, and stages without per-container slide reads during snapshot assembly', ({ repo }) => {
+    repo.createTheme({ name: 'Presentation Theme', themeType: 'presentation', width: 1920, height: 1080, elements: [makeThemeElement('pt-1', 'P', 1)] });
+    repo.createTheme({ name: 'Lyric Theme', themeType: 'lyric', width: 1920, height: 1080, elements: [makeThemeElement('lt-1', 'L', 1)] });
+    repo.createOverlay({ name: 'Overlay', elements: [makeThemeElement('ov-1', 'O', 1)] });
+    repo.createStage({ name: 'Stage', width: 1920, height: 1080, elements: [makeThemeElement('st-1', 'S', 1)] });
 
-      const tracker = collectSqlExecutions(repo);
-      repo.getSnapshot();
-      tracker.restore();
+    const tracker = collectSqlExecutions(repo);
+    repo.getSnapshot();
+    tracker.restore();
 
-      expect(tracker.executions.get('SELECT background_json FROM slides WHERE id = ?') ?? 0).toBe(0);
-      expect(
-        tracker.executions.get(
-          `SELECT id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, created_at, updated_at
+    expect(tracker.executions.get('SELECT background_json FROM slides WHERE id = ?') ?? 0).toBe(0);
+    expect(
+      tracker.executions.get(
+        `SELECT id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, created_at, updated_at
          FROM slide_elements
          WHERE slide_id = ?
          ORDER BY layer ASC, z_index ASC, created_at ASC`
-        ) ?? 0
-      ).toBe(0);
-      expect(tracker.getTotalExecutions()).toBeLessThanOrEqual(30);
-      expect(tracker.getReadExecutions()).toBeLessThanOrEqual(30);
-    } finally {
-      close();
-      cleanup();
-    }
+      ) ?? 0
+    ).toBe(0);
+    expect(tracker.getTotalExecutions()).toBeLessThanOrEqual(30);
+    expect(tracker.getReadExecutions()).toBeLessThanOrEqual(30);
   });
 
-  it('duplicates multi-slide items without one slide-elements query per source slide', () => {
-    const { repository: repo, close, cleanup } = createTestRepository({ seed: false });
-    try {
-      const presentationTheme = repo.createTheme({
-        name: 'Presentation Theme',
-        themeType: 'presentation',
-        width: 1920,
-        height: 1080,
-        elements: [makeThemeElement('theme-el-1', 'Theme', 1)],
-      }).upserts.presentationThemes![0]!;
-      const itemId = repo.createItem({ type: 'presentation', title: 'Deck', themeId: presentationTheme.id }).itemId;
-      const firstSlide = repo.getSnapshot().slides.find((slide) => slide.presentationId === itemId)!;
-      repo.duplicateSlide(firstSlide.id);
-      repo.duplicateSlide(firstSlide.id);
+  it('duplicates multi-slide items without one slide-elements query per source slide', ({ repo }) => {
+    const themeId = createPresentationTheme(repo);
+    const itemId = repo.createItem({ type: 'presentation', title: 'Deck', themeId }).itemId;
+    duplicateFirstSlideTwice(repo, itemId);
 
-      const tracker = collectSqlExecutions(repo);
-      repo.duplicateItem({ type: 'presentation', id: itemId });
-      tracker.restore();
+    const tracker = collectSqlExecutions(repo);
+    repo.duplicateItem({ type: 'presentation', id: itemId });
+    tracker.restore();
 
-      expect(
-        tracker.executions.get(
-          `SELECT type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id
+    expect(
+      tracker.executions.get(
+        `SELECT type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id
            FROM slide_elements WHERE slide_id = ? ORDER BY z_index ASC, created_at ASC`
-        ) ?? 0
-      ).toBe(0);
-      expect(tracker.getTotalExecutions()).toBeLessThanOrEqual(18);
-      expect(tracker.getReadExecutions()).toBeLessThanOrEqual(8);
-    } finally {
-      close();
-      cleanup();
-    }
+      ) ?? 0
+    ).toBe(0);
+    expect(tracker.getTotalExecutions()).toBeLessThanOrEqual(18);
+    expect(tracker.getReadExecutions()).toBeLessThanOrEqual(8);
   });
 
-  it('applies themes to multi-slide items without re-reading each slide separately', () => {
-    const { repository: repo, close, cleanup } = createTestRepository({ seed: false });
-    try {
-      const themeId = repo.createTheme({
-        name: 'Presentation Theme',
-        themeType: 'presentation',
-        width: 1920,
-        height: 1080,
-        elements: [makeThemeElement('theme-el-1', 'Theme', 1)],
-      }).upserts.presentationThemes![0]!.id;
-      const itemId = repo.createItem({ type: 'presentation', title: 'Deck' }).itemId;
-      const firstSlide = repo.getSnapshot().slides.find((slide) => slide.presentationId === itemId)!;
-      repo.duplicateSlide(firstSlide.id);
-      repo.duplicateSlide(firstSlide.id);
+  it('applies themes to multi-slide items without re-reading each slide separately', ({ repo }) => {
+    const themeId = createPresentationTheme(repo);
+    const itemId = repo.createItem({ type: 'presentation', title: 'Deck' }).itemId;
+    duplicateFirstSlideTwice(repo, itemId);
 
-      const tracker = collectSqlExecutions(repo);
-      repo.applyThemeToItem(themeId, { type: 'presentation', id: itemId });
-      tracker.restore();
+    const tracker = collectSqlExecutions(repo);
+    repo.applyThemeToItem(themeId, { type: 'presentation', id: itemId });
+    tracker.restore();
 
-      expect(countSqlExecutionsMatching(
-        tracker.executions,
-        /FROM slide_elements WHERE slide_id = \? ORDER BY layer ASC/,
-      )).toBe(1); // The theme's own container slide is read once.
-      expect(countSqlExecutionsMatching(
-        tracker.executions,
-        /FROM slide_elements WHERE slide_id IN \(\?,\?,\?\) ORDER BY slide_id ASC/,
-      )).toBe(1);
-      expect(
-        tracker.executions.get(
-          `UPDATE slides
+    expect(countSqlExecutionsMatching(
+      tracker.executions,
+      /FROM slide_elements WHERE slide_id = \? ORDER BY layer ASC/,
+    )).toBe(1); // The theme's own container slide is read once.
+    expect(countSqlExecutionsMatching(
+      tracker.executions,
+      /FROM slide_elements WHERE slide_id IN \(\?,\?,\?\) ORDER BY slide_id ASC/,
+    )).toBe(1);
+    expect(
+      tracker.executions.get(
+        `UPDATE slides
            SET background_json = ?, background_source = ?, updated_at = ?
            WHERE id IN (?,?,?)`
-        ) ?? 0
-      ).toBe(1);
-      expect(tracker.executions.get('DELETE FROM slide_elements WHERE slide_id IN (?,?,?)') ?? 0).toBe(1);
-      // Six writes are expected for three output rows: one item update, one
-      // batched slide update, one batched delete, and three element inserts.
-      expect(tracker.getWriteExecutions()).toBeLessThanOrEqual(6);
-      expect(tracker.getTotalExecutions()).toBeLessThanOrEqual(16);
-      expect(tracker.getReadExecutions()).toBeLessThanOrEqual(10);
-    } finally {
-      close();
-      cleanup();
-    }
+      ) ?? 0
+    ).toBe(1);
+    expect(tracker.executions.get('DELETE FROM slide_elements WHERE slide_id IN (?,?,?)') ?? 0).toBe(1);
+    // Six writes are expected for three output rows: one item update, one
+    // batched slide update, one batched delete, and three element inserts.
+    expect(tracker.getWriteExecutions()).toBeLessThanOrEqual(6);
+    expect(tracker.getTotalExecutions()).toBeLessThanOrEqual(16);
+    expect(tracker.getReadExecutions()).toBeLessThanOrEqual(10);
   });
 
-  it('syncs linked theme items without one slide update or delete per linked slide', () => {
-    const { repository: repo, close, cleanup } = createTestRepository({ seed: false });
-    try {
-      const themeId = repo.createTheme({
-        name: 'Presentation Theme',
-        themeType: 'presentation',
-        width: 1920,
-        height: 1080,
-        elements: [makeThemeElement('theme-el-1', 'Theme', 1)],
-      }).upserts.presentationThemes![0]!.id;
-      const firstItemId = repo.createItem({ type: 'presentation', title: 'Deck A', themeId }).itemId;
-      const secondItemId = repo.createItem({ type: 'presentation', title: 'Deck B', themeId }).itemId;
-      const firstItemSlide = repo.getSnapshot().slides.find((slide) => slide.presentationId === firstItemId)!;
-      const secondItemSlide = repo.getSnapshot().slides.find((slide) => slide.presentationId === secondItemId)!;
-      repo.duplicateSlide(firstItemSlide.id);
-      repo.duplicateSlide(firstItemSlide.id);
-      repo.duplicateSlide(secondItemSlide.id);
-      repo.duplicateSlide(secondItemSlide.id);
+  it('syncs linked theme items without one slide update or delete per linked slide', ({ repo }) => {
+    const themeId = createPresentationTheme(repo);
+    const firstItemId = repo.createItem({ type: 'presentation', title: 'Deck A', themeId }).itemId;
+    const secondItemId = repo.createItem({ type: 'presentation', title: 'Deck B', themeId }).itemId;
+    const firstItemSlide = repo.getSnapshot().slides.find((slide) => slide.presentationId === firstItemId)!;
+    const secondItemSlide = repo.getSnapshot().slides.find((slide) => slide.presentationId === secondItemId)!;
+    repo.duplicateSlide(firstItemSlide.id);
+    repo.duplicateSlide(firstItemSlide.id);
+    repo.duplicateSlide(secondItemSlide.id);
+    repo.duplicateSlide(secondItemSlide.id);
 
-      const tracker = collectSqlExecutions(repo);
-      repo.syncThemeToLinkedItems(themeId, 'presentation');
-      tracker.restore();
+    const tracker = collectSqlExecutions(repo);
+    repo.syncThemeToLinkedItems(themeId, 'presentation');
+    tracker.restore();
 
-      expect(
-        tracker.executions.get(
-          `UPDATE slides
+    expect(
+      tracker.executions.get(
+        `UPDATE slides
            SET background_json = ?, background_source = ?, updated_at = ?
            WHERE id IN (?,?,?,?,?,?)`
-        ) ?? 0
-      ).toBe(1);
-      expect(tracker.executions.get('DELETE FROM slide_elements WHERE slide_id IN (?,?,?,?,?,?)') ?? 0).toBe(1);
-      expect(tracker.getTotalExecutions()).toBeLessThanOrEqual(20);
-      expect(tracker.getReadExecutions()).toBeLessThanOrEqual(10);
-    } finally {
-      close();
-      cleanup();
-    }
+      ) ?? 0
+    ).toBe(1);
+    expect(tracker.executions.get('DELETE FROM slide_elements WHERE slide_id IN (?,?,?,?,?,?)') ?? 0).toBe(1);
+    expect(tracker.getTotalExecutions()).toBeLessThanOrEqual(20);
+    expect(tracker.getReadExecutions()).toBeLessThanOrEqual(10);
   });
 
-  it('exports bundles without one item-elements query per slide', () => {
-    const { repository: repo, close, cleanup } = createTestRepository({ seed: false });
-    try {
-      const itemId = repo.createItem({ type: 'presentation', title: 'Deck' }).itemId;
-      const firstSlide = repo.getSnapshot().slides.find((slide) => slide.presentationId === itemId)!;
-      repo.duplicateSlide(firstSlide.id);
-      repo.duplicateSlide(firstSlide.id);
+  it('exports bundles without one item-elements query per slide', ({ repo }) => {
+    const itemId = repo.createItem({ type: 'presentation', title: 'Deck' }).itemId;
+    duplicateFirstSlideTwice(repo, itemId);
 
-      const tracker = collectSqlExecutions(repo);
-      const bundle = repo.exportBundle([itemId]);
-      tracker.restore();
+    const tracker = collectSqlExecutions(repo);
+    const bundle = repo.exportBundle([itemId]);
+    tracker.restore();
 
-      expect(bundle.items).toHaveLength(1);
-      expect(
-        tracker.executions.get(
-          `SELECT id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, created_at, updated_at
+    expect(bundle.items).toHaveLength(1);
+    expect(
+      tracker.executions.get(
+        `SELECT id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, created_at, updated_at
          FROM slide_elements
          WHERE slide_id = ?
          ORDER BY layer ASC, z_index ASC, created_at ASC`
-        ) ?? 0
-      ).toBe(0);
-      expect(tracker.getTotalExecutions()).toBeLessThanOrEqual(6);
-      expect(tracker.getReadExecutions()).toBeLessThanOrEqual(6);
-    } finally {
-      close();
-      cleanup();
-    }
+      ) ?? 0
+    ).toBe(0);
+    expect(tracker.getTotalExecutions()).toBeLessThanOrEqual(6);
+    expect(tracker.getReadExecutions()).toBeLessThanOrEqual(6);
   });
 
-  it('loads direct-id patch readers beyond SQLite variable limits by chunking ids', () => {
-    const { repository: repo, close, cleanup } = createTestRepository({ seed: false });
-    try {
-      const cueIds: Id[] = [];
-      const automationIds: Id[] = [];
-      const triggerBindingIds: Id[] = [];
+  it('loads direct-id patch readers beyond SQLite variable limits by chunking ids', ({ repo }) => {
+    const cueIds: Id[] = [];
+    const automationIds: Id[] = [];
+    const triggerBindingIds: Id[] = [];
 
-      for (let index = 0; index < SQLITE_VARIABLE_LIMIT_BOUNDARY; index += 1) {
-        const cueId = repo.createCue({ kind: 'overlay.clearAll', payload: {} }).upserts.cues![0]!.id;
-        cueIds.push(cueId);
+    for (let index = 0; index < SQLITE_VARIABLE_LIMIT_BOUNDARY; index += 1) {
+      const cueId = createClearAllCue(repo);
+      cueIds.push(cueId);
 
-        const automationId = repo.createAutomation({ name: `Automation ${index}`, description: '', steps: [] }).upserts.automations![0]!.id;
-        automationIds.push(automationId);
+      const automationId = repo.createAutomation({ name: `Automation ${index}`, description: '', steps: [] }).upserts.automations![0]!.id;
+      automationIds.push(automationId);
 
-        const triggerBindingId = repo.createTriggerBinding({
-          triggerType: 'slide.take',
-          sourceId: `Key-${index}`,
-          targetType: 'automation',
-          targetId: automationId,
-          config: {},
-        }).upserts.triggerBindings![0]!.id;
-        triggerBindingIds.push(triggerBindingId);
-      }
+      const triggerBindingId = createSlideTakeBinding(repo, `Key-${index}`, 'automation', automationId).upserts.triggerBindings![0]!.id;
+      triggerBindingIds.push(triggerBindingId);
+    }
 
-      const buildPatch = (repo as unknown as {
-        buildPatch(spec: {
-          upsertCueIds?: Id[];
-          upsertAutomationIds?: Id[];
-          upsertTriggerBindingIds?: Id[];
-        }): {
-          upserts: {
-            cues?: Array<{ id: Id }>;
-            automations?: Array<{ id: Id }>;
-            triggerBindings?: Array<{ id: Id }>;
-          };
+    const buildPatch = (repo as unknown as {
+      buildPatch(spec: {
+        upsertCueIds?: Id[];
+        upsertAutomationIds?: Id[];
+        upsertTriggerBindingIds?: Id[];
+      }): {
+        upserts: {
+          cues?: Array<{ id: Id }>;
+          automations?: Array<{ id: Id }>;
+          triggerBindings?: Array<{ id: Id }>;
         };
-      }).buildPatch.bind(repo);
+      };
+    }).buildPatch.bind(repo);
 
-      const patch = buildPatch({
-        upsertCueIds: cueIds,
-        upsertAutomationIds: automationIds,
-        upsertTriggerBindingIds: triggerBindingIds,
-      });
+    const patch = buildPatch({
+      upsertCueIds: cueIds,
+      upsertAutomationIds: automationIds,
+      upsertTriggerBindingIds: triggerBindingIds,
+    });
 
-      expect(patch.upserts.cues).toHaveLength(SQLITE_VARIABLE_LIMIT_BOUNDARY);
-      expect(patch.upserts.automations).toHaveLength(SQLITE_VARIABLE_LIMIT_BOUNDARY);
-      expect(patch.upserts.triggerBindings).toHaveLength(SQLITE_VARIABLE_LIMIT_BOUNDARY);
-    } finally {
-      close();
-      cleanup();
-    }
+    expect(patch.upserts.cues).toHaveLength(SQLITE_VARIABLE_LIMIT_BOUNDARY);
+    expect(patch.upserts.automations).toHaveLength(SQLITE_VARIABLE_LIMIT_BOUNDARY);
+    expect(patch.upserts.triggerBindings).toHaveLength(SQLITE_VARIABLE_LIMIT_BOUNDARY);
   });
 
-  it('loads slide/background/element/source/owner readers beyond SQLite variable limits by chunking ids', () => {
-    const { repository: repo, close, cleanup } = createTestRepository({ seed: false });
-    try {
-      const ownerIds: Id[] = [];
-      for (let index = 0; index < SQLITE_VARIABLE_LIMIT_BOUNDARY; index += 1) {
-        ownerIds.push(repo.createItem({ type: 'presentation', title: `Deck ${index}` }).itemId);
-      }
-
-      const slides = repo.getSnapshot().slides
-        .filter((slide) => slide.presentationId && ownerIds.includes(slide.presentationId))
-        .sort((left, right) => left.id.localeCompare(right.id));
-      const slideIds = slides.map((slide) => slide.id);
-
-      const storeInternals = repo as unknown as {
-        getSlideBackgroundsBySlideIds(slideIds: readonly Id[], operation: string): Map<Id, unknown>;
-        getSlideElementsBySlideIdsMap(slideIds: readonly Id[], operation: string): Map<Id, unknown[]>;
-        getSourceElementRowsBySlideIds(slideIds: readonly string[]): Map<string, unknown[]>;
-        getSlideRowsByOwnerIds(ownerColumn: 'presentation_id', ownerIds: readonly Id[]): Map<Id, Array<{ id: string }>>;
-        getSlideElementIdsBySlideIds(slideIds: Id[]): Id[];
-        getSlidesByIds(ids: Id[]): Array<{ id: Id }>;
-        getSlideElementsByIds(ids: Id[]): Array<{ id: Id }>;
-      };
-
-      const backgroundsBySlideId = storeInternals.getSlideBackgroundsBySlideIds(slideIds, 'issue-240-boundary');
-      const elementsBySlideId = storeInternals.getSlideElementsBySlideIdsMap(slideIds, 'issue-240-boundary');
-      const sourceRowsBySlideId = storeInternals.getSourceElementRowsBySlideIds(slideIds);
-      const slidesByOwnerId = storeInternals.getSlideRowsByOwnerIds('presentation_id', ownerIds);
-      const slideElementIds = storeInternals.getSlideElementIdsBySlideIds(slideIds);
-      const hydratedSlides = storeInternals.getSlidesByIds(slideIds);
-      const hydratedElements = storeInternals.getSlideElementsByIds(slideElementIds);
-
-      expect(backgroundsBySlideId.size).toBe(SQLITE_VARIABLE_LIMIT_BOUNDARY);
-      expect(elementsBySlideId.size).toBe(SQLITE_VARIABLE_LIMIT_BOUNDARY);
-      expect(sourceRowsBySlideId.size).toBe(SQLITE_VARIABLE_LIMIT_BOUNDARY);
-      expect(slidesByOwnerId.size).toBe(SQLITE_VARIABLE_LIMIT_BOUNDARY);
-      expect(hydratedSlides).toHaveLength(SQLITE_VARIABLE_LIMIT_BOUNDARY);
-      expect(hydratedElements).toHaveLength(slideElementIds.length);
-      expect(slideElementIds.length).toBeGreaterThanOrEqual(SQLITE_VARIABLE_LIMIT_BOUNDARY);
-    } finally {
-      close();
-      cleanup();
+  it('loads slide/background/element/source/owner readers beyond SQLite variable limits by chunking ids', ({ repo }) => {
+    const ownerIds: Id[] = [];
+    for (let index = 0; index < SQLITE_VARIABLE_LIMIT_BOUNDARY; index += 1) {
+      ownerIds.push(repo.createItem({ type: 'presentation', title: `Deck ${index}` }).itemId);
     }
+
+    const slides = repo.getSnapshot().slides
+      .filter((slide) => slide.presentationId && ownerIds.includes(slide.presentationId))
+      .sort((left, right) => left.id.localeCompare(right.id));
+    const slideIds = slides.map((slide) => slide.id);
+
+    const storeInternals = repo as unknown as {
+      getSlideBackgroundsBySlideIds(slideIds: readonly Id[], operation: string): Map<Id, unknown>;
+      getSlideElementsBySlideIdsMap(slideIds: readonly Id[], operation: string): Map<Id, unknown[]>;
+      getSourceElementRowsBySlideIds(slideIds: readonly string[]): Map<string, unknown[]>;
+      getSlideRowsByOwnerIds(ownerColumn: 'presentation_id', ownerIds: readonly Id[]): Map<Id, Array<{ id: string }>>;
+      getSlideElementIdsBySlideIds(slideIds: Id[]): Id[];
+      getSlidesByIds(ids: Id[]): Array<{ id: Id }>;
+      getSlideElementsByIds(ids: Id[]): Array<{ id: Id }>;
+    };
+
+    const backgroundsBySlideId = storeInternals.getSlideBackgroundsBySlideIds(slideIds, 'issue-240-boundary');
+    const elementsBySlideId = storeInternals.getSlideElementsBySlideIdsMap(slideIds, 'issue-240-boundary');
+    const sourceRowsBySlideId = storeInternals.getSourceElementRowsBySlideIds(slideIds);
+    const slidesByOwnerId = storeInternals.getSlideRowsByOwnerIds('presentation_id', ownerIds);
+    const slideElementIds = storeInternals.getSlideElementIdsBySlideIds(slideIds);
+    const hydratedSlides = storeInternals.getSlidesByIds(slideIds);
+    const hydratedElements = storeInternals.getSlideElementsByIds(slideElementIds);
+
+    expect(backgroundsBySlideId.size).toBe(SQLITE_VARIABLE_LIMIT_BOUNDARY);
+    expect(elementsBySlideId.size).toBe(SQLITE_VARIABLE_LIMIT_BOUNDARY);
+    expect(sourceRowsBySlideId.size).toBe(SQLITE_VARIABLE_LIMIT_BOUNDARY);
+    expect(slidesByOwnerId.size).toBe(SQLITE_VARIABLE_LIMIT_BOUNDARY);
+    expect(hydratedSlides).toHaveLength(SQLITE_VARIABLE_LIMIT_BOUNDARY);
+    expect(hydratedElements).toHaveLength(slideElementIds.length);
+    expect(slideElementIds.length).toBeGreaterThanOrEqual(SQLITE_VARIABLE_LIMIT_BOUNDARY);
   });
 
 });

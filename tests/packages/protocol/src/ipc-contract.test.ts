@@ -94,15 +94,18 @@ const CAST_LOCAL_METHOD_NAMES = ['reportLiveState', 'takeRecoveryInfo', 'reloadR
 
 const frameNames: readonly string[] = NDI_FRAME_CHANNEL_NAMES;
 const rpcNames = Object.keys(IPC).filter((key) => !frameNames.includes(key));
-const eventMethodNames = [
-  ...Object.values(NDI_EVENT_METHOD_NAMES),
-  ...Object.values(APP_MENU_EVENT_METHOD_NAMES),
-  ...Object.values(PERSISTENCE_EVENT_METHOD_NAMES),
-  ...Object.values(MEDIA_DERIVATIVE_EVENT_METHOD_NAMES),
-  ...Object.values(MEDIA_LIBRARY_EVENT_METHOD_NAMES),
-  ...Object.values(AGENT_ACTION_EVENT_METHOD_NAMES),
-  ...Object.values(AGENT_EVENT_METHOD_NAMES),
+const subscriptions = (methodNames: Record<string, string>, channels: Record<string, string>) =>
+  Object.entries(methodNames).map(([key, method]) => [method, channels[key]] as const);
+const EVENT_SUBSCRIPTIONS = [
+  ...subscriptions(NDI_EVENT_METHOD_NAMES, NDI_EVENTS),
+  ...subscriptions(APP_MENU_EVENT_METHOD_NAMES, APP_MENU_EVENTS),
+  ...subscriptions(PERSISTENCE_EVENT_METHOD_NAMES, PERSISTENCE_EVENTS),
+  ...subscriptions(MEDIA_DERIVATIVE_EVENT_METHOD_NAMES, MEDIA_DERIVATIVE_EVENTS),
+  ...subscriptions(MEDIA_LIBRARY_EVENT_METHOD_NAMES, MEDIA_LIBRARY_EVENTS),
+  ...subscriptions(AGENT_ACTION_EVENT_METHOD_NAMES, AGENT_ACTION_EVENTS),
+  ...subscriptions(AGENT_EVENT_METHOD_NAMES, AGENT_EVENTS),
 ];
+const eventMethodNames = EVENT_SUBSCRIPTIONS.map(([method]) => method);
 
 describe('ipc contract: RPC/event/frame classification', () => {
   it('classifies every IPC channel as either RPC or a frame channel, never both', () => {
@@ -199,18 +202,19 @@ describe('ipc contract: events subscribe/unsubscribe, never invoke', () => {
     send.mockClear();
   });
 
-  it('registers an NDI event listener on its declared channel and tears it down on unsubscribe', () => {
+  it.each(EVENT_SUBSCRIPTIONS)('%s listens on its declared channel, forwards the payload and tears down on unsubscribe', (method, channel) => {
     const callback = vi.fn();
-    const unsubscribe = (exposedApi().onNdiFrameReleased as (cb: (release: { name: string; accepted: boolean; reason: string; releasedAtMs: number }) => void) => () => void)(callback);
-    expect(on).toHaveBeenCalledWith(NDI_EVENTS.frameReleased, expect.any(Function));
+    const unsubscribe = (exposedApi()[method] as (cb: (payload: unknown) => void) => () => void)(callback);
+    expect(on).toHaveBeenCalledWith(channel, expect.any(Function));
     expect(invoke).not.toHaveBeenCalled();
 
-    const [, handler] = on.mock.calls[on.mock.calls.length - 1] as [string, (event: unknown, release: { name: string; accepted: boolean; reason: string; releasedAtMs: number }) => void];
-    handler({}, { name: 'stage', accepted: true, reason: 'sent', releasedAtMs: 1 });
-    expect(callback).toHaveBeenCalledWith({ name: 'stage', accepted: true, reason: 'sent', releasedAtMs: 1 });
+    const [, handler] = on.mock.calls[on.mock.calls.length - 1] as [string, (event: unknown, payload: unknown) => void];
+    const payload = { sample: method };
+    handler({}, payload);
+    expect(callback).toHaveBeenCalledWith(payload);
 
     unsubscribe();
-    expect(removeListener).toHaveBeenCalledWith(NDI_EVENTS.frameReleased, handler);
+    expect(removeListener).toHaveBeenCalledWith(channel, handler);
   });
 
   it('forwards a validated direct-frame MessagePort from preload into the isolated renderer world', () => {
@@ -253,35 +257,9 @@ describe('ipc contract: events subscribe/unsubscribe, never invoke', () => {
     postMessage.mockRestore();
   });
 
-  it('registers the app-menu command event on its declared channel', () => {
-    const callback = vi.fn();
-    (exposedApi().onAppMenuCommand as (cb: (id: string) => void) => () => void)(callback);
-    expect(on).toHaveBeenCalledWith(APP_MENU_EVENTS.command, expect.any(Function));
-  });
-
-  it('registers media library progress on its declared channel and tears it down on unsubscribe', () => {
-    const callback = vi.fn();
-    const unsubscribe = (exposedApi().onMediaLibraryProgress as (cb: (progress: unknown) => void) => () => void)(callback);
-    expect(on).toHaveBeenCalledWith(MEDIA_LIBRARY_EVENTS.progress, expect.any(Function));
-    const [, handler] = on.mock.calls[on.mock.calls.length - 1] as [string, (event: unknown, progress: unknown) => void];
-    const progress = { copied: 3, total: 12, statusText: 'Copying media into the library (3/12)' };
-    handler({}, progress);
-    expect(callback).toHaveBeenCalledWith(progress);
-    unsubscribe();
-    expect(removeListener).toHaveBeenCalledWith(MEDIA_LIBRARY_EVENTS.progress, handler);
-  });
-
-  it('registers persistence progress on its declared channel and forwards the payload', () => {
-    const callback = vi.fn();
-    const unsubscribe = (exposedApi().onPersistenceProgress as (cb: (progress: unknown) => void) => () => void)(callback);
-    expect(on).toHaveBeenCalledWith(PERSISTENCE_EVENTS.progress, expect.any(Function));
+  it('announces a persistence progress subscription to main', () => {
+    (exposedApi().onPersistenceProgress as (cb: (progress: unknown) => void) => () => void)(vi.fn());
     expect(send).toHaveBeenCalledWith(PERSISTENCE_CHANNELS.subscribe);
-    const [, handler] = on.mock.calls[on.mock.calls.length - 1] as [string, (event: unknown, progress: unknown) => void];
-    const progress = { operation: 'initialize', phase: 'migrating', completed: 2, total: 4 };
-    handler({}, progress);
-    expect(callback).toHaveBeenCalledWith(progress);
-    unsubscribe();
-    expect(removeListener).toHaveBeenCalledWith(PERSISTENCE_EVENTS.progress, handler);
   });
 });
 

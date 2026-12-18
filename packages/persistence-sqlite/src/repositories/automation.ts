@@ -6,7 +6,7 @@ import type { ItemRef } from '@lumacast/composition';
 import { cueIdsInSteps, normalizeWaitMs, removeCueFromSteps } from '@lumacast/automation';
 import type { AutomationStep, Cue, CueFailurePolicy, CueKind, Automation, OnScopeExit, PlaybackSchedule, ScopeLevel, TriggerBinding, TriggerBindingTargetType, TriggerType } from '@lumacast/automation';
 import { defineMethods } from './define';
-import { chunkValues, parseJson, persistedContext, resolvedInputContext } from './support';
+import { chunkValues, parseJson, persistedContext, resolvedInputContext, byListOrder, queryByIds, upsertSql } from './support';
 
 /** Named SQL statements for this module. */
 const SQL = {
@@ -49,17 +49,7 @@ const SQL = {
     FROM playback_schedules
     ORDER BY created_at ASC, id ASC`,
   selectCreatedAtFromPlaybackSchedulesById: `SELECT created_at FROM playback_schedules WHERE id = ?`,
-  upsertPlaybackSchedules: `INSERT INTO playback_schedules
-     (id, item_ref_json, enabled, kind, steps_json, audio_asset_id, markers_json, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      item_ref_json = excluded.item_ref_json,
-      enabled = excluded.enabled,
-      kind = excluded.kind,
-      steps_json = excluded.steps_json,
-      audio_asset_id = excluded.audio_asset_id,
-      markers_json = excluded.markers_json,
-      updated_at = excluded.updated_at`,
+  upsertPlaybackSchedules: upsertSql('playback_schedules', ['id', 'item_ref_json', 'enabled', 'kind', 'steps_json', 'audio_asset_id', 'markers_json', 'created_at', 'updated_at'], { keepCreatedAt: true }),
   deletePlaybackSchedulesById: `DELETE FROM playback_schedules WHERE id = ?`,
   selectPresentationIdAndLyricIdFromSlidesById: `SELECT presentation_id, lyric_id FROM slides WHERE id = ?`,
   selectIdFromAudioAssetsById: `SELECT id FROM audio_assets WHERE id = ?`,
@@ -70,38 +60,9 @@ const SQL = {
     WHERE kind = 'audio-sync' AND enabled = 1 AND audio_asset_id = ? AND id != ?`,
   selectCuesById2: `SELECT id, kind, payload_json, failure_policy, created_at, updated_at
     FROM cues WHERE id = ?`,
-  upsertCues: `INSERT INTO cues (id, kind, payload_json, failure_policy, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      kind = excluded.kind,
-      payload_json = excluded.payload_json,
-      failure_policy = excluded.failure_policy,
-      created_at = excluded.created_at,
-      updated_at = excluded.updated_at`,
-  upsertAutomations: `INSERT INTO automations (id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, steps_json, order_index, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      name = excluded.name,
-      description = excluded.description,
-      scope_level = excluded.scope_level,
-      on_scope_exit = excluded.on_scope_exit,
-      loop_enabled = excluded.loop_enabled,
-      loop_count = excluded.loop_count,
-      steps_json = excluded.steps_json,
-      order_index = excluded.order_index,
-      created_at = excluded.created_at,
-      updated_at = excluded.updated_at`,
-  upsertTriggerBindings: `INSERT INTO trigger_bindings (id, trigger_type, source_id, target_type, target_id, config_json, enabled, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      trigger_type = excluded.trigger_type,
-      source_id = excluded.source_id,
-      target_type = excluded.target_type,
-      target_id = excluded.target_id,
-      config_json = excluded.config_json,
-      enabled = excluded.enabled,
-      created_at = excluded.created_at,
-      updated_at = excluded.updated_at`,
+  upsertCues: upsertSql('cues', ['id', 'kind', 'payload_json', 'failure_policy', 'created_at', 'updated_at']),
+  upsertAutomations: upsertSql('automations', ['id', 'name', 'description', 'scope_level', 'on_scope_exit', 'loop_enabled', 'loop_count', 'steps_json', 'order_index', 'created_at', 'updated_at']),
+  upsertTriggerBindings: upsertSql('trigger_bindings', ['id', 'trigger_type', 'source_id', 'target_type', 'target_id', 'config_json', 'enabled', 'created_at', 'updated_at']),
 } as const;
 
 interface PlaybackScheduleRow {
@@ -298,15 +259,14 @@ export const automationApi = defineMethods<AutomationApi>({
 
     // Steps keep no foreign key to their cue (ADR-0149), so the cue's steps
     // leave every automation here, in the same transaction as the cue.
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       const updateSteps = this.db.prepare(SQL.updateAutomationStepsById);
       for (const automation of affectedAutomations) {
         updateSteps.run(JSON.stringify(removeCueFromSteps(automation.steps, id)), automation.id);
       }
       this.db.prepare(SQL.deleteTriggerBindingsByTargetTypeAndTargetId).run(id);
       this.db.prepare(SQL.deleteCuesById).run(id);
-    });
-    tx();
+    })();
     return this.buildPatch({
       deletedCueIds: [id],
       upsertAutomationIds: affectedAutomations.map((automation) => automation.id),
@@ -333,10 +293,9 @@ export const automationApi = defineMethods<AutomationApi>({
     const nextOrder = this.getNextOrderIndex('automations');
     const insertAutomation = this.db.prepare(SQL.insertAutomations);
 
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       insertAutomation.run(automationId, name, description, scopeLevel, onScopeExit, loopEnabled, loopCount, JSON.stringify(steps), nextOrder, now, now);
-    });
-    tx();
+    })();
 
     return this.buildPatch({ upsertAutomationIds: [automationId] });
   },
@@ -361,7 +320,7 @@ export const automationApi = defineMethods<AutomationApi>({
     const updateAutomation = this.db.prepare(SQL.updateAutomationsById);
     const now = nowIso();
 
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       updateAutomation.run(
         input.name?.trim() || existing.name,
         input.description?.trim() ?? existing.description,
@@ -373,8 +332,7 @@ export const automationApi = defineMethods<AutomationApi>({
         now,
         input.id,
       );
-    });
-    tx();
+    })();
 
     return this.buildPatch({ upsertAutomationIds: [input.id] });
   },
@@ -387,12 +345,11 @@ export const automationApi = defineMethods<AutomationApi>({
     ).all(id) as Array<{ id: string }>).map((row) => row.id);
 
     let upsertAutomationIds: Id[] = [];
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       this.db.prepare(SQL.deleteAutomationsById).run(id);
       this.db.prepare(SQL.deleteTriggerBindingsByTargetTypeAndTargetId2).run(id);
       upsertAutomationIds = this.normalizeOrderIndexWithinTransaction('automations');
-    });
-    tx();
+    })();
     return this.buildPatch({
       deletedAutomationIds: [id],
       upsertAutomationIds,
@@ -492,7 +449,7 @@ export const automationApi = defineMethods<AutomationApi>({
     const markersJson = decoded.kind === 'audio-sync' ? JSON.stringify(decoded.markers) : null;
 
     let disabledConflictIds: Id[] = [];
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       this.db.prepare(
         SQL.upsertPlaybackSchedules
       ).run(
@@ -500,8 +457,7 @@ export const automationApi = defineMethods<AutomationApi>({
         stepsJson, audioAssetId, markersJson, createdAt, now,
       );
       disabledConflictIds = this.disableConflictingPlaybackSchedules(decoded, now);
-    });
-    tx();
+    })();
 
     return this.buildPatch({ upsertPlaybackScheduleIds: [decoded.id, ...disabledConflictIds] });
   },
@@ -538,15 +494,10 @@ export const automationInternals = defineMethods<AutomationInternals>({
 
   getPlaybackSchedulesByIds(ids: Id[]): PlaybackSchedule[] {
     if (ids.length === 0) return [];
-    const rows = chunkValues(ids).flatMap((idChunk) => {
-      const placeholders = idChunk.map(() => '?').join(',');
-      return this.db.prepare(
-        `SELECT id, item_ref_json, enabled, kind, steps_json, audio_asset_id, markers_json, created_at, updated_at
+    const rows = queryByIds<PlaybackScheduleRow>(this.db, ids, (placeholders) => `SELECT id, item_ref_json, enabled, kind, steps_json, audio_asset_id, markers_json, created_at, updated_at
          FROM playback_schedules
          WHERE id IN (${placeholders})
-         ORDER BY created_at ASC, id ASC`
-      ).all(...idChunk) as PlaybackScheduleRow[];
-    }).sort((left, right) =>
+         ORDER BY created_at ASC, id ASC`).sort((left, right) =>
       left.created_at.localeCompare(right.created_at)
       || left.id.localeCompare(right.id)
     );
@@ -754,11 +705,7 @@ export const automationInternals = defineMethods<AutomationInternals>({
          WHERE id IN (${placeholders})
          ORDER BY order_index ASC, created_at ASC, id ASC`
       ).all(...idChunk) as unknown as AutomationRow[];
-    }).sort((left, right) =>
-      left.order_index - right.order_index
-      || left.created_at.localeCompare(right.created_at)
-      || left.id.localeCompare(right.id)
-    );
+    }).sort(byListOrder);
     return rows.map((row) => readAutomationRow(row, 'getAutomationsByIds'));
   },
 

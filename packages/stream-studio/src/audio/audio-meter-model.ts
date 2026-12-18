@@ -26,16 +26,6 @@ export function linearToDb(level: number): number {
   return Number.isFinite(db) ? Math.max(METER_FLOOR_DB, db) : METER_FLOOR_DB;
 }
 
-/**
- * Converts a dB value into a 0..1 fraction of the meter's `METER_FLOOR_DB..0`
- * range, clamping out-of-range input first. Used to size meter fills, the
- * peak-hold marker, and tick positions proportionally.
- */
-export function dbToFraction(db: number): number {
-  const clamped = Math.max(METER_FLOOR_DB, Math.min(0, db));
-  return (clamped - METER_FLOOR_DB) / -METER_FLOOR_DB;
-}
-
 export type MeterZoneTone = 'ok' | 'warn' | 'hot';
 
 export interface MeterZone {

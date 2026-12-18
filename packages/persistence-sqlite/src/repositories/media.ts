@@ -4,7 +4,7 @@ import { decodeSlideBackgroundJson, decodeSlideElementPayloadJson } from '@lumac
 import type { MediaAssetCreateInput, SnapshotPatch } from '@lumacast/protocol';
 import type { SlideBackground, SlideElementType, SlideElementPayload, GroupElementPayload, ImageElementPayload, VideoElementPayload, MediaAsset, MediaAssetType } from '@lumacast/composition';
 import { defineMethods } from './define';
-import { SQLITE_IN_QUERY_CHUNK_SIZE, MEDIA_ASSET_TABLES, escapeLikePattern, chunkValues, persistedContext } from './support';
+import { SQLITE_IN_QUERY_CHUNK_SIZE, MEDIA_ASSET_TABLES, escapeLikePattern, chunkValues, persistedContext, byListOrder } from './support';
 import type { BuildPatchSpec } from './support';
 
 /** Named SQL statements for this module. */
@@ -176,7 +176,7 @@ export const mediaApi = defineMethods<MediaApi>({
     const now = nowIso();
     const patchSpec: BuildPatchSpec = { upsertMediaAssetIds: [id] };
 
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       if (preserveMetadata) {
         this.db.prepare(`UPDATE ${assetTable} SET src = ?, updated_at = ? WHERE id = ?`).run(src, now, id);
       } else {
@@ -194,8 +194,7 @@ export const mediaApi = defineMethods<MediaApi>({
         if (touchedElementIds.length > 0) patchSpec.upsertSlideElementIds = touchedElementIds;
         this.mergeBuildPatchSpec(patchSpec, this.repointBackgroundMediaSources(previousSrc, src, now));
       }
-    });
-    tx();
+    })();
 
     return this.buildPatch(patchSpec);
   },
@@ -387,11 +386,7 @@ export const mediaInternals = defineMethods<MediaInternals>({
           created_at: string;
           updated_at: string;
         }>;
-    }).sort((left, right) =>
-      left.order_index - right.order_index
-      || left.created_at.localeCompare(right.created_at)
-      || left.id.localeCompare(right.id)
-    );
+    }).sort(byListOrder);
     return rows.map((row) => ({
       id: row.id,
       name: row.name,

@@ -3,16 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { toRuntimeSource, type RuntimeSource } from '../../../../packages/stream-studio/src/source/source-runtime';
 import { useBrowserSessions } from '../../../../packages/stream-studio/src/features/capture/use-browser-sessions';
 import type { StreamAPI, StreamSource } from '@lumacast/stream-model';
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-}
+import { deferred } from './support/deferred';
 
 function browserSource(id: string, url = 'https://example.test', overrides: Partial<StreamSource> = {}): StreamSource {
   return {

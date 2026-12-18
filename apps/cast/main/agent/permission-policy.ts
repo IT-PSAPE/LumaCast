@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import type {
   AgentConfig,
-  AgentMcpClient,
   AgentPermissionDecision,
   AgentPrincipal,
   AgentPrincipalPermissions,
@@ -115,31 +114,4 @@ export function decideAction(
 /** SHA-256, lowercase hex — the exact form stored in `AgentMcpClient.tokenHash`. */
 export function hashMcpToken(token: string): string {
   return crypto.createHash('sha256').update(token, 'utf-8').digest('hex');
-}
-
-function hashesMatch(a: string, b: string): boolean {
-  const left = Buffer.from(a, 'utf-8');
-  const right = Buffer.from(b, 'utf-8');
-  // `timingSafeEqual` throws on a length mismatch, which would itself leak
-  // length through an exception; a stored hash is always 64 hex characters,
-  // so a differing length is simply not a match.
-  if (left.length !== right.length) return false;
-  return crypto.timingSafeEqual(left, right);
-}
-
-/**
- * Finds the MCP client a bearer token authenticates as, or `null`.
- *
- * Every client is compared even after a match is found: returning early would
- * make the response time depend on the matching client's position in the
- * list, which is a (small, but free to avoid) oracle over the client set.
- */
-export function verifyMcpToken(config: AgentConfig, token: string): AgentMcpClient | null {
-  if (typeof token !== 'string' || token.length === 0) return null;
-  const candidateHash = hashMcpToken(token);
-  let matched: AgentMcpClient | null = null;
-  for (const client of config.mcp.clients) {
-    if (hashesMatch(client.tokenHash, candidateHash)) matched = client;
-  }
-  return matched;
 }

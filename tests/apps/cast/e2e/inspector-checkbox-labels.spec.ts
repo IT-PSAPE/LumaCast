@@ -1,11 +1,9 @@
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { _electron, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { launchCast } from '../../../support/cast-e2e';
 
-const APP_ENTRY = path.resolve('apps/cast');
-const requireFromCast = createRequire(path.resolve('apps/cast/package.json'));
 const APP_TOOLBAR_REGION = '[data-ui-region="app-toolbar"]';
 const OBJECT_LIST_REGION = '[data-ui-region="object-list-panel"]';
 
@@ -21,11 +19,7 @@ test.afterAll(() => {
 
 test('built Cast inspector checkboxes use their visible section title and report checked state', async () => {
   test.setTimeout(90_000);
-  const executablePath = process.env.ELECTRON_BINARY ?? requireFromCast('electron') as string;
-  const app = await _electron.launch({
-    executablePath,
-    args: [APP_ENTRY, `--user-data-dir=${userDataDir}`],
-  });
+  const app = await launchCast(userDataDir);
 
   try {
     const page = await app.firstWindow();

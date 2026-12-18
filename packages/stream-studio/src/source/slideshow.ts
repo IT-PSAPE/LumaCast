@@ -347,15 +347,6 @@ function setExplicitAutoAdvance(source: StreamSource, enabled: boolean, now: num
   notify(key, playback, now);
 }
 
-/** Keeps legacy callers source-based while ensuring the slide cursor stays out of staged properties. */
-export function navigateSourceSlide(source: StreamSource, action: SlideNavigationAction, now = performance.now()): StreamSource {
-  const images = sourceSlideImages(source);
-  if (images.length === 0) return source;
-  const currentIndex = currentSourceSlideIndex(source, now);
-  const slideIndex = action === 'reset' ? 0 : clampSlideIndex(currentIndex + (action === 'next' ? 1 : -1), images.length);
-  return { ...source, slideIndex, ...(source.kind === 'slideshow' ? { slideshowAutoAdvance: false } : {}) };
-}
-
 /** Explicit opt-in starts a fresh interval from the runtime cursor when this source is active. */
 export function setSourceSlideshowAutoAdvance(source: StreamSource, enabled: boolean, now = performance.now()): StreamSource {
   if (source.kind !== 'slideshow') return source;
@@ -378,67 +369,6 @@ export function slideshowSlideIndex(elapsedMs: number, imageCount: number, inter
 export function slideshowImageElementKey(sourceId: string, images: SlideshowImage[], slideIndex: number): string {
   const slide = slideIndex >= 0 ? images[slideIndex] : undefined;
   return slide ? `${sourceId}:${slide.assetId}` : sourceId;
-}
-
-/** Compatibility clock key; playback generations no longer own the shared cursor. */
-export function sourceSlideshowClockKey(source: StreamSource): string {
-  syncSlidePlaybackConfig(source, 'program');
-  return slidePlaybackKey(source);
-}
-
-export function currentSlideshowSlideIndex(
-  sourceId: string,
-  imageCount: number,
-  intervalSeconds: number,
-  loop: boolean,
-  now = performance.now(),
-): number {
-  const playback = playbackFor(sourceId);
-  const config = playback.autoConfig ?? { imageCount, intervalSeconds, loop };
-  return slideshowSlideIndex(
-    Math.max(0, playback.index) * Math.max(1, config.intervalSeconds * 1000) + elapsedMs(playback, now),
-    config.imageCount,
-    config.intervalSeconds,
-    config.loop,
-  );
-}
-
-/** Compatibility active-time API used by the renderer clock owner during migration. */
-export function setSlideshowActive(sourceId: string, active: boolean, now = performance.now()): void {
-  const playback = playbackFor(sourceId);
-  if (!playback.initialized) {
-    playback.index = 0;
-    playback.lastNotifiedIndex = 0;
-    playback.initialized = true;
-  }
-  if (active === (playback.activeSince !== null)) return;
-  if (active) playback.activeSince = now;
-  else {
-    if (playback.autoConfig && !playback.manualPaused) {
-      playback.index = displayedIndex(playback, now);
-      playback.elapsedMs = 0;
-    }
-    else playback.elapsedMs += Math.max(0, now - playback.activeSince!);
-    playback.activeSince = null;
-  }
-  scheduleBoundaryNotification(sourceId, playback, now);
-}
-
-export function currentSlideshowElapsedMs(sourceId: string, now = performance.now()): number {
-  const playback = slidePlaybacks.get(sourceId);
-  return playback ? elapsedMs(playback, now) : 0;
-}
-
-export function forgetSlideshow(sourceId: string): void {
-  const playback = slidePlaybacks.get(sourceId);
-  if (playback) clearBoundaryTimer(playback);
-  slidePlaybacks.delete(sourceId);
-}
-
-export function forgetSourceSlideshows(runtimeSourceId: string): void {
-  for (const key of slidePlaybacks.keys()) {
-    if (key === runtimeSourceId || key.startsWith(`${runtimeSourceId}:`)) forgetSlideshow(key);
-  }
 }
 
 /** Evicts cursors only after the caller has confirmed that no project/session view references them. */

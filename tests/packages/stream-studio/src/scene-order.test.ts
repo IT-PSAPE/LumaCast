@@ -1,24 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { moveSceneBy, moveSceneTo, reorderOnDrop, reorderSelectionOnDrop } from '../../../../packages/stream-studio/src/scene/scene-order';
+import { moveSceneTo, reorderOnDrop, reorderSelectionOnDrop } from '../../../../packages/stream-studio/src/scene/scene-order';
 
 const ids = ['a', 'b', 'c', 'd'];
-
-describe('moveSceneBy', () => {
-  it('moves a scene up or down by one', () => {
-    expect(moveSceneBy(ids, 'b', -1)).toEqual(['b', 'a', 'c', 'd']);
-    expect(moveSceneBy(ids, 'b', 1)).toEqual(['a', 'c', 'b', 'd']);
-  });
-
-  it('clamps at the top and bottom bounds instead of wrapping', () => {
-    expect(moveSceneBy(ids, 'a', -1)).toEqual(ids);
-    expect(moveSceneBy(ids, 'd', 1)).toEqual(ids);
-  });
-
-  it('is a no-op for an id that is not in the list', () => {
-    expect(moveSceneBy(ids, 'z', -1)).toEqual(ids);
-  });
-});
 
 describe('moveSceneTo', () => {
   it('moves a scene to an arbitrary index', () => {

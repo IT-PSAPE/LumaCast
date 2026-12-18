@@ -14,12 +14,8 @@ export function OverlayEditorScreenContent() {
       listPaneId="overlay-list"
       layersPaneId="overlay-objects"
       listTitle="Overlays"
-      addActionId="new-overlay"
-      createActionLabel="New overlay"
-      emptyTitle="No overlays yet"
-      emptyDescription="Click the + button to create your first overlay."
-      hasItems={state.overlays.length > 0}
-      onCreate={() => { void actions.createOverlay(); }}
+      createEntries={[{ id: 'new-overlay', label: 'New overlay', onSelect: () => { void actions.createOverlay(); } }]}
+      emptyState={state.overlays.length === 0 ? { title: 'No overlays yet', description: 'Click the + button to create your first overlay.' } : null}
       listContent={<OverlayList />}
       layersContent={<OverlayEditorLayersPanel />}
       canvasContent={<StagePanel />}

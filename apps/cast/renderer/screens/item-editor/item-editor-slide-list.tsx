@@ -1,15 +1,13 @@
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useRef } from 'react';
 import { SortableList, useSortableOrder, VIRTUALIZED_SORTABLE_MEASURING } from '@renderer/components/layout/sortable-list';
 import { VirtualizedList } from '@renderer/components/layout/virtualized-list';
 import { useItemEditorScreen } from './screen-context';
 import { getSlideVisualState } from '../../utils/slides';
 import { ItemEditorSlideListItem } from './item-editor-slide-list-item';
 import { SlideTile } from './slide-tile';
-import { useSlideRangeSelection } from '../../hooks/use-slide-range-selection';
 import { SlideTagManagerProvider } from '../../features/items';
 import { persistSlideReorder } from '../../features/items';
-import { useSlideBulkActions } from '../../features/items';
-import { useSlideSelectionKeyboard } from '../../hooks/use-slide-selection-keyboard';
+import { useSlideListSelection } from '../../features/items';
 
 const slideId = (slide: ReturnType<typeof useItemEditorScreen>['state']['slides'][number]) => slide.id;
 
@@ -19,32 +17,13 @@ export function ItemEditorSlideList({ getScrollElement }: { getScrollElement: ()
   const scrollToIndex = useCallback((index: number) => {
     virtualScrollToIndexRef.current?.(index);
   }, []);
-  const slideIds = useMemo(() => state.slides.map(slideId), [state.slides]);
-  const selection = useSlideRangeSelection(
-    slideIds,
-    state.currentSlideIndex,
-    state.currentItemRef ? `${state.currentItemRef.type}:${state.currentItemRef.id}` : null,
-  );
-  const authoredSlideIds = useMemo(() => state.slides.filter((slide) => !slide.runtimeBlank).map((slide) => slide.id), [state.slides]);
-  const keyboardActionSlideIds = useMemo(() => selection.selectedSlideIds.size > 0
-    ? authoredSlideIds.filter((id) => selection.selectedSlideIds.has(id))
-    : state.slides[state.currentSlideIndex] && !state.slides[state.currentSlideIndex].runtimeBlank
-      ? [state.slides[state.currentSlideIndex].id]
-      : [], [authoredSlideIds, selection.selectedSlideIds, state.currentSlideIndex, state.slides]);
-  const bulkActions = useSlideBulkActions({
+  const { slideIds, selection, handleSelectionKeys, selectedIds } = useSlideListSelection({
     slides: state.slides,
+    currentSlideIndex: state.currentSlideIndex,
+    scopeKey: state.currentItemRef ? `${state.currentItemRef.type}:${state.currentItemRef.id}` : null,
     duplicateSlide: actions.duplicateSlide,
     deleteSlide: actions.deleteSlide,
   });
-  const handleSelectionKeys = useSlideSelectionKeyboard({
-    selectAll: () => selection.selectAll(authoredSlideIds),
-    clearSelection: selection.clearSelection,
-    duplicateSelected: () => bulkActions.duplicateSlides(keyboardActionSlideIds),
-    deleteSelected: () => bulkActions.deleteSlides(keyboardActionSlideIds),
-  });
-  const selectedIds = useMemo(() => new Set(state.slides
-    .filter((slide) => !slide.runtimeBlank && selection.selectedSlideIds.has(slide.id))
-    .map((slide) => slide.id)), [selection.selectedSlideIds, state.slides]);
   const currentSlideId = state.slides[state.currentSlideIndex]?.id ?? null;
   const commitReorder = useCallback((change: Parameters<typeof persistSlideReorder>[0]) => (
     // Unguarded: a rejection (slide deleted mid-drag, #214) is what reverts the

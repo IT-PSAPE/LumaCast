@@ -325,18 +325,12 @@ describe('decodeSlideElementPayload', () => {
     expectCodecError(() => decodeSlideElementPayload(payload, 'text', CONTEXT), 'text');
   });
 
-  it('rejects a wrong-typed required field', () => {
-    expectCodecError(
-      () => decodeSlideElementPayload(textPayload({ fontSize: 'huge' }), 'text', CONTEXT),
-      'fontSize',
-    );
-  });
-
-  it('rejects an unknown element type', () => {
-    expectCodecError(
-      () => decodeSlideElementPayload(imagePayload(), 'unknown' as SlideElement['type'], CONTEXT),
-      'unknown element type',
-    );
+  it.each<[string, () => unknown, string]>([
+    ['rejects a wrong-typed required field', () => decodeSlideElementPayload(textPayload({ fontSize: 'huge' }), 'text', CONTEXT), 'fontSize'],
+    ['rejects an unknown element type', () => decodeSlideElementPayload(imagePayload(), 'unknown' as SlideElement['type'], CONTEXT), 'unknown element type'],
+    ['rejects a corrupt persisted JSON payload column', () => decodeSlideElementPayloadJson('{"text": 7}', 'text', CONTEXT), 'text'],
+  ])('%s', (_name, run, pathPart) => {
+    expectCodecError(run, pathPart);
   });
 
   it('rejects a corrupt nested group child', () => {
@@ -347,13 +341,6 @@ describe('decodeSlideElementPayload', () => {
   it('decodes a persisted JSON payload column', () => {
     const payload = decodeSlideElementPayloadJson(JSON.stringify(textPayload()), 'text', CONTEXT);
     expect(payload).toMatchObject({ text: 'Hello' });
-  });
-
-  it('rejects a corrupt persisted JSON payload column', () => {
-    expectCodecError(
-      () => decodeSlideElementPayloadJson('{"text": 7}', 'text', CONTEXT),
-      'text',
-    );
   });
 
   describe('image/video fit', () => {
@@ -370,17 +357,14 @@ describe('decodeSlideElementPayload', () => {
       expect(decodeSlideElementPayload(videoPayload({ fit }), 'video', CONTEXT)).toMatchObject({ fit });
     });
 
-    it('rejects an invalid fit value on an image', () => {
-      expectCodecError(() => decodeSlideElementPayload(imagePayload({ fit: 'stretch' }), 'image', CONTEXT), 'fit');
+    it.each<[string, () => unknown, string]>([
+      ['rejects an invalid fit value on an image', () => decodeSlideElementPayload(imagePayload({ fit: 'stretch' }), 'image', CONTEXT), 'fit'],
+      ['rejects an invalid fit value on a video', () => decodeSlideElementPayload(videoPayload({ fit: 'zoom' }), 'video', CONTEXT), 'fit'],
+      ['rejects a wrong-typed fit value', () => decodeSlideElementPayload(imagePayload({ fit: 3 }), 'image', CONTEXT), 'fit'],
+    ])('%s', (_name, run, pathPart) => {
+      expectCodecError(run, pathPart);
     });
 
-    it('rejects an invalid fit value on a video', () => {
-      expectCodecError(() => decodeSlideElementPayload(videoPayload({ fit: 'zoom' }), 'video', CONTEXT), 'fit');
-    });
-
-    it('rejects a wrong-typed fit value', () => {
-      expectCodecError(() => decodeSlideElementPayload(imagePayload({ fit: 3 }), 'image', CONTEXT), 'fit');
-    });
   });
 
   describe('image/video crop', () => {
@@ -452,12 +436,11 @@ describe('decodeSlideElement', () => {
     expect(element.id).toBe('e-1');
   });
 
-  it('rejects a non-finite z-index', () => {
-    expectCodecError(() => decodeSlideElement(textElement({ zIndex: 'top' }), CONTEXT), 'zIndex');
-  });
-
-  it('rejects an invalid layer', () => {
-    expectCodecError(() => decodeSlideElement(textElement({ layer: 'front' }), CONTEXT), 'layer');
+  it.each<[string, () => unknown, string]>([
+    ['rejects a non-finite z-index', () => decodeSlideElement(textElement({ zIndex: 'top' }), CONTEXT), 'zIndex'],
+    ['rejects an invalid layer', () => decodeSlideElement(textElement({ layer: 'front' }), CONTEXT), 'layer'],
+  ])('%s', (_name, run, pathPart) => {
+    expectCodecError(run, pathPart);
   });
 
   it('rejects a missing payload', () => {
@@ -490,30 +473,17 @@ describe('decodeSlideBackground', () => {
     ).toMatchObject({ type: 'image', fit: 'cover' });
   });
 
-  it('rejects a gradient with fewer than two stops', () => {
-    expectCodecError(
-      () =>
-        decodeSlideBackground(
+  it.each<[string, () => unknown, string]>([
+    ['rejects a gradient with fewer than two stops', () => decodeSlideBackground(
           { type: 'gradient', gradient: { kind: 'linear', stops: [{ color: '#000000', position: 0 }] } },
           CONTEXT,
-        ),
-      'gradient.stops',
-    );
+        ), 'gradient.stops'],
+    ['rejects an invalid fit', () => decodeSlideBackground({ type: 'image', mediaAssetId: null, src: 'asset://bg', fit: 'stretch' }, CONTEXT), 'fit'],
+    ['rejects an image background without a source', () => decodeSlideBackground({ type: 'image', mediaAssetId: null, fit: 'cover' }, CONTEXT), 'src'],
+  ])('%s', (_name, run, pathPart) => {
+    expectCodecError(run, pathPart);
   });
 
-  it('rejects an invalid fit', () => {
-    expectCodecError(
-      () => decodeSlideBackground({ type: 'image', mediaAssetId: null, src: 'asset://bg', fit: 'stretch' }, CONTEXT),
-      'fit',
-    );
-  });
-
-  it('rejects an image background without a source', () => {
-    expectCodecError(
-      () => decodeSlideBackground({ type: 'image', mediaAssetId: null, fit: 'cover' }, CONTEXT),
-      'src',
-    );
-  });
 });
 
 describe('decodeOverlayAnimation', () => {
@@ -525,13 +495,13 @@ describe('decodeOverlayAnimation', () => {
     expect(omitted).not.toHaveProperty('autoClearDurationMs');
   });
 
-  it('rejects an unknown kind', () => {
-    expectCodecError(() => decodeOverlayAnimation({ kind: 'zoom', durationMs: 0 }, CONTEXT), 'kind');
+  it.each<[string, () => unknown, string]>([
+    ['rejects an unknown kind', () => decodeOverlayAnimation({ kind: 'zoom', durationMs: 0 }, CONTEXT), 'kind'],
+    ['rejects a negative duration', () => decodeOverlayAnimation({ kind: 'none', durationMs: -1 }, CONTEXT), 'durationMs'],
+  ])('%s', (_name, run, pathPart) => {
+    expectCodecError(run, pathPart);
   });
 
-  it('rejects a negative duration', () => {
-    expectCodecError(() => decodeOverlayAnimation({ kind: 'none', durationMs: -1 }, CONTEXT), 'durationMs');
-  });
 });
 
 describe('decodeCuePayload', () => {
@@ -547,20 +517,13 @@ describe('decodeCuePayload', () => {
     expect(decodeCuePayload({}, CONTEXT)).toEqual({});
   });
 
-  it('rejects multiple discriminators', () => {
-    expectCodecError(() => decodeCuePayload({ overlayId: 'ov-1', assetId: 'asset-1' }, CONTEXT), 'exactly one');
-  });
-
-  it('rejects an unknown key', () => {
-    expectCodecError(() => decodeCuePayload({ mystery: 'x' }, CONTEXT), 'unknown cue payload key');
-  });
-
-  it('rejects an action without a target', () => {
-    expectCodecError(() => decodeCuePayload({ action: 'revert' }, CONTEXT), 'target');
-  });
-
-  it('rejects a lifecycle action with a non-string target', () => {
-    expectCodecError(() => decodeCuePayload({ action: 'cancel', target: 42 }, CONTEXT), 'target');
+  it.each<[string, () => unknown, string]>([
+    ['rejects multiple discriminators', () => decodeCuePayload({ overlayId: 'ov-1', assetId: 'asset-1' }, CONTEXT), 'exactly one'],
+    ['rejects an unknown key', () => decodeCuePayload({ mystery: 'x' }, CONTEXT), 'unknown cue payload key'],
+    ['rejects an action without a target', () => decodeCuePayload({ action: 'revert' }, CONTEXT), 'target'],
+    ['rejects a lifecycle action with a non-string target', () => decodeCuePayload({ action: 'cancel', target: 42 }, CONTEXT), 'target'],
+  ])('%s', (_name, run, pathPart) => {
+    expectCodecError(run, pathPart);
   });
 
   it('decodes a persisted cue payload column', () => {
@@ -729,25 +692,12 @@ describe('expectRpcPrimitiveArgs', () => {
     ).not.toThrow();
   });
 
-  it('rejects a wrong-typed primitive with the field name in the path', () => {
-    expectCodecError(
-      () => expectRpcPrimitiveArgs([42], [{ name: 'id', kind: 'string' }], CONTEXT),
-      'id',
-    );
-  });
-
-  it('rejects an out-of-range enum value', () => {
-    expectCodecError(
-      () => expectRpcPrimitiveArgs(['sideways'], [{ name: 'direction', kind: 'enum', values: ['up', 'down'] }], CONTEXT),
-      'direction',
-    );
-  });
-
-  it('rejects a non-string entry inside a stringArray argument', () => {
-    expectCodecError(
-      () => expectRpcPrimitiveArgs([['a', 7]], [{ name: 'ids', kind: 'stringArray' }], CONTEXT),
-      'ids.1',
-    );
+  it.each<[string, () => unknown, string]>([
+    ['rejects a wrong-typed primitive with the field name in the path', () => expectRpcPrimitiveArgs([42], [{ name: 'id', kind: 'string' }], CONTEXT), 'id'],
+    ['rejects an out-of-range enum value', () => expectRpcPrimitiveArgs(['sideways'], [{ name: 'direction', kind: 'enum', values: ['up', 'down'] }], CONTEXT), 'direction'],
+    ['rejects a non-string entry inside a stringArray argument', () => expectRpcPrimitiveArgs([['a', 7]], [{ name: 'ids', kind: 'stringArray' }], CONTEXT), 'ids.1'],
+  ])('%s', (_name, run, pathPart) => {
+    expectCodecError(run, pathPart);
   });
 
   it('allows an omitted optionalBoolean but rejects a wrong-typed one', () => {
@@ -766,13 +716,13 @@ describe('decodeInlineWindowMenuBounds', () => {
     expect(decodeInlineWindowMenuBounds({ x: 1, y: 2 }, CONTEXT)).toEqual({ x: 1, y: 2 });
   });
 
-  it('rejects an unknown field', () => {
-    expectCodecError(() => decodeInlineWindowMenuBounds({ x: 1, y: 2, z: 3 }, CONTEXT), 'z');
+  it.each<[string, () => unknown, string]>([
+    ['rejects an unknown field', () => decodeInlineWindowMenuBounds({ x: 1, y: 2, z: 3 }, CONTEXT), 'z'],
+    ['rejects a non-finite coordinate', () => decodeInlineWindowMenuBounds({ x: Number.NaN, y: 2 }, CONTEXT), 'x'],
+  ])('%s', (_name, run, pathPart) => {
+    expectCodecError(run, pathPart);
   });
 
-  it('rejects a non-finite coordinate', () => {
-    expectCodecError(() => decodeInlineWindowMenuBounds({ x: Number.NaN, y: 2 }, CONTEXT), 'x');
-  });
 });
 
 describe('decodeCueCreateInput / decodeCueUpdateInput', () => {
@@ -781,22 +731,12 @@ describe('decodeCueCreateInput / decodeCueUpdateInput', () => {
     expect(input).toMatchObject({ kind: 'overlay.activate', payload: { overlayId: 'ov-1' } });
   });
 
-  it('rejects an unknown top-level field', () => {
-    expectCodecError(
-      () => decodeCueCreateInput({ kind: 'overlay.activate', payload: {}, extra: true }, CONTEXT),
-      'unknown field',
-    );
-  });
-
-  it('rejects an invalid cue kind', () => {
-    expectCodecError(() => decodeCueCreateInput({ kind: 'bogus.kind', payload: {} }, CONTEXT), 'kind');
-  });
-
-  it('propagates a nested cue payload error with its field path', () => {
-    expectCodecError(
-      () => decodeCueCreateInput({ kind: 'overlay.activate', payload: { mystery: 'x' } }, CONTEXT),
-      'payload',
-    );
+  it.each<[string, () => unknown, string]>([
+    ['rejects an unknown top-level field', () => decodeCueCreateInput({ kind: 'overlay.activate', payload: {}, extra: true }, CONTEXT), 'unknown field'],
+    ['rejects an invalid cue kind', () => decodeCueCreateInput({ kind: 'bogus.kind', payload: {} }, CONTEXT), 'kind'],
+    ['propagates a nested cue payload error with its field path', () => decodeCueCreateInput({ kind: 'overlay.activate', payload: { mystery: 'x' } }, CONTEXT), 'payload'],
+  ])('%s', (_name, run, pathPart) => {
+    expectCodecError(run, pathPart);
   });
 
   it('decodes an update input with only id required', () => {
@@ -993,23 +933,16 @@ describe('decodeElementCreateInput / decodeElementUpdateInput', () => {
     expect(input).toMatchObject({ slideId: 'slide-1', type: 'text' });
   });
 
-  it('rejects a malformed payload with the nested field path (regression: create must not bypass payload validation)', () => {
-    expectCodecError(
-      () => decodeElementCreateInput(baseElementCreate({ payload: { text: 'Hi' } }), CONTEXT),
-      'payload.fontFamily',
-    );
-  });
-
-  it('rejects an unknown top-level field', () => {
-    expectCodecError(() => decodeElementCreateInput(baseElementCreate({ bogus: 1 }), CONTEXT), 'unknown field');
+  it.each<[string, () => unknown, string]>([
+    ['rejects a malformed payload with the nested field path (regression: create must not bypass payload validation)', () => decodeElementCreateInput(baseElementCreate({ payload: { text: 'Hi' } }), CONTEXT), 'payload.fontFamily'],
+    ['rejects an unknown top-level field', () => decodeElementCreateInput(baseElementCreate({ bogus: 1 }), CONTEXT), 'unknown field'],
+    ['rejects a non-object replacement payload on update (regression: previously reached the repository unchecked)', () => decodeElementUpdateInput({ id: 'e-1', payload: 'not-an-object' }, CONTEXT), 'payload'],
+  ])('%s', (_name, run, pathPart) => {
+    expectCodecError(run, pathPart);
   });
 
   it('decodes a valid update input with only id required', () => {
     expect(decodeElementUpdateInput({ id: 'e-1' }, CONTEXT)).toEqual({ id: 'e-1' });
-  });
-
-  it('rejects a non-object replacement payload on update (regression: previously reached the repository unchecked)', () => {
-    expectCodecError(() => decodeElementUpdateInput({ id: 'e-1', payload: 'not-an-object' }, CONTEXT), 'payload');
   });
 
   it('accepts any object-shaped replacement payload on update (documented shallow-check gap: type-specific fields are not cross-checked)', () => {
@@ -1026,11 +959,11 @@ describe('decodeOverlayCreateInput / decodeThemeCreateInput / decodeStageCreateI
     expect(overlay).toMatchObject({ name: 'Lower Third' });
   });
 
-  it('rejects an invalid nested element on an overlay', () => {
-    expectCodecError(
-      () => decodeOverlayCreateInput({ name: 'X', elements: [{ id: 'e', slideId: 's', type: 'bogus' }] }, CONTEXT),
-      'elements[0].type',
-    );
+  it.each<[string, () => unknown, string]>([
+    ['rejects an invalid nested element on an overlay', () => decodeOverlayCreateInput({ name: 'X', elements: [{ id: 'e', slideId: 's', type: 'bogus' }] }, CONTEXT), 'elements[0].type'],
+    ['rejects an invalid theme type', () => decodeThemeCreateInput({ name: 'Theme', themeType: 'bogus' }, CONTEXT), 'themeType'],
+  ])('%s', (_name, run, pathPart) => {
+    expectCodecError(run, pathPart);
   });
 
   it('decodes theme background via decodeSlideBackground', () => {
@@ -1039,10 +972,6 @@ describe('decodeOverlayCreateInput / decodeThemeCreateInput / decodeStageCreateI
       CONTEXT,
     );
     expect(theme).toMatchObject({ themeType: 'presentation' });
-  });
-
-  it('rejects an invalid theme type', () => {
-    expectCodecError(() => decodeThemeCreateInput({ name: 'Theme', themeType: 'bogus' }, CONTEXT), 'themeType');
   });
 
   it('decodes a minimal stage create input', () => {
@@ -1079,15 +1008,12 @@ describe('decodeMediaAssetCreateInput / decodeItemCreateInput / decodeItemDuplic
     expect(asset).toMatchObject({ type: 'image' });
   });
 
-  it('rejects an invalid media asset type', () => {
-    expectCodecError(() => decodeMediaAssetCreateInput({ name: 'Logo', type: 'pdf', src: 'x' }, CONTEXT), 'type');
-  });
-
-  it('rejects an unknown field (capability boundary)', () => {
-    expectCodecError(
-      () => decodeMediaAssetCreateInput({ name: 'Logo', type: 'image', src: 'x', path: '/etc/passwd' }, CONTEXT),
-      'unknown field',
-    );
+  it.each<[string, () => unknown, string]>([
+    ['rejects an invalid media asset type', () => decodeMediaAssetCreateInput({ name: 'Logo', type: 'pdf', src: 'x' }, CONTEXT), 'type'],
+    ['rejects an unknown field (capability boundary)', () => decodeMediaAssetCreateInput({ name: 'Logo', type: 'image', src: 'x', path: '/etc/passwd' }, CONTEXT), 'unknown field'],
+    ['rejects an unknown field on item create (no collectionId/groupId survive)', () => decodeItemCreateInput({ type: 'presentation', collectionId: 'col-1' }, CONTEXT), 'unknown field'],
+  ])('%s', (_name, run, pathPart) => {
+    expectCodecError(run, pathPart);
   });
 
   it('decodes a valid item create input with no collection/group fields', () => {
@@ -1113,13 +1039,6 @@ describe('decodeMediaAssetCreateInput / decodeItemCreateInput / decodeItemDuplic
     expect(input).toMatchObject({ playlistId: 'pl-1', position: 2 });
   });
 
-  it('rejects an unknown field on item create (no collectionId/groupId survive)', () => {
-    expectCodecError(
-      () => decodeItemCreateInput({ type: 'presentation', collectionId: 'col-1' }, CONTEXT),
-      'unknown field',
-    );
-  });
-
   it('decodes a valid item duplicate input for presentation/lyric', () => {
     expect(decodeItemDuplicateInput({ type: 'lyric', id: 'lyr-1' }, CONTEXT)).toEqual({ type: 'lyric', id: 'lyr-1' });
   });
@@ -1134,8 +1053,11 @@ describe('decodeBundleExportOptions / decodeBundleBrokenReferenceDecision', () =
     });
   });
 
-  it('rejects an unknown export option (filesystem export boundary)', () => {
-    expectCodecError(() => decodeBundleExportOptions({ includeAllThemes: true, bogus: 1 }, CONTEXT), 'unknown field');
+  it.each<[string, () => unknown, string]>([
+    ['rejects an unknown export option (filesystem export boundary)', () => decodeBundleExportOptions({ includeAllThemes: true, bogus: 1 }, CONTEXT), 'unknown field'],
+    ['rejects an invalid decision action', () => decodeBundleBrokenReferenceDecision({ source: 'asset://x', action: 'ignore' }, CONTEXT), 'action'],
+  ])('%s', (_name, run, pathPart) => {
+    expectCodecError(run, pathPart);
   });
 
   it('decodes a valid broken-reference decision', () => {
@@ -1144,12 +1066,6 @@ describe('decodeBundleExportOptions / decodeBundleBrokenReferenceDecision', () =
     ).toMatchObject({ action: 'replace' });
   });
 
-  it('rejects an invalid decision action', () => {
-    expectCodecError(
-      () => decodeBundleBrokenReferenceDecision({ source: 'asset://x', action: 'ignore' }, CONTEXT),
-      'action',
-    );
-  });
 });
 
 describe('decodeExportTextFileInput', () => {
@@ -1159,12 +1075,12 @@ describe('decodeExportTextFileInput', () => {
     expect(decodeExportTextFileInput(VALID, CONTEXT)).toEqual(VALID);
   });
 
-  it('rejects a non-object value', () => {
-    expectCodecError(() => decodeExportTextFileInput('nope', CONTEXT), '');
-  });
-
-  it('rejects an unknown field', () => {
-    expectCodecError(() => decodeExportTextFileInput({ ...VALID, bogus: 1 }, CONTEXT), 'unknown field');
+  it.each<[string, () => unknown, string]>([
+    ['rejects a non-object value', () => decodeExportTextFileInput('nope', CONTEXT), ''],
+    ['rejects an unknown field', () => decodeExportTextFileInput({ ...VALID, bogus: 1 }, CONTEXT), 'unknown field'],
+    ['rejects an empty filterName', () => decodeExportTextFileInput({ ...VALID, filterName: '' }, CONTEXT), 'filterName'],
+  ])('%s', (_name, run, pathPart) => {
+    expectCodecError(run, pathPart);
   });
 
   it('rejects a non-string field', () => {
@@ -1181,10 +1097,6 @@ describe('decodeExportTextFileInput', () => {
 
   it('accepts a 10-character alphanumeric extension', () => {
     expect(decodeExportTextFileInput({ ...VALID, extension: 'a'.repeat(10) }, CONTEXT).extension).toBe('a'.repeat(10));
-  });
-
-  it('rejects an empty filterName', () => {
-    expectCodecError(() => decodeExportTextFileInput({ ...VALID, filterName: '' }, CONTEXT), 'filterName');
   });
 
   it('accepts text right at the byte cap and rejects one byte over it', () => {
@@ -1228,23 +1140,16 @@ describe('NDI RPC input vs. persisted config file: unknown-field policy contrast
     expect(decodeStoredNdiOutputConfigMap(stored, CONTEXT)).toEqual({ ...createDefaultNdiOutputConfigs(), ...stored });
   });
 
-  it('decodeStoredNdiOutputConfigMap still rejects a wrong-typed known field', () => {
-    expectCodecError(
-      () =>
-        decodeStoredNdiOutputConfigMap(
+  it.each<[string, () => unknown, string]>([
+    ['decodeStoredNdiOutputConfigMap still rejects a wrong-typed known field', () => decodeStoredNdiOutputConfigMap(
           { audience: { senderName: 42, withAlpha: false }, stage: { senderName: 'Cast Stage', withAlpha: true } },
           CONTEXT,
-        ),
-      'audience.senderName',
-    );
+        ), 'audience.senderName'],
+    ['decodeStoredNdiOutputConfigMap rejects a missing required output', () => decodeStoredNdiOutputConfigMap({ audience: { senderName: 'Cast', withAlpha: false } }, CONTEXT), 'stage'],
+  ])('%s', (_name, run, pathPart) => {
+    expectCodecError(run, pathPart);
   });
 
-  it('decodeStoredNdiOutputConfigMap rejects a missing required output', () => {
-    expectCodecError(
-      () => decodeStoredNdiOutputConfigMap({ audience: { senderName: 'Cast', withAlpha: false } }, CONTEXT),
-      'stage',
-    );
-  });
 });
 
 describe('decodeAppSnapshotShape', () => {
@@ -1993,12 +1898,20 @@ describe('read-projection RPC inputs', () => {
     expect(decodePlaylistGetInput({ id: 'pl-1' }, CONTEXT)).toEqual({ id: 'pl-1' });
   });
 
-  it('rejects a playlist get input with an unknown field', () => {
-    expectCodecError(() => decodePlaylistGetInput({ id: 'pl-1', extra: 1 }, CONTEXT), 'unknown field');
-  });
-
-  it('rejects a playlist get input with an empty id', () => {
-    expectCodecError(() => decodePlaylistGetInput({ id: '' }, CONTEXT), 'id');
+  it.each<[string, () => unknown, string]>([
+    ['rejects a playlist get input with an unknown field', () => decodePlaylistGetInput({ id: 'pl-1', extra: 1 }, CONTEXT), 'unknown field'],
+    ['rejects a playlist get input with an empty id', () => decodePlaylistGetInput({ id: '' }, CONTEXT), 'id'],
+    ['rejects an invalid item type', () => decodeItemListInput({ type: 'talk' }, CONTEXT), 'type'],
+    ['rejects an unknown field on item list', () => decodeItemListInput({ search: 'x' }, CONTEXT), 'unknown field'],
+    ['rejects an unknown field on item get', () => decodeItemGetInput({ ref: { type: 'presentation', id: 'p-1' }, includeThemes: true }, CONTEXT), 'unknown field'],
+    ['rejects a slide get input missing slideId', () => decodeSlideGetInput({}, CONTEXT), 'slideId'],
+    ['rejects an invalid media asset type on list', () => decodeMediaAssetListInput({ type: 'pdf' }, CONTEXT), 'type'],
+    ['rejects an invalid theme owner type', () => decodeThemeListInput({ ownerType: 'talk' }, CONTEXT), 'ownerType'],
+    ['rejects an empty search query', () => decodeSearchContentInput({ query: '' }, CONTEXT), 'query'],
+    ['rejects a negative search limit', () => decodeSearchContentInput({ query: 'x', limit: -5 }, CONTEXT), 'limit'],
+    ['rejects an unknown field on search content', () => decodeSearchContentInput({ query: 'x', kind: 'slide' }, CONTEXT), 'unknown field'],
+  ])('%s', (_name, run, pathPart) => {
+    expectCodecError(run, pathPart);
   });
 
   it('decodes a minimal item list input (every field optional)', () => {
@@ -2010,17 +1923,9 @@ describe('read-projection RPC inputs', () => {
     expect(input).toEqual({ type: 'presentation', query: 'verse', limit: 10, offset: 5 });
   });
 
-  it('rejects an invalid item type', () => {
-    expectCodecError(() => decodeItemListInput({ type: 'talk' }, CONTEXT), 'type');
-  });
-
   it('rejects a negative limit or offset', () => {
     expectCodecError(() => decodeItemListInput({ limit: -1 }, CONTEXT), 'limit');
     expectCodecError(() => decodeItemListInput({ offset: -1 }, CONTEXT), 'offset');
-  });
-
-  it('rejects an unknown field on item list', () => {
-    expectCodecError(() => decodeItemListInput({ search: 'x' }, CONTEXT), 'unknown field');
   });
 
   it('decodes an item get input with a nested item ref', () => {
@@ -2034,13 +1939,6 @@ describe('read-projection RPC inputs', () => {
     expectCodecError(() => decodeItemGetInput({ ref: 'presentation:1' }, CONTEXT), 'ref');
   });
 
-  it('rejects an unknown field on item get', () => {
-    expectCodecError(
-      () => decodeItemGetInput({ ref: { type: 'presentation', id: 'p-1' }, includeThemes: true }, CONTEXT),
-      'unknown field',
-    );
-  });
-
   it('decodes a slide get input', () => {
     expect(decodeSlideGetInput({ slideId: 'slide-1', includeElements: true }, CONTEXT)).toEqual({
       slideId: 'slide-1',
@@ -2048,17 +1946,9 @@ describe('read-projection RPC inputs', () => {
     });
   });
 
-  it('rejects a slide get input missing slideId', () => {
-    expectCodecError(() => decodeSlideGetInput({}, CONTEXT), 'slideId');
-  });
-
   it('decodes a media asset list input', () => {
     const input = decodeMediaAssetListInput({ type: 'video', query: 'intro', limit: 20, offset: 0 }, CONTEXT);
     expect(input).toEqual({ type: 'video', query: 'intro', limit: 20, offset: 0 });
-  });
-
-  it('rejects an invalid media asset type on list', () => {
-    expectCodecError(() => decodeMediaAssetListInput({ type: 'pdf' }, CONTEXT), 'type');
   });
 
   it('decodes a theme list input', () => {
@@ -2066,25 +1956,10 @@ describe('read-projection RPC inputs', () => {
     expect(decodeThemeListInput({}, CONTEXT)).toEqual({});
   });
 
-  it('rejects an invalid theme owner type', () => {
-    expectCodecError(() => decodeThemeListInput({ ownerType: 'talk' }, CONTEXT), 'ownerType');
-  });
-
   it('decodes a search content input', () => {
     expect(decodeSearchContentInput({ query: 'chorus', limit: 25 }, CONTEXT)).toEqual({ query: 'chorus', limit: 25 });
   });
 
-  it('rejects an empty search query', () => {
-    expectCodecError(() => decodeSearchContentInput({ query: '' }, CONTEXT), 'query');
-  });
-
-  it('rejects a negative search limit', () => {
-    expectCodecError(() => decodeSearchContentInput({ query: 'x', limit: -5 }, CONTEXT), 'limit');
-  });
-
-  it('rejects an unknown field on search content', () => {
-    expectCodecError(() => decodeSearchContentInput({ query: 'x', kind: 'slide' }, CONTEXT), 'unknown field');
-  });
 });
 
 describe('decodeLyricSaveInput', () => {

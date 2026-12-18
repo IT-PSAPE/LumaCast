@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { CreateYouTubeStreamDialog, YouTubeSettingsDialog, type YouTubeSettingsDialogProps } from '../../../../packages/stream-studio/src/docks/youtube-dialogs';
 import { createDefaultStreamServiceSettings, updateStreamServiceSettings, type YouTubeBroadcastDraft } from '@lumacast/stream-model';
+import { deferred } from './support/deferred';
 
 afterEach(cleanup);
 
@@ -19,12 +20,6 @@ function makeDraft(overrides: Partial<YouTubeBroadcastDraft> = {}): YouTubeBroad
 function futureLocalDateTime(): string {
   const date = new Date(Date.now() + 60 * 60 * 1000);
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((resolvePromise) => { resolve = resolvePromise; });
-  return { promise, resolve };
 }
 
 function renderYouTubeSettingsDialog(overrides: Partial<YouTubeSettingsDialogProps> = {}) {

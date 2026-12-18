@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { workbenchReloadHandlers } from './stream/workbench-reload';
 import { app, BrowserWindow, Menu, type MenuItemConstructorOptions, shell } from 'electron';
 import { APP_MENU_EVENTS, type InlineWindowMenuBounds } from '@lumacast/protocol';
@@ -27,12 +28,7 @@ export interface ApplicationMenuDescriptor {
   items: SerializableMenuItem[];
 }
 
-export interface ApplicationMenuDiagnostics {
-  requestedRebuilds: number;
-  actualRebuilds: number;
-}
-
-const DEFAULT_APP_MENU_STATE: AppMenuState = {
+export const DEFAULT_APP_MENU_STATE: AppMenuState = {
   workbenchMode: 'show',
   slideBrowserMode: 'grid',
   hasCurrentPlaylist: false,
@@ -224,48 +220,24 @@ function buildEditMenu(state: AppMenuState): SerializableMenuItem[] {
   ];
 }
 
+const VIEW_MODES: readonly (readonly [AppMenuCommandId, string, AppMenuState['workbenchMode']])[] = [
+  ['view.mode.show', 'Show', 'show'],
+  ['view.mode.stream', 'Stream', 'stream'],
+  ['view.mode.deckEditor', 'Slides', 'item-editor'],
+  ['view.mode.overlayEditor', 'Overlays', 'overlay-editor'],
+  ['view.mode.themeEditor', 'Themes', 'theme-editor'],
+  ['view.mode.stageEditor', 'Stage', 'stage-editor'],
+  ['view.mode.automationEditor', 'Automations', 'automation-editor'],
+  ['view.mode.settings', 'Settings', 'settings'],
+];
+
 function buildViewMenu(state: AppMenuState): SerializableMenuItem[] {
   return [
-    commandDescriptor('view.mode.show', {
-      label: 'Show',
+    ...VIEW_MODES.map(([commandId, label, mode]) => commandDescriptor(commandId, {
+      label,
       type: 'radio',
-      checked: state.workbenchMode === 'show',
-    }),
-    commandDescriptor('view.mode.stream', {
-      label: 'Stream',
-      type: 'radio',
-      checked: state.workbenchMode === 'stream',
-    }),
-    commandDescriptor('view.mode.deckEditor', {
-      label: 'Slides',
-      type: 'radio',
-      checked: state.workbenchMode === 'item-editor',
-    }),
-    commandDescriptor('view.mode.overlayEditor', {
-      label: 'Overlays',
-      type: 'radio',
-      checked: state.workbenchMode === 'overlay-editor',
-    }),
-    commandDescriptor('view.mode.themeEditor', {
-      label: 'Themes',
-      type: 'radio',
-      checked: state.workbenchMode === 'theme-editor',
-    }),
-    commandDescriptor('view.mode.stageEditor', {
-      label: 'Stage',
-      type: 'radio',
-      checked: state.workbenchMode === 'stage-editor',
-    }),
-    commandDescriptor('view.mode.automationEditor', {
-      label: 'Automations',
-      type: 'radio',
-      checked: state.workbenchMode === 'automation-editor',
-    }),
-    commandDescriptor('view.mode.settings', {
-      label: 'Settings',
-      type: 'radio',
-      checked: state.workbenchMode === 'settings',
-    }),
+      checked: state.workbenchMode === mode,
+    })),
     { type: 'separator' },
     {
       label: 'Slide Browser Layout',
@@ -417,51 +389,11 @@ function buildApplicationMenuDescriptor(
   };
 }
 
-export function applicationMenuDescriptorsEqual(
-  a: ApplicationMenuDescriptor,
-  b: ApplicationMenuDescriptor,
-): boolean {
-  if (a.webContentsId !== b.webContentsId) return false;
-  return menuItemsArrayEqual(a.items, b.items);
-}
-
-function menuItemsArrayEqual(a: SerializableMenuItem[], b: SerializableMenuItem[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i += 1) {
-    if (!menuItemEqual(a[i], b[i])) return false;
-  }
-  return true;
-}
-
-function menuItemEqual(a: SerializableMenuItem, b: SerializableMenuItem): boolean {
-  if (a.id !== b.id) return false;
-  if (a.commandId !== b.commandId) return false;
-  if (a.label !== b.label) return false;
-  if (a.accelerator !== b.accelerator) return false;
-  if (a.registerAccelerator !== b.registerAccelerator) return false;
-  if (a.enabled !== b.enabled) return false;
-  if (a.visible !== b.visible) return false;
-  if (a.checked !== b.checked) return false;
-  if (a.role !== b.role) return false;
-  if (a.type !== b.type) return false;
-  return menuItemsArrayEqual(a.submenu ?? [], b.submenu ?? []);
-}
-
 function toMenuTemplateItem(item: SerializableMenuItem, browserWindow: BrowserWindow | null): MenuItemConstructorOptions {
-  const base: MenuItemConstructorOptions = {
-    ...(item.id !== undefined ? { id: item.id } : {}),
-    ...(item.label !== undefined ? { label: item.label } : {}),
-    ...(item.accelerator !== undefined ? { accelerator: item.accelerator } : {}),
-    ...(item.registerAccelerator !== undefined ? { registerAccelerator: item.registerAccelerator } : {}),
-    ...(item.enabled !== undefined ? { enabled: item.enabled } : {}),
-    ...(item.visible !== undefined ? { visible: item.visible } : {}),
-    ...(item.checked !== undefined ? { checked: item.checked } : {}),
-    ...(item.role !== undefined ? { role: item.role } : {}),
-    ...(item.type !== undefined ? { type: item.type } : {}),
-  };
+  const { commandId, submenu, ...base } = item;
 
-  if (item.commandId) {
-    return { ...base, click: () => { sendMenuCommand(browserWindow, item.commandId!); } };
+  if (commandId) {
+    return { ...base, click: () => { sendMenuCommand(browserWindow, commandId); } };
   }
 
   if (item.id === 'learn-more') {
@@ -480,8 +412,8 @@ function toMenuTemplateItem(item: SerializableMenuItem, browserWindow: BrowserWi
     };
   }
 
-  if (item.submenu) {
-    return { ...base, submenu: item.submenu.map((child) => toMenuTemplateItem(child, browserWindow)) };
+  if (submenu) {
+    return { ...base, submenu: submenu.map((child) => toMenuTemplateItem(child, browserWindow)) };
   }
 
   return base;
@@ -519,7 +451,7 @@ export function updateApplicationMenu(browserWindow: BrowserWindow | null, state
     requestedRebuildCount += 1;
   }
 
-  if (installedDescriptor && applicationMenuDescriptorsEqual(installedDescriptor, nextDescriptor)) {
+  if (installedDescriptor && isDeepStrictEqual(installedDescriptor, nextDescriptor)) {
     return;
   }
 
@@ -530,13 +462,6 @@ export function updateApplicationMenu(browserWindow: BrowserWindow | null, state
     actualRebuildCount += 1;
     logMenuRebuild(nextDescriptor);
   }
-}
-
-export function getApplicationMenuDiagnostics(): ApplicationMenuDiagnostics {
-  return {
-    requestedRebuilds: requestedRebuildCount,
-    actualRebuilds: actualRebuildCount,
-  };
 }
 
 export function resetApplicationMenuState(): void {

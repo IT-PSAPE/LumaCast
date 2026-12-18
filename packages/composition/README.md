@@ -8,7 +8,7 @@ The visual-document domain model and the headless scene contract every rendering
 | --- | --- |
 | `domain/*` | Entities: items (`Presentation`, `Lyric`, `ItemRef`), playlists and separators, slides, slide elements and payloads, backgrounds, themes, overlays, stages, media assets, slide tags, timers. `TypedSlideElement` / `asTypedSlideElement` give a payload narrowed by `type`. |
 | `rich-text/*` | The Rich Body block/run model (ADR-0002): run resolution, serialization, edits, measurement, agent run helpers. |
-| `scene/*` | `RenderScene` and `ResolvedRenderScene`: the normalized scene editor preview, NDI capture and thumbnails all draw from. |
+| `scene/*` | `RenderScene`: the normalized scene editor preview, NDI capture and thumbnails all draw from. |
 | `theme-inheritance`, `themes` | Live linked theme inheritance (ADR-0026): resolving, stamping `themeOverrideKeys`, applying a theme to elements. |
 | `items`, `playlist-item-reference`, `presentation-layers`, `element-geometry`, `element-payload`, `clone`, `binding-values` | Item-model helpers, playlist row references, layer rules, geometry and payload utilities. |
 

@@ -14,12 +14,8 @@ export function StageEditorScreenContent() {
       listPaneId="stage-list"
       layersPaneId="stage-objects"
       listTitle="Stages"
-      addActionId="new-stage"
-      createActionLabel="New stage"
-      emptyTitle="No stages yet"
-      emptyDescription="Click the + button to create your first stage layout."
-      hasItems={state.stages.length > 0}
-      onCreate={() => { void actions.createStage(); }}
+      createEntries={[{ id: 'new-stage', label: 'New stage', onSelect: () => { void actions.createStage(); } }]}
+      emptyState={state.stages.length === 0 ? { title: 'No stages yet', description: 'Click the + button to create your first stage layout.' } : null}
       listContent={<StageList />}
       layersContent={<StageEditorLayersPanel />}
       canvasContent={<StagePanel />}

@@ -133,6 +133,11 @@ function rowFor(name: string): HTMLElement {
   return screen.getByText(name).closest('[role="treeitem"]') as HTMLElement;
 }
 
+async function openRowMenu(name: string) {
+  fireEvent.contextMenu(rowFor(name), { clientX: 20, clientY: 30 });
+  await settle();
+}
+
 /** Stubs a row's layout geometry for the drag position math (jsdom reports all-zero rects otherwise). */
 function mockRowRect(row: HTMLElement, top: number, height = 30) {
   vi.spyOn(row, 'getBoundingClientRect').mockReturnValue({
@@ -253,8 +258,7 @@ describe('SourcesDock', () => {
 
   it('right-click opens the menu and selects the row', async () => {
     const { onSelectSourceRow } = renderDock();
-    fireEvent.contextMenu(rowFor('Webcam'), { clientX: 20, clientY: 30 });
-    await settle();
+    await openRowMenu('Webcam');
 
     expect(onSelectSourceRow).toHaveBeenCalledWith(expect.anything(), 'src-2');
     expect(screen.getByRole('menu')).toBeInTheDocument();
@@ -263,8 +267,7 @@ describe('SourcesDock', () => {
 
   it('keeps the source context submenu while omitting trailing shortcut labels', async () => {
     renderDock();
-    fireEvent.contextMenu(rowFor('Webcam'), { clientX: 20, clientY: 30 });
-    await settle();
+    await openRowMenu('Webcam');
 
     const menu = screen.getByRole('menu', { name: 'Webcam options' });
     expect(within(menu).getByRole('menuitem', { name: 'Transform' })).toBeInTheDocument();
@@ -273,8 +276,7 @@ describe('SourcesDock', () => {
 
   it('does not re-select a row that is already part of a multi-selection', async () => {
     const { onSelectSourceRow } = renderDock({ selectedSourceIds: ['src-1', 'src-2'] });
-    fireEvent.contextMenu(rowFor('Webcam'), { clientX: 20, clientY: 30 });
-    await settle();
+    await openRowMenu('Webcam');
 
     expect(onSelectSourceRow).not.toHaveBeenCalled();
     expect(screen.getByRole('menu')).toBeInTheDocument();
@@ -305,15 +307,13 @@ describe('SourcesDock', () => {
       },
     });
 
-    fireEvent.contextMenu(rowFor('Group B'), { clientX: 20, clientY: 30 });
-    await settle();
+    await openRowMenu('Group B');
     fireEvent.click(screen.getByRole('menuitem', { name: /Copy/ }));
     await settle();
 
     expect(onCopySource).toHaveBeenCalledWith('group-b');
 
-    fireEvent.contextMenu(rowFor('Group B'), { clientX: 20, clientY: 30 });
-    await settle();
+    await openRowMenu('Group B');
     fireEvent.click(screen.getByRole('menuitem', { name: 'Ungroup' }));
     await settle();
 
@@ -322,8 +322,7 @@ describe('SourcesDock', () => {
 
   it('Remove calls the remove handler', async () => {
     const { sourceActions } = renderDock();
-    fireEvent.contextMenu(rowFor('Webcam'), { clientX: 20, clientY: 30 });
-    await settle();
+    await openRowMenu('Webcam');
 
     fireEvent.click(screen.getByRole('menuitem', { name: /Remove/ }));
     await settle();
@@ -333,8 +332,7 @@ describe('SourcesDock', () => {
 
   it('Lock toggles via onToggleSourceLock', async () => {
     const { onToggleSourceLock } = renderDock();
-    fireEvent.contextMenu(rowFor('Webcam'), { clientX: 20, clientY: 30 });
-    await settle();
+    await openRowMenu('Webcam');
 
     // Pre-existing bug fixed in passing: the "Lock" entry has a `checked` state,
     // so it renders role="menuitemcheckbox", not "menuitem" — the old
@@ -371,18 +369,14 @@ describe('SourcesDock', () => {
     expect(screen.getByText('Webcam')).toBeInTheDocument();
   });
 
-  it('Ctrl+ArrowDown calls moveSource(id, -1): moving down the displayed (reversed) list is a lower index', () => {
+  it.each([
+    ['ArrowDown', 'Webcam', 'src-2', -1, 'down the displayed (reversed) list is a lower'],
+    ['ArrowUp', 'Display Capture', 'src-1', 1, 'up the displayed (reversed) list is a higher'],
+  ])('Ctrl+%s calls moveSource(%s, %s, %i): moving %s index', (key, row, id, delta) => {
     const { onMoveSource } = renderDock();
-    fireEvent.keyDown(rowFor('Webcam'), { key: 'ArrowDown', ctrlKey: true });
+    fireEvent.keyDown(rowFor(row), { key, ctrlKey: true });
 
-    expect(onMoveSource).toHaveBeenCalledWith('src-2', -1);
-  });
-
-  it('Ctrl+ArrowUp calls moveSource(id, 1): moving up the displayed (reversed) list is a higher index', () => {
-    const { onMoveSource } = renderDock();
-    fireEvent.keyDown(rowFor('Display Capture'), { key: 'ArrowUp', ctrlKey: true });
-
-    expect(onMoveSource).toHaveBeenCalledWith('src-1', 1);
+    expect(onMoveSource).toHaveBeenCalledWith(id, delta);
   });
 
   it('Ctrl+Arrow moves selected siblings together', () => {
@@ -428,8 +422,7 @@ describe('SourcesDock', () => {
 
   it('disables the Transform submenu for a microphone source', async () => {
     renderDock({ sources: [makeSource('mic-1', { name: 'Mic', kind: 'microphone' })] });
-    fireEvent.contextMenu(rowFor('Mic'), { clientX: 5, clientY: 5 });
-    await settle();
+    await openRowMenu('Mic');
 
     const transformTrigger = screen.getByText('Transform').closest('[role="menuitem"]') as HTMLElement;
     expect(transformTrigger.getAttribute('data-disabled')).toBe('');
@@ -437,8 +430,7 @@ describe('SourcesDock', () => {
 
   it('enables the Transform submenu for a transformable source', async () => {
     renderDock();
-    fireEvent.contextMenu(rowFor('Webcam'), { clientX: 5, clientY: 5 });
-    await settle();
+    await openRowMenu('Webcam');
 
     const transformTrigger = screen.getByText('Transform').closest('[role="menuitem"]') as HTMLElement;
     expect(transformTrigger.getAttribute('data-disabled')).toBeNull();
@@ -825,8 +817,7 @@ describe('SourcesDock', () => {
         selectedSourceIds: ['src-2'],
         onOpenSourceProperties,
       });
-      fireEvent.contextMenu(rowFor('Webcam'), { clientX: 5, clientY: 5 });
-      await settle();
+      await openRowMenu('Webcam');
       fireEvent.click(screen.getByRole('menuitem', { name: 'Properties' }));
 
       expect(onOpenSourceProperties).toHaveBeenCalledWith('src-2');
@@ -840,8 +831,7 @@ describe('SourcesDock', () => {
         selectedSourceIds: ['src-2'],
         onOpenSourceFilters,
       });
-      fireEvent.contextMenu(rowFor('Webcam'), { clientX: 5, clientY: 5 });
-      await settle();
+      await openRowMenu('Webcam');
       fireEvent.click(screen.getByRole('menuitem', { name: 'Filters' }));
 
       expect(onOpenSourceFilters).toHaveBeenCalledWith('src-2');

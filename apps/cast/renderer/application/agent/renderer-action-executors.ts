@@ -7,15 +7,16 @@
 // permissions, and the response, and hands this function a snapshot of the
 // contexts it needs.
 //
-// Parameters arrive as `unknown` from a model, so every executor validates
-// before touching a context. A validation failure throws
-// `InvalidActionParamsError`, which the dispatcher answers as
+// Parameters arrive as `unknown` from a model, so they are decoded with the
+// action's schema (`ACTION_SCHEMAS`, the same decoder main applies before it
+// forwards a request) before any executor touches a context. A validation
+// failure throws `InvalidActionParamsError`, which the dispatcher answers as
 // `denied: 'invalid-params'` — distinct from an action that ran and failed.
 import type { Id } from '@lumacast/kernel';
-import type { AlignEdge, AlignTarget, DistributeAxis, ItemRef, RichRunSpec, SlideElement } from '@lumacast/composition';
+import type { AlignEdge, AlignTarget, DistributeAxis, SlideElement } from '@lumacast/composition';
 import { buildRichBodyFromRuns, readVisualPayload, richBodyFromPlainText } from '@lumacast/composition';
 import type { PresentationLayerKey } from '@lumacast/playback';
-import type { RendererActionId } from '@lumacast/protocol';
+import { CodecError, decodeActionParams, type RendererActionId, type RendererActionParams } from '@lumacast/protocol';
 import { SlideRenderError, renderContactSheet, renderSlideToImage } from '../../rendering/slide-render';
 import type { useCast } from '../../contexts/app-context';
 import type { useElements } from '../../contexts/canvas/canvas-context';
@@ -63,134 +64,41 @@ export interface RendererActionContexts {
 
 // ─── Parameter guards ───────────────────────────────────────────────
 
-function record(params: unknown): Record<string, unknown> {
-  if (params === undefined || params === null) return {};
-  if (typeof params !== 'object' || Array.isArray(params)) {
-    throw new InvalidActionParamsError('params must be an object');
+type Params<K extends RendererActionId> = RendererActionParams[K];
+
+/** Decodes with the action's schema; a failure is an `invalid-params` denial. */
+function decodeParams<K extends RendererActionId>(actionId: K, rawParams: unknown): Params<K> {
+  try {
+    return decodeActionParams(actionId, rawParams ?? {}, { boundary: 'renderer-action', operation: actionId, path: '' }) as Params<K>;
+  } catch (error) {
+    if (error instanceof CodecError) throw new InvalidActionParamsError(error.message);
+    throw error;
   }
-  return params as Record<string, unknown>;
 }
 
-function requireId(params: Record<string, unknown>, field: string): Id {
-  const value = params[field];
-  if (typeof value !== 'string' || value.length === 0) {
-    throw new InvalidActionParamsError(`${field} must be a non-empty id`);
-  }
-  return value as Id;
-}
+// The schema accepts any string as an id, any number as an index and any
+// number as a seek time. The checks below are what the schemas do not say.
 
-function optionalId(params: Record<string, unknown>, field: string): Id | null {
-  const value = params[field];
-  if (value === undefined || value === null) return null;
-  if (typeof value !== 'string' || value.length === 0) {
-    throw new InvalidActionParamsError(`${field} must be a non-empty id`);
-  }
-  return value as Id;
-}
-
-function requireString(params: Record<string, unknown>, field: string): string {
-  const value = params[field];
-  if (typeof value !== 'string') throw new InvalidActionParamsError(`${field} must be a string`);
+function requireId(value: Id, field: string): Id {
+  if (value.length === 0) throw new InvalidActionParamsError(`${field} must be a non-empty id`);
   return value;
 }
 
-function requireNumber(params: Record<string, unknown>, field: string): number {
-  const value = params[field];
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new InvalidActionParamsError(`${field} must be a finite number`);
-  }
-  return value;
+function requireIds(values: Id[], field: string): Id[] {
+  for (const value of values) requireId(value, field);
+  return values;
 }
 
-function requireIndex(params: Record<string, unknown>, field: string): number {
-  const value = requireNumber(params, field);
+function requireIndex(value: number, field: string): number {
   if (!Number.isInteger(value) || value < 0) {
     throw new InvalidActionParamsError(`${field} must be a zero-based integer index`);
   }
   return value;
 }
 
-function optionalIndex(params: Record<string, unknown>, field: string): number | null {
-  if (params[field] === undefined || params[field] === null) return null;
-  return requireIndex(params, field);
-}
-
-function requireUnitInterval(params: Record<string, unknown>, field: string): number {
-  const value = requireNumber(params, field);
-  if (value < 0 || value > 1) throw new InvalidActionParamsError(`${field} must be between 0 and 1`);
-  return value;
-}
-
-function requireSeconds(params: Record<string, unknown>, field: string): number {
-  const value = requireNumber(params, field);
+function requireSeconds(value: number, field: string): number {
   if (value < 0) throw new InvalidActionParamsError(`${field} must not be negative`);
   return value;
-}
-
-function requireEnum<T extends string>(params: Record<string, unknown>, field: string, allowed: readonly T[]): T {
-  const value = params[field];
-  if (typeof value !== 'string' || !(allowed as readonly string[]).includes(value)) {
-    throw new InvalidActionParamsError(`${field} must be one of [${allowed.join(', ')}]`);
-  }
-  return value as T;
-}
-
-function requireIdArray(params: Record<string, unknown>, field: string): Id[] {
-  const value = params[field];
-  if (!Array.isArray(value) || value.some((entry) => typeof entry !== 'string' || entry.length === 0)) {
-    throw new InvalidActionParamsError(`${field} must be an array of ids`);
-  }
-  return value as Id[];
-}
-
-function requireItemRef(params: Record<string, unknown>, field: string): ItemRef {
-  const value = params[field];
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    throw new InvalidActionParamsError(`${field} must be an item reference`);
-  }
-  const { type, id } = value as { type?: unknown; id?: unknown };
-  if ((type !== 'presentation' && type !== 'lyric') || typeof id !== 'string' || id.length === 0) {
-    throw new InvalidActionParamsError(`${field} must be an item reference`);
-  }
-  return { type, id: id as Id };
-}
-
-function optionalString(params: Record<string, unknown>, field: string): string | undefined {
-  const value = params[field];
-  if (value === undefined || value === null) return undefined;
-  if (typeof value !== 'string') throw new InvalidActionParamsError(`${field} must be a string`);
-  return value;
-}
-
-function optionalNumber(params: Record<string, unknown>, field: string): number | undefined {
-  if (params[field] === undefined || params[field] === null) return undefined;
-  return requireNumber(params, field);
-}
-
-function optionalEnum<T extends string>(params: Record<string, unknown>, field: string, allowed: readonly T[]): T | undefined {
-  if (params[field] === undefined || params[field] === null) return undefined;
-  return requireEnum(params, field, allowed);
-}
-
-/** Validates each entry against `richRunSchema` (`action-schemas.ts`): a `text` string plus whichever optional style fields are present. */
-function requireRichRuns(params: Record<string, unknown>, field: string): RichRunSpec[] {
-  const value = params[field];
-  if (!Array.isArray(value)) throw new InvalidActionParamsError(`${field} must be an array of runs`);
-  return value.map((entry, index) => {
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
-      throw new InvalidActionParamsError(`${field}[${index}] must be an object`);
-    }
-    const run = entry as Record<string, unknown>;
-    if (typeof run.text !== 'string') throw new InvalidActionParamsError(`${field}[${index}].text must be a string`);
-    const spec: RichRunSpec = { text: run.text };
-    if (typeof run.color === 'string') spec.color = run.color;
-    if (typeof run.weight === 'number') spec.weight = run.weight;
-    if (typeof run.italic === 'boolean') spec.italic = run.italic;
-    if (typeof run.underline === 'boolean') spec.underline = run.underline;
-    if (typeof run.strikethrough === 'boolean') spec.strikethrough = run.strikethrough;
-    if (typeof run.fontSize === 'number') spec.fontSize = run.fontSize;
-    return spec;
-  });
 }
 
 /** Turns a `SlideRenderError` into a message clear enough to hand back as the action's `failed` error. */
@@ -202,19 +110,17 @@ function describeSlideRenderError(error: unknown): string {
 
 // ─── Shared resolution ──────────────────────────────────────────────
 
-const WORKBENCH_MODES = ['show', 'stream', 'item-editor', 'overlay-editor', 'theme-editor', 'stage-editor', 'automation-editor', 'settings'] as const;
-
 /** Resolves a `{ slideId?, index? }` addressing pair against the loaded item. */
-function resolveSlideIndex(contexts: RendererActionContexts, params: Record<string, unknown>): number {
+function resolveSlideIndex(contexts: RendererActionContexts, params: Params<'slide.activate'>): number {
   const { slides } = contexts;
-  const slideId = optionalId(params, 'slideId');
-  if (slideId) {
+  if (params.slideId !== undefined) {
+    const slideId = requireId(params.slideId, 'slideId');
     const index = slides.slides.findIndex((slide) => slide.id === slideId);
     if (index === -1) throw new InvalidActionParamsError(`slideId ${slideId} is not in the loaded item`);
     return index;
   }
-  const index = optionalIndex(params, 'index');
-  if (index === null) throw new InvalidActionParamsError('one of slideId or index is required');
+  if (params.index === undefined) throw new InvalidActionParamsError('one of slideId or index is required');
+  const index = requireIndex(params.index, 'index');
   if (index >= slides.slides.length) {
     throw new InvalidActionParamsError(`index ${index} is out of range (${slides.slides.length} slides)`);
   }
@@ -240,11 +146,11 @@ function findElement(contexts: RendererActionContexts, elementId: Id): SlideElem
 async function applyElementOrder(
   contexts: RendererActionContexts,
   kind: 'front' | 'forward' | 'backward' | 'back',
-  params: Record<string, unknown>,
+  params: Params<'element.bringToFront'>,
 ): Promise<{ moved: Id[] }> {
   const { elements } = contexts;
   const ids = elements.effectiveElements.map((element) => element.id);
-  const explicitId = optionalId(params, 'elementId');
+  const explicitId = params.elementId === undefined ? null : requireId(params.elementId, 'elementId');
   if (explicitId) findElement(contexts, explicitId);
   const targetIds = explicitId ? [explicitId] : elements.selectedElementIds.filter((id) => ids.includes(id));
   const selected = new Set(targetIds);
@@ -291,7 +197,7 @@ export async function executeRendererAction(
   rawParams: unknown,
   contexts: RendererActionContexts,
 ): Promise<unknown> {
-  const params = record(rawParams);
+  const params = decodeParams(actionId, rawParams);
   const { cast, slides, navigation, playback, schedules, automation, workbench, elements, panelRoute } = contexts;
   const { layers, audio, video, stage } = playback;
 
@@ -304,7 +210,9 @@ export async function executeRendererAction(
     }
     case 'slide.activate':
     case 'slide.jumpTo': {
-      const index = actionId === 'slide.jumpTo' ? requireIndex(params, 'index') : resolveSlideIndex(contexts, params);
+      const index = actionId === 'slide.jumpTo'
+        ? requireIndex((params as Params<'slide.jumpTo'>).index, 'index')
+        : resolveSlideIndex(contexts, params as Params<'slide.activate'>);
       if (index >= slides.slides.length) {
         throw new InvalidActionParamsError(`index ${index} is out of range (${slides.slides.length} slides)`);
       }
@@ -320,7 +228,7 @@ export async function executeRendererAction(
       return { index: Math.max(slides.currentSlideIndex - 1, 0) };
     }
     case 'slide.select': {
-      const index = resolveSlideIndex(contexts, params);
+      const index = resolveSlideIndex(contexts, params as Params<'slide.select'>);
       slides.setCurrentSlideIndex(index);
       return describeSlideAt(contexts, index);
     }
@@ -330,15 +238,14 @@ export async function executeRendererAction(
       // browser (`hooks/use-slide-range-selection.ts`), not shared context, so
       // there is nothing here to drive. Faking it by moving the current slide
       // would silently do the wrong thing.
-      requireIndex(params, 'fromIndex');
-      requireIndex(params, 'toIndex');
+      const { fromIndex, toIndex } = params as Params<'slide.selectRange'>;
+      requireIndex(fromIndex, 'fromIndex');
+      requireIndex(toIndex, 'toIndex');
       throw new Error('Slide range selection is local to each slide browser and is not agent-addressable.');
     }
     case 'slide.render': {
-      const slideId = requireId(params, 'slideId');
-      const width = optionalNumber(params, 'width');
-      const height = optionalNumber(params, 'height');
-      const format = optionalEnum(params, 'format', ['png', 'jpeg'] as const);
+      const { slideId, width, height, format } = params as Params<'slide.render'>;
+      requireId(slideId, 'slideId');
       try {
         return await renderSlideToImage(slideId, { width, height, format });
       } catch (error) {
@@ -346,9 +253,8 @@ export async function executeRendererAction(
       }
     }
     case 'slide.renderContactSheet': {
-      const slideIds = requireIdArray(params, 'slideIds');
-      const columns = optionalNumber(params, 'columns');
-      const thumbnailWidth = optionalNumber(params, 'thumbnailWidth');
+      const { slideIds, columns, thumbnailWidth } = params as Params<'slide.renderContactSheet'>;
+      requireIds(slideIds, 'slideIds');
       try {
         return await renderContactSheet(slideIds, { columns, thumbnailWidth });
       } catch (error) {
@@ -358,12 +264,14 @@ export async function executeRendererAction(
 
     // --- Layers ---
     case 'overlay.activate': {
-      const overlayId = requireId(params, 'overlayId');
+      const { overlayId } = params as Params<'overlay.activate'>;
+      requireId(overlayId, 'overlayId');
       layers.activateOverlay(overlayId);
       return { overlayId };
     }
     case 'overlay.clear': {
-      const overlayId = requireId(params, 'overlayId');
+      const { overlayId } = params as Params<'overlay.clear'>;
+      requireId(overlayId, 'overlayId');
       layers.clearOverlay(overlayId);
       return { overlayId };
     }
@@ -372,12 +280,13 @@ export async function executeRendererAction(
       return { cleared: 'overlays' };
     }
     case 'overlay.setMode': {
-      const mode = requireEnum(params, 'mode', ['single', 'multiple'] as const);
+      const { mode } = params as Params<'overlay.setMode'>;
       layers.setOverlayMode(mode);
       return { mode };
     }
     case 'mediaLayer.set': {
-      const assetId = requireId(params, 'assetId');
+      const { assetId } = params as Params<'mediaLayer.set'>;
+      requireId(assetId, 'assetId');
       layers.setMediaLayerAsset(assetId);
       return { assetId };
     }
@@ -392,7 +301,8 @@ export async function executeRendererAction(
 
     // --- Video transport ---
     case 'video.arm': {
-      const assetId = requireId(params, 'assetId');
+      const { assetId } = params as Params<'video.arm'>;
+      requireId(assetId, 'assetId');
       video.armVideo(assetId);
       return { assetId };
     }
@@ -409,12 +319,12 @@ export async function executeRendererAction(
       return { playing: false };
     }
     case 'video.seek': {
-      const seconds = requireSeconds(params, 'seconds');
+      const seconds = requireSeconds((params as Params<'video.seek'>).seconds, 'seconds');
       video.seekTo(seconds);
       return { seconds };
     }
     case 'video.setVolume': {
-      const volume = requireUnitInterval(params, 'volume');
+      const { volume } = params as Params<'video.setVolume'>;
       video.setVolume(volume);
       return { volume };
     }
@@ -437,7 +347,8 @@ export async function executeRendererAction(
 
     // --- Audio transport ---
     case 'audio.arm': {
-      const assetId = requireId(params, 'assetId');
+      const { assetId } = params as Params<'audio.arm'>;
+      requireId(assetId, 'assetId');
       audio.armAudio(assetId);
       return { assetId };
     }
@@ -454,12 +365,12 @@ export async function executeRendererAction(
       return { playing: false };
     }
     case 'audio.seek': {
-      const seconds = requireSeconds(params, 'seconds');
+      const seconds = requireSeconds((params as Params<'audio.seek'>).seconds, 'seconds');
       audio.seekTo(seconds);
       return { seconds };
     }
     case 'audio.setVolume': {
-      const volume = requireUnitInterval(params, 'volume');
+      const { volume } = params as Params<'audio.setVolume'>;
       audio.setVolume(volume);
       return { volume };
     }
@@ -486,7 +397,8 @@ export async function executeRendererAction(
 
     // --- Stage ---
     case 'stage.arm': {
-      const stageId = requireId(params, 'stageId');
+      const { stageId } = params as Params<'stage.arm'>;
+      requireId(stageId, 'stageId');
       stage.setCurrentStageId(stageId);
       return { stageId };
     }
@@ -497,17 +409,20 @@ export async function executeRendererAction(
 
     // --- Timers (ADR-0042) ---
     case 'timer.start': {
-      const timerId = requireId(params, 'timerId');
+      const { timerId } = params as Params<'timer.start'>;
+      requireId(timerId, 'timerId');
       contexts.timers.start(timerId);
       return { timerId };
     }
     case 'timer.stop': {
-      const timerId = requireId(params, 'timerId');
+      const { timerId } = params as Params<'timer.stop'>;
+      requireId(timerId, 'timerId');
       contexts.timers.pause(timerId);
       return { timerId };
     }
     case 'timer.reset': {
-      const timerId = requireId(params, 'timerId');
+      const { timerId } = params as Params<'timer.reset'>;
+      requireId(timerId, 'timerId');
       contexts.timers.reset(timerId);
       return { timerId };
     }
@@ -518,7 +433,8 @@ export async function executeRendererAction(
 
     // --- Automation execution ---
     case 'automation.run': {
-      const automationId = requireId(params, 'automationId');
+      const { automationId } = params as Params<'automation.run'>;
+      requireId(automationId, 'automationId');
       if (!automation.state.automations.some((entry) => entry.id === automationId)) {
         throw new InvalidActionParamsError(`automationId ${automationId} is not loaded`);
       }
@@ -535,14 +451,15 @@ export async function executeRendererAction(
       return { cancelled: true };
     }
     case 'cue.run': {
-      const cueId = requireId(params, 'cueId');
+      const { cueId } = params as Params<'cue.run'>;
+      requireId(cueId, 'cueId');
       await automation.actions.runCue(cueId);
       return { cueId };
     }
 
     // --- Workbench ---
     case 'workbench.setMode': {
-      const mode = requireEnum(params, 'mode', WORKBENCH_MODES);
+      const { mode } = params as Params<'workbench.setMode'>;
       workbench.actions.setWorkbenchMode(mode);
       return { mode };
     }
@@ -551,18 +468,17 @@ export async function executeRendererAction(
       return { mode: 'settings' };
     }
     case 'workbench.togglePanel': {
-      const splitId = requireString(params, 'splitId');
-      const paneId = requireString(params, 'paneId');
+      const { splitId, paneId } = params as Params<'workbench.togglePanel'>;
       panelRoute.actions.togglePanel(splitId, paneId);
       return { splitId, paneId, visible: panelRoute.meta.isPanelVisible(splitId, paneId) };
     }
     case 'workbench.setSlideBrowserMode': {
-      const mode = requireEnum(params, 'mode', ['grid', 'list'] as const);
+      const { mode } = params as Params<'workbench.setSlideBrowserMode'>;
       workbench.actions.setSlideBrowserMode(mode);
       return { mode };
     }
     case 'workbench.setProgramMode': {
-      const mode = requireEnum(params, 'mode', ['single', 'all'] as const);
+      const { mode } = params as Params<'workbench.setProgramMode'>;
       workbench.actions.setProgramMode(mode);
       return { mode };
     }
@@ -582,30 +498,35 @@ export async function executeRendererAction(
 
     // --- Navigation / selection ---
     case 'navigation.selectPlaylist': {
-      const playlistId = requireId(params, 'playlistId');
+      const { playlistId } = params as Params<'navigation.selectPlaylist'>;
+      requireId(playlistId, 'playlistId');
       navigation.setCurrentPlaylistId(playlistId);
       return { playlistId };
     }
     case 'navigation.selectPlaylistEntry': {
-      const entryId = requireId(params, 'entryId');
+      const { entryId } = params as Params<'navigation.selectPlaylistEntry'>;
+      requireId(entryId, 'entryId');
       slides.selectPlaylistEntry(entryId);
       return { entryId };
     }
     case 'navigation.browseItem': {
-      const ref = requireItemRef(params, 'ref');
+      const { ref } = params as Params<'navigation.browseItem'>;
+      requireId(ref.id, 'ref.id');
       navigation.browseItem(ref);
       return { ref };
     }
 
     // --- Element editing ---
     case 'element.select': {
-      const elementId = requireId(params, 'elementId');
+      const { elementId } = params as Params<'element.select'>;
+      requireId(elementId, 'elementId');
       findElement(contexts, elementId);
       elements.selectElement(elementId);
       return { elementId };
     }
     case 'element.selectMany': {
-      const elementIds = requireIdArray(params, 'elementIds');
+      const { elementIds } = params as Params<'element.selectMany'>;
+      requireIds(elementIds, 'elementIds');
       elements.selectElements(elementIds);
       return { elementIds };
     }
@@ -630,8 +551,7 @@ export async function executeRendererAction(
       return { duplicated: elements.selectedElementIds.length };
     }
     case 'element.nudge': {
-      const dx = requireNumber(params, 'dx');
-      const dy = requireNumber(params, 'dy');
+      const { dx, dy } = params as Params<'element.nudge'>;
       if (elements.selectedElementIds.length === 0) {
         throw new InvalidActionParamsError('no elements selected to nudge');
       }
@@ -639,69 +559,70 @@ export async function executeRendererAction(
       return { dx, dy, elementIds: elements.selectedElementIds };
     }
     case 'element.bringToFront':
-      return applyElementOrder(contexts, 'front', params);
+      return applyElementOrder(contexts, 'front', params as Params<'element.bringToFront'>);
     case 'element.sendToBack':
-      return applyElementOrder(contexts, 'back', params);
+      return applyElementOrder(contexts, 'back', params as Params<'element.bringToFront'>);
     case 'element.bringForward':
-      return applyElementOrder(contexts, 'forward', params);
+      return applyElementOrder(contexts, 'forward', params as Params<'element.bringToFront'>);
     case 'element.sendBackward':
-      return applyElementOrder(contexts, 'backward', params);
+      return applyElementOrder(contexts, 'backward', params as Params<'element.bringToFront'>);
     case 'element.toggleVisibility': {
-      const elementId = requireId(params, 'elementId');
+      const { elementId } = params as Params<'element.toggleVisibility'>;
+      requireId(elementId, 'elementId');
       const target = findElement(contexts, elementId);
       const visible = !readVisualPayload(target.type, target.payload).visible;
       await elements.toggleElementVisibility(elementId, visible);
       return { elementId, visible };
     }
     case 'element.toggleLock': {
-      const elementId = requireId(params, 'elementId');
+      const { elementId } = params as Params<'element.toggleLock'>;
+      requireId(elementId, 'elementId');
       const target = findElement(contexts, elementId);
       const locked = !readVisualPayload(target.type, target.payload).locked;
       await elements.toggleElementLock(elementId, locked);
       return { elementId, locked };
     }
     case 'element.rename': {
-      const elementId = requireId(params, 'elementId');
-      const name = requireString(params, 'name');
+      const { elementId, name } = params as Params<'element.rename'>;
+      requireId(elementId, 'elementId');
       findElement(contexts, elementId);
       await elements.renameElement(elementId, name);
       return { elementId, name };
     }
     case 'element.group': {
-      const elementIds = requireIdArray(params, 'elementIds');
-      const name = optionalString(params, 'name');
+      const { elementIds, name } = params as Params<'element.group'>;
+      requireIds(elementIds, 'elementIds');
       const groupId = await elements.groupSelection(elementIds, name);
       if (!groupId) throw new Error('Grouping requires at least two unlocked, ungrouped elements from the same slide.');
       return { groupId };
     }
     case 'element.ungroup': {
-      const groupId = requireId(params, 'groupId');
+      const { groupId } = params as Params<'element.ungroup'>;
+      requireId(groupId, 'groupId');
       const elementIds = await elements.ungroupSelection(groupId);
       if (elementIds.length === 0) throw new Error(`${groupId} is not an unlocked group element.`);
       return { elementIds };
     }
     case 'element.align': {
-      const elementIds = requireIdArray(params, 'elementIds');
-      const edge = requireEnum(params, 'edge', ['left', 'centerX', 'right', 'top', 'centerY', 'bottom'] as const);
-      const to = optionalEnum(params, 'to', ['selection', 'slide'] as const) ?? (elementIds.length > 1 ? 'selection' : 'slide');
+      const { elementIds, edge, to = elementIds.length > 1 ? 'selection' : 'slide' } = params as Params<'element.align'>;
+      requireIds(elementIds, 'elementIds');
       await elements.alignSelection(edge as AlignEdge, to as AlignTarget, elementIds);
       return { elementIds, edge, to };
     }
     case 'element.distribute': {
-      const elementIds = requireIdArray(params, 'elementIds');
-      const axis = requireEnum(params, 'axis', ['horizontal', 'vertical'] as const);
+      const { elementIds, axis } = params as Params<'element.distribute'>;
+      requireIds(elementIds, 'elementIds');
       await elements.distributeSelection(axis as DistributeAxis, elementIds);
       return { elementIds, axis };
     }
     case 'element.setRichText': {
-      const elementId = requireId(params, 'elementId');
-      const hasText = typeof params.text === 'string';
-      const hasRuns = params.runs !== undefined;
-      if (hasText === hasRuns) {
+      const { elementId, text, runs } = params as Params<'element.setRichText'>;
+      requireId(elementId, 'elementId');
+      if ((text === undefined) === (runs === undefined)) {
         throw new InvalidActionParamsError('exactly one of text or runs is required');
       }
       findElement(contexts, elementId);
-      const body = hasText ? richBodyFromPlainText(params.text as string) : buildRichBodyFromRuns(requireRichRuns(params, 'runs'));
+      const body = text !== undefined ? richBodyFromPlainText(text) : buildRichBodyFromRuns(runs ?? []);
       await elements.setElementRichText(elementId, body);
       return { elementId };
     }

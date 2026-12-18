@@ -5,7 +5,7 @@ import type { Slide, SlideKind, SlideBackground, SlideBackgroundSource, SlideEle
 import type { Id } from '@lumacast/kernel';
 import { decodeSlideBackgroundJson, decodeSlideElementPayloadJson, decodeThemeOverrideKeys } from '@lumacast/protocol';
 import { defineMethods } from './define';
-import { chunkValues, persistedContext } from './support';
+import { persistedContext, queryByIds } from './support';
 import type { ContainerKind } from './support';
 
 /** Named SQL statements for the slide read paths. */
@@ -54,6 +54,49 @@ function decodeOverrideKeysColumn(json: string | null, rowId: string, operation:
   return decoded ?? null;
 }
 
+interface SlideElementRow {
+  id: string;
+  slide_id: string;
+  type: SlideElement['type'];
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  opacity: number;
+  z_index: number;
+  layer: SlideElement['layer'];
+  payload_json: string;
+  source_theme_element_id: string | null;
+  theme_override_keys_json: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** An element row as copied into a duplicated slide: no identity, owner, or timestamps. */
+type SourceElementRow = Omit<SlideElementRow, 'id' | 'slide_id' | 'created_at' | 'updated_at'>;
+
+function mapSlideElementRow(row: SlideElementRow, operation: string): SlideElement {
+  return {
+    id: row.id,
+    slideId: row.slide_id,
+    type: row.type,
+    x: row.x,
+    y: row.y,
+    width: row.width,
+    height: row.height,
+    rotation: row.rotation,
+    opacity: row.opacity,
+    zIndex: row.z_index,
+    layer: row.layer,
+    payload: decodeSlideElementPayloadJson(row.payload_json, row.type, persistedContext(operation, `slide_elements.${row.id}.payload_json`)),
+    sourceThemeElementId: row.source_theme_element_id,
+    themeOverrideKeys: decodeOverrideKeysColumn(row.theme_override_keys_json, row.id, operation),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
 
 interface ContentSlideRow {
   id: string;
@@ -92,16 +135,14 @@ export interface SlideReadsInternals {
 
   getSlideElementsBySlideIdsMap(slideIds: readonly Id[], operation: string): Map<Id, SlideElement[]>;
 
-  getPersistedSlideElementsBySlideIds(slideIds: readonly Id[], operation: string): Map<Id, SlideElement[]>;
+  /** Maps container rows (themes, overlays, stages) to domain rows, supplying each one's `${id}:slide` elements and background. */
+  withContainerSlides<Row extends { id: Id }, Out>(
+    rows: readonly Row[],
+    operation: string,
+    build: (row: Row, slide: { slideId: Id; elements: SlideElement[]; background: SlideBackground | null }) => Out,
+  ): Out[];
 
-  getSourceElementRowsBySlideIds(slideIds: readonly string[]): Map<string, Array<{
-      type: string;
-      x: number; y: number; width: number; height: number;
-      rotation: number; opacity: number; z_index: number;
-      layer: string; payload_json: string;
-      source_theme_element_id: string | null;
-      theme_override_keys_json: string | null;
-    }>>;
+  getSourceElementRowsBySlideIds(slideIds: readonly string[]): Map<string, SourceElementRow[]>;
 
   getSlideRowsByOwnerIds(
       ownerColumn: 'presentation_id' | 'lyric_id',
@@ -146,20 +187,13 @@ export const slideReadsInternals = defineMethods<SlideReadsInternals>({
 
   getSlidesByIds(ids: Id[]): Slide[] {
     if (ids.length === 0) return [];
-    const rows = chunkValues(ids).flatMap((idChunk) => {
-      const placeholders = idChunk.map(() => '?').join(',');
-      return this.db
-        .prepare(
-          `SELECT s.id, s.presentation_id, s.lyric_id, s.kind, s.width, s.height, s.notes, s.background_json, s.background_source, s.order_index, s.tag_id, s.created_at, s.updated_at,
+    const rows = queryByIds<ContentSlideRow & { content_order: number | null }>(this.db, ids, (placeholders) => `SELECT s.id, s.presentation_id, s.lyric_id, s.kind, s.width, s.height, s.notes, s.background_json, s.background_source, s.order_index, s.tag_id, s.created_at, s.updated_at,
                   COALESCE(p.order_index, l.order_index) AS content_order
            FROM slides s
            LEFT JOIN presentations p ON p.id = s.presentation_id
            LEFT JOIN lyrics l ON l.id = s.lyric_id
            WHERE s.id IN (${placeholders}) AND (s.presentation_id IS NOT NULL OR s.lyric_id IS NOT NULL)
-           ORDER BY content_order ASC, s.order_index ASC`
-        )
-        .all(...idChunk) as Array<ContentSlideRow & { content_order: number | null }>;
-    }).sort((left, right) =>
+           ORDER BY content_order ASC, s.order_index ASC`).sort((left, right) =>
       (left.content_order ?? 0) - (right.content_order ?? 0)
       || left.order_index - right.order_index
       || left.id.localeCompare(right.id)
@@ -197,93 +231,17 @@ export const slideReadsInternals = defineMethods<SlideReadsInternals>({
       .prepare(
         SQL.selectSlideElementsByPresentationIdAndLyricId
       )
-      .all() as Array<{
-      id: string;
-      slide_id: string;
-      type: SlideElement['type'];
-      x: number;
-      y: number;
-      width: number;
-      height: number;
-      rotation: number;
-      opacity: number;
-      z_index: number;
-      layer: SlideElement['layer'];
-      payload_json: string;
-      source_theme_element_id: string | null;
-      theme_override_keys_json: string | null;
-      created_at: string;
-      updated_at: string;
-      content_order?: number | null;
-    }>;
+      .all() as SlideElementRow[];
 
-    return rows.map((row) => ({
-      id: row.id,
-      slideId: row.slide_id,
-      type: row.type,
-      x: row.x,
-      y: row.y,
-      width: row.width,
-      height: row.height,
-      rotation: row.rotation,
-      opacity: row.opacity,
-      zIndex: row.z_index,
-      layer: row.layer,
-      payload: decodeSlideElementPayloadJson(row.payload_json, row.type, persistedContext('getSlideElements', `slide_elements.${row.id}.payload_json`)),
-      sourceThemeElementId: row.source_theme_element_id,
-      themeOverrideKeys: decodeOverrideKeysColumn(row.theme_override_keys_json, row.id, 'getSlideElements'),
-      createdAt: row.created_at,
-      updatedAt: row.updated_at
-    }));
+    return rows.map((row) => mapSlideElementRow(row, 'getSlideElements'));
   },
 
   getSlideElementsByIds(ids: Id[]): SlideElement[] {
     if (ids.length === 0) return [];
-    const rows = chunkValues(ids).flatMap((idChunk) => {
-      const placeholders = idChunk.map(() => '?').join(',');
-      return this.db
-        .prepare(
-          `SELECT id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, theme_override_keys_json, created_at, updated_at
+    const rows = queryByIds<SlideElementRow>(this.db, ids, (placeholders) => `SELECT id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, theme_override_keys_json, created_at, updated_at
            FROM slide_elements
-           WHERE id IN (${placeholders})`
-        )
-        .all(...idChunk) as Array<{
-          id: string;
-          slide_id: string;
-          type: SlideElement['type'];
-          x: number;
-          y: number;
-          width: number;
-          height: number;
-          rotation: number;
-          opacity: number;
-          z_index: number;
-          layer: SlideElement['layer'];
-          payload_json: string;
-          source_theme_element_id: string | null;
-          theme_override_keys_json: string | null;
-          created_at: string;
-          updated_at: string;
-        }>;
-    });
-    return rows.map((row) => ({
-      id: row.id,
-      slideId: row.slide_id,
-      type: row.type,
-      x: row.x,
-      y: row.y,
-      width: row.width,
-      height: row.height,
-      rotation: row.rotation,
-      opacity: row.opacity,
-      zIndex: row.z_index,
-      layer: row.layer,
-      payload: decodeSlideElementPayloadJson(row.payload_json, row.type, persistedContext('getSlideElementsByIds', `slide_elements.${row.id}.payload_json`)),
-      sourceThemeElementId: row.source_theme_element_id,
-      themeOverrideKeys: decodeOverrideKeysColumn(row.theme_override_keys_json, row.id, 'getSlideElementsByIds'),
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    }));
+           WHERE id IN (${placeholders})`);
+    return rows.map((row) => mapSlideElementRow(row, 'getSlideElementsByIds'));
   },
 
   getSlideBackgroundBySlideId(slideId: Id): SlideBackground | null {
@@ -300,12 +258,7 @@ export const slideReadsInternals = defineMethods<SlideReadsInternals>({
     }
     if (slideIds.length === 0) return backgroundsBySlideId;
 
-    const rows = chunkValues(slideIds).flatMap((slideIdChunk) => {
-      const placeholders = slideIdChunk.map(() => '?').join(',');
-      return this.db
-        .prepare(`SELECT id, background_json FROM slides WHERE id IN (${placeholders})`)
-        .all(...slideIdChunk) as Array<{ id: string; background_json: string | null }>;
-    });
+    const rows = queryByIds<{ id: string; background_json: string | null }>(this.db, slideIds, (placeholders) => `SELECT id, background_json FROM slides WHERE id IN (${placeholders})`);
 
     for (const row of rows) {
       backgroundsBySlideId.set(
@@ -322,43 +275,19 @@ export const slideReadsInternals = defineMethods<SlideReadsInternals>({
       .prepare(
         SQL.selectSlideElementsBySlideId2
       )
-      .all(slideId) as Array<{
-      id: string;
-      slide_id: string;
-      type: SlideElement['type'];
-      x: number;
-      y: number;
-      width: number;
-      height: number;
-      rotation: number;
-      opacity: number;
-      z_index: number;
-      layer: SlideElement['layer'];
-      payload_json: string;
-      source_theme_element_id: string | null;
-      theme_override_keys_json: string | null;
-      created_at: string;
-      updated_at: string;
-    }>;
+      .all(slideId) as SlideElementRow[];
 
-    return rows.map((row) => ({
-      id: row.id,
-      slideId: row.slide_id,
-      type: row.type,
-      x: row.x,
-      y: row.y,
-      width: row.width,
-      height: row.height,
-      rotation: row.rotation,
-      opacity: row.opacity,
-      zIndex: row.z_index,
-      layer: row.layer,
-      payload: decodeSlideElementPayloadJson(row.payload_json, row.type, persistedContext('getSlideElementsBySlideId', `slide_elements.${row.id}.payload_json`)),
-      sourceThemeElementId: row.source_theme_element_id,
-      themeOverrideKeys: decodeOverrideKeysColumn(row.theme_override_keys_json, row.id, 'getSlideElementsBySlideId'),
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    }));
+    return rows.map((row) => mapSlideElementRow(row, 'getSlideElementsBySlideId'));
+  },
+
+  withContainerSlides(rows, operation, build) {
+    const slideIds = rows.map((row) => `${row.id}:slide`);
+    const elementsBySlideId = this.getSlideElementsBySlideIdsMap(slideIds, operation);
+    const backgroundsBySlideId = this.getSlideBackgroundsBySlideIds(slideIds, operation);
+    return rows.map((row) => {
+      const slideId = `${row.id}:slide`;
+      return build(row, { slideId, elements: elementsBySlideId.get(slideId) ?? [], background: backgroundsBySlideId.get(slideId) ?? null });
+    });
   },
 
   getSlideElementsBySlideIdsMap(slideIds: readonly Id[], operation: string): Map<Id, SlideElement[]> {
@@ -368,129 +297,36 @@ export const slideReadsInternals = defineMethods<SlideReadsInternals>({
     }
     if (slideIds.length === 0) return elementsBySlideId;
 
-    const rows = chunkValues(slideIds).flatMap((slideIdChunk) => {
-      const placeholders = slideIdChunk.map(() => '?').join(',');
-      return this.db
-        .prepare(
-          `SELECT id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, theme_override_keys_json, created_at, updated_at
+    const rows = queryByIds<SlideElementRow>(this.db, slideIds, (placeholders) => `SELECT id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, theme_override_keys_json, created_at, updated_at
            FROM slide_elements
            WHERE slide_id IN (${placeholders})
-           ORDER BY slide_id ASC, layer ASC, z_index ASC, created_at ASC`
-        )
-        .all(...slideIdChunk) as Array<{
-          id: string;
-          slide_id: string;
-          type: SlideElement['type'];
-          x: number;
-          y: number;
-          width: number;
-          height: number;
-          rotation: number;
-          opacity: number;
-          z_index: number;
-          layer: SlideElement['layer'];
-          payload_json: string;
-          source_theme_element_id: string | null;
-          theme_override_keys_json: string | null;
-          created_at: string;
-          updated_at: string;
-        }>;
-    });
+           ORDER BY slide_id ASC, layer ASC, z_index ASC, created_at ASC`);
 
     for (const row of rows) {
       const slideElements = elementsBySlideId.get(row.slide_id) ?? [];
-      slideElements.push({
-        id: row.id,
-        slideId: row.slide_id,
-        type: row.type,
-        x: row.x,
-        y: row.y,
-        width: row.width,
-        height: row.height,
-        rotation: row.rotation,
-        opacity: row.opacity,
-        zIndex: row.z_index,
-        layer: row.layer,
-        payload: decodeSlideElementPayloadJson(row.payload_json, row.type, persistedContext(operation, `slide_elements.${row.id}.payload_json`)),
-        sourceThemeElementId: row.source_theme_element_id,
-        themeOverrideKeys: decodeOverrideKeysColumn(row.theme_override_keys_json, row.id, operation),
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-      });
+      slideElements.push(mapSlideElementRow(row, operation));
       elementsBySlideId.set(row.slide_id, slideElements);
     }
 
     return elementsBySlideId;
   },
 
-  getPersistedSlideElementsBySlideIds(slideIds: readonly Id[], operation: string): Map<Id, SlideElement[]> {
-    return this.getSlideElementsBySlideIdsMap(slideIds, operation);
-  },
-
-  getSourceElementRowsBySlideIds(slideIds: readonly string[]): Map<string, Array<{
-    type: string;
-    x: number; y: number; width: number; height: number;
-    rotation: number; opacity: number; z_index: number;
-    layer: string; payload_json: string;
-    source_theme_element_id: string | null;
-    theme_override_keys_json: string | null;
-  }>> {
-    const rowsBySlideId = new Map<string, Array<{
-      type: string;
-      x: number; y: number; width: number; height: number;
-      rotation: number; opacity: number; z_index: number;
-      layer: string; payload_json: string;
-      source_theme_element_id: string | null;
-      theme_override_keys_json: string | null;
-    }>>();
+  getSourceElementRowsBySlideIds(slideIds: readonly string[]): Map<string, SourceElementRow[]> {
+    const rowsBySlideId = new Map<string, SourceElementRow[]>();
     for (const slideId of slideIds) {
       rowsBySlideId.set(slideId, []);
     }
     if (slideIds.length === 0) return rowsBySlideId;
 
-    const rows = chunkValues(slideIds).flatMap((slideIdChunk) => {
-      const placeholders = slideIdChunk.map(() => '?').join(',');
-      return this.db
-        .prepare(
-          `SELECT slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, theme_override_keys_json
+    const rows = queryByIds<SourceElementRow & { slide_id: string }>(this.db, slideIds, (placeholders) => `SELECT slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, theme_override_keys_json
            FROM slide_elements
            WHERE slide_id IN (${placeholders})
-           ORDER BY slide_id ASC, z_index ASC, created_at ASC`
-        )
-        .all(...slideIdChunk) as Array<{
-          slide_id: string;
-          type: string;
-          x: number;
-          y: number;
-          width: number;
-          height: number;
-          rotation: number;
-          opacity: number;
-          z_index: number;
-          layer: string;
-          payload_json: string;
-          source_theme_element_id: string | null;
-          theme_override_keys_json: string | null;
-        }>;
-    });
+           ORDER BY slide_id ASC, z_index ASC, created_at ASC`);
 
-    for (const row of rows) {
-      const slideRows = rowsBySlideId.get(row.slide_id) ?? [];
-      slideRows.push({
-        type: row.type,
-        x: row.x,
-        y: row.y,
-        width: row.width,
-        height: row.height,
-        rotation: row.rotation,
-        opacity: row.opacity,
-        z_index: row.z_index,
-        layer: row.layer,
-        payload_json: row.payload_json,
-        source_theme_element_id: row.source_theme_element_id,
-        theme_override_keys_json: row.theme_override_keys_json,
-      });
-      rowsBySlideId.set(row.slide_id, slideRows);
+    for (const { slide_id: slideId, ...elementRow } of rows) {
+      const slideRows = rowsBySlideId.get(slideId) ?? [];
+      slideRows.push(elementRow);
+      rowsBySlideId.set(slideId, slideRows);
     }
 
     return rowsBySlideId;
@@ -506,17 +342,10 @@ export const slideReadsInternals = defineMethods<SlideReadsInternals>({
     }
     if (ownerIds.length === 0) return slidesByOwnerId;
 
-    const rows = chunkValues(ownerIds).flatMap((ownerIdChunk) => {
-      const placeholders = ownerIdChunk.map(() => '?').join(',');
-      return this.db
-        .prepare(
-          `SELECT id, ${ownerColumn} AS owner_id, background_source
+    const rows = queryByIds<{ id: string; owner_id: string; background_source: string | null }>(this.db, ownerIds, (placeholders) => `SELECT id, ${ownerColumn} AS owner_id, background_source
            FROM slides
            WHERE ${ownerColumn} IN (${placeholders})
-           ORDER BY ${ownerColumn} ASC, order_index ASC`
-        )
-        .all(...ownerIdChunk) as Array<{ id: string; owner_id: string; background_source: string | null }>;
-    });
+           ORDER BY ${ownerColumn} ASC, order_index ASC`);
 
     for (const row of rows) {
       const ownerSlides = slidesByOwnerId.get(row.owner_id) ?? [];
@@ -536,12 +365,7 @@ export const slideReadsInternals = defineMethods<SlideReadsInternals>({
 
   getSlideElementIdsBySlideIds(slideIds: Id[]): Id[] {
     if (slideIds.length === 0) return [];
-    return chunkValues(slideIds).flatMap((slideIdChunk) => {
-      const placeholders = slideIdChunk.map(() => '?').join(',');
-      return this.db
-        .prepare(`SELECT id FROM slide_elements WHERE slide_id IN (${placeholders}) ORDER BY created_at ASC, id ASC`)
-        .all(...slideIdChunk) as Array<{ id: string }>;
-    })
+    return queryByIds<{ id: string }>(this.db, slideIds, (placeholders) => `SELECT id FROM slide_elements WHERE slide_id IN (${placeholders}) ORDER BY created_at ASC, id ASC`)
       .map((row) => row.id);
   },
 

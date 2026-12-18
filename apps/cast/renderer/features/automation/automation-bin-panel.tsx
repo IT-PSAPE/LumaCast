@@ -9,7 +9,7 @@ import { filterByText } from '../../utils/filter-by-text';
 import { BinShell } from '@renderer/components/layout/bin-shell';
 import { useBinControls } from '@renderer/components/controls/bin-controls';
 import { useAutomation } from './automation-context';
-import { AutomationCard } from './automation-card';
+import { AutomationCard } from './automation-card-body';
 import { runSelectionActions, useMultiSelectionKeyHandler } from '@lumacast/selection';
 
 export function AutomationBinPanel() {

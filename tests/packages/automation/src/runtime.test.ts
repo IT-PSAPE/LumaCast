@@ -109,12 +109,7 @@ const testClock: AutomationClock = {
 
 const GLOBAL_SCOPE: AutomationScopeContext = { scope: 'global', boundContextId: null, onScopeExit: 'none' };
 
-function makeRuntime(playback: AutomationPlaybackPort): AutomationRuntime {
-  const ports: AutomationRuntimePorts = { playback, clock: testClock };
-  return createAutomationRuntime(() => ports);
-}
-
-function makeRuntimeWithPorts(
+function makeRuntime(
   playback: AutomationPlaybackPort,
   overrides: Partial<AutomationRuntimePorts> = {},
 ): AutomationRuntime {
@@ -124,6 +119,11 @@ function makeRuntimeWithPorts(
     ...overrides,
   };
   return createAutomationRuntime(() => ports);
+}
+
+function freshRuntime() {
+  const playback = makePlaybackPort();
+  return { playback, runtime: makeRuntime(playback) };
 }
 
 beforeEach(() => {
@@ -188,8 +188,7 @@ describe('slide Exit triggers', () => {
   });
 
   it('fires once when output is unarmed, and ignores disabled and missing targets', () => {
-    const playback = makePlaybackPort();
-    const runtime = makeRuntime(playback);
+    const { playback, runtime } = freshRuntime();
     const exit = makeCue('exit', 'audio.clear', {});
     const data = triggerData([
       makeBinding({ id: 'exit', triggerType: 'slide.exit', sourceId: 's1', targetType: 'cue', targetId: exit.id }),
@@ -206,8 +205,7 @@ describe('slide Exit triggers', () => {
   });
 
   it('expires outgoing runs before Exit automations start and lets cleanup that starts with a wait finish', async () => {
-    const playback = makePlaybackPort();
-    const runtime = makeRuntime(playback);
+    const { playback, runtime } = freshRuntime();
     const overlay = makeCue('overlay', 'overlay.activate', { overlayId: 'overlay' });
     const cleanupCue = makeCue('cleanup', 'audio.clear', {});
     const entering = makeAutomation('enter', [cueStep(overlay), wait(1_000)], { scopeLevel: 'slide', onScopeExit: 'revert' });
@@ -231,8 +229,7 @@ describe('slide Exit triggers', () => {
 
 describe('startAutomationRun: waits and ordering', () => {
   it('runs steps in order, waiting out each wait step', async () => {
-    const playback = makePlaybackPort();
-    const runtime = makeRuntime(playback);
+    const { playback, runtime } = freshRuntime();
     const order: string[] = [];
     (playback.activateOverlay as ReturnType<typeof vi.fn>).mockImplementation((id: Id) => order.push(`overlay:${id}`));
     (playback.armVideo as ReturnType<typeof vi.fn>).mockImplementation((id: Id) => order.push(`video:${id}`));
@@ -259,8 +256,7 @@ describe('startAutomationRun: waits and ordering', () => {
   });
 
   it('loops while loopEnabled, stopping at loopCount', async () => {
-    const playback = makePlaybackPort();
-    const runtime = makeRuntime(playback);
+    const { playback, runtime } = freshRuntime();
     const cue = makeCue('cue-o', 'overlay.activate', { overlayId: 'ov-1' });
     const cues = new Map([[cue.id, cue]]);
     const automation = makeAutomation('automation-loop', [cueStep(cue)], { loopEnabled: true, loopCount: 3 });
@@ -273,8 +269,7 @@ describe('startAutomationRun: waits and ordering', () => {
   });
 
   it('paces a wait-less infinite loop to the floor interval instead of spinning', async () => {
-    const playback = makePlaybackPort();
-    const runtime = makeRuntime(playback);
+    const { playback, runtime } = freshRuntime();
     const cue = makeCue('cue-o', 'overlay.activate', { overlayId: 'ov-1' });
     const cues = new Map([[cue.id, cue]]);
     const automation = makeAutomation('automation-loop', [cueStep(cue)], { loopEnabled: true, loopCount: null });
@@ -291,8 +286,7 @@ describe('startAutomationRun: waits and ordering', () => {
   });
 
   it('does not add extra delay when the wait steps already exceed the loop floor', async () => {
-    const playback = makePlaybackPort();
-    const runtime = makeRuntime(playback);
+    const { playback, runtime } = freshRuntime();
     const cue = makeCue('cue-o', 'overlay.activate', { overlayId: 'ov-1' });
     const cues = new Map([[cue.id, cue]]);
     const automation = makeAutomation('automation-loop', [cueStep(cue), wait(30)], { loopEnabled: true, loopCount: 2 });
@@ -311,8 +305,7 @@ describe('startAutomationRun: waits and ordering', () => {
 
 describe('trigger stacking', () => {
   it('a second trigger stacks a second Automation Run rather than deduping', async () => {
-    const playback = makePlaybackPort();
-    const runtime = makeRuntime(playback);
+    const { playback, runtime } = freshRuntime();
     const cue = makeCue('cue-o', 'overlay.activate', { overlayId: 'ov-1' });
     const cues = new Map([[cue.id, cue]]);
     // A trailing wait keeps the run parked (still registered) so both stacked
@@ -333,8 +326,7 @@ describe('trigger stacking', () => {
   });
 
   it('fireTrigger resolves scope from the trigger and starts the bound automation (never dedupes across fires)', async () => {
-    const playback = makePlaybackPort();
-    const runtime = makeRuntime(playback);
+    const { playback, runtime } = freshRuntime();
     const cue = makeCue('cue-o', 'overlay.activate', { overlayId: 'ov-1' });
     const cues = new Map([[cue.id, cue]]);
     const automation = makeAutomation('automation-1', [cueStep(cue)], { scopeLevel: 'slide' });
@@ -361,8 +353,7 @@ describe('trigger stacking', () => {
 
 describe('Cancel', () => {
   it('stops a pending wait and any further loop/cue steps, but keeps already-applied effects', async () => {
-    const playback = makePlaybackPort();
-    const runtime = makeRuntime(playback);
+    const { playback, runtime } = freshRuntime();
     const overlayCue = makeCue('cue-o', 'overlay.activate', { overlayId: 'ov-1' });
     const videoCue = makeCue('cue-v', 'video.arm', { assetId: 'asset-1' });
     const cues = new Map([[overlayCue.id, overlayCue], [videoCue.id, videoCue]]);
@@ -386,8 +377,7 @@ describe('Cancel', () => {
 
 describe('Revert', () => {
   it('cancels and applies each applied Cue\'s static inverse, in reverse order', async () => {
-    const playback = makePlaybackPort();
-    const runtime = makeRuntime(playback);
+    const { playback, runtime } = freshRuntime();
     const overlayCue = makeCue('cue-o', 'overlay.activate', { overlayId: 'ov-1' });
     const videoCue = makeCue('cue-v', 'video.arm', { assetId: 'asset-1' });
     const cues = new Map([[overlayCue.id, overlayCue], [videoCue.id, videoCue]]);
@@ -413,8 +403,7 @@ describe('Revert', () => {
   });
 
   it('dedupes repeated cue applications so revert cost stays bounded without changing the end state', async () => {
-    const playback = makePlaybackPort();
-    const runtime = makeRuntime(playback);
+    const { playback, runtime } = freshRuntime();
     const overlayCue = makeCue('cue-o', 'overlay.activate', { overlayId: 'ov-1' });
     const cues = new Map([[overlayCue.id, overlayCue]]);
     const automation = makeAutomation('automation-loop', [cueStep(overlayCue)], { loopEnabled: true, loopCount: null });
@@ -430,8 +419,7 @@ describe('Revert', () => {
   });
 
   it('reverts interleaved repeated cues in reverse first-application order', async () => {
-    const playback = makePlaybackPort();
-    const runtime = makeRuntime(playback);
+    const { playback, runtime } = freshRuntime();
     const overlayCue = makeCue('cue-o', 'overlay.activate', { overlayId: 'ov-1' });
     const videoCue = makeCue('cue-v', 'video.arm', { assetId: 'asset-1' });
     const cues = new Map([[overlayCue.id, overlayCue], [videoCue.id, videoCue]]);
@@ -456,8 +444,7 @@ describe('Revert', () => {
   });
 
   it('does not revert Cue kinds with no static inverse (clears, lifecycle)', async () => {
-    const playback = makePlaybackPort();
-    const runtime = makeRuntime(playback);
+    const { playback, runtime } = freshRuntime();
     const clearAllCue = makeCue('cue-clear', 'overlay.clearAll', {});
     const cues = new Map([[clearAllCue.id, clearAllCue]]);
     const automation = makeAutomation('automation-1', [cueStep(clearAllCue), wait(1_000)]);
@@ -475,7 +462,7 @@ describe('observability', () => {
   it('records per-cue playback events only for the first iteration of a looping automation', async () => {
     const playback = makePlaybackPort();
     const observability: AutomationObservabilityPort = { record: vi.fn() };
-    const runtime = makeRuntimeWithPorts(playback, { observability });
+    const runtime = makeRuntime(playback, { observability });
     const cue = makeCue('cue-o', 'overlay.activate', { overlayId: 'ov-1' });
     const cues = new Map([[cue.id, cue]]);
     const automation = makeAutomation('automation-loop', [cueStep(cue)], { loopEnabled: true, loopCount: 3 });
@@ -506,8 +493,7 @@ describe('Scope exit', () => {
   }
 
   it('cancel on-exit: sweeping off the bound slide stops the run without reverting applied effects', async () => {
-    const playback = makePlaybackPort();
-    const runtime = makeRuntime(playback);
+    const { playback, runtime } = freshRuntime();
     const { runPromise } = startScoped(runtime, 'cancel', 'slide', 'slide-1');
     expect(playback.activateOverlay).toHaveBeenCalledWith('ov-1');
 
@@ -520,8 +506,7 @@ describe('Scope exit', () => {
   });
 
   it('revert on-exit: sweeping off the bound slide applies the static inverse of what was applied', async () => {
-    const playback = makePlaybackPort();
-    const runtime = makeRuntime(playback);
+    const { playback, runtime } = freshRuntime();
     const { runPromise } = startScoped(runtime, 'revert', 'slide', 'slide-1');
     expect(playback.activateOverlay).toHaveBeenCalledWith('ov-1');
 
@@ -533,8 +518,7 @@ describe('Scope exit', () => {
   });
 
   it('none on-exit: the run keeps going after scope exit', async () => {
-    const playback = makePlaybackPort();
-    const runtime = makeRuntime(playback);
+    const { runtime } = freshRuntime();
     const { runPromise } = startScoped(runtime, 'none', 'slide', 'slide-1');
 
     runtime.handleScopeChange('slide-2', () => null);
@@ -545,8 +529,7 @@ describe('Scope exit', () => {
   });
 
   it('global Runs never scope-exit, regardless of on-exit setting', async () => {
-    const playback = makePlaybackPort();
-    const runtime = makeRuntime(playback);
+    const { runtime } = freshRuntime();
     const { runPromise } = startScoped(runtime, 'cancel', 'global', null);
 
     runtime.handleScopeChange('slide-1', () => null);
@@ -559,8 +542,7 @@ describe('Scope exit', () => {
   });
 
   it('a run scoped to an item exits when the new slide belongs to a different item', async () => {
-    const playback = makePlaybackPort();
-    const runtime = makeRuntime(playback);
+    const { runtime } = freshRuntime();
     const { runPromise } = startScoped(runtime, 'cancel', 'item', { type: 'presentation', id: 'item-1' });
 
     runtime.handleScopeChange('slide-in-other-item', (slideId) =>
@@ -588,7 +570,7 @@ function setup(cueList: Cue[], overrides: Partial<AutomationRuntimePorts> = {}) 
   });
   const events: AutomationProgressEvent[] = [];
   const statuses: string[] = [];
-  const runtime = makeRuntimeWithPorts(playback, {
+  const runtime = makeRuntime(playback, {
     onProgress: (event) => { events.push(event); },
     onStatusText: (text) => { statuses.push(text); },
     ...overrides,
@@ -823,8 +805,7 @@ describe('Cancel, Revert and Scope exit with branches', () => {
   });
 
   it('revert undoes cues from every branch in the reverse of the order they were applied', async () => {
-    const playback = makePlaybackPort();
-    const runtime = makeRuntime(playback);
+    const { playback, runtime } = freshRuntime();
     const video = makeCue('video', 'video.arm', { assetId: 'asset-v' });
     const overlay = makeCue('overlay', 'overlay.activate', { overlayId: 'ov' });
     const audio = makeCue('audio', 'audio.arm', { assetId: 'asset-a' });
@@ -848,8 +829,7 @@ describe('Cancel, Revert and Scope exit with branches', () => {
   });
 
   it('a scope exit during a parallel reverts what applied and stops the rest', async () => {
-    const playback = makePlaybackPort();
-    const runtime = makeRuntime(playback);
+    const { playback, runtime } = freshRuntime();
     const overlay = makeCue('overlay', 'overlay.activate', { overlayId: 'ov' });
     const video = makeCue('video', 'video.arm', { assetId: 'asset-v' });
     const cues = new Map([overlay, video].map((cue) => [cue.id, cue]));

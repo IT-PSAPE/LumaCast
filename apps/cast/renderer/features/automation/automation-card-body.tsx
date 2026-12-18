@@ -1,3 +1,4 @@
+import { withContextMenu } from '@renderer/components/layout/with-context-menu';
 import { Play } from '@phosphor-icons/react';
 import { useRef } from 'react';
 import type { Id } from '@lumacast/kernel';
@@ -96,3 +97,5 @@ export function AutomationCardBody({ automation, isSelected, isResourceSelected,
     </>
   );
 }
+
+export const AutomationCard = withContextMenu(AutomationCardBody, 'AutomationCard', { memo: true });

@@ -11,7 +11,7 @@
 // references to these two names to app/main/ndi and this package's own
 // internals.
 
-export { NdiService, NDI_FAST_BLACKOUT_BUDGET_MS, type BlackoutOptions } from './ndi-service';
+export { NdiService, type BlackoutOptions } from './ndi-service';
 export { NoopNdiService } from './ndi-noop-service';
 export {
   defaultNdiModuleLoader,

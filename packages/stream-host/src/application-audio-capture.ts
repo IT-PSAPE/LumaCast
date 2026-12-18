@@ -140,32 +140,21 @@ export class ApplicationAudioCapture {
 
   async start(sourceId: string, webContents: WebContents, pid: number, expectedExecutablePath: string, epoch: string): Promise<void> {
     if (!isApplicationAudioEpoch(epoch)) throw new Error('Invalid application-audio transport epoch.');
-    if (typeof sourceId !== 'string' || sourceId.length < 1 || sourceId.length > 256 || /[\u0000-\u001f\u007f]/.test(sourceId)) {
-      throw new Error('Invalid application-audio source ID.');
-    }
+    if (!isValidSourceId(sourceId)) throw new Error('Invalid application-audio source ID.');
     if (!Number.isSafeInteger(pid) || pid < 1 || pid > 0x7fffffff
       || typeof expectedExecutablePath !== 'string' || expectedExecutablePath.length < 1
       || expectedExecutablePath.length > MAX_PROCESS_PATH_LENGTH || /[\u0000-\u001f\u007f]/.test(expectedExecutablePath)
       || !isAbsoluteExecutablePath(expectedExecutablePath)) {
       throw new Error('Invalid application-audio process identity.');
     }
-    if (this.sessions.has(sourceId) || this.starts.has(sourceId)) throw new Error('Application audio is already active or starting for this source.');
-    if (webContents.isDestroyed()) throw new Error('The Stream window is no longer available.');
-
-    const reservation: StartReservation = { cancelled: false };
-    this.starts.set(sourceId, reservation);
-    try {
+    this.launchReserved(sourceId, webContents, 'Application audio', epoch, ['capture', '--pid', String(pid), '--path', expectedExecutablePath], (reservation) => {
       this.throwIfStartCancelled(sourceId, reservation);
       if (webContents.isDestroyed()) throw new Error('The Stream window is no longer available.');
-
       // The picker catalog is intentionally filtered to visible applications with audio
       // output-session evidence. Do not use that list as capture authorization: paused
       // sessions can disappear between listing and capture. The helper validates the
       // live PID and executable path before it starts the native tap/loopback.
-      this.launch(sourceId, reservation, webContents, ['capture', '--pid', String(pid), '--path', expectedExecutablePath], epoch);
-    } finally {
-      if (this.starts.get(sourceId) === reservation) this.starts.delete(sourceId);
-    }
+    });
   }
 
   /**
@@ -174,15 +163,19 @@ export class ApplicationAudioCapture {
    */
   async startSystem(sourceId: string, webContents: WebContents, epoch: string): Promise<void> {
     if (!isApplicationAudioEpoch(epoch)) throw new Error('Invalid application-audio transport epoch.');
-    if (typeof sourceId !== 'string' || sourceId.length < 1 || sourceId.length > 256 || /[\u0000-\u001f\u007f]/.test(sourceId)) {
-      throw new Error('Invalid system-audio source ID.');
-    }
-    if (this.sessions.has(sourceId) || this.starts.has(sourceId)) throw new Error('System audio is already active or starting for this source.');
+    if (!isValidSourceId(sourceId)) throw new Error('Invalid system-audio source ID.');
+    this.launchReserved(sourceId, webContents, 'System audio', epoch, ['capture', '--system']);
+  }
+
+  /** Reserves the source so a second start (or a stop) while this one is launching is detected, then launches the helper. */
+  private launchReserved(sourceId: string, webContents: WebContents, label: string, epoch: string, args: string[], beforeLaunch?: (reservation: StartReservation) => void): void {
+    if (this.sessions.has(sourceId) || this.starts.has(sourceId)) throw new Error(`${label} is already active or starting for this source.`);
     if (webContents.isDestroyed()) throw new Error('The Stream window is no longer available.');
     const reservation: StartReservation = { cancelled: false };
     this.starts.set(sourceId, reservation);
     try {
-      this.launch(sourceId, reservation, webContents, ['capture', '--system'], epoch);
+      beforeLaunch?.(reservation);
+      this.launch(sourceId, reservation, webContents, args, epoch);
     } finally {
       if (this.starts.get(sourceId) === reservation) this.starts.delete(sourceId);
     }
@@ -337,7 +330,6 @@ class CaptureSession {
     this.send({ type: 'error', error: message });
     this.close();
   };
-  private readonly onClose = (code: number | null) => this.onExit(code);
   private readonly onStreamError = (error: Error) => {
     this.send({ type: 'error', error: `The application-audio helper stream failed: ${error.message}` });
     this.close();
@@ -364,7 +356,7 @@ class CaptureSession {
     this.child.stderr.once('error', this.onStreamError);
     this.child.once('error', this.onError);
     this.child.once('exit', this.onExit);
-    this.child.once('close', this.onClose);
+    this.child.once('close', this.onExit);
     this.mainPort.on('message', this.onMessage);
     this.mainPort.once('close', this.onPortClose);
     this.webContents.once('destroyed', this.onContentsDestroyed);
@@ -388,7 +380,7 @@ class CaptureSession {
     this.child.stderr.removeListener('error', this.onStreamError);
     this.child.removeListener('error', this.onError);
     this.child.removeListener('exit', this.onExit);
-    this.child.removeListener('close', this.onClose);
+    this.child.removeListener('close', this.onExit);
     this.mainPort.removeListener('message', this.onMessage);
     this.mainPort.removeListener('close', this.onPortClose);
     this.webContents.removeListener('destroyed', this.onContentsDestroyed);
@@ -425,6 +417,10 @@ class CaptureSession {
 
 interface StartReservation {
   cancelled: boolean;
+}
+
+function isValidSourceId(value: unknown): value is string {
+  return typeof value === 'string' && value.length >= 1 && value.length <= 256 && !/[\u0000-\u001f\u007f]/.test(value);
 }
 
 function isAbsoluteExecutablePath(value: string): boolean {

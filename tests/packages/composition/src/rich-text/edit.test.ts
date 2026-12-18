@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RichBoxStyle } from '../../../../../packages/composition/src/rich-text/resolve';
-import { applyRunStyle, isRichBody, resolveRangeStyle, setListType, toggleList } from '../../../../../packages/composition/src/rich-text/edit';
+import { applyRunStyle, isRichBody, resolveRangeStyle, setListType } from '../../../../../packages/composition/src/rich-text/edit';
 import type { RichBody } from '../../../../../packages/composition/src/rich-text/types';
 
 const BOX: RichBoxStyle = {
@@ -89,19 +89,6 @@ describe('applyRunStyle', () => {
       { runs: [{ text: 'o' }, { text: 'ne', underline: true }], indent: 0 },
       { runs: [{ text: 'tw', underline: true }, { text: 'o' }], indent: 0 },
     ]);
-  });
-});
-
-describe('toggleList', () => {
-  it('sets a list type on all covered blocks, then removes it on re-toggle', () => {
-    const body: RichBody = [
-      { runs: [{ text: 'a' }], indent: 0 },
-      { runs: [{ text: 'b' }], indent: 0 },
-    ];
-    const on = toggleList(body, range(0, 0, 1, 1), 'bullet');
-    expect(on.every((block) => block.listType === 'bullet')).toBe(true);
-    const off = toggleList(on, range(0, 0, 1, 1), 'bullet');
-    expect(off.some((block) => 'listType' in block)).toBe(false);
   });
 });
 

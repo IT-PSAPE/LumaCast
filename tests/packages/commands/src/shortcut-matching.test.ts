@@ -21,129 +21,78 @@ function press(key: string, opts: Partial<Pick<KeyboardEvent, 'metaKey' | 'ctrlK
   });
 }
 
+/** Stands for "matched, returning something other than false" (the digit-range shortcuts return the digit itself). */
+const MATCHED = Symbol('matched');
+
+type ShortcutCase = [name: string, event: KeyboardEvent, shortcutId: string, expected: string | boolean | typeof MATCHED];
+
+function expectMatch(event: KeyboardEvent, id: string, expected: string | boolean | typeof MATCHED): void {
+  if (expected === MATCHED) expect(matchesShortcut(event, def(id))).not.toBe(false);
+  else expect(matchesShortcut(event, def(id))).toBe(expected);
+}
+
 describe('matchesShortcut', () => {
   describe('exact matching — strict superset of declared modifiers must NOT match', () => {
-    it('Cmd+1 does not match activateSlide (no modifiers allowed)', () => {
-      expect(matchesShortcut(press('1', { metaKey: true }), def('activateSlide'))).toBe(false);
-    });
-
-    it('Shift+1 does not match activateSlide', () => {
-      expect(matchesShortcut(press('1', { shiftKey: true }), def('activateSlide'))).toBe(false);
-    });
-
-    it('Cmd+Enter does not match takeSlide (no modifiers allowed)', () => {
-      expect(matchesShortcut(press('Enter', { metaKey: true }), def('takeSlide'))).toBe(false);
-    });
-
-    it('Shift+Enter does not match takeSlide', () => {
-      expect(matchesShortcut(press('Enter', { shiftKey: true }), def('takeSlide'))).toBe(false);
-    });
-
-    it('Cmd+Backspace does not match deleteSelected (no modifiers allowed)', () => {
-      expect(matchesShortcut(press('Backspace', { metaKey: true }), def('deleteSelected'))).toBe(false);
-    });
-
-    it('Cmd+Alt+1 does not match setSlideBrowserMode (requires Alt only, not Cmd)', () => {
-      expect(matchesShortcut(press('1', { metaKey: true, altKey: true }), def('setSlideBrowserMode'))).toBe(false);
-    });
-
-    it('Cmd+Shift+C does not match copySelection (no Shift allowed)', () => {
-      expect(matchesShortcut(press('c', { metaKey: true, shiftKey: true }), def('copySelection'))).toBe(false);
-    });
-
-    it('Cmd+Alt+C does not match copySelection (no Alt allowed)', () => {
-      expect(matchesShortcut(press('c', { metaKey: true, altKey: true }), def('copySelection'))).toBe(false);
+    it.each<ShortcutCase>([
+      ['Cmd+1 does not match activateSlide (no modifiers allowed)', press('1', { metaKey: true }), 'activateSlide', false],
+      ['Shift+1 does not match activateSlide', press('1', { shiftKey: true }), 'activateSlide', false],
+      ['Cmd+Enter does not match takeSlide (no modifiers allowed)', press('Enter', { metaKey: true }), 'takeSlide', false],
+      ['Shift+Enter does not match takeSlide', press('Enter', { shiftKey: true }), 'takeSlide', false],
+      ['Cmd+Backspace does not match deleteSelected (no modifiers allowed)', press('Backspace', { metaKey: true }), 'deleteSelected', false],
+      ['Cmd+Alt+1 does not match setSlideBrowserMode (requires Alt only, not Cmd)', press('1', { metaKey: true, altKey: true }), 'setSlideBrowserMode', false],
+      ['Cmd+Shift+C does not match copySelection (no Shift allowed)', press('c', { metaKey: true, shiftKey: true }), 'copySelection', false],
+      ['Cmd+Alt+C does not match copySelection (no Alt allowed)', press('c', { metaKey: true, altKey: true }), 'copySelection', false],
+    ])('%s', (_name, event, id, expected) => {
+      expectMatch(event, id, expected);
     });
   });
 
   describe("'any' modifier is truly don't-care", () => {
-    it('nudgeOrGoNext matches ArrowRight without Shift', () => {
-      expect(matchesShortcut(press('ArrowRight'), def('nudgeOrGoNext'))).not.toBe(false);
-    });
-
-    it('nudgeOrGoNext matches ArrowRight with Shift', () => {
-      expect(matchesShortcut(press('ArrowRight', { shiftKey: true }), def('nudgeOrGoNext'))).not.toBe(false);
-    });
-
-    it('nudgeUp matches ArrowUp without Shift', () => {
-      expect(matchesShortcut(press('ArrowUp'), def('nudgeUp'))).not.toBe(false);
-    });
-
-    it('nudgeUp matches ArrowUp with Shift', () => {
-      expect(matchesShortcut(press('ArrowUp', { shiftKey: true }), def('nudgeUp'))).not.toBe(false);
-    });
-
-    it('nudgeDown matches ArrowDown without Shift', () => {
-      expect(matchesShortcut(press('ArrowDown'), def('nudgeDown'))).not.toBe(false);
-    });
-
-    it('nudgeDown matches ArrowDown with Shift', () => {
-      expect(matchesShortcut(press('ArrowDown', { shiftKey: true }), def('nudgeDown'))).not.toBe(false);
+    it.each<ShortcutCase>([
+      ['nudgeOrGoNext matches ArrowRight without Shift', press('ArrowRight'), 'nudgeOrGoNext', MATCHED],
+      ['nudgeOrGoNext matches ArrowRight with Shift', press('ArrowRight', { shiftKey: true }), 'nudgeOrGoNext', MATCHED],
+      ['nudgeUp matches ArrowUp without Shift', press('ArrowUp'), 'nudgeUp', MATCHED],
+      ['nudgeUp matches ArrowUp with Shift', press('ArrowUp', { shiftKey: true }), 'nudgeUp', MATCHED],
+      ['nudgeDown matches ArrowDown without Shift', press('ArrowDown'), 'nudgeDown', MATCHED],
+      ['nudgeDown matches ArrowDown with Shift', press('ArrowDown', { shiftKey: true }), 'nudgeDown', MATCHED],
+    ])('%s', (_name, event, id, expected) => {
+      expectMatch(event, id, expected);
     });
   });
 
   describe('meta is the Cmd/Ctrl union', () => {
-    it('metaKey alone satisfies meta:true', () => {
-      expect(matchesShortcut(press('z', { metaKey: true }), def('undo'))).not.toBe(false);
-    });
-
-    it('ctrlKey alone satisfies meta:true', () => {
-      expect(matchesShortcut(press('z', { ctrlKey: true }), def('undo'))).not.toBe(false);
-    });
-
-    it('neither metaKey nor ctrlKey fails meta:true', () => {
-      expect(matchesShortcut(press('z'), def('undo'))).toBe(false);
+    it.each<ShortcutCase>([
+      ['metaKey alone satisfies meta:true', press('z', { metaKey: true }), 'undo', MATCHED],
+      ['ctrlKey alone satisfies meta:true', press('z', { ctrlKey: true }), 'undo', MATCHED],
+      ['neither metaKey nor ctrlKey fails meta:true', press('z'), 'undo', false],
+    ])('%s', (_name, event, id, expected) => {
+      expectMatch(event, id, expected);
     });
   });
 
   describe('digit-range patterns', () => {
-    it('in-range digit matches and returns the digit string', () => {
-      expect(matchesShortcut(press('3'), def('activateSlide'))).toBe('3');
+    it.each<ShortcutCase>([
+      ['in-range digit matches and returns the digit string', press('3'), 'activateSlide', '3'],
+      ['lower bound matches', press('1'), 'activateSlide', '1'],
+      ['upper bound matches', press('9'), 'activateSlide', '9'],
+      ['out-of-range digit does not match', press('0'), 'activateSlide', false],
+      ['non-digit key does not match', press('a'), 'activateSlide', false],
+      ['setSlideBrowserMode matches digit 1-2', press('2', { altKey: true }), 'setSlideBrowserMode', '2'],
+      ['setSlideBrowserMode rejects digit 3', press('3'), 'setSlideBrowserMode', false],
+    ])('%s', (_name, event, id, expected) => {
+      expectMatch(event, id, expected);
     });
-
-    it('lower bound matches', () => {
-      expect(matchesShortcut(press('1'), def('activateSlide'))).toBe('1');
-    });
-
-    it('upper bound matches', () => {
-      expect(matchesShortcut(press('9'), def('activateSlide'))).toBe('9');
-    });
-
-    it('out-of-range digit does not match', () => {
-      expect(matchesShortcut(press('0'), def('activateSlide'))).toBe(false);
-    });
-
-    it('non-digit key does not match', () => {
-      expect(matchesShortcut(press('a'), def('activateSlide'))).toBe(false);
-    });
-
-    it('setSlideBrowserMode matches digit 1-2', () => {
-      expect(matchesShortcut(press('2', { altKey: true }), def('setSlideBrowserMode'))).toBe('2');
-    });
-
-    it('setSlideBrowserMode rejects digit 3', () => {
-      expect(matchesShortcut(press('3'), def('setSlideBrowserMode'))).toBe(false);
-    });
-
   });
 
   describe('alternation patterns', () => {
-    it('Enter matches takeSlide', () => {
-      expect(matchesShortcut(press('Enter'), def('takeSlide'))).toBe(true);
+    it.each<ShortcutCase>([
+      ['Enter matches takeSlide', press('Enter'), 'takeSlide', true],
+      ['Space matches takeSlide', press(' '), 'takeSlide', true],
+      ['Delete matches deleteSelected', press('Delete'), 'deleteSelected', true],
+      ['Backspace matches deleteSelected', press('Backspace'), 'deleteSelected', true],
+    ])('%s', (_name, event, id, expected) => {
+      expectMatch(event, id, expected);
     });
-
-    it('Space matches takeSlide', () => {
-      expect(matchesShortcut(press(' '), def('takeSlide'))).toBe(true);
-    });
-
-    it('Delete matches deleteSelected', () => {
-      expect(matchesShortcut(press('Delete'), def('deleteSelected'))).toBe(true);
-    });
-
-    it('Backspace matches deleteSelected', () => {
-      expect(matchesShortcut(press('Backspace'), def('deleteSelected'))).toBe(true);
-    });
-
     it('Space literal means the spacebar key', () => {
       expect(matchesShortcut(press('Space'), def('takeSlide'))).toBe(false);
       expect(matchesShortcut(press(' '), def('takeSlide'))).toBe(true);

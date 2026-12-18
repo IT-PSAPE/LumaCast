@@ -51,7 +51,7 @@ cache invariant established in #235.
   displayed entry. If the cache is still oversubscribed when the last T1 grace
   expires, eviction reconciles automatically.
 - **Derivative-first rendering is part of the scene contract.**
-  `buildRenderScene`, `buildThumbnailScene`, and `buildResolvedRenderScene`
+  `buildRenderScene` and `buildThumbnailScene`
   accept an optional source→proxy lookup and thread `proxyMediaKey` through
   media nodes and media backgrounds. Canvas painters prefer the proxy derivative
   while the full source is still loading, then swap to the full decoded source

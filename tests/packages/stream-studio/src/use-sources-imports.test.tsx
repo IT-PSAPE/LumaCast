@@ -1,8 +1,7 @@
-import { useRef, useState } from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createDefaultProject, flattenSourceNodes, type ImportedPresentation, type MediaAsset, type StreamAPI, type StreamProject, type StreamSource } from '@lumacast/stream-model';
-import { useSources } from '../../../../packages/stream-studio/src/features/sources/use-sources';
+import { createDefaultProject, type ImportedPresentation, type MediaAsset, type StreamAPI, type StreamSource } from '@lumacast/stream-model';
+import { useSourcesHarness } from './support/use-sources-harness';
 
 afterEach(cleanup);
 
@@ -24,31 +23,14 @@ function setup() {
     importPresentation: vi.fn<StreamAPI['importPresentation']>(),
   };
   const setActionError = vi.fn();
-  const { result } = renderHook(() => {
-    const [project, setProject] = useState<StreamProject>(() => {
-      const initial = createDefaultProject();
-      const first = { ...initial.scenes[0]!, id: 'scene-1', sources: [] };
-      initial.scenes = [first, { ...first, id: 'scene-2', name: 'Second scene', sources: [] }];
-      initial.activeSceneId = 'scene-1';
-      initial.liveSceneId = 'scene-1';
-      return initial;
-    });
-    const [workspaceKey, setWorkspaceKey] = useState('collection-a:profile-a');
-    const [working, setWorking] = useState(false);
-    const projectRef = useRef<StreamProject | null>(project);
-    projectRef.current = project;
-    const activeScene = project.scenes.find((scene) => scene.id === project.activeSceneId) ?? null;
-    const sources = useSources({
-      api: api as unknown as StreamAPI, project, projectRef, workspaceKey,
-      allSources: activeScene ? flattenSourceNodes(activeScene.sources) : [], activeScene, liveScene: activeScene,
-      setProjectValue: setProject, setActionError, working, setWorking,
-      videoElements: useRef(new Map()), imageElements: useRef(new Map()), mediaElements: useRef(new Map()),
-      runtimes: useRef(new Map()), mixer: useRef(null), applicationAudioInputs: useRef(new Map()),
-      applicationAudioSessions: useRef(new Map()), attachRuntime: vi.fn(), stopRuntime: vi.fn(),
-      startApplicationAudioRuntime: vi.fn(), startSystemAudioRuntime: vi.fn(), clearNoiseSuppressionPreference: vi.fn(),
-    });
-    return { project, setProject, setWorkspaceKey, sources, working };
-  });
+  const { result } = renderHook(() => useSourcesHarness({ api, setActionError, createProject: () => {
+    const initial = createDefaultProject();
+    const first = { ...initial.scenes[0]!, id: 'scene-1', sources: [] };
+    initial.scenes = [first, { ...first, id: 'scene-2', name: 'Second scene', sources: [] }];
+    initial.activeSceneId = 'scene-1';
+    initial.liveSceneId = 'scene-1';
+    return initial;
+  } }));
   return { result, api, setActionError };
 }
 

@@ -110,47 +110,49 @@ export interface ProjectBackupColumnSpec {
   nullable?: boolean;
 }
 
-const ITEM_ROW_SPEC: readonly ProjectBackupColumnSpec[] = [
-  { name: 'id', type: 'string' },
+/**
+ * Wraps a table's own columns with the ones every table shares: `id` first and
+ * `created_at`/`updated_at` last, plus `order_index` before them unless the
+ * table is not user-ordered.
+ */
+function table(columns: readonly ProjectBackupColumnSpec[], { ordered = true } = {}): readonly ProjectBackupColumnSpec[] {
+  return [
+    { name: 'id', type: 'string' },
+    ...columns,
+    ...(ordered ? [{ name: 'order_index', type: 'number' } as const] : []),
+    { name: 'created_at', type: 'string' },
+    { name: 'updated_at', type: 'string' },
+  ];
+}
+
+const ITEM_ROW_SPEC: readonly ProjectBackupColumnSpec[] = table([
   { name: 'title', type: 'string' },
   { name: 'theme_id', type: 'string', nullable: true },
-  { name: 'order_index', type: 'number' },
-  { name: 'created_at', type: 'string' },
-  { name: 'updated_at', type: 'string' },
-];
+]);
 const LYRIC_ITEM_ROW_SPEC: readonly ProjectBackupColumnSpec[] = [
   ...ITEM_ROW_SPEC,
   { name: 'blank_slide_mode', type: 'enum', enum: ['none', 'start', 'end', 'both'] },
 ];
 
-const MEDIA_ASSET_ROW_SPEC: readonly ProjectBackupColumnSpec[] = [
-  { name: 'id', type: 'string' },
+const MEDIA_ASSET_ROW_SPEC: readonly ProjectBackupColumnSpec[] = table([
   { name: 'name', type: 'string' },
   { name: 'src', type: 'string' },
   { name: 'width', type: 'number', nullable: true },
   { name: 'height', type: 'number', nullable: true },
   { name: 'duration', type: 'number', nullable: true },
   { name: 'codec', type: 'string', nullable: true },
-  { name: 'order_index', type: 'number' },
-  { name: 'created_at', type: 'string' },
-  { name: 'updated_at', type: 'string' },
-];
+]);
 
-const THEME_ROW_SPEC: readonly ProjectBackupColumnSpec[] = [
-  { name: 'id', type: 'string' },
+const THEME_ROW_SPEC: readonly ProjectBackupColumnSpec[] = table([
   { name: 'name', type: 'string' },
   { name: 'width', type: 'number' },
   { name: 'height', type: 'number' },
-  { name: 'order_index', type: 'number' },
-  { name: 'created_at', type: 'string' },
-  { name: 'updated_at', type: 'string' },
-];
+]);
 
 export const PROJECT_BACKUP_COLUMN_SPECS: Record<ProjectBackupTableKey, readonly ProjectBackupColumnSpec[]> = {
   presentations: ITEM_ROW_SPEC,
   lyrics: LYRIC_ITEM_ROW_SPEC,
-  slides: [
-    { name: 'id', type: 'string' },
+  slides: table([
     { name: 'presentation_id', type: 'string', nullable: true },
     { name: 'lyric_id', type: 'string', nullable: true },
     { name: 'presentation_theme_id', type: 'string', nullable: true },
@@ -165,12 +167,8 @@ export const PROJECT_BACKUP_COLUMN_SPECS: Record<ProjectBackupTableKey, readonly
     { name: 'notes', type: 'string' },
     { name: 'background_json', type: 'json-string', nullable: true },
     { name: 'background_source', type: 'enum', enum: SLIDE_BACKGROUND_SOURCES, nullable: true },
-    { name: 'order_index', type: 'number' },
-    { name: 'created_at', type: 'string' },
-    { name: 'updated_at', type: 'string' },
-  ],
-  slide_elements: [
-    { name: 'id', type: 'string' },
+  ]),
+  slide_elements: table([
     { name: 'slide_id', type: 'string' },
     { name: 'type', type: 'enum', enum: SLIDE_ELEMENT_TYPES },
     { name: 'x', type: 'number' },
@@ -184,19 +182,12 @@ export const PROJECT_BACKUP_COLUMN_SPECS: Record<ProjectBackupTableKey, readonly
     { name: 'payload_json', type: 'json-string' },
     { name: 'source_theme_element_id', type: 'string', nullable: true },
     { name: 'theme_override_keys_json', type: 'json-string', nullable: true },
-    { name: 'created_at', type: 'string' },
-    { name: 'updated_at', type: 'string' },
-  ],
-  slide_tags: [
-    { name: 'id', type: 'string' },
+  ], { ordered: false }),
+  slide_tags: table([
     { name: 'name', type: 'string' },
     { name: 'color_key', type: 'enum', enum: SLIDE_TAG_COLOR_KEYS },
-    { name: 'order_index', type: 'number' },
-    { name: 'created_at', type: 'string' },
-    { name: 'updated_at', type: 'string' },
-  ],
-  timers: [
-    { name: 'id', type: 'string' },
+  ]),
+  timers: table([
     { name: 'name', type: 'string' },
     { name: 'kind', type: 'enum', enum: TIMER_KINDS },
     { name: 'duration_seconds', type: 'number' },
@@ -206,64 +197,41 @@ export const PROJECT_BACKUP_COLUMN_SPECS: Record<ProjectBackupTableKey, readonly
     { name: 'allow_overrun', type: 'flag' },
     { name: 'format', type: 'enum', enum: TIMER_FORMATS },
     { name: 'thresholds_json', type: 'json-string' },
-    { name: 'order_index', type: 'number' },
-    { name: 'created_at', type: 'string' },
-    { name: 'updated_at', type: 'string' },
-  ],
-  playlists: [
-    { name: 'id', type: 'string' },
+  ]),
+  playlists: table([
     { name: 'name', type: 'string' },
     { name: 'icon', type: 'string', nullable: true },
-    { name: 'order_index', type: 'number' },
-    { name: 'created_at', type: 'string' },
-    { name: 'updated_at', type: 'string' },
-  ],
-  playlist_entries: [
-    { name: 'id', type: 'string' },
+  ]),
+  playlist_entries: table([
     { name: 'playlist_id', type: 'string' },
     { name: 'kind', type: 'enum', enum: PLAYLIST_ENTRY_KINDS },
     { name: 'presentation_id', type: 'string', nullable: true },
     { name: 'lyric_id', type: 'string', nullable: true },
     { name: 'label', type: 'string', nullable: true },
     { name: 'color_key', type: 'string', nullable: true },
-    { name: 'order_index', type: 'number' },
-    { name: 'created_at', type: 'string' },
-    { name: 'updated_at', type: 'string' },
-  ],
+  ]),
   image_assets: MEDIA_ASSET_ROW_SPEC,
   video_assets: MEDIA_ASSET_ROW_SPEC,
   audio_assets: MEDIA_ASSET_ROW_SPEC,
-  overlays: [
-    { name: 'id', type: 'string' },
+  overlays: table([
     { name: 'name', type: 'string' },
     { name: 'enabled', type: 'flag' },
     { name: 'animation_json', type: 'json-string' },
-    { name: 'order_index', type: 'number' },
-    { name: 'created_at', type: 'string' },
-    { name: 'updated_at', type: 'string' },
-  ],
+  ]),
   presentation_themes: THEME_ROW_SPEC,
   lyric_themes: THEME_ROW_SPEC,
   overlay_themes: THEME_ROW_SPEC,
-  stages: [
-    { name: 'id', type: 'string' },
+  stages: table([
     { name: 'name', type: 'string' },
     { name: 'width', type: 'number' },
     { name: 'height', type: 'number' },
-    { name: 'order_index', type: 'number' },
-    { name: 'created_at', type: 'string' },
-    { name: 'updated_at', type: 'string' },
-  ],
-  cues: [
-    { name: 'id', type: 'string' },
+  ]),
+  cues: table([
     { name: 'kind', type: 'enum', enum: CUE_KINDS },
     { name: 'payload_json', type: 'json-string' },
     { name: 'failure_policy', type: 'enum', enum: CUE_FAILURE_POLICIES },
-    { name: 'created_at', type: 'string' },
-    { name: 'updated_at', type: 'string' },
-  ],
-  automations: [
-    { name: 'id', type: 'string' },
+  ], { ordered: false }),
+  automations: table([
     { name: 'name', type: 'string' },
     { name: 'description', type: 'string' },
     { name: 'scope_level', type: 'enum', enum: SCOPE_LEVELS },
@@ -272,32 +240,23 @@ export const PROJECT_BACKUP_COLUMN_SPECS: Record<ProjectBackupTableKey, readonly
     { name: 'loop_count', type: 'number', nullable: true },
     // The step tree (ADR-0149). Its structure is checked with the step decoder.
     { name: 'steps_json', type: 'json-string' },
-    { name: 'order_index', type: 'number' },
-    { name: 'created_at', type: 'string' },
-    { name: 'updated_at', type: 'string' },
-  ],
-  trigger_bindings: [
-    { name: 'id', type: 'string' },
+  ]),
+  trigger_bindings: table([
     { name: 'trigger_type', type: 'enum', enum: TRIGGER_TYPES },
     { name: 'source_id', type: 'string', nullable: true },
     { name: 'target_type', type: 'enum', enum: TRIGGER_TARGET_TYPES },
     { name: 'target_id', type: 'string' },
     { name: 'config_json', type: 'json-string' },
     { name: 'enabled', type: 'flag' },
-    { name: 'created_at', type: 'string' },
-    { name: 'updated_at', type: 'string' },
-  ],
-  playback_schedules: [
-    { name: 'id', type: 'string' },
+  ], { ordered: false }),
+  playback_schedules: table([
     { name: 'item_ref_json', type: 'json-string', nullable: true },
     { name: 'enabled', type: 'flag' },
     { name: 'kind', type: 'enum', enum: PLAYBACK_SCHEDULE_KINDS },
     { name: 'steps_json', type: 'json-string', nullable: true },
     { name: 'audio_asset_id', type: 'string', nullable: true },
     { name: 'markers_json', type: 'json-string', nullable: true },
-    { name: 'created_at', type: 'string' },
-    { name: 'updated_at', type: 'string' },
-  ],
+  ], { ordered: false }),
 };
 
 const LEGACY_V2_SLIDE_KINDS = [
@@ -310,20 +269,15 @@ const LEGACY_V2_SLIDE_KINDS = [
 // replaced them with `automations.steps_json`). Its trigger bindings name an
 // automation target `macro`. Every older supported schema derives from these
 // specs; `validateProjectBackupEnvelope` converts them on import.
-const LEGACY_ACTION_ROW_SPEC: readonly ProjectBackupColumnSpec[] = [
-  { name: 'id', type: 'string' },
+const LEGACY_ACTION_ROW_SPEC: readonly ProjectBackupColumnSpec[] = table([
   { name: 'name', type: 'string' },
   { name: 'description', type: 'string' },
   { name: 'scope_level', type: 'enum', enum: SCOPE_LEVELS },
   { name: 'on_scope_exit', type: 'enum', enum: ON_SCOPE_EXITS },
   { name: 'loop_enabled', type: 'flag' },
   { name: 'loop_count', type: 'number', nullable: true },
-  { name: 'order_index', type: 'number' },
-  { name: 'created_at', type: 'string' },
-  { name: 'updated_at', type: 'string' },
-];
-const LEGACY_ACTION_STEP_ROW_SPEC: readonly ProjectBackupColumnSpec[] = [
-  { name: 'id', type: 'string' },
+]);
+const LEGACY_ACTION_STEP_ROW_SPEC: readonly ProjectBackupColumnSpec[] = table([
   { name: 'action_id', type: 'string' },
   // kind/payload_json/failure_policy are the legacy denormalized copies of
   // the referenced cue (v15..v17 heritage).
@@ -336,9 +290,7 @@ const LEGACY_ACTION_STEP_ROW_SPEC: readonly ProjectBackupColumnSpec[] = [
   { name: 'order_index', type: 'number' },
   { name: 'delay_before_ms', type: 'number' },
   { name: 'delay_after_ms', type: 'number' },
-  { name: 'created_at', type: 'string' },
-  { name: 'updated_at', type: 'string' },
-];
+], { ordered: false });
 export const PROJECT_BACKUP_SCHEMA_37_COLUMN_SPECS: Record<string, readonly ProjectBackupColumnSpec[]> = Object.fromEntries(
   Object.entries(PROJECT_BACKUP_COLUMN_SPECS).flatMap(([tableName, specs]): Array<[string, readonly ProjectBackupColumnSpec[]]> => {
     if (tableName === 'automations') return [['actions', LEGACY_ACTION_ROW_SPEC], ['action_steps', LEGACY_ACTION_STEP_ROW_SPEC]];
@@ -382,8 +334,7 @@ export const PROJECT_BACKUP_SCHEMA_33_TABLE_KEYS = Object.keys(PROJECT_BACKUP_SC
 export const LEGACY_V2_PROJECT_BACKUP_COLUMN_SPECS: Record<string, readonly ProjectBackupColumnSpec[]> = {
   ...PROJECT_BACKUP_COLUMN_SPECS_BEFORE_SLIDE_TAGS,
   talks: ITEM_ROW_SPEC,
-  slides: [
-    { name: 'id', type: 'string' },
+  slides: table([
     { name: 'presentation_id', type: 'string', nullable: true },
     { name: 'lyric_id', type: 'string', nullable: true },
     { name: 'talk_id', type: 'string', nullable: true },
@@ -399,20 +350,12 @@ export const LEGACY_V2_PROJECT_BACKUP_COLUMN_SPECS: Record<string, readonly Proj
     { name: 'notes', type: 'string' },
     { name: 'background_json', type: 'json-string', nullable: true },
     { name: 'background_source', type: 'enum', enum: SLIDE_BACKGROUND_SOURCES, nullable: true },
-    { name: 'order_index', type: 'number' },
-    { name: 'created_at', type: 'string' },
-    { name: 'updated_at', type: 'string' },
-  ],
-  talk_script_blocks: [
-    { name: 'id', type: 'string' },
+  ]),
+  talk_script_blocks: table([
     { name: 'slide_id', type: 'string' },
     { name: 'text', type: 'string' },
-    { name: 'order_index', type: 'number' },
-    { name: 'created_at', type: 'string' },
-    { name: 'updated_at', type: 'string' },
-  ],
-  playlist_entries: [
-    { name: 'id', type: 'string' },
+  ]),
+  playlist_entries: table([
     { name: 'playlist_id', type: 'string' },
     { name: 'kind', type: 'enum', enum: PLAYLIST_ENTRY_KINDS },
     { name: 'presentation_id', type: 'string', nullable: true },
@@ -420,10 +363,7 @@ export const LEGACY_V2_PROJECT_BACKUP_COLUMN_SPECS: Record<string, readonly Proj
     { name: 'talk_id', type: 'string', nullable: true },
     { name: 'label', type: 'string', nullable: true },
     { name: 'color_key', type: 'string', nullable: true },
-    { name: 'order_index', type: 'number' },
-    { name: 'created_at', type: 'string' },
-    { name: 'updated_at', type: 'string' },
-  ],
+  ]),
   talk_themes: THEME_ROW_SPEC,
 };
 

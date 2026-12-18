@@ -20,14 +20,11 @@ vi.mock('electron', () => {
 
 import { app, BrowserWindow, Menu, shell } from 'electron';
 import {
-  applicationMenuDescriptorsEqual,
+  DEFAULT_APP_MENU_STATE,
   createApplicationMenu,
-  getApplicationMenuDiagnostics,
   popupInlineWindowMenu,
   resetApplicationMenuState,
   updateApplicationMenu,
-  type ApplicationMenuDescriptor,
-  type SerializableMenuItem,
 } from '../../../../apps/cast/main/application-menu';
 
 const originalPlatform = process.platform;
@@ -37,32 +34,7 @@ function setPlatform(platform: NodeJS.Platform) {
 }
 
 function makeState(overrides: Partial<AppMenuState> = {}): AppMenuState {
-  return {
-    workbenchMode: 'show',
-    slideBrowserMode: 'grid',
-    hasCurrentPlaylist: false,
-    hasCurrentItem: false,
-    hasCurrentSlide: false,
-    hasMultipleSlides: false,
-    hasEditableSelection: false,
-    canUndo: false,
-    canRedo: false,
-    canCut: false,
-    canCopy: false,
-    canPaste: false,
-    hasEditableFocus: false,
-    canDuplicate: false,
-    canDelete: false,
-    canClearSelection: false,
-    canTakeSlide: false,
-    canGoToPreviousSlide: false,
-    canGoToNextSlide: false,
-    canExportWorkspace: false,
-    audienceOutputEnabled: false,
-    hasStageOutput: true,
-    stageOutputEnabled: false,
-    ...overrides,
-  };
+  return { ...DEFAULT_APP_MENU_STATE, ...overrides };
 }
 
 function makeWindow(id = 7) {
@@ -70,10 +42,6 @@ function makeWindow(id = 7) {
     isDestroyed: () => false,
     webContents: { id, send: vi.fn() },
   } as unknown as BrowserWindow;
-}
-
-function descriptor(items: SerializableMenuItem[], webContentsId: number | null = 7): ApplicationMenuDescriptor {
-  return { webContentsId, items };
 }
 
 function lastTemplate(): MenuItemConstructorOptions[] {
@@ -142,83 +110,6 @@ it('disables reload without a workbench handler', () => {
   const items = flattenMenuItems(lastTemplate());
   expect(items.find((item) => item.id === 'reload-workbench')?.enabled).toBe(false);
   expect(items.find((item) => item.id === 'force-reload-workbench')?.enabled).toBe(false);
-});
-
-describe('applicationMenuDescriptorsEqual', () => {
-  it('treats structurally identical descriptors as equal regardless of object identity', () => {
-    const item = (): SerializableMenuItem => ({ id: 'file', label: 'File', submenu: [{ commandId: 'file.newPresentation', label: 'New Presentation' }] });
-    expect(applicationMenuDescriptorsEqual(descriptor([item()]), descriptor([item()]))).toBe(true);
-  });
-
-  it('reports unequal when the label changes', () => {
-    expect(applicationMenuDescriptorsEqual(
-      descriptor([{ commandId: 'file.newPresentation', label: 'New Presentation' }]),
-      descriptor([{ commandId: 'file.newPresentation', label: 'New Slide' }]),
-    )).toBe(false);
-  });
-
-  it('reports unequal when the accelerator changes', () => {
-    expect(applicationMenuDescriptorsEqual(
-      descriptor([{ commandId: 'file.newPresentation', accelerator: 'CmdOrCtrl+N' }]),
-      descriptor([{ commandId: 'file.newPresentation', accelerator: 'CmdOrCtrl+Shift+N' }]),
-    )).toBe(false);
-  });
-
-  it('reports unequal when the enabled state changes', () => {
-    expect(applicationMenuDescriptorsEqual(
-      descriptor([{ commandId: 'edit.undo', enabled: false }]),
-      descriptor([{ commandId: 'edit.undo', enabled: true }]),
-    )).toBe(false);
-  });
-
-  it('reports unequal when the visible state changes', () => {
-    expect(applicationMenuDescriptorsEqual(
-      descriptor([{ id: 'x', visible: false }]),
-      descriptor([{ id: 'x', visible: true }]),
-    )).toBe(false);
-  });
-
-  it('reports unequal when the checked state changes', () => {
-    expect(applicationMenuDescriptorsEqual(
-      descriptor([{ commandId: 'view.mode.show', type: 'radio', checked: true }]),
-      descriptor([{ commandId: 'view.mode.show', type: 'radio', checked: false }]),
-    )).toBe(false);
-  });
-
-  it('reports unequal when the role changes', () => {
-    expect(applicationMenuDescriptorsEqual(
-      descriptor([{ role: 'close' }]),
-      descriptor([{ role: 'quit' }]),
-    )).toBe(false);
-  });
-
-  it('reports unequal when the item type changes', () => {
-    expect(applicationMenuDescriptorsEqual(
-      descriptor([{ type: 'separator' }]),
-      descriptor([{ type: 'checkbox' }]),
-    )).toBe(false);
-  });
-
-  it('reports unequal when submenu order changes', () => {
-    expect(applicationMenuDescriptorsEqual(
-      descriptor([{ id: 'view', submenu: [{ label: 'A' }, { label: 'B' }] }]),
-      descriptor([{ id: 'view', submenu: [{ label: 'B' }, { label: 'A' }] }]),
-    )).toBe(false);
-  });
-
-  it('reports unequal when nesting depth changes', () => {
-    expect(applicationMenuDescriptorsEqual(
-      descriptor([{ id: 'view', submenu: [{ label: 'A' }] }]),
-      descriptor([{ id: 'view', submenu: [{ label: 'A', submenu: [{ label: 'B' }] }] }]),
-    )).toBe(false);
-  });
-
-  it('reports unequal when the target webContents id changes', () => {
-    expect(applicationMenuDescriptorsEqual(
-      descriptor([], 1),
-      descriptor([], 2),
-    )).toBe(false);
-  });
 });
 
 describe('createApplicationMenu', () => {
@@ -355,13 +246,6 @@ describe('registerAccelerator threading', () => {
       }
     },
   );
-
-  it('applicationMenuDescriptorsEqual reports unequal when only registerAccelerator differs', () => {
-    expect(applicationMenuDescriptorsEqual(
-      descriptor([{ commandId: 'edit.undo', registerAccelerator: false }]),
-      descriptor([{ commandId: 'edit.undo', registerAccelerator: true }]),
-    )).toBe(false);
-  });
 });
 
 // A focused text field owns its editing chords, and on macOS Chromium only
@@ -493,7 +377,6 @@ describe('updateApplicationMenu', () => {
     updateApplicationMenu(window, state);
 
     expect(Menu.setApplicationMenu).toHaveBeenCalledTimes(4);
-    expect(getApplicationMenuDiagnostics()).toEqual({ requestedRebuilds: 6, actualRebuilds: 4 });
   });
 
   it('logs one structured debug record per actual rebuild', () => {
@@ -520,7 +403,6 @@ describe('updateApplicationMenu', () => {
     updateApplicationMenu(window, makeState());
     updateApplicationMenu(window, makeState({ canUndo: true }));
 
-    expect(getApplicationMenuDiagnostics()).toEqual({ requestedRebuilds: 0, actualRebuilds: 0 });
     expect(debugSpy).not.toHaveBeenCalled();
     expect(Menu.setApplicationMenu).toHaveBeenCalledTimes(2);
     debugSpy.mockRestore();

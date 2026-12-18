@@ -11,7 +11,7 @@ vi.mock('../../../../../../apps/cast/renderer/contexts/app-context', () => ({
 vi.mock('../../../../../../apps/cast/renderer/contexts/app-store', () => ({
   useAppStore: { getState: () => ({ ndiOutputState: mocks.outputState, setNdiOutputEnabled: mocks.setOutputEnabled }) },
 }));
-const { DEFAULT_OUTPUT_CHANNELS, setOutputChannelEnabled, setWindowOutputEnabled, useOutputChannelActions, useOutputChannels, useOutputChannelsStore } = await import(
+const { DEFAULT_OUTPUT_CHANNELS, setOutputChannelEnabled, useOutputChannelActions, useOutputChannels, useOutputChannelsStore } = await import(
   '../../../../../../apps/cast/renderer/contexts/output-channels'
 );
 const store = () => useOutputChannelsStore.getState();
@@ -156,15 +156,5 @@ describe('useOutputChannels', () => {
     expect(result.current[0]!.status).toEqual({ kind: 'unavailable', reason: 'error', message: 'No display is chosen.' });
     act(() => store().setActive('audience', false));
     expect(statuses()).toEqual(['off', 'ready']);
-  });
-});
-
-describe('setWindowOutputEnabled', () => {
-  it('leaves NDI outputs and unknown names to main', () => {
-    expect(setWindowOutputEnabled('audience', true)).toBe(false);
-    expect(setWindowOutputEnabled('nothing', true)).toBe(false);
-    act(() => useOutputChannelsStore.setState({ channels: [{ ...channel('audience'), destination: { kind: 'stream' } }] }));
-    expect(setWindowOutputEnabled('audience', true)).toBe(true);
-    expect([...store().activeIds]).toEqual(['audience']);
   });
 });

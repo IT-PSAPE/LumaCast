@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   deriveLegacyOverrideKeys,
   deriveLinkedElementId,
-  isLinkedSlideElement,
   planDetachMaterialization,
   preserveThemeLocalRemovals,
   resolveLinkedSlideBackground,
@@ -286,11 +285,6 @@ describe('resolveLinkedSlideBackground', () => {
 });
 
 describe('override metadata', () => {
-  it('isLinkedSlideElement reflects provenance', () => {
-    expect(isLinkedSlideElement(linkedRow(textElement('a'), 'row-a'))).toBe(true);
-    expect(isLinkedSlideElement(baseElement('u', 'shape'))).toBe(false);
-  });
-
   it('stampExplicitOverrides records edited keys and clears re-adopted ones', () => {
     const themeElement = textElement('title', {
       payload: { text: 'Theme', fontFamily: 'Arial', fontSize: 32, color: '#FFFFFF', alignment: 'left' },

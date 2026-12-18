@@ -14,18 +14,15 @@ export type {
   InactiveEditorSource,
   ActiveEditorSource,
 } from './editor-source';
-export { isEditorWorkbenchMode } from './editor-source';
 
 export type { ImageHandle, ImageCacheEntry, WarmImageHandle, WarmImageOptions, WarmImageTier } from './image-cache';
 export { warmImage, peekImageEntry, retainImage, getImageCacheStats, subscribeImageCacheStats } from './image-cache';
 
 export type { TextElementFit } from './inline-text-editor-utils';
-export { resolveInlineTextAlign, measureInlineTextHeight, fitTextElementToBody } from './inline-text-editor-utils';
-
-export { resolveKonvaTextStyle } from './resolve-konva-text-style';
+export { resolveInlineTextAlign, fitTextElementToBody } from './inline-text-editor-utils';
 
 export type { MediaDrawRect } from './resolve-media-cover';
-export { resolveMediaFit, resolveMediaCover } from './resolve-media-cover';
+export { resolveMediaFit } from './resolve-media-cover';
 
 export { bindFixedClientRect } from './scene-node-bounds';
 
@@ -43,10 +40,6 @@ export {
   measureTextLineLayoutHeight,
   textLineBleedPadding,
   textOverflowOffset,
-  computeAutoFitFontSize,
-  measureTextBlockHeight,
-  measureTextLayoutHeight,
-  verticalTextOffset,
 } from './text-layout';
 
 export { filterAllowedSelection, useElementSelection } from './use-element-selection';

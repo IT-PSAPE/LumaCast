@@ -4,7 +4,7 @@ import { createId, nowIso } from '@lumacast/kernel';
 import type { Id } from '@lumacast/kernel';
 import type { ItemCreateInput, ItemCreateResult, LyricBlankSlidesUpdateInput, LyricSaveInput, LyricSaveResult, ItemDuplicateInput, ItemDuplicateResult, SnapshotPatch } from '@lumacast/protocol';
 import { defineMethods } from './define';
-import { DEFAULT_W, DEFAULT_H, THEME_TABLE_BY_TYPE, ITEM_TABLE_BY_TYPE, ITEM_OWNER_COLUMN_BY_TYPE, escapeLikePattern, chunkValues, encodeOverrideKeysColumn } from './support';
+import { DEFAULT_W, DEFAULT_H, THEME_TABLE_BY_TYPE, ITEM_TABLE_BY_TYPE, ITEM_OWNER_COLUMN_BY_TYPE, escapeLikePattern, INSERT_SLIDE_ELEMENT_SQL, slideElementParams, byListOrder, queryByIds, upsertSql } from './support';
 import type { ItemOwnerRow, BuildPatchSpec } from './support';
 
 /** Named SQL statements for this module. */
@@ -17,8 +17,6 @@ const SQL = {
   insertLyrics2: `INSERT INTO lyrics (id, title, theme_id, blank_slide_mode, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
   insertSlides: `INSERT INTO slides (id, presentation_id, lyric_id, kind, width, height, notes, background_json, background_source, order_index, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, 0, ?, ?)`,
-  insertSlideElements: `INSERT INTO slide_elements (id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, theme_override_keys_json, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   insertSlides2: `INSERT INTO slides (id, presentation_id, lyric_id, kind, width, height, background_json, background_source, notes, order_index, tag_id, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   selectIdFromSlidesByPresentationId: `SELECT id FROM slides WHERE presentation_id = ?`,
@@ -38,23 +36,8 @@ const SQL = {
   selectThemeIdFromLyricsById: `SELECT theme_id FROM lyrics WHERE id = ?`,
   selectPresentations: `SELECT id, title, theme_id, order_index, created_at, updated_at FROM presentations ORDER BY order_index ASC, created_at ASC`,
   selectLyrics: `SELECT id, title, theme_id, blank_slide_mode, order_index, created_at, updated_at FROM lyrics ORDER BY order_index ASC, created_at ASC`,
-  upsertPresentations: `INSERT INTO presentations (id, title, theme_id, order_index, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      title = excluded.title,
-      theme_id = excluded.theme_id,
-      order_index = excluded.order_index,
-      created_at = excluded.created_at,
-      updated_at = excluded.updated_at`,
-  upsertLyrics: `INSERT INTO lyrics (id, title, theme_id, blank_slide_mode, order_index, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      title = excluded.title,
-      theme_id = excluded.theme_id,
-      blank_slide_mode = excluded.blank_slide_mode,
-      order_index = excluded.order_index,
-      created_at = excluded.created_at,
-      updated_at = excluded.updated_at`,
+  upsertPresentations: upsertSql('presentations', ['id', 'title', 'theme_id', 'order_index', 'created_at', 'updated_at']),
+  upsertLyrics: upsertSql('lyrics', ['id', 'title', 'theme_id', 'blank_slide_mode', 'order_index', 'created_at', 'updated_at']),
   selectLyricForSave: `SELECT id, title, theme_id, blank_slide_mode FROM lyrics WHERE id = ?`,
   selectSlideOrderByLyricId: `SELECT id, order_index FROM slides WHERE lyric_id = ?`,
   insertLyricSlide: `INSERT INTO slides (id, presentation_id, lyric_id, kind, width, height, notes, background_json, background_source, order_index, created_at, updated_at)
@@ -181,7 +164,7 @@ export const itemsApi = defineMethods<ItemsApi>({
 
     const currentOrder = (this.db.prepare(`SELECT MAX(order_index) AS maxOrder FROM ${table}`).get() as { maxOrder: number | null }).maxOrder ?? -1;
 
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       if (input.type === 'lyric') {
         this.db
           .prepare(SQL.insertLyrics2)
@@ -214,35 +197,13 @@ export const itemsApi = defineMethods<ItemsApi>({
         : createDefaultThemeElements(input.type, slideId, now);
 
       for (const element of elements) {
-        this.db
-          .prepare(
-            SQL.insertSlideElements
-          )
-          .run(
-            element.id,
-            slideId,
-            element.type,
-            element.x,
-            element.y,
-            element.width,
-            element.height,
-            element.rotation,
-            element.opacity,
-            element.zIndex,
-            element.layer,
-            JSON.stringify(element.payload),
-            element.sourceThemeElementId ?? null,
-            encodeOverrideKeysColumn(element.themeOverrideKeys),
-            element.createdAt,
-            now,
-          );
+        this.db.prepare(INSERT_SLIDE_ELEMENT_SQL).run(...slideElementParams({ ...element, slideId, updatedAt: now }));
       }
 
       if (input.playlistId) {
         this.insertPlaylistItemRow(input.playlistId, { type: input.type, id: itemId }, input.position);
       }
-    });
-    tx();
+    })();
 
     const patchSpec: BuildPatchSpec = {
       upsertSlideIds: [slideId],
@@ -320,7 +281,7 @@ export const itemsApi = defineMethods<ItemsApi>({
     const newSlideIds: Id[] = [];
     const newElementIds: Id[] = [];
 
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       this.db.prepare(`UPDATE ${table} SET order_index = order_index + 1, updated_at = ? WHERE order_index >= ?`).run(now, sourceOrder + 1);
       if (input.type === 'lyric') {
         this.db
@@ -362,32 +323,16 @@ export const itemsApi = defineMethods<ItemsApi>({
         for (const sourceElement of sourceElements) {
           const elementId = createId();
           newElementIds.push(elementId);
-          this.db
-            .prepare(
-              SQL.insertSlideElements
-            )
-            .run(
-              elementId,
-              newSlideId,
-              sourceElement.type,
-              sourceElement.x,
-              sourceElement.y,
-              sourceElement.width,
-              sourceElement.height,
-              sourceElement.rotation,
-              sourceElement.opacity,
-              sourceElement.z_index,
-              sourceElement.layer,
-              sourceElement.payload_json,
-              sourceElement.source_theme_element_id,
-              sourceElement.theme_override_keys_json,
-              now,
-              now,
-            );
+          this.db.prepare(INSERT_SLIDE_ELEMENT_SQL).run(
+            elementId, newSlideId, sourceElement.type,
+            sourceElement.x, sourceElement.y, sourceElement.width, sourceElement.height,
+            sourceElement.rotation, sourceElement.opacity, sourceElement.z_index, sourceElement.layer,
+            sourceElement.payload_json, sourceElement.source_theme_element_id, sourceElement.theme_override_keys_json,
+            now, now,
+          );
         }
       }
-    });
-    tx();
+    })();
 
     const patchSpec: BuildPatchSpec = {
       upsertSlideIds: newSlideIds,
@@ -481,7 +426,7 @@ export const itemsApi = defineMethods<ItemsApi>({
     const title = (input.title ?? '').trim() || DEFAULT_LYRIC_TITLE;
     const requestedThemeId = input.themeId ?? null;
     const now = nowIso();
-    const insertElement = this.db.prepare(SQL.insertSlideElements);
+    const insertElement = this.db.prepare(INSERT_SLIDE_ELEMENT_SQL);
 
     const tx = this.db.transaction((): LyricSaveResult => {
       const existing = input.lyricId
@@ -544,7 +489,7 @@ export const itemsApi = defineMethods<ItemsApi>({
         const previousTheme = existing.theme_id
           ? this.getThemeRowById(THEME_TABLE_BY_TYPE.lyric, existing.theme_id)
           : null;
-        const previousElements = this.getPersistedSlideElementsBySlideIds([...keptIds], 'saveLyric');
+        const previousElements = this.getSlideElementsBySlideIdsMap([...keptIds], 'saveLyric');
         for (const slideId of keptIds) {
           const persisted = previousElements.get(slideId) ?? [];
           const resolved = previousTheme ? resolveLinkedSlideElements(previousTheme, slideId, persisted) : orderedLocalLyricElements(persisted);
@@ -570,30 +515,13 @@ export const itemsApi = defineMethods<ItemsApi>({
       }
 
       // Text of the kept slides, read once after the theme change.
-      const persistedBySlideId = this.getPersistedSlideElementsBySlideIds([...keptIds], 'saveLyric');
+      const persistedBySlideId = this.getSlideElementsBySlideIdsMap([...keptIds], 'saveLyric');
       const insertLyricSlide = this.db.prepare(SQL.insertLyricSlide);
       const setOrder = this.db.prepare(SQL.updateSlideOrderIndex);
       const setPayload = this.db.prepare(SQL.updateSlideElementPayload);
 
       const insertElementRow = (element: SlideElement): void => {
-        insertElement.run(
-          element.id,
-          element.slideId,
-          element.type,
-          element.x,
-          element.y,
-          element.width,
-          element.height,
-          element.rotation,
-          element.opacity,
-          element.zIndex,
-          element.layer,
-          JSON.stringify(element.payload),
-          element.sourceThemeElementId ?? null,
-          encodeOverrideKeysColumn(element.themeOverrideKeys),
-          element.createdAt,
-          now,
-        );
+        insertElement.run(...slideElementParams({ ...element, updatedAt: now }));
         touchedElementIds.add(element.id);
       };
 
@@ -780,16 +708,7 @@ export const itemsInternals = defineMethods<ItemsInternals>({
 
   getPresentationsByIds(ids: Id[]): Presentation[] {
     if (ids.length === 0) return [];
-    const rows = chunkValues(ids).flatMap((idChunk) => {
-      const placeholders = idChunk.map(() => '?').join(',');
-      return this.db
-        .prepare(`SELECT id, title, theme_id, order_index, created_at, updated_at FROM presentations WHERE id IN (${placeholders}) ORDER BY order_index ASC, created_at ASC`)
-        .all(...idChunk) as Array<{ id: string; title: string; theme_id: string | null; order_index: number; created_at: string; updated_at: string }>;
-    }).sort((left, right) =>
-      left.order_index - right.order_index
-      || left.created_at.localeCompare(right.created_at)
-      || left.id.localeCompare(right.id)
-    );
+    const rows = queryByIds<{ id: string; title: string; theme_id: string | null; order_index: number; created_at: string; updated_at: string }>(this.db, ids, (placeholders) => `SELECT id, title, theme_id, order_index, created_at, updated_at FROM presentations WHERE id IN (${placeholders}) ORDER BY order_index ASC, created_at ASC`).sort(byListOrder);
     return rows.map((row) => ({
       id: row.id,
       title: row.title,
@@ -817,16 +736,7 @@ export const itemsInternals = defineMethods<ItemsInternals>({
 
   getLyricsByIds(ids: Id[]): Lyric[] {
     if (ids.length === 0) return [];
-    const rows = chunkValues(ids).flatMap((idChunk) => {
-      const placeholders = idChunk.map(() => '?').join(',');
-      return this.db
-        .prepare(`SELECT id, title, theme_id, blank_slide_mode, order_index, created_at, updated_at FROM lyrics WHERE id IN (${placeholders}) ORDER BY order_index ASC, created_at ASC`)
-        .all(...idChunk) as Array<{ id: string; title: string; theme_id: string | null; blank_slide_mode: Lyric['blankSlideMode']; order_index: number; created_at: string; updated_at: string }>;
-    }).sort((left, right) =>
-      left.order_index - right.order_index
-      || left.created_at.localeCompare(right.created_at)
-      || left.id.localeCompare(right.id)
-    );
+    const rows = queryByIds<{ id: string; title: string; theme_id: string | null; blank_slide_mode: Lyric['blankSlideMode']; order_index: number; created_at: string; updated_at: string }>(this.db, ids, (placeholders) => `SELECT id, title, theme_id, blank_slide_mode, order_index, created_at, updated_at FROM lyrics WHERE id IN (${placeholders}) ORDER BY order_index ASC, created_at ASC`).sort(byListOrder);
     return rows.map((row) => ({
       id: row.id,
       title: row.title,

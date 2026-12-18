@@ -5,7 +5,6 @@ import {
   useCallback,
   useEffect,
   useRef,
-  useState,
   type CSSProperties,
   type ReactElement,
   type ReactNode,
@@ -15,9 +14,8 @@ import { ResizeHandle, type ResizeSource } from './resize-handle';
 
 // Split is an N-pane flex container with a ResizeHandle between each pair.
 //
-// It is controlled-first and does NOT persist anything: pass `layout` +
-// `onLayoutChange`, or `defaultLayout` for uncontrolled use, and let the app
-// store the layout wherever it already stores things. `onLayoutChange` reports
+// It is controlled and does NOT persist anything: pass `layout` +
+// `onLayoutChange` and let the app store the layout wherever it already stores things. `onLayoutChange` reports
 // `phase: 'live'` while a drag or key press is in flight and `phase: 'commit'`
 // once it settles (persist on commit, not on live). Sizes are pixels. A `fill`
 // pane absorbs the remaining space; its stored size is nominal.
@@ -32,14 +30,6 @@ export interface SplitPaneLayout {
 export type SplitLayout = Record<string, SplitPaneLayout>;
 
 export type SplitChangeReason = 'drag' | 'keyboard' | 'collapse' | 'expand' | 'reset' | 'fit';
-
-/**
- * How a handle drag distributes space. `adjacent` moves the two panes beside
- * the handle (a fill pane absorbs the rest). `cascade` spills the delta
- * nearest-first through every pane on each side, caps it by the total slack on
- * both sides, and enables snap-collapse.
- */
-export type SplitResizeMode = 'adjacent' | 'cascade';
 
 export interface SplitChangeMeta {
   phase: 'live' | 'commit';
@@ -71,34 +61,13 @@ export interface SplitPaneProps {
 
 export type SplitPaneConfig = Omit<SplitPaneProps, 'children' | 'className'>;
 
-export interface SplitLimits {
+interface SplitLimits {
   min: number;
   max: number;
 }
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
-}
-
-/**
- * Move the boundary between `sizes[index]` and `sizes[index + 1]` by `delta`.
- * The pair's total is conserved and both stay within their limits; the delta is
- * reduced to whatever fits. Pure; returns a new array.
- */
-export function resizeAdjacent(sizes: readonly number[], limits: readonly SplitLimits[], index: number, delta: number): number[] {
-  const next = [...sizes];
-  const a = sizes[index];
-  const b = sizes[index + 1];
-  const limitA = limits[index];
-  const limitB = limits[index + 1];
-  if (a === undefined || b === undefined || !limitA || !limitB) return next;
-  const lo = Math.max(limitA.min - a, b - limitB.max);
-  const hi = Math.min(limitA.max - a, b - limitB.min);
-  if (lo > hi) return next;
-  const applied = clamp(delta, lo, hi);
-  next[index] = a + applied;
-  next[index + 1] = b - applied;
-  return next;
 }
 
 function paneLimits(pane: SplitPaneConfig): SplitLimits {
@@ -121,10 +90,6 @@ export function normalizeSplitLayout(panes: readonly SplitPaneConfig[], input?: 
     layout[pane.id] = { size, collapsed, restoreSize };
   }
   return layout;
-}
-
-export function createSplitLayout(panes: readonly SplitPaneConfig[]): SplitLayout {
-  return normalizeSplitLayout(panes);
 }
 
 export function collapseSplitPane(panes: readonly SplitPaneConfig[], layout: SplitLayout, id: string): SplitLayout {
@@ -357,150 +322,69 @@ export function fitSplitLayoutToContainer(panes: readonly SplitPaneConfig[], lay
   return next;
 }
 
-/** Apply a cumulative handle delta to `base`; in adjacent mode collapsed panes are locked. */
-function applyHandleDelta(
-  panes: readonly SplitPaneConfig[],
-  base: SplitLayout,
-  handleIndex: number,
-  delta: number,
-  mode: SplitResizeMode,
-): SplitLayout {
-  if (mode === 'cascade') return resizeSplitFromDelta(panes, base, handleIndex, delta).layout;
-  const a = panes[handleIndex];
-  const b = panes[handleIndex + 1];
-  if (!a || !b) return base;
-  const entryA = base[a.id];
-  const entryB = base[b.id];
-  if (!entryA || !entryB || entryA.collapsed || entryB.collapsed) return base;
-  if (a.fill && b.fill) return base;
-
-  let sizeA = entryA.size;
-  let sizeB = entryB.size;
-  if (b.fill) {
-    const { min, max } = paneLimits(a);
-    sizeA = clamp(entryA.size + delta, min, max);
-  } else if (a.fill) {
-    const { min, max } = paneLimits(b);
-    sizeB = clamp(entryB.size - delta, min, max);
-  } else {
-    [sizeA, sizeB] = resizeAdjacent([entryA.size, entryB.size], [paneLimits(a), paneLimits(b)], 0, delta) as [number, number];
-  }
-  return {
-    ...base,
-    [a.id]: { ...entryA, size: sizeA, restoreSize: sizeA },
-    [b.id]: { ...entryB, size: sizeB, restoreSize: sizeB },
-  };
-}
-
-export interface UseSplitControllerOptions {
-  panes: readonly SplitPaneConfig[];
-  layout?: SplitLayout;
-  defaultLayout?: SplitLayout;
-  onLayoutChange?: (layout: SplitLayout, meta: SplitChangeMeta) => void;
-  /** Default 'adjacent'. */
-  resize?: SplitResizeMode;
-}
-
-export interface SplitController {
+interface SplitController {
   panes: readonly SplitPaneConfig[];
   layout: SplitLayout;
-  collapse: (id: string) => void;
-  expand: (id: string) => void;
   toggle: (id: string) => void;
-  reset: () => void;
-  /** Fit visible panes to a container size in px (see fitSplitLayoutToContainer); commits only if sizes change. */
   fit: (containerSize: number) => void;
-  /** Gesture API used by Split's handles; exposed for custom handle placement. */
   beginResize: (source: ResizeSource) => void;
   resizeBy: (handleIndex: number, delta: number) => void;
   endResize: () => void;
 }
 
-export function useSplitController({ panes, layout, defaultLayout, onLayoutChange, resize = 'adjacent' }: UseSplitControllerOptions): SplitController {
-  const [internal, setInternal] = useState(() => normalizeSplitLayout(panes, defaultLayout));
-  const controlled = layout !== undefined;
-  const current = normalizeSplitLayout(panes, layout ?? internal);
+function useSplitController(
+  panes: readonly SplitPaneConfig[],
+  layout: SplitLayout,
+  onLayoutChange: ((layout: SplitLayout, meta: SplitChangeMeta) => void) | undefined,
+): SplitController {
+  const current = normalizeSplitLayout(panes, layout);
 
   // Always-fresh refs so a gesture composes against what it last emitted even
-  // when a controlled parent has not re-rendered yet.
+  // when the parent has not re-rendered yet.
   const latest = useRef(current);
   latest.current = current;
   const panesRef = useRef(panes);
   panesRef.current = panes;
-  const modeRef = useRef(resize);
-  modeRef.current = resize;
   const onChangeRef = useRef(onLayoutChange);
   onChangeRef.current = onLayoutChange;
   const gesture = useRef<{ base: SplitLayout; reason: SplitChangeReason } | null>(null);
 
-  const commit = useCallback(
-    (next: SplitLayout, meta: SplitChangeMeta) => {
-      latest.current = next;
-      if (!controlled) setInternal(next);
-      onChangeRef.current?.(next, meta);
-    },
-    [controlled],
-  );
+  const commit = useCallback((next: SplitLayout, meta: SplitChangeMeta) => {
+    latest.current = next;
+    onChangeRef.current?.(next, meta);
+  }, []);
 
-  const collapse = useCallback(
-    (id: string) => {
-      const next = collapseSplitPane(panesRef.current, latest.current, id);
-      if (next !== latest.current) commit(next, { phase: 'commit', reason: 'collapse' });
-    },
-    [commit],
-  );
-  const expand = useCallback(
-    (id: string) => {
-      const next = expandSplitPane(panesRef.current, latest.current, id);
-      if (next !== latest.current) commit(next, { phase: 'commit', reason: 'expand' });
-    },
-    [commit],
-  );
-  const toggle = useCallback(
-    (id: string) => (latest.current[id]?.collapsed ? expand(id) : collapse(id)),
-    [collapse, expand],
-  );
-  const reset = useCallback(
-    () => commit(createSplitLayout(panesRef.current), { phase: 'commit', reason: 'reset' }),
-    [commit],
-  );
-  const fit = useCallback(
-    (containerSize: number) => {
-      const fitted = fitSplitLayoutToContainer(panesRef.current, latest.current, containerSize);
-      const changed = panesRef.current.some((p) => fitted[p.id]?.size !== latest.current[p.id]?.size);
-      if (changed) commit(normalizeSplitLayout(panesRef.current, fitted), { phase: 'commit', reason: 'fit' });
-    },
-    [commit],
-  );
+  const toggle = useCallback((id: string) => {
+    const collapsed = latest.current[id]?.collapsed;
+    const next = (collapsed ? expandSplitPane : collapseSplitPane)(panesRef.current, latest.current, id);
+    if (next !== latest.current) commit(next, { phase: 'commit', reason: collapsed ? 'expand' : 'collapse' });
+  }, [commit]);
+  const fit = useCallback((containerSize: number) => {
+    const fitted = fitSplitLayoutToContainer(panesRef.current, latest.current, containerSize);
+    const changed = panesRef.current.some((p) => fitted[p.id]?.size !== latest.current[p.id]?.size);
+    if (changed) commit(normalizeSplitLayout(panesRef.current, fitted), { phase: 'commit', reason: 'fit' });
+  }, [commit]);
   const beginResize = useCallback((source: ResizeSource) => {
     gesture.current = { base: latest.current, reason: source === 'pointer' ? 'drag' : 'keyboard' };
   }, []);
-  const resizeBy = useCallback(
-    (handleIndex: number, delta: number) => {
-      const g = gesture.current;
-      if (!g) return;
-      commit(applyHandleDelta(panesRef.current, g.base, handleIndex, delta, modeRef.current), { phase: 'live', reason: g.reason });
-    },
-    [commit],
-  );
+  const resizeBy = useCallback((handleIndex: number, delta: number) => {
+    const g = gesture.current;
+    if (!g) return;
+    commit(resizeSplitFromDelta(panesRef.current, g.base, handleIndex, delta).layout, { phase: 'live', reason: g.reason });
+  }, [commit]);
   const endResize = useCallback(() => {
     const g = gesture.current;
     gesture.current = null;
     if (g) commit(latest.current, { phase: 'commit', reason: g.reason });
   }, [commit]);
 
-  return { panes, layout: current, collapse, expand, toggle, reset, fit, beginResize, resizeBy, endResize };
+  return { panes, layout: current, toggle, fit, beginResize, resizeBy, endResize };
 }
 
 export interface SplitProps {
   orientation: 'horizontal' | 'vertical';
-  layout?: SplitLayout;
-  defaultLayout?: SplitLayout;
+  layout: SplitLayout;
   onLayoutChange?: (layout: SplitLayout, meta: SplitChangeMeta) => void;
-  /** Share a controller (from useSplitController) to drive collapse from outside. */
-  controller?: SplitController;
-  /** Default 'adjacent'. Ignored when `controller` is given (its mode applies). */
-  resize?: SplitResizeMode;
   /**
    * Keep visible pane sizes summing to the container along the split axis,
    * re-fitting on resize. Fires onLayoutChange with reason 'fit'. Default false.
@@ -531,27 +415,21 @@ function collectPanes(children: ReactNode): ReactElement<SplitPaneProps>[] {
 function SplitRoot({
   orientation,
   layout,
-  defaultLayout,
   onLayoutChange,
-  controller,
-  resize,
   fitToContainer = false,
   variant = 'hairline',
   className,
   children,
 }: SplitProps) {
   const elements = collectPanes(children);
-  const own = useSplitController({
-    panes: elements.map((el) => {
+  const ctl = useSplitController(
+    elements.map((el) => {
       const { children: _children, className: _className, ...config } = el.props;
       return config;
     }),
     layout,
-    defaultLayout,
     onLayoutChange,
-    resize,
-  });
-  const ctl = controller ?? own;
+  );
   const horizontal = orientation === 'horizontal';
   const rootRef = useRef<HTMLDivElement>(null);
   const fitRef = useRef(ctl.fit);

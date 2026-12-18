@@ -270,24 +270,3 @@ export function CreateYouTubeStreamDialog({ open, initialDraft, busy, selectionL
     </Modal>
   );
 }
-
-export interface EndYouTubeStreamDialogProps {
-  open: boolean;
-  busy?: boolean;
-  onCancel(): void;
-  onConfirm(): void;
-}
-
-export function EndYouTubeStreamDialog({ open, busy = false, onCancel, onConfirm }: EndYouTubeStreamDialogProps) {
-  return (
-    <Modal open={open} onClose={onCancel} closeDisabled={busy} size="sm" className={DIALOG_MODAL}><Modal.Header><Modal.Title>End stream?</Modal.Title></Modal.Header>
-      <div className={DIALOG}>
-        <p className="text-label-sm m-0 text-secondary">This will stop your YouTube stream.</p>
-        <div className={DIALOG_FOOTER}>
-          <Button variant="default" disabled={busy} onClick={onCancel}>Keep streaming</Button>
-          <Button variant="danger" disabled={busy} onClick={onConfirm}>{busy ? 'Ending…' : 'End stream'}</Button>
-        </div>
-      </div>
-    </Modal>
-  );
-}

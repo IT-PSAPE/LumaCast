@@ -1,0 +1,148 @@
+import { useEffect, useState } from 'react';
+import type { Id } from '@lumacast/kernel';
+import type { AppSnapshot, SnapshotPatch } from '@lumacast/protocol';
+import { useStagedCollection } from '../../hooks/use-staged-collection';
+import type { WorkbenchMode } from '../../types/ui';
+import { moveStagedItem } from '../../utils/staged-editor-utils';
+import { useStableActions } from '../use-stable-actions';
+import type { MutatePatch, SetStatusText } from './asset-editor-types';
+
+export interface StagedAssetListSpec<T extends { id: Id }> {
+  /** Lower-case singular, spelled into status messages ("Created overlay"). */
+  noun: string;
+  persistedItems: T[];
+  workbenchMode: WorkbenchMode;
+  /** The workbench mode this list is edited in; leaving it auto-pushes pending changes. */
+  workbenchModeKey: WorkbenchMode;
+  signatureOf: (item: T) => string;
+  mutatePatch: MutatePatch;
+  setStatusText: SetStatusText;
+  api: {
+    remove: (id: Id) => Promise<SnapshotPatch>;
+    create: (item: T) => Promise<SnapshotPatch>;
+    update: (item: T) => Promise<SnapshotPatch>;
+    setOrder: (id: Id, order: number) => Promise<SnapshotPatch>;
+    itemsOf: (snapshot: AppSnapshot) => T[];
+  };
+}
+
+/**
+ * The staged-edit machine shared by the overlay and stage editors: drafts live
+ * in a staged copy of the persisted list and are pushed to main in one pass
+ * (delete missing, create new, update changed) when the user leaves the editor.
+ */
+export function useStagedAssetList<T extends { id: Id }>({
+  noun,
+  persistedItems,
+  workbenchMode,
+  workbenchModeKey,
+  signatureOf,
+  mutatePatch,
+  setStatusText,
+  api,
+}: StagedAssetListSpec<T>) {
+  const staged = useStagedCollection<T>({
+    persistedItems,
+    signatureOf,
+    workbenchModeKey,
+    currentWorkbenchMode: workbenchMode,
+  });
+  const [nameFocusRequest, setNameFocusRequest] = useState(0);
+  const capitalizedNoun = `${noun.charAt(0).toUpperCase()}${noun.slice(1)}`;
+
+  const actions = useStableActions({
+    updateItem: (id: Id, update: (item: T) => T) => {
+      staged.setStagedItems((current) => (current ?? persistedItems).map((item) => (item.id === id ? update(item) : item)));
+    },
+
+    /** Appends a new draft, selects it, and reports `message`. */
+    addDraft: (draft: T, message: string) => {
+      staged.setStagedItems((current) => [...(current ?? persistedItems), draft]);
+      staged.setCurrentItemId(draft.id);
+      setStatusText(message);
+    },
+
+    deleteCurrent: async () => {
+      if (!staged.currentItemId) return;
+      staged.setStagedItems((current) => (current ?? persistedItems).filter((item) => item.id !== staged.currentItemId));
+      setStatusText(`Deleted ${noun}`);
+    },
+
+    deleteById: async (id: Id) => {
+      staged.setStagedItems((current) => (current ?? persistedItems).filter((item) => item.id !== id));
+      if (staged.currentItemId === id) staged.setCurrentItemId(null);
+      setStatusText(`Deleted ${noun}`);
+    },
+
+    reorder: async (id: Id, newOrder: number) => {
+      staged.setStagedItems((current) => (current ? moveStagedItem(current, id, newOrder) : current));
+      await mutatePatch(() => api.setOrder(id, newOrder));
+      setStatusText(`Reordered ${noun}`);
+    },
+
+    requestNameFocus: (id: Id) => {
+      staged.setCurrentItemId(id);
+      setNameFocusRequest((value) => value + 1);
+    },
+
+    push: async () => {
+      if (!staged.stagedItems || staged.isPushingChanges) return;
+      const stagedItems = staged.stagedItems;
+      if (stagedItems.map(signatureOf).join() === persistedItems.map(signatureOf).join()) {
+        staged.setStagedItems(null);
+        return;
+      }
+
+      staged.setIsPushingChanges(true);
+      try {
+        let resolvedCurrentId = staged.currentItemId;
+        let knownItems = persistedItems;
+        const persistedById = new Map(persistedItems.map((item) => [item.id, item]));
+        const stagedById = new Map(stagedItems.map((item) => [item.id, item]));
+
+        for (const item of persistedItems) {
+          if (stagedById.has(item.id)) continue;
+          knownItems = api.itemsOf(await mutatePatch(() => api.remove(item.id)));
+        }
+        for (const item of stagedItems) {
+          if (persistedById.has(item.id)) continue;
+          const previousIds = new Set(knownItems.map((known) => known.id));
+          knownItems = api.itemsOf(await mutatePatch(() => api.create(item)));
+          const created = knownItems.find((known) => !previousIds.has(known.id)) ?? null;
+          if (created && resolvedCurrentId === item.id) resolvedCurrentId = created.id;
+        }
+        for (const item of stagedItems) {
+          const persisted = persistedById.get(item.id);
+          if (!persisted || signatureOf(item) === signatureOf(persisted)) continue;
+          knownItems = api.itemsOf(await mutatePatch(() => api.update(item)));
+        }
+
+        staged.setStagedItems(null);
+        const stillExists = resolvedCurrentId ? knownItems.some((item) => item.id === resolvedCurrentId) : false;
+        if (!resolvedCurrentId || !stillExists) resolvedCurrentId = knownItems[0]?.id ?? null;
+        staged.setCurrentItemId(resolvedCurrentId);
+        setStatusText(`${capitalizedNoun} changes pushed`);
+      } finally {
+        staged.setIsPushingChanges(false);
+      }
+    },
+  });
+
+  const { registerAutoPush } = staged;
+  useEffect(() => {
+    // Auto-push runs when leaving the editor; mutatePatch already sets
+    // 'Operation failed' on rejection (#221), so absorb the rethrow here.
+    registerAutoPush(() => { void actions.push().catch(() => undefined); });
+  }, [registerAutoPush, actions]);
+
+  return {
+    items: staged.items,
+    currentId: staged.currentItemId,
+    current: staged.currentItem,
+    hasPendingChanges: staged.hasPendingChanges,
+    isPushingChanges: staged.isPushingChanges,
+    nameFocusRequest,
+    setCurrentId: staged.setCurrentItemId,
+    actions,
+  };
+}

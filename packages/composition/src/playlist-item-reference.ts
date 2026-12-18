@@ -115,21 +115,3 @@ export function parsePlaylistItemReference(owner: PlaylistItemOwnerColumns, cont
   }
   return populated[0];
 }
-
-/** Non-throwing variant of {@link parsePlaylistItemReference}. */
-export function tryParsePlaylistItemReference(owner: PlaylistItemOwnerColumns): PlaylistItemReference | null {
-  try {
-    return parsePlaylistItemReference(owner);
-  } catch {
-    return null;
-  }
-}
-
-/** Builds legacy owner columns directly from a discriminator and item id. */
-export function buildPlaylistItemOwnerColumns(
-  type: PlaylistItemReferenceType,
-  itemId: Id,
-  context?: string,
-): PlaylistItemOwnerColumns {
-  return toPlaylistItemOwnerColumns(makePlaylistItemReference(type, itemId, context));
-}

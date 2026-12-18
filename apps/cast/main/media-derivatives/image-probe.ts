@@ -19,54 +19,6 @@ export function fitWithinBounds(width: number, height: number, maxWidth = THUMB_
   };
 }
 
-async function readBytes(filePath: string, length: number, position = 0): Promise<Buffer> {
-  const handle = await fs.promises.open(filePath, 'r');
-  try {
-    const buffer = Buffer.alloc(length);
-    const result = await handle.read(buffer, 0, length, position);
-    return buffer.subarray(0, result.bytesRead);
-  } finally {
-    await handle.close();
-  }
-}
-
-async function probeJpegSize(filePath: string): Promise<{ width: number; height: number } | null> {
-  const handle = await fs.promises.open(filePath, 'r');
-  try {
-    const initial = Buffer.alloc(2);
-    const opened = await handle.read(initial, 0, 2, 0);
-    if (opened.bytesRead < 2 || initial[0] !== 0xff || initial[1] !== 0xd8) return null;
-    let offset = 2;
-    while (offset < 64 * 1024) {
-      const markerHeader = Buffer.alloc(4);
-      const result = await handle.read(markerHeader, 0, 4, offset);
-      if (result.bytesRead < 4) return null;
-      if (markerHeader[0] !== 0xff) return null;
-      const marker = markerHeader[1];
-      const segmentLength = markerHeader.readUInt16BE(2);
-      if (segmentLength < 2) return null;
-      if (
-        (marker >= 0xc0 && marker <= 0xc3)
-        || (marker >= 0xc5 && marker <= 0xc7)
-        || (marker >= 0xc9 && marker <= 0xcb)
-        || (marker >= 0xcd && marker <= 0xcf)
-      ) {
-        const sof = Buffer.alloc(5);
-        const sofResult = await handle.read(sof, 0, 5, offset + 5);
-        if (sofResult.bytesRead < 5) return null;
-        return {
-          height: sof.readUInt16BE(0),
-          width: sof.readUInt16BE(2),
-        };
-      }
-      offset += 2 + segmentLength;
-    }
-    return null;
-  } finally {
-    await handle.close();
-  }
-}
-
 function probeJpegSizeFromBuffer(bytes: Uint8Array): EncodedImageDimensions | null {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
   let offset = 2;
@@ -175,57 +127,24 @@ export function validateEncodedImageForNativeDecode(
   return dimensions;
 }
 
+// The JPEG marker scan stops at 64 KiB and a start-of-frame needs 10 bytes past its marker.
+const PROBE_WINDOW_BYTES = 64 * 1024 + 16;
+
+async function readHeader(filePath: string): Promise<Buffer> {
+  const handle = await fs.promises.open(filePath, 'r');
+  try {
+    const buffer = Buffer.alloc(PROBE_WINDOW_BYTES);
+    const { bytesRead } = await handle.read(buffer, 0, PROBE_WINDOW_BYTES, 0);
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    await handle.close();
+  }
+}
+
 export async function probeImageMetadata(filePath: string): Promise<MediaMetadataUpdate> {
   try {
-    const header = await readBytes(filePath, 64, 0);
-    if (header.length >= 24 && header.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
-      return {
-        width: header.readUInt32BE(16) || null,
-        height: header.readUInt32BE(20) || null,
-        duration: null,
-        codec: null,
-      };
-    }
-    if (header.length >= 10 && (header.subarray(0, 6).toString('ascii') === 'GIF87a' || header.subarray(0, 6).toString('ascii') === 'GIF89a')) {
-      return {
-        width: header.readUInt16LE(6) || null,
-        height: header.readUInt16LE(8) || null,
-        duration: null,
-        codec: null,
-      };
-    }
-    if (header.length >= 30 && header.subarray(0, 4).toString('ascii') === 'RIFF' && header.subarray(8, 12).toString('ascii') === 'WEBP') {
-      const chunk = header.subarray(12, 16).toString('ascii');
-      if (chunk === 'VP8X' && header.length >= 30) {
-        return {
-          width: header.readUIntLE(24, 3) + 1 || null,
-          height: header.readUIntLE(27, 3) + 1 || null,
-          duration: null,
-          codec: null,
-        };
-      }
-      if (chunk === 'VP8 ' && header.length >= 30) {
-        return {
-          width: (header.readUInt16LE(26) & 0x3fff) || null,
-          height: (header.readUInt16LE(28) & 0x3fff) || null,
-          duration: null,
-          codec: null,
-        };
-      }
-      if (chunk === 'VP8L' && header.length >= 25) {
-        const bits = header.readUInt32LE(21);
-        return {
-          width: ((bits & 0x3fff) + 1) || null,
-          height: ((((bits >> 14) & 0x3fff)) + 1) || null,
-          duration: null,
-          codec: null,
-        };
-      }
-    }
-    const jpeg = await probeJpegSize(filePath);
-    if (jpeg) {
-      return { width: jpeg.width || null, height: jpeg.height || null, duration: null, codec: null };
-    }
+    const dimensions = probeEncodedImageDimensions(await readHeader(filePath));
+    if (dimensions) return { width: dimensions.width || null, height: dimensions.height || null, duration: null, codec: null };
   } catch {
     // unknown/unsupported images stay null
   }

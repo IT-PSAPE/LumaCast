@@ -11,11 +11,6 @@ export function thumbnailSourcePolicy(surface: SceneSurface, isCurrentSlide: boo
   return 'persisted';
 }
 
-export function selectThumbnailElements(policy: SceneSourcePolicy, effectiveElements: SlideElement[], persistedElements: SlideElement[]): SlideElement[] {
-  if (policy === 'draft') return effectiveElements;
-  return persistedElements;
-}
-
 export function applyElementUpdates(elements: SlideElement[], updates: ElementUpdateInput[]): SlideElement[] {
   if (updates.length === 0) return elements;
   const updatesById = new Map(updates.map((update) => [update.id, update]));

@@ -4,13 +4,8 @@ import { useNdi } from '../../../../packages/stream-studio/src/application/use-n
 import { createDefaultProject, type StreamSource } from '@lumacast/stream-model';
 import type { NdiFrame, StreamNdiAPI } from '@lumacast/stream-model';
 import type { UseCaptureResult } from '../../../../packages/stream-studio/src/features/capture/use-capture';
+import { deferred } from './support/deferred';
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<T>((a, b) => { resolve = a; reject = b; });
-  return { promise, resolve, reject };
-}
 class Track { stop = vi.fn(); }
 class Stream {
   tracks = [new Track()];

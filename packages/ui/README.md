@@ -14,9 +14,9 @@ Compose form labels, hints, and errors with `Field.Label`, `Field.Hint`, and `Fi
 
 | Area | Components |
 | --- | --- |
-| Actions | `Button` and `Button.Icon` (`primary` for the main action of an area, `default`, `ghost`, `danger`), `Link` for navigation, `ToggleGroup` for independent pressed actions, and single-select `SegmentedControl` |
+| Actions | `Button` and `Button.Icon` (`primary` for the main action of an area, `default`, `ghost`, `danger`), `ToggleGroup` for independent pressed actions, and single-select `SegmentedControl` |
 | Form | `Field`, `TextField`, `NumberField` (committed or `raw` text mode), `Input` (`chrome="none"` for a box supplied by the caller), `Textarea`, `Select`, `Checkbox`, `Switch`, `Slider` (a bar with its `label` and `Slider.Value` inside; up to 20 steps show as dots), `RangeSlider`, `ColorField`, and `Rating` |
-| Overlays | `Modal` with `Header`/`Body`/`Footer`, `ConfirmProvider`/`useConfirm`, `Popover.Root`/`Trigger`/`Content`, `Tooltip`, `Toaster`/`useToast`, `DropdownMenu`, `ContextMenu`, and `Menubar` |
+| Overlays | `Modal` with `Header`/`Body`/`Footer`, `ConfirmProvider`/`useConfirm`, `Popover.Root`/`Trigger`/`Content`, `Tooltip`, `Toaster`/`useToast`, `DropdownMenu`, and `ContextMenu` |
 | Layout | `Panel`, `Section`, `Sidebar`, `Toolbar` (`Button` for roving actions, `Group`, `Start`/`Center`/`End`, `Separator`, `Spacer`, `floating`), `StatusBar`, `StatusFigures` (network, dropped frames, CPU, memory, disk, FPS for `StatusBar.End`; unknown figures are left out), `Split`, `ResizeHandle` (`panel` variant), `WindowChrome`, `ScrollArea`, `Separator`, `Tabs`, `Accordion` (`Trigger`/`Content`, `keepMounted`, `useAccordionItem`) |
 | Collections | `ListRow` with leading/content/trailing/actions regions and `Tile` with vertical or horizontal orientation and `Media`/`Caption`/`Overlay` parts |
 | Status | `Badge`, `StatusDot`, `Banner`, `Progress`, `AudioMeter`, `VolumeMeter`, `Spinner`, `EmptyState` |

@@ -151,7 +151,7 @@ export function filterBundlePlaylistsToIncludedItems(
   }));
 }
 
-export { PROJECT_BACKUP_FORMAT, PROJECT_BACKUP_VERSION, PROJECT_BACKUP_PREVIOUS_VERSION, PROJECT_BACKUP_LEGACY_VERSION, PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION, PROJECT_BACKUP_PREVIOUS_SCHEMA_VERSION, PROJECT_BACKUP_EARLIEST_SUPPORTED_SCHEMA_VERSION, PROJECT_BACKUP_LEGACY_SCHEMA_VERSION, ProjectBackupValidationError } from './project-backup-specs';
+export { PROJECT_BACKUP_COLUMN_SPECS, PROJECT_BACKUP_FORMAT, PROJECT_BACKUP_VERSION, PROJECT_BACKUP_PREVIOUS_VERSION, PROJECT_BACKUP_LEGACY_VERSION, PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION, PROJECT_BACKUP_PREVIOUS_SCHEMA_VERSION, PROJECT_BACKUP_EARLIEST_SUPPORTED_SCHEMA_VERSION, PROJECT_BACKUP_LEGACY_SCHEMA_VERSION, ProjectBackupValidationError } from './project-backup-specs';
 export type { ProjectBackupTableKey } from './project-backup-specs';
 export { validateProjectBackup, validateProjectBackupAsync } from './project-backup-validation';
 export type { ProjectBackupValidationProgress, ValidateProjectBackupAsyncOptions } from './project-backup-validation';

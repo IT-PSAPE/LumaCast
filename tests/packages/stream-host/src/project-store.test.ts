@@ -6,13 +6,92 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createDefaultProject, createDefaultTextStyle, type AudioFilters, type AudioTrack, type StreamProject, type StreamSource, MAX_SOURCE_GROUP_DEPTH } from '@lumacast/stream-model';
 import { ProjectStore } from '../../../../packages/stream-host/src/project-store';
 
+type Workspace = Awaited<ReturnType<ProjectStore['load']>>;
+type StoreOptions = ConstructorParameters<typeof ProjectStore>[1];
+
 const temporaryDirectories: string[] = [];
 
-function projectWithDisplaySource(): StreamProject {
+async function temporaryDirectory(): Promise<string> {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
+  temporaryDirectories.push(directory);
+  return directory;
+}
+
+async function tmpStore(options?: StoreOptions): Promise<{ directory: string; store: ProjectStore }> {
+  const directory = await temporaryDirectory();
+  return { directory, store: new ProjectStore(directory, options) };
+}
+
+async function seed(directory: string, project: StreamProject): Promise<void> {
+  await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
+}
+
+/** Writes `project` as a legacy scene-collection file in a fresh directory and loads it. */
+async function openSeeded(project: StreamProject, options?: StoreOptions): Promise<{ directory: string; store: ProjectStore; workspace: Workspace }> {
+  const directory = await temporaryDirectory();
+  await seed(directory, project);
+  const store = new ProjectStore(directory, options);
+  return { directory, store, workspace: await store.load() };
+}
+
+async function expectRejected(project: StreamProject, message: string | RegExp, options?: StoreOptions): Promise<void> {
+  const directory = await temporaryDirectory();
+  await seed(directory, project);
+  await expect(new ProjectStore(directory, options).load()).rejects.toThrow(message);
+}
+
+function saveProject(store: ProjectStore, workspace: Workspace, project: StreamProject): Promise<void> {
+  return store.save(workspace.activeCollectionId, workspace.activeProfileId, project);
+}
+
+function buildProject(configure: (project: StreamProject) => void): StreamProject {
   const project = createDefaultProject();
+  configure(project);
+  return project;
+}
+
+function addSource(project: StreamProject, source: StreamSource): StreamSource {
   const scene = project.scenes[0];
   if (!scene) throw new Error('Default Stream project has no scene.');
-  scene.sources.push({
+  scene.sources.push(source);
+  return source;
+}
+
+function projectWithSource(build: (project: StreamProject) => StreamSource): StreamProject {
+  return buildProject((project) => { addSource(project, build(project)); });
+}
+
+function firstSource(project: StreamProject, kind?: StreamSource['kind']): StreamSource {
+  const sources = project.scenes[0]?.sources ?? [];
+  const source = kind ? sources.find((item) => item.kind === kind) : sources[0];
+  if (!source) throw new Error(`${kind ?? 'First'} source was not created.`);
+  return source;
+}
+
+function sourceById(project: StreamProject, id: string): StreamSource {
+  const source = project.scenes[0]?.sources.find((item) => item.id === id);
+  if (!source) throw new Error(`Source ${id} was not found.`);
+  return source;
+}
+
+function withSource(build: () => StreamProject, mutate: (source: StreamSource) => void): StreamProject {
+  const project = build();
+  mutate(firstSource(project));
+  return project;
+}
+
+function mapSources(project: StreamProject, transform: (source: StreamSource) => StreamSource): StreamProject {
+  return { ...project, scenes: project.scenes.map((scene) => ({ ...scene, sources: scene.sources.map(transform) })) };
+}
+
+/** Saves a patched copy of one source and reloads, so tests assert on what actually persisted. */
+async function saveSourcePatch(store: ProjectStore, workspace: Workspace, id: string, patch: (source: StreamSource) => StreamSource): Promise<Workspace> {
+  await saveProject(store, workspace, mapSources(workspace.project, (source) => source.id === id ? patch(source) : source));
+  return store.load();
+}
+
+function projectWithDisplaySource(): StreamProject {
+  return projectWithSource((project) => ({
     id: 'display-source',
     name: 'Display 1',
     kind: 'display',
@@ -22,139 +101,82 @@ function projectWithDisplaySource(): StreamProject {
     transform: { x: 0, y: 0, width: project.output.width, height: project.output.height },
     captureId: 'screen:1',
     cursorMode: 'never',
-  });
-  return project;
+  }));
 }
 
 function projectWithWindowSource(): StreamProject {
-  const project = createDefaultProject();
-  const scene = project.scenes[0];
-  if (!scene) throw new Error('Default Stream project has no scene.');
-  scene.sources.push({
+  return projectWithSource((project) => ({
     id: 'window-source', name: 'Music Player', kind: 'window', visible: true, muted: false, volume: 1,
     transform: { x: 0, y: 0, width: project.output.width, height: project.output.height },
     captureId: 'window:123:456',
-  });
-  return project;
+  }));
 }
 
 function projectWithTextSource(): StreamProject {
-  const project = createDefaultProject();
-  const scene = project.scenes[0];
-  if (!scene) throw new Error('Default Stream project has no scene.');
-  scene.sources.push({
+  return projectWithSource(() => ({
     id: 'text-source', name: 'Title', kind: 'text', visible: true, muted: false, volume: 1,
     transform: { x: 100, y: 80, width: 800, height: 240 }, text: 'Stream title', color: '#ffffff', textStyle: createDefaultTextStyle(),
-  });
-  return project;
+  }));
 }
 
-describe('LumaStream text source persistence', () => {
-  it('applies safe text style defaults to legacy sources and round-trips customized styles', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-text-'));
-    temporaryDirectories.push(directory);
-    const legacy = projectWithTextSource();
-    const legacySource = legacy.scenes[0]?.sources.find((source) => source.kind === 'text');
-    if (!legacySource) throw new Error('Text source was not created.');
-    delete legacySource.textStyle;
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(legacy), 'utf8');
+function cameraSource(overrides: Partial<StreamSource> = {}): StreamSource {
+  return {
+    id: 'camera-source', name: 'Camera', kind: 'camera', visible: true, muted: false, volume: 1,
+    transform: { x: 0, y: 0, width: 320, height: 240 },
+    ...overrides,
+  };
+}
 
-    const store = new ProjectStore(directory);
-    const loaded = await store.load();
-    expect(loaded.project.scenes[0]?.sources.find((source) => source.id === legacySource.id)?.textStyle).toEqual(createDefaultTextStyle());
-    const style = createDefaultTextStyle();
-    style.fontFamily = 'Georgia';
-    style.fontSize = 68;
-    style.bold = false;
-    style.italic = true;
-    style.horizontalAlignment = 'center';
-    style.verticalAlignment = 'bottom';
-    style.outline = { enabled: true, color: '#123456', width: 5 };
-    style.shadow = { enabled: true, color: '#654321', blur: 18, offsetX: -7, offsetY: 12 };
-    style.background = { color: '#abcdef', opacity: 0.42 };
-    const changed: StreamProject = {
-      ...loaded.project,
-      scenes: loaded.project.scenes.map((scene) => ({
-        ...scene,
-        sources: scene.sources.map((source) => source.id === legacySource.id ? { ...source, textStyle: style } : source),
-      })),
-    };
-    await store.save(loaded.activeCollectionId, loaded.activeProfileId, changed);
-    expect((await store.load()).project.scenes[0]?.sources.find((source) => source.id === legacySource.id)?.textStyle).toEqual(style);
-  });
-
-  it.each([
-    ['font size', (style: Record<string, unknown>) => { style.fontSize = 513; }],
-    ['font family', (style: Record<string, unknown>) => { style.fontFamily = ''; }],
-    ['alignment', (style: Record<string, unknown>) => { style.horizontalAlignment = 'justify'; }],
-    ['outline color', (style: Record<string, unknown>) => { (style.outline as Record<string, unknown>).color = 'red'; }],
-    ['shadow offset', (style: Record<string, unknown>) => { (style.shadow as Record<string, unknown>).offsetX = 129; }],
-    ['background opacity', (style: Record<string, unknown>) => { (style.background as Record<string, unknown>).opacity = 1.1; }],
-  ])('rejects invalid text %s', async (_name, mutate) => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-text-invalid-'));
-    temporaryDirectories.push(directory);
-    const project = projectWithTextSource();
-    const source = project.scenes[0]?.sources.find((item) => item.kind === 'text');
-    if (!source?.textStyle) throw new Error('Text source settings were not created.');
-    mutate(source.textStyle as unknown as Record<string, unknown>);
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('Project contains invalid text settings.');
-  });
-
-  it('rejects text styling on non-text sources', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-text-kind-'));
-    temporaryDirectories.push(directory);
-    const project = projectWithDisplaySource();
-    const source = project.scenes[0]?.sources.find((item) => item.kind === 'display');
-    if (!source) throw new Error('Display source was not created.');
-    (source as unknown as { textStyle: unknown }).textStyle = createDefaultTextStyle();
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('Project contains invalid text settings.');
-  });
-});
+const customTextStyle = (() => {
+  const style = createDefaultTextStyle();
+  style.fontFamily = 'Georgia';
+  style.fontSize = 68;
+  style.bold = false;
+  style.italic = true;
+  style.horizontalAlignment = 'center';
+  style.verticalAlignment = 'bottom';
+  style.outline = { enabled: true, color: '#123456', width: 5 };
+  style.shadow = { enabled: true, color: '#654321', blur: 18, offsetX: -7, offsetY: 12 };
+  style.background = { color: '#abcdef', opacity: 0.42 };
+  return style;
+})();
 
 function projectWithMicrophoneSource(): StreamProject {
-  const project = createDefaultProject();
-  const scene = project.scenes[0];
-  if (!scene) throw new Error('Default Stream project has no scene.');
-  const audioFilters: AudioFilters = {
-    gainDb: 0,
-    noiseSuppression: false,
-    noiseGate: false,
-    noiseGateOpenThresholdDb: -26,
-    noiseGateCloseThresholdDb: -32,
-    noiseGateAttackMs: 10,
-    noiseGateHoldMs: 150,
-    noiseGateReleaseMs: 250,
-    expander: false,
-    expanderThresholdDb: -40,
-    expanderRatio: 2,
-    expanderAttackMs: 10,
-    expanderReleaseMs: 150,
-    compressor: false,
-    compressorThresholdDb: -18,
-    compressorRatio: 4,
-    limiter: false,
-  };
-  const source: StreamSource = {
-    id: 'microphone-source',
-    name: 'Microphone',
-    kind: 'microphone',
-    visible: true,
-    muted: false,
-    volume: 1,
-    transform: { x: 0, y: 0, width: 1, height: 1 },
-    audioFilters,
-  };
-  scene.sources.push(source);
-  return project;
+  return projectWithSource(() => {
+    const audioFilters: AudioFilters = {
+      gainDb: 0,
+      noiseSuppression: false,
+      noiseGate: false,
+      noiseGateOpenThresholdDb: -26,
+      noiseGateCloseThresholdDb: -32,
+      noiseGateAttackMs: 10,
+      noiseGateHoldMs: 150,
+      noiseGateReleaseMs: 250,
+      expander: false,
+      expanderThresholdDb: -40,
+      expanderRatio: 2,
+      expanderAttackMs: 10,
+      expanderReleaseMs: 150,
+      compressor: false,
+      compressorThresholdDb: -18,
+      compressorRatio: 4,
+      limiter: false,
+    };
+    return {
+      id: 'microphone-source',
+      name: 'Microphone',
+      kind: 'microphone',
+      visible: true,
+      muted: false,
+      volume: 1,
+      transform: { x: 0, y: 0, width: 1, height: 1 },
+      audioFilters,
+    };
+  });
 }
 
 function projectWithDesktopAudioSource(): StreamProject {
-  const project = createDefaultProject();
-  const scene = project.scenes[0];
-  if (!scene) throw new Error('Default Stream project has no scene.');
-  scene.sources.push({
+  return projectWithSource(() => ({
     id: 'desktop-audio-source',
     name: 'Desktop Audio',
     kind: 'desktop-audio',
@@ -163,15 +185,11 @@ function projectWithDesktopAudioSource(): StreamProject {
     volume: 1,
     transform: { x: 0, y: 0, width: 1, height: 1 },
     captureId: 'screen:1',
-  });
-  return project;
+  }));
 }
 
 function projectWithApplicationAudioSource(): StreamProject {
-  const project = createDefaultProject();
-  const scene = project.scenes[0];
-  if (!scene) throw new Error('Default Stream project has no scene.');
-  scene.sources.push({
+  return projectWithSource(() => ({
     id: 'application-audio-source',
     name: 'Music Player',
     kind: 'application-audio',
@@ -180,15 +198,11 @@ function projectWithApplicationAudioSource(): StreamProject {
     volume: 1,
     transform: { x: 0, y: 0, width: 1, height: 1 },
     applicationPath: 'C:\\Program Files\\Music Player\\player.exe',
-  });
-  return project;
+  }));
 }
 
 function projectWithMediaSource(): StreamProject {
-  const project = createDefaultProject();
-  const scene = project.scenes[0];
-  if (!scene) throw new Error('Default Stream project has no scene.');
-  scene.sources.push({
+  return projectWithSource((project) => ({
     id: 'media-source',
     name: 'Clip',
     kind: 'media',
@@ -202,15 +216,14 @@ function projectWithMediaSource(): StreamProject {
     loop: false,
     restartPlaybackWhenActive: false,
     showNothingWhenPlaybackEnds: false,
-  });
-  return project;
+  }));
 }
 
-type PlaybackRestartSourceKind = 'media' | 'browser' | 'slideshow' | 'presentation';
+const playbackRestartKinds = ['media', 'browser', 'slideshow', 'presentation'] as const;
+type PlaybackRestartSourceKind = (typeof playbackRestartKinds)[number];
 
 function projectWithPlaybackRestartSource(kind: PlaybackRestartSourceKind): StreamProject {
-  const project = createDefaultProject();
-  const source: StreamSource = {
+  return projectWithSource((project) => ({
     id: `${kind}-source`,
     name: kind,
     kind,
@@ -228,110 +241,380 @@ function projectWithPlaybackRestartSource(kind: PlaybackRestartSourceKind): Stre
       presentationSlides: [{ assetId: '00000000-0000-4000-8000-000000000005', assetExtension: 'png', name: 'Slide' }],
       slideIndex: 0,
     } : {}),
+  }));
+}
+
+function groupSource(id: string, name: string, children: StreamSource[]): StreamSource {
+  return { id, name, kind: 'group', visible: true, muted: false, volume: 1, transform: { x: 0, y: 0, width: 1, height: 1 }, children };
+}
+
+const groupLeaf: StreamSource = {
+  id: 'group-leaf', name: 'Leaf', kind: 'text', visible: true, muted: false, volume: 1,
+  transform: { x: 0, y: 0, width: 1, height: 1 }, text: 'Leaf', color: '#ffffff',
+};
+
+/** Wraps the leaf in `levels` groups; the outermost group is returned. */
+function nestedGroups(levels: number, idPrefix: string, namePrefix: string): StreamSource {
+  let nested = groupLeaf;
+  for (let depth = 0; depth < levels; depth += 1) nested = groupSource(`${idPrefix}-${depth}`, `${namePrefix} ${depth}`, [nested]);
+  return nested;
+}
+
+function sceneSource(id: string, name: string, referencedSceneId: string): StreamSource {
+  return {
+    id, name, kind: 'scene', referencedSceneId, visible: true, muted: false, volume: 1,
+    transform: { x: 0, y: 0, width: 1920, height: 1080 },
   };
-  project.scenes[0]!.sources.push(source);
-  return project;
 }
 
 afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
+interface RejectedCase {
+  label: string;
+  project: StreamProject;
+  error: string | RegExp;
+  options?: StoreOptions;
+}
+
+describe('LumaStream rejected persisted settings', () => {
+  const rejectedCases: RejectedCase[] = [
+    // text
+    {
+      label: 'text styling on non-text sources',
+      project: withSource(projectWithDisplaySource, (source) => { Object.assign(source, { textStyle: createDefaultTextStyle() }); }),
+      error: 'Project contains invalid text settings.',
+    },
+    // audio
+    {
+      label: 'an audio input device on a non-camera source',
+      project: withSource(projectWithDisplaySource, (source) => { Object.assign(source, { audioDeviceId: 'explicit-audio-input' }); }),
+      error: 'invalid camera audio device',
+    },
+    {
+      label: 'a camera audio input that would select the implicit default microphone',
+      project: (() => {
+        const project = projectWithDisplaySource();
+        addSource(project, cameraSource({ audioDeviceId: 'default' }));
+        return project;
+      })(),
+      error: 'invalid camera audio device',
+    },
+    {
+      label: 'a relative executable path',
+      project: withSource(projectWithApplicationAudioSource, (source) => { source.applicationPath = 'player.exe'; }),
+      error: 'invalid application audio source',
+    },
+    {
+      label: 'an application audio source without an executable path',
+      project: withSource(projectWithApplicationAudioSource, (source) => { delete source.applicationPath; }),
+      error: 'incomplete application audio source',
+    },
+    {
+      label: 'unsupported track numbers',
+      project: withSource(projectWithMicrophoneSource, (source) => { Object.assign(source, { audioTracks: [1, 7] }); }),
+      error: 'Project contains invalid audio track routing.',
+    },
+    {
+      label: 'duplicate track assignments',
+      project: (() => {
+        const project = withSource(projectWithMicrophoneSource, (source) => { source.audioTracks = [1]; });
+        Object.assign(project.output, { recordingAudioTracks: [2, 2] });
+        return project;
+      })(),
+      error: 'Project contains invalid video settings.',
+    },
+    {
+      label: 'gain outside the supported range',
+      project: withSource(projectWithMicrophoneSource, (source) => { source.audioFilters!.gainDb = 30.5; }),
+      error: 'Project contains invalid audio filters.',
+    },
+    {
+      label: 'a balance outside the supported stereo range',
+      project: withSource(projectWithDisplaySource, (source) => { source.balance = 1.01; }),
+      error: 'Project contains invalid source audio balance.',
+    },
+    // capture and source state
+    {
+      label: 'unsupported cursor modes',
+      project: withSource(projectWithDisplaySource, (source) => { Object.assign(source, { cursorMode: 'sometimes' }); }),
+      error: 'Project contains invalid cursor capture settings.',
+    },
+    {
+      label: 'cursor settings on non-capture sources',
+      project: withSource(projectWithDisplaySource, (source) => { source.cursorMode = 'never'; source.kind = 'camera'; }),
+      error: 'Project contains invalid cursor capture settings.',
+    },
+    {
+      label: 'a non-boolean saved lock setting',
+      project: withSource(projectWithDisplaySource, (source) => { Object.assign(source, { locked: 'yes' }); }),
+      error: 'Project contains invalid source lock settings.',
+    },
+    {
+      label: 'source rotation outside the canonical range',
+      project: withSource(projectWithDisplaySource, (source) => { source.transform.rotation = 181; }),
+      error: 'Project contains an invalid source transform.',
+    },
+    {
+      label: 'camera modes outside the supported presets',
+      project: projectWithSource(() => cameraSource({
+        name: 'USB Camera', transform: { x: 0, y: 0, width: 640, height: 360 }, cameraFrameRate: 120 as never,
+      })),
+      error: 'Project contains invalid camera frame-rate settings.',
+    },
+    // playback restart
+    ...playbackRestartKinds.map((kind) => ({
+      label: `non-boolean Program reset values on ${kind} sources`,
+      project: withSource(() => projectWithPlaybackRestartSource(kind), (source) => { Object.assign(source, { restartPlaybackWhenActive: 'yes' }); }),
+      error: 'invalid playback restart setting',
+    })),
+    {
+      label: 'the Program reset option on capture sources',
+      project: withSource(projectWithDisplaySource, (source) => { source.restartPlaybackWhenActive = true; }),
+      error: 'invalid playback restart setting',
+    },
+    {
+      label: 'the Program reset option on other sources',
+      project: withSource(projectWithTextSource, (source) => { source.restartPlaybackWhenActive = true; }),
+      error: 'invalid playback restart setting',
+    },
+    // output
+    {
+      label: 'a saved rate-control mode unsupported by its selected encoder',
+      project: buildProject((project) => { project.output.streamVideoEncoder = 'libopenh264'; project.output.streamRateControl = 'quality'; }),
+      error: 'Project contains invalid video settings.',
+      options: { platform: 'win32' },
+    },
+    {
+      label: 'an output width above the engine bounds',
+      project: buildProject((project) => { project.output.width = 16385; }),
+      error: 'Project contains invalid video settings.',
+    },
+    {
+      label: 'a canvas base width above the engine bounds',
+      project: buildProject((project) => { project.output.baseWidth = 16385; }),
+      error: 'Project contains invalid video settings.',
+    },
+    {
+      label: 'a canvas base height below the engine bounds',
+      project: buildProject((project) => { project.output.baseHeight = 179; }),
+      error: 'Project contains invalid video settings.',
+    },
+    {
+      label: 'a frame rate above the engine bounds',
+      project: buildProject((project) => { project.output.frameRate = 240.01; }),
+      error: 'Project contains invalid video settings.',
+    },
+    // hotkeys
+    {
+      label: 'bindings for scene IDs that are absent from the collection',
+      project: { ...createDefaultProject(), sceneSwitchHotkeys: { missing: 'Control+Shift+1' } },
+      error: 'Project contains invalid scene switch hotkeys.',
+    },
+    {
+      label: 'bindings for source IDs that are absent from the collection',
+      project: { ...createDefaultProject(), sourceVisibilityHotkeys: { missing: 'Control+Shift+2' } },
+      error: 'Project contains invalid source visibility hotkeys.',
+    },
+    // slideshows
+    {
+      label: 'slideshow settings outside their supported bounds',
+      project: buildProject((project) => {
+        addSource(project, {
+          id: 'slide-show', name: 'Invalid Slides', kind: 'slideshow', visible: true, muted: false, volume: 1,
+          transform: { x: 0, y: 0, width: project.output.width, height: project.output.height },
+          slideshowImages: [{ assetId: 'f53a46ac-0bd4-4cab-8ab1-3d7c5a66f0af', assetExtension: 'exe', name: 'Invalid' }],
+          slideshowIntervalSeconds: 0,
+        });
+      }),
+      error: 'Project contains invalid slide images.',
+    },
+    // groups
+    {
+      label: 'source groups nested beyond the safe limit',
+      project: buildProject((project) => { addSource(project, nestedGroups(MAX_SOURCE_GROUP_DEPTH + 1, 'group', 'Group')); }),
+      error: 'Source groups exceed the maximum nesting depth.',
+    },
+    {
+      label: 'duplicate source IDs inside a group',
+      project: buildProject((project) => {
+        addSource(project, groupSource('shared-id', 'Group', [{ ...groupLeaf, id: 'shared-id', name: 'Child', text: 'Child' }]));
+      }),
+      error: 'Project contains duplicate source IDs.',
+    },
+    // scene sources
+    {
+      label: 'a Scene source that references a missing target',
+      project: buildProject((project) => { addSource(project, sceneSource('scene-ref', 'Missing', 'absent')); }),
+      error: 'A scene source references a scene that does not exist.',
+    },
+    {
+      label: 'a Scene source that references its own scene',
+      project: buildProject((project) => { addSource(project, sceneSource('scene-ref', 'Self', project.scenes[0]!.id)); }),
+      error: 'Scene references cannot contain a cycle.',
+    },
+    {
+      label: 'indirect Scene source cycles',
+      project: buildProject((project) => {
+        const first = project.scenes[0]!;
+        const second = { id: 'second-scene', name: 'Second', sources: [sceneSource('second-to-first', 'First', first.id)] };
+        first.sources.push(sceneSource('first-to-second', 'Second', second.id));
+        project.scenes.push(second);
+      }),
+      error: 'Scene references cannot contain a cycle.',
+    },
+    {
+      label: 'a Scene reference on a non-Scene source',
+      project: buildProject((project) => {
+        addSource(project, {
+          id: 'color-ref', name: 'Color', kind: 'color', color: '#ffffff', referencedSceneId: project.scenes[0]!.id, visible: true, muted: false, volume: 1,
+          transform: { x: 0, y: 0, width: 1920, height: 1080 },
+        });
+      }),
+      error: 'Project contains an invalid Scene source reference.',
+    },
+  ];
+
+  it.each(rejectedCases)('rejects $label', async ({ project, error, options }) => {
+    await expectRejected(project, error, options);
+  });
+});
+
+describe('LumaStream legacy defaults and round-trips', () => {
+  const legacyDefaults: Array<{
+    label: string;
+    build: () => StreamProject;
+    strip: (source: StreamSource) => void;
+    read: (source: StreamSource) => unknown;
+    defaultValue: unknown;
+    patch: (source: StreamSource) => StreamSource;
+    patched: unknown;
+  }> = [
+    {
+      label: 'defaults older display captures to motion and round-trips the selected mode',
+      build: projectWithDisplaySource,
+      strip: (source) => { delete source.cursorMode; },
+      read: (source) => source.cursorMode,
+      defaultValue: 'motion',
+      patch: (source) => ({ ...source, cursorMode: 'always' as const }),
+      patched: 'always',
+    },
+    {
+      label: 'defaults older audio filters to unity gain and round-trips the setting',
+      build: projectWithMicrophoneSource,
+      strip: (source) => { delete (source.audioFilters as Partial<AudioFilters>).gainDb; },
+      read: (source) => source.audioFilters?.gainDb,
+      defaultValue: 0,
+      patch: (source) => ({ ...source, audioFilters: { ...source.audioFilters!, gainDb: 8.5 } }),
+      patched: 8.5,
+    },
+    {
+      label: 'defaults legacy sources to center and preserves left/right balance',
+      build: projectWithDisplaySource,
+      strip: (source) => { delete source.balance; },
+      read: (source) => source.balance,
+      defaultValue: 0,
+      patch: (source) => ({ ...source, balance: -0.65 }),
+      patched: -0.65,
+    },
+    {
+      label: 'defaults legacy sources to unlocked and round-trips a locked source',
+      build: projectWithDisplaySource,
+      strip: (source) => { delete source.locked; },
+      read: (source) => source.locked,
+      defaultValue: false,
+      patch: (source) => ({ ...source, locked: true }),
+      patched: true,
+    },
+    {
+      label: 'defaults legacy transforms to zero rotation and round-trips configured rotation',
+      build: projectWithDisplaySource,
+      strip: (source) => { delete source.transform.rotation; },
+      read: (source) => source.transform.rotation,
+      defaultValue: 0,
+      patch: (source) => ({ ...source, transform: { ...source.transform, rotation: -37.5 } }),
+      patched: -37.5,
+    },
+    {
+      label: 'applies safe text style defaults to legacy sources and round-trips customized styles',
+      build: projectWithTextSource,
+      strip: (source) => { delete source.textStyle; },
+      read: (source) => source.textStyle,
+      defaultValue: createDefaultTextStyle(),
+      patch: (source) => ({ ...source, textStyle: customTextStyle }),
+      patched: customTextStyle,
+    },
+  ];
+
+  it.each(legacyDefaults)('$label', async ({ build, strip, read, defaultValue, patch, patched }) => {
+    const project = build();
+    const legacySource = firstSource(project);
+    strip(legacySource);
+    const { store, workspace } = await openSeeded(project);
+    expect(read(firstSource(workspace.project))).toEqual(defaultValue);
+    const restored = await saveSourcePatch(store, workspace, legacySource.id, patch);
+    expect(read(firstSource(restored.project))).toEqual(patched);
+  });
+});
+
+describe('LumaStream text source persistence', () => {
+  it.each([
+    ['font size', (style: Record<string, unknown>) => { style.fontSize = 513; }],
+    ['font family', (style: Record<string, unknown>) => { style.fontFamily = ''; }],
+    ['alignment', (style: Record<string, unknown>) => { style.horizontalAlignment = 'justify'; }],
+    ['outline color', (style: Record<string, unknown>) => { (style.outline as Record<string, unknown>).color = 'red'; }],
+    ['shadow offset', (style: Record<string, unknown>) => { (style.shadow as Record<string, unknown>).offsetX = 129; }],
+    ['background opacity', (style: Record<string, unknown>) => { (style.background as Record<string, unknown>).opacity = 1.1; }],
+  ])('rejects invalid text %s', async (_name, mutate) => {
+    const project = projectWithTextSource();
+    const { textStyle } = firstSource(project, 'text');
+    if (!textStyle) throw new Error('Text source settings were not created.');
+    mutate(textStyle as unknown as Record<string, unknown>);
+    await expectRejected(project, 'Project contains invalid text settings.');
+  });
+});
+
 describe('LumaStream desktop audio persistence', () => {
   it('round-trips the desktop loopback source and its selected display', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(projectWithDesktopAudioSource()), 'utf8');
-
-    const restored = await new ProjectStore(directory).load();
-    const source = restored.project.scenes[0]?.sources.find((item) => item.id === 'desktop-audio-source');
-    expect(source?.kind).toBe('desktop-audio');
-    expect(source?.captureId).toBe('screen:1');
-    expect(source?.audioTracks).toEqual([1]);
+    const { workspace } = await openSeeded(projectWithDesktopAudioSource());
+    const source = sourceById(workspace.project, 'desktop-audio-source');
+    expect(source.kind).toBe('desktop-audio');
+    expect(source.captureId).toBe('screen:1');
+    expect(source.audioTracks).toEqual([1]);
   });
 
   it('round-trips explicit capture audio settings and preserves legacy sources without them', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-capture-audio-'));
-    temporaryDirectories.push(directory);
     const project = projectWithDisplaySource();
-    const display = project.scenes[0]!.sources.find((source) => source.kind === 'display')!;
-    display.captureAudioEnabled = false;
-    project.scenes[0]!.sources.push({
-      id: 'camera-source', name: 'Camera', kind: 'camera', visible: true, muted: false, volume: 1,
-      transform: { x: 0, y: 0, width: 320, height: 240 },
-      captureAudioEnabled: true, audioDeviceId: 'explicit-audio-input',
-    });
-    project.scenes[0]!.sources.push({
-      id: 'legacy-camera-source', name: 'Legacy Camera', kind: 'camera', visible: true, muted: false, volume: 1,
-      transform: { x: 0, y: 0, width: 320, height: 240 },
-    });
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
+    firstSource(project, 'display').captureAudioEnabled = false;
+    addSource(project, cameraSource({ captureAudioEnabled: true, audioDeviceId: 'explicit-audio-input' }));
+    addSource(project, cameraSource({ id: 'legacy-camera-source', name: 'Legacy Camera' }));
 
-    const restored = await new ProjectStore(directory).load();
-    const sources = restored.project.scenes[0]!.sources;
-    expect(sources.find((source) => source.id === 'display-source')?.captureAudioEnabled).toBe(false);
-    expect(sources.find((source) => source.id === 'camera-source')).toMatchObject({ captureAudioEnabled: true, audioDeviceId: 'explicit-audio-input' });
-    expect(sources.find((source) => source.id === 'display-source')).not.toHaveProperty('audioDeviceId');
-    expect(sources.find((source) => source.id === 'legacy-camera-source')).not.toHaveProperty('captureAudioEnabled');
-  });
-
-  it('rejects an audio input device on a non-camera source', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-capture-audio-invalid-'));
-    temporaryDirectories.push(directory);
-    const project = projectWithDisplaySource();
-    (project.scenes[0]!.sources[0] as unknown as Record<string, unknown>).audioDeviceId = 'explicit-audio-input';
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('invalid camera audio device');
-  });
-
-  it('rejects a camera audio input that would select the implicit default microphone', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-capture-audio-default-'));
-    temporaryDirectories.push(directory);
-    const project = projectWithDisplaySource();
-    project.scenes[0]!.sources.push({
-      id: 'camera-source', name: 'Camera', kind: 'camera', visible: true, muted: false, volume: 1,
-      transform: { x: 0, y: 0, width: 320, height: 240 }, audioDeviceId: 'default',
-    });
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('invalid camera audio device');
+    const { workspace } = await openSeeded(project);
+    expect(sourceById(workspace.project, 'display-source').captureAudioEnabled).toBe(false);
+    expect(sourceById(workspace.project, 'camera-source')).toMatchObject({ captureAudioEnabled: true, audioDeviceId: 'explicit-audio-input' });
+    expect(sourceById(workspace.project, 'display-source')).not.toHaveProperty('audioDeviceId');
+    expect(sourceById(workspace.project, 'legacy-camera-source')).not.toHaveProperty('captureAudioEnabled');
   });
 });
 
 describe('LumaStream durable desktop capture settings persistence', () => {
   it('loads legacy capture IDs and round-trips durable targets with application audio settings', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-capture-target-'));
-    temporaryDirectories.push(directory);
-    const legacyProject = projectWithDisplaySource();
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(legacyProject), 'utf8');
-
-    const store = new ProjectStore(directory);
-    const legacy = await store.load();
-    const legacySource = legacy.project.scenes[0]!.sources.find((source) => source.id === 'display-source')!;
+    const { store, workspace: legacy } = await openSeeded(projectWithDisplaySource());
+    const legacySource = sourceById(legacy.project, 'display-source');
     expect(legacySource.captureId).toBe('screen:1');
     expect(legacySource).not.toHaveProperty('captureTarget');
     expect(legacySource).not.toHaveProperty('captureBindingId');
     expect(legacySource).not.toHaveProperty('captureAudioMode');
 
-    const sourceWithSettings: StreamSource = {
-      ...legacySource,
+    const restored = await saveSourcePatch(store, legacy, 'display-source', (source) => ({
+      ...source,
       captureTarget: { kind: 'screen', name: 'Office Display', displayId: 'display-12' },
       captureAudioEnabled: false,
       captureAudioMode: 'application',
       captureAudioApplicationPath: 'C:\\Program Files\\Audio Capture\\capture.exe',
-    };
-    const updatedProject: StreamProject = {
-      ...legacy.project,
-      scenes: legacy.project.scenes.map((scene) => ({
-        ...scene,
-        sources: scene.sources.map((source) => source.id === sourceWithSettings.id ? sourceWithSettings : source),
-      })),
-    };
-    await store.save(legacy.activeCollectionId, legacy.activeProfileId, updatedProject);
-
-    const restored = await store.load();
-    expect(restored.project.scenes[0]!.sources.find((source) => source.id === 'display-source')).toMatchObject({
+    }));
+    expect(sourceById(restored.project, 'display-source')).toMatchObject({
       captureId: 'screen:1',
       captureTarget: { kind: 'screen', name: 'Office Display', displayId: 'display-12' },
       captureAudioEnabled: false,
@@ -426,175 +709,87 @@ describe('LumaStream durable desktop capture settings persistence', () => {
       patch: { captureAudioApplicationPath: 'C:\\capture.exe' },
       error: 'Project contains an invalid capture audio application.',
     },
-  ])('rejects invalid desktop capture metadata when $label', async ({ sourceKind, patch, error }) => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-capture-target-invalid-'));
-    temporaryDirectories.push(directory);
+  ] as const)('rejects invalid desktop capture metadata when $label', async ({ sourceKind, patch, error }) => {
     const project = sourceKind === 'window' ? projectWithWindowSource() : projectWithDisplaySource();
-    let source = project.scenes[0]!.sources.find((item) => item.kind === sourceKind);
-    if (!source && sourceKind === 'camera') {
-      source = {
-        id: 'camera-source', name: 'Camera', kind: 'camera', visible: true, muted: false, volume: 1,
-        transform: { x: 0, y: 0, width: 320, height: 240 },
-      };
-      project.scenes[0]!.sources.push(source);
-    }
-    if (!source) throw new Error(`${sourceKind} source was not created.`);
-    Object.assign(source as unknown as Record<string, unknown>, patch);
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-
-    await expect(new ProjectStore(directory).load()).rejects.toThrow(error);
+    if (sourceKind === 'camera') addSource(project, cameraSource());
+    Object.assign(firstSource(project, sourceKind), patch);
+    await expectRejected(project, error);
   });
 
   it.each(['display', 'window'] as const)('round-trips a valid %s capture binding UUID', async (sourceKind) => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-capture-binding-'));
-    temporaryDirectories.push(directory);
     const project = sourceKind === 'display' ? projectWithDisplaySource() : projectWithWindowSource();
-    const source = project.scenes[0]!.sources.find((item) => item.kind === sourceKind);
-    if (!source) throw new Error(`${sourceKind} source was not created.`);
+    const source = firstSource(project, sourceKind);
     source.captureBindingId = sourceKind === 'display'
       ? 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
       : 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
 
-    const store = new ProjectStore(directory);
-    const loaded = await store.load();
-    expect(loaded.project.scenes[0]!.sources.find((item) => item.id === source.id)?.captureBindingId).toBe(source.captureBindingId);
-    await store.save(loaded.activeCollectionId, loaded.activeProfileId, loaded.project);
-    const restored = await store.load();
-    expect(restored.project.scenes[0]!.sources.find((item) => item.id === source.id)?.captureBindingId).toBe(source.captureBindingId);
+    const { store, workspace } = await openSeeded(project);
+    expect(sourceById(workspace.project, source.id).captureBindingId).toBe(source.captureBindingId);
+    await saveProject(store, workspace, workspace.project);
+    expect(sourceById((await store.load()).project, source.id).captureBindingId).toBe(source.captureBindingId);
   });
 });
 
 describe('LumaStream application audio persistence', () => {
   it('round-trips the selected executable path without persisting a process ID', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(projectWithApplicationAudioSource()), 'utf8');
-
-    const restored = await new ProjectStore(directory).load();
-    const source = restored.project.scenes[0]?.sources.find((item) => item.id === 'application-audio-source');
-    expect(source?.kind).toBe('application-audio');
-    expect(source?.applicationPath).toBe('C:\\Program Files\\Music Player\\player.exe');
+    const { workspace } = await openSeeded(projectWithApplicationAudioSource());
+    const source = sourceById(workspace.project, 'application-audio-source');
+    expect(source.kind).toBe('application-audio');
+    expect(source.applicationPath).toBe('C:\\Program Files\\Music Player\\player.exe');
     expect(source).not.toHaveProperty('pid');
-  });
-
-  it('rejects a relative executable path', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    const project = projectWithApplicationAudioSource();
-    project.scenes[0]!.sources[0]!.applicationPath = 'player.exe';
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('invalid application audio source');
-  });
-
-  it('rejects an application audio source without an executable path', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    const project = projectWithApplicationAudioSource();
-    delete project.scenes[0]!.sources[0]!.applicationPath;
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('incomplete application audio source');
   });
 });
 
 describe('LumaStream media playback persistence', () => {
   it('round-trips loop, restart-on-active, and end-frame behavior', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(projectWithMediaSource()), 'utf8');
-
-    const restored = await new ProjectStore(directory).load();
-    const source = restored.project.scenes[0]?.sources.find((item) => item.id === 'media-source');
-    expect(source?.loop).toBe(false);
-    expect(source?.restartPlaybackWhenActive).toBe(false);
-    expect(source?.showNothingWhenPlaybackEnds).toBe(false);
+    const { workspace } = await openSeeded(projectWithMediaSource());
+    const source = sourceById(workspace.project, 'media-source');
+    expect(source.loop).toBe(false);
+    expect(source.restartPlaybackWhenActive).toBe(false);
+    expect(source.showNothingWhenPlaybackEnds).toBe(false);
   });
 
-  it.each(['media', 'browser', 'slideshow', 'presentation'] as const)('round-trips the Program reset option on %s sources', async (kind) => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-playback-reset-'));
-    temporaryDirectories.push(directory);
-    const project = projectWithPlaybackRestartSource(kind);
-    project.scenes[0]!.sources[0]!.restartPlaybackWhenActive = true;
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-
-    const restored = await new ProjectStore(directory).load();
-    expect(restored.project.scenes[0]!.sources[0]).toMatchObject({ kind, restartPlaybackWhenActive: true });
+  it.each(playbackRestartKinds)('round-trips the Program reset option on %s sources', async (kind) => {
+    const project = withSource(() => projectWithPlaybackRestartSource(kind), (source) => { source.restartPlaybackWhenActive = true; });
+    const { workspace } = await openSeeded(project);
+    expect(firstSource(workspace.project)).toMatchObject({ kind, restartPlaybackWhenActive: true });
   });
 
-  it.each(['media', 'browser', 'slideshow', 'presentation'] as const)('loads legacy %s sources without a Program reset option', async (kind) => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-playback-reset-legacy-'));
-    temporaryDirectories.push(directory);
-    const project = projectWithPlaybackRestartSource(kind);
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-
-    const restored = await new ProjectStore(directory).load();
-    const source = restored.project.scenes[0]!.sources[0]!;
+  it.each(playbackRestartKinds)('loads legacy %s sources without a Program reset option', async (kind) => {
+    const { workspace } = await openSeeded(projectWithPlaybackRestartSource(kind));
+    const source = firstSource(workspace.project);
     expect(source).not.toHaveProperty('restartPlaybackWhenActive');
     if (kind === 'slideshow' || kind === 'presentation') expect(source.slideIndex).toBe(0);
   });
 
-  it.each(['media', 'browser', 'slideshow', 'presentation'] as const)('rejects non-boolean Program reset values on %s sources', async (kind) => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-playback-reset-invalid-'));
-    temporaryDirectories.push(directory);
-    const project = projectWithPlaybackRestartSource(kind);
-    (project.scenes[0]!.sources[0] as unknown as Record<string, unknown>).restartPlaybackWhenActive = 'yes';
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('invalid playback restart setting');
-  });
-
-  it.each([
-    { label: 'capture', project: projectWithDisplaySource(), sourceId: 'display-source' },
-    { label: 'other', project: projectWithTextSource(), sourceId: 'text-source' },
-  ])('rejects the Program reset option on $label sources', async ({ project, sourceId }) => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-playback-reset-kind-'));
-    temporaryDirectories.push(directory);
-    const source = project.scenes[0]!.sources.find((item) => item.id === sourceId)!;
-    source.restartPlaybackWhenActive = true;
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('invalid playback restart setting');
-  });
-
   it('ignores a legacy loop field on image sources without rejecting the collection', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    const project = createDefaultProject();
-    project.scenes[0]!.sources.push({
+    const project = projectWithSource((base) => ({
       id: 'legacy-image-source',
       name: 'Still Image',
       kind: 'image',
       visible: true,
       muted: false,
       volume: 1,
-      transform: { x: 0, y: 0, width: project.output.width, height: project.output.height },
+      transform: { x: 0, y: 0, width: base.output.width, height: base.output.height },
       assetId: '00000000-0000-4000-8000-000000000002',
       assetExtension: 'png',
       mediaKind: 'image',
       loop: true,
-    });
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-
-    const restored = await new ProjectStore(directory).load();
-    const source = restored.project.scenes[0]?.sources.find((item) => item.id === 'legacy-image-source');
-    expect(source?.kind).toBe('image');
-    expect(source?.loop).toBeUndefined();
+    }));
+    const { workspace } = await openSeeded(project);
+    const source = sourceById(workspace.project, 'legacy-image-source');
+    expect(source.kind).toBe('image');
+    expect(source.loop).toBeUndefined();
   });
 });
 
 describe('LumaStream encoder family persistence', () => {
   it('defaults older collections to Media Foundation and round-trips selected families', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
     const legacyProject = createDefaultProject();
     delete (legacyProject.output as Partial<typeof legacyProject.output>).streamVideoEncoder;
     delete (legacyProject.output as Partial<typeof legacyProject.output>).recordingVideoEncoder;
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(legacyProject), 'utf8');
 
-    const store = new ProjectStore(directory, { platform: 'win32' });
-    const workspace = await store.load();
+    const { store, workspace } = await openSeeded(legacyProject, { platform: 'win32' });
     expect(workspace.project.output.streamVideoEncoder).toBe('h264_mf');
     expect(workspace.project.output.recordingVideoEncoder).toBe('h264_mf');
 
@@ -602,64 +797,52 @@ describe('LumaStream encoder family persistence', () => {
       ...workspace.project,
       output: { ...workspace.project.output, streamVideoEncoder: 'h264_nvenc' as const, recordingVideoEncoder: 'h264_amf' as const },
     };
-    await store.save(workspace.activeCollectionId, workspace.activeProfileId, project);
+    await saveProject(store, workspace, project);
     const restored = await store.load();
     expect(restored.project.output.streamVideoEncoder).toBe('h264_nvenc');
     expect(restored.project.output.recordingVideoEncoder).toBe('h264_amf');
   });
 
-  it('rejects a saved rate-control mode unsupported by its selected encoder', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    const project = createDefaultProject();
-    project.output.streamVideoEncoder = 'libopenh264';
-    project.output.streamRateControl = 'quality';
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-
-    await expect(new ProjectStore(directory, { platform: 'win32' }).load()).rejects.toThrow('Project contains invalid video settings.');
-  });
-
-  it('coerces encoder families from another platform to the host default', async () => {
-    const win32Directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(win32Directory);
-    const win32Project = createDefaultProject('win32');
-    win32Project.output.streamVideoEncoder = 'h264_nvenc';
-    win32Project.output.streamRateControl = 'cbr';
-    win32Project.output.recordingVideoEncoder = 'h264_mf';
-    win32Project.output.recordingRateControl = 'cbr';
-    await writeFile(path.join(win32Directory, 'scene-collection.json'), JSON.stringify(win32Project), 'utf8');
-
-    const onDarwin = await new ProjectStore(win32Directory, { platform: 'darwin' }).load();
-    expect(onDarwin.project.output.streamVideoEncoder).toBe('h264_videotoolbox');
-    expect(onDarwin.project.output.streamRateControl).toBe('cbr');
-    expect(onDarwin.project.output.recordingVideoEncoder).toBe('h264_videotoolbox');
-
-    const darwinDirectory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(darwinDirectory);
-    const darwinProject = createDefaultProject('darwin');
-    darwinProject.output.streamVideoEncoder = 'h264_videotoolbox';
-    darwinProject.output.streamRateControl = 'cbr';
-    await writeFile(path.join(darwinDirectory, 'scene-collection.json'), JSON.stringify(darwinProject), 'utf8');
-
-    const onWin32 = await new ProjectStore(darwinDirectory, { platform: 'win32' }).load();
-    expect(onWin32.project.output.streamVideoEncoder).toBe('h264_mf');
-
-    const openH264Directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(openH264Directory);
-    const openH264Project = createDefaultProject('linux');
-    openH264Project.output.streamVideoEncoder = 'libopenh264';
-    openH264Project.output.streamRateControl = 'cbr';
-    await writeFile(path.join(openH264Directory, 'scene-collection.json'), JSON.stringify(openH264Project), 'utf8');
-
-    const openH264OnDarwin = await new ProjectStore(openH264Directory, { platform: 'darwin' }).load();
-    expect(openH264OnDarwin.project.output.streamVideoEncoder).toBe('h264_videotoolbox');
-    expect(openH264OnDarwin.project.output.streamRateControl).toBe('cbr');
+  it.each([
+    {
+      label: 'a win32 collection on darwin',
+      saved: 'win32' as const, host: 'darwin' as const,
+      configure: (output: StreamProject['output']) => {
+        output.streamVideoEncoder = 'h264_nvenc';
+        output.streamRateControl = 'cbr';
+        output.recordingVideoEncoder = 'h264_mf';
+        output.recordingRateControl = 'cbr';
+      },
+      expected: { streamVideoEncoder: 'h264_videotoolbox', streamRateControl: 'cbr', recordingVideoEncoder: 'h264_videotoolbox' },
+    },
+    {
+      label: 'a darwin collection on win32',
+      saved: 'darwin' as const, host: 'win32' as const,
+      configure: (output: StreamProject['output']) => {
+        output.streamVideoEncoder = 'h264_videotoolbox';
+        output.streamRateControl = 'cbr';
+      },
+      expected: { streamVideoEncoder: 'h264_mf' },
+    },
+    {
+      label: 'a linux OpenH264 collection on darwin',
+      saved: 'linux' as const, host: 'darwin' as const,
+      configure: (output: StreamProject['output']) => {
+        output.streamVideoEncoder = 'libopenh264';
+        output.streamRateControl = 'cbr';
+      },
+      expected: { streamVideoEncoder: 'h264_videotoolbox', streamRateControl: 'cbr' },
+    },
+  ])('coerces encoder families from another platform to the host default for $label', async ({ saved, host, configure, expected }) => {
+    const project = createDefaultProject(saved);
+    configure(project.output);
+    const { workspace } = await openSeeded(project, { platform: host });
+    expect(workspace.project.output).toMatchObject(expected);
   });
 
   it('creates default collections with the host platform encoder', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    const workspace = await new ProjectStore(directory, { platform: 'darwin' }).load();
+    const { store } = await tmpStore({ platform: 'darwin' });
+    const workspace = await store.load();
     expect(workspace.project.output.streamVideoEncoder).toBe('h264_videotoolbox');
     expect(workspace.project.output.recordingVideoEncoder).toBe('h264_videotoolbox');
   });
@@ -667,9 +850,7 @@ describe('LumaStream encoder family persistence', () => {
 
 describe('LumaStream scene collection portability', () => {
   it('imports collections with unique names and the active output profile', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    const store = new ProjectStore(directory);
+    const { store } = await tmpStore();
     const initial = await store.load();
     const modified = {
       ...initial.project,
@@ -688,63 +869,37 @@ describe('LumaStream scene collection portability', () => {
 
 describe('LumaStream scene switch hotkey persistence', () => {
   it('round-trips scene shortcuts with the collection', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-scene-hotkeys-'));
-    temporaryDirectories.push(directory);
-    const store = new ProjectStore(directory);
+    const { store } = await tmpStore();
     const workspace = await store.load();
     const sceneId = workspace.project.scenes[0]!.id;
     const project = { ...workspace.project, sceneSwitchHotkeys: { [sceneId]: 'Control+Shift+1' } };
-    await store.save(workspace.activeCollectionId, workspace.activeProfileId, project);
+    await saveProject(store, workspace, project);
 
     const restored = await store.load();
     expect(restored.project.sceneSwitchHotkeys).toEqual({ [sceneId]: 'Control+Shift+1' });
-  });
-
-  it('rejects bindings for scene IDs that are absent from the collection', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-scene-hotkeys-invalid-'));
-    temporaryDirectories.push(directory);
-    const project = { ...createDefaultProject(), sceneSwitchHotkeys: { missing: 'Control+Shift+1' } };
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('Project contains invalid scene switch hotkeys.');
   });
 });
 
 describe('LumaStream source visibility hotkey persistence', () => {
   it('round-trips source bindings with the collection', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-source-hotkeys-'));
-    temporaryDirectories.push(directory);
-    const store = new ProjectStore(directory);
+    const { store } = await tmpStore();
     const workspace = await store.load();
     const project = structuredClone(workspace.project);
-    const source = projectWithDisplaySource().scenes[0]!.sources[0]!;
-    const sourceId = source.id;
-    project.scenes[0]!.sources.push(source);
-    project.sourceVisibilityHotkeys = { [sourceId]: 'Control+Shift+2' };
-    await store.save(workspace.activeCollectionId, workspace.activeProfileId, project);
+    const source = addSource(project, firstSource(projectWithDisplaySource()));
+    project.sourceVisibilityHotkeys = { [source.id]: 'Control+Shift+2' };
+    await saveProject(store, workspace, project);
 
     const restored = await store.load();
-    expect(restored.project.sourceVisibilityHotkeys).toEqual({ [sourceId]: 'Control+Shift+2' });
-  });
-
-  it('rejects bindings for source IDs that are absent from the collection', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-source-hotkeys-invalid-'));
-    temporaryDirectories.push(directory);
-    const project = { ...createDefaultProject(), sourceVisibilityHotkeys: { missing: 'Control+Shift+2' } };
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('Project contains invalid source visibility hotkeys.');
+    expect(restored.project.sourceVisibilityHotkeys).toEqual({ [source.id]: 'Control+Shift+2' });
   });
 });
 
 describe('LumaStream image slideshow persistence', () => {
   it('round-trips slideshow images and playback settings', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-slideshow-'));
-    temporaryDirectories.push(directory);
-    const store = new ProjectStore(directory);
+    const { store } = await tmpStore();
     const workspace = await store.load();
     const project = workspace.project;
-    project.scenes[0]!.sources.push({
+    addSource(project, {
       id: 'slide-show', name: 'Welcome Slides', kind: 'slideshow', visible: true, muted: false, volume: 1,
       transform: { x: 0, y: 0, width: project.output.width, height: project.output.height },
       slideshowImages: [
@@ -758,30 +913,15 @@ describe('LumaStream image slideshow persistence', () => {
       slideshowPlaybackId: 'f9f6a24a-f292-4e63-a16f-30b86d764fa8',
     });
 
-    await store.save(workspace.activeCollectionId, workspace.activeProfileId, project);
-    const restored = await store.load();
-    const slideshow = restored.project.scenes[0]?.sources.find((source) => source.id === 'slide-show');
-    expect(slideshow?.kind).toBe('slideshow');
-    expect(slideshow?.slideshowImages?.map((image) => image.name)).toEqual(['Opening', 'Closing']);
-    expect(slideshow?.slideshowIntervalSeconds).toBe(12);
-    expect(slideshow?.slideshowLoop).toBe(false);
-    expect(slideshow?.slideIndex).toBe(1);
-    expect(slideshow?.slideshowAutoAdvance).toBe(false);
-    expect(slideshow?.slideshowPlaybackId).toBe('f9f6a24a-f292-4e63-a16f-30b86d764fa8');
-  });
-
-  it('rejects slideshow settings outside their supported bounds', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-slideshow-invalid-'));
-    temporaryDirectories.push(directory);
-    const project = createDefaultProject();
-    project.scenes[0]!.sources.push({
-      id: 'slide-show', name: 'Invalid Slides', kind: 'slideshow', visible: true, muted: false, volume: 1,
-      transform: { x: 0, y: 0, width: project.output.width, height: project.output.height },
-      slideshowImages: [{ assetId: 'f53a46ac-0bd4-4cab-8ab1-3d7c5a66f0af', assetExtension: 'exe', name: 'Invalid' }],
-      slideshowIntervalSeconds: 0,
-    });
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('Project contains invalid slide images.');
+    await saveProject(store, workspace, project);
+    const slideshow = sourceById((await store.load()).project, 'slide-show');
+    expect(slideshow.kind).toBe('slideshow');
+    expect(slideshow.slideshowImages?.map((image) => image.name)).toEqual(['Opening', 'Closing']);
+    expect(slideshow.slideshowIntervalSeconds).toBe(12);
+    expect(slideshow.slideshowLoop).toBe(false);
+    expect(slideshow.slideIndex).toBe(1);
+    expect(slideshow.slideshowAutoAdvance).toBe(false);
+    expect(slideshow.slideshowPlaybackId).toBe('f9f6a24a-f292-4e63-a16f-30b86d764fa8');
   });
 });
 
@@ -797,13 +937,11 @@ describe('LumaStream presentation and manual slide persistence', () => {
   });
 
   it('points a duplicated collection\'s playlists at the copied scenes', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-playlist-copy-'));
-    temporaryDirectories.push(directory);
-    const store = new ProjectStore(directory);
+    const { directory, store } = await tmpStore();
     const workspace = await store.load();
     const sceneId = workspace.project.scenes[0]!.id;
     const project = { ...workspace.project, playlists: [{ id: 'sunday', name: 'Sunday', sceneIds: [sceneId] }], activePlaylistId: 'sunday' };
-    await store.save(workspace.activeCollectionId, workspace.activeProfileId, project);
+    await saveProject(store, workspace, project);
 
     const duplicate = await store.create('Playlist copy', true);
 
@@ -813,12 +951,10 @@ describe('LumaStream presentation and manual slide persistence', () => {
   });
 
   it('round-trips presentation pages and manual position through save and collection duplication', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-presentation-'));
-    temporaryDirectories.push(directory);
-    const store = new ProjectStore(directory);
+    const { directory, store } = await tmpStore();
     const workspace = await store.load();
-    workspace.project.scenes[0]!.sources.push(presentation());
-    await store.save(workspace.activeCollectionId, workspace.activeProfileId, workspace.project);
+    addSource(workspace.project, presentation());
+    await saveProject(store, workspace, workspace.project);
 
     const restored = await new ProjectStore(directory).load();
     expect(restored.project.scenes[0]!.sources[0]).toMatchObject(presentation());
@@ -827,7 +963,7 @@ describe('LumaStream presentation and manual slide persistence', () => {
     expect(duplicateSource.id).not.toBe('presentation');
     expect(duplicateSource).toMatchObject({ kind: 'presentation', presentationSlides: images, slideIndex: 1 });
     duplicateSource.presentationSlides![0]!.name = 'Changed copy';
-    await store.save(duplicate.activeCollectionId, duplicate.activeProfileId, duplicate.project);
+    await saveProject(store, duplicate, duplicate.project);
     const original = await store.activate(workspace.activeCollectionId);
     expect(original.project.scenes[0]!.sources[0]!.presentationSlides).toEqual(images);
   });
@@ -847,37 +983,25 @@ describe('LumaStream presentation and manual slide persistence', () => {
     { label: 'automatic advance on a presentation', patch: { slideshowAutoAdvance: true }, error: /invalid slideshow playback settings/ },
     { label: 'slideshow token on a presentation', patch: { slideshowPlaybackId: 'f9f6a24a-f292-4e63-a16f-30b86d764fa8' }, error: /invalid slideshow playback settings/ },
   ])('rejects $label', async ({ patch, error }) => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-presentation-invalid-'));
-    temporaryDirectories.push(directory);
-    const project = createDefaultProject();
-    project.scenes[0]!.sources.push(Object.assign(presentation(), patch));
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-    await expect(new ProjectStore(directory).load()).rejects.toThrow(error);
+    await expectRejected(buildProject((project) => { addSource(project, Object.assign(presentation(), patch)); }), error);
   });
 
   it.each([
     { slideshowAutoAdvance: 'manual' },
     { slideshowPlaybackId: 'not-a-uuid' },
   ])('rejects malformed slideshow playback settings %#', async (patch) => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-slide-playback-invalid-'));
-    temporaryDirectories.push(directory);
-    const project = createDefaultProject();
     const source = presentation();
     source.kind = 'slideshow';
     source.slideshowImages = source.presentationSlides;
     delete source.presentationSlides;
-    project.scenes[0]!.sources.push(Object.assign(source, patch));
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('invalid slideshow playback settings');
+    await expectRejected(buildProject((project) => { addSource(project, Object.assign(source, patch)); }), 'invalid slideshow playback settings');
   });
 
   it('accepts exactly 100 presentation pages and the last valid page index', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-presentation-limit-'));
-    temporaryDirectories.push(directory);
-    const project = createDefaultProject();
-    project.scenes[0]!.sources.push({ ...presentation(), presentationSlides: Array.from({ length: 100 }, () => ({ ...images[0]! })), slideIndex: 99 });
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-    const workspace = await new ProjectStore(directory).load();
+    const project = buildProject((base) => {
+      addSource(base, { ...presentation(), presentationSlides: Array.from({ length: 100 }, () => ({ ...images[0]! })), slideIndex: 99 });
+    });
+    const { workspace } = await openSeeded(project);
     expect(workspace.project.scenes[0]!.sources[0]!.presentationSlides).toHaveLength(100);
     expect(workspace.project.scenes[0]!.sources[0]!.slideIndex).toBe(99);
   });
@@ -885,285 +1009,74 @@ describe('LumaStream presentation and manual slide persistence', () => {
 
 describe('LumaStream multitrack audio persistence', () => {
   it('migrates older projects to track 1 and round-trips source and output track choices', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-audio-tracks-'));
-    temporaryDirectories.push(directory);
     const legacy = projectWithMicrophoneSource();
-    const source = legacy.scenes[0]?.sources[0];
-    if (!source) throw new Error('Microphone source was not created.');
+    const source = firstSource(legacy);
     delete source.audioTracks;
     delete (legacy.output as Partial<typeof legacy.output>).streamAudioTrack;
     delete (legacy.output as Partial<typeof legacy.output>).recordingAudioTracks;
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(legacy), 'utf8');
 
-    const store = new ProjectStore(directory);
-    const workspace = await store.load();
-    expect(workspace.project.scenes[0]?.sources[0]?.audioTracks).toEqual([1]);
+    const { store, workspace } = await openSeeded(legacy);
+    expect(firstSource(workspace.project).audioTracks).toEqual([1]);
     expect(workspace.project.output.streamAudioTrack).toBe(1);
     expect(workspace.project.output.recordingAudioTracks).toEqual([1]);
 
     const updated = {
-      ...workspace.project,
+      ...mapSources(workspace.project, (item) => item.id === source.id ? { ...item, audioTracks: [2, 6] as AudioTrack[] } : item),
       output: { ...workspace.project.output, streamAudioTrack: 4, recordingAudioTracks: [2, 4, 6] as AudioTrack[] },
-      scenes: workspace.project.scenes.map((scene) => ({
-        ...scene,
-        sources: scene.sources.map((item) => item.id === source.id ? { ...item, audioTracks: [2, 6] as AudioTrack[] } : item),
-      })),
     };
-    await store.save(workspace.activeCollectionId, workspace.activeProfileId, updated as StreamProject);
+    await saveProject(store, workspace, updated as StreamProject);
     const restored = await store.load();
     expect(restored.project.output.streamAudioTrack).toBe(4);
     expect(restored.project.output.recordingAudioTracks).toEqual([2, 4, 6]);
-    expect(restored.project.scenes[0]?.sources[0]?.audioTracks).toEqual([2, 6]);
-  });
-
-  it('rejects unsupported track numbers and duplicate track assignments', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-audio-tracks-'));
-    temporaryDirectories.push(directory);
-    const project = projectWithMicrophoneSource();
-    const source = project.scenes[0]?.sources[0];
-    if (!source) throw new Error('Microphone source was not created.');
-    (source as unknown as { audioTracks: number[] }).audioTracks = [1, 7];
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('Project contains invalid audio track routing.');
-
-    source.audioTracks = [1];
-    (project.output as unknown as { recordingAudioTracks: number[] }).recordingAudioTracks = [2, 2];
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('Project contains invalid video settings.');
-  });
-});
-
-describe('LumaStream capture cursor persistence', () => {
-  it('defaults older display captures to motion and round-trips the selected mode', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    const legacyProject = projectWithDisplaySource();
-    const legacySource = legacyProject.scenes[0]?.sources[0];
-    if (!legacySource) throw new Error('Display source was not created.');
-    delete legacySource.cursorMode;
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(legacyProject), 'utf8');
-
-    const store = new ProjectStore(directory);
-    const workspace = await store.load();
-    const decodedSource = workspace.project.scenes[0]?.sources[0];
-    expect(decodedSource?.cursorMode).toBe('motion');
-
-    if (!decodedSource) throw new Error('Display source did not load.');
-    const project = {
-      ...workspace.project,
-      scenes: workspace.project.scenes.map((scene) => ({
-        ...scene,
-        sources: scene.sources.map((source) => source.id === decodedSource.id ? { ...source, cursorMode: 'always' as const } : source),
-      })),
-    };
-    await store.save(workspace.activeCollectionId, workspace.activeProfileId, project);
-    const restoredSource = (await store.load()).project.scenes[0]?.sources[0];
-    expect(restoredSource?.cursorMode).toBe('always');
-  });
-
-  it('rejects unsupported modes and cursor settings on non-capture sources', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    const project = projectWithDisplaySource();
-    const source = project.scenes[0]?.sources[0];
-    if (!source) throw new Error('Display source was not created.');
-    (source as unknown as { cursorMode: string }).cursorMode = 'sometimes';
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('Project contains invalid cursor capture settings.');
-
-    source.cursorMode = 'never';
-    source.kind = 'camera';
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('Project contains invalid cursor capture settings.');
-  });
-});
-
-describe('LumaStream audio gain filter persistence', () => {
-  it('defaults older audio filters to unity gain and round-trips the setting', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    const legacyProject = projectWithMicrophoneSource();
-    const source = legacyProject.scenes[0]?.sources[0];
-    if (!source?.audioFilters) throw new Error('Microphone audio filters were not created.');
-    delete (source.audioFilters as Partial<AudioFilters>).gainDb;
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(legacyProject), 'utf8');
-
-    const store = new ProjectStore(directory);
-    const workspace = await store.load();
-    expect(workspace.project.scenes[0]?.sources[0]?.audioFilters?.gainDb).toBe(0);
-    const updated: StreamProject = {
-      ...workspace.project,
-      scenes: workspace.project.scenes.map((scene) => ({
-        ...scene,
-        sources: scene.sources.map((item) => item.id === source.id
-          ? { ...item, audioFilters: { ...item.audioFilters!, gainDb: 8.5 } }
-          : item),
-      })),
-    };
-    await store.save(workspace.activeCollectionId, workspace.activeProfileId, updated);
-    expect((await store.load()).project.scenes[0]?.sources[0]?.audioFilters?.gainDb).toBe(8.5);
-  });
-
-  it('rejects gain outside the supported range', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    const project = projectWithMicrophoneSource();
-    project.scenes[0]!.sources[0]!.audioFilters!.gainDb = 30.5;
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('Project contains invalid audio filters.');
+    expect(firstSource(restored.project).audioTracks).toEqual([2, 6]);
   });
 });
 
 describe('LumaStream video canvas persistence', () => {
   it('round-trips custom dimensions and fractional frame rates', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    const project = createDefaultProject();
-    project.output.width = 1600;
-    project.output.height = 900;
-    project.output.frameRate = 59.94;
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
+    const project = buildProject((base) => {
+      base.output.width = 1600;
+      base.output.height = 900;
+      base.output.frameRate = 59.94;
+    });
 
-    const restored = (await new ProjectStore(directory).load()).project.output;
+    const restored = (await openSeeded(project)).workspace.project.output;
     expect(restored.width).toBe(1600);
     expect(restored.height).toBe(900);
     expect(restored.frameRate).toBe(59.94);
   });
 
   it('keeps the scene canvas separate from scaled output dimensions', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    const project = createDefaultProject();
-    project.output.baseWidth = 2560;
-    project.output.baseHeight = 1440;
-    project.output.width = 1280;
-    project.output.height = 720;
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
+    const project = buildProject((base) => {
+      base.output.baseWidth = 2560;
+      base.output.baseHeight = 1440;
+      base.output.width = 1280;
+      base.output.height = 720;
+    });
 
-    const restored = (await new ProjectStore(directory).load()).project.output;
+    const restored = (await openSeeded(project)).workspace.project.output;
     expect(restored).toMatchObject({ baseWidth: 2560, baseHeight: 1440, width: 1280, height: 720 });
   });
 
   it('uses the old output dimensions as the canvas for projects without base dimensions', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    const project = createDefaultProject();
-    project.output.width = 1600;
-    project.output.height = 900;
-    delete (project.output as Partial<typeof project.output>).baseWidth;
-    delete (project.output as Partial<typeof project.output>).baseHeight;
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
+    const project = buildProject((base) => {
+      base.output.width = 1600;
+      base.output.height = 900;
+      delete (base.output as Partial<typeof base.output>).baseWidth;
+      delete (base.output as Partial<typeof base.output>).baseHeight;
+    });
 
-    const restored = (await new ProjectStore(directory).load()).project.output;
+    const restored = (await openSeeded(project)).workspace.project.output;
     expect(restored).toMatchObject({ baseWidth: 1600, baseHeight: 900, width: 1600, height: 900 });
-  });
-
-  it('rejects custom canvas dimensions and frame rates outside engine bounds', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    const project = createDefaultProject();
-    project.output.width = 16385;
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('Project contains invalid video settings.');
-
-    project.output.width = 1920;
-    project.output.baseWidth = 16385;
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('Project contains invalid video settings.');
-
-    project.output.baseWidth = 1920;
-    project.output.baseHeight = 179;
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('Project contains invalid video settings.');
-
-    project.output.baseHeight = 1080;
-    project.output.frameRate = 240.01;
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('Project contains invalid video settings.');
-  });
-});
-
-describe('LumaStream audio balance persistence', () => {
-  it('defaults legacy sources to center and preserves left/right balance', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    const project = projectWithDisplaySource();
-    const source = project.scenes[0]?.sources[0];
-    if (!source) throw new Error('Display source was not created.');
-    delete source.balance;
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-
-    const store = new ProjectStore(directory);
-    const loaded = await store.load();
-    expect(loaded.project.scenes[0]?.sources[0]?.balance).toBe(0);
-    const changed = {
-      ...loaded.project,
-      scenes: loaded.project.scenes.map((scene) => ({
-        ...scene,
-        sources: scene.sources.map((item) => item.id === source.id ? { ...item, balance: -0.65 } : item),
-      })),
-    };
-    await store.save(loaded.activeCollectionId, loaded.activeProfileId, changed);
-    expect((await store.load()).project.scenes[0]?.sources[0]?.balance).toBe(-0.65);
-  });
-
-  it('rejects a balance outside the supported stereo range', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    const project = projectWithDisplaySource();
-    const source = project.scenes[0]?.sources[0];
-    if (!source) throw new Error('Display source was not created.');
-    source.balance = 1.01;
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('Project contains invalid source audio balance.');
-  });
-});
-
-describe('LumaStream source lock persistence', () => {
-  it('defaults legacy sources to unlocked and round-trips a locked source', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    const project = projectWithDisplaySource();
-    const source = project.scenes[0]?.sources[0];
-    if (!source) throw new Error('Display source was not created.');
-    delete source.locked;
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-
-    const store = new ProjectStore(directory);
-    const loaded = await store.load();
-    expect(loaded.project.scenes[0]?.sources[0]?.locked).toBe(false);
-    const changed = {
-      ...loaded.project,
-      scenes: loaded.project.scenes.map((scene) => ({
-        ...scene,
-        sources: scene.sources.map((item) => item.id === source.id ? { ...item, locked: true } : item),
-      })),
-    };
-    await store.save(loaded.activeCollectionId, loaded.activeProfileId, changed);
-    expect((await store.load()).project.scenes[0]?.sources[0]?.locked).toBe(true);
-  });
-
-  it('rejects a non-boolean saved lock setting', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    const project = projectWithDisplaySource();
-    const source = project.scenes[0]?.sources[0];
-    if (!source) throw new Error('Display source was not created.');
-    (source as unknown as { locked: string }).locked = 'yes';
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('Project contains invalid source lock settings.');
   });
 });
 
 describe('LumaStream source group persistence', () => {
   it('round-trips group children and regenerates every source ID when a collection is duplicated', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-source-groups-'));
-    temporaryDirectories.push(directory);
-    const store = new ProjectStore(directory);
+    const { store } = await tmpStore();
     const initial = await store.load();
     const project = structuredClone(initial.project);
-    project.scenes[0]!.sources.push({
+    addSource(project, {
       id: 'group-root', name: 'Overlay', kind: 'group', visible: true, muted: false, volume: 1,
       transform: { x: 100, y: 100, width: 800, height: 500 },
       children: [{
@@ -1182,112 +1095,27 @@ describe('LumaStream source group persistence', () => {
     expect(duplicateGroup?.children?.[0]?.id).not.toBe(group?.children?.[0]?.id);
   });
 
-  it('accepts nested groups and rejects nesting beyond the safe limit or duplicate IDs', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-invalid-groups-'));
-    temporaryDirectories.push(directory);
-    const project = createDefaultProject();
-    const leaf: StreamSource = {
-      id: 'group-leaf', name: 'Leaf', kind: 'text', visible: true, muted: false, volume: 1,
-      transform: { x: 0, y: 0, width: 1, height: 1 }, text: 'Leaf', color: '#ffffff',
-    };
-    project.scenes[0]!.sources.push({
-      id: 'group-root', name: 'Group', kind: 'group', visible: true, muted: false, volume: 1,
-      transform: { x: 0, y: 0, width: 1, height: 1 },
-      children: [{ id: 'group-child', name: 'Nested', kind: 'group', visible: true, muted: false, volume: 1, transform: { x: 0, y: 0, width: 1, height: 1 }, children: [leaf] }],
+  it('accepts nested groups, including at the maximum nesting depth', async () => {
+    const nested = buildProject((project) => {
+      addSource(project, groupSource('group-root', 'Group', [groupSource('group-child', 'Nested', [groupLeaf])]));
     });
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-    expect((await new ProjectStore(directory).load()).project.scenes[0]?.sources[0]?.children?.[0]?.children?.[0]?.id).toBe('group-leaf');
+    const { workspace: nestedWorkspace } = await openSeeded(nested);
+    expect(nestedWorkspace.project.scenes[0]?.sources[0]?.children?.[0]?.children?.[0]?.id).toBe('group-leaf');
 
-    const maxDepthDirectory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-max-depth-groups-'));
-    temporaryDirectories.push(maxDepthDirectory);
-    const maxDepthProject = createDefaultProject();
-    let maxDepthSource: StreamSource = leaf;
-    for (let depth = 0; depth < MAX_SOURCE_GROUP_DEPTH; depth += 1) {
-      maxDepthSource = { id: `max-group-${depth}`, name: `Max Group ${depth}`, kind: 'group', visible: true, muted: false, volume: 1, transform: { x: 0, y: 0, width: 1, height: 1 }, children: [maxDepthSource] };
-    }
-    maxDepthProject.scenes[0]!.sources.push(maxDepthSource);
-    await writeFile(path.join(maxDepthDirectory, 'scene-collection.json'), JSON.stringify(maxDepthProject), 'utf8');
-    expect((await new ProjectStore(maxDepthDirectory).load()).project.scenes[0]?.sources[0]?.id).toBe(`max-group-${MAX_SOURCE_GROUP_DEPTH - 1}`);
-
-    const tooDeepDirectory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-deep-groups-'));
-    temporaryDirectories.push(tooDeepDirectory);
-    const tooDeepProject = createDefaultProject();
-    let nested: StreamSource = leaf;
-    for (let depth = 0; depth <= MAX_SOURCE_GROUP_DEPTH; depth += 1) {
-      nested = { id: `group-${depth}`, name: `Group ${depth}`, kind: 'group', visible: true, muted: false, volume: 1, transform: { x: 0, y: 0, width: 1, height: 1 }, children: [nested] };
-    }
-    tooDeepProject.scenes[0]!.sources.push(nested);
-    await writeFile(path.join(tooDeepDirectory, 'scene-collection.json'), JSON.stringify(tooDeepProject), 'utf8');
-    await expect(new ProjectStore(tooDeepDirectory).load()).rejects.toThrow('Source groups exceed the maximum nesting depth.');
-
-    const duplicateDirectory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-duplicate-group-ids-'));
-    temporaryDirectories.push(duplicateDirectory);
-    const duplicateProject = createDefaultProject();
-    duplicateProject.scenes[0]!.sources.push({
-      id: 'shared-id', name: 'Group', kind: 'group', visible: true, muted: false, volume: 1,
-      transform: { x: 0, y: 0, width: 1, height: 1 },
-      children: [{
-        id: 'shared-id', name: 'Child', kind: 'text', visible: true, muted: false, volume: 1,
-        transform: { x: 0, y: 0, width: 1, height: 1 }, text: 'Child', color: '#ffffff',
-      }],
-    });
-    await writeFile(path.join(duplicateDirectory, 'scene-collection.json'), JSON.stringify(duplicateProject), 'utf8');
-    await expect(new ProjectStore(duplicateDirectory).load()).rejects.toThrow('Project contains duplicate source IDs.');
-  });
-});
-
-describe('LumaStream source rotation persistence', () => {
-  it('defaults legacy transforms to zero rotation and round-trips configured rotation', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-rotation-'));
-    temporaryDirectories.push(directory);
-    const legacy = projectWithDisplaySource();
-    const legacySource = legacy.scenes[0]?.sources.find((source) => source.id === 'display-source');
-    if (!legacySource) throw new Error('Display source was not created.');
-    delete legacySource.transform.rotation;
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(legacy), 'utf8');
-
-    const store = new ProjectStore(directory);
-    const loaded = await store.load();
-    expect(loaded.project.scenes[0]?.sources.find((source) => source.id === legacySource.id)?.transform.rotation).toBe(0);
-    const rotated: StreamProject = {
-      ...loaded.project,
-      scenes: loaded.project.scenes.map((scene) => ({
-        ...scene,
-        sources: scene.sources.map((source) => source.id === legacySource.id
-          ? { ...source, transform: { ...source.transform, rotation: -37.5 } }
-          : source),
-      })),
-    };
-    await store.save(loaded.activeCollectionId, loaded.activeProfileId, rotated);
-    expect((await store.load()).project.scenes[0]?.sources.find((source) => source.id === legacySource.id)?.transform.rotation).toBe(-37.5);
-  });
-
-  it('rejects source rotation outside the canonical range', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-rotation-invalid-'));
-    temporaryDirectories.push(directory);
-    const project = projectWithDisplaySource();
-    const captureSource = project.scenes[0]?.sources.find((source) => source.id === 'display-source');
-    if (!captureSource) throw new Error('Display source was not created.');
-    captureSource.transform.rotation = 181;
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('Project contains an invalid source transform.');
+    const maxDepth = buildProject((project) => { addSource(project, nestedGroups(MAX_SOURCE_GROUP_DEPTH, 'max-group', 'Max Group')); });
+    const { workspace: maxDepthWorkspace } = await openSeeded(maxDepth);
+    expect(maxDepthWorkspace.project.scenes[0]?.sources[0]?.id).toBe(`max-group-${MAX_SOURCE_GROUP_DEPTH - 1}`);
   });
 });
 
 describe('LumaStream Scene source persistence', () => {
   it('round-trips Scene source references and remaps scene, source, and hotkey IDs when duplicating a collection', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-scene-source-'));
-    temporaryDirectories.push(directory);
-    const store = new ProjectStore(directory);
+    const { store } = await tmpStore();
     const initial = await store.load();
     const project = structuredClone(initial.project);
     const owner = project.scenes[0]!;
     const target = { id: 'reusable-scene', name: 'Reusable', sources: [] };
-    owner.sources.push({
-      id: 'scene-reference', name: 'Reusable', kind: 'scene', visible: true, muted: false, volume: 1,
-      transform: { x: 120, y: 90, width: 960, height: 540 }, referencedSceneId: target.id,
-    });
+    owner.sources.push({ ...sceneSource('scene-reference', 'Reusable', target.id), transform: { x: 120, y: 90, width: 960, height: 540 } });
     project.scenes.push(target);
     project.sceneSwitchHotkeys = { [owner.id]: 'Control+1', [target.id]: 'Control+2' };
     project.sourceVisibilityHotkeys = { 'scene-reference': 'Control+Shift+1' };
@@ -1304,116 +1132,47 @@ describe('LumaStream Scene source persistence', () => {
     expect(duplicate.project.sceneSwitchHotkeys).toEqual({ [duplicateOwner.id]: 'Control+1', [duplicateTarget.id]: 'Control+2' });
     expect(duplicate.project.sourceVisibilityHotkeys).toEqual({ [duplicateReference!.id]: 'Control+Shift+1' });
   });
-
-  it('rejects missing targets, self and indirect cycles, and references on non-Scene sources', async () => {
-    const invalidProjects: Array<{ project: StreamProject; error: string }> = [];
-    const missing = createDefaultProject();
-    missing.scenes[0]!.sources.push({
-      id: 'scene-ref', name: 'Missing', kind: 'scene', referencedSceneId: 'absent', visible: true, muted: false, volume: 1,
-      transform: { x: 0, y: 0, width: 1920, height: 1080 },
-    });
-    invalidProjects.push({ project: missing, error: 'A scene source references a scene that does not exist.' });
-
-    const selfCycle = createDefaultProject();
-    selfCycle.scenes[0]!.sources.push({
-      id: 'scene-ref', name: 'Self', kind: 'scene', referencedSceneId: selfCycle.scenes[0]!.id, visible: true, muted: false, volume: 1,
-      transform: { x: 0, y: 0, width: 1920, height: 1080 },
-    });
-    invalidProjects.push({ project: selfCycle, error: 'Scene references cannot contain a cycle.' });
-
-    const indirectCycle = createDefaultProject();
-    const first = indirectCycle.scenes[0]!;
-    const second = { id: 'second-scene', name: 'Second', sources: [] as StreamSource[] };
-    first.sources.push({
-      id: 'first-to-second', name: 'Second', kind: 'scene', referencedSceneId: second.id, visible: true, muted: false, volume: 1,
-      transform: { x: 0, y: 0, width: 1920, height: 1080 },
-    });
-    second.sources.push({
-      id: 'second-to-first', name: 'First', kind: 'scene', referencedSceneId: first.id, visible: true, muted: false, volume: 1,
-      transform: { x: 0, y: 0, width: 1920, height: 1080 },
-    });
-    indirectCycle.scenes.push(second);
-    invalidProjects.push({ project: indirectCycle, error: 'Scene references cannot contain a cycle.' });
-
-    const wrongKind = createDefaultProject();
-    wrongKind.scenes[0]!.sources.push({
-      id: 'color-ref', name: 'Color', kind: 'color', color: '#ffffff', referencedSceneId: wrongKind.scenes[0]!.id, visible: true, muted: false, volume: 1,
-      transform: { x: 0, y: 0, width: 1920, height: 1080 },
-    });
-    invalidProjects.push({ project: wrongKind, error: 'Project contains an invalid Scene source reference.' });
-
-    for (const { project, error } of invalidProjects) {
-      const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-invalid-scene-ref-'));
-      temporaryDirectories.push(directory);
-      await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-      await expect(new ProjectStore(directory).load()).rejects.toThrow(error);
-    }
-  });
 });
 
 describe('LumaStream camera capture settings persistence', () => {
   it('round-trips selected camera resolution and frame rate', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    const store = new ProjectStore(directory);
+    const { store } = await tmpStore();
     const workspace = await store.load();
-    const project = {
-      ...workspace.project,
-      scenes: workspace.project.scenes.map((scene, index) => index === 0 ? {
-        ...scene,
-        sources: [...scene.sources, {
-          id: 'camera-source', name: 'USB Camera', kind: 'camera' as const, visible: true, muted: false, volume: 1,
-          transform: { x: 0, y: 0, width: 640, height: 360 }, deviceId: 'camera-device',
-          cameraResolution: '1920x1080' as const, cameraFrameRate: 60 as const,
-        }],
-      } : scene),
-    };
-    await store.save(workspace.activeCollectionId, workspace.activeProfileId, project);
+    const project = structuredClone(workspace.project);
+    addSource(project, cameraSource({
+      name: 'USB Camera', transform: { x: 0, y: 0, width: 640, height: 360 }, deviceId: 'camera-device',
+      cameraResolution: '1920x1080', cameraFrameRate: 60,
+    }));
+    await saveProject(store, workspace, project);
 
-    const camera = (await store.load()).project.scenes[0]?.sources.find((source) => source.id === 'camera-source');
+    const camera = sourceById((await store.load()).project, 'camera-source');
     expect(camera).toMatchObject({ deviceId: 'camera-device', cameraResolution: '1920x1080', cameraFrameRate: 60 });
-  });
-
-  it('rejects camera modes outside the supported presets', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-project-'));
-    temporaryDirectories.push(directory);
-    const project = createDefaultProject();
-    project.scenes[0]!.sources.push({
-      id: 'camera-source', name: 'USB Camera', kind: 'camera', visible: true, muted: false, volume: 1,
-      transform: { x: 0, y: 0, width: 640, height: 360 }, cameraFrameRate: 120 as never,
-    });
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(project), 'utf8');
-    await expect(new ProjectStore(directory).load()).rejects.toThrow('Project contains invalid camera frame-rate settings.');
   });
 });
 
 describe('LumaStream output profile persistence', () => {
+  const configureOutput = (project: StreamProject): StreamProject => ({
+    ...project,
+    output: { ...project.output, baseWidth: 2560, baseHeight: 1440, width: 1280, height: 720 },
+    hotkeys: { ...project.hotkeys, toggleRecording: 'Control+Alt+R' },
+  });
+
   it('seeds Profile 1 from a legacy project without losing output settings or hotkeys', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-profiles-'));
-    temporaryDirectories.push(directory);
     const legacy = createDefaultProject();
     legacy.output.width = 2560;
     legacy.output.height = 1440;
     legacy.hotkeys.toggleRecording = 'Control+Alt+R';
-    await writeFile(path.join(directory, 'scene-collection.json'), JSON.stringify(legacy), 'utf8');
 
-    const workspace = await new ProjectStore(directory).load();
+    const { workspace } = await openSeeded(legacy);
     expect(workspace.profiles).toEqual([{ id: workspace.activeProfileId, name: 'Profile 1' }]);
     expect(workspace.project.output.width).toBe(2560);
     expect(workspace.project.hotkeys.toggleRecording).toBe('Control+Alt+R');
   });
 
   it('shares active profile output settings across scene collections', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-profiles-'));
-    temporaryDirectories.push(directory);
-    const store = new ProjectStore(directory);
+    const { store } = await tmpStore();
     const original = await store.load();
-    const configured = {
-      ...original.project,
-      output: { ...original.project.output, baseWidth: 2560, baseHeight: 1440, width: 1280, height: 720 },
-      hotkeys: { ...original.project.hotkeys, toggleRecording: 'Control+Alt+R' },
-    };
-    await store.save(original.activeCollectionId, original.activeProfileId, configured);
+    await saveProject(store, original, configureOutput(original.project));
 
     const secondCollection = await store.create('Second Show', false);
     expect(secondCollection.activeProfileId).toBe(original.activeProfileId);
@@ -1428,9 +1187,7 @@ describe('LumaStream output profile persistence', () => {
   });
 
   it('duplicates, renames, activates, and deletes profiles while preserving the final profile', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-profiles-'));
-    temporaryDirectories.push(directory);
-    const store = new ProjectStore(directory);
+    const { store } = await tmpStore();
     const original = await store.load();
     const duplicate = await store.createProfile('Backup Setup', true);
     expect(duplicate.profiles).toHaveLength(2);
@@ -1447,27 +1204,18 @@ describe('LumaStream output profile persistence', () => {
   });
 
   it('rejects saves queued against a profile after another profile becomes active', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-profiles-'));
-    temporaryDirectories.push(directory);
-    const store = new ProjectStore(directory);
+    const { store } = await tmpStore();
     const original = await store.load();
     const changed = await store.createProfile('New Output', false);
-    await expect(store.save(original.activeCollectionId, original.activeProfileId, original.project))
+    await expect(saveProject(store, original, original.project))
       .rejects.toThrow('The active profile changed before these settings could be saved.');
     expect(changed.activeProfileId).not.toBe(original.activeProfileId);
   });
 
   it('exports and imports validated profiles with a unique name when one already exists', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-profiles-'));
-    temporaryDirectories.push(directory);
-    const store = new ProjectStore(directory);
+    const { store } = await tmpStore();
     const original = await store.load();
-    const configured = {
-      ...original.project,
-      output: { ...original.project.output, baseWidth: 2560, baseHeight: 1440, width: 1280, height: 720 },
-      hotkeys: { ...original.project.hotkeys, toggleRecording: 'Control+Alt+R' },
-    };
-    await store.save(original.activeCollectionId, original.activeProfileId, configured);
+    await saveProject(store, original, configureOutput(original.project));
     const exported = await store.exportProfile(original.activeProfileId);
     expect(exported.format).toBe('lumastream-profile');
 
@@ -1486,13 +1234,11 @@ describe('LumaStream output profile persistence', () => {
 
 describe('LumaStream shutdown persistence drain', () => {
   it('waits for accepted revisions and loads after queued writes in a temporary profile', async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), 'lumastream-shutdown-'));
-    temporaryDirectories.push(directory);
-    const store = new ProjectStore(directory);
+    const { directory, store } = await tmpStore();
     const original = await store.load();
     const first = { ...original.project, studioMode: true };
     const latest = { ...first, scenes: first.scenes.map((scene) => ({ ...scene, name: 'Newest revision' })) };
-    const writes = [store.save(original.activeCollectionId, original.activeProfileId, first), store.save(original.activeCollectionId, original.activeProfileId, latest)];
+    const writes = [saveProject(store, original, first), saveProject(store, original, latest)];
     const loaded = store.load();
     await store.flush();
     await Promise.all(writes);

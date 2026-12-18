@@ -1,42 +1,9 @@
-import { toPlaylistItemOwnerColumns } from '@lumacast/composition';
-import type { ThemeOwnerType, SlideBackgroundSource, PresentationTheme } from '@lumacast/composition';
-import { nowIso } from '@lumacast/kernel';
+import type { ThemeOwnerType, SlideBackgroundSource } from '@lumacast/composition';
 import type { Id } from '@lumacast/kernel';
 import type { AppSnapshot, SnapshotPatch } from '@lumacast/protocol';
 import { defineMethods } from './define';
-import { DEFAULT_W, DEFAULT_H, MEDIA_ASSET_TABLES, THEME_CONTAINER_KIND_BY_TABLE, chunkValues, encodeOverrideKeysColumn } from './support';
+import { MEDIA_ASSET_TABLES, chunkValues } from './support';
 import type { ThemeTableName, BuildPatchSpec } from './support';
-
-/** Named SQL statements for this module. */
-const SQL = {
-  insertSlideTags: `INSERT INTO slide_tags (id, name, color_key, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-  insertTimers: `INSERT INTO timers (id, name, kind, duration_seconds, target_time, elapsed_start_seconds, elapsed_end_seconds, allow_overrun, format, thresholds_json, order_index, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  insertPresentations: `INSERT INTO presentations (id, title, theme_id, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-  insertLyrics: `INSERT INTO lyrics (id, title, theme_id, blank_slide_mode, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  insertSlides: `INSERT INTO slides (id, presentation_id, lyric_id, kind, width, height, notes, background_json, background_source, order_index, tag_id, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  insertSlideElements: `INSERT INTO slide_elements
-    (id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, theme_override_keys_json, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  insertPlaylists: `INSERT INTO playlists (id, name, icon, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-  insertPlaylistEntries: `INSERT INTO playlist_entries (id, playlist_id, kind, presentation_id, lyric_id, label, color_key, order_index, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  insertImageAssets: `INSERT INTO image_assets (id, name, src, width, height, duration, codec, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  insertVideoAssets: `INSERT INTO video_assets (id, name, src, width, height, duration, codec, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  insertAudioAssets: `INSERT INTO audio_assets (id, name, src, width, height, duration, codec, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  insertOverlays: `INSERT INTO overlays (id, name, enabled, animation_json, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  insertStages: `INSERT INTO stages (id, name, width, height, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  insertCues: `INSERT INTO cues (id, kind, payload_json, failure_policy, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-  insertAutomations: `INSERT INTO automations (id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, steps_json, order_index, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  insertTriggerBindings: `INSERT INTO trigger_bindings
-    (id, trigger_type, source_id, target_type, target_id, config_json, enabled, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  insertPlaybackSchedules: `INSERT INTO playback_schedules
-     (id, item_ref_json, enabled, kind, steps_json, audio_asset_id, markers_json, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-} as const;
 
 export interface SnapshotApi {
   getSnapshot(): AppSnapshot;
@@ -125,12 +92,11 @@ export const snapshotApi = defineMethods<SnapshotApi>({
    * parent-before-child upserts.
    */
   applyPatch(patch: SnapshotPatch): void {
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       this.db.pragma('defer_foreign_keys = ON');
       this.applySnapshotPatchDeletes(patch);
       this.applySnapshotPatchUpserts(patch);
-    });
-    tx();
+    })();
   },
 
   /**
@@ -143,7 +109,8 @@ export const snapshotApi = defineMethods<SnapshotApi>({
    * `insertProjectBackupRows` use for the project-backup restore path.
    */
   restoreFromSnapshot(snapshot: AppSnapshot): AppSnapshot {
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
+      this.db.pragma('defer_foreign_keys = ON');
       this.db.exec(`
         DELETE FROM trigger_bindings;
         DELETE FROM automations;
@@ -167,235 +134,21 @@ export const snapshotApi = defineMethods<SnapshotApi>({
         DELETE FROM audio_assets;
       `);
 
-      const insertThemeRow = (table: ThemeTableName, themes: readonly PresentationTheme[]): void => {
-        const insert = this.db.prepare(`INSERT INTO ${table} (id, name, width, height, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`);
-        const containerKind = THEME_CONTAINER_KIND_BY_TABLE[table];
-        for (const theme of themes) {
-          const themeSlideId = theme.slideId ?? `${theme.id}:slide`;
-          insert.run(theme.id, theme.name, theme.width, theme.height, theme.order, theme.createdAt, theme.updatedAt);
-          this.createContainerSlide(themeSlideId, containerKind, theme.id, theme.width, theme.height, theme.createdAt);
-          this.replaceContainerElements(themeSlideId, theme.elements, theme.updatedAt);
-        }
-      };
-      insertThemeRow('presentation_themes', snapshot.presentationThemes);
-      insertThemeRow('lyric_themes', snapshot.lyricThemes);
-      insertThemeRow('overlay_themes', snapshot.overlayThemes);
-
-      const insertSlideTag = this.db.prepare(
-        SQL.insertSlideTags
-      );
-      for (const tag of snapshot.slideTags ?? []) {
-        insertSlideTag.run(tag.id, tag.name, tag.colorKey, tag.order, tag.createdAt, tag.updatedAt);
-      }
-
-      const insertTimer = this.db.prepare(
-        SQL.insertTimers
-      );
-      for (const timer of snapshot.timers ?? []) {
-        insertTimer.run(
-          timer.id, timer.name, timer.kind, timer.durationSeconds, timer.targetTime,
-          timer.elapsedStartSeconds, timer.elapsedEndSeconds, timer.allowOverrun ? 1 : 0, timer.format,
-          JSON.stringify(timer.thresholds), timer.order, timer.createdAt, timer.updatedAt,
-        );
-      }
-
-      const insertPresentation = this.db.prepare(
-        SQL.insertPresentations
-      );
-      for (const presentation of snapshot.presentations) {
-        insertPresentation.run(presentation.id, presentation.title, presentation.themeId ?? null, presentation.order, presentation.createdAt, presentation.updatedAt);
-      }
-
-      const insertLyric = this.db.prepare(
-        SQL.insertLyrics
-      );
-      for (const lyric of snapshot.lyrics) {
-        insertLyric.run(lyric.id, lyric.title, lyric.themeId ?? null, lyric.blankSlideMode ?? 'none', lyric.order, lyric.createdAt, lyric.updatedAt);
-      }
-
-      const insertSlide = this.db.prepare(
-        SQL.insertSlides
-      );
-      for (const slide of snapshot.slides) {
-        const backgroundJson = slide.background ? JSON.stringify(slide.background) : null;
-        insertSlide.run(
-          slide.id,
-          slide.presentationId,
-          slide.lyricId,
-          slide.kind,
-          slide.width,
-          slide.height,
-          slide.notes,
-          backgroundJson,
-          slide.backgroundSource ?? 'local',
-          slide.order,
-          slide.tagId ?? null,
-          slide.createdAt,
-          slide.updatedAt,
-        );
-      }
-
-      const insertSlideElement = this.db.prepare(
-        SQL.insertSlideElements
-      );
-      // `snapshot.slideElements` (from `getSlideElements()`) is scoped to
-      // item content slides, matching `snapshot.slides` exactly. Theme/
-      // overlay/stage container elements are restored separately above/below
-      // via `replaceContainerElements`, reusing the same element ids.
-      for (const element of snapshot.slideElements) {
-        insertSlideElement.run(
-          element.id,
-          element.slideId,
-          element.type,
-          element.x,
-          element.y,
-          element.width,
-          element.height,
-          element.rotation,
-          element.opacity,
-          element.zIndex,
-          element.layer,
-          JSON.stringify(element.payload),
-          element.sourceThemeElementId ?? null,
-          encodeOverrideKeysColumn(element.themeOverrideKeys),
-          element.createdAt,
-          element.updatedAt,
-        );
-      }
-
-      const insertPlaylist = this.db.prepare(
-        SQL.insertPlaylists
-      );
-      for (const playlist of snapshot.playlists) {
-        insertPlaylist.run(playlist.id, playlist.name, playlist.icon ?? null, playlist.order, playlist.createdAt, playlist.updatedAt);
-      }
-
-      const insertEntry = this.db.prepare(
-        SQL.insertPlaylistEntries
-      );
-      for (const row of snapshot.playlistEntries) {
-        if (row.kind === 'separator') {
-          insertEntry.run(row.id, row.playlistId, 'separator', null, null, row.label, row.colorKey, row.order, row.createdAt, row.updatedAt);
-        } else {
-          const owner = toPlaylistItemOwnerColumns(row.reference);
-          insertEntry.run(row.id, row.playlistId, 'item', owner.presentationId, owner.lyricId, null, null, row.order, row.createdAt, row.updatedAt);
-        }
-      }
-
-      const insertImageAsset = this.db.prepare(
-        SQL.insertImageAssets
-      );
-      const insertVideoAsset = this.db.prepare(
-        SQL.insertVideoAssets
-      );
-      const insertAudioAsset = this.db.prepare(
-        SQL.insertAudioAssets
-      );
-      for (const asset of snapshot.mediaAssets) {
-        const stmt = asset.type === 'image' ? insertImageAsset : asset.type === 'video' ? insertVideoAsset : insertAudioAsset;
-        stmt.run(
-          asset.id,
-          asset.name,
-          asset.src,
-          asset.width ?? null,
-          asset.height ?? null,
-          asset.duration ?? null,
-          asset.codec ?? null,
-          asset.order,
-          asset.createdAt,
-          asset.updatedAt,
-        );
-      }
-
-      const insertOverlay = this.db.prepare(
-        SQL.insertOverlays
-      );
-      snapshot.overlays.forEach((overlay, overlayIndex) => {
-        const overlaySlideId = overlay.slideId ?? `${overlay.id}:slide`;
-        // An undo/redo restore round-trips whatever `order` the snapshot
-        // carried; a legacy snapshot without one falls back to array position
-        // so the list keeps the order the caller was showing.
-        insertOverlay.run(overlay.id, overlay.name, overlay.enabled ? 1 : 0, JSON.stringify(overlay.animation), overlay.order ?? overlayIndex, overlay.createdAt, overlay.updatedAt);
-        this.createContainerSlide(overlaySlideId, 'overlay', overlay.id, DEFAULT_W, DEFAULT_H, overlay.createdAt);
-        this.replaceContainerElements(overlaySlideId, overlay.elements, overlay.updatedAt);
+      // The rows go back through the same upserts `applyPatch` uses; on freshly
+      // emptied tables they are plain inserts, and container backgrounds survive.
+      // A legacy snapshot without an explicit `order` keeps the array position.
+      const withOrder = <Row extends { order?: number }>(rows: readonly Row[]): Row[] =>
+        rows.map((row, index) => ({ ...row, order: row.order ?? index }));
+      this.applySnapshotPatchUpserts({
+        version: this.patchVersion,
+        deletes: {},
+        upserts: {
+          ...snapshot,
+          overlays: withOrder(snapshot.overlays),
+          automations: withOrder(snapshot.automations),
+        },
       });
-
-      const insertStage = this.db.prepare(
-        SQL.insertStages
-      );
-      for (const stage of snapshot.stages) {
-        const stageSlideId = stage.slideId ?? `${stage.id}:slide`;
-        insertStage.run(stage.id, stage.name, stage.width, stage.height, stage.order, stage.createdAt, stage.updatedAt);
-        this.createContainerSlide(stageSlideId, 'stage', stage.id, stage.width, stage.height, stage.createdAt);
-        this.replaceContainerElements(stageSlideId, stage.elements, stage.updatedAt);
-      }
-
-      const insertCue = this.db.prepare(
-        SQL.insertCues
-      );
-      for (const cue of snapshot.cues) {
-        insertCue.run(cue.id, cue.kind, JSON.stringify(cue.payload), cue.failurePolicy, cue.createdAt, cue.updatedAt);
-      }
-
-      const insertAutomation = this.db.prepare(
-        SQL.insertAutomations
-      );
-      snapshot.automations.forEach((automation, automationIndex) => {
-        insertAutomation.run(
-          automation.id,
-          automation.name,
-          automation.description,
-          automation.scopeLevel,
-          automation.onScopeExit,
-          automation.loopEnabled ? 1 : 0,
-          automation.loopCount,
-          JSON.stringify(automation.steps),
-          automation.order ?? automationIndex,
-          automation.createdAt,
-          automation.updatedAt,
-        );
-      });
-
-      const insertTriggerBinding = this.db.prepare(
-        SQL.insertTriggerBindings
-      );
-      for (const binding of snapshot.triggerBindings) {
-        insertTriggerBinding.run(
-          binding.id,
-          binding.triggerType,
-          binding.sourceId,
-          binding.targetType,
-          binding.targetId,
-          JSON.stringify(binding.config),
-          binding.enabled ? 1 : 0,
-          binding.createdAt,
-          binding.updatedAt,
-        );
-      }
-
-      // Schedules carry no timestamps on the wire and no foreign keys in the
-      // schema: restore inserts them verbatim (stale references included —
-      // undo/redo must round-trip, never validate) with a single restore
-      // timestamp for both columns.
-      const restoreScheduleAt = nowIso();
-      const insertPlaybackSchedule = this.db.prepare(
-        SQL.insertPlaybackSchedules
-      );
-      for (const schedule of snapshot.playbackSchedules ?? []) {
-        insertPlaybackSchedule.run(
-          schedule.id,
-          schedule.itemRef ? JSON.stringify(schedule.itemRef) : null,
-          schedule.enabled ? 1 : 0,
-          schedule.kind,
-          schedule.kind === 'slide-timing' ? JSON.stringify(schedule.steps) : null,
-          schedule.kind === 'audio-sync' ? schedule.audioAssetId : null,
-          schedule.kind === 'audio-sync' ? JSON.stringify(schedule.markers) : null,
-          restoreScheduleAt,
-          restoreScheduleAt,
-        );
-      }
-    });
-    tx();
+    })();
     this.patchVersion += 1;
     return this.getSnapshot();
   },

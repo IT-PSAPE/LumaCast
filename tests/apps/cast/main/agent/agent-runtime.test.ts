@@ -660,11 +660,15 @@ describe('stop-reason handling', () => {
     return { type: 'done', stopReason, assistant };
   }
 
-  it('treats max_tokens as an error while preserving partial text', async () => {
+  it.each([
+    ['max_tokens', 'Partial response', 'output limit'],
+    ['refusal', 'I cannot', 'declined'],
+    ['other', 'Hmm', 'unexpectedly'],
+  ] as const)('treats %s as an error while preserving partial text', async (stopReason, partial, messagePart) => {
     const thread = newThread();
     const { runtime } = makeRuntime(() => [
-      textDelta('Partial response'),
-      doneWithReason('max_tokens', [{ type: 'text', text: 'Partial response' }]),
+      textDelta(partial),
+      doneWithReason(stopReason, [{ type: 'text', text: partial }]),
     ]);
 
     await runtime.sendMessage({ threadId: thread.id, text: 'go' });
@@ -672,43 +676,11 @@ describe('stop-reason handling', () => {
 
     expect(finished.reason).toBe('error');
     expect(errorEvents()).toEqual([
-      expect.objectContaining({ type: 'run_error', code: 'provider', message: expect.stringContaining('output limit') }),
+      expect.objectContaining({ type: 'run_error', code: 'provider', message: expect.stringContaining(messagePart) }),
     ]);
     const stored = threadStore.get(thread.id);
     const assistantMsg = stored?.messages.find((message) => message.role === 'assistant');
-    expect(assistantMsg?.parts).toEqual([{ type: 'text', text: 'Partial response' }, expect.objectContaining({ type: 'error', code: 'provider' })]);
-  });
-
-  it('treats refusal as an error while preserving partial text', async () => {
-    const thread = newThread();
-    const { runtime } = makeRuntime(() => [
-      textDelta('I cannot'),
-      doneWithReason('refusal', [{ type: 'text', text: 'I cannot' }]),
-    ]);
-
-    await runtime.sendMessage({ threadId: thread.id, text: 'go' });
-    const finished = await waitForFinish();
-
-    expect(finished.reason).toBe('error');
-    expect(errorEvents()).toEqual([
-      expect.objectContaining({ type: 'run_error', code: 'provider', message: expect.stringContaining('declined') }),
-    ]);
-  });
-
-  it('treats other stop reason as an error', async () => {
-    const thread = newThread();
-    const { runtime } = makeRuntime(() => [
-      textDelta('Hmm'),
-      doneWithReason('other', [{ type: 'text', text: 'Hmm' }]),
-    ]);
-
-    await runtime.sendMessage({ threadId: thread.id, text: 'go' });
-    const finished = await waitForFinish();
-
-    expect(finished.reason).toBe('error');
-    expect(errorEvents()).toEqual([
-      expect.objectContaining({ type: 'run_error', code: 'provider', message: expect.stringContaining('unexpectedly') }),
-    ]);
+    expect(assistantMsg?.parts).toEqual([{ type: 'text', text: partial }, expect.objectContaining({ type: 'error', code: 'provider' })]);
   });
 
   it('treats a done event with end_turn but pending tool calls as an error', async () => {

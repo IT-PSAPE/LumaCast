@@ -16,10 +16,6 @@ let logFilePath: string | null = null;
 let logsDirPath: string | null = null;
 let writeStream: fs.WriteStream | null = null;
 let initialized = false;
-// Bytes the log file held when this session started (always 0 in practice
-// because we open with 'a' on a unique session-stamped path, but capture
-// it explicitly so the tailer's offset semantics are unambiguous).
-let sessionStartByteOffset = 0;
 
 export interface LoggerInitOptions {
   appVersion?: string;
@@ -52,7 +48,6 @@ export function initializeLogger(baseDir: string, options: LoggerInitOptions = {
       writeStream = null;
       console.error('[logger] Log file is unavailable:', error);
     });
-    sessionStartByteOffset = 0;
   } catch (error) {
     writeStream = null;
     console.error('[logger] Could not open log file:', error);
@@ -181,8 +176,6 @@ export function readLogSession(filePath: string, offset: number, limit: number):
 
   return { totalBytes, nextOffset: totalBytes, lines: trimmed };
 }
-
-export const __sessionStartByteOffsetForTests = (): number => sessionStartByteOffset;
 
 // Deterministically closes the session write stream, resolving only once
 // any buffered writes have actually been flushed, so tests can tear down a

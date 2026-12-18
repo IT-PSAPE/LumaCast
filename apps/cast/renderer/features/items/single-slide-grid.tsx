@@ -8,12 +8,10 @@ import { SortableList, VIRTUALIZED_SORTABLE_MEASURING } from '@renderer/componen
 import { getSlideVisualState } from '../../utils/slides';
 import { itemRefsEqual } from '../../utils/navigation-context-utils';
 import { VirtualizedThumbnailGrid } from '@renderer/components/layout/thumbnail-grid';
-import { SlideGridTile } from './slide-grid-tile';
+import { SlideGridTile } from './slide-grid-tile-body';
 import { SortableSlideGridTile } from './sortable-slide-grid-tile';
 import { useSlideReorder } from './use-slide-reorder';
-import { useSlideRangeSelection } from '../../hooks/use-slide-range-selection';
-import { useSlideSelectionKeyboard } from '../../hooks/use-slide-selection-keyboard';
-import { useSlideBulkActions } from './use-slide-bulk-actions';
+import { useSlideListSelection } from './use-slide-list-selection';
 import type { SlideBrowserIntegrations } from './slide-browser-integrations';
 
 export function SingleSlideGrid({ integrations }: { integrations: SlideBrowserIntegrations }) {
@@ -28,29 +26,17 @@ export function SingleSlideGrid({ integrations }: { integrations: SlideBrowserIn
     virtualScrollToRowIndexRef.current?.(Math.floor(index / gridItemSize));
   }, [gridItemSize]);
   const showLiveState = !isDetachedDeckBrowser && itemRefsEqual(currentItemRef, currentOutputItemRef);
-  const slideIds = useMemo(() => persistedSlides.map((slide) => slide.id), [persistedSlides]);
-  const selection = useSlideRangeSelection(
-    slideIds,
+  const { selectedIds, selection, handleSelectionKeys } = useSlideListSelection({
+    slides: persistedSlides,
     currentSlideIndex,
-    currentItemRef ? `${currentItemRef.type}:${currentItemRef.id}` : null,
-  );
-  const authoredSlideIds = useMemo(() => persistedSlides.filter((slide) => !slide.runtimeBlank).map((slide) => slide.id), [persistedSlides]);
-  const keyboardActionSlideIds = useMemo(() => selection.selectedSlideIds.size > 0
-    ? authoredSlideIds.filter((id) => selection.selectedSlideIds.has(id))
-    : persistedSlides[currentSlideIndex] && !persistedSlides[currentSlideIndex].runtimeBlank
-      ? [persistedSlides[currentSlideIndex].id]
-      : [], [authoredSlideIds, currentSlideIndex, persistedSlides, selection.selectedSlideIds]);
-  const bulkActions = useSlideBulkActions({ slides: persistedSlides, duplicateSlide, deleteSlide });
-  const handleSelectionKeys = useSlideSelectionKeyboard({
-    selectAll: () => selection.selectAll(authoredSlideIds),
-    clearSelection: selection.clearSelection,
-    duplicateSelected: () => bulkActions.duplicateSlides(keyboardActionSlideIds),
-    deleteSelected: () => bulkActions.deleteSlides(keyboardActionSlideIds),
+    scopeKey: currentItemRef ? `${currentItemRef.type}:${currentItemRef.id}` : null,
+    duplicateSlide,
+    deleteSlide,
   });
   const { items: slides, dnd } = useSlideReorder(
     persistedSlides,
     reorderSlide,
-    new Set(persistedSlides.filter((slide) => !slide.runtimeBlank && selection.selectedSlideIds.has(slide.id)).map((slide) => slide.id)),
+    selectedIds,
     persistedSlides[currentSlideIndex]?.id ?? null,
     setCurrentSlideIndex,
   );

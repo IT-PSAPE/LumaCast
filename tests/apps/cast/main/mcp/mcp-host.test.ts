@@ -301,6 +301,20 @@ describe('mcp-host HTTP security', () => {
     expect(response.status).toBe(401);
   });
 
+  it('rejects an empty bearer, a replayed stored hash, and a wrong-length stored hash', async () => {
+    await import('../../../../../apps/cast/main/mcp/mcp-host');
+    const port = await startHost({ clients: [testClient(), testClient({ id: 'client-2', tokenHash: 'short' })] });
+    for (const token of ['', hashToken(TEST_TOKEN), 'short']) {
+      expect((await fetch(endpointFor(port), { method: 'GET', headers: bearer(token) })).status).toBe(401);
+    }
+  });
+
+  it('rejects every bearer when no client is configured', async () => {
+    await import('../../../../../apps/cast/main/mcp/mcp-host');
+    const port = await startHost({ clients: [] });
+    expect((await fetch(endpointFor(port), { method: 'GET', headers: bearer() })).status).toBe(401);
+  });
+
   it('responds 404 to any path other than /mcp, even without a bearer', async () => {
     await import('../../../../../apps/cast/main/mcp/mcp-host');
     const port = await startHost();

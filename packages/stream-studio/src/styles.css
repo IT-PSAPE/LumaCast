@@ -1,7 +1,6 @@
 /* LumaStream studio styles: every class the studio components use, so an app only adds its own shell rules.
  * Cast owns the suite's palette and type scale in @lumacast/ui/theme.css; this file uses shared semantic tokens only. */
 
-.adaptive-popover { z-index: 45; overflow-y: auto; }
 
 .workbench { min-width: 0; min-height: 0; position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(280px, 1fr) 238px; overflow: hidden; background: var(--background-color-secondary); }
 .workbench-panel-resizer { position: absolute; left: 0; right: 0; bottom: 0; }

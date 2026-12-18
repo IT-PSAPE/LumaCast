@@ -1,5 +1,5 @@
 import { act, cleanup, render } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RuntimeVideoBank } from '../../../../packages/stream-studio/src/canvas/runtime-video-bank';
 import { toRuntimeSource } from '../../../../packages/stream-studio/src/source/source-runtime';
 import { currentSourceSlideIndex, isSourceSlideAutoAdvancing, navigateSlidePlayback, resetSlidePlaybackStore } from '../../../../packages/stream-studio/src/source/slideshow';
@@ -31,7 +31,7 @@ function bankProps(source: ReturnType<typeof toRuntimeSource>, options: {
   programSourceIds?: Set<string>;
   playbackSourceIds?: Set<string>;
   activeSourceIds?: Set<string>;
-  onMediaElement: (source: ReturnType<typeof toRuntimeSource>, element: HTMLMediaElement, programActive: boolean) => Promise<void>;
+  onMediaElement?: (source: ReturnType<typeof toRuntimeSource>, element: HTMLMediaElement, programActive: boolean) => Promise<void>;
   elements: Map<string, HTMLVideoElement>;
   mediaElements: Map<string, HTMLMediaElement>;
   images?: Map<string, HTMLImageElement>;
@@ -51,14 +51,46 @@ function bankProps(source: ReturnType<typeof toRuntimeSource>, options: {
     playbackSourceIds: options.playbackSourceIds ?? new Set<string>(),
     slideshowPlaybackSources: options.slideshowPlaybackSources,
     referencedSourceIds: options.referencedSourceIds ?? new Set([source.id]),
-    onMediaElement: options.onMediaElement,
+    onMediaElement: options.onMediaElement ?? vi.fn(() => Promise.resolve()),
     onMediaPlaybackState: vi.fn(),
     onBrowserElement: vi.fn(),
     onSourceStatus: options.onSourceStatus,
   };
 }
 
+/** Program, Preview and playback ownership for the same set of sources. */
+const onAir = (ids: Set<string>) => ({ activeSourceIds: ids, programSourceIds: ids, playbackSourceIds: ids });
+
+/** Preview only: the sources stay active for Preview but own no Program or playback. */
+const onPreview = (ids: Set<string>) => ({ activeSourceIds: ids, programSourceIds: new Set<string>(), playbackSourceIds: new Set<string>() });
+
+/** The single media source and empty element maps that each per-kind restore test starts from. */
+function mediaFixture(mediaKind: 'video' | 'audio', slug: string) {
+  const runtime = toRuntimeSource({ ...mediaSource(`${mediaKind}-${slug}`), mediaKind });
+  return {
+    runtime,
+    elements: new Map<string, HTMLVideoElement>(),
+    mediaElements: new Map<string, HTMLMediaElement>(),
+    ids: new Set([runtime.id]),
+    play: vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined),
+  };
+}
+
+/** Gives a remounted element a settable playhead, then lets the bank's restore run on `loadedmetadata`. */
+async function loadMetadata(element: HTMLMediaElement) {
+  let time = 0;
+  Object.defineProperty(element, 'currentTime', { configurable: true, get: () => time, set: (value: number) => { time = value; } });
+  Object.defineProperty(element, 'duration', { configurable: true, value: 60 });
+  element.dispatchEvent(new Event('loadedmetadata'));
+  await flushEffects();
+}
+
 describe('RuntimeVideoBank media ownership', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+  });
+
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
@@ -72,21 +104,17 @@ describe('RuntimeVideoBank media ownership', () => {
     const mediaElements = new Map<string, HTMLMediaElement>();
     const previewElements = new Map<string, HTMLMediaElement>();
     const ids = new Set([runtime.id]);
-    const onMediaElement = vi.fn<Parameters<typeof bankProps>[1]['onMediaElement']>().mockResolvedValue(undefined);
+    const onMediaElement = vi.fn<NonNullable<Parameters<typeof bankProps>[1]['onMediaElement']>>().mockResolvedValue(undefined);
     const onPreviewMediaElement = vi.fn();
     const onPreviewMediaPlaybackState = vi.fn();
     const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
 
     render(<RuntimeVideoBank
       {...bankProps(runtime, {
         elements,
         mediaElements,
         onMediaElement,
-        activeSourceIds: ids,
-        programSourceIds: ids,
-        playbackSourceIds: ids,
+        ...onAir(ids),
       })}
       previewSourceIds={ids}
       previewAuditionSourceIds={ids}
@@ -121,12 +149,10 @@ describe('RuntimeVideoBank media ownership', () => {
     const mediaElements = new Map<string, HTMLMediaElement>();
     const previewElements = new Map<string, HTMLMediaElement>();
     const previewIds = new Set([runtime.id]);
-    const onMediaElement = vi.fn<Parameters<typeof bankProps>[1]['onMediaElement']>().mockResolvedValue(undefined);
+    const onMediaElement = vi.fn<NonNullable<Parameters<typeof bankProps>[1]['onMediaElement']>>().mockResolvedValue(undefined);
     const onPreviewMediaElement = vi.fn();
     const onPreviewMediaPlaybackState = vi.fn();
     const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
 
     render(<RuntimeVideoBank
       {...bankProps(runtime, {
@@ -200,7 +226,6 @@ describe('RuntimeVideoBank media ownership', () => {
       elements: new Map(),
       mediaElements: new Map(),
       images,
-      onMediaElement: vi.fn(() => Promise.resolve()),
       onSourceStatus,
     })} />);
     await flushEffects();
@@ -212,7 +237,6 @@ describe('RuntimeVideoBank media ownership', () => {
       elements: new Map(),
       mediaElements: new Map(),
       images,
-      onMediaElement: vi.fn(() => Promise.resolve()),
       onSourceStatus,
     })} sources={[]} />);
     await flushEffects();
@@ -251,7 +275,6 @@ describe('RuntimeVideoBank media ownership', () => {
       elements: new Map(),
       mediaElements: new Map(),
       images,
-      onMediaElement: vi.fn(() => Promise.resolve()),
       onSourceStatus,
     })} />);
     await flushEffects();
@@ -280,8 +303,6 @@ describe('RuntimeVideoBank media ownership', () => {
     const runtime = toRuntimeSource(mediaSource());
     const mediaElements = new Map<string, HTMLMediaElement>();
     const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
     render(<RuntimeVideoBank {...bankProps(runtime, { elements: new Map(), mediaElements, onMediaElement: vi.fn(() => Promise.resolve()) })} />);
     await flushEffects();
     const video = mediaElements.get(runtime.id) as HTMLVideoElement;
@@ -306,8 +327,6 @@ describe('RuntimeVideoBank media ownership', () => {
     const previewRoute = vi.fn((_source: ReturnType<typeof toRuntimeSource>, _element: HTMLMediaElement, _programActive: boolean) => Promise.resolve());
     const updatedRoute = vi.fn((_source: ReturnType<typeof toRuntimeSource>, _element: HTMLMediaElement, _programActive: boolean) => Promise.resolve());
     const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
     const props = bankProps(runtime, { elements, mediaElements, onMediaElement: previewRoute });
     const view = render(<RuntimeVideoBank {...props} />);
     await flushEffects();
@@ -330,9 +349,7 @@ describe('RuntimeVideoBank media ownership', () => {
       elements,
       mediaElements,
       onMediaElement: updatedRoute,
-      activeSourceIds: programIds,
-      programSourceIds: programIds,
-      playbackSourceIds: programIds,
+      ...onAir(programIds),
     })} />);
     await flushEffects();
 
@@ -347,9 +364,7 @@ describe('RuntimeVideoBank media ownership', () => {
       elements,
       mediaElements,
       onMediaElement: previewRoute,
-      activeSourceIds: programIds,
-      programSourceIds: programIds,
-      playbackSourceIds: programIds,
+      ...onAir(programIds),
     })} />);
     await flushEffects();
 
@@ -366,16 +381,11 @@ describe('RuntimeVideoBank media ownership', () => {
   });
 
   it.each(['video', 'audio'] as const)('resumes %s media from its paused position by default', async (mediaKind) => {
-    const runtime = toRuntimeSource({ ...mediaSource(`${mediaKind}-resume`), mediaKind });
-    const elements = new Map<string, HTMLVideoElement>();
-    const mediaElements = new Map<string, HTMLMediaElement>();
-    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const { runtime, elements, mediaElements, play } = mediaFixture(mediaKind, 'resume');
     const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
     const props = bankProps(runtime, {
       elements,
       mediaElements,
-      onMediaElement: vi.fn(() => Promise.resolve()),
     });
     const view = render(<RuntimeVideoBank {...props} />);
     await flushEffects();
@@ -386,10 +396,7 @@ describe('RuntimeVideoBank media ownership', () => {
     view.rerender(<RuntimeVideoBank {...bankProps(runtime, {
       elements,
       mediaElements,
-      onMediaElement: vi.fn(() => Promise.resolve()),
-      activeSourceIds: programIds,
-      programSourceIds: programIds,
-      playbackSourceIds: programIds,
+      ...onAir(programIds),
     })} />);
     await flushEffects();
     Object.defineProperty(element, 'currentTime', { configurable: true, writable: true, value: 18 });
@@ -398,10 +405,7 @@ describe('RuntimeVideoBank media ownership', () => {
     view.rerender(<RuntimeVideoBank {...bankProps(updatedConfig, {
       elements,
       mediaElements,
-      onMediaElement: vi.fn(() => Promise.resolve()),
-      activeSourceIds: programIds,
-      programSourceIds: programIds,
-      playbackSourceIds: programIds,
+      ...onAir(programIds),
     })} />);
     await flushEffects();
     expect(element.currentTime).toBe(18);
@@ -410,7 +414,6 @@ describe('RuntimeVideoBank media ownership', () => {
     view.rerender(<RuntimeVideoBank {...bankProps(runtime, {
       elements,
       mediaElements,
-      onMediaElement: vi.fn(() => Promise.resolve()),
     })} />);
     await flushEffects();
     expect(pause).toHaveBeenCalled();
@@ -419,10 +422,7 @@ describe('RuntimeVideoBank media ownership', () => {
     view.rerender(<RuntimeVideoBank {...bankProps(runtime, {
       elements,
       mediaElements,
-      onMediaElement: vi.fn(() => Promise.resolve()),
-      activeSourceIds: programIds,
-      programSourceIds: programIds,
-      playbackSourceIds: programIds,
+      ...onAir(programIds),
     })} />);
     await flushEffects();
 
@@ -431,20 +431,11 @@ describe('RuntimeVideoBank media ownership', () => {
   });
 
   it.each(['video', 'audio'] as const)('restores %s media position after all visible aliases are removed', async (mediaKind) => {
-    const runtime = toRuntimeSource({ ...mediaSource(`${mediaKind}-hidden`), mediaKind });
-    const elements = new Map<string, HTMLVideoElement>();
-    const mediaElements = new Map<string, HTMLMediaElement>();
-    const ids = new Set([runtime.id]);
-    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+    const { runtime, elements, mediaElements, ids, play } = mediaFixture(mediaKind, 'hidden');
     const props = bankProps(runtime, {
       elements,
       mediaElements,
-      onMediaElement: vi.fn(() => Promise.resolve()),
-      activeSourceIds: ids,
-      programSourceIds: ids,
-      playbackSourceIds: ids,
+      ...onAir(ids),
       referencedSourceIds: ids,
     });
     const view = render(<RuntimeVideoBank {...props} />);
@@ -467,35 +458,18 @@ describe('RuntimeVideoBank media ownership', () => {
     expect(resumedElement).not.toBe(firstElement);
     expect(play).toHaveBeenCalledOnce();
 
-    let resumedTime = 0;
-    Object.defineProperty(resumedElement, 'currentTime', {
-      configurable: true,
-      get: () => resumedTime,
-      set: (value: number) => { resumedTime = value; },
-    });
-    Object.defineProperty(resumedElement, 'duration', { configurable: true, value: 60 });
-    resumedElement.dispatchEvent(new Event('loadedmetadata'));
-    await flushEffects();
+    await loadMetadata(resumedElement);
 
     expect(resumedElement.currentTime).toBe(18);
     expect(play).toHaveBeenCalledTimes(2);
   });
 
   it.each(['video', 'audio'] as const)('clears cached %s playback state when the bank remounts', async (mediaKind) => {
-    const runtime = toRuntimeSource({ ...mediaSource(`${mediaKind}-bank-remount`), mediaKind });
-    const elements = new Map<string, HTMLVideoElement>();
-    const mediaElements = new Map<string, HTMLMediaElement>();
-    const ids = new Set([runtime.id]);
-    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+    const { runtime, elements, mediaElements, ids, play } = mediaFixture(mediaKind, 'bank-remount');
     const props = bankProps(runtime, {
       elements,
       mediaElements,
-      onMediaElement: vi.fn(() => Promise.resolve()),
-      activeSourceIds: ids,
-      programSourceIds: ids,
-      playbackSourceIds: ids,
+      ...onAir(ids),
     });
     const firstBank = render(<RuntimeVideoBank {...props} />);
     await flushEffects();
@@ -515,20 +489,11 @@ describe('RuntimeVideoBank media ownership', () => {
   });
 
   it.each(['video', 'audio'] as const)('keeps manually paused %s media paused after hidden eviction', async (mediaKind) => {
-    const runtime = toRuntimeSource({ ...mediaSource(`${mediaKind}-manual-pause`), mediaKind });
-    const elements = new Map<string, HTMLVideoElement>();
-    const mediaElements = new Map<string, HTMLMediaElement>();
-    const ids = new Set([runtime.id]);
-    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+    const { runtime, elements, mediaElements, ids, play } = mediaFixture(mediaKind, 'manual-pause');
     const props = bankProps(runtime, {
       elements,
       mediaElements,
-      onMediaElement: vi.fn(() => Promise.resolve()),
-      activeSourceIds: ids,
-      programSourceIds: ids,
-      playbackSourceIds: ids,
+      ...onAir(ids),
       referencedSourceIds: ids,
     });
     const view = render(<RuntimeVideoBank {...props} />);
@@ -542,10 +507,7 @@ describe('RuntimeVideoBank media ownership', () => {
     const previewOnly = bankProps(runtime, {
       elements,
       mediaElements,
-      onMediaElement: vi.fn(() => Promise.resolve()),
-      activeSourceIds: ids,
-      programSourceIds: new Set(),
-      playbackSourceIds: new Set(),
+      ...onPreview(ids),
       referencedSourceIds: ids,
     });
     view.rerender(<RuntimeVideoBank {...previewOnly} />);
@@ -559,16 +521,8 @@ describe('RuntimeVideoBank media ownership', () => {
     view.rerender(<RuntimeVideoBank {...props} />);
     await flushEffects();
     const resumed = mediaElements.get(runtime.id)!;
-    let resumedTime = 0;
     Object.defineProperty(resumed, 'paused', { configurable: true, writable: true, value: true });
-    Object.defineProperty(resumed, 'currentTime', {
-      configurable: true,
-      get: () => resumedTime,
-      set: (value: number) => { resumedTime = value; },
-    });
-    Object.defineProperty(resumed, 'duration', { configurable: true, value: 60 });
-    resumed.dispatchEvent(new Event('loadedmetadata'));
-    await flushEffects();
+    await loadMetadata(resumed);
 
     expect(resumed.currentTime).toBe(17);
     expect(play).toHaveBeenCalledOnce();
@@ -585,29 +539,17 @@ describe('RuntimeVideoBank media ownership', () => {
   });
 
   it.each(['video', 'audio'] as const)('keeps a restored paused %s state through another hide before Program activation', async (mediaKind) => {
-    const runtime = toRuntimeSource({ ...mediaSource(`${mediaKind}-paused-preview`), mediaKind });
-    const elements = new Map<string, HTMLVideoElement>();
-    const mediaElements = new Map<string, HTMLMediaElement>();
-    const ids = new Set([runtime.id]);
-    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+    const { runtime, elements, mediaElements, ids, play } = mediaFixture(mediaKind, 'paused-preview');
     const props = bankProps(runtime, {
       elements,
       mediaElements,
-      onMediaElement: vi.fn(() => Promise.resolve()),
-      activeSourceIds: ids,
-      programSourceIds: ids,
-      playbackSourceIds: ids,
+      ...onAir(ids),
       referencedSourceIds: ids,
     });
     const previewOnly = bankProps(runtime, {
       elements,
       mediaElements,
-      onMediaElement: vi.fn(() => Promise.resolve()),
-      activeSourceIds: ids,
-      programSourceIds: new Set(),
-      playbackSourceIds: new Set(),
+      ...onPreview(ids),
       referencedSourceIds: ids,
     });
     const view = render(<RuntimeVideoBank {...props} />);
@@ -623,16 +565,8 @@ describe('RuntimeVideoBank media ownership', () => {
     view.rerender(<RuntimeVideoBank {...previewOnly} />);
     await flushEffects();
     const previewElement = mediaElements.get(runtime.id)!;
-    let previewTime = 0;
     Object.defineProperty(previewElement, 'paused', { configurable: true, value: true });
-    Object.defineProperty(previewElement, 'currentTime', {
-      configurable: true,
-      get: () => previewTime,
-      set: (value: number) => { previewTime = value; },
-    });
-    Object.defineProperty(previewElement, 'duration', { configurable: true, value: 60 });
-    previewElement.dispatchEvent(new Event('loadedmetadata'));
-    await flushEffects();
+    await loadMetadata(previewElement);
     expect(previewElement.currentTime).toBe(17);
     expect(play).toHaveBeenCalledOnce();
 
@@ -641,45 +575,25 @@ describe('RuntimeVideoBank media ownership', () => {
     view.rerender(<RuntimeVideoBank {...props} />);
     await flushEffects();
     const programElement = mediaElements.get(runtime.id)!;
-    let programTime = 0;
     Object.defineProperty(programElement, 'paused', { configurable: true, value: true });
-    Object.defineProperty(programElement, 'currentTime', {
-      configurable: true,
-      get: () => programTime,
-      set: (value: number) => { programTime = value; },
-    });
-    Object.defineProperty(programElement, 'duration', { configurable: true, value: 60 });
-    programElement.dispatchEvent(new Event('loadedmetadata'));
-    await flushEffects();
+    await loadMetadata(programElement);
 
     expect(programElement.currentTime).toBe(17);
     expect(play).toHaveBeenCalledOnce();
   });
 
   it.each(['video', 'audio'] as const)('keeps ended %s media at its playhead without restarting after hidden eviction', async (mediaKind) => {
-    const runtime = toRuntimeSource({ ...mediaSource(`${mediaKind}-ended-hidden`), mediaKind });
-    const elements = new Map<string, HTMLVideoElement>();
-    const mediaElements = new Map<string, HTMLMediaElement>();
-    const ids = new Set([runtime.id]);
-    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+    const { runtime, elements, mediaElements, ids, play } = mediaFixture(mediaKind, 'ended-hidden');
     const props = bankProps(runtime, {
       elements,
       mediaElements,
-      onMediaElement: vi.fn(() => Promise.resolve()),
-      activeSourceIds: ids,
-      programSourceIds: ids,
-      playbackSourceIds: ids,
+      ...onAir(ids),
       referencedSourceIds: ids,
     });
     const previewOnly = bankProps(runtime, {
       elements,
       mediaElements,
-      onMediaElement: vi.fn(() => Promise.resolve()),
-      activeSourceIds: ids,
-      programSourceIds: new Set(),
-      playbackSourceIds: new Set(),
+      ...onPreview(ids),
       referencedSourceIds: ids,
     });
     const view = render(<RuntimeVideoBank {...props} />);
@@ -695,15 +609,7 @@ describe('RuntimeVideoBank media ownership', () => {
     view.rerender(<RuntimeVideoBank {...previewOnly} />);
     await flushEffects();
     const resumed = mediaElements.get(runtime.id)!;
-    let resumedTime = 0;
-    Object.defineProperty(resumed, 'currentTime', {
-      configurable: true,
-      get: () => resumedTime,
-      set: (value: number) => { resumedTime = value; },
-    });
-    Object.defineProperty(resumed, 'duration', { configurable: true, value: 60 });
-    resumed.dispatchEvent(new Event('loadedmetadata'));
-    await flushEffects();
+    await loadMetadata(resumed);
 
     expect(resumed.currentTime).toBe(60);
     expect(resumed.dataset.runtimeMediaEnded).toBe('true');
@@ -721,15 +627,7 @@ describe('RuntimeVideoBank media ownership', () => {
     view.rerender(<RuntimeVideoBank {...props} />);
     await flushEffects();
     const restoredAgain = mediaElements.get(runtime.id)!;
-    let restoredAgainTime = 0;
-    Object.defineProperty(restoredAgain, 'currentTime', {
-      configurable: true,
-      get: () => restoredAgainTime,
-      set: (value: number) => { restoredAgainTime = value; },
-    });
-    Object.defineProperty(restoredAgain, 'duration', { configurable: true, value: 60 });
-    restoredAgain.dispatchEvent(new Event('loadedmetadata'));
-    await flushEffects();
+    await loadMetadata(restoredAgain);
     expect(restoredAgain.currentTime).toBe(60);
     expect(restoredAgain.dataset.runtimeMediaEnded).toBe('true');
     expect(play).toHaveBeenCalledOnce();
@@ -753,20 +651,11 @@ describe('RuntimeVideoBank media ownership', () => {
   });
 
   it.each(['video', 'audio'] as const)('discards cached %s position after its last graph reference is deleted', async (mediaKind) => {
-    const runtime = toRuntimeSource({ ...mediaSource(`${mediaKind}-deleted`), mediaKind });
-    const elements = new Map<string, HTMLVideoElement>();
-    const mediaElements = new Map<string, HTMLMediaElement>();
-    const ids = new Set([runtime.id]);
-    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
+    const { runtime, elements, mediaElements, ids, play } = mediaFixture(mediaKind, 'deleted');
     const baseProps = bankProps(runtime, {
       elements,
       mediaElements,
-      onMediaElement: vi.fn(() => Promise.resolve()),
-      activeSourceIds: ids,
-      programSourceIds: ids,
-      playbackSourceIds: ids,
+      ...onAir(ids),
       referencedSourceIds: ids,
     });
     const view = render(<RuntimeVideoBank {...baseProps} />);
@@ -799,8 +688,6 @@ describe('RuntimeVideoBank media ownership', () => {
     const mediaElements = new Map<string, HTMLMediaElement>();
     const onMediaElement = vi.fn(() => Promise.resolve());
     const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
     const programCopy = { ...program, volume: 0.8 };
     const outgoingCopy = { ...outgoing, volume: 0.3 };
     const programIds = new Set([program.id]);
@@ -809,9 +696,7 @@ describe('RuntimeVideoBank media ownership', () => {
       elements,
       mediaElements,
       images: new Map<string, HTMLImageElement>(),
-      activeSourceIds: programIds,
-      programSourceIds: programIds,
-      playbackSourceIds: programIds,
+      ...onAir(programIds),
       referencedSourceIds: programIds,
       onMediaElement,
       onMediaPlaybackState: vi.fn(),
@@ -863,8 +748,6 @@ describe('RuntimeVideoBank media ownership', () => {
     const mediaElements = new Map<string, HTMLMediaElement>();
     const onMediaElement = vi.fn((_source: ReturnType<typeof toRuntimeSource>, _element: HTMLMediaElement, _programActive: boolean) => Promise.resolve());
     const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
 
     render(<RuntimeVideoBank
       sources={[preview, program]}
@@ -898,8 +781,6 @@ describe('RuntimeVideoBank media ownership', () => {
     const onMediaElement = vi.fn(() => Promise.resolve());
     const onSourceStatus = vi.fn();
     const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => undefined);
     const programAndPlaybackIds = new Set([videoSource.id, audioSource.id]);
 
     render(<RuntimeVideoBank
@@ -935,11 +816,9 @@ describe('RuntimeVideoBank media ownership', () => {
     const common = {
       elements,
       mediaElements,
-      onMediaElement: vi.fn(() => Promise.resolve()),
       onSourceStatus,
     };
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
     const view = render(<RuntimeVideoBank {...bankProps(runtime, common)} />);
     await flushEffects();
 
@@ -964,13 +843,11 @@ describe('RuntimeVideoBank media ownership', () => {
     const activeIds = new Set([runtime.id]);
     const onSourceStatus = vi.fn();
     vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined);
     render(<RuntimeVideoBank {...bankProps(runtime, {
       elements: new Map(),
       mediaElements: new Map(),
       runtimes: new Map([[runtime.id, stream]]),
       activeSourceIds: activeIds,
-      onMediaElement: vi.fn(() => Promise.resolve()),
       onSourceStatus,
     })} />);
     await flushEffects();
@@ -1003,10 +880,7 @@ describe('RuntimeVideoBank media ownership', () => {
     view.rerender(<RuntimeVideoBank {...bankProps(source, {
       elements,
       mediaElements,
-      onMediaElement: vi.fn(() => Promise.resolve()),
-      activeSourceIds: programIds,
-      programSourceIds: programIds,
-      playbackSourceIds: programIds,
+      ...onAir(programIds),
     })} />);
     expect(currentSourceSlideIndex(source)).toBe(0);
     now.mockReturnValue(7_600);
@@ -1019,10 +893,7 @@ describe('RuntimeVideoBank media ownership', () => {
     view.rerender(<RuntimeVideoBank {...bankProps(source, {
       elements,
       mediaElements,
-      onMediaElement: vi.fn(() => Promise.resolve()),
-      activeSourceIds: programIds,
-      programSourceIds: programIds,
-      playbackSourceIds: programIds,
+      ...onAir(programIds),
     })} />);
     expect(currentSourceSlideIndex(source)).toBe(2);
     now.mockReturnValue(10_500);
@@ -1042,7 +913,6 @@ describe('RuntimeVideoBank media ownership', () => {
     const view = render(<RuntimeVideoBank {...bankProps(source, {
       elements: new Map(),
       mediaElements: new Map(),
-      onMediaElement: vi.fn(() => Promise.resolve()),
       playbackSourceIds: programIds,
       slideshowPlaybackSources: [source],
     })} />);
@@ -1077,13 +947,11 @@ describe('RuntimeVideoBank media ownership', () => {
       elements: new Map<string, HTMLVideoElement>(),
       mediaElements: new Map<string, HTMLMediaElement>(),
       images,
-      activeSourceIds: runtimeIds,
-      programSourceIds: runtimeIds,
-      playbackSourceIds: runtimeIds,
+      ...onAir(runtimeIds),
       referencedSourceIds: runtimeIds,
       slideshowPlaybackSources: [outgoing, program],
-      onMediaElement: vi.fn(() => Promise.resolve()),
       onMediaPlaybackState: vi.fn(),
+      onMediaElement: vi.fn(() => Promise.resolve()),
       onBrowserElement: vi.fn(),
     };
     const view = render(<RuntimeVideoBank {...common} sources={[preview, outgoing, program]} />);
@@ -1141,7 +1009,6 @@ describe('RuntimeVideoBank media ownership', () => {
     const common = {
       elements: new Map<string, HTMLVideoElement>(),
       mediaElements: new Map<string, HTMLMediaElement>(),
-      onMediaElement: vi.fn(() => Promise.resolve()),
     };
     const view = render(<RuntimeVideoBank {...bankProps(source, {
       ...common,

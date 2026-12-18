@@ -7,7 +7,7 @@ import { useElements } from '../../../contexts/canvas/canvas-context';
 import { useCast } from '../../../contexts/app-context';
 import { useMultiSelection } from '@lumacast/selection';
 import { useAudioBin } from './use-audio-bin';
-import { AudioRow } from './audio-row';
+import { AudioRow } from './audio-row-body';
 import { runSelectionActions, useMultiSelectionKeyHandler } from '@lumacast/selection';
 
 export function AudioBinPanel() {

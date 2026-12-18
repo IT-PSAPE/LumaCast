@@ -8,7 +8,7 @@ The project database: SQLite (`node:sqlite`) storage for the Cast project, migra
 | --- | --- |
 | `CastRepository` | The facade over the database. Composed from per-aggregate method groups in `src/repositories/` (`slides.ts`, `slide-reads.ts`, `themes.ts`, `playlists.ts`, ...); each group is declared with `defineMethods` and mixed in by `store.ts` (ADR-0135), so the public type is derived from the groups. |
 | `MIGRATIONS`, `runMigrations`, `LATEST_SCHEMA_VERSION`, `FutureSchemaVersionError`, `MigrationBackupError` | The canonical migration list and runner. |
-| `createTestRepository`, `withDeterministicRuntime` | Test and fixture support (also used by `benchmarks/`). |
+| `createTestRepository` | Test support. |
 | `resolveLocalMediaSourcePath` | Maps a managed-media source back to a stored path. |
 
 Backup and recovery live in `project-backup-io.ts`, `project-backup-restore.ts` and `legacy-project-backup.ts`; validation of the backup envelope is in `@lumacast/protocol`.

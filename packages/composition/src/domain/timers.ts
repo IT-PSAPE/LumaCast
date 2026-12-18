@@ -232,22 +232,3 @@ export function resolveTimerReading(timer: Timer, state: TimerRunState, nowMs: n
     color: pickThresholdColor(timer.thresholds, seconds, 'countdown'),
   };
 }
-
-/** countdown 5:00, mm:ss, no overrun. */
-export function createDefaultTimer(input: { id: Id; name: string; order: number; now: string }): Timer {
-  return {
-    id: input.id,
-    name: input.name,
-    kind: 'countdown',
-    durationSeconds: 300,
-    targetTime: null,
-    elapsedStartSeconds: 0,
-    elapsedEndSeconds: null,
-    allowOverrun: false,
-    format: 'mm:ss',
-    thresholds: [],
-    order: input.order,
-    createdAt: input.now,
-    updatedAt: input.now,
-  };
-}

@@ -66,7 +66,7 @@ vi.mock('../../../../../apps/cast/main/security', () => ({
 import { IPC, matrixForTier, type AgentConfig, type AgentMcpClientCreated } from '@lumacast/protocol';
 import { registerIpcHandlers } from '../../../../../apps/cast/main/ipc';
 import { AgentConfigStore } from '../../../../../apps/cast/main/agent/agent-config-store';
-import { hashMcpToken, verifyMcpToken } from '../../../../../apps/cast/main/agent/permission-policy';
+import { hashMcpToken } from '../../../../../apps/cast/main/agent/permission-policy';
 import type { PersistenceServiceLike } from '../../../../../apps/cast/main/persistence/persistence-service-proxy';
 import type { NdiServiceLike } from '@lumacast/engine';
 
@@ -389,12 +389,12 @@ describe('agentCreateMcpClient', () => {
     expect(raw).toContain(created.client.tokenHash);
   });
 
-  it('produces a token that verifies against the stored config exactly once', async () => {
+  it('produces a token whose hash matches the stored client record', async () => {
     const created = await createClient();
-    const config = configStore.load();
+    const stored = configStore.load().mcp.clients.find((client) => client.id === created.client.id);
 
-    expect(verifyMcpToken(config, created.token)?.id).toBe(created.client.id);
-    expect(verifyMcpToken(config, `${created.token}x`)).toBeNull();
+    expect(stored?.tokenHash).toBe(hashMcpToken(created.token));
+    expect(stored?.tokenHash).not.toBe(hashMcpToken(`${created.token}x`));
   });
 
   it('mints a distinct token per client', async () => {
@@ -456,7 +456,7 @@ describe('agentRevokeMcpClient / agentUpdateMcpClientPermissions', () => {
 
     const clients = configStore.load().mcp.clients;
     expect(clients.map((client) => client.id)).toEqual([second.client.id]);
-    expect(verifyMcpToken(configStore.load(), first.token)).toBeNull();
+    expect(clients.some((client) => client.tokenHash === hashMcpToken(first.token))).toBe(false);
   });
 
   it('replaces one client’s permissions and rejects an unknown client id', async () => {

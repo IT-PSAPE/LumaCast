@@ -89,7 +89,6 @@ function Panel({ splitId, orientation, className = '', children, ...props }: Pan
         orientation={orientation}
         layout={toSplitLayout(layout)}
         onLayoutChange={handleLayoutChange}
-        resize="cascade"
         fitToContainer
         // Collapsing a pane can leave a resize handle against the window edge.
         // Confine its expanded hit target to the split without adding a scroll container.

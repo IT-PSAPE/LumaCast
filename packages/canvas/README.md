@@ -24,7 +24,7 @@ const handle = retainImage(src); // release on unmount
 - Heavy imperative state is module-scoped on purpose: `image-cache.ts` is bounded at 128 entries and 96 MB with refcounts and soft pins, and evicted state is surfaced to handles so layers show a placeholder instead of a stale bitmap.
 - `use-k-video.ts` holds video entries released by symmetric `removeEventListener` cleanup on unmount; a layer that never unmounts keeps its entry.
 - Text drawn on the canvas and text edited inline must use the same layout (`prepareRichLayout`), so the editing DOM never shifts the result (ADR-0032).
-- Rendering is driven by the `ResolvedRenderScene` from `@lumacast/composition`; the stage never reads persistence.
+- Rendering is driven by the `RenderScene` from `@lumacast/composition`; the stage never reads persistence.
 
 ## Depends on / used by
 

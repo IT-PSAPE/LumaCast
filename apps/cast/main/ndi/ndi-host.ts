@@ -22,16 +22,41 @@ if (!parentPort) {
 }
 
 let service: NdiService | null = null;
-const framePorts = new Map<NdiOutputName, MessagePortMain>();
 const directAttemptPorts = new Map<string, MessagePortMain>();
-const framePortHandshakeTimers = new Map<MessagePortMain, ReturnType<typeof setTimeout>>();
-const audioPorts = new Map<NdiOutputName, MessagePortMain>();
-const audioPortHandshakeTimers = new Map<MessagePortMain, ReturnType<typeof setTimeout>>();
 
-function clearFramePortHandshakeTimer(port: MessagePortMain): void {
-  const timer = framePortHandshakeTimers.get(port);
+/** One transport kind (frame or audio): its live ports, handshake timers and handshake rules. */
+interface PortTransport {
+  ports: Map<NdiOutputName, MessagePortMain>;
+  timers: Map<MessagePortMain, ReturnType<typeof setTimeout>>;
+  version: number;
+  handshakeTimeoutMs: number;
+  isHandshake(message: unknown, name: NdiOutputName): boolean;
+  /** Runs whenever a port stops being the live port for its output. */
+  onPortGone?(port: MessagePortMain): void;
+}
+
+type FallbackReason = NdiFrameTransportFallbackReason | NdiAudioTransportFallbackReason;
+
+const frameTransport: PortTransport = {
+  ports: new Map(),
+  timers: new Map(),
+  version: NDI_FRAME_TRANSPORT_VERSION,
+  handshakeTimeoutMs: NDI_FRAME_TRANSPORT_HANDSHAKE_TIMEOUT_MS,
+  isHandshake: isNdiFrameTransportHandshake,
+  onPortGone: removeDirectAttemptsForPort,
+};
+const audioTransport: PortTransport = {
+  ports: new Map(),
+  timers: new Map(),
+  version: NDI_AUDIO_TRANSPORT_VERSION,
+  handshakeTimeoutMs: NDI_AUDIO_TRANSPORT_HANDSHAKE_TIMEOUT_MS,
+  isHandshake: isNdiAudioTransportHandshake,
+};
+
+function clearHandshakeTimer(transport: PortTransport, port: MessagePortMain): void {
+  const timer = transport.timers.get(port);
   if (timer) clearTimeout(timer);
-  framePortHandshakeTimers.delete(port);
+  transport.timers.delete(port);
 }
 
 function directAttemptKey(name: NdiOutputName, attemptId: string): string {
@@ -44,10 +69,14 @@ function removeDirectAttemptsForPort(port: MessagePortMain): void {
   }
 }
 
-function closeFramePort(name: NdiOutputName, port: MessagePortMain): void {
-  clearFramePortHandshakeTimer(port);
-  if (framePorts.get(name) === port) framePorts.delete(name);
-  removeDirectAttemptsForPort(port);
+function forgetPort(transport: PortTransport, name: NdiOutputName, port: MessagePortMain): void {
+  clearHandshakeTimer(transport, port);
+  if (transport.ports.get(name) === port) transport.ports.delete(name);
+  transport.onPortGone?.(port);
+}
+
+function closePort(transport: PortTransport, name: NdiOutputName, port: MessagePortMain): void {
+  forgetPort(transport, name, port);
   try {
     port.close();
   } catch {
@@ -55,18 +84,62 @@ function closeFramePort(name: NdiOutputName, port: MessagePortMain): void {
   }
 }
 
-function postFallback(
-  name: NdiOutputName,
-  port: MessagePortMain,
-  reason: NdiFrameTransportFallbackReason,
-): void {
+function postFallback(transport: PortTransport, name: NdiOutputName, port: MessagePortMain, reason: FallbackReason): void {
   try {
     port.postMessage({ type: 'fallback', name, reason });
   } catch {
     // The peer may have closed before it could receive the fallback notice.
   } finally {
-    closeFramePort(name, port);
+    closePort(transport, name, port);
   }
+}
+
+/** Handshake, timeout, `close` and teardown shared by both transports; `onPayload` receives every message after the handshake. */
+function attachPort(
+  transport: PortTransport,
+  name: NdiOutputName,
+  port: MessagePortMain,
+  onPayload: (message: unknown) => void,
+): void {
+  const previous = transport.ports.get(name);
+  if (previous) closePort(transport, name, previous);
+  transport.ports.set(name, port);
+  let handshaken = false;
+  transport.timers.set(port, setTimeout(() => {
+    if (!handshaken && transport.ports.get(name) === port) {
+      postFallback(transport, name, port, 'invalidHandshake');
+    }
+  }, transport.handshakeTimeoutMs));
+
+  port.on('message', (messageEvent) => {
+    const message = messageEvent.data;
+    if (!handshaken) {
+      if (!transport.isHandshake(message, name)) {
+        postFallback(transport, name, port, 'invalidHandshake');
+        return;
+      }
+      if (!service) {
+        postFallback(transport, name, port, 'hostUnavailable');
+        return;
+      }
+      handshaken = true;
+      clearHandshakeTimer(transport, port);
+      try {
+        port.postMessage({ type: 'ready', version: transport.version, name });
+      } catch {
+        closePort(transport, name, port);
+      }
+      return;
+    }
+
+    if (message && typeof message === 'object' && (message as { type?: unknown }).type === 'close') {
+      closePort(transport, name, port);
+      return;
+    }
+    onPayload(message);
+  });
+  port.on('close', () => forgetPort(transport, name, port));
+  port.start();
 }
 
 function postInvalidFrameRelease(name: NdiOutputName, attemptId: string | undefined, port: MessagePortMain): void {
@@ -80,48 +153,20 @@ function postInvalidFrameRelease(name: NdiOutputName, attemptId: string | undefi
   try {
     port.postMessage({ type: 'released', release });
   } catch {
-    closeFramePort(name, port);
+    closePort(frameTransport, name, port);
   }
 }
 
+const NO_CAPTURE_TELEMETRY = {
+  captureDurationMs: 0,
+  readbackDurationMs: 0,
+  skippedCaptures: 0,
+  framesDroppedBackpressure: 0,
+  correctiveFrameRetries: 0,
+};
+
 function attachFramePort(name: NdiOutputName, port: MessagePortMain): void {
-  const previous = framePorts.get(name);
-  if (previous) closeFramePort(name, previous);
-  framePorts.set(name, port);
-  let handshaken = false;
-  const handshakeTimer = setTimeout(() => {
-    if (!handshaken && framePorts.get(name) === port) {
-      postFallback(name, port, 'invalidHandshake');
-    }
-  }, NDI_FRAME_TRANSPORT_HANDSHAKE_TIMEOUT_MS);
-  framePortHandshakeTimers.set(port, handshakeTimer);
-
-  port.on('message', (messageEvent) => {
-    const message = messageEvent.data;
-    if (!handshaken) {
-      if (!isNdiFrameTransportHandshake(message, name)) {
-        postFallback(name, port, 'invalidHandshake');
-        return;
-      }
-      if (!service) {
-        postFallback(name, port, 'hostUnavailable');
-        return;
-      }
-      handshaken = true;
-      clearFramePortHandshakeTimer(port);
-      try {
-        port.postMessage({ type: 'ready', version: NDI_FRAME_TRANSPORT_VERSION, name });
-      } catch {
-        closeFramePort(name, port);
-      }
-      return;
-    }
-
-    if (message && typeof message === 'object' && (message as { type?: unknown }).type === 'close') {
-      closeFramePort(name, port);
-      return;
-    }
-
+  attachPort(frameTransport, name, port, (message) => {
     const frame = decodeNdiFrameTransportFrame(message, name);
     if (!frame) {
       const attemptIdCandidate = message && typeof message === 'object'
@@ -134,14 +179,7 @@ function attachFramePort(name: NdiOutputName, port: MessagePortMain): void {
         const key = directAttemptKey(name, attemptId);
         directAttemptPorts.set(key, port);
         try {
-          service.receiveFrame(name, new Uint8Array(), 0, 0, {
-            attemptId,
-            captureDurationMs: 0,
-            readbackDurationMs: 0,
-            skippedCaptures: 0,
-            framesDroppedBackpressure: 0,
-            correctiveFrameRetries: 0,
-          });
+          service.receiveFrame(name, new Uint8Array(), 0, 0, { attemptId, ...NO_CAPTURE_TELEMETRY });
         } catch {
           directAttemptPorts.delete(key);
           postInvalidFrameRelease(name, attemptId, port);
@@ -152,21 +190,13 @@ function attachFramePort(name: NdiOutputName, port: MessagePortMain): void {
       return;
     }
     if (!service) {
-      postFallback(name, port, 'hostUnavailable');
+      postFallback(frameTransport, name, port, 'hostUnavailable');
       return;
     }
 
     const telemetry = frame.telemetry
       ? { ...frame.telemetry, attemptId: frame.attemptId, hostReceivedAtMs: Date.now() }
-      : {
-          attemptId: frame.attemptId,
-          captureDurationMs: 0,
-          readbackDurationMs: 0,
-          skippedCaptures: 0,
-          framesDroppedBackpressure: 0,
-          correctiveFrameRetries: 0,
-          hostReceivedAtMs: Date.now(),
-        };
+      : { attemptId: frame.attemptId, ...NO_CAPTURE_TELEMETRY, hostReceivedAtMs: Date.now() };
     const key = directAttemptKey(name, frame.attemptId);
     directAttemptPorts.set(key, port);
     try {
@@ -185,93 +215,21 @@ function attachFramePort(name: NdiOutputName, port: MessagePortMain): void {
           } satisfies NdiFrameRelease,
         });
       } catch {
-        closeFramePort(name, port);
+        closePort(frameTransport, name, port);
       }
     }
   });
-  port.on('close', () => {
-    clearFramePortHandshakeTimer(port);
-    if (framePorts.get(name) === port) framePorts.delete(name);
-    removeDirectAttemptsForPort(port);
-  });
-  port.start();
-}
-
-function clearAudioPortHandshakeTimer(port: MessagePortMain): void {
-  const timer = audioPortHandshakeTimers.get(port);
-  if (timer) clearTimeout(timer);
-  audioPortHandshakeTimers.delete(port);
-}
-
-function closeAudioPort(name: NdiOutputName, port: MessagePortMain): void {
-  clearAudioPortHandshakeTimer(port);
-  if (audioPorts.get(name) === port) audioPorts.delete(name);
-  try {
-    port.close();
-  } catch {
-    // The peer may already have closed the channel.
-  }
-}
-
-function postAudioFallback(
-  name: NdiOutputName,
-  port: MessagePortMain,
-  reason: NdiAudioTransportFallbackReason,
-): void {
-  try {
-    port.postMessage({ type: 'fallback', name, reason });
-  } catch {
-    // The peer may have closed before it could receive the fallback notice.
-  } finally {
-    closeAudioPort(name, port);
-  }
 }
 
 function attachAudioPort(name: NdiOutputName, port: MessagePortMain): void {
-  const previous = audioPorts.get(name);
-  if (previous) closeAudioPort(name, previous);
-  audioPorts.set(name, port);
-  let handshaken = false;
-  const handshakeTimer = setTimeout(() => {
-    if (!handshaken && audioPorts.get(name) === port) {
-      postAudioFallback(name, port, 'invalidHandshake');
-    }
-  }, NDI_AUDIO_TRANSPORT_HANDSHAKE_TIMEOUT_MS);
-  audioPortHandshakeTimers.set(port, handshakeTimer);
-
-  port.on('message', (messageEvent) => {
-    const message = messageEvent.data;
-    if (!handshaken) {
-      if (!isNdiAudioTransportHandshake(message, name)) {
-        postAudioFallback(name, port, 'invalidHandshake');
-        return;
-      }
-      if (!service) {
-        postAudioFallback(name, port, 'hostUnavailable');
-        return;
-      }
-      handshaken = true;
-      clearAudioPortHandshakeTimer(port);
-      try {
-        port.postMessage({ type: 'ready', version: NDI_AUDIO_TRANSPORT_VERSION, name });
-      } catch {
-        closeAudioPort(name, port);
-      }
-      return;
-    }
-
-    if (message && typeof message === 'object' && (message as { type?: unknown }).type === 'close') {
-      closeAudioPort(name, port);
-      return;
-    }
-
+  attachPort(audioTransport, name, port, (message) => {
     const frame = decodeNdiAudioTransportFrame(message, name);
     if (!frame) {
-      postAudioFallback(name, port, 'invalidPayload');
+      postFallback(audioTransport, name, port, 'invalidPayload');
       return;
     }
     if (!service) {
-      postAudioFallback(name, port, 'hostUnavailable');
+      postFallback(audioTransport, name, port, 'hostUnavailable');
       return;
     }
 
@@ -287,14 +245,9 @@ function attachAudioPort(name: NdiOutputName, port: MessagePortMain): void {
       // A rejected submission is a payload the host cannot send; the audio
       // transport has no asynchronously-releasable frame path, so the worker
       // gets the single fallback notice and the port dies.
-      postAudioFallback(name, port, 'invalidPayload');
+      postFallback(audioTransport, name, port, 'invalidPayload');
     }
   });
-  port.on('close', () => {
-    clearAudioPortHandshakeTimer(port);
-    if (audioPorts.get(name) === port) audioPorts.delete(name);
-  });
-  port.start();
 }
 
 function routeFrameRelease(release: NdiFrameRelease): void {
@@ -309,7 +262,7 @@ function routeFrameRelease(release: NdiFrameRelease): void {
   try {
     port.postMessage({ type: 'released', release });
   } catch {
-    closeFramePort(release.name, port);
+    closePort(frameTransport, release.name, port);
   }
 }
 
@@ -402,8 +355,8 @@ parentPort.on('message', (event: { data: NdiHostCommand; ports?: MessagePortMain
       break;
     }
     case 'destroy':
-      for (const [name, port] of framePorts) closeFramePort(name, port);
-      for (const [name, port] of audioPorts) closeAudioPort(name, port);
+      for (const [name, port] of frameTransport.ports) closePort(frameTransport, name, port);
+      for (const [name, port] of audioTransport.ports) closePort(audioTransport, name, port);
       if (service) {
         service.destroy();
         service = null;

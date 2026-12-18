@@ -3,11 +3,11 @@ import type {
   AssistantPart,
   ProviderAdapterOptions,
   ProviderChatRequest,
-  ProviderErrorCode,
   ProviderMessage,
   ProviderStopReason,
   ProviderStreamEvent,
 } from './types';
+import { classifySdkError, toolCallPart } from './sdk-shared';
 
 const REQUEST_TIMEOUT_MS = 120_000;
 const MAX_RETRIES = 2;
@@ -39,28 +39,7 @@ function toResponsesInput(messages: ProviderMessage[]): OpenAI.Responses.Respons
   return input;
 }
 
-function parseArguments(rawArguments: string): { arguments: unknown; parseError: string | null } {
-  if (!rawArguments.trim()) return { arguments: {}, parseError: null };
-  try {
-    return { arguments: JSON.parse(rawArguments) as unknown, parseError: null };
-  } catch (error) {
-    return { arguments: null, parseError: error instanceof Error ? error.message : String(error) };
-  }
-}
-
-function isAbortError(error: unknown): boolean {
-  return error instanceof OpenAI.APIUserAbortError || (error instanceof Error && error.name === 'AbortError');
-}
-
-function classifyError(error: unknown, signal?: AbortSignal): { code: ProviderErrorCode; message: string } {
-  const message = error instanceof Error ? error.message : String(error);
-  if (signal?.aborted || isAbortError(error)) return { code: 'aborted', message };
-  if (error instanceof OpenAI.AuthenticationError) return { code: 'auth', message };
-  if (error instanceof OpenAI.RateLimitError) return { code: 'rate_limit', message };
-  if (error instanceof OpenAI.NotFoundError) return { code: 'invalid_model', message };
-  if (error instanceof OpenAI.APIConnectionError) return { code: 'network', message };
-  return { code: 'provider', message };
-}
+const classifyError = (error: unknown, signal?: AbortSignal) => classifySdkError(error, signal, OpenAI);
 
 function stopReason(response: OpenAI.Responses.Response): ProviderStopReason {
   if (response.output.some((item) => item.type === 'function_call')) return 'tool_use';
@@ -119,14 +98,12 @@ export class OpenAiResponsesAdapter {
             if (event.item.type === 'function_call') {
               const itemId = event.item.id ?? event.item.call_id;
               pending.set(itemId, { callId: event.item.call_id, name: event.item.name, arguments: event.item.arguments ?? '' });
-              yield { type: 'tool_call_start', id: event.item.call_id, name: event.item.name };
             }
             break;
           case 'response.function_call_arguments.delta': {
             const toolCall = pending.get(event.item_id);
             if (toolCall) {
               toolCall.arguments += event.delta;
-              yield { type: 'tool_call_delta', id: toolCall.callId, argumentsDelta: event.delta };
             }
             break;
           }
@@ -139,25 +116,10 @@ export class OpenAiResponsesAdapter {
                 arguments: event.item.arguments,
               };
               const rawArguments = event.item.arguments || toolCall.arguments;
-              const parsed = parseArguments(rawArguments);
-              const part: Extract<AssistantPart, { type: 'tool_call' }> = {
-                type: 'tool_call',
-                id: toolCall.callId,
-                name: toolCall.name,
-                arguments: parsed.arguments,
-                rawArguments,
-                parseError: parsed.parseError,
-              };
+              const part = toolCallPart(toolCall.callId, toolCall.name, rawArguments);
               assistant.push(part);
               pending.delete(itemId);
-              yield {
-                type: 'tool_call_end',
-                id: part.id,
-                name: part.name,
-                arguments: part.arguments,
-                rawArguments: part.rawArguments,
-                parseError: part.parseError,
-              };
+              yield { ...part, type: 'tool_call_end' };
             }
             break;
           case 'response.completed':

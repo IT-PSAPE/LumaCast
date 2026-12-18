@@ -149,6 +149,25 @@ async function openConfiguredPopup() {
   await waitFor(() => expect(screen.getByPlaceholderText('Message the assistant')).toBeInTheDocument());
 }
 
+// Types into the composer, presses Enter and waits for the send to reach the API.
+async function sendMessage(text: string) {
+  const textarea = screen.getByPlaceholderText('Message the assistant');
+  fireEvent.change(textarea, { target: { value: text } });
+  fireEvent.keyDown(textarea, { key: 'Enter' });
+  await waitFor(() => expect(castApi.agentSendMessage).toHaveBeenCalled());
+}
+
+// Seeds one saved thread and its list entry, then opens it from the Threads list.
+async function openSavedThread(thread: AgentThread, summary: AgentThreadSummary) {
+  threadsById = new Map([[thread.id, thread]]);
+  castApi.agentListThreads.mockResolvedValue([summary]);
+  castApi.agentGetThread.mockImplementation(async ({ id }: { id: string }) => threadsById.get(id) ?? null);
+  render(<Harness />);
+  await openConfiguredPopup();
+  fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
+  fireEvent.click(await screen.findByText(thread.title));
+}
+
 beforeEach(() => {
   castApi = buildCastApi();
   (window as unknown as { castApi: unknown }).castApi = castApi;
@@ -273,9 +292,7 @@ describe('streaming', () => {
     render(<Harness />);
     await openConfiguredPopup();
 
-    fireEvent.change(screen.getByPlaceholderText('Message the assistant'), { target: { value: 'Hi' } });
-    fireEvent.keyDown(screen.getByPlaceholderText('Message the assistant'), { key: 'Enter' });
-    await waitFor(() => expect(castApi.agentSendMessage).toHaveBeenCalled());
+    await sendMessage('Hi');
 
     act(() => {
       emitThreadEvent({ type: 'run_started', threadId: 'new-thread', runId: 'run-1', assistantMessageId: 'asst-1' });
@@ -293,9 +310,7 @@ describe('streaming', () => {
   it('renders a running tool_call as an activity group narrating the step, never raw JSON', async () => {
     render(<Harness />);
     await openConfiguredPopup();
-    fireEvent.change(screen.getByPlaceholderText('Message the assistant'), { target: { value: 'Make a playlist' } });
-    fireEvent.keyDown(screen.getByPlaceholderText('Message the assistant'), { key: 'Enter' });
-    await waitFor(() => expect(castApi.agentSendMessage).toHaveBeenCalled());
+    await sendMessage('Make a playlist');
 
     const part = makeToolCall({ status: 'running', startedAt: '2026-01-01T00:00:00.000Z' });
 
@@ -316,9 +331,7 @@ describe('streaming', () => {
   it('groups a two-step run into one activity group that narrates each step and stays expanded once it settles', async () => {
     render(<Harness />);
     await openConfiguredPopup();
-    fireEvent.change(screen.getByPlaceholderText('Message the assistant'), { target: { value: 'Do two things' } });
-    fireEvent.keyDown(screen.getByPlaceholderText('Message the assistant'), { key: 'Enter' });
-    await waitFor(() => expect(castApi.agentSendMessage).toHaveBeenCalled());
+    await sendMessage('Do two things');
 
     const first = makeToolCall({ callId: 'call-1', actionId: 'playlist.list', arguments: {}, status: 'running', startedAt: '2026-01-01T00:00:00.000Z' });
     const second = makeToolCall({ callId: 'call-2', actionId: 'playlist.create', status: 'pending' });
@@ -351,20 +364,14 @@ describe('streaming', () => {
   it('mounts a settled group loaded from history collapsed, and expands on click', async () => {
     const first = makeToolCall({ callId: 'call-1', actionId: 'playlist.list', arguments: {}, status: 'succeeded', result: [{ name: 'Sunday' }], startedAt: '2026-01-01T00:00:00.000Z', finishedAt: '2026-01-01T00:00:01.000Z' });
     const second = makeToolCall({ callId: 'call-2', actionId: 'playlist.create', status: 'succeeded', result: { name: 'Sunday' }, startedAt: '2026-01-01T00:00:01.000Z', finishedAt: '2026-01-01T00:00:02.000Z' });
-    threadsById = new Map([
-      ['t-1', makeThread({
+    await openSavedThread(
+      makeThread({
         id: 't-1',
         title: 'Sunday service',
         messages: [{ id: 'm-1', role: 'assistant', parts: [first, second], createdAt: '2026-01-01T00:00:00.000Z', usage: null }],
-      })],
-    ]);
-    castApi.agentListThreads.mockResolvedValue([makeSummary({ id: 't-1', title: 'Sunday service', messageCount: 1 })]);
-    castApi.agentGetThread.mockImplementation(async ({ id }: { id: string }) => threadsById.get(id) ?? null);
-
-    render(<Harness />);
-    await openConfiguredPopup();
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    fireEvent.click(await screen.findByText('Sunday service'));
+      }),
+      makeSummary({ id: 't-1', title: 'Sunday service', messageCount: 1 }),
+    );
     await waitFor(() => expect(castApi.agentGetThread).toHaveBeenCalled());
 
     const header = await screen.findByRole('button', { name: /2 steps/ });
@@ -384,20 +391,14 @@ describe('streaming', () => {
       startedAt: '2026-01-01T00:00:00.000Z',
       finishedAt: '2026-01-01T00:00:01.000Z',
     });
-    threadsById = new Map([
-      ['t-1', makeThread({
+    await openSavedThread(
+      makeThread({
         id: 't-1',
         title: 'Sunday service',
         messages: [{ id: 'm-1', role: 'assistant', parts: [part], createdAt: '2026-01-01T00:00:00.000Z', usage: null }],
-      })],
-    ]);
-    castApi.agentListThreads.mockResolvedValue([makeSummary({ id: 't-1', title: 'Sunday service', messageCount: 1 })]);
-    castApi.agentGetThread.mockImplementation(async ({ id }: { id: string }) => threadsById.get(id) ?? null);
-
-    render(<Harness />);
-    await openConfiguredPopup();
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    fireEvent.click(await screen.findByText('Sunday service'));
+      }),
+      makeSummary({ id: 't-1', title: 'Sunday service', messageCount: 1 }),
+    );
     await waitFor(() => expect(castApi.agentGetThread).toHaveBeenCalled());
 
     // A single-call group is settled at mount, so it starts collapsed.
@@ -410,9 +411,7 @@ describe('streaming', () => {
   it('shows a "Thinking…" ticker for an empty in-progress message, and clears it once the run finishes', async () => {
     render(<Harness />);
     await openConfiguredPopup();
-    fireEvent.change(screen.getByPlaceholderText('Message the assistant'), { target: { value: 'Hi' } });
-    fireEvent.keyDown(screen.getByPlaceholderText('Message the assistant'), { key: 'Enter' });
-    await waitFor(() => expect(castApi.agentSendMessage).toHaveBeenCalled());
+    await sendMessage('Hi');
 
     act(() => {
       emitThreadEvent({ type: 'run_started', threadId: 'new-thread', runId: 'run-1', assistantMessageId: 'asst-1' });
@@ -434,9 +433,7 @@ describe('streaming', () => {
   it('renders assistant markdown: bold text and a list', async () => {
     render(<Harness />);
     await openConfiguredPopup();
-    fireEvent.change(screen.getByPlaceholderText('Message the assistant'), { target: { value: 'Hi' } });
-    fireEvent.keyDown(screen.getByPlaceholderText('Message the assistant'), { key: 'Enter' });
-    await waitFor(() => expect(castApi.agentSendMessage).toHaveBeenCalled());
+    await sendMessage('Hi');
 
     act(() => {
       emitThreadEvent({ type: 'run_started', threadId: 'new-thread', runId: 'run-1', assistantMessageId: 'asst-1' });
@@ -451,9 +448,7 @@ describe('streaming', () => {
   it('escapes raw HTML in assistant text instead of rendering it', async () => {
     render(<Harness />);
     await openConfiguredPopup();
-    fireEvent.change(screen.getByPlaceholderText('Message the assistant'), { target: { value: 'Hi' } });
-    fireEvent.keyDown(screen.getByPlaceholderText('Message the assistant'), { key: 'Enter' });
-    await waitFor(() => expect(castApi.agentSendMessage).toHaveBeenCalled());
+    await sendMessage('Hi');
 
     act(() => {
       emitThreadEvent({ type: 'run_started', threadId: 'new-thread', runId: 'run-1', assistantMessageId: 'asst-1' });
@@ -467,9 +462,7 @@ describe('streaming', () => {
   it('appends an error part on run_error', async () => {
     render(<Harness />);
     await openConfiguredPopup();
-    fireEvent.change(screen.getByPlaceholderText('Message the assistant'), { target: { value: 'Hi' } });
-    fireEvent.keyDown(screen.getByPlaceholderText('Message the assistant'), { key: 'Enter' });
-    await waitFor(() => expect(castApi.agentSendMessage).toHaveBeenCalled());
+    await sendMessage('Hi');
 
     act(() => {
       emitThreadEvent({ type: 'run_started', threadId: 'new-thread', runId: 'run-1', assistantMessageId: 'asst-1' });
@@ -484,9 +477,7 @@ describe('send / stop swap', () => {
   it('swaps Send for Stop while a run is active and calls agentStopGeneration', async () => {
     render(<Harness />);
     await openConfiguredPopup();
-    fireEvent.change(screen.getByPlaceholderText('Message the assistant'), { target: { value: 'Hi' } });
-    fireEvent.keyDown(screen.getByPlaceholderText('Message the assistant'), { key: 'Enter' });
-    await waitFor(() => expect(castApi.agentSendMessage).toHaveBeenCalled());
+    await sendMessage('Hi');
 
     expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
 
@@ -555,14 +546,10 @@ describe('thread list', () => {
 
 describe('rename', () => {
   it('renames the active thread from the header menu', async () => {
-    threadsById = new Map([['t-1', makeThread({ id: 't-1', title: 'Sunday service' })]]);
-    castApi.agentListThreads.mockResolvedValue([makeSummary({ id: 't-1', title: 'Sunday service' })]);
-    castApi.agentGetThread.mockImplementation(async ({ id }: { id: string }) => threadsById.get(id) ?? null);
-
-    render(<Harness />);
-    await openConfiguredPopup();
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    fireEvent.click(await screen.findByText('Sunday service'));
+    await openSavedThread(
+      makeThread({ id: 't-1', title: 'Sunday service' }),
+      makeSummary({ id: 't-1', title: 'Sunday service' }),
+    );
     await waitFor(() => expect(castApi.agentGetThread).toHaveBeenCalled());
 
     fireEvent.click(screen.getByRole('button', { name: 'Thread options' }));
@@ -596,14 +583,10 @@ describe('model picker', () => {
   });
 
   it('calls agentSetThreadModel when a model is chosen', async () => {
-    threadsById = new Map([['t-1', makeThread({ id: 't-1', title: 'Sunday service' })]]);
-    castApi.agentListThreads.mockResolvedValue([makeSummary({ id: 't-1', title: 'Sunday service' })]);
-    castApi.agentGetThread.mockImplementation(async ({ id }: { id: string }) => threadsById.get(id) ?? null);
-
-    render(<Harness />);
-    await openConfiguredPopup();
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    fireEvent.click(await screen.findByText('Sunday service'));
+    await openSavedThread(
+      makeThread({ id: 't-1', title: 'Sunday service' }),
+      makeSummary({ id: 't-1', title: 'Sunday service' }),
+    );
     await waitFor(() => expect(castApi.agentGetThread).toHaveBeenCalled());
 
     const picker = await screen.findByRole('button', { name: 'Model' });
@@ -631,17 +614,13 @@ describe('model picker', () => {
   });
 
   it('marks free models in the picker', async () => {
-    threadsById = new Map([['t-1', makeThread({ id: 't-1', title: 'Sunday service' })]]);
-    castApi.agentListThreads.mockResolvedValue([makeSummary({ id: 't-1', title: 'Sunday service' })]);
-    castApi.agentGetThread.mockImplementation(async ({ id }: { id: string }) => threadsById.get(id) ?? null);
     castApi.agentListModels.mockResolvedValue([
       { id: 'big-pickle', label: 'Big Pickle', contextWindow: null, maxOutputTokens: null, supportsTools: true, isFree: true, vendor: 'opencode' },
     ]);
-
-    render(<Harness />);
-    await openConfiguredPopup();
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    fireEvent.click(await screen.findByText('Sunday service'));
+    await openSavedThread(
+      makeThread({ id: 't-1', title: 'Sunday service' }),
+      makeSummary({ id: 't-1', title: 'Sunday service' }),
+    );
     const picker = await screen.findByRole('button', { name: 'Model' });
     fireEvent.click(picker);
 
@@ -650,15 +629,11 @@ describe('model picker', () => {
   });
 
   it('shows the vendor mark for a catalog model', async () => {
-    threadsById = new Map([['t-1', makeThread({ id: 't-1', title: 'Sunday service' })]]);
-    castApi.agentListThreads.mockResolvedValue([makeSummary({ id: 't-1', title: 'Sunday service' })]);
-    castApi.agentGetThread.mockImplementation(async ({ id }: { id: string }) => threadsById.get(id) ?? null);
     // Default agentListModels mock returns "model-a" with vendor 'openai'.
-
-    render(<Harness />);
-    await openConfiguredPopup();
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    fireEvent.click(await screen.findByText('Sunday service'));
+    await openSavedThread(
+      makeThread({ id: 't-1', title: 'Sunday service' }),
+      makeSummary({ id: 't-1', title: 'Sunday service' }),
+    );
     const picker = await screen.findByRole('button', { name: 'Model' });
     fireEvent.click(picker);
 
@@ -667,18 +642,14 @@ describe('model picker', () => {
   });
 
   it('shows the Free badge on the closed trigger pill for a free selected model', async () => {
-    threadsById = new Map([['t-1', makeThread({ id: 't-1', title: 'Sunday service', model: 'big-pickle', provider: 'opencode' })]]);
-    castApi.agentListThreads.mockResolvedValue([makeSummary({ id: 't-1', title: 'Sunday service', model: 'big-pickle', provider: 'opencode' })]);
-    castApi.agentGetThread.mockImplementation(async ({ id }: { id: string }) => threadsById.get(id) ?? null);
     castApi.agentGetCredentialStatus.mockResolvedValue([...makeCredentialStatuses(), { provider: 'opencode', hasKey: true, keyHint: 'zen1' }]);
     castApi.agentListModels.mockResolvedValue([
       { id: 'big-pickle', label: 'Big Pickle', contextWindow: null, maxOutputTokens: null, supportsTools: true, isFree: true, vendor: 'opencode' },
     ]);
-
-    render(<Harness />);
-    await openConfiguredPopup();
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    fireEvent.click(await screen.findByText('Sunday service'));
+    await openSavedThread(
+      makeThread({ id: 't-1', title: 'Sunday service', model: 'big-pickle', provider: 'opencode' }),
+      makeSummary({ id: 't-1', title: 'Sunday service', model: 'big-pickle', provider: 'opencode' }),
+    );
 
     const picker = await screen.findByRole('button', { name: 'Model' });
     expect(within(picker).getByText('Big Pickle')).toBeInTheDocument();
@@ -723,20 +694,16 @@ describe('model picker', () => {
   });
 
   it('limits the picker to the configured shortlist, always keeping the active selection visible', async () => {
-    threadsById = new Map([['t-1', makeThread({ id: 't-1', title: 'Sunday service', model: 'model-b', provider: 'anthropic' })]]);
-    castApi.agentListThreads.mockResolvedValue([makeSummary({ id: 't-1', title: 'Sunday service', model: 'model-b', provider: 'anthropic' })]);
-    castApi.agentGetThread.mockImplementation(async ({ id }: { id: string }) => threadsById.get(id) ?? null);
     castApi.agentGetConfig.mockResolvedValue(makeConfig({ composerModels: { anthropic: ['model-a'] } }));
     castApi.agentListModels.mockResolvedValue([
       { id: 'model-a', label: 'Model A', contextWindow: null, maxOutputTokens: null, supportsTools: true, isFree: false, vendor: 'openai' },
       { id: 'model-b', label: 'Model B', contextWindow: null, maxOutputTokens: null, supportsTools: true, isFree: false, vendor: null },
       { id: 'model-c', label: 'Model C', contextWindow: null, maxOutputTokens: null, supportsTools: true, isFree: false, vendor: null },
     ]);
-
-    render(<Harness />);
-    await openConfiguredPopup();
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    fireEvent.click(await screen.findByText('Sunday service'));
+    await openSavedThread(
+      makeThread({ id: 't-1', title: 'Sunday service', model: 'model-b', provider: 'anthropic' }),
+      makeSummary({ id: 't-1', title: 'Sunday service', model: 'model-b', provider: 'anthropic' }),
+    );
     const picker = await screen.findByRole('button', { name: 'Model' });
     fireEvent.click(picker);
 
@@ -752,28 +719,21 @@ describe('model picker', () => {
 
 describe('invalid model banner', () => {
   it('treats rejected validation as unknown instead of retaining a missing-model warning', async () => {
-    threadsById = new Map([['t-1', makeThread({ id: 't-1', title: 'Sunday service', model: 'ghost-model', provider: 'anthropic' })]]);
-    castApi.agentListThreads.mockResolvedValue([makeSummary({ id: 't-1', title: 'Sunday service', model: 'ghost-model', provider: 'anthropic' })]);
-    castApi.agentGetThread.mockImplementation(async ({ id }: { id: string }) => threadsById.get(id) ?? null);
     castApi.agentValidateModel.mockRejectedValue(new Error('offline'));
-    render(<Harness />);
-    await openConfiguredPopup();
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    fireEvent.click(await screen.findByText('Sunday service'));
+    await openSavedThread(
+      makeThread({ id: 't-1', title: 'Sunday service', model: 'ghost-model', provider: 'anthropic' }),
+      makeSummary({ id: 't-1', title: 'Sunday service', model: 'ghost-model', provider: 'anthropic' }),
+    );
     await waitFor(() => expect(castApi.agentValidateModel).toHaveBeenCalled());
     expect(screen.queryByText(/is no longer available/)).toBeNull();
   });
 
   it('shows a not-found banner and focuses the model picker', async () => {
-    threadsById = new Map([['t-1', makeThread({ id: 't-1', title: 'Sunday service', model: 'ghost-model', provider: 'anthropic' })]]);
-    castApi.agentListThreads.mockResolvedValue([makeSummary({ id: 't-1', title: 'Sunday service', model: 'ghost-model', provider: 'anthropic' })]);
-    castApi.agentGetThread.mockImplementation(async ({ id }: { id: string }) => threadsById.get(id) ?? null);
     castApi.agentValidateModel.mockResolvedValue('not-found');
-
-    render(<Harness />);
-    await openConfiguredPopup();
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    fireEvent.click(await screen.findByText('Sunday service'));
+    await openSavedThread(
+      makeThread({ id: 't-1', title: 'Sunday service', model: 'ghost-model', provider: 'anthropic' }),
+      makeSummary({ id: 't-1', title: 'Sunday service', model: 'ghost-model', provider: 'anthropic' }),
+    );
 
     expect(await screen.findByText('Model ghost-model is no longer available.')).toBeInTheDocument();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Model' })));
@@ -782,20 +742,14 @@ describe('invalid model banner', () => {
 
 describe('auto-scroll', () => {
   it('suppresses auto-scroll once the user has scrolled up, and resumes at the bottom', async () => {
-    threadsById = new Map([
-      ['t-1', makeThread({
+    await openSavedThread(
+      makeThread({
         id: 't-1',
         title: 'Sunday service',
         messages: [{ id: 'm-1', role: 'user', parts: [{ type: 'text', text: 'first' }], createdAt: '2026-01-01T00:00:00.000Z', usage: null }],
-      })],
-    ]);
-    castApi.agentListThreads.mockResolvedValue([makeSummary({ id: 't-1', title: 'Sunday service', messageCount: 1 })]);
-    castApi.agentGetThread.mockImplementation(async ({ id }: { id: string }) => threadsById.get(id) ?? null);
-
-    render(<Harness />);
-    await openConfiguredPopup();
-    fireEvent.click(screen.getByRole('button', { name: 'Threads' }));
-    fireEvent.click(await screen.findByText('Sunday service'));
+      }),
+      makeSummary({ id: 't-1', title: 'Sunday service', messageCount: 1 }),
+    );
     await waitFor(() => expect(screen.getByText('first')).toBeInTheDocument());
 
     const scroller = screen.getByText('first').closest('div.overflow-y-auto') as HTMLDivElement;

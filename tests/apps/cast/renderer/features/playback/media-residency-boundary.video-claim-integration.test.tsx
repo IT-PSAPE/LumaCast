@@ -1,8 +1,9 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ItemRef, MediaAsset, PlaylistRow, SceneSurface, Slide, SlideElement } from '@lumacast/composition';
+import type { ItemRef, SceneSurface, SlideElement } from '@lumacast/composition';
 import { SceneNodeMedia } from '@lumacast/canvas';
 import { SceneSlideBackground } from '@lumacast/canvas';
+import { itemRow, residencyState as mockState, slide } from '../../../../../support/media-residency-fixtures';
 import { MediaResidencyBoundary } from '../../../../../../apps/cast/renderer/features/playback/media-residency-boundary';
 
 let lastImageProps: Record<string, unknown> | null = null;
@@ -17,90 +18,10 @@ vi.mock('react-konva', () => ({
   Rect: () => null,
 }));
 
-const mockState = vi.hoisted(() => ({
-  navigation: {
-    currentItemRef: null as ItemRef | null,
-    currentPlaylistEntryId: null as string | null,
-    currentOutputItemRef: null as ItemRef | null,
-    currentOutputPlaylistEntryId: null as string | null,
-    currentPlaylistRows: [] as PlaylistRow[],
-  },
-  slides: {
-    currentSlide: null as Slide | null,
-    currentSlideIndex: -1,
-    liveSlide: null as Slide | null,
-    liveSlideIndex: -1,
-    liveElements: [] as SlideElement[],
-  },
-  renderLayer: {
-    contentLayerVisible: true,
-    mediaLayerAsset: null,
-    videoLayerAsset: null,
-    activeOverlays: [],
-  },
-  stagePlayback: {
-    currentStageId: null as string | null,
-  },
-  project: {
-    slidesForItemRef: (_ref: ItemRef | null | undefined) => [] as Slide[],
-    slideElementsBySlideId: new Map<string, SlideElement[]>(),
-    stagesById: new Map(),
-    mediaAssets: [] as MediaAsset[],
-  },
-}));
-
-vi.mock('../../../../../../apps/cast/renderer/contexts/navigation-context', () => ({
-  useNavigation: () => mockState.navigation,
-}));
-
-vi.mock('../../../../../../apps/cast/renderer/contexts/slide-context', () => ({
-  useSlides: () => mockState.slides,
-}));
-
-vi.mock('../../../../../../apps/cast/renderer/contexts/playback/playback-context', () => ({
-  usePresentationRenderLayer: () => mockState.renderLayer,
-  useStagePlayback: () => mockState.stagePlayback,
-}));
-
-vi.mock('../../../../../../apps/cast/renderer/contexts/use-project-content', () => ({
-  useProjectContent: () => mockState.project,
-}));
-
-function itemRow(id: string, itemRef: ItemRef, order: number): PlaylistRow {
-  return {
-    id,
-    playlistId: 'playlist-1',
-    kind: 'item',
-    reference: { type: itemRef.type, itemId: itemRef.id },
-    presentationId: itemRef.type === 'presentation' ? itemRef.id : null,
-    lyricId: itemRef.type === 'lyric' ? itemRef.id : null,
-    order,
-    createdAt: '2026-08-21T00:00:00.000Z',
-    updatedAt: '2026-08-21T00:00:00.000Z',
-  };
-}
-
-function slide(id: string, item: ItemRef, backgroundSrc: string | null, order: number): Slide {
-  return {
-    id,
-    background: backgroundSrc ? { type: 'video', mediaAssetId: backgroundSrc, src: backgroundSrc, fit: 'cover' } : null,
-    backgroundSource: 'local',
-    presentationId: item.type === 'presentation' ? item.id : null,
-    lyricId: item.type === 'lyric' ? item.id : null,
-    presentationThemeId: null,
-    lyricThemeId: null,
-    overlayThemeId: null,
-    overlayId: null,
-    stageId: null,
-    kind: item.type,
-    width: 1920,
-    height: 1080,
-    notes: '',
-    order,
-    createdAt: '2026-08-21T00:00:00.000Z',
-    updatedAt: '2026-08-21T00:00:00.000Z',
-  };
-}
+vi.mock('../../../../../../apps/cast/renderer/contexts/navigation-context', () => import('../../../../../support/media-residency-fixtures').then((m) => m.navigationModule));
+vi.mock('../../../../../../apps/cast/renderer/contexts/slide-context', () => import('../../../../../support/media-residency-fixtures').then((m) => m.slidesModule));
+vi.mock('../../../../../../apps/cast/renderer/contexts/playback/playback-context', () => import('../../../../../support/media-residency-fixtures').then((m) => m.playbackModule));
+vi.mock('../../../../../../apps/cast/renderer/contexts/use-project-content', () => import('../../../../../support/media-residency-fixtures').then((m) => m.projectContentModule));
 
 function videoElement(id: string, src: string): SlideElement {
   return {
@@ -203,8 +124,8 @@ describe('MediaResidencyBoundary video claim integration', () => {
 
   it('adopts a boundary-created next-slide node claim through the concrete consumer key', () => {
     const currentItem = { type: 'presentation', id: 'presentation-1' } satisfies ItemRef;
-    const slide1 = slide('slide-1', currentItem, null, 0);
-    const slide2 = slide('slide-2', currentItem, null, 1);
+    const slide1 = slide('slide-1', currentItem, null, 0, 'video');
+    const slide2 = slide('slide-2', currentItem, null, 1, 'video');
 
     mockState.navigation.currentItemRef = currentItem;
     mockState.navigation.currentPlaylistEntryId = 'row-1';
@@ -269,8 +190,8 @@ describe('MediaResidencyBoundary video claim integration', () => {
 
   it('adopts a boundary-created next-slide background claim through the concrete consumer key', () => {
     const currentItem = { type: 'presentation', id: 'presentation-1' } satisfies ItemRef;
-    const slide1 = slide('slide-1', currentItem, null, 0);
-    const slide2 = slide('slide-2', currentItem, 'asset://next-background.mp4', 1);
+    const slide1 = slide('slide-1', currentItem, null, 0, 'video');
+    const slide2 = slide('slide-2', currentItem, 'asset://next-background.mp4', 1, 'video');
 
     mockState.navigation.currentItemRef = currentItem;
     mockState.navigation.currentPlaylistEntryId = 'row-1';

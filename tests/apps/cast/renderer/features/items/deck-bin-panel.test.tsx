@@ -48,7 +48,7 @@ vi.mock('@lumacast/ui', async (importOriginal) => {
   return { ...actual, useConfirm: () => mocks.confirm };
 });
 
-vi.mock('../../../../../../apps/cast/renderer/features/items/item-bin-row', async () => {
+vi.mock('../../../../../../apps/cast/renderer/features/items/item-bin-row-body', async () => {
   const React = await import('react');
   return {
     ItemBinRow: (props: any) => {
@@ -64,7 +64,7 @@ vi.mock('../../../../../../apps/cast/renderer/features/items/item-bin-row', asyn
   };
 });
 
-vi.mock('../../../../../../apps/cast/renderer/features/items/item-bin-tile', async () => {
+vi.mock('../../../../../../apps/cast/renderer/features/items/item-bin-tile-body', async () => {
   const React = await import('react');
   return {
     ItemBinTile: (props: any) => {

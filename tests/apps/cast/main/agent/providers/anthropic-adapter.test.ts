@@ -245,9 +245,6 @@ describe('AnthropicAdapter tool call streaming', () => {
     const events = await collect(adapter.chat(buildRequest()));
 
     expect(events).toEqual([
-      { type: 'tool_call_start', id: 'call_1', name: 'search' },
-      { type: 'tool_call_delta', id: 'call_1', argumentsDelta: '{"q":' },
-      { type: 'tool_call_delta', id: 'call_1', argumentsDelta: '"weather"}' },
       { type: 'tool_call_end', id: 'call_1', name: 'search', arguments: { q: 'weather' }, rawArguments: '{"q":"weather"}', parseError: null },
       {
         type: 'done',

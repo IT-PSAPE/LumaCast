@@ -1,13 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Fragment } from 'react';
-import { cleanup, fireEvent, render, renderHook, act, screen } from '@testing-library/react';
+import { Fragment, useState } from 'react';
+import { cleanup, fireEvent, render, act, screen } from '@testing-library/react';
 import {
   Split,
-  resizeAdjacent,
   resizeSplitFromDelta,
   fitSplitLayoutToContainer,
-  useSplitController,
   type SplitLayout,
+  type SplitProps,
   type SplitPaneConfig,
 } from '@lumacast/ui';
 
@@ -19,40 +18,34 @@ const panes: SplitPaneConfig[] = [
   { id: 'c', defaultSize: 100, minSize: 50, fill: true },
 ];
 
-function tree(props: Partial<React.ComponentProps<typeof Split>> = {}) {
+// Split is controlled: this keeps the layout it reports, unless the test passes `layout` itself.
+function Stateful({ layout, initial = {}, onLayoutChange, ...props }: Omit<SplitProps, 'layout'> & { layout?: SplitLayout; initial?: SplitLayout }) {
+  const [state, setState] = useState(initial);
   return (
-    <Split orientation="horizontal" {...props}>
+    <Split
+      {...props}
+      layout={layout ?? state}
+      onLayoutChange={(next, meta) => {
+        setState(next);
+        onLayoutChange?.(next, meta);
+      }}
+    />
+  );
+}
+
+function tree(props: Partial<React.ComponentProps<typeof Stateful>> = {}) {
+  return (
+    <Stateful orientation="horizontal" {...props}>
       {panes.map((p) => (
         <Split.Pane key={p.id} {...p}>
           <span>{p.id}</span>
         </Split.Pane>
       ))}
-    </Split>
+    </Stateful>
   );
 }
 
 const basis = (id: string) => (document.querySelector(`[data-pane-id="${id}"]`) as HTMLElement).style.flex;
-
-describe('resizeAdjacent', () => {
-  const limits = [
-    { min: 100, max: 300 },
-    { min: 150, max: Infinity },
-  ];
-  it('conserves the pair total', () => {
-    expect(resizeAdjacent([200, 300], limits, 0, 40)).toEqual([240, 260]);
-  });
-  it('limits the delta to what both panes allow', () => {
-    expect(resizeAdjacent([200, 300], limits, 0, 999)).toEqual([300, 200]);
-    expect(resizeAdjacent([200, 300], limits, 0, -999)).toEqual([100, 400]);
-    expect(resizeAdjacent([200, 160], limits, 0, 999)).toEqual([210, 150]);
-  });
-  it('does not mutate and ignores bad indices', () => {
-    const sizes = [200, 300];
-    resizeAdjacent(sizes, limits, 0, 10);
-    expect(sizes).toEqual([200, 300]);
-    expect(resizeAdjacent(sizes, limits, 5, 10)).toEqual([200, 300]);
-  });
-});
 
 describe('Split', () => {
   it('renders default sizes, a handle per gap, and a fill pane', () => {
@@ -66,7 +59,7 @@ describe('Split', () => {
     expect(handles[0]).toHaveAttribute('aria-valuenow', '200');
   });
 
-  it('honours min and max via keyboard in uncontrolled mode', () => {
+  it('honours min and max via keyboard', () => {
     const onLayoutChange = vi.fn();
     render(tree({ onLayoutChange }));
     const [h0] = screen.getAllByRole('separator');
@@ -113,8 +106,8 @@ describe('Split', () => {
     expect(basis('a')).toBe('0 0 160px');
   });
 
-  it('defaultLayout seeds uncontrolled state and is clamped', () => {
-    render(tree({ defaultLayout: { a: { size: 9999, collapsed: false, restoreSize: 9999 } } }));
+  it('clamps an out-of-range layout', () => {
+    render(tree({ initial: { a: { size: 9999, collapsed: false, restoreSize: 9999 } } }));
     expect(basis('a')).toBe('0 0 300px');
     expect(basis('b')).toBe('0 0 300px');
   });
@@ -128,45 +121,9 @@ describe('Split', () => {
     fireEvent.keyDown(h0, { key: 'Enter' });
     expect(basis('a')).toBe('0 0 0px');
     expect(onLayoutChange.mock.calls.at(-1)![0].a).toEqual({ size: 0, collapsed: true, restoreSize: 210 });
-    fireEvent.keyDown(h0, { key: 'ArrowRight' });
-    expect(basis('a')).toBe('0 0 0px');
     fireEvent.keyDown(h0, { key: 'Enter' });
     expect(basis('a')).toBe('0 0 210px');
     expect(onLayoutChange.mock.calls.at(-1)![0].a).toEqual({ size: 210, collapsed: false, restoreSize: 210 });
-  });
-});
-
-describe('useSplitController', () => {
-  it('collapse, expand, toggle and reset', () => {
-    const onLayoutChange = vi.fn();
-    const { result } = renderHook(() => useSplitController({ panes, onLayoutChange }));
-    act(() => result.current.collapse('a'));
-    expect(result.current.layout.a).toEqual({ size: 0, collapsed: true, restoreSize: 200 });
-    expect(onLayoutChange).toHaveBeenLastCalledWith(expect.anything(), { phase: 'commit', reason: 'collapse' });
-    act(() => result.current.collapse('b'));
-    expect(result.current.layout.b!.collapsed).toBe(false);
-    act(() => result.current.toggle('a'));
-    expect(result.current.layout.a).toEqual({ size: 200, collapsed: false, restoreSize: 200 });
-    expect(onLayoutChange).toHaveBeenLastCalledWith(expect.anything(), { phase: 'commit', reason: 'expand' });
-    act(() => {
-      result.current.beginResize('keyboard');
-      result.current.resizeBy(0, 50);
-      result.current.endResize();
-    });
-    expect(result.current.layout.a!.size).toBe(250);
-    act(() => result.current.reset());
-    expect(result.current.layout.a!.size).toBe(200);
-    expect(onLayoutChange).toHaveBeenLastCalledWith(expect.anything(), { phase: 'commit', reason: 'reset' });
-  });
-
-  it('uses collapsedSize and drives a Split passed as controller', () => {
-    const custom: SplitPaneConfig[] = [
-      { id: 'a', defaultSize: 200, minSize: 100, collapsible: true, collapsedSize: 24 },
-      { id: 'b', defaultSize: 100, minSize: 50, fill: true },
-    ];
-    const { result } = renderHook(() => useSplitController({ panes: custom }));
-    act(() => result.current.collapse('a'));
-    expect(result.current.layout.a!.size).toBe(24);
   });
 });
 
@@ -376,16 +333,16 @@ describe('fitSplitLayoutToContainer', () => {
 });
 
 describe('Split: cascade, unmount, fragments and fit wiring', () => {
-  it('resize="cascade" drags with spill and snap-collapse through the controller', () => {
+  it('drags with spill and snap-collapse', () => {
     const onLayoutChange = vi.fn();
     render(
-      <Split orientation="horizontal" resize="cascade" onLayoutChange={onLayoutChange}>
+      <Stateful orientation="horizontal" onLayoutChange={onLayoutChange}>
         {snapPanes.map((p) => (
           <Split.Pane key={p.id} {...p}>
             {p.id}
           </Split.Pane>
         ))}
-      </Split>,
+      </Stateful>,
     );
     const h0 = screen.getAllByRole('separator')[0]!;
     fireEvent.pointerDown(h0, { clientX: 0, pointerId: 1 });
@@ -396,26 +353,16 @@ describe('Split: cascade, unmount, fragments and fit wiring', () => {
     fireEvent.pointerUp(h0, { pointerId: 1 });
   });
 
-  it('adjacent mode is still the default (no spill into non-adjacent panes)', () => {
-    const { result } = renderHook(() => useSplitController({ panes: plain }));
-    act(() => {
-      result.current.beginResize('keyboard');
-      result.current.resizeBy(0, 500);
-      result.current.endResize();
-    });
-    expect(sizesOf(result.current.layout, plain)).toEqual([150, 50, 100, 100]);
-  });
-
   it('unmountWhenCollapsed removes the pane; the default keeps it mounted', () => {
     const withPanes = (unmount: boolean) => (
-      <Split orientation="horizontal" defaultLayout={{ a: entry(0, true, 200) }}>
+      <Stateful orientation="horizontal" initial={{ a: entry(0, true, 200) }}>
         <Split.Pane id="a" defaultSize={200} minSize={100} collapsible unmountWhenCollapsed={unmount}>
           <span data-testid="a-body" />
         </Split.Pane>
         <Split.Pane id="b" defaultSize={100} minSize={50} fill>
           b
         </Split.Pane>
-      </Split>
+      </Stateful>
     );
     const { unmount } = render(withPanes(true));
     expect(document.querySelector('[data-pane-id="a"]')).toBeNull();
@@ -429,14 +376,14 @@ describe('Split: cascade, unmount, fragments and fit wiring', () => {
 
   it('unmountWhenCollapsed keeps an empty wrapper when collapsedSize reserves space', () => {
     render(
-      <Split orientation="horizontal" defaultLayout={{ a: entry(24, true, 200) }}>
+      <Stateful orientation="horizontal" initial={{ a: entry(24, true, 200) }}>
         <Split.Pane id="a" defaultSize={200} minSize={100} collapsible collapsedSize={24} unmountWhenCollapsed>
           <span data-testid="a-body" />
         </Split.Pane>
         <Split.Pane id="b" defaultSize={100} minSize={50} fill>
           b
         </Split.Pane>
-      </Split>,
+      </Stateful>,
     );
     expect(basis('a')).toBe('0 0 24px');
     expect(screen.queryByTestId('a-body')).toBeNull();
@@ -444,7 +391,7 @@ describe('Split: cascade, unmount, fragments and fit wiring', () => {
 
   it('collects panes wrapped in Fragments', () => {
     render(
-      <Split orientation="horizontal">
+      <Stateful orientation="horizontal">
         <>
           <Split.Pane id="a" defaultSize={200} minSize={100}>
             a
@@ -455,7 +402,7 @@ describe('Split: cascade, unmount, fragments and fit wiring', () => {
             </Split.Pane>
           </Fragment>
         </>
-      </Split>,
+      </Stateful>,
     );
     expect(basis('a')).toBe('0 0 200px');
     expect(basis('b')).toBe('1 1 0%');

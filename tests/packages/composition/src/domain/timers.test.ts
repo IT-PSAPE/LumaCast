@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  createDefaultTimer,
   formatTimerSeconds,
   IDLE_TIMER_RUN_STATE,
   pauseTimerRun,
@@ -243,25 +242,5 @@ describe('resolveTimerReading — countdown-to-time', () => {
     const reading = resolveTimerReading(timer, IDLE_TIMER_RUN_STATE, now.getTime());
     expect(reading.phase).toBe('overrun');
     expect(reading.seconds).toBeLessThan(0);
-  });
-});
-
-describe('createDefaultTimer', () => {
-  it('creates a 5-minute countdown timer with no overrun', () => {
-    expect(createDefaultTimer({ id: 'timer-1', name: 'Timer 1', order: 0, now: '2026-01-01T00:00:00.000Z' })).toEqual({
-      id: 'timer-1',
-      name: 'Timer 1',
-      kind: 'countdown',
-      durationSeconds: 300,
-      targetTime: null,
-      elapsedStartSeconds: 0,
-      elapsedEndSeconds: null,
-      allowOverrun: false,
-      format: 'mm:ss',
-      thresholds: [],
-      order: 0,
-      createdAt: '2026-01-01T00:00:00.000Z',
-      updatedAt: '2026-01-01T00:00:00.000Z',
-    });
   });
 });

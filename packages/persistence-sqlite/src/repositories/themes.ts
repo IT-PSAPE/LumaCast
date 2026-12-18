@@ -5,8 +5,8 @@ import type { Id } from '@lumacast/kernel';
 import { decodeSlideBackgroundJson } from '@lumacast/protocol';
 import type { ThemeCreateInput, ThemeUpdateInput, SnapshotPatch } from '@lumacast/protocol';
 import { defineMethods } from './define';
-import { DEFAULT_W, DEFAULT_H, THEME_TABLE_BY_TYPE, ITEM_TABLE_BY_TYPE, ITEM_OWNER_COLUMN_BY_TYPE, themeContainerKind, THEME_CONTAINER_KIND_BY_TABLE, chunkValues, persistedContext } from './support';
-import type { ThemeTableName, BuildPatchSpec } from './support';
+import { DEFAULT_W, DEFAULT_H, THEME_TABLE_BY_TYPE, ITEM_TABLE_BY_TYPE, ITEM_OWNER_COLUMN_BY_TYPE, themeContainerKind, THEME_CONTAINER_KIND_BY_TABLE, persistedContext, INSERT_SLIDE_ELEMENT_SQL, slideElementParams, byListOrder, queryByIds, SIZED_CONTAINER_COLUMNS, toSizedContainer } from './support';
+import type { ThemeTableName, BuildPatchSpec, SizedContainerRow } from './support';
 
 /** Named SQL statements for this module. */
 const SQL = {
@@ -19,9 +19,6 @@ const SQL = {
   updateSlideElementsById: `UPDATE slide_elements
     SET type = ?, x = ?, y = ?, width = ?, height = ?, rotation = ?, opacity = ?, z_index = ?, layer = ?, payload_json = ?, source_theme_element_id = NULL, theme_override_keys_json = NULL, updated_at = ?
     WHERE id = ?`,
-  insertSlideElements: `INSERT INTO slide_elements
-    (id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, theme_override_keys_json, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 } as const;
 
 export interface ThemesApi {
@@ -36,7 +33,23 @@ export interface ThemesApi {
   setThemeOrder(themeId: Id, themeType: ThemeOwnerType, newOrder: number): SnapshotPatch;
 }
 
+interface ThemeDetachSlideRow {
+  id: Id;
+  background_json: string | null;
+  background_source: string | null;
+}
+
+interface ThemeDetachPlan {
+  updates: SlideElement[];
+  creates: SlideElement[];
+  deletes: Id[];
+  /** Serialized resolved background to persist (as local) per slide id. */
+  backgroundBySlideId: Map<Id, string | null>;
+}
+
 export interface ThemesInternals {
+  planThemeDetach(theme: PresentationTheme | null, slideRows: readonly ThemeDetachSlideRow[], operation: string): ThemeDetachPlan;
+  writeThemeDetachPlan(slideRows: readonly ThemeDetachSlideRow[], plan: ThemeDetachPlan, now: string): void;
   writeDetachMaterializedRows(updates: readonly SlideElement[], creates: readonly SlideElement[], now: string): void;
   getThemeRows(table: ThemeTableName): PresentationTheme[];
   getThemeRowsByIds(table: ThemeTableName, ids: Id[]): PresentationTheme[];
@@ -62,7 +75,7 @@ export const themesApi = defineMethods<ThemesApi>({
     const height = input.height ?? DEFAULT_H;
     const backgroundJson = input.background ? JSON.stringify(input.background) : null;
 
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       this.db
         .prepare(`INSERT INTO ${table} (id, name, width, height, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
         .run(themeId, input.name, width, height, currentOrder + 1, now, now);
@@ -71,8 +84,7 @@ export const themesApi = defineMethods<ThemesApi>({
         this.db.prepare(SQL.updateSlidesById).run(backgroundJson, now, slideId);
       }
       this.replaceContainerElements(slideId, elements, now);
-    });
-    tx();
+    })();
     return this.buildPatch(this.themeUpsertSpec(input.themeType, [themeId]));
   },
 
@@ -88,7 +100,7 @@ export const themesApi = defineMethods<ThemesApi>({
     const height = input.height ?? existing.height;
     const slideId = `${input.id}:slide`;
 
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       if (input.elements !== undefined) {
         this.replaceContainerElements(slideId, input.elements, now);
       }
@@ -102,8 +114,7 @@ export const themesApi = defineMethods<ThemesApi>({
       this.db
         .prepare(`UPDATE ${table} SET name = ?, width = ?, height = ?, updated_at = ? WHERE id = ?`)
         .run(input.name ?? existing.name, width, height, now, input.id);
-    });
-    tx();
+    })();
     return this.buildPatch(this.themeUpsertSpec(input.themeType, [input.id]));
   },
 
@@ -121,70 +132,31 @@ export const themesApi = defineMethods<ThemesApi>({
     const theme = themeType === 'overlay' ? null : this.getThemeRowById(table, themeId);
     let affectedItemIds: Id[] = [];
     let affectedSlideIds: Id[] = [];
-    const deletedElementIds: Id[] = [];
+    let deletedElementIds: Id[] = [];
     if (themeType !== 'overlay') {
       const itemTable = ITEM_TABLE_BY_TYPE[themeType];
       const ownerColumn = ITEM_OWNER_COLUMN_BY_TYPE[themeType];
       affectedItemIds = (this.db.prepare(`SELECT id FROM ${itemTable} WHERE theme_id = ?`).all(themeId) as Array<{ id: string }>).map((row) => row.id);
       const slideRows = affectedItemIds.length > 0
-        ? (chunkValues(affectedItemIds).flatMap((idChunk) => {
-          const placeholders = idChunk.map(() => '?').join(',');
-          return this.db
-            .prepare(`SELECT id, background_json, background_source FROM slides WHERE ${ownerColumn} IN (${placeholders}) ORDER BY order_index ASC`)
-            .all(...idChunk) as Array<{ id: string; background_json: string | null; background_source: string | null }>;
-        }))
+        ? (queryByIds<{ id: string; background_json: string | null; background_source: string | null }>(this.db, affectedItemIds, (placeholders) => `SELECT id, background_json, background_source FROM slides WHERE ${ownerColumn} IN (${placeholders}) ORDER BY order_index ASC`))
         : [];
       affectedSlideIds = slideRows.map((row) => row.id);
-      const elementsBySlideId = this.getPersistedSlideElementsBySlideIds(affectedSlideIds, 'deleteTheme');
       const now = nowIso();
-      const updates: SlideElement[] = [];
-      const creates: SlideElement[] = [];
-      const backgroundBySlideId = new Map<Id, string | null>();
-      for (const slide of slideRows) {
-        const slideBackground = slide.background_json
-          ? decodeSlideBackgroundJson(slide.background_json, persistedContext('deleteTheme', `slides.${slide.id}.background_json`))
-          : null;
-        const plan = theme
-          ? planDetachMaterialization(
-            theme,
-            slide.id,
-            elementsBySlideId.get(slide.id) ?? [],
-            slideBackground,
-            (slide.background_source ?? 'local') as SlideBackgroundSource,
-          )
-          : { updates: [], creates: [], deletes: [], background: slideBackground };
-        updates.push(...plan.updates);
-        creates.push(...plan.creates);
-        deletedElementIds.push(...plan.deletes);
-        backgroundBySlideId.set(slide.id, plan.background ? JSON.stringify(plan.background) : null);
-      }
-      const tx = this.db.transaction(() => {
+      const plan = this.planThemeDetach(theme, slideRows, 'deleteTheme');
+      deletedElementIds = plan.deletes;
+      this.db.transaction(() => {
         this.db.prepare(`UPDATE ${itemTable} SET theme_id = NULL, updated_at = ? WHERE theme_id = ?`).run(now, themeId);
-        const setBackgroundLocal = this.db.prepare(SQL.updateSlidesById2);
-        for (const slide of slideRows) {
-          setBackgroundLocal.run(backgroundBySlideId.get(slide.id) ?? null, 'local', now, slide.id);
-        }
-        if (deletedElementIds.length > 0) {
-          const deleteElement = this.db.prepare(SQL.deleteSlideElementsById);
-          for (const id of deletedElementIds) deleteElement.run(id);
-        }
-        this.writeDetachMaterializedRows(updates, creates, now);
-        const clearLink = this.db.prepare(SQL.updateSlideElementsBySlideId);
-        for (const slideId of affectedSlideIds) {
-          clearLink.run(slideId);
-        }
+        this.writeThemeDetachPlan(slideRows, plan, now);
         this.deleteContainerSlide(ownerSlideId);
         this.db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(themeId);
-      });
-      tx();
+      })();
     } else {
-      const tx = this.db.transaction(() => {
+      this.db.transaction(() => {
         this.deleteContainerSlide(ownerSlideId);
         this.db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(themeId);
-      });
-      tx();
+      })();
     }
-    this.normalizeThemeOrder(table);
+    this.normalizeItemOrder(table);
     const remainingThemeIds = (this.db.prepare(`SELECT id FROM ${table} ORDER BY order_index ASC`).all() as Array<{ id: string }>).map((row) => row.id);
 
     const patchSpec: BuildPatchSpec = {
@@ -213,7 +185,7 @@ export const themesApi = defineMethods<ThemesApi>({
     const slides = this.db
       .prepare(`SELECT id FROM slides WHERE ${ownerColumn} = ? ORDER BY order_index ASC`)
       .all(itemRef.id) as Array<{ id: string }>;
-    const existingElementsBySlideId = this.getPersistedSlideElementsBySlideIds(
+    const existingElementsBySlideId = this.getSlideElementsBySlideIdsMap(
       slides.map((slide) => slide.id),
       'applyThemeToItem',
     );
@@ -226,7 +198,7 @@ export const themesApi = defineMethods<ThemesApi>({
       return applyThemeToElements(theme, currentElements, slide.id);
     });
     const now = nowIso();
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       this.db.prepare(`UPDATE ${itemTable} SET theme_id = ?, updated_at = ? WHERE id = ?`).run(themeId, now, itemRef.id);
       this.updateSlidesBackgroundByIds(slides.map((slide) => slide.id), themeBackgroundJson, 'theme', now);
       this.deleteRowsByColumn('slide_elements', 'slide_id', slides.map((slide) => slide.id));
@@ -234,8 +206,7 @@ export const themesApi = defineMethods<ThemesApi>({
       // proportional: each resulting slide_element row must be materialized
       // once even after the per-slide reads and deletes are batched.
       this.insertSlideElementsRows(appliedElements, now);
-    });
-    tx();
+    })();
 
     return this.buildPatch({
       ...(itemRef.type === 'presentation' ? { upsertPresentationIds: [itemRef.id] } : { upsertLyricIds: [itemRef.id] }),
@@ -254,7 +225,7 @@ export const themesApi = defineMethods<ThemesApi>({
     if (linkedItemIds.length === 0) return this.buildPatch({});
 
     const slideRowsByOwnerId = this.getSlideRowsByOwnerIds(ownerColumn, linkedItemIds);
-    const existingElementsBySlideId = this.getPersistedSlideElementsBySlideIds(
+    const existingElementsBySlideId = this.getSlideElementsBySlideIdsMap(
       linkedItemIds.flatMap((itemId) => (slideRowsByOwnerId.get(itemId) ?? []).map((slide) => slide.id)),
       'syncThemeToLinkedItems',
     );
@@ -275,7 +246,7 @@ export const themesApi = defineMethods<ThemesApi>({
       });
     });
     const now = nowIso();
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       // Sync is non-destructive: only theme-owned backgrounds are refreshed;
       // local overrides survive untouched.
       this.updateSlidesBackgroundByIds(themeOwnedSlideIds, themeBackgroundJson, 'theme', now);
@@ -283,8 +254,7 @@ export const themesApi = defineMethods<ThemesApi>({
       // The insert side remains output-row proportional for the same reason as
       // applyThemeToItem: every persisted result row must be written once.
       this.insertSlideElementsRows(syncedElements, now);
-    });
-    tx();
+    })();
 
     return this.buildPatch({
       ...(itemType === 'presentation' ? { upsertPresentationIds: linkedItemIds } : { upsertLyricIds: linkedItemIds }),
@@ -316,53 +286,19 @@ export const themesApi = defineMethods<ThemesApi>({
       .prepare(`SELECT id, background_json, background_source FROM slides WHERE ${ownerColumn} = ? ORDER BY order_index ASC`)
       .all(itemRef.id) as Array<{ id: string; background_json: string | null; background_source: string | null }>;
     const slideIds = slideRows.map((row) => row.id);
-    const elementsBySlideId = this.getPersistedSlideElementsBySlideIds(slideIds, 'detachThemeFromItem');
+    const plan = this.planThemeDetach(theme, slideRows, 'detachThemeFromItem');
 
-    const updates: SlideElement[] = [];
-    const creates: SlideElement[] = [];
-    const deletes: Id[] = [];
-    const backgroundBySlideId = new Map<Id, string | null>();
-    for (const slide of slideRows) {
-      const slideBackground = slide.background_json
-        ? decodeSlideBackgroundJson(slide.background_json, persistedContext('detachThemeFromItem', `slides.${slide.id}.background_json`))
-        : null;
-      const plan = planDetachMaterialization(
-        theme,
-        slide.id,
-        elementsBySlideId.get(slide.id) ?? [],
-        slideBackground,
-        (slide.background_source ?? 'local') as SlideBackgroundSource,
-      );
-      updates.push(...plan.updates);
-      creates.push(...plan.creates);
-      deletes.push(...plan.deletes);
-      backgroundBySlideId.set(slide.id, plan.background ? JSON.stringify(plan.background) : null);
-    }
-
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       this.db.prepare(`UPDATE ${itemTable} SET theme_id = NULL, updated_at = ? WHERE id = ?`).run(now, itemRef.id);
-      const setBackgroundLocal = this.db.prepare(SQL.updateSlidesById2);
-      for (const slide of slideRows) {
-        setBackgroundLocal.run(backgroundBySlideId.get(slide.id) ?? null, 'local', now, slide.id);
-      }
-      if (deletes.length > 0) {
-        const deleteElement = this.db.prepare(SQL.deleteSlideElementsById);
-        for (const id of deletes) deleteElement.run(id);
-      }
-      this.writeDetachMaterializedRows(updates, creates, now);
-      const clearLink = this.db.prepare(SQL.updateSlideElementsBySlideId);
-      for (const slideId of slideIds) {
-        clearLink.run(slideId);
-      }
-    });
-    tx();
+      this.writeThemeDetachPlan(slideRows, plan, now);
+    })();
 
     const remainingElementIds = this.getSlideElementIdsBySlideIds(slideIds);
     return this.buildPatch({
       ...(itemRef.type === 'presentation' ? { upsertPresentationIds: [itemRef.id] } : { upsertLyricIds: [itemRef.id] }),
       upsertSlideIds: slideIds.length > 0 ? slideIds : undefined,
       upsertSlideElementIds: remainingElementIds.length > 0 ? remainingElementIds : undefined,
-      deletedSlideElementIds: deletes.length > 0 ? deletes : undefined,
+      deletedSlideElementIds: plan.deletes.length > 0 ? plan.deletes : undefined,
     });
   },
 
@@ -376,11 +312,10 @@ export const themesApi = defineMethods<ThemesApi>({
     const now = nowIso();
     const currentElements = this.getSlideElementsBySlideId(slideId);
     const appliedElements = applyThemeToElements(theme, currentElements, slideId);
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       this.replaceContainerElements(slideId, appliedElements, now);
       this.db.prepare(SQL.updateOverlaysById).run(now, overlayId);
-    });
-    tx();
+    })();
     return this.buildPatch({ upsertOverlayIds: [overlayId] });
   },
 
@@ -400,16 +335,55 @@ export const themesApi = defineMethods<ThemesApi>({
     reordered.splice(targetOrder, 0, siblings[currentIndex]);
 
     const update = this.db.prepare(`UPDATE ${table} SET order_index = ? WHERE id = ?`);
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       reordered.forEach((sibling, index) => update.run(index, sibling.id));
-    });
-    tx();
+    })();
 
     return this.buildPatch(this.themeUpsertSpec(themeType, reordered.map((sibling) => sibling.id)));
   },
 });
 
 export const themesInternals = defineMethods<ThemesInternals>({
+  /** Resolves what each linked slide looks like now, so dropping the theme link changes nothing on screen. */
+  planThemeDetach(theme, slideRows, operation) {
+    const elementsBySlideId = this.getSlideElementsBySlideIdsMap(slideRows.map((row) => row.id), operation);
+    const plan: ThemeDetachPlan = { updates: [], creates: [], deletes: [], backgroundBySlideId: new Map() };
+    for (const slide of slideRows) {
+      const slideBackground = slide.background_json
+        ? decodeSlideBackgroundJson(slide.background_json, persistedContext(operation, `slides.${slide.id}.background_json`))
+        : null;
+      const slidePlan = planDetachMaterialization(
+        theme,
+        slide.id,
+        elementsBySlideId.get(slide.id) ?? [],
+        slideBackground,
+        (slide.background_source ?? 'local') as SlideBackgroundSource,
+      );
+      plan.updates.push(...slidePlan.updates);
+      plan.creates.push(...slidePlan.creates);
+      plan.deletes.push(...slidePlan.deletes);
+      plan.backgroundBySlideId.set(slide.id, slidePlan.background ? JSON.stringify(slidePlan.background) : null);
+    }
+    return plan;
+  },
+
+  /** Persists a {@link ThemeDetachPlan}; the caller owns the surrounding transaction. */
+  writeThemeDetachPlan(slideRows, plan, now) {
+    const setBackgroundLocal = this.db.prepare(SQL.updateSlidesById2);
+    for (const slide of slideRows) {
+      setBackgroundLocal.run(plan.backgroundBySlideId.get(slide.id) ?? null, 'local', now, slide.id);
+    }
+    if (plan.deletes.length > 0) {
+      const deleteElement = this.db.prepare(SQL.deleteSlideElementsById);
+      for (const id of plan.deletes) deleteElement.run(id);
+    }
+    this.writeDetachMaterializedRows(plan.updates, plan.creates, now);
+    const clearLink = this.db.prepare(SQL.updateSlideElementsBySlideId);
+    for (const slide of slideRows) {
+      clearLink.run(slide.id);
+    }
+  },
+
   /**
    * Writes detach-materialized rows inside the caller's transaction:
    * `updates` overwrite existing rows by id (appearance already resolved,
@@ -440,106 +414,37 @@ export const themesInternals = defineMethods<ThemesInternals>({
       }
     }
     if (creates.length > 0) {
-      const insert = this.db.prepare(
-        SQL.insertSlideElements
-      );
+      const insert = this.db.prepare(INSERT_SLIDE_ELEMENT_SQL);
       for (const element of creates) {
-        insert.run(
-          element.id,
-          element.slideId,
-          element.type,
-          element.x,
-          element.y,
-          element.width,
-          element.height,
-          element.rotation,
-          element.opacity,
-          element.zIndex,
-          element.layer,
-          JSON.stringify(element.payload),
-          null,
-          null,
-          element.createdAt,
-          now,
-        );
+        insert.run(...slideElementParams({ ...element, sourceThemeElementId: null, themeOverrideKeys: null, updatedAt: now }));
       }
     }
   },
 
   getThemeRows(table: ThemeTableName): PresentationTheme[] {
     const rows = this.db
-      .prepare(`SELECT id, name, width, height, order_index, created_at, updated_at FROM ${table} ORDER BY order_index ASC, created_at ASC`)
-      .all() as Array<{ id: string; name: string; width: number; height: number; order_index: number; created_at: string; updated_at: string }>;
-    const slideIds = rows.map((row) => `${row.id}:slide`);
-    const elementsBySlideId = this.getSlideElementsBySlideIdsMap(slideIds, 'getThemeRows');
-    const backgroundsBySlideId = this.getSlideBackgroundsBySlideIds(slideIds, 'getThemeRows');
-    return rows.map((row) => {
-      const slideId = `${row.id}:slide`;
-      return {
-        id: row.id,
-        slideId,
-        name: row.name,
-        width: row.width,
-        height: row.height,
-        order: row.order_index,
-        elements: elementsBySlideId.get(slideId) ?? [],
-        background: backgroundsBySlideId.get(slideId) ?? null,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-      };
-    });
+      .prepare(`SELECT ${SIZED_CONTAINER_COLUMNS} FROM ${table} ORDER BY order_index ASC, created_at ASC`)
+      .all<SizedContainerRow>();
+    return this.withContainerSlides(rows, 'getThemeRows', toSizedContainer);
   },
 
   getThemeRowsByIds(table: ThemeTableName, ids: Id[]): PresentationTheme[] {
     if (ids.length === 0) return [];
-    const rows = chunkValues(ids).flatMap((idChunk) => {
-      const placeholders = idChunk.map(() => '?').join(',');
-      return this.db
-        .prepare(`SELECT id, name, width, height, order_index, created_at, updated_at FROM ${table} WHERE id IN (${placeholders}) ORDER BY order_index ASC, created_at ASC`)
-        .all(...idChunk) as Array<{ id: string; name: string; width: number; height: number; order_index: number; created_at: string; updated_at: string }>;
-    }).sort((left, right) =>
-      left.order_index - right.order_index
-      || left.created_at.localeCompare(right.created_at)
-      || left.id.localeCompare(right.id)
-    );
-    const slideIds = rows.map((row) => `${row.id}:slide`);
-    const elementsBySlideId = this.getSlideElementsBySlideIdsMap(slideIds, 'getThemeRowsByIds');
-    const backgroundsBySlideId = this.getSlideBackgroundsBySlideIds(slideIds, 'getThemeRowsByIds');
-    return rows.map((row) => {
-      const slideId = `${row.id}:slide`;
-      return {
-        id: row.id,
-        slideId,
-        name: row.name,
-        width: row.width,
-        height: row.height,
-        order: row.order_index,
-        elements: elementsBySlideId.get(slideId) ?? [],
-        background: backgroundsBySlideId.get(slideId) ?? null,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-      };
-    });
+    const rows = queryByIds<SizedContainerRow>(this.db, ids, (placeholders) => `SELECT ${SIZED_CONTAINER_COLUMNS} FROM ${table} WHERE id IN (${placeholders}) ORDER BY order_index ASC, created_at ASC`).sort(byListOrder);
+    return this.withContainerSlides(rows, 'getThemeRowsByIds', toSizedContainer);
   },
 
   getThemeRowById(table: ThemeTableName, themeId: Id): PresentationTheme | null {
     const row = this.db
-      .prepare(`SELECT id, name, width, height, order_index, created_at, updated_at FROM ${table} WHERE id = ?`)
-      .get(themeId) as { id: string; name: string; width: number; height: number; order_index: number; created_at: string; updated_at: string } | undefined;
+      .prepare(`SELECT ${SIZED_CONTAINER_COLUMNS} FROM ${table} WHERE id = ?`)
+      .get<SizedContainerRow | undefined>(themeId);
     if (!row) return null;
     const slideId = `${row.id}:slide`;
-    return {
-      id: row.id,
+    return toSizedContainer(row, {
       slideId,
-      name: row.name,
-      width: row.width,
-      height: row.height,
-      order: row.order_index,
       elements: this.getSlideElementsBySlideId(slideId),
       background: this.getSlideBackgroundBySlideId(slideId),
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    };
+    });
   },
 
   upsertThemeRows(table: ThemeTableName, rows: readonly PresentationTheme[] | undefined): void {

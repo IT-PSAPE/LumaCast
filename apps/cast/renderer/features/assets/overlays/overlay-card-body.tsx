@@ -1,3 +1,4 @@
+import { withContextMenu } from '@renderer/components/layout/with-context-menu';
 import { useMemo, useRef } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { Overlay } from '@lumacast/composition';
@@ -126,3 +127,5 @@ export function OverlayCardBody({ overlay, isActive, isResourceSelected, onActiv
     </>
   );
 }
+
+export const OverlayCard = withContextMenu(OverlayCardBody, 'OverlayCard', { memo: true });

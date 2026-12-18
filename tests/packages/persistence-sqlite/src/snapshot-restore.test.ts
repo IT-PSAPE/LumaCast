@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CastRepository } from '../../../../packages/persistence-sqlite/src/store';
+import { repositoryDatabase } from '../../../../packages/persistence-sqlite/src/test-support';
 
 type RawDb = {
   prepare(sql: string): { all(...args: unknown[]): unknown[]; get(...args: unknown[]): unknown };
@@ -197,5 +198,27 @@ describe('restoreFromSnapshot (#219 item-model refactor)', () => {
     expect(restoredItemRow).toBeTruthy();
     expect(restoredItemRow!.kind).toBe('item');
     expect(foreignKeyViolations(dest)).toEqual([]);
+  });
+
+  it('keeps theme, overlay and stage backgrounds through a restore (undo/redo must not blank them)', () => {
+    const background = { type: 'color', color: '#336699' } as const;
+    const theme = source.createTheme({ name: 'Brand', themeType: 'presentation', background }).upserts.presentationThemes![0]!;
+    const overlayTheme = source.createTheme({ name: 'Lower', themeType: 'overlay', background }).upserts.overlayThemes![0]!;
+    // Overlays and stages take a background through their container slide row.
+    const overlay = source.createOverlay({ name: 'Watermark' }).upserts.overlays![0]!;
+    const stage = source.createStage({ name: 'Wall' }).upserts.stages![0]!;
+    repositoryDatabase(source).prepare('UPDATE slides SET background_json = ?, background_source = ? WHERE id IN (?, ?)')
+      .run(JSON.stringify(background), 'local', `${overlay.id}:slide`, `${stage.id}:slide`);
+    const snapshot = source.getSnapshot();
+    expect(snapshot.presentationThemes.find((t) => t.id === theme.id)!.background).toEqual(background);
+    expect(snapshot.stages.find((s) => s.id === stage.id)!.background).toEqual(background);
+
+    dest.restoreFromSnapshot(snapshot);
+
+    const restored = dest.getSnapshot();
+    expect(restored.presentationThemes.find((t) => t.id === theme.id)!.background).toEqual(background);
+    expect(restored.overlayThemes.find((t) => t.id === overlayTheme.id)!.background).toEqual(background);
+    expect(restored.overlays.find((o) => o.id === overlay.id)!.background).toEqual(background);
+    expect(restored.stages.find((s) => s.id === stage.id)!.background).toEqual(background);
   });
 });

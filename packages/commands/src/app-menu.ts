@@ -6,40 +6,43 @@
 // than the IPC contract module; `APP_MENU_EVENTS`/`AppMenuEventPayloads`
 // stay in app/core/ipc.ts since those describe the event/subscription
 // channel shape, not the command vocabulary itself.
-export type AppMenuCommandId =
-  | 'file.newPresentation'
-  | 'file.newLyric'
-  | 'file.newPlaylist'
-  | 'file.newSeparator'
-  | 'file.newSlide'
-  | 'file.exportCurrentItem'
-  | 'file.exportWorkspace'
-  | 'app.openSettings'
-  | 'edit.undo'
-  | 'edit.redo'
-  | 'edit.cut'
-  | 'edit.copy'
-  | 'edit.paste'
-  | 'edit.duplicate'
-  | 'edit.delete'
-  | 'edit.clearSelection'
-  | 'view.openCommandPalette'
-  | 'view.mode.show'
-  | 'view.mode.stream'
-  | 'view.mode.deckEditor'
-  | 'view.mode.overlayEditor'
-  | 'view.mode.themeEditor'
-  | 'view.mode.stageEditor'
-  | 'view.mode.automationEditor'
-  | 'view.mode.settings'
-  | 'view.slideBrowser.grid'
-  | 'view.slideBrowser.list'
-  | 'playback.takeSlide'
-  | 'playback.previousSlide'
-  | 'playback.nextSlide'
-  | 'playback.clearAllLayers'
-  | 'playback.toggleAudienceOutput'
-  | 'playback.toggleStageOutput';
+export const APP_MENU_COMMAND_IDS = [
+  'file.newPresentation',
+  'file.newLyric',
+  'file.newPlaylist',
+  'file.newSeparator',
+  'file.newSlide',
+  'file.exportCurrentItem',
+  'file.exportWorkspace',
+  'app.openSettings',
+  'edit.undo',
+  'edit.redo',
+  'edit.cut',
+  'edit.copy',
+  'edit.paste',
+  'edit.duplicate',
+  'edit.delete',
+  'edit.clearSelection',
+  'view.openCommandPalette',
+  'view.mode.show',
+  'view.mode.stream',
+  'view.mode.deckEditor',
+  'view.mode.overlayEditor',
+  'view.mode.themeEditor',
+  'view.mode.stageEditor',
+  'view.mode.automationEditor',
+  'view.mode.settings',
+  'view.slideBrowser.grid',
+  'view.slideBrowser.list',
+  'playback.takeSlide',
+  'playback.previousSlide',
+  'playback.nextSlide',
+  'playback.clearAllLayers',
+  'playback.toggleAudienceOutput',
+  'playback.toggleStageOutput',
+] as const;
+
+export type AppMenuCommandId = (typeof APP_MENU_COMMAND_IDS)[number];
 
 export interface AppMenuState {
   workbenchMode: 'show' | 'stream' | 'item-editor' | 'overlay-editor' | 'theme-editor' | 'stage-editor' | 'automation-editor' | 'settings';

@@ -1,12 +1,12 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { AgentModelInfo } from '@lumacast/protocol';
+import { classifySdkError, toolCallPart } from './sdk-shared';
 import { ProviderError } from './types';
 import type {
   AssistantPart,
   ProviderAdapter,
   ProviderAdapterOptions,
   ProviderChatRequest,
-  ProviderErrorCode,
   ProviderMessage,
   ProviderStopReason,
   ProviderStreamEvent,
@@ -16,6 +16,8 @@ import type {
 const REQUEST_TIMEOUT_MS = 120_000;
 const MAX_RETRIES = 2;
 const DEFAULT_MAX_OUTPUT_TOKENS = 8192;
+
+type ToolCallPart = Extract<AssistantPart, { type: 'tool_call' }>;
 
 // ---------------------------------------------------------------------------
 // Pure mapping helpers (no SDK client needed — kept as module-level functions
@@ -79,57 +81,23 @@ function mapStopReason(stopReason: Anthropic.StopReason | null): ProviderStopRea
   }
 }
 
-function parseToolArguments(rawArguments: string): { arguments: unknown; parseError: string | null } {
-  const trimmed = rawArguments.trim();
-  if (trimmed.length === 0) {
-    // A tool with an empty input schema can stream no `input_json_delta` at
-    // all; treat "nothing streamed" as an empty object rather than a parse
-    // failure.
-    return { arguments: {}, parseError: null };
-  }
-  try {
-    return { arguments: JSON.parse(rawArguments) as unknown, parseError: null };
-  } catch (error) {
-    return { arguments: null, parseError: error instanceof Error ? error.message : String(error) };
-  }
-}
-
-interface FinishedToolCall {
-  name: string;
-  rawArguments: string;
-  arguments: unknown;
-  parseError: string | null;
-}
-
-function buildAssistantParts(content: Anthropic.ContentBlock[], finishedToolCalls: Map<string, FinishedToolCall>): AssistantPart[] {
+function buildAssistantParts(content: Anthropic.ContentBlock[], finishedToolCalls: Map<string, ToolCallPart>): AssistantPart[] {
   const parts: AssistantPart[] = [];
   for (const block of content) {
     if (block.type === 'text') {
       parts.push({ type: 'text', text: block.text });
     } else if (block.type === 'tool_use') {
-      const finished = finishedToolCalls.get(block.id);
-      if (finished) {
-        parts.push({
-          type: 'tool_call',
-          id: block.id,
-          name: finished.name,
-          arguments: finished.arguments,
-          rawArguments: finished.rawArguments,
-          parseError: finished.parseError,
-        });
-      } else {
-        // Defensive fallback — every tool_use block should have gone through
-        // a content_block_start/stop pair during streaming. If one somehow
-        // didn't, fall back to the SDK's own already-parsed `input`.
-        parts.push({
-          type: 'tool_call',
-          id: block.id,
-          name: block.name,
-          arguments: block.input,
-          rawArguments: JSON.stringify(block.input ?? null),
-          parseError: null,
-        });
-      }
+      // Defensive fallback — every tool_use block should have gone through a
+      // content_block_start/stop pair during streaming. If one somehow
+      // didn't, fall back to the SDK's own already-parsed `input`.
+      parts.push(finishedToolCalls.get(block.id) ?? {
+        type: 'tool_call',
+        id: block.id,
+        name: block.name,
+        arguments: block.input,
+        rawArguments: JSON.stringify(block.input ?? null),
+        parseError: null,
+      });
     }
     // Other block types (thinking, redacted_thinking, server-tool blocks,
     // etc.) are intentionally not represented in the provider-neutral
@@ -138,22 +106,7 @@ function buildAssistantParts(content: Anthropic.ContentBlock[], finishedToolCall
   return parts;
 }
 
-function isAbortError(error: unknown): boolean {
-  return error instanceof Anthropic.APIUserAbortError || (error instanceof Error && error.name === 'AbortError');
-}
-
-function classifyError(error: unknown, signal?: AbortSignal): { code: ProviderErrorCode; message: string } {
-  const message = error instanceof Error ? error.message : String(error);
-  if ((signal?.aborted ?? false) || isAbortError(error)) {
-    return { code: 'aborted', message };
-  }
-  if (error instanceof Anthropic.AuthenticationError) return { code: 'auth', message };
-  if (error instanceof Anthropic.RateLimitError) return { code: 'rate_limit', message };
-  if (error instanceof Anthropic.NotFoundError) return { code: 'invalid_model', message };
-  if (error instanceof Anthropic.APIConnectionError) return { code: 'network', message };
-  if (error instanceof Anthropic.APIError) return { code: 'provider', message };
-  return { code: 'provider', message };
-}
+const classifyError = (error: unknown, signal?: AbortSignal) => classifySdkError(error, signal, Anthropic);
 
 // ---------------------------------------------------------------------------
 // Adapter
@@ -226,7 +179,7 @@ export class AnthropicAdapter implements ProviderAdapter {
     // Tool-call id -> finished call, kept for the whole request so the
     // `done` event's assistant parts can carry the same rawArguments/
     // parseError that were already streamed via tool_call_end.
-    const finishedToolCalls = new Map<string, FinishedToolCall>();
+    const finishedToolCalls = new Map<string, ToolCallPart>();
 
     try {
       for await (const event of stream) {
@@ -235,7 +188,6 @@ export class AnthropicAdapter implements ProviderAdapter {
             const block = event.content_block;
             if (block.type === 'tool_use') {
               pendingToolCalls.set(event.index, { id: block.id, name: block.name, json: '' });
-              yield { type: 'tool_call_start', id: block.id, name: block.name };
             }
             break;
           }
@@ -247,7 +199,6 @@ export class AnthropicAdapter implements ProviderAdapter {
               const pending = pendingToolCalls.get(event.index);
               if (pending) {
                 pending.json += delta.partial_json;
-                yield { type: 'tool_call_delta', id: pending.id, argumentsDelta: delta.partial_json };
               }
             }
             // Other delta types (thinking_delta, signature_delta,
@@ -257,16 +208,9 @@ export class AnthropicAdapter implements ProviderAdapter {
           case 'content_block_stop': {
             const pending = pendingToolCalls.get(event.index);
             if (pending) {
-              const { arguments: parsedArguments, parseError } = parseToolArguments(pending.json);
-              finishedToolCalls.set(pending.id, { name: pending.name, rawArguments: pending.json, arguments: parsedArguments, parseError });
-              yield {
-                type: 'tool_call_end',
-                id: pending.id,
-                name: pending.name,
-                arguments: parsedArguments,
-                rawArguments: pending.json,
-                parseError,
-              };
+              const part = toolCallPart(pending.id, pending.name, pending.json);
+              finishedToolCalls.set(part.id, part);
+              yield { ...part, type: 'tool_call_end' };
               pendingToolCalls.delete(event.index);
             }
             break;

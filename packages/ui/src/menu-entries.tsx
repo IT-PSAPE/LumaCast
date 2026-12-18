@@ -24,6 +24,12 @@ export interface MenuItem {
 
 export type MenuEntry = MenuItem | { separator: true } | { heading: string };
 
+export interface MenubarMenu {
+  id: string;
+  label: string;
+  entries: MenuEntry[];
+}
+
 function isSeparatorEntry(entry: MenuEntry): entry is { separator: true } {
   return 'separator' in entry;
 }

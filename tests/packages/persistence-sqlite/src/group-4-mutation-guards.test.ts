@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect } from 'vitest';
 import type { Id } from '@lumacast/kernel';
-import type { ItemType, SlideElement, SlideElementPayload } from '@lumacast/composition';
+import type { SlideElement, SlideElementPayload } from '@lumacast/composition';
 import type { CastRepository } from '../../../../packages/persistence-sqlite/src/store';
-import { createTestRepository } from '../../../../packages/persistence-sqlite/src/test-support';
+import { repositoryTest } from './repository-test';
+import { createItem, createPlaylist } from './repository-helpers';
+
+const it = repositoryTest();
 
 // Covers #214's group 4: the mutation methods that never checked existence
 // at all. `deleteCue`, `deleteAutomation`, `deleteStage`, `renamePlaylist`,
@@ -28,18 +31,6 @@ import { createTestRepository } from '../../../../packages/persistence-sqlite/sr
 //   - `createDeckItemWithElements`'s theme fixture now uses `createTheme`'s
 //     `themeType` field instead of the destroyed `kind`, and item creation
 //     goes through `createItem` rather than `createDeckItemWithFirstSlide`.
-
-function createItem(repo: CastRepository, type: ItemType, title: string): Id {
-  const { itemId } = repo.createItem({ type, title });
-  return itemId;
-}
-
-function createPlaylist(repo: CastRepository, name: string): Id {
-  const patch = repo.createPlaylist(name);
-  const playlist = patch.upserts.playlists?.[0];
-  if (!playlist) throw new Error('createPlaylist returned no playlist');
-  return playlist.id;
-}
 
 const textPayload: SlideElementPayload = {
   text: 'Guard test element',
@@ -96,270 +87,162 @@ function elementById(repo: CastRepository, id: Id) {
 }
 
 describe('CastRepository.deleteCue (#214)', () => {
-  it('throws for an unresolvable cue id', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      expect(() => repo.deleteCue('no-such-cue'))
-        .toThrow(/Cue not found: no-such-cue/);
-    } finally {
-      close();
-      cleanup();
-    }
+  it('throws for an unresolvable cue id', ({ repo }) => {
+    expect(() => repo.deleteCue('no-such-cue'))
+      .toThrow(/Cue not found: no-such-cue/);
   });
 
-  it('deletes an existing cue without throwing', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const created = repo.createCue({ kind: 'overlay.clearAll', payload: {} });
-      const cueId = created.upserts.cues?.[0]?.id;
-      if (!cueId) throw new Error('createCue returned no cue');
+  it('deletes an existing cue without throwing', ({ repo }) => {
+    const created = repo.createCue({ kind: 'overlay.clearAll', payload: {} });
+    const cueId = created.upserts.cues?.[0]?.id;
+    if (!cueId) throw new Error('createCue returned no cue');
 
-      const patch = repo.deleteCue(cueId);
-      expect(patch.deletes.cues).toContain(cueId);
-    } finally {
-      close();
-      cleanup();
-    }
+    const patch = repo.deleteCue(cueId);
+    expect(patch.deletes.cues).toContain(cueId);
   });
 
-  it('throws for an id that was already deleted, distinguishing failure from no-change', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const created = repo.createCue({ kind: 'overlay.clearAll', payload: {} });
-      const cueId = created.upserts.cues?.[0]?.id;
-      if (!cueId) throw new Error('createCue returned no cue');
-      repo.deleteCue(cueId);
-      expect(() => repo.deleteCue(cueId)).toThrow(/Cue not found: /);
-    } finally {
-      close();
-      cleanup();
-    }
+  it('throws for an id that was already deleted, distinguishing failure from no-change', ({ repo }) => {
+    const created = repo.createCue({ kind: 'overlay.clearAll', payload: {} });
+    const cueId = created.upserts.cues?.[0]?.id;
+    if (!cueId) throw new Error('createCue returned no cue');
+    repo.deleteCue(cueId);
+    expect(() => repo.deleteCue(cueId)).toThrow(/Cue not found: /);
   });
 });
 
 describe('CastRepository.deleteAutomation (#214)', () => {
-  it('throws for an unresolvable automation id', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      expect(() => repo.deleteAutomation('no-such-automation'))
-        .toThrow(/Automation not found: no-such-automation/);
-    } finally {
-      close();
-      cleanup();
-    }
+  it('throws for an unresolvable automation id', ({ repo }) => {
+    expect(() => repo.deleteAutomation('no-such-automation'))
+      .toThrow(/Automation not found: no-such-automation/);
   });
 
-  it('deletes an existing automation without throwing', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const patch = repo.createAutomation({ name: 'Automation', description: '', steps: [] });
-      const automationId = patch.upserts.automations?.[0]?.id;
-      if (!automationId) throw new Error('createAutomation returned no automation');
+  it('deletes an existing automation without throwing', ({ repo }) => {
+    const patch = repo.createAutomation({ name: 'Automation', description: '', steps: [] });
+    const automationId = patch.upserts.automations?.[0]?.id;
+    if (!automationId) throw new Error('createAutomation returned no automation');
 
-      const deletePatch = repo.deleteAutomation(automationId);
-      expect(deletePatch.deletes.automations).toContain(automationId);
-    } finally {
-      close();
-      cleanup();
-    }
+    const deletePatch = repo.deleteAutomation(automationId);
+    expect(deletePatch.deletes.automations).toContain(automationId);
   });
 
-  it('throws for an id that was already deleted, distinguishing failure from no-change', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const patch = repo.createAutomation({ name: 'Automation', description: '', steps: [] });
-      const automationId = patch.upserts.automations?.[0]?.id;
-      if (!automationId) throw new Error('createAutomation returned no automation');
-      repo.deleteAutomation(automationId);
-      expect(() => repo.deleteAutomation(automationId)).toThrow(/Automation not found: /);
-    } finally {
-      close();
-      cleanup();
-    }
+  it('throws for an id that was already deleted, distinguishing failure from no-change', ({ repo }) => {
+    const patch = repo.createAutomation({ name: 'Automation', description: '', steps: [] });
+    const automationId = patch.upserts.automations?.[0]?.id;
+    if (!automationId) throw new Error('createAutomation returned no automation');
+    repo.deleteAutomation(automationId);
+    expect(() => repo.deleteAutomation(automationId)).toThrow(/Automation not found: /);
   });
 });
 
 describe('CastRepository.deleteStage (#214)', () => {
-  it('throws for an unresolvable stage id', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      expect(() => repo.deleteStage('no-such-stage'))
-        .toThrow(/Stage not found: no-such-stage/);
-    } finally {
-      close();
-      cleanup();
-    }
+  it('throws for an unresolvable stage id', ({ repo }) => {
+    expect(() => repo.deleteStage('no-such-stage'))
+      .toThrow(/Stage not found: no-such-stage/);
   });
 
-  it('deletes an existing stage without throwing', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const patch = repo.createStage({ name: 'Stage' });
-      const stageId = patch.upserts.stages?.[0]?.id;
-      if (!stageId) throw new Error('createStage returned no stage');
+  it('deletes an existing stage without throwing', ({ repo }) => {
+    const patch = repo.createStage({ name: 'Stage' });
+    const stageId = patch.upserts.stages?.[0]?.id;
+    if (!stageId) throw new Error('createStage returned no stage');
 
-      const deletePatch = repo.deleteStage(stageId);
-      expect(deletePatch.deletes.stages).toContain(stageId);
-      expect(repo.getSnapshot().stages.some((stage) => stage.id === stageId)).toBe(false);
-    } finally {
-      close();
-      cleanup();
-    }
+    const deletePatch = repo.deleteStage(stageId);
+    expect(deletePatch.deletes.stages).toContain(stageId);
+    expect(repo.getSnapshot().stages.some((stage) => stage.id === stageId)).toBe(false);
   });
 });
 
 describe('CastRepository.renameSeparator (#214, ported from the destroyed renamePlaylistGroup)', () => {
-  it('throws for an unresolvable separator row id', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      expect(() => repo.renameSeparator('no-such-row', 'Renamed'))
-        .toThrow(/Separator not found: no-such-row/);
-    } finally {
-      close();
-      cleanup();
-    }
+  it('throws for an unresolvable separator row id', ({ repo }) => {
+    expect(() => repo.renameSeparator('no-such-row', 'Renamed'))
+      .toThrow(/Separator not found: no-such-row/);
   });
 
-  it('renames an existing separator without throwing', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const playlistId = createPlaylist(repo, 'Service');
-      const separatorId = repo.createSeparator(playlistId, 'Opening').upserts.playlistEntries![0].id;
+  it('renames an existing separator without throwing', ({ repo }) => {
+    const playlistId = createPlaylist(repo, 'Service');
+    const separatorId = repo.createSeparator(playlistId, 'Opening').upserts.playlistEntries![0].id;
 
-      repo.renameSeparator(separatorId, 'Renamed');
+    repo.renameSeparator(separatorId, 'Renamed');
 
-      const row = repo.getSnapshot().playlistEntries.find((r) => r.id === separatorId);
-      expect(row?.kind).toBe('separator');
-      if (row?.kind === 'separator') expect(row.label).toBe('Renamed');
-    } finally {
-      close();
-      cleanup();
-    }
+    const row = repo.getSnapshot().playlistEntries.find((r) => r.id === separatorId);
+    expect(row?.kind).toBe('separator');
+    if (row?.kind === 'separator') expect(row.label).toBe('Renamed');
   });
 });
 
 describe('CastRepository.renamePlaylist (#214)', () => {
-  it('throws for an unresolvable playlist id', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      expect(() => repo.renamePlaylist('no-such-playlist', 'Renamed'))
-        .toThrow(/Playlist not found: no-such-playlist/);
-    } finally {
-      close();
-      cleanup();
-    }
+  it('throws for an unresolvable playlist id', ({ repo }) => {
+    expect(() => repo.renamePlaylist('no-such-playlist', 'Renamed'))
+      .toThrow(/Playlist not found: no-such-playlist/);
   });
 
-  it('renames an existing playlist without throwing', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const playlistId = createPlaylist(repo, 'Service');
+  it('renames an existing playlist without throwing', ({ repo }) => {
+    const playlistId = createPlaylist(repo, 'Service');
 
-      repo.renamePlaylist(playlistId, 'Renamed');
+    repo.renamePlaylist(playlistId, 'Renamed');
 
-      expect(repo.getSnapshot().playlists.find((p) => p.id === playlistId)?.name).toBe('Renamed');
-    } finally {
-      close();
-      cleanup();
-    }
+    expect(repo.getSnapshot().playlists.find((p) => p.id === playlistId)?.name).toBe('Renamed');
   });
 });
 
 describe('CastRepository.renamePresentation / renameLyric (#214)', () => {
-  it('throws for an unresolvable item id', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      expect(() => repo.renamePresentation('no-such-item', 'Renamed'))
-        .toThrow(/Item not found: no-such-item/);
-      expect(() => repo.renameLyric('no-such-item', 'Renamed'))
-        .toThrow(/Item not found: no-such-item/);
-    } finally {
-      close();
-      cleanup();
-    }
+  it('throws for an unresolvable item id', ({ repo }) => {
+    expect(() => repo.renamePresentation('no-such-item', 'Renamed'))
+      .toThrow(/Item not found: no-such-item/);
+    expect(() => repo.renameLyric('no-such-item', 'Renamed'))
+      .toThrow(/Item not found: no-such-item/);
   });
 
-  it('renames an existing presentation without throwing', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const presentationId = createItem(repo, 'presentation', 'Deck');
-      const patch = repo.renamePresentation(presentationId, 'Renamed');
-      expect(patch.upserts.presentations?.[0]?.title).toBe('Renamed');
-    } finally {
-      close();
-      cleanup();
-    }
+  it('renames an existing presentation without throwing', ({ repo }) => {
+    const presentationId = createItem(repo, 'presentation', 'Deck');
+    const patch = repo.renamePresentation(presentationId, 'Renamed');
+    expect(patch.upserts.presentations?.[0]?.title).toBe('Renamed');
   });
 
-  it('renames an existing lyric without throwing', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const lyricId = createItem(repo, 'lyric', 'Song');
-      const patch = repo.renameLyric(lyricId, 'Renamed');
-      expect(patch.upserts.lyrics?.[0]?.title).toBe('Renamed');
-    } finally {
-      close();
-      cleanup();
-    }
+  it('renames an existing lyric without throwing', ({ repo }) => {
+    const lyricId = createItem(repo, 'lyric', 'Song');
+    const patch = repo.renameLyric(lyricId, 'Renamed');
+    expect(patch.upserts.lyrics?.[0]?.title).toBe('Renamed');
   });
 
 });
 
 describe('CastRepository.updateElementsBatch (#214)', () => {
-  it('throws for a batch containing an unresolvable element id and changes nothing', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const { elementIds } = createItemWithElements(repo, 2);
-      const [firstId, secondId] = elementIds;
+  it('throws for a batch containing an unresolvable element id and changes nothing', ({ repo }) => {
+    const { elementIds } = createItemWithElements(repo, 2);
+    const [firstId, secondId] = elementIds;
 
-      expect(() => repo.updateElementsBatch([
-        { id: firstId, x: 777 },
-        { id: 'no-such-element', x: 1 },
-        { id: secondId, y: 444 },
-      ])).toThrow(/Slide element not found: no-such-element/);
+    expect(() => repo.updateElementsBatch([
+      { id: firstId, x: 777 },
+      { id: 'no-such-element', x: 1 },
+      { id: secondId, y: 444 },
+    ])).toThrow(/Slide element not found: no-such-element/);
 
-      // All-or-nothing: the resolvable inputs were rolled back with the bad
-      // one, so neither element changed.
-      expect(elementById(repo, firstId).x).toBe(0);
-      expect(elementById(repo, secondId).y).toBe(0);
-    } finally {
-      close();
-      cleanup();
-    }
+    // All-or-nothing: the resolvable inputs were rolled back with the bad
+    // one, so neither element changed.
+    expect(elementById(repo, firstId).x).toBe(0);
+    expect(elementById(repo, secondId).y).toBe(0);
   });
 
-  it('updates every element of an all-resolvable batch without throwing', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const { elementIds } = createItemWithElements(repo, 2);
-      const [firstId, secondId] = elementIds;
+  it('updates every element of an all-resolvable batch without throwing', ({ repo }) => {
+    const { elementIds } = createItemWithElements(repo, 2);
+    const [firstId, secondId] = elementIds;
 
-      const patch = repo.updateElementsBatch([
-        { id: firstId, x: 111 },
-        { id: secondId, y: 222 },
-      ]);
+    const patch = repo.updateElementsBatch([
+      { id: firstId, x: 111 },
+      { id: secondId, y: 222 },
+    ]);
 
-      // The patch carries both updated elements. Compare as a set: the rows come
-      // back from getSlideElementsByIds in SQL order, which is independent of the
-      // order the ids were passed in.
-      expect(patch.upserts.slideElements?.map((element) => element.id).sort())
-        .toEqual([firstId, secondId].sort());
-      expect(elementById(repo, firstId).x).toBe(111);
-      expect(elementById(repo, secondId).y).toBe(222);
-    } finally {
-      close();
-      cleanup();
-    }
+    // The patch carries both updated elements. Compare as a set: the rows come
+    // back from getSlideElementsByIds in SQL order, which is independent of the
+    // order the ids were passed in.
+    expect(patch.upserts.slideElements?.map((element) => element.id).sort())
+      .toEqual([firstId, secondId].sort());
+    expect(elementById(repo, firstId).x).toBe(111);
+    expect(elementById(repo, secondId).y).toBe(222);
   });
 
-  it('returns an empty patch for an empty batch', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const patch = repo.updateElementsBatch([]);
-      expect(patch.upserts.slideElements).toBeUndefined();
-    } finally {
-      close();
-      cleanup();
-    }
+  it('returns an empty patch for an empty batch', ({ repo }) => {
+    const patch = repo.updateElementsBatch([]);
+    expect(patch.upserts.slideElements).toBeUndefined();
   });
 });

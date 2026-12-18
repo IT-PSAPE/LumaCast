@@ -230,9 +230,8 @@ only the primary object's text or video properties.
   render-body refs rather than effect-written refs so the rAF-batched draft
   buffer stays same-frame fresh without re-churning handler identity on every
   draft flush.
-- Scene-building stays provider-independent: `buildRenderScene`,
-  `buildThumbnailScene`, and `buildResolvedRenderScene` accept an optional
-  source→proxy lookup, and Konva media/background painters prefer the proxy
+- Scene-building stays provider-independent: `buildRenderScene` and
+  `buildThumbnailScene` accept an optional source→proxy lookup, and Konva media/background painters prefer the proxy
   derivative while the full source is still loading. Arbitrary jumps therefore
   paint the managed `thumbnailSrc` immediately and swap to the full source
   without blanking the scene once the full decode completes. Thumbnail / list

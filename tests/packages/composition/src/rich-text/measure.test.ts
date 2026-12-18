@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { resolveRun } from '../../../../../packages/composition/src/rich-text/resolve';
 import type { RichBoxStyle } from '../../../../../packages/composition/src/rich-text/resolve';
-import { measurePieces, runFontString, stringToGraphemes, wrapRuns } from '../../../../../packages/composition/src/rich-text/measure';
-import type { LaidOutLine, MeasureText, RichPiece } from '../../../../../packages/composition/src/rich-text/measure';
+import { runFontString, stringToGraphemes, wrapRuns } from '../../../../../packages/composition/src/rich-text/measure';
+import type { LaidOutLine, MeasureText } from '../../../../../packages/composition/src/rich-text/measure';
 
 // Deterministic, additive stand-in for Canvas2D: every character is half the
 // font's px size wide, so line capacity is easy to reason about by char count.
@@ -59,20 +59,6 @@ describe('stringToGraphemes', () => {
 
   it('keeps an emoji as one grapheme', () => {
     expect(stringToGraphemes('a😀b')).toEqual(['a', '😀', 'b']);
-  });
-});
-
-describe('measurePieces', () => {
-  it('measures each maximal same-font segment whole and sums', () => {
-    const a = resolveRun({ text: '' }, box(10));
-    const b = resolveRun({ text: '' }, box(20));
-    const pieces: RichPiece[] = [
-      { text: 'aa', style: a },
-      { text: 'bb', style: b },
-      { text: 'cc', style: a },
-    ];
-    // a:'aa'=10, b:'bb'=20, a:'cc'=10 (non-consecutive a-segments are NOT merged)
-    expect(measurePieces(pieces, measure)).toBe(40);
   });
 });
 

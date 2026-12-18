@@ -6,19 +6,12 @@ import type { ProviderAdapter, ProviderAdapterOptions } from './types';
 
 export type {
   AssistantPart,
-  ProviderAdapter,
-  ProviderAdapterOptions,
   ProviderChatRequest,
   ProviderErrorCode,
   ProviderMessage,
-  ProviderStopReason,
   ProviderStreamEvent,
   ProviderToolDefinition,
 } from './types';
-export { ProviderError } from './types';
-export { AnthropicAdapter } from './anthropic-adapter';
-export { OpenAiCompatibleAdapter, type OpenAiCompatibleProviderId } from './openai-compatible-adapter';
-export { OpenCodeZenAdapter } from './opencode-zen-adapter';
 
 /**
  * Builds the `ProviderAdapter` for one `AgentProviderId`. OpenCode Zen owns

@@ -29,5 +29,5 @@
       "@lumacast/stream-host": ["packages/stream-host/src/index.ts"]
     }
   },
-  "include": ["electron.vite.config.ts", "main/**/*.ts", "renderer/**/*.ts", "renderer/**/*.tsx", "benchmarks/**/*.ts"]
+  "include": ["electron.vite.config.ts", "main/**/*.ts", "renderer/**/*.ts", "renderer/**/*.tsx"]
 }

@@ -133,8 +133,8 @@ export interface AgentMcpClient {
    * SHA-256 (lowercase hex) of the bearer token this client authenticates
    * with. The token itself is shown to the user exactly once, at creation,
    * and is never stored: a stolen config file therefore yields no usable
-   * credential. `verifyMcpToken`
-   * (`app/main/agent/permission-policy.ts`) hashes an inbound token and
+   * credential. `verifyToken`
+   * (`apps/cast/main/mcp/mcp-host.ts`) hashes an inbound token and
    * compares it here in constant time.
    */
   tokenHash: string;

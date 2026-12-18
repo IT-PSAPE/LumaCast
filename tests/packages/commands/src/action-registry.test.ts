@@ -4,62 +4,10 @@ import {
   ACTION_METADATA,
   APP_MENU_COMMAND_TO_ACTION_ID,
   SHORTCUT_ACTION_TO_ACTION_ID,
-  type ActionId,
-  type ActionMetadata,
 } from '../../../../packages/commands/src/action-registry';
 import { ACTION_RISK_CLASSES } from '../../../../packages/commands/src/actions';
-import type { AppMenuCommandId } from '../../../../packages/commands/src/app-menu';
+import { APP_MENU_COMMAND_IDS } from '../../../../packages/commands/src/app-menu';
 import { SHORTCUTS } from '../../../../packages/commands/src/shortcuts';
-
-// `ACTION_METADATA`'s type is `Readonly<Record<ActionId, ActionMetadata>>`,
-// so this assignment is itself a compile-time proof that every `ActionId`
-// member has metadata (a missing key, or a key not in the union, fails
-// `npm run typecheck`, not this file).
-const _metadataCoversEveryActionId: Readonly<Record<ActionId, ActionMetadata>> = ACTION_METADATA;
-void _metadataCoversEveryActionId;
-
-// `app-menu.ts` declares `AppMenuCommandId` as a type only, with no runtime
-// array of its members — this local, exhaustively-typed list is the
-// independent source of truth this file checks `APP_MENU_COMMAND_TO_ACTION_ID`
-// against. Compile-time exhaustiveness of the map itself is separately
-// guaranteed by its `Record<AppMenuCommandId, ActionId>` annotation in
-// `action-registry.ts` (an omitted or misspelled key fails `npm run
-// typecheck` there, independent of this list).
-const ALL_APP_MENU_COMMAND_IDS: readonly AppMenuCommandId[] = [
-  'file.newPresentation',
-  'file.newLyric',
-  'file.newPlaylist',
-  'file.newSeparator',
-  'file.newSlide',
-  'file.exportCurrentItem',
-  'file.exportWorkspace',
-  'app.openSettings',
-  'edit.undo',
-  'edit.redo',
-  'edit.cut',
-  'edit.copy',
-  'edit.paste',
-  'edit.duplicate',
-  'edit.delete',
-  'edit.clearSelection',
-  'view.openCommandPalette',
-  'view.mode.show',
-  'view.mode.stream',
-  'view.mode.deckEditor',
-  'view.mode.overlayEditor',
-  'view.mode.themeEditor',
-  'view.mode.stageEditor',
-  'view.mode.automationEditor',
-  'view.mode.settings',
-  'view.slideBrowser.grid',
-  'view.slideBrowser.list',
-  'playback.takeSlide',
-  'playback.previousSlide',
-  'playback.nextSlide',
-  'playback.clearAllLayers',
-  'playback.toggleAudienceOutput',
-  'playback.toggleStageOutput',
-];
 
 const ACTION_ID_PATTERN = /^[a-z][a-zA-Z]*\.[a-z][a-zA-Z]*$/;
 
@@ -126,13 +74,13 @@ describe('SHORTCUT_ACTION_TO_ACTION_ID', () => {
 
 describe('APP_MENU_COMMAND_TO_ACTION_ID', () => {
   it('has an entry for every AppMenuCommandId', () => {
-    for (const id of ALL_APP_MENU_COMMAND_IDS) {
+    for (const id of APP_MENU_COMMAND_IDS) {
       expect(Object.prototype.hasOwnProperty.call(APP_MENU_COMMAND_TO_ACTION_ID, id), `missing mapping for app-menu command "${id}"`).toBe(true);
     }
   });
 
   it('has exactly the declared AppMenuCommandIds and no stray entries', () => {
-    expect(new Set(Object.keys(APP_MENU_COMMAND_TO_ACTION_ID))).toEqual(new Set(ALL_APP_MENU_COMMAND_IDS));
+    expect(new Set(Object.keys(APP_MENU_COMMAND_TO_ACTION_ID))).toEqual(new Set(APP_MENU_COMMAND_IDS));
   });
 
   it('every non-null mapped id exists in ACTION_METADATA', () => {

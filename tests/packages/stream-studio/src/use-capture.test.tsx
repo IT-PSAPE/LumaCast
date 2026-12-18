@@ -5,6 +5,7 @@ import { createDefaultProject, type DesktopSourceOption, type StreamAPI, type St
 import { toRuntimeProject } from '../../../../packages/stream-studio/src/source/source-runtime';
 import type { RuntimeSource } from '../../../../packages/stream-studio/src/source/source-runtime';
 import { DEFAULT_AUDIO_FILTERS } from '../../../../packages/stream-studio/src/shared/source-factory';
+import { deferred } from './support/deferred';
 
 const mixerMock = vi.hoisted(() => {
   const instances: any[] = [];
@@ -74,16 +75,6 @@ function fakeStream(...tracks: FakeTrack[]): MediaStream {
   } as unknown as MediaStream;
 }
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-}
-
 function makeSource(kind: 'camera' | 'media' | 'window' | 'display', overrides: Partial<StreamSource> = {}): StreamSource {
   return {
     id: `source-${kind}`,
@@ -121,7 +112,7 @@ function makeBrowserSource(audioEnabled: boolean): StreamSource {
   };
 }
 
-function makeApi(): StreamAPI {
+function makeApi(overrides: Record<string, unknown> = {}): StreamAPI {
   return {
     platform: 'darwin',
     loadAudioSettings: vi.fn(async () => ({ monitoringDeviceId: '' })),
@@ -134,6 +125,7 @@ function makeApi(): StreamAPI {
     listAudioApplications: vi.fn(async () => []),
     startApplicationAudioCapture: vi.fn(async () => undefined),
     startSystemAudioCapture: vi.fn(async () => undefined),
+    ...overrides,
   } as unknown as StreamAPI;
 }
 
@@ -186,12 +178,14 @@ function makeHookParams(source: StreamSource, options: {
 }
 
 describe('useCapture runtime ownership and Program audio routing', () => {
-  let mediaDevices: ReturnType<typeof installMediaDevices> | null = null;
+  let mediaDevices!: ReturnType<typeof installMediaDevices>;
   let originalMediaDevices: PropertyDescriptor | undefined;
 
   beforeEach(() => {
     mixerMock.instances.length = 0;
     originalMediaDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
+    vi.stubGlobal('MediaStream', FakeMediaStream);
+    mediaDevices = installMediaDevices(async () => fakeStream());
   });
 
   afterEach(() => {
@@ -199,15 +193,12 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     vi.unstubAllGlobals();
     if (originalMediaDevices) Object.defineProperty(navigator, 'mediaDevices', originalMediaDevices);
     else Reflect.deleteProperty(navigator, 'mediaDevices');
-    mediaDevices = null;
   });
 
   it('resumes before native start and stale unmounted startup cannot stop its successor', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const source = { ...makeSource('display', { id: 'same-native-source' }), kind: 'application-audio' } as StreamSource;
     const nativeStart = deferred<void>();
-    const api = { ...makeApi(), startApplicationAudioCapture: vi.fn().mockReturnValueOnce(nativeStart.promise).mockResolvedValue(undefined) } as StreamAPI;
+    const api = makeApi({ startApplicationAudioCapture: vi.fn().mockReturnValueOnce(nativeStart.promise).mockResolvedValue(undefined) });
     const params = makeHookParams(source, { api, activeSourceIds: new Set(), programSourceIds: new Set() });
     const first = renderHook(() => useCapture(params));
     act(() => { first.result.current.ensureMixer(); });
@@ -240,8 +231,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('idle processor failure stops only its captured input and leaves a later replacement alone', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const source = { ...makeSource('display', { id: 'idle-audio' }), kind: 'application-audio' } as StreamSource;
     const params = makeHookParams(source);
     const application = { pid: 42, path: '/app', name: 'App' };
@@ -271,6 +260,7 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     const runtimeSource = params.allSources[0]!;
     const track = new FakeTrack('video', 'Camera 1');
     const stream = fakeStream(track);
+    vi.unstubAllGlobals(); // The ready status is asserted against the environment's own MediaStream, not the fake.
     mediaDevices = installMediaDevices(async () => stream);
 
     const { result } = renderHook(({ current }: { current: UseCaptureParams }) => useCapture(current), { initialProps: { current: params } });
@@ -284,7 +274,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   it('duplicates only visible scene runtimes through the Capture capability', async () => {
     const source = makeSource('camera', { id: 'camera-origin' });
     const params = makeHookParams(source, { activeSourceIds: new Set() });
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const { result } = renderHook(() => useCapture(params));
     const track = new FakeTrack('video', 'Original camera');
     const stream = {
@@ -318,7 +307,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   it('preserves output viewport identity when duplicating a browser capture runtime', async () => {
     const source = makeBrowserSource(true);
     const params = makeHookParams(source, { activeSourceIds: new Set() });
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const { result } = renderHook(() => useCapture(params));
     const track = new FakeTrack('video', 'Browser capture');
     const stream = {
@@ -352,7 +340,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     };
     const api = makeApi();
     const params = makeHookParams(applicationSource, { api, activeSourceIds: new Set(), programSourceIds: new Set() });
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const { result } = renderHook(() => useCapture(params));
     const applicationRuntimeId = params.allSources[0]!.id;
     const systemRuntimeId = toRuntimeProject(makeProject(systemSource)).scenes[0]!.sources[0]!.id;
@@ -391,7 +378,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
       transform: { x: 0, y: 0, width: 100, height: 100 },
     };
     const params = makeHookParams(cameraSource, { activeSourceIds: new Set(), programSourceIds: new Set() });
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const { result } = renderHook(() => useCapture(params));
     const cameraRuntimeId = params.allSources[0]!.id;
     const applicationRuntimeId = toRuntimeProject(makeProject(applicationSource)).scenes[0]!.sources[0]!.id;
@@ -429,11 +415,9 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     const option: DesktopSourceOption = {
       id: 'window:4425:1', name: 'Edited document - Editor', kind: 'window', thumbnail: '', appIconHash: oldTarget.appIconHash,
     };
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       resolveDesktopCapture: vi.fn(async () => option),
-      prepareDesktopCapture: vi.fn(async () => undefined),
-    } as unknown as StreamAPI;
+    });
     const params = makeHookParams(source, { api });
     const committedRuntimeId = params.allSources[0]!.id;
     const track = new FakeTrack('video', 'Editor');
@@ -470,11 +454,9 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     const option: DesktopSourceOption = {
       id: 'window:program-refreshed:8', name: 'Program document', kind: 'window', thumbnail: '', appIconHash: programTarget.appIconHash,
     };
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       resolveDesktopCapture: vi.fn(async () => option),
-      prepareDesktopCapture: vi.fn(async () => undefined),
-    } as unknown as StreamAPI;
+    });
     const draftProject = makeProject(previewSource);
     const programProject = toRuntimeProject(makeProject(programSource));
     const draftRuntimeProject = toRuntimeProject(draftProject);
@@ -529,13 +511,11 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     const programRuntimeSource = programProject.scenes[0]!.sources[0]!;
     expect(stagedRuntimeSource.id).not.toBe(programRuntimeSource.id);
     const allSources = [stagedRuntimeSource, programRuntimeSource];
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       resolveDesktopCapture: vi.fn(async (kind, captureId) => ({
         id: captureId!, name: 'Untitled', kind, thumbnail: '', appIconHash: target.appIconHash,
       })),
-      prepareDesktopCapture: vi.fn(async () => undefined),
-    } as unknown as StreamAPI;
+    });
     const params = {
       ...makeHookParams(stagedSource, {
         api,
@@ -594,7 +574,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     };
     const audioTrack = new FakeTrack('audio', 'Shared media audio');
     const stream = fakeStream(audioTrack);
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const { result } = renderHook(() => useCapture(params));
 
     await act(async () => { await result.current.attachRuntime(visibleRuntimeSource!, stream); });
@@ -647,7 +626,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
       programSourceOriginIds: undefined,
     };
     const stream = fakeStream(new FakeTrack('audio', 'Shared media audio'));
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const { result } = renderHook(() => useCapture(params));
 
     await act(async () => { await result.current.attachRuntime(runtimeSource, stream); });
@@ -666,11 +644,9 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     const option: DesktopSourceOption = {
       id: 'window:legacy-new:7', name: 'Legacy Editor', kind: 'window', thumbnail: '', appIconHash: 'c'.repeat(64),
     };
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       resolveDesktopCapture: vi.fn(async () => option),
-      prepareDesktopCapture: vi.fn(async () => undefined),
-    } as unknown as StreamAPI;
+    });
     const params = makeHookParams(source, { api });
     const runtimeId = params.allSources[0]!.id;
     const stream = fakeStream(new FakeTrack('video', 'Legacy Editor'));
@@ -690,7 +666,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('allocates a separate runtime variant for an explicitly selected new target', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const firstTarget = { kind: 'window' as const, name: 'First Editor', appIconHash: 'd'.repeat(64) };
     const source = makeSource('window', {
       id: 'manual-window-binding', name: 'First Editor', captureId: 'window:first:0', captureTarget: firstTarget,
@@ -699,15 +674,12 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     const option: DesktopSourceOption = {
       id: 'window:second:0', name: 'Second Editor', kind: 'window', thumbnail: '', appIconHash: 'e'.repeat(64),
     };
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       listDesktopSources: vi.fn(async () => [option]),
-      prepareDesktopCapture: vi.fn(async () => undefined),
-    } as unknown as StreamAPI;
+    });
     const params = makeHookParams(source, { api, activeSourceIds: new Set(), programSourceIds: new Set() });
     const programRuntimeId = params.allSources[0]!.id;
     const stream = fakeStream(new FakeTrack('video', 'Second Editor'));
-    mediaDevices = installMediaDevices(async () => fakeStream());
     Object.assign(mediaDevices, { getDisplayMedia: vi.fn(async () => stream) });
     const { result } = renderHook(() => useCapture(params));
 
@@ -728,11 +700,10 @@ describe('useCapture runtime ownership and Program audio routing', () => {
       id: 'cancelled-window-binding', name: 'Editor', captureId: 'window:cancelled:0', captureTarget: target,
     });
     const pendingStream = deferred<MediaStream>();
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       listDesktopSources: vi.fn(async () => []),
       resolveDesktopCapture: vi.fn(async () => ({ id: 'window:cancelled:1', name: 'Editor', kind: 'window', thumbnail: '' } as DesktopSourceOption)),
-    } as unknown as StreamAPI;
+    });
     const params = { ...makeHookParams(source, { api }), setActionError: vi.fn() };
     mediaDevices = installMediaDevices(() => pendingStream.promise);
     const { result } = renderHook(() => useCapture(params));
@@ -748,7 +719,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('cleans up native audio if video ends while desktop audio startup is pending', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const target = { kind: 'screen' as const, name: 'Display', displayId: 'display-1' };
     const application = { pid: 42, name: 'Editor', path: '/Applications/Editor.app/Contents/MacOS/Editor' };
     const source = makeSource('display', {
@@ -757,13 +727,11 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     });
     const option: DesktopSourceOption = { id: 'screen:ended:1', name: 'Display', kind: 'screen', thumbnail: '', displayId: target.displayId };
     const nativeStart = deferred<void>();
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       resolveDesktopCapture: vi.fn(async () => option),
-      prepareDesktopCapture: vi.fn(async () => undefined),
       listAudioApplications: vi.fn(async () => [application]),
       startApplicationAudioCapture: vi.fn(() => nativeStart.promise),
-    } as unknown as StreamAPI;
+    });
     const params = makeHookParams(source, { api });
     const runtimeId = params.allSources[0]!.id;
     const videoTrack = new FakeTrack('video', 'Editor');
@@ -783,17 +751,15 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('suppresses legacy enabled window audio on restore and preserves the video capture', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const target = { kind: 'window' as const, name: 'Editor', appIconHash: 'a'.repeat(64) };
     const source = makeSource('window', {
       id: 'saved-window', name: 'Editor', captureId: 'window:1:0', captureTarget: target, captureAudioEnabled: true,
     });
     const option: DesktopSourceOption = { id: 'window:1:0', name: 'Editor', kind: 'window', thumbnail: '', appIconHash: target.appIconHash };
-    const api = {
-      ...makeApi(), platform: 'win32',
+    const api = makeApi({
+      platform: 'win32',
       resolveDesktopCapture: vi.fn(async () => option),
-      prepareDesktopCapture: vi.fn(async () => undefined),
-    } as unknown as StreamAPI;
+    });
     const setActionError = vi.fn();
     const params = { ...makeHookParams(source, { api }), setActionError };
     const videoTrack = new FakeTrack('video', 'Editor');
@@ -820,7 +786,7 @@ describe('useCapture runtime ownership and Program audio routing', () => {
       captureTarget: { kind: 'window', name: 'Untitled - Editor', appIconHash: 'a'.repeat(64) },
     });
     const setActionError = vi.fn();
-    const api = { ...makeApi(), resolveDesktopCapture: vi.fn(async () => null) } as unknown as StreamAPI;
+    const api = makeApi({ resolveDesktopCapture: vi.fn(async () => null) });
     const params = { ...makeHookParams(source, { api }), setActionError };
     mediaDevices = installMediaDevices(async () => fakeStream(new FakeTrack('video')));
     const { result } = renderHook(() => useCapture(params));
@@ -849,11 +815,9 @@ describe('useCapture runtime ownership and Program audio routing', () => {
       activeIds.add(toRuntimeProject(makeProject(nextSource)).scenes[0]!.sources[0]!.id);
       params.activeSourceIdsRef.current = activeIds;
     });
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       resolveDesktopCapture: vi.fn(async () => option),
-      prepareDesktopCapture: vi.fn(async () => undefined),
-    } as unknown as StreamAPI;
+    });
     const params = makeHookParams(source, { api, activeSourceIds: activeIds });
     activeIds.add(params.allSources[0]!.id);
     params.activeSourceIdsRef.current = activeIds;
@@ -883,12 +847,10 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     });
     const option: DesktopSourceOption = { id: source.captureId!, name: 'Editor', kind: 'window', thumbnail: '', appIconHash: target.appIconHash };
     let resolveCount = 0;
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       listDesktopSources: vi.fn(async () => [option]),
       resolveDesktopCapture: vi.fn(async () => ++resolveCount === 2 ? null : option),
-      prepareDesktopCapture: vi.fn(async () => undefined),
-    } as unknown as StreamAPI;
+    });
     const params = makeHookParams(source, { api });
     const runtimeId = params.allSources[0]!.id;
     const firstTrack = new FakeTrack('video', 'First capture');
@@ -917,18 +879,15 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('suppresses explicitly saved application audio on window restore', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const target = { kind: 'window' as const, name: 'Editor', appIconHash: 'a'.repeat(64) };
     const source = makeSource('window', {
       id: 'saved-window', name: 'Editor', captureId: 'window:1:0', captureTarget: target,
       captureAudioEnabled: true, captureAudioMode: 'application', captureAudioApplicationPath: '/Applications/Editor.app/Contents/MacOS/Editor',
     });
     const option: DesktopSourceOption = { id: 'window:1:0', name: 'Editor', kind: 'window', thumbnail: '', appIconHash: target.appIconHash };
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       resolveDesktopCapture: vi.fn(async () => option),
-      prepareDesktopCapture: vi.fn(async () => undefined),
-    } as unknown as StreamAPI;
+    });
     const params = makeHookParams(source, { api });
     const videoTrack = new FakeTrack('video', 'Editor');
     const unexpectedAudioTrack = new FakeTrack('audio', 'Application audio');
@@ -950,7 +909,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('does not fall back to system audio when a saved screen application path matches multiple processes', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const target = { kind: 'screen' as const, name: 'Editor', displayId: 'display-1' };
     const application = { pid: 42, name: 'Editor', path: '/Applications/Editor.app/Contents/MacOS/Editor' };
     const source = makeSource('display', {
@@ -958,12 +916,10 @@ describe('useCapture runtime ownership and Program audio routing', () => {
       captureAudioEnabled: true, captureAudioMode: 'application', captureAudioApplicationPath: application.path,
     });
     const option: DesktopSourceOption = { id: 'screen:1:0', name: 'Editor', kind: 'screen', thumbnail: '', displayId: target.displayId };
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       resolveDesktopCapture: vi.fn(async () => option),
-      prepareDesktopCapture: vi.fn(async () => undefined),
       listAudioApplications: vi.fn(async () => [application, { ...application, pid: 43 }]),
-    } as unknown as StreamAPI;
+    });
     const params = makeHookParams(source, { api });
     const setActionError = params.setActionError as ReturnType<typeof vi.fn>;
     const videoTrack = new FakeTrack('video', 'Editor');
@@ -987,14 +943,14 @@ describe('useCapture runtime ownership and Program audio routing', () => {
       id: 'saved-window', name: 'Editor', captureId: 'window:1:0', captureTarget: target, captureAudioEnabled: false,
     });
     const option: DesktopSourceOption = { id: 'window:1:0', name: 'Editor', kind: 'window', thumbnail: '', appIconHash: target.appIconHash };
-    const api1 = {
-      ...makeApi(), platform: 'win32',
+    const api1 = makeApi({
+      platform: 'win32',
       resolveDesktopCapture: vi.fn(async () => option),
-    } as unknown as StreamAPI;
-    const api2 = {
-      ...makeApi(), platform: 'win32',
+    });
+    const api2 = makeApi({
+      platform: 'win32',
       resolveDesktopCapture: vi.fn(async () => option),
-    } as unknown as StreamAPI;
+    });
     const params = makeHookParams(source, { api: api1 });
     const firstTrack = new FakeTrack('video', 'Editor 1');
     const secondTrack = new FakeTrack('video', 'Editor 2');
@@ -1020,11 +976,9 @@ describe('useCapture runtime ownership and Program audio routing', () => {
       id: 'saved-window', name: 'Editor', captureId: 'window:1:0', captureTarget: target, captureAudioEnabled: false,
     });
     const option: DesktopSourceOption = { id: 'window:1:0', name: 'Editor', kind: 'window', thumbnail: '', appIconHash: target.appIconHash };
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       resolveDesktopCapture: vi.fn(async () => option),
-      prepareDesktopCapture: vi.fn(async () => undefined),
-    } as unknown as StreamAPI;
+    });
     const params = makeHookParams(source, { api });
     const runtimeId = params.allSources[0]!.id;
     const track = new FakeTrack('video', 'Editor');
@@ -1043,7 +997,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('restores a camera with its explicitly selected audio input and registers the combined route', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const source = makeSource('camera', { captureAudioEnabled: true, audioDeviceId: 'audio-usb-1' });
     const params = makeHookParams(source);
     const runtimeSource = params.allSources[0]!;
@@ -1081,14 +1034,12 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('keeps camera video when audio ends and restores only audio after a device change', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const source = makeSource('camera', { captureAudioEnabled: true, audioDeviceId: 'audio-usb-1' });
     const params = makeHookParams(source);
     const runtimeId = params.allSources[0]!.id;
     const video = new FakeTrack('video', 'Webcam');
     const audio = new FakeTrack('audio', 'USB microphone');
     const recoveredAudio = new FakeTrack('audio', 'USB microphone recovered');
-    mediaDevices = installMediaDevices(async () => fakeStream());
     mediaDevices.getUserMedia.mockResolvedValueOnce(fakeStream(video))
       .mockResolvedValueOnce(fakeStream(audio)).mockResolvedValueOnce(fakeStream(recoveredAudio));
     const { result, rerender } = renderHook(() => useCapture(params));
@@ -1120,13 +1071,11 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('retries a camera audio fallback once per device change without reacquiring video', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const source = makeSource('camera', { captureAudioEnabled: true, audioDeviceId: 'audio-usb-1' });
     const params = makeHookParams(source);
     const runtimeId = params.allSources[0]!.id;
     const video = new FakeTrack('video', 'Webcam');
     const recoveredAudio = new FakeTrack('audio', 'USB microphone');
-    mediaDevices = installMediaDevices(async () => fakeStream());
     mediaDevices.getUserMedia.mockResolvedValueOnce(fakeStream(video))
       .mockRejectedValueOnce(new Error('Audio unavailable')).mockRejectedValueOnce(new Error('Still unavailable'))
       .mockResolvedValueOnce(fakeStream(recoveredAudio));
@@ -1148,14 +1097,12 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('waits for an in-flight audio retry before trying a newer device revision', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const source = makeSource('camera', { captureAudioEnabled: true, audioDeviceId: 'audio-usb-1' });
     const params = makeHookParams(source);
     const runtimeId = params.allSources[0]!.id;
     const video = new FakeTrack('video', 'Webcam');
     const recoveredAudio = new FakeTrack('audio', 'USB microphone');
     const pending = deferred<MediaStream>();
-    mediaDevices = installMediaDevices(async () => fakeStream());
     mediaDevices.getUserMedia.mockResolvedValueOnce(fakeStream(video)).mockRejectedValueOnce(new Error('Unavailable'))
       .mockReturnValueOnce(pending.promise).mockResolvedValueOnce(fakeStream(recoveredAudio));
     const { result } = renderHook(() => useCapture(params));
@@ -1173,13 +1120,11 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('stops a late camera audio retry after workspace reset', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const source = makeSource('camera', { captureAudioEnabled: true, audioDeviceId: 'audio-usb-1' });
     const params = makeHookParams(source);
     const runtimeId = params.allSources[0]!.id;
     const pending = deferred<MediaStream>();
     const audio = new FakeTrack('audio', 'Late microphone');
-    mediaDevices = installMediaDevices(async () => fakeStream());
     mediaDevices.getUserMedia.mockResolvedValueOnce(fakeStream(new FakeTrack('video', 'Webcam')))
       .mockRejectedValueOnce(new Error('Unavailable')).mockReturnValueOnce(pending.promise);
     const { result } = renderHook(() => useCapture(params));
@@ -1203,7 +1148,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     const video = new FakeTrack('video', 'Webcam');
     const audio = new FakeTrack('audio', 'USB microphone');
     audio.stop();
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const { result } = renderHook(() => useCapture(params));
 
     await act(async () => { await result.current.attachRuntime(runtimeSource, fakeStream(video, audio)); });
@@ -1213,7 +1157,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('releases orphaned camera audio when video ends and waits for a device change to reacquire', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const source = makeSource('camera', { captureAudioEnabled: true, audioDeviceId: 'audio-usb-1' });
     const params = makeHookParams(source);
     const runtimeId = params.allSources[0]!.id;
@@ -1221,7 +1164,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     const audio = new FakeTrack('audio', 'USB microphone');
     const replacementVideo = new FakeTrack('video', 'Webcam recovered');
     const replacementAudio = new FakeTrack('audio', 'USB microphone recovered');
-    mediaDevices = installMediaDevices(async () => fakeStream());
     mediaDevices.getUserMedia.mockResolvedValueOnce(fakeStream(video)).mockResolvedValueOnce(fakeStream(audio))
       .mockResolvedValueOnce(fakeStream(replacementVideo)).mockResolvedValueOnce(fakeStream(replacementAudio));
     const { result, rerender } = renderHook(() => useCapture(params));
@@ -1241,7 +1183,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('clears a camera audio warning when an explicit input later recovers', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const source = makeSource('camera', { captureAudioEnabled: true });
     const params = makeHookParams(source, { programSourceIds: new Set<string>() });
     const runtimeSource = params.allSources[0]!;
@@ -1269,7 +1210,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('upgrades a retained Program camera runtime when audio recovers with the same device settings', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const source = makeSource('camera', { captureAudioEnabled: true, audioDeviceId: 'audio-usb-1' });
     const params = makeHookParams(source);
     const programSource = params.allSources[0]!;
@@ -1323,7 +1263,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('keeps an ordinary duplicate camera stream when both runtimes already have audio', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const source = makeSource('camera', { captureAudioEnabled: true, audioDeviceId: 'audio-usb-1' });
     const params = makeHookParams(source, { activeSourceIds: new Set<string>() });
     const runtimeSource = params.allSources[0]!;
@@ -1331,7 +1270,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     const existingAudio = new FakeTrack('audio', 'Existing microphone');
     const duplicateVideo = new FakeTrack('video', 'Duplicate webcam');
     const duplicateAudio = new FakeTrack('audio', 'Duplicate microphone');
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const { result } = renderHook(() => useCapture(params));
 
     await act(async () => { await result.current.attachRuntime(runtimeSource, fakeStream(existingVideo, existingAudio)); });
@@ -1345,7 +1283,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('drops the camera audio route when audio is disabled while keeping the video runtime', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const source = makeSource('camera', { captureAudioEnabled: true, audioDeviceId: 'audio-usb-1' });
     const api = makeApi();
     const params = makeHookParams(source, { api, programSourceIds: new Set<string>() });
@@ -1374,7 +1311,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('disables window system audio by cloning its video track and removing the route after commit', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const source: StreamSource = {
       id: 'window-source', name: 'Window', kind: 'window', visible: true, muted: false, volume: 1,
       transform: { x: 0, y: 0, width: 320, height: 240 }, captureId: 'window:1', cursorMode: 'motion', captureAudioEnabled: true,
@@ -1385,7 +1321,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     const videoTrack = new FakeTrack('video', 'Window video');
     const audioTrack = new FakeTrack('audio', 'System audio');
     const stream = fakeStream(videoTrack, audioTrack);
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const { result, rerender } = renderHook(({ current }: { current: UseCaptureParams }) => useCapture(current), { initialProps: { current: params } });
 
     await act(async () => { await result.current.attachRuntime(oldRuntimeSource, stream); });
@@ -1403,18 +1338,14 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('defaults new window capture to video only without an explicit audio selection', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const option: DesktopSourceOption = { id: 'window:1', name: 'Editor', kind: 'window', thumbnail: '' };
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       listDesktopSources: vi.fn(async () => [option]),
-      prepareDesktopCapture: vi.fn(async () => undefined),
-    } as unknown as StreamAPI;
+    });
     const params = { ...makeHookParams(makeSource('media'), { api }), displayCaptureSystemAudio: true };
     const videoTrack = new FakeTrack('video', 'Editor');
     const audioTrack = new FakeTrack('audio', 'System audio');
     const stream = fakeStream(videoTrack, audioTrack);
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const getDisplayMedia = vi.fn(async () => stream);
     Object.assign(mediaDevices, { getDisplayMedia });
     const { result } = renderHook(() => useCapture(params));
@@ -1432,20 +1363,17 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('ignores a stale audio-mode override and blocks application enumeration for window pickers', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const target = { kind: 'window' as const, name: 'Editor', appIconHash: 'a'.repeat(64) };
     const source = makeSource('window', {
       id: 'window-reconnect', name: 'Editor', captureId: 'window:old', captureTarget: target,
       captureAudioEnabled: true, captureAudioMode: 'application', captureAudioApplicationPath: '/Applications/Editor.app',
     });
     const option: DesktopSourceOption = { id: 'window:new', name: 'Editor', kind: 'window', thumbnail: '', appIconHash: target.appIconHash };
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       listDesktopSources: vi.fn(async () => [option]),
-    } as unknown as StreamAPI;
+    });
     const params = makeHookParams(source, { api, activeSourceIds: new Set<string>(), programSourceIds: new Set<string>() });
     const setActionError = params.setActionError as ReturnType<typeof vi.fn>;
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const videoTrack = new FakeTrack('video', 'Editor video');
     const getDisplayMedia = vi.fn(async () => fakeStream(videoTrack));
     Object.assign(mediaDevices, { getDisplayMedia });
@@ -1478,16 +1406,14 @@ describe('useCapture runtime ownership and Program audio routing', () => {
 
   it('does not reopen capture to enable window audio when called directly', async () => {
     const source = makeSource('window', { id: 'window-direct-toggle', captureAudioEnabled: false });
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       listDesktopSources: vi.fn(async () => []),
-    } as unknown as StreamAPI;
+    });
     const setActionError = vi.fn();
     const params = {
       ...makeHookParams(source, { api, activeSourceIds: new Set<string>(), programSourceIds: new Set<string>() }),
       setActionError,
     };
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const runtimeSource = params.allSources[0]!;
     const { result } = renderHook(() => useCapture(params));
 
@@ -1501,11 +1427,9 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('strips an already attached broad audio track from a window runtime while keeping video', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const source = makeSource('window', { id: 'window-composite', captureAudioEnabled: false });
     const params = makeHookParams(source, { activeSourceIds: new Set<string>(), programSourceIds: new Set<string>() });
     const runtimeSource = params.allSources[0]!;
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const videoTrack = new FakeTrack('video', 'Window video');
     const broadAudioTrack = new FakeTrack('audio', 'System mix');
     const { result } = renderHook(() => useCapture(params));
@@ -1528,21 +1452,17 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it.each(['system', 'application'] as const)('rejects direct %s audio mode for windows and captures video only', async (mode) => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const option: DesktopSourceOption = { id: 'window:1', name: 'Editor', kind: 'window', thumbnail: '' };
     const application = { pid: 42, name: 'Editor', path: '/Applications/Editor.app/Contents/MacOS/Editor' };
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       platform: 'win32',
       listDesktopSources: vi.fn(async () => [option]),
-      prepareDesktopCapture: vi.fn(async () => undefined),
-    } as unknown as StreamAPI;
+    });
     const setActionError = vi.fn();
     const params = { ...makeHookParams(makeSource('media'), { api }), setActionError };
     const videoTrack = new FakeTrack('video', 'Editor');
     const audioTrack = new FakeTrack('audio', 'System audio');
     const stream = fakeStream(videoTrack, audioTrack);
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const getDisplayMedia = vi.fn(async () => stream);
     Object.assign(mediaDevices, { getDisplayMedia });
     const { result } = renderHook(() => useCapture(params));
@@ -1568,19 +1488,15 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('combines explicitly selected application audio with screen capture in one runtime', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const option: DesktopSourceOption = { id: 'screen:1', name: 'Display', kind: 'screen', thumbnail: '' };
     const application = { pid: 42, name: 'Editor', path: '/Applications/Editor.app/Contents/MacOS/Editor' };
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       listDesktopSources: vi.fn(async () => [option]),
-      prepareDesktopCapture: vi.fn(async () => undefined),
       listAudioApplications: vi.fn(async () => [application]),
-    } as unknown as StreamAPI;
+    });
     const params = makeHookParams(makeSource('media'), { api });
     const capturedVideoTrack = new FakeTrack('video', 'Editor');
     const capturedStream = fakeStream(capturedVideoTrack);
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const getDisplayMedia = vi.fn(async () => capturedStream);
     Object.assign(mediaDevices, { getDisplayMedia });
     const { result } = renderHook(() => useCapture(params));
@@ -1604,7 +1520,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('clones new screen video before replacing an existing video-only runtime with native audio', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const target = { kind: 'screen' as const, name: 'Display', displayId: 'display-1' };
     const source = makeSource('display', {
       id: 'saved-display', name: 'Display', captureId: 'screen:1:0', captureTarget: target,
@@ -1612,18 +1527,15 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     });
     const option: DesktopSourceOption = { id: 'screen:1:0', name: 'Display', kind: 'screen', thumbnail: '', displayId: target.displayId };
     const application = { pid: 42, name: 'Editor', path: '/Applications/Editor.app' };
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       listDesktopSources: vi.fn(async () => [option]),
       listAudioApplications: vi.fn(async () => [application]),
-      prepareDesktopCapture: vi.fn(async () => undefined),
-    } as unknown as StreamAPI;
+    });
     const params = makeHookParams(source, { api, activeSourceIds: new Set<string>(), programSourceIds: new Set<string>() });
     const runtimeId = params.allSources[0]!.id;
     const oldVideoTrack = new FakeTrack('video', 'Previous video');
     const newVideoTrack = new FakeTrack('video', 'New video');
     const newVideoStream = fakeStream(newVideoTrack);
-    mediaDevices = installMediaDevices(async () => fakeStream());
     Object.assign(mediaDevices, { getDisplayMedia: vi.fn(async () => newVideoStream) });
     const { result } = renderHook(() => useCapture(params));
 
@@ -1643,20 +1555,16 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('keeps screen video live and reports a warning when explicit application audio fails', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const option: DesktopSourceOption = { id: 'screen:1', name: 'Display', kind: 'screen', thumbnail: '' };
     const application = { pid: 42, name: 'Editor', path: '/Applications/Editor.app/Contents/MacOS/Editor' };
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       listDesktopSources: vi.fn(async () => [option]),
-      prepareDesktopCapture: vi.fn(async () => undefined),
       startApplicationAudioCapture: vi.fn(async () => { throw new Error('Audio helper unavailable'); }),
-    } as unknown as StreamAPI;
+    });
     const setActionError = vi.fn();
     const params = { ...makeHookParams(makeSource('media'), { api }), setActionError };
     const videoTrack = new FakeTrack('video', 'Editor');
     const stream = fakeStream(videoTrack);
-    mediaDevices = installMediaDevices(async () => fakeStream());
     Object.assign(mediaDevices, { getDisplayMedia: vi.fn(async () => stream) });
     const { result } = renderHook(() => useCapture(params));
 
@@ -1674,7 +1582,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('keeps screen video live when the native helper reports an error before startup resolves', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const target = { kind: 'screen' as const, name: 'Display', displayId: 'display-1' };
     const source = makeSource('display', {
       id: 'native-startup-error',
@@ -1688,23 +1595,20 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     const nativeStart = deferred<void>();
     const nativeStartCalled = deferred<void>();
     let onAudioFrame: ((sourceId: string, frame: ArrayBuffer | { error: string }) => void) | undefined;
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       listDesktopSources: vi.fn(async () => [option]),
       listAudioApplications: vi.fn(async () => [application]),
-      prepareDesktopCapture: vi.fn(async () => undefined),
       startApplicationAudioCapture: vi.fn(() => { nativeStartCalled.resolve(); return nativeStart.promise; }),
       startSystemAudioCapture: vi.fn(async () => undefined),
       onApplicationAudioFrame: vi.fn((listener: (sourceId: string, frame: ArrayBuffer | { error: string }) => void) => {
         onAudioFrame = listener;
         return () => undefined;
       }),
-    } as unknown as StreamAPI;
+    });
     const setActionError = vi.fn();
     const params = { ...makeHookParams(source, { api, activeSourceIds: new Set(), programSourceIds: new Set() }), setActionError };
     const videoTrack = new FakeTrack('video', 'Editor');
     const stream = fakeStream(videoTrack);
-    mediaDevices = installMediaDevices(async () => fakeStream());
     Object.assign(mediaDevices, { getDisplayMedia: vi.fn(async () => stream) });
     const { result } = renderHook(() => useCapture(params));
 
@@ -1734,7 +1638,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('stops cloned screen helper audio when the established native helper fails and keeps its video', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const target = { kind: 'screen' as const, name: 'Display', displayId: 'display-1' };
     const application = { pid: 42, name: 'Editor', path: '/Applications/Editor.app' };
     const source = makeSource('display', {
@@ -1750,16 +1653,14 @@ describe('useCapture runtime ownership and Program audio routing', () => {
       id: source.captureId!, name: 'Display', kind: 'screen', thumbnail: '', displayId: target.displayId,
     };
     let onAudioFrame: ((sourceId: string, frame: ArrayBuffer | { error: string }) => void) | undefined;
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       resolveDesktopCapture: vi.fn(async () => option),
-      prepareDesktopCapture: vi.fn(async () => undefined),
       listAudioApplications: vi.fn(async () => [application]),
       onApplicationAudioFrame: vi.fn((listener: (sourceId: string, frame: ArrayBuffer | { error: string }) => void) => {
         onAudioFrame = listener;
         return () => undefined;
       }),
-    } as unknown as StreamAPI;
+    });
     const params = makeHookParams(source, { api });
     const runtimeId = params.allSources[0]!.id;
     const capturedVideo = new FakeTrack('video', 'Editor');
@@ -1790,7 +1691,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('requires an explicit audio input when no unique camera pair exists', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const source = makeSource('media');
     const params = makeHookParams(source);
     const permissionStream = fakeStream(new FakeTrack('video', 'Permission camera'));
@@ -1852,17 +1752,14 @@ describe('useCapture runtime ownership and Program audio routing', () => {
 
   it('keeps screen video active and reports when explicitly requested Windows system audio is missing', async () => {
     const option: DesktopSourceOption = { id: 'screen:1', name: 'Display', kind: 'screen', thumbnail: '' };
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       platform: 'win32',
       listDesktopSources: vi.fn(async () => [option]),
-      prepareDesktopCapture: vi.fn(async () => undefined),
-    } as unknown as StreamAPI;
+    });
     const setActionError = vi.fn();
     const params = { ...makeHookParams(makeSource('media'), { api }), displayCaptureSystemAudio: true, setActionError };
     const videoTrack = new FakeTrack('video', 'Editor');
     const stream = fakeStream(videoTrack);
-    mediaDevices = installMediaDevices(async () => fakeStream());
     Object.assign(mediaDevices, { getDisplayMedia: vi.fn(async () => stream) });
     const { result } = renderHook(() => useCapture(params));
 
@@ -1953,7 +1850,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
   });
 
   it('stops screen helper capture when its final visible owner is hidden and restores the same binding on reshow', async () => {
-    vi.stubGlobal('MediaStream', FakeMediaStream);
     const target = { kind: 'screen' as const, name: 'Display', displayId: 'display-1' };
     const application = { pid: 42, name: 'Editor', path: '/Applications/Editor.app' };
     const source = makeSource('display', {
@@ -1963,12 +1859,10 @@ describe('useCapture runtime ownership and Program audio routing', () => {
       captureAudioApplicationPath: application.path,
     });
     const option: DesktopSourceOption = { id: source.captureId!, name: source.name, kind: 'screen', thumbnail: '', displayId: target.displayId };
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       resolveDesktopCapture: vi.fn(async () => option),
-      prepareDesktopCapture: vi.fn(async () => undefined),
       listAudioApplications: vi.fn(async () => [application]),
-    } as unknown as StreamAPI;
+    });
     const params = makeHookParams(source, { api });
     const runtimeId = params.allSources[0]!.id;
     const firstCaptureTrack = new FakeTrack('video', 'Window before hide');
@@ -2050,7 +1944,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     };
     const audioTrack = new FakeTrack('audio', 'Shared Program audio');
     const stream = fakeStream(audioTrack);
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const { result, rerender } = renderHook(({ current }: { current: UseCaptureParams }) => useCapture(current), { initialProps: { current: params } });
 
     await act(async () => { await result.current.attachRuntime(previewRuntime, stream); });
@@ -2097,7 +1990,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
       programProject,
       programSourceIds: new Set([runtimeId]),
     };
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const { result } = renderHook(() => useCapture(params));
 
     await act(async () => {
@@ -2129,10 +2021,9 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     const option: DesktopSourceOption = {
       id: 'window:new:0', name: 'Editor Updated', kind: 'window', thumbnail: '', appIconHash: 'b'.repeat(64),
     };
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       listDesktopSources: vi.fn(async () => [option]),
-    } as unknown as StreamAPI;
+    });
     const params = {
       ...makeHookParams(hiddenDraftSource, {
         api,
@@ -2228,7 +2119,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
       activeSourceIdsRef: { current: activeSourceIds },
       setActionError,
     };
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const { result } = renderHook(() => useCapture(params));
     const runtimeSource = params.allSources[0]!;
     const track = new FakeTrack('video');
@@ -2249,7 +2139,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     const source = makeSource('media');
     const params = makeHookParams(source);
     const runtimeSource = params.allSources[0]!;
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const { result, rerender } = renderHook(({ current }: { current: UseCaptureParams }) => useCapture(current), { initialProps: { current: params } });
     act(() => { result.current.ensureMixer(); });
     const mixer = mixerMock.instances[0];
@@ -2279,7 +2168,6 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     const setActionError = vi.fn();
     const params = { ...makeHookParams(source), setActionError };
     const runtimeSource = params.allSources[0]!;
-    mediaDevices = installMediaDevices(async () => fakeStream());
     const { result, rerender } = renderHook(({ current }: { current: UseCaptureParams }) => useCapture(current), { initialProps: { current: params } });
     act(() => { result.current.ensureMixer(); });
     const mixer = mixerMock.instances[0]!;
@@ -2330,13 +2218,12 @@ describe('useCapture runtime ownership and Program audio routing', () => {
 
   it('waits for a saved browser source to load before capturing its audio', async () => {
     const create = deferred<void>();
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       createBrowserSource: vi.fn(() => create.promise),
       closeBrowserSource: vi.fn(async () => undefined),
       setBrowserSourceActivity: vi.fn(async () => undefined),
       getBrowserSourceAudioCaptureId: vi.fn(async () => 'capture-id'),
-    } as unknown as StreamAPI;
+    });
     const track = new FakeTrack('audio', 'Browser tab audio');
     const stream = fakeStream(track);
     mediaDevices = installMediaDevices(async () => stream);
@@ -2356,14 +2243,12 @@ describe('useCapture runtime ownership and Program audio routing', () => {
 
   it('does not capture audio when the browser fails to load', async () => {
     const create = deferred<void>();
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       createBrowserSource: vi.fn(() => create.promise),
       closeBrowserSource: vi.fn(async () => undefined),
       setBrowserSourceActivity: vi.fn(async () => undefined),
       getBrowserSourceAudioCaptureId: vi.fn(async () => 'capture-id'),
-    } as unknown as StreamAPI;
-    mediaDevices = installMediaDevices(async () => fakeStream());
+    });
     const params = makeHookParams(makeBrowserSource(true), { api });
     const { result } = renderHook(() => useCapture(params));
 
@@ -2378,13 +2263,12 @@ describe('useCapture runtime ownership and Program audio routing', () => {
 
   it('retries a grant once when the source navigated during the readiness wait', async () => {
     const grant = vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce('capture-id');
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       createBrowserSource: vi.fn(async () => undefined),
       closeBrowserSource: vi.fn(async () => undefined),
       setBrowserSourceActivity: vi.fn(async () => undefined),
       getBrowserSourceAudioCaptureId: grant,
-    } as unknown as StreamAPI;
+    });
     const stream = fakeStream(new FakeTrack('audio'));
     mediaDevices = installMediaDevices(async () => stream);
     const params = makeHookParams(makeBrowserSource(true), { api });
@@ -2396,13 +2280,12 @@ describe('useCapture runtime ownership and Program audio routing', () => {
 
   it.each(['navigation', 'permission'] as const)('stops retrying after a browser audio %s failure', async (failure) => {
     const grant = vi.fn(async () => failure === 'navigation' ? null : 'capture-id');
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       createBrowserSource: vi.fn(async () => undefined),
       closeBrowserSource: vi.fn(async () => undefined),
       setBrowserSourceActivity: vi.fn(async () => undefined),
       getBrowserSourceAudioCaptureId: grant,
-    } as unknown as StreamAPI;
+    });
     mediaDevices = installMediaDevices(async () => { throw new DOMException('Denied', 'NotAllowedError'); });
     const params = makeHookParams(makeBrowserSource(true), { api });
     const runtimeId = params.allSources[0]!.id;
@@ -2477,14 +2360,12 @@ describe('useCapture runtime ownership and Program audio routing', () => {
 
   it('does not request a media stream after browser audio is disabled during the grant', async () => {
     const grant = deferred<string>();
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       createBrowserSource: vi.fn(async () => undefined),
       closeBrowserSource: vi.fn(async () => undefined),
       setBrowserSourceActivity: vi.fn(async () => undefined),
       getBrowserSourceAudioCaptureId: vi.fn(() => grant.promise),
-    } as unknown as StreamAPI;
-    mediaDevices = installMediaDevices(async () => fakeStream());
+    });
     const params = makeHookParams(makeBrowserSource(true), { api });
     const disabled = makeHookParams(makeBrowserSource(false), { api });
     const { rerender } = renderHook(({ current }: { current: UseCaptureParams }) => useCapture(current), {
@@ -2504,13 +2385,12 @@ describe('useCapture runtime ownership and Program audio routing', () => {
     const enabledSource = enabledDraftProject.scenes[0]!.sources[0]!;
     expect(enabledSource.id).toBe(disabledSource.id);
 
-    const api = {
-      ...makeApi(),
+    const api = makeApi({
       createBrowserSource: vi.fn(async () => undefined),
       closeBrowserSource: vi.fn(async () => undefined),
       setBrowserSourceActivity: vi.fn(async () => undefined),
       getBrowserSourceAudioCaptureId: vi.fn(async () => '12345678-1234-4234-8234-123456789abc'),
-    } as unknown as StreamAPI;
+    });
     const track = new FakeTrack('audio', 'Browser tab audio');
     const stream = fakeStream(track);
     mediaDevices = installMediaDevices(async () => stream);

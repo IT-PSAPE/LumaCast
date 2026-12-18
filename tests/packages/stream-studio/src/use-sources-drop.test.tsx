@@ -1,8 +1,7 @@
-import { useRef, useState } from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { useSources } from '../../../../packages/stream-studio/src/features/sources/use-sources';
-import { flattenSourceNodes, createDefaultProject, type DroppedFileImportResult, type MediaAsset, type StreamAPI, type StreamProject } from '@lumacast/stream-model';
+import { useSourcesHarness } from './support/use-sources-harness';
+import { createDefaultProject, type DroppedFileImportResult, type MediaAsset, type StreamAPI, type StreamProject } from '@lumacast/stream-model';
 
 afterEach(cleanup);
 
@@ -13,46 +12,13 @@ function mediaAsset(id: string, name: string, kind: MediaAsset['kind'], extensio
 function setup(projectOverride?: StreamProject) {
   const api = { importDroppedFiles: vi.fn<StreamAPI['importDroppedFiles']>() };
   const setActionError = vi.fn();
-  const { result } = renderHook(() => {
-    const [project, setProject] = useState<StreamProject>(() => {
-      const initial = projectOverride ?? createDefaultProject();
-      initial.scenes[0]!.id = 'scene-1';
-      initial.activeSceneId = 'scene-1';
-      initial.liveSceneId = 'scene-1';
-      return initial;
-    });
-    const [workspaceKey, setWorkspaceKey] = useState('collection-a:profile-a');
-    const [working, setWorking] = useState(false);
-    const projectRef = useRef<StreamProject | null>(project);
-    projectRef.current = project;
-    const activeScene = project.scenes.find((scene) => scene.id === project.activeSceneId) ?? null;
-    const sources = useSources({
-      api: api as unknown as StreamAPI,
-      project,
-      projectRef,
-      workspaceKey,
-      allSources: activeScene ? flattenSourceNodes(activeScene.sources) : [],
-      activeScene,
-      liveScene: activeScene,
-      setProjectValue: (update) => setProject(update),
-      setActionError,
-      working,
-      setWorking,
-      videoElements: useRef(new Map()),
-      imageElements: useRef(new Map()),
-      mediaElements: useRef(new Map()),
-      runtimes: useRef(new Map()),
-      mixer: useRef(null),
-      applicationAudioInputs: useRef(new Map()),
-      applicationAudioSessions: useRef(new Map()),
-      attachRuntime: vi.fn(),
-      stopRuntime: vi.fn(),
-      startApplicationAudioRuntime: vi.fn(),
-      startSystemAudioRuntime: vi.fn(),
-      clearNoiseSuppressionPreference: vi.fn(),
-    });
-    return { project, setProject, workspaceKey, setWorkspaceKey, sources, working };
-  });
+  const { result } = renderHook(() => useSourcesHarness({ api, setActionError, createProject: () => {
+    const initial = projectOverride ?? createDefaultProject();
+    initial.scenes[0]!.id = 'scene-1';
+    initial.activeSceneId = 'scene-1';
+    initial.liveSceneId = 'scene-1';
+    return initial;
+  } }));
   return { result, api, setActionError };
 }
 

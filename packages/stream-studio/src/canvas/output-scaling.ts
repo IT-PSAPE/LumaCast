@@ -27,18 +27,6 @@ function hasPositiveFiniteSize(size: VideoSize): boolean {
   return Number.isFinite(size.width) && Number.isFinite(size.height) && size.width > 0 && size.height > 0;
 }
 
-function clampEven(value: number, minimum: number, maximum: number): number {
-  const finiteValue = Number.isFinite(value) ? value : minimum;
-  return Math.max(minimum, Math.min(maximum, Math.round(finiteValue / 2) * 2));
-}
-
-export function clampScaledOutputSize(size: VideoSize): VideoSize {
-  return {
-    width: clampEven(size.width, SCALED_OUTPUT_LIMITS.minWidth, SCALED_OUTPUT_LIMITS.maxWidth),
-    height: clampEven(size.height, SCALED_OUTPUT_LIMITS.minHeight, SCALED_OUTPUT_LIMITS.maxHeight),
-  };
-}
-
 export function fitCanvasToOutput(canvas: VideoSize, output: VideoSize): CanvasViewport {
   if (!hasPositiveFiniteSize(canvas) || !hasPositiveFiniteSize(output)) return { ...ZERO_VIEWPORT };
   const scale = Math.min(output.width / canvas.width, output.height / canvas.height);

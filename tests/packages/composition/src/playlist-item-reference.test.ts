@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildPlaylistItemOwnerColumns,
   makePlaylistItemReference,
   parsePlaylistItemReference,
   PlaylistItemReferenceError,
   toPlaylistItemOwnerColumns,
-  tryParsePlaylistItemReference,
   type PlaylistItemOwnerColumns,
   type PlaylistItemReferenceType,
 } from '../../../../packages/composition/src/playlist-item-reference';
@@ -45,7 +43,7 @@ describe('toPlaylistItemOwnerColumns', () => {
 
 describe('parsePlaylistItemReference', () => {
   it.each(TYPES)('parses a single populated owner for type "%s"', (type) => {
-    const owner = buildPlaylistItemOwnerColumns(type, 'item-42');
+    const owner = toPlaylistItemOwnerColumns(makePlaylistItemReference(type, 'item-42'));
     expect(parsePlaylistItemReference(owner)).toEqual({ type, itemId: 'item-42' });
   });
 
@@ -63,26 +61,5 @@ describe('parsePlaylistItemReference', () => {
   it('includes the provided context in the error message', () => {
     const owner: PlaylistItemOwnerColumns = { presentationId: null, lyricId: null };
     expect(() => parsePlaylistItemReference(owner, 'playlist entry abc')).toThrow(/for playlist entry abc/);
-  });
-});
-
-describe('tryParsePlaylistItemReference', () => {
-  it('returns the parsed reference for a valid owner', () => {
-    expect(tryParsePlaylistItemReference({ presentationId: null, lyricId: 'l1' })).toEqual({
-      type: 'lyric',
-      itemId: 'l1',
-    });
-  });
-
-  it('returns null instead of throwing for an invalid owner', () => {
-    expect(tryParsePlaylistItemReference({ presentationId: null, lyricId: null })).toBeNull();
-    expect(tryParsePlaylistItemReference({ presentationId: 'p1', lyricId: 'l1' })).toBeNull();
-  });
-});
-
-describe('buildPlaylistItemOwnerColumns', () => {
-  it.each(TYPES)('round-trips through owner columns for type "%s"', (type) => {
-    const owner = buildPlaylistItemOwnerColumns(type, 'round-trip-id');
-    expect(parsePlaylistItemReference(owner)).toEqual({ type, itemId: 'round-trip-id' });
   });
 });

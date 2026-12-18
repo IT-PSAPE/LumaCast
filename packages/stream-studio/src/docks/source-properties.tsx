@@ -1,4 +1,4 @@
-import { useCallback, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { AlignBottomSimple, AlignCenterVerticalSimple, AlignTopSimple, Pause, Play, SpeakerHigh, SpeakerSlash, Square, Trash } from '@phosphor-icons/react';
 import { Button, Checkbox, ColorField, FieldPrefix, FieldSuffix, InspectorField, InspectorHeading, InspectorSection, InspectorSections, Label, NumberField, Body, SegmentedControl, Select, Slider, Textarea, TextField, ToggleGroup, Tooltip, ArrowCounterClockwise, Plus, TextAlignCenter, TextAlignLeft, TextAlignRight, TextB, TextItalic } from '@lumacast/ui';
 import { canReferenceScene, MAX_SOURCE_TEXT_LENGTH, WINDOW_ONLY_AUDIO_UNAVAILABLE_MESSAGE, captureAudioApplicationName, captureAudioModeForSource, supportsApplicationAudioCapture, textFontFamiliesForPlatform, type DesktopAudioCaptureMode, type StreamPlatform, AUDIO_TRACKS, CAMERA_FRAME_RATE_OPTIONS, CAMERA_RESOLUTION_OPTIONS, type AudioFilters, type AudioMonitoring, type AudioTrack, type CameraFrameRatePreset, type CaptureCursorMode, type ChromaKeyFilter, type SourceCrop, type SourceFilters, type StreamProject, type StreamScene, type StreamSource, type StreamTextStyle, defaultAudioMonitoring } from '@lumacast/stream-model';
@@ -108,6 +108,14 @@ export interface SourcePropertiesProps {
   onUpdateSourceFilters: (sourceId: string, filters: Partial<SourceFilters>) => void;
   onUpdateSourceCrop: (sourceId: string, crop: Partial<SourceCrop>) => void;
   onUpdateSourceChromaKey: (sourceId: string, chromaKey: Partial<ChromaKeyFilter>) => void;
+}
+
+/** A labelled slider with its current value written beside it. */
+function ValueSlider({ display, onChange, ...slider }: {
+  label: string; min: number; max: number; step?: number; fillFrom?: number; value: number;
+  onChange: (value: number) => void; display: ReactNode;
+}) {
+  return <Slider {...slider} onValueChange={onChange}><Slider.Value>{display}</Slider.Value></Slider>;
 }
 
 function SlideshowAutoAdvance({ source, onUpdate }: { source: StreamSource; onUpdate: SourcePropertiesProps['onUpdateSource'] }) {
@@ -438,15 +446,14 @@ export function SourceProperties({
                 onValueChange={(color) => patchTextStyle({ outline: { ...textStyle.outline, color } })}
               />
             </InspectorField>
-            <Slider
+            <ValueSlider
               label="Width"
               min={0}
               max={32}
               value={textStyle.outline.width}
-              onValueChange={(width) => patchTextStyle({ outline: { ...textStyle.outline, width } })}
-            >
-              <Slider.Value>{formatPx(textStyle.outline.width)}</Slider.Value>
-            </Slider>
+              onChange={(width) => patchTextStyle({ outline: { ...textStyle.outline, width } })}
+              display={formatPx(textStyle.outline.width)}
+            />
           </InspectorSection.Body>
         </InspectorSection>
         <InspectorSection enabled={textStyle.shadow.enabled} onEnabledChange={(enabled) => patchTextStyle({ shadow: { ...textStyle.shadow, enabled } })}>
@@ -459,15 +466,14 @@ export function SourceProperties({
                 onValueChange={(color) => patchTextStyle({ shadow: { ...textStyle.shadow, color } })}
               />
             </InspectorField>
-            <Slider
+            <ValueSlider
               label="Blur"
               min={0}
               max={100}
               value={textStyle.shadow.blur}
-              onValueChange={(blur) => patchTextStyle({ shadow: { ...textStyle.shadow, blur } })}
-            >
-              <Slider.Value>{formatPx(textStyle.shadow.blur)}</Slider.Value>
-            </Slider>
+              onChange={(blur) => patchTextStyle({ shadow: { ...textStyle.shadow, blur } })}
+              display={formatPx(textStyle.shadow.blur)}
+            />
             <InspectorSection.Row columns={2}>
               <NumberField
                 aria-label="Offset X"
@@ -500,66 +506,60 @@ export function SourceProperties({
                 onValueChange={(color) => patchTextStyle({ background: { ...textStyle.background, color } })}
               />
             </InspectorField>
-            <Slider
+            <ValueSlider
               label="Opacity"
               min={1}
               max={100}
               value={Math.round(textStyle.background.opacity * 100)}
-              onValueChange={(value) => patchTextStyle({ background: { ...textStyle.background, opacity: value / 100 } })}
-            >
-              <Slider.Value>{formatPercent(Math.round(textStyle.background.opacity * 100))}</Slider.Value>
-            </Slider>
+              onChange={(value) => patchTextStyle({ background: { ...textStyle.background, opacity: value / 100 } })}
+              display={formatPercent(Math.round(textStyle.background.opacity * 100))}
+            />
           </InspectorSection.Body>
         </InspectorSection>
       </>}
       {supportsColorCorrection(selectedSource) && <InspectorSection id="color-correction">
         <InspectorSection.Header>Color correction</InspectorSection.Header>
         <InspectorSection.Body>
-          <Slider
+          <ValueSlider
             label="Brightness"
             min={0}
             max={200}
             value={selectedFilters.brightness}
-            onValueChange={(brightness) => patchFilters({ brightness })}
-          >
-            <Slider.Value>{formatPercent(selectedFilters.brightness)}</Slider.Value>
-          </Slider>
-          <Slider
+            onChange={(brightness) => patchFilters({ brightness })}
+            display={formatPercent(selectedFilters.brightness)}
+          />
+          <ValueSlider
             label="Contrast"
             min={0}
             max={200}
             value={selectedFilters.contrast}
-            onValueChange={(contrast) => patchFilters({ contrast })}
-          >
-            <Slider.Value>{formatPercent(selectedFilters.contrast)}</Slider.Value>
-          </Slider>
-          <Slider
+            onChange={(contrast) => patchFilters({ contrast })}
+            display={formatPercent(selectedFilters.contrast)}
+          />
+          <ValueSlider
             label="Saturation"
             min={0}
             max={200}
             value={selectedFilters.saturation}
-            onValueChange={(saturation) => patchFilters({ saturation })}
-          >
-            <Slider.Value>{formatPercent(selectedFilters.saturation)}</Slider.Value>
-          </Slider>
-          <Slider
+            onChange={(saturation) => patchFilters({ saturation })}
+            display={formatPercent(selectedFilters.saturation)}
+          />
+          <ValueSlider
             label="Opacity"
             min={0}
             max={100}
             value={selectedFilters.opacity}
-            onValueChange={(opacity) => patchFilters({ opacity })}
-          >
-            <Slider.Value>{formatPercent(selectedFilters.opacity)}</Slider.Value>
-          </Slider>
-          <Slider
+            onChange={(opacity) => patchFilters({ opacity })}
+            display={formatPercent(selectedFilters.opacity)}
+          />
+          <ValueSlider
             label="Blur"
             min={0}
             max={20}
             value={selectedFilters.blur}
-            onValueChange={(blur) => patchFilters({ blur })}
-          >
-            <Slider.Value>{formatPx(selectedFilters.blur)}</Slider.Value>
-          </Slider>
+            onChange={(blur) => patchFilters({ blur })}
+            display={formatPx(selectedFilters.blur)}
+          />
         </InspectorSection.Body>
       </InspectorSection>}
       {supportsChromaKey(selectedSource) && <InspectorSection enabled={selectedChromaKey.enabled} onEnabledChange={(enabled) => patchChromaKey({ enabled })}>
@@ -572,24 +572,22 @@ export function SourceProperties({
               onValueChange={(keyColor) => patchChromaKey({ keyColor })}
             />
           </InspectorField>
-          <Slider
+          <ValueSlider
             label="Similarity"
             min={0}
             max={100}
             value={selectedChromaKey.similarity}
-            onValueChange={(similarity) => patchChromaKey({ similarity })}
-          >
-            <Slider.Value>{selectedChromaKey.similarity}</Slider.Value>
-          </Slider>
-          <Slider
+            onChange={(similarity) => patchChromaKey({ similarity })}
+            display={selectedChromaKey.similarity}
+          />
+          <ValueSlider
             label="Smoothness"
             min={0}
             max={100}
             value={selectedChromaKey.smoothness}
-            onValueChange={(smoothness) => patchChromaKey({ smoothness })}
-          >
-            <Slider.Value>{selectedChromaKey.smoothness}</Slider.Value>
-          </Slider>
+            onChange={(smoothness) => patchChromaKey({ smoothness })}
+            display={selectedChromaKey.smoothness}
+          />
         </InspectorSection.Body>
       </InspectorSection>}
       {supportsPlaybackRestart(selectedSource) && <InspectorSection id="playback">
@@ -626,27 +624,25 @@ export function SourceProperties({
         <InspectorSection.Header>Audio</InspectorSection.Header>
         <InspectorSection.Body>
           <InspectorSection.Row>
-            <Slider
+            <ValueSlider
               label="Volume"
               min={0}
               max={200}
               value={Math.round(selectedSource.muted ? 0 : selectedSource.volume * 100)}
-              onValueChange={(value) => updateSourceSettings(selectedSource.id, { volume: value / 100, muted: false })}
-            >
-              <Slider.Value>{formatPercent(Math.round(selectedSource.muted ? 0 : selectedSource.volume * 100))}</Slider.Value>
-            </Slider>
+              onChange={(value) => updateSourceSettings(selectedSource.id, { volume: value / 100, muted: false })}
+              display={formatPercent(Math.round(selectedSource.muted ? 0 : selectedSource.volume * 100))}
+            />
             <Tooltip content={selectedSource.muted ? 'Unmute source' : 'Mute source'}><Button.Icon variant="ghost" size="md" label="Mute source" pressed={selectedSource.muted} onClick={() => updateSourceSettings(selectedSource.id, { volume: selectedSource.volume, muted: !selectedSource.muted })}>{selectedSource.muted ? <SpeakerSlash /> : <SpeakerHigh />}</Button.Icon></Tooltip>
           </InspectorSection.Row>
-          <Slider
+          <ValueSlider
             label="Balance"
             min={-100}
             max={100}
             fillFrom={0}
             value={Math.round((selectedSource.balance ?? 0) * 100)}
-            onValueChange={(value) => patchSource({ balance: value / 100 })}
-          >
-            <Slider.Value>{formatBalance(Math.round((selectedSource.balance ?? 0) * 100))}</Slider.Value>
-          </Slider>
+            onChange={(value) => patchSource({ balance: value / 100 })}
+            display={formatBalance(Math.round((selectedSource.balance ?? 0) * 100))}
+          />
           <InspectorField label="Monitoring">
             <Select
               value={audioMonitoring}
@@ -667,130 +663,118 @@ export function SourceProperties({
         <InspectorSection id="audio-filters">
           <InspectorSection.Header>Audio filters</InspectorSection.Header>
           <InspectorSection.Body>
-            <Slider
+            <ValueSlider
               label="Gain"
               min={-30}
               max={30}
               step={0.5}
               fillFrom={0}
               value={af?.gainDb ?? 0}
-              onValueChange={(gainDb) => patchAudioFilters({ gainDb })}
-            >
-              <Slider.Value>{formatDb(af?.gainDb ?? 0)}</Slider.Value>
-            </Slider>
+              onChange={(gainDb) => patchAudioFilters({ gainDb })}
+              display={formatDb(af?.gainDb ?? 0)}
+            />
             {selectedSource.kind === 'microphone' && <Checkbox label="Noise suppression" checked={af?.noiseSuppression ?? false} onCheckedChange={(noiseSuppression) => patchAudioFilters({ noiseSuppression })} />}
             <Checkbox label="Noise gate" checked={af?.noiseGate ?? false} onCheckedChange={(noiseGate) => patchAudioFilters({ noiseGate })} />
             {af?.noiseGate && <>
-              <Slider
+              <ValueSlider
                 label="Gate opens"
                 min={-80}
                 max={0}
                 value={gateOpen}
-                onValueChange={(noiseGateOpenThresholdDb) => patchAudioFilters({ noiseGateOpenThresholdDb })}
-              >
-                <Slider.Value>{formatDb(gateOpen)}</Slider.Value>
-              </Slider>
-              <Slider
+                onChange={(noiseGateOpenThresholdDb) => patchAudioFilters({ noiseGateOpenThresholdDb })}
+                display={formatDb(gateOpen)}
+              />
+              <ValueSlider
                 label="Gate closes"
                 min={-80}
                 max={gateOpen}
                 value={af?.noiseGateCloseThresholdDb ?? -32}
-                onValueChange={(noiseGateCloseThresholdDb) => patchAudioFilters({ noiseGateCloseThresholdDb })}
-              >
-                <Slider.Value>{formatDb(af?.noiseGateCloseThresholdDb ?? -32)}</Slider.Value>
-              </Slider>
-              <Slider
+                onChange={(noiseGateCloseThresholdDb) => patchAudioFilters({ noiseGateCloseThresholdDb })}
+                display={formatDb(af?.noiseGateCloseThresholdDb ?? -32)}
+              />
+              <ValueSlider
                 label="Attack"
                 min={1}
                 max={100}
                 value={af?.noiseGateAttackMs ?? 10}
-                onValueChange={(noiseGateAttackMs) => patchAudioFilters({ noiseGateAttackMs })}
-              >
-                <Slider.Value>{formatMs(af?.noiseGateAttackMs ?? 10)}</Slider.Value>
-              </Slider>
-              <Slider
+                onChange={(noiseGateAttackMs) => patchAudioFilters({ noiseGateAttackMs })}
+                display={formatMs(af?.noiseGateAttackMs ?? 10)}
+              />
+              <ValueSlider
                 label="Hold"
                 min={0}
                 max={1000}
                 step={10}
                 value={af?.noiseGateHoldMs ?? 150}
-                onValueChange={(noiseGateHoldMs) => patchAudioFilters({ noiseGateHoldMs })}
-              >
-                <Slider.Value>{formatMs(af?.noiseGateHoldMs ?? 150)}</Slider.Value>
-              </Slider>
-              <Slider
+                onChange={(noiseGateHoldMs) => patchAudioFilters({ noiseGateHoldMs })}
+                display={formatMs(af?.noiseGateHoldMs ?? 150)}
+              />
+              <ValueSlider
                 label="Release"
                 min={10}
                 max={1000}
                 step={10}
                 value={af?.noiseGateReleaseMs ?? 250}
-                onValueChange={(noiseGateReleaseMs) => patchAudioFilters({ noiseGateReleaseMs })}
-              >
-                <Slider.Value>{formatMs(af?.noiseGateReleaseMs ?? 250)}</Slider.Value>
-              </Slider>
+                onChange={(noiseGateReleaseMs) => patchAudioFilters({ noiseGateReleaseMs })}
+                display={formatMs(af?.noiseGateReleaseMs ?? 250)}
+              />
             </>}
             <Checkbox label="Expander" checked={af?.expander ?? false} onCheckedChange={(expander) => patchAudioFilters({ expander })} />
             {af?.expander && <>
-              <Slider
+              <ValueSlider
                 label="Threshold"
                 min={-80}
                 max={0}
                 value={af?.expanderThresholdDb ?? -40}
-                onValueChange={(expanderThresholdDb) => patchAudioFilters({ expanderThresholdDb })}
-              >
-                <Slider.Value>{formatDb(af?.expanderThresholdDb ?? -40)}</Slider.Value>
-              </Slider>
-              <Slider
+                onChange={(expanderThresholdDb) => patchAudioFilters({ expanderThresholdDb })}
+                display={formatDb(af?.expanderThresholdDb ?? -40)}
+              />
+              <ValueSlider
                 label="Ratio"
                 min={1}
                 max={10}
                 step={0.5}
                 value={af?.expanderRatio ?? 2}
-                onValueChange={(expanderRatio) => patchAudioFilters({ expanderRatio })}
-              >
-                <Slider.Value>{formatRatio(af?.expanderRatio ?? 2)}</Slider.Value>
-              </Slider>
-              <Slider
+                onChange={(expanderRatio) => patchAudioFilters({ expanderRatio })}
+                display={formatRatio(af?.expanderRatio ?? 2)}
+              />
+              <ValueSlider
                 label="Attack"
                 min={1}
                 max={100}
                 value={af?.expanderAttackMs ?? 10}
-                onValueChange={(expanderAttackMs) => patchAudioFilters({ expanderAttackMs })}
-              >
-                <Slider.Value>{formatMs(af?.expanderAttackMs ?? 10)}</Slider.Value>
-              </Slider>
-              <Slider
+                onChange={(expanderAttackMs) => patchAudioFilters({ expanderAttackMs })}
+                display={formatMs(af?.expanderAttackMs ?? 10)}
+              />
+              <ValueSlider
                 label="Release"
                 min={10}
                 max={1000}
                 step={10}
                 value={af?.expanderReleaseMs ?? 150}
-                onValueChange={(expanderReleaseMs) => patchAudioFilters({ expanderReleaseMs })}
-              >
-                <Slider.Value>{formatMs(af?.expanderReleaseMs ?? 150)}</Slider.Value>
-              </Slider>
+                onChange={(expanderReleaseMs) => patchAudioFilters({ expanderReleaseMs })}
+                display={formatMs(af?.expanderReleaseMs ?? 150)}
+              />
             </>}
             <Checkbox label="Compressor" checked={af?.compressor ?? false} onCheckedChange={(compressor) => patchAudioFilters({ compressor })} />
             {af?.compressor && <>
-              <Slider
+              <ValueSlider
                 label="Threshold"
                 min={-60}
                 max={0}
                 value={af?.compressorThresholdDb ?? -18}
-                onValueChange={(compressorThresholdDb) => patchAudioFilters({ compressorThresholdDb })}
-              >
-                <Slider.Value>{formatDb(af?.compressorThresholdDb ?? -18)}</Slider.Value>
-              </Slider>
-              <Slider
+                onChange={(compressorThresholdDb) => patchAudioFilters({ compressorThresholdDb })}
+                display={formatDb(af?.compressorThresholdDb ?? -18)}
+              />
+              <ValueSlider
                 label="Ratio"
                 min={1}
                 max={20}
                 step={1}
                 value={af?.compressorRatio ?? 4}
-                onValueChange={(compressorRatio) => patchAudioFilters({ compressorRatio })}
-              >
-                <Slider.Value>{formatRatio(af?.compressorRatio ?? 4)}</Slider.Value>
-              </Slider>
+                onChange={(compressorRatio) => patchAudioFilters({ compressorRatio })}
+                display={formatRatio(af?.compressorRatio ?? 4)}
+              />
             </>}
             <Checkbox label="Limiter" checked={af?.limiter ?? false} onCheckedChange={(limiter) => patchAudioFilters({ limiter })} />
           </InspectorSection.Body>

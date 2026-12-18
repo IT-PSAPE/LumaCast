@@ -4,7 +4,7 @@ import { createId, nowIso } from '@lumacast/kernel';
 import type { Id } from '@lumacast/kernel';
 import type { SlideTagCreateInput, SlideTagUpdateInput, SlideTagAssignInput, SnapshotPatch } from '@lumacast/protocol';
 import { defineMethods } from './define';
-import { chunkValues } from './support';
+import { chunkValues, byListOrder, queryByIds, upsertSql } from './support';
 
 /** Named SQL statements for this module. */
 const SQL = {
@@ -19,14 +19,7 @@ const SQL = {
   updateSlideTagsById2: `UPDATE slide_tags SET order_index = ?, updated_at = ? WHERE id = ?`,
   selectIdFromSlidesByTagId: `SELECT id FROM slides WHERE tag_id = ?`,
   deleteSlideTagsById: `DELETE FROM slide_tags WHERE id = ?`,
-  upsertSlideTags: `INSERT INTO slide_tags (id, name, color_key, order_index, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      name = excluded.name,
-      color_key = excluded.color_key,
-      order_index = excluded.order_index,
-      created_at = excluded.created_at,
-      updated_at = excluded.updated_at`,
+  upsertSlideTags: upsertSql('slide_tags', ['id', 'name', 'color_key', 'order_index', 'created_at', 'updated_at']),
 } as const;
 
 export interface SlideTagsApi {
@@ -82,7 +75,7 @@ export const slideTagsApi = defineMethods<SlideTagsApi>({
 
     const now = nowIso();
     const affectedIds = new Set<Id>([input.id]);
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       if (input.name !== undefined || input.colorKey !== undefined) {
         this.db.prepare(
           SQL.updateSlideTagsById
@@ -105,8 +98,7 @@ export const slideTagsApi = defineMethods<SlideTagsApi>({
           affectedIds.add(tag.id);
         });
       }
-    });
-    tx();
+    })();
     return this.buildPatch({ upsertSlideTagIds: [...affectedIds] });
   },
 
@@ -119,7 +111,7 @@ export const slideTagsApi = defineMethods<SlideTagsApi>({
     const slideIds = affectedSlideIds.map((row) => row.id);
 
     let reorderedTagIds: Id[] = [];
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       const now = nowIso();
       for (const idChunk of chunkValues(slideIds)) {
         const placeholders = idChunk.map(() => '?').join(',');
@@ -127,8 +119,7 @@ export const slideTagsApi = defineMethods<SlideTagsApi>({
       }
       this.db.prepare(SQL.deleteSlideTagsById).run(tagId);
       reorderedTagIds = this.normalizeSlideTagOrder();
-    });
-    tx();
+    })();
 
     return this.buildPatch({
       deletedSlideTagIds: [tagId],
@@ -157,15 +148,14 @@ export const slideTagsApi = defineMethods<SlideTagsApi>({
     if (missingIds.length > 0) throw new Error(`Slide not found or cannot be tagged: ${missingIds.join(', ')}`);
 
     const now = nowIso();
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       for (const idChunk of chunkValues(slideIds)) {
         const placeholders = idChunk.map(() => '?').join(',');
         this.db
           .prepare(`UPDATE slides SET tag_id = ?, updated_at = ? WHERE id IN (${placeholders})`)
           .run(input.tagId, now, ...idChunk);
       }
-    });
-    tx();
+    })();
 
     return this.buildPatch({
       upsertSlideIds: slideIds,
@@ -190,15 +180,10 @@ export const slideTagsInternals = defineMethods<SlideTagsInternals>({
 
   getSlideTagsByIds(ids: readonly Id[]): SlideTag[] {
     if (ids.length === 0) return [];
-    const rows = chunkValues(ids).flatMap((idChunk) => {
-      const placeholders = idChunk.map(() => '?').join(',');
-      return this.db.prepare(
-        `SELECT id, name, color_key, order_index, created_at, updated_at
-         FROM slide_tags WHERE id IN (${placeholders})`
-      ).all(...idChunk) as Array<{ id: string; name: string; color_key: string; order_index: number; created_at: string; updated_at: string }>;
-    });
+    const rows = queryByIds<{ id: string; name: string; color_key: string; order_index: number; created_at: string; updated_at: string }>(this.db, ids, (placeholders) => `SELECT id, name, color_key, order_index, created_at, updated_at
+         FROM slide_tags WHERE id IN (${placeholders})`);
     return rows
-      .sort((left, right) => left.order_index - right.order_index || left.created_at.localeCompare(right.created_at) || left.id.localeCompare(right.id))
+      .sort(byListOrder)
       .map((row) => this.mapSlideTagRow(row, 'getSlideTagsByIds'));
   },
 

@@ -1,14 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ACTION_RPC_BINDINGS, type MainApi } from '@lumacast/protocol';
-import { RPC_INVOKERS, invokeRpc } from '../../../../../../apps/cast/renderer/application/agent/rpc-invokers';
+import type { MainApi } from '@lumacast/protocol';
+import { invokeRpc } from '../../../../../../apps/cast/renderer/application/agent/rpc-invokers';
 
 describe('rpc invokers', () => {
-  it('has an invoker for every method any action binding names', () => {
-    for (const binding of Object.values(ACTION_RPC_BINDINGS)) {
-      if (binding.method) expect(RPC_INVOKERS).toHaveProperty(binding.method);
-    }
-  });
-
   it('calls the bridge method with this bound and the given arguments', async () => {
     const api = { getSnapshot: vi.fn(function (this: unknown) { return Promise.resolve({ self: this }); }) } as unknown as MainApi;
     await expect(invokeRpc(api, 'getSnapshot', [1, 2])).resolves.toEqual({ self: api });

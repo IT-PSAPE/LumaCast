@@ -1,8 +1,8 @@
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { launchCast } from '../../../support/cast-e2e';
 import type { Presentation, Slide, SlideBackground, SlideElement, ThemeOwnerType } from '@lumacast/composition';
 import { resolveLinkedSlideBackground } from '@lumacast/composition';
 import type { AppSnapshot } from '@lumacast/protocol';
@@ -41,8 +41,6 @@ import type { AppSnapshot } from '@lumacast/protocol';
 // app path is root-relative; the electron binary is resolved through the
 // Cast workspace for the same reason (the root no longer depends on
 // Electron directly, so a bare `import('electron')` would miss).
-const APP_ENTRY = path.resolve('apps/cast');
-const requireFromCast = createRequire(path.resolve('apps/cast/package.json'));
 const APP_TOOLBAR_REGION = '[data-ui-region="app-toolbar"]';
 const EDITOR_LAYOUT_REGION = '[data-ui-region="editor-layout"]';
 const ITEM_EDITOR_LAYOUT_REGION = '[data-ui-region="item-editor-layout"]';
@@ -90,11 +88,7 @@ test.afterAll(() => {
 });
 
 async function launchApp(): Promise<{ app: ElectronApplication; page: Page }> {
-  const executablePath = process.env.ELECTRON_BINARY ?? (requireFromCast('electron') as unknown as string);
-  const app = await _electron.launch({
-    executablePath,
-    args: [APP_ENTRY, `--user-data-dir=${userDataDir}`],
-  });
+  const app = await launchCast(userDataDir);
   const page = await app.firstWindow();
   await page.locator(APP_TOOLBAR_REGION).waitFor({ state: 'visible', timeout: STARTUP_TIMEOUT_MS });
   return { app, page };

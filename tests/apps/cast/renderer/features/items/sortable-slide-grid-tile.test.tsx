@@ -7,8 +7,8 @@ import { SortableSlideOutlineRow } from '../../../../../../apps/cast/renderer/fe
 const mocks = vi.hoisted(() => ({ useSortableItem: vi.fn(() => ({ handleProps: {} })) }));
 const integrations = { renderBindingsBadge: () => null, renderActionsMenu: () => null };
 vi.mock('@renderer/components/layout/sortable-list', () => ({ useSortableItem: mocks.useSortableItem }));
-vi.mock('../../../../../../apps/cast/renderer/features/items/slide-grid-tile', () => ({ SlideGridTile: () => null }));
-vi.mock('../../../../../../apps/cast/renderer/features/items/slide-list-row', () => ({ SlideOutlineRow: () => null }));
+vi.mock('../../../../../../apps/cast/renderer/features/items/slide-grid-tile-body', () => ({ SlideGridTile: () => null }));
+vi.mock('../../../../../../apps/cast/renderer/features/items/slide-list-row-body', () => ({ SlideOutlineRow: () => null }));
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 

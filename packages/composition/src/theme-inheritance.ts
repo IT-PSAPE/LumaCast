@@ -101,10 +101,6 @@ function normalizeOverrideKeys(keys: readonly string[] | null | undefined): stri
   return [...normalized].sort();
 }
 
-export function isLinkedSlideElement(element: SlideElement): boolean {
-  return Boolean(element.sourceThemeElementId);
-}
-
 /**
  * Deterministic render-time ID for a theme element with no persisted linked
  * row (new theme element, or a source whose type changed). Pure function of
@@ -119,10 +115,7 @@ export function deriveLinkedElementId(parentId: Id, themeElementId: Id): Id {
 function valuesEqual(left: unknown, right: unknown): boolean {
   if (Object.is(left, right)) return true;
   if (typeof left !== typeof right) return false;
-  if (left !== null && right !== null && typeof left === 'object') {
-    return JSON.stringify(left) === JSON.stringify(right);
-  }
-  // NaN and undefined-vs-missing normalize through JSON below.
+  // NaN and undefined-vs-missing normalize through JSON.
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
@@ -147,21 +140,8 @@ export function deriveLegacyOverrideKeys(
   persistedElement: SlideElement,
 ): string[] {
   if (!themeElement || themeElement.type !== persistedElement.type) return [];
-  const keys = new Set<string>();
-  for (const key of THEME_OVERRIDE_GEOMETRY_KEYS) {
-    if (!valuesEqual(readKey(persistedElement, key), readKey(themeElement, key))) keys.add(key);
-  }
-  const themePayload = fieldsOf(themeElement.payload);
-  const persistedPayload = fieldsOf(persistedElement.payload);
-  const payloadKeys = new Set([...Object.keys(themePayload), ...Object.keys(persistedPayload)]);
-  for (const key of payloadKeys) {
-    // Children merge by provenance at resolve time; the child list itself is
-    // structural and never an override key.
-    if (key === 'children') continue;
-    if (AUTHORED_KEY_SET.has(key)) continue;
-    if (!valuesEqual(persistedPayload[key], themePayload[key])) keys.add(key);
-  }
-  return [...keys].sort();
+  // Diffing against the theme as the "before" state pins exactly what already differs.
+  return deriveEditOverrideKeys(themeElement, themeElement, persistedElement, []);
 }
 
 /**
@@ -316,7 +296,6 @@ function resolveMatchedElement(
   themeElement: SlideElement,
   persistedElement: SlideElement,
   slideId: Id,
-  themeUpdatedAt: string,
 ): SlideElement {
   const overrides = new Set(normalizeOverrideKeys(persistedElement.themeOverrideKeys));
   const base = cloneElement(themeElement);
@@ -345,7 +324,6 @@ function resolveMatchedElement(
       children: resolveGroupChildren(themeElement, persistedElement, resolved.id),
     } as GroupElementPayload;
   }
-  void themeUpdatedAt;
   return resolved;
 }
 
@@ -391,7 +369,7 @@ function resolveGroupChildren(
   const resolved: SlideElement[] = themeChildren.map((themeChild) => {
     const existing = persistedBySource.get(themeChild.id);
     if (existing && existing.type === themeChild.type) {
-      return resolveMatchedElement(themeChild, existing, slideId, themeUpdatedAt);
+      return resolveMatchedElement(themeChild, existing, slideId);
     }
     return deriveThemeElement(themeChild, resolvedParentId, slideId, themeUpdatedAt);
   });
@@ -427,7 +405,7 @@ export function resolveLinkedSlideElements(
   const resolved: SlideElement[] = theme.elements.map((themeElement) => {
     const existing = linkedBySource.get(themeElement.id);
     if (existing && existing.type === themeElement.type) {
-      return resolveMatchedElement(themeElement, existing, slideId, theme.updatedAt);
+      return resolveMatchedElement(themeElement, existing, slideId);
     }
     return deriveThemeElement(themeElement, slideId, slideId, theme.updatedAt);
   });
@@ -464,24 +442,6 @@ export interface DetachMaterializationPlan {
   deletes: Id[];
   /** Resolved background to persist (the detach itself also marks it local). */
   background: SlideBackground | null;
-}
-
-/**
- * Normalize persisted override metadata: bare `payload.<key>` forms collapse
- * to `<key>`, unknown/identity/authored/structural keys drop, duplicates
- * collapse. Returns the sorted key set, or null when nothing valid remains —
- * never the raw input.
- */
-export function decodePersistedOverrideKeys(value: unknown): string[] | null {
-  if (value === null || value === undefined) return null;
-  if (!Array.isArray(value)) return null;
-  const normalized = new Set<string>();
-  for (const entry of value) {
-    if (typeof entry !== 'string') continue;
-    const bare = normalizeThemeOverrideKey(entry);
-    if (bare) normalized.add(bare);
-  }
-  return normalized.size > 0 ? [...normalized].sort() : null;
 }
 
 /**

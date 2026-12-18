@@ -3,7 +3,7 @@ import { StrictMode, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GroupElementPayload, MediaAsset, RenderScene, Slide, SlideElement } from '@lumacast/composition';
 import { groupElements } from '@lumacast/composition';
-import { CanvasProvider, useElements, useThumbnailScene } from '../../../../../../apps/cast/renderer/contexts/canvas/canvas-context';
+import { CanvasProvider, useElementActions, useElementData, useElements, useSelectedElementIds, useThumbnailScene } from '../../../../../../apps/cast/renderer/contexts/canvas/canvas-context';
 
 const mocks = vi.hoisted(() => {
   const slideA = {
@@ -794,5 +794,76 @@ describe('CanvasProvider group/ungroup/align/distribute', () => {
     await elements.distributeSelection('horizontal', ['a', 'b']);
 
     expect(mocks.historyState.commitElementUpdates).not.toHaveBeenCalled();
+  });
+});
+
+// Real CanvasProvider: a draft change re-renders data consumers only; the
+// stable actions and selected-id consumers stay put.
+describe('CanvasProvider render isolation', () => {
+  const renders = { actions: 0, ids: 0, data: 0, merged: 0 };
+  let latestActions: ReturnType<typeof useElementActions> | null = null;
+  let latestMerged: ReturnType<typeof useElements> | null = null;
+
+  function ActionsConsumer() { latestActions = useElementActions(); renders.actions += 1; return null; }
+  function IdsConsumer() { useSelectedElementIds(); renders.ids += 1; return null; }
+  function DataConsumer() { useElementData(); renders.data += 1; return null; }
+  function MergedConsumer() { latestMerged = useElements(); renders.merged += 1; return null; }
+
+  beforeEach(() => {
+    mocks.selectionState.primarySelectedElementId = null;
+    mocks.selectionState.selectedElementIds = [];
+    mocks.activeEditorSource = {
+      ...mocks.activeEditorSource,
+      mode: 'item-editor',
+      editable: true,
+      hasSource: true,
+      entityId: 'slide-a',
+      historyKey: 'slide-a',
+      frame: mocks.slideA,
+      elements: [{ ...mocks.activeEditorSource.elements[0], id: 'element-a', slideId: 'slide-a', x: 0 }],
+      replaceElements: vi.fn(),
+      meta: { slideId: 'slide-a' },
+    };
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('re-renders only data consumers when a draft element changes', () => {
+    for (const key of Object.keys(renders) as (keyof typeof renders)[]) renders[key] = 0;
+    render(
+      <CanvasProvider>
+        <ActionsConsumer />
+        <IdsConsumer />
+        <DataConsumer />
+        <MergedConsumer />
+      </CanvasProvider>,
+    );
+    const before = { ...renders };
+    const actionsBefore = latestActions!;
+    const deleteBefore = actionsBefore.deleteSelected;
+
+    act(() => { latestActions!.setDraftElements({ 'element-a': { x: 90 } }); });
+
+    expect(renders.data).toBeGreaterThan(before.data);
+    expect(renders.merged).toBeGreaterThan(before.merged);
+    expect(renders.actions).toBe(before.actions);
+    expect(renders.ids).toBe(before.ids);
+    expect(latestActions).toBe(actionsBefore);
+    expect(latestActions!.deleteSelected).toBe(deleteBefore);
+    expect(latestMerged!.draftElements['element-a']).toEqual({ x: 90 });
+    expect(latestMerged!.effectiveElements.find((element) => element.id === 'element-a')?.x).toBe(90);
+  });
+
+  it('exposes the full merged shape through useElements', () => {
+    render(<CanvasProvider><MergedConsumer /><ActionsConsumer /></CanvasProvider>);
+    expect(latestMerged).toMatchObject({ selectedElementIds: [], isCanvasInteracting: false, lockAspectRatio: false });
+    for (const key of Object.keys(latestActions!) as (keyof typeof latestActions)[]) {
+      expect(latestMerged![key]).toBe(latestActions![key]);
+    }
+    expect(typeof latestMerged!.groupSelection).toBe('function');
+    expect(typeof latestMerged!.cutSelection).toBe('function');
   });
 });

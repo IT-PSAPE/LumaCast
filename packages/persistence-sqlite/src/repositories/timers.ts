@@ -3,7 +3,7 @@ import type { Id } from '@lumacast/kernel';
 import type { Timer, TimerFormat, TimerKind, TimerThreshold } from '@lumacast/composition';
 import type { TimerCreateInput, TimerUpdateInput, SnapshotPatch } from '@lumacast/protocol';
 import { defineMethods } from './define';
-import { chunkValues, parseJson } from './support';
+import { parseJson, byListOrder, queryByIds, upsertSql } from './support';
 
 /** Named SQL statements for this module. */
 const SQL = {
@@ -23,21 +23,7 @@ const SQL = {
   updateTimersById2: `UPDATE timers SET order_index = ?, updated_at = ? WHERE id = ?`,
   selectIdFromTimersById: `SELECT id FROM timers WHERE id = ?`,
   deleteTimersById: `DELETE FROM timers WHERE id = ?`,
-  upsertTimers: `INSERT INTO timers (id, name, kind, duration_seconds, target_time, elapsed_start_seconds, elapsed_end_seconds, allow_overrun, format, thresholds_json, order_index, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET
-      name = excluded.name,
-      kind = excluded.kind,
-      duration_seconds = excluded.duration_seconds,
-      target_time = excluded.target_time,
-      elapsed_start_seconds = excluded.elapsed_start_seconds,
-      elapsed_end_seconds = excluded.elapsed_end_seconds,
-      allow_overrun = excluded.allow_overrun,
-      format = excluded.format,
-      thresholds_json = excluded.thresholds_json,
-      order_index = excluded.order_index,
-      created_at = excluded.created_at,
-      updated_at = excluded.updated_at`,
+  upsertTimers: upsertSql('timers', ['id', 'name', 'kind', 'duration_seconds', 'target_time', 'elapsed_start_seconds', 'elapsed_end_seconds', 'allow_overrun', 'format', 'thresholds_json', 'order_index', 'created_at', 'updated_at']),
 } as const;
 
 const TIMER_KINDS = ['countdown', 'countdown-to-time', 'elapsed'] as const satisfies readonly TimerKind[];
@@ -146,7 +132,7 @@ export const timersApi = defineMethods<TimersApi>({
 
     const now = nowIso();
     const affectedIds = new Set<Id>([input.id]);
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       if (hasFieldUpdate) {
         const name = input.name !== undefined ? input.name.trim() : existing.name;
         const kind = input.kind ?? existing.kind;
@@ -179,8 +165,7 @@ export const timersApi = defineMethods<TimersApi>({
           affectedIds.add(timer.id);
         });
       }
-    });
-    tx();
+    })();
     return this.buildPatch({ upsertTimerIds: [...affectedIds] });
   },
 
@@ -189,11 +174,10 @@ export const timersApi = defineMethods<TimersApi>({
     if (!exists) throw new Error(`Timer not found: ${id}`);
 
     let reorderedTimerIds: Id[] = [];
-    const tx = this.db.transaction(() => {
+    this.db.transaction(() => {
       this.db.prepare(SQL.deleteTimersById).run(id);
       reorderedTimerIds = this.normalizeTimerOrder();
-    });
-    tx();
+    })();
 
     // Linked text bindings deliberately keep their `timerId` — the canvas
     // renders a "--:--" placeholder for a dangling link, and deleting a
@@ -222,15 +206,10 @@ export const timersInternals = defineMethods<TimersInternals>({
 
   getTimersByIds(ids: readonly Id[]): Timer[] {
     if (ids.length === 0) return [];
-    const rows = chunkValues(ids).flatMap((idChunk) => {
-      const placeholders = idChunk.map(() => '?').join(',');
-      return this.db.prepare(
-        `SELECT id, name, kind, duration_seconds, target_time, elapsed_start_seconds, elapsed_end_seconds, allow_overrun, format, thresholds_json, order_index, created_at, updated_at
-         FROM timers WHERE id IN (${placeholders})`
-      ).all(...idChunk) as TimerRow[];
-    });
+    const rows = queryByIds<TimerRow>(this.db, ids, (placeholders) => `SELECT id, name, kind, duration_seconds, target_time, elapsed_start_seconds, elapsed_end_seconds, allow_overrun, format, thresholds_json, order_index, created_at, updated_at
+         FROM timers WHERE id IN (${placeholders})`);
     return rows
-      .sort((left, right) => left.order_index - right.order_index || left.created_at.localeCompare(right.created_at) || left.id.localeCompare(right.id))
+      .sort(byListOrder)
       .map((row) => this.mapTimerRow(row, 'getTimersByIds'));
   },
 

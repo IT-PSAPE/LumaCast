@@ -43,7 +43,6 @@
     "apps/cast/main/**/*.ts",
     "apps/cast/renderer/**/*.ts",
     "apps/cast/renderer/**/*.tsx",
-    "apps/cast/benchmarks/**/*.ts",
     "apps/cloud/electron.vite.config.ts",
     "apps/cloud/main/**/*.ts",
     "apps/cloud/shared/**/*.ts",

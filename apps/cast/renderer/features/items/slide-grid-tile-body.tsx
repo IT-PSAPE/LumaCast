@@ -1,3 +1,4 @@
+import { withContextMenu } from '@renderer/components/layout/with-context-menu';
 import { Play } from '@phosphor-icons/react';
 import type { CSSProperties, HTMLAttributes, Ref } from 'react';
 import type { Id } from '@lumacast/kernel';
@@ -140,3 +141,5 @@ export function SlideGridTileBody({
     </>
   );
 }
+
+export const SlideGridTile = withContextMenu(SlideGridTileBody, 'SlideGridTile', { memo: true, bypass: (props) => Boolean(props.overlay) });

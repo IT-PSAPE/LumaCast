@@ -9,17 +9,6 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 /**
- * Moves `id` by `delta` positions (-1 = up, +1 = down). A delta that would
- * carry it past either end clamps there instead of wrapping. Unknown ids and
- * no-op moves both return a list equal to `ids`.
- */
-export function moveSceneBy(ids: readonly string[], id: string, delta: number): string[] {
-  const from = ids.indexOf(id);
-  if (from === -1) return [...ids];
-  return moveSceneTo(ids, id, from + delta);
-}
-
-/**
  * Moves `id` to `index`, clamped to the list bounds. Unknown ids and an
  * `index` matching the current position both return a list equal to `ids`.
  */

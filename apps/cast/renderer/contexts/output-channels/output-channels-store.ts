@@ -79,12 +79,3 @@ export const useOutputChannelsStore = create<OutputChannelsState>((set, get) => 
     setStreamFeed: (id, stream) => set((state) => ({ streamFeeds: withEntry(state.streamFeeds, id, stream) })),
   };
 });
-
-/** Switches an output drawn in this window. False when it is sent by main over NDI, or there is no such output. */
-export function setWindowOutputEnabled(id: string, enabled: boolean): boolean {
-  const { channels, setActive } = useOutputChannelsStore.getState();
-  const channel = channels.find((candidate) => candidate.id === id);
-  if (!channel || usesNativeNdi(channel)) return false;
-  setActive(id, enabled);
-  return true;
-}

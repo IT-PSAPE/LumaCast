@@ -2,16 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { createDefaultStreamServiceSettings, type StreamAPI, type StreamServiceSettings } from '@lumacast/stream-model';
 import { useStreaming } from '../../../../packages/stream-studio/src/features/streaming/use-streaming';
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-}
+import { deferred } from './support/deferred';
 
 function renderStreaming(load: Promise<StreamServiceSettings>, save = vi.fn().mockResolvedValue(undefined)) {
   const api = {

@@ -102,9 +102,28 @@ vi.mock('../../../../../../apps/cast/renderer/features/items/sortable-slide-grid
   ),
 }));
 
-vi.mock('../../../../../../apps/cast/renderer/features/items/slide-grid-tile', () => ({
+vi.mock('../../../../../../apps/cast/renderer/features/items/slide-grid-tile-body', () => ({
   SlideGridTile: ({ slideId }: { slideId: string }) => <div>overlay:{slideId}</div>,
 }));
+
+// A presentation item on screen with `count` numbered slides; the slide-state fields vary per test.
+function setPresentationGrid(count: number, slideState: { currentSlideIndex: number } & Record<string, unknown>) {
+  mocks.navigation.value = {
+    currentItemRef: { type: 'presentation', id: 'item-1' },
+    currentOutputItemRef: { type: 'presentation', id: 'item-1' },
+    isDetachedDeckBrowser: false,
+  };
+  mocks.slides.value = {
+    slides: Array.from({ length: count }, (_, index) => ({ id: `slide-${index}` })),
+    liveSlideIndex: -1,
+    slideElementsById: new Map(),
+    setCurrentSlideIndex: vi.fn(),
+    reorderSlide: vi.fn(),
+    ...slideState,
+  };
+  mocks.scenes.value = { getThumbnailScene: vi.fn(() => ({ width: 1920, height: 1080 })) };
+  mocks.deckBrowser.value = { gridItemSize: 3 };
+}
 
 afterEach(() => {
   cleanup();
@@ -146,22 +165,7 @@ describe('SingleSlideGrid', () => {
   });
 
   it('renders a bounded subset and uses the row virtualizer for high-index keyboard scroll targets', () => {
-    mocks.navigation.value = {
-      currentItemRef: { type: 'presentation', id: 'item-1' },
-      currentOutputItemRef: { type: 'presentation', id: 'item-1' },
-      isDetachedDeckBrowser: false,
-    };
-    mocks.slides.value = {
-      slides: Array.from({ length: 18 }, (_, index) => ({ id: `slide-${index}` })),
-      currentSlideIndex: 7,
-      liveSlideIndex: -1,
-      slideElementsById: new Map(),
-      activateSlide: vi.fn(),
-      setCurrentSlideIndex: vi.fn(),
-      reorderSlide: vi.fn(),
-    };
-    mocks.scenes.value = { getThumbnailScene: vi.fn(() => ({ width: 1920, height: 1080 })) };
-    mocks.deckBrowser.value = { gridItemSize: 3 };
+    setPresentationGrid(18, { currentSlideIndex: 7, activateSlide: vi.fn() });
 
     render(<SingleSlideGrid integrations={integrations} />);
 
@@ -177,22 +181,7 @@ describe('SingleSlideGrid', () => {
 
   it('extends selection in document order without activating the Shift-clicked slide', () => {
     const activateSlide = vi.fn();
-    mocks.navigation.value = {
-      currentItemRef: { type: 'presentation', id: 'item-1' },
-      currentOutputItemRef: { type: 'presentation', id: 'item-1' },
-      isDetachedDeckBrowser: false,
-    };
-    mocks.slides.value = {
-      slides: Array.from({ length: 4 }, (_, index) => ({ id: `slide-${index}` })),
-      currentSlideIndex: 0,
-      liveSlideIndex: -1,
-      slideElementsById: new Map(),
-      activateSlide,
-      setCurrentSlideIndex: vi.fn(),
-      reorderSlide: vi.fn(),
-    };
-    mocks.scenes.value = { getThumbnailScene: vi.fn(() => ({ width: 1920, height: 1080 })) };
-    mocks.deckBrowser.value = { gridItemSize: 3 };
+    setPresentationGrid(4, { currentSlideIndex: 0, activateSlide });
 
     render(<SingleSlideGrid integrations={integrations} />);
     fireEvent.click(screen.getByRole('button', { name: 'slide-0' }));
@@ -206,22 +195,7 @@ describe('SingleSlideGrid', () => {
 
   it('toggles a discontiguous slide without activating it', () => {
     const activateSlide = vi.fn();
-    mocks.navigation.value = {
-      currentItemRef: { type: 'presentation', id: 'item-1' },
-      currentOutputItemRef: { type: 'presentation', id: 'item-1' },
-      isDetachedDeckBrowser: false,
-    };
-    mocks.slides.value = {
-      slides: Array.from({ length: 4 }, (_, index) => ({ id: `slide-${index}` })),
-      currentSlideIndex: 0,
-      liveSlideIndex: -1,
-      slideElementsById: new Map(),
-      activateSlide,
-      setCurrentSlideIndex: vi.fn(),
-      reorderSlide: vi.fn(),
-    };
-    mocks.scenes.value = { getThumbnailScene: vi.fn(() => ({ width: 1920, height: 1080 })) };
-    mocks.deckBrowser.value = { gridItemSize: 3 };
+    setPresentationGrid(4, { currentSlideIndex: 0, activateSlide });
 
     render(<SingleSlideGrid integrations={integrations} />);
     fireEvent.click(screen.getByRole('button', { name: 'slide-2' }), { ctrlKey: true });
@@ -234,24 +208,12 @@ describe('SingleSlideGrid', () => {
 
   it('routes Delete and Ctrl+D to the selected slides and stops global keyboard handling', async () => {
     const activateSlide = vi.fn();
-    mocks.navigation.value = {
-      currentItemRef: { type: 'presentation', id: 'item-1' },
-      currentOutputItemRef: { type: 'presentation', id: 'item-1' },
-      isDetachedDeckBrowser: false,
-    };
-    mocks.slides.value = {
-      slides: Array.from({ length: 3 }, (_, index) => ({ id: `slide-${index}` })),
+    setPresentationGrid(3, {
       currentSlideIndex: 0,
-      liveSlideIndex: -1,
-      slideElementsById: new Map(),
       activateSlide,
-      setCurrentSlideIndex: vi.fn(),
-      reorderSlide: vi.fn(),
       duplicateSlide: mocks.duplicateSlide,
       deleteSlide: mocks.deleteSlide,
-    };
-    mocks.scenes.value = { getThumbnailScene: vi.fn(() => ({ width: 1920, height: 1080 })) };
-    mocks.deckBrowser.value = { gridItemSize: 3 };
+    });
     mocks.confirm.mockResolvedValue(true);
     mocks.duplicateSlide.mockResolvedValue(undefined);
     mocks.deleteSlide.mockResolvedValue(undefined);

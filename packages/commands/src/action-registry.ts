@@ -27,9 +27,8 @@ import { SYSTEM_ACTION_METADATA } from './action-metadata-system';
 export type { ActionId, ActionMetadata } from './action-ids';
 
 /**
- * Every action's metadata. The per-domain tables are spread together and the
- * `Record<ActionId, ...>` annotation makes the union exhaustive: an id missing
- * from every table (or a stray key) fails to compile here.
+ * Every action's metadata. `ActionId` is the key set of the per-domain tables
+ * spread together here, so a declared action is always an `ActionId`.
  */
 export const ACTION_METADATA: Readonly<Record<ActionId, ActionMetadata>> = {
   ...LIBRARY_ACTION_METADATA,

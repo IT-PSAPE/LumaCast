@@ -55,11 +55,11 @@ vi.mock('@tanstack/react-virtual', () => ({
   })),
 }));
 
-vi.mock('../../../../../../apps/cast/renderer/features/items/item-bin-row', () => ({
+vi.mock('../../../../../../apps/cast/renderer/features/items/item-bin-row-body', () => ({
   ItemBinRow: ({ item }: { item: { title: string } }) => <div>{item.title}</div>,
 }));
 
-vi.mock('../../../../../../apps/cast/renderer/features/items/item-bin-tile', () => ({
+vi.mock('../../../../../../apps/cast/renderer/features/items/item-bin-tile-body', () => ({
   ItemBinTile: ({ item }: { item: { title: string } }) => <div>{item.title}</div>,
 }));
 

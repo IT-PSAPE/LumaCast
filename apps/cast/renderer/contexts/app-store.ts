@@ -16,9 +16,9 @@ export type HistoryEntry =
   | { kind: 'snapshot'; snapshot: AppSnapshot }
   | { kind: 'patch'; undoPatch: SnapshotPatch; redoPatch: SnapshotPatch };
 
-export const UNDO_STACK_LIMIT = 50;
+const UNDO_STACK_LIMIT = 50;
 
-interface AppStoreState {
+export interface AppStoreState {
   // Snapshot
   snapshot: AppSnapshot | null;
   isLoadingSnapshot: boolean;
@@ -197,6 +197,47 @@ function enqueueStoreWork<T>(work: () => Promise<T>): Promise<T> {
   return queued;
 }
 
+const historyStack = (direction: 'undo' | 'redo') => (direction === 'undo' ? undoStack : redoStack);
+
+/**
+ * Pops one entry off the `direction` stack, applies it in main and to the
+ * mirror, and pushes its counterpart onto the opposite stack. A failed step
+ * puts the entry back so the user can retry.
+ */
+async function stepHistory(direction: 'undo' | 'redo', set: (partial: Partial<AppStoreState>) => void): Promise<void> {
+  const opposite = direction === 'undo' ? 'redo' : 'undo';
+  const label = direction === 'undo' ? 'Undo' : 'Redo';
+  await enqueueStoreWork(async () => {
+    const target = historyStack(direction).pop();
+    const current = snapshotMirror;
+    if (!target || !current) {
+      syncHistoryFlags(set);
+      return;
+    }
+    try {
+      let nextSnapshot: AppSnapshot;
+      if (target.kind === 'patch') {
+        const patch = direction === 'undo' ? target.undoPatch : target.redoPatch;
+        nextSnapshot = applyPatch(current, patch);
+        await castApi.applySnapshotPatch(patch);
+      } else {
+        nextSnapshot = target.snapshot;
+        await castApi.restoreFromSnapshot(nextSnapshot);
+      }
+      historyStack(opposite).push(target.kind === 'patch' ? target : { kind: 'snapshot', snapshot: current });
+      if (historyStack(opposite).length > UNDO_STACK_LIMIT) historyStack(opposite).shift();
+      snapshotMirror = nextSnapshot;
+      set({ snapshot: nextSnapshot });
+    } catch (error) {
+      historyStack(direction).push(target);
+      console.error(`[AppStore] ${label} failed:`, error);
+      set({ statusText: `${label} failed` });
+    } finally {
+      syncHistoryFlags(set);
+    }
+  });
+}
+
 async function flushDeferredLocalPatches(set: (partial: Partial<AppStoreState>) => void): Promise<AppSnapshot | null> {
   if (!snapshotMirror || deferredLocalPatches.length === 0) return snapshotMirror;
   let next = snapshotMirror;
@@ -319,79 +360,9 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
     syncHistoryFlags(set);
   },
 
-  undo: async () => {
-    const run = async () => {
-      const target = undoStack.pop();
-      const current = snapshotMirror;
-      if (!target || !current) {
-        syncHistoryFlags(set);
-        return;
-      }
-      try {
-        const nextSnapshot = target.kind === 'patch'
-          ? applyPatch(current, target.undoPatch)
-          : target.snapshot;
-        if (target.kind === 'patch') {
-          await castApi.applySnapshotPatch(target.undoPatch);
-        } else {
-          await castApi.restoreFromSnapshot(nextSnapshot);
-        }
-        redoStack.push(
-          target.kind === 'patch'
-            ? target
-            : { kind: 'snapshot', snapshot: current },
-        );
-        if (redoStack.length > UNDO_STACK_LIMIT) redoStack.shift();
-        snapshotMirror = nextSnapshot;
-        set({ snapshot: nextSnapshot });
-      } catch (error) {
-        undoStack.push(target);
-        console.error('[AppStore] Undo failed:', error);
-        set({ statusText: 'Undo failed' });
-      } finally {
-        syncHistoryFlags(set);
-      }
-    };
-    const queued = enqueueStoreWork(run);
-    await queued;
-  },
+  undo: () => stepHistory('undo', set),
 
-  redo: async () => {
-    const run = async () => {
-      const target = redoStack.pop();
-      const current = snapshotMirror;
-      if (!target || !current) {
-        syncHistoryFlags(set);
-        return;
-      }
-      try {
-        const nextSnapshot = target.kind === 'patch'
-          ? applyPatch(current, target.redoPatch)
-          : target.snapshot;
-        if (target.kind === 'patch') {
-          await castApi.applySnapshotPatch(target.redoPatch);
-        } else {
-          await castApi.restoreFromSnapshot(nextSnapshot);
-        }
-        undoStack.push(
-          target.kind === 'patch'
-            ? target
-            : { kind: 'snapshot', snapshot: current },
-        );
-        if (undoStack.length > UNDO_STACK_LIMIT) undoStack.shift();
-        snapshotMirror = nextSnapshot;
-        set({ snapshot: nextSnapshot });
-      } catch (error) {
-        redoStack.push(target);
-        console.error('[AppStore] Redo failed:', error);
-        set({ statusText: 'Redo failed' });
-      } finally {
-        syncHistoryFlags(set);
-      }
-    };
-    const queued = enqueueStoreWork(run);
-    await queued;
-  },
+  redo: () => stepHistory('redo', set),
 
   runOperation: async <T,>(text: string, action: () => Promise<T>) => {
     operationDepth += 1;
@@ -515,8 +486,3 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
 
 // Re-export shallow helper so callers don't import from zustand directly.
 export { useShallow };
-
-// Synchronous getter for non-React code.
-export function getAppSnapshot(): AppSnapshot | null {
-  return snapshotMirror;
-}

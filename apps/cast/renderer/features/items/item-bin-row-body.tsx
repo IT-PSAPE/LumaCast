@@ -1,3 +1,4 @@
+import { withContextMenu } from '@renderer/components/layout/with-context-menu';
 import { useEffect, useRef } from 'react';
 import { ItemIcon } from '../../components/display/entity-icon';
 import { RenameField, type RenameFieldHandle } from '../../components/form/rename-field';
@@ -64,3 +65,5 @@ export function ItemBinRowBody<T extends ItemLike>({ item, itemRef, isSelected, 
     </>
   );
 }
+
+export const ItemBinRow = withContextMenu(ItemBinRowBody, 'ItemBinRow') as typeof ItemBinRowBody;

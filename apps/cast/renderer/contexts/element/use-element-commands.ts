@@ -1,7 +1,6 @@
 import { useCallback } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { ItemRef, MediaAsset, SlideElement } from '@lumacast/composition';
-import type { ElementCreateInput } from '@lumacast/protocol';
 import type { SnapshotPatch } from '@lumacast/protocol';
 import { castMediaSrc, getOverlayDefaults, typeFromFile } from '../../utils/slides';
 import { useProjectContent } from '../use-project-content';
@@ -29,12 +28,6 @@ interface CommandsParams {
   selectElements: (ids: Id[]) => void;
 }
 
-function cascadeOverrides(existing: readonly { x: number; y: number }[]): TextElementOverrides {
-  const base = createTextElement('', {});
-  const spot = cascadePlacement(existing, base.x, base.y, base.width, base.height);
-  return { x: spot.x, y: spot.y };
-}
-
 export function useElementCommands({ activeEditorSource, currentItemRef, mutatePatch, setStatusText, pushHistorySnapshot, selectElements }: CommandsParams) {
   const { state: { overlayDefaults } } = useWorkbench();
   const isLyricItem = currentItemRef?.type === 'lyric';
@@ -59,11 +52,6 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
     const spot = cascadePlacement(activeEditorSource.elements, base.x, base.y, base.width, base.height);
     return createTextElement(containerId, { ...overrides, x: spot.x, y: spot.y });
   }, [activeEditorSource.elements]);
-
-  const resolveSlideIdForDirectCreate = useCallback((): Id | null => {
-    if (activeEditorSource.mode === 'item-editor') return activeEditorSource.meta.slideId;
-    return null;
-  }, [activeEditorSource]);
 
   const createText = useCallback(async () => {
     if (activeEditorSource.mode === 'overlay-editor') {
@@ -97,9 +85,10 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
       return;
     }
 
-    const currentSlideId = resolveSlideIdForDirectCreate();
+    if (activeEditorSource.mode !== 'item-editor') return;
+    const currentSlideId = activeEditorSource.meta.slideId;
     if (!currentSlideId) return;
-    if (activeEditorSource.mode === 'item-editor' && isLyricItem) {
+    if (isLyricItem) {
       const existingLyricsText = (slideElementsBySlideId.get(currentSlideId) ?? []).find((element) => {
         return element.slideId === currentSlideId && element.type === 'text' && 'text' in element.payload;
       });
@@ -109,26 +98,9 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
       }
     }
 
-    if (activeEditorSource.mode === 'item-editor') {
-      addToSource(placeText(currentSlideId));
-      setStatusText('Added text element');
-      return;
-    }
-
-    const fallbackText = createTextElement(currentSlideId, cascadeOverrides(slideElementsBySlideId.get(currentSlideId) ?? []));
-    await mutatePatch(() => castApi.createElement({
-      slideId: currentSlideId,
-      type: 'text',
-      x: fallbackText.x,
-      y: fallbackText.y,
-      width: fallbackText.width,
-      height: fallbackText.height,
-      zIndex: fallbackText.zIndex,
-      layer: fallbackText.layer,
-      payload: fallbackText.payload,
-    }));
+    addToSource(placeText(currentSlideId));
     setStatusText('Added text element');
-  }, [activeEditorSource, addToSource, isLyricItem, mutatePatch, placeText, resolveSlideIdForDirectCreate, setStatusText, slideElementsBySlideId]);
+  }, [activeEditorSource, addToSource, isLyricItem, placeText, setStatusText, slideElementsBySlideId]);
 
   const createShape = useCallback(async () => {
     if (activeEditorSource.mode === 'overlay-editor') {
@@ -155,28 +127,10 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
       return;
     }
 
-    const currentSlideId = resolveSlideIdForDirectCreate();
-    if (!currentSlideId) return;
-
-    if (activeEditorSource.mode === 'item-editor') {
-      addToSource(newSlideShapeElement(currentSlideId));
-      setStatusText('Added shape element');
-      return;
-    }
-
-    await mutatePatch(() => castApi.createElement({
-      slideId: currentSlideId,
-      type: 'shape',
-      x: 260,
-      y: 260,
-      width: 1400,
-      height: 560,
-      zIndex: 2,
-      layer: 'background',
-      payload: newShapePayload(),
-    }));
+    if (activeEditorSource.mode !== 'item-editor' || !activeEditorSource.meta.slideId) return;
+    addToSource(newSlideShapeElement(activeEditorSource.meta.slideId));
     setStatusText('Added shape element');
-  }, [activeEditorSource, addToSource, mutatePatch, resolveSlideIdForDirectCreate, setStatusText]);
+  }, [activeEditorSource, addToSource, setStatusText]);
 
   const createFromMedia = useCallback(async (asset: MediaAsset, x: number, y: number) => {
     if (activeEditorSource.mode === 'overlay-editor') {
@@ -209,47 +163,10 @@ export function useElementCommands({ activeEditorSource, currentItemRef, mutateP
       return;
     }
 
-    const currentSlideId = resolveSlideIdForDirectCreate();
-    if (!currentSlideId) return;
-
-    if (activeEditorSource.mode === 'item-editor') {
-      addToSource(newSlideMediaElement(currentSlideId, asset, x, y));
-      setStatusText(`Added ${asset.type} element`);
-      return;
-    }
-
-    let input: ElementCreateInput;
-    if (asset.type === 'image') {
-      input = { slideId: currentSlideId, type: 'image', x, y, width: 640, height: 360, zIndex: 10, layer: 'media', payload: { src: asset.src } };
-    } else if (asset.type === 'video') {
-      input = { slideId: currentSlideId, type: 'video', x, y, width: 960, height: 540, zIndex: 10, layer: 'media', payload: { src: asset.src, autoplay: true, loop: true, muted: false, playbackRate: 1 } };
-    } else {
-      const audioText = createTextElement(currentSlideId, {
-        text: `[AUDIO] ${asset.name}`,
-        x,
-        y,
-        width: 800,
-        height: 90,
-        zIndex: 12,
-        fontSize: 42,
-        alignment: 'left',
-        weight: '600',
-      });
-      input = {
-        slideId: currentSlideId,
-        type: 'text',
-        x: audioText.x,
-        y: audioText.y,
-        width: audioText.width,
-        height: audioText.height,
-        zIndex: audioText.zIndex,
-        layer: audioText.layer,
-        payload: audioText.payload,
-      };
-    }
-    await mutatePatch(() => castApi.createElement(input));
+    if (activeEditorSource.mode !== 'item-editor' || !activeEditorSource.meta.slideId) return;
+    addToSource(newSlideMediaElement(activeEditorSource.meta.slideId, asset, x, y));
     setStatusText(`Added ${asset.type} element`);
-  }, [activeEditorSource, addToSource, mutatePatch, resolveSlideIdForDirectCreate, setStatusText]);
+  }, [activeEditorSource, addToSource, setStatusText]);
 
   const createOverlay = useCallback(async () => {
     await mutatePatch(() => castApi.createOverlay(getOverlayDefaults({

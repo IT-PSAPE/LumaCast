@@ -1,216 +1,47 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup } from '@testing-library/react';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ReactNode } from 'react';
 import type { Id } from '@lumacast/kernel';
-import type { Presentation, SlideElement } from '@lumacast/composition';
-import type { AppSnapshot } from '@lumacast/protocol';
-import type { SnapshotPatch } from '@lumacast/protocol';
-import { applyPatch, createEmptyPatch } from '@lumacast/protocol';
-import { AssetEditorProvider, useThemeEditor, type ThemeEditorValue } from '../../../../../../apps/cast/renderer/contexts/asset-editor/asset-editor-context';
-import { NavigationProvider, useNavigationActions } from '../../../../../../apps/cast/renderer/contexts/navigation-context';
-import type { NavigationActionsValue } from '../../../../../../apps/cast/renderer/types/navigation-context-types';
+import type { SlideElement } from '@lumacast/composition';
+import type { AppSnapshot, SnapshotPatch } from '@lumacast/protocol';
+import { createEmptyPatch } from '@lumacast/protocol';
+import { useThemeEditor } from '../../../../../../apps/cast/renderer/contexts/asset-editor/asset-editor-context';
+import { useNavigationActions } from '../../../../../../apps/cast/renderer/contexts/navigation-context';
+import { mountThemeEditors, makePresentation, makeSnapshot, makeTextElement, makeTheme, setCastApi } from './theme-harness';
 
-// Shared mutable registry the module mocks below read from on every call.
-const mocks = vi.hoisted(() => ({
-  cast: {
-    snapshot: null as unknown,
-    mutatePatch: null as unknown,
-    runOperation: null as unknown,
-    setStatusText: null as unknown,
-  },
-  project: { value: null as unknown },
-  workbench: { state: null as unknown },
-}));
+vi.mock('../../../../../../apps/cast/renderer/contexts/app-context', async () => {
+  const { themeMocks } = await import('./theme-mocks');
+  return {
+    useCast: () => ({
+      snapshot: themeMocks.cast.snapshot,
+      mutatePatch: themeMocks.cast.mutatePatch,
+      runOperation: themeMocks.cast.runOperation,
+      setStatusText: themeMocks.cast.setStatusText,
+    }),
+  };
+});
 
-vi.mock('../../../../../../apps/cast/renderer/contexts/app-context', () => ({
-  useCast: () => ({
-    snapshot: mocks.cast.snapshot,
-    mutatePatch: mocks.cast.mutatePatch,
-    runOperation: mocks.cast.runOperation,
-    setStatusText: mocks.cast.setStatusText,
-  }),
-}));
+vi.mock('../../../../../../apps/cast/renderer/contexts/use-project-content', async (importOriginal) => {
+  const { themeMocks } = await import('./theme-mocks');
+  return {
+    ...await importOriginal<typeof import('../../../../../../apps/cast/renderer/contexts/use-project-content')>(),
+    useProjectContent: () => themeMocks.project.value,
+  };
+});
 
-vi.mock('../../../../../../apps/cast/renderer/contexts/use-project-content', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../../../../../../apps/cast/renderer/contexts/use-project-content')>(),
-  useProjectContent: () => mocks.project.value,
-}));
-
-vi.mock('../../../../../../apps/cast/renderer/contexts/workbench-context', () => ({
-  useWorkbench: () => mocks.workbench.state,
-}));
+vi.mock('../../../../../../apps/cast/renderer/contexts/workbench-context', async () => {
+  const { themeMocks } = await import('./theme-mocks');
+  return { useWorkbench: () => themeMocks.workbench.state };
+});
 
 // ─── Fixtures ────────────────────────────────────────────────────────
 
-function makeElement(id: Id, text: string): SlideElement {
-  const now = new Date().toISOString();
-  return {
-    id,
-    slideId: '',
-    type: 'text',
-    x: 0,
-    y: 0,
-    width: 100,
-    height: 20,
-    rotation: 0,
-    opacity: 1,
-    zIndex: 1,
-    layer: 'content',
-    payload: {
-      text,
-      fontFamily: 'Avenir Next',
-      fontSize: 48,
-      color: '#FFFFFF',
-      alignment: 'left',
-      weight: '400',
-    },
-    createdAt: now,
-    updatedAt: now,
-  };
-}
-
-// #219 item-model refactor decision D2: the four theme families share one
-// structural row shape — there is no `kind` discriminant on the row itself.
-function makeTheme(id: Id, name: string, partial: Partial<{ elements: SlideElement[] }> = {}) {
-  const now = new Date().toISOString();
-  return {
-    id,
-    slideId: `${id}:slide`,
-    name,
-    width: 1920,
-    height: 1080,
-    order: 0,
-    createdAt: now,
-    updatedAt: now,
-    elements: [makeElement(`${id}:title`, name)],
-    ...partial,
-  };
-}
-
-function makePresentation(id: Id, title: string, themeId: Id | null): Presentation {
-  const now = new Date().toISOString();
-  return {
-    id,
-    title,
-    themeId,
-    order: 0,
-    createdAt: now,
-    updatedAt: now,
-  };
-}
-
-function makeSnapshot(partial: Partial<AppSnapshot> = {}): AppSnapshot {
-  return {
-    presentations: [],
-    lyrics: [],
-    slides: [],
-    slideElements: [],
-    mediaAssets: [],
-    overlays: [],
-    presentationThemes: [],
-    lyricThemes: [],
-    overlayThemes: [],
-    stages: [],
-    playlists: [],
-    playlistEntries: [],
-    cues: [],
-    automations: [],
-    triggerBindings: [],
-    ...partial,
-  };
-}
-
- 
-function makeProjectContent(snapshot: AppSnapshot): any {
-  const presentationsById = new Map(snapshot.presentations.map((p) => [p.id, p]));
-  const lyricsById = new Map(snapshot.lyrics.map((l) => [l.id, l]));
-
-  return {
-    presentations: snapshot.presentations,
-    lyrics: snapshot.lyrics,
-    slides: snapshot.slides,
-    slideElements: snapshot.slideElements,
-    mediaAssets: [],
-    overlays: snapshot.overlays,
-    presentationThemes: snapshot.presentationThemes,
-    lyricThemes: snapshot.lyricThemes,
-    overlayThemes: snapshot.overlayThemes,
-    stages: snapshot.stages,
-    cues: [],
-    automations: [],
-    triggerBindings: [],
-    presentationsById,
-    lyricsById,
-    slidesByItem: new Map(),
-    slideElementsBySlideId: new Map(),
-    mediaAssetsById: new Map(),
-    overlaysById: new Map(snapshot.overlays.map((o) => [o.id, o])),
-    presentationThemesById: new Map(snapshot.presentationThemes.map((t) => [t.id, t])),
-    lyricThemesById: new Map(snapshot.lyricThemes.map((t) => [t.id, t])),
-    overlayThemesById: new Map(snapshot.overlayThemes.map((t) => [t.id, t])),
-    stagesById: new Map(snapshot.stages.map((s) => [s.id, s])),
-    cuesById: new Map(),
-    automationsById: new Map(),
-    resolveItemRef: (ref: { type: string; id: Id } | null | undefined) => {
-      if (!ref) return null;
-      if (ref.type === 'presentation') return presentationsById.get(ref.id) ?? null;
-      return lyricsById.get(ref.id) ?? null;
-    },
-    slidesForItemRef: () => [],
-  };
-}
-
- 
-function renderThemeHarness(initial: AppSnapshot): { current: { theme: ThemeEditorValue; navigation: NavigationActionsValue } } {
-  let snapshot = initial;
-  mocks.cast.snapshot = initial;
-  mocks.cast.mutatePatch = async (action: () => Promise<SnapshotPatch>): Promise<AppSnapshot> => {
-    const patch = await action();
-    snapshot = applyPatch(snapshot, patch);
-    return snapshot;
-  };
-  mocks.cast.runOperation = async (_text: string, action: () => Promise<unknown>) => action();
-  mocks.cast.setStatusText = vi.fn();
-  mocks.project.value = makeProjectContent(initial);
-  mocks.workbench.state = {
-    state: {
-      workbenchMode: 'show',
-      overlayDefaults: { animationKind: 'none', durationMs: 0, autoClearDurationMs: null },
-    },
-  };
-
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <AssetEditorProvider>
-      <NavigationProvider>{children}</NavigationProvider>
-    </AssetEditorProvider>
-  );
-
-  // renderHook returns { result, rerender, unmount }; the hook value lives on
-  // result.current, so the harness hands back `result` itself.
-  const { result } = renderHook(
-    () => ({
-      theme: useThemeEditor(),
-      navigation: useNavigationActions(),
-    }),
-    { wrapper },
-  );
-  return result as { current: { theme: ThemeEditorValue; navigation: NavigationActionsValue } };
-}
-
- 
-function setCastApi(overrides: Record<string, any>): void {
-  (window as unknown as { castApi: Record<string, unknown> }).castApi = {
-    createTheme: vi.fn(),
-    updateTheme: vi.fn(),
-    deleteTheme: vi.fn(),
-    applyThemeToItem: vi.fn(),
-    applyThemeToOverlay: vi.fn(),
-    createItem: vi.fn(),
-    ...overrides,
-  };
-}
+const renderThemeHarness = (initial: AppSnapshot) => mountThemeEditors(
+  initial,
+  () => ({ theme: useThemeEditor(), navigation: useNavigationActions() }),
+  { withNavigation: true },
+);
 
 afterEach(() => {
   cleanup();
@@ -231,7 +62,7 @@ describe('resolveThemeIdForMutation / applyThemeToTarget', () => {
     const apply = vi.fn().mockResolvedValue(createEmptyPatch(2));
     setCastApi({ updateTheme, applyThemeToItem: apply });
 
-    const updated = [makeElement('E-a', 'First'), makeElement('E-b', 'Second')];
+    const updated = [makeTextElement('E-a', 'First'), makeTextElement('E-b', 'Second')];
     await act(async () => {
       harness.current.theme.updateThemeDraft({ id: 'T1', elements: updated });
     });

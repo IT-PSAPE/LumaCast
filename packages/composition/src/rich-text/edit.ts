@@ -161,23 +161,6 @@ export function setListType(body: RichBody, range: RichRange, listType: 'bullet'
   });
 }
 
-// Toggle a list type over the covered blocks: turn the list off when every
-// covered block already has that type, otherwise set it on all of them.
-export function toggleList(body: RichBody, range: RichRange, kind: 'bullet' | 'number'): RichBody {
-  const norm = normalizeRange(range);
-  const allKind = body
-    .slice(norm.start.block, norm.end.block + 1)
-    .every((block) => block.listType === kind);
-  return body.map((block, index) => {
-    if (index < norm.start.block || index > norm.end.block) return block;
-    if (allKind) {
-      const { listType: _removed, ...rest } = block;
-      return rest;
-    }
-    return { ...block, listType: kind };
-  });
-}
-
 export interface AttrState<T> {
   value: T;
   mixed: boolean;

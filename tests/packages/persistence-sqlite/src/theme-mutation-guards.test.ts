@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect } from 'vitest';
 import type { Id } from '@lumacast/kernel';
 import type { ItemType, ThemeOwnerType } from '@lumacast/composition';
 import type { CastRepository } from '../../../../packages/persistence-sqlite/src/store';
-import { createTestRepository } from '../../../../packages/persistence-sqlite/src/test-support';
+import { repositoryTest } from './repository-test';
+
+const it = repositoryTest();
 
 // Covers the theme/overlay slice of #214: `updateTheme`,
 // `detachThemeFromItem`, and `applyThemeToOverlay` each had a branch
@@ -50,105 +52,57 @@ function createOverlay(repo: CastRepository, name = 'Overlay'): Id {
 }
 
 describe('CastRepository.updateTheme (#214)', () => {
-  it('throws for an unresolvable theme id', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      expect(() => repo.updateTheme({ id: 'no-such-theme', themeType: 'presentation', name: 'New name' }))
-        .toThrow(/Theme not found: no-such-theme/);
-    } finally {
-      close();
-      cleanup();
-    }
+  it('throws for an unresolvable theme id', ({ repo }) => {
+    expect(() => repo.updateTheme({ id: 'no-such-theme', themeType: 'presentation', name: 'New name' }))
+      .toThrow(/Theme not found: no-such-theme/);
   });
 
-  it('updates an existing theme without throwing', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const themeId = createTheme(repo, 'presentation');
-      const patch = repo.updateTheme({ id: themeId, themeType: 'presentation', name: 'Renamed' });
-      expect(patch.upserts.presentationThemes?.[0]?.name).toBe('Renamed');
-    } finally {
-      close();
-      cleanup();
-    }
+  it('updates an existing theme without throwing', ({ repo }) => {
+    const themeId = createTheme(repo, 'presentation');
+    const patch = repo.updateTheme({ id: themeId, themeType: 'presentation', name: 'Renamed' });
+    expect(patch.upserts.presentationThemes?.[0]?.name).toBe('Renamed');
   });
 });
 
 describe('CastRepository.detachThemeFromItem (#214)', () => {
-  it('throws for an unresolvable item id', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      expect(() => repo.detachThemeFromItem({ type: 'presentation', id: 'no-such-item' }))
-        .toThrow(/Item not found: no-such-item/);
-    } finally {
-      close();
-      cleanup();
-    }
+  it('throws for an unresolvable item id', ({ repo }) => {
+    expect(() => repo.detachThemeFromItem({ type: 'presentation', id: 'no-such-item' }))
+      .toThrow(/Item not found: no-such-item/);
   });
 
-  it('is a genuine no-op, not an error, when the item exists but already has no theme', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const itemId = createItem(repo, 'presentation', 'Untethered');
-      // Freshly created items start with no theme assigned.
-      const patch = repo.detachThemeFromItem({ type: 'presentation', id: itemId });
-      expect(patch.upserts).toEqual({});
-      expect(patch.deletes).toEqual({});
-    } finally {
-      close();
-      cleanup();
-    }
+  it('is a genuine no-op, not an error, when the item exists but already has no theme', ({ repo }) => {
+    const itemId = createItem(repo, 'presentation', 'Untethered');
+    // Freshly created items start with no theme assigned.
+    const patch = repo.detachThemeFromItem({ type: 'presentation', id: itemId });
+    expect(patch.upserts).toEqual({});
+    expect(patch.deletes).toEqual({});
   });
 });
 
 describe('CastRepository.applyThemeToOverlay (#214)', () => {
-  it('throws for an unresolvable theme id', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const overlayId = createOverlay(repo);
-      expect(() => repo.applyThemeToOverlay('no-such-theme', overlayId))
-        .toThrow(/Theme not found: no-such-theme/);
-    } finally {
-      close();
-      cleanup();
-    }
+  it('throws for an unresolvable theme id', ({ repo }) => {
+    const overlayId = createOverlay(repo);
+    expect(() => repo.applyThemeToOverlay('no-such-theme', overlayId))
+      .toThrow(/Theme not found: no-such-theme/);
   });
 
-  it('throws for a theme id belonging to a different family than overlays (validity failure, not a no-op) — presentation_themes and overlay_themes are independent id spaces, so a presentation theme id is simply absent from overlay_themes', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const themeId = createTheme(repo, 'presentation');
-      const overlayId = createOverlay(repo);
-      expect(() => repo.applyThemeToOverlay(themeId, overlayId))
-        .toThrow(new RegExp(`Theme not found: ${themeId}`));
-    } finally {
-      close();
-      cleanup();
-    }
+  it('throws for a theme id belonging to a different family than overlays (validity failure, not a no-op) — presentation_themes and overlay_themes are independent id spaces, so a presentation theme id is simply absent from overlay_themes', ({ repo }) => {
+    const themeId = createTheme(repo, 'presentation');
+    const overlayId = createOverlay(repo);
+    expect(() => repo.applyThemeToOverlay(themeId, overlayId))
+      .toThrow(new RegExp(`Theme not found: ${themeId}`));
   });
 
-  it('throws for an unresolvable overlay id', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const themeId = createTheme(repo, 'overlay');
-      expect(() => repo.applyThemeToOverlay(themeId, 'no-such-overlay'))
-        .toThrow(/Overlay not found: no-such-overlay/);
-    } finally {
-      close();
-      cleanup();
-    }
+  it('throws for an unresolvable overlay id', ({ repo }) => {
+    const themeId = createTheme(repo, 'overlay');
+    expect(() => repo.applyThemeToOverlay(themeId, 'no-such-overlay'))
+      .toThrow(/Overlay not found: no-such-overlay/);
   });
 
-  it('applies a compatible theme to an existing overlay without throwing', () => {
-    const { repository: repo, close, cleanup } = createTestRepository();
-    try {
-      const themeId = createTheme(repo, 'overlay');
-      const overlayId = createOverlay(repo);
-      const patch = repo.applyThemeToOverlay(themeId, overlayId);
-      expect(patch.upserts.overlays?.[0]?.id).toBe(overlayId);
-    } finally {
-      close();
-      cleanup();
-    }
+  it('applies a compatible theme to an existing overlay without throwing', ({ repo }) => {
+    const themeId = createTheme(repo, 'overlay');
+    const overlayId = createOverlay(repo);
+    const patch = repo.applyThemeToOverlay(themeId, overlayId);
+    expect(patch.upserts.overlays?.[0]?.id).toBe(overlayId);
   });
 });

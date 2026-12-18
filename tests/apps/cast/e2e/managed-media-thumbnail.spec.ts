@@ -1,20 +1,15 @@
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { _electron, expect, test, type ElectronApplication } from '@playwright/test';
+import { expect, test, type ElectronApplication } from '@playwright/test';
+import { launchCast } from '../../../support/cast-e2e';
 
-const APP_ENTRY = path.resolve('apps/cast');
-const requireFromCast = createRequire(path.join(APP_ENTRY, 'package.json'));
 
 test('a managed image loads in the built renderer and can be added from its media picker', async () => {
   const workspace = await mkdtemp(path.join(await realpath(os.tmpdir()), 'lumacast-thumbnail-'));
   let app: ElectronApplication | undefined;
   try {
-    app = await _electron.launch({
-      executablePath: process.env.ELECTRON_BINARY ?? requireFromCast('electron') as string,
-      args: [APP_ENTRY, `--user-data-dir=${path.join(workspace, 'profile')}`],
-    });
+    app = await launchCast(path.join(workspace, 'profile'));
     const page = await app.firstWindow();
     await page.locator('[data-ui-region="app-toolbar"]').waitFor();
     const fixture = await page.evaluate(() => {

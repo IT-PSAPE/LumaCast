@@ -1,3 +1,4 @@
+import { withContextMenu } from '@renderer/components/layout/with-context-menu';
 import { useMemo, useRef } from 'react';
 import { LazySceneStage } from '@renderer/components/display/lazy-scene-stage';
 import { SceneFrame } from '../../../components/display/scene-frame';
@@ -76,3 +77,5 @@ export function ThemeTileBody(props: ThemeItemProps) {
     </>
   );
 }
+
+export const ThemeTile = withContextMenu(ThemeTileBody, 'ThemeTile', { memo: true });

@@ -27,7 +27,7 @@ formatBytes(1536); // '1.5 KB'
 ## Invariants
 
 - Stays dependency-free. Include primitives that are shared across app and package boundaries.
-- `createId` and `nowIso` are the only sources of ids and timestamps in domain code, which is what lets `persistence-sqlite`'s `withDeterministicRuntime` make fixtures reproducible.
+- `createId` and `nowIso` are the only sources of ids and timestamps in domain code.
 - Common formats define the numeric unit. Callers provide context-specific labels such as transfer rates.
 
 ## Used by

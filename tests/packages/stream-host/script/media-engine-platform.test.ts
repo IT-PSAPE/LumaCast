@@ -81,10 +81,17 @@ describe('Stream media engine executable naming', () => {
   });
 });
 
-describe('Stream media engine output protocol re-export', () => {
-  it('still validates RIST and SRT output support', () => {
-    expect(() => assertRequiredOutputProtocols('Output:\n  rist\n  srt\n')).not.toThrow();
-    expect(() => assertRequiredOutputProtocols('Output:\n  file\n')).toThrow(/missing required output protocols/);
+describe('Stream media engine output protocols', () => {
+  it('accepts builds with both SRT and RIST output', () => {
+    expect(() => assertRequiredOutputProtocols(`Supported file protocols:\nInput:\n  rist\n  srt\nOutput:\n  file\n  rist\n  srt\n`)).not.toThrow();
+  });
+
+  it.each([
+    ['protocols that are available only for input', `Supported file protocols:\nInput:\n  rist\n  srt\nOutput:\n  file\n`, 'missing required output protocols: rist, srt'],
+    ['a missing transport, reported individually', `Input:\n  rist\nOutput:\n  file\n  srt\n`, 'missing required output protocols: rist'],
+    ['FFmpeg output without a protocol section', 'Unsupported option', 'did not report its output protocols'],
+  ])('rejects %s', (_label, output, message) => {
+    expect(() => assertRequiredOutputProtocols(output)).toThrow(message);
   });
 });
 

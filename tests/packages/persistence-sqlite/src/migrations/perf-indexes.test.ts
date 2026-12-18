@@ -8,6 +8,9 @@ import { applyMigrationsThroughVersion, runMigrations } from '../../../../../pac
 
 let tempPaths: string[] = [];
 
+const TIMESTAMP = '2024-01-01T00:00:00.000Z';
+const TEXT_PAYLOAD = JSON.stringify({ text: 'Hello', fontFamily: 'Avenir Next', fontSize: 48, color: '#FFFFFF', alignment: 'left', weight: '400' });
+
 function createTempDbPath(name: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lumacast-perf-indexes-'));
   tempPaths.push(dir);
@@ -25,6 +28,49 @@ function explainPlanDetails(db: SqliteDatabase, sql: string, ...args: unknown[])
   return (
     db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...args) as Array<{ detail: string }>
   ).map((row) => row.detail);
+}
+
+function insertPresentation(db: SqliteDatabase, id: string): void {
+  db.prepare('INSERT INTO presentations (id, title, theme_id, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+    id,
+    'Deck',
+    null,
+    0,
+    TIMESTAMP,
+    TIMESTAMP,
+  );
+}
+
+function insertSlide(db: SqliteDatabase, id: string, presentationId: string | null, talkId: string | null): void {
+  db.prepare(
+    'INSERT INTO slides (id, presentation_id, lyric_id, talk_id, presentation_theme_id, lyric_theme_id, talk_theme_id, overlay_theme_id, overlay_id, stage_id, kind, width, height, background_json, background_source, notes, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(
+    id,
+    presentationId,
+    null,
+    talkId,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    'canvas',
+    1920,
+    1080,
+    null,
+    'local',
+    '',
+    0,
+    TIMESTAMP,
+    TIMESTAMP,
+  );
+}
+
+function insertTextElement(db: SqliteDatabase, id: string, slideId: string): void {
+  db.prepare(
+    'INSERT INTO slide_elements (id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(id, slideId, 'text', 0, 0, 100, 20, 0, 1, 0, 'content', TEXT_PAYLOAD, null, TIMESTAMP, TIMESTAMP);
 }
 
 describe('migration 29 performance indexes', () => {
@@ -56,56 +102,9 @@ describe('migration 29 performance indexes', () => {
     const db = new SqliteDatabase(dbPath);
     try {
       applyMigrationsThroughVersion(db, 28);
-      db.prepare('INSERT INTO presentations (id, title, theme_id, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(
-        'presentation-1',
-        'Deck',
-        null,
-        0,
-        '2024-01-01T00:00:00.000Z',
-        '2024-01-01T00:00:00.000Z',
-      );
-      db.prepare(
-        'INSERT INTO slides (id, presentation_id, lyric_id, talk_id, presentation_theme_id, lyric_theme_id, talk_theme_id, overlay_theme_id, overlay_id, stage_id, kind, width, height, background_json, background_source, notes, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-      ).run(
-        'slide-1',
-        'presentation-1',
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        'canvas',
-        1920,
-        1080,
-        null,
-        'local',
-        '',
-        0,
-        '2024-01-01T00:00:00.000Z',
-        '2024-01-01T00:00:00.000Z',
-      );
-      db.prepare(
-        'INSERT INTO slide_elements (id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-      ).run(
-        'element-1',
-        'slide-1',
-        'text',
-        0,
-        0,
-        100,
-        20,
-        0,
-        1,
-        0,
-        'content',
-        JSON.stringify({ text: 'Hello', fontFamily: 'Avenir Next', fontSize: 48, color: '#FFFFFF', alignment: 'left', weight: '400' }),
-        null,
-        '2024-01-01T00:00:00.000Z',
-        '2024-01-01T00:00:00.000Z',
-      );
+      insertPresentation(db, 'presentation-1');
+      insertSlide(db, 'slide-1', 'presentation-1', null);
+      insertTextElement(db, 'element-1', 'slide-1');
 
       applyMigrationsThroughVersion(db, 29);
 
@@ -124,75 +123,24 @@ describe('migration 29 performance indexes', () => {
     try {
       applyMigrationsThroughVersion(db, 28);
 
-      db.prepare('INSERT INTO presentations (id, title, theme_id, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(
-        'presentation-1',
-        'Deck',
-        null,
-        0,
-        '2024-01-01T00:00:00.000Z',
-        '2024-01-01T00:00:00.000Z',
-      );
+      insertPresentation(db, 'presentation-1');
       db.prepare('INSERT INTO talks (id, title, theme_id, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(
         'talk-1',
         'Talk',
         null,
         0,
-        '2024-01-01T00:00:00.000Z',
-        '2024-01-01T00:00:00.000Z',
+        TIMESTAMP,
+        TIMESTAMP,
       );
       db.prepare('INSERT INTO playlists (id, name, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(
         'playlist-1',
         'Service',
         0,
-        '2024-01-01T00:00:00.000Z',
-        '2024-01-01T00:00:00.000Z',
+        TIMESTAMP,
+        TIMESTAMP,
       );
-      db.prepare(
-        'INSERT INTO slides (id, presentation_id, lyric_id, talk_id, presentation_theme_id, lyric_theme_id, talk_theme_id, overlay_theme_id, overlay_id, stage_id, kind, width, height, background_json, background_source, notes, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-      ).run(
-        'slide-1',
-        'presentation-1',
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        'canvas',
-        1920,
-        1080,
-        null,
-        'local',
-        '',
-        0,
-        '2024-01-01T00:00:00.000Z',
-        '2024-01-01T00:00:00.000Z',
-      );
-      db.prepare(
-        'INSERT INTO slides (id, presentation_id, lyric_id, talk_id, presentation_theme_id, lyric_theme_id, talk_theme_id, overlay_theme_id, overlay_id, stage_id, kind, width, height, background_json, background_source, notes, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-      ).run(
-        'slide-2',
-        null,
-        null,
-        'talk-1',
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        'canvas',
-        1920,
-        1080,
-        null,
-        'local',
-        '',
-        0,
-        '2024-01-01T00:00:00.000Z',
-        '2024-01-01T00:00:00.000Z',
-      );
+      insertSlide(db, 'slide-1', 'presentation-1', null);
+      insertSlide(db, 'slide-2', null, 'talk-1');
       db.prepare(
         'INSERT INTO playlist_entries (id, playlist_id, kind, presentation_id, lyric_id, talk_id, label, color_key, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       ).run(
@@ -205,8 +153,8 @@ describe('migration 29 performance indexes', () => {
         'Opening',
         null,
         0,
-        '2024-01-01T00:00:00.000Z',
-        '2024-01-01T00:00:00.000Z',
+        TIMESTAMP,
+        TIMESTAMP,
       );
       db.prepare(
         'INSERT INTO talk_script_blocks (id, slide_id, text, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
@@ -215,28 +163,10 @@ describe('migration 29 performance indexes', () => {
         'slide-2',
         'Welcome',
         0,
-        '2024-01-01T00:00:00.000Z',
-        '2024-01-01T00:00:00.000Z',
+        TIMESTAMP,
+        TIMESTAMP,
       );
-      db.prepare(
-        'INSERT INTO slide_elements (id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-      ).run(
-        'element-1',
-        'slide-1',
-        'text',
-        0,
-        0,
-        100,
-        20,
-        0,
-        1,
-        0,
-        'content',
-        JSON.stringify({ text: 'Hello', fontFamily: 'Avenir Next', fontSize: 48, color: '#FFFFFF', alignment: 'left', weight: '400' }),
-        null,
-        '2024-01-01T00:00:00.000Z',
-        '2024-01-01T00:00:00.000Z',
-      );
+      insertTextElement(db, 'element-1', 'slide-1');
 
       applyMigrationsThroughVersion(db, 29);
 

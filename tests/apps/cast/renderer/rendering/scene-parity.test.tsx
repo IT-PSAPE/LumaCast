@@ -3,22 +3,13 @@ import { Rect } from 'react-konva';
 import { describe, expect, it } from 'vitest';
 import type { Id } from '@lumacast/kernel';
 import type { Slide, SlideBackground, SlideElement } from '@lumacast/composition';
-import { buildRenderScene, buildResolvedRenderScene } from '../../../../../apps/cast/renderer/rendering/build-render-scene';
+import { buildRenderScene } from '../../../../../apps/cast/renderer/rendering/build-render-scene';
 import { SceneNodeMedia, SceneNodeShape, SceneNodeText, renderSceneNodeContent, needsOpaqueBackdrop, SceneSlideBackground } from '@lumacast/canvas';
 import { isSceneNodeVisible, sceneNodeFrame, traverseSceneNodes } from '@lumacast/composition';
 
-// Structural parity between the two scene traversals that exist post-#147/#148:
-//
-//  - The Konva pipeline (buildRenderScene → traverseSceneNodes → renderSceneNodeContent)
-//    that both the editor (scene-stage.tsx) and NDI (SceneOutputStage) share.
-//  - The provider-independent resolved contract (buildResolvedRenderScene)
-//    that landed in #147.
-//
-// Both are driven by the same `sortElements` back→front ordering and the same
-// SlideElement inputs, so a fixture fed through both should agree on node
-// identity, order, visibility, and frame geometry. This file mounts neither
-// pipeline — it asserts on the shared, renderer-agnostic data each produces,
-// which is what "structural" parity means here.
+// Structural assertions on the scene the editor (scene-stage.tsx) and NDI
+// (SceneOutputStage) share: buildRenderScene -> traverseSceneNodes -> renderSceneNodeContent.
+// Nothing is mounted; the assertions read the renderer-agnostic data the builder produces.
 
 const NOW = '2026-01-01T00:00:00.000Z';
 
@@ -128,10 +119,10 @@ function imageBackground(src = 'cast-media://bg.png'): SlideBackground {
   return { type: 'image', mediaAssetId: null, src, fit: 'cover' };
 }
 
-// ─── Traversal / ordering parity ───────────────────────────────────────
+// ─── Traversal / ordering ──────────────────────────────────────────────
 
-describe('scene traversal parity: Konva pipeline vs. resolved contract', () => {
-  it('orders visible nodes identically across element layers and z-indices', () => {
+describe('scene traversal', () => {
+  it('orders visible nodes across element layers and z-indices', () => {
     const elements = [
       textElement('content-b', 'B', { zIndex: 5, layer: 'content' }),
       shapeElement('content-a', { zIndex: 1, layer: 'content' }),
@@ -143,14 +134,10 @@ describe('scene traversal parity: Konva pipeline vs. resolved contract', () => {
     const konvaScene = buildRenderScene(slide(), elements);
     const konvaOrder = traverseSceneNodes(konvaScene.nodes).map((entry) => entry.node.id);
 
-    const resolvedScene = buildResolvedRenderScene(slide(), elements, {});
-    const resolvedOrder = resolvedScene.nodes.map((node) => node.id);
-
-    expect(konvaOrder).toEqual(resolvedOrder);
     expect(konvaOrder).toEqual(['bg-a', 'media-b', 'media-a', 'content-a', 'content-b']);
   });
 
-  it('excludes hidden nodes from the Konva traversal while the resolved contract keeps them flagged, agreeing on the order of what remains visible', () => {
+  it('drops hidden nodes from the traversal but records their original back-to-front slot via order', () => {
     const elements = [
       hidden(shapeElement('hidden-1', { zIndex: 0 })),
       textElement('visible-1', 'Hi', { zIndex: 1 }),
@@ -160,28 +147,17 @@ describe('scene traversal parity: Konva pipeline vs. resolved contract', () => {
 
     const konvaScene = buildRenderScene(slide(), elements);
     const konvaEntries = traverseSceneNodes(konvaScene.nodes);
-    const konvaVisibleIds = konvaEntries.map((entry) => entry.node.id);
 
-    const resolvedScene = buildResolvedRenderScene(slide(), elements, {});
-    const resolvedVisibleIds = resolvedScene.nodes.filter((node) => node.visible).map((node) => node.id);
-
-    expect(konvaVisibleIds).toEqual(['visible-1', 'visible-2']);
-    expect(konvaVisibleIds).toEqual(resolvedVisibleIds);
-
-    // The resolved contract keeps hidden nodes in its array, leaving them for a
-    // consumer to skip at render time; the Konva traversal drops them from its entries
-    // outright but records their original back→front slot via `order` so a
-    // caller can tell a filtered list from a reordered one.
-    expect(resolvedScene.nodes.map((node) => node.id)).toEqual(['hidden-1', 'visible-1', 'hidden-2', 'visible-2']);
+    expect(konvaEntries.map((entry) => entry.node.id)).toEqual(['visible-1', 'visible-2']);
     expect(konvaEntries.map((entry) => entry.order)).toEqual([1, 3]);
     expect(konvaScene.nodes.filter((node) => !isSceneNodeVisible(node)).map((node) => node.id)).toEqual(['hidden-1', 'hidden-2']);
   });
 });
 
-// ─── Node-kind dispatch parity ──────────────────────────────────────────
+// ─── Node-kind dispatch ─────────────────────────────────────────────────
 
-describe('node-kind dispatch parity', () => {
-  it('dispatches every shared node kind to the same content renderer identity the resolved contract labels it as', () => {
+describe('node-kind dispatch', () => {
+  it('dispatches every node kind to its content renderer', () => {
     const cases: Array<{ el: SlideElement; component: unknown }> = [
       { el: shapeElement('s'), component: SceneNodeShape },
       { el: textElement('t', 'hi'), component: SceneNodeText },
@@ -191,59 +167,37 @@ describe('node-kind dispatch parity', () => {
 
     for (const { el, component } of cases) {
       const konvaScene = buildRenderScene(slide(), [el]);
-      const node = konvaScene.nodes[0];
-      const rendered = renderSceneNodeContent(node, 'show');
+      const rendered = renderSceneNodeContent(konvaScene.nodes[0], 'show');
       expect(rendered).not.toBeNull();
       expect((rendered as { type: unknown }).type).toBe(component);
-
-      const resolvedScene = buildResolvedRenderScene(slide(), [el], {});
-      expect(resolvedScene.nodes[0].kind).toBe(el.type);
     }
   });
 
-  it('renders group nodes on the Konva surfaces and carries their children into the resolved contract', () => {
+  it('renders group nodes on the Konva surfaces with their children', () => {
     const group = groupElement('g', [textElement('child', 'inside')]);
     const konvaScene = buildRenderScene(slide(), [group]);
     expect(konvaScene.nodes[0]?.children).toHaveLength(1);
     expect(renderSceneNodeContent(konvaScene.nodes[0], 'show')).not.toBeNull();
-
-    const resolvedScene = buildResolvedRenderScene(slide(), [group], {});
-    expect(resolvedScene.nodes[0].kind).toBe('group');
-    expect((resolvedScene.nodes[0] as { children?: unknown[] }).children).toHaveLength(1);
   });
 
-  it('threads proxy media keys through both Konva and resolved scene builders', () => {
+  it('threads proxy media keys into the scene builder', () => {
     const image = imageElement('image-1', 'cast-media://full.png');
     const scene = buildRenderScene(slide(), [image], {
       proxyMediaBySource: new Map([['cast-media://full.png', 'cast-media://thumb.png']]),
     });
-    const resolved = buildResolvedRenderScene(slide(), [image], {
-      proxyMediaBySource: new Map([['cast-media://full.png', 'cast-media://thumb.png']]),
-    });
 
     expect(scene.nodes[0]?.proxyMediaKey).toBe('cast-media://thumb.png');
-    expect(resolved.nodes[0]?.kind).toBe('image');
-    expect((resolved.nodes[0] as { proxyMediaKey?: string | null }).proxyMediaKey).toBe('cast-media://thumb.png');
   });
 });
 
-// ─── Frame geometry parity ─────────────────────────────────────────────
+// ─── Frame geometry ─────────────────────────────────────────────────────
 
-describe('frame geometry parity', () => {
-  it('computes the same position, size, rotation, and opacity as the resolved node fields', () => {
+describe('frame geometry', () => {
+  it('carries position, size, rotation, and opacity into the node frame', () => {
     const el = shapeElement('s', { x: 40, y: 60, width: 300, height: 150, rotation: 33, opacity: 0.5 });
-    const konvaScene = buildRenderScene(slide(), [el]);
-    const frame = sceneNodeFrame(konvaScene.nodes[0]);
+    const frame = sceneNodeFrame(buildRenderScene(slide(), [el]).nodes[0]);
 
-    const resolvedScene = buildResolvedRenderScene(slide(), [el], {});
-    const resolvedNode = resolvedScene.nodes[0];
-
-    expect(frame.x).toBe(resolvedNode.x);
-    expect(frame.y).toBe(resolvedNode.y);
-    expect(frame.width).toBe(resolvedNode.width);
-    expect(frame.height).toBe(resolvedNode.height);
-    expect(frame.rotation).toBe(resolvedNode.rotation);
-    expect(frame.opacity).toBe(resolvedNode.opacity);
+    expect(frame).toMatchObject({ x: 40, y: 60, width: 300, height: 150, rotation: 33, opacity: 0.5 });
   });
 
   it.each([
@@ -251,48 +205,26 @@ describe('frame geometry parity', () => {
     [true, false],
     [false, true],
     [true, true],
-  ])('derives equivalent flip transforms for flipX=%s flipY=%s', (flipX, flipY) => {
+  ])('anchors the flip with a scale and offset pair for flipX=%s flipY=%s', (flipX, flipY) => {
     const el = shapeElement('s', { width: 120, height: 80, payload: { fillColor: '#fff', borderColor: '#000', borderWidth: 0, borderRadius: 0, flipX, flipY } });
-    const konvaScene = buildRenderScene(slide(), [el]);
-    const frame = sceneNodeFrame(konvaScene.nodes[0]);
+    const frame = sceneNodeFrame(buildRenderScene(slide(), [el]).nodes[0]);
 
-    const resolvedScene = buildResolvedRenderScene(slide(), [el], {});
-    const resolvedNode = resolvedScene.nodes[0];
-
-    // Konva anchors the flip with a scale + offset pair; the resolved contract
-    // records it as plain flipX/flipY booleans for a consumer to apply. Both
-    // encode the same fact — "mirror around this edge".
-    expect(resolvedNode.flipX).toBe(flipX);
-    expect(resolvedNode.flipY).toBe(flipY);
     expect(frame.scaleX).toBe(flipX ? -1 : 1);
     expect(frame.scaleY).toBe(flipY ? -1 : 1);
-    expect(frame.offsetX).toBe(flipX ? resolvedNode.width : 0);
-    expect(frame.offsetY).toBe(flipY ? resolvedNode.height : 0);
+    expect(frame.offsetX).toBe(flipX ? 120 : 0);
+    expect(frame.offsetY).toBe(flipY ? 80 : 0);
   });
 });
 
-// ─── Documented divergences (not asserted equal — recorded on purpose) ──
-
-describe('known scope-bounded divergence: invalid numeric fields', () => {
-  it('leaves non-finite geometry unsanitized in the Konva frame while the resolved contract falls back to zero', () => {
+describe('invalid numeric fields', () => {
+  it('leaves non-finite geometry unsanitized in the node frame', () => {
     const el = shapeElement('s', { width: Number.NaN, height: Number.NaN, rotation: Number.NaN });
-    const konvaScene = buildRenderScene(slide(), [el]);
-    const frame = sceneNodeFrame(konvaScene.nodes[0]);
+    const frame = sceneNodeFrame(buildRenderScene(slide(), [el]).nodes[0]);
 
-    const resolvedScene = buildResolvedRenderScene(slide(), [el], {});
-    const resolvedNode = resolvedScene.nodes[0];
-
-    // scene-types.ts / build-render-scene.ts are outside this issue's write
-    // boundary (#147 owns them), so the Konva-side traversal intentionally
-    // does not gain the resolved contract's `finiteNumber` sanitization here.
-    // This test pins today's (differing) behavior so a future change to
-    // either pipeline is a deliberate edit to this file, not silent drift.
+    // This pins today's behavior so a change to the sanitization is a deliberate edit to this file.
     expect(Number.isNaN(frame.width)).toBe(true);
     expect(Number.isNaN(frame.height)).toBe(true);
     expect(Number.isNaN(frame.rotation)).toBe(true);
-    expect(resolvedNode.width).toBe(0);
-    expect(resolvedNode.height).toBe(0);
-    expect(resolvedNode.rotation).toBe(0);
   });
 });
 

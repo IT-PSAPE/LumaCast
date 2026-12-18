@@ -119,9 +119,6 @@ describe('OpenAiResponsesAdapter', () => {
 
     await expect(collect(adapter.chat(request()))).resolves.toEqual([
       { type: 'text_delta', text: 'Hello' },
-      { type: 'tool_call_start', id: 'call-1', name: 'search' },
-      { type: 'tool_call_delta', id: 'call-1', argumentsDelta: '{"q":' },
-      { type: 'tool_call_delta', id: 'call-1', argumentsDelta: '"news"}' },
       { type: 'tool_call_end', id: 'call-1', name: 'search', arguments: { q: 'news' }, rawArguments: '{"q":"news"}', parseError: null },
       { type: 'usage', inputTokens: 12, outputTokens: 5 },
       {

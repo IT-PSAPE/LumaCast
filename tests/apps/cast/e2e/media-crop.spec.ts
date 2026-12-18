@@ -1,11 +1,10 @@
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { _electron, expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { launchCast } from '../../../support/cast-e2e';
 import type { ImageElementPayload, VideoElementPayload } from '@lumacast/composition';
 
-const requireFromCast = createRequire(path.resolve('apps/cast/package.json'));
 const imageSrc = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><path fill="red" d="M0 0h200v200H0z"/><path fill="blue" d="M200 0h200v200H200z"/></svg>')}`;
 
 const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -101,10 +100,7 @@ for (const videoFit of ['cover', 'contain'] as const) {
 test(`modifier handles crop images and ${videoFit} videos without scaling, preserve resize and history, and survive relaunch`, async () => {
   test.setTimeout(120_000);
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lumacast-media-crop-'));
-  const launch = () => _electron.launch({
-    executablePath: process.env.ELECTRON_BINARY ?? requireFromCast('electron') as string,
-    args: [path.resolve('apps/cast'), `--user-data-dir=${userDataDir}`],
-  });
+  const launch = () => launchCast(userDataDir);
   let app = await launch();
   let imageId = '';
   let videoId = '';

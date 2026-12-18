@@ -103,6 +103,28 @@ async function collect(iterable: AsyncIterable<ProviderStreamEvent>): Promise<Pr
   return events;
 }
 
+// Lists one OpenRouter model with the given supported_parameters, sends a single
+// tool-bearing turn to it, and returns the params the SDK received.
+async function sendToolTurnToOpenRouter(model: string, supportedParameters: string[], chunks: unknown[]) {
+  const { adapter, instance } = newAdapter('openrouter');
+  instance.models.list.mockReturnValue([{ id: model, supported_parameters: supportedParameters }]);
+  await adapter.listModels();
+
+  instance.chat.completions.create.mockResolvedValue(fakeStream(chunks));
+
+  await collect(
+    adapter.chat(
+      buildRequest({
+        model,
+        tools: [{ name: 'search', description: 'Searches', inputSchema: { type: 'object', properties: {} } }],
+      }),
+    ),
+  );
+
+  const [params] = instance.chat.completions.create.mock.calls[0] as [Record<string, unknown>];
+  return params;
+}
+
 function newAdapter(provider: 'openai' | 'google' | 'groq' | 'openrouter' | 'openai-compatible' = 'openai', baseUrl: string | null = null, deps?: Partial<{ streamIdleTimeoutMs: number }>) {
   const adapter = new OpenAiCompatibleAdapter(provider, { apiKey: 'test-key', baseUrl }, deps);
   return { adapter, instance: latestInstance() };
@@ -271,9 +293,6 @@ describe('OpenAiCompatibleAdapter tool call streaming', () => {
     const events = await collect(adapter.chat(buildRequest()));
 
     expect(events).toEqual([
-      { type: 'tool_call_start', id: 'call_1', name: 'search' },
-      { type: 'tool_call_delta', id: 'call_1', argumentsDelta: '{"q":' },
-      { type: 'tool_call_delta', id: 'call_1', argumentsDelta: '"weather"}' },
       { type: 'tool_call_end', id: 'call_1', name: 'search', arguments: { q: 'weather' }, rawArguments: '{"q":"weather"}', parseError: null },
       {
         type: 'done',
@@ -504,27 +523,25 @@ describe('OpenAiCompatibleAdapter.validateModel', () => {
     await expect(adapter.validateModel('bogus')).resolves.toBe('not-found');
   });
 
-  it('falls back to listModels when retrieve is unsupported, and finds the model', async () => {
+  it.each([
+    ['falls back to listModels when retrieve is unsupported, and finds the model', 'gemini-3-pro', 'valid'],
+    ['falls back to listModels when retrieve is unsupported, and reports not-found when absent there too', 'gemini-3-flash', 'not-found'],
+  ])('%s', async (_title, model, expected) => {
     const { adapter, instance } = newAdapter('google');
     instance.models.retrieve.mockRejectedValue(new Error('405 method not allowed'));
     instance.models.list.mockReturnValue([{ id: 'gemini-3-pro', created: 0, object: 'model', owned_by: 'google' }]);
 
-    await expect(adapter.validateModel('gemini-3-pro')).resolves.toBe('valid');
+    await expect(adapter.validateModel(model)).resolves.toBe(expected);
   });
 
-  it('falls back to listModels when retrieve is unsupported, and reports not-found when absent there too', async () => {
+  it.each([
+    ['returns unknown when both retrieve and the listModels fallback fail', 'boom', 'also boom'],
+    ['returns unknown when listModels fails after a non-NotFound retrieve error', '500 internal', 'down'],
+  ])('%s', async (_title, retrieveMessage, listMessage) => {
     const { adapter, instance } = newAdapter('google');
-    instance.models.retrieve.mockRejectedValue(new Error('405 method not allowed'));
-    instance.models.list.mockReturnValue([{ id: 'gemini-3-pro', created: 0, object: 'model', owned_by: 'google' }]);
-
-    await expect(adapter.validateModel('gemini-3-flash')).resolves.toBe('not-found');
-  });
-
-  it('returns unknown when both retrieve and the listModels fallback fail', async () => {
-    const { adapter, instance } = newAdapter('google');
-    instance.models.retrieve.mockRejectedValue(new Error('boom'));
+    instance.models.retrieve.mockRejectedValue(new Error(retrieveMessage));
     instance.models.list.mockImplementation(() => {
-      throw new Error('also boom');
+      throw new Error(listMessage);
     });
 
     await expect(adapter.validateModel('gemini-3-pro')).resolves.toBe('unknown');
@@ -537,16 +554,6 @@ describe('OpenAiCompatibleAdapter.validateModel', () => {
     instance.models.list.mockReturnValue([{ id: 'gpt-5', created: 0, object: 'model', owned_by: 'openai' }]);
 
     await expect(adapter.validateModel('gpt-6')).resolves.toBe('not-found');
-  });
-
-  it('returns unknown when listModels fails after a non-NotFound retrieve error', async () => {
-    const { adapter, instance } = newAdapter('google');
-    instance.models.retrieve.mockRejectedValue(new Error('500 internal'));
-    instance.models.list.mockImplementation(() => {
-      throw new Error('down');
-    });
-
-    await expect(adapter.validateModel('gemini-3-pro')).resolves.toBe('unknown');
   });
 });
 
@@ -689,79 +696,31 @@ describe('OpenAiCompatibleAdapter stream edge cases', () => {
     ]);
   });
 
-  it('classifies a bare APIError with status 429 as rate_limit', async () => {
+  it.each([
+    ['status 429', { status: 429 }],
+    ['numeric code 429', { code: 429 }],
+    ['string code "429"', { code: '429' }],
+  ] as const)('classifies a bare APIError with %s as rate_limit', async (_label, options) => {
     const { adapter, instance } = newAdapter('openai');
     const APIError = (OpenAI as unknown as { APIError: new (message: string, opts?: { status?: number; code?: string | number }) => Error }).APIError;
-    instance.chat.completions.create.mockRejectedValue(new APIError('rate limited', { status: 429 }));
+    instance.chat.completions.create.mockRejectedValue(new APIError('rate limited', options));
 
     const events = await collect(adapter.chat(buildRequest()));
 
     expect(events).toEqual([{ type: 'error', code: 'rate_limit', message: 'rate limited' }]);
   });
 
-  it('classifies a bare APIError with numeric code 429 as rate_limit', async () => {
-    const { adapter, instance } = newAdapter('openai');
-    const APIError = (OpenAI as unknown as { APIError: new (message: string, opts?: { status?: number; code?: string | number }) => Error }).APIError;
-    instance.chat.completions.create.mockRejectedValue(new APIError('limit exceeded', { code: 429 }));
-
-    const events = await collect(adapter.chat(buildRequest()));
-
-    expect(events).toEqual([{ type: 'error', code: 'rate_limit', message: 'limit exceeded' }]);
-  });
-
-  it('classifies a bare APIError with string code "429" as rate_limit', async () => {
-    const { adapter, instance } = newAdapter('openai');
-    const APIError = (OpenAI as unknown as { APIError: new (message: string, opts?: { status?: number; code?: string | number }) => Error }).APIError;
-    instance.chat.completions.create.mockRejectedValue(new APIError('too many', { code: '429' }));
-
-    const events = await collect(adapter.chat(buildRequest()));
-
-    expect(events).toEqual([{ type: 'error', code: 'rate_limit', message: 'too many' }]);
-  });
-
   it('requires a tool-capable OpenRouter route instead of silently dropping requested tools', async () => {
-    const { adapter, instance } = newAdapter('openrouter');
-    instance.models.list.mockReturnValue([
-      { id: 'some/no-tools-model', supported_parameters: ['temperature'] },
-    ]);
-    await adapter.listModels();
+    const params = await sendToolTurnToOpenRouter('some/no-tools-model', ['temperature'], [textChunk('hi'), finishChunk('stop')]);
 
-    instance.chat.completions.create.mockResolvedValue(fakeStream([textChunk('hi'), finishChunk('stop')]));
-
-    await collect(
-      adapter.chat(
-        buildRequest({
-          model: 'some/no-tools-model',
-          tools: [{ name: 'search', description: 'Searches', inputSchema: { type: 'object', properties: {} } }],
-        }),
-      ),
-    );
-
-    const [params] = instance.chat.completions.create.mock.calls[0] as [Record<string, unknown>];
     expect(params.tools).toHaveLength(1);
     expect(params.tool_choice).toBe('auto');
     expect(params.provider).toEqual({ require_parameters: true });
   });
 
   it('includes tools when the OpenRouter model supports them', async () => {
-    const { adapter, instance } = newAdapter('openrouter');
-    instance.models.list.mockReturnValue([
-      { id: 'anthropic/claude-sonnet-4', supported_parameters: ['tools', 'temperature'] },
-    ]);
-    await adapter.listModels();
+    const params = await sendToolTurnToOpenRouter('anthropic/claude-sonnet-4', ['tools', 'temperature'], [finishChunk('stop')]);
 
-    instance.chat.completions.create.mockResolvedValue(fakeStream([finishChunk('stop')]));
-
-    await collect(
-      adapter.chat(
-        buildRequest({
-          model: 'anthropic/claude-sonnet-4',
-          tools: [{ name: 'search', description: 'Searches', inputSchema: { type: 'object', properties: {} } }],
-        }),
-      ),
-    );
-
-    const [params] = instance.chat.completions.create.mock.calls[0] as [Record<string, unknown>];
     expect(params.tools).toEqual([{ type: 'function', function: { name: 'search', description: 'Searches', parameters: { type: 'object', properties: {} } } }]);
     expect(params.tool_choice).toBe('auto');
   });

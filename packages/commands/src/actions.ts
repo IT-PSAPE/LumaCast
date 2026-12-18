@@ -29,3 +29,24 @@ export const ACTION_RISK_CLASSES: readonly ActionRiskClass[] = ['read', 'write',
  * touch live-show or workbench state that only exists in the renderer.
  */
 export type ActionExecutionSite = 'renderer' | 'main';
+
+/** One action's hand-written metadata; its id is the table key and its site is the table's. */
+interface ActionDraft {
+  title: string;
+  description: string;
+  risk: ActionRiskClass;
+}
+
+/**
+ * Declares one domain table of `ACTION_METADATA`. Every action in a table runs
+ * at the same `site`, so the entry's `id` (its key) and `site` are filled in
+ * here instead of being repeated on every entry.
+ */
+export function defineActions<const T extends Record<string, ActionDraft>, S extends ActionExecutionSite>(
+  site: S,
+  table: T,
+): { readonly [K in keyof T & string]: T[K] & { readonly id: K; readonly site: S } } {
+  return Object.fromEntries(
+    Object.entries(table).map(([id, entry]) => [id, { id, ...entry, site }]),
+  ) as { readonly [K in keyof T & string]: T[K] & { readonly id: K; readonly site: S } };
+}

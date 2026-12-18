@@ -139,6 +139,11 @@ export class GoogleGeminiAdapter {
 
     let response: Response;
     const timeout = withRequestTimeout(request.signal, this.requestTimeoutMs);
+    const failure = (error: unknown, fallback: 'network' | 'provider'): ProviderStreamEvent => ({
+      type: 'error',
+      code: request.signal.aborted ? 'aborted' : timeout.didTimeout() ? 'network' : fallback,
+      message: timeout.didTimeout() ? `Request timed out after ${this.requestTimeoutMs}ms` : error instanceof Error ? error.message : String(error),
+    });
     try {
       response = await this.fetcher(
         `${this.baseUrl}/models/${encodeURIComponent(request.model)}:streamGenerateContent?alt=sse`,
@@ -150,13 +155,7 @@ export class GoogleGeminiAdapter {
         },
       );
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      const aborted = request.signal.aborted;
-      yield {
-        type: 'error',
-        code: aborted ? 'aborted' : 'network',
-        message: timeout.didTimeout() ? `Request timed out after ${this.requestTimeoutMs}ms` : message,
-      };
+      yield failure(error, 'network');
       timeout.dispose();
       return;
     }
@@ -166,12 +165,7 @@ export class GoogleGeminiAdapter {
         const message = await response.text();
         yield { type: 'error', code: errorCodeForStatus(response.status), message: message || response.statusText || `HTTP ${response.status}` };
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        yield {
-          type: 'error',
-          code: request.signal.aborted ? 'aborted' : timeout.didTimeout() ? 'network' : 'provider',
-          message: timeout.didTimeout() ? `Request timed out after ${this.requestTimeoutMs}ms` : message,
-        };
+        yield failure(error, 'provider');
       } finally {
         timeout.dispose();
       }
@@ -210,16 +204,7 @@ export class GoogleGeminiAdapter {
                 rawArguments,
                 parseError: null,
               };
-              yield { type: 'tool_call_start', id, name: toolPart.name };
-              yield { type: 'tool_call_delta', id, argumentsDelta: rawArguments };
-              yield {
-                type: 'tool_call_end',
-                id,
-                name: toolPart.name,
-                arguments: toolPart.arguments,
-                rawArguments,
-                parseError: null,
-              };
+              yield { ...toolPart, type: 'tool_call_end' };
               assistant.push(toolPart);
             }
           }
@@ -241,13 +226,7 @@ export class GoogleGeminiAdapter {
       if (usage) yield { type: 'usage', ...usage };
       yield { type: 'done', stopReason: mapStopReason(finishReason, assistant.some((part) => part.type === 'tool_call')), assistant };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      const aborted = request.signal.aborted;
-      yield {
-        type: 'error',
-        code: aborted ? 'aborted' : timeout.didTimeout() ? 'network' : 'provider',
-        message: timeout.didTimeout() ? `Request timed out after ${this.requestTimeoutMs}ms` : message,
-      };
+      yield failure(error, 'provider');
     } finally {
       timeout.dispose();
     }

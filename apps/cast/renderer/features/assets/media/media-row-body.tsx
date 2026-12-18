@@ -1,3 +1,4 @@
+import { withContextMenu } from '@renderer/components/layout/with-context-menu';
 import type { MediaItemProps } from './media-bin-types';
 import { useMediaContextActions } from './use-media-context-actions';
 import { Label, ListRow, useContextMenuTrigger } from '@lumacast/ui';
@@ -72,3 +73,5 @@ export function MediaRowBody(props: MediaItemProps) {
     </>
   );
 }
+
+export const MediaRow = withContextMenu(MediaRowBody, 'MediaRow');

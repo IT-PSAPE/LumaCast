@@ -9,30 +9,24 @@ import { useElementHistory } from '../element/use-element-history';
 import { useElementInspectorSync } from '../element/use-element-inspector-sync';
 import { useStableActions } from '../use-stable-actions';
 import { applyElementUpdates, isOverlaySelectionValid } from './canvas-helpers';
-import { ElementContextsProvider, useElements, type ElementActionsValue, type ElementDataValue, type ElementSelectionIdsValue } from './element-contexts';
-import { SceneContextsProvider, useRenderScenes, type RenderSceneValue } from './scene-contexts';
+import { ElementContextsProvider, type ElementActionsValue, type ElementDataValue, type ElementSelectionIdsValue } from './element-contexts';
+import { SceneContextsProvider } from './scene-contexts';
 import { useActiveEditorSource } from './use-active-editor-source';
 import { useCanvasScenes } from './use-canvas-scenes';
 import { useElementDrafts } from './use-element-drafts';
 import { useElementOperations } from './use-element-operations';
-import type { ElementContextValue } from '../../types/element-context.types';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
 // Public surface of the canvas context. The implementation is split across
 // `element-contexts` (element data / selection / actions), `scene-contexts`
 // and the `use-*` hooks beside this file; import from here.
 export {
-  getProtectedLyricTextSelectionIds, isOverlaySelectionValid, selectThumbnailElements, thumbnailSourcePolicy,
+  getProtectedLyricTextSelectionIds, isOverlaySelectionValid, thumbnailSourcePolicy,
 } from './canvas-helpers';
 export { useElementActions, useElementData, useElements, useSelectedElementIds } from './element-contexts';
 export {
-  useCommitProgramScene, useEditScene, useLiveScene, useProgramScene, useRenderScenes, useShowScene, useThumbnailScene,
+  useProgramScene, useRenderScenes, useShowScene, useThumbnailScene,
 } from './scene-contexts';
-
-interface CanvasContextValue {
-  elements: ElementContextValue;
-  scenes: RenderSceneValue;
-}
 
 export function CanvasProvider({ children }: { children: ReactNode }) {
   const { mutatePatch, setStatusText } = useCast();
@@ -178,10 +172,4 @@ export function CanvasProvider({ children }: { children: ReactNode }) {
       </SceneContextsProvider>
     </ElementContextsProvider>
   );
-}
-
-export function useCanvas(): CanvasContextValue {
-  const elements = useElements();
-  const scenes = useRenderScenes();
-  return { elements, scenes };
 }

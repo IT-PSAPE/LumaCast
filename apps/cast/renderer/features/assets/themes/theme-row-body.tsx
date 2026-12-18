@@ -1,3 +1,4 @@
+import { withContextMenu } from '@renderer/components/layout/with-context-menu';
 import { useRef } from 'react';
 import { RenameField, type RenameFieldHandle } from '../../../components/form/rename-field';
 import { ListRow, useContextMenuTrigger } from '@lumacast/ui';
@@ -58,3 +59,5 @@ export function ThemeRowBody(props: ThemeItemProps) {
     </>
   );
 }
+
+export const ThemeRow = withContextMenu(ThemeRowBody, 'ThemeRow', { memo: true });

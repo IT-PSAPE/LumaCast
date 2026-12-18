@@ -1,3 +1,4 @@
+import { withContextMenu } from '@renderer/components/layout/with-context-menu';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useBinScrollRoot } from '@renderer/components/layout/bin-shell';
 import { useMediaDerivative } from '../../../hooks/use-media-derivative';
@@ -107,3 +108,5 @@ export function AudioRowBody(props: AudioRowProps) {
     </>
   );
 }
+
+export const AudioRow = withContextMenu(AudioRowBody, 'AudioRow');

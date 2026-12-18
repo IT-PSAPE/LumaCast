@@ -18,13 +18,6 @@ export function combineCaptureStreams(videoStream: MediaStream, audioStream?: Me
   ]);
 }
 
-export interface BrowserSourceConfig {
-  id: string;
-  url: string;
-  width: number;
-  height: number;
-}
-
 export function inputCaptureConstraints(kind: InputCaptureKind, deviceId?: string, cameraSettings?: Pick<StreamSource, 'cameraResolution' | 'cameraFrameRate'>): MediaStreamConstraints {
   const selectedDevice = deviceId ? { deviceId: { exact: deviceId } } : {};
   if (kind === 'camera') return cameraCaptureConstraints(deviceId, cameraSettings?.cameraResolution, cameraSettings?.cameraFrameRate);

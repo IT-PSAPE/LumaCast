@@ -2,6 +2,7 @@ import { ipcMain, utilityProcess, type IpcMainInvokeEvent, type UtilityProcess, 
 import { randomUUID } from 'node:crypto';
 import type { NdiFrame, NdiSendSettings, NdiSource, StreamNdiAPI } from '@lumacast/stream-model';
 import { IPC_CHANNELS } from '@lumacast/stream-model';
+import { isTrustedInvocation } from './ipc';
 import type { NdiHostCommand, NdiHostReply } from './ndi-host-protocol';
 
 const MAX_RECEIVERS = 8;
@@ -85,7 +86,7 @@ class NdiUtilityClient {
     const host = this.host;
     if (!host) return;
     this.handleHostFailure(host, error);
-    try { host.kill(); } catch { /* The utility process may already have exited. */ }
+    killQuietly(host);
   }
 
   request(command: HostCommand, timeoutMs = this.requestTimeoutMs): Promise<unknown> {
@@ -119,7 +120,7 @@ class NdiUtilityClient {
     host.once('exit', (code) => this.handleHostFailure(host, new Error(`The NDI utility process exited (${String(code)}).`)));
     host.on('error', (error) => {
       this.handleHostFailure(host, asError(error, 'The NDI utility process failed.'));
-      try { host.kill(); } catch { /* The utility process may already have exited. */ }
+      killQuietly(host);
     });
     return host;
   }
@@ -136,7 +137,7 @@ class NdiUtilityClient {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.handleHostFailure(host, new Error('The NDI utility process did not respond in time.'));
-        try { host.kill(); } catch { /* It may already have exited. */ }
+        killQuietly(host);
       }, timeoutMs);
       this.pending.set(requestId, { resolve, reject, timer, video });
       if (video) this.pendingVideoRequests += 1;
@@ -149,7 +150,7 @@ class NdiUtilityClient {
         const failure = asError(error, 'The NDI utility process could not receive a request.');
         reject(failure);
         this.handleHostFailure(host, failure);
-        try { host.kill(); } catch { /* It may already have exited. */ }
+        killQuietly(host);
       }
     });
   }
@@ -194,7 +195,7 @@ class NdiUtilityClient {
     const exited = new Promise<void>((resolve) => {
       host.once('exit', () => resolve());
     });
-    try { host.kill(); } catch { /* The process may already have exited. */ }
+    killQuietly(host);
     await Promise.race([
       exited,
       new Promise<void>((resolve) => { closeTimer = setTimeout(resolve, 500); }),
@@ -380,10 +381,7 @@ export function registerNdiIpc(
   const bridge = new NdiBridge(host, options.readFrameTimeoutMs, options.videoSendTimeoutMs);
   const authorize = (event: IpcMainInvokeEvent): void => {
     const contents = getContents();
-    const frame = event.senderFrame;
-    if (!contents || event.sender !== contents || !frame || frame !== contents.mainFrame || !isTrustedUrl(frame.url)) {
-      throw new Error('Untrusted renderer invocation.');
-    }
+    if (!contents || !isTrustedInvocation(event, contents, isTrustedUrl)) throw new Error('Untrusted renderer invocation.');
   };
   const handlers: Array<[string, Parameters<typeof ipcMain.handle>[1]]> = [
     [IPC_CHANNELS.ndiDiscover, (event) => { authorize(event); return bridge.discover(); }],
@@ -500,4 +498,9 @@ function validateSessionId(value: unknown): string {
 
 function asError(value: unknown, fallback: string): Error {
   return value instanceof Error ? value : new Error(fallback);
+}
+
+/** The utility process may already have exited. */
+function killQuietly(host: UtilityProcess): void {
+  try { host.kill(); } catch { /* Nothing left to stop. */ }
 }

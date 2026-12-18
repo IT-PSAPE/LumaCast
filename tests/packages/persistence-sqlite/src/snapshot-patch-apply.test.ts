@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createTestRepository } from '../../../../packages/persistence-sqlite/src/test-support';
 import type { CastRepository } from '../../../../packages/persistence-sqlite/src/store';
 import { invertPatch } from '@lumacast/protocol';
+import { failOnPrepare } from './repository-helpers';
 
 function foreignKeyViolations(target: CastRepository): unknown[] {
   const db = (target as unknown as {
@@ -10,22 +11,6 @@ function foreignKeyViolations(target: CastRepository): unknown[] {
     };
   }).db;
   return db.prepare('PRAGMA foreign_key_check').all();
-}
-
-function failOnPrepare(target: CastRepository, match: string, occurrence = 1): () => void {
-  const db = (target as unknown as { db: { prepare: (sql: string) => unknown } }).db;
-  const original = db.prepare.bind(db);
-  let seen = 0;
-  const spy = vi.spyOn(db, 'prepare').mockImplementation((sql: string) => {
-    if (sql.includes(match)) {
-      seen += 1;
-      if (seen === occurrence) {
-        throw new Error(`forced failure: ${match} #${occurrence}`);
-      }
-    }
-    return original(sql);
-  });
-  return () => spy.mockRestore();
 }
 
 function closeAndCleanup(target: ReturnType<typeof createTestRepository>): void {

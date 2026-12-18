@@ -1,13 +1,11 @@
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import { _electron, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { launchCast } from '../../../support/cast-e2e';
 
 // The workbench window loads long before Stream is first opened. Imported media must still reach that page: Chromium
 // only lets a page use the schemes that were handled when it loaded, which no unit test can show.
-const APP_ENTRY = path.resolve('apps/cast');
-const requireFromCast = createRequire(path.resolve('apps/cast/package.json'));
 const ASSET = '3f6c1c52-6a0e-4d0b-9a51-0d6f5b1c2e7a.png';
 const PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
@@ -16,8 +14,7 @@ test('imported Stream media loads the first time Stream opens, without a reload'
   const media = path.join(userDataDir, 'stream', 'media');
   fs.mkdirSync(media, { recursive: true });
   fs.writeFileSync(path.join(media, ASSET), Buffer.from(PIXEL, 'base64'));
-  const executablePath = process.env.ELECTRON_BINARY ?? (requireFromCast('electron') as unknown as string);
-  const app = await _electron.launch({ executablePath, args: [APP_ENTRY, `--user-data-dir=${userDataDir}`] });
+  const app = await launchCast(userDataDir);
 
   try {
     const page = await app.firstWindow();

@@ -9,7 +9,7 @@ import { filterByText } from '../../../utils/filter-by-text';
 import { BinPanelLayout } from '@renderer/components/layout/collection-layout';
 import { BinShell } from '@renderer/components/layout/bin-shell';
 import { useBinControls } from '@renderer/components/controls/bin-controls';
-import { OverlayCard } from './overlay-card';
+import { OverlayCard } from './overlay-card-body';
 import { runSelectionActions, useMultiSelectionKeyHandler } from '@lumacast/selection';
 
 export function OverlayBinPanel() {

@@ -45,7 +45,7 @@ function isAllowedExternalStreamUrl(value: unknown): boolean {
   return EXTERNAL_URL_ALLOWED_HOSTS.some((domain) => hostname === domain || hostname.endsWith(`.${domain}`));
 }
 
-function isTrustedInvocation(
+export function isTrustedInvocation(
   event: Pick<IpcMainInvokeEvent, 'sender' | 'senderFrame'>,
   contents: WebContents,
   isTrustedUrl: (url: string) => boolean,

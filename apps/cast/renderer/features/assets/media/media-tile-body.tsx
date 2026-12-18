@@ -1,3 +1,4 @@
+import { withContextMenu } from '@renderer/components/layout/with-context-menu';
 import type { MediaItemProps } from './media-bin-types';
 import { useMediaContextActions } from './use-media-context-actions';
 import { useContextMenuTrigger, cn, Body } from '@lumacast/ui';
@@ -80,3 +81,5 @@ export function MediaTileBody(props: MediaItemProps) {
     </>
   );
 }
+
+export const MediaTile = withContextMenu(MediaTileBody, 'MediaTile');

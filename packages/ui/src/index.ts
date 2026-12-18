@@ -15,7 +15,6 @@ export * from './icons';
 export { Button, type ButtonVariant, type ButtonSize, type ButtonRootProps, type IconButtonProps } from './button';
 export { SegmentedControl } from './segmented-control';
 export { ToggleGroup, type ToggleGroupProps, type ToggleGroupItemProps } from './toggle-group';
-export { Link, type LinkProps } from './link';
 export { TextBlock, Heading, Body, Label, type TextTone, type LabelWeight } from './text';
 export { EmptyState } from './empty-state';
 export { Modal, type ModalProps, type ModalSize, type ModalPlacement } from './modal';
@@ -43,12 +42,12 @@ export {
   usePointContextMenu,
   type MenuItem,
   type MenuEntry,
+  type MenubarMenu,
   type MenuEntriesProps,
   type PointContextMenuProps,
   type PointContextMenuTrigger,
   type UsePointContextMenuResult,
 } from './menu-entries';
-export { Menubar, type MenubarMenu, type MenubarProps } from './menubar';
 export { DropdownMenu, type DropdownMenuItemProps, type DropdownMenuSubmenuProps, type DropdownMenuRowProps, type DropdownMenuProps, type DropdownMenuRenderProps, type DropdownMenuContent } from './dropdown-menu';
 export { Field, useFieldContext, type FieldProps, type FieldLabelPlacement, type FieldLabelProps, type FieldHintProps, type FieldErrorProps, type FieldContextValue } from './field';
 export { TextField, type TextFieldProps } from './text-field';
@@ -113,15 +112,11 @@ export {
 export { ListRow, type ListRowProps, type ListRowSurfaceProps, type ListRowPartProps } from './list-row';
 export {
   Split,
-  useSplitController,
-  resizeAdjacent,
   normalizeSplitLayout,
-  createSplitLayout,
   collapseSplitPane,
   expandSplitPane,
   resizeSplitFromDelta,
   fitSplitLayoutToContainer,
-  type SplitResizeMode,
   type SplitResizeResult,
   type SplitProps,
   type SplitPaneProps,
@@ -130,9 +125,6 @@ export {
   type SplitLayout,
   type SplitChangeReason,
   type SplitChangeMeta,
-  type SplitLimits,
-  type SplitController,
-  type UseSplitControllerOptions,
 } from './split';
 export { InspectorSection, InspectorSections, type InspectorSectionRootProps, type InspectorSectionsProps } from './inspector-section';
 export { InspectorHeading, type InspectorHeadingProps } from './inspector-heading';

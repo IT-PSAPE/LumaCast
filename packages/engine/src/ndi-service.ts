@@ -39,8 +39,6 @@ const DEFAULT_BLACKOUT_INTERVAL_MS = 1000 / 30;
 
 const DEFAULT_BLACKOUT_TOTAL_BUDGET_MS = 750;
 
-const FAST_BLACKOUT_TOTAL_BUDGET_MS = 250;
-
 // Cell `Atomics.wait` parks on to sleep without spinning (never notified).
 const SLEEP_CELL = new Int32Array(new SharedArrayBuffer(4));
 
@@ -156,42 +154,19 @@ export class NdiService {
 
   receiveFrame(name: NdiOutputName, rgba: Uint8Array, width: number, height: number, telemetry?: NdiFrameTelemetry): void {
     const sanitizedTelemetry = sanitizeNdiFrameTelemetry(telemetry);
+    const attemptId = sanitizedTelemetry?.attemptId;
     if (this.destroyed) {
-      this.availabilityDrops[name].senderUnavailable += 1;
-      this.queueDiagnosticsEmit();
-      this.emitFrameReleased({
-        name,
-        attemptId: sanitizedTelemetry?.attemptId,
-        accepted: false,
-        reason: 'senderUnavailable',
-        releasedAtMs: Date.now(),
-      });
+      this.releaseUnavailableFrame(name, attemptId, 'senderUnavailable');
       return;
     }
     if (!this.outputState[name]) {
-      this.availabilityDrops[name].outputDisabled += 1;
-      this.queueDiagnosticsEmit();
-      this.emitFrameReleased({
-        name,
-        attemptId: sanitizedTelemetry?.attemptId,
-        accepted: false,
-        reason: 'outputDisabled',
-        releasedAtMs: Date.now(),
-      });
+      this.releaseUnavailableFrame(name, attemptId, 'outputDisabled');
       return;
     }
 
     const sender = this.senders.get(name);
     if (!sender) {
-      this.availabilityDrops[name].senderUnavailable += 1;
-      this.queueDiagnosticsEmit();
-      this.emitFrameReleased({
-        name,
-        attemptId: sanitizedTelemetry?.attemptId,
-        accepted: false,
-        reason: 'senderUnavailable',
-        releasedAtMs: Date.now(),
-      });
+      this.releaseUnavailableFrame(name, attemptId, 'senderUnavailable');
       return;
     }
 
@@ -199,14 +174,7 @@ export class NdiService {
       sender.diagnostics.performance.framesRejected += 1;
       sender.diagnostics.performance.frameDrops.invalidPayload += 1;
       this.lastError = `Rejected invalid NDI frame for ${name}`;
-      this.queueDiagnosticsEmit();
-      this.emitFrameReleased({
-        name,
-        attemptId: sanitizedTelemetry?.attemptId,
-        accepted: false,
-        reason: 'invalidPayload',
-        releasedAtMs: Date.now(),
-      });
+      this.releaseDroppedFrame(name, attemptId, 'invalidPayload');
       return;
     }
 
@@ -255,6 +223,17 @@ export class NdiService {
       reason: sendReason,
       releasedAtMs: Date.now(),
     });
+  }
+
+  private releaseUnavailableFrame(name: NdiOutputName, attemptId: string | undefined, reason: 'outputDisabled' | 'senderUnavailable'): void {
+    this.availabilityDrops[name][reason] += 1;
+    this.releaseDroppedFrame(name, attemptId, reason);
+  }
+
+  /** Reports a refused frame. Count the drop first, so the diagnostics emitted here include it. */
+  private releaseDroppedFrame(name: NdiOutputName, attemptId: string | undefined, reason: NdiFrameReleaseReason): void {
+    this.queueDiagnosticsEmit();
+    this.emitFrameReleased({ name, attemptId, accepted: false, reason, releasedAtMs: Date.now() });
   }
 
   getGpuTransport(): NdiGpuTransport {
@@ -977,5 +956,3 @@ export class NdiService {
     }
   }
 }
-
-export const NDI_FAST_BLACKOUT_BUDGET_MS = FAST_BLACKOUT_TOTAL_BUDGET_MS;

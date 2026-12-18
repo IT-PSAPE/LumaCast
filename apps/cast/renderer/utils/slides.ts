@@ -52,16 +52,6 @@ export function getSlideVisualState(index: number, liveSlideIndex: number, curre
   return 'queued';
 }
 
-export function replacePrimaryLine(text: string, nextPrimary: string): string {
-  const trimmedPrimary = nextPrimary.trim();
-  if (!trimmedPrimary) return text;
-
-  const lines = text.split('\n');
-  if (lines.length === 0) return trimmedPrimary;
-  if (lines.length === 1) return trimmedPrimary;
-  return [trimmedPrimary, ...lines.slice(1)].join('\n');
-}
-
 export function detectMediaFileType(file: Pick<File, 'type' | 'name'>): MediaAsset['type'] | null {
   if (file.type.startsWith('image/')) return 'image';
   if (file.type.startsWith('video/')) return 'video';
@@ -75,12 +65,6 @@ export function detectMediaFileType(file: Pick<File, 'type' | 'name'>): MediaAss
 
 export function typeFromFile(file: File): MediaAsset['type'] {
   return detectMediaFileType(file) ?? 'video';
-}
-
-export function fileSrc(file: File): string {
-  const fileWithPath = file as File & { path?: string };
-  if (!fileWithPath.path) return '';
-  return castMediaSrc(fileWithPath.path);
 }
 
 /**

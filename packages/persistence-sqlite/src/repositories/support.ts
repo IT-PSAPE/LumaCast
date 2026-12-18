@@ -4,7 +4,7 @@ import type { CodecContext } from '@lumacast/protocol';
 import { SqliteDatabase } from '../sqlite';
 import type { MigrationProgress } from '../migrations';
 import type { Id } from '@lumacast/kernel';
-import type { ItemType, ThemeOwnerType, OverlayAnimation } from '@lumacast/composition';
+import type { ItemType, ThemeOwnerType, OverlayAnimation, SlideBackground, SlideElement } from '@lumacast/composition';
 
 export const DEFAULT_W = 1920;
 
@@ -70,6 +70,86 @@ export function chunkValues<T>(values: readonly T[], chunkSize = SQLITE_IN_QUERY
     chunks.push(values.slice(index, index + chunkSize));
   }
   return chunks;
+}
+
+/** The one statement every slide_elements insert uses, so the prepared-statement cache holds a single entry for it. */
+export const INSERT_SLIDE_ELEMENT_SQL = `INSERT INTO slide_elements
+    (id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, theme_override_keys_json, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+
+/** The `INSERT_SLIDE_ELEMENT_SQL` parameters for a domain element. */
+export function slideElementParams(el: SlideElement): unknown[] {
+  return [
+    el.id, el.slideId, el.type, el.x, el.y, el.width, el.height, el.rotation, el.opacity, el.zIndex, el.layer,
+    JSON.stringify(el.payload), el.sourceThemeElementId ?? null, encodeOverrideKeysColumn(el.themeOverrideKeys),
+    el.createdAt, el.updatedAt,
+  ];
+}
+
+/**
+ * Runs `sql(placeholders)` once per `chunkSize` ids (SQLite's variable limit)
+ * and concatenates the rows; every chunk is the same statement text per size.
+ */
+export function queryByIds<Row>(
+  db: SqliteDatabase,
+  ids: readonly Id[],
+  sql: (placeholders: string) => string,
+  chunkSize = SQLITE_IN_QUERY_CHUNK_SIZE,
+): Row[] {
+  return chunkValues(ids, chunkSize).flatMap((idChunk) =>
+    db.prepare(sql(idChunk.map(() => '?').join(','))).all<Row>(...idChunk));
+}
+
+/** Rows read in chunks come back unordered across chunks; this is the `order_index, created_at, id` list order. */
+export const byListOrder = (
+  left: { order_index: number; created_at: string; id: string },
+  right: { order_index: number; created_at: string; id: string },
+): number =>
+  left.order_index - right.order_index
+  || left.created_at.localeCompare(right.created_at)
+  || left.id.localeCompare(right.id);
+
+/**
+ * `INSERT ... ON CONFLICT(id) DO UPDATE` for `table`: every column after `id`
+ * is overwritten from the incoming row, except `created_at` with `keepCreatedAt`.
+ */
+export function upsertSql(table: string, columns: readonly string[], options: { keepCreatedAt?: boolean } = {}): string {
+  const updated = columns.filter((column) => column !== 'id' && !(options.keepCreatedAt && column === 'created_at'));
+  return `INSERT INTO ${table} (${columns.join(', ')})
+    VALUES (${columns.map(() => '?').join(', ')})
+    ON CONFLICT(id) DO UPDATE SET
+      ${updated.map((column) => `${column} = excluded.${column}`).join(',\n      ')}`;
+}
+
+/** The columns every sized container (theme, stage) is read with, and their domain mapping. */
+export const SIZED_CONTAINER_COLUMNS = 'id, name, width, height, order_index, created_at, updated_at';
+
+export interface SizedContainerRow {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  order_index: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export function toSizedContainer(
+  row: SizedContainerRow,
+  slide: { slideId: Id; elements: SlideElement[]; background: SlideBackground | null },
+) {
+  return {
+    id: row.id,
+    slideId: slide.slideId,
+    name: row.name,
+    width: row.width,
+    height: row.height,
+    order: row.order_index,
+    elements: slide.elements,
+    background: slide.background,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
 }
 
 export interface ItemOwnerRow {

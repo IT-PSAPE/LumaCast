@@ -1,38 +1,13 @@
-import { decodeAutomationStepsJson, ProjectBackupValidationError, type ProjectBackup, type ProjectBackupTableKey, type ProjectBackupItemRow, type ProjectBackupThemeRow } from '@lumacast/protocol';
+import { decodeAutomationStepsJson, ProjectBackupValidationError, type ProjectBackup } from '@lumacast/protocol';
 import { cueIdsInSteps } from '@lumacast/automation';
 import type { Id } from '@lumacast/kernel';
 import type { SqliteDatabase } from './sqlite';
+import { PROJECT_BACKUP_INSERT_ORDER, projectBackupColumns } from './project-backup-io';
 
 // Backup rows -> SQLite materialization and integrity gates. Connection/file
 // ownership, schema/legacy normalization, progress and promotion stay in the
 // repository. Every call receives its database explicitly, including after a
 // successful recovery replaces the repository's live connection.
-type ThemeTableName = 'presentation_themes' | 'lyric_themes' | 'overlay_themes';
-type ItemTableName = 'presentations' | 'lyrics';
-const PROJECT_BACKUP_MEDIA_ASSET_TABLES = ['image_assets', 'video_assets', 'audio_assets'] as const;
-
-const PROJECT_BACKUP_TABLE_KEYS = [
-  'presentation_themes',
-  'lyric_themes',
-  'overlay_themes',
-  'presentations',
-  'lyrics',
-  'slide_tags',
-  'timers',
-  'overlays',
-  'stages',
-  'slides',
-  'slide_elements',
-  'image_assets',
-  'video_assets',
-  'audio_assets',
-  'playlists',
-  'playlist_entries',
-  'cues',
-  'automations',
-  'trigger_bindings',
-  'playback_schedules',
-] as const satisfies readonly ProjectBackupTableKey[];
 
 function collectProjectBackupIds(rows: readonly { id: Id }[]): Set<Id> {
   return new Set(rows.map((row) => row.id));
@@ -107,211 +82,22 @@ export function assertProjectBackupReferences(backup: ProjectBackup): void {
 }
 
 /**
- * Empties every application-owned table of the (throwaway) temporary
- * database, in FK-safe child-before-parent order. Called as the first
- * statement of `insertProjectBackupRows`'s transaction.
- */
-function clearProjectBackupTables(db: SqliteDatabase): void {
-  db.exec(`
-    DELETE FROM trigger_bindings;
-    DELETE FROM automations;
-    DELETE FROM cues;
-    DELETE FROM playback_schedules;
-    DELETE FROM slide_elements;
-    DELETE FROM playlist_entries;
-    DELETE FROM playlists;
-    DELETE FROM slides;
-    DELETE FROM slide_tags;
-    DELETE FROM timers;
-    DELETE FROM presentations;
-    DELETE FROM lyrics;
-    DELETE FROM overlays;
-    DELETE FROM stages;
-    DELETE FROM presentation_themes;
-    DELETE FROM lyric_themes;
-    DELETE FROM overlay_themes;
-    DELETE FROM image_assets;
-    DELETE FROM video_assets;
-    DELETE FROM audio_assets;
-  `);
-}
-
-/**
- * Inserts every row of the backup into `db` in FK-safe parent-before-child
- * order, with every column mapped explicitly. Runs in one transaction so a
- * mid-insert failure restores the pre-transaction database state.
+ * Inserts every row of the backup into `db`, parent before child, with every
+ * column taken from the protocol's column specs. Runs in one transaction so a
+ * mid-insert failure restores the pre-transaction database state. The
+ * (throwaway) database is emptied first, child before parent.
  */
 export function insertProjectBackupRows(db: SqliteDatabase, backup: ProjectBackup): void {
-  const t = backup.tables;
-
   const tx = db.transaction(() => {
-    clearProjectBackupTables(db);
+    for (const table of [...PROJECT_BACKUP_INSERT_ORDER].reverse()) db.exec(`DELETE FROM ${table}`);
 
-    const insertThemeTable = (tableName: ThemeTableName, rows: readonly ProjectBackupThemeRow[]): void => {
-      const insert = db.prepare(
-        `INSERT INTO ${tableName} (id, name, width, height, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
-      );
-      for (const row of rows) {
-        insert.run(row.id, row.name, row.width, row.height, row.order_index, row.created_at, row.updated_at);
+    for (const table of PROJECT_BACKUP_INSERT_ORDER) {
+      const columns = projectBackupColumns(table);
+      const insert = db.prepare(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`);
+      for (const row of backup.tables[table] as unknown as Array<Record<string, unknown>>) {
+        // Documents normalised from older versions may omit these two columns.
+        insert.run(...columns.map((column) => row[column] ?? (column === 'blank_slide_mode' ? 'none' : null)));
       }
-    };
-    insertThemeTable('presentation_themes', t.presentation_themes);
-    insertThemeTable('lyric_themes', t.lyric_themes);
-    insertThemeTable('overlay_themes', t.overlay_themes);
-
-    const insertItemTable = (tableName: ItemTableName, rows: readonly ProjectBackupItemRow[]): void => {
-      if (tableName === 'lyrics') {
-        const insertLyric = db.prepare(
-          'INSERT INTO lyrics (id, title, theme_id, order_index, created_at, updated_at, blank_slide_mode) VALUES (?, ?, ?, ?, ?, ?, ?)'
-        );
-        for (const row of rows) {
-          insertLyric.run(row.id, row.title, row.theme_id, row.order_index, row.created_at, row.updated_at, row.blank_slide_mode ?? 'none');
-        }
-        return;
-      }
-      const insert = db.prepare(
-        `INSERT INTO ${tableName} (id, title, theme_id, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`
-      );
-      for (const row of rows) {
-        insert.run(row.id, row.title, row.theme_id, row.order_index, row.created_at, row.updated_at);
-      }
-    };
-    insertItemTable('presentations', t.presentations);
-    insertItemTable('lyrics', t.lyrics);
-
-    const insertOverlay = db.prepare(
-      'INSERT INTO overlays (id, name, enabled, animation_json, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    );
-    for (const row of t.overlays) {
-      insertOverlay.run(row.id, row.name, row.enabled, row.animation_json, row.order_index, row.created_at, row.updated_at);
-    }
-
-    const insertStage = db.prepare(
-      'INSERT INTO stages (id, name, width, height, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
-    );
-    for (const row of t.stages) {
-      insertStage.run(row.id, row.name, row.width, row.height, row.order_index, row.created_at, row.updated_at);
-    }
-
-    const insertSlideTag = db.prepare(
-      'INSERT INTO slide_tags (id, name, color_key, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
-    );
-    for (const row of t.slide_tags) {
-      insertSlideTag.run(row.id, row.name, row.color_key, row.order_index, row.created_at, row.updated_at);
-    }
-
-    const insertTimer = db.prepare(
-      `INSERT INTO timers (id, name, kind, duration_seconds, target_time, elapsed_start_seconds, elapsed_end_seconds, allow_overrun, format, thresholds_json, order_index, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    );
-    for (const row of t.timers) {
-      insertTimer.run(
-        row.id, row.name, row.kind, row.duration_seconds, row.target_time,
-        row.elapsed_start_seconds, row.elapsed_end_seconds, row.allow_overrun, row.format,
-        row.thresholds_json, row.order_index, row.created_at, row.updated_at,
-      );
-    }
-
-    const insertSlide = db.prepare(
-      `INSERT INTO slides (id, presentation_id, lyric_id, presentation_theme_id, lyric_theme_id, overlay_theme_id, overlay_id, stage_id, tag_id, kind, width, height, notes, background_json, background_source, order_index, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    );
-    for (const row of t.slides) {
-      insertSlide.run(
-        row.id, row.presentation_id, row.lyric_id,
-        row.presentation_theme_id, row.lyric_theme_id, row.overlay_theme_id,
-        row.overlay_id, row.stage_id, row.tag_id, row.kind, row.width, row.height, row.notes,
-        row.background_json, row.background_source, row.order_index, row.created_at, row.updated_at,
-      );
-    }
-
-    const insertSlideElement = db.prepare(
-      `INSERT INTO slide_elements (id, slide_id, type, x, y, width, height, rotation, opacity, z_index, layer, payload_json, source_theme_element_id, theme_override_keys_json, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    );
-    for (const row of t.slide_elements) {
-      insertSlideElement.run(
-        row.id, row.slide_id, row.type, row.x, row.y, row.width, row.height,
-        row.rotation, row.opacity, row.z_index, row.layer, row.payload_json,
-        row.source_theme_element_id, (row as { theme_override_keys_json?: string | null }).theme_override_keys_json ?? null,
-        row.created_at, row.updated_at,
-      );
-    }
-
-    for (const tableName of PROJECT_BACKUP_MEDIA_ASSET_TABLES) {
-      const insertMediaAsset = db.prepare(
-        `INSERT INTO ${tableName} (id, name, src, width, height, duration, codec, order_index, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      );
-      for (const row of t[tableName]) {
-        insertMediaAsset.run(
-          row.id,
-          row.name,
-          row.src,
-          row.width,
-          row.height,
-          row.duration,
-          row.codec,
-          row.order_index,
-          row.created_at,
-          row.updated_at,
-        );
-      }
-    }
-
-    const insertPlaylist = db.prepare(
-      'INSERT INTO playlists (id, name, icon, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
-    );
-    for (const row of t.playlists) {
-      insertPlaylist.run(row.id, row.name, row.icon, row.order_index, row.created_at, row.updated_at);
-    }
-
-    const insertPlaylistEntry = db.prepare(
-      `INSERT INTO playlist_entries (id, playlist_id, kind, presentation_id, lyric_id, label, color_key, order_index, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    );
-    for (const row of t.playlist_entries) {
-      insertPlaylistEntry.run(
-        row.id, row.playlist_id, row.kind, row.presentation_id, row.lyric_id,
-        row.label, row.color_key, row.order_index, row.created_at, row.updated_at,
-      );
-    }
-
-    const insertCue = db.prepare(
-      'INSERT INTO cues (id, kind, payload_json, failure_policy, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'
-    );
-    for (const row of t.cues) {
-      insertCue.run(row.id, row.kind, row.payload_json, row.failure_policy, row.created_at, row.updated_at);
-    }
-
-    const insertAutomation = db.prepare(
-      `INSERT INTO automations (id, name, description, scope_level, on_scope_exit, loop_enabled, loop_count, steps_json, order_index, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    );
-    for (const row of t.automations) {
-      insertAutomation.run(row.id, row.name, row.description, row.scope_level, row.on_scope_exit, row.loop_enabled, row.loop_count, row.steps_json, row.order_index, row.created_at, row.updated_at);
-    }
-
-    const insertTriggerBinding = db.prepare(
-      `INSERT INTO trigger_bindings (id, trigger_type, source_id, target_type, target_id, config_json, enabled, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    );
-    for (const row of t.trigger_bindings) {
-      insertTriggerBinding.run(
-        row.id, row.trigger_type, row.source_id, row.target_type, row.target_id,
-        row.config_json, row.enabled, row.created_at, row.updated_at,
-      );
-    }
-
-    const insertPlaybackSchedule = db.prepare(
-      `INSERT INTO playback_schedules (id, item_ref_json, enabled, kind, steps_json, audio_asset_id, markers_json, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    );
-    for (const row of t.playback_schedules) {
-      insertPlaybackSchedule.run(
-        row.id, row.item_ref_json, row.enabled, row.kind, row.steps_json,
-        row.audio_asset_id, row.markers_json, row.created_at, row.updated_at,
-      );
     }
   });
   tx();
@@ -323,7 +109,7 @@ export function insertProjectBackupRows(db: SqliteDatabase, backup: ProjectBacku
  * declares.
  */
 export function assertProjectBackupRowCounts(db: SqliteDatabase, backup: ProjectBackup): void {
-  for (const tableName of PROJECT_BACKUP_TABLE_KEYS) {
+  for (const tableName of PROJECT_BACKUP_INSERT_ORDER) {
     const row = db.prepare(`SELECT COUNT(*) AS count FROM ${tableName}`).get() as { count: number };
     const expected = backup.tables[tableName].length;
     if (row.count !== expected) {

@@ -8,36 +8,12 @@ import { decodeOverlayAnimation, decodeSlideBackground, decodeSlideElement } fro
 import { ITEM_TYPES } from './codecs-bundles';
 import { decodeAutomationSteps, decodeCuePayload, decodePlaybackSchedule } from './codecs-automation';
 import { decodeSlideTag, decodeTimer } from './codecs-rpc-inputs';
+import { SNAPSHOT_TABLE_KEYS } from './snapshot-patch';
 
 
 // ---------------------------------------------------------------------------
 // Full-state snapshot restore (restoreFromSnapshot)
 // ---------------------------------------------------------------------------
-
-// #219 item-model refactor decision D4/D5: `libraries`/`libraryBundles`/
-// `collections` are gone — playlists ship as two ordinary flat-row families
-// (`playlists`, `playlistEntries`) like every other table, not a derived
-// tree. `themes` splits into three per-owner arrays (decision D2).
-const APP_SNAPSHOT_ARRAY_FIELDS = [
-  'presentations',
-  'lyrics',
-  'slides',
-  'slideElements',
-  'mediaAssets',
-  'overlays',
-  'presentationThemes',
-  'lyricThemes',
-  'overlayThemes',
-  'stages',
-  'playlists',
-  'playlistEntries',
-  'cues',
-  'automations',
-  'triggerBindings',
-  'playbackSchedules',
-  'slideTags',
-  'timers',
-] as const;
 
 /**
  * Expected primitive kind for a snapshot row field, keyed by **field name
@@ -280,9 +256,9 @@ function checkSnapshotRowStructure(field: string, row: Record<string, unknown>, 
  */
 export function decodeAppSnapshotShape(value: unknown, context: CodecContext): AppSnapshot {
   if (!isRecord(value)) fail(context, 'must be an object');
-  rejectUnknownKeys(value, context, APP_SNAPSHOT_ARRAY_FIELDS);
+  rejectUnknownKeys(value, context, SNAPSHOT_TABLE_KEYS);
 
-  for (const field of APP_SNAPSHOT_ARRAY_FIELDS) {
+  for (const field of SNAPSHOT_TABLE_KEYS) {
     const raw = (value as Record<string, unknown>)[field];
     // `playbackSchedules` is optional for backward compatibility: snapshots
     // persisted or serialized before the schedule family existed carry no
@@ -327,10 +303,10 @@ export function decodeSnapshotPatchShape(
   if (!isRecord(deletes)) fail(context, 'deletes must be an object');
 
   rejectUnknownKeys(value, context, ['version', 'upserts', 'deletes']);
-  rejectUnknownKeys(upserts, child(context, 'upserts'), APP_SNAPSHOT_ARRAY_FIELDS);
-  rejectUnknownKeys(deletes, child(context, 'deletes'), APP_SNAPSHOT_ARRAY_FIELDS);
+  rejectUnknownKeys(upserts, child(context, 'upserts'), SNAPSHOT_TABLE_KEYS);
+  rejectUnknownKeys(deletes, child(context, 'deletes'), SNAPSHOT_TABLE_KEYS);
 
-  for (const field of APP_SNAPSHOT_ARRAY_FIELDS) {
+  for (const field of SNAPSHOT_TABLE_KEYS) {
     const upsertRows = upserts[field];
     if (upsertRows !== undefined) {
       const items = expectArray(upsertRows, child(context, 'upserts'), field);

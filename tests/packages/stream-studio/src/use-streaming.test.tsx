@@ -11,6 +11,7 @@ import {
 } from '@lumacast/stream-model';
 import type { AudioMixerEngine } from '../../../../packages/stream-studio/src/audio/audio-mixer';
 import { useStreaming } from '../../../../packages/stream-studio/src/features/streaming/use-streaming';
+import { deferred } from './support/deferred';
 
 const zoomPortMocks = vi.hoisted(() => ({
   waitForZoomMediaPort: vi.fn(),
@@ -24,16 +25,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-}
 
 class FakeTrack {
   stop = vi.fn();

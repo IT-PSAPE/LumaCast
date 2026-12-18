@@ -3,7 +3,7 @@
 import type { ProjectBackupV1, ProjectBackupV1ScopeLevel, ProjectBackupV1SlideKind, ProjectBackupV1Tables, ProjectBackupV1ThemeKind } from './project-backup';
 import { CUE_FAILURE_POLICIES, CUE_KINDS, ON_SCOPE_EXITS, PROJECT_BACKUP_FORMAT, PROJECT_BACKUP_LEGACY_SCHEMA_VERSION, PROJECT_BACKUP_LEGACY_VERSION, ProjectBackupValidationError, SLIDE_BACKGROUND_SOURCES, SLIDE_ELEMENT_LAYERS, SLIDE_ELEMENT_TYPES, LEGACY_TRIGGER_TARGET_TYPES, TRIGGER_TYPES } from './project-backup-specs';
 import type { ProjectBackupColumnSpec } from './project-backup-specs';
-import { describeProjectBackupValue } from './project-backup-validation';
+import { assertBackupRowColumns, describeProjectBackupValue } from './project-backup-validation';
 
 
 // ---------------------------------------------------------------------------
@@ -253,51 +253,7 @@ function assertLegacyProjectBackupRow(
   tableName: keyof ProjectBackupV1Tables,
   rowIndex: number,
 ): void {
-  const path = `tables.${tableName}[${rowIndex}]`;
-  if (typeof row !== 'object' || row === null || Array.isArray(row)) {
-    legacyBackupError(`${path} must be a row object.`);
-  }
-  const record = row as Record<string, unknown>;
-  const specs = LEGACY_PROJECT_BACKUP_COLUMN_SPECS[tableName];
-  const actualKeys = Object.keys(record).sort();
-  const expectedKeys = specs.map((spec) => spec.name).sort();
-  if (actualKeys.length !== expectedKeys.length || expectedKeys.some((key, index) => key !== actualKeys[index])) {
-    legacyBackupError(`${path} must have exactly the columns [${expectedKeys.join(', ')}], got [${actualKeys.join(', ')}].`);
-  }
-  for (const spec of specs) {
-    const value = record[spec.name];
-    const columnPath = `${path}.${spec.name}`;
-    if (value === null) {
-      if (!spec.nullable) legacyBackupError(`${columnPath} must not be null.`);
-      continue;
-    }
-    switch (spec.type) {
-      case 'string':
-        if (typeof value !== 'string') legacyBackupError(`${columnPath} must be a string, got ${describeProjectBackupValue(value)}.`);
-        break;
-      case 'number':
-        if (typeof value !== 'number' || !Number.isFinite(value)) legacyBackupError(`${columnPath} must be a finite number, got ${describeProjectBackupValue(value)}.`);
-        break;
-      case 'json-string':
-        if (typeof value !== 'string') {
-          legacyBackupError(`${columnPath} must be a JSON string, got ${describeProjectBackupValue(value)}.`);
-        }
-        try {
-          JSON.parse(value as string);
-        } catch (error) {
-          legacyBackupError(`${columnPath} is not valid JSON (${(error as Error).message}).`);
-        }
-        break;
-      case 'enum':
-        if (typeof value !== 'string' || !spec.enum?.includes(value)) {
-          legacyBackupError(`${columnPath} must be one of [${spec.enum?.join(', ')}], got ${describeProjectBackupValue(value)}.`);
-        }
-        break;
-      case 'flag':
-        if (value !== 0 && value !== 1) legacyBackupError(`${columnPath} must be 0 or 1, got ${describeProjectBackupValue(value)}.`);
-        break;
-    }
-  }
+  assertBackupRowColumns(row, `tables.${tableName}[${rowIndex}]`, LEGACY_PROJECT_BACKUP_COLUMN_SPECS[tableName], legacyBackupError);
 }
 
 /**

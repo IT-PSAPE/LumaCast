@@ -13,6 +13,33 @@ import {
   validateApplicationAudioProcessList,
 } from '../../../../packages/stream-host/src/application-audio-capture';
 
+const HELPER = 'C:\\Tools\\audio-helper.exe';
+const SYSTEM_HELPER = '/usr/local/bin/lumastream-audio-tap';
+
+function createFakeSpawn() {
+  const children: FakeHelperChild[] = [];
+  const spawnProcess = vi.fn((_executable: string, _args: string[], _options?: unknown) => {
+    const child = new FakeHelperChild();
+    children.push(child);
+    return child as unknown as ChildProcessByStdio<null, PassThrough, PassThrough>;
+  });
+  return { children, spawnProcess };
+}
+
+function createWebContents(postMessage = vi.fn()): WebContents {
+  return Object.assign(new EventEmitter(), { isDestroyed: () => false, postMessage }) as unknown as WebContents;
+}
+
+function createCapture(
+  spawnProcess: unknown,
+  { executable = HELPER, port1 = new FakeMessagePort(), port2 = new FakeMessagePort() } = {},
+): ApplicationAudioCapture {
+  return new ApplicationAudioCapture(executable, {
+    spawnProcess: spawnProcess as unknown as typeof import('node:child_process').spawn,
+    createMessageChannel: () => ({ port1: port1 as unknown as MessagePortMain, port2: port2 as unknown as MessagePortMain }),
+  });
+}
+
 describe('application audio process validation', () => {
   it('accepts a bounded list of absolute executable identities', () => {
     const processes = validateApplicationAudioProcessList([
@@ -53,9 +80,7 @@ describe('application audio process validation', () => {
       });
       return child as unknown as ChildProcessByStdio<null, PassThrough, PassThrough>;
     });
-    const capture = new ApplicationAudioCapture('C:\\Tools\\audio-helper.exe', {
-      spawnProcess: spawnProcess as unknown as typeof import('node:child_process').spawn,
-    });
+    const capture = createCapture(spawnProcess);
 
     await expect(capture.list()).resolves.toEqual([
       { pid: 1240, name: 'Music.exe', path: 'C:\\Apps\\Music.exe' },
@@ -64,20 +89,12 @@ describe('application audio process validation', () => {
   });
 
   it('starts the selected PID and path without using the filtered catalog as authorization', async () => {
-    const children: FakeHelperChild[] = [];
-    const spawnProcess = vi.fn((_executable: string, _args: string[], _options?: unknown) => {
-      const child = new FakeHelperChild();
-      children.push(child);
-      return child as unknown as ChildProcessByStdio<null, PassThrough, PassThrough>;
-    });
+    const { children, spawnProcess } = createFakeSpawn();
     const port1 = new FakeMessagePort();
     const port2 = new FakeMessagePort();
     const postMessage = vi.fn();
-    const webContents = Object.assign(new EventEmitter(), { isDestroyed: () => false, postMessage }) as unknown as WebContents;
-    const capture = new ApplicationAudioCapture('C:\\Tools\\audio-helper.exe', {
-      spawnProcess: spawnProcess as unknown as typeof import('node:child_process').spawn,
-      createMessageChannel: () => ({ port1: port1 as unknown as MessagePortMain, port2: port2 as unknown as MessagePortMain }),
-    });
+    const webContents = createWebContents(postMessage);
+    const capture = createCapture(spawnProcess, { port1, port2 });
 
     await capture.start('source-1', webContents, 1240, 'c:/apps/music.exe', 'test-epoch');
 
@@ -98,18 +115,10 @@ describe('application audio process validation', () => {
   });
 
   it('buffers arbitrary stdout chunk boundaries into complete stereo float frames', async () => {
-    const children: FakeHelperChild[] = [];
-    const spawnProcess = vi.fn((_executable: string, _args: string[], _options?: unknown) => {
-      const child = new FakeHelperChild();
-      children.push(child);
-      return child as unknown as ChildProcessByStdio<null, PassThrough, PassThrough>;
-    });
+    const { children, spawnProcess } = createFakeSpawn();
     const port1 = new FakeMessagePort();
-    const webContents = Object.assign(new EventEmitter(), { isDestroyed: () => false, postMessage: vi.fn() }) as unknown as WebContents;
-    const capture = new ApplicationAudioCapture('C:\\Tools\\audio-helper.exe', {
-      spawnProcess: spawnProcess as unknown as typeof import('node:child_process').spawn,
-      createMessageChannel: () => ({ port1: port1 as unknown as MessagePortMain, port2: new FakeMessagePort() as unknown as MessagePortMain }),
-    });
+    const webContents = createWebContents();
+    const capture = createCapture(spawnProcess, { port1 });
 
     await capture.start('source-1', webContents, 1240, 'C:\\Apps\\Music.exe', 'test-epoch');
     const stdout = children[0]!.stdout;
@@ -126,17 +135,9 @@ describe('application audio process validation', () => {
   });
 
   it('rejects malformed selected process identities before launching the helper', async () => {
-    const children: FakeHelperChild[] = [];
-    const spawnProcess = vi.fn((_executable: string, _args: string[], _options?: unknown) => {
-      const child = new FakeHelperChild();
-      children.push(child);
-      return child as unknown as ChildProcessByStdio<null, PassThrough, PassThrough>;
-    });
-    const webContents = Object.assign(new EventEmitter(), { isDestroyed: () => false, postMessage: vi.fn() }) as unknown as WebContents;
-    const capture = new ApplicationAudioCapture('C:\\Tools\\audio-helper.exe', {
-      spawnProcess: spawnProcess as unknown as typeof import('node:child_process').spawn,
-      createMessageChannel: () => ({ port1: new FakeMessagePort() as unknown as MessagePortMain, port2: new FakeMessagePort() as unknown as MessagePortMain }),
-    });
+    const { children, spawnProcess } = createFakeSpawn();
+    const webContents = createWebContents();
+    const capture = createCapture(spawnProcess);
 
     await expect(capture.start('source-1', webContents, 1240, 'Music.exe', 'test-epoch')).rejects.toThrow(/Invalid application-audio process identity/);
     await expect(capture.start('source-1', webContents, 0, 'C:\\Apps\\Music.exe', 'test-epoch')).rejects.toThrow(/Invalid application-audio process identity/);
@@ -145,17 +146,9 @@ describe('application audio process validation', () => {
   });
 
   it('rejects starting application audio twice for one source', async () => {
-    const children: FakeHelperChild[] = [];
-    const spawnProcess = vi.fn(() => {
-      const child = new FakeHelperChild();
-      children.push(child);
-      return child as unknown as ChildProcessByStdio<null, PassThrough, PassThrough>;
-    });
-    const webContents = Object.assign(new EventEmitter(), { isDestroyed: () => false, postMessage: vi.fn() }) as unknown as WebContents;
-    const capture = new ApplicationAudioCapture('C:\\Tools\\audio-helper.exe', {
-      spawnProcess: spawnProcess as unknown as typeof import('node:child_process').spawn,
-      createMessageChannel: () => ({ port1: new FakeMessagePort() as unknown as MessagePortMain, port2: new FakeMessagePort() as unknown as MessagePortMain }),
-    });
+    const { children, spawnProcess } = createFakeSpawn();
+    const webContents = createWebContents();
+    const capture = createCapture(spawnProcess);
 
     await capture.start('source-1', webContents, 1240, 'C:\\Apps\\Music.exe', 'test-epoch');
     await expect(capture.start('source-1', webContents, 1241, 'C:\\Apps\\Music.exe', 'test-epoch')).rejects.toThrow(/already active or starting/);
@@ -166,18 +159,10 @@ describe('application audio process validation', () => {
   });
 
   it('reports an unexpected clean helper exit so the renderer can clear the runtime', async () => {
-    const children: FakeHelperChild[] = [];
-    const spawnProcess = vi.fn((_executable: string, _args: string[], _options?: unknown) => {
-      const child = new FakeHelperChild();
-      children.push(child);
-      return child as unknown as ChildProcessByStdio<null, PassThrough, PassThrough>;
-    });
+    const { children, spawnProcess } = createFakeSpawn();
     const port1 = new FakeMessagePort();
-    const webContents = Object.assign(new EventEmitter(), { isDestroyed: () => false, postMessage: vi.fn() }) as unknown as WebContents;
-    const capture = new ApplicationAudioCapture('C:\\Tools\\audio-helper.exe', {
-      spawnProcess: spawnProcess as unknown as typeof import('node:child_process').spawn,
-      createMessageChannel: () => ({ port1: port1 as unknown as MessagePortMain, port2: new FakeMessagePort() as unknown as MessagePortMain }),
-    });
+    const webContents = createWebContents();
+    const capture = createCapture(spawnProcess, { port1 });
 
     await capture.start('source-1', webContents, 1240, 'C:\\Apps\\Music.exe', 'test-epoch');
     children[0]!.emit('exit', 0, null);
@@ -187,18 +172,10 @@ describe('application audio process validation', () => {
   });
 
   it('forwards a bounded helper diagnostic when capture is unsupported', async () => {
-    const children: FakeHelperChild[] = [];
-    const spawnProcess = vi.fn((_executable: string, _args: string[], _options?: unknown) => {
-      const child = new FakeHelperChild();
-      children.push(child);
-      return child as unknown as ChildProcessByStdio<null, PassThrough, PassThrough>;
-    });
+    const { children, spawnProcess } = createFakeSpawn();
     const port1 = new FakeMessagePort();
-    const webContents = Object.assign(new EventEmitter(), { isDestroyed: () => false, postMessage: vi.fn() }) as unknown as WebContents;
-    const capture = new ApplicationAudioCapture('C:\\Tools\\audio-helper.exe', {
-      spawnProcess: spawnProcess as unknown as typeof import('node:child_process').spawn,
-      createMessageChannel: () => ({ port1: port1 as unknown as MessagePortMain, port2: new FakeMessagePort() as unknown as MessagePortMain }),
-    });
+    const webContents = createWebContents();
+    const capture = createCapture(spawnProcess, { port1 });
 
     await capture.start('source-1', webContents, 1240, 'C:\\Apps\\Music.exe', 'test-epoch');
     children[0]!.stderr.emit('data', Buffer.from('Process audio capture requires Windows build 20348 or later.'));
@@ -212,20 +189,12 @@ describe('application audio process validation', () => {
 
 describe('system audio capture', () => {
   it('spawns the helper with capture --system directly, with no process list lookup first', async () => {
-    const children: FakeHelperChild[] = [];
-    const spawnProcess = vi.fn((_executable: string, _args: string[], _options?: unknown) => {
-      const child = new FakeHelperChild();
-      children.push(child);
-      return child as unknown as ChildProcessByStdio<null, PassThrough, PassThrough>;
-    });
+    const { children, spawnProcess } = createFakeSpawn();
     const port1 = new FakeMessagePort();
     const port2 = new FakeMessagePort();
     const postMessage = vi.fn();
-    const webContents = Object.assign(new EventEmitter(), { isDestroyed: () => false, postMessage }) as unknown as WebContents;
-    const capture = new ApplicationAudioCapture('/usr/local/bin/lumastream-audio-tap', {
-      spawnProcess: spawnProcess as unknown as typeof import('node:child_process').spawn,
-      createMessageChannel: () => ({ port1: port1 as unknown as MessagePortMain, port2: port2 as unknown as MessagePortMain }),
-    });
+    const webContents = createWebContents(postMessage);
+    const capture = createCapture(spawnProcess, { executable: SYSTEM_HELPER, port1, port2 });
 
     await capture.startSystem('system-source', webContents, 'test-epoch');
 
@@ -245,17 +214,9 @@ describe('system audio capture', () => {
   });
 
   it('rejects starting system audio twice for the same source', async () => {
-    const children: FakeHelperChild[] = [];
-    const spawnProcess = vi.fn((_executable: string, _args: string[], _options?: unknown) => {
-      const child = new FakeHelperChild();
-      children.push(child);
-      return child as unknown as ChildProcessByStdio<null, PassThrough, PassThrough>;
-    });
-    const webContents = Object.assign(new EventEmitter(), { isDestroyed: () => false, postMessage: vi.fn() }) as unknown as WebContents;
-    const capture = new ApplicationAudioCapture('/usr/local/bin/lumastream-audio-tap', {
-      spawnProcess: spawnProcess as unknown as typeof import('node:child_process').spawn,
-      createMessageChannel: () => ({ port1: new FakeMessagePort() as unknown as MessagePortMain, port2: new FakeMessagePort() as unknown as MessagePortMain }),
-    });
+    const { children, spawnProcess } = createFakeSpawn();
+    const webContents = createWebContents();
+    const capture = createCapture(spawnProcess, { executable: SYSTEM_HELPER });
 
     await capture.startSystem('system-source', webContents, 'test-epoch');
     await expect(capture.startSystem('system-source', webContents, 'test-epoch')).rejects.toThrow('System audio is already active or starting for this source.');
@@ -265,28 +226,17 @@ describe('system audio capture', () => {
   });
 
   it('rejects an empty or oversized source ID', async () => {
-    const webContents = Object.assign(new EventEmitter(), { isDestroyed: () => false, postMessage: vi.fn() }) as unknown as WebContents;
-    const capture = new ApplicationAudioCapture('/usr/local/bin/lumastream-audio-tap', {
-      spawnProcess: vi.fn() as unknown as typeof import('node:child_process').spawn,
-      createMessageChannel: () => ({ port1: new FakeMessagePort() as unknown as MessagePortMain, port2: new FakeMessagePort() as unknown as MessagePortMain }),
-    });
+    const webContents = createWebContents();
+    const capture = createCapture(vi.fn(), { executable: SYSTEM_HELPER });
 
     await expect(capture.startSystem('', webContents, 'test-epoch')).rejects.toThrow('Invalid system-audio source ID.');
     await expect(capture.startSystem('x'.repeat(257), webContents, 'test-epoch')).rejects.toThrow('Invalid system-audio source ID.');
   });
 
   it('ends the helper stdin when system audio capture is stopped', async () => {
-    const children: FakeHelperChild[] = [];
-    const spawnProcess = vi.fn((_executable: string, _args: string[], _options?: unknown) => {
-      const child = new FakeHelperChild();
-      children.push(child);
-      return child as unknown as ChildProcessByStdio<null, PassThrough, PassThrough>;
-    });
-    const webContents = Object.assign(new EventEmitter(), { isDestroyed: () => false, postMessage: vi.fn() }) as unknown as WebContents;
-    const capture = new ApplicationAudioCapture('/usr/local/bin/lumastream-audio-tap', {
-      spawnProcess: spawnProcess as unknown as typeof import('node:child_process').spawn,
-      createMessageChannel: () => ({ port1: new FakeMessagePort() as unknown as MessagePortMain, port2: new FakeMessagePort() as unknown as MessagePortMain }),
-    });
+    const { children, spawnProcess } = createFakeSpawn();
+    const webContents = createWebContents();
+    const capture = createCapture(spawnProcess, { executable: SYSTEM_HELPER });
 
     await capture.startSystem('system-source', webContents, 'test-epoch');
     capture.stop('system-source');

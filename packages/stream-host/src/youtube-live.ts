@@ -1,9 +1,9 @@
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import type { StreamOutputSettings, YouTubeAccount, YouTubeBroadcast, YouTubeBroadcastDraft, YouTubeLiveDetails, YouTubeLiveNotice } from '@lumacast/stream-model';
 import type { StreamOutput } from './stream-output';
+import { EncryptedAuthFile, base64Url, createPkce, receiveAuthorizationCode, secureEquals, writeOAuthResponse, type AuthorizationResult, type OAuthTokens } from './oauth-support';
 import { electronSecureStorage, type SecureStorage } from './secure-storage';
 
 const YOUTUBE_API = 'https://www.googleapis.com/youtube/v3';
@@ -14,17 +14,6 @@ const YOUTUBE_SCOPE = 'https://www.googleapis.com/auth/youtube.force-ssl';
 const MAX_OAUTH_WAIT_MS = 5 * 60 * 1000;
 const START_TIMEOUT_MS = 30_000;
 const COMPLETION_TIMEOUT_MS = 8_000;
-
-interface OAuthTokens {
-  accessToken: string;
-  refreshToken: string;
-  expiresAt: number;
-}
-
-interface StoredYouTubeAccount {
-  version: 1;
-  encrypted: string;
-}
 
 interface StoredYouTubeAuth {
   tokens: OAuthTokens;
@@ -139,27 +128,6 @@ function emptyLiveDetails(): YouTubeLiveDetails {
   return { title: null, currentViewers: null, viewCount: null, health: 'waiting', notices: [] };
 }
 
-function base64Url(value: Buffer): string {
-  return value.toString('base64url');
-}
-
-export function createYouTubePkce(): { verifier: string; challenge: string } {
-  const verifier = base64Url(randomBytes(32));
-  const challenge = base64Url(createHash('sha256').update(verifier, 'ascii').digest());
-  return { verifier, challenge };
-}
-
-function writeOAuthResponse(response: ServerResponse, statusCode: number, message: string): void {
-  response.writeHead(statusCode, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-  response.end(`<!doctype html><html><head><meta charset="utf-8"><title>Sign-in</title></head><body><p>${message}</p><p>You can return to the app.</p></body></html>`);
-}
-
-function secureEquals(left: string, right: string): boolean {
-  const leftBytes = Buffer.from(left);
-  const rightBytes = Buffer.from(right);
-  return leftBytes.byteLength === rightBytes.byteLength && timingSafeEqual(leftBytes, rightBytes);
-}
-
 function parseApiError(body: unknown, status: number): Error {
   const apiError = body && typeof body === 'object' ? (body as YouTubeApiErrorBody).error : undefined;
   const reason = apiError?.errors?.[0]?.reason;
@@ -247,7 +215,7 @@ function abortable<T>(task: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 export class YouTubeLiveService {
-  private readonly authFile: string;
+  private readonly authStore: EncryptedAuthFile<StoredYouTubeAuth>;
   private readonly transitionMonitors = new Map<string, AbortController>();
   private readonly broadcastsByOutput = new Map<string, string>();
   private readonly transitionAttempts = new Set<string>();
@@ -261,20 +229,20 @@ export class YouTubeLiveService {
   private authWrites: Promise<void> = Promise.resolve();
 
   constructor(
-    private readonly dataDirectory: string,
+    dataDirectory: string,
     private readonly output: StreamOutput,
     private readonly clientId: string,
     private readonly openExternal: (url: string) => Promise<void>,
     private readonly fetcher: typeof fetch = fetch,
     private readonly secureStorage: SecureStorage = electronSecureStorage,
   ) {
-    this.authFile = path.join(dataDirectory, 'youtube-auth.json');
+    this.authStore = new EncryptedAuthFile(dataDirectory, path.join(dataDirectory, 'youtube-auth.json'), secureStorage, (value) => Boolean(value.account?.channelId), 'YouTube');
   }
 
   async getAccount(): Promise<YouTubeAccount | null> {
     if (this.disconnectTask) return null;
     const generation = this.authGeneration;
-    const stored = await this.loadAuth();
+    const stored = await this.authStore.load();
     return generation === this.authGeneration ? stored?.account ?? null : null;
   }
 
@@ -319,8 +287,8 @@ export class YouTubeLiveService {
 
   private async finishDisconnect(): Promise<void> {
     const stored = await this.withAuthWrite(async () => {
-      const current = await this.loadAuth();
-      await rm(this.authFile, { force: true });
+      const current = await this.authStore.load();
+      await this.authStore.remove();
       return current;
     });
     if (!stored) return;
@@ -510,9 +478,19 @@ export class YouTubeLiveService {
   private async authorize(signal: AbortSignal, generation: number): Promise<YouTubeAccount> {
     if (!this.clientId) throw new Error('YouTube account connection is not configured. Set LUMASTREAM_GOOGLE_CLIENT_ID and rebuild the app.');
     if (!this.secureStorage.isEncryptionAvailable()) throw new Error('Secure credential storage is unavailable on this device, so YouTube cannot be connected safely.');
-    const { verifier, challenge } = createYouTubePkce();
+    const { verifier, challenge } = createPkce();
     const state = base64Url(randomBytes(32));
-    const { code, redirectUri } = await this.receiveAuthorizationCode(state, challenge, signal);
+    const { code, redirectUri } = await receiveAuthorizationCode({
+      provider: 'YouTube',
+      signal,
+      openExternal: this.openExternal,
+      authorizationUrl: (redirectUri) => {
+        const url = new URL(GOOGLE_AUTH);
+        url.search = new URLSearchParams({ client_id: this.clientId, redirect_uri: redirectUri, response_type: 'code', scope: YOUTUBE_SCOPE, code_challenge: challenge, code_challenge_method: 'S256', state, access_type: 'offline', prompt: 'consent' }).toString();
+        return url.toString();
+      },
+      handleCallback: (request, response, complete) => this.handleOAuthCallback(request, response, state, complete),
+    });
     signal.throwIfAborted();
     const response = await this.fetcher(GOOGLE_TOKEN, {
       method: 'POST',
@@ -531,7 +509,7 @@ export class YouTubeLiveService {
     if (!channel?.id) throw new Error('The connected Google account has no YouTube channel.');
     const account = { channelId: channel.id, channelTitle: channel.snippet?.title ?? 'YouTube channel' };
     await this.withAuthWrite(async () => {
-      await this.writeAuth({ tokens, account }, generation, signal);
+      await this.saveAuth({ tokens, account }, generation, signal);
       this.assertAuthGeneration(generation);
       this.authGeneration += 1;
     });
@@ -539,49 +517,11 @@ export class YouTubeLiveService {
     return account;
   }
 
-  private receiveAuthorizationCode(state: string, challenge: string, signal: AbortSignal): Promise<{ code: string; redirectUri: string }> {
-    return new Promise((resolve, reject) => {
-      const server = createServer((request, response) => this.handleOAuthCallback(request, response, state, finish));
-      let settled = false;
-      function finish(result: { code: string; redirectUri: string } | { error: Error }): void {
-        if (settled) return;
-        settled = true;
-        signal.removeEventListener('abort', onAbort);
-        server.close();
-        if ('error' in result) reject(result.error);
-        else resolve(result);
-      }
-      function onAbort(): void {
-        finish({ error: signal.reason instanceof Error ? signal.reason : new Error('YouTube sign-in was cancelled.') });
-      }
-      server.on('error', (error) => finish({ error }));
-      signal.addEventListener('abort', onAbort, { once: true });
-      if (signal.aborted) { onAbort(); return; }
-      try {
-        server.listen(0, '127.0.0.1', () => {
-          if (settled) return;
-          const address = server.address();
-          if (!address || typeof address === 'string') { finish({ error: new Error('Could not open a secure local sign-in callback.') }); return; }
-          const redirectUri = `http://127.0.0.1:${address.port}/oauth2callback`;
-          const url = new URL(GOOGLE_AUTH);
-          url.search = new URLSearchParams({ client_id: this.clientId, redirect_uri: redirectUri, response_type: 'code', scope: YOUTUBE_SCOPE, code_challenge: challenge, code_challenge_method: 'S256', state, access_type: 'offline', prompt: 'consent' }).toString();
-          try {
-            void this.openExternal(url.toString()).catch((error: unknown) => finish({ error: error instanceof Error ? error : new Error('Could not open the system browser for YouTube sign-in.') }));
-          } catch (error) {
-            finish({ error: error instanceof Error ? error : new Error('Could not open the system browser for YouTube sign-in.') });
-          }
-        });
-      } catch (error) {
-        finish({ error: error instanceof Error ? error : new Error('Could not open a secure local sign-in callback.') });
-      }
-    });
-  }
-
   private handleOAuthCallback(
     request: IncomingMessage,
     response: ServerResponse,
     expectedState: string,
-    complete: (result: { code: string; redirectUri: string } | { error: Error }) => void,
+    complete: (result: AuthorizationResult) => void,
   ): void {
     const host = request.headers.host ?? '';
     let callbackUrl: URL;
@@ -646,7 +586,7 @@ export class YouTubeLiveService {
     if (this.disconnectTask) await this.disconnectTask;
     signal?.throwIfAborted();
     this.assertAuthGeneration(generation);
-    const stored = await this.loadAuth();
+    const stored = await this.authStore.load();
     signal?.throwIfAborted();
     this.assertAuthGeneration(generation);
     if (!stored) throw new Error('Connect a YouTube account first.');
@@ -671,28 +611,23 @@ export class YouTubeLiveService {
     return this.withAuthWrite(async () => {
       signal?.throwIfAborted();
       this.assertAuthGeneration(generation);
-      const stored = await this.loadAuth();
+      const stored = await this.authStore.load();
       signal?.throwIfAborted();
       this.assertAuthGeneration(generation);
       if (!stored || stored.account.channelId !== current.account.channelId) throw new Error('The YouTube account changed. Try again.');
       // Another refresh may already have replaced these credentials.
       if (stored.tokens.accessToken !== current.tokens.accessToken || stored.tokens.refreshToken !== current.tokens.refreshToken) return stored;
       const updated = { tokens: next, account: stored.account };
-      await this.writeAuth(updated, generation, signal);
+      await this.saveAuth(updated, generation, signal);
       return updated;
     });
   }
 
-  private async loadAuth(): Promise<StoredYouTubeAuth | null> {
-    if (!this.secureStorage.isEncryptionAvailable()) return null;
-    try {
-      const raw = JSON.parse(await readFile(this.authFile, 'utf8')) as StoredYouTubeAccount;
-      if (raw.version !== 1 || typeof raw.encrypted !== 'string') return null;
-      const decrypted = this.secureStorage.decryptString(Buffer.from(raw.encrypted, 'base64'));
-      const value = JSON.parse(decrypted) as StoredYouTubeAuth;
-      if (!value?.tokens?.accessToken || !value.tokens.refreshToken || !Number.isFinite(value.tokens.expiresAt) || !value.account?.channelId) return null;
-      return value;
-    } catch { return null; }
+  private saveAuth(value: StoredYouTubeAuth, generation: number, signal?: AbortSignal): Promise<void> {
+    return this.authStore.save(value, () => {
+      signal?.throwIfAborted();
+      this.assertAuthGeneration(generation);
+    });
   }
 
   private assertAuthGeneration(generation: number): void {
@@ -703,21 +638,6 @@ export class YouTubeLiveService {
     const result = this.authWrites.then(operation);
     this.authWrites = result.then(() => undefined, () => undefined);
     return result;
-  }
-
-  private async writeAuth(value: StoredYouTubeAuth, generation: number, signal?: AbortSignal): Promise<void> {
-    signal?.throwIfAborted();
-    this.assertAuthGeneration(generation);
-    if (!this.secureStorage.isEncryptionAvailable()) throw new Error('Secure credential storage became unavailable. Reconnect YouTube after enabling OS secure storage.');
-    await mkdir(this.dataDirectory, { recursive: true });
-    const temporary = `${this.authFile}.${randomBytes(8).toString('hex')}.tmp`;
-    const record: StoredYouTubeAccount = { version: 1, encrypted: this.secureStorage.encryptString(JSON.stringify(value)).toString('base64') };
-    try {
-      await writeFile(temporary, JSON.stringify(record), { encoding: 'utf8', mode: 0o600 });
-      signal?.throwIfAborted();
-      this.assertAuthGeneration(generation);
-      await rename(temporary, this.authFile);
-    } finally { await rm(temporary, { force: true }).catch(() => undefined); }
   }
 
   private ingestDestination(stream: YouTubeStreamResource): string {
