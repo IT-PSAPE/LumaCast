@@ -119,7 +119,7 @@ export const CANVAS_ACTION_METADATA = defineActions('renderer', {
   // --- Video transport (renderer) ---
   'video.arm': {
     title: 'Arm video',
-    description: 'Loads a video asset onto the armed output’s video layer, ready to play, without starting playback. This changes what the audience sees right now (the first frame appears).',
+    description: 'Loads a video asset onto the armed output’s video layer and starts playing it. This changes what the audience sees right now.',
     risk: 'broadcast',
   },
   'video.clear': {
@@ -170,7 +170,7 @@ export const CANVAS_ACTION_METADATA = defineActions('renderer', {
   // --- Audio transport (renderer) ---
   'audio.arm': {
     title: 'Arm audio',
-    description: 'Loads an audio asset onto the armed output’s audio layer, ready to play, without starting playback. This changes what the audience hears once played.',
+    description: 'Loads an audio asset onto the armed output’s audio layer and starts playing it. This changes what the audience hears right now.',
     risk: 'broadcast',
   },
   'audio.clear': {
