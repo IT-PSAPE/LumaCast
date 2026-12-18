@@ -38,7 +38,7 @@
 //   coverage      with --coverage (or --only coverage): the whole suite under v8
 //                 coverage and per-area summary in coverage/
 //                 (shared, runs once)
-//   native        Cast only: the NDI native addon and frame-transport tests
+//   native        Cast only: the NDI native addon checks
 //   build         electron-vite build for the app
 //   launch        with --e2e, every app: launch the built Electron app with a
 //                 throwaway profile and assert a first window paints with no
@@ -199,8 +199,6 @@ function planFor(app, graph, options) {
   }
   if (stepEnabled('native', options, app)) {
     add('native', `${app}: NDI native tests`, 'npm', ['run', 'test:ndi-native']);
-    add('native', `${app}: NDI transport tests`, 'npm', ['run', 'test:ndi-transport']);
-    add('native', `${app}: NDI GPU output tests`, 'npm', ['run', 'test:ndi-gpu']);
   }
   if (stepEnabled('build', options, app)) {
     add('build', `${app}: build`, 'npm', ['run', `build:${app}`]);

@@ -10,11 +10,8 @@
     "build": "node-gyp rebuild",
     "clean": "node-gyp clean",
     "rebuild": "npm run clean && npm run build",
-    "build:mock-ndi": "node ../../tests/packages/ndi-native/build-mock-runtime.mjs",
-    "test:loopback": "node ../../tests/packages/ndi-native/real-loopback.node-test.mjs",
-    "test:gpu-pixel-copy": "node ../../tests/packages/ndi-native/run-gpu-pixel-copy-test.mjs",
-    "test:gpu-texture": "node ../../tests/packages/ndi-native/run-gpu-texture-test.mjs",
-    "test": "npm run build && npm run build:mock-ndi && node ../../tests/packages/ndi-native/run-pacing-test.mjs && node ../../tests/packages/ndi-native/receive.node-test.mjs && npm run test:gpu-pixel-copy"
+    "test:gpu-texture": "node ../../tests/packages/ndi-native/gpu-transfer.mjs",
+    "test": "npm run build && node --test ../../tests/packages/ndi-native/contracts.node-test.cjs ../../tests/packages/ndi-native/loopback.node-test.mjs"
   },
   "dependencies": {
     "node-addon-api": "^8.3.1"

@@ -12,6 +12,14 @@ npm run build:ndi-native
 
 `npm install` no longer auto-builds this addon. The main app can install and run without it, and NDI stays disabled until you build the addon explicitly.
 
+## Tests
+
+From the repository root, run `npm run test:ndi-native` to build the addon and check its input validation and buffer boundaries. These checks do not require the NDI runtime.
+
+On macOS and Linux, the same command also compiles a temporary synthetic runtime with the local C++ compiler and checks video and planar audio round trips. The synthetic test runs without network access and is skipped on Windows.
+
+On macOS, `npm --prefix packages/ndi-native run test:gpu-texture` checks cross-process IOSurface transfer and, when a Metal device is available, UYVY/UYVA conversion. This requires the Xcode command-line tools.
+
 ## Runtime requirements
 
 - NDI runtime/library must be installed on the host machine.
