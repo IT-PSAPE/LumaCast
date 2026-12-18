@@ -1,11 +1,12 @@
 // Deck-bundle manifest codecs (current and legacy versions).
 
 import type { ItemType, ThemeOwnerType } from '@lumacast/composition';
-import type { BundleItem, BundleItemV2, BundleManifest, BundleManifestV1, BundleManifestV2, BundleMediaReference, BundleOverlay, BundlePlaylist, BundlePlaylistRow, BundlePlaylistV1, BundlePlaylistV2, BundleSlide, BundleSlideV2, BundleStage, BundleTheme, BundleThemeV1, BundleThemeV2 } from './deck-bundle-manifest';
+import type { BundleItem, BundleItemV2, BundleManifest, BundleManifestV1, BundleManifestV2, BundleManifestV3, BundleMediaReference, BundleOverlay, BundlePlaylist, BundlePlaylistV1, BundlePlaylistV2, BundleSlide, BundleSlideV2, BundleStage, BundleTheme, BundleThemeV1, BundleThemeV2 } from './deck-bundle-manifest';
 import { child, describe, fail, isRecord, promoteValidated, rejectUnknownKeys } from './codec-core';
 import type { CodecContext } from './codec-core';
 import { expectArray, expectBoolean, expectEnum, expectFiniteNumber, expectNullableString, expectString } from './codecs-primitives';
 import { LYRIC_BLANK_SLIDE_MODES, THEME_OWNER_TYPES, decodeOverlayAnimation, decodeSlideBackground, decodeSlideElement } from './codecs-slides';
+import { RPC_CUE_FAILURE_POLICIES, RPC_CUE_KINDS, RPC_ON_SCOPE_EXITS, RPC_SCOPE_LEVELS, RPC_TRIGGER_BINDING_TARGET_TYPES, decodeAutomationSteps, decodeCuePayload } from './codecs-automation';
 
 
 // ---------------------------------------------------------------------------
@@ -13,7 +14,8 @@ import { LYRIC_BLANK_SLIDE_MODES, THEME_OWNER_TYPES, decodeOverlayAnimation, dec
 // ---------------------------------------------------------------------------
 
 export const BUNDLE_FORMAT = 'cast-deck-bundle' as const;
-export const BUNDLE_VERSION = 3 as const;
+export const BUNDLE_VERSION = 4 as const;
+const BUNDLE_VERSION_3 = 3 as const;
 const BUNDLE_PREVIOUS_VERSION = 2 as const;
 const BUNDLE_LEGACY_VERSION = 1 as const;
 const BUNDLE_LEGACY_THEME_KINDS = ['slides', 'lyrics', 'overlays'] as const;
@@ -25,6 +27,9 @@ const OVERLAY_TYPES = ['image', 'shape', 'text', 'video'] as const;
 const BACKGROUND_SOURCES = ['theme', 'local'] as const;
 const MEDIA_ELEMENT_TYPES = ['image', 'video'] as const;
 const PLAYLIST_ROW_KINDS = ['item', 'separator'] as const;
+const SLIDE_TRIGGER_TYPES = ['slide.take', 'slide.activate', 'slide.exit'] as const;
+const MEDIA_ASSET_TYPES = ['image', 'video', 'audio'] as const;
+const EXTERNAL_TARGET_KINDS = ['overlay', 'stage', 'automation'] as const;
 
 function decodeMediaReferences(value: unknown, context: CodecContext): BundleMediaReference[] {
   const references = expectArray(value, context, 'mediaReferences');
@@ -305,32 +310,6 @@ function decodeLegacyBundleManifest(value: Record<string, unknown>, context: Cod
   return promoteValidated<BundleManifestV1>(value);
 }
 
-function normalizeLegacyBundlePlaylist(playlist: BundlePlaylistV1): BundlePlaylist {
-  const rows: BundlePlaylistRow[] = [];
-  // Canonical flattening order (decision D5, matching the SQL migration and
-  // the project-backup transform): groups ordered by their own `order`, each
-  // yielding one separator row (carrying its name/colorKey) followed by its
-  // entries in the group's own order — every group yields a separator,
-  // including an empty one. The whole flattened list is renumbered 0..n.
-  const orderedGroups = playlist.groups.slice().sort((left, right) => left.order - right.order);
-  for (const group of orderedGroups) {
-    rows.push({ id: group.id, kind: 'separator', label: group.name, colorKey: group.colorKey, order: rows.length });
-    const orderedEntries = group.entries.slice().sort((left, right) => left.order - right.order);
-    for (const entry of orderedEntries) {
-      if (entry.talkId) continue;
-      rows.push({
-        id: entry.id,
-        kind: 'item',
-        presentationId: entry.presentationId,
-        lyricId: entry.lyricId,
-        order: rows.length,
-      });
-    }
-  }
-  // `libraryName` is dropped (decision D4: the library concept is gone).
-  return { id: playlist.id, name: playlist.name, order: playlist.order, rows };
-}
-
 /**
  * Converts a structurally-decoded v1 (pre-#219) bundle manifest into the
  * current v3 shape (decision D8). Pure and total: never throws on a document
@@ -342,8 +321,7 @@ function normalizeLegacyBundlePlaylist(playlist: BundlePlaylistV1): BundlePlayli
  *   `themeType: 'overlay'`; `kind: 'slides'` → `themeType: 'presentation'`
  *   (the copy lands in the presentation family). A slides theme referenced
  *   only by discarded Talk items is discarded too.
- * - playlists: flattened per `normalizeLegacyBundlePlaylist`; `libraryName`
- *   dropped (decision D4).
+ * - playlists are dropped: they stay on the computer that made the file.
  * - `mediaReferences` is carried through as decoded: every real consumer
  *   (`inspectImportBundle`, `finalizeImportBundle`) recomputes it itself via
  *   `collectBundleMediaReferences` before using it, so a decode-time value
@@ -380,7 +358,6 @@ export function normalizeBundleManifestV1(legacy: BundleManifestV1): BundleManif
     mediaReferences: legacy.mediaReferences,
     ...(legacy.overlays !== undefined ? { overlays: legacy.overlays } : {}),
     ...(legacy.stages !== undefined ? { stages: legacy.stages } : {}),
-    ...(legacy.playlists !== undefined ? { playlists: legacy.playlists.map(normalizeLegacyBundlePlaylist) } : {}),
   };
 }
 
@@ -388,22 +365,11 @@ export function normalizeBundleManifestV2(legacy: BundleManifestV2): BundleManif
   const retainedItems = legacy.items.filter(
     (item): item is BundleItemV2 & { type: ItemType } => item.type !== 'talk',
   );
-  const retainedItemIds = new Set(retainedItems.map((item) => item.id));
   const retainedThemeIds = new Set(legacy.themes.filter((theme) => theme.themeType !== 'talk').map((theme) => theme.id));
   const items: BundleItem[] = retainedItems.map((item) => ({
     ...item,
     themeId: item.themeId && retainedThemeIds.has(item.themeId) ? item.themeId : null,
     slides: item.slides.map(({ scriptBlocks: _discarded, ...slide }) => slide),
-  }));
-  const playlists: BundlePlaylist[] | undefined = legacy.playlists?.map((playlist) => ({
-    id: playlist.id,
-    name: playlist.name,
-    order: playlist.order,
-    rows: playlist.rows
-      .filter((row) => row.kind === 'separator' || (!row.talkId && (row.presentationId ? retainedItemIds.has(row.presentationId) : row.lyricId ? retainedItemIds.has(row.lyricId) : false)))
-      .map((row, order) => row.kind === 'separator'
-        ? { ...row, order }
-        : { id: row.id, kind: 'item', presentationId: row.presentationId, lyricId: row.lyricId, order }),
   }));
   return {
     format: BUNDLE_FORMAT,
@@ -414,8 +380,13 @@ export function normalizeBundleManifestV2(legacy: BundleManifestV2): BundleManif
     mediaReferences: legacy.mediaReferences,
     ...(legacy.overlays !== undefined ? { overlays: legacy.overlays } : {}),
     ...(legacy.stages !== undefined ? { stages: legacy.stages } : {}),
-    ...(playlists !== undefined ? { playlists } : {}),
   };
+}
+
+/** Version 3 matches version 4 apart from its playlists, which are dropped. */
+export function normalizeBundleManifestV3(legacy: BundleManifestV3): BundleManifest {
+  const { playlists: _dropped, version: _version, ...rest } = legacy;
+  return { ...rest, version: BUNDLE_VERSION };
 }
 
 function decodeLegacyBundleManifestV2(value: Record<string, unknown>, context: CodecContext): BundleManifestV2 {
@@ -466,6 +437,18 @@ export function decodeBundleManifest(value: unknown, context: CodecContext): Bun
   if (value.version === BUNDLE_PREVIOUS_VERSION) {
     return normalizeBundleManifestV2(decodeLegacyBundleManifestV2(value, context));
   }
+  if (value.version === BUNDLE_VERSION_3) {
+    rejectUnknownKeys(value, context, [
+      'format', 'version', 'exportedAt', 'items', 'themes', 'mediaReferences',
+      'overlays', 'stages', 'playlists',
+    ]);
+    decodeBundleContent(value, context);
+    if (value.playlists !== undefined) {
+      const playlists = expectArray(value.playlists, context, 'playlists');
+      playlists.forEach((playlist, index) => decodeBundlePlaylist(playlist, child(context, `playlists[${index}]`)));
+    }
+    return normalizeBundleManifestV3(promoteValidated<BundleManifestV3>(value));
+  }
   if (value.version !== BUNDLE_VERSION) {
     if (typeof value.version === 'number' && value.version > BUNDLE_VERSION) {
       fail(context, `future bundle version ${value.version} is not supported; this build supports version ${BUNDLE_VERSION}`);
@@ -475,9 +458,94 @@ export function decodeBundleManifest(value: unknown, context: CodecContext): Bun
 
   rejectUnknownKeys(value, context, [
     'format', 'version', 'exportedAt', 'items', 'themes', 'mediaReferences',
-    'overlays', 'stages', 'playlists',
+    'overlays', 'stages', 'cues', 'automations', 'triggers', 'mediaAssets', 'mediaFiles', 'externalTargets',
   ]);
+  decodeBundleContent(value, context);
+  decodeOptionalList(value, context, 'cues', decodeBundleCue);
+  decodeOptionalList(value, context, 'automations', decodeBundleAutomation);
+  decodeOptionalList(value, context, 'triggers', decodeBundleTrigger);
+  decodeOptionalList(value, context, 'mediaAssets', decodeBundleMediaAsset);
+  decodeOptionalList(value, context, 'mediaFiles', decodeBundleMediaFile);
+  decodeOptionalList(value, context, 'externalTargets', decodeBundleExternalTarget);
+  return promoteValidated<BundleManifest>(value);
+}
 
+function decodeOptionalList(value: Record<string, unknown>, context: CodecContext, field: string, decode: (entry: unknown, context: CodecContext) => void): void {
+  if (value[field] === undefined) return;
+  expectArray(value[field], context, field).forEach((entry, index) => decode(entry, child(context, `${field}[${index}]`)));
+}
+
+function decodeBundleCue(value: unknown, context: CodecContext): void {
+  if (!isRecord(value)) fail(context, 'cue must be an object');
+  rejectUnknownKeys(value, context, ['id', 'kind', 'payload', 'failurePolicy']);
+  expectString(value.id, context, 'id');
+  expectEnum(value.kind, context, 'kind', RPC_CUE_KINDS);
+  decodeCuePayload(value.payload, child(context, 'payload'));
+  expectEnum(value.failurePolicy, context, 'failurePolicy', RPC_CUE_FAILURE_POLICIES);
+}
+
+function decodeBundleAutomation(value: unknown, context: CodecContext): void {
+  if (!isRecord(value)) fail(context, 'automation must be an object');
+  rejectUnknownKeys(value, context, ['id', 'name', 'description', 'order', 'scopeLevel', 'onScopeExit', 'loopEnabled', 'loopCount', 'steps']);
+  expectString(value.id, context, 'id');
+  expectString(value.name, context, 'name');
+  expectString(value.description, context, 'description');
+  expectFiniteNumber(value.order, context, 'order');
+  expectEnum(value.scopeLevel, context, 'scopeLevel', RPC_SCOPE_LEVELS);
+  expectEnum(value.onScopeExit, context, 'onScopeExit', RPC_ON_SCOPE_EXITS);
+  expectBoolean(value.loopEnabled, context, 'loopEnabled');
+  if (value.loopCount !== null) expectFiniteNumber(value.loopCount, context, 'loopCount');
+  decodeAutomationSteps(value.steps, child(context, 'steps'));
+}
+
+function decodeBundleTrigger(value: unknown, context: CodecContext): void {
+  if (!isRecord(value)) fail(context, 'trigger must be an object');
+  rejectUnknownKeys(value, context, ['id', 'triggerType', 'sourceId', 'targetType', 'targetId', 'config', 'enabled']);
+  expectString(value.id, context, 'id');
+  expectEnum(value.triggerType, context, 'triggerType', SLIDE_TRIGGER_TYPES);
+  expectString(value.sourceId, context, 'sourceId');
+  expectEnum(value.targetType, context, 'targetType', RPC_TRIGGER_BINDING_TARGET_TYPES);
+  expectString(value.targetId, context, 'targetId');
+  if (!isRecord(value.config)) fail(child(context, 'config'), 'must be an object');
+  expectBoolean(value.enabled, context, 'enabled');
+}
+
+function expectNullableFiniteNumber(value: unknown, context: CodecContext, field: string): void {
+  if (value !== null) expectFiniteNumber(value, context, field);
+}
+
+function decodeBundleMediaAsset(value: unknown, context: CodecContext): void {
+  if (!isRecord(value)) fail(context, 'media asset must be an object');
+  rejectUnknownKeys(value, context, ['id', 'type', 'name', 'src', 'width', 'height', 'duration']);
+  expectString(value.id, context, 'id');
+  expectEnum(value.type, context, 'type', MEDIA_ASSET_TYPES);
+  expectString(value.name, context, 'name');
+  expectString(value.src, context, 'src');
+  expectNullableFiniteNumber(value.width, context, 'width');
+  expectNullableFiniteNumber(value.height, context, 'height');
+  expectNullableFiniteNumber(value.duration, context, 'duration');
+}
+
+function decodeBundleMediaFile(value: unknown, context: CodecContext): void {
+  if (!isRecord(value)) fail(context, 'media file must be an object');
+  rejectUnknownKeys(value, context, ['source', 'entry', 'size']);
+  expectString(value.source, context, 'source');
+  const entry = expectString(value.entry, context, 'entry');
+  if (!/^media\/[^/\\]+$/.test(entry) || entry === 'media/.' || entry === 'media/..') fail(child(context, 'entry'), 'must name a file under media/');
+  const size = expectFiniteNumber(value.size, context, 'size');
+  if (size < 0) fail(child(context, 'size'), 'must not be negative');
+}
+
+function decodeBundleExternalTarget(value: unknown, context: CodecContext): void {
+  if (!isRecord(value)) fail(context, 'target must be an object');
+  rejectUnknownKeys(value, context, ['kind', 'id', 'name']);
+  expectEnum(value.kind, context, 'kind', EXTERNAL_TARGET_KINDS);
+  expectString(value.id, context, 'id');
+  expectString(value.name, context, 'name');
+}
+
+/** The sections versions 3 and 4 share. */
+function decodeBundleContent(value: Record<string, unknown>, context: CodecContext): void {
   expectString(value.exportedAt, context, 'exportedAt');
 
   const items = expectArray(value.items, context, 'items');
@@ -498,10 +566,4 @@ export function decodeBundleManifest(value: unknown, context: CodecContext): Bun
     stages.forEach((stage, index) => decodeBundleStage(stage, child(context, `stages[${index}]`)));
   }
 
-  if (value.playlists !== undefined) {
-    const playlists = expectArray(value.playlists, context, 'playlists');
-    playlists.forEach((playlist, index) => decodeBundlePlaylist(playlist, child(context, `playlists[${index}]`)));
-  }
-
-  return promoteValidated<BundleManifest>(value);
 }

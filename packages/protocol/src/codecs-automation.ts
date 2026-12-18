@@ -69,7 +69,7 @@ export function decodeCuePayloadJson(json: string, context: CodecContext): CuePa
 // decodeCuePayload above rather than re-validating the discriminated union.
 // ---------------------------------------------------------------------------
 
-const RPC_CUE_KINDS = [
+export const RPC_CUE_KINDS = [
   'overlay.activate',
   'overlay.clear',
   'overlay.clearAll',
@@ -84,11 +84,11 @@ const RPC_CUE_KINDS = [
   'layer.clearAll',
   'flow.lifecycle',
 ] as const;
-const RPC_CUE_FAILURE_POLICIES = ['continue', 'abort'] as const;
-const RPC_SCOPE_LEVELS = ['global', 'item', 'slide'] as const;
-const RPC_ON_SCOPE_EXITS = ['cancel', 'revert', 'none'] as const;
+export const RPC_CUE_FAILURE_POLICIES = ['continue', 'abort'] as const;
+export const RPC_SCOPE_LEVELS = ['global', 'item', 'slide'] as const;
+export const RPC_ON_SCOPE_EXITS = ['cancel', 'revert', 'none'] as const;
 const RPC_TRIGGER_TYPES = ['slide.take', 'slide.activate', 'slide.exit', 'app.startup'] as const;
-const RPC_TRIGGER_BINDING_TARGET_TYPES = ['cue', 'automation'] as const;
+export const RPC_TRIGGER_BINDING_TARGET_TYPES = ['cue', 'automation'] as const;
 
 export const decodeCueCreateInput: Decoder<CueCreateInput> = d.object({
   required: { kind: d.enumOf(RPC_CUE_KINDS), payload: decodeCuePayload },

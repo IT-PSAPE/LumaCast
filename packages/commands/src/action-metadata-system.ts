@@ -96,18 +96,18 @@ export const SYSTEM_ACTION_METADATA = defineActions('main', {
     risk: 'read',
   },
   'project.exportBundle': {
-    title: 'Export item bundle',
-    description: 'Writes the given items (and their media) to a portable bundle file at the given filesystem path. Writes outside the project, so treat as a filesystem access. Returns the written file path and item count.',
+    title: 'Export bundle',
+    description: 'Writes the chosen presentations, lyrics, themes, overlays, stages and automations to a portable .cst file at the given filesystem path. Item themes, the cues automations use and the triggers on exported slides go with them; media files go in only when includeMedia is true. Playlists, devices, outputs and settings never do. Writes outside the project, so treat as a filesystem access. Returns the written file path and how many things it holds.',
     risk: 'filesystem',
   },
   'project.inspectBundle': {
     title: 'Inspect import bundle',
-    description: 'Reads a bundle file from the filesystem and reports its contents and any broken media references, without importing it. Call before project.importBundle to decide how to resolve conflicts. Returns the inspection report.',
+    description: 'Reads a bundle file from the filesystem without importing it. Reports what already exists here (same name and kind) and what needs connecting: overlays, stages or automations its cues point at, and missing media files. Call before project.importBundle to choose Keep both, Replace or Skip for each conflict. Returns the inspection report.',
     risk: 'filesystem',
   },
   'project.importBundle': {
     title: 'Import bundle',
-    description: 'Merges a previously inspected bundle’s items into the current project, applying the given decisions for any broken references. Returns the resulting project row counts.',
+    description: 'Imports a previously inspected bundle. Each conflict is kept as a second copy, replaces the one here, or is skipped (the default). Missing links never block the import: anything not connected now waits, and each place that uses it shows a warning. Returns the project and what still needs connecting.',
     risk: 'destructive',
   },
   'project.restoreBackup': {

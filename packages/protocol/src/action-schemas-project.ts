@@ -6,9 +6,9 @@ import type { Schema } from './schema';
 import { fail } from './codecs';
 import { PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION, ProjectBackupValidationError } from './project-backup-specs';
 import { validateProjectBackup } from './project-backup-validation';
-import type { SearchContentInput, BundleExportOptions } from './rpc-inputs';
+import type { SearchContentInput, BundleExportSelection } from './rpc-inputs';
 import type { NdiOutputConfig } from './ndi-observability';
-import type { BundleBrokenReferenceDecision, BundleBrokenReferenceAction } from './rpc-results';
+import type { BundleConflictAction, BundleImportInput } from './rpc-results';
 import type { ProjectBackup, ProjectBackupTables, ProjectBackupItemRow, ProjectBackupSlideRow, ProjectBackupSlideElementRow, ProjectBackupPlaylistRow, ProjectBackupPlaylistEntryRow, ProjectBackupMediaAssetRow, ProjectBackupOverlayRow, ProjectBackupThemeRow, ProjectBackupStageRow, ProjectBackupSlideTagRow, ProjectBackupTimerRow, ProjectBackupCueRow, ProjectBackupAutomationRow, ProjectBackupTriggerBindingRow, ProjectBackupPlaybackScheduleRow } from './project-backup';
 import { idSchema } from './action-schemas-common';
 import { TIMER_FORMAT_VALUES, TIMER_KIND_VALUES, elementLayerSchema } from './action-schemas-elements';
@@ -24,34 +24,41 @@ export const searchContentSchema = s.object({
   limit: s.optional(s.number({ min: 0 }).describe('Defaults to 50')),
 }) satisfies Schema<SearchContentInput>;
 
-const bundleExportOptionsSchema = s.object({
-  includeAllThemes: s.optional(s.boolean()),
-  includeOverlays: s.optional(s.boolean()),
-  includeStages: s.optional(s.boolean()),
-  playlistIds: s.optional(s.array(idSchema).describe('Restrict export to these playlists; omit to export every playlist')),
-}) satisfies Schema<BundleExportOptions>;
+const bundleExportSelectionSchema = s.object({
+  itemIds: s.array(idSchema).describe('Presentations and lyrics. Their themes go with them.'),
+  themeIds: s.optional(s.array(idSchema)),
+  overlayIds: s.optional(s.array(idSchema)),
+  stageIds: s.optional(s.array(idSchema)),
+  automationIds: s.optional(s.array(idSchema).describe('Automations travel with the cues they use')),
+  includeMedia: s.optional(s.boolean().describe('Put the media files in the bundle. Defaults to false')),
+}) satisfies Schema<BundleExportSelection>;
 
 export const projectExportBundleSchema = s.object({
-  itemIds: s.array(idSchema),
   filePath: s.string().describe('Absolute filesystem path to write the bundle file to'),
-  options: s.optional(bundleExportOptionsSchema),
+  selection: bundleExportSelectionSchema,
 });
 
 export const projectInspectBundleSchema = s.object({
   filePath: s.string().describe('Absolute filesystem path of a bundle file'),
 });
 
-const BUNDLE_BROKEN_REFERENCE_ACTION_VALUES = ['replace', 'remove', 'leave'] as const satisfies readonly BundleBrokenReferenceAction[];
+const BUNDLE_CONFLICT_ACTION_VALUES = ['keep-both', 'replace', 'skip'] as const satisfies readonly BundleConflictAction[];
 
-const bundleBrokenReferenceDecisionSchema = s.object({
-  source: s.string().describe('The broken media source string, exactly as reported by project.inspectBundle'),
-  action: s.enum(BUNDLE_BROKEN_REFERENCE_ACTION_VALUES),
-  replacementPath: s.optional(s.string().describe('Absolute filesystem path to substitute; required when action is "replace"')),
-}) satisfies Schema<BundleBrokenReferenceDecision>;
+const bundleImportInputSchema = s.object({
+  decisions: s.array(s.object({
+    key: s.string().describe('A conflict key, exactly as reported by project.inspectBundle'),
+    action: s.enum(BUNDLE_CONFLICT_ACTION_VALUES),
+  })).describe('One per conflict. A conflict left out is skipped'),
+  connections: s.array(s.object({
+    key: s.string().describe('A connection key, exactly as reported by project.inspectBundle'),
+    targetId: s.optional(idSchema.describe('A local overlay, stage or automation to use instead')),
+    replacementPath: s.optional(s.string().describe('Absolute filesystem path of a replacement media file')),
+  })).describe('Connections to make now. Anything left out waits to be connected'),
+}) satisfies Schema<BundleImportInput>;
 
 export const projectImportBundleSchema = s.object({
   filePath: s.string().describe('Absolute filesystem path of a bundle previously inspected via project.inspectBundle'),
-  decisions: s.array(bundleBrokenReferenceDecisionSchema),
+  input: bundleImportInputSchema,
 });
 
 // --- project.restoreBackup: the full ProjectBackup envelope --------------

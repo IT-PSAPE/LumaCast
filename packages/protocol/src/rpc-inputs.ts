@@ -167,7 +167,7 @@ export type StageUpdateInput = Infer<typeof C.decodeStageUpdateInput>;
 
 export type MediaAssetCreateInput = Infer<typeof C.decodeMediaAssetCreateInput>;
 
-export type BundleExportOptions = Infer<typeof C.decodeBundleExportOptions>;
+export type BundleExportSelection = Infer<typeof C.decodeBundleExportSelection>;
 
 /**
  * Argument for `exportTextFile` (issue markers-package): a save-dialog-and-write

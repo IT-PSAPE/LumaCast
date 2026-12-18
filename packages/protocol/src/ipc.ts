@@ -4,7 +4,7 @@ import type { ItemRef, ItemType, LyricBlankSlideMode, MediaAssetType, SlideTag, 
 import type {
   CueCreateInput,
   CueUpdateInput,
-  BundleExportOptions,
+  BundleExportSelection,
   ElementCreateInput,
   ElementUpdateInput,
   ExportTextFileInput,
@@ -38,7 +38,9 @@ import type {
 } from './rpc-inputs';
 import type {
   AppSnapshot,
-  BundleBrokenReferenceDecision,
+  BundleExportEstimate,
+  BundleImportInput,
+  BundleImportResult,
   BundleInspection,
   ItemDetail,
   ItemSummary,
@@ -140,11 +142,13 @@ interface RpcMethodSignatures {
   chooseBundleExportPath: (suggestedName: string) => Promise<string | null>;
   chooseBundleImportPath: () => Promise<string | null>;
   chooseImportReplacementMediaPath: (kind: MediaAssetType) => Promise<string | null>;
-  exportBundle: (itemIds: Id[], filePath: string, options?: BundleExportOptions) => Promise<{ filePath: string; itemCount: number }>;
+  exportBundle: (filePath: string, selection: BundleExportSelection) => Promise<{ filePath: string; contentCount: number }>;
+  /** What `exportBundle` would write: the number of things and roughly how many bytes. */
+  estimateBundleExport: (selection: BundleExportSelection) => Promise<BundleExportEstimate>;
   /** Save-dialog-and-write in one round trip for a small renderer-generated text file (e.g. the audio-sync editor's lyric export). `null` when the user cancels the dialog. */
   exportTextFile: (input: ExportTextFileInput) => Promise<{ path: string } | null>;
   inspectImportBundle: (filePath: string) => Promise<BundleInspection>;
-  finalizeImportBundle: (filePath: string, decisions: BundleBrokenReferenceDecision[]) => Promise<AppSnapshot>;
+  finalizeImportBundle: (filePath: string, input: BundleImportInput) => Promise<BundleImportResult>;
   listCues: () => Promise<Cue[]>;
   createCue: (input: CueCreateInput) => Promise<SnapshotPatch>;
   updateCue: (input: CueUpdateInput) => Promise<SnapshotPatch>;
@@ -625,6 +629,7 @@ export const IPC = {
   chooseBundleImportPath: 'cast:chooseBundleImportPath',
   chooseImportReplacementMediaPath: 'cast:chooseImportReplacementMediaPath',
   exportBundle: 'cast:exportBundle',
+  estimateBundleExport: 'cast:estimateBundleExport',
   exportTextFile: 'cast:exportTextFile',
   inspectImportBundle: 'cast:inspectImportBundle',
   finalizeImportBundle: 'cast:finalizeImportBundle',

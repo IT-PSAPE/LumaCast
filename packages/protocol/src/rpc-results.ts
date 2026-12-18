@@ -1,6 +1,5 @@
 import type { Id } from '@lumacast/kernel';
 import type {
-  ItemType,
   ItemRef,
   LyricBlankSlideMode,
   ThemeOwnerType,
@@ -19,7 +18,6 @@ import type {
   SlideTag,
   MediaAsset,
   MediaAssetType,
-  OverlayType,
   Overlay,
   OverlayAnimation,
   PresentationTheme,
@@ -31,7 +29,6 @@ import type {
   Timer,
 } from '@lumacast/composition';
 import type { Cue, Automation, PlaybackSchedule, TriggerBinding } from '@lumacast/automation';
-import type { BundleMediaReference } from './deck-bundle-manifest';
 
 // ---------------------------------------------------------------------------
 // RPC query/result shapes (issue #154, parent #116): the return-value side of
@@ -87,71 +84,80 @@ export interface AppSnapshot {
   timers?: Timer[];
 }
 
-export interface BundleInspectionItem {
-  id: Id;
-  title: string;
-  type: ItemType;
-  slideCount: number;
-  themeId: Id | null;
-}
+// ---------------------------------------------------------------------------
+// Deck bundle (.cst) import. Import never stops for a preview: it stops only
+// when something in the file already exists here, or needs connecting.
+// ---------------------------------------------------------------------------
 
-export interface BundleInspectionTheme {
-  id: Id;
-  name: string;
-  themeType: ThemeOwnerType;
-}
+/** The kinds a .cst file carries, one row each on the export list. */
+export type BundleContentKind = 'presentation' | 'lyric' | 'theme' | 'overlay' | 'stage' | 'automation';
 
-export interface BundleInspectionOverlay {
-  id: Id;
-  name: string;
-  type: OverlayType;
-}
-
-export interface BundleInspectionStage {
-  id: Id;
+/** Something in the file with the same name and kind as something here. `key` is `kind:fileId`. */
+export interface BundleImportConflict {
+  key: string;
+  kind: BundleContentKind;
   name: string;
 }
 
-export interface BundleInspectionPlaylist {
-  id: Id;
-  name: string;
-  separatorCount: number;
-  entryCount: number;
-}
+/** What a missing link points at: a cue's overlay, stage or automation, or a media file. */
+export type BundleConnectionKind = 'overlay' | 'stage' | 'automation' | 'media';
 
-export interface BrokenBundleReference {
-  source: string;
-  elementTypes: Array<'image' | 'video'>;
-  occurrenceCount: number;
-  itemTitles: string[];
-  themeNames: string[];
-  overlayNames: string[];
-  stageNames: string[];
+/** Something the file uses that isn't here. It never blocks the import: it waits to be connected. */
+export interface BundleImportConnection {
+  key: string;
+  kind: BundleConnectionKind;
+  name: string;
+  /** Names of the things that use it. */
+  usedIn: string[];
+  /** For media: the library kind a replacement file must be. */
+  mediaType?: MediaAssetType;
 }
 
 export interface BundleInspection {
   exportedAt: string;
-  itemCount: number;
-  themeCount: number;
-  mediaReferenceCount: number;
-  overlayCount: number;
-  stageCount: number;
-  playlistCount: number;
-  items: BundleInspectionItem[];
-  themes: BundleInspectionTheme[];
-  overlays: BundleInspectionOverlay[];
-  stages: BundleInspectionStage[];
-  playlists: BundleInspectionPlaylist[];
-  mediaReferences: BundleMediaReference[];
-  brokenReferences: BrokenBundleReference[];
+  /** Everything in the file: items, themes, overlays, stages and automations. */
+  contentCount: number;
+  conflicts: BundleImportConflict[];
+  connections: BundleImportConnection[];
 }
 
-export type BundleBrokenReferenceAction = 'replace' | 'remove' | 'leave';
+export type BundleConflictAction = 'keep-both' | 'replace' | 'skip';
 
-export interface BundleBrokenReferenceDecision {
-  source: string;
-  action: BundleBrokenReferenceAction;
+export interface BundleImportDecision {
+  key: string;
+  action: BundleConflictAction;
+}
+
+/** A connection made in the import dialog: a local overlay, stage or automation, or a replacement file. */
+export interface BundleImportConnectionChoice {
+  key: string;
+  targetId?: Id;
   replacementPath?: string;
+}
+
+export interface BundleImportInput {
+  /** Conflicts left out are skipped. */
+  decisions: BundleImportDecision[];
+  connections: BundleImportConnectionChoice[];
+}
+
+/** One thing still waiting after an import, pointing at the imported rows that use it. */
+export interface BundlePendingConnection extends BundleImportConnection {
+  /** Overlay, stage and automation: the imported cues that point at nothing yet. */
+  cueIds: Id[];
+  /** Media: the imported library row whose file is missing. */
+  mediaAssetId?: Id;
+}
+
+export interface BundleImportResult {
+  snapshot: AppSnapshot;
+  pending: BundlePendingConnection[];
+}
+
+/** What the export list adds up to: the sentence under the list reads "86 items, about 1.4 GB". */
+export interface BundleExportEstimate {
+  contentCount: number;
+  byteSize: number;
 }
 
 // ---------------------------------------------------------------------------

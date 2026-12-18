@@ -1,10 +1,18 @@
 import type { Id } from '@lumacast/kernel';
-import type { ItemType, LyricBlankSlideMode, SlideBackground, SlideBackgroundSource, SlideElement, OverlayType, OverlayAnimation, ThemeOwnerType } from '@lumacast/composition';
+import type { ItemType, LyricBlankSlideMode, MediaAssetType, SlideBackground, SlideBackgroundSource, SlideElement, OverlayType, OverlayAnimation, ThemeOwnerType } from '@lumacast/composition';
+import type { AutomationStep, CueFailurePolicy, CueKind, CuePayload, OnScopeExit, ScopeLevel, TriggerBindingTargetType, TriggerType } from '@lumacast/automation';
 
 // ---------------------------------------------------------------------------
 // The .cst file contract is shared by the archive reader and the repository.
 //
-// Manifest version 3 contains only presentations and lyrics. Playlists are
+// Version 4 carries what a person picks to share: presentations, lyrics,
+// themes, overlays, stages and automations, with the cues they use, the
+// triggers on exported slides, and optionally the media files themselves.
+// Playlists, devices, outputs and settings stay on the computer that made
+// the file, so version 4 has no playlists. Older files are read and their
+// playlists dropped.
+//
+// Version 3 contained only presentations and lyrics. Playlists are
 // flat rows (item entries interleaved with separators) instead of entries
 // nested inside groups; items are typed by `ItemType` (there is no unified
 // deck-item concept); themes are tagged by `themeType` (which of the four
@@ -120,7 +128,84 @@ export interface BundlePlaylist {
   rows: BundlePlaylistRow[];
 }
 
+/** A cue an exported automation or slide trigger uses. Its payload still names the exporting workspace's ids. */
+export interface BundleCue {
+  id: Id;
+  kind: CueKind;
+  payload: CuePayload;
+  failurePolicy: CueFailurePolicy;
+}
+
+export interface BundleAutomation {
+  id: Id;
+  name: string;
+  description: string;
+  order: number;
+  scopeLevel: ScopeLevel;
+  onScopeExit: OnScopeExit;
+  loopEnabled: boolean;
+  loopCount: number | null;
+  steps: AutomationStep[];
+}
+
+/** A slide trigger. `sourceId` is a slide in this file; the target is a cue or automation in this file. */
+export interface BundleTrigger {
+  id: Id;
+  triggerType: Exclude<TriggerType, 'app.startup'>;
+  sourceId: Id;
+  targetType: TriggerBindingTargetType;
+  targetId: Id;
+  config: Record<string, unknown>;
+  enabled: boolean;
+}
+
+/** A media library row something in this file uses: a cue's video or song, or a slide element's linked asset. */
+export interface BundleMediaAsset {
+  id: Id;
+  type: MediaAssetType;
+  name: string;
+  src: string;
+  width: number | null;
+  height: number | null;
+  duration: number | null;
+}
+
+/** A media file stored in the archive. It stands in for every use of `source` in this file. */
+export interface BundleMediaFile {
+  source: string;
+  /** The archive entry, `media/<name>`. */
+  entry: string;
+  size: number;
+}
+
+export type BundleExternalTargetKind = 'overlay' | 'stage' | 'automation';
+
+/** Something a cue points at that isn't in this file. Its name lets the importer connect it. */
+export interface BundleExternalTarget {
+  kind: BundleExternalTargetKind;
+  id: Id;
+  name: string;
+}
+
 export interface BundleManifest {
+  format: 'cast-deck-bundle';
+  version: 4;
+  exportedAt: string;
+  items: BundleItem[];
+  themes: BundleTheme[];
+  mediaReferences: BundleMediaReference[];
+  overlays?: BundleOverlay[];
+  stages?: BundleStage[];
+  cues?: BundleCue[];
+  automations?: BundleAutomation[];
+  triggers?: BundleTrigger[];
+  mediaAssets?: BundleMediaAsset[];
+  mediaFiles?: BundleMediaFile[];
+  externalTargets?: BundleExternalTarget[];
+}
+
+/** What builds before version 4 wrote. Read only: import drops its playlists. */
+export interface BundleManifestV3 {
   format: 'cast-deck-bundle';
   version: 3;
   exportedAt: string;

@@ -3,7 +3,7 @@
 import { SLIDE_TAG_COLOR_KEYS } from '@lumacast/composition';
 import type { SlideTag, ItemRef, ItemType, Timer, TimerFormat, TimerKind, TimerThreshold } from '@lumacast/composition';
 import type { ElementCreateInput, ElementUpdateInput, ExportTextFileInput } from './rpc-inputs';
-import type { BundleBrokenReferenceDecision } from './rpc-results';
+import type { BundleImportInput } from './rpc-results';
 import type { InlineWindowMenuBounds, ItemCreateInput, ItemDuplicateInput, LyricSaveInput, LyricSaveSlideInput } from './ipc';
 import { child, describe, fail, isRecord, promoteValidated, rejectUnknownKeys } from './codec-core';
 import type { CodecContext } from './codec-core';
@@ -517,19 +517,24 @@ export const decodeSearchContentInput = d.object({
 // once read off disk; these cover the surrounding renderer-supplied args).
 // ---------------------------------------------------------------------------
 
-export const decodeBundleExportOptions = d.object({
+/** What to put in a .cst file. The themes of exported items always go with them. */
+export const decodeBundleExportSelection = d.object({
+  required: { itemIds: d.arrayOf(d.string) },
   optional: {
-    includeAllThemes: d.boolean,
-    includeOverlays: d.boolean,
-    includeStages: d.boolean,
-    playlistIds: d.arrayOf(d.string),
+    themeIds: d.arrayOf(d.string),
+    overlayIds: d.arrayOf(d.string),
+    stageIds: d.arrayOf(d.string),
+    automationIds: d.arrayOf(d.string),
+    includeMedia: d.boolean,
   },
 });
 
-const RPC_BROKEN_REFERENCE_ACTIONS = ['replace', 'remove', 'leave'] as const;
+const RPC_BUNDLE_CONFLICT_ACTIONS = ['keep-both', 'replace', 'skip'] as const;
 
 /** `replacementPath` is a filesystem path the renderer chose via a native file dialog. */
-export const decodeBundleBrokenReferenceDecision: Decoder<BundleBrokenReferenceDecision> = d.object({
-  required: { source: d.string, action: d.enumOf(RPC_BROKEN_REFERENCE_ACTIONS) },
-  optional: { replacementPath: d.string },
+export const decodeBundleImportInput: Decoder<BundleImportInput> = d.object({
+  required: {
+    decisions: d.arrayOf(d.object({ required: { key: d.string, action: d.enumOf(RPC_BUNDLE_CONFLICT_ACTIONS) } })),
+    connections: d.arrayOf(d.object({ required: { key: d.string }, optional: { targetId: d.string, replacementPath: d.string } })),
+  },
 });

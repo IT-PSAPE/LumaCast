@@ -197,9 +197,9 @@ const BINDINGS = {
   'project.getSnapshot': { method: 'getSnapshot', args: [] },
   'project.getOverview': { method: 'getProjectOverview', args: [] },
   'project.search': { method: 'searchContent', args: ['input'] },
-  'project.exportBundle': { method: 'exportBundle', args: ['itemIds', 'filePath', 'options'] },
+  'project.exportBundle': { method: 'exportBundle', args: ['filePath', 'selection'] },
   'project.inspectBundle': { method: 'inspectImportBundle', args: ['filePath'] },
-  'project.importBundle': { method: 'finalizeImportBundle', args: ['filePath', 'decisions'] },
+  'project.importBundle': { method: 'finalizeImportBundle', args: ['filePath', 'input'] },
   'project.restoreBackup': { method: 'restoreProjectBackup', args: ['input'] },
 
   // --- Output ---
