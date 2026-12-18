@@ -2,7 +2,7 @@
 // release's latest*.yml proves the download matches what that same release
 // published; it says nothing about who published it. The OS signature does.
 //
-// Policy (see docs/adr/0130): the trust anchor is LumaCloud's own signature.
+// Policy: the trust anchor is LumaCloud's own signature.
 //  - Cloud is validly signed  -> enforce: an artifact must be validly signed
 //    by the same team (macOS) / publisher (Windows), else it is refused.
 //  - Cloud is unsigned        -> never run an artifact whose signature is

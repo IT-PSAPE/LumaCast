@@ -1,16 +1,11 @@
 # Stream macOS audio tap helper
 
-An Objective-C command-line tool that gives LumaStream the same
-application and system audio capture on macOS that `AudioLoopback.exe` provides
-on Windows. It uses Core Audio process taps (`AudioHardwareCreateProcessTap`),
-has no third-party dependencies or Swift runtime, and is built as a universal
-binary by `node script/prepare-application-audio.mjs` (which `npm run dev` and
-`npm run dist:mac` call for you) using only the Xcode Command Line Tools:
+Stream captures application and system audio with Core Audio process taps.
+With Xcode Command Line Tools installed, build the universal helper from the
+repository root.
 
 ```sh
-clang -fobjc-arc -O2 -mmacosx-version-min=13.0 -arch arm64 -arch x86_64 main.m pcm-writer.c \
-  -framework Foundation -framework AppKit -framework CoreAudio -framework AVFoundation \
-  -o build/lumastream-audio-tap
+npm run prepare:application-audio --workspace apps/stream
 ```
 
 ## Contract

@@ -35,13 +35,7 @@ export const MAX_CUE_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_PATH_LENGTH = 4096;
 
 // ---- Collaborator interfaces --------------------------------------------
-// Narrow shapes rather than the concrete classes: a fake satisfying these
-// needs no Electron/fs runtime, which is what lets ipc.test.ts exercise
-// createIpcHandlers directly. The concrete implementations
-// (MediaAdmissions, RecentProjectsStore, ExportSinkRegistry) already match
-// these shapes structurally, so main/index.ts passes the instances straight
-// through with no wrapper.
-
+// Narrow interfaces keep handlers independent of Electron and filesystem setup.
 export interface IpcMediaAdmissions {
   admit(path: string, kind: ImportKind): Promise<ImportedFile>;
   isAdmitted(path: string): boolean;

@@ -1,32 +1,24 @@
 # @lumacast/photo-imaging
 
-Node-side photo inspection, rendering, RAW decoding, auto-tone analysis, and
-the render worker pool. It uses `@lumacast/photo-model` for recipe and image
-types. The renderer process should call image work through its app's IPC
-contract; this package is for Node processes and Node workers.
+Node-side photo inspection, rendering, RAW decoding, auto-tone analysis and the
+render worker pool. The renderer accesses processing through its app's IPC
+bridge.
 
 ## Portable package check
 
-Run `npm run verify:portable --workspace @lumacast/photo-imaging` to build
-compiled Node ESM artifacts, pack imaging and its model companion, install both
-offline into an isolated consumer, exercise raster and RAW inspection/render,
-and check strict NodeNext declarations. The RAW smoke uses the deterministic
-synthetic DNG fixture shared with the photo-library RAW integration test. It
-resolves third-party packages from the root lockfile and local npm cache, so it
-checks offline installation with a warm cache, not a cold-cache install.
+```sh
+npm run verify:portable --workspace @lumacast/photo-imaging
+```
 
-Append `-- --pack-destination <directory>` to retain both package tarballs and
-a runnable consumer proof directory. The generated artifacts are local npm
-packages; they are not published.
+The check packs imaging and its model companion, installs them offline from the
+local npm cache, exercises raster and RAW processing, and checks NodeNext types.
+Append `-- --pack-destination <directory>` to retain the tarballs and consumer.
 
 ## Consumer requirements
 
-The portable package targets Node.js 22.18 or newer and depends on Sharp's
-platform-specific binary package plus `libraw-wasm` and its physical WASM file.
-Keep `worker.js` and `raw-decoder.mjs` beside `index.js`; the default
-`RenderPool` and RAW decoder resolve those package-owned workers there. The
-`./raw-decoder.mjs` export is available to app bundlers that need to copy the
-decoder into a different resource layout.
+Node.js 22.18 or newer, Sharp's platform binary and the LibRaw WASM file are
+required. Keep `worker.js` and `raw-decoder.mjs` beside `index.js` in the
+portable build. The `./raw-decoder.mjs` export supports alternate bundle layouts.
 
-The calibrated Lensfun profile subset is distributed under CC BY-SA 3.0; see
-[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+The calibrated Lensfun profiles are distributed under CC BY-SA 3.0. See
+[third-party notices](THIRD_PARTY_NOTICES.md).

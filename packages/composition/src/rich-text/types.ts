@@ -1,12 +1,5 @@
-// Canonical Rich Text model — see CONTEXT.md "Rich Text" glossary and
-// docs/superpowers/specs/2026-06-02-rich-text-design.md §4.
-//
-// A Rich Body is an ordered list of Blocks; a Block is one paragraph or list
-// item of Runs; a Run is a contiguous span sharing the same Run-level style.
-// A Run stores ONLY the attributes it overrides — anything unset inherits the
-// Box-level style at resolve time (see ./resolve). Font family is always
-// Box-level and never appears here; font size may be overridden per Run as an
-// absolute px value (same unit as the Box-level `fontSize`).
+// Each block holds a paragraph or list item. A run stores only overrides,
+// inheriting all other styles, including font family, from its box.
 
 export interface RichRun {
   text: string;

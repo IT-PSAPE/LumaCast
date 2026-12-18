@@ -1,4 +1,4 @@
-// The replace journal (ADR-0137): one small JSON file in userData listing the
+// The replace journal: one small JSON file in userData listing the
 // app replacements currently in flight. An adapter writes an entry before it
 // moves an installed app aside and removes it once the swap is committed or
 // rolled back; anything still listed at startup was interrupted and is

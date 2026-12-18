@@ -1,4 +1,4 @@
-// The signed release manifest (ADR-0137). CI writes `suite-manifest.json` into
+// The signed release manifest. CI writes `suite-manifest.json` into
 // every version release and signs the exact file bytes with Ed25519
 // (`suite-manifest.json.sig`, base64). This module is only the plain-data
 // half: the shape, a strict parser and lookups. Verifying the signature needs

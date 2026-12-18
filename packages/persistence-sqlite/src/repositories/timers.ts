@@ -69,7 +69,7 @@ export interface TimersInternals {
 }
 
 export const timersApi = defineMethods<TimersApi>({
-  // ─── Timers (ADR-0042) ──────────────────────────────────────────────────
+  // ─── Timers ──────────────────────────────────────────────────
 
   listTimers(): Timer[] {
     const rows = this.db

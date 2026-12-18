@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-// Creates the Ed25519 keypair that signs release manifests (ADR-0137).
+// Creates the Ed25519 keypair that signs release manifests.
 //
 //   node tool/release/generate-manifest-key.mjs <path-for-private-key.pem>
 //

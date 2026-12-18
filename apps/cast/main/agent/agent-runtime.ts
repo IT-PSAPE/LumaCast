@@ -26,7 +26,7 @@ import { createProviderAdapter } from './providers';
 import type { AssistantPart, ProviderErrorCode, ProviderMessage, ProviderToolDefinition } from './providers';
 
 /**
- * The in-app assistant's model loop (ADR-0038).
+ * The in-app assistant's model loop.
  *
  * Everything a provider call needs — the API key, the base URL, the streamed
  * HTTP response — stays in main. The renderer sends text and renders the
@@ -34,7 +34,7 @@ import type { AssistantPart, ProviderErrorCode, ProviderMessage, ProviderToolDef
  * never talks to a provider.
  *
  * Effects run the other way: the loop turns a model's tool call into an
- * `AgentActionRequest` and lets the renderer execute it (ADR-0037), so an
+ * `AgentActionRequest` and lets the renderer execute it, so an
  * agent's writes land in the same undo history and the same mutation queue as
  * the user's own edits. One assistant turn's tool calls run sequentially
  * inside a single broker batch, which is what makes a twenty-action turn cost

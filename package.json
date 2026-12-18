@@ -52,8 +52,6 @@
     "lint": "node --max-old-space-size=6144 node_modules/eslint/bin/eslint.js . --max-warnings=0",
     "lint:fix": "npm run lint -- --fix",
     "check:architecture": "node tool/check_electron_architecture.mjs",
-    "adr:index": "node tool/adr-index.mjs",
-    "check:adr": "node tool/adr-index.mjs --check",
     "check:repo-root": "node tool/check-repo-root.mjs",
     "check:paths": "node tool/sync-tsconfig-paths.mjs --check",
     "sync:paths": "node tool/sync-tsconfig-paths.mjs",

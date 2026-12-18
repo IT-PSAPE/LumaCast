@@ -78,7 +78,7 @@ export interface OperationQueueDeps {
   downloadsDir: string;
   fetch?: typeof globalThis.fetch;
   /**
-   * The signed-manifest gate (ADR-0137). Absent or `required: false`: releases
+   * The signed-manifest gate. Absent or `required: false`: releases
    * install on the `latest*.yml` hash alone, as before a trusted key exists.
    */
   trust?: ReleaseTrust;

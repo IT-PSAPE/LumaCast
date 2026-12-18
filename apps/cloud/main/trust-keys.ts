@@ -1,4 +1,4 @@
-// The public keys LumaCloud trusts to sign release manifests (ADR-0137).
+// The public keys LumaCloud trusts to sign release manifests.
 //
 // `publicKey` is the Ed25519 SPKI DER, base64 (44 characters), exactly as
 // `node tool/release/generate-manifest-key.mjs` prints it; `id` names the key

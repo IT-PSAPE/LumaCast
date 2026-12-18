@@ -4,7 +4,7 @@ import type { CueKind } from '@lumacast/automation';
 
 // Deliberately independent of `@core/utils` — the migrations module operates
 // on a raw SQLite handle only and must stay runnable outside the app's
-// module-alias/bundler setup (see fixture generation tooling).
+// module-alias/bundler setup.
 export const createId = (): string => crypto.randomUUID();
 export const nowIso = (): string => new Date().toISOString();
 

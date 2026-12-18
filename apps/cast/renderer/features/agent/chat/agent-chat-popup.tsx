@@ -1,8 +1,4 @@
-// The floating chat popup (ADR-0038 UI). `AgentChatPopup.Root` is the single
-// mounted instance (see `App.tsx`); Header/Transcript/Composer/ThreadList are
-// its internal parts, named per ADR-0036's compound-component convention even
-// though there is only one call site today. The parts live in sibling
-// `agent-chat-*` files; this module owns the overlay shell and the header.
+// App mounts one chat popup. This module owns its overlay shell and header.
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, useOverlayContainer, useOverlayStackEntry, List, Plus, X } from '@lumacast/ui';
@@ -17,7 +13,7 @@ import { Transcript } from './agent-chat-transcript';
 // A bespoke floating overlay rather than an anchored Popover: it must stay
 // open while the user works elsewhere in the app (no outside-press dismiss),
 // only Escape, its close button and the top-bar trigger close it. Still follows the three
-// ADR-0033 overlay conventions directly: portal into #overlay-root,
+// overlay conventions directly: portal into #overlay-root,
 // data-popover-content, and workbench overlay-stack registration.
 
 function Root() {

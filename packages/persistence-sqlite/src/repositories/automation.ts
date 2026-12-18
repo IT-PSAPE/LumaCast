@@ -257,7 +257,7 @@ export const automationApi = defineMethods<AutomationApi>({
       SQL.selectIdFromTriggerBindingsByTargetTypeAndTargetId
     ).all(id) as Array<{ id: string }>).map((row) => row.id);
 
-    // Steps keep no foreign key to their cue (ADR-0149), so the cue's steps
+    // Steps keep no foreign key to their cue, so the cue's steps
     // leave every automation here, in the same transaction as the cue.
     this.db.transaction(() => {
       const updateSteps = this.db.prepare(SQL.updateAutomationStepsById);

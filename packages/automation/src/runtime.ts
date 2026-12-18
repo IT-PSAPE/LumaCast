@@ -1,14 +1,5 @@
-// The deterministic Automation/Cue runtime core (issue #219, wave W8): Automation Run
-// bookkeeping, walking the step tree (cues, waits, parallel branches, time
-// decisions; ADR-0149), Cancel vs Revert semantics (including a Cue's static
-// inverse), Scope exit sweeps, loop iteration, and trigger firing. Extracted from
-// app/renderer/features/automation/automation-context.tsx, which now
-// supplies real ports (playback commands, a clock, observability) and keeps
-// only React state orchestration and persistence/CRUD I/O.
-//
-// See CONTEXT.md's "Automation (Automations & Cues)" glossary for the vocabulary
-// used throughout: Automation, Cue, Step, Scope, Automation Run, Scope
-// exit, Cancel, Revert.
+// The host supplies playback, a clock and progress events. This runtime owns
+// cue execution, waits, cancellation and scope-based reversion.
 import type { Id } from '@lumacast/kernel';
 import type { ItemRef } from '@lumacast/composition';
 import type {

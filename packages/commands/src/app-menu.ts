@@ -62,7 +62,7 @@ export interface AppMenuState {
    * field only cuts, copies, pastes, or undoes when the Edit menu item bound
    * to that chord performs the native `cut:`/`copy:`/`paste:` action, so
    * while this is true the Edit menu carries native roles instead of app
-   * commands (ADR-0022, amendment).
+   * commands.
    */
   hasEditableFocus: boolean;
   canDuplicate: boolean;

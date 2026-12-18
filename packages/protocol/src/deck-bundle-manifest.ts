@@ -2,24 +2,7 @@ import type { Id } from '@lumacast/kernel';
 import type { ItemType, LyricBlankSlideMode, SlideBackground, SlideBackgroundSource, SlideElement, OverlayType, OverlayAnimation, ThemeOwnerType } from '@lumacast/composition';
 
 // ---------------------------------------------------------------------------
-// Deck bundle manifest (issue #154, parent #116): the on-disk `.cst` archive
-// file format for deck export/import (issue #147-family), decoded by
-// `decodeBundleManifest` in app/contracts/codecs.ts and read/written via
-// `app/main/deck-bundle-archive.ts`. This is an APPLICATION contract, not an
-// IPC contract: unlike the `rpc-inputs.ts`/`rpc-results.ts` shapes, none of
-// these types are ever named in `RpcMethodSignatures` (app/core/ipc.ts) —
-// they round-trip through a file on disk, not through an IPC call's argument
-// or return type. `app/database/store.ts` produces/consumes this shape and
-// `app/core/deck-bundles.ts` type-depends on it directly, following the same
-// precedent #215 set for `ProjectBackup*` (see docs/architecture/cast.md,
-// "Project Backup (format v3)"): `app/contracts/` is the correct home because it is the
-// neutral runtime-decode boundary every zone may already import (issue
-// #149), and core-purity forbids `app/core` from importing `app/database`,
-// which rules out `app/database/dto/` for a family core must type-depend on.
-//
-// Kept in its own module, separate from the RPC wire-payload shapes in
-// `rpc-inputs.ts`/`rpc-results.ts`, so the file-format vs wire-payload
-// distinction is visible in the import path.
+// The .cst file contract is shared by the archive reader and the repository.
 //
 // Manifest version 3 contains only presentations and lyrics. Playlists are
 // flat rows (item entries interleaved with separators) instead of entries

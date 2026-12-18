@@ -121,8 +121,7 @@ function buildFileMenu(state: AppMenuState): SerializableMenuItem[] {
 // While a text field has focus the Edit menu is the browser's own. Chromium
 // on macOS performs a field's cut/copy/paste/undo only through the menu
 // item's native selector; an app command bound to the same chord swallows
-// the keystroke instead (the renderer then drops the echo it never handled,
-// see ADR-0022 amendment), which is how paste into a text box went missing.
+// the keystroke instead, leaving the native edit action unhandled.
 // Duplicate and Select None keep their place, disabled, so the menu's shape
 // stays familiar while typing.
 function buildTextEditingMenu(): SerializableMenuItem[] {

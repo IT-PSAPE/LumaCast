@@ -88,7 +88,7 @@ export interface MediaApi {
    * string equality is the only way content can be repointed at all.
    *
    * `preserveMetadata` defaults to false, keeping the historical behaviour
-   * of clearing width/height/duration/codec on the asset row (ADR-0012: a
+   * of clearing width/height/duration/codec on the asset row (a
    * genuinely different file must not inherit stale metadata). Pass `true`
    * only when the caller knows the new source is a byte-identical copy of
    * the old one (e.g. a repointed library migration), so the persisted
@@ -151,7 +151,7 @@ export const mediaApi = defineMethods<MediaApi>({
    * string equality is the only way content can be repointed at all.
    *
    * `preserveMetadata` defaults to false, keeping the historical behaviour
-   * of clearing width/height/duration/codec on the asset row (ADR-0012: a
+   * of clearing width/height/duration/codec on the asset row (a
    * genuinely different file must not inherit stale metadata). Pass `true`
    * only when the caller knows the new source is a byte-identical copy of
    * the old one (e.g. a repointed library migration), so the persisted

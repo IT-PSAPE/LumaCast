@@ -1,5 +1,5 @@
 // What the runtime reports while an automation runs, and a pure fold of those
-// events into the latest state of one run (ADR-0149). The runtime keeps no
+// events into the latest state of one run. The runtime keeps no
 // history; the app keeps the newest view per automation.
 import type { Id } from '@lumacast/kernel';
 

@@ -1,5 +1,5 @@
 // Verifies a release manifest's Ed25519 signature against the embedded trusted
-// keys (ADR-0137). Pure node:crypto; no network. The manifest is attacker
+// keys. Pure node:crypto; no network. The manifest is attacker
 // controllable until this passes, so the only thing read from it before
 // verification is its `keyId`, used to pick which trusted key to check against.
 import { createPublicKey, verify, type KeyObject } from 'node:crypto';

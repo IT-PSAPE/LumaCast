@@ -2,7 +2,7 @@
 // shared project schema for parsing/serializing), plus the recent-projects
 // list persisted alongside them. Ordinary saves use a temporary file and
 // rename. Portable copies publish a new path exclusively, with a copy
-// fallback on filesystems without hard-link support. See ADR-0142.
+// fallback on filesystems without hard-link support.
 import { randomUUID } from 'node:crypto';
 import { constants as fsConstants } from 'node:fs';
 import { copyFile, link, mkdir, open, readFile, rename, stat, unlink, writeFile, type FileHandle } from 'node:fs/promises';

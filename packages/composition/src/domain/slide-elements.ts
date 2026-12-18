@@ -6,7 +6,7 @@ import type { Id } from '@lumacast/kernel';
 import type { SlideBackgroundFit } from './slides';
 import type { TimerFormat } from './timers';
 
-// Moved to ./timers (first-class timers, ADR-0042); re-exported here so
+// Moved to ./timers (first-class timers); re-exported here so
 // existing `TimerFormat` imports from this module keep working.
 export type { TimerFormat } from './timers';
 

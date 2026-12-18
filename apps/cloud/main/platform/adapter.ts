@@ -5,7 +5,7 @@
 // download, verification, permissions, operations, IPC — is platform-neutral.
 //
 // Implementations receive their side effects (`exec`, `fs`) injected so the
-// unit tests under tests/apps/cloud/main/platform can drive them with fakes.
+// caller can provide a platform-specific implementation.
 import type {
   HostArch,
   HostPlatform,

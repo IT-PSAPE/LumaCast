@@ -1,4 +1,4 @@
-// Where every part of an automation's flow sits, from top to bottom (ADR-0149).
+// Where every part of an automation's flow sits, from top to bottom.
 // Pure geometry over the step tree: the editor canvas and the thumbnails draw
 // from the same result, so a thumbnail is always the automation's own shape.
 import { OTHERWISE, ROOT_STEPS, type AutomationRunView, type AutomationStep, type StepListRef } from '@lumacast/automation';

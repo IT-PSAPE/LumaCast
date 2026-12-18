@@ -71,7 +71,7 @@ function resolveDraw(
 // (and, via the same Group, the fill painted behind it) through an explicit
 // path instead. Paint-only (path construction calls only), memoized on the
 // geometry that determines it, per the canvas package's paint-only-sceneFunc
-// convention (see docs/architecture/workspace.md, rich text rendering).
+// convention.
 function roundedRectClipFunc(radius: number, width: number, height: number): (ctx: Context) => void {
   const r = Math.max(0, Math.min(radius, width / 2, height / 2));
   return (ctx) => {
@@ -236,9 +236,7 @@ export function SceneNodeMedia({ node, surface = 'show', onLoad, onUnavailable, 
   const draw = displayedMedia
     ? resolveDraw(displayedMedia, fit, node.element.width, node.element.height, crop, cropFrame)
     : null;
-  // Thumbnail surfaces never decode the full source (ADR-0013 keeps them
-  // derivative-only), so there the proxy is the only thing that can report a
-  // missing file.
+  // Thumbnails decode only derivatives, so the proxy reports missing files.
   const isMediaUnavailable = isPrimaryBroken || (isThumbnailSurface && proxyImageState.status === 'broken');
   useEffect(() => {
     if (isMediaUnavailable && (proxyImageState.status === 'empty' || proxyImageState.status === 'broken')) onUnavailable?.(node.id);

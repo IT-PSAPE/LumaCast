@@ -25,7 +25,7 @@
 //   runtime       provision and verify the app's pinned Electron
 //   typecheck     root tsc plus the app workspace tsconfig
 //   lint          ESLint over the whole repository, zero warnings (shared)
-//   architecture  boundary check, ADR index, repo-root
+//   architecture  boundary check, repo-root
 //                 and tsconfig-path guards (shared)
 //   unit          Vitest, scoped to the selected apps' tests, their packages'
 //                 tests, and the shared tool tests (skipped under --coverage)
@@ -201,7 +201,6 @@ function sharedPlan(options) {
   }
   if (!options.skip.has('architecture') && (!options.only || options.only.has('architecture'))) {
     plan.push({ step: 'architecture', label: 'architecture boundaries', executable: 'npm', args: ['run', 'check:architecture'] });
-    plan.push({ step: 'architecture', label: 'ADR index is current', executable: 'npm', args: ['run', 'check:adr'] });
     plan.push({ step: 'architecture', label: 'repository root holds no source files', executable: 'npm', args: ['run', 'check:repo-root'] });
     plan.push({ step: 'architecture', label: '@lumacast path tables are in sync', executable: 'npm', args: ['run', 'check:paths'] });
   }

@@ -1,4 +1,4 @@
-// First-class timers (ADR-0042) — renderer runtime.
+// First-class timers — renderer runtime.
 //
 // Timers are a global named entity: their persisted config lives in the
 // project snapshot (via `useProjectContent`) and flows through the same

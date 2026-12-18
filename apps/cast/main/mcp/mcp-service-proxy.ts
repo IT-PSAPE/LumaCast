@@ -19,15 +19,15 @@ import type { AgentMcpServiceLike } from './mcp-service';
 import type { McpCallResult, McpHostClient, McpHostCommand, McpHostEvent, McpResourceSpec } from './mcp-host-protocol';
 
 /**
- * The main-process half of the MCP transport (ADR-0039): forks `mcp-host.js`
+ * The main-process half of the MCP transport: forks `mcp-host.js`
  * (bundled by `electron.vite.config.ts`'s utility-host plugin), keeps it fed
  * with the current tool/client roster, and answers every `call` event the
  * host forwards by running the *same* permission resolution and
- * `AgentActionBroker` dispatch the in-app assistant uses (ADR-0037/0038) —
+ * `AgentActionBroker` dispatch the in-app assistant uses —
  * there is no second execution path to keep in sync.
  *
  * Lifecycle mirrors the persistence/NDI utility-process hosts: fail-stop, no
- * auto-restart on an unexpected exit (ADR-0014). `start()`/`stop()` resolve
+ * auto-restart on an unexpected exit. `start()`/`stop()` resolve
  * once the fork (or its teardown) is under way; they do not wait for the
  * host's own `ready`/`stopped` round trip to update `status()`, matching how
  * the NDI proxy's construction does not block on its own `ready` event.
@@ -304,7 +304,7 @@ export class McpService implements AgentMcpServiceLike {
       this.emitStatus();
       return;
     }
-    // Fail-stop (ADR-0014 style): never auto-restarted. The user (or startup,
+    // Fail-stop: never auto-restarted. The user (or startup,
     // if `mcp.enabled`) triggers a fresh `start()`.
     this.lastError = `The MCP server stopped unexpectedly (exit code ${String(code)}).`;
     this.emitStatus();

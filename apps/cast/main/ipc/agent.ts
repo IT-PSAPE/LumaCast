@@ -1,4 +1,4 @@
-/** Agent runtime, credentials, filesystem grants and the MCP host (ADR-0038). */
+/** Agent runtime, credentials, filesystem grants and the MCP host. */
 import { AgentActionBroker } from '../agent/action-broker';
 import { AgentConfigStore } from '../agent/agent-config-store';
 import { AgentRuntime } from '../agent/agent-runtime';
@@ -62,7 +62,7 @@ export function createAgentHandlers(ctx: IpcContext) {
     window.webContents.send(AGENT_EVENTS.mcpStatus, status);
   });
   // Fire-and-forget: the same reasoning as forking the persistence/NDI hosts
-  // eagerly in apps/cast/main/index.ts (ADR-0014) — window creation does not wait
+  // eagerly in apps/cast/main/index.ts — window creation does not wait
   // on this, and a fork failure is reported through status() rather than
   // thrown here.
   if (agentConfigStore.load().mcp.enabled) void mcp.start();

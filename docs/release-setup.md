@@ -1,26 +1,21 @@
 # Release and signing setup
 
-All six apps share read-only validation in `.github/workflows/ci-validate.yml`.
-Cast, Cloud, Flux, and Chord wrap it with `.github/workflows/ci-release.yml` for
-publishing. The gating workflow, `.github/workflows/ci.yml`, runs on pull
-requests, pushes to `main`, and manual dispatch; it detects affected apps
-(`tool/ci/affected-apps.mjs`) and calls the appropriate workflow once per app.
-Stream and Soundboard receive validation without publishing permissions.
+[CI](../.github/workflows/ci.yml) selects affected apps on pull requests and
+pushes to `main`. A manual run accepts `all`, `affected`, or a comma-separated
+list of apps. All seven use [shared validation](../.github/workflows/ci-validate.yml).
+Only Cast, Cloud, Flux, and Chord use the [publishing workflow](../.github/workflows/ci-release.yml).
 
-## Workflow
+## Validation
 
-Every pull request and every push to `main` runs the detector, then CI for each
-affected app. A manual dispatch chooses its apps through the `apps` input
-(`all`, `affected`, or a comma-separated list). Validation is
-`node tool/ci/run.mjs --app <app> --e2e`, the same command that reproduces it
-locally (`npm run ci -- --app <app>`):
+After installing dependencies, run `npm run ci -- --app cast --e2e` to
+reproduce Cast validation. This opens Electron and runs the browser test.
 
-1. dependency installation and native packages; provision and verify the selected app's pinned Electron
-2. TypeScript (root plus the app workspace), ESLint (including type-aware promise-safety rules for main-process and IPC code), and the architecture checks (import boundaries, ADR index, no source files at the repository root, `@lumacast/*` path tables generated from `packages/`)
-3. unit tests scoped to the app, its packages, and the shared tool tests; NDI tests (Cast only)
-4. `npm run build:<app>` for the calling app (`cast`, `cloud`, `flux`, `chord`, `soundboard`, or `stream`)
-5. Electron launch smoke for every app: the built app starts with a throwaway profile, shows a first window, paints, and does not crash (`tool/ci/launch-smoke.mjs`; xvfb on Linux)
-6. end-to-end suites for the apps that have one: Cast (Playwright against the built renderer), Flux (`npm run e2e`), and any app that declares an `e2e:ci` script (Stream, Chord)
+- Linux checks types, lint, architecture, scoped unit tests, the app build,
+  and startup with an isolated profile. Cast also checks NDI and Playwright.
+- macOS and Windows repeat typechecking, unit tests, the build, and startup.
+- The coverage job measures all workspaces together and verifies portable playback.
+- The Cast release workflow builds the native addon on all three platforms
+  and checks IOSurface transfer on macOS.
 
 Electron 44 installs its binary lazily when required. CI explicitly prepares the
 selected app's runtime before native or end-to-end checks; Linux sandbox setup
@@ -76,14 +71,14 @@ Release-enabled apps publish from the same `IT-PSAPE/LumaCast` repository:
   draft, uploaded, then published, so no empty visible feed ever appears.
 
 LumaCloud reads this same release list through the GitHub Releases API to
-offer installs, updates, and downgrades of every app (ADR-0044): a version is
+offer installs, updates, and downgrades of every app. A version is
 installable only when its `<app>-v<version>` (or legacy Cast `v<version>`)
 release is published, not a draft or prerelease, and carries `latest*.yml`.
 Feed releases are never installable from Cloud.
 
 ## Build matrix
 
-All six apps use Electron `44.10.2`; macOS builds require macOS 13 or newer.
+All seven apps use Electron `44.10.2`; macOS builds require macOS 13 or newer.
 The runtime requires 64-bit Windows 10 or newer, or a 64-bit Linux distribution
 supported by both Chromium and its vendor. Electron 44 removes Windows `ia32`
 and Linux `armv7l`; the existing x64 release matrix is unaffected. See the
@@ -219,8 +214,7 @@ Without them, the workflow produces unsigned Windows artifacts, emits a CI warni
 
 ## Cloud trust policy and signing parity
 
-LumaCloud's own signature is the trust anchor for everything it installs
-([ADR-0130](adr/0130-cloud-install-trust-and-safe-replacement.md)). While Cloud
+LumaCloud's own signature is the trust anchor for everything it installs. While Cloud
 ships unsigned, managed apps install with an "Unverified publisher" label.
 **Once Cloud ships signed, the policy flips with no code change:**
 
@@ -245,7 +239,7 @@ anyone else.
 ## Signed release manifest (pinned key)
 
 Cloud can prove a release is yours, without code-signing certificates, with an
-Ed25519 key you hold ([ADR-0138](adr/0138-signed-release-manifest-and-pinned-trust-key.md)).
+Ed25519 key you hold.
 Every version release then carries two extra assets:
 
 - `suite-manifest.json`: schema, app id, version, tag, `keyId`, and every asset's
@@ -323,4 +317,4 @@ release catalog and uses `electron-updater` against `cloud-feed` for itself.
 Its background checks only notify; downloads and installations require explicit
 user action. Cloud self-updates on macOS require a properly signed build.
 Keep each app's `<app>-feed` metadata publishing: release discovery and older
-shipped clients still use it. See [ADR-0116](adr/0116-cloud-update-supervision.md).
+shipped clients still use it.

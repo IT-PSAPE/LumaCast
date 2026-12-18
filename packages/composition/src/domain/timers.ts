@@ -1,4 +1,4 @@
-// Domain primitive: first-class timers (ADR-0042). A timer is a global named
+// Domain primitive: first-class timers. A timer is a global named
 // entity with its own run state and controls; text elements only link to one
 // via `TextBinding.timerId` (slide-elements.ts). Modelled on ProPresenter 7's
 // timer panel: countdown, countdown-to-a-clock-time, and elapsed/stopwatch

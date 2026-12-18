@@ -220,7 +220,7 @@ export class CatalogService {
       throw new Error(`Failed to download ${fileName}: ${response.status} ${response.statusText}`);
     }
     // Read as bytes so a signed manifest can vouch for the file's exact
-    // digest (ADR-0137), then decode for parsing.
+    // digest, then decode for parsing.
     const bytes = new Uint8Array(await response.arrayBuffer());
     const metadata = parseUpdateMetadata(new TextDecoder().decode(bytes));
     return { ...metadata, sourceSha512: createHash('sha512').update(bytes).digest('base64') };

@@ -19,7 +19,7 @@ const markdownComponents: Components = {
   em: ({ children }) => <em>{children}</em>,
   blockquote: ({ children }) => <blockquote className="my-1.5 border-l-2 border-secondary pl-3 text-secondary">{children}</blockquote>,
   hr: () => <hr className="my-2 border-secondary" />,
-  // No IPC for opening external URLs and navigation is locked down (ADR-0007)
+  // No IPC for opening external URLs and navigation is locked down
   // — render link text only, never a real, clickable `href`.
   a: ({ children, href }) => (
     <span className="text-brand underline decoration-brand/60" title={href}>

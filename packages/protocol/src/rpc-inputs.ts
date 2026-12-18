@@ -52,7 +52,7 @@ export interface CueUpdateInput {
 }
 
 /**
- * One step of an automation as the renderer or the assistant sends it (ADR-0149):
+ * One step of an automation as the renderer or the assistant sends it:
  * the stored `AutomationStep` tree, except that every step, branch and path
  * may leave out its `id`. The persistence layer fills the missing ones in.
  */

@@ -61,8 +61,7 @@ export type ChordBackground =
 
 /**
  * Box-level text style, the subset of TextElementPayload a theme owns. Every
- * key is a box-level property in the composition sense (see CONTEXT.md Rich
- * Text): run-level overrides live in a cue's `richBody`.
+ * key applies to the whole box. Run-level overrides live in a cue's `richBody`.
  */
 export type TextStyle = Pick<
   TextElementPayload,

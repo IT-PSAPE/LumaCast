@@ -53,7 +53,7 @@ export type {
  * Connection owner. The aggregate behaviour lives in `./repositories/*`; each
  * module contributes a public `*Api` group and a `*Internals` group that are
  * installed on the prototype below, so the runtime surface is the same as the
- * single class this used to be (pinned by tests/packages/persistence-sqlite).
+ * single class this used to be.
  */
 class CastRepositoryCore {
   private db: SqliteDatabase;

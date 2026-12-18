@@ -7,10 +7,7 @@ import type { CodecContext } from './codec-core';
  * A `Decoder<T>` validates an `unknown` and returns a `T` built from the
  * validated parts, so the static type is *derived from the decoder* instead of
  * being asserted with a cast. Declaring `const decodeX: Decoder<X> = object(...)`
- * makes `tsc` reject a decoder that can produce something other than `X`;
- * `tests/packages/protocol/src/decoder.types.test.ts` additionally pins the
- * reverse direction (`Infer<typeof schema>` equals `X`) so a field added to the
- * type but not to the decoder also fails the build.
+ * lets TypeScript check that the result matches `X`.
  *
  * Error text mirrors the hand-written codecs: `<path>: must be a …, got …`.
  */

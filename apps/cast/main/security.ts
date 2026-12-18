@@ -115,7 +115,7 @@ export function isTrustedWebContentsUrl(value: string): boolean {
 // shell.openExternal from the window-open handler (issue #158). This is the
 // one place the list may be extended: add an entry here, only for an https:
 // destination the app deliberately links to (e.g. a Help-menu "learn more"
-// item), and record the change in docs/adr/0007-renderer-navigation-trust.md.
+// item).
 // Never populate this list from renderer input, IPC payloads, or anything
 // else outside this source file.
 const APPROVED_EXTERNAL_ORIGINS: readonly string[] = [

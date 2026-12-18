@@ -1,5 +1,5 @@
 // The in-app agent chat: thread list, active thread, and the streamed
-// run state applied from `onAgentThreadEvent` (ADR-0038). This context owns
+// run state applied from `onAgentThreadEvent`. This context owns
 // every mutation the popup (`agent-chat-popup.tsx`) and its trigger
 // (`agent-chat-trigger.tsx`) need, so neither has to touch `castApi`
 // directly or reconcile streamed events itself.

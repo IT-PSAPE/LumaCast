@@ -10,6 +10,6 @@ Modified preferred TypeScript source is included in src/ beside this notice; ups
 
 Original unmodified source is available at https://github.com/Vanilagy/mediabunny/tree/v1.60.0 and the exact npm source archive https://registry.npmjs.org/mediabunny/-/mediabunny-1.60.0.tgz . A fresh install reconstructs the modification using the repository's Node-only tool/patch-mediabunny.mjs.
 
-This local patch is temporary. Rebase or remove it only after upstream API/error/cleanup behavior passes the lifecycle and content regressions described in ADR-0123. Cancellation of a permanently stalled custom encoder is not guaranteed.
+This local patch is temporary. Rebase or remove it only after upstream API/error/cleanup behavior passes checks for conversion, cancellation, error handling and cleanup. Cancellation of a permanently stalled custom encoder is not guaranteed.
 
 Conversion amendment: cancellation owns one joined cleanup operation; setup and pump failures wait for it while preserving the exact primary reason. Metadata/start admission guards prevent new producer work after cancellation, and pause listeners are removed on covered failures. The caller retains ownership of borrowed Input, including initialization failures before a Conversion handle exists. Already-admitted noncooperative reads/flushes remain cooperative limits; existing finalization/done semantics are unchanged. The obsolete Conversion declaration-map link is removed; public execute/cancel Promise<void> signatures are unchanged.

@@ -14,7 +14,7 @@ import type { LyricSlideBlock } from '../../utils/lyric-lines';
 import { normalizeLineBreaks } from '../../utils/lyric-lines';
 
 // What the editor draws for a slide, and whether its text fits, follows what
-// `saveLyric` writes (packages/persistence-sqlite items.ts, ADR 0148):
+// `saveLyric` writes (packages/persistence-sqlite items.ts):
 //  - a new slide on a theme, and every kept slide when the theme changes, takes
 //    the theme's size, background and elements, with the text in its first text
 //    element;

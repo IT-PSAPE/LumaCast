@@ -63,7 +63,7 @@ interface ProjectContent {
   slideElements: SlideElement[];
   mediaAssets: MediaAsset[];
   overlays: Overlay[];
-  /** Global named timers (ADR-0042), in their persisted `order`. */
+  /** Global named timers, in their persisted `order`. */
   timers: Timer[];
   presentationThemes: PresentationTheme[];
   lyricThemes: LyricTheme[];

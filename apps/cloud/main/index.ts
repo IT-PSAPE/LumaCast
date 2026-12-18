@@ -160,7 +160,7 @@ if (!app.requestSingleInstanceLock()) {
         log.info('main.recovery', { app: action.app, path: action.path, outcome: action.outcome, detail: action.detail ?? null });
       }
 
-      // The signed-manifest gate (ADR-0137): inactive until a trusted key is
+      // The signed-manifest gate: inactive until a trusted key is
       // embedded in trust-keys.ts, then mandatory for every install, update and
       // Cloud's own update.
       const releaseTrust = createReleaseTrust({

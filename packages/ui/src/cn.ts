@@ -6,8 +6,7 @@ import { clsx, type ClassValue } from './clsx';
 //
 // The `--spacing-*` size tokens (theme.css) are taught the same way, so
 // `h-toolbar-lg` and a later `h-auto` or `h-8` override each other instead of
-// both surviving. tests/packages/ui/src/cn.test.ts checks every token in the
-// theme is listed here.
+// both surviving. Keep these names aligned with theme.css.
 const SPACING_TOKENS = [
     'icon-sm', 'icon-md', 'icon-lg',
     'width-xs', 'width-sm', 'width-md', 'width-lg', 'width-xl', 'width-2xl', 'empty-state-copy',

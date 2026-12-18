@@ -303,7 +303,7 @@ interface RpcMethodSignatures {
   // action protocol that is request/response — the three channels below it are
   // one-way events. See `agent-actions.ts` for why the renderer executes.
   agentRespondAction: (response: AgentActionResponse) => Promise<void>;
-  // In-app agent runtime (ADR-0038). The model loop, the provider
+  // In-app agent runtime. The model loop, the provider
   // credentials, and every agent-originated filesystem read live in main;
   // these are the renderer's controls over them. `agentSendMessage` returns
   // as soon as the run is accepted — its output streams over
@@ -498,7 +498,7 @@ export interface ItemCreateInput {
 
 // Atomic item creation returns the created item's id explicitly so the
 // renderer never has to infer it by diffing entity arrays before/after the
-// mutation (see docs/adr for the atomic-deck-creation ADR).
+// mutation.
 export interface ItemCreateResult {
   itemId: Id;
   patch: SnapshotPatch;
@@ -516,7 +516,7 @@ export interface LyricSaveSlideInput {
 
 /**
  * Saves a whole lyric, create or update, in one repository transaction
- * (all or nothing; see docs/adr/0148).
+ * (all or nothing).
  */
 export interface LyricSaveInput {
   /** The lyric to update. Null or omitted creates one. */
@@ -582,7 +582,7 @@ export interface MediaLibraryProgress {
 }
 
 // What an explicit reclaim removed. Nothing in the media library is ever
-// deleted implicitly (ADR-0019), so this is only ever the result of the user
+// deleted implicitly, so this is only ever the result of the user
 // asking for the space back.
 export interface MediaLibraryReclaimResult {
   removedFiles: number;
@@ -805,18 +805,7 @@ export const PERSISTENCE_CHANNELS = {
 } as const;
 
 // ---------------------------------------------------------------------------
-// Channel classification completeness (issue #151 acceptance criterion:
-// "every current channel is classified exactly once").
-//
-// `IPC` above holds every request/response AND frame channel string. The four
-// frame channels are the only entries that are not request/response
-// operations; every other `IPC` key must have exactly one matching
-// `RpcOperations` entry, checked at compile time below. `app/core/ipc-
-// contract.test.ts` extends this with a runtime check that also folds in
-// `NDI_EVENTS`/`APP_MENU_EVENTS`, so the classification covers every channel
-// this module exports, not just the RPC/frame split.
-// ---------------------------------------------------------------------------
-
+// Each non-frame IPC channel must have a corresponding RpcOperations entry.
 export const NDI_FRAME_CHANNEL_NAMES = ['publishNdiGpuScene', 'requestNdiFrameTransport', 'requestNdiAudioTransport', 'sendNdiFrame', 'sendNdiAudio'] as const satisfies readonly (keyof typeof IPC)[];
 
 type FrameChannelName = (typeof NDI_FRAME_CHANNEL_NAMES)[number];

@@ -357,7 +357,7 @@ jobs:
 
       # Signs suite-manifest.json (every asset's name, size and SHA-512 plus the
       # latest*.yml digests) with the pinned Ed25519 key so LumaCloud can prove
-      # a release is the owner's (ADR-0137). Warning-only by owner decision: with
+      # a release is the owner's. Warning-only by owner decision: with
       # no SUITE_MANIFEST_SIGNING_KEY secret the release publishes without a
       # manifest. The key is only ever read from the environment, never echoed.
       - name: Sign release manifest

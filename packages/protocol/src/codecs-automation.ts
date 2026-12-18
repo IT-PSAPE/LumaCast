@@ -101,7 +101,7 @@ export const decodeCueUpdateInput: Decoder<CueUpdateInput> = d.object({
 });
 
 // ---------------------------------------------------------------------------
-// Automation steps (ADR-0149): a tree of cue, wait, parallel and decision
+// Automation steps: a tree of cue, wait, parallel and decision
 // steps. Decoded recursively and strictly: known kinds only, no unknown keys,
 // at least MIN_PARALLEL_BRANCHES branches and MIN_DECISION_PATHS paths,
 // clock times in `HH:mm`, and every id unique within the automation (steps,

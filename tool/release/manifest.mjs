@@ -1,4 +1,4 @@
-// Signed release manifest: building, signing and verifying (ADR-0137).
+// Signed release manifest: building, signing and verifying.
 //
 // CI writes `suite-manifest.json` next to a version release's assets and signs
 // the exact bytes with Ed25519 (node:crypto, no dependencies), producing

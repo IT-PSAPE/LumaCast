@@ -228,7 +228,7 @@ export const ACTION_RPC_BINDINGS: Readonly<Record<MainActionId, ActionRpcBinding
 // `slide.render`, `slide.renderContactSheet`, `element.setRichText`,
 // `element.group`, `element.ungroup`, `element.align`, and
 // `element.distribute` were reserved main-site ids with a null binding here.
-// They are now `site: 'renderer'` (ADR-0037) and implemented against the
+// They are now `site: 'renderer'` and implemented against the
 // canvas and render features — see `RendererActionParams` below — so no
 // reserved, unimplemented main-site id remains.
 
@@ -365,7 +365,7 @@ export interface RendererActionParams {
   // that module is the agent-facing vocabulary's source of truth. These ids
   // used to be `site: 'main'` reserved ids with a null binding and their own
   // (differently-named) `ReservedActionParams` shapes; they are now
-  // `site: 'renderer'` (ADR-0037), executed against the canvas context
+  // `site: 'renderer'`, executed against the canvas context
   // (`element.group`/`ungroup`/`align`/`distribute`/`setRichText`) and the
   // slide-render feature (`slide.render`/`renderContactSheet`).
   /** Renders a single slide to an image; `renderSlideToImage`'s own defaults apply when a field is omitted. */

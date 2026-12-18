@@ -1,4 +1,4 @@
-// The manifest gate (ADR-0137): decides whether a catalog release, and Cloud's
+// The manifest gate: decides whether a catalog release, and Cloud's
 // own update, is provably the owner's. With no trusted key embedded the gate is
 // inactive and everything behaves as before; with at least one key, a release
 // without a valid signed manifest is refused (fail closed).

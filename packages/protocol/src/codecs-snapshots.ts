@@ -97,7 +97,7 @@ const SNAPSHOT_ROW_FIELD_KINDS: Readonly<Record<string, 'string' | 'number' | 'b
   autoClearDurationMs: 'number',
   loopCount: 'number',
   codec: 'string',
-  // Timers (ADR-0042)
+  // Timers
   durationSeconds: 'number',
   targetTime: 'string',
   elapsedStartSeconds: 'number',

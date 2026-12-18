@@ -13,8 +13,7 @@ import type { SqliteDatabase } from '../sqlite';
  * process could previously crash between applying a migration's DDL and
  * persisting `user_version`. The runner now closes that gap by committing
  * the migration and its `user_version` bump in one transaction, but `up`
- * remains idempotent as defense in depth and so fixtures can be regenerated
- * deterministically.
+ * remains idempotent to support databases from earlier releases.
  *
  * `requiresForeignKeysOff` marks a migration that recreates a table via the
  * "create new table, copy rows, drop old, rename" dance. SQLite refuses to

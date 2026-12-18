@@ -37,8 +37,7 @@
 
        `--radius-*: initial` deletes Tailwind's stock scale, so `rounded`,
        `rounded-sm`, `-md`, `-lg`, `-xl` and `-2xl` no longer compile — they
-       emit nothing at all rather than erroring, which is why
-       tests/tool/design-tokens.test.ts exists to catch a straggler.
+       emit no CSS.
 
        hairline  2px  a mark nested inside another shape (meter segment, a
                       chip on a thumbnail, a badge, a kbd hint)
@@ -160,8 +159,7 @@
 
        `--text-*: initial` deletes Tailwind's stock scale, so `text-xs`,
        `text-sm`, `text-base` and the rest no longer compile. They emit nothing
-       rather than erroring, so tests/tool/design-tokens.test.ts catches a
-       straggler.
+       and produce no warning.
 
        Two styles take one more class: a strong label adds `font-semibold`,
        and an annotation (a menu group heading) adds `uppercase`. */
@@ -358,7 +356,7 @@
     --motion-ease-out: cubic-bezier(0, 0, 0.2, 1);
 
     /* MOTION (agent chat)
-       Small, named motion tokens for the assistant transcript (ADR-0038): a
+       Small, named motion tokens for the assistant transcript: a
        message/step settling in, the "Thinking…" shimmer, and the streaming
        text caret. Tailwind v4 resolves `@keyframes` declared inside `@theme`
        the same as top-level ones, so they stay next to the tokens that use them. */

@@ -2,9 +2,9 @@
 // agent run emits, and the input shape of every `agent:*` RPC the renderer
 // can call.
 //
-// `agent-actions.ts` covers main → renderer *action dispatch* (ADR-0037).
+// `agent-actions.ts` covers main → renderer *action dispatch*.
 // This module covers the opposite direction: the renderer driving the model
-// loop that lives in main (ADR-0038). Model calls, provider credentials, and
+// loop that lives in main. Model calls, provider credentials, and
 // filesystem authorization all stay in main; the renderer only sends text,
 // receives stream events, and renders them.
 //

@@ -407,7 +407,7 @@ export async function executeRendererAction(
       return { stageId: null };
     }
 
-    // --- Timers (ADR-0042) ---
+    // --- Timers ---
     case 'timer.start': {
       const { timerId } = params as Params<'timer.start'>;
       requireId(timerId, 'timerId');

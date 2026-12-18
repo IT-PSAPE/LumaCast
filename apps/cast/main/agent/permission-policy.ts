@@ -11,7 +11,7 @@ import type { ActionRiskClass } from '@lumacast/commands';
  * Resolves *whether* an agent principal may run an action, ahead of the
  * renderer being asked to run it.
  *
- * The split with `use-agent-action-dispatcher.ts` is deliberate (ADR-0037):
+ * The split with `use-agent-action-dispatcher.ts` is deliberate:
  * main decides `auto`/`ask`/`deny` from the stored matrix plus this session's
  * grants and never sends a `deny` across the boundary at all; the renderer
  * owns the prompt, the show-safety interlock, and execution.

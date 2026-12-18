@@ -205,7 +205,7 @@ export function useWorkbench(): WorkbenchContextValue {
 }
 
 function parseWorkbenchMode(raw: string): WorkbenchMode | null {
-  // Automations were called macros before ADR-0149; a mode saved then still opens the same editor.
+  // Automations were originally called macros. Preserve the saved editor mode.
   if (raw === 'macro-editor') return 'automation-editor';
   return RESTORABLE_MODES.has(raw as WorkbenchMode) ? (raw as WorkbenchMode) : null;
 }

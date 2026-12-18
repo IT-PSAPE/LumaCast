@@ -7,14 +7,7 @@ import type { ProjectBackupTables } from './project-backup';
 
 
 // ---------------------------------------------------------------------------
-// Project backup (#145): document constants and the named validation function.
-// The wire contract itself lives in app/contracts/project-backup.ts
-// (`ProjectBackup`, a serialization contract, not a persistence DTO — see
-// #215); this module is the single interpretation point for it — callers must
-// not re-derive the supported format/version/schemaVersion inline. See
-// ADR-0006.
-// ---------------------------------------------------------------------------
-
+// Centralize supported backup formats and schema versions here.
 export const PROJECT_BACKUP_FORMAT = 'cast-project-backup' as const;
 export const PROJECT_BACKUP_VERSION = 3 as const;
 // Format v2 spans schemas 30–32 and is accepted only as legacy import input;
@@ -24,10 +17,7 @@ export const PROJECT_BACKUP_PREVIOUS_VERSION = 2 as const;
 // import path below.
 export const PROJECT_BACKUP_LEGACY_VERSION = 1 as const;
 // The exact `PRAGMA user_version` this build's backup contract serializes.
-// The database layer's authoritative LATEST_SCHEMA_VERSION (ADR-0005) must
-// match; the focused lockstep test in project-backup.test.ts fails on drift.
-// Core keeps its own copy because the migrations module is unreachable here
-// (core may not import the database layer).
+// Keep this in sync with LATEST_SCHEMA_VERSION in persistence-sqlite.
 export const PROJECT_BACKUP_SUPPORTED_SCHEMA_VERSION = 38 as const;
 export const PROJECT_BACKUP_PRE_AUTOMATIONS_SCHEMA_VERSION = 37 as const;
 export const PROJECT_BACKUP_PRE_PLAYLIST_ICON_SCHEMA_VERSION = 36 as const;
@@ -238,7 +228,7 @@ export const PROJECT_BACKUP_COLUMN_SPECS: Record<ProjectBackupTableKey, readonly
     { name: 'on_scope_exit', type: 'enum', enum: ON_SCOPE_EXITS },
     { name: 'loop_enabled', type: 'flag' },
     { name: 'loop_count', type: 'number', nullable: true },
-    // The step tree (ADR-0149). Its structure is checked with the step decoder.
+    // The step tree. Its structure is checked with the step decoder.
     { name: 'steps_json', type: 'json-string' },
   ]),
   trigger_bindings: table([
@@ -265,8 +255,8 @@ const LEGACY_V2_SLIDE_KINDS = [
 ] as const;
 
 // Schema 37 is the last that stored automations as `actions` rows plus an
-// `action_steps` row per cue, each with a delay before and after (ADR-0149
-// replaced them with `automations.steps_json`). Its trigger bindings name an
+// `action_steps` row per cue, each with a delay before and after. Schema 38
+// replaced them with `automations.steps_json`. Its trigger bindings name an
 // automation target `macro`. Every older supported schema derives from these
 // specs; `validateProjectBackupEnvelope` converts them on import.
 const LEGACY_ACTION_ROW_SPEC: readonly ProjectBackupColumnSpec[] = table([
@@ -312,7 +302,7 @@ export const PROJECT_BACKUP_SCHEMA_36_COLUMN_SPECS: Record<string, readonly Proj
 export const PROJECT_BACKUP_SCHEMA_36_TABLE_KEYS = Object.keys(PROJECT_BACKUP_SCHEMA_36_COLUMN_SPECS);
 
 // Schema 35 (and 34, which shares its table set — see below) predates the
-// `timers` table (added by migration v36 / ADR-0042).
+// `timers` table (added by migration v36).
 export const PROJECT_BACKUP_COLUMN_SPECS_BEFORE_TIMERS = Object.fromEntries(
   Object.entries(PROJECT_BACKUP_SCHEMA_36_COLUMN_SPECS).filter(([tableName]) => tableName !== 'timers'),
 ) as Record<string, readonly ProjectBackupColumnSpec[]>;

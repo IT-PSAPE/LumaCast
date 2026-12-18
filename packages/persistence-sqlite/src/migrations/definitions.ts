@@ -2818,7 +2818,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 38, name: 'automations', up: renameActionsToAutomations },
 ];
 
-// v38 (ADR-0149) — macros become automations and their steps a tree:
+// v38 — macros become automations and their steps a tree:
 //   - `actions` is renamed `automations` and gains `steps_json`;
 //   - each automation's `action_steps` rows (cue, order, delay before and after)
 //     become steps through `stepsFromLegacyCues`, skipping rows whose cue is
@@ -2874,7 +2874,7 @@ function addLyricRuntimeBlankSlides(db: SqliteDatabase): void {
 }
 
 // ---------------------------------------------------------------------------
-// v36 — first-class timers (ADR-0042). A timer becomes a global named entity
+// v36 — first-class timers. A timer becomes a global named entity
 // (its own table) instead of a `TextBinding` carrying its own
 // `timerDurationSeconds`/`timerFormat`. Every legacy timer binding found in
 // `slide_elements.payload_json` — which, via each owner's synthetic

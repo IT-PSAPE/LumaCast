@@ -24,10 +24,7 @@ import {
 } from './ipc-channels';
 import { isApprovedExternalUrl } from './navigation-policy';
 
-// Narrow interfaces rather than the concrete SuiteManager/SelfUpdater classes:
-// a fake satisfying these shapes needs no Electron runtime, which is what
-// lets tests/apps/cloud/main/ipc.test.ts exercise `createIpcHandlers` under
-// plain Node/vitest.
+// Handlers depend only on the methods they call.
 export interface IpcSuiteManager {
   overview(): SuiteOverview;
   refresh(): Promise<SuiteOverview>;

@@ -71,7 +71,7 @@ export function assertProjectBackupReferences(backup: ProjectBackup): void {
     assertProjectBackupReference(ids.lyrics, 'playlist_entries', 'lyric_id', row.id, row.lyric_id);
   }
   for (const row of t.automations) {
-    // Steps keep no foreign key to their cue (ADR-0149), so the gate is here.
+    // Steps keep no foreign key to their cue, so the gate is here.
     const steps = decodeAutomationStepsJson(row.steps_json, { boundary: 'project-backup', operation: 'assertProjectBackupReferences', path: `automations.${row.id}.steps_json` });
     for (const cueId of cueIdsInSteps(steps)) assertProjectBackupReference(ids.cues, 'automations', 'steps_json', row.id, cueId);
   }

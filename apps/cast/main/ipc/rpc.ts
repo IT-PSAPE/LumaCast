@@ -32,12 +32,7 @@ export function safeHandle<Args extends unknown[], R>(
 // `satisfies MainApi` complete. Per-operation argument and return types are
 // preserved on every entry; nothing here type-erases to `unknown[]`.
 //
-// This is a compile-time guarantee about the *shape* of `rpcHandlers`, not a
-// guarantee that `registerRpcHandlers(rpcHandlers)` is actually called, or
-// called exactly once, or that nothing else in this file calls
-// `ipcMain.handle` directly outside this path. Those are runtime properties,
-// covered by `tests/apps/cast/main/ipc-registration.test.ts`, which asserts the
-// exact set of channels the mocked `ipcMain.handle` receives against `IPC`.
+// Types verify handler signatures. Startup must register each channel once.
 export type RpcChannelName = keyof RpcOperations;
 
 type RpcHandlerFn<K extends RpcChannelName> = (

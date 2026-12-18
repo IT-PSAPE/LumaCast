@@ -84,7 +84,7 @@ const ON_SCOPE_EXIT_VALUES = ['cancel', 'revert', 'none'] as const satisfies rea
 export const onScopeExitSchema = s.enum(ON_SCOPE_EXIT_VALUES);
 
 // ---------------------------------------------------------------------------
-// Automation steps (ADR-0149). A tree: an automation is a list of steps, and
+// Automation steps. A tree: an automation is a list of steps, and
 // a parallel step or a decision step holds further lists. Mirrors
 // `decodeAutomationStepInputs` in codecs-automation.ts. Ids are optional on
 // every step, branch and path; the repository fills in the ones left out.
@@ -260,7 +260,7 @@ export const slideTagAssignSchema = s.object({
 }) satisfies Schema<SlideTagAssignInput>;
 
 // ---------------------------------------------------------------------------
-// Timers (ADR-0042)
+// Timers
 // ---------------------------------------------------------------------------
 
 const timerThresholdSchema = s.object({

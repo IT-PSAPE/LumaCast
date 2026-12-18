@@ -1,4 +1,4 @@
-// Parameter schemas for renderer-executed actions (ADR-0037).
+// Parameter schemas for renderer-executed actions.
 
 import type { Id } from '@lumacast/kernel';
 import type { RichRun } from '@lumacast/composition';

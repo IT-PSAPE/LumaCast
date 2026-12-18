@@ -27,7 +27,7 @@
 // Seven ids that were once reserved with a null RPC binding — `slide.render`,
 // `slide.renderContactSheet`, `element.setRichText`, `element.group`,
 // `element.ungroup`, `element.align`, `element.distribute` — are now
-// `site: 'renderer'` (ADR-0037) and wired to the canvas and render features.
+// `site: 'renderer'` and wired to the canvas and render features.
 // `./action-bindings`'s `RendererActionParams` mirrors this module's field
 // names for those seven exactly; this module remains the field-name source
 // of truth for every action's agent-facing shape. `document.extractText`

@@ -25,7 +25,7 @@ export interface SuiteAppDescriptor {
   /** One-line description shown on the app card. */
   summary: string;
   versionScheme: VersionScheme;
-  /** `<app>-v` — the per-app release tag prefix (ADR-0043). */
+  /** `<app>-v` — the per-app release tag prefix. */
   releaseTagPrefix: string;
   /**
    * The tag prefix of releases published before the per-app pipeline. Only
@@ -73,7 +73,7 @@ export interface AppRelease {
   app: SuiteAppId;
   version: string;
   tag: string;
-  /** True when the tag uses the pre-ADR-0043 `v<version>` form. */
+  /** True when the tag uses the legacy Cast `v<version>` form. */
   legacy: boolean;
   publishedAt: string | null;
   notesUrl: string;

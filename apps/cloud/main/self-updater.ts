@@ -13,7 +13,7 @@ import type { SelfUpdateTrust } from './suite/release-trust';
 export interface SelfUpdaterOptions {
   now?: () => Date;
   /**
-   * The signed-manifest gate (ADR-0137). With a trusted key embedded, an update
+   * The signed-manifest gate. With a trusted key embedded, an update
    * is offered, downloaded and installed only if the feed's files match the
    * release's signed manifest; otherwise it fails closed.
    */

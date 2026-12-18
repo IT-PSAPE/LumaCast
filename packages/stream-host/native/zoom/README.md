@@ -16,7 +16,7 @@ directory (containing `ZoomSDK.framework` and its companion frameworks).
 
 ```powershell
 $env:ZOOM_MEETING_SDK_ROOT = 'C:\sdk\zoom-meeting-sdk\x64'
-npx node-gyp rebuild --directory apps/stream/native/zoom --target=44.10.2 --dist-url=https://electronjs.org/headers
+npx node-gyp rebuild --directory packages/stream-host/native/zoom --target=44.10.2 --dist-url=https://electronjs.org/headers
 ```
 
 On macOS, set the same variable to the SDK's `ZoomSDK` directory and run the
@@ -24,7 +24,7 @@ build on macOS. Use the corresponding Electron version installed by LumaStream i
 `44.10.2` when it changes. The addon uses Node-API, but the SDK platform binary
 and architecture still have to match the packaged application.
 
-Expected output: `apps/stream/native/zoom/build/Release/lumastream-zoom-sdk.node`.
+Expected output: `packages/stream-host/native/zoom/build/Release/lumastream-zoom-sdk.node`.
 Keep the SDK packages outside source control. Windows needs the SDK `lib`
 directory at build time and the vendor runtime DLLs from its `bin` directory at
 runtime. Package those DLLs beside the app executable or in a directory added
@@ -58,11 +58,6 @@ destruction. Calls from another environment fail; its cleanup cannot stop the
 owner. Explicit stop and owner-environment cleanup close event delivery before
 SDK teardown, reclaim queued payloads, and retain the reservation until native
 destruction finishes. Ownership locks are not held across SDK calls.
-
-The native fixture tests compile this adapter against a fake platform bridge
-and exercise ownership, teardown, event-queue pressure, and PCM boundaries in
-Node and Electron. They do not verify the vendor SDK's platform teardown or a
-real meeting session.
 
 The native module intentionally has no stub for unsupported platforms. Build
 and load it only on Windows x64 or macOS with a matching Zoom SDK package.

@@ -323,7 +323,7 @@ export const decodeSlideTag: Decoder<SlideTag> = d.object(
 );
 
 // ---------------------------------------------------------------------------
-// Timers (ADR-0042)
+// Timers
 // ---------------------------------------------------------------------------
 
 const TIMER_KINDS: readonly TimerKind[] = ['countdown', 'countdown-to-time', 'elapsed'];

@@ -1,4 +1,4 @@
-// Pure operations on an Automation's step tree (ADR-0149). Every function
+// Pure operations on an Automation's step tree. Every function
 // returns new lists along the changed branch and leaves its input alone.
 import { createId } from '@lumacast/kernel';
 import type { Id } from '@lumacast/kernel';
@@ -153,7 +153,7 @@ export function copySteps<C>(steps: readonly AutomationStep<C>[]): AutomationSte
   });
 }
 
-/** One cue of an automation saved before ADR-0149, when every cue carried its own delays. */
+/** One cue of an automation saved before schema 38, when every cue carried its own delays. */
 export interface LegacyCueRow {
   cueId: Id;
   delayBeforeMs: number;

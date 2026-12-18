@@ -20,22 +20,11 @@ import type {
 // …) so the mapping is unambiguous; JSON-valued columns are stored as their
 // raw serialized strings, exactly as persisted. `format`/`version` identify
 // the backup document contract; `schemaVersion` records the database
-// `PRAGMA user_version` at export time (see ADR-0006). The envelope carries no
+// `PRAGMA user_version` at export time. The envelope carries no
 // timestamp, so two exports of unchanged data serialize byte-for-byte
 // identically.
 //
-// Category decision (#215, parent #116/#153): despite the SQL-mirroring row
-// shape, this family is not a persistence DTO — it is consumed as a
-// type-level dependency by app/core/deck-bundles.ts (validateProjectBackup,
-// ProjectBackupTableKey), by the IPC contract (app/core/ipc.ts), and by
-// app/main (deck-bundle-archive.ts, ipc.ts, preload.ts), in addition to the
-// database layer that produces and restores it (app/database/store.ts).
-// core-purity forbids core from importing app/database, so app/database/dto/
-// is architecturally unreachable for a family core must validate. It lives
-// here instead, in app/contracts/ — the neutral serialization-contract
-// boundary every zone may import (issue #149) — alongside the codecs that
-// already decode/validate other wire formats. See docs/architecture/cast.md
-// ("Project Backup (format v3)") for the recorded rationale.
+// The file format lives with the protocol so readers can validate it without SQLite.
 //
 // #219 item-model refactor: format version 3 at schema version 35 contains
 // presentations and lyrics only. No `libraries`, no `playlist_groups`, no
@@ -192,7 +181,7 @@ export interface ProjectBackupSlideTagRow {
   updated_at: string;
 }
 
-/** ADR-0042: `thresholds_json` is the serialized `TimerThreshold[]`, stored as raw text exactly as persisted. */
+/** `thresholds_json` is the serialized `TimerThreshold[]`, stored as raw text exactly as persisted. */
 export interface ProjectBackupTimerRow {
   id: Id;
   name: string;
@@ -226,7 +215,7 @@ export interface ProjectBackupAutomationRow {
   on_scope_exit: OnScopeExit;
   loop_enabled: number;
   loop_count: number | null;
-  /** The step tree as JSON (ADR-0149, schema 38+). Older documents carried `actions` and `action_steps` instead and are converted on import. */
+  /** The step tree as JSON (schema 38+). Older documents carried `actions` and `action_steps` instead and are converted on import. */
   steps_json: string;
   order_index: number;
   created_at: string;
