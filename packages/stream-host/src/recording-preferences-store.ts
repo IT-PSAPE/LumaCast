@@ -35,18 +35,31 @@ export class RecordingPreferencesStore {
   }
 
   async load(): Promise<StreamRecordingPreferences> {
+    let bytes: Buffer;
     try {
-      const bytes = await readFile(this.filePath);
-      if (bytes.length > 16 * 1024) throw new Error('Stream recording preferences are too large.');
-      const preferences = decodePersistedRecordingPreferences(JSON.parse(bytes.toString('utf8')));
-      this.lastKnownDirectory = preferences.directory;
-      return preferences;
+      bytes = await readFile(this.filePath);
     } catch (error) {
       if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') {
         this.lastKnownDirectory = '';
         return createDefaultStreamRecordingPreferences(this.appName);
       }
       throw error;
+    }
+    try {
+      if (bytes.length > 16 * 1024) throw new Error('Stream recording preferences are too large.');
+      const preferences = decodePersistedRecordingPreferences(JSON.parse(bytes.toString('utf8')));
+      this.lastKnownDirectory = preferences.directory;
+      return preferences;
+    } catch (error) {
+      // A damaged file would otherwise block recording permanently: keep it for inspection and start fresh.
+      const target = `${this.filePath}.unreadable-${Date.now()}`;
+      // ENOENT: a concurrent load already moved it.
+      await rename(this.filePath, target).catch((renameError: unknown) => {
+        if ((renameError as NodeJS.ErrnoException).code !== 'ENOENT') throw renameError;
+      });
+      console.warn(`Recording preferences were unreadable (${error instanceof Error ? error.message : 'invalid'}); moved to ${target} and reset to defaults.`);
+      this.lastKnownDirectory = '';
+      return createDefaultStreamRecordingPreferences(this.appName);
     }
   }
 

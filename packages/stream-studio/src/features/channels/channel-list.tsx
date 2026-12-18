@@ -34,6 +34,7 @@ export function ChannelList({ onOpenSettings, recordingWrittenBytes, freeDiskByt
   useEffect(() => registerChannelList(), [registerChannelList]);
   const { api, working, features, runtime, actions } = useWorkbenchContext();
   const { streaming, recording, replayBuffer, ndi, workspace } = features;
+  const programOutput = features.program.programProject?.output ?? runtime.project.output;
   const visibility = useChannelVisibility();
   const [ndiName, setNdiName] = useRememberedText(NDI_NAME_STORAGE_KEY, `${appName} Program`);
   const now = runtime.clockNow;
@@ -85,7 +86,7 @@ export function ChannelList({ onOpenSettings, recordingWrittenBytes, freeDiskByt
       case 'recording':
         return <RecordingChannelCard
           key={kind}
-          output={runtime.project.output}
+          output={programOutput}
           onContainerChange={(container: RecordingContainer) => workspace.setProjectValue((current) => ({ ...current, output: { ...current.output, recordingContainer: container } }))}
           startedAt={recording.recordingStartedAt}
           pausedAt={recording.recordingPausedAt}
@@ -113,7 +114,7 @@ export function ChannelList({ onOpenSettings, recordingWrittenBytes, freeDiskByt
           sending={ndi.studioOwnsSender && ndi.sending}
           starting={ndi.studioOwnsSender && ndi.starting}
           stopping={ndi.studioOwnsSender && ndi.stopping}
-          output={runtime.project.output}
+          output={programOutput}
           error={ndi.sendError}
           onStart={(name) => void ndi.startSending(name, 1)}
           onStop={() => void ndi.stopSending()}

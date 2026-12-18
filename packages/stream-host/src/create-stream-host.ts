@@ -200,7 +200,7 @@ function defaultServices({ options, platform, openExternal, trackWindow }: Strea
     capture: new DesktopCaptureController(getWindow, resources.rendererEntry),
     mediaAssets,
     presentations: new PresentationImporter(mediaAssets, getWindow, resources.presentationWorker, { fontDirectory: resources.presentationFonts }),
-    recordings: new RecordingStore(getWindow, app.getPath('videos'), recordingPreferences),
+    recordings: new RecordingStore(getWindow, app.getPath('videos'), recordingPreferences, undefined, dataDirectory),
     recordingRemuxer: new RecordingRemuxer(getWindow),
     streamOutput,
     youtubeLive: new YouTubeLiveService(dataDirectory, streamOutput, env.LUMASTREAM_GOOGLE_CLIENT_ID ?? '', openExternal),

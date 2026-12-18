@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { flattenSourceNodes, getVisibleSourceIdsForScenes } from '@lumacast/stream-model';
 import type { StreamProject } from '@lumacast/stream-model';
 import { isSlideSource } from '../../source/slideshow';
-import { getOriginSourceId, mergeRuntimeSources, preferRuntimeSourceConfigOwner, toRuntimeProject, toRuntimeSource, type RuntimeSource } from '../../source/source-runtime';
+import { getOriginSourceId, mergeRuntimeSources, preferRuntimeSourceConfigOwner, toRuntimeProject, toRuntimeSource, toRuntimeSources, type RuntimeSource } from '../../source/source-runtime';
 import type { UseProgramResult } from './use-program';
 
 /**
@@ -19,7 +19,15 @@ export function useRuntimeScopes(project: StreamProject | null, program: UseProg
   const studioMode = project?.studioMode;
   const projectScenes = project?.scenes;
   const runtimeDraftProject = useMemo(() => project ? toRuntimeProject(project) : null, [project]);
-  const runtimeProgramProject = useMemo(() => program.programProject ? toRuntimeProject(program.programProject) : null, [program.programProject]);
+  const programScenes = program.programProject?.scenes;
+  const programBaseWidth = program.programProject?.output.baseWidth;
+  const programBaseHeight = program.programProject?.output.baseHeight;
+  // Encoding changes do not change source runtimes or restart the Program compositor.
+  const runtimeProgramScenes = useMemo(() => programScenes && programBaseWidth !== undefined && programBaseHeight !== undefined
+    ? programScenes.map((scene) => ({ ...scene, sources: toRuntimeSources(scene.sources, { width: programBaseWidth, height: programBaseHeight }) }))
+    : null, [programScenes, programBaseWidth, programBaseHeight]);
+  const runtimeProgramProject = useMemo(() => program.programProject && runtimeProgramScenes
+    ? { ...program.programProject, scenes: runtimeProgramScenes } : null, [program.programProject, runtimeProgramScenes]);
   const runtimeOutgoingProject = useMemo(() => program.outgoingProject ? toRuntimeProject(program.outgoingProject) : null, [program.outgoingProject]);
   const draftOriginIds = useMemo(() => project && activeSceneId !== undefined
     ? getVisibleSourceIdsForScenes(project.scenes, [activeSceneId]) : new Set<string>(), [project, activeSceneId]);

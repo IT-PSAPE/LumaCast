@@ -112,19 +112,19 @@ export class QuitGate {
 
 /**
  * What `QuitGate.prepare` does: confirm stopping what is live (nothing changes if the operator cancels), then save the
- * stream project. A project that cannot be saved cancels the quit, as it does in LumaStream, and tells the operator.
+ * stream project. A project that cannot be saved asks the operator: cancelling keeps everything running, and
+ * continuing without saving lets the quit or close go ahead, so a failing disk can never trap them in the app.
  */
 export function createStreamQuitPreparation(
   host: { confirmQuit(): Promise<boolean>; flush(): Promise<void> },
-  onSaveError: (error: unknown) => void,
+  confirmDiscard: (error: unknown) => Promise<boolean>,
 ): (isCurrent?: () => boolean) => Promise<boolean> {
   return async (isCurrent = () => true) => {
     if (!(await host.confirmQuit()) || !isCurrent()) return false;
     try {
       await host.flush();
     } catch (error) {
-      if (isCurrent()) onSaveError(error);
-      return false;
+      if (!isCurrent() || !(await confirmDiscard(error).catch(() => false))) return false;
     }
     return isCurrent();
   };

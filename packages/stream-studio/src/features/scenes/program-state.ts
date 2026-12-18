@@ -67,6 +67,18 @@ export function withDraftMixer(snapshot: ProgramSnapshot, project: StreamProject
   return changed ? { ...snapshot, scenes } : snapshot;
 }
 
+/** Video dimensions and frame rate are committed with the Program canvas. */
+const PROGRAM_VIDEO_FIELDS = ['baseWidth', 'baseHeight', 'width', 'height', 'frameRate'] as const satisfies readonly (keyof StreamOutputConfiguration)[];
+
+/** Encoder and recording settings apply to new outputs without a scene transition. */
+export function withDraftEncoding(snapshot: ProgramSnapshot, output: StreamOutputConfiguration): ProgramSnapshot {
+  const next = { ...output };
+  for (const field of PROGRAM_VIDEO_FIELDS) next[field] = snapshot.output[field];
+  return stableSerialize(next) === stableSerialize(snapshot.output)
+    ? snapshot
+    : { ...snapshot, output: clone(next) };
+}
+
 /** Builds a renderable project view without writing Program state into the draft. */
 export function programSnapshotToProject(project: StreamProject, snapshot: ProgramSnapshot): StreamProject {
   return {
@@ -88,7 +100,7 @@ function stableSerialize(value: unknown): string {
 }
 
 /**
- * Compares only the target scene's referenced graph and output settings. A
+ * Compares only the target scene's referenced graph and committed video settings. A
  * changed reachable config enables a same-scene Transition; unrelated scenes
  * in the collection do not.
  */
@@ -98,6 +110,6 @@ export function programConfigurationMatches(
   sceneId = snapshot.sceneId,
 ): boolean {
   const draftGraph = reachableScenes(project.scenes, sceneId);
-  return stableSerialize(project.output) === stableSerialize(snapshot.output)
+  return PROGRAM_VIDEO_FIELDS.every((field) => project.output[field] === snapshot.output[field])
     && stableSerialize(draftGraph) === stableSerialize(snapshot.scenes);
 }

@@ -91,7 +91,7 @@ export function useReplayBuffer(params: UseReplayBufferParams): UseReplayBufferR
       const channels: ReplayChannel[] = [{
         track: 0,
         recorder: new MediaRecorder(new MediaStream(videoStream.getVideoTracks()), {
-          mimeType: videoMimeType, videoBitsPerSecond: 8_000_000, videoKeyFrameIntervalDuration: 1000,
+          mimeType: videoMimeType, videoBitsPerSecond: project.output.recordingVideoBitrateKbps * 1000, videoKeyFrameIntervalDuration: 1000,
         } as MediaRecorderOptions),
         captureStream: videoStream,
         buffer: new WebmReplayBuffer('video', replayBufferDurationSeconds, project.output.frameRate),

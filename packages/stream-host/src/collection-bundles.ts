@@ -193,10 +193,17 @@ export class CollectionBundleStore {
     const assets: BundleAsset[] = [];
     let totalSize = 0;
     const zip = new ZipWriter();
+    // yazl emits source stat/read failures on the writer, outside the
+    // output pipeline. Forward them so export rejects and cleans up.
+    zip.on('error', (error: Error) => (zip.outputStream as Readable).destroy(error));
     const temporaryPath = `${outputPath}.${crypto.randomUUID()}.tmp`;
     const writePromise = pipeline(zip.outputStream, createWriteStream(temporaryPath, { flags: 'wx' }));
+    // Observe the write now: the main process quits on unhandled rejections, and the first await below is real I/O.
+    let writeError: unknown;
+    writePromise.catch((error: unknown) => { writeError = error; });
     try {
       for (const asset of referencedAssets.values()) {
+        if (writeError) throw writeError;
         const file = await this.mediaAssets.getCollectionBundleAsset(asset.id, asset.extension, asset.kind);
         totalSize += file.size;
         if (totalSize > MAX_BUNDLE_TOTAL_BYTES) throw new Error('The scene collection media exceeds the export size limit.');

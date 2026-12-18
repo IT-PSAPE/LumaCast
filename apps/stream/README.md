@@ -20,6 +20,25 @@ Set `LUMASTREAM_DATA_DIR` for an isolated workspace. Recording destinations
 are separate. Set recording preferences in the isolated workspace if recordings
 must stay out of the system Videos folder.
 
+## Recording recovery
+
+After an unexpected exit, reopen the app that made the recording with the
+same local profile and recording folder. Recovery offers nonempty tracks
+once the app can confirm the recorder has stopped. Stream and Cast keep
+separate profile IDs, even when they share a recording folder.
+
+Keep a separate local profile on each machine. Sharing or cloning a profile
+between machines using the same recording folder can make a live track look
+abandoned. A reused process ID can delay recovery. Recording still works if
+the local profile cannot save its ID atomically, but those tracks cannot be
+identified automatically after a crash.
+
+Once an export fails and closes its files, either app can recover them from
+the recording folder. Older unmarked temporary tracks stay untouched.
+
+Recording and encoding choices apply on the next start. In Studio mode,
+changes to canvas size or frame rate take effect on Transition.
+
 ## Provider setup
 
 Set `LUMASTREAM_GOOGLE_CLIENT_ID` for YouTube and

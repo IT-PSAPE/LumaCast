@@ -6,7 +6,7 @@ import type { BrowserWindow } from 'electron';
 import { createDefaultStreamRecordingPreferences, isAudioTrack, isVideoEncoderFamily, supportsVideoRateControl, type AudioTrack, type RecordingContainer, type RecordingOutputSettings, type RecoveryFile, type RecordingTrackId, type VideoRateControlMode, formatRecordingFilenameBase } from '@lumacast/stream-model';
 import { FINALIZER_IDLE_TIMEOUT_MS, publishRecordingFileWithoutReplacing, RecordingFinalizer } from './recording-finalizer';
 import type { RecordingPreferencesStore } from './recording-preferences-store';
-import { discardRecoveryFile, listRecoveryFiles, recoverRecoveryFile } from './recovery-files';
+import { discardRecoveryFile, listRecoveryFiles, loadRecordingProfileId, recordingTrackName, recoverRecoveryFile } from './recovery-files';
 
 interface RecordingFile {
   path: string;
@@ -62,6 +62,7 @@ function decodeRecordingSettings(value: unknown): RecordingOutputSettings {
 
 export class RecordingStore {
   private readonly sessions = new Map<string, RecordingSession>();
+  private readonly profileId: Promise<string>;
   private openGeneration = 0;
   private closingAll = 0;
   private terminating = false;
@@ -71,7 +72,10 @@ export class RecordingStore {
     private readonly videosDirectory: string,
     private readonly preferences: Pick<RecordingPreferencesStore, 'load'> = { load: async () => createDefaultStreamRecordingPreferences() },
     private readonly finalizer = new RecordingFinalizer(),
-  ) {}
+    dataDirectory?: string,
+  ) {
+    this.profileId = loadRecordingProfileId(dataDirectory);
+  }
 
   private readonly reservedFinalPaths = new Set<string>();
 
@@ -217,15 +221,15 @@ export class RecordingStore {
 
   /** Orphaned recovery files from failed recordings in the configured recordings folder. */
   async listRecoveryFiles(): Promise<RecoveryFile[]> {
-    return listRecoveryFiles(await this.recoveryDirectory());
+    return listRecoveryFiles(await this.recoveryDirectory(), await this.profileId);
   }
 
-  recoverFile(name: unknown): Promise<string> {
-    return this.recoveryDirectory().then((directory) => recoverRecoveryFile(directory, name));
+  async recoverFile(name: unknown): Promise<string> {
+    return recoverRecoveryFile(await this.recoveryDirectory(), name, await this.profileId);
   }
 
-  discardRecoveryFile(name: unknown): Promise<void> {
-    return this.recoveryDirectory().then((directory) => discardRecoveryFile(directory, name));
+  async discardRecoveryFile(name: unknown): Promise<void> {
+    return discardRecoveryFile(await this.recoveryDirectory(), name, await this.profileId);
   }
 
   private async resolveDirectory(configuredDirectory: string): Promise<string> {
@@ -266,8 +270,7 @@ export class RecordingStore {
   }
 
   private async createFile(finalPath: string, id: string, track: RecordingTrackId): Promise<RecordingFile> {
-    const label = track === 0 ? 'video' : `audio-${track}`;
-    const temporaryPath = path.join(path.dirname(finalPath), `.lumastream-${id}-${label}.webm`);
+    const temporaryPath = path.join(path.dirname(finalPath), recordingTrackName(track, { id, profileId: await this.profileId }));
     const handle = await open(temporaryPath, 'wx');
     return { path: temporaryPath, handle, writeQueue: Promise.resolve(), writeError: null, offset: 0 };
   }
@@ -300,8 +303,7 @@ export class RecordingStore {
       await Promise.all(files.map(([, file]) => file.handle.close().catch(() => undefined)));
       const recoveryNames: string[] = [];
       for (const [track, file] of files) {
-        const label = track === 0 ? 'video' : `track-${track}`;
-        const recoveryPath = path.join(path.dirname(session.finalPath), `.lumastream-recovery-${label}-${randomUUID()}.webm`);
+        const recoveryPath = path.join(path.dirname(session.finalPath), recordingTrackName(track));
         try {
           await rename(file.path, recoveryPath);
           recoveryNames.push(path.basename(recoveryPath));
