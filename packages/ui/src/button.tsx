@@ -71,8 +71,8 @@ export const buttonVariants = cv({
     // Resting text colour: icon ghost is tertiary, text ghost is secondary.
     { kind: 'text', variant: 'ghost', className: 'text-secondary' },
     { kind: 'icon', variant: 'ghost', className: 'text-tertiary' },
-    // Pressed / active.
-    { variant: 'default', on: true, className: 'bg-surface-pressed text-primary' },
+    // Pressed / active. A default toggle that is on takes the brand tint, so it reads as on at a glance.
+    { variant: 'default', on: true, className: 'bg-brand-soft text-brand hover:bg-brand-soft-hover' },
     { variant: 'danger', on: true, className: 'bg-error-soft-hover text-primary ring-1 ring-inset ring-error-border' },
     { variant: 'ghost', on: true, className: 'bg-surface-pressed text-primary' },
     { variant: 'primary', on: true, className: 'bg-brand-solid-pressed' },
