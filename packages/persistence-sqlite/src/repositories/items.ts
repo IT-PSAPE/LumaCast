@@ -3,7 +3,9 @@ import type { Presentation, Lyric, PresentationTheme, SlideElement, TextElementP
 import { createId, nowIso } from '@lumacast/kernel';
 import type { Id } from '@lumacast/kernel';
 import type { ItemCreateInput, ItemCreateResult, LyricBlankSlidesUpdateInput, LyricSaveInput, LyricSaveResult, ItemDuplicateInput, ItemDuplicateResult, SnapshotPatch } from '@lumacast/protocol';
+import { LYRIC_SAVE_CONFLICT_MESSAGE, lyricSaveRevision } from '@lumacast/protocol';
 import { defineMethods } from './define';
+import { cloneElementPayloadJson } from './clone-element-payload';
 import { DEFAULT_W, DEFAULT_H, THEME_TABLE_BY_TYPE, ITEM_TABLE_BY_TYPE, ITEM_OWNER_COLUMN_BY_TYPE, escapeLikePattern, INSERT_SLIDE_ELEMENT_SQL, slideElementParams, byListOrder, queryByIds, upsertSql } from './support';
 import type { ItemOwnerRow, BuildPatchSpec } from './support';
 
@@ -327,7 +329,8 @@ export const itemsApi = defineMethods<ItemsApi>({
             elementId, newSlideId, sourceElement.type,
             sourceElement.x, sourceElement.y, sourceElement.width, sourceElement.height,
             sourceElement.rotation, sourceElement.opacity, sourceElement.z_index, sourceElement.layer,
-            sourceElement.payload_json, sourceElement.source_theme_element_id, sourceElement.theme_override_keys_json,
+            cloneElementPayloadJson(sourceElement.payload_json, sourceElement.type, newSlideId, now, 'duplicateItem'),
+            sourceElement.source_theme_element_id, sourceElement.theme_override_keys_json,
             now, now,
           );
         }
@@ -357,15 +360,14 @@ export const itemsApi = defineMethods<ItemsApi>({
   deletePresentation(id: Id): SnapshotPatch {
     const deletedSlideIds = (this.db.prepare(SQL.selectIdFromSlidesByPresentationId).all(id) as Array<{ id: string }>).map((row) => row.id);
     const deletedSlideElementIds = this.getSlideElementIdsBySlideIds(deletedSlideIds);
-    const { deletedIds: deletedPlaylistEntryIds, upsertIds: upsertPlaylistEntryIds } = this.cascadeDeleteItemPlaylistRows('presentation_id', id);
-
-    const tx = this.db.transaction((presentationId: Id) => {
-      this.db.prepare(SQL.deleteSlideElementsBySlideIdAndPresentationId).run(presentationId);
-      this.db.prepare(SQL.deleteSlidesByPresentationId).run(presentationId);
-      this.db.prepare(SQL.deletePresentationsById).run(presentationId);
-    });
-    tx(id);
-    this.normalizeItemOrder('presentations');
+    const { deletedIds: deletedPlaylistEntryIds, upsertIds: upsertPlaylistEntryIds } = this.db.transaction(() => {
+      const playlistRows = this.cascadeDeleteItemPlaylistRows('presentation_id', id);
+      this.db.prepare(SQL.deleteSlideElementsBySlideIdAndPresentationId).run(id);
+      this.db.prepare(SQL.deleteSlidesByPresentationId).run(id);
+      this.db.prepare(SQL.deletePresentationsById).run(id);
+      this.normalizeItemOrder('presentations');
+      return playlistRows;
+    })();
     const remainingIds = (this.db.prepare(SQL.selectIdFromPresentations).all() as Array<{ id: string }>).map((row) => row.id);
 
     return this.buildPatch({
@@ -381,15 +383,14 @@ export const itemsApi = defineMethods<ItemsApi>({
   deleteLyric(id: Id): SnapshotPatch {
     const deletedSlideIds = (this.db.prepare(SQL.selectIdFromSlidesByLyricId).all(id) as Array<{ id: string }>).map((row) => row.id);
     const deletedSlideElementIds = this.getSlideElementIdsBySlideIds(deletedSlideIds);
-    const { deletedIds: deletedPlaylistEntryIds, upsertIds: upsertPlaylistEntryIds } = this.cascadeDeleteItemPlaylistRows('lyric_id', id);
-
-    const tx = this.db.transaction((lyricId: Id) => {
-      this.db.prepare(SQL.deleteSlideElementsBySlideIdAndLyricId).run(lyricId);
-      this.db.prepare(SQL.deleteSlidesByLyricId).run(lyricId);
-      this.db.prepare(SQL.deleteLyricsById).run(lyricId);
-    });
-    tx(id);
-    this.normalizeItemOrder('lyrics');
+    const { deletedIds: deletedPlaylistEntryIds, upsertIds: upsertPlaylistEntryIds } = this.db.transaction(() => {
+      const playlistRows = this.cascadeDeleteItemPlaylistRows('lyric_id', id);
+      this.db.prepare(SQL.deleteSlideElementsBySlideIdAndLyricId).run(id);
+      this.db.prepare(SQL.deleteSlidesByLyricId).run(id);
+      this.db.prepare(SQL.deleteLyricsById).run(id);
+      this.normalizeItemOrder('lyrics');
+      return playlistRows;
+    })();
     const remainingIds = (this.db.prepare(SQL.selectIdFromLyrics).all() as Array<{ id: string }>).map((row) => row.id);
 
     return this.buildPatch({
@@ -432,7 +433,7 @@ export const itemsApi = defineMethods<ItemsApi>({
       const existing = input.lyricId
         ? this.db.prepare(SQL.selectLyricForSave).get(input.lyricId) as { id: string; title: string; theme_id: string | null; blank_slide_mode: string } | undefined
         : undefined;
-      if (input.lyricId && !existing) throw new Error(`Lyric not found: ${input.lyricId}`);
+      if (input.lyricId && !existing) throw new Error(LYRIC_SAVE_CONFLICT_MESSAGE);
       const lyricId: Id = existing?.id ?? createId();
       const themeChanged = existing ? (existing.theme_id ?? null) !== requestedThemeId : false;
 
@@ -450,6 +451,13 @@ export const itemsApi = defineMethods<ItemsApi>({
       if (existing) {
         for (const row of this.db.prepare(SQL.selectSlideOrderByLyricId).all(lyricId) as Array<{ id: string; order_index: number }>) {
           storedOrder.set(row.id, row.order_index);
+        }
+        const lyric = this.getLyricsByIds([lyricId])[0];
+        const slideIds = [...storedOrder.keys()];
+        const slides = this.getSlidesByIds(slideIds);
+        const elements = this.getSlideElementsBySlideIdsMap(slideIds, 'saveLyric revision');
+        if (!lyric || input.expectedRevision !== lyricSaveRevision(lyric, slides, elements)) {
+          throw new Error(LYRIC_SAVE_CONFLICT_MESSAGE);
         }
       }
       const keptIds = new Set<Id>();
@@ -586,7 +594,7 @@ export const itemsApi = defineMethods<ItemsApi>({
           const textElement = targetId
             ? resolved.find((element) => element.id === targetId && element.type === 'text') ?? null
             : findLyricTextElement(resolved);
-          if (targetId && !textElement) throw new Error(`Lyric text element not found on slide ${slide.id}: ${targetId}`);
+          if (targetId && !textElement) throw new Error(LYRIC_SAVE_CONFLICT_MESSAGE);
           if (!textElement) {
             if (text.length > 0) insertElementRow(createLyricTextElement(slide.id, text, now));
             return;

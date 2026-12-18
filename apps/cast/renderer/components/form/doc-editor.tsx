@@ -60,17 +60,20 @@ const DRAG_THRESHOLD = 4
 const NO_IDS: ReadonlySet<string> = new Set()
 const ID_SEPARATOR = '\u0000'
 
+function searchPattern(needle: string, matchCase: boolean): RegExp {
+    const literal = needle.replace(/[$.*+?^{}()|[\]\\]/g, '\\$&')
+    return new RegExp(literal, matchCase ? 'g' : 'giu')
+}
+
 function matchesOf(blocks: Block[], needle: string, matchCase: boolean): FindMatch[] {
     if (!needle) return []
-    const hayOf = (text: string) => (matchCase ? text : text.toLowerCase())
-    const target = hayOf(needle)
+    // Match against the original text so offsets remain valid even when
+    // lowercasing a character would change its length.
+    const pattern = searchPattern(needle, matchCase)
     const out: FindMatch[] = []
     for (const block of blocks) {
-        const hay = hayOf(block.content)
-        let i = 0
-        while ((i = hay.indexOf(target, i)) !== -1) {
-            out.push({ blockId: block.id, start: i, end: i + target.length })
-            i += target.length
+        for (const match of block.content.matchAll(pattern)) {
+            out.push({ blockId: block.id, start: match.index, end: match.index + match[0].length })
         }
     }
     return out
@@ -84,12 +87,28 @@ function clampLines(lines: number) {
 
 /** The slides a multi-line paste becomes, and where the caret lands: at the end of the pasted text. */
 function layOutPaste(before: string, pasted: string, after: string, linesPerSlide: number) {
-    const slides = groupLyricVerses(parseLyricVerses(`${before}${pasted}${after}`), linesPerSlide)
-    const pastedPrefix = parseLyricVerses(`${before}${pasted}`).flat()
-    const lineIndex = pastedPrefix.length - 1
-    // Text after the caret can continue the last pasted line, so the caret sits
-    // after the pasted part of that line, not at its end.
-    const tailLength = lineIndex >= 0 ? pastedPrefix[lineIndex].length : 0
+    const combined = normalizeLineBreaks(`${before}${pasted}${after}`)
+    const slides = groupLyricVerses(parseLyricVerses(combined), linesPerSlide)
+    const prefixLines = normalizeLineBreaks(`${before}${pasted}`).split('\n')
+    const rawLines = combined.split('\n')
+    const caretLine = prefixLines.length - 1
+    const rawLine = rawLines[caretLine] ?? ''
+    const preceding = rawLines.slice(0, caretLine).filter(line => line.trim().length > 0)
+    let lineIndex = preceding.length
+    let tailLength = Math.min(
+        Math.max(prefixLines[caretLine].length - (rawLine.length - rawLine.trimStart().length), 0),
+        rawLine.trim().length,
+    )
+    // Blank lines are omitted from slides. Place the caret at the next lyric
+    // line, or at the end of the previous one when the paste ends the song.
+    if (!rawLine.trim()) {
+        if (rawLines.slice(caretLine + 1).some(line => line.trim().length > 0)) {
+            tailLength = 0
+        } else {
+            lineIndex = preceding.length - 1
+            tailLength = preceding.at(-1)?.trim().length ?? 0
+        }
+    }
     let caretSlide = 0
     let caretOffset = 0
     let seen = 0
@@ -556,26 +575,38 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
 
     // ── Selection (continued) ───────────────────────────────────────
 
-    const deleteSelectedBlocks = useCallback(() => {
-        const selected = selectedRef.current
-        if (selected.size === 0) return
+    const deleteSelectedBlocks = useCallback((selected: ReadonlySet<string> = selectedRef.current) => {
         const curr = blocksRef.current
-        if (curr.length <= selected.size) {
+        const remaining = curr.filter(b => !selected.has(b.id))
+        if (remaining.length === curr.length) return
+        const selection = selectedRef.current
+        const sameSelection = selection.size === selected.size && [...selection].every(id => selected.has(id))
+        const restoreFocus = sameSelection && document.activeElement === rootRef.current
+        const clearRemovedSelection = () => {
+            if (sameSelection) {
+                clearSelection()
+            } else {
+                const next = new Set([...selection].filter(id => !selected.has(id)))
+                selectedRef.current = next
+                setSelectedBlockIds(next)
+            }
+        }
+        if (remaining.length === 0) {
             // Don't allow deleting all — keep one empty block
             pushCommit()
             const keepId = uid()
             applyBlocks([{ id: keepId, content: '' }], keepId)
-            clearSelection()
-            focusBlock(keepId)
+            clearRemovedSelection()
+            if (restoreFocus) focusBlock(keepId)
             return
         }
         const firstSelectedIdx = curr.findIndex(b => selected.has(b.id))
         const focusTargetIdx = Math.max(0, firstSelectedIdx - 1)
-        const focusTargetId = curr.filter(b => !selected.has(b.id))[Math.min(focusTargetIdx, curr.length - selected.size - 1)]?.id
+        const focusTargetId = remaining[Math.min(focusTargetIdx, remaining.length - 1)]?.id
         pushCommit()
-        applyBlocks(curr.filter(b => !selected.has(b.id)), focusTargetId)
-        clearSelection()
-        if (focusTargetId) focusBlock(focusTargetId)
+        applyBlocks(remaining, restoreFocus ? focusTargetId : undefined)
+        clearRemovedSelection()
+        if (restoreFocus && focusTargetId) focusBlock(focusTargetId)
     }, [applyBlocks, clearSelection, focusBlock, pushCommit])
 
     const moveSelectedBlocks = useCallback((direction: 'up' | 'down') => {
@@ -720,11 +751,10 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
         const block = blocksRef.current.find(b => b.id === match.blockId)
         if (!block) return
         const segment = block.content.slice(match.start, match.end)
-        const target = matchCaseRef.current ? needle : needle.toLowerCase()
-        const actual = matchCaseRef.current ? segment : segment.toLowerCase()
+        const actual = searchPattern(needle, matchCaseRef.current).exec(segment)
         // The match may have gone stale (edited underneath us) — reselect
         // instead of corrupting content.
-        if (actual !== target) {
+        if (!actual || actual[0] !== segment) {
             gotoMatch(idx)
             return
         }
@@ -816,26 +846,26 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
                 else undo()
                 return
             }
-            if (isMod && !event.altKey && keyLower === 'y') {
+            if (isMod && !event.altKey && !event.shiftKey && keyLower === 'y') {
                 event.preventDefault()
                 event.stopPropagation()
                 redo()
                 return
             }
-            if (isMod && !event.altKey && keyLower === 'd') {
+            if (isMod && !event.altKey && !event.shiftKey && keyLower === 'd') {
                 event.preventDefault()
                 event.stopPropagation()
                 duplicateBlocks()
                 return
             }
         }
-        if (isMod && !event.altKey && keyLower === 'f') {
+        if (isMod && !event.altKey && !event.shiftKey && keyLower === 'f') {
             event.preventDefault()
             event.stopPropagation()
             openFind()
             return
         }
-        if (event.key === 'Escape' && findOpenRef.current) {
+        if (event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && findOpenRef.current) {
             event.preventDefault()
             event.stopPropagation()
             closeFind()
@@ -845,7 +875,7 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
         if (targetIsTextarea || targetIsFindInput) return
 
         // Clipboard / select-all — must not fire inside a textarea
-        if (isMod && !event.altKey && keyLower === 'a') {
+        if (isMod && !event.altKey && !event.shiftKey && keyLower === 'a') {
             event.preventDefault()
             event.stopPropagation()
             selectAllBlocks()
@@ -854,40 +884,50 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
 
         if (selectedBlockIds.size === 0) return
 
-        if (isMod && !event.altKey && (keyLower === 'c' || keyLower === 'x')) {
+        if (isMod && !event.altKey && !event.shiftKey && (keyLower === 'c' || keyLower === 'x')) {
             event.preventDefault()
             event.stopPropagation()
-            const text = blocksRef.current
+            const copied = blocksRef.current
                 .filter(b => selectedRef.current.has(b.id))
-                .map(b => b.content)
-                .join('\n\n')
+                .map(({ id, content, startsVerse }) => ({ id, content, startsVerse }))
+            const text = copied.map(b => b.content).join('\n\n')
             // Cut deletes only after the clipboard write lands — a failed
             // write must not destroy the selected blocks.
             void castApi.writeClipboardText(text)
-                .then(() => { if (keyLower === 'x') deleteSelectedBlocks() })
+                .then(() => {
+                    if (keyLower !== 'x' || disabledRef.current || !rootRef.current) return
+                    const current = new Map(blocksRef.current.map(b => [b.id, b]))
+                    // A delayed write must never delete lyrics edited since the cut.
+                    if (copied.some(b => {
+                        const now = current.get(b.id)
+                        return !now || now.content !== b.content || now.startsVerse !== b.startsVerse
+                    })) return
+                    deleteSelectedBlocks(new Set(copied.map(b => b.id)))
+                })
                 .catch((error) => { console.error('[DocEditor] clipboard failed', error) })
             return
         }
 
-        if (event.key === 'Backspace' || event.key === 'Delete') {
+        if ((event.key === 'Backspace' || event.key === 'Delete')
+            && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
             event.preventDefault()
             event.stopPropagation()
             deleteSelectedBlocks()
             return
         }
-        if (event.key === 'ArrowUp') {
+        if (event.key === 'ArrowUp' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
             event.preventDefault()
             event.stopPropagation()
             moveSelectedBlocks('up')
             return
         }
-        if (event.key === 'ArrowDown') {
+        if (event.key === 'ArrowDown' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
             event.preventDefault()
             event.stopPropagation()
             moveSelectedBlocks('down')
             return
         }
-        if (event.key === 'Escape') {
+        if (event.key === 'Escape' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
             event.preventDefault()
             event.stopPropagation()
             clearSelection()
@@ -1011,14 +1051,23 @@ const DocEditor = forwardRef<DocEditorHandle, DocEditorProps>(function DocEditor
             if (drag && !drag.active) clearSelection()
         }
 
+        const onCancel = () => {
+            dragCleanupRef.current?.()
+            dragRef.current = null
+            setMarquee(null)
+            clearSelection()
+        }
+
         dragCleanupRef.current?.()
         dragCleanupRef.current = () => {
             window.removeEventListener('pointermove', onMove)
             window.removeEventListener('pointerup', onUp)
+            window.removeEventListener('pointercancel', onCancel)
             if (dragCleanupRef.current) dragCleanupRef.current = null
         }
         window.addEventListener('pointermove', onMove)
         window.addEventListener('pointerup', onUp)
+        window.addEventListener('pointercancel', onCancel)
     }, [clearSelection, selectBlocksInRect])
 
     useEffect(() => {

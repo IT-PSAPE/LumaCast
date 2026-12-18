@@ -48,6 +48,15 @@ export function assertProjectBackupReferences(backup: ProjectBackup): void {
     cues: collectProjectBackupIds(t.cues),
     automations: collectProjectBackupIds(t.automations),
   };
+  // Linked slides can retain provenance for a theme element removed since
+  // the slide was last materialized. The live resolver hides those rows and
+  // theme sync removes them. Keep them intact when restoring a backup.
+  const themedPresentationIds = new Set(t.presentations.filter((row) => row.theme_id !== null).map((row) => row.id));
+  const themedLyricIds = new Set(t.lyrics.filter((row) => row.theme_id !== null).map((row) => row.id));
+  const linkedSlideIds = new Set(t.slides.filter((row) =>
+    (row.presentation_id !== null && themedPresentationIds.has(row.presentation_id)) ||
+    (row.lyric_id !== null && themedLyricIds.has(row.lyric_id)),
+  ).map((row) => row.id));
 
   for (const row of t.presentations) assertProjectBackupReference(ids.presentation_themes, 'presentations', 'theme_id', row.id, row.theme_id);
   for (const row of t.lyrics) assertProjectBackupReference(ids.lyric_themes, 'lyrics', 'theme_id', row.id, row.theme_id);
@@ -63,7 +72,9 @@ export function assertProjectBackupReferences(backup: ProjectBackup): void {
   }
   for (const row of t.slide_elements) {
     assertProjectBackupReference(ids.slides, 'slide_elements', 'slide_id', row.id, row.slide_id);
-    assertProjectBackupReference(ids.slide_elements, 'slide_elements', 'source_theme_element_id', row.id, row.source_theme_element_id);
+    if (!linkedSlideIds.has(row.slide_id)) {
+      assertProjectBackupReference(ids.slide_elements, 'slide_elements', 'source_theme_element_id', row.id, row.source_theme_element_id);
+    }
   }
   for (const row of t.playlist_entries) {
     assertProjectBackupReference(ids.playlists, 'playlist_entries', 'playlist_id', row.id, row.playlist_id);

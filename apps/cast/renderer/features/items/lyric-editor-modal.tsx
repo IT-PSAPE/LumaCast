@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLatest } from '@renderer/hooks/use-latest';
 import { Badge, Banner, Button, Label, Modal, ScrollArea, useConfirm } from '@lumacast/ui';
 import type { LyricBlankSlideMode } from '@lumacast/composition';
+import { LYRIC_SAVE_CONFLICT_MESSAGE } from '@lumacast/protocol';
 import DocEditor, { type DocEditorHandle, type LyricDocument } from '../../components/form/doc-editor';
 import { useNavigation } from '../../contexts/navigation-context';
 import { useProjectContent } from '../../contexts/use-project-content';
@@ -13,6 +14,7 @@ import {
   blankSlideCount,
   blocksChanged,
   buildLyricSaveInput,
+  destructiveLyricChanges,
   hasLyricText,
   NEW_LYRIC_TITLE,
   storeLinesPerSlide,
@@ -38,9 +40,11 @@ export function LyricEditorModal({ mode, onClose }: LyricEditorModalProps) {
   const confirm = useConfirm();
   const opening = useLyricEditorOpening(mode);
   const isNew = opening.lyricId === null;
+  const isMissing = opening.lyricId !== null && !lyricsById.has(opening.lyricId);
 
   const editorRef = useRef<DocEditorHandle>(null);
   const saveButtonRef = useRef<HTMLButtonElement>(null);
+  const saveInProgress = useRef(false);
   // State, not refs: the dialog's content mounts after this component does.
   const [bodyElement, setBodyElement] = useState<HTMLDivElement | null>(null);
   const [footerElement, setFooterElement] = useState<HTMLDivElement | null>(null);
@@ -52,7 +56,7 @@ export function LyricEditorModal({ mode, onClose }: LyricEditorModalProps) {
   const [doc, setDoc] = useState<LyricDocument>({ blocks: opening.blocks, linesPerSlide: opening.linesPerSlide });
   const [activeId, setActiveId] = useState<string | null>(opening.blocks[0]?.id ?? null);
   const [isSaving, setIsSaving] = useState(false);
-  const [hasError, setHasError] = useState(false);
+  const [error, setError] = useState<'failed' | 'conflict' | null>(null);
 
   const [now] = useState(() => new Date().toISOString());
   const theme = themeId ? lyricThemesById.get(themeId) ?? null : null;
@@ -69,7 +73,7 @@ export function LyricEditorModal({ mode, onClose }: LyricEditorModalProps) {
   const tooLongCount = tooLongIds.size;
   const blankCount = blankSlideCount(blankSlideMode);
 
-  const canSave = !isSaving && (!isNew || hasLyricText(doc.blocks));
+  const canSave = !isSaving && !isMissing && error !== 'conflict' && (!isNew || hasLyricText(doc.blocks));
   const isDirty = name !== opening.title
     || themeId !== opening.themeId
     || blankSlideMode !== opening.blankSlideMode
@@ -82,13 +86,6 @@ export function LyricEditorModal({ mode, onClose }: LyricEditorModalProps) {
     return () => clearTimeout(handle);
   }, []);
 
-  // The song being edited was deleted somewhere else: nothing is left to save to.
-  const lyricId = opening.lyricId;
-  const isMissing = lyricId !== null && !lyricsById.has(lyricId);
-  useEffect(() => {
-    if (isMissing) onClose();
-  }, [isMissing, onClose]);
-
   const requestClose = useCallback(async () => {
     if (isSaving) return;
     if (isDirty) {
@@ -99,15 +96,26 @@ export function LyricEditorModal({ mode, onClose }: LyricEditorModalProps) {
   }, [confirm, isDirty, isSaving, onClose]);
 
   async function save() {
-    if (!canSave) return;
-    setHasError(false);
-    setIsSaving(true);
+    if (!canSave || saveInProgress.current) return;
+    saveInProgress.current = true;
     try {
+      const { removed, richTextReplaced } = destructiveLyricChanges(opening, doc.blocks);
+      if (removed || richTextReplaced) {
+        const details = [
+          removed ? `${removed} stored ${removed === 1 ? 'slide will' : 'slides will'} be removed, including any notes, media and custom formatting.` : '',
+          richTextReplaced ? `${richTextReplaced} ${richTextReplaced === 1 ? 'slide will' : 'slides will'} lose rich text formatting.` : '',
+        ].filter(Boolean).join(' ');
+        if (!await confirm({ title: 'Save changes to these slides?', description: details, confirmLabel: 'Save', tone: 'danger' })) return;
+      }
+      setError(null);
+      setIsSaving(true);
       await saveLyric(buildLyricSaveInput(opening, { name, themeId, blankSlideMode, playlistId, position }, doc.blocks));
-    } catch {
+    } catch (cause) {
       setIsSaving(false);
-      setHasError(true);
+      setError(cause instanceof Error && cause.message.includes(LYRIC_SAVE_CONFLICT_MESSAGE) ? 'conflict' : 'failed');
       return;
+    } finally {
+      saveInProgress.current = false;
     }
     storeLinesPerSlide(doc.linesPerSlide);
     onClose();
@@ -115,8 +123,8 @@ export function LyricEditorModal({ mode, onClose }: LyricEditorModalProps) {
 
   // Saving turns every control off, which drops keyboard focus: after a failure Return tries again.
   useEffect(() => {
-    if (hasError) saveButtonRef.current?.focus();
-  }, [hasError]);
+    if (error === 'failed') saveButtonRef.current?.focus();
+  }, [error]);
 
   // Cmd/Ctrl+Return saves from anywhere in the dialog's body and footer.
   const saveRef = useLatest(() => { if (canSave) void save(); });
@@ -170,15 +178,15 @@ export function LyricEditorModal({ mode, onClose }: LyricEditorModalProps) {
       <div ref={setBodyElement} data-ui-region="lyric-editor-modal" className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
           {editor}
-          {hasError ? (
+          {error || isMissing ? (
             <div className="shrink-0 p-2">
               <Banner tone="error" size="sm">
                 <Banner.Icon />
                 <Banner.Content>
-                  <Banner.Title>Could not save the lyrics</Banner.Title>
-                  <Banner.Description>Nothing is lost. Save again to retry.</Banner.Description>
+                  <Banner.Title>{isMissing ? 'Lyric deleted elsewhere' : error === 'conflict' ? 'Lyric changed elsewhere' : 'Could not save the lyrics'}</Banner.Title>
+                  <Banner.Description>{isMissing || error === 'conflict' ? 'Your edits are still here. Copy them before closing the editor.' : 'Nothing is lost. Save again to retry.'}</Banner.Description>
                 </Banner.Content>
-                <Banner.Dismiss label="Dismiss" onClick={() => setHasError(false)} />
+                {error === 'failed' && !isMissing ? <Banner.Dismiss label="Dismiss" onClick={() => setError(null)} /> : null}
               </Banner>
             </div>
           ) : null}

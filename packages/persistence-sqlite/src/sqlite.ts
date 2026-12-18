@@ -74,6 +74,7 @@ export class SqliteDatabase {
   }
 
   close(): void {
+    if (this.closed) return;
     this.statementCache.clear();
     this.closed = true;
     this.database.close();

@@ -1,4 +1,4 @@
-import { applyThemeToElements, createDefaultThemeElements, planDetachMaterialization, syncThemeToElements } from '@lumacast/composition';
+import { applyThemeToElements, cloneElementsWithNewIds, createDefaultThemeElements, planDetachMaterialization, syncThemeToElements } from '@lumacast/composition';
 import type { ItemType, ItemRef, ThemeOwnerType, SlideBackgroundSource, SlideElement, PresentationTheme } from '@lumacast/composition';
 import { createId, nowIso } from '@lumacast/kernel';
 import type { Id } from '@lumacast/kernel';
@@ -69,8 +69,7 @@ export const themesApi = defineMethods<ThemesApi>({
       : createDefaultThemeElements(input.themeType, slideId, now);
     // New container — regenerate element IDs so cloned input can't collide
     // with the source theme's existing slide_elements rows.
-    const elements = this.normalizeContainerElementOwnership(sourceElements, slideId)
-      .map((el) => ({ ...el, id: createId() }));
+    const elements = cloneElementsWithNewIds(sourceElements, slideId, now);
     const width = input.width ?? DEFAULT_W;
     const height = input.height ?? DEFAULT_H;
     const backgroundJson = input.background ? JSON.stringify(input.background) : null;

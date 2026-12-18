@@ -145,6 +145,7 @@ export function decodeSlideElementPayload(
     }
     case 'image':
       expectString(value.src, context, 'src');
+      expectNullableString(value.mediaAssetId, context, 'mediaAssetId');
       checkOptionalFields(value, context, VISUAL_OPTIONAL_FIELDS);
       if (value.fit !== undefined) expectEnum(value.fit, context, 'fit', MEDIA_FIT_VALUES);
       if (value.crop !== undefined && value.crop !== null) decodeMediaCrop(value.crop, child(context, 'crop'));
@@ -152,6 +153,7 @@ export function decodeSlideElementPayload(
       break;
     case 'video':
       expectString(value.src, context, 'src');
+      expectNullableString(value.mediaAssetId, context, 'mediaAssetId');
       expectBoolean(value.autoplay, context, 'autoplay');
       expectBoolean(value.loop, context, 'loop');
       checkOptionalFields(value, context, { ...VISUAL_OPTIONAL_FIELDS, ...VIDEO_OPTIONAL_FIELDS });

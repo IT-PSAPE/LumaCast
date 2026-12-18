@@ -242,12 +242,12 @@ export const decodeMediaAssetCreateInput = d.object({
 
 export const decodeOverlayCreateInput = d.object({
   required: { name: d.string },
-  optional: { elements: d.arrayOf(decodeSlideElement), animation: decodeOverlayAnimation },
+  optional: { background: d.nullable(decodeSlideBackground), elements: d.arrayOf(decodeSlideElement), animation: decodeOverlayAnimation },
 });
 
 export const decodeOverlayUpdateInput = d.object({
   required: { id: d.string },
-  optional: { name: d.string, elements: d.arrayOf(decodeSlideElement), animation: decodeOverlayAnimation },
+  optional: { name: d.string, background: d.nullable(decodeSlideBackground), elements: d.arrayOf(decodeSlideElement), animation: decodeOverlayAnimation },
 });
 
 export const decodeThemeCreateInput = d.object({
@@ -273,12 +273,12 @@ export const decodeThemeUpdateInput = d.object({
 
 export const decodeStageCreateInput = d.object({
   required: { name: d.string },
-  optional: { width: d.finiteNumber, height: d.finiteNumber, elements: d.arrayOf(decodeSlideElement) },
+  optional: { width: d.finiteNumber, height: d.finiteNumber, background: d.nullable(decodeSlideBackground), elements: d.arrayOf(decodeSlideElement) },
 });
 
 export const decodeStageUpdateInput = d.object({
   required: { id: d.string },
-  optional: { name: d.string, width: d.finiteNumber, height: d.finiteNumber, elements: d.arrayOf(decodeSlideElement) },
+  optional: { name: d.string, width: d.finiteNumber, height: d.finiteNumber, background: d.nullable(decodeSlideBackground), elements: d.arrayOf(decodeSlideElement) },
 });
 
 // ---------------------------------------------------------------------------
@@ -428,6 +428,7 @@ export const decodeLyricSaveInput: Decoder<LyricSaveInput> = d.object(
     },
     optional: {
       lyricId: d.nullable(d.nonEmptyString),
+      expectedRevision: d.nonEmptyString,
       playlistId: d.nullable(d.nonEmptyString),
       position: d.finiteNumber,
     },
@@ -441,6 +442,7 @@ export const decodeLyricSaveInput: Decoder<LyricSaveInput> = d.object(
         });
       }
       if (input.lyricId) {
+        if (!input.expectedRevision) fail(child(context, 'expectedRevision'), 'is required when updating a lyric');
         if (input.playlistId !== undefined && input.playlistId !== null) fail(child(context, 'playlistId'), 'is only supported when creating a lyric');
         if (input.position !== undefined) fail(child(context, 'position'), 'is only supported when creating a lyric');
       }

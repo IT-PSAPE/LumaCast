@@ -86,14 +86,22 @@ interface SlideDetailRow {
   lyric_id: string | null;
 }
 
-function toBackgroundSummary(background: SlideBackground | null, srcToAssetId: Map<string, Id>): SlideBackgroundSummary | null {
+/** Prefer an explicit link when several assets share the same source. */
+function resolveMediaAssetId(src: string, linkedId: Id | null | undefined, srcToAssetIds: Map<string, Id[]>): Id | null {
+  const ids = srcToAssetIds.get(src);
+  if (!ids) return null;
+  if (linkedId != null) return ids.includes(linkedId) ? linkedId : null;
+  return ids.at(-1) ?? null;
+}
+
+function toBackgroundSummary(background: SlideBackground | null, srcToAssetIds: Map<string, Id[]>): SlideBackgroundSummary | null {
   if (!background) return null;
   if (background.type === 'color' || background.type === 'gradient') {
     return { type: background.type, assetId: null };
   }
   return {
     type: background.type,
-    assetId: srcToAssetId.get(background.src) ?? null,
+    assetId: resolveMediaAssetId(background.src, background.mediaAssetId, srcToAssetIds),
     fit: background.fit,
   };
 }
@@ -105,7 +113,7 @@ function toBackgroundSummary(background: SlideBackground | null, srcToAssetId: M
  * app/main/media-capability.ts, but resolves to an id instead of a
  * `cast-media://` URL.
  */
-function toSlideElementDetail(element: SlideElement, srcToAssetId: Map<string, Id>): SlideElementDetail {
+function toSlideElementDetail(element: SlideElement, srcToAssetIds: Map<string, Id[]>): SlideElementDetail {
   const base = {
     id: element.id,
     slideId: element.slideId,
@@ -126,18 +134,18 @@ function toSlideElementDetail(element: SlideElement, srcToAssetId: Map<string, I
   const typed = asTypedSlideElement(element);
   switch (typed.type) {
     case 'image': {
-      const { src, ...rest } = typed.payload;
-      return { ...base, type: 'image', payload: { ...rest, assetId: srcToAssetId.get(src) ?? null } };
+      const { src, mediaAssetId, ...rest } = typed.payload;
+      return { ...base, type: 'image', payload: { ...rest, assetId: resolveMediaAssetId(src, mediaAssetId, srcToAssetIds) } };
     }
     case 'video': {
-      const { src, ...rest } = typed.payload;
-      return { ...base, type: 'video', payload: { ...rest, assetId: srcToAssetId.get(src) ?? null } };
+      const { src, mediaAssetId, ...rest } = typed.payload;
+      return { ...base, type: 'video', payload: { ...rest, assetId: resolveMediaAssetId(src, mediaAssetId, srcToAssetIds) } };
     }
     case 'group':
       return {
         ...base,
         type: 'group',
-        payload: { ...typed.payload, children: typed.payload.children.map((child) => toSlideElementDetail(child, srcToAssetId)) },
+        payload: { ...typed.payload, children: typed.payload.children.map((child) => toSlideElementDetail(child, srcToAssetIds)) },
       };
     case 'text':
       return { ...base, type: 'text', payload: typed.payload };
@@ -177,13 +185,13 @@ export interface ProjectionsInternals {
   toSlideDetail(
       row: SlideDetailRow,
       elements: SlideElement[] | null,
-      srcToAssetId: Map<string, Id>,
+      srcToAssetIds: Map<string, Id[]>,
       operation: string,
     ): SlideDetail;
   getSlideCountsByOwnerIds(ownerIds: readonly Id[]): Map<Id, number>;
   getPlaylistIdsByOwnerIds(ownerIds: readonly Id[]): Map<Id, Id[]>;
   getLinkedItemCountsByThemeIds(ownerType: 'presentation' | 'lyric', themeIds: readonly Id[]): Map<Id, number>;
-  buildMediaSrcToAssetIdMap(): Map<string, Id>;
+  buildMediaSrcToAssetIdsMap(): Map<string, Id[]>;
 }
 
 export const projectionsApi = defineMethods<ProjectionsApi>({
@@ -353,14 +361,14 @@ export const projectionsApi = defineMethods<ProjectionsApi>({
         )
         .all(row.id) as SlideDetailRow[];
 
-      const srcToAssetId = this.buildMediaSrcToAssetIdMap();
+      const srcToAssetIds = this.buildMediaSrcToAssetIdsMap();
       const includeElements = input.includeElements ?? false;
       const elementsBySlideId = includeElements
         ? this.getSlideElementsBySlideIdsMap(slideRows.map((slideRow) => slideRow.id), 'getItem')
         : null;
 
       detail.slides = slideRows.map((slideRow) =>
-        this.toSlideDetail(slideRow, elementsBySlideId?.get(slideRow.id) ?? null, srcToAssetId, 'getItem'));
+        this.toSlideDetail(slideRow, elementsBySlideId?.get(slideRow.id) ?? null, srcToAssetIds, 'getItem'));
     }
 
     return detail;
@@ -374,9 +382,9 @@ export const projectionsApi = defineMethods<ProjectionsApi>({
       .get(input.slideId) as SlideDetailRow | undefined;
     if (!row) throw new Error(`Slide not found: ${input.slideId}`);
 
-    const srcToAssetId = this.buildMediaSrcToAssetIdMap();
+    const srcToAssetIds = this.buildMediaSrcToAssetIdsMap();
     const elements = input.includeElements ? this.getSlideElementsBySlideId(row.id) : null;
-    return this.toSlideDetail(row, elements, srcToAssetId, 'getSlide');
+    return this.toSlideDetail(row, elements, srcToAssetIds, 'getSlide');
   },
 
   listMediaAssets(input: MediaAssetListInput): MediaAssetSummary[] {
@@ -636,7 +644,7 @@ export const projectionsInternals = defineMethods<ProjectionsInternals>({
   toSlideDetail(
     row: SlideDetailRow,
     elements: SlideElement[] | null,
-    srcToAssetId: Map<string, Id>,
+    srcToAssetIds: Map<string, Id[]>,
     operation: string,
   ): SlideDetail {
     const background = row.background_json
@@ -657,9 +665,9 @@ export const projectionsInternals = defineMethods<ProjectionsInternals>({
       notes: row.notes,
       tagId: row.tag_id,
       backgroundSource: (row.background_source ?? 'local') as SlideBackgroundSource,
-      background: toBackgroundSummary(background, srcToAssetId),
+      background: toBackgroundSummary(background, srcToAssetIds),
     };
-    if (elements) detail.elements = elements.map((element) => toSlideElementDetail(element, srcToAssetId));
+    if (elements) detail.elements = elements.map((element) => toSlideElementDetail(element, srcToAssetIds));
     return detail;
   },
 
@@ -716,12 +724,18 @@ export const projectionsInternals = defineMethods<ProjectionsInternals>({
     return counts;
   },
 
-  buildMediaSrcToAssetIdMap(): Map<string, Id> {
+  buildMediaSrcToAssetIdsMap(): Map<string, Id[]> {
     const rows = this.db
       .prepare(
         SQL.selectIdAndSrcFromImageAssets
       )
       .all() as Array<{ id: string; src: string }>;
-    return new Map(rows.map((row) => [row.src, row.id]));
+    const idsBySource = new Map<string, Id[]>();
+    for (const row of rows) {
+      const ids = idsBySource.get(row.src) ?? [];
+      ids.push(row.id);
+      idsBySource.set(row.src, ids);
+    }
+    return idsBySource;
   },
 });

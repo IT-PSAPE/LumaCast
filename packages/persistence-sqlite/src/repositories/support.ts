@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { CodecContext } from '@lumacast/protocol';
 import { SqliteDatabase } from '../sqlite';
+import { withSqliteFileMoves } from '../sqlite-file-moves';
 import type { MigrationProgress } from '../migrations';
 import type { Id } from '@lumacast/kernel';
 import type { ItemType, ThemeOwnerType, OverlayAnimation, SlideBackground, SlideElement } from '@lumacast/composition';
@@ -194,24 +195,32 @@ export function encodeOverrideKeysColumn(keys: readonly string[] | null | undefi
 // to the new LumaCast filename. Runs before the SQLite handle is opened so
 // existing user data carries over after the brand rename.
 export function migrateLegacyRecastDatabase(userData: string, targetDbPath: string): void {
-  if (fs.existsSync(targetDbPath)) return;
   const legacyDbPath = path.join(userData, 'recast.sqlite');
-  if (!fs.existsSync(legacyDbPath)) return;
-  try {
-    fs.renameSync(legacyDbPath, targetDbPath);
-    for (const suffix of ['-wal', '-shm']) {
-      const legacy = legacyDbPath + suffix;
-      if (fs.existsSync(legacy)) fs.renameSync(legacy, targetDbPath + suffix);
+  if (path.resolve(targetDbPath) === path.resolve(legacyDbPath)) return;
+  const legacyFiles = [legacyDbPath, `${legacyDbPath}-wal`, `${legacyDbPath}-shm`];
+  if (fs.existsSync(targetDbPath)) {
+    // A previous interrupted rename may have left the database and its
+    // sidecars under different names. Opening either one could lose data.
+    if (legacyFiles.some((file) => fs.existsSync(file))) {
+      throw new Error(`Cannot open ${targetDbPath} while legacy database files remain at ${legacyDbPath}. Recover the files before starting the application.`);
     }
+    return;
+  }
+  if (!fs.existsSync(legacyDbPath)) {
+    if (legacyFiles.slice(1).some((file) => fs.existsSync(file))) {
+      throw new Error(`Legacy database sidecars remain at ${legacyDbPath}. Recover the files before starting the application.`);
+    }
+    return;
+  }
+  withSqliteFileMoves((files) => {
+    files.moveDatabase(legacyDbPath, targetDbPath);
     for (const entry of fs.readdirSync(userData)) {
       const match = entry.match(/^recast\.bak-v(\d+)\.sqlite$/);
       if (!match) continue;
-      fs.renameSync(path.join(userData, entry), path.join(userData, `lumacast.bak-v${match[1]}.sqlite`));
+      files.move(path.join(userData, entry), path.join(userData, `lumacast.bak-v${match[1]}.sqlite`));
     }
-    console.info('[DB] Migrated legacy recast.sqlite -> lumacast.sqlite');
-  } catch (error) {
-    console.error('[DB] Failed to migrate legacy recast database:', error);
-  }
+  });
+  console.info('[DB] Migrated legacy recast.sqlite -> lumacast.sqlite');
 }
 
 export function normalizeOverlayAnimation(animation: unknown): Required<OverlayAnimation> {

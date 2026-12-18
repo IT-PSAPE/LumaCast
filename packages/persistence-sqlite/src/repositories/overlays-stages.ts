@@ -2,7 +2,8 @@ import { createId, nowIso } from '@lumacast/kernel';
 import type { Id } from '@lumacast/kernel';
 import { decodeOverlayAnimationJson } from '@lumacast/protocol';
 import type { OverlayCreateInput, OverlayUpdateInput, StageCreateInput, StageUpdateInput, SnapshotPatch } from '@lumacast/protocol';
-import type { SlideElement, Overlay, Stage } from '@lumacast/composition';
+import type { Overlay, Stage } from '@lumacast/composition';
+import { cloneElementsWithNewIds } from '@lumacast/composition';
 import { defineMethods } from './define';
 import type { SizedContainerRow } from './support';
 import { DEFAULT_W, DEFAULT_H, persistedContext, normalizeOverlayAnimation, byListOrder, queryByIds, SIZED_CONTAINER_COLUMNS, toSizedContainer, upsertSql } from './support';
@@ -27,7 +28,6 @@ const SQL = {
   selectIdFromStages: `SELECT id FROM stages ORDER BY order_index ASC`,
   selectIdFromStages2: `SELECT id FROM stages ORDER BY order_index ASC, created_at ASC, id ASC`,
   updateStagesById2: `UPDATE stages SET order_index = ? WHERE id = ?`,
-  selectStagesById2: `SELECT id, name, width, height FROM stages WHERE id = ?`,
   selectIdAndOrderIndexFromStages: `SELECT id, order_index FROM stages ORDER BY order_index ASC, created_at ASC, id ASC`,
   upsertOverlays: upsertSql('overlays', ['id', 'name', 'enabled', 'animation_json', 'order_index', 'created_at', 'updated_at']),
   upsertStages: upsertSql('stages', ['id', 'name', 'width', 'height', 'order_index', 'created_at', 'updated_at']),
@@ -82,7 +82,7 @@ export const overlaysStagesApi = defineMethods<OverlaysStagesApi>({
     const slideId = `${overlayId}:slide`;
     // New container — regenerate element IDs so cloned/duplicated input
     // can't collide with the source overlay's existing slide_elements rows.
-    const elements = (input.elements ?? []).map((el) => ({ ...el, id: createId(), slideId }));
+    const elements = cloneElementsWithNewIds(input.elements ?? [], slideId, now);
 
     const nextOrder = this.getNextOrderIndex('overlays');
 
@@ -101,6 +101,7 @@ export const overlaysStagesApi = defineMethods<OverlaysStagesApi>({
           now,
         );
       this.createContainerSlide(slideId, 'overlay', overlayId, DEFAULT_W, DEFAULT_H, now);
+      if (input.background) this.writeSlideBackground(slideId, input.background, 'theme', now);
       this.replaceContainerElements(slideId, elements, now);
     })();
 
@@ -126,6 +127,7 @@ export const overlaysStagesApi = defineMethods<OverlaysStagesApi>({
       if (input.elements !== undefined) {
         this.replaceContainerElements(slideId, input.elements, now);
       }
+      if (input.background !== undefined) this.writeSlideBackground(slideId, input.background, 'theme', now);
       this.db
         .prepare(
           SQL.updateOverlaysById
@@ -175,7 +177,7 @@ export const overlaysStagesApi = defineMethods<OverlaysStagesApi>({
     const slideId = `${stageId}:slide`;
     // New container — regenerate element IDs so cloned input can't collide
     // with the source stage's existing slide_elements rows.
-    const elements = (input.elements ?? []).map((el) => ({ ...el, id: createId(), slideId }));
+    const elements = cloneElementsWithNewIds(input.elements ?? [], slideId, now);
     const width = input.width ?? 1920;
     const height = input.height ?? 1080;
     const nextOrderRow = this.db
@@ -189,6 +191,7 @@ export const overlaysStagesApi = defineMethods<OverlaysStagesApi>({
         )
         .run(stageId, input.name, width, height, nextOrderRow.next_order, now, now);
       this.createContainerSlide(slideId, 'stage', stageId, width, height, now);
+      if (input.background) this.writeSlideBackground(slideId, input.background, 'theme', now);
       this.replaceContainerElements(slideId, elements, now);
     })();
 
@@ -221,6 +224,7 @@ export const overlaysStagesApi = defineMethods<OverlaysStagesApi>({
       if (input.width !== undefined || input.height !== undefined) {
         this.updateContainerSlideGeometry(slideId, width, height, now);
       }
+      if (input.background !== undefined) this.writeSlideBackground(slideId, input.background, 'theme', now);
       this.db
         .prepare(
           SQL.updateStagesById
@@ -278,41 +282,15 @@ export const overlaysStagesApi = defineMethods<OverlaysStagesApi>({
   },
 
   duplicateStage(stageId: Id): SnapshotPatch {
-    const existing = this.db
-      .prepare(SQL.selectStagesById2)
-      .get(stageId) as
-      | { id: string; name: string; width: number; height: number }
-      | undefined;
-
+    const [existing] = this.getStagesByIds([stageId]);
     if (!existing) throw new Error(`Stage not found: ${stageId}`);
-
-    const now = nowIso();
-    const newId = createId();
-    const newSlideId = `${newId}:slide`;
-    const nextOrderRow = this.db
-      .prepare(SQL.selectStages)
-      .get() as { next_order: number };
-    const sourceSlideId = `${existing.id}:slide`;
-    const sourceElements = this.getSlideElementsBySlideId(sourceSlideId);
-    const clonedElements: SlideElement[] = sourceElements.map((element) => ({
-      ...element,
-      id: createId(),
-      slideId: newSlideId,
-      createdAt: now,
-      updatedAt: now,
-    }));
-
-    this.db.transaction(() => {
-      this.db
-        .prepare(
-          SQL.insertStages
-        )
-        .run(newId, `${existing.name} copy`, existing.width, existing.height, nextOrderRow.next_order, now, now);
-      this.createContainerSlide(newSlideId, 'stage', newId, existing.width, existing.height, now);
-      this.replaceContainerElements(newSlideId, clonedElements, now);
-    })();
-
-    return this.buildPatch({ upsertStageIds: [newId] });
+    return this.createStage({
+      name: `${existing.name} copy`,
+      width: existing.width,
+      height: existing.height,
+      background: existing.background,
+      elements: existing.elements,
+    });
   },
 });
 

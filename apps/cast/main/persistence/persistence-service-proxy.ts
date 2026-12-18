@@ -281,6 +281,8 @@ export class PersistenceServiceProxy {
     this.destroyTimer = null;
     try {
       this.transport.kill();
+    } catch {
+      // The host may have exited before its shutdown acknowledgement.
     } finally {
       const resolve = this.resolveDestroy;
       this.resolveDestroy = null;

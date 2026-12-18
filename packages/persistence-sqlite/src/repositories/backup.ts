@@ -5,17 +5,11 @@ import { buildProjectBackupTables } from '../project-backup-io';
 import { assertProjectBackupReferences, insertProjectBackupRows, assertProjectBackupRowCounts, assertProjectBackupForeignKeys } from '../project-backup-restore';
 import { migrateLegacyProjectBackup } from '../legacy-project-backup';
 import { SqliteDatabase } from '../sqlite';
+import { SqliteFileRollbackError, withSqliteFileMoves } from '../sqlite-file-moves';
 import { LATEST_SCHEMA_VERSION, runMigrations } from '../migrations';
 import { defineMethods } from './define';
 import { reportRepositoryProgress, applyConnectionTuning } from './support';
 import type { RestoreProjectBackupOptions, RestoreProjectBackupProgress } from './support';
-
-function moveSqliteSidecars(sourceBase: string, targetBase: string): void {
-  for (const suffix of ['-wal', '-shm']) {
-    const source = `${sourceBase}${suffix}`;
-    if (fs.existsSync(source)) fs.renameSync(source, `${targetBase}${suffix}`);
-  }
-}
 
 function removeSqliteSidecars(base: string): void {
   for (const suffix of ['-wal', '-shm']) {
@@ -27,7 +21,7 @@ function nextUniqueSiblingPath(base: string, marker: string): string {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   let candidate = `${base}.${marker}-${stamp}.sqlite`;
   let counter = 1;
-  while (fs.existsSync(candidate)) {
+  while (['', '-wal', '-shm'].some((suffix) => fs.existsSync(`${candidate}${suffix}`))) {
     candidate = `${base}.${marker}-${stamp}-${counter}.sqlite`;
     counter += 1;
   }
@@ -181,6 +175,9 @@ export const backupApi = defineMethods<BackupApi>({
       report('complete', totalPhases);
       return result;
     } catch (error) {
+      // A failed rollback can leave the only copy of a database at the
+      // temporary path. Preserve every file for recovery in that case.
+      if (error instanceof SqliteFileRollbackError) throw error;
       if (tempDb) {
         try {
           tempDb.close();
@@ -214,34 +211,16 @@ export const backupInternals = defineMethods<BackupInternals>({
 
     const retainedPath = nextUniqueSiblingPath(this.dbPath, 'prerecovery');
     try {
-      fs.renameSync(this.dbPath, retainedPath);
-      moveSqliteSidecars(this.dbPath, retainedPath);
+      withSqliteFileMoves((files) => {
+        files.moveDatabase(this.dbPath, retainedPath);
+        afterRetainActive?.();
+        files.moveDatabase(tempPath, this.dbPath);
+      });
     } catch (error) {
+      // Reopening a partially restored path could create an empty database or
+      // discard sidecar data. Leave all files untouched for manual recovery.
+      if (error instanceof SqliteFileRollbackError) throw error;
       this.reopenRepositoryConnection();
-      throw error;
-    }
-
-    try {
-      afterRetainActive?.();
-      fs.renameSync(tempPath, this.dbPath);
-      moveSqliteSidecars(tempPath, this.dbPath);
-    } catch (error) {
-      let rollbackError: unknown = null;
-      try {
-        fs.renameSync(retainedPath, this.dbPath);
-        moveSqliteSidecars(retainedPath, this.dbPath);
-      } catch (rollbackFailure) {
-        rollbackError = rollbackFailure;
-      }
-      removeSqliteSidecars(tempPath);
-      fs.rmSync(tempPath, { force: true });
-      this.reopenRepositoryConnection();
-      if (rollbackError !== null) {
-        throw new Error(
-          `Project recovery promotion failed and the previous database could not be moved back; it is retained at ${retainedPath}: ${String(rollbackError)}`,
-          { cause: error },
-        );
-      }
       throw error;
     }
 

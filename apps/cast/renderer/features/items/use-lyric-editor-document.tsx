@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { LyricBlankSlideMode } from '@lumacast/composition';
 import type { LyricSaveInput } from '@lumacast/protocol';
+import { lyricSaveRevision } from '@lumacast/protocol';
 import type { Block } from '../../components/form/doc-editor';
 import { useNavigation } from '../../contexts/navigation-context';
 import { useProjectContent } from '../../contexts/use-project-content';
@@ -64,13 +65,17 @@ export interface LyricEditorOpening {
   linesPerSlide: number;
   /** Ids of the song's stored slides. A block with another id is a new slide. */
   storedSlideIds: ReadonlySet<string>;
+  /** The stored lyric revision, before any edits. */
+  revision: string | null;
+  /** Slides whose first text element contains rich text. */
+  richTextSlideIds: ReadonlySet<string>;
   /** The first resolved text element for each slide, including derived theme elements. */
   textElementIdsBySlideId: ReadonlyMap<string, string>;
 }
 
 export function useLyricEditorOpening(mode: LyricEditorMode): LyricEditorOpening {
   const { currentItem, currentItemRef } = useNavigation();
-  const { slidesForItemRef, liveSlideElementsBySlideId } = useProjectContent();
+  const { slidesForItemRef, slideElementsBySlideId, liveSlideElementsBySlideId } = useProjectContent();
 
   const [opening] = useState<LyricEditorOpening>(() => {
     if (mode === 'new' || !currentItem || currentItemRef?.type !== 'lyric') {
@@ -82,14 +87,20 @@ export function useLyricEditorOpening(mode: LyricEditorMode): LyricEditorOpening
         blocks: [],
         linesPerSlide: readStoredLinesPerSlide(),
         storedSlideIds: new Set(),
+        revision: null,
+        richTextSlideIds: new Set(),
         textElementIdsBySlideId: new Map(),
       };
     }
     const stored = slidesForItemRef(currentItemRef).filter((slide) => !slide.runtimeBlank);
     const textElementIdsBySlideId = new Map<string, string>();
+    const richTextSlideIds = new Set<string>();
     const blocks = stored.map((slide) => {
       const { text, textElement } = slideTextDetails(liveSlideElementsBySlideId.get(slide.id) ?? []);
       if (textElement) textElementIdsBySlideId.set(slide.id, textElement.id);
+      if (textElement && (('format' in textElement.payload && textElement.payload.format === 'rich') || 'richBody' in textElement.payload)) {
+        richTextSlideIds.add(slide.id);
+      }
       return { id: slide.id, content: text };
     });
     return {
@@ -100,6 +111,8 @@ export function useLyricEditorOpening(mode: LyricEditorMode): LyricEditorOpening
       blocks,
       linesPerSlide: commonLinesPerSlide(blocks.map((block) => block.content)),
       storedSlideIds: new Set(stored.map((slide) => slide.id)),
+      revision: lyricSaveRevision(currentItem, stored, slideElementsBySlideId),
+      richTextSlideIds,
       textElementIdsBySlideId,
     };
   });
@@ -131,13 +144,25 @@ export function buildLyricSaveInput(opening: LyricEditorOpening, fields: LyricSa
     blankSlideMode: fields.blankSlideMode,
     slides,
   };
-  if (opening.lyricId) return { ...input, lyricId: opening.lyricId };
+  if (opening.lyricId) return { ...input, lyricId: opening.lyricId, expectedRevision: opening.revision ?? undefined };
   if (!fields.playlistId) return input;
   return {
     ...input,
     playlistId: fields.playlistId as Id,
     ...(fields.position ? { position: Number(fields.position) } : {}),
   };
+}
+
+/** Changes that delete a stored slide or replace its rich text with plain text. */
+export function destructiveLyricChanges(opening: Pick<LyricEditorOpening, 'blocks' | 'richTextSlideIds'>, blocks: readonly Block[]): { removed: number; richTextReplaced: number } {
+  const current = new Map(blocks.map((block) => [block.id, block.content]));
+  let removed = 0;
+  let richTextReplaced = 0;
+  for (const block of opening.blocks) {
+    if (!current.has(block.id)) removed += 1;
+    else if (opening.richTextSlideIds.has(block.id) && current.get(block.id) !== block.content) richTextReplaced += 1;
+  }
+  return { removed, richTextReplaced };
 }
 
 /** True when the blocks differ from the ones the editor opened with, in text, order or ids. */

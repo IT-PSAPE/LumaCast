@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo } from 'react'
+import { memo, useCallback, useMemo, useRef } from 'react'
 import type { ClipboardEvent, KeyboardEvent, PointerEvent, ReactNode } from 'react'
 import { Copy, SplitVertical, Trash } from '@phosphor-icons/react'
 import { Badge, Button, CaretDown, CaretUp, DotsThree, DropdownMenu, Plus, cn, type MenuEntry } from '@lumacast/ui'
@@ -80,6 +80,7 @@ const BlockBody = memo(function BlockBody({
     onTextareaFocus, onTextareaBlur, onActivate, onAction,
 }: BlockBodyProps) {
     const { id } = block
+    const pasteVersion = useRef(0)
     const setContentRef = useCallback(
         (el: HTMLTextAreaElement | null) => registerContent(id, el),
         [id, registerContent],
@@ -90,9 +91,13 @@ const BlockBody = memo(function BlockBody({
         if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'v') {
             e.preventDefault()
             e.stopPropagation()
-            const { selectionStart, selectionEnd } = e.currentTarget
+            const textarea = e.currentTarget
+            const { selectionStart, selectionEnd, value } = textarea
+            const version = pasteVersion.current
             void castApi.readClipboardText().then((text) => {
-                if (text.length > 0) onPaste(id, text, selectionStart, selectionEnd)
+                if (!text || version !== pasteVersion.current || !textarea.isConnected || document.activeElement !== textarea) return
+                if (textarea.value !== value || textarea.selectionStart !== selectionStart || textarea.selectionEnd !== selectionEnd) return
+                onPaste(id, text, selectionStart, selectionEnd)
             }).catch((error) => { console.error('[DocEditor] clipboard failed', error) })
             return
         }
@@ -102,7 +107,7 @@ const BlockBody = memo(function BlockBody({
         // selected — or has nothing to select — the same press escalates to
         // selecting every block, handing control to the root-level block
         // operations.
-        if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'a') {
+        if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'a') {
             const { selectionStart, selectionEnd, value } = e.currentTarget
             const fullySelected = value.length === 0 || (selectionStart === 0 && selectionEnd === value.length)
             if (fullySelected) {
@@ -117,7 +122,7 @@ const BlockBody = memo(function BlockBody({
         // Cross-block caret navigation: only when the caret is already on the
         // boundary line (no newline between the caret and the relevant end of
         // the value). Normal in-textarea line movement is untouched.
-        if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey) {
             if (!isComposing(e)) {
                 const { selectionStart, selectionEnd, value } = e.currentTarget
                 if (e.key === 'ArrowUp' && !value.slice(0, selectionStart).includes('\n')) {
@@ -138,7 +143,8 @@ const BlockBody = memo(function BlockBody({
             return
         }
 
-        if (e.key === 'Backspace' && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0) {
+        if (e.key === 'Backspace' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey
+            && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0) {
             if (isComposing(e)) return
             e.preventDefault()
             onBackspaceAtStart(id)
@@ -157,6 +163,7 @@ const BlockBody = memo(function BlockBody({
     }
 
     const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+        pasteVersion.current += 1
         onUpdate(id, e.currentTarget.value)
     }
 
@@ -199,7 +206,10 @@ const BlockBody = memo(function BlockBody({
                     onPaste={handlePaste}
                     onChange={handleChange}
                     onFocus={() => onTextareaFocus(id)}
-                    onBlur={onTextareaBlur}
+                    onBlur={() => {
+                        pasteVersion.current += 1
+                        onTextareaBlur()
+                    }}
                 />
             </div>
             {isTooLong ? (

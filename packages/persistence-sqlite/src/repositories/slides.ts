@@ -1,9 +1,10 @@
 import { applyThemeToElements } from '@lumacast/composition';
-import type { Slide, SlideBackground, SlideElement, GroupElementPayload } from '@lumacast/composition';
+import type { Slide, SlideBackground, SlideBackgroundSource, SlideElement, GroupElementPayload } from '@lumacast/composition';
 import { createId, nowIso } from '@lumacast/kernel';
 import type { Id } from '@lumacast/kernel';
 import type { SlideBackgroundUpdateInput, SlideCreateInput, SlideNotesUpdateInput, SlideOrderUpdateInput, SnapshotPatch } from '@lumacast/protocol';
 import { defineMethods } from './define';
+import { cloneElementPayloadJson } from './clone-element-payload';
 import { DEFAULT_W, DEFAULT_H, THEME_TABLE_BY_TYPE, ITEM_OWNER_COLUMN_BY_TYPE, INSERT_SLIDE_ELEMENT_SQL, slideElementParams, upsertSql } from './support';
 import type { ContainerKind, ItemOwnerRow } from './support';
 
@@ -72,6 +73,7 @@ export interface SlidesInternals {
       now: string,
     ): void;
   updateContainerSlideGeometry(slideId: Id, width: number, height: number, now: string): void;
+  writeSlideBackground(slideId: Id, background: SlideBackground | null, source: SlideBackgroundSource, now: string): void;
   replaceContainerElements(slideId: Id, elements: SlideElement[], now: string): void;
   normalizeContainerElementOwnership(elements: SlideElement[], slideId: Id): SlideElement[];
   deleteContainerSlide(slideId: Id): void;
@@ -100,25 +102,6 @@ export const slidesApi = defineMethods<SlidesApi>({
     const ownerColumn = ITEM_OWNER_COLUMN_BY_TYPE[owner.type];
     const currentOrder = (this.db.prepare(`SELECT MAX(order_index) AS maxOrder FROM slides WHERE ${ownerColumn} = ?`).get(owner.id) as { maxOrder: number | null }).maxOrder ?? -1;
     const theme = owner.themeId ? this.getThemeRowById(THEME_TABLE_BY_TYPE[owner.type], owner.themeId) : null;
-    this.db
-      .prepare(
-        SQL.insertSlides
-      )
-      .run(
-        slideId,
-        owner.type === 'presentation' ? owner.id : null,
-        owner.type === 'lyric' ? owner.id : null,
-        owner.type,
-        input.width ?? DEFAULT_W,
-        input.height ?? DEFAULT_H,
-        '',
-        theme?.background ? JSON.stringify(theme.background) : null,
-        theme ? 'theme' : 'local',
-        currentOrder + 1,
-        now,
-        now
-      );
-
     const initialElements: SlideElement[] = theme
       ? applyThemeToElements(theme, [], slideId)
       : owner.type === 'lyric'
@@ -140,7 +123,24 @@ export const slidesApi = defineMethods<SlidesApi>({
         }]
         : [];
 
-    this.insertSlideElementsRows(initialElements.map((element) => ({ ...element, slideId, createdAt: now })), now);
+    const tx = this.db.transaction(() => {
+      this.db.prepare(SQL.insertSlides).run(
+        slideId,
+        owner.type === 'presentation' ? owner.id : null,
+        owner.type === 'lyric' ? owner.id : null,
+        owner.type,
+        input.width ?? DEFAULT_W,
+        input.height ?? DEFAULT_H,
+        '',
+        theme?.background ? JSON.stringify(theme.background) : null,
+        theme ? 'theme' : 'local',
+        currentOrder + 1,
+        now,
+        now,
+      );
+      this.insertSlideElementsRows(initialElements.map((element) => ({ ...element, slideId, createdAt: now })), now);
+    });
+    tx();
 
     return this.buildPatch({
       upsertSlideIds: [slideId],
@@ -185,11 +185,7 @@ export const slidesApi = defineMethods<SlidesApi>({
   updateSlideBackground(input: SlideBackgroundUpdateInput): SnapshotPatch {
     const now = nowIso();
     const container = this.getSlideContainerOwner(input.slideId);
-    const backgroundSource = container ? 'theme' : 'local';
-
-    this.db
-      .prepare(SQL.updateSlidesById2)
-      .run(input.background ? JSON.stringify(input.background) : null, backgroundSource, now, input.slideId);
+    this.writeSlideBackground(input.slideId, input.background, container ? 'theme' : 'local', now);
 
     if (!container) return this.buildPatch({ upsertSlideIds: [input.slideId] });
 
@@ -284,7 +280,7 @@ export const slidesApi = defineMethods<SlidesApi>({
           el.type,
           el.x, el.y, el.width, el.height,
           el.rotation, el.opacity, el.z_index, el.layer,
-          el.payload_json,
+          cloneElementPayloadJson(el.payload_json, el.type, newSlideId, now, 'duplicateSlide'),
           el.source_theme_element_id,
           el.theme_override_keys_json,
           now, now,
@@ -397,6 +393,10 @@ export const slidesInternals = defineMethods<SlidesInternals>({
     this.db
       .prepare(SQL.updateSlidesById4)
       .run(width, height, now, slideId);
+  },
+
+  writeSlideBackground(slideId: Id, background: SlideBackground | null, source: SlideBackgroundSource, now: string): void {
+    this.db.prepare(SQL.updateSlidesById2).run(background ? JSON.stringify(background) : null, source, now, slideId);
   },
 
   replaceContainerElements(slideId: Id, elements: SlideElement[], now: string): void {

@@ -1,3 +1,5 @@
+import type { CastRepository } from '@lumacast/persistence-sqlite';
+import { AdoptedSources } from './adopted-sources';
 import {
   cloneForPersistenceTransport,
   isPersistenceMethodName,
@@ -12,7 +14,7 @@ import {
 // `never[]` parameters accept any concrete repository method signature; the
 // arguments arrive as untrusted `unknown[]` and are validated upstream, so the
 // call below goes through `Reflect.apply`.
-export type PersistenceRepository = Record<PersistenceMethodName, (...args: never[]) => unknown>;
+export type PersistenceRepository = Record<PersistenceMethodName, (...args: never[]) => unknown> & Pick<CastRepository, 'getMediaAsset'>;
 
 export interface PersistenceRepositoryHandle {
   repository: PersistenceRepository;
@@ -38,6 +40,7 @@ export class PersistenceHostDispatcher {
   private readonly createRepository: PersistenceHostDispatcherOptions['createRepository'];
   private readonly emit: PersistenceHostDispatcherOptions['emit'];
   private handle: PersistenceRepositoryHandle | null = null;
+  private readonly adoptedSources = new AdoptedSources();
   private tail: Promise<void> = Promise.resolve();
   private initializationAttempted = false;
   private shutdownRequested = false;
@@ -109,7 +112,9 @@ export class PersistenceHostDispatcher {
           },
         }]
         : args;
+      this.adoptedSources.prepare(method, operationArgs, this.handle.repository);
       const result = await Reflect.apply(operation, this.handle.repository, operationArgs);
+      this.adoptedSources.committed(method, args, result);
       const cloned = cloneForPersistenceTransport(result, `${method} result`);
       if (PROGRESS_METHODS.has(method)) this.emitProgress(requestId, method, 'complete', 1, 1);
       this.emit({ type: 'result', requestId, result: cloned });
