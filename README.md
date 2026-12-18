@@ -68,7 +68,8 @@ integrations remain outside it.
 
 `npm run ci -- --app cast --e2e` builds and launches Cast with a temporary
 profile, then exercises the renderer with Playwright. Other apps get the
-startup check. `npm run test:e2e` builds Cast and runs only its browser flow.
+startup check. `npm run test:e2e` builds Cast and runs the browser and Electron
+flows. The Electron flow needs a display and uses an isolated library.
 Use `--dry-run` with the CI command to inspect the plan.
 
 ## Design status

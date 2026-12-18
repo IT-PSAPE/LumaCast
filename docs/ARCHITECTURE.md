@@ -41,6 +41,19 @@ Within a renderer, screens and application modules compose features through
 their public `index.ts` entries. Features do not import one another. Shared
 renderer utilities and contexts sit below the composition layer.
 
+Cast sends opaque media references to the renderer. The main process grants
+local paths through file selection and drops. When it copies legacy media
+into the library, the persistence host resolves old drafts in database write
+order. The renderer updates matching references in the open project and its
+undo history. New image and video elements retain the selected media asset ID,
+so replacements follow that asset when multiple assets share a source. Legacy
+elements without an ID continue to follow source matching. Reclaiming unused
+files takes exclusive access during the reference scan and deletion.
+
+Cast and Stream keep separate local profiles. Recording tracks carry a
+profile and process identity until the writer releases them. See
+[recording recovery](../apps/stream/README.md#recording-recovery).
+
 ## Checks
 
 `npm run check:architecture` checks import direction and process boundaries.
