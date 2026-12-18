@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Group, Layer, Stage } from 'react-konva';
-import type Konva from 'konva';
+import Konva from 'konva';
 import type { RenderNode, RenderScene, SceneSurface } from '@lumacast/composition';
 import { traverseSceneNodes } from '@lumacast/composition';
 import { renderSceneNodeContent, SceneSlideBackground, useFontAvailabilityEpoch } from '@lumacast/canvas';
 import { useThumbnailScene } from '@renderer/contexts/canvas/canvas-context';
+import { isEncodedSlideImage, isSlideRasterSize, MAX_SLIDE_RASTER_DIMENSION, MAX_SLIDE_RASTER_PIXELS } from './slide-render-limits';
 import {
   registerSlideRenderHost,
   SlideRenderError,
@@ -59,6 +60,7 @@ interface ActiveJob {
   jobId: number;
   job: SlideRenderJob;
   scene: RenderScene;
+  output: OutputConfig;
 }
 
 function resolvePortalContainer(): Element {
@@ -124,12 +126,53 @@ interface OutputConfig {
   width: number;
   height: number;
   pixelRatio: number;
+  stageWidth: number;
+  stageHeight: number;
+  sceneScale: number;
 }
 
 function resolveOutputConfig(scene: RenderScene, job: SlideRenderJob): OutputConfig {
-  const pixelRatio = job.width / scene.width;
-  const height = job.height ?? Math.round(scene.height * pixelRatio);
-  return { width: job.width, height, pixelRatio };
+  if (!Number.isFinite(job.width) || job.width <= 0
+      || (job.height !== undefined && (!Number.isFinite(job.height) || job.height <= 0))) {
+    throw new SlideRenderError('capture-failed', 'Slide output dimensions must be positive and finite.');
+  }
+  const width = Math.max(1, Math.round(job.width));
+  if (!Number.isFinite(scene.width) || !Number.isFinite(scene.height) || scene.width <= 0 || scene.height <= 0) {
+    throw new SlideRenderError('capture-failed', 'Slide dimensions must be positive and finite.');
+  }
+  const naturalHeight = scene.height * (width / scene.width);
+  const height = Math.max(1, Math.round(job.height ?? naturalHeight));
+  if (!isSlideRasterSize(width, height) || !isSlideRasterSize(width, Math.max(1, Math.ceil(naturalHeight)))) {
+    throw new SlideRenderError('capture-failed', `Slide capture exceeds ${MAX_SLIDE_RASTER_DIMENSION} pixels per axis or ${MAX_SLIDE_RASTER_PIXELS} pixels.`);
+  }
+
+  // Konva allocates its layer at the device ratio when the stage mounts. Scale
+  // the stage and its contents together only when that allocation would exceed
+  // the raster budget. Export still renders the complete scene at output size.
+  const deviceRatio = Konva.pixelRatio || window.devicePixelRatio || 1;
+  if (!Number.isFinite(deviceRatio) || deviceRatio <= 0) {
+    throw new SlideRenderError('capture-failed', 'Invalid canvas pixel ratio.');
+  }
+  const stageRatio = Math.max(1, deviceRatio);
+  let sceneScale = 1;
+  if (!isSlideRasterSize(Math.ceil(scene.width * stageRatio), Math.ceil(scene.height * stageRatio))) {
+    const fit = Math.min(
+      1,
+      MAX_SLIDE_RASTER_DIMENSION / scene.width / stageRatio,
+      MAX_SLIDE_RASTER_DIMENSION / scene.height / stageRatio,
+      Math.sqrt(MAX_SLIDE_RASTER_PIXELS / scene.width / scene.height) / stageRatio,
+    );
+    const fittedWidth = Math.floor(scene.width * stageRatio * fit);
+    const fittedHeight = Math.floor(scene.height * stageRatio * fit);
+    sceneScale = Math.min(fittedWidth / scene.width / stageRatio, fittedHeight / scene.height / stageRatio) * (1 - 1e-9);
+  }
+  const stageWidth = scene.width * sceneScale;
+  const stageHeight = scene.height * sceneScale;
+  const pixelRatio = width / stageWidth;
+  if (!(stageWidth * deviceRatio >= 1 && stageHeight * deviceRatio >= 1) || !Number.isFinite(pixelRatio)) {
+    throw new SlideRenderError('capture-failed', 'Slide dimensions cannot be rendered within the canvas limit.');
+  }
+  return { width, height, pixelRatio, stageWidth, stageHeight, sceneScale };
 }
 
 function blobToDataUrl(blob: Blob): Promise<string> {
@@ -141,14 +184,28 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
-type CaptureStage = Pick<Konva.Stage, 'toDataURL' | 'getLayers'>;
+type CaptureStage = Pick<Konva.Stage, 'toCanvas' | 'getLayers'>;
 
 async function captureStage(
   stage: CaptureStage,
-  config: { mimeType: string; quality: number | undefined; pixelRatio: number },
+  config: OutputConfig & { mimeType: string; quality: number | undefined },
 ): Promise<string> {
+  function validate(dataUrl: string): string {
+    if (!isEncodedSlideImage(dataUrl)) throw new Error('Canvas image encoding failed.');
+    return dataUrl;
+  }
   try {
-    return stage.toDataURL({ mimeType: config.mimeType, quality: config.quality, pixelRatio: config.pixelRatio });
+    const rendered = stage.toCanvas({ pixelRatio: config.pixelRatio });
+    if (rendered.width === config.width && rendered.height === config.height) {
+      return validate(rendered.toDataURL(config.mimeType, config.quality));
+    }
+    const output = document.createElement('canvas');
+    output.width = config.width;
+    output.height = config.height;
+    const ctx = output.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D context unavailable.');
+    ctx.drawImage(rendered, 0, 0, config.width, config.height);
+    return validate(output.toDataURL(config.mimeType, config.quality));
   } catch {
     // A canvas that cannot be exported directly can still yield pixels
     // through a plain bitmap copy.
@@ -156,13 +213,18 @@ async function captureStage(
       const canvasEl = stage.getLayers()[0]?.getNativeCanvasElement();
       if (!canvasEl) throw new Error('No native canvas to capture.');
       const bitmap = await createImageBitmap(canvasEl);
-      const offscreen = new OffscreenCanvas(bitmap.width, bitmap.height);
-      const ctx = offscreen.getContext('2d');
-      if (!ctx) throw new Error('OffscreenCanvas 2D context unavailable.');
-      ctx.drawImage(bitmap, 0, 0);
-      bitmap.close();
+      let offscreen: OffscreenCanvas;
+      try {
+        offscreen = new OffscreenCanvas(config.width, config.height);
+        const ctx = offscreen.getContext('2d');
+        if (!ctx) throw new Error('OffscreenCanvas 2D context unavailable.');
+        ctx.drawImage(bitmap, 0, 0, config.width, config.height);
+      } finally {
+        bitmap.close();
+      }
       const blob = await offscreen.convertToBlob({ type: config.mimeType, quality: config.quality });
-      return await blobToDataUrl(blob);
+      if (!blob.size) throw new Error('Canvas image encoding failed.');
+      return validate(await blobToDataUrl(blob));
     } catch {
       throw new SlideRenderError('capture-failed', 'Failed to capture the rendered slide.');
     }
@@ -190,6 +252,7 @@ export function SlideRenderHost() {
 
   const [active, setActive] = useState<ActiveJob | null>(null);
   const queueRef = useRef<SlideRenderJob[]>([]);
+  const activeJobRef = useRef<SlideRenderJob | null>(null);
   const processingRef = useRef(false);
   const stageRef = useRef<Konva.Stage | null>(null);
   const mediaStateRef = useRef<MediaWaitState | null>(null);
@@ -210,22 +273,38 @@ export function SlideRenderHost() {
     for (;;) {
       const next = queueRef.current.shift();
       if (!next) {
+        activeJobRef.current = null;
         processingRef.current = false;
         setActive(null);
         return;
       }
-      const scene = getThumbnailSceneRef.current(next.slideId, SCENE_SOURCE_POLICY_SURFACE);
+      let scene: RenderScene | null;
+      try {
+        scene = getThumbnailSceneRef.current(next.slideId, SCENE_SOURCE_POLICY_SURFACE);
+      } catch (error) {
+        next.reject(toSlideRenderError(error));
+        continue;
+      }
       if (!scene) {
         next.reject(new SlideRenderError('not-found', `No slide found for id "${next.slideId}".`));
         continue;
       }
+      let output: OutputConfig;
+      try {
+        output = resolveOutputConfig(scene, next);
+      } catch (error) {
+        next.reject(toSlideRenderError(error));
+        continue;
+      }
       nextJobId += 1;
-      setActive({ jobId: nextJobId, job: next, scene });
+      activeJobRef.current = next;
+      setActive({ jobId: nextJobId, job: next, scene, output });
       return;
     }
   }, []);
 
   useEffect(() => {
+    const queue = queueRef.current;
     const controller: SlideRenderHostController = {
       enqueue(job) {
         queueRef.current.push(job);
@@ -235,12 +314,20 @@ export function SlideRenderHost() {
         }
       },
     };
-    return registerSlideRenderHost(controller);
+    const unregister = registerSlideRenderHost(controller);
+    return () => {
+      unregister();
+      const error = new SlideRenderError('not-mounted', 'SlideRenderHost unmounted before rendering completed.');
+      activeJobRef.current?.reject(error);
+      activeJobRef.current = null;
+      for (const job of queue.splice(0)) job.reject(error);
+      processingRef.current = false;
+    };
   }, [advance]);
 
   useEffect(() => {
     if (!active) return;
-    const { job, scene, jobId } = active;
+    const { job, output, jobId } = active;
     const stage = stageRef.current;
     let settled = false;
 
@@ -277,11 +364,10 @@ export function SlideRenderHost() {
         await nextAnimationFrame();
         if (settled) return;
 
-        const output = resolveOutputConfig(scene, job);
         const dataUrl = await captureStage(stage!, {
+          ...output,
           mimeType: job.format === 'jpeg' ? 'image/jpeg' : 'image/png',
           quality: job.quality,
-          pixelRatio: output.pixelRatio,
         });
         if (settled) return;
 
@@ -308,45 +394,47 @@ export function SlideRenderHost() {
 
   if (!active) return null;
 
-  const { scene, jobId } = active;
+  const { scene, jobId, output } = active;
   const settleMedia = (nodeId: string) => markSlotSettled(jobId, nodeId);
   const settleBackground = () => settleMedia('background');
 
   return createPortal(
     <div key={jobId} style={HIDDEN_CONTAINER_STYLE} aria-hidden>
-      <Stage ref={stageRef} width={scene.width} height={scene.height} listening={false}>
+      <Stage ref={stageRef} width={output.stageWidth} height={output.stageHeight} listening={false}>
         <Layer listening={false}>
-          <SceneSlideBackground
-            background={scene.slide.background}
-            width={scene.width}
-            height={scene.height}
-            surface={RENDER_SURFACE}
-            ownerId={scene.slide.id}
-            onMediaLoad={settleBackground}
-            onMediaUnavailable={settleBackground}
-            videoAutoplay={false}
-          />
-          {traverseSceneNodes(scene.nodes).map(({ node, frame }) => (
-            <Group
-              key={node.id}
-              x={frame.x}
-              y={frame.y}
-              width={frame.width}
-              height={frame.height}
-              rotation={frame.rotation}
-              opacity={frame.opacity}
-              scaleX={frame.scaleX}
-              scaleY={frame.scaleY}
-              offsetX={frame.offsetX}
-              offsetY={frame.offsetY}
-            >
-              {renderSceneNodeContent(node, RENDER_SURFACE, {
-                onMediaLoad: settleMedia,
-                onMediaUnavailable: settleMedia,
-                videoAutoplay: false,
-              })}
-            </Group>
-          ))}
+          <Group scaleX={output.sceneScale} scaleY={output.sceneScale}>
+            <SceneSlideBackground
+              background={scene.slide.background}
+              width={scene.width}
+              height={scene.height}
+              surface={RENDER_SURFACE}
+              ownerId={scene.slide.id}
+              onMediaLoad={settleBackground}
+              onMediaUnavailable={settleBackground}
+              videoAutoplay={false}
+            />
+            {traverseSceneNodes(scene.nodes).map(({ node, frame }) => (
+              <Group
+                key={node.id}
+                x={frame.x}
+                y={frame.y}
+                width={frame.width}
+                height={frame.height}
+                rotation={frame.rotation}
+                opacity={frame.opacity}
+                scaleX={frame.scaleX}
+                scaleY={frame.scaleY}
+                offsetX={frame.offsetX}
+                offsetY={frame.offsetY}
+              >
+                {renderSceneNodeContent(node, RENDER_SURFACE, {
+                  onMediaLoad: settleMedia,
+                  onMediaUnavailable: settleMedia,
+                  videoAutoplay: false,
+                })}
+              </Group>
+            ))}
+          </Group>
         </Layer>
       </Stage>
     </div>,

@@ -57,19 +57,26 @@ export function useLayerPlayback({ setStatusText, record, currentOutputItemRef, 
   }, [overlaysById]);
 
   useEffect(() => {
-    const now = Date.now();
-    const delay = getNextOverlayPlaybackDelay(overlayEntriesRef.current, overlaysById, now);
-    if (delay == null) return undefined;
-    if (delay <= 33) {
-      const frameId = requestAnimationFrame(() => {
+    let cancelScheduled = () => {};
+    function schedule() {
+      const delay = getNextOverlayPlaybackDelay(overlayEntriesRef.current, overlaysById, Date.now());
+      if (delay == null) return;
+      function step() {
         stepOverlayPlayback(Date.now());
-      });
-      return () => { cancelAnimationFrame(frameId); };
+        // A frame can leave the snapshot unchanged, such as when an overlay
+        // is cleared before its first visible frame. Keep its exit scheduled.
+        schedule();
+      }
+      if (delay <= 33) {
+        const frameId = requestAnimationFrame(step);
+        cancelScheduled = () => { cancelAnimationFrame(frameId); };
+      } else {
+        const timeoutId = window.setTimeout(step, Math.max(0, delay));
+        cancelScheduled = () => { window.clearTimeout(timeoutId); };
+      }
     }
-    const timeoutId = window.setTimeout(() => {
-      stepOverlayPlayback(Date.now());
-    }, Math.max(0, delay));
-    return () => { window.clearTimeout(timeoutId); };
+    schedule();
+    return () => { cancelScheduled(); };
   }, [activeOverlayLayers, overlaysById, stepOverlayPlayback]);
 
   useEffect(() => {

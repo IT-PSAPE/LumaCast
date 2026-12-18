@@ -9,8 +9,12 @@ export function ProgramVideoBoundary({ children }: { children: ReactNode }) {
   const { state: { workbenchMode, programMode, programSingleSurface } } = useWorkbench();
   // Stream leaves LumaCast's program running and audible, as in Show.
   const audible = (workbenchMode === 'show' || workbenchMode === 'stream') && (programMode === 'all' || programSingleSurface === 'program');
-  const retainAudioElement = useCallback((element: HTMLVideoElement, onCaptureConnected: () => void) => (
-    retainNdiAudioElement(element, { onCaptureConnected })
+  const retainAudioElement = useCallback((
+    element: HTMLVideoElement,
+    onCaptureConnected: () => void,
+    onCaptureDisconnected: () => void,
+  ) => (
+    retainNdiAudioElement(element, { onCaptureConnected, onCaptureDisconnected })
   ), []);
   return <SceneVideoPlayback scene={scene} surface="show" audible={audible} retainAudioElement={retainAudioElement}>{children}</SceneVideoPlayback>;
 }

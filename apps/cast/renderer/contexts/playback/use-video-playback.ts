@@ -139,7 +139,11 @@ export function useVideoPlayback({ mediaAssets, videoLayerAsset, videoLayerAsset
     if (!layerVideoElement) return;
     if (videoRequestedPlay) {
       if (layerVideoElement.paused) {
-        void layerVideoElement.play().catch(() => undefined);
+        let currentRequest = true;
+        void layerVideoElement.play().catch(() => {
+          if (currentRequest) setVideoRequestedPlay(false);
+        });
+        return () => { currentRequest = false; };
       }
       return;
     }

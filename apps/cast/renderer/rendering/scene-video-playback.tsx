@@ -90,6 +90,7 @@ export interface SceneVideoAudioLease {
 export type RetainSceneVideoAudio = (
   element: HTMLVideoElement,
   onCaptureConnected: () => void,
+  onCaptureDisconnected: () => void,
 ) => SceneVideoAudioLease;
 
 function VideoSessionOwner({ session, surface, claimKey, audible, clock, publish, retainAudioElement }: {
@@ -130,11 +131,21 @@ function VideoSessionOwner({ session, surface, claimKey, audible, clock, publish
 
   useEffect(() => {
     if (!video || !retainAudioElement) return undefined;
-    const lease = retainAudioElement(video, () => setCaptureConnectedVideo(video));
+    let active = true;
+    const disconnect = () => {
+      if (active) setCaptureConnectedVideo((current) => current === video ? null : current);
+    };
+    const lease = retainAudioElement(
+      video,
+      () => { if (active) setCaptureConnectedVideo(video); },
+      disconnect,
+    );
     audioLease.current = lease;
     lease.setMonitorEnabled(monitorEnabled.current);
     if (lease.isCaptureConnected()) setCaptureConnectedVideo(video);
     return () => {
+      active = false;
+      setCaptureConnectedVideo((current) => current === video ? null : current);
       if (audioLease.current === lease) audioLease.current = null;
       lease.release();
     };

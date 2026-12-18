@@ -39,6 +39,7 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
     if (!currentAudioAssetId) return null;
     return audioAssets.find((asset) => asset.id === currentAudioAssetId) ?? null;
   }, [audioAssets, currentAudioAssetId]);
+  const currentAudioSrc = currentAudioAsset?.src ?? null;
 
   const isPlaying = requestedPlay && currentAudioAsset !== null;
 
@@ -89,9 +90,8 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
     };
   }, []);
 
-  // Sync the <audio> src to the armed asset. Keyed by the *id* (primitive) so
-  // a snapshot churn that produces a new asset object reference but the same
-  // id doesn't cause us to re-set src.
+  // Preserve playback across snapshot refreshes, while reloading a replaced
+  // source even when the asset keeps its id.
   useEffect(() => {
     const audioEl = audioElementRef.current;
     if (!audioEl) return;
@@ -110,7 +110,7 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
 
     const asset = audioAssets.find((a) => a.id === currentAudioAssetId);
     if (!asset) return;
-    if (audioEl.dataset.assetId === asset.id) return;
+    if (audioEl.dataset.assetId === asset.id && audioEl.getAttribute('src') === asset.src) return;
 
     audioEl.pause();
     audioEl.src = asset.src;
@@ -125,10 +125,12 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
   useEffect(() => {
     const audioEl = audioElementRef.current;
     if (!audioEl) return;
-    if (!currentAudioAssetId) return;
+    if (!currentAudioAssetId || currentAudioSrc === null) return;
 
     if (requestedPlay && audioEl.paused) {
+      let currentRequest = true;
       void audioEl.play().catch((error: unknown) => {
+        if (!currentRequest) return;
         // AbortError fires when a subsequent src change or pause() interrupts
         // a play in progress. The user's intent isn't violated — the new state
         // will run its own play() — so don't unilaterally clear requestedPlay.
@@ -136,10 +138,11 @@ export function useAudioPlayback({ mediaAssets, setStatusText }: {
         console.error('[Audio] Play failed:', error);
         setRequestedPlay(false);
       });
+      return () => { currentRequest = false; };
     } else if (!requestedPlay && !audioEl.paused) {
       audioEl.pause();
     }
-  }, [requestedPlay, currentAudioAssetId]);
+  }, [requestedPlay, currentAudioAssetId, currentAudioSrc]);
 
   useEffect(() => {
     const audioEl = audioElementRef.current;

@@ -1,14 +1,14 @@
 import type { ReactNode } from 'react';
 import { BindingProvider } from '@lumacast/canvas';
 import { useShowScene } from '../../contexts/canvas/canvas-context';
-import { useProgramBindingValue } from './use-stage-scene';
+import { useLiveBindingValue } from './use-stage-scene';
 import { useNdi } from '../../contexts/app-context';
 import { SurfaceFrame } from './surface-frame';
 import { LazySceneStage } from './lazy-scene-stage';
 
 export function MonitorSurface({ label }: { label?: ReactNode }) {
   const showScene = useShowScene();
-  const bindingValue = useProgramBindingValue();
+  const bindingValue = useLiveBindingValue();
   // Monitor mirrors what's about to go to the audience NDI feed, so its
   // transparent-background indicator follows the audience output's alpha
   // config. With alpha on, the checker shows through wherever the scene

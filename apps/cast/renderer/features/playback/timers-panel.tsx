@@ -82,7 +82,7 @@ export function TimersPanel() {
         <div className="ml-auto w-full min-w-0 max-w-width-md">
           <BinControlsSearchField placeholder="Search timers…" />
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1" data-shortcuts-scope="ignore">
           <Button.Icon label="Add timer" onClick={() => { void createTimer(); }}>
             <Plus />
           </Button.Icon>
@@ -106,7 +106,7 @@ export function TimersPanel() {
           </DropdownMenu>
         </div>
       </Panel.Subheader>
-      <BinShell.Content>
+      <BinShell.Content data-shortcuts-scope="ignore">
         {timers.length === 0 ? (
           <EmptyState.Root fill>
             <EmptyState.Title>No timers yet.</EmptyState.Title>
@@ -165,6 +165,8 @@ function TimerRow({ rowId, timer, runStatus, reading, onToggle, onReset, onRenam
           {...triggerHandlers}
           id={rowId}
           ref={triggerRef}
+          role="group"
+          aria-label={timer.name}
           className="flex items-center gap-1.5 px-1.5 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
           <Accordion.Trigger

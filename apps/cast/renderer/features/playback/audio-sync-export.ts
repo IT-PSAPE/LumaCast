@@ -1,6 +1,6 @@
 import type { Id } from '@lumacast/kernel';
-import type { SlideElement, TextElementPayload } from '@lumacast/composition';
-import { richBodyToText } from '@lumacast/composition';
+import type { SlideElement } from '@lumacast/composition';
+import { slideElementsText } from '@lumacast/composition';
 import type { AudioSlideMarker } from '@lumacast/automation';
 import type { TimedCue } from '@lumacast/markers';
 
@@ -15,26 +15,11 @@ export interface SlideElementsLookup {
   elements: readonly SlideElement[];
 }
 
-function textElementContent(element: SlideElement): string {
-  if (element.type !== 'text') return '';
-  const payload = element.payload as TextElementPayload;
-  if (payload.format === 'rich' && payload.richBody) return richBodyToText(payload.richBody);
-  return payload.text ?? '';
-}
-
 /**
- * Joins every text element on a slide into one lyric line block, in the
- * slide's own (already-sorted) element order — mirrors
- * `use-stage-scene.ts`'s `extractSlideText`, preferring the rich-text
- * projection over the plain-text fallback when an element authors both.
+ * Joins visible text in scene order, including group children.
  */
 export function slideText(elements: readonly SlideElement[]): string {
-  const lines: string[] = [];
-  for (const element of elements) {
-    const text = textElementContent(element);
-    if (text.trim().length > 0) lines.push(text);
-  }
-  return lines.join('\n');
+  return slideElementsText(elements);
 }
 
 /**

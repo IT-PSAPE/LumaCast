@@ -1,4 +1,5 @@
 import type { Id } from '@lumacast/kernel';
+import { isEncodedSlideImage, isSlideRasterSize, MAX_SLIDE_RASTER_DIMENSION, MAX_SLIDE_RASTER_PIXELS } from './slide-render-limits';
 
 // Imperative slide-rasterization API (issue: AI-agent/MCP slide review). A
 // single `<SlideRenderHost />` (slide-render-host.tsx) is mounted once in the
@@ -50,6 +51,7 @@ export class SlideRenderError extends Error {
 const DEFAULT_WIDTH = 1280;
 const DEFAULT_TIMEOUT_MS = 10000;
 const DEFAULT_FORMAT: NonNullable<RenderSlideOptions['format']> = 'png';
+const MAX_CONTACT_SLIDES = 256;
 const DEFAULT_CONTACT_COLUMNS = 3;
 const DEFAULT_CONTACT_THUMBNAIL_WIDTH = 480;
 const DEFAULT_CONTACT_GAP = 16;
@@ -118,26 +120,54 @@ function loadImageElement(src: string): Promise<HTMLImageElement> {
   });
 }
 
-export async function renderContactSheet(slideIds: Id[], options: ContactSheetOptions = {}): Promise<RenderedSlide & { slideIds: Id[] }> {
-  if (slideIds.length === 0) {
+export async function renderContactSheet(requestedIds: readonly Id[], options: ContactSheetOptions = {}): Promise<RenderedSlide & { slideIds: Id[] }> {
+  if (requestedIds.length === 0) {
     throw new SlideRenderError('not-found', 'renderContactSheet requires at least one slide id.');
   }
 
-  const columns = Math.max(1, Math.floor(options.columns ?? DEFAULT_CONTACT_COLUMNS));
-  const thumbnailWidth = options.thumbnailWidth ?? DEFAULT_CONTACT_THUMBNAIL_WIDTH;
-  const gap = options.gap ?? DEFAULT_CONTACT_GAP;
+  if (requestedIds.length > MAX_CONTACT_SLIDES) {
+    throw new SlideRenderError('capture-failed', `Contact sheets are limited to ${MAX_CONTACT_SLIDES} slides. Request a smaller group.`);
+  }
+
+  // The selection may change while the host is rendering.
+  const slideIds = [...requestedIds];
+  const requestedColumns = options.columns ?? DEFAULT_CONTACT_COLUMNS;
+  const requestedWidth = options.thumbnailWidth ?? DEFAULT_CONTACT_THUMBNAIL_WIDTH;
+  const requestedGap = options.gap ?? DEFAULT_CONTACT_GAP;
+  if (!Number.isFinite(requestedColumns) || !Number.isFinite(requestedWidth) || requestedWidth <= 0
+      || !Number.isFinite(requestedGap) || requestedGap < 0) {
+    throw new SlideRenderError('capture-failed', 'Contact sheet dimensions must be finite and positive.');
+  }
+  const columns = Math.max(1, Math.floor(requestedColumns));
+  const thumbnailWidth = Math.max(1, Math.round(requestedWidth));
+  const gap = Math.round(requestedGap);
   const showLabels = options.label ?? true;
-
-  const tiles = await Promise.all(
-    slideIds.map((slideId) => renderSlideToImage(slideId, { width: thumbnailWidth, format: 'png' })),
-  );
-
-  const tileHeight = tiles.reduce((max, tile) => Math.max(max, tile.height), 0);
   const labelHeight = showLabels ? CONTACT_LABEL_HEIGHT : 0;
+  const rows = Math.ceil(slideIds.length / columns);
+  const sheetWidth = columns * thumbnailWidth + (columns - 1) * gap;
+  const checkSheetSize = (height: number) => {
+    if (!isSlideRasterSize(sheetWidth, height)) {
+      throw new SlideRenderError('capture-failed', `Contact sheet exceeds ${MAX_SLIDE_RASTER_DIMENSION} pixels per axis or ${MAX_SLIDE_RASTER_PIXELS} pixels.`);
+    }
+  };
+  checkSheetSize(rows * (1 + labelHeight) + (rows - 1) * gap);
+
+  // The host renders one job at a time. Queue only the next unique tile so
+  // a failed or oversized sheet leaves no work behind for unrelated requests.
+  const rendered = new Map<Id, RenderedSlide>();
+  let tileHeight = 0;
+  for (const slideId of slideIds) {
+    if (rendered.has(slideId)) continue;
+    const tile = await renderSlideToImage(slideId, { width: thumbnailWidth, format: 'png' });
+    if (!isSlideRasterSize(tile.width, tile.height)) {
+      throw new SlideRenderError('capture-failed', 'Contact sheet contains an invalid tile size.');
+    }
+    tileHeight = Math.max(tileHeight, tile.height);
+    checkSheetSize(rows * (tileHeight + labelHeight) + (rows - 1) * gap);
+    rendered.set(slideId, tile);
+  }
   const cellWidth = thumbnailWidth;
   const cellHeight = tileHeight + labelHeight;
-  const rows = Math.ceil(tiles.length / columns);
-  const sheetWidth = columns * cellWidth + (columns - 1) * gap;
   const sheetHeight = rows * cellHeight + (rows - 1) * gap;
 
   const canvas = document.createElement('canvas');
@@ -154,8 +184,8 @@ export async function renderContactSheet(slideIds: Id[], options: ContactSheetOp
   ctx.fillStyle = backgroundColor;
   ctx.fillRect(0, 0, sheetWidth, sheetHeight);
 
-  for (let index = 0; index < tiles.length; index += 1) {
-    const tile = tiles[index]!;
+  for (let index = 0; index < slideIds.length; index += 1) {
+    const tile = rendered.get(slideIds[index]!)!;
     const column = index % columns;
     const row = Math.floor(index / columns);
     const cellX = column * (cellWidth + gap);
@@ -174,10 +204,17 @@ export async function renderContactSheet(slideIds: Id[], options: ContactSheetOp
     }
   }
 
+  let dataUrl: string;
+  try {
+    dataUrl = canvas.toDataURL('image/png');
+    if (!isEncodedSlideImage(dataUrl)) throw new Error('Canvas image encoding failed.');
+  } catch {
+    throw new SlideRenderError('capture-failed', 'Failed to encode the contact sheet.');
+  }
   return {
     slideId: slideIds[0]!,
     slideIds,
-    dataUrl: canvas.toDataURL('image/png'),
+    dataUrl,
     width: sheetWidth,
     height: sheetHeight,
     format: 'png',
