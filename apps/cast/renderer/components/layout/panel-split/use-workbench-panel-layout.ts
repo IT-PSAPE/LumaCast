@@ -89,7 +89,11 @@ export function useWorkbenchPanelLayout(): UseWorkbenchPanelLayoutResult {
       layouts,
     };
 
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Layout changes remain usable when storage is disabled or full.
+    }
   }, []);
 
   const replaceBothLayouts = useCallback((layouts: WorkbenchPanelLayouts, persist: boolean) => {

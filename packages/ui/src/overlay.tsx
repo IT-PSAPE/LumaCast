@@ -133,14 +133,22 @@ export function useOverlayStackEntry(
   const unregister = context?.unregister;
 
   useEffect(() => {
-    if (!isOpen || !register || !unregister) return undefined;
+    if (!isOpen || layer === 'tooltip' || !register || !unregister) return undefined;
     register(overlayId);
     return () => unregister(overlayId);
-  }, [isOpen, overlayId, register, unregister]);
+  }, [isOpen, layer, overlayId, register, unregister]);
 
   if (!context) {
     const zIndex = STATIC_OVERLAY_Z_INDEX[layer];
     return { isTopmost: true, zIndex, backdropZIndex: zIndex - 1 };
+  }
+
+  // A tooltip never joins the stack (it would count as an open dialog for
+  // shortcut gating and steal Escape); it paints above whatever is open and
+  // one step below toasts.
+  if (layer === 'tooltip') {
+    const zIndex = context.baseZIndex + context.stack.length * OVERLAY_SLOT_STEP;
+    return { isTopmost: false, zIndex, backdropZIndex: zIndex - 1 };
   }
 
   const index = context.stack.indexOf(overlayId);

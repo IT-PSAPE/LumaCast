@@ -390,8 +390,8 @@ interface UseContextMenuTriggerOptions {
   longPressDelay?: number;
   // When provided, the trigger becomes focusable and pressing Delete/Backspace
   // while it (not a child input) holds focus invokes this — the keyboard twin of
-  // the context menu's destructive item. stopPropagation keeps the app's global
-  // delete shortcut from also firing for the same keystroke.
+  // the context menu's destructive item. The trigger stops propagation after
+  // handling the key and marks itself for host menu-accelerator handling.
   onDelete?: () => void;
 }
 
@@ -433,7 +433,8 @@ export function useContextMenuTrigger({
     () => ({
       ref,
       'data-state': isOpen ? 'open' : 'closed',
-      tabIndex: onDelete ? 0 : undefined,
+      'data-context-menu-delete-trigger': !inert && onDelete ? '' : undefined,
+      tabIndex: !inert && onDelete ? 0 : undefined,
       onContextMenu(event: ReactMouseEvent<HTMLElement>) {
         if (inert) return;
         event.preventDefault();
@@ -452,7 +453,9 @@ export function useContextMenuTrigger({
         }
         // Only the focused trigger itself deletes — never a keystroke bubbling up
         // from a child rename input, where Backspace must edit text.
-        if (onDelete && event.target === event.currentTarget && (event.key === 'Delete' || event.key === 'Backspace')) {
+        if (onDelete && event.target === event.currentTarget
+          && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
+          && (event.key === 'Delete' || event.key === 'Backspace')) {
           event.preventDefault();
           event.stopPropagation();
           onDelete();

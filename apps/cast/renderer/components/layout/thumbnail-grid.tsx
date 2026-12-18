@@ -8,9 +8,13 @@ interface ThumbnailGridProps extends Omit<HTMLAttributes<HTMLDivElement>, 'style
   className?: string;
 }
 
+export function normalizeGridColumns(columns: number): number {
+  return Number.isFinite(columns) ? Math.max(1, Math.floor(columns)) : 1;
+}
+
 export function ThumbnailGrid({ columns, children, className, ...rest }: ThumbnailGridProps) {
   return (
-    <div className={cn('grid gap-1', className)} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }} {...rest} >
+    <div className={cn('grid gap-1', className)} style={{ gridTemplateColumns: `repeat(${normalizeGridColumns(columns)}, minmax(0, 1fr))` }} {...rest} >
       {children}
     </div>
   );
@@ -29,7 +33,7 @@ interface VirtualizedThumbnailGridProps extends Omit<HTMLAttributes<HTMLDivEleme
 }
 
 export function VirtualizedThumbnailGrid({
-  columns,
+  columns: requestedColumns,
   children,
   getScrollElement,
   estimateRowSize,
@@ -41,6 +45,7 @@ export function VirtualizedThumbnailGrid({
   scrollToIndexRef,
   ...rest
 }: VirtualizedThumbnailGridProps) {
+  const columns = normalizeGridColumns(requestedColumns);
   const items = useMemo(() => Children.toArray(children), [children]);
 
   const rows = useMemo(() => {

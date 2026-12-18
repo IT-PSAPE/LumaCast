@@ -45,8 +45,9 @@ export interface SortableOrderResult<T> {
   dnd: {
     ids: Id[];
     activeId: Id | null;
+    isGroupDrag: boolean;
     disabled: boolean;
-    onKeyboardMoveToIndex: (toIndex: number) => void;
+    onKeyboardMoveToIndex: (toIndex: number, canMoveToId?: (id: Id) => boolean) => void;
     onDragStart: (event: DragStartEvent) => void;
     onDragEnd: (event: DragEndEvent) => void;
     onDragCancel: () => void;
@@ -82,18 +83,23 @@ export function useSortableOrder<T>({
 }: SortableOrderOptions<T>): SortableOrderResult<T> {
   const [overrideIds, setOverrideIds] = useState<Id[] | null>(null);
   const [activeId, setActiveId] = useState<Id | null>(null);
+  // Sensor callbacks can retain the render from before the drag started.
+  const activeIdRef = useRef<Id | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isCommitting, setIsCommitting] = useState(false);
   // Frozen for the duration of a drag; a ref (not state) because the freeze is
   // taken during the drag-start event, before the next render.
   const frozenIdsRef = useRef<Id[] | null>(null);
-  const dragSourceIdsRef = useRef<Id[] | null>(null);
   const blockedDragRef = useRef(false);
   const draggedIdsRef = useRef<ReadonlySet<Id>>(new Set());
   const pendingCommitsRef = useRef(0);
   const keyboardOrderRef = useRef<Id[] | null>(null);
 
   const serverIds = useMemo(() => items.map(getId), [items, getId]);
+  const serverIdsRef = useRef(serverIds);
+  serverIdsRef.current = serverIds;
+  const optionsRef = useRef({ commit, disabled });
+  optionsRef.current = { commit, disabled };
 
   const activeIds = isDragging ? keyboardOrderRef.current ?? frozenIdsRef.current ?? overrideIds : overrideIds;
 
@@ -105,10 +111,9 @@ export function useSortableOrder<T>({
     const ordered: T[] = [];
     const placed = new Set<Id>();
     for (const id of activeIds) {
-      const item = byId.get(id);
       // Deleted underneath us (concurrent delete, undo): it simply drops out.
-      if (!item) continue;
-      ordered.push(item);
+      if (!byId.has(id)) continue;
+      ordered.push(byId.get(id)!);
       placed.add(id);
     }
     // Anything that appeared underneath us keeps its server-relative position
@@ -122,20 +127,20 @@ export function useSortableOrder<T>({
   const visibleIds = useMemo(() => orderedItems.map(getId), [getId, orderedItems]);
 
   const handleDragStart = useCallback((event: DragStartEvent) => {
-    blockedDragRef.current = pendingCommitsRef.current > 0;
+    blockedDragRef.current = disabled || visibleIds.length < 2 || pendingCommitsRef.current > 0;
     if (blockedDragRef.current) return;
     frozenIdsRef.current = visibleIds;
-    dragSourceIdsRef.current = serverIds;
     const id = String(event.active.id);
+    activeIdRef.current = id;
     draggedIdsRef.current = selectedIds?.has(id) ? new Set(selectedIds) : new Set([id]);
     keyboardOrderRef.current = null;
     setActiveId(String(event.active.id));
     setIsDragging(true);
-  }, [selectedIds, serverIds, visibleIds]);
+  }, [disabled, selectedIds, visibleIds]);
 
   const endDrag = useCallback(() => {
+    activeIdRef.current = null;
     frozenIdsRef.current = null;
-    dragSourceIdsRef.current = null;
     keyboardOrderRef.current = null;
     setActiveId(null);
     setIsDragging(false);
@@ -146,45 +151,57 @@ export function useSortableOrder<T>({
     if (pendingCommitsRef.current === 0) setOverrideIds(null);
   }, [endDrag]);
 
-  const handleKeyboardMoveToIndex = useCallback((toIndex: number) => {
+  const handleKeyboardMoveToIndex = useCallback((toIndex: number, canMoveToId?: (id: Id) => boolean) => {
+    const activeId = activeIdRef.current;
     if (activeId === null) return;
-    const currentIds = keyboardOrderRef.current ?? frozenIdsRef.current ?? visibleIds;
+    const previousIds = keyboardOrderRef.current ?? frozenIdsRef.current ?? visibleIds;
+    const available = new Set(serverIdsRef.current);
+    // The sensor retains its first callback while snapshots can add or remove
+    // rows. Match the order currently displayed before resolving its index.
+    const previousSet = new Set(previousIds);
+    const currentIds = [
+      ...previousIds.filter((id) => available.has(id)),
+      ...serverIdsRef.current.filter((id) => !previousSet.has(id)),
+    ];
     const fromIndex = currentIds.indexOf(activeId);
 
     if (fromIndex === -1 || toIndex < 0 || toIndex >= currentIds.length || fromIndex === toIndex) return;
 
     const direction = toIndex > fromIndex ? 1 : -1;
     let targetIndex = toIndex;
-    while (targetIndex >= 0 && targetIndex < currentIds.length && draggedIdsRef.current.has(currentIds[targetIndex])) targetIndex += direction;
-    if (targetIndex < 0 || targetIndex >= currentIds.length) return;
+    while (targetIndex >= 0 && targetIndex < currentIds.length && draggedIdsRef.current.has(currentIds[targetIndex])) {
+      if (canMoveToId && !canMoveToId(currentIds[targetIndex])) return;
+      targetIndex += direction;
+    }
+    if (targetIndex < 0 || targetIndex >= currentIds.length || (canMoveToId && !canMoveToId(currentIds[targetIndex]))) return;
     const nextIds = moveSelectedIds(currentIds, activeId, targetIndex, draggedIdsRef.current);
     keyboardOrderRef.current = nextIds;
     setOverrideIds(nextIds);
-  }, [activeId, visibleIds]);
+  }, [visibleIds]);
 
   const handleDragEnd = useCallback((event: DragEndEvent) => {
     if (blockedDragRef.current) {
       blockedDragRef.current = false;
       return;
     }
+    if (optionsRef.current.disabled) {
+      cancelDrag();
+      return;
+    }
     const { active, over } = event;
-    const sourceIds = dragSourceIdsRef.current;
-    const frozenIds = frozenIdsRef.current ?? visibleIds;
+    const serverIds = serverIdsRef.current;
+    const frozenIds = frozenIdsRef.current ?? serverIds;
     const available = new Set(serverIds);
-    const baseIds = [...frozenIds.filter((id) => available.has(id)), ...serverIds.filter((id) => !frozenIds.includes(id))];
+    const frozenSet = new Set(frozenIds);
+    const baseIds = [...frozenIds.filter((id) => available.has(id)), ...serverIds.filter((id) => !frozenSet.has(id))];
     const keyboardOrder = keyboardOrderRef.current;
     endDrag();
 
-    // An external reorder invalidates absolute per-item destinations. Keep the
-    // authoritative order and let the operator start a new gesture.
-    if (sourceIds) {
-      const originalIds = new Set(sourceIds);
-      const survivingSource = sourceIds.filter((id) => available.has(id));
-      const survivingCurrent = serverIds.filter((id) => originalIds.has(id));
-      if (survivingSource.some((id, index) => id !== survivingCurrent[index])) {
-        if (pendingCommitsRef.current === 0) setOverrideIds(null);
-        return;
-      }
+    // Absolute destinations are valid only when the displayed base matches
+    // the server order. Middle insertions and external reorders can differ.
+    if (baseIds.some((id, index) => id !== serverIds[index])) {
+      if (pendingCommitsRef.current === 0) setOverrideIds(null);
+      return;
     }
 
     const activeId = String(active.id);
@@ -201,8 +218,9 @@ export function useSortableOrder<T>({
     if (!serverIds.includes(activeId)) return;
 
     const moving = draggedIdsRef.current.has(activeId) ? draggedIdsRef.current : new Set([activeId]);
+    const keyboardSet = new Set(keyboardOrder);
     const nextIds = keyboardOrder
-      ? [...keyboardOrder.filter((id) => available.has(id)), ...baseIds.filter((id) => !keyboardOrder.includes(id))]
+      ? [...keyboardOrder.filter((id) => available.has(id)), ...baseIds.filter((id) => !keyboardSet.has(id))]
       : moveSelectedIds(baseIds, activeId, toIndex, moving);
     if (nextIds.length === baseIds.length && nextIds.every((id, index) => id === baseIds[index])) {
       if (pendingCommitsRef.current === 0) setOverrideIds(null);
@@ -234,17 +252,18 @@ export function useSortableOrder<T>({
     // two quick drags then reach the store in the order they were made.
     let outcome: Promise<unknown> | unknown;
     try {
-      outcome = commit({ id: activeId, fromIndex, toIndex, orderedIds: nextIds, movedIds, previousIds: baseIds });
+      outcome = optionsRef.current.commit({ id: activeId, fromIndex, toIndex, orderedIds: nextIds, movedIds, previousIds: baseIds });
     } catch (error) {
       failed(error);
       return;
     }
     void Promise.resolve(outcome).then(settle, failed);
-  }, [commit, endDrag, serverIds, visibleIds]);
+  }, [cancelDrag, endDrag]);
 
   const dnd = useMemo(() => ({
     ids: visibleIds,
     activeId,
+    isGroupDrag: activeId !== null && draggedIdsRef.current.size > 1,
     disabled: disabled || visibleIds.length < 2 || isCommitting,
     onKeyboardMoveToIndex: handleKeyboardMoveToIndex,
     onDragStart: handleDragStart,

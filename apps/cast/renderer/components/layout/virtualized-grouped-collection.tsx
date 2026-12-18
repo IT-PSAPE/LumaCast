@@ -2,7 +2,7 @@ import { Fragment, useCallback, useMemo, type Key, type ReactNode } from 'react'
 import { Label } from '@lumacast/ui';
 import type { ResourceDrawerViewMode } from '../../types/ui';
 import { useBinScrollRoot } from './bin-shell';
-import { ThumbnailGrid } from './thumbnail-grid';
+import { normalizeGridColumns, ThumbnailGrid } from './thumbnail-grid';
 import { VirtualizedList } from './virtualized-list';
 
 export interface GroupedVirtualizedCollectionSection<T> {
@@ -106,7 +106,7 @@ function assertNever(value: never): never {
 export function GroupedVirtualizedCollection<T>({
   sections,
   mode = 'grid',
-  gridItemSize,
+  gridItemSize: requestedGridItemSize,
   renderListItem,
   renderGridItem,
   renderEmptyState,
@@ -117,6 +117,7 @@ export function GroupedVirtualizedCollection<T>({
   emptyEstimate = DEFAULT_EMPTY_ESTIMATE,
   overscan,
 }: GroupedVirtualizedCollectionProps<T>) {
+  const gridItemSize = normalizeGridColumns(requestedGridItemSize);
   const scrollRootRef = useBinScrollRoot();
   const getScrollElement = useCallback(() => scrollRootRef?.current ?? null, [scrollRootRef]);
 
