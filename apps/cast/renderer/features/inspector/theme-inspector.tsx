@@ -5,7 +5,7 @@ import { EmptyState, InspectorField, InspectorHeading, InspectorSection } from '
 import { FieldInput } from '../../components/form/field';
 import { useCast } from '../../contexts/app-context';
 import { useThemeEditor } from '../../contexts/asset-editor/asset-editor-context';
-import { EntityBackgroundInspector } from './entity-background-inspector';
+import { BackgroundControls } from './background-controls';
 
 export function ThemeInspector() {
   const { setStatusText } = useCast();
@@ -62,7 +62,7 @@ export function ThemeInspector() {
           </InspectorField>
         </InspectorSection.Body>
       </InspectorSection>
-      <EntityBackgroundInspector ownerId={currentTheme.id} background={currentTheme.background ?? null} onChange={handleBackgroundChange} />
+      <BackgroundControls title="Background" background={currentTheme.background ?? null} onChange={handleBackgroundChange} />
     </>
   );
 }

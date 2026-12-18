@@ -26,6 +26,7 @@ export function useDeckEditorValue({ workbenchMode, slideElementsBySlideId, proj
   const [stagedSlides, setStagedSlides] = useState<Record<Id, SlideElement[]>>({});
   const [isDeckPushingChanges, setIsDeckPushingChanges] = useState(false);
   const previousDeckModeRef = useRef(workbenchMode);
+  const pushAfterExitRef = useRef(false);
 
   const persistedElementsBySlideId = useMemo(() => {
     const map = new Map<Id, SlideElement[]>();
@@ -140,10 +141,20 @@ export function useDeckEditorValue({ workbenchMode, slideElementsBySlideId, proj
   useEffect(() => {
     const previousMode = previousDeckModeRef.current;
     previousDeckModeRef.current = workbenchMode;
-    if (previousMode !== 'item-editor' || workbenchMode === 'item-editor') return;
-    if (!deckHasPendingChanges || isDeckPushingChanges) return;
-    // Mode-exit auto-push; mutatePatch already sets 'Operation failed' on rejection (#221).
-    void pushDeckChanges().catch(() => undefined);
+    if (workbenchMode === 'item-editor') {
+      pushAfterExitRef.current = false;
+      return;
+    }
+    if (previousMode === 'item-editor') pushAfterExitRef.current = true;
+    if (!pushAfterExitRef.current || !deckHasPendingChanges || isDeckPushingChanges) return;
+    // Canvas drafts can be staged during the exit commit. Wait for that render
+    // to settle so the push includes them alongside existing staged changes.
+    const timer = setTimeout(() => {
+      pushAfterExitRef.current = false;
+      // mutatePatch reports failures and leaves the staged edits available.
+      void pushDeckChanges().catch(() => undefined);
+    }, 0);
+    return () => clearTimeout(timer);
   }, [deckHasPendingChanges, isDeckPushingChanges, pushDeckChanges, workbenchMode]);
 
   const deckValue = useMemo<DeckEditorValue>(() => ({

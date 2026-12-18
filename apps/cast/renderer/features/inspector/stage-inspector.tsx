@@ -4,13 +4,11 @@ import { EmptyState, InspectorField, InspectorHeading, InspectorSection } from '
 import { FieldInput } from '../../components/form/field';
 import { useCast } from '../../contexts/app-context';
 import { useStageEditor } from '../../contexts/asset-editor/asset-editor-context';
-import { useProjectContent } from '../../contexts/use-project-content';
-import { EntityBackgroundInspector } from './entity-background-inspector';
+import { BackgroundControls } from './background-controls';
 
 export function StageInspector() {
   const { setStatusText } = useCast();
   const { currentStage, updateStageDraft, nameFocusRequest } = useStageEditor();
-  const { stagesById } = useProjectContent();
   const [nameDraft, setNameDraft] = useState('');
   const nameInputRef = useRef<HTMLInputElement>(null);
 
@@ -58,7 +56,11 @@ export function StageInspector() {
           </InspectorField>
         </InspectorSection.Body>
       </InspectorSection>
-      <EntityBackgroundInspector ownerId={currentStage.id} background={stagesById.get(currentStage.id)?.background ?? null} />
+      <BackgroundControls
+        title="Background"
+        background={currentStage.background ?? null}
+        onChange={(background) => updateStageDraft({ id: currentStage.id, background })}
+      />
     </>
   );
 }

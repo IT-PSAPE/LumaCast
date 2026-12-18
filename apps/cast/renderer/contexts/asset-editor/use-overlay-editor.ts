@@ -30,12 +30,7 @@ export function useOverlayEditorValue({ persistedOverlays, workbenchMode, overla
     api: {
       remove: (id) => castApi.deleteOverlay(id),
       create: (overlay) => castApi.createOverlay(toOverlayCreateInput(overlay)),
-      update: (overlay) => castApi.updateOverlay({
-        id: overlay.id,
-        name: overlay.name,
-        elements: cloneElements(overlay.elements),
-        animation: overlay.animation,
-      }),
+      update: (overlay) => castApi.updateOverlay({ id: overlay.id, ...toOverlayCreateInput(overlay) }),
       setOrder: (id, order) => castApi.setOverlayOrder(id, order),
       itemsOf: (snapshot) => snapshot.overlays,
     },
@@ -48,6 +43,7 @@ export function useOverlayEditorValue({ persistedOverlays, workbenchMode, overla
       listActions.updateItem(input.id, (overlay) => ({
         ...overlay,
         name: input.name ?? overlay.name,
+        background: input.background === undefined ? overlay.background : input.background,
         elements: typeof input.elements === 'undefined' ? overlay.elements : cloneElements(input.elements),
         animation: input.animation ?? overlay.animation,
         updatedAt: new Date().toISOString(),
@@ -105,7 +101,7 @@ export function useOverlayEditorValue({ persistedOverlays, workbenchMode, overla
 }
 
 function toOverlayCreateInput(overlay: Overlay): OverlayCreateInput {
-  return { name: overlay.name, elements: cloneElements(overlay.elements), animation: overlay.animation };
+  return { name: overlay.name, background: overlay.background, elements: cloneElements(overlay.elements), animation: overlay.animation };
 }
 
 function cloneOverlay(overlay: Overlay): Overlay {
@@ -113,5 +109,5 @@ function cloneOverlay(overlay: Overlay): Overlay {
 }
 
 function overlaySignature(overlay: Overlay): string {
-  return JSON.stringify({ id: overlay.id, name: overlay.name, animation: overlay.animation, elements: overlay.elements });
+  return JSON.stringify({ id: overlay.id, name: overlay.name, animation: overlay.animation, background: overlay.background ?? null, elements: overlay.elements });
 }

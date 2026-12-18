@@ -243,9 +243,10 @@ function withoutTextElements(elements: SlideElement[]): SlideElement[] {
 const projectContentCache = new WeakMap<AppSnapshot, ProjectContent>();
 const projectedContentCache = new WeakMap<AppSnapshot, WeakMap<ThemeDraftProjection, ProjectContent>>();
 
-export function useProjectContent(): ProjectContent {
+export function useProjectContent({ includeThemeDrafts = true }: { includeThemeDrafts?: boolean } = {}): ProjectContent {
   const { snapshot } = useCast();
-  const themeDraftProjection = useContext(ThemeDraftProjectionContext);
+  const draftProjection = useContext(ThemeDraftProjectionContext);
+  const themeDraftProjection = includeThemeDrafts ? draftProjection : null;
   // Per-slide stabilization for the live-resolved maps: a theme draft
   // keystroke must only swap the array/slide references whose resolved
   // output actually changed, never the whole project.

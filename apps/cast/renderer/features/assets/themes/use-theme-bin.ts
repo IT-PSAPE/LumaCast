@@ -2,6 +2,7 @@ import { useCallback, useMemo } from 'react';
 import type { EditorThemeSource } from '@lumacast/canvas';
 import type { ThemeOwnerType } from '@lumacast/composition';
 import { useThemeEditor } from '../../../contexts/asset-editor/asset-editor-context';
+import { useCast } from '../../../contexts/app-context';
 import { useNavigation } from '../../../contexts/navigation-context';
 import { filterByText } from '../../../utils/filter-by-text';
 import { compareByKey, useThemeBinSort, type BinSort, type BinTabSortKey } from '../../../hooks/use-bin-sort';
@@ -21,6 +22,7 @@ export interface ThemeBinSection {
 // families), never from a single active family.
 export function useThemeBin() {
   const { themesByType, applyThemeToTarget } = useThemeEditor();
+  const { setStatusText } = useCast();
   const { currentItemRef } = useNavigation();
   const { sort } = useThemeBinSort();
   const { state: { searchValue } } = useBinControls();
@@ -46,8 +48,13 @@ export function useThemeBin() {
       ? 'presentation'
       : themesByType.lyric.some((candidate) => candidate.id === theme.id) ? 'lyric' : null;
     if (!owningType || !currentItemRef || currentItemRef.type !== owningType) return;
-    await applyThemeToTarget(theme.id, { type: 'item', itemRef: currentItemRef });
-  }, [applyThemeToTarget, currentItemRef, themesByType]);
+    try {
+      await applyThemeToTarget(theme.id, { type: 'item', itemRef: currentItemRef });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setStatusText(`Failed to apply theme: ${message}`);
+    }
+  }, [applyThemeToTarget, currentItemRef, setStatusText, themesByType]);
 
   return {
     sections,

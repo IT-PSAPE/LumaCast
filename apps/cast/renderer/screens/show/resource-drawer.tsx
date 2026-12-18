@@ -21,7 +21,7 @@ import {
 } from '../../hooks/use-bin-sort';
 import { useGridSize } from '../../hooks/use-grid-size';
 import { BinControlsProvider, BinControlsSearchField, BinControlsViewOptions, type BinGridConfig } from '@renderer/components/controls/bin-controls';
-import { detectMediaFileType } from '../../utils/slides';
+import { mediaFileAccept } from '../../../shared/media-file-kinds';
 import { Button, cn, ContextMenu, DropdownMenu, Tabs, ArrowDown, ArrowUp, DotsThree } from '@lumacast/ui';
 
 const STANDARD_SORT_OPTIONS = [
@@ -31,15 +31,9 @@ const STANDARD_SORT_OPTIONS = [
 ] as const;
 
 const IMPORT_ACCEPT_BY_TAB = {
-  image: 'image/*',
-  video: 'video/*',
-  audio: 'audio/*',
-} as const;
-
-const IMPORT_TYPE_PREFIXES_BY_TAB = {
-  image: ['image/'],
-  video: ['video/'],
-  audio: ['audio/'],
+  image: mediaFileAccept('image'),
+  video: mediaFileAccept('video'),
+  audio: mediaFileAccept('audio'),
 } as const;
 
 interface ResourceDrawerContextValue {
@@ -67,10 +61,9 @@ function isImportTab(tab: DrawerTab): tab is keyof typeof IMPORT_ACCEPT_BY_TAB {
 
 function hasImportableFiles(transfer: DataTransfer, tab: DrawerTab): boolean {
   if (!isImportTab(tab)) return false;
-  return Array.from(transfer.items).some((item) => (
-    item.kind === 'file'
-    && (item.type === '' || IMPORT_TYPE_PREFIXES_BY_TAB[tab].some((type) => item.type.startsWith(type)))
-  ));
+  // File names and tracks are available after the drop. The importer reports
+  // unsupported files and verifies ambiguous containers in main.
+  return Array.from(transfer.items).some((item) => item.kind === 'file');
 }
 
 // ─── Root ─────────────────────────────────────────────────
@@ -115,7 +108,7 @@ function Root({ children }: { children: ReactNode }) {
 
   function handleImport(event: ChangeEvent<HTMLInputElement>) {
     if (!event.target.files || event.target.files.length === 0) return;
-    void importMedia(event.target.files);
+    void importMedia(event.target.files, isImportTab(drawerTab) ? drawerTab : undefined);
     event.target.value = '';
   }
 
@@ -135,8 +128,7 @@ function Root({ children }: { children: ReactNode }) {
     setIsDragOver(false);
     if (!isImportTab(drawerTab) || event.dataTransfer.files.length === 0) return;
     event.preventDefault();
-    const accepted = Array.from(event.dataTransfer.files).filter((file) => detectMediaFileType(file) === drawerTab);
-    if (accepted.length > 0) void importMedia(accepted);
+    void importMedia(event.dataTransfer.files, drawerTab);
   }
 
   function handleTabChange(value: string) {

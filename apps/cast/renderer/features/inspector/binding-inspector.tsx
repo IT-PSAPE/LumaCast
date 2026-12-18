@@ -1,4 +1,5 @@
 import type { ClockFormat, TextBinding, TextBindingKind, TextElementPayload } from '@lumacast/composition';
+import { useEffect, useRef } from 'react';
 import { Button, InspectorField, InspectorSection, Label, Select } from '@lumacast/ui';
 import { useElements } from '@renderer/contexts/canvas/canvas-context';
 import { useTimers } from '@renderer/contexts/timers/timers-context';
@@ -7,6 +8,13 @@ import { useTimers } from '@renderer/contexts/timers/timers-context';
 export function BindingInspector() {
   const { selectedElement, elementPayloadDraft, setElementPayloadDraft } = useElements();
   const { timers, readings, createTimer } = useTimers();
+  const targetId = selectedElement?.type === 'text' ? selectedElement.id : null;
+  const targetRef = useRef(targetId);
+  targetRef.current = targetId;
+  useEffect(() => {
+    targetRef.current = targetId;
+    return () => { targetRef.current = null; };
+  }, [targetId]);
 
   if (!selectedElement || !elementPayloadDraft || selectedElement.type !== 'text') return null;
 
@@ -39,8 +47,18 @@ export function BindingInspector() {
 
   async function handleNewTimer() {
     if (binding?.kind !== 'timer') return;
-    const created = await createTimer();
-    if (created) updateBinding({ ...binding, timerId: created.id });
+    try {
+      const created = await createTimer();
+      if (!created || targetRef.current !== targetId) return;
+      setElementPayloadDraft((current) => {
+        if (!current || !('text' in current)) return current;
+        const currentBinding = current.binding;
+        if (currentBinding?.kind !== 'timer' || (currentBinding.timerId ?? null) !== (binding.timerId ?? null)) return current;
+        return { ...current, binding: { ...currentBinding, timerId: created.id } };
+      });
+    } catch {
+      // Timer creation reports failures through the mutation layer.
+    }
   }
 
   function handleClockFormatChange(value: string) {

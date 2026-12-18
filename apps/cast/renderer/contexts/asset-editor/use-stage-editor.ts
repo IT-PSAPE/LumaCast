@@ -1,13 +1,14 @@
 import { useMemo } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { SlideElement, Stage } from '@lumacast/composition';
+import type { StageCreateInput } from '@lumacast/protocol';
 import { cloneElements } from '../../utils/staged-editor-utils';
 import { createId } from '../../utils/create-id';
 import { useWorkbench } from '../workbench-context';
 import { useStableActions } from '../use-stable-actions';
 import { useStagedAssetList } from './use-staged-asset-list';
 
-import type { MutatePatch, SetStatusText, StageEditorValue } from './asset-editor-types';
+import type { MutatePatch, SetStatusText, StageDraftInput, StageEditorValue } from './asset-editor-types';
 import { castApi } from '@renderer/runtime/cast-gateway';
 
 export function useStageEditorValue({ persistedStages, workbenchMode, mutatePatch, setStatusText }: {
@@ -26,19 +27,8 @@ export function useStageEditorValue({ persistedStages, workbenchMode, mutatePatc
     setStatusText,
     api: {
       remove: (id) => castApi.deleteStage(id),
-      create: (stage) => castApi.createStage({
-        name: stage.name,
-        width: stage.width,
-        height: stage.height,
-        elements: cloneElements(stage.elements),
-      }),
-      update: (stage) => castApi.updateStage({
-        id: stage.id,
-        name: stage.name,
-        width: stage.width,
-        height: stage.height,
-        elements: cloneElements(stage.elements),
-      }),
+      create: (stage) => castApi.createStage(toStageCreateInput(stage)),
+      update: (stage) => castApi.updateStage({ id: stage.id, ...toStageCreateInput(stage) }),
       setOrder: (id, order) => castApi.setStageOrder(id, order),
       itemsOf: (snapshot) => snapshot.stages,
     },
@@ -47,10 +37,11 @@ export function useStageEditorValue({ persistedStages, workbenchMode, mutatePatc
   const stages = list.items;
 
   const actions = useStableActions({
-    updateStageDraft: (input: { id: Id; name?: string; elements?: SlideElement[] }) => {
+    updateStageDraft: (input: StageDraftInput) => {
       listActions.updateItem(input.id, (stage) => ({
         ...stage,
         name: input.name ?? stage.name,
+        background: input.background === undefined ? stage.background : input.background,
         elements: input.elements ? cloneElements(input.elements) : stage.elements,
         updatedAt: new Date().toISOString(),
       }));
@@ -113,8 +104,18 @@ export function useStageEditorValue({ persistedStages, workbenchMode, mutatePatc
   }), [actions, listActions, current, currentId, hasPendingChanges, isPushingChanges, nameFocusRequest, setCurrentId, stages]);
 }
 
+function toStageCreateInput(stage: Stage): StageCreateInput {
+  return {
+    name: stage.name,
+    width: stage.width,
+    height: stage.height,
+    background: stage.background,
+    elements: cloneElements(stage.elements),
+  };
+}
+
 function stageSignature(stage: Stage): string {
-  return JSON.stringify({ id: stage.id, name: stage.name, width: stage.width, height: stage.height, elements: stage.elements });
+  return JSON.stringify({ id: stage.id, name: stage.name, width: stage.width, height: stage.height, background: stage.background ?? null, elements: stage.elements });
 }
 
 function cloneStage(stage: Stage): Stage {

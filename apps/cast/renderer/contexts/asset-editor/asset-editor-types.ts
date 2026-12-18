@@ -1,7 +1,7 @@
 import type { Id } from '@lumacast/kernel';
 import type { ItemRef, ItemType, Overlay, SlideElement, Stage, ThemeOwnerType } from '@lumacast/composition';
 import type { EditorThemeSource } from '@lumacast/canvas';
-import type { OverlayUpdateInput } from '@lumacast/protocol';
+import type { OverlayUpdateInput, StageUpdateInput } from '@lumacast/protocol';
 import type { ThemeDraftInput } from './use-theme-family';
 import type { useCast } from '../app-context';
 
@@ -77,6 +77,8 @@ export interface DeckEditorValue {
   pushChanges: () => Promise<void>;
 }
 
+export type StageDraftInput = Pick<StageUpdateInput, 'id' | 'name' | 'background' | 'elements'>;
+
 export interface StageEditorValue {
   stages: Stage[];
   currentStageId: Id | null;
@@ -85,7 +87,7 @@ export interface StageEditorValue {
   isPushingChanges: boolean;
   nameFocusRequest: number;
   setCurrentStageId: (stageId: Id | null) => void;
-  updateStageDraft: (input: { id: Id; name?: string; elements?: SlideElement[] }) => void;
+  updateStageDraft: (input: StageDraftInput) => void;
   replaceStageElements: (elements: SlideElement[]) => void;
   createStage: () => Promise<Id | null>;
   duplicateStage: (stageId: Id) => void;

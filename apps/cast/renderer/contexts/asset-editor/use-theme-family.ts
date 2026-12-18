@@ -252,12 +252,16 @@ export function useThemeFamily(
         return resolvedCurrentThemeId;
       } finally {
         staged.setIsPushingChanges(false);
-        pushPromiseRef.current = null;
       }
     };
 
-    pushPromiseRef.current = doPush();
-    return pushPromiseRef.current;
+    const pending = doPush();
+    pushPromiseRef.current = pending;
+    try {
+      return await pending;
+    } finally {
+      if (pushPromiseRef.current === pending) pushPromiseRef.current = null;
+    }
   }, [staged, mutatePatch, persistedThemes, setStatusText, themeType, tempToPersistedIdMapRef]);
 
   useEffect(() => {

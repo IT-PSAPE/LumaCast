@@ -177,7 +177,7 @@ export function BackgroundControls({ title, background, onChange }: BackgroundCo
           kind={pickerKind}
           onConfirm={handleMediaConfirm}
           onClose={() => setPickerKind(null)}
-          onImportAssets={importMedia}
+          onImportAssets={(files, kind) => importMedia(files, kind, { rejectOnNoImports: true })}
         />
       ) : null}
     </InspectorSection>

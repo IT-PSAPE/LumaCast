@@ -5,6 +5,7 @@ import { useOverlayEditor } from '../../contexts/asset-editor/asset-editor-conte
 import { useWorkbench } from '../../contexts/workbench-context';
 import { Stack } from '@phosphor-icons/react';
 import { EmptyState, InspectorField, InspectorHeading, InspectorSection, Select } from '@lumacast/ui';
+import { BackgroundControls } from './background-controls';
 
 export function SlideInspector() {
   const { setStatusText } = useCast();
@@ -12,7 +13,6 @@ export function SlideInspector() {
   const { state: { workbenchMode } } = useWorkbench();
   const isOverlayEdit = workbenchMode === 'overlay-editor';
   const [overlayNameDraft, setOverlayNameDraft] = useState('');
-  const [transitionKindDraft, setTransitionKindDraft] = useState('none');
   const [transitionDurationDraft, setTransitionDurationDraft] = useState('0');
   const [autoClearDurationDraft, setAutoClearDurationDraft] = useState('');
   const nameInputRef = useRef<HTMLInputElement>(null);
@@ -26,14 +26,12 @@ export function SlideInspector() {
   useEffect(() => {
     if (!currentOverlay) {
       setOverlayNameDraft('');
-      setTransitionKindDraft('none');
       setTransitionDurationDraft('0');
       setAutoClearDurationDraft('');
       return;
     }
 
     setOverlayNameDraft(currentOverlay.name);
-    setTransitionKindDraft(currentOverlay.animation.kind === 'dissolve' ? 'dissolve' : 'none');
     setTransitionDurationDraft(String(currentOverlay.animation.durationMs));
     setAutoClearDurationDraft(
       currentOverlay.animation.autoClearDurationMs == null
@@ -42,14 +40,18 @@ export function SlideInspector() {
     );
   }, [currentOverlay]);
 
-  function handleOverlayNameChange(value: string) {
-    setOverlayNameDraft(value);
+  function handleOverlayNameBlur() {
+    const name = overlayNameDraft.trim();
+    if (!currentOverlay || !name || name === currentOverlay.name) return;
+    updateOverlayDraft({ id: currentOverlay.id, name });
+    setStatusText('Overlay settings updated');
   }
 
-  // Select has no blur hook, so a kind change commits immediately with the new value.
   function handleTransitionKindChange(value: string) {
-    setTransitionKindDraft(value);
-    commitOverlaySettings(value);
+    if (!currentOverlay || value === currentOverlay.animation.kind) return;
+    if (value !== 'none' && value !== 'dissolve' && value !== 'fade' && value !== 'pulse') return;
+    updateOverlayDraft({ id: currentOverlay.id, animation: { ...currentOverlay.animation, kind: value } });
+    setStatusText('Overlay settings updated');
   }
 
   function handleTransitionDurationChange(value: string) {
@@ -60,32 +62,21 @@ export function SlideInspector() {
     setAutoClearDurationDraft(value);
   }
 
-  function handleOverlaySettingsBlur() {
-    commitOverlaySettings(transitionKindDraft);
-  }
-
-  function commitOverlaySettings(kind: string) {
+  function handleDurationBlur() {
     if (!currentOverlay) return;
 
-    const nextName = overlayNameDraft.trim() || currentOverlay.name;
-    const nextTransitionKind = kind === 'dissolve' ? 'dissolve' : 'none';
     const nextDurationMs = Math.max(0, Number.parseInt(transitionDurationDraft || '0', 10) || 0);
     const nextAutoClearDurationMs = autoClearDurationDraft.trim() === ''
       ? null
       : Math.max(0, Number.parseInt(autoClearDurationDraft, 10) || 0);
 
-    const hasNameChanged = nextName !== currentOverlay.name;
-    const hasTransitionChanged = nextTransitionKind !== currentOverlay.animation.kind
-      || nextDurationMs !== currentOverlay.animation.durationMs
-      || nextAutoClearDurationMs !== (currentOverlay.animation.autoClearDurationMs ?? null);
-
-    if (!hasNameChanged && !hasTransitionChanged) return;
+    if (nextDurationMs === currentOverlay.animation.durationMs
+      && nextAutoClearDurationMs === (currentOverlay.animation.autoClearDurationMs ?? null)) return;
 
     updateOverlayDraft({
       id: currentOverlay.id,
-      name: nextName,
       animation: {
-        kind: nextTransitionKind,
+        ...currentOverlay.animation,
         durationMs: nextDurationMs,
         autoClearDurationMs: nextAutoClearDurationMs,
       },
@@ -113,8 +104,8 @@ export function SlideInspector() {
                 type="text"
                 ariaLabel="Name"
                 value={overlayNameDraft}
-                onChange={handleOverlayNameChange}
-                onBlur={handleOverlaySettingsBlur}
+                onChange={setOverlayNameDraft}
+                onBlur={handleOverlayNameBlur}
                 inputRef={nameInputRef}
               />
             </InspectorField>
@@ -125,9 +116,11 @@ export function SlideInspector() {
           <InspectorSection.Header>Transition</InspectorSection.Header>
           <InspectorSection.Body>
             <InspectorField label="Style">
-              <Select value={transitionKindDraft} onValueChange={handleTransitionKindChange} className="w-full">
+              <Select value={currentOverlay.animation.kind} onValueChange={handleTransitionKindChange} className="w-full">
                 <Select.Option value="none">Cut</Select.Option>
                 <Select.Option value="dissolve">Dissolve</Select.Option>
+                <Select.Option value="fade">Fade</Select.Option>
+                <Select.Option value="pulse">Pulse</Select.Option>
               </Select>
             </InspectorField>
             <InspectorField label="Duration">
@@ -137,7 +130,7 @@ export function SlideInspector() {
                 ariaLabel="Duration"
                 value={transitionDurationDraft}
                 onChange={handleTransitionDurationChange}
-                onBlur={handleOverlaySettingsBlur}
+                onBlur={handleDurationBlur}
                 min={0}
                 step={50}
               />
@@ -150,13 +143,18 @@ export function SlideInspector() {
                 placeholder="Never"
                 value={autoClearDurationDraft}
                 onChange={handleAutoClearDurationChange}
-                onBlur={handleOverlaySettingsBlur}
+                onBlur={handleDurationBlur}
                 min={0}
                 step={50}
               />
             </InspectorField>
           </InspectorSection.Body>
         </InspectorSection>
+        <BackgroundControls
+          title="Background"
+          background={currentOverlay.background ?? null}
+          onChange={(background) => updateOverlayDraft({ id: currentOverlay.id, background })}
+        />
       </>
     ) : null
   );
