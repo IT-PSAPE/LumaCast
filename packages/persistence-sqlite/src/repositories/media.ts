@@ -6,13 +6,17 @@ import type { SlideBackground, SlideElementType, SlideElementPayload, GroupEleme
 import { defineMethods } from './define';
 import { SQLITE_IN_QUERY_CHUNK_SIZE, MEDIA_ASSET_TABLES, escapeLikePattern, chunkValues, persistedContext, byListOrder } from './support';
 import type { BuildPatchSpec } from './support';
+import type { SqliteDatabase } from '../sqlite';
 
 /** Named SQL statements for this module. */
 const SQL = {
-  selectSlideElementsByTypeAndPayloadJson: `SELECT id, type, payload_json FROM slide_elements WHERE type IN ('image', 'video', 'group') AND payload_json LIKE ? ESCAPE '\\'`,
+  selectSlideElementsByTypeAndPayloadJson: `SELECT e.id, e.type, e.payload_json, s.id AS slide_id,
+      s.presentation_theme_id, s.lyric_theme_id, s.overlay_theme_id, s.overlay_id, s.stage_id
+    FROM slide_elements e JOIN slides s ON s.id = e.slide_id
+    WHERE e.type IN ('image', 'video', 'group') AND (e.payload_json LIKE ? ESCAPE '\\' OR e.payload_json LIKE ? ESCAPE '\\')`,
   updateSlideElementsById: `UPDATE slide_elements SET payload_json = ?, updated_at = ? WHERE id = ?`,
-  selectSlidesByBackgroundJson: `SELECT id, background_json, presentation_theme_id, lyric_theme_id, overlay_theme_id, overlay_id, stage_id
-    FROM slides WHERE background_json IS NOT NULL AND background_json LIKE ? ESCAPE '\\'`,
+  selectSlidesByBackgroundJson: `SELECT id AS slide_id, background_json, presentation_theme_id, lyric_theme_id, overlay_theme_id, overlay_id, stage_id
+    FROM slides WHERE background_json IS NOT NULL AND (background_json LIKE ? ESCAPE '\\' OR background_json LIKE ? ESCAPE '\\')`,
   updateSlidesById: `UPDATE slides SET background_json = ?, updated_at = ? WHERE id = ?`,
   updatePresentationThemesById: `UPDATE presentation_themes SET updated_at = ? WHERE id = ?`,
   updateLyricThemesById: `UPDATE lyric_themes SET updated_at = ? WHERE id = ?`,
@@ -30,17 +34,54 @@ const SQL = {
   insertAudioAssets: `INSERT INTO audio_assets (id, name, src, width, height, duration, codec, order_index, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 } as const;
 
+interface MediaSlideOwner {
+  slide_id: Id;
+  presentation_theme_id: Id | null;
+  lyric_theme_id: Id | null;
+  overlay_theme_id: Id | null;
+  overlay_id: Id | null;
+  stage_id: Id | null;
+}
+
+/** Container slides are represented by their owners in snapshots, including their elements and backgrounds. */
+function recordChangedContainer(db: SqliteDatabase, spec: BuildPatchSpec, slide: MediaSlideOwner, now: string): boolean {
+  const owners = [
+    [slide.presentation_theme_id, 'upsertPresentationThemeIds', SQL.updatePresentationThemesById],
+    [slide.lyric_theme_id, 'upsertLyricThemeIds', SQL.updateLyricThemesById],
+    [slide.overlay_theme_id, 'upsertOverlayThemeIds', SQL.updateOverlayThemesById],
+    [slide.overlay_id, 'upsertOverlayIds', SQL.updateOverlaysById],
+    [slide.stage_id, 'upsertStageIds', SQL.updateStagesById],
+  ] as const;
+  for (const [id, key, update] of owners) {
+    if (!id) continue;
+    db.prepare(update).run(now, id);
+    (spec[key] ??= []).push(id);
+    return true;
+  }
+  return false;
+}
+
+// Match the source's JSON string representation before applying LIKE escaping.
+function mediaSourceLikePattern(src: string): string {
+  return `%${escapeLikePattern(JSON.stringify(src).slice(1, -1))}%`;
+}
+
+/** An explicit asset link takes precedence over a shared source string. */
+function matchesMediaReference(media: { src: string; mediaAssetId?: Id | null }, assetId: Id, previousSrc: string): boolean {
+  return media.mediaAssetId != null ? media.mediaAssetId === assetId : media.src === previousSrc;
+}
+
 /**
  * Rewrites `payload.src` on an image/video element from `previousSrc` to
  * `nextSrc`, recursing into `group` children (a group can nest image/video
  * elements arbitrarily deep — see `maskElement` in app/main/media-capability.ts
  * for the sibling walk this mirrors). Returns the same `payload` reference
- * when nothing matched, so callers can skip a write with `!==` — the same
- * shortcut `applyBrokenReferenceDecisions` and `maskElement` already use.
+ * when nothing matched, so callers can skip a write with `!==`.
  */
 function rewriteElementPayloadMediaSource(
   type: SlideElementType,
   payload: SlideElementPayload,
+  assetId: Id,
   previousSrc: string,
   nextSrc: string,
 ): SlideElementPayload {
@@ -48,7 +89,7 @@ function rewriteElementPayloadMediaSource(
     const group = payload as GroupElementPayload;
     let changed = false;
     const children = group.children.map((childElement) => {
-      const nextChildPayload = rewriteElementPayloadMediaSource(childElement.type, childElement.payload, previousSrc, nextSrc);
+      const nextChildPayload = rewriteElementPayloadMediaSource(childElement.type, childElement.payload, assetId, previousSrc, nextSrc);
       if (nextChildPayload === childElement.payload) return childElement;
       changed = true;
       return { ...childElement, payload: nextChildPayload };
@@ -57,22 +98,24 @@ function rewriteElementPayloadMediaSource(
   }
   if (type !== 'image' && type !== 'video') return payload;
   const media = payload as ImageElementPayload | VideoElementPayload;
-  return media.src === previousSrc ? { ...media, src: nextSrc } : payload;
+  return matchesMediaReference(media, assetId, previousSrc) && media.src !== nextSrc ? { ...media, src: nextSrc } : payload;
 }
 
 /**
  * Rewrites an image/video background's `src` from `previousSrc` to
- * `nextSrc`. Returns the same reference when nothing matched. Backgrounds
- * are a known blind spot in `collectBundleMediaReferences` (it walks
- * elements only) — this is the store's own scan, not a reuse of that helper.
+ * `nextSrc`. An explicit asset link takes precedence over the source string.
+ * Returns the same reference when nothing matched.
  */
 function rewriteBackgroundMediaSource(
   background: SlideBackground,
+  assetId: Id,
   previousSrc: string,
   nextSrc: string,
 ): SlideBackground {
   if (background.type !== 'image' && background.type !== 'video') return background;
-  return background.src === previousSrc ? { ...background, src: nextSrc } : background;
+  return matchesMediaReference(background, assetId, previousSrc) && background.src !== nextSrc
+    ? { ...background, src: nextSrc }
+    : background;
 }
 
 export interface MediaApi {
@@ -82,10 +125,8 @@ export interface MediaApi {
    * Replaces a media asset's `src` and repoints every stored reference to
    * the *previous* source over to the new one, in one transaction. Fixes
    * "Replace source" leaving every slide/theme/overlay/stage that already
-   * used the asset pointing at the missing file. References are matched by
-   * source string, not asset id — `ImageElementPayload` and
-   * `VideoElementPayload` copy `src` by value and carry no `assetId` FK, so
-   * string equality is the only way content can be repointed at all.
+   * used the asset pointing at the missing file. Linked references match by
+   * asset ID, while references without an ID match by source string.
    *
    * `preserveMetadata` defaults to false, keeping the historical behaviour
    * of clearing width/height/duration/codec on the asset row (a
@@ -93,8 +134,11 @@ export interface MediaApi {
    * only when the caller knows the new source is a byte-identical copy of
    * the old one (e.g. a repointed library migration), so the persisted
    * metadata is still truthful.
+   *
+   * `expectedSrc` makes the update conditional. If the asset was deleted or
+   * its source changed, the returned patch is empty.
    */
-  updateMediaAssetSrc(id: Id, src: string, options?: { preserveMetadata?: boolean }): SnapshotPatch;
+  updateMediaAssetSrc(id: Id, src: string, options?: { preserveMetadata?: boolean; expectedSrc?: string }): SnapshotPatch;
   getMediaAsset(id: Id): MediaAsset | null;
   buildMediaAssetPatch(id: Id): SnapshotPatch;
   updateMediaAssetMetadata(
@@ -105,8 +149,8 @@ export interface MediaApi {
 }
 
 export interface MediaInternals {
-  repointElementMediaSources(previousSrc: string, nextSrc: string, now: string): Id[];
-  repointBackgroundMediaSources(previousSrc: string, nextSrc: string, now: string): BuildPatchSpec;
+  repointElementMediaSources(assetId: Id, previousSrc: string, nextSrc: string, now: string): BuildPatchSpec;
+  repointBackgroundMediaSources(assetId: Id, previousSrc: string, nextSrc: string, now: string): BuildPatchSpec;
   mediaAssetTable(type: MediaAssetType): 'image_assets' | 'video_assets' | 'audio_assets';
   assertMediaSource(src: string): void;
   getMediaAssetsByIds(ids: Id[]): MediaAsset[];
@@ -145,10 +189,8 @@ export const mediaApi = defineMethods<MediaApi>({
    * Replaces a media asset's `src` and repoints every stored reference to
    * the *previous* source over to the new one, in one transaction. Fixes
    * "Replace source" leaving every slide/theme/overlay/stage that already
-   * used the asset pointing at the missing file. References are matched by
-   * source string, not asset id — `ImageElementPayload` and
-   * `VideoElementPayload` copy `src` by value and carry no `assetId` FK, so
-   * string equality is the only way content can be repointed at all.
+   * used the asset pointing at the missing file. Linked references match by
+   * asset ID, while references without an ID match by source string.
    *
    * `preserveMetadata` defaults to false, keeping the historical behaviour
    * of clearing width/height/duration/codec on the asset row (a
@@ -157,7 +199,7 @@ export const mediaApi = defineMethods<MediaApi>({
    * the old one (e.g. a repointed library migration), so the persisted
    * metadata is still truthful.
    */
-  updateMediaAssetSrc(id: Id, src: string, options?: { preserveMetadata?: boolean }): SnapshotPatch {
+  updateMediaAssetSrc(id: Id, src: string, options?: { preserveMetadata?: boolean; expectedSrc?: string }): SnapshotPatch {
     this.assertMediaSource(src);
     const preserveMetadata = options?.preserveMetadata ?? false;
 
@@ -171,18 +213,23 @@ export const mediaApi = defineMethods<MediaApi>({
         break;
       }
     }
+    // Background adoption can finish after an explicit replacement or deletion.
+    // An expected source makes that operation conditional on the original row.
+    if (options?.expectedSrc !== undefined && previousSrc !== options.expectedSrc) return this.buildPatch({});
     if (!assetTable || previousSrc === undefined) throw new Error(`Media asset not found: ${id}`);
 
     const now = nowIso();
     const patchSpec: BuildPatchSpec = { upsertMediaAssetIds: [id] };
 
-    this.db.transaction(() => {
+    const changed = this.db.transaction(() => {
       if (preserveMetadata) {
-        this.db.prepare(`UPDATE ${assetTable} SET src = ?, updated_at = ? WHERE id = ?`).run(src, now, id);
+        const result = this.db.prepare(`UPDATE ${assetTable} SET src = ?, updated_at = ? WHERE id = ? AND src = ?`).run(src, now, id, previousSrc);
+        if (result.changes === 0) return false;
       } else {
-        this.db
-          .prepare(`UPDATE ${assetTable} SET src = ?, width = NULL, height = NULL, duration = NULL, codec = NULL, updated_at = ? WHERE id = ?`)
-          .run(src, now, id);
+        const result = this.db
+          .prepare(`UPDATE ${assetTable} SET src = ?, width = NULL, height = NULL, duration = NULL, codec = NULL, updated_at = ? WHERE id = ? AND src = ?`)
+          .run(src, now, id, previousSrc);
+        if (result.changes === 0) return false;
       }
 
       // Only content is repointed by string match — sibling asset rows that
@@ -190,12 +237,17 @@ export const mediaApi = defineMethods<MediaApi>({
       // id, not by source string, and this call was only asked to replace
       // the one asset identified by `id`.
       if (previousSrc !== src) {
-        const touchedElementIds = this.repointElementMediaSources(previousSrc, src, now);
-        if (touchedElementIds.length > 0) patchSpec.upsertSlideElementIds = touchedElementIds;
-        this.mergeBuildPatchSpec(patchSpec, this.repointBackgroundMediaSources(previousSrc, src, now));
+        this.mergeBuildPatchSpec(patchSpec, this.repointElementMediaSources(id, previousSrc, src, now));
+        this.mergeBuildPatchSpec(patchSpec, this.repointBackgroundMediaSources(id, previousSrc, src, now));
+        // A container may have both a matching element and a matching background.
+        for (const key of Object.keys(patchSpec) as Array<keyof BuildPatchSpec>) {
+          if (patchSpec[key]) patchSpec[key] = [...new Set(patchSpec[key])];
+        }
       }
+      return true;
     })();
 
+    if (!changed) return this.buildPatch({});
     return this.buildPatch(patchSpec);
   },
 
@@ -250,11 +302,10 @@ export const mediaApi = defineMethods<MediaApi>({
 
 export const mediaInternals = defineMethods<MediaInternals>({
   /**
-   * Scans every `image`/`video`/`group` element for `payload.src === previousSrc`
-   * (recursing into group children) and rewrites matches to `nextSrc`.
-   * Returns the ids of the top-level `slide_elements` rows that changed —
-   * matching `updateElement`'s own convention of reporting the row id
-   * regardless of which slide/theme/overlay/stage owns it.
+   * Scans `image`/`video`/`group` elements for references to this asset
+   * or unlinked references to its previous source, including group children.
+   * Reports content elements directly and container elements through their
+   * owners, whose snapshot records include the complete element lists.
    *
    * A background pass (`adoptExistingAssets`) can call this once per media
    * asset across a whole project, so decoding every image/video/group row
@@ -265,31 +316,33 @@ export const mediaInternals = defineMethods<MediaInternals>({
    * stays the authoritative check; a `LIKE` hit that isn't a real structural
    * match still results in no write.
    */
-  repointElementMediaSources(previousSrc: string, nextSrc: string, now: string): Id[] {
-    const likePattern = `%${escapeLikePattern(previousSrc)}%`;
+  repointElementMediaSources(assetId: Id, previousSrc: string, nextSrc: string, now: string): BuildPatchSpec {
     const rows = this.db
       .prepare(SQL.selectSlideElementsByTypeAndPayloadJson)
-      .all(likePattern) as Array<{ id: string; type: SlideElementType; payload_json: string }>;
-    if (rows.length === 0) return [];
+      .all(mediaSourceLikePattern(previousSrc), mediaSourceLikePattern(assetId)) as Array<MediaSlideOwner & { id: string; type: SlideElementType; payload_json: string }>;
+    if (rows.length === 0) return {};
 
     const update = this.db.prepare(SQL.updateSlideElementsById);
-    const touchedIds: Id[] = [];
+    const spec: BuildPatchSpec = {};
+    const touchedContainers = new Set<Id>();
     for (const row of rows) {
       const payload = decodeSlideElementPayloadJson(row.payload_json, row.type, persistedContext('updateMediaAssetSrc', `slide_elements.${row.id}.payload_json`));
-      const nextPayload = rewriteElementPayloadMediaSource(row.type, payload, previousSrc, nextSrc);
+      const nextPayload = rewriteElementPayloadMediaSource(row.type, payload, assetId, previousSrc, nextSrc);
       if (nextPayload === payload) continue;
       update.run(JSON.stringify(nextPayload), now, row.id);
-      touchedIds.push(row.id);
+      if (touchedContainers.has(row.slide_id)) continue;
+      // Record each container once, even when several of its elements changed.
+      if (recordChangedContainer(this.db, spec, row, now)) touchedContainers.add(row.slide_id);
+      else (spec.upsertSlideElementIds ??= []).push(row.id);
     }
-    return touchedIds;
+    return spec;
   },
 
   /**
-   * Scans every slide's `background_json` for an image/video `src === previousSrc`
-   * and rewrites matches to `nextSrc`. Slide/theme/overlay/stage backgrounds
+   * Scans slide backgrounds for links to this asset or unlinked references to
+   * its previous source. Slide/theme/overlay/stage backgrounds
    * all live on the single `slides` table (theme/overlay/stage each own one
-   * container slide row, `${ownerId}:slide`) — `collectBundleMediaReferences`
-   * never walks backgrounds, so this scan exists independently of it.
+   * container slide row, `${ownerId}:slide`).
    *
    * Mirrors `updateSlideBackground`'s patch convention: a plain item slide
    * reports its own id, while a themed/overlay/stage container slide reports
@@ -299,53 +352,22 @@ export const mediaInternals = defineMethods<MediaInternals>({
    * SQL-side substring check keeps a per-asset call from decoding every
    * slide's background when only a handful can possibly match.
    */
-  repointBackgroundMediaSources(previousSrc: string, nextSrc: string, now: string): BuildPatchSpec {
-    const likePattern = `%${escapeLikePattern(previousSrc)}%`;
+  repointBackgroundMediaSources(assetId: Id, previousSrc: string, nextSrc: string, now: string): BuildPatchSpec {
     const rows = this.db
       .prepare(
         SQL.selectSlidesByBackgroundJson
       )
-      .all(likePattern) as Array<{
-        id: string;
-        background_json: string;
-        presentation_theme_id: string | null;
-        lyric_theme_id: string | null;
-        overlay_theme_id: string | null;
-        overlay_id: string | null;
-        stage_id: string | null;
-      }>;
+      .all(mediaSourceLikePattern(previousSrc), mediaSourceLikePattern(assetId)) as Array<MediaSlideOwner & { background_json: string }>;
     if (rows.length === 0) return {};
 
     const updateSlide = this.db.prepare(SQL.updateSlidesById);
     const spec: BuildPatchSpec = {};
-    const appendId = (key: keyof BuildPatchSpec, id: Id) => {
-      spec[key] = [...(spec[key] ?? []), id] as BuildPatchSpec[typeof key];
-    };
-
     for (const row of rows) {
-      const background = decodeSlideBackgroundJson(row.background_json, persistedContext('updateMediaAssetSrc', `slides.${row.id}.background_json`));
-      const nextBackground = rewriteBackgroundMediaSource(background, previousSrc, nextSrc);
+      const background = decodeSlideBackgroundJson(row.background_json, persistedContext('updateMediaAssetSrc', `slides.${row.slide_id}.background_json`));
+      const nextBackground = rewriteBackgroundMediaSource(background, assetId, previousSrc, nextSrc);
       if (nextBackground === background) continue;
-      updateSlide.run(JSON.stringify(nextBackground), now, row.id);
-
-      if (row.presentation_theme_id) {
-        this.db.prepare(SQL.updatePresentationThemesById).run(now, row.presentation_theme_id);
-        appendId('upsertPresentationThemeIds', row.presentation_theme_id);
-      } else if (row.lyric_theme_id) {
-        this.db.prepare(SQL.updateLyricThemesById).run(now, row.lyric_theme_id);
-        appendId('upsertLyricThemeIds', row.lyric_theme_id);
-      } else if (row.overlay_theme_id) {
-        this.db.prepare(SQL.updateOverlayThemesById).run(now, row.overlay_theme_id);
-        appendId('upsertOverlayThemeIds', row.overlay_theme_id);
-      } else if (row.overlay_id) {
-        this.db.prepare(SQL.updateOverlaysById).run(now, row.overlay_id);
-        appendId('upsertOverlayIds', row.overlay_id);
-      } else if (row.stage_id) {
-        this.db.prepare(SQL.updateStagesById).run(now, row.stage_id);
-        appendId('upsertStageIds', row.stage_id);
-      } else {
-        appendId('upsertSlideIds', row.id);
-      }
+      updateSlide.run(JSON.stringify(nextBackground), now, row.slide_id);
+      if (!recordChangedContainer(this.db, spec, row, now)) (spec.upsertSlideIds ??= []).push(row.slide_id);
     }
     return spec;
   },

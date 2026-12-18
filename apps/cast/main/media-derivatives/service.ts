@@ -96,8 +96,13 @@ export class MediaDerivativeService {
       if (entry?.fileName) removedFileNames.push(entry.fileName);
     }
     if (manifestChanged) {
-      this.#store.ensureThumbsDir();
-      this.#store.writeManifest();
+      try {
+        this.#store.writeManifest();
+      } catch (error) {
+        // The database change has already committed. A rebuildable cache must
+        // never prevent its patch from reaching the renderer.
+        console.error('[MediaDerivatives] Failed to save thumbnail cache manifest', error);
+      }
     }
     for (const fileName of removedFileNames) {
       this.#store.revokeStaleThumbnailGrant(fileName, null);

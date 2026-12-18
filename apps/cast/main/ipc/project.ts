@@ -1,10 +1,12 @@
 /** Snapshot, backup, bundle import/export and project-level queries. */
 import { readDeckBundleArchive, writeDeckBundleArchive } from '../deck-bundle-archive';
 import { revokeAllManagedMedia } from '../media-capability';
+import { MEDIA_FILE_EXTENSIONS, validateMediaSourceKind } from '../media-validation';
 import { type IpcContext } from './context';
 import { buildMediaDerivativePatchReconcilePlan, executeMediaDerivativePatchReconcilePlan, reconcileMediaDerivativeSnapshotChange } from './media-reconcile';
 import { defineHandlers, rpcContext } from './rpc';
 import { type Id } from '@lumacast/kernel';
+import type { MediaAssetType } from '@lumacast/composition';
 import { type AppSnapshot, type BundleBrokenReferenceDecision, type BundleExportOptions, CodecError, type ExportTextFileInput, type ProjectBackup, type SearchContentInput, decodeAppSnapshotShape, decodeBundleBrokenReferenceDecision, decodeBundleExportOptions, decodeExportTextFileInput, decodeSearchContentInput, decodeSnapshotPatchShape, expectRpcPrimitiveArgs, validateProjectBackupAsync } from '@lumacast/protocol';
 import { writeFile } from 'node:fs/promises';
 
@@ -48,10 +50,15 @@ export function createProjectHandlers(ctx: IpcContext) {
       if (importPath) pathGrants.grant('bundle-import', importPath);
       return importPath;
     },
-    chooseImportReplacementMediaPath: async (event) => {
+    chooseImportReplacementMediaPath: async (event, kind: MediaAssetType) => {
+      const ctx = rpcContext('chooseImportReplacementMediaPath');
+      expectRpcPrimitiveArgs([kind], [{ name: 'kind', kind: 'string' }], ctx);
+      if (kind !== 'image' && kind !== 'video' && kind !== 'audio') {
+        throw new CodecError(ctx, 'kind must be image, video, or audio');
+      }
       const result = await showOpenDialogForEvent(event, {
         title: 'Choose Replacement Media',
-        filters: [{ name: 'Media', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'mp4', 'mov', 'webm', 'm4v'] }],
+        filters: [{ name: kind === 'image' ? 'Images' : kind === 'video' ? 'Videos' : 'Audio', extensions: MEDIA_FILE_EXTENSIONS[kind] }],
         properties: ['openFile'],
       });
       const replacementPath = result.canceled ? null : (result.filePaths[0] ?? null);
@@ -111,15 +118,30 @@ export function createProjectHandlers(ctx: IpcContext) {
           pathGrants.assertGranted('replacement-media', decision.replacementPath);
         }
       }
+      const bundle = await readDeckBundleArchive(filePath);
+      const inspection = await repo.inspectImportBundle(bundle);
+      const references = new Map(inspection.brokenReferences.map((reference) => [reference.source, reference]));
       // A relink points at a file outside the app just as an import does, so
       // the replacement is copied into the library before it is persisted.
-      const adoptedDecisions = await Promise.all(validatedDecisions.map(async (decision) => (
-        decision.action === 'replace' && decision.replacementPath
-          ? { ...decision, replacementPath: await mediaLibrary.adopt(decision.replacementPath) }
-          : decision
-      )));
-      const bundle = await readDeckBundleArchive(filePath);
-      const snapshot = await repo.finalizeImportBundle(bundle, adoptedDecisions);
+      const snapshot = await mediaLibrary.withRepository(repo, async (original) => {
+        // Check every replacement before copying any of them. A source used
+        // by both image and video elements cannot be replaced by one file.
+        for (const decision of validatedDecisions) {
+          if (decision.action !== 'replace' || !decision.replacementPath) continue;
+          const reference = references.get(decision.source);
+          if (!reference || reference.elementTypes.length !== 1) {
+            throw new Error(`Cannot replace a source without one media kind: ${decision.source}`);
+          }
+          await validateMediaSourceKind(decision.replacementPath, reference.elementTypes[0]);
+        }
+        const adoptedDecisions: BundleBrokenReferenceDecision[] = [];
+        for (const decision of validatedDecisions) {
+          adoptedDecisions.push(decision.action === 'replace' && decision.replacementPath
+            ? { ...decision, replacementPath: await mediaLibrary.adopt(decision.replacementPath) }
+            : decision);
+        }
+        return original.finalizeImportBundle(bundle, adoptedDecisions);
+      });
       mediaDerivatives.scheduleBatch(snapshot.mediaAssets.map((asset) => asset.id));
       return snapshot;
     },

@@ -9,12 +9,19 @@ import {
 import type { AppSnapshot, NdiDiagnostics, NdiOutputConfig, NdiOutputConfigMap, NdiOutputName, NdiOutputState, PersistenceProgress } from '@lumacast/protocol';
 import type { ThemeMode } from '../types/ui';
 import { castApi } from '@renderer/runtime/cast-gateway';
+import { rebaseMediaRows } from './media-library-adoption';
 
 // ─── Types ──────────────────────────────────────────────────────────
 
 export type HistoryEntry =
   | { kind: 'snapshot'; snapshot: AppSnapshot }
   | { kind: 'patch'; undoPatch: SnapshotPatch; redoPatch: SnapshotPatch };
+
+type SnapshotChange =
+  | { kind: 'snapshot' | 'recovery'; snapshot: AppSnapshot }
+  | { kind: 'patch'; patch: SnapshotPatch };
+
+type LocalPatchSource = 'derivative' | 'library';
 
 const UNDO_STACK_LIMIT = 50;
 
@@ -43,9 +50,11 @@ export interface AppStoreState {
   // Actions
   mutate: (action: () => Promise<AppSnapshot>) => Promise<AppSnapshot>;
   mutatePatch: (action: () => Promise<SnapshotPatch>) => Promise<AppSnapshot>;
-  applyPatchLocally: (patch: SnapshotPatch) => Promise<AppSnapshot | null>;
-  beginHistoryBatch: () => void;
-  endHistoryBatch: () => void;
+  mutateWithResult: <T>(
+    action: (current: AppSnapshot) => Promise<{ result: T; change?: SnapshotChange }>,
+    batchId: string | null,
+  ) => Promise<T>;
+  applyPatchLocally: (patch: SnapshotPatch, source?: LocalPatchSource, previousSrc?: string) => Promise<AppSnapshot | null>;
   undo: () => Promise<void>;
   redo: () => Promise<void>;
   runOperation: <T>(text: string, action: () => Promise<T>) => Promise<T>;
@@ -91,7 +100,7 @@ const undoStack: HistoryEntry[] = [];
 let redoStack: HistoryEntry[] = [];
 let operationDepth = 0;
 let snapshotInactivityWatchdog: { reset: () => void; dispose: () => void } | null = null;
-let deferredLocalPatches: SnapshotPatch[] = [];
+let deferredLocalPatches: { patch: SnapshotPatch; source: LocalPatchSource; previousSrc?: string }[] = [];
 const SNAPSHOT_INACTIVITY_TIMEOUT_MS = 15_000;
 
 function createSnapshotInactivityWatchdog(onTimeout: () => void) {
@@ -114,42 +123,41 @@ function pushUndoEntry(entry: HistoryEntry) {
   redoStack = [];
 }
 
-// ─── History batching ──────────────────────────────────────────────
-//
-// An agent turn can issue many mutations that the user thinks of as one
-// change ("rebuild this deck"), and a per-mutation undo stack makes that
-// change take twenty Cmd-Zs to walk back. `beginHistoryBatch`/
-// `endHistoryBatch` collapse the run into a single `{ kind: 'snapshot' }`
-// entry holding the pre-batch state.
-//
-// A snapshot entry is already symmetric in `undo`/`redo` below: undoing one
-// restores the stored snapshot and pushes the *current* snapshot onto the
-// opposite stack, so redo restores the post-batch state without the entry
-// having to carry both sides. That is why no `snapshot-range` entry kind was
-// needed.
-//
-// Begin calls nest and only the outermost `end` commits, so a batch opened
-// around a nested batch still produces exactly one entry.
-let historyBatchDepth = 0;
-let historyBatchSnapshot: AppSnapshot | null = null;
-let historyBatchMutated = false;
+// Only adjacent writes carrying the same batch id share an undo step.
+// Publishing the first entry immediately keeps undo available while the
+// agent waits for permission, and any intervening user edit starts a new run.
+let lastBatchId: string | null = null;
 
-/**
- * Records that a mutation happened inside the open batch. Returns whether a
- * batch is open — when it is, the caller must skip its own undo entry.
- *
- * The pre-batch snapshot is (re)captured from the first mutation's own `prev`
- * rather than trusted from `beginHistoryBatch`, because `begin` is
- * synchronous while mutations run through `enqueueStoreWork`: `prev` is the
- * authoritative state immediately before the first batched write.
- */
-function noteBatchedMutation(previousSnapshot: AppSnapshot | null): boolean {
-  if (historyBatchDepth === 0) return false;
-  if (!historyBatchMutated) {
-    historyBatchSnapshot = previousSnapshot;
-    historyBatchMutated = true;
+function commitMutation(
+  change: SnapshotChange,
+  batchId: string | null,
+  set: (partial: Partial<AppStoreState>) => void,
+): AppSnapshot {
+  const prev = snapshotMirror;
+  let next: AppSnapshot;
+  if (change.kind === 'patch') {
+    if (!prev) throw new Error('Snapshot not loaded before mutatePatch call');
+    next = applyPatch(prev, change.patch);
+  } else {
+    next = change.snapshot;
   }
-  return true;
+
+  if (change.kind === 'recovery') {
+    // Backup recovery replaces the database and revokes all previous media grants.
+    undoStack.length = 0;
+    redoStack = [];
+    lastBatchId = null;
+  } else if (prev) {
+    if (batchId === null && change.kind === 'patch') {
+      pushUndoEntry({ kind: 'patch', undoPatch: invertPatch(prev, change.patch), redoPatch: change.patch });
+    } else if (batchId === null || batchId !== lastBatchId) {
+      pushUndoEntry({ kind: 'snapshot', snapshot: prev });
+    }
+    lastBatchId = batchId;
+  }
+  snapshotMirror = next;
+  set({ snapshot: next, canUndo: undoStack.length > 0, canRedo: redoStack.length > 0 });
+  return next;
 }
 
 function syncHistoryFlags(set: (partial: Partial<AppStoreState>) => void) {
@@ -161,8 +169,7 @@ function isNoopDerivativePatch(patch: SnapshotPatch): boolean {
     && Object.values(patch.deletes).every((ids) => ids === undefined || ids.length === 0);
 }
 
-function guardMediaDerivativePatch(snapshot: AppSnapshot | null, patch: SnapshotPatch): SnapshotPatch | null {
-  if (!snapshot) return patch;
+function guardDerivativePatch(snapshot: AppSnapshot, patch: SnapshotPatch): SnapshotPatch | null {
   if (!patch.upserts.mediaAssets && !patch.deletes.mediaAssets) return patch;
 
   const currentById = new Map(snapshot.mediaAssets.map((asset) => [asset.id, asset]));
@@ -191,6 +198,44 @@ function guardMediaDerivativePatch(snapshot: AppSnapshot | null, patch: Snapshot
   return isNoopDerivativePatch(guarded) ? null : guarded;
 }
 
+function applyLocalPatch(
+  snapshot: AppSnapshot,
+  patch: SnapshotPatch,
+  source: LocalPatchSource,
+  previousSrc?: string,
+  whenReceived: AppSnapshot | null = null,
+): AppSnapshot {
+  if (source === 'derivative') {
+    const guarded = guardDerivativePatch(snapshot, patch);
+    return guarded ? applyPatch(snapshot, guarded) : snapshot;
+  }
+
+  let next = snapshot;
+  for (const adopted of patch.upserts.mediaAssets ?? []) {
+    // A replacement or deletion may already have committed. Use the source
+    // main copied, falling back to the pre-queue row for older progress events.
+    const observed = (whenReceived ?? snapshot).mediaAssets.find((asset) => asset.id === adopted.id);
+    const original = previousSrc ?? (observed && observed.updatedAt <= adopted.updatedAt ? observed.src : null);
+    if (!original || original === adopted.src) continue;
+    next = rebaseMediaRows(next, original, adopted, patch.upserts);
+
+    // Adoption has no undo step of its own. Earlier entries must retain the
+    // managed source when a user undoes or redoes an unrelated edit.
+    const rebasePatch = (entry: SnapshotPatch): SnapshotPatch => ({
+      ...entry, upserts: rebaseMediaRows(entry.upserts, original, adopted),
+    });
+    for (const entry of [...undoStack, ...redoStack]) {
+      if (entry.kind === 'snapshot') {
+        entry.snapshot = rebaseMediaRows(entry.snapshot, original, adopted);
+      } else {
+        entry.undoPatch = rebasePatch(entry.undoPatch);
+        entry.redoPatch = rebasePatch(entry.redoPatch);
+      }
+    }
+  }
+  return next;
+}
+
 function enqueueStoreWork<T>(work: () => Promise<T>): Promise<T> {
   const queued = mutateQueue.then(work, work);
   mutateQueue = queued.then(() => undefined, () => undefined);
@@ -198,6 +243,23 @@ function enqueueStoreWork<T>(work: () => Promise<T>): Promise<T> {
 }
 
 const historyStack = (direction: 'undo' | 'redo') => (direction === 'undo' ? undoStack : redoStack);
+
+// Preview URLs are short-lived grants. Only the live asset can supply a
+// current grant, and only if replay keeps its source.
+function withCurrentThumbnails<T extends SnapshotPatch['upserts']>(rows: T, current: AppSnapshot): T {
+  if (!rows.mediaAssets?.length) return rows;
+  const assets = new Map(current.mediaAssets.map((asset) => [asset.id, asset]));
+  const mediaAssets = rows.mediaAssets.map((asset) => {
+    const live = assets.get(asset.id);
+    const thumbnailSrc = live?.src === asset.src ? live.thumbnailSrc : undefined;
+    if (asset.thumbnailSrc === thumbnailSrc) return asset;
+    const next = { ...asset };
+    if (thumbnailSrc === undefined) delete next.thumbnailSrc;
+    else next.thumbnailSrc = thumbnailSrc;
+    return next;
+  });
+  return { ...rows, mediaAssets };
+}
 
 /**
  * Pops one entry off the `direction` stack, applies it in main and to the
@@ -217,15 +279,17 @@ async function stepHistory(direction: 'undo' | 'redo', set: (partial: Partial<Ap
     try {
       let nextSnapshot: AppSnapshot;
       if (target.kind === 'patch') {
-        const patch = direction === 'undo' ? target.undoPatch : target.redoPatch;
+        const saved = direction === 'undo' ? target.undoPatch : target.redoPatch;
+        const patch = { ...saved, upserts: withCurrentThumbnails(saved.upserts, current) };
         nextSnapshot = applyPatch(current, patch);
         await castApi.applySnapshotPatch(patch);
       } else {
-        nextSnapshot = target.snapshot;
+        nextSnapshot = withCurrentThumbnails(target.snapshot, current);
         await castApi.restoreFromSnapshot(nextSnapshot);
       }
       historyStack(opposite).push(target.kind === 'patch' ? target : { kind: 'snapshot', snapshot: current });
       if (historyStack(opposite).length > UNDO_STACK_LIMIT) historyStack(opposite).shift();
+      lastBatchId = null;
       snapshotMirror = nextSnapshot;
       set({ snapshot: nextSnapshot });
     } catch (error) {
@@ -243,10 +307,8 @@ async function flushDeferredLocalPatches(set: (partial: Partial<AppStoreState>) 
   let next = snapshotMirror;
   const pending = deferredLocalPatches;
   deferredLocalPatches = [];
-  for (const patch of pending) {
-    const guarded = guardMediaDerivativePatch(next, patch);
-    if (!guarded) continue;
-    next = applyPatch(next, guarded);
+  for (const { patch, source, previousSrc } of pending) {
+    next = applyLocalPatch(next, patch, source, previousSrc);
   }
   snapshotMirror = next;
   set({ snapshot: next });
@@ -278,15 +340,8 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
 
   mutate: (action) => {
     const run = async () => {
-      const prev = snapshotMirror;
       try {
-        const next = await action();
-        if (noteBatchedMutation(prev)) redoStack = [];
-        else if (prev) pushUndoEntry({ kind: 'snapshot', snapshot: prev });
-        snapshotMirror = next;
-        set({ snapshot: next });
-        syncHistoryFlags(set);
-        return next;
+        return commitMutation({ kind: 'snapshot', snapshot: await action() }, null, set);
       } catch (error) {
         console.error('[AppStore] Mutation failed:', error);
         set({ statusText: 'Operation failed' });
@@ -298,17 +353,8 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
 
   mutatePatch: (action) => {
     const run = async (): Promise<AppSnapshot> => {
-      const prev = snapshotMirror;
       try {
-        const patch = await action();
-        if (!prev) throw new Error('Snapshot not loaded before mutatePatch call');
-        const next = applyPatch(prev, patch);
-        if (noteBatchedMutation(prev)) redoStack = [];
-        else pushUndoEntry({ kind: 'patch', undoPatch: invertPatch(prev, patch), redoPatch: patch });
-        snapshotMirror = next;
-        set({ snapshot: next });
-        syncHistoryFlags(set);
-        return next;
+        return commitMutation({ kind: 'patch', patch: await action() }, null, set);
       } catch (error) {
         console.error('[AppStore] Patch mutation failed:', error);
         set({ statusText: 'Operation failed' });
@@ -318,46 +364,26 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
     return enqueueStoreWork(run);
   },
 
-  applyPatchLocally: (patch) => {
+  mutateWithResult: (action, batchId) => enqueueStoreWork(async () => {
+    if (!snapshotMirror) throw new Error('Project snapshot is not loaded');
+    const { result, change } = await action(snapshotMirror);
+    if (change) commitMutation(change, batchId, set);
+    return result;
+  }),
+
+  applyPatchLocally: (patch, source = 'derivative', previousSrc) => {
+    const whenReceived = source === 'library' && !previousSrc ? snapshotMirror : null;
     return enqueueStoreWork(async () => {
       if (!snapshotMirror) {
-        deferredLocalPatches.push(patch);
+        deferredLocalPatches.push({ patch, source, previousSrc });
         return null;
       }
-      const guarded = guardMediaDerivativePatch(snapshotMirror, patch);
-      if (!guarded) return snapshotMirror;
-      const next = applyPatch(snapshotMirror, guarded);
+      const next = applyLocalPatch(snapshotMirror, patch, source, previousSrc, whenReceived);
+      if (next === snapshotMirror) return snapshotMirror;
       snapshotMirror = next;
       set({ snapshot: next });
       return next;
     });
-  },
-
-  beginHistoryBatch: () => {
-    if (historyBatchDepth === 0) {
-      historyBatchSnapshot = snapshotMirror;
-      historyBatchMutated = false;
-    }
-    historyBatchDepth += 1;
-  },
-
-  endHistoryBatch: () => {
-    if (historyBatchDepth === 0) return;
-    historyBatchDepth -= 1;
-    if (historyBatchDepth > 0) return;
-
-    const before = historyBatchSnapshot;
-    const mutated = historyBatchMutated;
-    historyBatchSnapshot = null;
-    historyBatchMutated = false;
-    // An empty batch leaves history untouched — an agent turn that only read
-    // state should not put an undo step in the user's way.
-    if (!mutated || !before) return;
-
-    undoStack.push({ kind: 'snapshot', snapshot: before });
-    if (undoStack.length > UNDO_STACK_LIMIT) undoStack.shift();
-    redoStack = [];
-    syncHistoryFlags(set);
   },
 
   undo: () => stepHistory('undo', set),
@@ -423,11 +449,15 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
         inactivity,
       ]);
       await enqueueStoreWork(async () => {
+        // A remount can start a second load before the first returns. Only
+        // the current load may consume patches deferred during startup.
+        if (snapshotInactivityWatchdog !== watchdog) return;
         snapshotMirror = loaded;
         await flushDeferredLocalPatches(set);
         set({ snapshot: snapshotMirror, statusText: 'Ready', statusTextSource: 'default' });
       });
     } catch (error) {
+      if (snapshotInactivityWatchdog !== watchdog) return;
       const message = error instanceof Error ? error.message : String(error);
       console.error('[AppStore] Failed to load snapshot:', error);
       snapshotMirror = null;
@@ -440,8 +470,10 @@ export const useAppStore = create<AppStoreState>()((set, get) => ({
       });
     } finally {
       watchdog.dispose();
-      if (snapshotInactivityWatchdog === watchdog) snapshotInactivityWatchdog = null;
-      set({ isLoadingSnapshot: false });
+      if (snapshotInactivityWatchdog === watchdog) {
+        snapshotInactivityWatchdog = null;
+        set({ isLoadingSnapshot: false });
+      }
     }
   },
 

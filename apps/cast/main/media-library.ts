@@ -4,6 +4,8 @@ import path from 'node:path';
 import type { SlideBackground, SlideElement } from '@lumacast/composition';
 import type { AppSnapshot, MediaLibraryProgress, MediaLibraryReclaimResult } from '@lumacast/protocol';
 import type { PersistenceServiceLike } from './persistence/persistence-service-proxy';
+import { MediaLibraryAccess } from './media-library-access';
+import { maskManagedMediaSource } from './media-capability';
 import {
   buildMediaLibraryReference,
   isMediaLibraryReference,
@@ -31,6 +33,7 @@ export class MediaLibraryService {
   private readonly directory: string;
   private ensured = false;
   private tempCounter = 0;
+  private readonly access = new MediaLibraryAccess();
 
   constructor(userDataPath: string) {
     this.directory = path.join(userDataPath, 'media');
@@ -45,6 +48,16 @@ export class MediaLibraryService {
     return this.directory;
   }
 
+  /** Route all persistence calls through the reclamation gate. */
+  coordinateRepository<T extends object>(repository: T): T {
+    return this.access.coordinateRepository(repository);
+  }
+
+  /** Adopt and commit under one shared lease, using the supplied repository. */
+  withRepository<T extends object, R>(repository: T, operation: (original: T) => Promise<R>): Promise<R> {
+    return this.access.withRepository(repository, operation);
+  }
+
   /**
    * Returns the stored source to persist for `source`, copying the file into
    * the library first when it is not already ours.
@@ -53,6 +66,7 @@ export class MediaLibraryService {
    * `blob:`/`http(s):`/relative/empty string the renderer already handles as-is
    * — are returned unchanged rather than rejected, so this can sit in front of
    * every media write without having to know which callers can produce what.
+   * Call inside `withRepository` when the result will be persisted.
    */
   async adopt(source: string): Promise<string> {
     if (isMediaLibraryReference(source)) return source;
@@ -63,7 +77,7 @@ export class MediaLibraryService {
     // A path that already points inside the library (a re-import of a file we
     // own, or a stored absolute path from before the library existed) needs a
     // reference, not a second copy.
-    const existing = this.libraryFileNameForPath(sourcePath);
+    const existing = libraryFileNameForPath(this.directory, sourcePath);
     if (existing) return buildMediaLibraryReference(existing);
 
     const stats = await fs.promises.stat(sourcePath).catch(() => null);
@@ -123,17 +137,23 @@ export class MediaLibraryService {
       }
 
       try {
-        const reference = await this.adopt(asset.src);
-        if (reference === asset.src) continue;
-        // The bytes are identical to what was probed before, so the persisted
-        // width/height/duration/codec stay truthful and are kept.
-        const patch = await repo.updateMediaAssetSrc(asset.id, reference, { preserveMetadata: true });
+        const patch = await this.withRepository(repo, async (original) => {
+          const reference = await this.adopt(asset.src);
+          if (reference === asset.src) return null;
+          // The bytes are identical to what was probed before, so metadata is kept.
+          return original.updateMediaAssetSrc(asset.id, reference, { preserveMetadata: true, expectedSrc: asset.src });
+        });
+        // The asset may have been replaced or deleted while the copy was running.
+        if (!patch?.upserts.mediaAssets?.some((updated) => updated.id === asset.id)) continue;
         result.adopted += 1;
         options.onProgress?.({
           copied: result.adopted,
           total: pending.length,
           statusText: `Copying media into the library (${result.adopted}/${pending.length})`,
           patch,
+          // The IPC result mapper only walks patch rows. Issue the old
+          // source's managed URL here while its declared use is still known.
+          previousSrc: maskManagedMediaSource(asset.src, asset.type),
         });
       } catch (error) {
         if (isUnreadableSourceError(error)) {
@@ -163,7 +183,11 @@ export class MediaLibraryService {
    * which the missing-media state then reports truthfully.
    */
   async reclaim(repo: MediaLibraryReclaimRepository): Promise<MediaLibraryReclaimResult> {
-    const referenced = collectReferencedLibraryFiles(await repo.getSnapshot());
+    return this.access.exclusive(() => this.reclaimExclusive(this.access.originalRepository(repo)));
+  }
+
+  private async reclaimExclusive(repo: MediaLibraryReclaimRepository): Promise<MediaLibraryReclaimResult> {
+    const referenced = collectReferencedLibraryFiles(await repo.getSnapshot(), this.directory);
     const entries = await fs.promises.readdir(this.directory, { withFileTypes: true }).catch(() => []);
     const result: MediaLibraryReclaimResult = { removedFiles: 0, freedBytes: 0, keptFiles: 0 };
 
@@ -223,13 +247,13 @@ export class MediaLibraryService {
       throw error;
     }
   }
+}
 
-  /** The library file name for `filePath` when it already lives in the library. */
-  private libraryFileNameForPath(filePath: string): string | null {
-    const relative = path.relative(this.directory, path.resolve(filePath));
-    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return null;
-    return mediaLibraryFileName(`cast-media://library/${relative}`);
-  }
+/** The library file name for a legacy path that already lives in the library. */
+function libraryFileNameForPath(directory: string, filePath: string): string | null {
+  const relative = path.relative(directory, path.resolve(filePath));
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return null;
+  return mediaLibraryFileName(`cast-media://library/${relative}`);
 }
 
 /** What `adoptExistingAssets` needs from persistence, and nothing more. */
@@ -260,12 +284,13 @@ const LIBRARY_FILE_NAME_PATTERN = /^[0-9a-f]{64}(?:\.[a-z0-9]{1,12})?$/;
  * included deliberately: the deck-bundle scanners omit them, and inheriting
  * that gap here would delete a file a slide background still uses.
  */
-function collectReferencedLibraryFiles(snapshot: AppSnapshot): Set<string> {
+function collectReferencedLibraryFiles(snapshot: AppSnapshot, directory: string): Set<string> {
   const referenced = new Set<string>();
 
   const addSource = (source: string | null | undefined) => {
     if (typeof source !== 'string') return;
-    const fileName = mediaLibraryFileName(source);
+    const localPath = resolveLocalMediaSourcePath(source);
+    const fileName = mediaLibraryFileName(source) ?? (localPath ? libraryFileNameForPath(directory, localPath) : null);
     if (fileName) referenced.add(fileName);
   };
 

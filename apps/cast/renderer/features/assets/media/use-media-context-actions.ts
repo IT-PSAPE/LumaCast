@@ -15,7 +15,14 @@ export function useMediaContextActions(asset: MediaAsset) {
   // mutatePatch has already reported the failure (#221), so the rethrow
   // is absorbed at the call site.
   async function handleReplaceSource() {
-    const filePath = await castApi.chooseImportReplacementMediaPath();
+    let filePath: string | null;
+    try {
+      filePath = await castApi.chooseImportReplacementMediaPath(asset.type);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setStatusText(`Could not choose a replacement source: ${message}`);
+      return;
+    }
     if (!filePath) return;
     // Import capability, not a renderable URL: main persists it and returns the
     // managed media id the bin actually renders (issue #159).

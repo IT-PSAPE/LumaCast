@@ -1,7 +1,7 @@
 import type { Id } from '@lumacast/kernel';
-import { parsePlaylistItemReference } from '@lumacast/composition';
+import { asTypedSlideElement, parsePlaylistItemReference } from '@lumacast/composition';
 import type { SlideElement, PlaylistItemReference } from '@lumacast/composition';
-import type { BundleItem, BundleManifest, BundleMediaReference, BundleOverlay, BundlePlaylist, BundlePlaylistItemEntry, BundleStage, BundleTheme } from './deck-bundle-manifest';
+import type { BundleItem, BundleManifest, BundleMediaReference, BundleOverlay, BundlePlaylist, BundlePlaylistItemEntry, BundleSlide, BundleStage, BundleTheme } from './deck-bundle-manifest';
 import { decodeBundleManifest } from './codecs';
 import type { CodecContext } from './codecs';
 
@@ -15,13 +15,75 @@ export function cloneBundleManifest(manifest: BundleManifest): BundleManifest {
   return JSON.parse(JSON.stringify(manifest)) as BundleManifest;
 }
 
-export function readElementMediaReference(element: SlideElement): { source: string; elementType: 'image' | 'video' } | null {
-  if (element.type !== 'image' && element.type !== 'video') return null;
-  const source = typeof (element.payload as { src?: string })?.src === 'string'
-    ? (element.payload as { src: string }).src
-    : '';
-  if (!source) return null;
-  return { source, elementType: element.type };
+interface BundleMediaUse {
+  source: string;
+  elementType: 'image' | 'video';
+}
+
+interface BundleMediaOwner {
+  itemTitle?: string;
+  themeName?: string;
+  overlayName?: string;
+  stageName?: string;
+}
+
+export function readElementMediaReference(element: SlideElement): BundleMediaUse | null {
+  const typed = asTypedSlideElement(element);
+  if (typed.type !== 'image' && typed.type !== 'video') return null;
+  const source = typed.payload.src;
+  return typeof source === 'string' && source ? { source, elementType: typed.type } : null;
+}
+
+/**
+ * Visits each stored reference, including nested children. Returning nothing
+ * keeps it unchanged. On an import working copy a visitor may return a new
+ * source or null to remove that use.
+ */
+export function visitBundleMedia(
+  manifest: Pick<BundleManifest, 'items' | 'themes' | 'overlays' | 'stages'>,
+  visit: (reference: BundleMediaUse, owner: BundleMediaOwner) => string | null | void,
+): void {
+  function walkElements(elements: SlideElement[], owner: BundleMediaOwner) {
+    // Walk backwards so removals leave unvisited siblings in place.
+    for (let i = elements.length - 1; i >= 0; i--) {
+      const element = asTypedSlideElement(elements[i]);
+      if (element.type === 'group') {
+        const children = element.payload.children;
+        if (children.length === 0) continue;
+        walkElements(children, owner);
+        if (children.length === 0) elements.splice(i, 1);
+        continue;
+      }
+      const reference = readElementMediaReference(element);
+      if (!reference) continue;
+      const nextSource = visit(reference, owner);
+      if (nextSource === null) elements.splice(i, 1);
+      else if (nextSource !== undefined) {
+        element.payload = {
+          ...element.payload,
+          src: nextSource,
+          ...('mediaAssetId' in element.payload && nextSource !== reference.source ? { mediaAssetId: null } : {}),
+        };
+      }
+    }
+  }
+
+  function walkSlide(slide: Pick<BundleSlide, 'background' | 'elements'>, owner: BundleMediaOwner) {
+    const background = slide.background;
+    if ((background?.type === 'image' || background?.type === 'video') && background.src) {
+      const nextSource = visit({ source: background.src, elementType: background.type }, owner);
+      if (nextSource === null) slide.background = null;
+      else if (nextSource !== undefined) slide.background = { ...background, src: nextSource, mediaAssetId: null };
+    }
+    walkElements(slide.elements, owner);
+  }
+
+  for (const item of manifest.items) {
+    for (const slide of item.slides) walkSlide(slide, { itemTitle: item.title });
+  }
+  for (const theme of manifest.themes) walkSlide(theme, { themeName: theme.name });
+  for (const overlay of manifest.overlays ?? []) walkSlide(overlay, { overlayName: overlay.name });
+  for (const stage of manifest.stages ?? []) walkSlide(stage, { stageName: stage.name });
 }
 
 export function collectBundleMediaReferences(
@@ -32,37 +94,15 @@ export function collectBundleMediaReferences(
 ): BundleMediaReference[] {
   const references = new Map<string, MediaReferenceAccumulator>();
 
-  function collect(elements: SlideElement[]) {
-    for (const element of elements) {
-      const reference = readElementMediaReference(element);
-      if (!reference) continue;
-      const current = references.get(reference.source) ?? {
-        elementTypes: new Set<'image' | 'video'>(),
-        occurrenceCount: 0,
-      };
-      current.elementTypes.add(reference.elementType);
-      current.occurrenceCount += 1;
-      references.set(reference.source, current);
-    }
-  }
-
-  for (const item of items) {
-    for (const slide of item.slides) {
-      collect(slide.elements);
-    }
-  }
-
-  for (const theme of themes) {
-    collect(theme.elements);
-  }
-
-  for (const overlay of overlays) {
-    collect(overlay.elements);
-  }
-
-  for (const stage of stages) {
-    collect(stage.elements);
-  }
+  visitBundleMedia({ items, themes, overlays, stages }, ({ source, elementType }) => {
+    const current = references.get(source) ?? {
+      elementTypes: new Set<'image' | 'video'>(),
+      occurrenceCount: 0,
+    };
+    current.elementTypes.add(elementType);
+    current.occurrenceCount += 1;
+    references.set(source, current);
+  });
 
   return Array.from(references.entries())
     .map(([source, reference]) => ({

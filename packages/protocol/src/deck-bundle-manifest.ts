@@ -12,6 +12,8 @@ import type { ItemType, LyricBlankSlideMode, SlideBackground, SlideBackgroundSou
 // `libraryName` (the library concept is gone). Versions 1 and 2 remain
 // import-only compatibility shapes and are normalized by discarding Talk
 // content and references before callers see the current manifest.
+// Older v3 files stored backgrounds only on item slides. The background
+// fields on themes, overlays and stages are optional for those files.
 // ---------------------------------------------------------------------------
 
 export interface BundleTheme {
@@ -21,6 +23,7 @@ export interface BundleTheme {
   width: number;
   height: number;
   order: number;
+  background?: SlideBackground | null;
   elements: SlideElement[];
 }
 
@@ -57,6 +60,7 @@ export interface BundleStage {
   width: number;
   height: number;
   order: number;
+  background?: SlideBackground | null;
   elements: SlideElement[];
 }
 
@@ -71,6 +75,7 @@ export interface BundleOverlay {
   opacity: number;
   zIndex: number;
   enabled: boolean;
+  background?: SlideBackground | null;
   elements: SlideElement[];
   animation: OverlayAnimation;
 }

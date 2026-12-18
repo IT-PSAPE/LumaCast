@@ -30,6 +30,8 @@ interface ExtraIncludeFlags {
 
 interface ImportExportSettingsState {
   items: ExportableItem[];
+  /** All workspace items, including those hidden by the picker filter. */
+  allItems: ExportableItem[];
   playlists: Playlist[];
   filterText: string;
   selectedItemIds: Set<Id>;
@@ -275,13 +277,23 @@ export function useDeckImportExport(): { state: ImportExportSettingsState; actio
   }
 
   async function handleChooseReplacementPath(source: string) {
-    const filePath = await castApi.chooseImportReplacementMediaPath();
-    if (!filePath) return;
-    setDecisionMap((current) => {
-      const next = new Map(current);
-      next.set(source, { action: 'replace', replacementPath: filePath });
-      return next;
-    });
+    const reference = inspection?.brokenReferences.find((entry) => entry.source === source);
+    if (!reference || reference.elementTypes.length !== 1) {
+      updateMessage('This source is used as both image and video. Remove it or leave it broken.');
+      return;
+    }
+    updateMessage(null);
+    try {
+      const filePath = await castApi.chooseImportReplacementMediaPath(reference.elementTypes[0]);
+      if (!filePath) return;
+      setDecisionMap((current) => {
+        const next = new Map(current);
+        next.set(source, { action: 'replace', replacementPath: filePath });
+        return next;
+      });
+    } catch (error) {
+      updateMessage(error instanceof Error ? error.message : 'Could not choose a replacement file.');
+    }
   }
 
   function buildFinalizeDecisions(): BundleBrokenReferenceDecision[] {
@@ -327,6 +339,7 @@ export function useDeckImportExport(): { state: ImportExportSettingsState; actio
   return {
     state: {
       items: filteredItems,
+      allItems: items,
       playlists,
       filterText,
       selectedItemIds,

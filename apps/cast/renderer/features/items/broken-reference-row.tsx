@@ -16,7 +16,9 @@ export function BrokenReferenceRow({
   onActionChange,
   onChooseReplacement,
 }: BrokenReferenceRowProps) {
-  const ownerSummary = [...reference.itemTitles, ...reference.themeNames].join(', ');
+  const ownerSummary = [
+    ...reference.itemTitles, ...reference.themeNames, ...reference.overlayNames, ...reference.stageNames,
+  ].join(', ');
 
   function handleValueChange(value: string[]) {
     const selected = value[0];
@@ -40,10 +42,12 @@ export function BrokenReferenceRow({
 
       <div className="flex flex-wrap items-center gap-2">
         <ToggleGroup aria-label={`Broken reference action for ${reference.source}`} multiple={false} value={action ? [action] : []} onValueChange={handleValueChange}>
-          <ToggleGroup.Button value="replace">Replace</ToggleGroup.Button>
+          <ToggleGroup.Button value="replace" disabled={reference.elementTypes.length !== 1}>Replace</ToggleGroup.Button>
           <ToggleGroup.Button value="remove">Remove</ToggleGroup.Button>
           <ToggleGroup.Button value="leave">Leave Broken</ToggleGroup.Button>
         </ToggleGroup>
+
+        {reference.elementTypes.length !== 1 && <div className="text-body-sm text-tertiary">Used as both image and video.</div>}
 
         {action === 'replace' ? (
           <Button variant="ghost" onClick={handleChooseReplacement}>

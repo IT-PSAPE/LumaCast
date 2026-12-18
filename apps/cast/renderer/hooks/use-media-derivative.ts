@@ -101,13 +101,16 @@ export function useMediaDerivative(asset: MediaAsset, visible: boolean): {
   const [status, setStatus] = useState<MediaDerivativeUiStatus>(asset.thumbnailSrc ? 'ready' : 'idle');
   const [localAsset, setLocalAsset] = useState(asset);
   const [fallbackDisplaySrc, setFallbackDisplaySrc] = useState<string | null>(null);
-  const [fallbackIntent, setFallbackIntent] = useState<FallbackIntent | null>(null);
+  const [fallback, setFallback] = useState<{ attemptKey: string; intent: FallbackIntent } | null>(null);
   const assetRef = useRef(asset);
   useEffect(() => {
     assetRef.current = asset;
   });
   const { id: assetId, src: assetSrc, updatedAt: assetUpdatedAt } = asset;
   const attemptKey = useMemo(() => assetAttemptKey({ id: assetId, src: assetSrc, updatedAt: assetUpdatedAt }), [assetId, assetSrc, assetUpdatedAt]);
+  // A render for a new asset can precede the effect that clears old state.
+  // Never use the previous asset's upload credentials for the new source.
+  const fallbackIntent = visible && fallback?.attemptKey === attemptKey ? fallback.intent : null;
   const thumbnailSrc = asset.thumbnailSrc ?? '';
   const assetWidth = asset.width ?? -1;
   const assetHeight = asset.height ?? -1;
@@ -122,9 +125,18 @@ export function useMediaDerivative(asset: MediaAsset, visible: boolean): {
     const current = assetRef.current;
     setLocalAsset(current);
     setFallbackDisplaySrc(null);
-    setFallbackIntent(null);
+    setFallback(null);
     setStatus(current.thumbnailSrc ? 'ready' : 'idle');
   }, [assetId, assetSrc, assetUpdatedAt, thumbnailSrc, asset.name, assetWidth, assetHeight, assetDuration, assetCodec, asset.order, asset.createdAt]);
+
+  useEffect(() => {
+    if (visible) return;
+    setFallback(null);
+    setFallbackDisplaySrc(null);
+    setStatus((current) => current === 'generating' || current === 'uploading'
+      ? localAsset.thumbnailSrc ? 'ready' : 'idle'
+      : current);
+  }, [visible, localAsset.thumbnailSrc]);
 
   useEffect(() => {
     if (!visible) return;
@@ -142,7 +154,7 @@ export function useMediaDerivative(asset: MediaAsset, visible: boolean): {
           setLocalAsset((current) => ({ ...current, ...entry.patchedAsset }));
         }
         if (entry.result.status === 'ready') {
-          setFallbackIntent(null);
+          setFallback(null);
           setStatus('ready');
           return;
         }
@@ -152,16 +164,19 @@ export function useMediaDerivative(asset: MediaAsset, visible: boolean): {
           && entry.result.sourceFingerprint
           && (asset.type === 'image' || asset.type === 'video')
         ) {
-          setFallbackIntent({
-            mode: 'upload',
-            generationToken: entry.result.generationToken,
-            sourceFingerprint: entry.result.sourceFingerprint,
+          setFallback({
+            attemptKey,
+            intent: {
+              mode: 'upload',
+              generationToken: entry.result.generationToken,
+              sourceFingerprint: entry.result.sourceFingerprint,
+            },
           });
           setStatus('uploading');
           return;
         }
         if (entry.result.status === 'failed' && (asset.type === 'image' || asset.type === 'video')) {
-          setFallbackIntent({ mode: 'local' });
+          setFallback({ attemptKey, intent: { mode: 'local' } });
           setStatus('error');
           return;
         }
@@ -170,7 +185,7 @@ export function useMediaDerivative(asset: MediaAsset, visible: boolean): {
       .catch(() => {
         if (!cancelled) {
           if (asset.type === 'image' || asset.type === 'video') {
-            setFallbackIntent({ mode: 'local' });
+            setFallback({ attemptKey, intent: { mode: 'local' } });
           }
           setStatus('error');
         }
@@ -206,7 +221,7 @@ export function useMediaDerivative(asset: MediaAsset, visible: boolean): {
           if (nextAsset) setLocalAsset((current) => ({ ...current, ...nextAsset }));
         }
         if (result.status === 'ready') {
-          setFallbackIntent(null);
+          setFallback(null);
         }
         setStatus(result.status === 'ready' ? 'ready' : 'error');
       })
@@ -242,7 +257,7 @@ export function useMediaDerivative(asset: MediaAsset, visible: boolean): {
           if (nextAsset) setLocalAsset((current) => ({ ...current, ...nextAsset }));
         }
         if (result.status === 'ready') {
-          setFallbackIntent(null);
+          setFallback(null);
         }
         setStatus(result.status === 'ready' ? 'ready' : 'error');
       })

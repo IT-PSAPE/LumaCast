@@ -1,5 +1,6 @@
 /** Media assets, the managed library and derivatives. */
 import { resolveManagedMedia } from '../media-capability';
+import { validateMediaSourceKind } from '../media-validation';
 import { MAX_EMBEDDED_IMAGE_OUTPUT_BYTES, MAX_TRUSTED_EMBEDDED_IMAGE_BYTES, fitWithinBounds, validateEncodedImageForNativeDecode } from '../media-derivatives';
 import { type IpcContext } from './context';
 import { defineHandlers, rpcContext } from './rpc';
@@ -15,7 +16,10 @@ export function createMediaHandlers(ctx: IpcContext) {
       // The file the user picked is copied into the library first, so what gets
       // persisted is a reference to our copy and the project stops depending on
       // a path only they can keep alive.
-      const patch = await repo.createMediaAsset({ ...input, src: await mediaLibrary.adopt(input.src) });
+      const patch = await mediaLibrary.withRepository(repo, async (original) => {
+        await validateMediaSourceKind(input.src, input.type);
+        return original.createMediaAsset({ ...input, src: await mediaLibrary.adopt(input.src) });
+      });
       const assetId = patch.upserts.mediaAssets?.[0]?.id;
       if (assetId) mediaDerivatives.schedule(assetId);
       return patch;
@@ -32,7 +36,12 @@ export function createMediaHandlers(ctx: IpcContext) {
         [{ name: 'id', kind: 'string' }, { name: 'src', kind: 'string' }],
         rpcContext('updateMediaAssetSrc'),
       );
-      const patch = await repo.updateMediaAssetSrc(id, await mediaLibrary.adopt(src));
+      const patch = await mediaLibrary.withRepository(repo, async (original) => {
+        const asset = await original.getMediaAsset(id);
+        if (!asset) throw new Error(`Media asset not found: ${id}`);
+        await validateMediaSourceKind(src, asset.type);
+        return original.updateMediaAssetSrc(id, await mediaLibrary.adopt(src));
+      });
       mediaDerivatives.invalidate(id);
       mediaDerivatives.schedule(id);
       return patch;

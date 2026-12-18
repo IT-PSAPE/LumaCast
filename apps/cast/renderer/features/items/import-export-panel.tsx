@@ -57,11 +57,11 @@ export function ImportExportPanel() {
     for (const playlist of state.playlists) {
       if (state.selectedPlaylistIds.has(playlist.id)) titles.push(playlist.name);
     }
-    for (const item of state.items) {
+    for (const item of state.allItems) {
       if (state.selectedItemIds.has(item.id)) titles.push(item.title);
     }
     return titles;
-  }, [state.items, state.playlists, state.selectedItemIds, state.selectedPlaylistIds]);
+  }, [state.allItems, state.playlists, state.selectedItemIds, state.selectedPlaylistIds]);
 
   return (
     <div className="flex flex-col gap-5">
@@ -75,7 +75,7 @@ export function ImportExportPanel() {
       {activeTab === 'export' ? (
         <section className="flex flex-col gap-4">
           <WorkspaceCard
-            itemCount={state.items.length}
+            itemCount={state.allItems.length}
             playlistCount={state.playlists.length}
             onExport={() => void actions.exportWorkspace()}
             disabled={state.exportInFlight}

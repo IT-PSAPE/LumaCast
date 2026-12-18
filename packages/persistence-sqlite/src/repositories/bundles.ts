@@ -1,8 +1,8 @@
 import path from 'node:path';
-import { cloneBundleManifest, collectBundleMediaReferences, collectBundlePlaylistItemIds, filterBundlePlaylistsToIncludedItems, getBundlePlaylistEntryReference, readElementMediaReference, validateBundleManifest, decodeSlideBackgroundJson } from '@lumacast/protocol';
+import { cloneBundleManifest, collectBundleMediaReferences, collectBundlePlaylistItemIds, filterBundlePlaylistsToIncludedItems, getBundlePlaylistEntryReference, visitBundleMedia, validateBundleManifest, decodeSlideBackgroundJson } from '@lumacast/protocol';
 import type { AppSnapshot, BrokenBundleReference, BundleBrokenReferenceDecision, BundleExportOptions, BundleInspection, BundleInspectionOverlay, BundleInspectionPlaylist, BundleInspectionStage, BundleInspectionTheme, BundleItem, BundleManifest, BundleOverlay, BundlePlaylist, BundlePlaylistRow, BundleSlide, BundleStage, BundleTheme } from '@lumacast/protocol';
-import { makePlaylistItemReference, toPlaylistItemOwnerColumns, stampExplicitOverrides } from '@lumacast/composition';
-import type { ItemType, ThemeOwnerType, Lyric, SlideBackgroundSource, SlideElement, SlideElementPayload, MediaAsset, MediaAssetType, Overlay, PresentationTheme, Stage } from '@lumacast/composition';
+import { asTypedSlideElement, makePlaylistItemReference, resolveLinkedSlideElements, toPlaylistItemOwnerColumns, stampExplicitOverrides } from '@lumacast/composition';
+import type { ItemType, ThemeOwnerType, Lyric, SlideBackground, SlideBackgroundSource, SlideElement, SlideElementPayload, MediaAsset, MediaAssetType, Overlay, PresentationTheme, Stage } from '@lumacast/composition';
 import { createId, nowIso } from '@lumacast/kernel';
 import type { Id } from '@lumacast/kernel';
 import { SqliteDatabase } from '../sqlite';
@@ -51,6 +51,7 @@ function toBundleTheme(theme: PresentationTheme, themeType: ThemeOwnerType): Bun
     width: theme.width,
     height: theme.height,
     order: theme.order,
+    ...(theme.background ? { background: theme.background } : {}),
     elements: theme.elements,
   };
 }
@@ -70,6 +71,7 @@ function toBundleOverlay(overlay: Overlay): BundleOverlay {
     opacity: summary.opacity,
     zIndex: summary.zIndex,
     enabled: overlay.enabled,
+    ...(overlay.background ? { background: overlay.background } : {}),
     elements: overlay.elements,
     animation: overlay.animation,
   };
@@ -82,6 +84,7 @@ function toBundleStage(stage: Stage): BundleStage {
     width: stage.width,
     height: stage.height,
     order: stage.order,
+    ...(stage.background ? { background: stage.background } : {}),
     elements: stage.elements,
   };
 }
@@ -141,6 +144,79 @@ function summarizeOverlayElements(elements: SlideElement[]): OverlaySummary {
   };
 }
 
+// Theme edits can leave deleted or type-changed rows in storage. Resolve on
+// both sides of the archive boundary, before scanning media or remapping ids,
+// so hidden rows in earlier exports cannot become local content on import.
+function resolveBundleSlides(item: BundleItem, theme: BundleTheme, exportedAt: string, mode: 'export' | 'import'): void {
+  const source = { elements: theme.elements, updatedAt: exportedAt };
+  for (const slide of item.slides) {
+    // Preserve deliberate local differences from pre-override bundles.
+    const elements = mode === 'import'
+      ? slide.elements.map((element) => element.themeOverrideKeys === undefined
+        ? stampExplicitOverrides(source, [element])[0]
+        : element)
+      : slide.elements;
+    slide.elements = resolveLinkedSlideElements(source, slide.id, elements);
+    if (slide.backgroundSource !== 'theme') continue;
+    if (mode === 'import' && theme.background === undefined && slide.background) {
+      // Older exports omitted the theme background. Keep the surviving copy.
+      slide.backgroundSource = 'local';
+    } else {
+      slide.background = theme.background ?? null;
+    }
+  }
+}
+
+interface ImportedMediaAssets {
+  bySource: Map<string, Id>;
+  byId: Map<Id, Pick<MediaAsset, 'type' | 'src'>>;
+}
+
+// A bundle carries sources and optional links, but no library rows. Preserve a
+// link when it still names the same local asset, otherwise resolve by source.
+function importMediaLink<T extends { src: string }>(
+  media: T & { mediaAssetId?: Id | null }, type: 'image' | 'video', assets: ImportedMediaAssets,
+) {
+  const linked = media.mediaAssetId ? assets.byId.get(media.mediaAssetId) : undefined;
+  const mediaAssetId = linked?.type === type && linked.src === media.src
+    ? media.mediaAssetId
+    : assets.bySource.get(`${type}:${media.src}`) ?? null;
+  return { ...media, mediaAssetId };
+}
+
+// Children are stored inline, but have their own ids and theme links just
+// like top-level rows. Keep the mapping scoped to the item's imported theme.
+function importElement(
+  element: SlideElement,
+  slideId: Id,
+  id: Id,
+  now: string,
+  assets: ImportedMediaAssets,
+  themeIds?: { record: Map<Id, Id> } | { resolve: ReadonlyMap<Id, Id> },
+): SlideElement {
+  if (themeIds && 'record' in themeIds) themeIds.record.set(element.id, id);
+  const sourceThemeElementId = themeIds && 'resolve' in themeIds && element.sourceThemeElementId
+    ? themeIds.resolve.get(element.sourceThemeElementId) ?? null
+    : null;
+  const typed = asTypedSlideElement(element);
+  let payload = typed.payload;
+  if (typed.type === 'group') {
+    payload = {
+      ...typed.payload,
+      children: typed.payload.children.map((child, index) =>
+        importElement(child, slideId, `${id}:child:${index}`, now, assets, themeIds)),
+    };
+  } else if ((typed.type === 'image' || typed.type === 'video') && 'mediaAssetId' in typed.payload) {
+    payload = importMediaLink(typed.payload, typed.type, assets);
+  }
+  return {
+    ...element, id, slideId, payload, sourceThemeElementId,
+    themeOverrideKeys: sourceThemeElementId ? element.themeOverrideKeys : null,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
 export interface BundlesApi {
   exportBundle(itemIds: Id[], options?: BundleExportOptions): BundleManifest;
   inspectImportBundle(manifest: BundleManifest): BundleInspection;
@@ -151,32 +227,12 @@ export interface BundlesInternals {
   getBundleItemById(itemId: Id): BundleItem | null;
   getBundlePlaylistById(playlistId: Id): BundlePlaylist | null;
   getBundleThemeById(themeId: Id, themeType: ThemeOwnerType): BundleTheme | null;
-  assertValidBundleManifest(manifest: BundleManifest, operation: string): BundleManifest;
+  prepareImportBundle(manifest: BundleManifest, operation: string): BundleManifest;
   collectBrokenBundleReferences(manifest: BundleManifest): BrokenBundleReference[];
-  applyBrokenReferenceDecisions(
-      manifest: BundleManifest,
-      decisionMap: ReadonlyMap<string, BundleBrokenReferenceDecision>,
-    ): void;
-  collectReplacementMediaSources(
-      brokenReferences: BrokenBundleReference[],
-      decisionMap: ReadonlyMap<string, BundleBrokenReferenceDecision>,
-    ): Array<{ rawPath: string; src: string; elementTypes: Array<'image' | 'video'> }>;
   inferImportedMediaAssetType(
       elementTypes: Array<'image' | 'video'>,
       src: string,
     ): MediaAsset['type'];
-  createImportedThemeElement(
-      element: SlideElement,
-      themeSlideId: Id,
-      now: string,
-      elementIndex: number,
-    ): SlideElement;
-  createImportedSlideElement(
-      element: SlideElement,
-      slideId: Id,
-      now: string,
-      elementIndex: number,
-    ): SlideElement;
 }
 
 export const bundlesApi = defineMethods<BundlesApi>({
@@ -216,6 +272,13 @@ export const bundlesApi = defineMethods<BundlesApi>({
         .sort((left, right) => left.order - right.order || left.name.localeCompare(right.name));
     }
 
+    const exportedAt = nowIso();
+    const themesById = new Map(themes.map((theme) => [theme.id, theme]));
+    for (const item of items) {
+      const theme = item.themeId ? themesById.get(item.themeId) : undefined;
+      if (theme) resolveBundleSlides(item, theme, exportedAt, 'export');
+    }
+
     const overlays = options.includeOverlays
       ? this.getOverlays().map(toBundleOverlay)
       : [];
@@ -227,7 +290,7 @@ export const bundlesApi = defineMethods<BundlesApi>({
     return {
       format: 'cast-deck-bundle',
       version: 3,
-      exportedAt: nowIso(),
+      exportedAt,
       items,
       themes,
       overlays,
@@ -238,8 +301,7 @@ export const bundlesApi = defineMethods<BundlesApi>({
   },
 
   inspectImportBundle(manifest: BundleManifest): BundleInspection {
-    const validatedManifest = this.assertValidBundleManifest(manifest, 'inspectImportBundle');
-    const normalizedManifest = cloneBundleManifest(validatedManifest);
+    const normalizedManifest = this.prepareImportBundle(manifest, 'inspectImportBundle');
     const overlays = normalizedManifest.overlays ?? [];
     const stages = normalizedManifest.stages ?? [];
     const playlists = normalizedManifest.playlists ?? [];
@@ -295,25 +357,34 @@ export const bundlesApi = defineMethods<BundlesApi>({
   },
 
   finalizeImportBundle(manifest: BundleManifest, decisions: BundleBrokenReferenceDecision[]): AppSnapshot {
-    const validatedManifest = this.assertValidBundleManifest(manifest, 'finalizeImportBundle');
-    const workingManifest = cloneBundleManifest(validatedManifest);
+    const workingManifest = this.prepareImportBundle(manifest, 'finalizeImportBundle');
     const brokenReferences = this.collectBrokenBundleReferences(workingManifest);
     const decisionMap = new Map(decisions.map((decision) => [decision.source, decision]));
 
+    const sourceChanges = new Map<string, string | null>();
+    const replacements: Array<{ rawPath: string; src: string; type: MediaAssetType }> = [];
     for (const reference of brokenReferences) {
       const decision = decisionMap.get(reference.source);
       if (!decision) {
         throw new Error(`Missing import decision for broken source: ${reference.source}`);
       }
-      if (decision.action === 'replace' && !decision.replacementPath) {
-        throw new Error(`Replacement path is required for ${reference.source}`);
+      if (decision.action === 'remove') {
+        sourceChanges.set(reference.source, null);
+      } else if (decision.action === 'replace') {
+        if (!decision.replacementPath) throw new Error(`Replacement path is required for ${reference.source}`);
+        const src = toCastMediaSource(decision.replacementPath);
+        if (!src) throw new Error(`Invalid replacement path for ${reference.source}`);
+        sourceChanges.set(reference.source, src);
+        replacements.push({
+          rawPath: decision.replacementPath,
+          src,
+          type: this.inferImportedMediaAssetType(reference.elementTypes, src),
+        });
       }
     }
-
-    this.applyBrokenReferenceDecisions(workingManifest, decisionMap);
+    if (sourceChanges.size > 0) visitBundleMedia(workingManifest, ({ source }) => sourceChanges.get(source));
 
     const now = nowIso();
-    const normalizedReplacementSources = this.collectReplacementMediaSources(brokenReferences, decisionMap);
     const nextMediaAssetOrder = this.getNextMediaAssetOrderIndex();
 
     const insertPresentationTheme = this.db.prepare(SQL.insertPresentationThemes);
@@ -378,12 +449,26 @@ export const bundlesApi = defineMethods<BundlesApi>({
     const tx = this.db.transaction(() => {
       const themeIdMap = new Map<Id, Id>();
       const itemIdMap = new Map<Id, Id>();
-      const replacementAssetKeys = new Set<string>();
-      // Maps each original (pre-import) theme element id to the newly
-      // materialized theme element id, plus the original theme id it
-      // belongs to. Item elements translate their `sourceThemeElementId`
-      // through this map at insert time.
-      const themeElementIdMap = new Map<Id, { newId: Id; originalThemeId: Id }>();
+      const themeElementIds = new Map<Id, Map<Id, Id>>();
+
+      const localAssets = this.getMediaAssets();
+      const assets: ImportedMediaAssets = {
+        bySource: new Map(localAssets.map((asset) => [`${asset.type}:${asset.src}`, asset.id])),
+        byId: new Map(localAssets.map((asset) => [asset.id, asset])),
+      };
+      let nextOrder = nextMediaAssetOrder;
+      for (const { rawPath, src, type } of replacements) {
+        const key = `${type}:${src}`;
+        if (assets.bySource.has(key)) continue;
+        const assetId = createId();
+        insertMediaAsset(assetId, path.basename(rawPath), type, src, nextOrder++, now, now);
+        assets.bySource.set(key, assetId);
+        assets.byId.set(assetId, { type, src });
+      }
+      function importBackground(background?: SlideBackground | null): SlideBackground | null {
+        if (background?.type !== 'image' && background?.type !== 'video') return background ?? null;
+        return importMediaLink(background, background.type, assets);
+      }
 
       workingManifest.themes
         .slice()
@@ -392,34 +477,15 @@ export const bundlesApi = defineMethods<BundlesApi>({
           const newThemeId = createId();
           const newThemeSlideId = `${newThemeId}:slide`;
           themeIdMap.set(theme.id, newThemeId);
-          const nextElements = theme.elements.map((element, elementIndex) => {
-            const importedElement = this.createImportedThemeElement(element, newThemeSlideId, now, elementIndex);
-            if (element.id) {
-              themeElementIdMap.set(element.id, { newId: importedElement.id, originalThemeId: theme.id });
-            }
-            return importedElement;
-          });
+          const record = new Map<Id, Id>();
+          themeElementIds.set(theme.id, record);
+          const nextElements = theme.elements.map((element, index) =>
+            importElement(element, newThemeSlideId, `${newThemeSlideId}:theme:${index}`, now, assets, { record }));
           const order = nextOrderByThemeType[theme.themeType]++;
           insertThemeStmtByType[theme.themeType].run(newThemeId, theme.name, theme.width, theme.height, order, now, now);
-          this.createContainerSlide(newThemeSlideId, themeContainerKind(theme.themeType), newThemeId, theme.width, theme.height, now);
+          this.upsertContainerSlide(newThemeSlideId, themeContainerKind(theme.themeType), newThemeId, theme.width, theme.height, importBackground(theme.background), now, now);
           this.replaceContainerElements(newThemeSlideId, nextElements, now);
         });
-
-      normalizedReplacementSources.forEach((replacementSource, replacementIndex) => {
-        const assetType = this.inferImportedMediaAssetType(replacementSource.elementTypes, replacementSource.src);
-        const assetKey = `${replacementSource.src}:${assetType}`;
-        if (replacementAssetKeys.has(assetKey)) return;
-        replacementAssetKeys.add(assetKey);
-        insertMediaAsset(
-          createId(),
-          path.basename(replacementSource.rawPath),
-          assetType,
-          replacementSource.src,
-          nextMediaAssetOrder + replacementIndex,
-          now,
-          now,
-        );
-      });
 
       workingManifest.items
         .slice()
@@ -439,12 +505,13 @@ export const bundlesApi = defineMethods<BundlesApi>({
             insertLyric.run(newItemId, item.title, importedThemeId, item.blankSlideMode ?? 'none', order, now, now);
           }
 
+          const resolve = item.themeId ? themeElementIds.get(item.themeId) : undefined;
           item.slides
             .slice()
             .sort((left, right) => left.order - right.order || left.id.localeCompare(right.id))
             .forEach((slide, slideIndex) => {
               const newSlideId = createId();
-              const backgroundJson = slide.background ? JSON.stringify(slide.background) : null;
+              const backgroundJson = slide.background ? JSON.stringify(importBackground(slide.background)) : null;
               const backgroundSource = slide.backgroundSource ?? 'local';
               insertSlide.run(
                 newSlideId,
@@ -461,27 +528,11 @@ export const bundlesApi = defineMethods<BundlesApi>({
                 now,
               );
 
-              const originalTheme = item.themeId ? workingManifest.themes.find((theme) => theme.id === item.themeId) : null;
               slide.elements.forEach((element, elementIndex) => {
-                // Pre-override bundles retain deliberate local differences on import.
-                const sourceElement = originalTheme && element.themeOverrideKeys === undefined
-                  ? stampExplicitOverrides({ elements: originalTheme.elements, updatedAt: now }, [element])[0]
-                  : element;
-                const nextElement = this.createImportedSlideElement(sourceElement, newSlideId, now, elementIndex);
-                const mappedProvenance = element.sourceThemeElementId
-                  ? themeElementIdMap.get(element.sourceThemeElementId)
-                  : undefined;
-                const resolvedSourceThemeElementId = mappedProvenance && item.themeId && mappedProvenance.originalThemeId === item.themeId
-                  ? mappedProvenance.newId
-                  : null;
-                insertElement.run(...slideElementParams({
-                  ...nextElement,
-                  slideId: newSlideId,
-                  sourceThemeElementId: resolvedSourceThemeElementId,
-                  themeOverrideKeys: resolvedSourceThemeElementId ? nextElement.themeOverrideKeys : null,
-                  createdAt: now,
-                  updatedAt: now,
-                }));
+                const nextElement = importElement(
+                  element, newSlideId, `${newSlideId}:element:${elementIndex}`, now, assets, resolve ? { resolve } : undefined,
+                );
+                insertElement.run(...slideElementParams(nextElement));
               });
             });
         });
@@ -490,21 +541,9 @@ export const bundlesApi = defineMethods<BundlesApi>({
         const newOverlayId = createId();
         const newOverlaySlideId = `${newOverlayId}:slide`;
         insertOverlay.run(newOverlayId, overlay.name, overlay.enabled ? 1 : 0, JSON.stringify(normalizeOverlayAnimation(overlay.animation)), nextOverlayOrder++, now, now);
-        this.createContainerSlide(newOverlaySlideId, 'overlay', newOverlayId, DEFAULT_W, DEFAULT_H, now);
-        // Regenerate element ids exactly like the theme/item import paths
-        // above: the manifest's elements still carry the exporting
-        // database's original ids, which collide (PRIMARY KEY) with the
-        // still-live source overlay's own slide_elements rows whenever the
-        // source item wasn't deleted (e.g. importing a bundle back into the
-        // project it was exported from). No theme-element provenance concept
-        // exists for overlays (there is no persisted overlays.theme_id and
-        // no syncThemeToLinkedItems for this owner type), so provenance is
-        // cleared rather than carried over unverified.
-        const importedOverlayElements = overlay.elements.map((element, elementIndex) => ({
-          ...this.createImportedSlideElement(element, newOverlaySlideId, now, elementIndex),
-          sourceThemeElementId: null,
-          themeOverrideKeys: null,
-        }));
+        this.upsertContainerSlide(newOverlaySlideId, 'overlay', newOverlayId, DEFAULT_W, DEFAULT_H, importBackground(overlay.background), now, now);
+        const importedOverlayElements = overlay.elements.map((element, index) =>
+          importElement(element, newOverlaySlideId, `${newOverlaySlideId}:element:${index}`, now, assets));
         this.replaceContainerElements(newOverlaySlideId, importedOverlayElements, now);
       });
 
@@ -512,14 +551,9 @@ export const bundlesApi = defineMethods<BundlesApi>({
         const newStageId = createId();
         const newStageSlideId = `${newStageId}:slide`;
         insertStage.run(newStageId, stage.name, stage.width, stage.height, nextStageOrder + stageIndex, now, now);
-        this.createContainerSlide(newStageSlideId, 'stage', newStageId, stage.width, stage.height, now);
-        // Same fix as overlays above: regenerate element ids so they can't
-        // collide with the source stage's own still-live slide_elements rows.
-        const importedStageElements = stage.elements.map((element, elementIndex) => ({
-          ...this.createImportedSlideElement(element, newStageSlideId, now, elementIndex),
-          sourceThemeElementId: null,
-          themeOverrideKeys: null,
-        }));
+        this.upsertContainerSlide(newStageSlideId, 'stage', newStageId, stage.width, stage.height, importBackground(stage.background), now, now);
+        const importedStageElements = stage.elements.map((element, index) =>
+          importElement(element, newStageSlideId, `${newStageSlideId}:element:${index}`, now, assets));
         this.replaceContainerElements(newStageSlideId, importedStageElements, now);
       });
 
@@ -632,8 +666,8 @@ export const bundlesInternals = defineMethods<BundlesInternals>({
    * don't belong in the protocol layer: theme existence/compatibility within
    * this manifest.
    */
-  assertValidBundleManifest(manifest: BundleManifest, operation: string): BundleManifest {
-    const validated = validateBundleManifest(manifest, { boundary: 'bundle-import', operation, path: 'manifest' });
+  prepareImportBundle(manifest: BundleManifest, operation: string): BundleManifest {
+    const validated = cloneBundleManifest(validateBundleManifest(manifest, { boundary: 'bundle-import', operation, path: 'manifest' }));
 
     const themesById = new Map(validated.themes.map((theme) => [theme.id, theme] as const));
     for (const item of validated.items) {
@@ -641,6 +675,7 @@ export const bundlesInternals = defineMethods<BundlesInternals>({
       const theme = themesById.get(item.themeId);
       if (!theme) throw new Error(`Bundle item ${item.title} references a missing theme.`);
       if (theme.themeType !== item.type) throw new Error(`Bundle item ${item.title} has an incompatible theme.`);
+      resolveBundleSlides(item, theme, validated.exportedAt, 'import');
     }
     return validated;
   },
@@ -648,48 +683,29 @@ export const bundlesInternals = defineMethods<BundlesInternals>({
   collectBrokenBundleReferences(manifest: BundleManifest): BrokenBundleReference[] {
     const references = new Map<string, BrokenReferenceAccumulator>();
 
-    function collect(
-      elements: SlideElement[],
-      owner: { itemTitle?: string; themeName?: string; overlayName?: string; stageName?: string },
-    ) {
-      for (const element of elements) {
-        const reference = readElementMediaReference(element);
-        if (!reference || !isBrokenMediaSource(reference.source)) continue;
-        const current = references.get(reference.source) ?? {
-          elementTypes: new Set<'image' | 'video'>(),
-          occurrenceCount: 0,
-          itemTitles: new Set<string>(),
-          themeNames: new Set<string>(),
-          overlayNames: new Set<string>(),
-          stageNames: new Set<string>(),
-        };
-        current.elementTypes.add(reference.elementType);
-        current.occurrenceCount += 1;
-        if (owner.itemTitle) current.itemTitles.add(owner.itemTitle);
-        if (owner.themeName) current.themeNames.add(owner.themeName);
-        if (owner.overlayName) current.overlayNames.add(owner.overlayName);
-        if (owner.stageName) current.stageNames.add(owner.stageName);
-        references.set(reference.source, current);
+    const available = new Set<string>();
+    visitBundleMedia(manifest, ({ source, elementType }, owner) => {
+      if (available.has(source)) return;
+      if (!references.has(source) && !isBrokenMediaSource(source)) {
+        available.add(source);
+        return;
       }
-    }
-
-    for (const item of manifest.items) {
-      for (const slide of item.slides) {
-        collect(slide.elements, { itemTitle: item.title });
-      }
-    }
-
-    for (const theme of manifest.themes) {
-      collect(theme.elements, { themeName: theme.name });
-    }
-
-    for (const overlay of manifest.overlays ?? []) {
-      collect(overlay.elements, { overlayName: overlay.name });
-    }
-
-    for (const stage of manifest.stages ?? []) {
-      collect(stage.elements, { stageName: stage.name });
-    }
+      const current = references.get(source) ?? {
+        elementTypes: new Set<'image' | 'video'>(),
+        occurrenceCount: 0,
+        itemTitles: new Set<string>(),
+        themeNames: new Set<string>(),
+        overlayNames: new Set<string>(),
+        stageNames: new Set<string>(),
+      };
+      current.elementTypes.add(elementType);
+      current.occurrenceCount += 1;
+      if (owner.itemTitle) current.itemTitles.add(owner.itemTitle);
+      if (owner.themeName) current.themeNames.add(owner.themeName);
+      if (owner.overlayName) current.overlayNames.add(owner.overlayName);
+      if (owner.stageName) current.stageNames.add(owner.stageName);
+      references.set(source, current);
+    });
 
     return Array.from(references.entries())
       .map(([source, reference]) => ({
@@ -704,125 +720,17 @@ export const bundlesInternals = defineMethods<BundlesInternals>({
       .sort((left, right) => left.source.localeCompare(right.source));
   },
 
-  applyBrokenReferenceDecisions(
-    manifest: BundleManifest,
-    decisionMap: ReadonlyMap<string, BundleBrokenReferenceDecision>,
-  ): void {
-    function rewriteElements(
-      elements: SlideElement[],
-      localDecisionMap: ReadonlyMap<string, BundleBrokenReferenceDecision>,
-    ): SlideElement[] {
-      return elements.flatMap((element) => {
-        const reference = readElementMediaReference(element);
-        if (!reference || !isBrokenMediaSource(reference.source)) return [element];
-        const decision = localDecisionMap.get(reference.source);
-        if (!decision || decision.action === 'leave') return [element];
-        if (decision.action === 'remove') return [];
-        const nextSrc = toCastMediaSource(decision.replacementPath ?? '');
-        if (!nextSrc) {
-          throw new Error(`Invalid replacement path for ${reference.source}`);
-        }
-        return [{
-          ...element,
-          payload: {
-            ...element.payload,
-            src: nextSrc,
-          },
-        }];
-      });
-    }
-
-    manifest.items = manifest.items.map((item) => ({
-      ...item,
-      slides: item.slides.map((slide) => ({
-        ...slide,
-        elements: rewriteElements(slide.elements, decisionMap),
-      })),
-    }));
-    manifest.themes = manifest.themes.map((theme) => ({
-      ...theme,
-      elements: rewriteElements(theme.elements, decisionMap),
-    }));
-    if (manifest.overlays) {
-      manifest.overlays = manifest.overlays.map((overlay) => ({
-        ...overlay,
-        elements: rewriteElements(overlay.elements, decisionMap),
-      }));
-    }
-    if (manifest.stages) {
-      manifest.stages = manifest.stages.map((stage) => ({
-        ...stage,
-        elements: rewriteElements(stage.elements, decisionMap),
-      }));
-    }
-    manifest.mediaReferences = collectBundleMediaReferences(
-      manifest.items,
-      manifest.themes,
-      manifest.overlays ?? [],
-      manifest.stages ?? [],
-    );
-  },
-
-  collectReplacementMediaSources(
-    brokenReferences: BrokenBundleReference[],
-    decisionMap: ReadonlyMap<string, BundleBrokenReferenceDecision>,
-  ): Array<{ rawPath: string; src: string; elementTypes: Array<'image' | 'video'> }> {
-    return brokenReferences.flatMap((reference) => {
-      const decision = decisionMap.get(reference.source);
-      if (!decision || decision.action !== 'replace' || !decision.replacementPath) return [];
-      const normalizedSrc = toCastMediaSource(decision.replacementPath);
-      if (!normalizedSrc) {
-        throw new Error(`Invalid replacement path for ${reference.source}`);
-      }
-      return [{
-        rawPath: decision.replacementPath,
-        src: normalizedSrc,
-        elementTypes: reference.elementTypes,
-      }];
-    });
-  },
-
   inferImportedMediaAssetType(
     elementTypes: Array<'image' | 'video'>,
     src: string,
   ): MediaAsset['type'] {
+    // The picker validates the replacement against the required kind. Its
+    // filename may have a misleading extension or no extension at all.
+    if (elementTypes.length === 1) return elementTypes[0];
     const extension = path.extname(src).toLowerCase();
     if (extension === '.mp4' || extension === '.mov' || extension === '.webm' || extension === '.m4v') {
       return 'video';
     }
-    if (elementTypes.includes('video') && !elementTypes.includes('image')) return 'video';
     return 'image';
-  },
-
-  createImportedThemeElement(
-    element: SlideElement,
-    themeSlideId: Id,
-    now: string,
-    elementIndex: number,
-  ): SlideElement {
-    return {
-      ...JSON.parse(JSON.stringify(element)) as SlideElement,
-      id: `${themeSlideId}:theme:${elementIndex}`,
-      slideId: themeSlideId,
-      sourceThemeElementId: null,
-      themeOverrideKeys: null,
-      createdAt: now,
-      updatedAt: now,
-    };
-  },
-
-  createImportedSlideElement(
-    element: SlideElement,
-    slideId: Id,
-    now: string,
-    elementIndex: number,
-  ): SlideElement {
-    return {
-      ...JSON.parse(JSON.stringify(element)) as SlideElement,
-      id: `${slideId}:element:${elementIndex}`,
-      slideId,
-      createdAt: now,
-      updatedAt: now,
-    };
   },
 });

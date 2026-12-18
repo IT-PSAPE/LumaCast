@@ -37,13 +37,14 @@ export async function disposeIpcHandlers(): Promise<void> {
 }
 
 export const registerIpcHandlers = (
-  repo: PersistenceServiceLike,
+  repository: PersistenceServiceLike,
   ndiService: NdiServiceLike,
   getMainWindow: () => BrowserWindow | null,
   options: IpcOptions = {},
 ): void => {
-  const mediaDerivatives = new MediaDerivativeService(repo, app.getPath('userData'));
   const mediaLibrary = new MediaLibraryService(app.getPath('userData'));
+  const repo = mediaLibrary.coordinateRepository(repository);
+  const mediaDerivatives = new MediaDerivativeService(repo, app.getPath('userData'));
 
   function reportPersistenceProgress(progress: PersistenceProgress): void {
     try {
@@ -84,7 +85,7 @@ export const registerIpcHandlers = (
 
   /** Strips filesystem-unsafe characters from a user/content-supplied name for use as a save-dialog default path. */
   function sanitizeSuggestedFileBaseName(name: string, fallback: string): string {
-    const sanitized = name.trim().replace(/[<>:"/\\|?*\u0000-\u001F]+/g, ' ').replace(/\s+/g, ' ');
+    const sanitized = name.replace(/[<>:"/\\|?*\u0000-\u001F]+/g, ' ').replace(/\s+/g, ' ').trim();
     return sanitized || fallback;
   }
 
@@ -217,5 +218,5 @@ export const registerIpcHandlers = (
     ...createNdiHandlers(ctx),
     ...agent.handlers,
   };
-  registerRpcHandlers(rpcHandlers, (result) => mediaDerivatives.attachToResult(result));
+  registerRpcHandlers(rpcHandlers, pathGrants, (result) => mediaDerivatives.attachToResult(result));
 };

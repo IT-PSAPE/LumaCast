@@ -40,6 +40,12 @@ function decodeMediaReferences(value: unknown, context: CodecContext): BundleMed
   return references as BundleMediaReference[];
 }
 
+function decodeBundleBackground(value: Record<string, unknown>, context: CodecContext): void {
+  if (value.background !== undefined && value.background !== null) {
+    decodeSlideBackground(value.background, child(context, 'background'));
+  }
+}
+
 function decodeBundleSlide(value: unknown, context: CodecContext): BundleSlide {
   if (!isRecord(value)) fail(context, 'slide must be an object');
   rejectUnknownKeys(value, context, ['id', 'width', 'height', 'notes', 'order', 'background', 'backgroundSource', 'elements']);
@@ -48,9 +54,7 @@ function decodeBundleSlide(value: unknown, context: CodecContext): BundleSlide {
   expectFiniteNumber(value.height, context, 'height');
   expectString(value.notes, context, 'notes');
   expectFiniteNumber(value.order, context, 'order');
-  if (value.background !== undefined && value.background !== null) {
-    decodeSlideBackground(value.background, child(context, 'background'));
-  }
+  decodeBundleBackground(value, context);
   if (value.backgroundSource !== undefined) {
     expectEnum(value.backgroundSource, context, 'backgroundSource', BACKGROUND_SOURCES);
   }
@@ -66,7 +70,7 @@ function decodeLegacyBundleSlide(value: unknown, context: CodecContext): BundleS
   expectFiniteNumber(value.height, context, 'height');
   expectString(value.notes, context, 'notes');
   expectFiniteNumber(value.order, context, 'order');
-  if (value.background !== undefined && value.background !== null) decodeSlideBackground(value.background, child(context, 'background'));
+  decodeBundleBackground(value, context);
   if (value.backgroundSource !== undefined) expectEnum(value.backgroundSource, context, 'backgroundSource', BACKGROUND_SOURCES);
   expectArray(value.elements, context, 'elements').forEach((element, index) => decodeSlideElement(element, child(context, `elements[${index}]`)));
   if (value.scriptBlocks !== undefined) {
@@ -110,7 +114,8 @@ function decodeBundleItem(value: unknown, context: CodecContext): BundleItem {
 
 function decodeBundleTheme(value: unknown, context: CodecContext): BundleTheme {
   if (!isRecord(value)) fail(context, 'theme must be an object');
-  rejectUnknownKeys(value, context, ['id', 'name', 'themeType', 'width', 'height', 'order', 'elements']);
+  rejectUnknownKeys(value, context, ['id', 'name', 'themeType', 'width', 'height', 'order', 'background', 'elements']);
+  decodeBundleBackground(value, context);
   expectString(value.id, context, 'id');
   expectString(value.name, context, 'name');
   expectEnum(value.themeType, context, 'themeType', THEME_OWNER_TYPES);
@@ -124,6 +129,7 @@ function decodeBundleTheme(value: unknown, context: CodecContext): BundleTheme {
 
 function decodeBundleOverlay(value: unknown, context: CodecContext): BundleOverlay {
   if (!isRecord(value)) fail(context, 'overlay must be an object');
+  decodeBundleBackground(value, context);
   expectString(value.id, context, 'id');
   expectString(value.name, context, 'name');
   expectEnum(value.type, context, 'type', OVERLAY_TYPES);
@@ -142,6 +148,7 @@ function decodeBundleOverlay(value: unknown, context: CodecContext): BundleOverl
 
 function decodeBundleStage(value: unknown, context: CodecContext): BundleStage {
   if (!isRecord(value)) fail(context, 'stage must be an object');
+  decodeBundleBackground(value, context);
   expectString(value.id, context, 'id');
   expectString(value.name, context, 'name');
   expectFiniteNumber(value.width, context, 'width');
@@ -417,6 +424,7 @@ function decodeLegacyBundleManifestV2(value: Record<string, unknown>, context: C
   expectArray(value.themes, context, 'themes').forEach((theme, index) => {
     const themeContext = child(context, `themes[${index}]`);
     if (!isRecord(theme)) fail(themeContext, 'theme must be an object');
+    decodeBundleBackground(theme, themeContext);
     expectString(theme.id, themeContext, 'id');
     expectString(theme.name, themeContext, 'name');
     expectEnum(theme.themeType, themeContext, 'themeType', LEGACY_THEME_OWNER_TYPES);

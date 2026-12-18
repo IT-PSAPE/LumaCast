@@ -64,13 +64,16 @@ async function readSingleEntryZip(filePath: string): Promise<{ entryName: string
   if (endOffset < 0) {
     throw new Error('Invalid bundle archive.');
   }
-  if (endOffset + 22 > archive.length) {
+  if (endOffset + 22 > archive.length || endOffset + 22 + archive.readUInt16LE(endOffset + 20) !== archive.length) {
     throw new Error('Invalid bundle archive.');
   }
 
+  // Cast exports a self-contained archive, never a multi-volume ZIP.
+  const diskNumber = archive.readUInt16LE(endOffset + 4);
+  const directoryDisk = archive.readUInt16LE(endOffset + 6);
   const entryCountOnDisk = archive.readUInt16LE(endOffset + 8);
   const totalEntryCount = archive.readUInt16LE(endOffset + 10);
-  if (entryCountOnDisk !== 1 || totalEntryCount !== 1) {
+  if (diskNumber !== 0 || directoryDisk !== 0 || entryCountOnDisk !== 1 || totalEntryCount !== 1) {
     throw new Error('Invalid bundle archive.');
   }
 
@@ -89,11 +92,13 @@ async function readSingleEntryZip(filePath: string): Promise<{ entryName: string
   }
 
   const entryNameLength = archive.readUInt16LE(centralDirectoryOffset + 28);
-  if (entryNameLength === 0 || 46 + entryNameLength > centralDirectorySize) {
+  const entryExtraLength = archive.readUInt16LE(centralDirectoryOffset + 30);
+  const entryCommentLength = archive.readUInt16LE(centralDirectoryOffset + 32);
+  if (entryNameLength === 0 || 46 + entryNameLength + entryExtraLength + entryCommentLength !== centralDirectorySize) {
     throw new Error('Invalid bundle archive.');
   }
   const localHeaderOffset = archive.readUInt32LE(centralDirectoryOffset + 42);
-  if (localHeaderOffset + 30 > centralDirectoryOffset) {
+  if (archive.readUInt16LE(centralDirectoryOffset + 34) !== 0 || localHeaderOffset + 30 > centralDirectoryOffset) {
     throw new Error('Invalid bundle archive.');
   }
   if (archive.readUInt32LE(localHeaderOffset) !== LOCAL_FILE_HEADER_SIGNATURE) {
@@ -116,7 +121,7 @@ async function readSingleEntryZip(filePath: string): Promise<{ entryName: string
   const dataLength = centralCompressedSize;
 
   const compressionMethod = archive.readUInt16LE(localHeaderOffset + 8);
-  if (compressionMethod !== 0) {
+  if (compressionMethod !== 0 || archive.readUInt16LE(centralDirectoryOffset + 10) !== 0) {
     throw new Error('Unsupported bundle compression.');
   }
 

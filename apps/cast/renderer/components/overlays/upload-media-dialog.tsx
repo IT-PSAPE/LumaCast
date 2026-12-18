@@ -3,21 +3,9 @@ import { useRef, useState } from 'react';
 import type { ChangeEvent, DragEvent } from 'react';
 import { Button, EmptyState, Modal, UploadSimple } from '@lumacast/ui';
 import { FileTrigger } from '../form/file-trigger';
-import { typeFromFile } from '../../utils/slides';
+import { filterMediaFiles } from '../../utils/slides';
+import { mediaFileAccept } from '../../../shared/media-file-kinds';
 import { type MediaPickerAssetKind } from './media-picker-types';
-
-function buildAcceptedFileList(files: Iterable<File>, kind: MediaPickerAssetKind): FileList | null {
-  const accepted = Array.from(files).filter((file) => {
-    const type = typeFromFile(file);
-    return kind === 'image' ? type === 'image' : type === 'video';
-  });
-  if (accepted.length === 0 || typeof DataTransfer === 'undefined') return null;
-  const transfer = new DataTransfer();
-  for (const file of accepted) {
-    transfer.items.add(file);
-  }
-  return transfer.files;
-}
 
 export function UploadMediaDialog({
   kind,
@@ -29,28 +17,40 @@ export function UploadMediaDialog({
   onImport: (files: FileList) => Promise<void>;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const uploadInProgressRef = useRef(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [selectionError, setSelectionError] = useState<string | null>(null);
 
-  async function importAcceptedFiles(files: FileList | null) {
-    if (!files || files.length === 0) return;
+  async function importAcceptedFiles(files: FileList) {
+    if (uploadInProgressRef.current || files.length === 0) return;
+    if (filterMediaFiles(files, kind).length === 0) {
+      setSelectionError(`Select a supported ${kind} file.`);
+      return;
+    }
+    uploadInProgressRef.current = true;
+    setSelectionError(null);
     setIsUploading(true);
     try {
+      // The importer reports skipped files and checks container tracks in main.
       await onImport(files);
+    } catch (error) {
+      setSelectionError(error instanceof Error ? error.message : 'Could not import the selected files.');
     } finally {
+      uploadInProgressRef.current = false;
       setIsUploading(false);
     }
   }
 
   function handleFileSelect(files: FileList, event: ChangeEvent<HTMLInputElement>) {
-    void importAcceptedFiles(buildAcceptedFileList(Array.from(files), kind));
+    void importAcceptedFiles(files);
     event.target.value = '';
   }
 
   function handleDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setIsDragOver(false);
-    void importAcceptedFiles(buildAcceptedFileList(Array.from(event.dataTransfer.files), kind));
+    void importAcceptedFiles(event.dataTransfer.files);
   }
 
   function handleDragOver(event: DragEvent<HTMLDivElement>) {
@@ -79,7 +79,7 @@ export function UploadMediaDialog({
         <FileTrigger.Root
           hidden
           inputRef={inputRef}
-          accept={kind === 'image' ? 'image/*' : 'video/*'}
+          accept={mediaFileAccept(kind)}
           multiple
           onSelect={handleFileSelect}
         />
@@ -107,6 +107,7 @@ export function UploadMediaDialog({
             </Button>
           </EmptyState.Action>
         </EmptyState.Root>
+        {selectionError && <p role="alert" className="mt-2 text-body-sm text-tertiary">{selectionError}</p>}
       </div>
           <Modal.Footer>{(
         <div className="flex w-full items-center justify-between gap-2">

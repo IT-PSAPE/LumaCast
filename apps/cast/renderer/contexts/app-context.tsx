@@ -15,7 +15,7 @@ import {
 
 type CastSlice = Pick<AppStoreState,
   | 'snapshot' | 'isLoadingSnapshot' | 'snapshotLoadError' | 'canUndo' | 'canRedo'
-  | 'mutate' | 'mutatePatch' | 'applyPatchLocally' | 'beginHistoryBatch' | 'endHistoryBatch'
+  | 'mutate' | 'mutatePatch' | 'mutateWithResult' | 'applyPatchLocally'
   | 'undo' | 'redo' | 'runOperation' | 'setStatusText' | 'retrySnapshotLoad'>;
 
 interface ThemeSlice {
@@ -124,7 +124,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // Applying the patch is what keeps the renderer's snapshot in step
         // with the rows main just repointed to their library copy — without
         // it, undo could resurrect a stale external path.
-        void applyPatchLocally(progress.patch).catch((error) => {
+        void applyPatchLocally(progress.patch, 'library', progress.previousSrc).catch((error) => {
           console.error('[AppProvider] Failed to apply media library patch:', error);
         });
       }
@@ -155,9 +155,8 @@ export function useCast(): CastSlice {
       canRedo: s.canRedo,
       mutate: s.mutate,
       mutatePatch: s.mutatePatch,
+      mutateWithResult: s.mutateWithResult,
       applyPatchLocally: s.applyPatchLocally,
-      beginHistoryBatch: s.beginHistoryBatch,
-      endHistoryBatch: s.endHistoryBatch,
       undo: s.undo,
       redo: s.redo,
       runOperation: s.runOperation,

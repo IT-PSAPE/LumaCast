@@ -1,6 +1,6 @@
 import type { Id } from '@lumacast/kernel';
 import type { Cue, Automation, PlaybackSchedule, TriggerBinding } from '@lumacast/automation';
-import type { ItemRef, ItemType, LyricBlankSlideMode, SlideTag, ThemeOwnerType } from '@lumacast/composition';
+import type { ItemRef, ItemType, LyricBlankSlideMode, MediaAssetType, SlideTag, ThemeOwnerType } from '@lumacast/composition';
 import type {
   CueCreateInput,
   CueUpdateInput,
@@ -68,7 +68,7 @@ import type {
 import type { SnapshotPatch } from './snapshot-patch';
 import type { ProjectBackup } from './project-backup';
 import type { AgentActionCancelledEvent, AgentActionRequest, AgentActionResponse, AgentBatchEvent } from './agent-actions';
-import type { AgentConfig, AgentConfigUpdate, AgentCredentialStatus, AgentModelInfo } from './agent';
+import type { AgentConfig, AgentSettingsUpdate, AgentCredentialStatus, AgentModelInfo } from './agent';
 import type { AgentThread, AgentThreadCreateInput, AgentThreadSummary } from './agent-threads';
 import type {
   AgentDocumentText,
@@ -139,7 +139,7 @@ interface RpcMethodSignatures {
   restoreFromSnapshot: (snapshot: AppSnapshot) => Promise<AppSnapshot>;
   chooseBundleExportPath: (suggestedName: string) => Promise<string | null>;
   chooseBundleImportPath: () => Promise<string | null>;
-  chooseImportReplacementMediaPath: () => Promise<string | null>;
+  chooseImportReplacementMediaPath: (kind: MediaAssetType) => Promise<string | null>;
   exportBundle: (itemIds: Id[], filePath: string, options?: BundleExportOptions) => Promise<{ filePath: string; itemCount: number }>;
   /** Save-dialog-and-write in one round trip for a small renderer-generated text file (e.g. the audio-sync editor's lyric export). `null` when the user cancels the dialog. */
   exportTextFile: (input: ExportTextFileInput) => Promise<{ path: string } | null>;
@@ -318,7 +318,7 @@ interface RpcMethodSignatures {
   agentSendMessage: (input: AgentSendMessageInput) => Promise<{ runId: string }>;
   agentStopGeneration: (input: AgentThreadIdInput) => Promise<void>;
   agentGetConfig: () => Promise<AgentConfig>;
-  agentUpdateConfig: (update: AgentConfigUpdate) => Promise<AgentConfig>;
+  agentUpdateConfig: (update: AgentSettingsUpdate) => Promise<AgentConfig>;
   agentGetCredentialStatus: () => Promise<AgentCredentialStatus[]>;
   agentSetCredential: (input: AgentSetCredentialInput) => Promise<AgentCredentialStatus[]>;
   agentDeleteCredential: (input: AgentProviderInput) => Promise<AgentCredentialStatus[]>;
@@ -521,6 +521,8 @@ export interface LyricSaveSlideInput {
 export interface LyricSaveInput {
   /** The lyric to update. Null or omitted creates one. */
   lyricId?: Id | null;
+  /** Revision captured when editing opened. Required when updating a lyric. */
+  expectedRevision?: string;
   title: string;
   themeId: Id | null;
   blankSlideMode: LyricBlankSlideMode;
@@ -579,6 +581,8 @@ export interface MediaLibraryProgress {
   total: number;
   statusText: string | null;
   patch?: SnapshotPatch;
+  /** Managed URL before adoption, for rebasing history after concurrent edits. */
+  previousSrc?: string;
 }
 
 // What an explicit reclaim removed. Nothing in the media library is ever

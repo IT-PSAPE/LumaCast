@@ -145,7 +145,8 @@ async function extractPosterOnce(src: string, signal: AbortSignal): Promise<stri
         const context = canvas.getContext('2d');
         if (!context) throw new Error(`Failed to create video poster canvas for ${src}`);
         context.drawImage(video, 0, 0, canvas.width, canvas.height);
-        finish(() => resolve(canvas.toDataURL('image/jpeg', 0.85)));
+        const poster = canvas.toDataURL('image/jpeg', 0.85);
+        finish(() => resolve(poster));
       } catch (error) {
         finish(() => reject(error instanceof Error ? error : new Error(String(error))));
       }

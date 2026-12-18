@@ -13,7 +13,7 @@ interface MediaPickerDialogProps {
   kind: MediaPickerAssetKind;
   onConfirm: (selected: MediaAsset[]) => void;
   onClose: () => void;
-  onImportAssets: (files: FileList) => Promise<void>;
+  onImportAssets: (files: FileList, kind?: MediaPickerAssetKind) => Promise<void>;
 }
 
 function isAssetAllowed(kind: MediaPickerAssetKind, asset: MediaAsset): boolean {
@@ -34,6 +34,14 @@ export function MediaPickerDialog({ assets, kind, onConfirm, onClose, onImportAs
   useEffect(() => {
     setSelectedIds(new Set());
   }, [kind]);
+
+  useEffect(() => {
+    const availableIds = new Set(filteredAssets.map((asset) => asset.id));
+    setSelectedIds((current) => {
+      const next = new Set([...current].filter((id) => availableIds.has(id)));
+      return next.size === current.size ? current : next;
+    });
+  }, [filteredAssets]);
 
   useEffect(() => {
     if (!preUploadAssetIds) return;
@@ -69,7 +77,7 @@ export function MediaPickerDialog({ assets, kind, onConfirm, onClose, onImportAs
   // once the import resolves is what the upload produced.
   async function handleImport(files: FileList) {
     const knownAssetIds = new Set(filteredAssets.map((asset) => asset.id));
-    await onImportAssets(files);
+    await onImportAssets(files, kind);
     setPreUploadAssetIds(knownAssetIds);
     setShowUploadDialog(false);
   }

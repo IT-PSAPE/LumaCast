@@ -1,4 +1,5 @@
 import { maskManagedMediaResult, resolveManagedMediaArgs } from '../media-capability';
+import type { PathGrantRegistry } from '../path-grants';
 import { assertTrustedIpcSender } from '../security';
 import { type CodecContext, IPC, type PrimitiveArgSpec, RPC_CHANNEL_NAMES, type RpcOperations, expectRpcPrimitiveArgs } from '@lumacast/protocol';
 import { type IpcMainInvokeEvent, ipcMain } from 'electron';
@@ -81,6 +82,7 @@ const SELF_RESOLVING_MEDIA_OPERATIONS: ReadonlySet<RpcChannelName> = new Set<Rpc
 // method has to know that managed ids exist at all.
 export function registerRpcHandlers(
   handlers: RpcHandlerMap,
+  pathGrants: PathGrantRegistry,
   transformResult: (result: unknown) => unknown = (result) => result,
 ): void {
   for (const operation of RPC_CHANNEL_NAMES) {
@@ -88,7 +90,7 @@ export function registerRpcHandlers(
     const resolvesOwnMedia = SELF_RESOLVING_MEDIA_OPERATIONS.has(operation);
 
     safeHandle(IPC[operation], async (event: IpcMainInvokeEvent, ...args: unknown[]) => {
-      const resolvedArgs = resolvesOwnMedia ? args : resolveManagedMediaArgs(args);
+      const resolvedArgs = resolvesOwnMedia ? args : resolveManagedMediaArgs(args, operation, pathGrants);
       const result = await handler(event, ...(resolvedArgs as never[]));
       return maskManagedMediaResult(transformResult(result));
     });
