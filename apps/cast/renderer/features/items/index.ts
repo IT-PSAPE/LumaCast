@@ -3,6 +3,8 @@ export { CreateItemProvider, useCreateItem } from './create-item';
 export { DeckBinPanel } from './deck-bin-panel';
 export { useDeckBrowser } from './deck-browser-context';
 export { DeckBrowserToolbar } from './deck-browser-toolbar';
+export { BundleTransferHost } from './bundle-transfer-host';
+export { openExportDialog } from './export-dialog';
 export { ImportExportPanel } from './import-export-panel';
 export { LyricEditorProvider, useLyricEditor } from './lyric-editor';
 export { SlideBrowserContent } from './slide-browser-content';

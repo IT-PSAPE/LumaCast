@@ -1,6 +1,7 @@
 import type { ItemRef } from '@lumacast/composition';
 import type { RenameFieldHandle } from '@renderer/components/form/rename-field';
 import { ContextMenu } from '@lumacast/ui';
+import { openExportDialog } from './export-dialog';
 import { LyricItemBlankSlidesMenu } from './lyric-blank-slides-menu';
 
 export function ItemContextMenuItems({ itemRef, renameRef, isFirst, isLast, onMove, onDelete, onDuplicate, actionItemRefs, onDeleteItems, onMoveItems }: {
@@ -36,6 +37,8 @@ export function ItemContextMenuItems({ itemRef, renameRef, isFirst, isLast, onMo
             {itemRef.type === 'lyric' ? <LyricItemBlankSlidesMenu lyricId={itemRef.id} /> : null}
           </>
         )}
+        <ContextMenu.Separator />
+        <ContextMenu.Item onSelect={() => openExportDialog(targets)}>Export…</ContextMenu.Item>
         <ContextMenu.Separator />
         <ContextMenu.Item
           variant="destructive"

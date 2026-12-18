@@ -33,9 +33,13 @@ Program. Left and Right advance Program while you are on the live slide.
 Browsing another slide leaves Program alone. Reordering keeps the same slide
 live. Removing the live slide clears that selection until you take another.
 
-Workspace bundles link to media. Transfer the files separately and use the
-import review to relink missing sources, including backgrounds. Open bundles
-with theme backgrounds in an updated copy of Cast.
+A LumaCast file (.cst) carries presentations, lyrics, themes, overlays, stages
+and automations, with the slide triggers and cues they use. With Include media
+files on, it carries the media too. Playlists, devices and settings stay on the
+computer. Import adds everything in one step and asks only when something
+already exists (by name and kind) or needs connecting; Settings › Import &
+Export lists what is still to connect. Older files open without their
+playlists. Files from this version need an updated copy of Cast.
 
 Changes to assistant permissions cancel running requests and clear previous
 session approvals. Editing playback schedules, trigger bindings or existing

@@ -1,231 +1,85 @@
-import { MagnifyingGlass, Playlist } from '@phosphor-icons/react';
-import { useMemo, useState } from 'react';
-import { Button, SegmentedControl, EmptyState, Tabs, TextField } from '@lumacast/ui';
-import { BrokenReferenceReviewList } from './broken-reference-review-list';
-import { useDeckImportExport } from './use-deck-import-export';
-import { pluralize, type ItemRow, type PlaylistRow, type Row } from './import-export-shared';
-import { WorkspaceCard } from './workspace-card';
-import { RowList } from './row-list';
-import { AdvancedDisclosure } from './advanced-disclosure';
-import { SelectionFooter } from './selection-footer';
+import { useMemo } from 'react';
+import { Banner, Button, EmptyState, Field, Switch } from '@lumacast/ui';
+import { pickEverything, useBundleExport, useExportGroups } from './bundle-export';
+import { useBundleImport } from './bundle-import';
+import { ExportPicker } from './export-picker';
+import { PendingConnections, useOpenConnections } from './pending-connections';
 
-type TransferTab = 'export' | 'import';
-type TypeFilter = 'all' | 'presentation' | 'lyric' | 'playlist';
-
+/** Settings › Import & Export: export inline, import by dropping or choosing a file. */
 export function ImportExportPanel() {
-  const [activeTab, setActiveTab] = useState<TransferTab>('export');
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
-  const [advancedOpen, setAdvancedOpen] = useState(false);
-  const { state, actions } = useDeckImportExport();
-
-  const allRows: Row[] = useMemo(() => {
-    const itemRows: ItemRow[] = state.items.map((item) => ({ kind: 'item', id: item.id, title: item.title, item }));
-    const playlistRows: PlaylistRow[] = state.playlists.map((playlist) => ({ kind: 'playlist', id: playlist.id, title: playlist.name, playlist }));
-    return [...playlistRows, ...itemRows];
-  }, [state.items, state.playlists]);
-
-  const normalizedFilter = state.filterText.trim().toLowerCase();
-  const filteredRows = useMemo(() => {
-    return allRows.filter((row) => {
-      if (typeFilter !== 'all') {
-        if (typeFilter === 'playlist' && row.kind !== 'playlist') return false;
-        if (typeFilter === 'presentation' && (row.kind !== 'item' || row.item.type !== 'presentation')) return false;
-        if (typeFilter === 'lyric' && (row.kind !== 'item' || row.item.type !== 'lyric')) return false;
-      }
-      if (!normalizedFilter) return true;
-      return row.title.toLowerCase().includes(normalizedFilter);
-    });
-  }, [allRows, normalizedFilter, typeFilter]);
-
-  const inspection = state.inspection;
-  const hasInspection = inspection !== null;
-  const canFinalizeImport = hasInspection && state.blockedImportReasons.length === 0 && !state.importInFlight;
-  const hasSelection = state.selectedCount > 0;
-
-  function handleToggleRow(row: Row) {
-    if (row.kind === 'item') actions.toggleItemId(row.id);
-    else actions.togglePlaylistId(row.id);
-  }
-
-  function isRowSelected(row: Row): boolean {
-    if (row.kind === 'item') return state.selectedItemIds.has(row.id);
-    return state.selectedPlaylistIds.has(row.id);
-  }
-
-  const selectionPreview = useMemo(() => {
-    const titles: string[] = [];
-    for (const playlist of state.playlists) {
-      if (state.selectedPlaylistIds.has(playlist.id)) titles.push(playlist.name);
-    }
-    for (const item of state.allItems) {
-      if (state.selectedItemIds.has(item.id)) titles.push(item.title);
-    }
-    return titles;
-  }, [state.allItems, state.playlists, state.selectedItemIds, state.selectedPlaylistIds]);
-
   return (
-    <div className="flex flex-col gap-5">
-      <Tabs value={activeTab} className="contents" onValueChange={(value) => setActiveTab(value as TransferTab)}>
-        <Tabs.List aria-label="Import &amp; export" className="min-w-0 shrink-0 overflow-x-auto scrollbar-hidden [&>*]:shrink-0">
-          <Tabs.Tab value="export">Export</Tabs.Tab>
-          <Tabs.Tab value="import">Import</Tabs.Tab>
-        </Tabs.List>
-      </Tabs>
-
-      {activeTab === 'export' ? (
-        <section className="flex flex-col gap-4">
-          <WorkspaceCard
-            itemCount={state.allItems.length}
-            playlistCount={state.playlists.length}
-            onExport={() => void actions.exportWorkspace()}
-            disabled={state.exportInFlight}
-            inFlight={state.exportInFlight}
-          />
-
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-3">
-              <div className="text-annotation uppercase text-tertiary">Or pick what to export</div>
-              <SegmentedControl value={typeFilter} onValueChange={(value) => setTypeFilter(value as TypeFilter)}>
-                <SegmentedControl.Label value="all">All</SegmentedControl.Label>
-                <SegmentedControl.Label value="playlist">Playlists</SegmentedControl.Label>
-                <SegmentedControl.Label value="presentation">Presentations</SegmentedControl.Label>
-                <SegmentedControl.Label value="lyric">Lyrics</SegmentedControl.Label>
-              </SegmentedControl>
-            </div>
-            <TextField
-              value={state.filterText}
-              onValueChange={actions.setFilterText}
-              placeholder="Filter by name…"
-              aria-label="Filter by name"
-            ><span className="order-first flex shrink-0 items-center text-tertiary"><MagnifyingGlass className="size-icon-md" /></span></TextField>
-
-            <RowList
-              rows={filteredRows}
-              isSelected={isRowSelected}
-              onToggle={handleToggleRow}
-              emptyMessage={
-                allRows.length === 0
-                  ? 'Nothing to export yet — create a presentation or lyric first.'
-                  : 'Nothing matches your filter.'
-              }
-            />
-          </div>
-
-          <AdvancedDisclosure
-            open={advancedOpen}
-            onToggle={() => setAdvancedOpen((current) => !current)}
-            extras={state.extras}
-            onChange={actions.setExtraFlag}
-          />
-
-          <SelectionFooter
-            selectedCount={state.selectedCount}
-            preview={selectionPreview}
-            hasSelection={hasSelection}
-            onClear={actions.clearSelection}
-            onExport={() => void actions.exportSelected()}
-            inFlight={state.exportInFlight}
-          />
-        </section>
-      ) : (
-        <section className="flex flex-col gap-4">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-body-sm text-tertiary">Inspect a .cst bundle before merging it into your workspace.</p>
-            <div className="flex items-center gap-2">
-              <Button variant="ghost" onClick={actions.clearImportReview} disabled={!hasInspection && !state.importPath}>Clear</Button>
-              <Button onClick={() => void actions.chooseImportBundle()} disabled={state.importInFlight}>
-                {state.importInFlight && !hasInspection ? 'Loading…' : 'Choose bundle…'}
-              </Button>
-            </div>
-          </div>
-
-          {!hasInspection ? (
-            <EmptyState.Root variant="dropzone">
-              <EmptyState.Title>No bundle loaded</EmptyState.Title>
-              <EmptyState.Description>
-                Choose a .cst file to preview its items, themes, and media references before importing.
-              </EmptyState.Description>
-            </EmptyState.Root>
-          ) : (
-            <div className="flex flex-col gap-4">
-              <div className="flex flex-col gap-1 rounded-control border border-primary bg-secondary p-3">
-                <div className="truncate text-label-sm text-primary">{state.importPath}</div>
-                <div className="text-body-sm text-tertiary">
-                  {[
-                    pluralize(inspection.itemCount, 'item', 'items'),
-                    inspection.playlistCount > 0 ? pluralize(inspection.playlistCount, 'playlist', 'playlists') : null,
-                    pluralize(inspection.themeCount, 'theme', 'themes'),
-                    inspection.overlayCount > 0 ? pluralize(inspection.overlayCount, 'overlay', 'overlays') : null,
-                    inspection.stageCount > 0 ? pluralize(inspection.stageCount, 'page layout', 'page layouts') : null,
-                    pluralize(inspection.mediaReferenceCount, 'media reference', 'media references'),
-                  ].filter(Boolean).join(', ')}
-                </div>
-              </div>
-
-              {inspection.items.length > 0 ? (
-                <div className="flex flex-col rounded-control border border-primary bg-secondary">
-                  {inspection.items.map((item) => (
-                    <div key={item.id} className="flex items-center justify-between gap-3 border-b border-secondary px-3 py-1.5 text-body-sm last:border-b-0">
-                      <span className="truncate text-primary">{item.title}</span>
-                      <span className="shrink-0 text-annotation uppercase text-tertiary">
-                        {item.type} · {pluralize(item.slideCount, 'slide', 'slides')}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-
-              {inspection.playlists.length > 0 ? (
-                <div className="flex flex-col rounded-control border border-primary bg-secondary">
-                  {inspection.playlists.map((playlist) => (
-                    <div key={playlist.id} className="flex items-center justify-between gap-3 border-b border-secondary px-3 py-1.5 text-body-sm last:border-b-0">
-                      <span className="flex items-center gap-2 truncate text-primary">
-                        <Playlist className="size-icon-md text-tertiary" />
-                        {playlist.name}
-                      </span>
-                      <span className="shrink-0 text-annotation uppercase text-tertiary">
-                        playlist · {pluralize(playlist.entryCount, 'entry', 'entries')}
-                        {playlist.separatorCount > 0 ? `, ${pluralize(playlist.separatorCount, 'separator', 'separators')}` : ''}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-
-              {inspection.brokenReferences.length > 0 ? (
-                <BrokenReferenceReviewList
-                  inspection={inspection}
-                  decisionMap={state.decisionMap}
-                  onActionChange={actions.setBrokenReferenceAction}
-                  onChooseReplacement={actions.chooseReplacementPath}
-                />
-              ) : (
-                <EmptyState.Root variant="dropzone">
-                  <EmptyState.Description>No broken local media references in this bundle.</EmptyState.Description>
-                </EmptyState.Root>
-              )}
-
-              {state.blockedImportReasons.length > 0 ? (
-                <ul className="flex flex-col gap-1 rounded-control border border-primary bg-secondary p-3 text-body-sm text-tertiary">
-                  {state.blockedImportReasons.map((reason) => <li key={reason}>{reason}</li>)}
-                </ul>
-              ) : null}
-
-              <div className="flex justify-end">
-                <Button onClick={() => void actions.finalizeImport()} disabled={!canFinalizeImport}>
-                  {state.importInFlight && hasInspection ? 'Importing…' : `Import ${pluralize(inspection.itemCount, 'item', 'items')}`}
-                </Button>
-              </div>
-            </div>
-          )}
-        </section>
-      )}
-
-      {state.message ? (
-        <div className="rounded-control border border-primary bg-secondary px-3 py-2 text-body-sm text-secondary">
-          {state.message}
-        </div>
-      ) : null}
+    <div className="flex flex-col gap-10">
+      <ExportSection />
+      <ImportSection />
     </div>
+  );
+}
+
+function ExportSection() {
+  const groups = useExportGroups();
+  // Everything ticked, every row closed; what's ticked follows the project until changed.
+  const defaultPicks = useMemo(() => pickEverything(groups), [groups]);
+  const exporter = useBundleExport(groups, defaultPicks);
+  return (
+    <section className="flex flex-col gap-4">
+      <header className="flex flex-col gap-1">
+        <h2 className="text-label-md font-semibold text-primary">Export</h2>
+        <p className="text-body-sm text-secondary">Playlists, devices and settings stay on this computer.</p>
+      </header>
+      {groups.length > 0 ? (
+        <ExportPicker
+          groups={groups}
+          picks={exporter.picks}
+          onToggleItem={exporter.toggleItem}
+          onSetKind={exporter.setKind}
+          placement="page"
+        />
+      ) : (
+        <EmptyState.Root variant="dropzone">
+          <EmptyState.Description>Nothing to export yet.</EmptyState.Description>
+        </EmptyState.Root>
+      )}
+      <div className="flex items-center gap-3">
+        <Field labelPlacement="inline" className="gap-3">
+          <Switch checked={exporter.includeMedia} onCheckedChange={exporter.setIncludeMedia} />
+          <Field.Label>Include media files</Field.Label>
+        </Field>
+        <span className="ml-auto text-body-sm text-secondary" aria-live="polite">{exporter.summary}</span>
+        <Button variant="primary" onClick={() => void exporter.exportToFile('LumaCast export')} disabled={exporter.count === 0 || exporter.exporting}>
+          {exporter.exporting ? 'Exporting…' : 'Export…'}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function ImportSection() {
+  const { state: { lastImport, busy, error, review }, actions } = useBundleImport();
+  const open = useOpenConnections(lastImport?.pending ?? []);
+  return (
+    <section className="flex flex-col gap-4">
+      <h2 className="text-label-md font-semibold text-primary">Import</h2>
+      {error && !review ? (
+        <Banner tone="error">
+          {error}
+          <Banner.Dismiss onClick={actions.clearError} />
+        </Banner>
+      ) : null}
+      {lastImport ? (
+        <Banner tone="success">
+          {lastImport.fileName} was added.
+          <Banner.Dismiss onClick={actions.dismissLastImport} />
+        </Banner>
+      ) : null}
+      {/* While things wait to be connected, the list takes the drop zone's place. A file dropped anywhere still imports. */}
+      {open.length > 0 ? <PendingConnections open={open} /> : (
+        <EmptyState.Root variant="dropzone">
+          <EmptyState.Title>Drop a LumaCast file here</EmptyState.Title>
+          <EmptyState.Action>
+            <Button onClick={() => void actions.chooseAndImport()} disabled={busy}>{busy ? 'Importing…' : 'Choose file…'}</Button>
+          </EmptyState.Action>
+        </EmptyState.Root>
+      )}
+    </section>
   );
 }

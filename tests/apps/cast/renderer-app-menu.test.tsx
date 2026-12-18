@@ -11,7 +11,8 @@ const fixture = vi.hoisted(() => {
     listener: null as null | ((id: AppMenuCommandId) => void),
     platform: 'win32', updateMenu: vi.fn(), unsubscribe: vi.fn(),
     choosePath: vi.fn<() => Promise<string | null>>(),
-    exportBundle: vi.fn(async () => ({ itemCount: 1 })),
+    exportBundle: vi.fn(async () => ({ contentCount: 1 })),
+    openExport: vi.fn(),
     readClipboard: vi.fn<() => Promise<string>>(),
     setStatus: vi.fn(), globalUndo: asyncAction(), globalRedo: asyncAction(),
     navigation: {
@@ -33,7 +34,7 @@ const fixture = vi.hoisted(() => {
       deleteSelected: asyncAction(), clearSelection: vi.fn(),
     },
     workbench: { state: { workbenchMode: 'show' }, overlayStack: { stack: [] as string[] },
-      actions: { setWorkbenchMode: vi.fn() } },
+      actions: { setWorkbenchMode: vi.fn(), setSettingsTab: vi.fn() } },
     deck: { slideBrowserMode: 'grid', setSlideBrowserMode: vi.fn() },
     openLyric: vi.fn(), openPalette: vi.fn(), clear: vi.fn(), toggle: vi.fn(),
     outputs: [] as Array<{ channel: { id: string }; status: { kind: string } }>,
@@ -65,6 +66,7 @@ vi.mock('@renderer/contexts/canvas/canvas-context', () => ({ useElements: () => 
 vi.mock('@renderer/contexts/workbench-context', () => ({ useWorkbench: () => fixture.workbench }));
 vi.mock('@renderer/features/items', () => ({
   useDeckBrowser: () => fixture.deck, useLyricEditor: () => ({ openNew: fixture.openLyric }),
+  openExportDialog: fixture.openExport,
 }));
 vi.mock('@renderer/contexts/use-project-content', () => ({ useProjectContent: () => ({
   presentations: fixture.presentations, lyrics: fixture.lyrics,
@@ -170,26 +172,25 @@ it('routes file and view commands to their owning services', () => {
   expect(fixture.deck.setSlideBrowserMode.mock.calls).toEqual([['grid'], ['list']]);
 });
 
-it('exports the current item or the full workspace and respects cancelled save dialogs', async () => {
+it('opens Export for the current item, and takes the workspace export to Settings', async () => {
   const view = renderHook(useAppMenu);
   send('file.exportCurrentItem');
   send('file.exportWorkspace');
-  expect(fixture.choosePath).not.toHaveBeenCalled();
+  expect(fixture.openExport).not.toHaveBeenCalled();
+  expect(fixture.workbench.actions.setSettingsTab).not.toHaveBeenCalled();
   fixture.navigation.currentItem = { title: 'Morning' };
   fixture.navigation.currentItemRef = { id: 'deck' };
   fixture.presentations = [{ id: 'deck' }];
   fixture.lyrics = [{ id: 'song' }];
   view.rerender();
-  fixture.choosePath.mockResolvedValueOnce(null).mockResolvedValueOnce('/tmp/morning.cast').mockResolvedValueOnce('/tmp/workspace.cast');
-  await act(async () => { fixture.listener?.('file.exportCurrentItem'); });
+  send('file.exportCurrentItem');
+  expect(fixture.openExport).toHaveBeenCalledWith([{ id: 'deck' }]);
+  send('file.exportWorkspace');
+  expect(fixture.workbench.actions.setSettingsTab).toHaveBeenCalledWith('transfer');
+  expect(fixture.workbench.actions.setWorkbenchMode).toHaveBeenLastCalledWith('settings');
+  // Neither asks for a file straight away: the screen it opens does.
+  expect(fixture.choosePath).not.toHaveBeenCalled();
   expect(fixture.exportBundle).not.toHaveBeenCalled();
-  await act(async () => { fixture.listener?.('file.exportCurrentItem'); });
-  expect(fixture.exportBundle).toHaveBeenCalledWith(['deck'], '/tmp/morning.cast');
-  expect(fixture.setStatus).toHaveBeenCalledWith('Exported 1 item.');
-  await act(async () => { fixture.listener?.('file.exportWorkspace'); });
-  expect(fixture.exportBundle).toHaveBeenLastCalledWith(['deck', 'song'], '/tmp/workspace.cast',
-    { includeAllThemes: true, includeOverlays: true, includeStages: true });
-  expect(fixture.setStatus).toHaveBeenLastCalledWith('Exported 1 item plus workspace assets.');
 });
 
 it('routes edits to canvas, slides or global history according to the active workbench', async () => {
@@ -339,7 +340,7 @@ it.each(['darwin', 'win32', 'linux'])('routes %s File chords once and respects i
   expect(press('e', false)).toBe(true);
   expect(fixture.navigation.createSeparator).not.toHaveBeenCalled();
   expect(fixture.slides.createSlide).not.toHaveBeenCalled();
-  expect(fixture.choosePath).not.toHaveBeenCalled();
+  expect(fixture.openExport).not.toHaveBeenCalled();
 
   fixture.navigation.currentItemRef = { id: 'deck' };
   fixture.navigation.currentItem = { title: 'Song' };
@@ -361,7 +362,8 @@ it.each(['darwin', 'win32', 'linux'])('routes %s File chords once and respects i
   expect(fixture.navigation.createPlaylist).toHaveBeenCalledOnce();
   expect(fixture.openLyric).toHaveBeenCalledOnce();
   expect(fixture.slides.createSlide).toHaveBeenCalledOnce();
-  expect(fixture.choosePath.mock.calls).toEqual([['Song'], ['cast-workspace']]);
+  expect(fixture.openExport).toHaveBeenCalledWith([{ id: 'deck' }]);
+  expect(fixture.workbench.actions.setSettingsTab).toHaveBeenCalledWith('transfer');
   send('file.newPlaylist');
   expect(fixture.navigation.createPlaylist).toHaveBeenCalledTimes(2);
   view.unmount();

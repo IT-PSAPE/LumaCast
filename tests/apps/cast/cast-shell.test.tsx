@@ -18,7 +18,11 @@ vi.mock('../../../apps/cast/renderer/contexts/app-context', () => ({
 }));
 vi.mock('../../../apps/cast/renderer/application/use-app-menu', () => ({ useAppMenu: () => fixture.menu() }));
 vi.mock('../../../apps/cast/renderer/contexts/command-palette-context', () => ({ useCommandPalette: () => ({ open: fixture.palette }) }));
-vi.mock('../../../apps/cast/renderer/features/agent', () => ({ AgentChatTrigger: () => <span>Assistant</span> }));
+vi.mock('../../../apps/cast/renderer/features/agent', () => ({
+  AgentChatTrigger: () => <span>Assistant</span>,
+  useAgentChat: () => ({ actions: { setDraft: () => {}, open: () => {} } }),
+}));
+vi.mock('../../../apps/cast/renderer/features/items', () => ({ BundleTransferHost: () => null }));
 vi.mock('../../../apps/cast/renderer/features/outputs', () => ({ OutputToggles: () => <span>Outputs</span> }));
 vi.mock('../../../apps/cast/renderer/features/workbench', () => ({
   AppToolbar: ({ onOpenCommandPalette, outputs, assistant }: { onOpenCommandPalette: () => void; outputs: React.ReactNode; assistant: React.ReactNode }) =>

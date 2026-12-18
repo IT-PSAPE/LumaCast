@@ -22,8 +22,8 @@ Windows/Linux.
 | New Playlist | CmdOrCtrl+Shift+P | always enabled (playlists are global; no library scoping) |
 | New Separator | CmdOrCtrl+Shift+S | enabled only with a current playlist |
 | New Slide | CmdOrCtrl+Shift+N | enabled only with a current item |
-| Export Current Item… | CmdOrCtrl+E | enabled only with a current item |
-| Export Workspace… | CmdOrCtrl+Shift+E | enabled only when export is available |
+| Export Current Item… | CmdOrCtrl+E | enabled only with a current item; opens Export with that item ticked |
+| Export Workspace… | CmdOrCtrl+Shift+E | enabled only when export is available; opens Settings › Import & Export |
 | Settings | CmdOrCtrl+, | |
 | Close (macOS) / Quit (Windows, Linux) | native role default | |
 

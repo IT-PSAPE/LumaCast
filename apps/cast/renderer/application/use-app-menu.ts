@@ -18,7 +18,7 @@ import { useSlides } from '../contexts/slide-context';
 import { useWorkbench } from '../contexts/workbench-context';
 import { hasClipboardContent } from '../contexts/element/use-element-history';
 import { useCommandPalette } from '../contexts/command-palette-context';
-import { useDeckBrowser, useLyricEditor } from '../features/items';
+import { openExportDialog, useDeckBrowser, useLyricEditor } from '../features/items';
 import { useClearAllOutput } from '../hooks/use-clear-all-output';
 import { castApi, guarded } from '@renderer/runtime/cast-gateway';
 
@@ -137,26 +137,17 @@ export function useAppMenu(): void {
     void castApi.updateAppMenuState(menuState);
   }, [menuState]);
 
-  const exportCurrentItem = useCallback(async () => {
-    if (!navigation.currentItemRef || !navigation.currentItem) return;
-    const filePath = await castApi.chooseBundleExportPath(navigation.currentItem.title);
-    if (!filePath) return;
-    const result = await castApi.exportBundle([navigation.currentItemRef.id], filePath);
-    cast.setStatusText(`Exported ${result.itemCount} item${result.itemCount === 1 ? '' : 's'}.`);
-  }, [cast, navigation.currentItem, navigation.currentItemRef]);
+  // Both go through the same picker as the library and Settings, so a file
+  // always holds what the person can see ticked.
+  const exportCurrentItem = useCallback(() => {
+    if (navigation.currentItemRef) openExportDialog([navigation.currentItemRef]);
+  }, [navigation.currentItemRef]);
 
-  const exportWorkspace = useCallback(async () => {
+  const exportWorkspace = useCallback(() => {
     if (itemCount === 0) return;
-    const filePath = await castApi.chooseBundleExportPath('cast-workspace');
-    if (!filePath) return;
-    const allItemIds = [...presentations, ...lyrics].map((item) => item.id);
-    const result = await castApi.exportBundle(
-      allItemIds,
-      filePath,
-      { includeAllThemes: true, includeOverlays: true, includeStages: true },
-    );
-    cast.setStatusText(`Exported ${result.itemCount} item${result.itemCount === 1 ? '' : 's'} plus workspace assets.`);
-  }, [cast, itemCount, lyrics, presentations]);
+    workbench.actions.setSettingsTab('transfer');
+    workbench.actions.setWorkbenchMode('settings');
+  }, [itemCount, workbench.actions]);
 
   const handleMenuCommand = useCallback(async (commandId: AppMenuCommandId) => {
     // Fire-time focus snapshot: a focused editable field owns its edit
@@ -191,10 +182,10 @@ export function useAppMenu(): void {
         await slides.createSlide();
         return;
       case 'file.exportCurrentItem':
-        await exportCurrentItem();
+        exportCurrentItem();
         return;
       case 'file.exportWorkspace':
-        await exportWorkspace();
+        exportWorkspace();
         return;
       case 'app.openSettings':
       case 'view.mode.settings':

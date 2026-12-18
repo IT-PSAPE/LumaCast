@@ -36,8 +36,8 @@ function ObservabilityRuntime() {
 
 // Navigation safety only: dropping a file outside a scoped drop zone (media
 // bins, upload dialogs) must not navigate the window to the file. This guard
-// claims nothing, shows no overlay, and imports nothing — bundle import stays
-// on the click-driven "Choose bundle…" picker in the import/export panel.
+// claims nothing, shows no overlay, and imports nothing: a dropped .cst is
+// imported by BundleTransferHost, which listens on the window too.
 export function FileDropNavigationGuard() {
   useEffect(() => {
     function handleDragOver(event: DragEvent) {
