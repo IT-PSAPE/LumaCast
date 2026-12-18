@@ -2,8 +2,6 @@ import { useCallback, useMemo } from 'react';
 import type { Slide, SlideElement } from '@lumacast/composition';
 import type { SlideVisualState } from '../../types/ui';
 import { clamp, getSlideVisualState } from '../../utils/slides';
-import { itemRefsEqual } from '../../utils/navigation-context-utils';
-import { useNavigation } from '../../contexts/navigation-context';
 import { useSlides } from '../../contexts/slide-context';
 
 export interface OutlineSlideRow {
@@ -21,14 +19,12 @@ interface OutlineViewModel {
 }
 
 export function useOutlineView(): OutlineViewModel {
-  const { currentItemRef, currentOutputItemRef, isDetachedDeckBrowser } = useNavigation();
-  const { slides, currentSlideIndex, liveSlideIndex, slideElementsById, activateSlide, setCurrentSlideIndex } = useSlides();
-  const showLiveState = !isDetachedDeckBrowser && itemRefsEqual(currentItemRef, currentOutputItemRef);
+  const { slides, currentSlideIndex, browsedLiveSlideId, slideElementsById, activateSlide, setCurrentSlideIndex } = useSlides();
 
   const rows = useMemo(() => {
     return slides.map((slide, index) => {
       const elements = slideElementsById.get(slide.id) ?? [];
-      const state = getSlideVisualState(index, showLiveState ? liveSlideIndex : -1, currentSlideIndex, elements);
+      const state = getSlideVisualState(index, slide.id === browsedLiveSlideId ? index : -1, currentSlideIndex, elements);
 
       return {
         slide,
@@ -37,7 +33,7 @@ export function useOutlineView(): OutlineViewModel {
         elements,
       } satisfies OutlineSlideRow;
     });
-  }, [slides, slideElementsById, liveSlideIndex, currentSlideIndex, showLiveState]);
+  }, [slides, slideElementsById, browsedLiveSlideId, currentSlideIndex]);
 
   const selectSlide = useCallback((index: number) => {
     if (slides.length === 0) return;

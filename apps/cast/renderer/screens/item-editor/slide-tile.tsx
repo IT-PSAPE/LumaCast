@@ -14,7 +14,7 @@ export function SlideTile(props: SlideTileProps) {
 }
 
 export function SortableSlideTile(props: SlideTileProps) {
-  const { containerRef, containerStyle, isDragging, handleProps } = useSortableItem(props.slideId);
+  const { containerRef, containerStyle, isDragging, handleProps } = useSortableItem(props.slideId, props.isGenerated ? { draggable: true, droppable: true } : false);
 
   return (
     <ContextMenu.Root>

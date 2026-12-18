@@ -12,7 +12,7 @@ export function PlaylistRowsBrowser() {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const getScrollElement = useCallback(() => viewportRef.current, []);
 
-  function handleNewSeparator() { void createSeparator(); }
+  function handleNewSeparator() { void createSeparator().catch(() => undefined); }
 
   if (!currentPlaylistId) {
     return <EmptyState.Root fill><EmptyState.Title>Select a playlist</EmptyState.Title></EmptyState.Root>;

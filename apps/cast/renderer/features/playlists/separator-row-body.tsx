@@ -70,6 +70,8 @@ export function SeparatorRowBody({
   function handleKeyDown(event: React.KeyboardEvent<HTMLElement>) {
     // Keys typed in the nested rename field must neither lift nor select the row.
     if (overlay || event.target !== event.currentTarget) return;
+    triggerHandlers.onKeyDown(event);
+    if (event.defaultPrevented) return;
     dragHandleProps?.onKeyDown?.(event);
     if (event.defaultPrevented) return;
     if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -145,7 +147,7 @@ export function SeparatorRowBody({
                 <ContextMenu.Separator />
                 <ContextMenu.Item onSelect={() => { renameRef.current?.startEditing(); }}>Rename</ContextMenu.Item>
                 <ContextMenu.Submenu label="Color">
-                  <ContextMenu.Item onSelect={() => { void setSeparatorColor(row.id, null); }}>
+                  <ContextMenu.Item onSelect={() => { void setSeparatorColor(row.id, null).catch(() => undefined); }}>
                     <span className="inline-block size-3 shrink-0 rounded-control border border-secondary bg-transparent" aria-hidden />
                     <span>Default</span>
                   </ContextMenu.Item>
@@ -153,7 +155,7 @@ export function SeparatorRowBody({
                   {SEPARATOR_COLOR_OPTIONS.map((option) => {
                     const isActive = row.colorKey === option.key;
                     return (
-                      <ContextMenu.Item key={option.key} onSelect={() => { void setSeparatorColor(row.id, option.key); }}>
+                      <ContextMenu.Item key={option.key} onSelect={() => { void setSeparatorColor(row.id, option.key).catch(() => undefined); }}>
                         <span
                           className="inline-block size-3 shrink-0 rounded-control border border-secondary"
                           style={{ backgroundColor: option.swatch }}

@@ -21,7 +21,7 @@ export function ItemEditorSlideListItem({
   const scene = actions.getThumbnailScene(slide.id, 'deck-editor');
   if (!scene) return null;
 
-  const visualState = getSlideVisualState(index, state.liveSlideIndex, state.currentSlideIndex, elements);
+  const visualState = getSlideVisualState(index, slide.id === state.browsedLiveSlideId ? index : -1, state.currentSlideIndex, elements);
 
   return (
     <SortableSlideTile
@@ -32,6 +32,7 @@ export function ItemEditorSlideListItem({
       isSelected={isSelected}
       isLive={visualState === 'live'}
       isEmpty={visualState === 'warning'}
+      isGenerated={Boolean(slide.runtimeBlank)}
       actionSlideIds={actionSlideIds}
       onSelect={onSelect}
     />

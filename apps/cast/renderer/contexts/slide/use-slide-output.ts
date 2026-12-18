@@ -41,14 +41,14 @@ export function useSlideOutput(sel: SlideSelectionState) {
     if (canDriveOutput && currentPlaylistEntryId) {
       dispatchAutomationLiveSlideEvent(slides[nextIndex]?.id ?? null);
       armedEntryId = currentPlaylistEntryId;
-      updateLiveSelection(itemRefKey(currentItemRef), nextIndex);
+      updateLiveSelection(itemRefKey(currentItemRef), slides[nextIndex]?.id ?? null);
       armOutputPlaylistEntry(currentPlaylistEntryId);
     } else if (isDetachedDeckBrowser) {
       dispatchAutomationLiveSlideEvent(slides[nextIndex]?.id ?? null);
       // Direct (rowless) item opened from the Deck bin: arm the output item
       // directly, mirroring activateScheduledSlide's rowless fallback below —
       // there is no playlist entry to arm instead.
-      updateLiveSelection(itemRefKey(currentItemRef), nextIndex);
+      updateLiveSelection(itemRefKey(currentItemRef), slides[nextIndex]?.id ?? null);
       armOutputItem(currentItemRef);
     } else {
       return;
@@ -85,14 +85,14 @@ export function useSlideOutput(sel: SlideSelectionState) {
     if (canDriveOutput && currentPlaylistEntryId) {
       dispatchAutomationLiveSlideEvent(slides[currentSlideIndex]?.id ?? null);
       armedEntryId = currentPlaylistEntryId;
-      updateLiveSelection(itemRefKey(currentItemRef), currentSlideIndex);
+      updateLiveSelection(itemRefKey(currentItemRef), slides[currentSlideIndex]?.id ?? null);
       armOutputPlaylistEntry(currentPlaylistEntryId);
     } else if (isDetachedDeckBrowser) {
       dispatchAutomationLiveSlideEvent(slides[currentSlideIndex]?.id ?? null);
       // Direct (rowless) item opened from the Deck bin: arm the output item
       // directly, mirroring activateScheduledSlide's rowless fallback below —
       // there is no playlist entry to arm instead.
-      updateLiveSelection(itemRefKey(currentItemRef), currentSlideIndex);
+      updateLiveSelection(itemRefKey(currentItemRef), slides[currentSlideIndex]?.id ?? null);
       armOutputItem(currentItemRef);
     } else {
       return;
@@ -128,8 +128,8 @@ export function useSlideOutput(sel: SlideSelectionState) {
     const contentSlides = slidesForItemRef(currentPlaylistItemRef);
     const nextIndex = resolveSlideIndex(currentPlaylistEntryId, playlistIndices, contentSlides.length);
     dispatchAutomationLiveSlideEvent(contentSlides[nextIndex]?.id ?? null);
+    updateLiveSelection(itemRefKey(currentPlaylistItemRef), contentSlides[nextIndex]?.id ?? null);
     if (contentSlides.length > 0) {
-      updateLiveSelection(itemRefKey(currentPlaylistItemRef), nextIndex);
       const activatedSlideId = contentSlides[nextIndex]?.id;
       if (activatedSlideId) {
         noteOutputTakeIntent({
@@ -158,16 +158,16 @@ export function useSlideOutput(sel: SlideSelectionState) {
   // never diverge: advance the live output only when it is already armed on
   // the browsed slide, otherwise just move the browse cursor.
   const goNext = useCallback(() => {
-    if (slides.length === 0) return;
+    if (slides.length === 0 || currentSlideIndex >= slides.length - 1) return;
     if (isOutputArmedOnCurrent) activateSlide(currentSlideIndex + 1);
     else setCurrentSlideIndex(currentSlideIndex + 1);
   }, [activateSlide, currentSlideIndex, isOutputArmedOnCurrent, setCurrentSlideIndex, slides.length]);
 
   const goPrev = useCallback(() => {
-    if (slides.length === 0) return;
+    if (currentSlideIndex <= 0) return;
     if (isOutputArmedOnCurrent) activateSlide(currentSlideIndex - 1);
     else setCurrentSlideIndex(currentSlideIndex - 1);
-  }, [activateSlide, currentSlideIndex, isOutputArmedOnCurrent, setCurrentSlideIndex, slides.length]);
+  }, [activateSlide, currentSlideIndex, isOutputArmedOnCurrent, setCurrentSlideIndex]);
 
   const activateScheduledSlide = useCallback((itemRef: ItemRef, slideId: Id) => {
     const contentSlides = slidesForItemRef(itemRef);
@@ -186,7 +186,7 @@ export function useSlideOutput(sel: SlideSelectionState) {
 
     dispatchAutomationLiveSlideEvent(slideId);
 
-    updateLiveSelection(itemRefKey(itemRef), slideIndex);
+    updateLiveSelection(itemRefKey(itemRef), slideId);
     if (foundRow) {
       armOutputPlaylistEntry(foundRow.id);
     } else {
@@ -224,7 +224,7 @@ export function useSlideOutput(sel: SlideSelectionState) {
         && itemRefsEqual(getPlaylistEntryItemRef(candidate), itemRef)
       ))
       : undefined;
-    updateLiveSelection(itemRefKey(itemRef), slideIndex);
+    updateLiveSelection(itemRefKey(itemRef), slideId);
     if (row) {
       armOutputPlaylistEntry(row.id);
     } else {

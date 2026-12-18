@@ -6,7 +6,7 @@ import { SortableList, useSortableOrder, VIRTUALIZED_SORTABLE_MEASURING } from '
 import { EmptyState, ScrollArea } from '@lumacast/ui';
 import { SlideOutlineRow } from './slide-list-row-body';
 import { SortableSlideOutlineRow } from './sortable-slide-outline-row';
-import { outlineRowId, useSlideReorderCommit } from './use-slide-reorder';
+import { outlineRowId, useSlideReorderCommit, useSlideReorderTargets } from './use-slide-reorder';
 import { VirtualizedList } from '@renderer/components/layout/virtualized-list';
 import { useNavigation } from '../../contexts/navigation-context';
 import { useSlideListSelection } from './use-slide-list-selection';
@@ -32,20 +32,16 @@ export function SingleSlideList({ integrations }: { integrations: SlideBrowserIn
     deleteSlide,
   });
   const currentSlideId = persistedRows[currentSlideIndex]?.slide.id ?? null;
-  const { items: rows, dnd } = useSortableOrder({
+  const { items: rows, dnd: sortableDnd } = useSortableOrder({
     items: persistedRows,
     getId: outlineRowId,
     commit: useSlideReorderCommit(slideIds, reorderSlide, currentSlideId, setCurrentSlideIndex),
     selectedIds,
   });
+  const dnd = useSlideReorderTargets(slides, sortableDnd);
   const activeRowIndex = dnd.activeId ? rows.findIndex((row) => row.slide.id === dnd.activeId) : -1;
   const activeRow = activeRowIndex === -1 ? null : rows[activeRowIndex];
   const activeScene = activeRow ? getThumbnailScene(activeRow.slide.id, 'list') : null;
-  const dndKeyboardMoveToIndex = dnd.onKeyboardMoveToIndex;
-  const onKeyboardMoveToIndex = useCallback((index: number) => {
-    if (rows[index]?.slide.runtimeBlank) return;
-    dndKeyboardMoveToIndex(index);
-  }, [dndKeyboardMoveToIndex, rows]);
 
   function renderRow(row: (typeof rows)[number]) {
     const scene = getThumbnailScene(row.slide.id, 'list');
@@ -82,7 +78,7 @@ export function SingleSlideList({ integrations }: { integrations: SlideBrowserIn
           measuring={VIRTUALIZED_SORTABLE_MEASURING}
           activeId={dnd.activeId}
           virtualizedKeyboard={{
-            onMoveToIndex: onKeyboardMoveToIndex,
+            onMoveToIndex: dnd.onKeyboardMoveToIndex,
             scrollToIndex,
           }}
           dragOverlay={activeRow && activeScene ? (

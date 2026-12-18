@@ -15,6 +15,11 @@ export function useSlideSelectionKeyboard({ selectAll, clearSelection, duplicate
     if (target instanceof HTMLElement && (
       target.isContentEditable
       || target.closest('input, textarea, select, [contenteditable="true"]')
+      // Let dnd-kit's document listener restore the pre-drag order.
+      || (event.key === 'Escape' && (
+        event.currentTarget.ownerDocument.querySelector('[data-sortable-dragging]')
+        || event.currentTarget.querySelector('[aria-roledescription="sortable"][aria-pressed="true"]')
+      ))
     )) return;
 
     const hasModifier = event.metaKey || event.ctrlKey;

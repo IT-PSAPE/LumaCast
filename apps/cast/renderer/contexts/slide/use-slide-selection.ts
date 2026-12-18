@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { ItemRef, SlideElement } from '@lumacast/composition';
 import { clamp } from '../../utils/slides';
@@ -25,13 +25,18 @@ export function useSlideSelection() {
     isDetachedDeckBrowser,
     selectPlaylistEntry: selectPlaylistEntryInNavigation,
     selectPlaylistItem: selectPlaylistItemInNavigation,
+    clearOutputItem,
   } = useNavigation();
   const { slidesForItemRef, liveSlideElementsBySlideId } = useProjectContent();
 
   const playlistSelection = useIndexedSelection();
   const drawerSelection = useIndexedSelection();
-  const liveSelection = useIndexedSelection();
-  const updateLiveSelection = liveSelection.update;
+  // Keep the slide identity independent of its position. A reorder, insert or
+  // deletion must never implicitly take a different slide to Program.
+  const [liveSlideIdsByItem, setLiveSlideIdsByItem] = useState<Record<Id, Id | null>>({});
+  const updateLiveSelection = useCallback((key: Id, slideId: Id | null) => {
+    setLiveSlideIdsByItem((current) => ({ ...current, [key]: slideId }));
+  }, []);
 
   const slides = useMemo(() => slidesForItemRef(currentItemRef), [currentItemRef, slidesForItemRef]);
   const outputSlides = useMemo(() => slidesForItemRef(currentOutputItemRef), [currentOutputItemRef, slidesForItemRef]);
@@ -47,14 +52,18 @@ export function useSlideSelection() {
 
   // Slides belong to the item, so the live selection remains valid if its
   // playlist row is removed or the operator browses a different playlist.
-  const liveSlideIndex = useMemo(
-    () => resolveSlideIndex(
-      currentOutputItemRef ? itemRefKey(currentOutputItemRef) : null,
-      liveSelection.indices,
-      outputSlides.length,
-    ),
-    [currentOutputItemRef, liveSelection.indices, outputSlides.length],
-  );
+  const liveItemKey = currentOutputItemRef ? itemRefKey(currentOutputItemRef) : null;
+  const liveSlideId = liveItemKey ? liveSlideIdsByItem[liveItemKey] : null;
+  const liveSlideIndex = liveSlideId ? outputSlides.findIndex((slide) => slide.id === liveSlideId) : NO_SLIDE_SELECTED;
+  useLayoutEffect(() => {
+    if (!liveItemKey || !liveSlideId || liveSlideIndex !== NO_SLIDE_SELECTED) return;
+    // Clear the output scope as well as the slide. Schedules follow that
+    // scope, and restoring a deleted slide must not take it implicitly.
+    clearOutputItem();
+    setLiveSlideIdsByItem((current) => current[liveItemKey] === liveSlideId
+      ? { ...current, [liveItemKey]: null }
+      : current);
+  }, [clearOutputItem, liveItemKey, liveSlideId, liveSlideIndex]);
 
   const currentSlide = slides[currentSlideIndex] ?? null;
   const liveSlide = outputSlides[liveSlideIndex] ?? null;
@@ -118,17 +127,22 @@ export function useSlideSelection() {
     && itemRefsEqual(currentItemRef, currentPlaylistItemRef),
   );
 
-  const isOutputArmedOnCurrent = Boolean(
-    canDriveOutput
-    && currentPlaylistEntryId === currentOutputPlaylistEntryId
-    && itemRefsEqual(currentItemRef, currentOutputItemRef),
+  const sameOutputScope = isDetachedDeckBrowser
+    ? currentOutputPlaylistEntryId === null
+    : canDriveOutput && currentPlaylistEntryId === currentOutputPlaylistEntryId;
+  const isOutputOnCurrentScope = Boolean(
+    sameOutputScope
+    && currentItemRef
+    && itemRefsEqual(currentItemRef, currentOutputItemRef)
   );
+  const isOutputArmedOnCurrent = isOutputOnCurrentScope && liveSlideIndex >= 0 && currentSlideIndex === liveSlideIndex;
+  const browsedLiveSlideId = isOutputOnCurrentScope ? liveSlide?.id ?? null : null;
 
   return {
     slides, currentSlideIndex, liveSlideIndex, currentSlide, liveSlide, nextLiveSlide,
     liveElements, nextLiveElements, slideElementsById,
     selectionKey, playlistIndices: playlistSelection.indices,
-    canDriveOutput, isOutputArmedOnCurrent,
+    canDriveOutput, isOutputArmedOnCurrent, browsedLiveSlideId,
     updateVisibleSelectedSlideIndex, updateLiveSelection,
     setCurrentSlideIndex, clearCurrentSlideSelection, selectPlaylistEntry, selectPlaylistItem,
   };

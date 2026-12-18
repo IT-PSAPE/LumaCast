@@ -1,6 +1,7 @@
 import type { MediaAsset, OverlayAnimation, Slide, SlideElement } from '@lumacast/composition';
 import type { SlideVisualState } from '../types/ui';
 import { LAYER_ORDER } from '../types/ui';
+import { isAvContainer, isAvContainerMime, MEDIA_FILE_EXTENSIONS, mediaFileExtension } from '../../shared/media-file-kinds';
 export { clamp } from './math';
 
 export function sortSlides(slides: Slide[]): Slide[] {
@@ -56,15 +57,23 @@ export function detectMediaFileType(file: Pick<File, 'type' | 'name'>): MediaAss
   if (file.type.startsWith('image/')) return 'image';
   if (file.type.startsWith('video/')) return 'video';
   if (file.type.startsWith('audio/')) return 'audio';
-  const extension = file.name.toLowerCase().split('.').pop();
-  if (extension && ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'].includes(extension)) return 'image';
-  if (extension && ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac', 'aiff', 'aif', 'opus'].includes(extension)) return 'audio';
-  if (extension && ['mp4', 'webm', 'mov', 'm4v'].includes(extension)) return 'video';
+  const extension = mediaFileExtension(file.name);
+  if (MEDIA_FILE_EXTENSIONS.image.includes(extension)) return 'image';
+  if (MEDIA_FILE_EXTENSIONS.audio.includes(extension) && ['m4a', 'm4b', 'ogg'].includes(extension)) return 'audio';
+  if (MEDIA_FILE_EXTENSIONS.video.includes(extension)) return 'video';
+  if (MEDIA_FILE_EXTENSIONS.audio.includes(extension)) return 'audio';
   return null;
 }
 
-export function typeFromFile(file: File): MediaAsset['type'] {
-  return detectMediaFileType(file) ?? 'video';
+/** Container files are candidates for either kind until main inspects their tracks. */
+export function isMediaFileCandidate(file: Pick<File, 'type' | 'name'>, kind: MediaAsset['type']): boolean {
+  return detectMediaFileType(file) === kind
+    || ((kind === 'audio' || kind === 'video') && (isAvContainer(file.name) || isAvContainerMime(file.type)));
+}
+
+/** Keep only files for the current media bin or picker when a drop is mixed. */
+export function filterMediaFiles(files: Iterable<File>, kind: MediaAsset['type']): File[] {
+  return Array.from(files).filter((file) => isMediaFileCandidate(file, kind));
 }
 
 /**

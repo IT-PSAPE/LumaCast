@@ -16,7 +16,7 @@ export function ItemEditorScreenContent() {
   const slideListViewportRef = useRef<HTMLDivElement | null>(null);
   const getSlideListScrollElement = useCallback(() => slideListViewportRef.current, []);
 
-  return (
+  const layout = (
     <SplitPanel.Panel splitId="edit-main" orientation="horizontal" className="h-full" data-ui-region="item-editor-layout">
       {/* LEFT PANEL: LAYERS PANEL */}
       <SplitPanel.Segment id="edit-left" defaultSize={280} minSize={140} collapsible>
@@ -114,7 +114,13 @@ export function ItemEditorScreenContent() {
           <ItemEditorInspectorPanel />
         </PanelErrorBoundary>
       </SplitPanel.Segment>
-      <SlideTimingModal isOpen={timingOpen} onClose={() => setTimingOpen(false)} />
     </SplitPanel.Panel>
+  );
+
+  return (
+    <>
+      {layout}
+      <SlideTimingModal isOpen={timingOpen} onClose={() => setTimingOpen(false)} />
+    </>
   );
 }

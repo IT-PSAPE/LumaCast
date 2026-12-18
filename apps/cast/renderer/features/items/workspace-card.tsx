@@ -21,7 +21,7 @@ export function WorkspaceCard({
         <div className="text-body-sm text-tertiary">
           {pluralize(itemCount, 'item', 'items')}
           {playlistCount > 0 && <> · {pluralize(playlistCount, 'playlist', 'playlists')}</>}
-          {' · includes themes, overlays, page layouts, and referenced media.'}
+          {' · includes themes, overlays, and page layouts. Media files are linked and may need relinking on another computer.'}
         </div>
       </div>
       <Button onClick={onExport} disabled={disabled}>

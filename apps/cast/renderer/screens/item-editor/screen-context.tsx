@@ -29,7 +29,7 @@ interface ItemEditorScreenContextValue {
     slides: ReturnType<typeof useSlides>['slides'];
     currentSlide: ReturnType<typeof useSlides>['currentSlide'];
     currentSlideIndex: ReturnType<typeof useSlides>['currentSlideIndex'];
-    liveSlideIndex: ReturnType<typeof useSlides>['liveSlideIndex'];
+    browsedLiveSlideId: ReturnType<typeof useSlides>['browsedLiveSlideId'];
     effectiveElements: ReturnType<typeof useElements>['effectiveElements'];
     hasPendingChanges: boolean;
     isPushingChanges: boolean;
@@ -61,7 +61,7 @@ export function ItemEditorScreenProvider({ children }: { children: ReactNode }) 
     slides,
     currentSlide,
     currentSlideIndex,
-    liveSlideIndex,
+    browsedLiveSlideId,
     setCurrentSlideIndex,
     createSlide,
     duplicateSlide,
@@ -98,7 +98,7 @@ export function ItemEditorScreenProvider({ children }: { children: ReactNode }) 
       slides,
       currentSlide,
       currentSlideIndex,
-      liveSlideIndex,
+      browsedLiveSlideId,
       effectiveElements,
       hasPendingChanges,
       isPushingChanges,
@@ -133,7 +133,7 @@ export function ItemEditorScreenProvider({ children }: { children: ReactNode }) 
     handleSaveChanges,
     hasPendingChanges,
     isPushingChanges,
-    liveSlideIndex,
+    browsedLiveSlideId,
     moveSlide,
     notesPanel,
     openCreateItem,

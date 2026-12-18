@@ -24,8 +24,8 @@ export function classifyTakeReason(params: {
     currentOutputItemRef,
     currentLiveIndex,
   } = params;
-  const sameOutputEntry = targetEntryId !== null && currentOutputEntryId === targetEntryId;
-  const sameOutputItem = itemRefsEqual(targetItemRef, currentOutputItemRef);
+  const sameOutputEntry = currentOutputEntryId === targetEntryId;
+  const sameOutputItem = targetItemRef !== null && itemRefsEqual(targetItemRef, currentOutputItemRef);
   if (!sameOutputEntry || !sameOutputItem) return 'crossItem';
   if (currentLiveIndex >= 0 && Math.abs(targetIndex - currentLiveIndex) === 1) return 'sequential';
   return 'jump';

@@ -15,4 +15,4 @@ export type { SlideBrowserContentVariant } from './use-deck-browser-view';
 export { useSlideBulkActions } from './use-slide-bulk-actions';
 export { useSlideListSelection } from './use-slide-list-selection';
 export { useSlideNotesPanel } from './use-slide-notes-panel';
-export { moveSlideIdsAsBlock, persistSlideReorder } from './use-slide-reorder';
+export { moveSlideIdsAsBlock, persistSlideReorder, useSlideReorderTargets } from './use-slide-reorder';

@@ -5,9 +5,7 @@ import { useItemEditorScreen } from './screen-context';
 import { getSlideVisualState } from '../../utils/slides';
 import { ItemEditorSlideListItem } from './item-editor-slide-list-item';
 import { SlideTile } from './slide-tile';
-import { SlideTagManagerProvider } from '../../features/items';
-import { persistSlideReorder } from '../../features/items';
-import { useSlideListSelection } from '../../features/items';
+import { persistSlideReorder, SlideTagManagerProvider, useSlideListSelection, useSlideReorderTargets } from '../../features/items';
 
 const slideId = (slide: ReturnType<typeof useItemEditorScreen>['state']['slides'][number]) => slide.id;
 
@@ -37,12 +35,13 @@ export function ItemEditorSlideList({ getScrollElement }: { getScrollElement: ()
     )
   ), [actions.reorderSlide, actions.setCurrentSlideIndex, currentSlideId, slideIds]);
 
-  const { items: slides, dnd } = useSortableOrder({
+  const { items: slides, dnd: sortableDnd } = useSortableOrder({
     items: state.slides,
     getId: slideId,
     commit: commitReorder,
     selectedIds,
   });
+  const dnd = useSlideReorderTargets(state.slides, sortableDnd);
   const activeSlideIndex = dnd.activeId ? slides.findIndex((slide) => slide.id === dnd.activeId) : -1;
   const activeSlide = activeSlideIndex === -1 ? null : slides[activeSlideIndex];
   const activeElements = activeSlide
@@ -51,7 +50,7 @@ export function ItemEditorSlideList({ getScrollElement }: { getScrollElement: ()
   const activeScene = activeSlide ? actions.getThumbnailScene(activeSlide.id, 'deck-editor') : null;
   const activeVisualState = activeSlide ? getSlideVisualState(
     activeSlideIndex,
-    state.liveSlideIndex,
+    activeSlide.id === state.browsedLiveSlideId ? activeSlideIndex : -1,
     state.currentSlideIndex,
     activeElements,
   ) : null;

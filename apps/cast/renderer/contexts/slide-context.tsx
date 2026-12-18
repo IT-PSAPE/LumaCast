@@ -19,6 +19,7 @@ export function SlideProvider({ children }: { children: ReactNode }) {
     slides: sel.slides,
     currentSlideIndex: sel.currentSlideIndex,
     liveSlideIndex: sel.liveSlideIndex,
+    browsedLiveSlideId: sel.browsedLiveSlideId,
     currentSlide: sel.currentSlide,
     liveSlide: sel.liveSlide,
     liveElements: sel.liveElements,
@@ -27,7 +28,7 @@ export function SlideProvider({ children }: { children: ReactNode }) {
     slideElementsById: sel.slideElementsById,
     isOutputArmedOnCurrent: sel.isOutputArmedOnCurrent,
   }), [
-    sel.currentSlide, sel.currentSlideIndex, sel.isOutputArmedOnCurrent, sel.liveElements, sel.liveSlide,
+    sel.browsedLiveSlideId, sel.currentSlide, sel.currentSlideIndex, sel.isOutputArmedOnCurrent, sel.liveElements, sel.liveSlide,
     sel.liveSlideIndex, sel.nextLiveElements, sel.nextLiveSlide, sel.slideElementsById, sel.slides,
   ]);
 

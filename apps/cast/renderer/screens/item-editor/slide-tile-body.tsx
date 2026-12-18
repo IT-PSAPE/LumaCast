@@ -19,6 +19,7 @@ export interface SlideTileProps {
   isSelected: boolean;
   isLive: boolean;
   isEmpty: boolean;
+  isGenerated?: boolean;
   actionSlideIds: Id[];
   onSelect: (extendRange: boolean, toggleSelection?: boolean) => void;
   containerRef?: Ref<HTMLDivElement>;
@@ -28,7 +29,7 @@ export interface SlideTileProps {
   overlay?: boolean;
 }
 
-export function SlideTileBody({ slideId, scene, index, isActive, isSelected, isLive, isEmpty, actionSlideIds, onSelect, containerRef, containerStyle, dragging = false, dragHandleProps, overlay = false }: SlideTileProps) {
+export function SlideTileBody({ slideId, scene, index, isActive, isSelected, isLive, isEmpty, isGenerated = false, actionSlideIds, onSelect, containerRef, containerStyle, dragging = false, dragHandleProps, overlay = false }: SlideTileProps) {
   const { slides, slideTagsById } = useProjectContent();
   const slide = slides.find((entry) => entry.id === slideId);
   const tagColors = getLabelColors(slide?.tagId ? slideTagsById.get(slide.tagId)?.colorKey ?? null : null);
@@ -47,7 +48,7 @@ export function SlideTileBody({ slideId, scene, index, isActive, isSelected, isL
           else if (containerRef) containerRef.current = node;
         }}
         style={containerStyle}
-        className={dragging ? 'select-none cursor-grabbing shadow-lg' : 'select-none cursor-grab active:cursor-grabbing'}
+        className={isGenerated ? 'select-none cursor-pointer' : dragging ? 'select-none cursor-grabbing shadow-lg' : 'select-none cursor-grab active:cursor-grabbing'}
         onClick={overlay ? undefined : (event) => onSelect(event.shiftKey, event.metaKey || event.ctrlKey)}
         onDoubleClick={overlay ? undefined : (event) => { if (!event.shiftKey && !event.metaKey && !event.ctrlKey) onSelect(false); }}
         selected={isSelected}

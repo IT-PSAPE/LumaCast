@@ -12,6 +12,7 @@ export interface SlideDataValue {
   slides: Slide[];
   currentSlideIndex: number;
   liveSlideIndex: number;
+  browsedLiveSlideId: Id | null;
   currentSlide: Slide | null;
   liveSlide: Slide | null;
   liveElements: SlideElement[];

@@ -61,7 +61,7 @@ export function PlaylistRowBody({
       confirmLabel: 'Delete',
       tone: 'danger',
     });
-    if (ok) await deletePlaylist(playlist.id);
+    if (ok) await deletePlaylist(playlist.id).catch(() => undefined);
   }
 
   return (
@@ -101,8 +101,8 @@ export function PlaylistRowBody({
             </>
           ) : (
             <>
-              <ContextMenu.Item onSelect={() => { void movePlaylist(playlist.id, 'up'); }}>Move up</ContextMenu.Item>
-              <ContextMenu.Item onSelect={() => { void movePlaylist(playlist.id, 'down'); }}>Move down</ContextMenu.Item>
+              <ContextMenu.Item onSelect={() => { void movePlaylist(playlist.id, 'up').catch(() => undefined); }}>Move up</ContextMenu.Item>
+              <ContextMenu.Item onSelect={() => { void movePlaylist(playlist.id, 'down').catch(() => undefined); }}>Move down</ContextMenu.Item>
               <ContextMenu.Separator />
               <ContextMenu.Item onSelect={() => { renameRef.current?.startEditing(); }}>Rename</ContextMenu.Item>
               <ContextMenu.Item onSelect={() => setIconAnchor(iconRef.current)}>Change icon</ContextMenu.Item>

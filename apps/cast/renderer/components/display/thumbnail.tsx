@@ -211,12 +211,16 @@ function renderOverlay(overlay: ReactElement<ThumbnailOverlayProps>) {
 
 function getOverlayChildKey(children: ReactNode): string {
   if (!isValidElement(children)) return typeof children === 'string' ? children : 'overlay';
-  const childType = typeof children.type === 'string'
-    ? children.type
-    : ('displayName' in children.type && typeof children.type.displayName === 'string')
-      ? children.type.displayName
-      : ('name' in children.type && typeof children.type.name === 'string')
-        ? children.type.name
+  // Fragments have a symbol for their type. Only inspect names on objects
+  // and functions, including memoized and forwarded components.
+  const type: unknown = children.type;
+  const namedType = (typeof type === 'object' && type !== null) || typeof type === 'function' ? type : null;
+  const childType = typeof type === 'string'
+    ? type
+    : namedType && 'displayName' in namedType && typeof namedType.displayName === 'string'
+      ? namedType.displayName
+      : namedType && 'name' in namedType && typeof namedType.name === 'string'
+        ? namedType.name
         : 'component';
   return `${childType}:${children.key ?? ''}`;
 }
