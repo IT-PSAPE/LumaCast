@@ -15,7 +15,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { dng } from '../tests/packages/photo-library/src/synthetic-dng.mjs';
+import { dng } from './fixtures/photo-imaging-portable/synthetic-dng.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const imagingDir = path.join(repoRoot, 'packages/photo-imaging');
