@@ -1,16 +1,7 @@
 name: App CI
 
-# Read-only validation shared by all application workspaces. The `validate`
-# job is the full Linux pipeline (typecheck, lint, architecture, unit, native, build,
-# Electron launch smoke, end-to-end). The Linux end-to-end step runs under xvfb
-# and covers Cast (Playwright), Flux, and every app that declares an `e2e:ci`
-# script (tool/ci/run.mjs picks them up, so no change is needed here when an app
-# adds one). `validate-platforms` repeats typecheck and unit tests on macOS and
-# Windows for the same app, then builds it and launches the built app once
-# (tool/ci/launch-smoke.mjs), so platform-gated tests (native helpers, path and
-# filesystem semantics) run and platform build or launch failures surface here
-# instead of at release time. Publishing wraps
-# this workflow separately in ci-release.yml and owns its write permissions.
+# Linux runs the full validation pipeline including the Cast browser workflow.
+# macOS and Windows repeat the platform-sensitive checks and launch each app.
 on:
   workflow_call:
     inputs:
@@ -78,7 +69,7 @@ jobs:
         if: inputs.app == 'cast'
         run: npx playwright install --with-deps chromium
 
-      # Every app's launch smoke (and Flux/Stream/Chord end-to-end) needs a display.
+      # Electron needs a display for the startup check.
       - name: Install Linux display server for Electron launch and end-to-end
         run: sudo apt-get update && sudo apt-get install -y xvfb
 

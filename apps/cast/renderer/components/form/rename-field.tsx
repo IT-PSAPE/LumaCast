@@ -122,8 +122,6 @@ export const RenameField = forwardRef<RenameFieldHandle, RenameFieldProps>(funct
     }
 
     return (
-        // No `type` prop: Base UI's <Input> renders a bare <input>, and the
-        // e2e suite scopes rename edits through `input:not([type])`.
         <Input
             ref={inputRef}
             aria-label={label}

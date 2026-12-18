@@ -33,8 +33,7 @@ function errorMessage(error: unknown): string {
 
 /**
  * Runs one export to completion, cancellation, or failure, reporting through
- * the store's exportJob. Independent of React so the dialog hook and a dev
- * smoke test share the exact same path.
+ * the store's exportJob.
  */
 export async function startExport(
   settings: ExportSettings,
@@ -110,22 +109,6 @@ export async function startExport(
     }
     registry.release(operation);
   }
-}
-
-// Development only: lets the CDP smoke test start a real export. The output
-// path must come from `chooseExportPath` (main only opens approved paths), so
-// the hook runs the normal dialog flow; a smoke script stubs the native save
-// dialog in the main process (`dialog.showSaveDialog`) to answer it.
-// Dead-code eliminated from production bundles.
-if (import.meta.env.DEV && typeof window !== 'undefined') {
-  (window as unknown as { __lumachordStartExport?: unknown }).__lumachordStartExport =
-    async (settings: ExportSettings) => {
-      const api = window.lumachord;
-      const { document } = useChordStore.getState();
-      const outputPath = await api?.chooseExportPath(exportFileName(document.project.title, settings), extensionFor(settings));
-      if (!outputPath) return;
-      await startExport(settings, new AbortController(), { outputPath });
-    };
 }
 
 export function useExport(): UseExportResult {

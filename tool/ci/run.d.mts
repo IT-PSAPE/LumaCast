@@ -19,6 +19,5 @@ export const SHARED_STEPS: Set<string>;
 export function parseArgs(argv: string[]): RunOptions;
 export function planFor(app: string, graph: DependencyGraph, options: RunOptions): PlanEntry[];
 export function planForSelection(apps: string[], graph: DependencyGraph, options: RunOptions): PlanEntry[];
-export function e2eCommandFor(app: string, rootDir?: string): { executable: string; args: string[]; env: Record<string, string> } | null;
 export function commandSpec(executable: string, args: string[], platform?: NodeJS.Platform): { command: string; args: string[]; shell: boolean };
 export function main(argv: string[]): number;

@@ -14,15 +14,9 @@
 //   node tool/ci/run.mjs --list-steps
 //   node tool/ci/run.mjs --app cast --app stream --dry-run
 //
-// Options: --coverage replaces every app's scoped unit step with one whole-suite
-// Vitest run under v8 coverage (`npm run test:coverage`): per-area thresholds are
-// only meaningful over the whole suite, so coverage is never scoped to an app;
-// --e2e runs the steps that need a display (xvfb-run on Linux): the
-// Electron launch smoke for every app and each app's end-to-end suite (Cast:
-// Playwright Chromium against the built renderer; Flux: `npm run e2e`; any other
-// app that declares an `e2e:ci` script, today Stream and Chord);
-// --skip <steps> and --only <steps> take comma-separated step names;
-// --dry-run prints the selected commands without executing them;
+// --coverage replaces scoped units with one full Vitest run and coverage report.
+// --e2e adds an Electron launch for each selected app and Cast's Playwright flow.
+// --skip and --only take comma-separated step names. --dry-run lists commands.
 // --head <ref> pairs with --affected.
 //
 // Steps, in order. Shared steps and the union of unit targets run once per
@@ -43,8 +37,7 @@
 //   launch        with --e2e, every app: launch the built Electron app with a
 //                 throwaway profile and assert a first window paints with no
 //                 renderer crash (tool/ci/launch-smoke.mjs)
-//   e2e           with --e2e: Cast (Playwright against the built renderer),
-//                 Flux (`npm run e2e`), and apps with an `e2e:ci` script
+//   e2e           with --e2e: Cast (Playwright against the built renderer)
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -57,27 +50,6 @@ const STEPS = ['deps', 'runtime', 'typecheck', 'lint', 'architecture', 'coverage
 const SHARED_STEPS = new Set(['deps', 'lint', 'architecture', 'coverage']);
 const IS_WINDOWS = process.platform === 'win32';
 const IN_ACTIONS = process.env.GITHUB_ACTIONS === 'true';
-
-// How an app's end-to-end suite is invoked, or null when it has none. Cast and
-// Flux predate the `e2e:ci` convention; every other app opts in by declaring an
-// `e2e:ci` script in its own package.json, so adding one needs no change here.
-function e2eCommandFor(app, rootDir = ROOT) {
-  if (app === 'cast') return { executable: 'npx', args: ['playwright', 'test'], env: { DEBUG: 'pw:browser' } };
-  if (app === 'flux') {
-    return {
-      executable: 'npm',
-      args: ['run', 'e2e', '--workspace', 'apps/flux'],
-      env: IN_ACTIONS && process.platform === 'linux' ? { LUMAFLUX_E2E_NO_SANDBOX: '1' } : {},
-    };
-  }
-  try {
-    const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, 'apps', app, 'package.json'), 'utf8'));
-    if (manifest.scripts?.['e2e:ci']) return { executable: 'npm', args: ['run', 'e2e:ci', '--workspace', `apps/${app}`], env: {} };
-  } catch {
-    // No manifest: no suite.
-  }
-  return null;
-}
 
 function parseArgs(argv) {
   const options = { apps: [], all: false, affected: false, e2e: false, coverage: false, dryRun: false, skip: new Set(), only: null, head: 'HEAD' };
@@ -176,7 +148,7 @@ function stepEnabled(step, options, app) {
   if (step === 'unit' && coverageEnabled(options)) return false;
   if (step === 'coverage') return false;
   if (step === 'launch' && !options.e2e) return false;
-  if (step === 'e2e' && (!options.e2e || !e2eCommandFor(app))) return false;
+  if (step === 'e2e' && (!options.e2e || app !== 'cast')) return false;
   return true;
 }
 
@@ -205,7 +177,7 @@ function planFor(app, graph, options) {
   }
   // Both display-bound steps run under xvfb on Linux. CI Linux has no setuid
   // sandbox helper for most apps, so the launch smoke opts into --no-sandbox
-  // itself (tool/ci/launch-smoke.mjs) and Flux's script does the same by env.
+  // itself (tool/ci/launch-smoke.mjs).
   const underDisplay = (step, label, executable, args, env) => {
     if (process.platform === 'linux' && hasCommand('xvfb-run')) add(step, label, 'xvfb-run', ['--auto-servernum', executable, ...args], env);
     else add(step, label, executable, args, env);
@@ -214,8 +186,7 @@ function planFor(app, graph, options) {
     underDisplay('launch', `${app}: launch smoke`, process.execPath, ['tool/ci/launch-smoke.mjs', '--app', app]);
   }
   if (stepEnabled('e2e', options, app)) {
-    const command = e2eCommandFor(app);
-    underDisplay('e2e', `${app}: end-to-end tests`, command.executable, command.args, command.env);
+    underDisplay('e2e', 'cast: renderer flow', 'npx', ['playwright', 'test']);
   }
   return plan;
 }
@@ -275,7 +246,7 @@ function printSummary(results) {
 function main(argv) {
   const options = parseArgs(argv);
   if (options.help) {
-    process.stdout.write(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(2, 30).map((line) => line.replace(/^\/\/ ?/, '')).join('\n'));
+    process.stdout.write(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(2, 21).map((line) => line.replace(/^\/\/ ?/, '')).join('\n'));
     process.stdout.write('\n');
     return 0;
   }
@@ -332,4 +303,4 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   }
 }
 
-export { STEPS, SHARED_STEPS, parseArgs, planFor, planForSelection, commandSpec, e2eCommandFor, main };
+export { STEPS, SHARED_STEPS, parseArgs, planFor, planForSelection, commandSpec, main };

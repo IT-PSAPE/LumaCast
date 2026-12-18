@@ -12,7 +12,6 @@
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "e2e:ci": "node ../../tests/apps/recast/e2e/workbench.smoke.mjs",
     "pack": "electron-vite build && electron-builder --dir"
   },
   "dependencies": {

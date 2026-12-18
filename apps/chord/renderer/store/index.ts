@@ -9,10 +9,3 @@ import { createChordStore } from './create-store';
 export const useChordStore = createChordStore(getApi());
 export { createChordStore };
 export type { ChordStoreImpl } from './create-store';
-
-// Development only: lets an automated smoke test (Playwright over CDP) drive
-// the real store without native dialogs. Stripped from production bundles by
-// Vite's dead-code elimination of `import.meta.env.DEV`.
-if (import.meta.env.DEV && typeof window !== 'undefined') {
-  (window as unknown as { __lumachordStore?: typeof useChordStore }).__lumachordStore = useChordStore;
-}
