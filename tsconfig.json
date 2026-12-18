@@ -1,15 +1,6 @@
 {
-  // Root typecheck: Cast sources plus every package, the test tree, and the
-  // checked-in TS tooling. @renderer here is Cast-only (for Cast sources and
-  // Cast tests). The Chord, Cloud and Flux renderers are excluded here and the
-  // other apps' sources are only partly included (Stream's main and renderer,
-  // for one, are not): each app is checked through its own tsconfig, so a
-  // foreign alias never silently typechecks them. `npm run typecheck` runs this
-  // project and then every workspace's `typecheck` script, which together cover
-  // the whole repository; running bare `tsc --noEmit` covers only what is
-  // listed below. tests/tool/typecheck-coverage.test.ts keeps every app's own
-  // tsconfig including all of its source directories. TS "paths" replaces base paths wholesale,
-  // so the full @lumacast/* table is repeated with the Cast @renderer/*.
+  // The root checks Cast, shared packages, tests and tooling. Each app also
+  // typechecks with its own renderer alias via npm run typecheck.
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "paths": {
@@ -63,7 +54,6 @@
     "tests/**/*.tsx",
     "tool/browser-preview/**/*.ts",
     "vitest.config.ts",
-    "vitest.setup.ts",
     "playwright.config.ts"
   ],
   "exclude": ["**/node_modules", "**/out", "**/dist", "apps/chord/renderer", "apps/cloud/renderer", "apps/flux/renderer", "packages/stream-host/src/yazl.d.ts"]

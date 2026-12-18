@@ -22,11 +22,6 @@ export function unregisterSecretForRedaction(value: string): void {
   registeredSecrets.delete(value);
 }
 
-// Exposed for tests only — not part of the module's public contract.
-export function __clearRegisteredSecretsForTests(): void {
-  registeredSecrets.clear();
-}
-
 function maskKeepingPrefix(matched: string): string {
   const prefix = matched.slice(0, 4);
   return `${prefix}…${REDACTED}`;

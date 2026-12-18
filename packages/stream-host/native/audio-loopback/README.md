@@ -14,5 +14,3 @@ CLI contract:
 - `AudioLoopback.exe capture --pid <pid> --path <expected-executable-path>` writes raw interleaved stereo float32 little-endian PCM at 48 kHz to stdout. Supply the executable path returned by `list`. The helper checks the path before activation and revalidates the live process image after WASAPI activation before writing any PCM, preventing a stale or reused PID from capturing a different application. Capture ends when stdin reaches EOF or the selected process exits. Diagnostics go to stderr.
 
 Process capture uses the Windows process-loopback activation API, available on Windows build 20348 and newer. Older systems can list applications but capture exits with an unsupported-version diagnostic. The native capture path requires a real Windows 11 / Windows Server 2022 or newer host for runtime verification; a Windows 10 build 19045 host can only verify the rejection path.
-
-Run the dependency-free contract smoke checks with `powershell -ExecutionPolicy Bypass -File .\smoke-test.ps1` from this directory.

@@ -21,7 +21,7 @@
 //                                package's dependents, as above.
 // - shared build/test tooling  → every app: root manifests and lockfile, root
 //                                TS/Vitest/Playwright configuration, `tool/`,
-//                                `scripts/`, `tests/tool/`, `tests/benchmarks/`,
+//                                `scripts/`, `tests/tool/`,
 //                                and `.github/`.
 // - documentation              → no app: `docs/`, Markdown outside a workspace,
 //                                editor and agent configuration, git metadata.
@@ -47,13 +47,12 @@ const SHARED_FILES = new Set([
   'tsconfig.json',
   'tsconfig.base.json',
   'vitest.config.ts',
-  'vitest.setup.ts',
   'playwright.config.ts',
   'playwright.webserver.cjs',
   '.nvmrc',
   '.npmrc',
 ]);
-const SHARED_DIRECTORIES = ['.github', 'tool', 'scripts', 'tests/tool', 'tests/benchmarks'];
+const SHARED_DIRECTORIES = ['.github', 'tool', 'scripts', 'tests/tool'];
 
 // Paths that never change what any app builds or how it is tested.
 const DOCUMENTATION_FILES = new Set(['.gitignore', '.gitattributes', '.editorconfig', 'LICENSE', 'LICENSE.md', 'CODEOWNERS']);
@@ -261,7 +260,6 @@ export function testPathsFor(app, graph) {
     `tests/apps/${app}/`,
     ...packages.map((pkg) => `tests/packages/${pkg}/`),
     'tests/tool/',
-    'tests/benchmarks/',
   ];
 }
 

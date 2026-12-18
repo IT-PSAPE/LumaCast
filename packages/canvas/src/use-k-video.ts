@@ -765,34 +765,3 @@ export function useKVideo(
 
   return tracked.src === src ? tracked.media : renderMedia;
 }
-
-export function __resetVideoPoolForTests() {
-  for (const entry of layerRegistry.values()) {
-    entry.cleanup();
-  }
-  for (const entry of retiredLayerRegistry.values()) {
-    entry.cleanup();
-  }
-  for (const entry of pendingWarmClaims.values()) {
-    entry.cleanup();
-  }
-  for (const entry of retiredWarmClaims.values()) {
-    entry.cleanup();
-  }
-  layerRegistry.clear();
-  retiredLayerRegistry.clear();
-  pendingWarmClaims.clear();
-  retiredWarmClaims.clear();
-  layerListeners.clear();
-  instanceRegistry.clear();
-  instanceStatuses.clear();
-  pendingConsumedClaimCleanup.forEach((timerId) => window.clearTimeout(timerId));
-  pendingConsumedClaimCleanup.clear();
-  nextVideoInstanceId = 0;
-  nextVideoAccessOrder = 1;
-  warmIssuedCount = 0;
-  warmHitCount = 0;
-  warmMissCount = 0;
-  warmWastedCount = 0;
-  currentVideoPoolStats = computeVideoPoolStats();
-}

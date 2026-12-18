@@ -177,25 +177,6 @@ export function readLogSession(filePath: string, offset: number, limit: number):
   return { totalBytes, nextOffset: totalBytes, lines: trimmed };
 }
 
-// Deterministically closes the session write stream, resolving only once
-// any buffered writes have actually been flushed, so tests can tear down a
-// temp log directory without racing an in-flight async write (which would
-// otherwise surface as an unhandled 'error' event once the directory is
-// gone). Not used by production code — initializeLogger's module-level
-// singleton is expected to live for the app's whole session.
-export function __closeLoggerForTests(): Promise<void> {
-  return new Promise((resolve) => {
-    const stream = writeStream;
-    writeStream = null;
-    if (!stream) {
-      resolve();
-      return;
-    }
-    stream.on('error', () => resolve());
-    stream.end(() => resolve());
-  });
-}
-
 function patchConsole(method: ConsoleMethod): void {
   const original = console[method].bind(console);
   console[method] = (...args: unknown[]) => {

@@ -8,6 +8,3 @@ export function requestRecoveryInfo(): Promise<RecoveryInfo> {
   recoveryInfoRequest ??= castApi.takeRecoveryInfo?.() ?? Promise.resolve({ recovered: false, liveState: null });
   return recoveryInfoRequest;
 }
-export function resetRecoveryInfoRequestForTests(): void {
-  recoveryInfoRequest = null;
-}

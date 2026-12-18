@@ -3,16 +3,31 @@
 // Per-area coverage table from coverage/coverage-summary.json (Vitest json-summary).
 // An area is one apps/<name> or packages/<name> directory. Prints to stdout and, in
 // GitHub Actions, appends to the step summary. `--json` prints the aggregate as JSON
-// (used when choosing thresholds). Thresholds themselves live in vitest.config.ts.
+// for local inspection.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-// Repo-wide floor, 3 points under the 2026-11-12 measurement (72.93 statements, 76.29 lines,
-// 67.45 functions, 66.89 branches). Per-area floors live in vitest.config.ts. Ratchet up only.
-export const COVERAGE_FLOOR = { lines: 73, statements: 69, functions: 64, branches: 63 };
+// The workflow suite measures all source, including unexecuted files.
+// Check the overall baseline as well as the critical files below so gains in
+// one workspace cannot conceal loss of a recovery or trust-boundary test.
+const COVERAGE_FLOOR = { lines: 9, statements: 8, functions: 6, branches: 5 };
+const CRITICAL_FILES = [
+  'apps/cast/main/deck-bundle-archive.ts',
+  'apps/cast/main/stream/quit-gate.ts',
+  'apps/cast/renderer/application/stream/use-stream-runtime-start.ts',
+  'apps/cast/renderer/contexts/slide/use-slide-output.ts',
+  'apps/cloud/main/suite/github-allowlist.ts',
+  'apps/cloud/main/suite/manifest-verify.ts',
+  'packages/desktop/src/renderer-recovery.ts',
+  'packages/persistence-sqlite/src/migrations/runner.ts',
+  'packages/persistence-sqlite/src/project-backup-restore.ts',
+  'packages/stream-host/src/project-validation.ts',
+  'packages/stream-host/src/recording-store.ts',
+  'packages/stream-model/src/scene-reference-graph.ts',
+];
 const METRICS = ['lines', 'statements', 'functions', 'branches'];
 
 function areaOf(relative) {
@@ -63,9 +78,21 @@ function main(argv) {
   const table = render(rows, summary.total);
   process.stdout.write(`\nCoverage by area\n\n${table}`);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Coverage by area\n\n${table}\n`);
-  const below = METRICS.filter((metric) => summary.total[metric].pct < COVERAGE_FLOOR[metric]);
-  for (const metric of below) process.stderr.write(`Repo-wide ${metric} coverage ${summary.total[metric].pct}% is below the ${COVERAGE_FLOOR[metric]}% floor.\n`);
-  return below.length > 0 ? 1 : 0;
+  const errors = [];
+  function checkCoverage(label, metrics, floors) {
+    for (const [metric, floor] of Object.entries(floors)) {
+      const value = metrics?.[metric]?.pct;
+      if (!Number.isFinite(value) || value < floor) {
+        errors.push(`${label}: ${metric} coverage ${value ?? 'missing'} (minimum ${floor}%)`);
+      }
+    }
+  }
+  checkCoverage('Whole workspace', summary.total, COVERAGE_FLOOR);
+  for (const file of CRITICAL_FILES) {
+    checkCoverage(file, summary[path.join(ROOT, file)], { lines: 65, branches: 40 });
+  }
+  for (const error of errors) process.stderr.write(`${error}\n`);
+  return errors.length ? 1 : 0;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));

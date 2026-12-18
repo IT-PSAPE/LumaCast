@@ -1,1 +1,0 @@
-export { cloudScene } from './scene';

@@ -50,9 +50,7 @@ export default defineConfig([
     'packages/stream-host/native/**',
     'packages/ndi-native/build/**',
     'packages/ndi-native/vendor/**',
-    // Deliberately malformed inputs for the architecture checker's own tests.
-    'tool/fixtures/**',
-    'tests/**/fixtures/**',
+    'tool/fixtures/photo-imaging-portable/**',
   ]),
 
   js.configs.recommended,
@@ -199,25 +197,9 @@ export default defineConfig([
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
 
-  // End-to-end scripts run Node-side but pass callbacks that execute in the
-  // page, so both global sets apply.
+  // The Electron launch check evaluates callbacks in the renderer.
   {
-    files: ['apps/*/e2e/**/*.mjs', 'tests/**/*.smoke.mjs', 'tool/ci/launch-smoke.mjs'],
+    files: ['tool/ci/launch-smoke.mjs', 'tests/**/*.{ts,tsx}'],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },
-
-  // Tests run in both node and jsdom, and use vitest globals.
-  {
-    files: ['tests/**/*.{ts,tsx}', 'vitest.setup.ts'],
-    languageOptions: { globals: { ...globals.node, ...globals.browser } },
-    // The one test override: hoisted vi.mock factories, fake component props and
-    // partial Electron/IPC doubles are deliberately loosely typed, and typing
-    // every double precisely would add noise without catching defects.
-    rules: { '@typescript-eslint/no-explicit-any': 'off' },
-  },
-
-  // TEMPORARY (wave 6a): the jsx-a11y and @base-ui restrictions above are errors everywhere, but
-  // the files below still carry violations (baseline: scratchpad/review/wave6-lint-baseline.md).
-  // Each app agent fixes its app's violations and DELETES that app's entry here; remove the
-  // whole block when the last entry is gone. Only the new rules are off, and only per listed file.
 ]);

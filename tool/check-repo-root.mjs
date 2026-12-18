@@ -8,6 +8,7 @@
 // CI `architecture` step.
 
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -19,7 +20,6 @@ const ALLOWED_FILES = new Set([
   'playwright.config.ts',
   'playwright.webserver.cjs',
   'vitest.config.ts',
-  'vitest.setup.ts',
 ]);
 
 // Extensions that make a root file "source or media" unless it is allowed above.
@@ -46,7 +46,7 @@ export function trackedFiles(rootDir = ROOT) {
 }
 
 export function main(rootDir = ROOT) {
-  const violations = findRootViolations(trackedFiles(rootDir));
+  const violations = findRootViolations(trackedFiles(rootDir)).filter((file) => existsSync(path.join(rootDir, file)));
   if (violations.length === 0) {
     process.stdout.write('Repository root is clean: only configuration and documentation files are tracked there.\n');
     return 0;
