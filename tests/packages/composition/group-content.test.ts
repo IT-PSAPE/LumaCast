@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { cloneElementsWithNewIds, slideElementsText, ungroupElement, type GroupElementPayload, type SlideElement } from '@lumacast/composition';
-import { slideText, buildTimedCues } from '../../../apps/cast/renderer/features/playback/audio-sync-export';
 
 function text(id: string, content: string, visible = true): SlideElement {
   return {
@@ -47,9 +46,6 @@ describe('group content', () => {
     ];
     const expected = 'First\nRich\nLast';
     expect(slideElementsText(elements)).toBe(expected);
-    expect(slideText(elements)).toBe(expected);
-    expect(buildTimedCues([{ id: 'marker', timeMs: 200, slideId: 'slide' }], new Map([['slide', { elements }]])))
-      .toEqual([{ order: 1, startMs: 200, endMs: null, text: expected }]);
   });
 
   it('keeps children hidden when ungrouping a hidden group', () => {

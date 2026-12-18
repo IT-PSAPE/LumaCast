@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ItemRef, Slide, SlideElement } from '@lumacast/composition';
+import type { ItemRef, Slide } from '@lumacast/composition';
 import type { AudioSlideMarker, PlaybackSchedule } from '@lumacast/automation';
 import {
   assignUnassignedMarkers, buildAudioSyncScheduleId, canEnableAudioSync,
   reassignMarkersForSlides, useAudioSync,
 } from '../../../apps/cast/renderer/features/playback/audio-sync-editor';
-import { buildTimedCues, slideText } from '../../../apps/cast/renderer/features/playback/audio-sync-export';
 
 const fixture = vi.hoisted(() => ({
   asset: 'audio-a' as string | null,
@@ -85,23 +84,6 @@ describe('audio sync marker assignments', () => {
     expect(canEnableAudioSync({ enabled: false, itemRef: lyric, markers: [marker('a', 100, 'slide-1')] }, slides)).toBe(true);
     expect(markers[1].slideId).toBe('explicit');
   });
-
-  it('exports sorted text from bound slides and blanks missing bindings', () => {
-    const text = {
-      id: 'text', slideId: 'slide-1', type: 'text', x: 0, y: 0, width: 100, height: 50,
-      rotation: 0, opacity: 1, zIndex: 0, layer: 'content',
-      payload: { text: 'First line', fontFamily: 'Arial', fontSize: 20, color: '#fff', alignment: 'left' },
-      createdAt: '', updatedAt: '',
-    } satisfies SlideElement;
-    expect(slideText([text])).toBe('First line');
-    const markers = [marker('missing', 300, 'absent'), marker('first', 100, 'slide-1'), marker('unbound', 200)];
-    expect(buildTimedCues(markers, new Map([['slide-1', { elements: [text] }]]))).toEqual([
-      { order: 1, startMs: 100, endMs: null, text: 'First line' },
-      { order: 2, startMs: 200, endMs: null, text: '' },
-      { order: 3, startMs: 300, endMs: null, text: '' },
-    ]);
-    expect(markers[0].id).toBe('missing');
-  });
 });
 
 describe('audio sync controller', () => {
@@ -110,7 +92,7 @@ describe('audio sync controller', () => {
     expect(result.current.assetId).toBe('audio-a');
     expect(result.current.candidateItems.map((item) => item.title)).toEqual(['Song', 'Deck']);
     act(() => result.current.setEnabled(true));
-    expect(result.current.error).toMatch(/Bind an item/);
+    expect(result.current.error).toMatch(/Attach slides/);
 
     fixture.time = 2.1234;
     act(() => result.current.record());

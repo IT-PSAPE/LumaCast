@@ -14,10 +14,11 @@ export function VolumeControl({ kind, volume, disabled, onChange }: Props) {
         size="sm"
         disabled={disabled}
         valueText={`${percent}%`}
-        title={`${percent}%`}
         onValueChange={(next) => onChange(next / 100)}
-        className="w-16 shrink-0"
-      />
+        className="w-32 shrink-0"
+      >
+        <Slider.Value>{`${percent}%`}</Slider.Value>
+      </Slider>
     </Field>
   );
 }

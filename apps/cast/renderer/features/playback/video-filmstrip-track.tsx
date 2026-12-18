@@ -1,5 +1,4 @@
 import { Slider, Field } from '@lumacast/ui';
-import { formatPlaybackTime } from './format-playback-time';
 import { useVideoFilmstrip } from './use-video-filmstrip';
 
 interface VideoFilmstripTrackProps {
@@ -70,10 +69,6 @@ export function VideoFilmstripTrack({
           />
         </Field>
         <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-white shadow-sm" style={{ left: `${progress}%` }} />
-      </div>
-      <div className="mt-0.5 flex justify-between text-caption tabular-nums text-tertiary">
-        <span>{formatPlaybackTime(safeTime)}</span>
-        <span>{formatPlaybackTime(duration)}</span>
       </div>
     </div>
   );

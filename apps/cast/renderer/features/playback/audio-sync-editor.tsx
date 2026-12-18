@@ -1,23 +1,14 @@
-import { Crosshair, Trash } from '@phosphor-icons/react';
+import { Link, MapPinPlus, Trash } from '@phosphor-icons/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Id } from '@lumacast/kernel';
-import type { ItemRef, Slide, SlideElement } from '@lumacast/composition';
+import type { ItemRef, Slide } from '@lumacast/composition';
 import { createAudioSlideMarker, roundToMs, type AudioSlideMarker, type PlaybackSchedule } from '@lumacast/automation';
-import { formatCues, type CueFormat } from '@lumacast/markers';
-import { Button, DropdownMenu, Switch, Field, CaretDown } from '@lumacast/ui';
+import { Button, DotsThree, DropdownMenu, Select, type MenuEntry } from '@lumacast/ui';
 import { FieldInput } from '@renderer/components/form/field';
 import { useAudio } from '../../contexts/playback/playback-context';
 import { usePlaybackSchedules } from '../../contexts/playback-schedules-context';
 import { useProjectContent } from '../../contexts/use-project-content';
 import { formatPlaybackTime } from './format-playback-time';
-import { buildTimedCues } from './audio-sync-export';
-import { castApi } from '@renderer/runtime/cast-gateway';
-
-const EXPORT_CUE_FORMATS: readonly { format: CueFormat; label: string }[] = [
-  { format: 'csv', label: 'CSV' },
-  { format: 'lrc', label: 'LRC' },
-  { format: 'srt', label: 'SRT' },
-];
 
 // Audio sync records markers at the playhead into one stable schedule per
 // audio asset (`audio:<assetId>`). The schedule borrows content — an optional
@@ -268,7 +259,7 @@ export function useAudioSync(): AudioSyncController {
     const slides = prev.itemRef ? slidesForItemRef(prev.itemRef) : [];
     if (!canEnableAudioSync(prev, slides)) {
       errorAssetRef.current = assetIdRef.current;
-      setError('Bind an item with slides and assign every marker a slide before enabling.');
+      setError('Attach slides and give every marker a slide before syncing.');
       return;
     }
     commit((previous) => ({ ...previous, enabled: true }));
@@ -408,28 +399,110 @@ export function useAudioSync(): AudioSyncController {
   ]);
 }
 
-/** The bound item's display title, or null when nothing is bound or the binding is stale. */
-function matchedCandidateTitle(controller: AudioSyncController): string | null {
-  if (!controller.itemRef) return null;
-  const match = controller.candidateItems.find(
-    (candidate) => candidate.itemRef.type === controller.itemRef!.type && candidate.itemRef.id === controller.itemRef!.id,
+/** What the Sync button shows and does. */
+export type SyncButtonState = 'unavailable' | 'ready' | 'synced' | 'out-of-sync';
+
+/**
+ * Unavailable until slides are attached and every marker has a slide. Synced
+ * while markers turn the slides; out of sync once a manual take or clear has
+ * suspended that.
+ */
+export function syncButtonState(controller: AudioSyncController): SyncButtonState {
+  if (!controller.assetId) return 'unavailable';
+  if (controller.enabled) return controller.syncSuspended ? 'out-of-sync' : 'synced';
+  const draft = { enabled: controller.enabled, itemRef: controller.itemRef, markers: controller.markers };
+  return canEnableAudioSync(draft, controller.boundSlides) ? 'ready' : 'unavailable';
+}
+
+const SYNC_TITLES: Record<SyncButtonState, string> = {
+  unavailable: 'Attach slides in More, then give every marker a slide',
+  ready: 'Turn the slides with the markers',
+  synced: 'Slides follow the markers. Press to stop',
+  'out-of-sync': 'A slide was taken by hand. Press to follow the markers again',
+};
+
+/** One labelled button: Sync, Synced (on), or Sync in primary when out of sync. */
+export function SyncButton({ controller }: { controller: AudioSyncController }) {
+  const state = syncButtonState(controller);
+  function handleClick() {
+    if (state === 'ready') controller.setEnabled(true);
+    else if (state === 'synced') controller.setEnabled(false);
+    else if (state === 'out-of-sync') controller.resumeSync();
+  }
+  return (
+    <Button
+      size="md"
+      variant={state === 'out-of-sync' ? 'primary' : 'default'}
+      pressed={state === 'synced'}
+      disabled={state === 'unavailable'}
+      title={SYNC_TITLES[state]}
+      onClick={handleClick}
+    >
+      <Link />
+      {state === 'synced' ? 'Synced' : 'Sync'}
+    </Button>
   );
-  return match ? match.title : null;
 }
 
-function itemTriggerLabel(controller: AudioSyncController): string {
-  if (!controller.itemRef) return 'No item';
-  return matchedCandidateTitle(controller) ?? 'Unknown item';
+/** Add marker at the playhead (also M). */
+export function AddMarkerButton({ controller, disabled }: { controller: AudioSyncController; disabled: boolean }) {
+  return (
+    <Button.Icon size="md" label="Add marker" title="Add marker (M)" disabled={disabled || !controller.assetId} onClick={controller.record}>
+      <MapPinPlus />
+    </Button.Icon>
+  );
 }
 
-/** File-name base for "Export lyrics…" — the bound item's title, or a generic fallback. */
-function exportSuggestedName(controller: AudioSyncController): string {
-  return matchedCandidateTitle(controller) ?? 'lyrics';
+function sameItem(left: ItemRef | null, right: ItemRef): boolean {
+  return left !== null && left.type === right.type && left.id === right.id;
 }
 
-function markerSlideLabel(marker: AudioSlideMarker, slides: Slide[]): string {
-  const index = slides.findIndex((slide) => slide.id === marker.slideId);
-  return index >= 0 ? `Slide ${index + 1}` : 'Unassigned';
+/**
+ * More: "Sync slides with" (lyrics and presentations by title, the attached
+ * one checked, then Detach) and Delete markers. Detach unbinds and turns sync
+ * off but keeps the markers; Delete markers removes every marker and the
+ * attachment for this clip.
+ */
+export function syncMenuEntries(controller: AudioSyncController): MenuEntry[] {
+  const choices = (type: ItemRef['type'], heading: string): MenuEntry[] => {
+    const items = controller.candidateItems.filter((candidate) => candidate.itemRef.type === type);
+    if (items.length === 0) return [];
+    return [
+      { heading },
+      ...items.map((candidate) => ({
+        id: `${candidate.itemRef.type}:${candidate.itemRef.id}`,
+        label: candidate.title,
+        checked: sameItem(controller.itemRef, candidate.itemRef),
+        onSelect: () => controller.setItemRef(candidate.itemRef),
+      })),
+    ];
+  };
+  const items = [...choices('lyric', 'Lyrics'), ...choices('presentation', 'Presentations')];
+  return [
+    {
+      id: 'sync-with',
+      label: 'Sync slides with',
+      children: [
+        ...items,
+        ...(items.length > 0 ? [{ separator: true as const }] : []),
+        { id: 'detach', label: 'Detach', disabled: !controller.itemRef, onSelect: () => controller.setItemRef(null) },
+      ],
+    },
+    { separator: true },
+    { id: 'delete-markers', label: 'Delete markers', danger: true, disabled: !controller.hasSavedSchedule, onSelect: controller.removeSchedule },
+  ];
+}
+
+export function SyncMoreMenu({ controller, disabled }: { controller: AudioSyncController; disabled: boolean }) {
+  const unavailable = disabled || !controller.assetId;
+  return (
+    <DropdownMenu
+      align="end"
+      disabled={unavailable}
+      trigger={<Button.Icon size="md" label="More" disabled={unavailable}><DotsThree /></Button.Icon>}
+      entries={syncMenuEntries(controller)}
+    />
+  );
 }
 
 interface MarkerRowProps {
@@ -438,8 +511,8 @@ interface MarkerRowProps {
   controller: AudioSyncController;
 }
 
+/** The marker popover: its number, time in seconds, timecode, slide, and Remove. Clicking the marker already seeks. */
 export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
-  const label = markerSlideLabel(marker, controller.boundSlides);
   const seconds = marker.timeMs / 1000;
   const hasSlides = Boolean(controller.itemRef) && controller.boundSlides.length > 0;
   // Raw editable text: while typing the input shows exactly what the user
@@ -469,7 +542,7 @@ export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
   }
 
   return (
-    <div className="flex min-w-0 items-center gap-1.5 rounded-control bg-secondary px-1.5 py-1">
+    <div className="flex min-w-0 items-center gap-1.5">
       <span className="w-4 shrink-0 text-right text-caption tabular-nums text-tertiary">{index + 1}</span>
       <FieldInput
         type="number"
@@ -486,122 +559,22 @@ export function MarkerRow({ marker, index, controller }: MarkerRowProps) {
         ariaLabel={`Marker ${index + 1} time in seconds`}
       />
       <span className="shrink-0 text-caption tabular-nums text-tertiary">{formatPlaybackTime(seconds)}</span>
-      <div className="min-w-0 flex-1">
-        {hasSlides ? (
-          <DropdownMenu
-            trigger={(
-              <button
-                type="button"
-                aria-label={`Marker ${index + 1} slide`}
-                className="flex h-7 w-full min-w-0 items-center gap-1 rounded-control bg-tertiary px-1.5 text-body-sm text-secondary"
-              >
-                <span className="flex-1 truncate text-left">{label}</span>
-                <CaretDown className="size-icon-sm shrink-0 text-tertiary" />
-              </button>
-            )}
-            entries={controller.boundSlides.map((slide, slideIndex) => ({
-              id: slide.id,
-              label: `Slide ${slideIndex + 1}`,
-              onSelect: () => controller.setMarkerSlide(marker.id, slide.id),
-            }))}
-          />
-        ) : (
-          <span className="flex h-7 w-full min-w-0 items-center rounded-control bg-tertiary px-1.5 text-body-sm text-tertiary">
-            {label}
-          </span>
-        )}
-      </div>
-      <Button.Icon variant="ghost" label="Seek to marker" onClick={() => controller.seekToMarker(marker.timeMs)}>
-        <Crosshair />
-      </Button.Icon>
-      <Button.Icon variant="ghost" label="Remove marker" onClick={() => controller.removeMarker(marker.id)}>
+      <Select<Id | null>
+        aria-label={`Marker ${index + 1} slide`}
+        size="sm"
+        value={marker.slideId}
+        placeholder="Unassigned"
+        disabled={!hasSlides}
+        onValueChange={(slideId) => { if (slideId) controller.setMarkerSlide(marker.id, slideId); }}
+        className="min-w-0 flex-1"
+      >
+        {controller.boundSlides.map((slide, slideIndex) => (
+          <Select.Option key={slide.id} value={slide.id}>{`Slide ${slideIndex + 1}`}</Select.Option>
+        ))}
+      </Select>
+      <Button.Icon size="md" variant="danger" label="Remove marker" onClick={() => controller.removeMarker(marker.id)}>
         <Trash />
       </Button.Icon>
-    </div>
-  );
-}
-
-interface AudioSyncEditorProps {
-  controller: AudioSyncController;
-}
-
-export function AudioSyncEditor({ controller }: AudioSyncEditorProps) {
-  const { liveSlideElementsBySlideId } = useProjectContent();
-  const [exporting, setExporting] = useState(false);
-  const [exportError, setExportError] = useState<string | null>(null);
-
-  if (!controller.assetId) return null;
-
-  const exportDisabled = exporting || controller.markers.length === 0 || !controller.itemRef;
-
-  async function handleExport(format: CueFormat) {
-    if (exportDisabled) return;
-    setExporting(true);
-    setExportError(null);
-    try {
-      const slidesById = new Map<Id, { elements: SlideElement[] }>();
-      for (const slide of controller.boundSlides) {
-        slidesById.set(slide.id, { elements: liveSlideElementsBySlideId.get(slide.id) ?? [] });
-      }
-      const text = formatCues(buildTimedCues(controller.markers, slidesById), format);
-      await castApi.exportTextFile({
-        suggestedName: exportSuggestedName(controller),
-        extension: format,
-        filterName: format.toUpperCase(),
-        text,
-      });
-    } catch (error) {
-      setExportError(error instanceof Error ? error.message : 'Could not export lyrics.');
-    } finally {
-      setExporting(false);
-    }
-  }
-
-  return (
-    <div data-ui-region="audio-sync-editor" className="flex shrink-0 items-center gap-2">
-      {controller.syncSuspended ? (
-        <Button variant="ghost" onClick={controller.resumeSync}>Resume sync</Button>
-      ) : null}
-      <Field labelPlacement="inline">
-        <Field.Label>Sync</Field.Label>
-        <Switch checked={controller.enabled} onCheckedChange={(next) => controller.setEnabled(next)} />
-      </Field>
-      <DropdownMenu
-        trigger={(
-          <button type="button" aria-label="Bind item" className="flex h-7 w-44 min-w-0 shrink-0 items-center gap-1 rounded-control bg-tertiary px-2 text-body-sm text-primary">
-            <span className="min-w-0 flex-1 truncate text-left">{itemTriggerLabel(controller)}</span>
-            <CaretDown className="size-icon-sm shrink-0 text-tertiary" />
-          </button>
-        )}
-        entries={[
-          { id: 'no-item', label: 'No item', onSelect: () => controller.setItemRef(null) },
-          ...(controller.hasSavedSchedule ? [{ id: 'remove-sync', label: 'Remove sync', onSelect: controller.removeSchedule }] : []),
-          ...controller.candidateItems.map((candidate) => ({
-            id: `${candidate.itemRef.type}:${candidate.itemRef.id}`,
-            label: candidate.title,
-            onSelect: () => controller.setItemRef(candidate.itemRef),
-          })),
-        ]}
-      />
-      <DropdownMenu
-        disabled={exportDisabled}
-        trigger={(
-          <button
-            type="button"
-            aria-label="Export lyrics"
-            className="flex h-7 w-32 min-w-0 shrink-0 items-center gap-1 rounded-control bg-tertiary px-2 text-body-sm text-primary disabled:opacity-50"
-          >
-            <span className="min-w-0 flex-1 truncate text-left">Export lyrics</span>
-            <CaretDown className="size-icon-sm shrink-0 text-tertiary" />
-          </button>
-        )}
-        entries={EXPORT_CUE_FORMATS.map(({ format, label }) => ({
-          id: format,
-          label,
-          onSelect: () => void handleExport(format),
-        }))}
-      />
-      {exportError ? <span role="alert" className="text-caption text-error">{exportError}</span> : null}
     </div>
   );
 }

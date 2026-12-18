@@ -61,7 +61,6 @@ export function AudioWaveformTrack({ src, duration, currentTime, disabled, contr
           </button>;
         }) : null}
       </div>
-      <div className="mt-0.5 flex justify-between text-caption tabular-nums text-tertiary"><span>{formatPlaybackTime(currentTime)}</span><span>{formatPlaybackTime(duration)}</span></div>
       <Popover.Root anchor={selection?.anchor ?? null} open={Boolean(marker)} onOpenChange={(nextOpen) => { if (!nextOpen) setSelection(null); }}>
       <Popover.Content placement="top" className="w-80 max-w-none p-2">
         {marker ? <div data-shortcuts-scope="ignore"><MarkerRow marker={marker} index={controller.markers.indexOf(marker)} controller={controller} /></div> : null}

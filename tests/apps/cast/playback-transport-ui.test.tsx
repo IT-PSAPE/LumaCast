@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlaybackSchedule } from '@lumacast/automation';
 import type { ItemRef, Slide } from '@lumacast/composition';
@@ -12,23 +12,17 @@ const fixture = vi.hoisted(() => ({
   waveform: 'ready' as 'loading' | 'ready' | 'unavailable',
   filmstrip: 'ready' as 'loading' | 'ready' | 'unavailable',
   schedules: [] as PlaybackSchedule[],
-  audio: { pause: vi.fn(), play: vi.fn(), seekTo: vi.fn(), togglePlayback: vi.fn(), toggleMuted: vi.fn(), toggleLoop: vi.fn(), playPrevious: vi.fn(), playNext: vi.fn(), setVolume: vi.fn() },
-  video: { pause: vi.fn(), play: vi.fn(), seekTo: vi.fn(), togglePlayback: vi.fn(), toggleMuted: vi.fn(), toggleLoop: vi.fn(), playPrevious: vi.fn(), playNext: vi.fn(), setVolume: vi.fn() },
+  audio: { pause: vi.fn(), play: vi.fn(), seekTo: vi.fn(), togglePlayback: vi.fn(), toggleMuted: vi.fn(), toggleLoop: vi.fn(), clearAudio: vi.fn(), setVolume: vi.fn() },
+  video: { pause: vi.fn(), play: vi.fn(), seekTo: vi.fn(), togglePlayback: vi.fn(), toggleMuted: vi.fn(), toggleLoop: vi.fn(), setVolume: vi.fn() },
+  clearLayer: vi.fn(),
   save: vi.fn(async (_schedule: PlaybackSchedule) => {}),
   remove: vi.fn(async (_id: string) => {}),
   resume: vi.fn(),
-  exportText: vi.fn(async (_options: object) => {}),
 }));
 const slides = [{ id: 'slide' }, { id: 'slide-2' }] as Slide[];
 const lyrics = [{ id: 'song', title: 'Song title' }];
 const presentations: { id: string; title: string }[] = [];
 const slidesForItemRef = (ref: ItemRef) => ref.id === 'song' ? slides : [];
-const textElements = new Map([['slide', [{
-  id: 'text', slideId: 'slide', type: 'text', x: 0, y: 0, width: 100, height: 50,
-  rotation: 0, opacity: 1, zIndex: 0, layer: 'content',
-  payload: { text: 'Sing this', fontFamily: 'Arial', fontSize: 20, color: '#fff', alignment: 'left' },
-  createdAt: '', updatedAt: '',
-}]]]);
 
 vi.mock('../../../apps/cast/renderer/contexts/playback/playback-context', () => ({
   useAudio: () => ({
@@ -41,6 +35,7 @@ vi.mock('../../../apps/cast/renderer/contexts/playback/playback-context', () => 
     isPlaying: fixture.playing, muted: fixture.muted, loopEnabled: fixture.loop,
     duration: fixture.duration, currentTime: fixture.time, volume: 0.65,
   }),
+  usePresentationLayerActions: () => ({ clearLayer: fixture.clearLayer }),
 }));
 vi.mock('../../../apps/cast/renderer/contexts/workbench-context', () => ({
   useWorkbench: () => ({ overlayStack: { stack: fixture.overlay ? ['dialog'] : [] } }),
@@ -52,7 +47,7 @@ vi.mock('../../../apps/cast/renderer/contexts/playback-schedules-context', () =>
   }),
 }));
 vi.mock('../../../apps/cast/renderer/contexts/use-project-content', () => ({
-  useProjectContent: () => ({ lyrics, presentations, slidesForItemRef, liveSlideElementsBySlideId: textElements }),
+  useProjectContent: () => ({ lyrics, presentations, slidesForItemRef }),
 }));
 vi.mock('../../../apps/cast/renderer/features/playback/use-audio-waveform', () => ({
   useAudioWaveform: () => ({ status: fixture.waveform, peaks: fixture.waveform === 'ready' ? [0.5, 1] : [] }),
@@ -60,7 +55,6 @@ vi.mock('../../../apps/cast/renderer/features/playback/use-audio-waveform', () =
 vi.mock('../../../apps/cast/renderer/features/playback/use-video-filmstrip', () => ({
   useVideoFilmstrip: () => ({ status: fixture.filmstrip, frames: fixture.filmstrip === 'ready' ? ['data:image/jpeg;base64,frame'] : [] }),
 }));
-vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: { exportTextFile: fixture.exportText } }));
 
 class TestPointerEvent extends MouseEvent {
   readonly pointerId: number;
@@ -100,6 +94,17 @@ function scrubSurface(name: string) {
   const slider = screen.getByRole('slider', { name });
   return slider.parentElement!.parentElement!;
 }
+async function openMore() {
+  fireEvent.click(screen.getByRole('button', { name: 'More' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Sync slides with' }));
+}
+async function chooseSlide(marker: string, option: string) {
+  fireEvent.keyDown(screen.getByRole('combobox', { name: marker }), { key: 'ArrowDown' });
+  const item = within(await screen.findByRole('listbox')).getByRole('option', { name: option });
+  fireEvent.pointerDown(item);
+  fireEvent.click(item);
+  await act(async () => {});
+}
 function scrub(name: string) {
   const surface = scrubSurface(name);
   vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue({
@@ -116,16 +121,16 @@ describe('playback transport controls', () => {
     expect(screen.getByRole('slider', { name: 'Audio volume' }).getAttribute('aria-valuetext')).toBe('43%');
     fireEvent.change(screen.getByRole('slider', { name: 'Audio volume' }), { target: { value: '28' } });
     expect(fixture.audio.setVolume).toHaveBeenCalledWith(0.28);
-    fireEvent.click(screen.getByRole('button', { name: 'Previous track' }));
+    expect(screen.getByText('0:03 / 0:20')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Previous|Next/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
     fireEvent.click(screen.getByRole('button', { name: 'Mute audio' }));
     fireEvent.click(screen.getByRole('button', { name: 'Loop audio' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Next track' }));
-    expect(fixture.audio.playPrevious).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop audio' }));
     expect(fixture.audio.togglePlayback).toHaveBeenCalledOnce();
     expect(fixture.audio.toggleMuted).toHaveBeenCalledOnce();
     expect(fixture.audio.toggleLoop).toHaveBeenCalledOnce();
-    expect(fixture.audio.playNext).toHaveBeenCalledOnce();
+    expect(fixture.audio.clearAudio).toHaveBeenCalledOnce();
     scrub('Audio scrubber');
     expect(fixture.audio.pause).toHaveBeenCalledOnce();
     expect(fixture.audio.seekTo).toHaveBeenCalledWith(10);
@@ -186,17 +191,16 @@ describe('playback transport controls', () => {
   it('drives video controls and handles missing or invalid duration', () => {
     const { rerender } = render(<VideoTransportControls />);
     expect(screen.getByText('Video clip')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Previous video' }));
+    expect(screen.queryByRole('button', { name: /Previous|Next/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
     fireEvent.click(screen.getByRole('button', { name: 'Mute video' }));
     fireEvent.click(screen.getByRole('button', { name: 'Loop video' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Next video' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop video' }));
     scrub('Video scrubber');
-    expect(fixture.video.playPrevious).toHaveBeenCalledOnce();
     expect(fixture.video.togglePlayback).toHaveBeenCalledOnce();
     expect(fixture.video.toggleMuted).toHaveBeenCalledOnce();
     expect(fixture.video.toggleLoop).toHaveBeenCalledOnce();
-    expect(fixture.video.playNext).toHaveBeenCalledOnce();
+    expect(fixture.clearLayer).toHaveBeenCalledWith('video');
     expect(fixture.video.pause).toHaveBeenCalledOnce();
     expect(fixture.video.seekTo).toHaveBeenCalledWith(10);
     expect(fixture.video.play).toHaveBeenCalledOnce();
@@ -204,40 +208,55 @@ describe('playback transport controls', () => {
     fixture.duration = Infinity;
     fixture.filmstrip = 'unavailable';
     rerender(<VideoTransportControls />);
-    expect(screen.getByText('No video armed')).toBeTruthy();
+    expect(screen.getByText('No video')).toBeTruthy();
+    expect(screen.getByText('0:00 / 0:00')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Pause' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Stop video' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Loop video' }).hasAttribute('disabled')).toBe(false);
     expect(screen.getByRole('slider', { name: 'Video scrubber' }).hasAttribute('disabled')).toBe(true);
   });
 
   it('disables audio actions when no asset is armed', () => {
     fixture.audioArmed = false;
+    fixture.playing = false;
     fixture.duration = NaN;
     render(<AudioTransportControls />);
-    expect(screen.getByText('No audio armed')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Add marker (M)' }).hasAttribute('disabled')).toBe(true);
-    expect(screen.queryByRole('button', { name: 'Bind item' })).toBeNull();
+    expect(screen.getByText('0:00 / 0:00')).toBeTruthy();
+    expect(screen.getByText('No audio')).toBeTruthy();
+    for (const name of ['Play', 'Stop audio', 'Sync', 'Mute audio', 'Add marker', 'More']) {
+      expect(screen.getByRole('button', { name }).hasAttribute('disabled')).toBe(true);
+    }
+    expect(screen.getByRole('button', { name: 'Loop audio' }).hasAttribute('disabled')).toBe(false);
     expect(screen.getByRole('slider', { name: 'Audio volume' }).hasAttribute('disabled')).toBe(true);
   });
 
-  it('binds and exports live slide text, and reports export failures', async () => {
+  it('attaches slides from More, then syncs, stops and follows again', async () => {
+    const { rerender } = render(<AudioTransportControls />);
+    const sync = () => screen.getByRole('button', { name: /^Sync(ed)?$/ });
+    expect(sync().hasAttribute('disabled')).toBe(true);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add marker' })); });
+    expect(fixture.save).toHaveBeenCalledOnce();
+    expect(sync().hasAttribute('disabled')).toBe(true);
+    await openMore();
+    expect(screen.getByRole('menuitem', { name: 'Detach' }).getAttribute('aria-disabled')).toBe('true');
+    await act(async () => { fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Song title' })); });
+    expect(fixture.save).toHaveBeenLastCalledWith(expect.objectContaining({ itemRef: { type: 'lyric', id: 'song' } }));
+    expect(sync().textContent).toBe('Sync');
+    await act(async () => { fireEvent.click(sync()); });
+    expect(fixture.save).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true }));
+    expect(sync().textContent).toBe('Synced');
+    expect(sync().getAttribute('aria-pressed')).toBe('true');
+
     fixture.suspended = true;
-    render(<AudioTransportControls />);
-    fireEvent.click(screen.getByRole('button', { name: 'Resume sync' }));
+    rerender(<AudioTransportControls />);
+    expect(sync().textContent).toBe('Sync');
+    fireEvent.click(sync());
     expect(fixture.resume).toHaveBeenCalledOnce();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add marker (M)' })); });
-    fireEvent.click(screen.getByRole('button', { name: 'Bind item' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Song title' }));
-    expect(screen.getByRole('button', { name: 'Bind item' }).textContent).toContain('Song title');
-    fireEvent.click(screen.getByRole('button', { name: 'Export lyrics' }));
-    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'CSV' })); });
-    expect(fixture.exportText).toHaveBeenCalledWith(expect.objectContaining({
-      suggestedName: 'Song title', extension: 'csv', filterName: 'CSV',
-      text: expect.stringContaining('Sing this'),
-    }));
-    fixture.exportText.mockRejectedValueOnce(new Error('Permission denied'));
-    fireEvent.click(screen.getByRole('button', { name: 'Export lyrics' }));
-    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'SRT' })); });
-    expect(screen.getByRole('alert').textContent).toBe('Permission denied');
+
+    fixture.suspended = false;
+    rerender(<AudioTransportControls />);
+    await act(async () => { fireEvent.click(sync()); });
+    expect(fixture.save).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
   });
 
   it('edits marker time and slide assignments from the waveform, then removes the marker', async () => {
@@ -257,45 +276,49 @@ describe('playback transport controls', () => {
       markers: [{ id: 'marker', timeMs: 5250, slideId: 'slide' }],
     }));
     fireEvent.keyDown(time, { key: 'Enter' });
-    fireEvent.click(screen.getByRole('button', { name: 'Marker 1 slide' }));
-    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Slide 2' })); });
+    await chooseSlide('Marker 1 slide', 'Slide 2');
     expect(fixture.save).toHaveBeenLastCalledWith(expect.objectContaining({
       markers: [{ id: 'marker', timeMs: 5250, slideId: 'slide-2' }],
     }));
-    fireEvent.click(screen.getByRole('button', { name: 'Seek to marker' }));
-    expect(fixture.audio.seekTo).toHaveBeenLastCalledWith(5.25);
+    expect(screen.queryByRole('button', { name: 'Seek to marker' })).toBeNull();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Remove marker' })); });
     expect(fixture.save).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false, markers: [] }));
   });
 
-  it('handles stale bindings, sync toggles, removal and export recovery', async () => {
+  it('handles stale bindings, detaching and deleting markers', async () => {
     fixture.schedules = [{
       id: 'audio:audio', kind: 'audio-sync', audioAssetId: 'audio',
       itemRef: { type: 'lyric', id: 'deleted' }, enabled: false,
       markers: [{ id: 'marker', timeMs: 1000, slideId: null }],
     }];
     render(<AudioTransportControls />);
-    expect(screen.getByRole('button', { name: 'Bind item' }).textContent).toContain('Unknown item');
-    fireEvent.click(screen.getByRole('switch', { name: 'Sync' }));
-    expect(screen.getByRole('alert').textContent).toMatch(/Bind an item/);
-    fireEvent.click(screen.getByRole('button', { name: 'Export lyrics' }));
-    fixture.exportText.mockRejectedValueOnce('export failed');
-    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'LRC' })); });
-    expect(fixture.exportText).toHaveBeenLastCalledWith(expect.objectContaining({
-      suggestedName: 'lyrics', extension: 'lrc',
+    expect(screen.getByRole('button', { name: 'Sync' }).hasAttribute('disabled')).toBe(true);
+    await openMore();
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Song title' }).getAttribute('aria-checked')).toBe('false');
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Detach' })); });
+    expect(fixture.save).toHaveBeenLastCalledWith(expect.objectContaining({
+      enabled: false, itemRef: null, markers: [{ id: 'marker', timeMs: 1000, slideId: null }],
     }));
-    expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toContain('Could not export lyrics.');
-    fireEvent.click(screen.getByRole('button', { name: 'Bind item' }));
-    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Song title' })); });
-    await act(async () => { fireEvent.click(screen.getByRole('switch', { name: 'Sync' })); });
-    expect(fixture.save).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true }));
-    fireEvent.click(screen.getByRole('button', { name: 'Bind item' }));
-    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'No item' })); });
-    expect(fixture.save).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false, itemRef: null }));
-    expect(screen.getByRole('button', { name: 'Export lyrics' }).hasAttribute('disabled')).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Bind item' }));
-    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: 'Remove sync' })); });
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    await act(async () => { fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete markers' })); });
     expect(fixture.remove).toHaveBeenCalledWith('audio:audio');
+  });
+
+  it('moves the time under the track and folds the volume into the speaker button when narrow', async () => {
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 344 });
+    try {
+      render(<AudioTransportControls />);
+      expect(screen.queryByText('0:03 / 0:20')).toBeNull();
+      expect(screen.getByText('0:03')).toBeTruthy();
+      expect(screen.getByText('0:20')).toBeTruthy();
+      expect(screen.queryByRole('slider', { name: 'Audio volume' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Audio sound' }));
+      expect((await screen.findByRole('slider', { name: 'Audio volume' })).getAttribute('aria-valuetext')).toBe('43%');
+      fireEvent.click(screen.getByRole('button', { name: 'Mute audio' }));
+      expect(fixture.audio.toggleMuted).toHaveBeenCalledOnce();
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'clientWidth');
+    }
   });
 
   it('shows preview loading and unavailable states and changes volume', () => {
