@@ -1,10 +1,12 @@
-import { Check } from './icons';
+import { Check, Minus } from './icons';
 import { Checkbox as BaseCheckbox } from '@base-ui/react/checkbox';
 import type { ReactNode } from 'react';
 import { cn } from './cn';
 
 export interface CheckboxProps {
   checked: boolean;
+  /** Some but not all of what this box stands for is ticked: shows a dash. Clicking it calls `onCheckedChange` with `checked`'s opposite. */
+  indeterminate?: boolean;
   onCheckedChange: (checked: boolean) => void;
   label?: ReactNode;
   /** Visually hide `label` (it still names the checkbox). For compact selection boxes. */
@@ -26,7 +28,7 @@ export interface CheckboxProps {
 // text content automatically, so the visible `<span>{label}</span>` below is
 // already enough — an explicit `aria-label` here would double up with that
 // derived name (both get concatenated into the accessible name).
-export function Checkbox({ checked, onCheckedChange, label, hideLabel = false, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledby, disabled, className, ...rest }: CheckboxProps) {
+export function Checkbox({ checked, indeterminate = false, onCheckedChange, label, hideLabel = false, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledby, disabled, className, ...rest }: CheckboxProps) {
   const dataAttrs = Object.fromEntries(Object.entries(rest).filter(([key]) => key.startsWith('data-')));
   return (
     <label
@@ -38,15 +40,18 @@ export function Checkbox({ checked, onCheckedChange, label, hideLabel = false, '
     >
       <BaseCheckbox.Root
         checked={checked}
+        indeterminate={indeterminate}
         onCheckedChange={onCheckedChange}
         disabled={disabled}
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledby}
         {...dataAttrs}
-        className="flex size-4 shrink-0 items-center justify-center rounded-control border border-primary bg-tertiary text-transparent transition-colors data-[checked]:border-brand data-[checked]:bg-brand-solid data-[checked]:text-on-solid data-disabled:cursor-not-allowed"
+        className="flex size-4 shrink-0 items-center justify-center rounded-control border border-primary bg-tertiary text-transparent transition-colors data-[checked]:border-brand data-[checked]:bg-brand-solid data-[checked]:text-on-solid data-[indeterminate]:border-brand data-[indeterminate]:bg-brand-solid data-[indeterminate]:text-on-solid data-disabled:cursor-not-allowed"
       >
         <BaseCheckbox.Indicator keepMounted={false} className="flex items-center justify-center">
-          <Check aria-hidden="true" weight="bold" className="size-icon-sm" />
+          {indeterminate
+            ? <Minus aria-hidden="true" weight="bold" className="size-icon-sm" />
+            : <Check aria-hidden="true" weight="bold" className="size-icon-sm" />}
         </BaseCheckbox.Indicator>
       </BaseCheckbox.Root>
       {label ? <span className={hideLabel ? 'sr-only' : 'min-w-0 flex-1'}>{label}</span> : null}
