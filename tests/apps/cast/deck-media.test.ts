@@ -15,7 +15,7 @@ function project() {
   return { repo: handle.repository, root: handle.paths.root };
 }
 
-const workspace = { includeAllThemes: true, includeOverlays: true, includeStages: true };
+const noChoices = { decisions: [], connections: [] };
 const color = { type: 'color', color: '#00FF00' } as const;
 const gradient = {
   type: 'gradient' as const,
@@ -88,8 +88,8 @@ describe('Cast deck media', () => {
     const before = source.getSnapshot();
     expect(before.slideElements.some((element) => element.sourceThemeElementId === removed.id)).toBe(true);
     const expected = resolveLinkedSlideElements(before[themes][0], slideId, before.slideElements);
-    const manifest = source.exportBundle([itemId]);
-    const after = target.finalizeImportBundle(manifest, []);
+    const manifest = source.exportBundle({ itemIds: [itemId] });
+    const after = target.finalizeImportBundle(manifest, noChoices).snapshot;
     const actual = resolveLinkedSlideElements(after[themes][0], after.slides[0].id, after.slideElements);
     expect(appearance(actual)).toEqual(appearance(expected));
     expect(appearance(manifest.items[0].slides[0].elements)).toEqual(appearance(expected));
@@ -99,7 +99,7 @@ describe('Cast deck media', () => {
       .toMatchObject({ x: 72, y: 84, themeOverrideKeys: ['x'], payload: { text: 'Authored' } });
   });
 
-  it('keeps geometry and pinned sources when removing broken media after a theme image changes', async () => {
+  it('keeps geometry, pinned sources and the missing file when a theme image changes before import', async () => {
     const { repo: source, root } = project();
     const { repo: target } = project();
     const old = path.join(root, 'old.png');
@@ -123,18 +123,21 @@ describe('Cast deck media', () => {
     });
     expect(source.getSnapshot().slideElements.find((row) => row.id === first.id)?.payload).toEqual({ src: old });
 
-    const manifest = source.exportBundle([itemId]);
+    const manifest = source.exportBundle({ itemIds: [itemId] });
     expect(manifest.mediaReferences.map((ref) => ref.source)).toEqual([broken, current, pinned]);
     const review = target.inspectImportBundle(manifest);
-    expect(review.brokenReferences.map((ref) => ref.source)).toEqual([broken]);
-    const result = target.finalizeImportBundle(manifest, review.brokenReferences.map((ref) => ({
-      source: ref.source, action: 'remove',
-    })));
+    expect(review.connections.map((connection) => connection.key)).toEqual([`media:${broken}`]);
+    // The import never blocks: the broken element stays, and the file is listed to connect later.
+    const { snapshot: result, pending } = target.finalizeImportBundle(manifest, noChoices);
     const sourceThemeElementId = result.presentationThemes[0].elements[0].id;
-    expect(result.slideElements).toMatchObject([
+    const linked = result.slideElements.filter((element) => element.sourceThemeElementId);
+    expect(linked).toMatchObject([
       { sourceThemeElementId, x: 72, themeOverrideKeys: ['x'], payload: { src: current } },
       { sourceThemeElementId, x: 96, themeOverrideKeys: ['src'], payload: { src: pinned } },
     ]);
+    expect(result.slideElements.filter((element) => !element.sourceThemeElementId)).toMatchObject([{ payload: { src: broken } }]);
+    expect(pending).toMatchObject([{ key: `media:${broken}`, kind: 'media' }]);
+    expect(pending[0].mediaAssetId).toBeTruthy();
   });
 
   it('ignores hidden media from an older export before inspection and preserves legacy local differences', () => {
@@ -144,14 +147,14 @@ describe('Cast deck media', () => {
       elements: [caption('title', 'Title'), { ...nestedImages(path.join(root, 'missing.png')), zIndex: 2 }],
     }).upserts.presentationThemes![0];
     const { itemId } = repo.createItem({ type: 'presentation', title: 'Opening', themeId: theme.id });
-    const legacy = repo.exportBundle([itemId]);
+    const legacy = repo.exportBundle({ itemIds: [itemId] });
     legacy.themes[0].elements.pop();
     const title = legacy.items[0].slides[0].elements[0];
     delete title.themeOverrideKeys;
     title.x = 93;
     const { repo: target } = project();
-    expect(target.inspectImportBundle(legacy)).toMatchObject({ mediaReferences: [], brokenReferences: [] });
-    const after = target.finalizeImportBundle(legacy, []);
+    expect(target.inspectImportBundle(legacy)).toMatchObject({ connections: [] });
+    const after = target.finalizeImportBundle(legacy, noChoices).snapshot;
     expect(after.slideElements).toMatchObject([{ x: 93, themeOverrideKeys: ['x'] }]);
     expect(legacy.items[0].slides[0].elements).toHaveLength(2);
   });
@@ -171,22 +174,26 @@ describe('Cast deck media', () => {
     }).upserts.presentationThemes![0];
     const { itemId } = source.createItem({ type: 'presentation', title: 'Opening' });
     source.applyThemeToItem(theme.id, { type: 'presentation', id: itemId });
-    source.createTheme({ themeType: 'lyric', name: 'Hymn', background: color });
-    source.createTheme({ themeType: 'overlay', name: 'Lower third', background: gradient });
+    const lyricTheme = source.createTheme({ themeType: 'lyric', name: 'Hymn', background: color }).upserts.lyricThemes![0];
+    const overlayTheme = source.createTheme({ themeType: 'overlay', name: 'Lower third', background: gradient }).upserts.overlayThemes![0];
     const overlay = source.createOverlay({ name: 'Logo' }).upserts.overlays![0];
     const stage = source.createStage({ name: 'Confidence' }).upserts.stages![0];
     source.updateSlideBackground({ slideId: overlay.slideId, background: image });
     source.updateSlideBackground({ slideId: stage.slideId, background: video });
 
     const file = path.join(root, 'workspace.cst');
-    await writeDeckBundleArchive(file, source.exportBundle([itemId], workspace));
+    const selection = {
+      itemIds: [itemId], themeIds: [lyricTheme.id, overlayTheme.id], overlayIds: [overlay.id], stageIds: [stage.id],
+    };
+    await writeDeckBundleArchive(file, source.exportBundle(selection));
     const bundle = await readDeckBundleArchive(file);
     expect(bundle.mediaReferences).toEqual(expect.arrayContaining([
       { source: src, elementTypes: ['image'], occurrenceCount: 5 },
       { source: video.src, elementTypes: ['video'], occurrenceCount: 1 },
     ]));
-    expect(target.inspectImportBundle(bundle).brokenReferences).toEqual([]);
-    const snapshot = target.finalizeImportBundle(bundle, []);
+    expect(target.inspectImportBundle(bundle).connections).toEqual([]);
+    const { snapshot, pending } = target.finalizeImportBundle(bundle, noChoices);
+    expect(pending).toEqual([]);
     const importedTheme = snapshot.presentationThemes[0];
     const slide = snapshot.slides.find((entry) => entry.presentationId === snapshot.presentations[0].id)!;
     const mappedImage = { ...image, mediaAssetId: newId };
@@ -229,11 +236,15 @@ describe('Cast deck media', () => {
     children(children(group)[0]).push(
       legacyElement('broken', missing), legacyElement('existing', existing), legacyElement('unmatched', unmatched),
     );
-    source.createOverlay({ name: 'Logo', elements: [group] });
+    const logo = source.createOverlay({ name: 'Logo', elements: [group] }).upserts.overlays![0];
     const file = path.join(root, 'legacy.cst');
-    await writeDeckBundleArchive(file, source.exportBundle([itemId], { includeOverlays: true }));
+    await writeDeckBundleArchive(file, source.exportBundle({ itemIds: [itemId], overlayIds: [logo.id] }));
     const manifest = await readDeckBundleArchive(file);
-    const imported = target.finalizeImportBundle(manifest, [{ source: missing, action: 'replace', replacementPath }]);
+    expect(target.inspectImportBundle(manifest).connections).toMatchObject([{ key: `media:${missing}`, kind: 'media', mediaType: type }]);
+    const imported = target.finalizeImportBundle(manifest, {
+      decisions: [], connections: [{ key: `media:${missing}`, replacementPath }],
+    }).snapshot;
+    expect(imported.slideElements.find((row) => row.type === type)?.payload).toMatchObject({ src: replacementPath });
     const asset = imported.mediaAssets.find((row) => row.type === type && row.id !== existingId)!;
     target.updateMediaAssetSrc(asset.id, finalPath);
     const persisted = target.getSnapshot();
@@ -249,7 +260,7 @@ describe('Cast deck media', () => {
     });
   });
 
-  it('inspects actual uses and applies replace, remove and leave to backgrounds and nested images', async () => {
+  it('lists every missing file by use, never blocks, and rewrites a replaced file everywhere', async () => {
     const { repo: source, root } = project();
     const { repo: target } = project();
     const missing = path.join(root, 'missing.png');
@@ -259,8 +270,8 @@ describe('Cast deck media', () => {
     const image = { type: 'image', src: missing, mediaAssetId: 'foreign', fit: 'cover' } as const;
     const { itemId, patch } = source.createItem({ type: 'presentation', title: 'Opening' });
     source.updateSlideBackground({ slideId: patch.upserts.slides![0].id, background: image });
-    source.createTheme({ themeType: 'presentation', name: 'Title', background: image });
-    source.createTheme({ themeType: 'lyric', name: 'Hymn', background: { ...image, src: leave } });
+    const presentationTheme = source.createTheme({ themeType: 'presentation', name: 'Title', background: image }).upserts.presentationThemes![0];
+    const lyricTheme = source.createTheme({ themeType: 'lyric', name: 'Hymn', background: { ...image, src: leave } }).upserts.lyricThemes![0];
     const overlay = source.createOverlay({
       name: 'Logo', elements: [nestedImages(childOnly, missing)],
     }).upserts.overlays![0];
@@ -270,49 +281,57 @@ describe('Cast deck media', () => {
       slideId: stage.slideId, background: { ...image, type: 'video', src: backgroundOnly },
     });
 
-    const manifest = source.exportBundle([itemId], workspace);
+    const manifest = source.exportBundle({
+      itemIds: [itemId], themeIds: [presentationTheme.id, lyricTheme.id], overlayIds: [overlay.id], stageIds: [stage.id],
+    });
     manifest.mediaReferences = []; // Older bundles may omit references from their summary.
     const original = structuredClone(manifest);
     const inspection = target.inspectImportBundle(manifest);
-    expect(inspection.mediaReferenceCount).toBe(4);
-    expect(inspection.brokenReferences).toHaveLength(4);
-    expect(inspection.brokenReferences).toContainEqual({
-      source: missing, elementTypes: ['image'], occurrenceCount: 5,
-      itemTitles: ['Opening'], themeNames: ['Title'], overlayNames: ['Logo'], stageNames: ['Confidence'],
-    });
-    expect(inspection.brokenReferences).toContainEqual(expect.objectContaining({
-      source: backgroundOnly, elementTypes: ['video'], occurrenceCount: 1, stageNames: ['Confidence'],
-    }));
-    expect(() => target.finalizeImportBundle(manifest, [])).toThrow('Missing import decision');
-    expect(target.getSnapshot().presentations).toEqual([]);
+    expect(inspection.conflicts).toEqual([]);
+    expect(inspection.connections).toHaveLength(4);
+    expect(inspection.connections.map((connection) => connection.key).sort()).toEqual(
+      [missing, childOnly, backgroundOnly, leave].map((source) => `media:${source}`).sort(),
+    );
+    const byKey = (key: string) => inspection.connections.find((connection) => connection.key === `media:${key}`)!;
+    expect(byKey(missing)).toMatchObject({ kind: 'media', mediaType: 'image', name: 'missing.png' });
+    expect(byKey(missing).usedIn.slice().sort()).toEqual(['Confidence', 'Logo', 'Opening', 'Title']);
+    expect(byKey(backgroundOnly)).toMatchObject({ mediaType: 'video', usedIn: ['Confidence'] });
+    expect(byKey(childOnly)).toMatchObject({ mediaType: 'image', usedIn: ['Logo'] });
+    expect(byKey(leave)).toMatchObject({ mediaType: 'image', usedIn: ['Hymn'] });
+
+    // Missing files never block the import.
+    const { repo: other } = project();
+    const unresolved = other.finalizeImportBundle(manifest, noChoices);
+    expect(unresolved.snapshot.presentations).toHaveLength(1);
+    expect(unresolved.pending.map((entry) => entry.key).sort()).toEqual(inspection.connections.map((connection) => connection.key).sort());
+    expect(unresolved.snapshot.stages[0].background).toMatchObject({ type: 'video', src: backgroundOnly });
 
     // The picker validates content. A misleading extension must not change
     // the kind of the replacement or break the background's library link.
     const replacementPath = path.join(root, 'new image.mp4');
     await writeFile(replacementPath, 'fixture');
-    const snapshot = target.finalizeImportBundle(manifest, [
-      { source: missing, action: 'replace', replacementPath },
-      { source: backgroundOnly, action: 'remove' },
-      { source: childOnly, action: 'remove' },
-      { source: leave, action: 'leave' },
-    ]);
+    const { snapshot, pending } = target.finalizeImportBundle(manifest, {
+      decisions: [], connections: [{ key: `media:${missing}`, replacementPath }],
+    });
     expect(manifest).toEqual(original);
-    expect(snapshot.mediaAssets).toHaveLength(1);
-    const replacement = snapshot.mediaAssets[0];
-    expect(replacement).toMatchObject({ type: 'image', src: `cast-media://${encodeURIComponent(replacementPath)}` });
-    const mapped = { ...image, src: replacement.src, mediaAssetId: replacement.id };
+    // The chosen file joins the library as an image, whatever its extension,
+    // and every use links to that one row.
+    const replacementAsset = snapshot.mediaAssets.find((asset) => asset.src === replacementPath);
+    expect(replacementAsset).toMatchObject({ type: 'image' });
+    const mapped = { ...image, src: replacementPath, mediaAssetId: replacementAsset?.id };
     expect(snapshot.slides.find((slide) => slide.presentationId)?.background).toEqual(mapped);
     expect(snapshot.presentationThemes[0].background).toEqual(mapped);
     expect(snapshot.overlays[0].background).toEqual(mapped);
-    expect(snapshot.lyricThemes[0].background).toEqual({ ...image, src: leave, mediaAssetId: null });
-    expect(snapshot.stages[0].background).toBeNull();
+    expect(snapshot.lyricThemes[0].background).toMatchObject({ src: leave });
+    expect(snapshot.stages[0].background).toMatchObject({ type: 'video', src: backgroundOnly });
     for (const owner of [snapshot.overlays[0], snapshot.stages[0]]) {
       const images = children(children(owner.elements[0])[0]);
-      expect(images).toMatchObject([
-        { slideId: owner.slideId, payload: { src: replacement.src, fit: 'contain' } },
-      ]);
-      expect(images[0].payload).not.toHaveProperty('mediaAssetId');
+      expect(images[0]).toMatchObject({ slideId: owner.slideId, payload: { src: owner === snapshot.stages[0] ? replacementPath : childOnly } });
+      expect(images[images.length - 1].payload).toMatchObject({ src: replacementPath, fit: 'contain' });
     }
+    // Only the files that were not replaced are still waiting.
+    expect(pending.map((entry) => entry.key).sort()).toEqual([childOnly, backgroundOnly, leave].map((source) => `media:${source}`).sort());
+    expect(pending.every((entry) => entry.mediaAssetId)).toBe(true);
   });
 
   it('exports the current inherited background after theme edits while preserving local slide overrides', () => {
@@ -327,7 +346,7 @@ describe('Cast deck media', () => {
     repo.applyThemeToItem(theme.id, { type: 'presentation', id: itemId });
     repo.updateSlideBackground({ slideId: localSlide.id, background: color });
     repo.updateTheme({ id: theme.id, themeType: 'presentation', background: null });
-    const manifest = repo.exportBundle([itemId]);
+    const manifest = repo.exportBundle({ itemIds: [itemId] });
     expect(manifest.themes[0]).not.toHaveProperty('background');
     expect(manifest.mediaReferences).toEqual([]);
     expect(manifest.items[0].slides).toMatchObject([
@@ -335,15 +354,21 @@ describe('Cast deck media', () => {
     ]);
   });
 
-  it('removes groups emptied by a drop while retaining non-media siblings', () => {
+  it('keeps a group whose only image is missing, and its non-media siblings', () => {
     const { repo, root } = project();
     const missing = path.join(root, 'unavailable.png');
     const sibling = caption('caption', 'Caption');
-    repo.createOverlay({ name: 'Logo', elements: [nestedImages(missing), sibling] });
-    const manifest = repo.exportBundle([], { includeOverlays: true });
-    const result = repo.finalizeImportBundle(manifest, [{ source: missing, action: 'remove' }]);
-    expect(result.overlays[0].elements).toHaveLength(2);
-    expect(result.overlays[1].elements).toMatchObject([{ type: 'text', payload: { text: 'Caption' } }]);
+    const logo = repo.createOverlay({ name: 'Logo', elements: [nestedImages(missing), sibling] }).upserts.overlays![0];
+    const manifest = repo.exportBundle({ itemIds: [], overlayIds: [logo.id] });
+    const { snapshot, pending } = repo.finalizeImportBundle(manifest, {
+      decisions: [{ key: `overlay:${logo.id}`, action: 'keep-both' }], connections: [],
+    });
+    const imported = snapshot.overlays.find((overlay) => overlay.id !== logo.id)!;
+    expect(imported.elements).toHaveLength(2);
+    expect(imported.elements.map((element) => element.type).sort()).toEqual(['group', 'text']);
+    const group = imported.elements.find((element) => element.type === 'group')!;
+    expect(children(children(group)[0])).toMatchObject([{ payload: { src: missing } }]);
+    expect(pending).toMatchObject([{ key: `media:${missing}`, usedIn: ['Logo'] }]);
   });
 
   it.each([1, 2, 3])('opens v%i bundles without container backgrounds and keeps the slide copy visible', (version) => {
@@ -357,20 +382,20 @@ describe('Cast deck media', () => {
         slides: [{ id: 'slide', width: 1280, height: 720, order: 0, notes: '', elements: [], background: color, backgroundSource: 'theme' }],
       }],
     });
-    const snapshot = repo.finalizeImportBundle(manifest, []);
+    const { snapshot } = repo.finalizeImportBundle(manifest, noChoices);
     expect(snapshot.presentationThemes[0].background).toBeNull();
     expect(snapshot.slides.find((slide) => slide.presentationId)).toMatchObject({ background: color, backgroundSource: 'local' });
   });
 
   it('rejects invalid container backgrounds before any import writes', () => {
     const { repo } = project();
-    repo.createTheme({ themeType: 'presentation', name: 'Main' });
-    repo.createOverlay({ name: 'Logo' });
-    repo.createStage({ name: 'Confidence' });
+    const theme = repo.createTheme({ themeType: 'presentation', name: 'Main' }).upserts.presentationThemes![0];
+    const overlay = repo.createOverlay({ name: 'Logo' }).upserts.overlays![0];
+    const stage = repo.createStage({ name: 'Confidence' }).upserts.stages![0];
     for (const key of ['themes', 'overlays', 'stages'] as const) {
-      const manifest = repo.exportBundle([], workspace);
+      const manifest = repo.exportBundle({ itemIds: [], themeIds: [theme.id], overlayIds: [overlay.id], stageIds: [stage.id] });
       Object.assign(manifest[key]![0], { background: { type: 'image', src: 'image.png', fit: 'invalid' } });
-      expect(() => repo.finalizeImportBundle(manifest, [])).toThrow(`${key}[0].background.fit`);
+      expect(() => repo.finalizeImportBundle(manifest, noChoices)).toThrow(`${key}[0].background.fit`);
     }
     expect(repo.getSnapshot().presentationThemes).toHaveLength(1);
   });

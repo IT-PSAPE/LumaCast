@@ -30,6 +30,7 @@ export const PERSISTENCE_METHODS = [
   'applyPatch',
   'restoreFromSnapshot',
   'exportBundle',
+  'estimateBundleExport',
   'inspectImportBundle',
   'finalizeImportBundle',
   'createPlaylist',

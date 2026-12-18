@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { createTestRepository, type CastRepository } from '@lumacast/persistence-sqlite';
 import { readDeckBundleArchive, writeDeckBundleArchive } from '../../../apps/cast/main/deck-bundle-archive';
 
+const noChoices = { decisions: [], connections: [] };
+
 async function withProjects(test: (source: CastRepository, target: CastRepository, file: string) => Promise<void>) {
   const source = createTestRepository({ seed: false });
   const target = createTestRepository({ seed: false });
@@ -26,12 +28,11 @@ describe('Cast deck files', () => {
       source.createSlide({ presentationId: itemId, width: 1280, height: 720 });
       source.createItem({ type: 'lyric', title: 'Not selected' });
 
-      await writeDeckBundleArchive(file, source.exportBundle([itemId]));
+      await writeDeckBundleArchive(file, source.exportBundle({ itemIds: [itemId] }));
       const bundle = await readDeckBundleArchive(file);
-      expect(target.inspectImportBundle(bundle).items).toMatchObject([
-        { title: 'Opening', type: 'presentation', slideCount: 2 },
-      ]);
-      const snapshot = target.finalizeImportBundle(bundle, []);
+      expect(target.inspectImportBundle(bundle)).toMatchObject({ contentCount: 1, conflicts: [], connections: [] });
+      const { snapshot, pending } = target.finalizeImportBundle(bundle, noChoices);
+      expect(pending).toEqual([]);
       const imported = snapshot.presentations[0]!;
       expect(imported).toMatchObject({ title: 'Opening' });
       expect(imported.id).not.toBe(itemId);
@@ -45,14 +46,14 @@ describe('Cast deck files', () => {
   it('rejects a corrupted archive before importing anything', async () => {
     await withProjects(async (source, target, file) => {
       const { itemId } = source.createItem({ type: 'presentation', title: 'Opening' });
-      await writeDeckBundleArchive(file, source.exportBundle([itemId]));
+      await writeDeckBundleArchive(file, source.exportBundle({ itemIds: [itemId] }));
       const archive = await readFile(file);
       const titleOffset = archive.indexOf('Opening');
       expect(titleOffset).toBeGreaterThanOrEqual(0);
       archive[titleOffset] = 'X'.charCodeAt(0);
       await writeFile(file, archive);
 
-      await expect((async () => target.finalizeImportBundle(await readDeckBundleArchive(file), []))())
+      await expect((async () => target.finalizeImportBundle(await readDeckBundleArchive(file), noChoices))())
         .rejects.toThrow('Invalid bundle archive.');
       expect(target.getSnapshot().presentations).toHaveLength(0);
     });

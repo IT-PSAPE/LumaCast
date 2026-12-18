@@ -200,7 +200,7 @@ describe('Cast media content validation', () => {
     const adopt = vi.fn(async (src: string) => src);
     const showOpenDialogForEvent = vi.fn(async (_event: unknown, _options: unknown) => ({ canceled: false, filePaths: [video] }));
     const repo = {
-      inspectImportBundle: vi.fn(async () => ({ brokenReferences: [{ source: 'old', elementTypes: ['image'] }] })),
+      inspectImportBundle: vi.fn(async () => ({ connections: [{ key: 'media:old', kind: 'media', name: 'old', usedIn: [], mediaType: 'image' }] })),
       finalizeImportBundle: vi.fn(),
     };
     const handlers = createProjectHandlers({
@@ -209,9 +209,9 @@ describe('Cast media content validation', () => {
     } as unknown as IpcContext);
     await handlers.chooseImportReplacementMediaPath(undefined as never, 'image');
     expect(showOpenDialogForEvent.mock.calls[0]?.[1]).toMatchObject({ filters: [{ name: 'Images' }] });
-    await expect(handlers.finalizeImportBundle(undefined as never, '/bundle.cst', [
-      { source: 'old', action: 'replace', replacementPath: video },
-    ])).rejects.toThrow('Expected image media');
+    await expect(handlers.finalizeImportBundle(undefined as never, '/bundle.cst', {
+      decisions: [], connections: [{ key: 'media:old', replacementPath: video }],
+    })).rejects.toThrow('Expected image media');
     expect(adopt).not.toHaveBeenCalled();
     expect(repo.finalizeImportBundle).not.toHaveBeenCalled();
   });
@@ -221,12 +221,13 @@ describe('Cast media content validation', () => {
     const video = await fixture('clip.mp4', mp4);
     const adopt = vi.fn(async (src: string) => `stored:${src}`);
     const repo = {
-      inspectImportBundle: vi.fn(async () => ({ brokenReferences: [
-        { source: 'old-image', elementTypes: ['image'] },
-        { source: 'old-video', elementTypes: ['video'] },
-        { source: 'ambiguous', elementTypes: ['image', 'video'] },
+      inspectImportBundle: vi.fn(async () => ({ connections: [
+        { key: 'media:image', kind: 'media', name: 'old-image', usedIn: [], mediaType: 'image' },
+        { key: 'media:video', kind: 'media', name: 'old-video', usedIn: [], mediaType: 'video' },
+        { key: 'media:untyped', kind: 'media', name: 'untyped', usedIn: [] },
+        { key: 'overlay:o', kind: 'overlay', name: 'overlay', usedIn: [] },
       ] })),
-      finalizeImportBundle: vi.fn(async () => ({ mediaAssets: [] })),
+      finalizeImportBundle: vi.fn(async () => ({ snapshot: { mediaAssets: [] }, pending: [] })),
     };
     const handlers = createProjectHandlers({
       repo,
@@ -234,21 +235,26 @@ describe('Cast media content validation', () => {
       mediaDerivatives: { scheduleBatch: vi.fn() },
       pathGrants: { assertGranted: vi.fn() },
     } as unknown as IpcContext);
-    await expect(handlers.finalizeImportBundle(undefined as never, '/bundle.cst', [
-      { source: 'old-image', action: 'replace', replacementPath: image },
-      { source: 'old-video', action: 'replace', replacementPath: image },
+    const finalize = (connections: Array<{ key: string; replacementPath: string }>) =>
+      handlers.finalizeImportBundle(undefined as never, '/bundle.cst', { decisions: [], connections });
+    await expect(finalize([
+      { key: 'media:image', replacementPath: image },
+      { key: 'media:video', replacementPath: image },
     ])).rejects.toThrow('Expected video media');
-    await expect(handlers.finalizeImportBundle(undefined as never, '/bundle.cst', [
-      { source: 'ambiguous', action: 'replace', replacementPath: video },
-    ])).rejects.toThrow('without one media kind');
+    await expect(finalize([{ key: 'media:untyped', replacementPath: video }])).rejects.toThrow('Nothing to replace for media:untyped');
+    await expect(finalize([{ key: 'overlay:o', replacementPath: video }])).rejects.toThrow('Nothing to replace for overlay:o');
+    await expect(finalize([{ key: 'media:gone', replacementPath: video }])).rejects.toThrow('Nothing to replace for media:gone');
     expect(adopt).not.toHaveBeenCalled();
-    await handlers.finalizeImportBundle(undefined as never, '/bundle.cst', [
-      { source: 'old-image', action: 'replace', replacementPath: image },
-      { source: 'old-video', action: 'replace', replacementPath: video },
+    await finalize([
+      { key: 'media:image', replacementPath: image },
+      { key: 'media:video', replacementPath: video },
     ]);
-    expect(repo.finalizeImportBundle).toHaveBeenCalledWith({ items: [] }, [
-      { source: 'old-image', action: 'replace', replacementPath: `stored:${image}` },
-      { source: 'old-video', action: 'replace', replacementPath: `stored:${video}` },
-    ]);
+    expect(repo.finalizeImportBundle).toHaveBeenCalledWith({ items: [] }, {
+      decisions: [],
+      connections: [
+        { key: 'media:image', replacementPath: `stored:${image}` },
+        { key: 'media:video', replacementPath: `stored:${video}` },
+      ],
+    });
   });
 });

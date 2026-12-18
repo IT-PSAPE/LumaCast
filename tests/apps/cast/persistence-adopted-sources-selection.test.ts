@@ -10,6 +10,8 @@ import type { PersistenceHostEvent, PersistenceMethodName } from '../../../apps/
 import { newSlideMediaElement } from '../../../apps/cast/renderer/contexts/element/element-factory';
 import { buildSnapshotDiff } from '../../../apps/cast/renderer/contexts/element/element-history-utils';
 
+const noChoices = { decisions: [], connections: [] };
+
 it.each(['image', 'video'] as const)('keeps %s asset identity across adoption, replacement, copying and bundle import', async (type) => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'cast-selected-asset-'));
   const file = (name: string) => {
@@ -110,7 +112,7 @@ it.each(['image', 'video'] as const)('keeps %s asset identity across adoption, r
       'mediaAssetId' in row.payload && row.payload.mediaAssetId === sibling.id
     ))).toHaveLength(2);
 
-    const manifest = repo.exportBundle([item.itemId]);
+    const manifest = repo.exportBundle({ itemIds: [item.itemId] });
     // Source-only rewrites must not carry the old asset link into a working bundle.
     const working = structuredClone(manifest);
     visitBundleMedia(working, ({ source }) => source);
@@ -121,7 +123,7 @@ it.each(['image', 'video'] as const)('keeps %s asset identity across adoption, r
       .toMatchObject({ src: finalFirst, mediaAssetId: null });
     const targetSibling = target.createMediaAsset({ name: 'Sibling', type, src: finalSibling }).upserts.mediaAssets![0]!;
     const targetFirst = target.createMediaAsset({ name: 'First', type, src: finalFirst }).upserts.mediaAssets![0]!;
-    const imported = target.finalizeImportBundle(manifest, []);
+    const imported = target.finalizeImportBundle(manifest, noChoices).snapshot;
     const importedSibling = imported.mediaAssets.find((asset) => asset.src === finalSibling)!;
     const importedFirst = imported.mediaAssets.find((asset) => asset.src === finalFirst)!;
     expect(importedSibling.id).toBe(targetSibling.id);
@@ -135,10 +137,11 @@ it.each(['image', 'video'] as const)('keeps %s asset identity across adoption, r
     // Replacing a broken bundle source must remap the old link to the new asset.
     const relinkedFile = file('relinked.png');
     fs.rmSync(finalSibling);
-    const relinked = target.finalizeImportBundle(manifest, [{
-      source: finalSibling, action: 'replace', replacementPath: relinkedFile,
-    }]);
-    const relinkedAsset = relinked.mediaAssets.find((asset) => asset.src === `cast-media://${encodeURIComponent(relinkedFile)}`)!;
+    const relinked = target.finalizeImportBundle(manifest, {
+      decisions: [{ key: `presentation:${item.itemId}`, action: 'keep-both' }],
+      connections: [{ key: `media:${finalSibling}`, replacementPath: relinkedFile }],
+    }).snapshot;
+    const relinkedAsset = relinked.mediaAssets.find((asset) => asset.src === relinkedFile)!;
     expect(relinkedAsset).toBeDefined();
     expect(relinked.slideElements.filter((row) => (
       'mediaAssetId' in row.payload && row.payload.mediaAssetId === relinkedAsset.id
@@ -193,7 +196,10 @@ it.each(['image', 'video'] as const)('preserves distinct %s links when importing
       repo.createElement(buildSnapshotDiff([], [element]).creates[0]!);
     }
     repo.updateSlideBackground({ slideId, background: { type, src, mediaAssetId: first.id, fit: 'cover' } });
-    const result = repo.finalizeImportBundle(repo.exportBundle([itemId]), []);
+    // The copy has the same title as the original, so the file's item is a conflict: keep both.
+    const result = repo.finalizeImportBundle(repo.exportBundle({ itemIds: [itemId] }), {
+      decisions: [{ key: `presentation:${itemId}`, action: 'keep-both' }], connections: [],
+    }).snapshot;
     const importedSlide = result.slides.find((slide) => slide.id !== slideId)!;
     const importedElements = () => repo.getSlide({ slideId: importedSlide.id, includeElements: true }).elements!;
     expect(importedElements().filter((element) => element.type === type).map((element) => element.payload)).toMatchObject([

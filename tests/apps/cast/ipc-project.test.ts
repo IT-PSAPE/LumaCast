@@ -9,9 +9,12 @@ import { buildMediaDerivativePatchReconcilePlan } from '../../../apps/cast/main/
 import type { IpcContext } from '../../../apps/cast/main/ipc/context';
 import { maskManagedMediaSource, resolveManagedMedia, revokeAllManagedMedia } from '../../../apps/cast/main/media-capability';
 import { createPathGrantRegistry } from '../../../apps/cast/main/path-grants';
+import { listDeckBundleMediaEntries } from '../../../apps/cast/main/deck-bundle-archive';
+import { createTestRepository } from '@lumacast/persistence-sqlite';
 
 const archives = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn() }));
-vi.mock('../../../apps/cast/main/deck-bundle-archive', () => ({
+vi.mock('../../../apps/cast/main/deck-bundle-archive', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../apps/cast/main/deck-bundle-archive')>()),
   readDeckBundleArchive: archives.read,
   writeDeckBundleArchive: archives.write,
 }));
@@ -40,9 +43,10 @@ function setup() {
     restoreProjectBackup: vi.fn(async () => snapshot),
     getProjectOverview: vi.fn(() => ({ count: 3 })),
     searchContent: vi.fn(() => ['result']),
-    exportBundle: vi.fn(async () => ({ items: [{ id: 'item' }] })),
-    inspectImportBundle: vi.fn(async () => ({ brokenReferences: [{ source: 'old', elementTypes: ['image'] }] })),
-    finalizeImportBundle: vi.fn(async () => snapshot),
+    exportBundle: vi.fn(async (_selection: unknown) => ({ items: [{ id: 'item' }], themes: [{ id: 'theme' }] }) as Record<string, unknown>),
+    estimateBundleExport: vi.fn(async (_selection: unknown) => ({ contentCount: 2, byteSize: 1000, sources: [] as string[] })),
+    inspectImportBundle: vi.fn(async (_bundle: unknown) => ({ exportedAt: 'now', contentCount: 1, conflicts: [], connections: [{ key: 'media:old', kind: 'media', name: 'old.png', usedIn: ['Song'], mediaType: 'image' }] }) as unknown),
+    finalizeImportBundle: vi.fn(async (_bundle: unknown, _input: unknown) => ({ snapshot, pending: [] }) as unknown),
   };
   const mediaDerivatives = { invalidateMany: vi.fn(), scheduleBatch: vi.fn() };
   const mediaLibrary = {
@@ -123,11 +127,17 @@ describe('project IPC', () => {
     await expect(handlers.chooseBundleExportPath(event, 'Show')).resolves.toBe(bundlePath);
     expect(showSaveDialogForEvent).toHaveBeenCalledWith(event, expect.objectContaining({ defaultPath: 'Show.cst' }));
     expect(pathGrants.isGranted('bundle-export', bundlePath)).toBe(true);
-    await expect(handlers.exportBundle(event, ['item'], bundlePath, { includeStages: true })).resolves.toEqual({ filePath: bundlePath, itemCount: 1 });
-    expect(repo.exportBundle).toHaveBeenCalledWith(['item'], { includeStages: true });
-    expect(archives.write).toHaveBeenCalledWith(bundlePath, { items: [{ id: 'item' }] });
-    await expect(handlers.exportBundle(event, ['item'], path.join(directory, 'ungranted'))).rejects.toThrow(/not chosen/);
-    await expect(handlers.exportBundle(event, ['item'], bundlePath, { includeStages: 1 } as never)).rejects.toThrow();
+    const selection = { itemIds: ['item'], stageIds: ['stage'] };
+    await expect(handlers.exportBundle(event, bundlePath, selection)).resolves.toEqual({ filePath: bundlePath, contentCount: 2 });
+    expect(repo.exportBundle).toHaveBeenCalledWith(selection);
+    expect(archives.write).toHaveBeenCalledWith(bundlePath, { items: [{ id: 'item' }], themes: [{ id: 'theme' }] }, []);
+    await expect(handlers.exportBundle(event, path.join(directory, 'ungranted'), selection)).rejects.toThrow(/not chosen/);
+    await expect(handlers.exportBundle(event, bundlePath, { itemIds: ['item'], includeMedia: 1 } as never)).rejects.toThrow();
+    await expect(handlers.exportBundle(event, bundlePath, ['item'] as never)).rejects.toThrow();
+    await expect(handlers.exportBundle(event, bundlePath, { itemIds: 'item' } as never)).rejects.toThrow();
+    await expect(handlers.exportBundle(event, bundlePath, null as never)).rejects.toThrow();
+    expect(repo.exportBundle).toHaveBeenCalledOnce();
+    expect(archives.write).toHaveBeenCalledOnce();
     showOpenDialogForEvent.mockResolvedValueOnce({ canceled: true, filePaths: [bundlePath] }).mockResolvedValueOnce({ canceled: false, filePaths: [] }).mockResolvedValueOnce({ canceled: false, filePaths: [bundlePath] });
     await expect(handlers.chooseBundleImportPath(event)).resolves.toBeNull();
     await expect(handlers.chooseBundleImportPath(event)).resolves.toBeNull();
@@ -154,25 +164,143 @@ describe('project IPC', () => {
     await expect(handlers.chooseImportReplacementMediaPath(event, 'image')).resolves.toBe(picture);
     await expect(handlers.chooseImportReplacementMediaPath(event, 'other' as never)).rejects.toThrow(/kind/);
     pathGrants.grant('bundle-import', bundlePath);
+    pathGrants.grant('replacement-media', picture);
     const bundle = { items: ['item'] };
     archives.read.mockResolvedValue(bundle);
-    await expect(handlers.inspectImportBundle(event, bundlePath)).resolves.toEqual({ brokenReferences: [{ source: 'old', elementTypes: ['image'] }] });
+    const inspection = await repo.inspectImportBundle(bundle);
+    await expect(handlers.inspectImportBundle(event, bundlePath)).resolves.toEqual(inspection);
+    expect(repo.inspectImportBundle).toHaveBeenLastCalledWith(bundle);
     await expect(handlers.inspectImportBundle(event, '/ungranted')).rejects.toThrow(/not chosen/);
-    const replacement = { source: 'old', action: 'replace', replacementPath: picture } as const;
-    await expect(handlers.finalizeImportBundle(event, bundlePath, [replacement, { source: 'other', action: 'leave' }])).resolves.toBe(snapshot);
+    await expect(handlers.inspectImportBundle(event, 5 as never)).rejects.toThrow();
+    const replacement = { key: 'media:old', replacementPath: picture } as const;
+    const decisions = [{ key: 'item:a', action: 'replace' }, { key: 'item:b', action: 'skip' }] as const;
+    const input = { decisions: [...decisions], connections: [replacement, { key: 'overlay:x', targetId: 'overlay-1' }] };
+    await expect(handlers.finalizeImportBundle(event, bundlePath, input)).resolves.toEqual({ snapshot, pending: [] });
     expect(mediaLibrary.adopt).toHaveBeenCalledWith(picture);
-    expect(repo.finalizeImportBundle).toHaveBeenCalledWith(bundle, [
-      { ...replacement, replacementPath: `managed:${picture}` }, { source: 'other', action: 'leave' },
-    ]);
+    expect(repo.finalizeImportBundle).toHaveBeenCalledWith(bundle, {
+      decisions: input.decisions,
+      connections: [{ ...replacement, replacementPath: `managed:${picture}` }, { key: 'overlay:x', targetId: 'overlay-1' }],
+    });
+    expect(mediaLibrary.withRepository).toHaveBeenCalledOnce();
     expect(mediaDerivatives.scheduleBatch).toHaveBeenCalledWith([]);
-    await expect(handlers.finalizeImportBundle(event, bundlePath, null as never)).rejects.toThrow(/decisions/);
-    await expect(handlers.finalizeImportBundle(event, bundlePath, [{ ...replacement, action: 'invalid' } as never])).rejects.toThrow();
-    await expect(handlers.finalizeImportBundle(event, bundlePath, [{ ...replacement, replacementPath: '/ungranted' }])).rejects.toThrow(/not chosen/);
-    await expect(handlers.finalizeImportBundle(event, bundlePath, [{ ...replacement, source: 'unknown' }])).rejects.toThrow(/one media kind/);
-    repo.inspectImportBundle.mockResolvedValueOnce({ brokenReferences: [{ source: 'old', elementTypes: ['image', 'video'] }] });
-    await expect(handlers.finalizeImportBundle(event, bundlePath, [replacement])).rejects.toThrow(/one media kind/);
+    const finalize = (value: unknown, file = bundlePath) => handlers.finalizeImportBundle(event, file, value as never);
+    await expect(finalize(null)).rejects.toThrow(/decisions|input/);
+    await expect(finalize([{ source: 'old', action: 'leave' }])).rejects.toThrow();
+    await expect(finalize({ decisions: [{ key: 'item:a', action: 'invalid' }], connections: [] })).rejects.toThrow();
+    await expect(finalize({ decisions: [], connections: [{ ...replacement, replacementPath: '/ungranted' }] })).rejects.toThrow(/not chosen/);
+    await expect(finalize({ decisions: [], connections: [replacement] }, '/ungranted.cst')).rejects.toThrow(/not chosen/);
+    // The key has to be a media connection in the file.
+    await expect(finalize({ decisions: [], connections: [{ ...replacement, key: 'media:unknown' }] })).rejects.toThrow('Nothing to replace for media:unknown');
+    repo.inspectImportBundle.mockResolvedValueOnce({ exportedAt: 'now', contentCount: 1, conflicts: [], connections: [{ key: 'media:old', kind: 'media', name: 'old', usedIn: [] }] });
+    await expect(finalize({ decisions: [], connections: [replacement] })).rejects.toThrow('Nothing to replace for media:old');
+    repo.inspectImportBundle.mockResolvedValueOnce({ exportedAt: 'now', contentCount: 1, conflicts: [], connections: [{ key: 'media:old', kind: 'overlay', name: 'old', usedIn: [], mediaType: 'image' }] });
+    await expect(finalize({ decisions: [], connections: [replacement] })).rejects.toThrow('Nothing to replace for media:old');
     expect(mediaLibrary.adopt).toHaveBeenCalledOnce();
     expect(repo.finalizeImportBundle).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a replacement of the wrong media kind before copying any file', async () => {
+    const { handlers, repo, pathGrants, mediaLibrary } = setup();
+    const bundlePath = path.join(directory, 'show.cst');
+    pathGrants.grant('bundle-import', bundlePath);
+    pathGrants.grant('replacement-media', picture);
+    archives.read.mockResolvedValue({ items: [] });
+    repo.inspectImportBundle.mockResolvedValue({ exportedAt: 'now', contentCount: 1, conflicts: [], connections: [
+      { key: 'media:image', kind: 'media', name: 'a.png', usedIn: [], mediaType: 'image' },
+      { key: 'media:video', kind: 'media', name: 'b.mp4', usedIn: [], mediaType: 'video' },
+    ] });
+    await expect(handlers.finalizeImportBundle(event, bundlePath, {
+      decisions: [], connections: [{ key: 'media:image', replacementPath: picture }, { key: 'media:video', replacementPath: picture }],
+    })).rejects.toThrow('Expected video media');
+    expect(mediaLibrary.adopt).not.toHaveBeenCalled();
+    expect(repo.finalizeImportBundle).not.toHaveBeenCalled();
+  });
+
+  it('exports media files only when asked and records them in the manifest', async () => {
+    const { handlers, repo, pathGrants } = setup();
+    const bundlePath = path.join(directory, 'with-media.cst');
+    pathGrants.grant('bundle-export', bundlePath);
+    const project = createTestRepository({ seed: false });
+    try {
+      const { itemId } = await project.repository.createItem({ type: 'presentation', title: 'Evening' });
+      const manifest = await project.repository.exportBundle({ itemIds: [itemId] });
+      manifest.mediaAssets = [
+        { id: 'pic', type: 'image', name: 'pic', src: picture, width: null, height: null, duration: null },
+        { id: 'gone', type: 'image', name: 'gone', src: path.join(directory, 'gone.png'), width: null, height: null, duration: null },
+        { id: 'web', type: 'image', name: 'web', src: 'https://example.com/a.png', width: null, height: null, duration: null },
+      ];
+      const actual = await vi.importActual<typeof import('../../../apps/cast/main/deck-bundle-archive')>('../../../apps/cast/main/deck-bundle-archive');
+      archives.write.mockImplementation(actual.writeDeckBundleArchive);
+      repo.exportBundle.mockImplementation(async () => structuredClone(manifest) as never);
+
+      await handlers.exportBundle(event, bundlePath, { itemIds: [itemId] });
+      expect(await listDeckBundleMediaEntries(bundlePath)).toEqual([]);
+      expect((await actual.readDeckBundleArchive(bundlePath)).mediaFiles).toBeUndefined();
+
+      await expect(handlers.exportBundle(event, bundlePath, { itemIds: [itemId], includeMedia: true })).resolves.toEqual({ filePath: bundlePath, contentCount: 1 });
+      const size = (await readFile(picture)).length;
+      expect(await listDeckBundleMediaEntries(bundlePath)).toEqual([{ entry: 'media/picture.png', size }]);
+      expect((await actual.readDeckBundleArchive(bundlePath)).mediaFiles).toEqual([{ source: picture, entry: 'media/picture.png', size }]);
+
+      // Nothing readable to include: no media rows and no media entries.
+      repo.exportBundle.mockImplementation(async () => ({ ...structuredClone(manifest), mediaAssets: [] }) as never);
+      await handlers.exportBundle(event, bundlePath, { itemIds: [itemId], includeMedia: true });
+      expect(await listDeckBundleMediaEntries(bundlePath)).toEqual([]);
+      expect((await actual.readDeckBundleArchive(bundlePath)).mediaFiles).toBeUndefined();
+    } finally {
+      project.close();
+      project.cleanup();
+    }
+  });
+
+  it('takes bundled media out of the archive, checks its kind and imports the library copies', async () => {
+    const { handlers, repo, pathGrants, mediaLibrary, mediaDerivatives, snapshot } = setup();
+    const bundlePath = path.join(directory, 'media-import.cst');
+    pathGrants.grant('bundle-import', bundlePath);
+    const text = path.join(directory, 'not-an-image.png');
+    await writeFile(text, 'plain text');
+    const project = createTestRepository({ seed: false });
+    try {
+      const { itemId } = await project.repository.createItem({ type: 'presentation', title: 'Evening' });
+      const manifest = await project.repository.exportBundle({ itemIds: [itemId] });
+      manifest.mediaAssets = [
+        { id: 'good', type: 'image', name: 'good', src: picture, width: null, height: null, duration: null },
+        { id: 'bad', type: 'image', name: 'bad', src: text, width: null, height: null, duration: null },
+      ];
+      const actual = await vi.importActual<typeof import('../../../apps/cast/main/deck-bundle-archive')>('../../../apps/cast/main/deck-bundle-archive');
+      manifest.mediaFiles = [
+        { source: picture, entry: 'media/picture.png', size: (await readFile(picture)).length },
+        { source: text, entry: 'media/not-an-image.png', size: 10 },
+      ];
+      await actual.writeDeckBundleArchive(bundlePath, manifest, [
+        { entry: 'media/picture.png', path: picture },
+        { entry: 'media/not-an-image.png', path: text },
+      ]);
+      archives.read.mockResolvedValue(manifest);
+      repo.finalizeImportBundle.mockResolvedValue({ snapshot: { ...snapshot, mediaAssets: [{ id: 'imported' }] }, pending: [] });
+      await handlers.finalizeImportBundle(event, bundlePath, { decisions: [], connections: [] });
+      // Only the file that is really an image is adopted; the other stays missing.
+      expect(mediaLibrary.adopt).toHaveBeenCalledOnce();
+      const [imported] = repo.finalizeImportBundle.mock.calls[0] as [typeof manifest, unknown];
+      expect(imported.mediaAssets!.map((asset) => asset.src)).toEqual([expect.stringMatching(/^managed:.*\.png$/), text]);
+      expect(imported.mediaFiles).toEqual([]);
+      expect(mediaDerivatives.scheduleBatch).toHaveBeenCalledWith(['imported']);
+    } finally {
+      project.close();
+      project.cleanup();
+    }
+  });
+
+  it('estimates the export size, adding media bytes only when media is included', async () => {
+    const { handlers, repo } = setup();
+    const size = (await readFile(picture)).length;
+    repo.estimateBundleExport.mockResolvedValue({ contentCount: 2, byteSize: 1000, sources: [picture, picture, path.join(directory, 'gone.png'), 'https://example.com/a.png'] });
+    await expect(handlers.estimateBundleExport(event, { itemIds: ['item'] })).resolves.toEqual({ contentCount: 2, byteSize: 1000 });
+    await expect(handlers.estimateBundleExport(event, { itemIds: ['item'], includeMedia: false })).resolves.toEqual({ contentCount: 2, byteSize: 1000 });
+    await expect(handlers.estimateBundleExport(event, { itemIds: ['item'], includeMedia: true })).resolves.toEqual({ contentCount: 2, byteSize: 1000 + 2 * size });
+    expect(repo.estimateBundleExport).toHaveBeenLastCalledWith({ itemIds: ['item'], includeMedia: true });
+    await expect(handlers.estimateBundleExport(event, { itemIds: 'item' } as never)).rejects.toThrow();
+    await expect(handlers.estimateBundleExport(event, null as never)).rejects.toThrow();
   });
 
   it('deduplicates media lookups and schedules imported assets', async () => {
@@ -195,8 +323,8 @@ describe('project IPC', () => {
     expect(pathGrants.isGranted('replacement-media', '/picked/audio.mp3')).toBe(true);
     pathGrants.grant('bundle-import', '/picked/show.cst');
     archives.read.mockResolvedValue({ items: [] });
-    repo.finalizeImportBundle.mockResolvedValueOnce({ ...snapshot, mediaAssets: [{ id: 'imported' }] } as never);
-    await handlers.finalizeImportBundle(event, '/picked/show.cst', [{ source: 'old', action: 'remove' }]);
+    repo.finalizeImportBundle.mockResolvedValueOnce({ snapshot: { ...snapshot, mediaAssets: [{ id: 'imported' }] }, pending: [] });
+    await handlers.finalizeImportBundle(event, '/picked/show.cst', { decisions: [{ key: 'item:a', action: 'keep-both' }], connections: [] });
     expect(mediaDerivatives.scheduleBatch).toHaveBeenCalledWith(['imported']);
   });
 

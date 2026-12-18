@@ -17,7 +17,7 @@ describe('deck import integrity', () => {
     project = createTestRepository({ seed: false });
     file = path.join(project.paths.root, 'test.cst');
     const { itemId } = project.repository.createItem({ type: 'presentation', title: 'Evening' });
-    await writeDeckBundleArchive(file, project.repository.exportBundle([itemId]));
+    await writeDeckBundleArchive(file, project.repository.exportBundle({ itemIds: [itemId] }));
     valid = await readFile(file);
     end = valid.length - 22;
     central = valid.readUInt32LE(end + 16);

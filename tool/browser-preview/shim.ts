@@ -180,6 +180,7 @@ const castApi = {
   chooseBundleImportPath: noop,
   chooseImportReplacementMediaPath: noop,
   exportBundle: noop,
+  estimateBundleExport: noop,
   exportTextFile: noop,
   inspectImportBundle: noop,
   finalizeImportBundle: noop,

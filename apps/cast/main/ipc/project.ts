@@ -1,13 +1,13 @@
 /** Snapshot, backup, bundle import/export and project-level queries. */
+import { adoptBundleMediaFiles, collectBundleMediaFiles, estimateBundleMediaBytes } from '../bundle-media';
 import { readDeckBundleArchive, writeDeckBundleArchive } from '../deck-bundle-archive';
 import { revokeAllManagedMedia } from '../media-capability';
 import { MEDIA_FILE_EXTENSIONS, validateMediaSourceKind } from '../media-validation';
 import { type IpcContext } from './context';
 import { buildMediaDerivativePatchReconcilePlan, executeMediaDerivativePatchReconcilePlan, reconcileMediaDerivativeSnapshotChange } from './media-reconcile';
 import { defineHandlers, rpcContext } from './rpc';
-import { type Id } from '@lumacast/kernel';
 import type { MediaAssetType } from '@lumacast/composition';
-import { type AppSnapshot, type BundleBrokenReferenceDecision, type BundleExportOptions, CodecError, type ExportTextFileInput, type ProjectBackup, type SearchContentInput, decodeAppSnapshotShape, decodeBundleBrokenReferenceDecision, decodeBundleExportOptions, decodeExportTextFileInput, decodeSearchContentInput, decodeSnapshotPatchShape, expectRpcPrimitiveArgs, validateProjectBackupAsync } from '@lumacast/protocol';
+import { type AppSnapshot, type BundleExportSelection, type BundleImportInput, CodecError, type ExportTextFileInput, type ProjectBackup, type SearchContentInput, decodeAppSnapshotShape, decodeBundleImportInput, decodeBundleExportSelection, decodeExportTextFileInput, decodeSearchContentInput, decodeSnapshotPatchShape, expectRpcPrimitiveArgs, validateProjectBackupAsync } from '@lumacast/protocol';
 import { writeFile } from 'node:fs/promises';
 
 export function createProjectHandlers(ctx: IpcContext) {
@@ -65,24 +65,23 @@ export function createProjectHandlers(ctx: IpcContext) {
       if (replacementPath) pathGrants.grant('replacement-media', replacementPath);
       return replacementPath;
     },
-    exportBundle: async (_event, itemIds: Id[], filePath: string, options?: BundleExportOptions) => {
+    exportBundle: async (_event, filePath: string, selection: BundleExportSelection) => {
       const ctx = rpcContext('exportBundle');
-      expectRpcPrimitiveArgs(
-        [itemIds, filePath],
-        [
-          { name: 'itemIds', kind: 'stringArray' },
-          { name: 'filePath', kind: 'string' },
-        ],
-        ctx,
-      );
-      const validatedOptions = options === undefined
-        ? undefined
-        : decodeBundleExportOptions(options, rpcContext('exportBundle', 'options'));
+      expectRpcPrimitiveArgs([filePath], [{ name: 'filePath', kind: 'string' }], ctx);
+      const decoded = decodeBundleExportSelection(selection, rpcContext('exportBundle', 'selection'));
       const normalizedPath = ensureBundleExtension(filePath);
       pathGrants.assertGranted('bundle-export', normalizedPath);
-      const bundle = await repo.exportBundle(itemIds, validatedOptions);
-      await writeDeckBundleArchive(normalizedPath, bundle);
-      return { filePath: normalizedPath, itemCount: bundle.items.length };
+      const bundle = await repo.exportBundle(decoded);
+      const media = decoded.includeMedia ? await collectBundleMediaFiles(bundle) : null;
+      if (media && media.mediaFiles.length > 0) bundle.mediaFiles = media.mediaFiles;
+      await writeDeckBundleArchive(normalizedPath, bundle, media?.files ?? []);
+      const contentCount = bundle.items.length + bundle.themes.length + (bundle.overlays?.length ?? 0) + (bundle.stages?.length ?? 0) + (bundle.automations?.length ?? 0);
+      return { filePath: normalizedPath, contentCount };
+    },
+    estimateBundleExport: async (_event, selection: BundleExportSelection) => {
+      const decoded = decodeBundleExportSelection(selection, rpcContext('estimateBundleExport', 'selection'));
+      const { contentCount, byteSize, sources } = await repo.estimateBundleExport(decoded);
+      return { contentCount, byteSize: byteSize + (decoded.includeMedia ? await estimateBundleMediaBytes(sources) : 0) };
     },
     exportTextFile: async (event, input: ExportTextFileInput) => {
       const decoded = decodeExportTextFileInput(input, rpcContext('exportTextFile'));
@@ -103,47 +102,39 @@ export function createProjectHandlers(ctx: IpcContext) {
       const bundle = await readDeckBundleArchive(filePath);
       return repo.inspectImportBundle(bundle);
     },
-    finalizeImportBundle: async (_event, filePath: string, decisions: BundleBrokenReferenceDecision[]) => {
+    finalizeImportBundle: async (_event, filePath: string, input: BundleImportInput) => {
       const ctx = rpcContext('finalizeImportBundle');
       expectRpcPrimitiveArgs([filePath], [{ name: 'filePath', kind: 'string' }], ctx);
-      if (!Array.isArray(decisions)) {
-        throw new CodecError(ctx, `decisions must be an array, got ${typeof decisions}`);
-      }
-      const validatedDecisions = decisions.map((decision, index) =>
-        decodeBundleBrokenReferenceDecision(decision, rpcContext('finalizeImportBundle', `decisions[${index}]`))
-      );
+      const decoded = decodeBundleImportInput(input, rpcContext('finalizeImportBundle', 'input'));
       pathGrants.assertGranted('bundle-import', filePath);
-      for (const decision of validatedDecisions) {
-        if (decision.action === 'replace' && decision.replacementPath) {
-          pathGrants.assertGranted('replacement-media', decision.replacementPath);
-        }
+      for (const choice of decoded.connections) {
+        if (choice.replacementPath) pathGrants.assertGranted('replacement-media', choice.replacementPath);
       }
       const bundle = await readDeckBundleArchive(filePath);
       const inspection = await repo.inspectImportBundle(bundle);
-      const references = new Map(inspection.brokenReferences.map((reference) => [reference.source, reference]));
-      // A relink points at a file outside the app just as an import does, so
-      // the replacement is copied into the library before it is persisted.
-      const snapshot = await mediaLibrary.withRepository(repo, async (original) => {
-        // Check every replacement before copying any of them. A source used
-        // by both image and video elements cannot be replaced by one file.
-        for (const decision of validatedDecisions) {
-          if (decision.action !== 'replace' || !decision.replacementPath) continue;
-          const reference = references.get(decision.source);
-          if (!reference || reference.elementTypes.length !== 1) {
-            throw new Error(`Cannot replace a source without one media kind: ${decision.source}`);
-          }
-          await validateMediaSourceKind(decision.replacementPath, reference.elementTypes[0]);
+      const connections = new Map(inspection.connections.map((connection) => [connection.key, connection]));
+      // Files from outside the app are copied into the library before anything
+      // that uses them is saved, under the same lease as the save.
+      const result = await mediaLibrary.withRepository(repo, async (original) => {
+        const adoptedChoices = [];
+        // Check every replacement before copying any of them.
+        for (const choice of decoded.connections) {
+          if (!choice.replacementPath) continue;
+          const connection = connections.get(choice.key);
+          if (connection?.kind !== 'media' || !connection.mediaType) throw new Error(`Nothing to replace for ${choice.key}`);
+          await validateMediaSourceKind(choice.replacementPath, connection.mediaType);
         }
-        const adoptedDecisions: BundleBrokenReferenceDecision[] = [];
-        for (const decision of validatedDecisions) {
-          adoptedDecisions.push(decision.action === 'replace' && decision.replacementPath
-            ? { ...decision, replacementPath: await mediaLibrary.adopt(decision.replacementPath) }
-            : decision);
+        for (const choice of decoded.connections) {
+          adoptedChoices.push(choice.replacementPath ? { ...choice, replacementPath: await mediaLibrary.adopt(choice.replacementPath) } : choice);
         }
-        return original.finalizeImportBundle(bundle, adoptedDecisions);
+        const withMedia = await adoptBundleMediaFiles(filePath, bundle, async (extracted, kind) => {
+          await validateMediaSourceKind(extracted, kind);
+          return mediaLibrary.adopt(extracted);
+        });
+        return original.finalizeImportBundle(withMedia, { decisions: decoded.decisions, connections: adoptedChoices });
       });
-      mediaDerivatives.scheduleBatch(snapshot.mediaAssets.map((asset) => asset.id));
-      return snapshot;
+      mediaDerivatives.scheduleBatch(result.snapshot.mediaAssets.map((asset) => asset.id));
+      return result;
     },
     // Reuses the existing full project-backup validator (`packages/protocol/src/deck-bundles.ts`,
     // issue #145/#146) instead of re-implementing per-table validation here —
