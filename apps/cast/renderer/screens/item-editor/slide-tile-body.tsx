@@ -45,6 +45,7 @@ export function SlideTileBody({ slideId, scene, index, isActive, isSelected, isL
   return (
     <>
       <Thumbnail.Tile
+        data-shortcut-id={overlay ? undefined : slideId}
         {...triggerHandlers}
         {...dragHandleProps}
         onKeyDown={handleKeyDown}

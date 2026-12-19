@@ -59,13 +59,15 @@ vi.mock('@renderer/components/layout/sortable-list', async (importOriginal) => {
 vi.mock('@renderer/components/layout/virtualized-list', () => ({
   VirtualizedList: ({ children, scrollToIndexRef, ...props }: {
     children: ReactNode; role: string; 'aria-label': string; onKeyDown: React.KeyboardEventHandler;
+    'data-shortcut-panel': string; tabIndex: number;
     scrollToIndexRef: React.MutableRefObject<((index: number) => void) | null>;
   }) => {
     useEffect(() => {
       scrollToIndexRef.current = calls.scroll;
       return () => { scrollToIndexRef.current = null; };
     }, [scrollToIndexRef]);
-    return <div role={props.role} aria-label={props['aria-label']} onKeyDown={props.onKeyDown}>{children}</div>;
+    return <div role={props.role} aria-label={props['aria-label']} onKeyDown={props.onKeyDown}
+      data-shortcut-panel={props['data-shortcut-panel']} tabIndex={props.tabIndex}>{children}</div>;
   },
 }));
 vi.mock('@renderer/screens/item-editor/screen-context', () => ({ useItemEditorScreen: () => screenValue }));
@@ -111,6 +113,37 @@ beforeEach(() => { vi.clearAllMocks(); menuKind = 'lyric'; missingScene = false;
 afterEach(cleanup);
 
 describe('slide list and tiles', () => {
+  it('moves focus and the actions selection together after clicking a sortable slide', async () => {
+    render(<ConfirmProvider><ListHarness /></ConfirmProvider>);
+    const first = tile('1');
+    const second = tile('2');
+    act(() => first.focus());
+    fireEvent.click(first);
+    expect(fireEvent.keyDown(first, { key: 'ArrowDown' })).toBe(false);
+    expect(calls.select).toHaveBeenLastCalledWith(1);
+    expect(document.activeElement).toBe(second);
+    await act(async () => { expect(await runFocusedMenuCommand(second, 'edit.duplicate')).toBe(true); });
+    expect(calls.duplicate.mock.calls).toEqual([['b']]);
+    fireEvent.keyDown(second, { key: 'ArrowUp' });
+    expect(calls.select).toHaveBeenLastCalledWith(0);
+    expect(document.activeElement).toBe(first);
+    expect(fireEvent.keyDown(first, { key: 'ArrowUp' })).toBe(true);
+    expect(fireEvent.keyDown(tile('4'), { key: 'ArrowDown' })).toBe(true);
+  });
+
+  it('keeps the grid focused for continued navigation when the next thumbnail is absent', () => {
+    missingScene = true;
+    render(<ConfirmProvider><ListHarness /></ConfirmProvider>);
+    const grid = screen.getByRole('grid', { name: 'Current lyrics' });
+    act(() => tile('1').focus());
+    fireEvent.keyDown(tile('1'), { key: 'ArrowDown' });
+    expect(calls.select).toHaveBeenLastCalledWith(1);
+    expect(document.activeElement).toBe(grid);
+    fireEvent.keyDown(grid, { key: 'ArrowDown' });
+    expect(calls.select).toHaveBeenLastCalledWith(2);
+    expect(document.activeElement).toBe(tile('3'));
+  });
+
   it('routes native Edit commands to the visible editor slide selection', async () => {
     render(<ConfirmProvider><ListHarness /></ConfirmProvider>);
     const grid = screen.getByRole('grid', { name: 'Current lyrics' });
@@ -137,6 +170,57 @@ describe('slide list and tiles', () => {
     expect(calls.select).toHaveBeenCalledTimes(1);
     fireEvent.contextMenu(tile('3'), { clientX: 20, clientY: 20 });
     expect(screen.getByRole('menuitem', { name: 'Duplicate 3 slides' })).toBeTruthy();
+  });
+
+  it('leaves drag gestures to the sensor and suspends slide commands until cancellation', async () => {
+    render(<ConfirmProvider><ListHarness /></ConfirmProvider>);
+    const row = tile('2');
+    fireEvent.click(row);
+    act(() => drag.onDragStart({ active: { id: 'b' } } as DragStartEvent));
+    expect(fireEvent.keyDown(row, { key: 'ArrowDown' })).toBe(true);
+    expect(fireEvent.keyDown(row, { key: 'Escape' })).toBe(true);
+    for (const key of ['a', 'd']) fireEvent.keyDown(row, { key, ctrlKey: true });
+    for (const key of ['Delete', 'Backspace', 'Enter']) fireEvent.keyDown(row, { key });
+    fireEvent.keyDown(row, { key: ' ', shiftKey: true });
+    expect(calls.select).toHaveBeenCalledTimes(1);
+    expect(calls.duplicate).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+    expect(await runFocusedMenuCommand(row, 'edit.duplicate')).toBe(false);
+    act(() => drag.onDragCancel());
+    fireEvent.keyDown(row, { key: 'd', ctrlKey: true });
+    expect(calls.duplicate.mock.calls).toEqual([['b']]);
+  });
+
+  it('honors the drag marker while the sensor owns the keyboard', () => {
+    render(<ConfirmProvider><ListHarness /></ConfirmProvider>);
+    const row = tile('1');
+    row.dataset.sortableDragging = '';
+    for (const key of ['a', 'd']) expect(fireEvent.keyDown(row, { key, ctrlKey: true })).toBe(true);
+    for (const key of ['ArrowDown', 'Delete', 'Backspace', 'Escape']) expect(fireEvent.keyDown(row, { key })).toBe(true);
+    expect(calls.select).not.toHaveBeenCalled();
+    expect(calls.duplicate).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
+
+  it('does not resolve optimistic row positions against stale slide indexes while saving a reorder', async () => {
+    let finish!: () => void;
+    calls.reorder.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    render(<ConfirmProvider><ListHarness /></ConfirmProvider>);
+    const first = tile('1');
+    act(() => first.focus());
+    act(() => drag.onDragStart({ active: { id: 'b' } } as DragStartEvent));
+    act(() => drag.onDragEnd({ active: { id: 'b' }, over: { id: 'c' } } as DragEndEvent));
+    expect(drag.ids).toEqual(['a', 'c', 'b', 'blank']);
+    expect(drag.activeId).toBeNull();
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    fireEvent.keyDown(tile('2'), { key: 'Enter' });
+    expect(calls.select).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(first);
+    await act(async () => { finish(); });
+    expect(drag.disabled).toBe(false);
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    expect(calls.select).toHaveBeenLastCalledWith(1);
+    expect(document.activeElement).toBe(tile('2'));
   });
 
   it('previews a keyboard drag and persists its new order with the active slide', async () => {

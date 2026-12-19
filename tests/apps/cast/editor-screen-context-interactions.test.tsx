@@ -8,7 +8,7 @@ import { ThemeEditorScreenProvider, useThemeEditorScreen } from '../../../apps/c
 import { ItemPicker } from '../../../apps/cast/renderer/screens/item-editor/item-picker';
 
 const api = {
-  navigate: vi.fn(), commitProgramScene: vi.fn(), pushChanges: vi.fn(async () => {}),
+  commitProgramScene: vi.fn(), pushChanges: vi.fn(async () => {}),
   create: vi.fn(async () => null), select: vi.fn(), browseItem: vi.fn(), openCreate: vi.fn(),
   setCurrentSlideIndex: vi.fn(), getSlideElements: vi.fn(() => []), getThumbnailScene: vi.fn(() => null),
   openThemeEditor: vi.fn(), setThemeType: vi.fn(), requestNameFocus: vi.fn(),
@@ -50,9 +50,6 @@ vi.mock('@renderer/contexts/asset-editor/asset-editor-context', () => ({
     openThemeEditor: api.openThemeEditor, requestNameFocus: api.requestNameFocus, createTheme: api.create,
     hasPendingChanges: pending, isPushingChanges: false, pushChanges: api.pushChanges,
   }),
-}));
-vi.mock('@renderer/features/workbench', () => ({
-  useEditorLeftPanelNav: (options: unknown) => api.navigate(options),
 }));
 vi.mock('@renderer/features/items', () => ({
   useCreateItem: () => ({ open: api.openCreate }), useSlideNotesPanel: () => ({ notesDraft: '' }),
@@ -102,7 +99,6 @@ describe('editor screen coordination', () => {
       if (kind === 'theme') expect(api.openThemeEditor).toHaveBeenCalledWith('lyric', 'other');
       else expect(api.select).toHaveBeenCalledWith('other');
     }
-    expect(api.navigate).toHaveBeenCalled();
   });
 
   it('filters the item picker, navigates results and closes on selection or Escape', async () => {

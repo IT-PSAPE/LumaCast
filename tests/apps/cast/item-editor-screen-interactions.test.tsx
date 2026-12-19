@@ -40,7 +40,6 @@ vi.mock('@renderer/contexts/asset-editor/asset-editor-context', () => ({
   useThemeEditor: () => ({ applyThemeToTarget: vi.fn(), detachThemeFromItem: vi.fn() }),
 }));
 vi.mock('@renderer/contexts/app-context', () => ({ useCast: () => ({ setStatusText: calls.status }) }));
-vi.mock('@renderer/features/workbench', () => ({ useEditorLeftPanelNav: vi.fn() }));
 vi.mock('@renderer/features/canvas', () => ({ StagePanel: () => <div>Canvas</div> }));
 vi.mock('@renderer/features/items', () => ({
   useCreateItem: () => ({ open: calls.createItem }),

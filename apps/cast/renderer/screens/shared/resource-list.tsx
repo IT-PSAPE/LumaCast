@@ -5,6 +5,7 @@ import { SortableList, useSortableOrder, type SortableOrderCommit } from '@rende
 import { allowCollectionSelectionShortcut } from '@renderer/utils/collection-shortcuts';
 import { useCollectionPanelShortcuts } from '@renderer/utils/use-collection-panel-shortcuts';
 import { menuCommandClaimRegistry } from '@lumacast/commands';
+import { handleEditorListNavigation, isEditorListDragging } from './editor-list-navigation';
 
 const resourceId = (item: { id: Id }) => item.id;
 
@@ -82,10 +83,14 @@ export function ResourceList<T extends { id: Id }>({ items: sourceItems, current
         tabIndex={-1}
         aria-label={ariaLabel}
         data-shortcut-panel="resources"
-        data-shortcuts-scope="ignore"
         onFocusCapture={onFocus}
         onBlurCapture={onBlur}
         onKeyDown={(event) => {
+          if (isEditorListDragging()) return;
+          if (handleEditorListNavigation(event, items, currentId, (id) => {
+            selectItem(id);
+            onOpen(id);
+          })) return;
           if (event.defaultPrevented || !allowCollectionSelectionShortcut(event)) return;
           const target = event.target;
           if (target instanceof HTMLElement && target.closest('button, input, textarea, select, [contenteditable], [role="menuitem"]')) return;

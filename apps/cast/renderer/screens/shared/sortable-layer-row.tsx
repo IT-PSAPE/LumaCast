@@ -5,6 +5,7 @@ import { useSortableItem } from '@renderer/components/layout/sortable-list';
 import { Button, Input, Label, ListRow, cn, type ListRowSurfaceProps } from '@lumacast/ui';
 import { compactText } from '@renderer/utils/slides';
 import { ElementTypeIcon } from './element-type-icon';
+import { isEditorListDragging } from './editor-list-navigation';
 import type { SelectionModifiers } from '@lumacast/selection';
 
 export function SortableLayerRow({
@@ -25,6 +26,7 @@ export function SortableLayerRow({
   const [isEditing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
+  const settledRef = useRef(false);
 
   const isHidden = element.payload.visible === false;
   const isLocked = element.payload.locked === true;
@@ -41,13 +43,30 @@ export function SortableLayerRow({
   }, [isEditing]);
 
   function startEditing() {
+    settledRef.current = false;
     setDraftName(element.payload.name ?? '');
     setEditing(true);
   }
 
-  function commitEditing() {
+  function finishEditing(commit: boolean) {
+    // Removing the input can fire blur after a keyboard commit or cancel.
+    if (settledRef.current) return;
+    settledRef.current = true;
     setEditing(false);
-    if (draftName !== (element.payload.name ?? '')) void onRename(element.id, draftName);
+    if (commit && draftName !== (element.payload.name ?? '')) void onRename(element.id, draftName);
+  }
+
+  function handleRenameKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== 'Enter' && event.key !== 'Escape') return;
+    event.stopPropagation();
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || event.repeat
+      || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.getModifierState('AltGraph')) return;
+    event.preventDefault();
+    const row = event.currentTarget.closest<HTMLElement>('[role="button"]');
+    finishEditing(event.key === 'Enter');
+    queueMicrotask(() => {
+      if (row?.isConnected && document.activeElement === document.body) row.focus({ preventScroll: true });
+    });
   }
 
   // The ListRow surface is the single tab stop and carries the dnd-kit
@@ -56,12 +75,15 @@ export function SortableLayerRow({
   // events never reach the activator.
   const { onKeyDown: dragKeyDown, ...dragActivatorProps } = handleProps as ListRowSurfaceProps;
 
-  // Runs ahead of the ListRow surface's own Enter/Space activation, which is a
-  // synthetic click that carries no modifier keys. Modified Enter/Space toggles
-  // the selection with the real event; plain Space lifts the row via dnd-kit
-  // instead of selecting it; plain Enter falls through to the surface click.
+  // Enter activates the surface, Space lifts the row, and Shift+Space toggles
+  // one layer using the same selection path as Ctrl/Cmd+click.
   function handleKeyDown(event: React.KeyboardEvent<HTMLElement>) {
     if (isEditing || event.target !== event.currentTarget) return;
+    if (isDragging || isEditorListDragging()) {
+      // Suppress row activation but let Space and Escape reach the drag sensor.
+      if (event.key === ' ' || event.key === 'Enter') event.preventDefault();
+      return;
+    }
     if (event.nativeEvent.isComposing || event.key === 'Dead' || event.nativeEvent.getModifierState?.('AltGraph')) return;
     if (event.key === 'F2' && !event.repeat && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
       event.preventDefault();
@@ -77,7 +99,7 @@ export function SortableLayerRow({
     if (event.key === ' ' && event.shiftKey) {
       event.preventDefault();
       event.stopPropagation();
-      onSelect(element, event);
+      onSelect(element, { ctrlKey: true });
       return;
     }
     if (event.key === ' ') {
@@ -92,8 +114,6 @@ export function SortableLayerRow({
         density="compact"
         selected={isSelected}
         actions="always"
-        // Enter activates the row; during a keyboard drag it belongs to the
-        // document-level sensor that drops the current selection.
         onClick={(event) => { if (!isEditing && !isDragging) onSelect(element, event); }}
         className={cn(isHidden && 'opacity-50')}
         surfaceProps={{ ...dragActivatorProps, onKeyDown: handleKeyDown, className: isEditing ? undefined : 'cursor-grab active:cursor-grabbing' }}
@@ -111,11 +131,8 @@ export function SortableLayerRow({
               placeholder={defaultTitle(element)}
               onChange={(event) => setDraftName(event.target.value)}
               onClick={(event) => event.stopPropagation()}
-                onBlur={commitEditing}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') { event.preventDefault(); commitEditing(); }
-                if (event.key === 'Escape') { event.preventDefault(); setEditing(false); }
-              }}
+              onBlur={() => finishEditing(true)}
+              onKeyDown={handleRenameKeyDown}
               className="flex-1"
             />
           ) : (

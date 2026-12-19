@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 import { useState } from 'react';
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WorkbenchProvider, useWorkbench } from '../../../apps/cast/renderer/contexts/workbench-context';
 import type { WorkbenchMode } from '../../../apps/cast/renderer/types/ui';
 import { AppToolbar } from '../../../apps/cast/renderer/features/workbench/app-toolbar';
 import { InlineMenuBar } from '../../../apps/cast/renderer/features/workbench/inline-menu-bar';
-import { useEditorLeftPanelNav } from '../../../apps/cast/renderer/features/workbench/use-editor-left-panel-nav';
 
 const fixture = vi.hoisted(() => ({
   getMenus: vi.fn(), popup: vi.fn(), toggle: vi.fn(),
@@ -112,52 +111,5 @@ describe('workbench toolbar', () => {
     render(<InlineMenuBar />);
     await waitFor(() => expect(log).toHaveBeenCalledWith('[InlineMenuBar]', error));
     log.mockRestore();
-  });
-});
-
-describe('editor keyboard navigation', () => {
-  it('moves within bounds, recovers from missing selection and ignores reserved targets and modifiers', () => {
-    const items = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
-    const activate = vi.fn();
-    const hook = renderHook(({ currentId }) => useEditorLeftPanelNav({ items, currentId, activate }), { initialProps: { currentId: null as string | null } });
-    const panel = document.createElement('div');
-    panel.setAttribute('data-shortcut-panel', 'slides');
-    panel.setAttribute('role', 'grid');
-    panel.setAttribute('data-shortcuts-scope', 'ignore');
-    document.body.append(panel);
-    expect(fireEvent.keyDown(document.body, { key: 'ArrowUp' })).toBe(true);
-    expect(activate).not.toHaveBeenCalled();
-    expect(fireEvent.keyDown(panel, { key: 'ArrowUp' })).toBe(false);
-    expect(activate).toHaveBeenLastCalledWith('a', 0);
-    hook.rerender({ currentId: 'a' });
-    expect(fireEvent.keyDown(panel, { key: 'ArrowUp' })).toBe(true);
-    fireEvent.keyDown(panel, { key: 'ArrowDown' });
-    expect(activate).toHaveBeenLastCalledWith('b', 1);
-    hook.rerender({ currentId: 'c' });
-    expect(fireEvent.keyDown(panel, { key: 'ArrowDown' })).toBe(true);
-    hook.rerender({ currentId: 'missing' });
-    fireEvent.keyDown(panel, { key: 'ArrowDown' });
-    expect(activate).toHaveBeenLastCalledWith('a', 0);
-    const calls = activate.mock.calls.length;
-    fireEvent.keyDown(panel, { key: 'ArrowDown', ctrlKey: true });
-    fireEvent.keyDown(panel, { key: 'Enter' });
-    const view = render(<><input aria-label="Search" /><button>Button</button><div data-shortcuts-scope="ignore"><span>Scoped</span></div></>);
-    fireEvent.keyDown(screen.getByLabelText('Search'), { key: 'ArrowDown' });
-    fireEvent.keyDown(screen.getByText('Button'), { key: 'ArrowDown' });
-    fireEvent.keyDown(screen.getByText('Scoped'), { key: 'ArrowDown' });
-    hook.rerender({ currentId: 'a' });
-    fireEvent.keyDown(document.body, { key: 'ArrowDown' });
-    hook.unmount();
-    fireEvent.keyDown(document.body, { key: 'ArrowDown' });
-    expect(activate).toHaveBeenCalledTimes(calls);
-    view.unmount();
-    panel.remove();
-  });
-
-  it('does nothing for an empty list', () => {
-    const activate = vi.fn();
-    renderHook(() => useEditorLeftPanelNav({ items: [], currentId: null, activate }));
-    expect(fireEvent.keyDown(document.body, { key: 'ArrowDown' })).toBe(true);
-    expect(activate).not.toHaveBeenCalled();
   });
 });

@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { useState } from 'react';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SlideElement } from '@lumacast/composition';
 import { ConfirmProvider } from '@lumacast/ui';
 import { ElementLayersPanel } from '../../../apps/cast/renderer/screens/shared/element-layers-panel';
 import { ResourceList } from '../../../apps/cast/renderer/screens/shared/resource-list';
 import { ResourceListItem } from '../../../apps/cast/renderer/screens/shared/resource-list-item';
+import { useEditorSaveShortcut } from '../../../apps/cast/renderer/screens/shared/use-editor-save-shortcut';
 import { runFocusedMenuCommand } from '../../../apps/cast/renderer/utils/focused-menu-actions';
 
 let canvas: Record<string, unknown>;
@@ -57,9 +58,9 @@ function LayersHarness() {
 }
 
 const resources = [{ id: 'one', name: 'One' }, { id: 'two', name: 'Two' }, { id: 'three', name: 'Three' }];
-function ResourcesHarness({ empty = false }: { empty?: boolean }) {
+function ResourcesHarness({ empty = false, currentId = 'one', label = 'Resources' }: { empty?: boolean; currentId?: string | null; label?: string }) {
   return <ConfirmProvider><ResourceList
-    items={empty ? [] : resources} currentId="one" scope="inspector-test" ariaLabel="Resources"
+    items={empty ? [] : resources} currentId={currentId} scope={label} ariaLabel={label}
     reorder={calls.reorder} onOpen={calls.open}
     renderRow={(item, row) => <ResourceListItem {...row} id={item.id} name={item.name} noun="stage"
       preview={{ width: 1920, height: 1080, background: null, elements: [] }}
@@ -71,6 +72,74 @@ beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
 describe('editor layers', () => {
+  it('leaves Escape to the keyboard drag without changing selection or editing the layer', () => {
+    render(<LayersHarness />);
+    const row = screen.getByRole('button', { name: 'Second' });
+    fireEvent.click(row);
+    row.dataset.sortableDragging = '';
+    expect(fireEvent.keyDown(row, { key: 'Escape' })).toBe(true);
+    fireEvent.keyDown(row, { key: 'a', metaKey: true });
+    fireEvent.keyDown(row, { key: ' ', shiftKey: true });
+    for (const key of ['h', 'l', '[', 'F2']) fireEvent.keyDown(row, { key });
+    expect(calls.clear).not.toHaveBeenCalled();
+    expect(calls.selectMany).not.toHaveBeenCalled();
+    expect(calls.visibility).not.toHaveBeenCalled();
+    expect(calls.lock).not.toHaveBeenCalled();
+    expect(calls.reorder).not.toHaveBeenCalled();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    delete row.dataset.sortableDragging;
+    fireEvent.keyDown(row, { key: 'Escape' });
+    expect(calls.clear).toHaveBeenCalledOnce();
+  });
+
+  it.each(['Enter', 'Escape'])('returns focus to the layer on %s so H immediately hides it', async (key) => {
+    render(<LayersHarness />);
+    const row = screen.getByRole('button', { name: 'Second' });
+    row.focus();
+    fireEvent.keyDown(row, { key: 'F2' });
+    const input = screen.getByRole('textbox', { name: 'Layer name' });
+    fireEvent.change(input, { target: { value: 'New name' } });
+    for (const guard of [{ repeat: true }, { isComposing: true }, { shiftKey: true }]) {
+      fireEvent.keyDown(input, { key, ...guard });
+      expect(document.activeElement).toBe(input);
+    }
+    fireEvent.keyDown(input, { key });
+    await act(async () => {});
+    expect(document.activeElement).toBe(row);
+    expect(calls.rename).toHaveBeenCalledTimes(key === 'Enter' ? 1 : 0);
+    expect(calls.clear).not.toHaveBeenCalled();
+    fireEvent.keyDown(document.activeElement!, { key: 'h' });
+    expect(calls.visibility).toHaveBeenCalledWith('b', false);
+  });
+
+  it('commits a layer rename on blur and leaves focus on the next control', async () => {
+    render(<LayersHarness />);
+    const row = screen.getByRole('button', { name: 'Second' });
+    const lock = screen.getAllByRole('button', { name: 'Lock layer' })[0];
+    fireEvent.keyDown(row, { key: 'F2' });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Layer name' }), { target: { value: 'Saved' } });
+    await act(async () => lock.focus());
+    expect(calls.rename).toHaveBeenCalledExactlyOnceWith('b', 'Saved');
+    expect(document.activeElement).toBe(lock);
+  });
+
+  it('toggles only the focused layer with Shift+Space and keeps Shift+click for ranges', () => {
+    render(<LayersHarness />);
+    fireEvent.click(screen.getByText('Third'));
+    const row = screen.getByRole('button', { name: 'First' });
+    row.focus();
+    for (const guard of [{ repeat: true }, { isComposing: true }, { ctrlKey: true }]) {
+      fireEvent.keyDown(row, { key: ' ', shiftKey: true, ...guard });
+    }
+    expect(calls.selectMany).not.toHaveBeenCalled();
+    fireEvent.keyDown(row, { key: ' ', shiftKey: true });
+    expect(calls.selectMany).toHaveBeenLastCalledWith(['c', 'a']);
+    fireEvent.keyDown(row, { key: ' ', shiftKey: true });
+    expect(calls.selectMany).toHaveBeenLastCalledWith(['c']);
+    fireEvent.click(screen.getByText('Third'), { shiftKey: true });
+    expect(calls.selectMany).toHaveBeenLastCalledWith(['c', 'b', 'a']);
+  });
+
   it('renames, locks, hides, and reorders the focused layer with exact keys', () => {
     render(<LayersHarness />);
     const row = screen.getByText('Second').closest('[data-layer-id]') as HTMLElement;
@@ -150,6 +219,103 @@ describe('editor layers', () => {
 });
 
 describe('resource rows', () => {
+  it('navigates only the focused theme family and moves selection, focus and actions together', () => {
+    render(<><ResourcesHarness label="Presentation" /><ResourcesHarness label="Lyrics" /></>);
+    const lyrics = within(screen.getByRole('grid', { name: 'Lyrics' }));
+    const first = lyrics.getByRole('button', { name: /One/ });
+    const second = lyrics.getByRole('button', { name: /Two/ });
+    act(() => first.focus());
+    fireEvent.click(first);
+    fireEvent.keyDown(first, { key: 'ArrowDown' });
+    expect(calls.open.mock.calls).toEqual([['one'], ['two']]);
+    expect(document.activeElement).toBe(second);
+    expect(first.getAttribute('aria-selected')).toBe('false');
+    expect(second.getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(second, { key: 'd', metaKey: true });
+    expect(calls.duplicate.mock.calls).toEqual([['two']]);
+    fireEvent.keyDown(second, { key: 'ArrowDown' });
+    expect(calls.open).toHaveBeenLastCalledWith('three');
+  });
+
+  it('uses the first available row if the current item is missing and leaves empty lists alone', () => {
+    const view = render(<ResourcesHarness currentId="missing" />);
+    const panel = screen.getByRole('grid', { name: 'Resources' });
+    fireEvent.keyDown(panel, { key: 'ArrowUp' });
+    expect(calls.open).toHaveBeenCalledWith('one');
+    view.rerender(<ResourcesHarness empty currentId={null} />);
+    expect(fireEvent.keyDown(panel, { key: 'ArrowDown' })).toBe(true);
+    expect(calls.open).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves modified arrows, nested controls, ignored regions and drag navigation alone', () => {
+    render(<ResourcesHarness />);
+    const row = screen.getByRole('button', { name: /One/ });
+    for (const modifiers of [{ ctrlKey: true }, { altKey: true }, { metaKey: true }, { shiftKey: true }, { isComposing: true }]) {
+      fireEvent.keyDown(row, { key: 'ArrowDown', ...modifiers });
+    }
+    for (const tag of ['input', 'button', 'span']) {
+      const child = document.createElement(tag);
+      row.append(child);
+      fireEvent.keyDown(child, { key: 'ArrowDown' });
+    }
+    fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+    row.dataset.shortcutsScope = 'ignore';
+    fireEvent.keyDown(row, { key: 'ArrowDown' });
+    delete row.dataset.shortcutsScope;
+    row.dataset.sortableDragging = '';
+    expect(fireEvent.keyDown(row, { key: 'ArrowDown' })).toBe(true);
+    fireEvent.keyDown(row, { key: 'a', metaKey: true });
+    expect(screen.getByRole('button', { name: /Two/ }).getAttribute('aria-selected')).toBe('false');
+    expect(calls.open).not.toHaveBeenCalled();
+  });
+
+  it('toggles just the focused resource with Shift+Space without opening or dragging it', () => {
+    render(<ResourcesHarness />);
+    const first = screen.getByRole('button', { name: /One/ });
+    const second = screen.getByRole('button', { name: /Two/ });
+    fireEvent.click(first);
+    act(() => second.focus());
+    fireEvent.click(second, { metaKey: true });
+    expect(second.getAttribute('aria-selected')).toBe('true');
+    const toggle = { key: ' ', code: 'Space', shiftKey: true };
+    expect(fireEvent.keyDown(second, toggle)).toBe(false);
+    expect(first.getAttribute('aria-selected')).toBe('true');
+    expect(second.getAttribute('aria-selected')).toBe('false');
+    fireEvent.keyDown(second, { ...toggle, repeat: true });
+    fireEvent.keyDown(second, { ...toggle, metaKey: true });
+    fireEvent.keyDown(second, { ...toggle, isComposing: true });
+    fireEvent.keyDown(screen.getByText('Two'), toggle);
+    second.dataset.sortableDragging = '';
+    fireEvent.keyDown(second, toggle);
+    expect(second.getAttribute('aria-selected')).toBe('false');
+    expect(calls.open.mock.calls).toEqual([['one']]);
+    expect(calls.reorder).not.toHaveBeenCalled();
+  });
+
+  it('saves a pending draft from a clicked resource while respecting text, dialog and drag ownership', () => {
+    canvas = {};
+    const save = vi.fn(async () => {});
+    renderHook(() => useEditorSaveShortcut('overlay-editor', save, true, false,
+      { canUndo: false, canRedo: false, undoDraft: vi.fn(), redoDraft: vi.fn() }));
+    render(<ResourcesHarness />);
+    const row = screen.getByRole('button', { name: /One/ });
+    act(() => row.focus());
+    fireEvent.click(row);
+    const shortcut = { key: 's', metaKey: true };
+    expect(fireEvent.keyDown(row, shortcut)).toBe(false);
+    expect(save).toHaveBeenCalledOnce();
+    const input = document.createElement('input');
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+    const ignored = document.createElement('div');
+    ignored.dataset.shortcutsScope = 'ignore';
+    row.append(input, dialog, ignored);
+    for (const target of [input, dialog, ignored]) fireEvent.keyDown(target, shortcut);
+    row.dataset.sortableDragging = '';
+    fireEvent.keyDown(row, shortcut);
+    expect(save).toHaveBeenCalledOnce();
+  });
+
   it('uses the row actions for F2, Mod+D, Delete, and the focused menu', async () => {
     render(<ResourcesHarness />);
     const row = screen.getByRole('button', { name: /One/ });

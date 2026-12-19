@@ -6,7 +6,6 @@ import { useNavigation } from '../../contexts/navigation-context';
 import { useDeckEditor } from '../../contexts/asset-editor/asset-editor-context';
 import { useProjectContent } from '../../contexts/use-project-content';
 import { useSlides } from '../../contexts/slide-context';
-import { useEditorLeftPanelNav } from '../../features/workbench';
 import { useSlideNotesPanel } from '../../features/items';
 import { createScreenContext } from '../../contexts/create-screen-context';
 import { useEditorSaveShortcut } from '../shared/use-editor-save-shortcut';
@@ -78,12 +77,6 @@ export function ItemEditorScreenProvider({ children }: { children: ReactNode }) 
     ...presentations.map((item) => ({ itemRef: { type: 'presentation' as const, id: item.id }, title: item.title })),
     ...lyrics.map((item) => ({ itemRef: { type: 'lyric' as const, id: item.id }, title: item.title })),
   ], [presentations, lyrics]);
-
-  useEditorLeftPanelNav({
-    items: slides,
-    currentId: currentSlide?.id ?? null,
-    activate: (_id, index) => setCurrentSlideIndex(index),
-  });
 
   const handleSaveChanges = useCallback(async () => {
     if (!hasPendingChanges) return;

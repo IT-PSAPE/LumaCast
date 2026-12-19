@@ -5,6 +5,7 @@ import { EmptyState } from '@lumacast/ui';
 import { SortableList, useSortableOrder, type SortableOrderCommit } from '@renderer/components/layout/sortable-list';
 import { useElements } from '@renderer/contexts/canvas/canvas-context';
 import { SortableLayerRow } from './sortable-layer-row';
+import { isEditorListDragging } from './editor-list-navigation';
 import type { SelectionModifiers } from '@lumacast/selection';
 import { hasPrimaryModifier, menuCommandClaimRegistry, menuCommandForEvent } from '@lumacast/commands';
 import { castApi } from '@renderer/runtime/cast-gateway';
@@ -120,7 +121,7 @@ export function ElementLayersPanel({ emptyMessage }: { emptyMessage: string }) {
         className="flex w-full flex-col gap-1.5"
         onKeyDown={(event) => {
           if (event.defaultPrevented || event.repeat || event.nativeEvent.isComposing || event.key === 'Dead'
-            || event.nativeEvent.getModifierState?.('AltGraph')) return;
+            || event.nativeEvent.getModifierState?.('AltGraph') || isEditorListDragging()) return;
           handleLayerShortcut(event);
           if (event.defaultPrevented) return;
           const target = event.target;

@@ -14,6 +14,7 @@ import { buildRenderScene } from '../../rendering/build-render-scene';
 import { consumeCollectionShortcut, getCollectionShortcut } from '@renderer/utils/collection-shortcuts';
 import { useFocusedMenuActions } from '@renderer/utils/focused-menu-actions';
 import { menuCommandClaimRegistry } from '@lumacast/commands';
+import { isEditorListDragging } from './editor-list-navigation';
 
 interface ResourceListItemProps {
   id: Id;
@@ -83,10 +84,11 @@ function ResourceListItemBody({ id, name, preview, noun, isActive, selection, on
     triggerKeyDown?.(event);
     if (event.defaultPrevented || event.target !== event.currentTarget) return;
     const shortcut = getCollectionShortcut(event);
-    if (shortcut === 'rename' || shortcut === 'duplicate' || shortcut === 'delete') {
+    if (shortcut === 'toggle' || shortcut === 'rename' || shortcut === 'duplicate' || shortcut === 'delete') {
       consumeCollectionShortcut(event, shortcut);
       if (shortcut === 'delete') menuCommandClaimRegistry.claim('edit.delete');
-      if (event.repeat) return;
+      if (event.repeat || isEditorListDragging()) return;
+      if (shortcut === 'toggle') selection.select(id, { ctrlKey: true });
       if (shortcut === 'rename' && selection.actionIds(id).length === 1) onRename(id);
       if (shortcut === 'duplicate') duplicateSelection();
       if (shortcut === 'delete') void handleDelete();

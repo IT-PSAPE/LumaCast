@@ -1,7 +1,6 @@
 import { useCallback, useMemo, type ReactNode } from 'react';
 import { useStageEditor } from '../../contexts/asset-editor/asset-editor-context';
 import { useRenderScenes } from '../../contexts/canvas/canvas-context';
-import { useEditorLeftPanelNav } from '../../features/workbench';
 import { createScreenContext } from '../../contexts/create-screen-context';
 import { useEditorSaveShortcut } from '../shared/use-editor-save-shortcut';
 
@@ -31,12 +30,6 @@ export function StageEditorScreenProvider({ children }: { children: ReactNode })
     commitProgramScene();
   }, [commitProgramScene, hasPendingChanges, pushChanges]);
   useEditorSaveShortcut('stage-editor', handleSaveChanges, hasPendingChanges, isPushingChanges, { canUndo, canRedo, undoDraft, redoDraft });
-
-  useEditorLeftPanelNav({
-    items: stages,
-    currentId: currentStageId,
-    activate: (id) => setCurrentStageId(id),
-  });
 
   const value = useMemo<StageEditorScreenContextValue>(() => ({
     state: {

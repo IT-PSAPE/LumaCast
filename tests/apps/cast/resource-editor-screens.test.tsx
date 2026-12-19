@@ -48,7 +48,6 @@ vi.mock('@renderer/contexts/canvas/canvas-context', () => ({
 vi.mock('@renderer/contexts/use-project-content', () => ({ useProjectContent: () => ({ mediaAssets: [] }) }));
 vi.mock('@renderer/contexts/app-context', () => ({ useCast: () => calls }));
 vi.mock('@renderer/contexts/workbench-context', () => ({ useWorkbench: () => ({ state: { workbenchMode: 'overlay-editor' } }) }));
-vi.mock('@renderer/features/workbench', () => ({ useEditorLeftPanelNav: vi.fn() }));
 vi.mock('@renderer/features/canvas', () => ({ StagePanel: () => <div>Canvas</div> }));
 vi.mock('@renderer/components/display/lazy-scene-stage', () => ({ LazySceneStage: () => <span>Preview</span> }));
 vi.mock('@renderer/hooks/use-media-proxy-map', () => ({ useMediaProxyMap: () => new Map() }));

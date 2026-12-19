@@ -5,6 +5,7 @@ import { useItemEditorScreen } from './screen-context';
 import { getSlideVisualState } from '../../utils/slides';
 import { ItemEditorSlideListItem } from './item-editor-slide-list-item';
 import { SlideTile } from './slide-tile';
+import { handleEditorListNavigation, isEditorListDragging } from '../shared/editor-list-navigation';
 import { persistSlideReorder, SlideTagManagerProvider, useSlideListSelection, useSlideReorderTargets } from '../../features/items';
 import { useFocusedMenuActions } from '../../utils/focused-menu-actions';
 
@@ -24,8 +25,6 @@ export function ItemEditorSlideList({ getScrollElement }: { getScrollElement: ()
     duplicateSlide: actions.duplicateSlide,
     deleteSlide: actions.deleteSlide,
   });
-  useFocusedMenuActions(menuRootRef, menuActions,
-    (target) => !target.closest('button, a[href], input, textarea, select, [contenteditable]'));
   const currentSlideId = state.slides[state.currentSlideIndex]?.id ?? null;
   const commitReorder = useCallback((change: Parameters<typeof persistSlideReorder>[0]) => (
     // Unguarded: a rejection (slide deleted mid-drag, #214) is what reverts the
@@ -39,13 +38,17 @@ export function ItemEditorSlideList({ getScrollElement }: { getScrollElement: ()
     )
   ), [actions.reorderSlide, actions.setCurrentSlideIndex, currentSlideId, slideIds]);
 
-  const { items: slides, dnd: sortableDnd } = useSortableOrder({
+  const { items: slides, dnd: sortableDnd, isCommitting } = useSortableOrder({
     items: state.slides,
     getId: slideId,
     commit: commitReorder,
     selectedIds,
   });
   const dnd = useSlideReorderTargets(state.slides, sortableDnd);
+  // Selection uses source indexes. The displayed order can differ until a drop settles.
+  const reordering = dnd.activeId !== null || isCommitting;
+  useFocusedMenuActions(menuRootRef, reordering ? {} : menuActions,
+    (target) => !target.closest('button, a[href], input, textarea, select, [contenteditable]'));
   const activeSlideIndex = dnd.activeId ? slides.findIndex((slide) => slide.id === dnd.activeId) : -1;
   const activeSlide = activeSlideIndex === -1 ? null : slides[activeSlideIndex];
   const activeElements = activeSlide
@@ -60,6 +63,7 @@ export function ItemEditorSlideList({ getScrollElement }: { getScrollElement: ()
   ) : null;
 
   function handleSelect(index: number, extendRange: boolean, toggleSelection = false) {
+    if (reordering || isEditorListDragging()) return;
     selection.selectSlide(index, extendRange, toggleSelection);
     if (extendRange || toggleSelection) return;
     actions.setCurrentSlideIndex(index);
@@ -103,7 +107,11 @@ export function ItemEditorSlideList({ getScrollElement }: { getScrollElement: ()
           aria-label={`Current ${state.currentItemRef?.type === 'lyric' ? 'lyrics' : 'slides'}`}
           data-shortcut-panel="slides"
           tabIndex={-1}
-          onKeyDown={handleSelectionKeys}
+          onKeyDown={(event) => {
+            if (reordering || isEditorListDragging()) return;
+            if (handleEditorListNavigation(event, slides, currentSlideId, (_id, index) => handleSelect(index, false))) return;
+            handleSelectionKeys(event);
+          }}
         >
           {slides.map((slide, index) => (
             <ItemEditorSlideListItem

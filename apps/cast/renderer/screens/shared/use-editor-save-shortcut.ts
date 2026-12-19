@@ -3,6 +3,7 @@ import { hasPrimaryModifier, menuCommandClaimRegistry, setWorkspaceMenu, type Wo
 import { useElements } from '@renderer/contexts/canvas/canvas-context';
 import type { DraftHistory } from '@renderer/contexts/asset-editor/asset-editor-types';
 import { castApi } from '@renderer/runtime/cast-gateway';
+import { isEditorListDragging } from './editor-list-navigation';
 
 function historyFocus(target: Element | null): 'canvas' | 'text' | 'draft' | 'save-field' {
   if (isEditorSaveField(target)) return 'save-field';
@@ -73,6 +74,7 @@ export function useEditorSaveShortcut(owner: WorkspaceMenuOwner, save: () => Pro
       if (event.defaultPrevented || event.repeat || event.isComposing || event.key === 'Dead'
         || event.getModifierState?.('AltGraph') || event.key.toLowerCase() !== 's'
         || event.shiftKey || event.altKey || !hasPrimaryModifier(event, platform)) return;
+      if (isEditorListDragging()) return;
       const target = event.target;
       if (target instanceof HTMLElement && target.closest('[contenteditable], [data-shortcuts-scope="ignore"], [role="dialog"], [role="menu"]')) return;
       if (!isEditorSaveField(target instanceof Element ? target : null) && target instanceof HTMLElement && target.closest('input, textarea, select')) return;
