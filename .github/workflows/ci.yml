@@ -171,19 +171,27 @@ jobs:
     needs: detect
     if: github.event_name == 'workflow_dispatch' && inputs.cast_resources == 'build-engines' && !inputs.release && needs.detect.outputs.cast == 'true'
     runs-on: ubuntu-24.04
+    # Keep Linux compatible with glibc 2.35 while using current MinGW tools for Windows.
+    container: ${{ matrix.target == 'linux' && 'ubuntu:22.04' || 'ubuntu:24.04' }}
     timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
         target: [linux, win32]
     steps:
+      - name: Install build tools
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        shell: bash
+        run: |
+          apt-get update
+          apt-get install -y ca-certificates curl git python3 build-essential patch nasm ninja-build pkg-config cmake
+          if [[ "${{ matrix.target }}" == win32 ]]; then
+            apt-get install -y g++-mingw-w64-x86-64-posix
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Install build tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y nasm ninja-build pkg-config cmake g++-mingw-w64-x86-64-posix
       - name: Compile from pinned sources
         shell: bash
         run: bash tool/release/ffmpeg/build-x64.sh "${{ matrix.target }}" "$RUNNER_TEMP/output"

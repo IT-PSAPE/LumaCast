@@ -85,7 +85,7 @@ cmake_args=(-DCMAKE_BUILD_TYPE=Release "-DCMAKE_INSTALL_PREFIX=$prefix" -DCMAKE_
 ff_args=(--disable-autodetect --disable-gpl --disable-nonfree --enable-version3
   --disable-shared --enable-static --disable-doc --disable-ffplay --disable-ffprobe
   --enable-libsrt --enable-librist --enable-libopenh264 --enable-openssl
-  --enable-protocol=rtmp,rtmps,tls,libsrt,librist --pkg-config-flags=--static
+  '--enable-protocol=rtmp,rtmps,tls,libsrt,librist' --pkg-config-flags=--static
   "--extra-cflags=-I$prefix/include" "--extra-ldflags=-L$prefix/lib" --extra-libs=-lstdc++)
 cc=gcc; cxx=g++
 open_args=(OS=linux ARCH=x86_64 "PREFIX=$prefix" USE_ASM=Yes)
@@ -121,9 +121,10 @@ endian = 'little'
 needs_exe_wrapper = true
 EOF
   cmake_args+=("-DCMAKE_TOOLCHAIN_FILE=$work/windows.cmake")
-  ff_args+=(--target-os=mingw32 --arch=x86_64 --cross-prefix=x86_64-w64-mingw32-
+  # The native pkg-config reads the isolated target prefix. MinGW has no prefixed wrapper.
+  ff_args+=(--pkg-config=pkg-config --target-os=mingw32 --arch=x86_64 --cross-prefix=x86_64-w64-mingw32-
     "--cc=$cc" "--cxx=$cxx" --enable-amf --enable-ffnvcodec --enable-nvenc --enable-libvpl --enable-mediafoundation
-    --enable-encoder=h264_mf,h264_nvenc,h264_qsv,h264_amf,libopenh264,aac
+    '--enable-encoder=h264_mf,h264_nvenc,h264_qsv,h264_amf,libopenh264,aac'
     "--extra-ldflags=-L$prefix/lib -static"
     "--extra-libs=-lstdc++ -lwinpthread -lws2_32 -lcrypt32 -lbcrypt")
   open_args=(OS=mingw_nt ARCH=x86_64 "PREFIX=$prefix" USE_ASM=Yes
@@ -146,6 +147,8 @@ PY
     -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF -DINSTALL_EXAMPLES=OFF
   cmake --build "$work/build/vpl" -j "$jobs"
   cmake --install "$work/build/vpl"
+  sed -i '/^Libs.private:/s/$/ -lstdc++ -lwinpthread/' "$prefix/lib/pkgconfig/vpl.pc"
+  pkg-config --static --cflags --libs 'vpl >= 2.6'
 fi
 
 (
@@ -178,7 +181,7 @@ make -C "$work/src/openh264" -j "$jobs" "${open_args[@]}" install-static
 mkdir -p "$work/build/ffmpeg"
 (
   cd "$work/build/ffmpeg"
-  "$work/src/ffmpeg/configure" "${ff_args[@]}"
+  "$work/src/ffmpeg/configure" "${ff_args[@]}" || { tail -100 ffbuild/config.log; exit 1; }
   make -j "$jobs"
 )
 engine="$work/build/ffmpeg/ffmpeg"
@@ -192,7 +195,7 @@ if [[ "$target" == linux ]]; then
     grep -Eq "(^|[[:space:]])$feature([[:space:]]|$)" "$work/encoders.txt" || { echo "Missing $feature" >&2; exit 1; }
   done
   for feature in srt rist rtmps tls; do
-    grep -Eq "^[[:space:]]+$feature[[:space:]]*$" "$work/protocols.txt" || { echo "Missing $feature" >&2; exit 1; }
+    grep -Eq "^[[:space:]]+${feature}[[:space:]]*$" "$work/protocols.txt" || { echo "Missing $feature" >&2; exit 1; }
   done
   readelf -d "$engine" > "$work/dynamic.txt"
   if grep NEEDED "$work/dynamic.txt" | grep -Ev '\[(lib(c|m|dl|rt|pthread|gcc_s|stdc\+\+)\.so(\.[0-9]+)*|ld-linux[^/]*\.so(\.[0-9]+)*)\]'; then
@@ -206,6 +209,8 @@ cp "$engine" "$result/bin/"
 cp "$work/src/ffmpeg/COPYING.LGPLv3" "$result/third-party/COPYING.LGPL"
 cp "$work/src/ffmpeg/COPYING.GPLv3" "$result/third-party/licenses/FFmpeg-COPYING.GPLv3"
 cp "$work/src/srt/LICENSE" "$result/third-party/licenses/SRT-LICENSE"
+cp "$work/src/rist/contrib/mbedtls/LICENSE" "$result/third-party/licenses/MbedTLS-LICENSE"
+sed -n '1,/^\*\//p' "$work/src/rist/contrib/contrib_cJSON/cjson/cJSON.c" > "$result/third-party/licenses/cJSON-LICENSE"
 cp "$work/src/rist/COPYING" "$result/third-party/licenses/librist-COPYING"
 cp "$work/src/openssl/LICENSE.txt" "$result/third-party/licenses/OpenSSL-LICENSE"
 cp "$work/src/openh264/LICENSE" "$result/third-party/licenses/OpenH264-LICENSE"
