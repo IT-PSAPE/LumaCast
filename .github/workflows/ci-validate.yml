@@ -106,7 +106,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-14, platform: macos }
+          - { os: macos-15, platform: macos }
           - { os: windows-latest, platform: windows }
 
     steps:

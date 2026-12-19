@@ -94,7 +94,7 @@ Node.js through `.nvmrc` and runs electron-builder with `--win`, `--mac`, or
 | Runner | Output | Architecture |
 | --- | --- | --- |
 | `windows-latest` | NSIS installer | x64 |
-| `macos-14` | DMG and ZIP | Runner architecture |
+| `macos-15` | DMG and ZIP | Runner architecture |
 | `ubuntu-latest` | AppImage and DEB | x64 |
 
 Each platform uploads its installer, archive, blockmap, and `latest*.yml`
