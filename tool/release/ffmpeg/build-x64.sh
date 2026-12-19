@@ -15,7 +15,7 @@ for tool in curl sha256sum tar python3 cmake ninja pkg-config gcc g++ make perl 
   command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 2; }
 done
 if [[ "$target" == win32 ]]; then
-  for tool in x86_64-w64-mingw32-gcc-posix x86_64-w64-mingw32-g++-posix x86_64-w64-mingw32-ar x86_64-w64-mingw32-ranlib x86_64-w64-mingw32-nm x86_64-w64-mingw32-strip; do
+  for tool in x86_64-w64-mingw32-gcc-posix x86_64-w64-mingw32-g++-posix x86_64-w64-mingw32-ar x86_64-w64-mingw32-ranlib x86_64-w64-mingw32-nm x86_64-w64-mingw32-strip x86_64-w64-mingw32-objdump; do
     command -v "$tool" >/dev/null || { echo "Missing $tool" >&2; exit 2; }
   done
 fi
@@ -125,7 +125,7 @@ EOF
   ff_args+=(--pkg-config=pkg-config --target-os=mingw32 --arch=x86_64 --cross-prefix=x86_64-w64-mingw32-
     "--cc=$cc" "--cxx=$cxx" --enable-amf --enable-ffnvcodec --enable-nvenc --enable-libvpl --enable-d3d11va --enable-dxva2 --enable-mediafoundation
     '--enable-encoder=h264_mf,h264_nvenc,h264_qsv,h264_amf,libopenh264,aac'
-    "--extra-ldflags=-L$prefix/lib -static"
+    "--extra-ldflags=-L$prefix/lib -static -static-libgcc -static-libstdc++"
     "--extra-libs=-lstdc++ -lwinpthread -lws2_32 -lcrypt32 -lbcrypt")
   open_args=(OS=mingw_nt ARCH=x86_64 "PREFIX=$prefix" USE_ASM=Yes
     "CC=$cc" "CXX=$cxx" AR=x86_64-w64-mingw32-ar)
@@ -168,6 +168,11 @@ cmake -S "$work/src/srt" -B "$work/build/srt" "${cmake_args[@]}" \
   "-DOPENSSL_ROOT_DIR=$prefix" "-DCMAKE_PREFIX_PATH=$prefix"
 cmake --build "$work/build/srt" -j "$jobs"
 cmake --install "$work/build/srt"
+if [[ "$target" == win32 ]]; then
+  # SRT exports the C++ compiler's implicit -lgcc_s even for static consumers.
+  # Let MinGW select its static exception runtime for the final executable.
+  sed -i -E '/^Libs(\.private)?:/s/(^|[[:space:]])-lgcc_s\b/\1/g' "$prefix/lib/pkgconfig/srt.pc"
+fi
 meson_args=(--prefix "$prefix" --libdir lib --buildtype release --default-library static
   --wrap-mode nodownload -Dbuiltin_mbedtls=true -Dbuiltin_cjson=true
   -Duse_mbedtls=true -Dfallback_builtin=false -Dbuilt_tools=false -Dtest=false)
@@ -200,6 +205,11 @@ if [[ "$target" == linux ]]; then
   readelf -d "$engine" > "$work/dynamic.txt"
   if grep NEEDED "$work/dynamic.txt" | grep -Ev '\[(lib(c|m|dl|rt|pthread|gcc_s|stdc\+\+)\.so(\.[0-9]+)*|ld-linux[^/]*\.so(\.[0-9]+)*)\]'; then
     echo "Unexpected shared library" >&2; exit 1
+  fi
+else
+  x86_64-w64-mingw32-objdump -p "$engine" | sed -n 's/^[[:space:]]*DLL Name: //p' > "$work/imports.txt"
+  if [[ ! -s "$work/imports.txt" ]] || grep -Ei '^lib(gcc|stdc|winpthread|srt|rist|ssl|crypto|vpl|openh264)' "$work/imports.txt"; then
+    echo "Could not verify a self-contained Windows FFmpeg runtime" >&2; exit 1
   fi
 fi
 
