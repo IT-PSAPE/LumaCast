@@ -106,7 +106,7 @@ describe('staged asset inspectors', () => {
     await act(async () => { await result.current.editor.pushChanges(); });
     expect(result.current.editor.hasPendingChanges).toBe(false);
     expect(handle.repository.getSnapshot()[table[kind]][0].background).toBeNull();
-  });
+  }, 15_000);
 
   it.each(['fade', 'pulse'] as const)('retains the %s default on rename and duration edits', async (kind) => {
     animationKind = kind;

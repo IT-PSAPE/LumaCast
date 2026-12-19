@@ -154,7 +154,8 @@ describe('managed media capabilities', () => {
     expect(resolveManagedMediaArgs([unusual], 'updateElement', grants)[0]).toBe(unusual);
     const nullPrototype = Object.assign(Object.create(null) as Record<string, unknown>, { src: 'https://example.test/a' });
     expect(resolveManagedMediaArgs([nullPrototype], 'updateElement', grants)[0]).toBe(nullPrototype);
-    expect(resolveManagedMedia(local)).toEqual({ ok: false, reason: 'malformed-id' });
+    expect(resolveManagedMedia('/fixtures/photo.png')).toEqual({ ok: false, reason: 'malformed-id' });
+    expect(resolveManagedMedia('C:\\fixtures\\photo.png')).toEqual({ ok: false, reason: 'unsupported-scheme' });
   });
 
   it('resolves nested edits, strips untrusted thumbnail paths and restores serialized backup rows', () => {
