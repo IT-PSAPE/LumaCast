@@ -60,6 +60,10 @@ test('replace a library image and undo and redo without requesting revoked thumb
       // The resource bin owns local keys. Move focus back to the Show toolbar.
       const show = page.getByRole('button', { name: 'Show', exact: true });
       await show.press('ControlOrMeta+z');
+      await expect(page.getByRole('status', { name: 'Status', exact: true })).toHaveText('Undo unavailable while output is live');
+      expect(await orientation()).toBe(-1);
+      await page.getByRole('button', { name: 'Clear media layer' }).click();
+      await show.press('ControlOrMeta+z');
       await expect.poll(orientation).toBe(1);
       await show.press('ControlOrMeta+Shift+z');
       await expect.poll(orientation).toBe(-1);
@@ -96,7 +100,12 @@ test('edit a deck, advance Program outside a playlist, open Settings by keyboard
       await button('1').click();
       const status = page.getByRole('status', { name: 'Status', exact: true });
       await expect(status).toHaveText('Live slide 1 of 2');
-      await page.keyboard.press('ArrowRight');
+      const browser = page.locator('[data-shortcut-panel="slide-browser"]');
+      await button('1').press('ArrowRight');
+      await expect(status).toHaveText('Live slide 1 of 2');
+      await browser.press('Shift+ArrowRight');
+      await expect(status).toHaveText('Live slide 1 of 2');
+      await browser.press('ArrowRight');
       await expect(status).toHaveText('Live slide 2 of 2');
       await page.keyboard.press('ArrowLeft');
       await expect(status).toHaveText('Live slide 1 of 2');
@@ -104,7 +113,7 @@ test('edit a deck, advance Program outside a playlist, open Settings by keyboard
       await button('Add timer').click();
       await button('Start').press('Delete');
       await button('Reset').press('Backspace');
-      await button('1').press('ArrowRight');
+      await browser.press('ArrowRight');
       await expect(status).toHaveText('Live slide 2 of 2');
       await page.getByRole('group', { name: 'Timer 1', exact: true }).press('Delete');
       await expect(page.getByText('Delete "Timer 1"?', { exact: true })).toBeVisible();
@@ -209,6 +218,10 @@ test('file shortcuts export the selected item and workspace in Electron', async 
       }, itemPath);
       await page.getByRole('button', { name: 'Welcome Slides', exact: true }).first().click();
       await page.keyboard.press('ControlOrMeta+e');
+      const exportDialog = page.getByRole('dialog', { name: 'Export', exact: true });
+      await expect(exportDialog).toBeVisible();
+      await expect(exportDialog.getByRole('checkbox', { name: 'Welcome Slides', exact: true })).toBeChecked();
+      await exportDialog.getByRole('button', { name: 'Export…', exact: true }).click();
       await expect(status).toHaveText('Exported 1 item.');
       await expect.poll(async () => (await stat(itemPath)).size).toBeGreaterThan(0);
 
@@ -216,7 +229,10 @@ test('file shortcuts export the selected item and workspace in Electron', async 
         dialog.showSaveDialog = async () => ({ canceled: false, filePath });
       }, workspacePath);
       await page.keyboard.press('ControlOrMeta+Shift+e');
-      await expect(status).toHaveText('Exported 1 item plus workspace assets.');
+      await expect(exportDialog).toBeVisible();
+      await expect(exportDialog.getByRole('checkbox', { name: 'All overlays', exact: true })).toBeChecked();
+      await exportDialog.getByRole('button', { name: 'Export…', exact: true }).click();
+      await expect(status).toHaveText(/^Exported [\d,]+ items?\.$/);
       await expect.poll(async () => (await stat(workspacePath)).size).toBeGreaterThan(0);
     });
   } finally {
@@ -236,18 +252,27 @@ test('slide view shortcuts work from a focused slide and appear in Settings', as
       await list.getByRole('button', { name: '1', exact: true }).press('Alt+1');
       await expect(grid).toBeVisible();
 
+      const browser = page.locator('[data-shortcut-panel="slide-browser"]');
+      await grid.getByRole('button', { name: '1', exact: true }).press('F6');
+      await expect(browser).not.toBeFocused();
+      await page.keyboard.press('Shift+F6');
+      await expect(browser).toBeFocused();
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.press('ControlOrMeta+d');
+      await expect(grid.getByRole('button', { name: '2', exact: true })).toBeVisible();
+
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Shortcuts', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Keyboard shortcuts' })).toBeVisible();
       const newLyric = page.locator('dt').filter({ hasText: /^New Lyric$/ }).locator('..').locator('kbd');
-      await expect(newLyric).toHaveText(process.platform === 'darwin' ? 'Cmd+Shift+L' : 'Ctrl+Shift+L');
+      await expect(newLyric).toHaveText([process.platform === 'darwin' ? 'Cmd' : 'Ctrl', 'Shift', 'L']);
     });
   } finally {
     await rm(directory, { force: true, recursive: true });
   }
 });
 
-test('the audio bin records a marker from the focused track with M', async () => {
+test('audio marker and play/pause shortcuts require the complete gesture', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-audio-shortcut-'));
   try {
     await withCast(directory, async (page) => {
@@ -258,36 +283,65 @@ test('the audio bin records a marker from the focused track with M', async () =>
       await expect(page.getByRole('slider', { name: 'Audio scrubber' })).toBeEnabled();
       await track.press('m');
       await expect(page.getByRole('button', { name: 'Marker 1, 0:00, Unassigned', exact: true })).toBeVisible();
+      const transport = page.getByRole('region', { name: 'Audio transport' });
+      const play = transport.getByRole('button', { name: 'Play', exact: true });
+      const pause = transport.getByRole('button', { name: 'Pause', exact: true });
+      if (await play.isVisible()) await transport.press('Space');
+      await expect(pause).toBeVisible();
+      await transport.focus();
+      await page.keyboard.down('ControlOrMeta');
+      await page.keyboard.down('Space');
+      await page.keyboard.press('a');
+      await page.keyboard.up('Space');
+      await page.keyboard.up('ControlOrMeta');
+      await expect(pause).toBeVisible();
+      await page.keyboard.down('Space');
+      await page.keyboard.press('u');
+      await page.keyboard.up('Space');
+      await expect(pause).toBeVisible();
+      await expect(transport.getByRole('button', { name: 'Mute audio', exact: true })).toBeVisible();
+      await page.keyboard.down('Space');
+      await expect(pause).toBeVisible();
+      await page.keyboard.up('Space');
+      await expect(play).toBeVisible();
     });
   } finally {
     await rm(directory, { force: true, recursive: true });
   }
 });
 
-test('export, inspect and merge a workspace with its playlist in Electron', async () => {
+test('export, inspect and merge workspace content while preserving its playlist in Electron', async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-workspace-'));
   try {
     await withCast(directory, async (page, instance) => {
       const button = (name: string) => page.getByRole('button', { name, exact: true });
+      const filePath = path.join(directory, 'rehearsal.cst');
       await instance.evaluate(({ dialog }, filePath) => {
         dialog.showSaveDialog = async () => ({ canceled: false, filePath });
         dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] });
-      }, path.join(directory, 'rehearsal.cst'));
+      }, filePath);
 
       await expect(button('Sunday Service')).toHaveCount(1);
       await button('Settings').click();
-      await button('Import & Export').click();
-      await button('Export workspace').click();
-      await expect(page.getByText(/Exported 1 item/).first()).toBeVisible();
-      await page.getByRole('tab', { name: 'Import', exact: true }).click();
-      await button('Choose bundle…').click();
-      await expect(page.getByText('No broken local media references in this bundle.')).toBeVisible();
-      await button('Import 1 item').click();
-      await expect(page.getByText(/Imported 1 item/).first()).toBeVisible();
+      await page.getByRole('navigation', { name: 'Settings' }).getByRole('button', { name: 'Import & Export', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
+      await button('Export…').click();
+      await expect(page.getByRole('status', { name: 'Status', exact: true })).toHaveText(/^Exported [\d,]+ items?\.$/);
+      await expect.poll(async () => (await stat(filePath)).size).toBeGreaterThan(0);
+
+      await button('Choose file…').click();
+      const review = page.getByRole('dialog', { name: 'Import rehearsal', exact: true });
+      await expect(review).toBeVisible();
+      await expect(review.getByText('Welcome Slides', { exact: true })).toBeVisible();
+      await review.getByRole('group', { name: 'Welcome Slides', exact: true }).getByRole('button', { name: 'Keep both', exact: true }).click();
+      await review.getByRole('button', { name: 'Import', exact: true }).click();
+      await expect(page.getByRole('status', { name: 'Status', exact: true })).toHaveText('rehearsal.cst was added.');
       await button('Show').click();
-      await expect(button('Sunday Service')).toHaveCount(2);
-      await button('Sunday Service').last().click();
+      // Playlists stay local while the imported item is added alongside the original.
+      await expect(button('Sunday Service')).toHaveCount(1);
+      await button('Sunday Service').click();
       await expect(page.getByTestId('playlist-row-drop-surface').getByRole('button')).toHaveText(['Welcome Slides']);
+      await expect(button('Welcome Slides')).toHaveCount(3);
     });
   } finally {
     await rm(directory, { force: true, recursive: true });
@@ -353,5 +407,238 @@ test('conversation history reports inaccessible storage and recovers on Retry', 
     });
   } finally {
     await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('Audience shows the whole Mac shortcut and registers Option punctuation only after Apply', async () => {
+  test.skip(process.platform !== 'darwin', 'Command and Option use the macOS keyboard layout.');
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-mac-recorder-'));
+  try {
+    await withCast(directory, async (page, instance) => {
+      await page.getByRole('button', { name: 'Settings', exact: true }).waitFor();
+      await page.keyboard.press('Meta+/');
+      const system = page.getByRole('region', { name: 'System-wide shortcuts' });
+      const audience = system.getByLabel('Toggle Audience shortcut');
+      const apply = system.getByRole('button', { name: 'Apply shortcuts' });
+      const alert = system.getByRole('alert');
+      await expect(system.getByLabel('Start / stop streaming shortcut')).toBeEnabled();
+      await audience.focus();
+      await expect.poll(() => instance.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Control+Alt+F9'))).toBe(false);
+      await page.keyboard.down('Meta');
+      await page.keyboard.down('q');
+      await expect(alert).toContainText('Cmd+Q is reserved for Quit');
+      await page.keyboard.down('w');
+      await page.keyboard.up('w');
+      await page.keyboard.up('q');
+      await page.keyboard.up('Meta');
+      await expect(audience).toHaveValue('Cmd+Q+W');
+      await expect(alert).toContainText('Cmd+Q+W uses two');
+      await expect(apply).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await expect(audience).toHaveValue('');
+      await audience.press('Meta+Alt+Shift+Period');
+      await expect(audience).toHaveValue('Cmd+Option+Shift+Period');
+      await expect(alert).toHaveCount(0);
+      const registered = () => instance.evaluate(({ globalShortcut }) => globalShortcut.isRegistered('Alt+Shift+Super+.'));
+      expect(await registered()).toBe(false);
+      await apply.click();
+      await expect(system.getByRole('status')).toHaveText('Applied');
+      expect(await registered()).toBe(true);
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
+test('system shortcuts register before Studio, suspend while recording and work with the window hidden', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-native-shortcuts-'));
+  const chord = 'Control+Shift+F8';
+  const recordingChord = 'Control+Shift+F7';
+  try {
+    await withCast(directory, async (page, instance) => {
+      await page.getByRole('button', { name: 'Settings', exact: true }).waitFor();
+      // Use a local feed with no network or projector output.
+      await page.evaluate(() => localStorage.setItem('lumacast.output-channels', JSON.stringify([{
+        id: 'audience', name: 'Audience', input: 'show-program', destination: { kind: 'stream' }, autoStart: false,
+      }])));
+      await page.reload();
+      await page.getByRole('button', { name: 'Settings', exact: true }).waitFor();
+      // Preserve real OS registration. Save the callback so this test can
+      // invoke it without sending a keystroke to another running application.
+      await instance.evaluate(({ globalShortcut }, binding) => {
+        const register = globalShortcut.register.bind(globalShortcut);
+        globalShortcut.register = (key, callback) => {
+          const registered = register(key, callback);
+          if (registered && key === binding) Reflect.set(globalThis, 'testOutputCallback', callback);
+          return registered;
+        };
+      }, chord);
+      await page.keyboard.press('ControlOrMeta+/');
+      const system = page.getByRole('region', { name: 'System-wide shortcuts' });
+      const audience = system.getByLabel('Toggle Audience shortcut');
+      const recording = system.getByLabel('Start / stop recording shortcut');
+      await expect(recording).toBeEnabled();
+      const registered = (binding: string) => instance.evaluate(({ globalShortcut }, key) => globalShortcut.isRegistered(key), binding);
+      const initial = process.platform === 'linux' ? 'Control+Shift+F10' : 'Control+Alt+F10';
+      await expect.poll(() => registered(initial)).toBe(true);
+      await audience.focus();
+      await expect.poll(() => registered(initial)).toBe(false);
+      await page.keyboard.press('ControlOrMeta+d');
+      await expect(system.getByRole('alert')).toContainText('reserved');
+      await page.keyboard.press(chord);
+      await recording.press(recordingChord);
+      await system.getByRole('button', { name: 'Apply shortcuts' }).click();
+      await expect(system.getByRole('status')).toHaveText('Applied');
+      await expect.poll(() => registered(chord)).toBe(true);
+      await expect.poll(() => registered(recordingChord)).toBe(true);
+      expect(await registered(initial)).toBe(false);
+      await instance.evaluate(({ BrowserWindow }) => {
+        const win = BrowserWindow.getAllWindows()[0];
+        win.hide();
+        if (win.isFocused()) throw new Error('The workbench is still focused');
+        const callback = Reflect.get(globalThis, 'testOutputCallback');
+        callback();
+        callback();
+      });
+      await expect.poll(() => page.evaluate(() => sessionStorage.getItem('lumacast.active-outputs'))).toBe('["audience"]');
+      await instance.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].show());
+    });
+    await withCast(directory, async (page, instance) => {
+      await page.getByRole('button', { name: 'Settings', exact: true }).waitFor();
+      await page.keyboard.press('ControlOrMeta+/');
+      await expect(page.getByLabel('Toggle Audience shortcut')).toHaveValue('Ctrl+Shift+F8');
+      await expect(page.getByLabel('Start / stop recording shortcut')).toHaveValue('Ctrl+Shift+F7');
+      await expect.poll(() => instance.evaluate(({ globalShortcut }, key) => globalShortcut.isRegistered(key), chord)).toBe(true);
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
+test('page keys, focused Stream commands and Space cancellation stay local in Electron', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-page-keys-'));
+  try {
+    await withCast(directory, async (page) => {
+      // Studio has a native quit gate. Electron can close the target before
+      // Playwright receives the acknowledgement for the beforeunload dialog.
+      page.on('dialog', dialog => { void dialog.accept().catch(() => {}); });
+      const settings = page.getByRole('button', { name: 'Settings', exact: true });
+      await settings.focus();
+      await page.keyboard.down('Space');
+      await page.keyboard.press('a');
+      await page.keyboard.up('Space');
+      await settings.press('Shift+Space');
+      await settings.press('Shift+Enter');
+      await expect(page.getByRole('navigation', { name: 'Settings' })).toBeHidden();
+      await settings.press('Space');
+      await expect(page.getByRole('navigation', { name: 'Settings' })).toBeVisible();
+      await page.keyboard.press('ControlOrMeta+2');
+      const preview = page.locator('[data-stream-preview]');
+      await expect(preview).toBeVisible();
+      await preview.press('Alt+2');
+      await expect(page.locator('[data-shortcut-panel="stream-sources"]')).toBeVisible();
+      await preview.press('Alt+1');
+      await expect(page.locator('[data-shortcut-panel="stream-mixer"]')).toBeVisible();
+      const library = page.locator('[data-shortcut-panel="stream-library"]');
+      await library.press('ControlOrMeta+f');
+      const search = library.getByLabel('Search', { exact: true });
+      await expect(search).toBeFocused();
+      await search.press('ControlOrMeta+1');
+      await expect(library).toBeVisible();
+      await library.press('ControlOrMeta+1');
+      await expect(page.locator('[data-shortcut-panel="slide-browser"]')).toBeVisible();
+      await page.keyboard.press('ControlOrMeta+,');
+      await expect(page.getByRole('navigation', { name: 'Settings' })).toBeVisible();
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
+test('a cold Stream shortcut opens setup once, then the mounted Studio saves the revised binding', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-stream-shortcuts-'));
+  try {
+    await withCast(directory, async (page, instance) => {
+      page.on('dialog', dialog => { void dialog.accept().catch(() => {}); });
+      await page.getByRole('button', { name: 'Settings', exact: true }).waitFor();
+      await page.keyboard.press('ControlOrMeta+/');
+      const field = page.getByLabel('Start / stop streaming shortcut');
+      await expect(field).toBeEnabled();
+      await instance.evaluate(({ globalShortcut }) => {
+        const register = globalShortcut.register.bind(globalShortcut);
+        globalShortcut.register = (key, callback) => {
+          const registered = register(key, callback);
+          if (registered && key === 'Control+Shift+F7') Reflect.set(globalThis, 'testStreamCallback', callback);
+          return registered;
+        };
+      });
+      await field.press('Control+Shift+F7');
+      const apply = page.getByRole('button', { name: 'Apply shortcuts' });
+      await apply.click();
+      await expect(page.getByText('Applied', { exact: true })).toBeVisible();
+      await page.keyboard.press('ControlOrMeta+1');
+      await expect(page.locator('[data-shortcut-panel="slide-browser"]')).toBeVisible();
+      // This profile has no destinations. The Stream shortcut must open setup
+      // and never attempt to start a broadcast.
+      await instance.evaluate(() => { Reflect.get(globalThis, 'testStreamCallback')(); });
+      const dialog = page.getByRole('dialog', { name: 'Stream settings' });
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+      await page.keyboard.press('ControlOrMeta+/');
+      await expect(field).toHaveValue('Ctrl+Shift+F7');
+      await field.press('Control+Shift+F8');
+      await apply.click();
+      await expect(page.getByText('Applied', { exact: true })).toBeVisible();
+    });
+    await withCast(directory, async page => {
+      await page.getByRole('button', { name: 'Settings', exact: true }).waitFor();
+      await page.keyboard.press('ControlOrMeta+/');
+      await expect(page.getByLabel('Start / stop streaming shortcut')).toHaveValue('Ctrl+Shift+F8');
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
+test('editor page keys and canvas history operate on the visible draft', async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'cast-draft-shortcuts-'));
+  try {
+    await withCast(directory, async page => {
+      await page.getByRole('button', { name: 'Welcome Slides', exact: true }).first().click();
+      await page.keyboard.press('ControlOrMeta+3');
+      await page.getByRole('grid', { name: 'Current slides' }).getByRole('button', { name: '1', exact: true }).press('Enter');
+      const canvas = page.locator('[data-shortcut-panel="canvas"]');
+      await expect(canvas.getByRole('button', { name: 'Add shape' })).toBeVisible();
+      const objects = canvas.getByRole('option');
+      const count = await objects.count();
+      await canvas.press('Shift+r');
+      await expect(objects).toHaveCount(count);
+      await canvas.press('r');
+      await expect(objects).toHaveCount(count + 1);
+      await canvas.press('ControlOrMeta+d');
+      await expect(objects).toHaveCount(count + 2);
+      await canvas.press('ControlOrMeta+z');
+      await expect(objects).toHaveCount(count + 1);
+      await canvas.press('ControlOrMeta+Shift+z');
+      await expect(objects).toHaveCount(count + 2);
+      await canvas.press('ControlOrMeta+s');
+      await expect(page.getByRole('status', { name: 'Status', exact: true })).toHaveText('Slide changes pushed');
+      await canvas.press('ControlOrMeta+z');
+      await expect(objects).toHaveCount(count);
+      await canvas.press('ControlOrMeta+Shift+z');
+      await expect(objects).toHaveCount(count + 2);
+      const layout = page.locator('[data-ui-region="editor-layout"]');
+      for (const [digit, title] of [['4', 'Themes'], ['5', 'Overlays'], ['6', 'Stages']]) {
+        await page.keyboard.press('ControlOrMeta+' + digit);
+        await expect(layout.getByText(title, { exact: true }).first()).toBeVisible();
+      }
+      await page.keyboard.press('ControlOrMeta+7');
+      await expect(page.locator('[data-automation-editor]')).toBeVisible();
+      await page.keyboard.press('ControlOrMeta+1');
+      await expect(page.locator('[data-shortcut-panel="slide-browser"]')).toBeVisible();
+    });
+  } finally {
+    await rm(directory, { force: true, recursive: true });
   }
 });
