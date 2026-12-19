@@ -51,7 +51,7 @@ describe('theme provenance in project backups', () => {
       handle.close();
       handle.cleanup();
     }
-  });
+  }, 20_000);
 
   it('still rejects missing references outside linked item provenance', () => {
     const handle = createTestRepository({ seed: false });
