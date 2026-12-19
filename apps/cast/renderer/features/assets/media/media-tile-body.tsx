@@ -8,6 +8,7 @@ import { MediaThumbnail } from './media-thumbnail';
 import { MediaContextMenuItems } from './media-context-menu-items';
 import { useWorkbench } from '../../../contexts/workbench-context';
 import { CheckerboardBackdrop } from '../../../components/display/checkerboard-backdrop';
+import { handleCollectionItemShortcut, isCollectionContextMenuShortcut } from '@renderer/utils/collection-shortcuts';
 
 export function MediaTileBody(props: MediaItemProps) {
   const { asset, isActive, onAssignLayer, onArmVideo } = props;
@@ -49,15 +50,23 @@ export function MediaTileBody(props: MediaItemProps) {
       <div
         {...triggerHandlers}
         ref={triggerRef}
+        tabIndex={-1}
         onContextMenuCapture={() => props.onContextMenuTarget?.(asset.id)}
         onKeyDownCapture={(event) => {
-          if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) props.onContextMenuTarget?.(asset.id);
+          if (isCollectionContextMenuShortcut(event)) props.onContextMenuTarget?.(asset.id);
         }}
         onTouchStartCapture={() => props.onContextMenuTarget?.(asset.id)}
         className="rounded-hairline focus-visible:ring-2 focus-visible:ring-brand"
       >
         <Thumbnail.Tile
+          data-context-menu-delete-trigger=""
+          data-shortcut-id={asset.id}
           onClick={handleAssignLayer}
+          onKeyDown={(event) => {
+            if (!handleCollectionItemShortcut(event, { onToggle: () => { props.onSelectionClick?.(asset.id, { ctrlKey: true }); } })) {
+              triggerHandlers.onKeyDown(event);
+            }
+          }}
           selected={isActive || Boolean(props.isResourceSelected)}
           aspectRatio={asset.type === 'audio' ? 1 : undefined}
           className={cn(isActive ? 'ring-1 ring-brand' : '')}

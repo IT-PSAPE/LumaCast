@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import type { MediaAsset, Overlay, Stage } from '@lumacast/composition';
 import type { EditorThemeSource } from '@lumacast/canvas';
 import { ConfirmProvider } from '@lumacast/ui';
-import { BinControlsProvider } from '@renderer/components/controls/bin-controls';
+import { BinControlsProvider, BinControlsSearchField } from '@renderer/components/controls/bin-controls';
 import { AudioBinPanel } from '@renderer/features/assets/audio/audio-bin-panel';
 import { AudioRow } from '@renderer/features/assets/audio/audio-row-body';
 import { MediaBinPanel } from '@renderer/features/assets/media/media-bin-panel';
@@ -18,6 +18,7 @@ import { StageCard } from '@renderer/features/assets/stages/stage-card-body';
 import { ThemeBinPanel } from '@renderer/features/assets/themes/theme-bin-panel';
 import { ThemeBinItem } from '@renderer/features/assets/themes/theme-bin-item';
 import { useMediaBinSort, useAudioBinSort, useThemeBinSort } from '@renderer/hooks/use-bin-sort';
+import { runFocusedMenuCommand } from '@renderer/utils/focused-menu-actions';
 
 const state = vi.hoisted(() => ({
   project: { mediaAssets: [] as MediaAsset[], stages: [] as Stage[], lyrics: [] as { id: string; title: string }[], presentations: [] as { id: string; title: string }[] },
@@ -98,8 +99,8 @@ function theme(id: string): EditorThemeSource {
   return { ...stage(id) };
 }
 
-function Shell({ children, mode = 'list', search = '' }: PropsWithChildren<{ mode?: 'grid' | 'list'; search?: string }>) {
-  return <ConfirmProvider><BinControlsProvider searchValue={search} onSearchChange={vi.fn()} viewMode={mode} onViewModeChange={vi.fn()} grid={{ value: 2, min: 1, max: 8, onChange: vi.fn() }}>{children}</BinControlsProvider></ConfirmProvider>;
+function Shell({ children, mode = 'list', search = '', controls = false, onImport }: PropsWithChildren<{ mode?: 'grid' | 'list'; search?: string; controls?: boolean; onImport?: () => void }>) {
+  return <ConfirmProvider><BinControlsProvider searchValue={search} onSearchChange={vi.fn()} viewMode={mode} onViewModeChange={vi.fn()} onImport={onImport} grid={{ value: 2, min: 1, max: 8, onChange: vi.fn() }}>{controls && <BinControlsSearchField placeholder="Search" />}{children}</BinControlsProvider></ConfirmProvider>;
 }
 
 async function menuFor(target: HTMLElement) {
@@ -146,6 +147,26 @@ afterEach(() => {
 });
 
 describe('media collection', { timeout: 30000 }, () => {
+  it('focuses search, imports only with the exact chord, and toggles selection without assigning media', async () => {
+    state.project.mediaAssets = [media('First', 'image'), media('Second', 'image')];
+    const onImport = vi.fn();
+    render(<Shell controls onImport={onImport}><MediaBinPanel binKind="image" /></Shell>);
+    const first = screen.getByRole('button', { name: /First/ });
+    const second = screen.getByRole('button', { name: /Second/ });
+    fireEvent.keyDown(first, { key: 'f', ctrlKey: true });
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Search' }));
+    fireEvent.keyDown(first, { key: 'i', ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(first, { key: 'i', ctrlKey: true, repeat: true });
+    expect(onImport).not.toHaveBeenCalled();
+    fireEvent.keyDown(first, { key: 'i', ctrlKey: true });
+    expect(onImport).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(first, { key: ' ', shiftKey: true });
+    fireEvent.keyDown(second, { key: ' ', shiftKey: true });
+    expect(state.media.setMediaLayerAsset).not.toHaveBeenCalled();
+    fireEvent.keyDown(second, { key: 'Delete' });
+    expect(await screen.findByRole('alertdialog', { name: 'Delete 2 media files?' })).toBeTruthy();
+  });
+
   it('filters and sorts images, assigns a layer, and deletes a multi-selection with confirmation', async () => {
     const a = media('Alpha', 'image', '2025');
     const b = media('Beta', 'image', '2026');
@@ -238,7 +259,7 @@ describe('media collection', { timeout: 30000 }, () => {
     state.audio.audioAssets = [media('One', 'audio'), media('Two', 'audio')];
     view.rerender(<Shell><AudioBinPanel /></Shell>);
     const first = screen.getByRole('button', { name: /One/ });
-    fireEvent.keyDown(first, { key: 'a', metaKey: true });
+    fireEvent.keyDown(first, { key: 'a', ctrlKey: true });
     fireEvent.keyDown(first, { key: 'Escape' });
     fireEvent.keyDown(first, { key: 'Delete' });
     const dialog = await screen.findByRole('alertdialog', { name: 'Delete "One"?' });
@@ -247,6 +268,42 @@ describe('media collection', { timeout: 30000 }, () => {
 });
 
 describe('overlay collection', { timeout: 30000 }, () => {
+  it('routes panel and native menu actions to the focused selection', async () => {
+    state.overlay.overlays = [overlay('Lower third')];
+    state.project.stages = [stage('Main stage')];
+    render(<Shell mode="grid"><OverlayBinPanel /><StageBinPanel /></Shell>);
+    const tile = screen.getByRole('button', { name: /Lower third/ });
+    const overlayPanel = screen.getByRole('region', { name: 'Overlays' });
+    fireEvent.keyDown(tile, { key: ' ', shiftKey: true });
+    act(() => overlayPanel.focus());
+    fireEvent.keyDown(overlayPanel, { key: 'F2' });
+    const input = await screen.findByRole('textbox', { name: 'Name' });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    const stageTile = screen.getByRole('button', { name: /Main stage/ });
+    act(() => stageTile.focus());
+    await act(async () => { expect(await runFocusedMenuCommand(stageTile, 'edit.duplicate')).toBe(true); });
+    expect(state.stage.duplicateStage).toHaveBeenCalledWith('Main stage');
+    expect(state.overlay.duplicateOverlay).not.toHaveBeenCalled();
+  });
+
+  it('renames and duplicates the focused overlay with exact shortcuts', async () => {
+    state.overlay.overlays = [overlay('Lower third')];
+    render(<Shell mode="grid"><OverlayBinPanel /></Shell>);
+    const tile = screen.getByRole('button', { name: /Lower third/ });
+    fireEvent.keyDown(tile, { key: 'F2', shiftKey: true });
+    expect(screen.queryByRole('textbox')).toBeNull();
+    fireEvent.keyDown(tile, { key: 'F2' });
+    const input = await screen.findByRole('textbox', { name: 'Name' });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    fireEvent.keyDown(tile, { key: 'd', ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(tile, { key: 'd', ctrlKey: true, metaKey: true });
+    fireEvent.keyDown(tile, { key: 'd', ctrlKey: true, repeat: true });
+    expect(state.overlay.duplicateOverlay).not.toHaveBeenCalled();
+    fireEvent.keyDown(tile, { key: 'd', ctrlKey: true });
+    await waitFor(() => expect(state.overlay.duplicateOverlay).toHaveBeenCalledWith('Lower third'));
+    expect(state.overlayPlayback.activateOverlay).not.toHaveBeenCalled();
+  });
+
   it('activates and edits overlays, renames from the menu, and duplicates a selection', async () => {
     state.overlay.overlays = [overlay('Lower third'), overlay('Logo')];
     const view = render(<Shell mode="grid"><OverlayBinPanel /></Shell>);

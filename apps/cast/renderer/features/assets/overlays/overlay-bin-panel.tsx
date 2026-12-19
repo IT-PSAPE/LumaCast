@@ -11,6 +11,7 @@ import { BinShell } from '@renderer/components/layout/bin-shell';
 import { useBinControls } from '@renderer/components/controls/bin-controls';
 import { OverlayCard } from './overlay-card-body';
 import { runSelectionActions, useMultiSelectionKeyHandler } from '@lumacast/selection';
+import { useAssetBinShortcuts } from '../use-asset-bin-shortcuts';
 
 export function OverlayBinPanel() {
   const { actions: { setWorkbenchMode } } = useWorkbench();
@@ -30,6 +31,12 @@ export function OverlayBinPanel() {
     selectedCount: selection.selectedIds.size,
     selectAll: selection.selectAll,
     clearSelection: selection.clearSelection,
+  });
+  const { handleBinKeys, panelProps } = useAssetBinShortcuts(handleSelectionKeys, {
+    visibleIds: orderedIds, selectedIds: selection.selectedIds, canRename: true,
+    onSelectAll: selection.selectAll, onClearSelection: selection.clearSelection, onDuplicate: handleDuplicateResource,
+    onDelete: handleDeleteResource,
+    onToggle: (id) => selection.select(id, { ctrlKey: true }),
   });
 
   function handleSelectionClick(id: string, modifiers: { shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean }) {
@@ -62,7 +69,7 @@ export function OverlayBinPanel() {
 
   return (
     <BinShell>
-      <BinShell.Content data-shortcuts-scope="ignore" onKeyDown={handleSelectionKeys}>
+      <BinShell.Content {...panelProps} data-shortcut-panel="assets" data-shortcut-selection={JSON.stringify([activeOverlayIds, [...selection.selectedIds]])} role="region" tabIndex={-1} aria-label="Overlays" className="focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand" onKeyDown={handleBinKeys}>
         <BinPanelLayout gridItemSize={gridSize} mode={viewMode} virtualize>
           {overlays.map((overlay) => (
             <OverlayCard

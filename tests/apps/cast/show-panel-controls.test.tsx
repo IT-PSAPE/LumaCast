@@ -18,6 +18,9 @@ const fixture = vi.hoisted(() => ({
   output: null as object | null,
   variant: 'empty' as 'empty' | 'single-grid' | 'single-list',
 }));
+vi.mock('../../../apps/cast/renderer/contexts/slide-context', () => ({
+  useSlideData: () => ({ currentSlide: null, liveSlide: null, isOutputArmedOnCurrent: false }),
+}));
 vi.mock('../../../apps/cast/renderer/contexts/canvas/canvas-context', () => ({
   useElements: () => ({ importMedia: fixture.importMedia }),
 }));

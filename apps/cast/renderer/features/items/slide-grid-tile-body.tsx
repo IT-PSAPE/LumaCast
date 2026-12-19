@@ -11,6 +11,7 @@ import type { SlideBrowserIntegrations } from './slide-browser-integrations';
 import type { RenderScene } from '@lumacast/composition';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
 import { getLabelColors } from '@renderer/utils/label-colors';
+import { useSlideRowKeyboard } from '@renderer/hooks/use-slide-row-keyboard';
 
 export interface SlideGridTileProps extends SlideBrowserIntegrations {
   slideId: Id;
@@ -58,6 +59,14 @@ export function SlideGridTileBody({
   const tagColors = getLabelColors(slide?.tagId ? slideTagsById.get(slide.tagId)?.colorKey ?? null : null);
   const activeRef = useScrollAreaActiveItem<HTMLDivElement>(focused && !overlay);
   const { ref: triggerRef, onContextMenu: triggerContextMenu, ...triggerHandlers } = useContextMenuTrigger({ disabled: overlay });
+  const handleKeyDown = useSlideRowKeyboard({
+    onKeyDown: triggerHandlers.onKeyDown,
+    dragKeyDown: dragHandleProps?.onKeyDown,
+    onSelect: (toggle) => {
+      onRangeSelect(index, false, toggle);
+      if (!toggle) onFocus(index);
+    },
+  });
 
   function handleClick(event: React.MouseEvent<HTMLElement>) {
     const toggleSelection = event.metaKey || event.ctrlKey;
@@ -84,6 +93,7 @@ export function SlideGridTileBody({
       <Thumbnail.Tile
         {...triggerHandlers}
         {...dragHandleProps}
+        onKeyDown={handleKeyDown}
         ref={(node) => {
           activeRef.current = node;
           triggerRef(node);

@@ -1,4 +1,4 @@
-import { createContext, use } from 'react';
+import { createContext, use, type RefObject } from 'react';
 import type { ResourceDrawerViewMode } from '../../types/ui';
 
 export interface BinGridConfig {
@@ -18,6 +18,8 @@ export interface BinControlsContextValue {
   actions: {
     onSearchChange: (value: string) => void;
     onViewModeChange: (mode: ResourceDrawerViewMode) => void;
+    searchRef: RefObject<HTMLInputElement | null>;
+    onImport?: () => void;
   };
 }
 

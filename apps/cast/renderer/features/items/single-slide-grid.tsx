@@ -12,6 +12,7 @@ import { SortableSlideGridTile } from './sortable-slide-grid-tile';
 import { useSlideReorder, useSlideReorderTargets } from './use-slide-reorder';
 import { useSlideListSelection } from './use-slide-list-selection';
 import type { SlideBrowserIntegrations } from './slide-browser-integrations';
+import { useFocusedMenuActions } from '../../utils/focused-menu-actions';
 
 export function SingleSlideGrid({ integrations }: { integrations: SlideBrowserIntegrations }) {
   const { currentItemRef } = useNavigation();
@@ -19,18 +20,23 @@ export function SingleSlideGrid({ integrations }: { integrations: SlideBrowserIn
   const getThumbnailScene = useThumbnailScene();
   const { gridItemSize } = useDeckBrowser();
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const menuRootRef = useMemo(() => ({
+    get current() { return viewportRef.current?.closest<HTMLElement>('[data-shortcut-panel="slide-browser"]') ?? viewportRef.current; },
+  }), []);
   const virtualScrollToRowIndexRef = useRef<((index: number) => void) | null>(null);
   const getScrollElement = useCallback(() => viewportRef.current, []);
   const scrollToIndex = useCallback((index: number) => {
     virtualScrollToRowIndexRef.current?.(Math.floor(index / gridItemSize));
   }, [gridItemSize]);
-  const { selectedIds, selection, handleSelectionKeys } = useSlideListSelection({
+  const { selectedIds, selection, handleSelectionKeys, menuActions } = useSlideListSelection({
     slides: persistedSlides,
     currentSlideIndex,
     scopeKey: currentItemRef ? `${currentItemRef.type}:${currentItemRef.id}` : null,
     duplicateSlide,
     deleteSlide,
   });
+  useFocusedMenuActions(menuRootRef, menuActions,
+    (target) => target === menuRootRef.current || Boolean(viewportRef.current?.contains(target)));
   const { items: slides, dnd: sortableDnd } = useSlideReorder(
     persistedSlides,
     reorderSlide,

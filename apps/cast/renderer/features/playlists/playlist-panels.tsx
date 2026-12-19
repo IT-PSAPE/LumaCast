@@ -13,6 +13,9 @@ import { PlaylistRowsBrowser } from './playlist-rows-browser';
 import { PlaylistRow } from './playlist-row';
 import { usePlaylistPanelManagement } from './use-playlist-panel-management';
 import { useMultiSelection, useMultiSelectionKeyHandler } from '@lumacast/selection';
+import type { KeyboardEvent } from 'react';
+import { adjacentCollectionIndex, allowCollectionSelectionShortcut, consumeCollectionShortcut, getCollectionShortcut } from '@renderer/utils/collection-shortcuts';
+import { useCollectionPanelShortcuts } from '@renderer/utils/use-collection-panel-shortcuts';
 
 // #219 item-model refactor decision D4: playlists are global — there is no
 // library hierarchy above them any more, so this panel is just "the list of
@@ -21,7 +24,7 @@ import { useMultiSelection, useMultiSelectionKeyHandler } from '@lumacast/select
 const playlistId = (playlist: Playlist) => playlist.id;
 
 export function PlaylistPanels() {
-  const { createPlaylist, reorderPlaylist } = useNavigation();
+  const { createPlaylist, reorderPlaylist, currentPlaylistId, setCurrentPlaylistId } = useNavigation();
   const { snapshot } = useCast();
   const { playlists: orderedPlaylists } = useProjectContent();
   const getPlaylistLabel = useCallback((id: Id) => orderedPlaylists.find((playlist) => playlist.id === id)?.name ?? null, [orderedPlaylists]);
@@ -29,6 +32,11 @@ export function PlaylistPanels() {
   const confirm = useConfirm();
   const orderedPlaylistIds = orderedPlaylists.map(playlistId);
   const selection = useMultiSelection(orderedPlaylistIds, 'playlists');
+  const { panelRef, onFocus, onBlur, handlePanelShortcut } = useCollectionPanelShortcuts({
+    visibleIds: orderedPlaylistIds, selectedIds: selection.selectedIds, currentId: currentPlaylistId, canRename: true,
+    onSelectAll: selection.selectAll, onClearSelection: selection.clearSelection,
+    onToggle: (id) => selection.select(id, { ctrlKey: true }),
+  });
   const handleSelectionKeys = useMultiSelectionKeyHandler({
     selectedCount: selection.selectedIds.size,
     selectAll: selection.selectAll,
@@ -97,6 +105,29 @@ export function PlaylistPanels() {
 
   function handleCreate() { void createPlaylist().catch(() => undefined); }
 
+  function handlePlaylistKeys(event: KeyboardEvent<HTMLDivElement>) {
+    const target = event.target;
+    if (event.defaultPrevented || !(target instanceof HTMLElement)
+      || target.closest('input, textarea, select, button, [contenteditable="true"]')) return;
+    if (handlePanelShortcut(event)) return;
+    const shortcut = getCollectionShortcut(event);
+    if (shortcut === 'previous' || shortcut === 'next') {
+      consumeCollectionShortcut(event, shortcut);
+      if (dnd.activeId) return;
+      const focusedId = target.closest<HTMLElement>('[data-playlist-id]')?.dataset.playlistId ?? currentPlaylistId;
+      const index = adjacentCollectionIndex(playlists, playlists.findIndex((playlist) => playlist.id === focusedId), shortcut);
+      if (index === null) return;
+      const id = playlists[index].id;
+      selection.select(id);
+      setCurrentPlaylistId(id);
+      event.currentTarget.focus({ preventScroll: true });
+      [...event.currentTarget.querySelectorAll<HTMLElement>('[data-playlist-id]')]
+        .find((row) => row.dataset.playlistId === id)?.scrollIntoView?.({ block: 'nearest' });
+      return;
+    }
+    if (allowCollectionSelectionShortcut(event)) handleSelectionKeys(event);
+  }
+
   if (!snapshot) return null;
 
   return (
@@ -117,9 +148,17 @@ export function PlaylistPanels() {
                 className="size-full"
                 viewportClassName="p-2 scroll-p-2"
                 aria-label="Playlists"
+                viewportRef={panelRef}
                 viewportRole="list"
-                viewportProps={{ 'data-shortcuts-scope': 'ignore', 'data-file-shortcuts': 'allow' }}
-                onViewportKeyDown={handleSelectionKeys}
+                viewportProps={{
+                  'data-shortcut-panel': 'playlist',
+                  'data-shortcut-selection': JSON.stringify([currentPlaylistId, ...selection.selectedIds]),
+                  'data-file-shortcuts': 'allow',
+                  tabIndex: -1,
+                  onFocus,
+                  onBlur,
+                }}
+                onViewportKeyDown={handlePlaylistKeys}
               >
                 <>
                   <SortableList.Root {...dnd} getItemLabel={getPlaylistLabel}>
@@ -131,7 +170,7 @@ export function PlaylistPanels() {
                         actionPlaylists={getActionPlaylists(playlist.id)}
                         onSelectionClick={(id, event) => {
                           selection.select(id, event);
-                          return event.shiftKey || event.metaKey || event.ctrlKey;
+                          return Boolean(event.shiftKey || event.metaKey || event.ctrlKey);
                         }}
                         onDeletePlaylists={handleDeletePlaylists}
                         onMovePlaylists={handleMovePlaylists}

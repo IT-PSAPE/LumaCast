@@ -11,6 +11,7 @@ import { VirtualizedList } from '@renderer/components/layout/virtualized-list';
 import { useNavigation } from '../../contexts/navigation-context';
 import { useSlideListSelection } from './use-slide-list-selection';
 import type { SlideBrowserIntegrations } from './slide-browser-integrations';
+import { useFocusedMenuActions } from '../../utils/focused-menu-actions';
 
 export function SingleSlideList({ integrations }: { integrations: SlideBrowserIntegrations }) {
   const { rows: persistedRows, currentSlideIndex, selectSlide, openSlide } = useOutlineView();
@@ -18,19 +19,24 @@ export function SingleSlideList({ integrations }: { integrations: SlideBrowserIn
   const { currentItemRef } = useNavigation();
   const getThumbnailScene = useThumbnailScene();
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const menuRootRef = useMemo(() => ({
+    get current() { return viewportRef.current?.closest<HTMLElement>('[data-shortcut-panel="slide-browser"]') ?? viewportRef.current; },
+  }), []);
   const virtualScrollToIndexRef = useRef<((index: number) => void) | null>(null);
   const getScrollElement = useCallback(() => viewportRef.current, []);
   const scrollToIndex = useCallback((index: number) => {
     virtualScrollToIndexRef.current?.(index);
   }, []);
   const slides = useMemo(() => persistedRows.map((row) => row.slide), [persistedRows]);
-  const { slideIds, selection, handleSelectionKeys, selectedIds } = useSlideListSelection({
+  const { slideIds, selection, handleSelectionKeys, selectedIds, menuActions } = useSlideListSelection({
     slides,
     currentSlideIndex,
     scopeKey: currentItemRef ? `${currentItemRef.type}:${currentItemRef.id}` : null,
     duplicateSlide,
     deleteSlide,
   });
+  useFocusedMenuActions(menuRootRef, menuActions,
+    (target) => target === menuRootRef.current || Boolean(viewportRef.current?.contains(target)));
   const currentSlideId = persistedRows[currentSlideIndex]?.slide.id ?? null;
   const { items: rows, dnd: sortableDnd } = useSortableOrder({
     items: persistedRows,

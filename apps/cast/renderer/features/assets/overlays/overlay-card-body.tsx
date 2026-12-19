@@ -12,6 +12,7 @@ import { buildRenderScene } from '../../../rendering/build-render-scene';
 import { useOverlayEditor } from '../../../contexts/asset-editor/asset-editor-context';
 import { useMediaProxyMap } from '../../../hooks/use-media-proxy-map';
 import type { SelectionModifiers } from '@lumacast/selection';
+import { handleCollectionItemShortcut, isCollectionContextMenuShortcut } from '@renderer/utils/collection-shortcuts';
 
 export interface OverlayCardProps {
   overlay: Overlay;
@@ -97,14 +98,28 @@ export function OverlayCardBody({ overlay, isActive, isResourceSelected, onActiv
       <div
         {...triggerHandlers}
         ref={triggerRef}
+        tabIndex={-1}
         onContextMenuCapture={() => onContextMenuTarget?.(overlay.id)}
         onKeyDownCapture={(event) => {
-          if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) onContextMenuTarget?.(overlay.id);
+          if (isCollectionContextMenuShortcut(event)) onContextMenuTarget?.(overlay.id);
         }}
         onTouchStartCapture={() => onContextMenuTarget?.(overlay.id)}
         className="rounded-hairline focus-visible:ring-2 focus-visible:ring-brand"
       >
-        <Thumbnail.Tile onClick={handleActivate} onDoubleClick={handleEdit} selected={isActive || Boolean(isResourceSelected)}>
+        <Thumbnail.Tile
+          data-context-menu-delete-trigger=""
+          data-shortcut-id={overlay.id}
+          onClick={handleActivate}
+          onDoubleClick={handleEdit}
+          onKeyDown={(event) => {
+            if (!handleCollectionItemShortcut(event, {
+              onToggle: () => { onSelectionClick?.(overlay.id, { ctrlKey: true }); },
+              onRename: () => renameRef.current?.startEditing(),
+              onDuplicate: () => { void handleDuplicate().catch(() => undefined); },
+            })) triggerHandlers.onKeyDown(event);
+          }}
+          selected={isActive || Boolean(isResourceSelected)}
+        >
           <Thumbnail.Body>
             <SceneFrame width={scene.width} height={scene.height} className="bg-tertiary" stageClassName="absolute inset-0" checkerboard>
               <LazySceneStage scene={scene} surface="list" className="absolute inset-0" />

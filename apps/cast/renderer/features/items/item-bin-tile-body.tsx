@@ -1,5 +1,6 @@
 import { withContextMenu } from '@renderer/components/layout/with-context-menu';
 import { useEffect, useRef } from 'react';
+import { itemRefKey } from '../../contexts/use-project-content';
 import { ItemIcon } from '../../components/display/entity-icon';
 import { Thumbnail } from '../../components/display/thumbnail';
 import { RenameField, type RenameFieldHandle } from '../../components/form/rename-field';
@@ -14,7 +15,7 @@ import { ScenePreview } from './scene-preview';
 import { useDeleteItem } from './use-delete-item';
 import { useDuplicateItem } from './use-duplicate-item';
 
-export function ItemBinTileBody<T extends ItemLike>({ item, itemRef, slides, isSelected, isMultiSelected = false, isEditing, isFirst, isLast, onOpen, onRename, onMove, actionItemRefs, onDeleteItems, onMoveItems }: ItemProps<T>) {
+export function ItemBinTileBody<T extends ItemLike>({ item, itemRef, slides, isSelected, isMultiSelected = false, isEditing, onRenameStarted, isFirst, isLast, onOpen, onRename, onMove, actionItemRefs, onDeleteItems, onMoveItems }: ItemProps<T>) {
   const { slideElementsBySlideId } = useProjectContent();
   const mediaProxyBySource = useMediaProxyMap();
   const firstSlide = slides[0] ?? null;
@@ -32,8 +33,11 @@ export function ItemBinTileBody<T extends ItemLike>({ item, itemRef, slides, isS
   });
 
   useEffect(() => {
-    if (isEditing) renameRef.current?.startEditing();
-  }, [isEditing]);
+    if (isEditing) {
+      renameRef.current?.startEditing();
+      onRenameStarted?.();
+    }
+  }, [isEditing, onRenameStarted]);
 
   function handleOpen(event: React.MouseEvent<HTMLElement>) {
     onOpen(itemRef, event);
@@ -56,7 +60,7 @@ export function ItemBinTileBody<T extends ItemLike>({ item, itemRef, slides, isS
         draggable
         onDragStart={handleDragStart}
       >
-        <Thumbnail.Tile onClick={handleOpen} selected={isSelected || isMultiSelected}>
+        <Thumbnail.Tile data-deck-item-key={itemRefKey(itemRef)} onClick={handleOpen} selected={isSelected || isMultiSelected}>
           <Thumbnail.Body>
             <ScenePreview scene={scene} />
           </Thumbnail.Body>

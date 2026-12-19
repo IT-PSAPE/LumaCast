@@ -7,6 +7,7 @@ import { ContextMenu, useContextMenuTrigger, useConfirm } from '@lumacast/ui';
 import { getSeparatorColors, SEPARATOR_COLOR_OPTIONS } from './separator-color';
 import type { RowDragProps } from './row-drag-props';
 import type { PlaylistRowSelectionProps } from './row-selection-props';
+import { handleCollectionItemShortcut } from '@renderer/utils/collection-shortcuts';
 
 interface SeparatorRowBodyProps extends RowDragProps, PlaylistRowSelectionProps {
   row: PlaylistSeparator;
@@ -70,13 +71,18 @@ export function SeparatorRowBody({
   function handleKeyDown(event: React.KeyboardEvent<HTMLElement>) {
     // Keys typed in the nested rename field must neither lift nor select the row.
     if (overlay || event.target !== event.currentTarget) return;
+    if (handleCollectionItemShortcut(event, {
+      onToggle: () => { onSelectionClick?.(row.id, { ctrlKey: true }); },
+      onRename: () => renameRef.current?.startEditing(),
+    })) return;
     triggerHandlers.onKeyDown(event);
     if (event.defaultPrevented) return;
-    dragHandleProps?.onKeyDown?.(event);
+    if (event.key === ' ' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) dragHandleProps?.onKeyDown?.(event);
     if (event.defaultPrevented) return;
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.repeat || event.nativeEvent.isComposing) return;
     if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
-    onSelectionClick?.(row.id, event as unknown as React.MouseEvent<HTMLElement>);
+    onSelectionClick?.(row.id, event);
   }
 
   async function handleDelete() {
@@ -100,6 +106,8 @@ export function SeparatorRowBody({
           {...dragHandleProps}
           role="button"
           tabIndex={dragHandleProps?.tabIndex ?? 0}
+          data-playlist-row-id={row.id}
+          data-shortcut-id={row.id}
           onKeyDown={handleKeyDown}
           ref={triggerRef}
           className={`${dragging

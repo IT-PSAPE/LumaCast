@@ -1,5 +1,6 @@
 import { withContextMenu } from '@renderer/components/layout/with-context-menu';
 import { useEffect, useRef } from 'react';
+import { itemRefKey } from '../../contexts/use-project-content';
 import { ItemIcon } from '../../components/display/entity-icon';
 import { RenameField, type RenameFieldHandle } from '../../components/form/rename-field';
 import { ListRow, useContextMenuTrigger } from '@lumacast/ui';
@@ -9,7 +10,7 @@ import { ItemContextMenuItems } from './item-context-menu-items';
 import { useDeleteItem } from './use-delete-item';
 import { useDuplicateItem } from './use-duplicate-item';
 
-export function ItemBinRowBody<T extends ItemLike>({ item, itemRef, isSelected, isMultiSelected = false, isEditing, isFirst, isLast, onOpen, onRename, onMove, actionItemRefs, onDeleteItems, onMoveItems }: ItemProps<T>) {
+export function ItemBinRowBody<T extends ItemLike>({ item, itemRef, isSelected, isMultiSelected = false, isEditing, onRenameStarted, isFirst, isLast, onOpen, onRename, onMove, actionItemRefs, onDeleteItems, onMoveItems }: ItemProps<T>) {
   const renameRef = useRef<RenameFieldHandle>(null);
   const handleDelete = useDeleteItem(itemRef, item.title);
   const handleDuplicate = useDuplicateItem(itemRef, item.title);
@@ -22,8 +23,11 @@ export function ItemBinRowBody<T extends ItemLike>({ item, itemRef, isSelected, 
   });
 
   useEffect(() => {
-    if (isEditing) renameRef.current?.startEditing();
-  }, [isEditing]);
+    if (isEditing) {
+      renameRef.current?.startEditing();
+      onRenameStarted?.();
+    }
+  }, [isEditing, onRenameStarted]);
 
   function handleOpen(event: React.MouseEvent<HTMLElement>) {
     onOpen(itemRef, event);
@@ -43,7 +47,7 @@ export function ItemBinRowBody<T extends ItemLike>({ item, itemRef, isSelected, 
         selected={isSelected || isMultiSelected}
         onClick={handleOpen}
         surfaceRef={triggerRef}
-        surfaceProps={{ ...triggerHandlers, draggable: true, onDragStart: handleDragStart, className: 'cursor-grab' }}
+        surfaceProps={{ ...triggerHandlers, 'data-deck-item-key': itemRefKey(itemRef), draggable: true, onDragStart: handleDragStart, className: 'cursor-grab' }}
       >
         <ListRow.Leading><ItemIcon entity={itemRef} /></ListRow.Leading>
         <ListRow.Content>

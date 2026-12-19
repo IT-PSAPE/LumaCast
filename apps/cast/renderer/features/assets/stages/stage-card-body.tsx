@@ -11,6 +11,7 @@ import { buildRenderScene } from '../../../rendering/build-render-scene';
 import { useStageEditor } from '../../../contexts/asset-editor/asset-editor-context';
 import { useMediaProxyMap } from '../../../hooks/use-media-proxy-map';
 import type { SelectionModifiers } from '@lumacast/selection';
+import { handleCollectionItemShortcut, isCollectionContextMenuShortcut } from '@renderer/utils/collection-shortcuts';
 
 export interface StageCardProps {
   stage: Stage;
@@ -93,14 +94,28 @@ export function StageCardBody({ stage, isActive, isResourceSelected, onActivate,
       <div
         {...triggerHandlers}
         ref={triggerRef}
+        tabIndex={-1}
         onContextMenuCapture={() => onContextMenuTarget?.(stage.id)}
         onKeyDownCapture={(event) => {
-          if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) onContextMenuTarget?.(stage.id);
+          if (isCollectionContextMenuShortcut(event)) onContextMenuTarget?.(stage.id);
         }}
         onTouchStartCapture={() => onContextMenuTarget?.(stage.id)}
         className="rounded-hairline focus-visible:ring-2 focus-visible:ring-brand"
       >
-        <Thumbnail.Tile onClick={handleActivate} onDoubleClick={handleEdit} selected={isActive || Boolean(isResourceSelected)}>
+        <Thumbnail.Tile
+          data-context-menu-delete-trigger=""
+          data-shortcut-id={stage.id}
+          onClick={handleActivate}
+          onDoubleClick={handleEdit}
+          onKeyDown={(event) => {
+            if (!handleCollectionItemShortcut(event, {
+              onToggle: () => { onSelectionClick?.(stage.id, { ctrlKey: true }); },
+              onRename: () => renameRef.current?.startEditing(),
+              onDuplicate: () => { void handleDuplicate().catch(() => undefined); },
+            })) triggerHandlers.onKeyDown(event);
+          }}
+          selected={isActive || Boolean(isResourceSelected)}
+        >
           <Thumbnail.Body>
             <SceneFrame width={scene.width} height={scene.height} className="bg-tertiary" stageClassName="absolute inset-0" checkerboard>
               <LazySceneStage scene={scene} surface="list" className="absolute inset-0" />

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, type KeyboardEvent } from 'react';
 import type { Id } from '@lumacast/kernel';
 import type { PlaylistRow } from '@lumacast/composition';
 import { getPlaylistEntryItemRef } from '@lumacast/composition';
@@ -15,6 +15,9 @@ import { VirtualizedList } from '../../components/layout/virtualized-list';
 import { useMultiSelection, useMultiSelectionKeyHandler } from '@lumacast/selection';
 import type { SortableOrderCommit } from '../../components/layout/sortable-list';
 import type { PlaylistRowSelectionProps } from './row-selection-props';
+import { useSlides } from '../../contexts/slide-context';
+import { adjacentCollectionIndex, allowCollectionSelectionShortcut, consumeCollectionShortcut, getCollectionShortcut } from '@renderer/utils/collection-shortcuts';
+import { useCollectionPanelShortcuts } from '@renderer/utils/use-collection-panel-shortcuts';
 
 const PLAYLIST_ROW_ESTIMATE = 32;
 const playlistRowId = (row: PlaylistRow) => row.id;
@@ -46,7 +49,8 @@ export function PlaylistRowList({
   playlistId: Id;
   getScrollElement: () => HTMLElement | null;
 }) {
-  const { addItemToPlaylist, movePlaylistRow, removePlaylistRow } = useNavigation();
+  const { addItemToPlaylist, movePlaylistRow, removePlaylistRow, currentPlaylistEntryId } = useNavigation();
+  const { selectPlaylistEntry } = useSlides();
   const { resolveItemRef } = useProjectContent();
   const getRowLabel = useCallback((id: Id) => {
     const row = persistedRows.find((candidate) => candidate.id === id);
@@ -61,6 +65,11 @@ export function PlaylistRowList({
   }, []);
   const orderedRowIds = persistedRows.map(playlistRowId);
   const selection = useMultiSelection(orderedRowIds, `playlist-rows:${playlistId}`);
+  const { panelRef, onFocus, onBlur, handlePanelShortcut } = useCollectionPanelShortcuts({
+    visibleIds: orderedRowIds, selectedIds: selection.selectedIds, currentId: currentPlaylistEntryId, canRename: true,
+    onSelectAll: selection.selectAll, onClearSelection: selection.clearSelection,
+    onToggle: (id) => selection.select(id, { ctrlKey: true }),
+  });
   const handleSelectionKeys = useMultiSelectionKeyHandler({
     selectedCount: selection.selectedIds.size,
     selectAll: selection.selectAll,
@@ -142,6 +151,32 @@ export function PlaylistRowList({
   const activeRowIndex = dnd.activeId ? rows.findIndex((row) => row.id === dnd.activeId) : -1;
   const activeRow = activeRowIndex === -1 ? null : rows[activeRowIndex];
 
+  function handlePlaylistKeys(event: KeyboardEvent<HTMLDivElement>) {
+    const target = event.target;
+    if (event.defaultPrevented || !(target instanceof HTMLElement)
+      || target.closest('input, textarea, select, button, [contenteditable="true"]')) return;
+    if (handlePanelShortcut(event)) return;
+    const shortcut = getCollectionShortcut(event);
+    if (shortcut === 'previous' || shortcut === 'next') {
+      consumeCollectionShortcut(event, shortcut);
+      if (dnd.activeId) return;
+      const focusedId = target.closest<HTMLElement>('[data-playlist-row-id]')?.dataset.playlistRowId ?? currentPlaylistEntryId;
+      const index = adjacentCollectionIndex(
+        rows,
+        rows.findIndex((row) => row.id === focusedId),
+        shortcut,
+        (row) => row.kind !== 'separator',
+      );
+      if (index === null) return;
+      selection.select(rows[index].id);
+      selectPlaylistEntry(rows[index].id);
+      event.currentTarget.focus({ preventScroll: true });
+      scrollToIndex(index);
+      return;
+    }
+    if (allowCollectionSelectionShortcut(event)) handleSelectionKeys(event);
+  }
+
   // Container handlers (empty content, end-of-list gap) only seed an initial
   // dropIndex when nothing is set yet — they never overwrite a value a
   // row-level handler already chose. Without this, positioning the indicator
@@ -188,9 +223,13 @@ export function PlaylistRowList({
 
   if (rows.length === 0) {
     return (
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The focusable playlist region owns its shortcuts and drop target.
       <div
         data-testid="playlist-row-drop-surface"
+        ref={panelRef} onFocus={onFocus} onBlur={onBlur}
+        data-shortcut-panel="playlist" tabIndex={-1} aria-label="Playlist items" role="region"
         className="h-full min-h-0 p-2"
+        onKeyDown={handlePlaylistKeys}
         onDragOver={handleContainerDragOver}
         onDrop={handleDrop}
         onDragLeave={handleDragLeave}
@@ -221,12 +260,15 @@ export function PlaylistRowList({
     >
       {/* Padding the drop surface keeps the gutters droppable while insetting
           the virtualized stack, whose rows are absolutely positioned. */}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The focusable playlist region owns its shortcuts and drop target. */}
       <div
-        role="presentation"
+        role="region" aria-label="Playlist items" data-shortcut-panel="playlist" tabIndex={-1}
+        ref={panelRef} onFocus={onFocus} onBlur={onBlur}
+        data-shortcut-selection={JSON.stringify([currentPlaylistEntryId, ...selection.selectedIds])}
         data-testid="playlist-row-drop-surface"
-        data-shortcuts-scope="ignore" data-file-shortcuts="allow"
-        className="h-full min-h-0 w-full p-2"
-        onKeyDown={handleSelectionKeys}
+        data-file-shortcuts="allow"
+        className="h-full min-h-0 w-full p-2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+        onKeyDown={handlePlaylistKeys}
         onDragOver={handleContainerDragOver}
         onDrop={handleDrop}
         onDragLeave={handleDragLeave}
@@ -247,7 +289,7 @@ export function PlaylistRowList({
                 actionRows: getActionRows(row.id),
                 onSelectionClick: (id, event) => {
                   selection.select(id, event);
-                  return event.shiftKey || event.metaKey || event.ctrlKey;
+                  return Boolean(event.shiftKey || event.metaKey || event.ctrlKey);
                 },
                 onRemoveRows: handleRemoveRows,
                 onMoveRows: handleMoveRows,

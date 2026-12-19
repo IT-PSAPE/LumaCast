@@ -13,6 +13,7 @@ export interface ItemProps<T extends ItemLike> {
   slides: Slide[];
   isSelected: boolean;
   isEditing: boolean;
+  onRenameStarted?: () => void;
   isFirst: boolean;
   isLast: boolean;
   onOpen: (itemRef: ItemRef, event?: React.MouseEvent<HTMLElement>) => void;

@@ -1,3 +1,9 @@
+import { useCallback, useState, type FocusEvent, type KeyboardEvent } from 'react';
+import { useCast } from '../../contexts/app-context';
+import { createHistoryBatchId } from '../../contexts/app-store';
+import { castApi } from '@renderer/runtime/cast-gateway';
+import { runDeckItemShortcut, useDeckShortcutBindings } from './deck-shortcuts';
+import { openExportDialog } from './export-dialog';
 import type { ItemRef, Slide } from '@lumacast/composition';
 import { useConfirm } from '@lumacast/ui';
 import { BinShell } from '@renderer/components/layout/bin-shell';
@@ -18,10 +24,13 @@ export { useDuplicateItem } from './use-duplicate-item';
 export function DeckBinPanel() {
   const { open: openCreateItem } = useCreateItem();
   const { deleteItem, moveItem } = useNavigation();
+  const { mutatePatch, setStatusText } = useCast();
+  const [focusedKey, setFocusedKey] = useState<string | null | undefined>(undefined);
+  const [renameRequest, setRenameRequest] = useState<ItemRef | null>(null);
+  const renameStarted = useCallback(() => setRenameRequest(null), []);
   const confirm = useConfirm();
   const {
     sections,
-    editingItemRef,
     browseItem,
     isDetachedDeckBrowser,
     currentDrawerItemRef,
@@ -46,6 +55,77 @@ export function DeckBinPanel() {
       const itemRef = itemRefByKey.get(id);
       return itemRef ? [itemRef] : [];
     });
+  }
+
+  // The focused row owns shortcuts. If it is part of a multi-selection,
+  // actions use that selection in visible order.
+  const focusedItem = focusedKey ? itemRefByKey.get(focusedKey) : undefined;
+  const shortcutTargets = focusedKey === undefined ? null : focusedItem ? getActionItemRefs(focusedItem) : [];
+
+  async function duplicateItems(itemRefs: readonly ItemRef[]) {
+    const batchId = createHistoryBatchId();
+    let lastCopy: ItemRef | null = null;
+    let completed = 0;
+    try {
+      for (const itemRef of itemRefs) {
+        await mutatePatch(async () => {
+          const result = await castApi.duplicateItem(itemRef);
+          lastCopy = { type: itemRef.type, id: result.itemId };
+          return result.patch;
+        }, { batchId });
+        completed += 1;
+      }
+      setStatusText(`Duplicated ${completed} ${completed === 1 ? 'item' : 'items'}`);
+    } catch (error) {
+      setStatusText(`Duplicated ${completed} of ${itemRefs.length} items: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (lastCopy) browseItem(lastCopy);
+  }
+
+  useDeckShortcutBindings(shortcutTargets, (shortcut, refs) => {
+    if (refs.length === 0) return false;
+    if (shortcut === 'rename') {
+      if (refs.length !== 1) return false;
+      setRenameRequest(refs[0]);
+    } else if (shortcut === 'export') {
+      openExportDialog(refs);
+    } else {
+      void duplicateItems(refs);
+    }
+    return true;
+  });
+
+  function updateFocusedRow(target: EventTarget | null) {
+    const element = target instanceof HTMLElement && target.matches('[data-deck-item-key]') ? target : null;
+    setFocusedKey(element?.dataset.deckItemKey ?? null);
+  }
+
+  function handleDeckKeys(event: KeyboardEvent<HTMLElement>) {
+    const element = event.target instanceof HTMLElement ? event.target : null;
+    if (event.defaultPrevented || event.nativeEvent.isComposing || !element?.matches('[data-deck-item-key]')
+      || element.closest('input, textarea, select, [contenteditable="true"]')) {
+      handleSelectionKeys(event);
+      return;
+    }
+    const mod = castApi.platform === 'darwin' ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+    const shortcut = !event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey && event.key === 'F2'
+      ? 'rename'
+      : mod && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'd' ? 'duplicate' : null;
+    if (shortcut) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) runDeckItemShortcut(shortcut);
+      return;
+    }
+    handleSelectionKeys(event);
+  }
+
+  function handleFocus(event: FocusEvent<HTMLElement>) {
+    updateFocusedRow(event.target);
+  }
+
+  function handleBlur(event: FocusEvent<HTMLElement>) {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusedKey(undefined);
   }
 
   function retainSelection(itemRefs: readonly ItemRef[]) {
@@ -112,7 +192,7 @@ export function DeckBinPanel() {
 
   return (
     <BinShell>
-      <BinShell.Content data-shortcuts-scope="ignore" data-file-shortcuts="allow" onKeyDown={handleSelectionKeys}>
+      <BinShell.Content data-shortcuts-scope="ignore" data-file-shortcuts="allow" onKeyDown={handleDeckKeys} onFocusCapture={handleFocus} onBlurCapture={handleBlur}>
         <GroupedVirtualizedCollection
           sections={virtualSections}
           mode={viewMode}
@@ -134,7 +214,8 @@ export function DeckBinPanel() {
             viewMode: 'list',
             isDetachedDeckBrowser,
             currentDrawerItemRef,
-            editingItemRef,
+            editingItemRef: renameRequest,
+            onRenameStarted: renameStarted,
             slidesByItem,
             selectedItemIds: selection.selectedIds,
             getActionItemRefs,
@@ -151,7 +232,8 @@ export function DeckBinPanel() {
             viewMode: 'grid',
             isDetachedDeckBrowser,
             currentDrawerItemRef,
-            editingItemRef,
+            editingItemRef: renameRequest,
+            onRenameStarted: renameStarted,
             slidesByItem,
             selectedItemIds: selection.selectedIds,
             getActionItemRefs,
@@ -175,6 +257,7 @@ function renderItemBinNode<T extends ItemLike>({
   isDetachedDeckBrowser,
   currentDrawerItemRef,
   editingItemRef,
+  onRenameStarted,
   slidesByItem,
   selectedItemIds,
   getActionItemRefs,
@@ -191,6 +274,7 @@ function renderItemBinNode<T extends ItemLike>({
   isDetachedDeckBrowser: boolean;
   currentDrawerItemRef: ItemRef | null;
   editingItemRef: ItemRef | null;
+  onRenameStarted: () => void;
   slidesByItem: ReadonlyMap<string, Slide[]>;
   selectedItemIds: ReadonlySet<string>;
   getActionItemRefs: (itemRef: ItemRef) => ItemRef[];
@@ -211,6 +295,7 @@ function renderItemBinNode<T extends ItemLike>({
     onMoveItems,
     isSelected: isDetachedDeckBrowser && currentDrawerItemRef !== null
       && currentDrawerItemRef.type === itemRef.type && currentDrawerItemRef.id === item.id,
+    onRenameStarted,
     isEditing: editingItemRef !== null && editingItemRef.type === itemRef.type && editingItemRef.id === item.id,
     isFirst: index === 0,
     isLast: index === section.items.length - 1,

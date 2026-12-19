@@ -13,6 +13,7 @@ import { BinShell } from '@renderer/components/layout/bin-shell';
 import { useBinControls } from '@renderer/components/controls/bin-controls';
 import { StageCard } from './stage-card-body';
 import { runSelectionActions, useMultiSelectionKeyHandler } from '@lumacast/selection';
+import { useAssetBinShortcuts } from '../use-asset-bin-shortcuts';
 
 export function StageBinPanel() {
   const { stages: allStages } = useProjectContent();
@@ -33,6 +34,12 @@ export function StageBinPanel() {
     selectedCount: selection.selectedIds.size,
     selectAll: selection.selectAll,
     clearSelection: selection.clearSelection,
+  });
+  const { handleBinKeys, panelProps } = useAssetBinShortcuts(handleSelectionKeys, {
+    visibleIds: orderedIds, selectedIds: selection.selectedIds, canRename: true,
+    onSelectAll: selection.selectAll, onClearSelection: selection.clearSelection, onDuplicate: handleDuplicateResource,
+    onDelete: handleDeleteResource,
+    onToggle: (id) => selection.select(id, { ctrlKey: true }),
   });
 
   function handleSelectionClick(id: string, modifiers: { shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean }) {
@@ -77,7 +84,7 @@ export function StageBinPanel() {
           <XCircle />
         </Toolbar.Button>
       </Toolbar>
-      <BinShell.Content data-shortcuts-scope="ignore" onKeyDown={handleSelectionKeys}>
+      <BinShell.Content {...panelProps} data-shortcut-panel="assets" data-shortcut-selection={JSON.stringify([currentStageId, ...selection.selectedIds])} role="region" tabIndex={-1} aria-label="Stage layouts" className="focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand" onKeyDown={handleBinKeys}>
         <BinPanelLayout gridItemSize={gridSize} mode={viewMode} virtualize>
           {stages.map((stage) => (
             <StageCard

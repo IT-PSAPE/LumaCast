@@ -76,7 +76,7 @@ vi.mock('../../../apps/cast/renderer/features/items/use-slide-reorder', async (i
 }));
 vi.mock('../../../apps/cast/renderer/features/items/use-slide-list-selection', () => ({
   useSlideListSelection: () => ({
-    selectedIds: [], selection: { selectedSlideIds: new Set(), actionSlideIds: () => [] }, handleSelectionKeys: () => undefined,
+    menuActions: {}, selectedIds: [], selection: { selectedSlideIds: new Set(), actionSlideIds: () => [] }, handleSelectionKeys: () => undefined,
   }),
 }));
 vi.mock('@renderer/runtime/cast-gateway', () => ({ castApi: {} }));

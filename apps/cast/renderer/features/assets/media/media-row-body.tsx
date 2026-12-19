@@ -5,6 +5,7 @@ import { Label, ListRow, useContextMenuTrigger } from '@lumacast/ui';
 import { MediaThumbnail } from './media-thumbnail';
 import { MediaContextMenuItems } from './media-context-menu-items';
 import { useWorkbench } from '../../../contexts/workbench-context';
+import { handleCollectionItemShortcut, isCollectionContextMenuShortcut } from '@renderer/utils/collection-shortcuts';
 
 export function MediaRowBody(props: MediaItemProps) {
   const { asset, isActive, onAssignLayer, onArmVideo } = props;
@@ -49,9 +50,15 @@ export function MediaRowBody(props: MediaItemProps) {
         surfaceRef={triggerRef}
         surfaceProps={{
           ...triggerHandlers,
+          'data-shortcut-id': asset.id,
+          onKeyDown: (event) => {
+            if (!handleCollectionItemShortcut(event, { onToggle: () => { props.onSelectionClick?.(asset.id, { ctrlKey: true }); } })) {
+              triggerHandlers.onKeyDown(event);
+            }
+          },
           onContextMenuCapture: () => props.onContextMenuTarget?.(asset.id),
           onKeyDownCapture: (event) => {
-            if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) props.onContextMenuTarget?.(asset.id);
+            if (isCollectionContextMenuShortcut(event)) props.onContextMenuTarget?.(asset.id);
           },
           onTouchStartCapture: () => props.onContextMenuTarget?.(asset.id),
         }}

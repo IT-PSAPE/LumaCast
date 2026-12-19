@@ -52,6 +52,38 @@ async function menu(text: string, item: string) {
   const option = await screen.findByRole('menuitem', { name: item });
   fireEvent.click(option);
 }
+
+it('browses playlist items without taking, skips separators, and stops at the boundaries', () => {
+  render(<PlaylistRowsBrowser />, { wrapper: Wrapper });
+  const surface = screen.getByTestId('playlist-row-drop-surface');
+  fireEvent.keyDown(row('Welcome'), { key: 'PageDown', shiftKey: true });
+  expect(row('Morning').getAttribute('aria-current')).not.toBe('true');
+  fireEvent.keyDown(row('Welcome'), { key: 'PageDown' });
+  expect(row('Morning').getAttribute('aria-current')).toBe('true');
+  expect(document.activeElement).toBe(surface);
+  fireEvent.keyDown(surface, { key: 'PageUp', repeat: true });
+  expect(row('Welcome').getAttribute('aria-current')).toBe('true');
+  fireEvent.keyDown(surface, { key: 'PageUp' });
+  expect(row('Welcome').getAttribute('aria-current')).toBe('true');
+});
+
+it('renames a focused playlist row and toggles selection without opening another playlist', async () => {
+  render(<SplitPanel><PlaylistPanels /></SplitPanel>, { wrapper: Wrapper });
+  const sunday = row('Sunday');
+  const evening = row('Evening');
+  fireEvent.keyDown(evening, { key: ' ', shiftKey: true });
+  expect(sunday.getAttribute('aria-current')).toBe('true');
+  expect(evening.getAttribute('aria-current')).not.toBe('true');
+  fireEvent.keyDown(evening, { key: 'F2', altKey: true });
+  expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
+  fireEvent.keyDown(evening, { key: 'F2' });
+  const input = await screen.findByRole('textbox', { name: 'Name' });
+  fireEvent.change(input, { target: { value: 'Night' } });
+  fireEvent.keyDown(input, { key: 'Enter' });
+  await waitFor(() => expect(api.renamePlaylist).toHaveBeenCalledWith('other', 'Night'));
+  fireEvent.keyDown(sunday, { key: 'PageDown' });
+  expect(row('Evening').getAttribute('aria-current')).toBe('true');
+}, 20000);
 function transfer(data: Record<string, string> = {}) {
   return {
     types: Object.keys(data),
@@ -302,7 +334,7 @@ it('moves a selected block down and clears keyboard selection with Escape', asyn
 
 it('preserves selection after a grouped playlist move fails', async () => {
   render(<SplitPanel><PlaylistPanels /></SplitPanel>, { wrapper: Wrapper });
-  fireEvent.keyDown(row('Sunday'), { key: 'a', metaKey: true });
+  fireEvent.keyDown(row('Sunday'), { key: 'a', ctrlKey: true });
   api.movePlaylist.mockResolvedValueOnce(makeSnapshot()).mockRejectedValueOnce(new Error('Move failed'));
   await menu('Sunday', 'Move down');
   await waitFor(() => expect(api.movePlaylist).toHaveBeenCalledTimes(2));

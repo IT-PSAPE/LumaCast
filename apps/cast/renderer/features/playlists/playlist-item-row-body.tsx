@@ -10,6 +10,7 @@ import { RenameField, type RenameFieldHandle } from '../../components/form/renam
 import { ItemIcon } from '../../components/display/entity-icon';
 import type { RowDragProps } from './row-drag-props';
 import type { PlaylistRowSelectionProps } from './row-selection-props';
+import { handleCollectionItemShortcut } from '@renderer/utils/collection-shortcuts';
 
 interface PlaylistItemRowBodyProps extends RowDragProps, PlaylistRowSelectionProps {
   row: PlaylistItemEntry;
@@ -97,9 +98,18 @@ export function PlaylistItemRowBody({
           surfaceProps={{
             ...dragHandleProps,
             ...triggerHandlers,
+            'aria-current': isSelected ? 'true' : 'false',
+            'data-playlist-row-id': row.id,
+            'data-shortcut-id': row.id,
             onKeyDown: (event) => {
+              if (handleCollectionItemShortcut(event, {
+                onToggle: () => { onSelectionClick?.(row.id, { ctrlKey: true }); },
+                onRename: () => renameRef.current?.startEditing(),
+              })) return;
               // Space lifts the row (dnd-kit); Enter stays the ListRow's select.
-              if (event.key !== 'Enter' && event.target === event.currentTarget) dragHandleProps?.onKeyDown?.(event);
+              if (event.key === ' ' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.target === event.currentTarget) {
+                dragHandleProps?.onKeyDown?.(event);
+              }
               triggerHandlers.onKeyDown(event);
             },
             onDragOver,

@@ -8,6 +8,7 @@ import { useSortableItem } from '@renderer/components/layout/sortable-list';
 import { PlaylistIcon } from '@renderer/components/display/playlist-icon';
 import { PlaylistIconPicker } from '@renderer/components/overlays/playlist-icon-picker';
 import type { PlaylistSelectionProps } from './row-selection-props';
+import { handleCollectionItemShortcut } from '@renderer/utils/collection-shortcuts';
 
 export function PlaylistRowBody({
   playlist,
@@ -76,9 +77,18 @@ export function PlaylistRowBody({
           surfaceProps={{
             ...(handleProps as ListRowSurfaceProps),
             ...triggerHandlers,
+            'aria-current': isSelected ? 'true' : 'false',
+            'data-playlist-id': playlist.id,
+            'data-shortcut-id': playlist.id,
             onKeyDown: (event) => {
+              if (handleCollectionItemShortcut(event, {
+                onToggle: () => { onSelectionClick?.(playlist.id, { ctrlKey: true }); },
+                onRename: () => renameRef.current?.startEditing(),
+              })) return;
               // Space lifts the row (dnd-kit); Enter stays the ListRow's select.
-              if (event.key !== 'Enter' && event.target === event.currentTarget) (handleProps.onKeyDown as ListRowSurfaceProps['onKeyDown'])?.(event);
+              if (event.key === ' ' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && event.target === event.currentTarget) {
+                (handleProps.onKeyDown as ListRowSurfaceProps['onKeyDown'])?.(event);
+              }
               triggerHandlers.onKeyDown(event);
             },
             className: 'cursor-grab active:cursor-grabbing',

@@ -64,6 +64,9 @@ vi.mock('../../../apps/cast/renderer/components/layout/virtualized-grouped-colle
 }));
 vi.mock('../../../apps/cast/renderer/features/items/item-bin-row-body', () => ({ ItemBinRow: TestItem }));
 vi.mock('../../../apps/cast/renderer/features/items/item-bin-tile-body', () => ({ ItemBinTile: TestItem }));
+vi.mock('../../../apps/cast/renderer/contexts/app-store', () => ({
+  createHistoryBatchId: () => 'test-batch',
+}));
 vi.mock('../../../apps/cast/renderer/contexts/app-context', () => ({
   useCast: () => ({ mutatePatch: vi.fn(), setStatusText: vi.fn() }),
 }));

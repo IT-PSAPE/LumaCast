@@ -43,7 +43,7 @@ interface ResourceDrawerContextValue {
   };
   actions: {
     setDrawerTab: (tab: DrawerTab) => void;
-    handleImport: (event: ChangeEvent<HTMLInputElement>) => void;
+    openImport: () => void;
   };
 }
 
@@ -75,6 +75,7 @@ function hasImportableFiles(transfer: DataTransfer, tab: DrawerTab): boolean {
 function Root({ children }: { children: ReactNode }) {
   const { drawerTab, setDrawerTab, drawerViewMode, setDrawerViewMode } = useResourceDrawer();
   const { importMedia } = useElements();
+  const importInputRef = useRef<HTMLInputElement>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [searchValue, setSearchValue] = useState('');
 
@@ -140,7 +141,7 @@ function Root({ children }: { children: ReactNode }) {
     meta: {
       showImportAction: isImportTab(drawerTab),
     },
-    actions: { setDrawerTab, handleImport },
+    actions: { setDrawerTab, openImport: () => importInputRef.current?.click() },
   };
 
   return (
@@ -152,6 +153,7 @@ function Root({ children }: { children: ReactNode }) {
           viewMode={drawerViewMode}
           onViewModeChange={setDrawerViewMode}
           grid={grid}
+          onImport={isImportTab(drawerTab) ? value.actions.openImport : undefined}
         >
           <footer
             data-ui-region="resource-drawer"
@@ -165,6 +167,13 @@ function Root({ children }: { children: ReactNode }) {
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
           >
+            <FileTrigger.Root
+              hidden
+              inputRef={importInputRef}
+              accept={isImportTab(drawerTab) ? IMPORT_ACCEPT_BY_TAB[drawerTab] : 'image/*'}
+              multiple
+              onSelect={(_files, event) => handleImport(event)}
+            />
             {children}
           </footer>
         </BinControlsProvider>
@@ -216,27 +225,11 @@ function DrawerSearchField({ tab }: { tab: DrawerTab }) {
 // Right-side controls: import file picker, more actions.
 
 function Toolbar() {
-  const { actions, state } = useDrawer();
-  const importInputRef = useRef<HTMLInputElement>(null);
-
-  function handleImportClick() {
-    importInputRef.current?.click();
-  }
-
-  function handleImportSelect(_files: FileList, event: ChangeEvent<HTMLInputElement>) {
-    actions.handleImport(event);
-  }
+  const { actions } = useDrawer();
 
   return (
     <div className="flex shrink-0 items-center gap-0.5 py-0.5">
-      <FileTrigger.Root
-        hidden
-        inputRef={importInputRef}
-        accept={isImportTab(state.drawerTab) ? IMPORT_ACCEPT_BY_TAB[state.drawerTab] : 'image/*'}
-        multiple
-        onSelect={handleImportSelect}
-      />
-      <MoreActionsMenu onImportClick={handleImportClick} />
+      <MoreActionsMenu onImportClick={actions.openImport} />
     </div>
   );
 }

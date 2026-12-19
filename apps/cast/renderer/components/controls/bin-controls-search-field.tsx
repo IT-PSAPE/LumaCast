@@ -6,6 +6,7 @@ export function BinControlsSearchField({ placeholder }: { placeholder: string })
   const { state, actions } = useBinControls();
   return (
     <TextField
+      ref={actions.searchRef}
       value={state.searchValue}
       onValueChange={actions.onSearchChange}
       placeholder={placeholder}

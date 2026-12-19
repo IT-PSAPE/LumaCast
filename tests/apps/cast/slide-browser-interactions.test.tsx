@@ -6,6 +6,7 @@ import { SlideBrowserContent } from '../../../apps/cast/renderer/features/items/
 import { useDeckBrowserView } from '../../../apps/cast/renderer/features/items/use-deck-browser-view';
 import { useSlideNotesPanel } from '../../../apps/cast/renderer/features/items/use-slide-notes-panel';
 import { act, renderHook } from '@testing-library/react';
+import { runFocusedMenuCommand } from '@renderer/utils/focused-menu-actions';
 
 const state = vi.hoisted(() => ({
   slides: [{ id: 'blank', runtimeBlank: 'start' }, { id: 'a', notes: 'Opening', tagId: 'tag' }, { id: 'b' }, { id: 'c' }] as {
@@ -141,9 +142,37 @@ it('activates slides, supports range selection and keeps generated blanks out of
   await waitFor(() => expect(state.remove).toHaveBeenCalledTimes(3));
   expect(state.remove.mock.calls).toEqual([['c'], ['b'], ['a']]);
   fireEvent.keyDown(screen.getByRole('grid', { name: 'Slides' }), { key: 'd', metaKey: true });
+  fireEvent.keyDown(screen.getByRole('grid', { name: 'Slides' }), { key: 'd', metaKey: true, ctrlKey: true });
+  expect(state.duplicate).not.toHaveBeenCalled();
+  fireEvent.keyDown(screen.getByRole('grid', { name: 'Slides' }), { key: 'd', ctrlKey: true });
   await waitFor(() => expect(state.duplicate).toHaveBeenCalledTimes(3));
   expect(state.duplicate.mock.calls).toEqual([['a'], ['b'], ['c']]);
 }, 30000);
+
+it.each(['single-grid', 'single-list'] as const)('routes native Edit commands to the focused %s selection', async (variant) => {
+  render(<SlideBrowserContent variant={variant} integrations={integrations} />);
+  const target = screen.getByRole(variant === 'single-grid' ? 'grid' : 'list', {
+    name: variant === 'single-grid' ? 'Slides' : 'Slide outline',
+  });
+  await act(async () => { expect(await runFocusedMenuCommand(target, 'edit.selectAll')).toBe(true); });
+  await act(async () => { expect(await runFocusedMenuCommand(target, 'edit.duplicate')).toBe(true); });
+  expect(state.duplicate.mock.calls).toEqual([['a'], ['b'], ['c']]);
+  await act(async () => { expect(await runFocusedMenuCommand(target, 'edit.delete')).toBe(true); });
+  expect(state.remove.mock.calls).toEqual([['c'], ['b'], ['a']]);
+  await act(async () => { expect(await runFocusedMenuCommand(target, 'edit.clearSelection')).toBe(true); });
+});
+
+it('keeps slide menu actions out of slide browser toolbar controls', async () => {
+  render(<section data-shortcut-panel="slide-browser" tabIndex={-1} aria-label="Slide browser">
+    <button type="button">Toolbar action</button>
+    <SlideBrowserContent variant="single-grid" integrations={integrations} />
+  </section>);
+  const section = screen.getByRole('region', { name: 'Slide browser' });
+  const toolbar = screen.getByRole('button', { name: 'Toolbar action' });
+  expect(await runFocusedMenuCommand(toolbar, 'edit.duplicate')).toBe(false);
+  await act(async () => { expect(await runFocusedMenuCommand(section, 'edit.duplicate')).toBe(true); });
+  expect(state.duplicate).toHaveBeenCalledWith('a');
+});
 
 it('opens a slide menu without activating it and persists a grid drag', async () => {
   render(<SlideBrowserContent variant="single-grid" integrations={integrations} />);
@@ -157,6 +186,21 @@ it('opens a slide menu without activating it and persists a grid drag', async ()
   await waitFor(() => expect(state.reorder).toHaveBeenCalledWith('a', 3));
   expect(state.focus).toHaveBeenCalledWith(3);
 }, 30000);
+
+it.each(['single-grid', 'single-list'] as const)('selects a focused %s slide without taking it live', (variant) => {
+  render(<SlideBrowserContent variant={variant} integrations={integrations} />);
+  const slide = screen.getByText('3').closest('[role="button"]')!;
+  fireEvent.keyDown(slide, { key: 'Enter', ctrlKey: true });
+  fireEvent.keyDown(slide, { key: 'Enter', repeat: true });
+  fireEvent.keyDown(slide, { key: ' ', ctrlKey: true });
+  expect(state.focus).not.toHaveBeenCalled();
+  expect(state.activate).not.toHaveBeenCalled();
+  fireEvent.keyDown(slide, { key: 'Enter' });
+  expect(state.focus).toHaveBeenCalledWith(2);
+  fireEvent.keyDown(slide, { key: ' ', shiftKey: true });
+  expect(state.focus).toHaveBeenCalledTimes(1);
+  expect(state.activate).not.toHaveBeenCalled();
+});
 
 it('selects and opens outline rows and handles an empty outline', async () => {
   const view = render(<SlideBrowserContent variant="single-list" integrations={integrations} />);

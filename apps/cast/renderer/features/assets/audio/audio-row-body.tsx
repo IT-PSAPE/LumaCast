@@ -6,6 +6,7 @@ import { useElements } from '../../../contexts/canvas/canvas-context';
 import { useContextMenuTrigger, ContextMenu, Label, ListRow, useConfirm } from '@lumacast/ui';
 import { MediaAssetIcon } from '../../../components/display/entity-icon';
 import type { AudioRowProps } from './audio-bin-types';
+import { handleCollectionItemShortcut, isCollectionContextMenuShortcut } from '@renderer/utils/collection-shortcuts';
 
 export function AudioRowBody(props: AudioRowProps) {
   const { asset, isActive, onArm } = props;
@@ -81,9 +82,15 @@ export function AudioRowBody(props: AudioRowProps) {
         surfaceRef={setRowHostRef}
         surfaceProps={{
           ...triggerHandlers,
+          'data-shortcut-id': asset.id,
+          onKeyDown: (event) => {
+            if (!handleCollectionItemShortcut(event, { onToggle: () => { props.onSelectionClick?.(asset.id, { ctrlKey: true }); } })) {
+              triggerHandlers.onKeyDown(event);
+            }
+          },
           onContextMenuCapture: () => props.onContextMenuTarget?.(asset.id),
           onKeyDownCapture: (event) => {
-            if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) props.onContextMenuTarget?.(asset.id);
+            if (isCollectionContextMenuShortcut(event)) props.onContextMenuTarget?.(asset.id);
           },
           onTouchStartCapture: () => props.onContextMenuTarget?.(asset.id),
         }}

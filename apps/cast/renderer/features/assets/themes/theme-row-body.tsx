@@ -6,6 +6,7 @@ import { useThemeEditor } from '../../../contexts/asset-editor/asset-editor-cont
 import type { ThemeItemProps } from './theme-bin-types';
 import { ThemeContextMenuItems } from './theme-context-menu-items';
 import { useDeleteTheme } from './use-delete-theme';
+import { handleCollectionItemShortcut, isCollectionContextMenuShortcut } from '@renderer/utils/collection-shortcuts';
 
 export function ThemeRowBody(props: ThemeItemProps) {
   const { theme, themeType, onApply, isResourceSelected, onSelectionClick, onContextMenuTarget, onDeleteResource, onDuplicateResource } = props;
@@ -38,9 +39,17 @@ export function ThemeRowBody(props: ThemeItemProps) {
         surfaceRef={triggerRef}
         surfaceProps={{
           ...triggerHandlers,
+          'data-shortcut-id': theme.id,
+          onKeyDown: (event) => {
+            if (!handleCollectionItemShortcut(event, {
+              onToggle: () => { onSelectionClick?.(theme.id, { ctrlKey: true }); },
+              onRename: () => renameRef.current?.startEditing(),
+              onDuplicate: () => { void handleDuplicate().catch(() => undefined); },
+            })) triggerHandlers.onKeyDown(event);
+          },
           onContextMenuCapture: () => onContextMenuTarget?.(theme.id),
           onKeyDownCapture: (event) => {
-            if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) onContextMenuTarget?.(theme.id);
+            if (isCollectionContextMenuShortcut(event)) onContextMenuTarget?.(theme.id);
           },
           onTouchStartCapture: () => onContextMenuTarget?.(theme.id),
         }}

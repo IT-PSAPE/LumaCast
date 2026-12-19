@@ -37,5 +37,11 @@ export function useSlideListSelection({ slides, currentSlideIndex, scopeKey, dup
   const selectedIds = useMemo(() => new Set(slides
     .filter((slide) => !slide.runtimeBlank && selection.selectedSlideIds.has(slide.id))
     .map((slide) => slide.id)), [slides, selection.selectedSlideIds]);
-  return { slideIds, selection, handleSelectionKeys, selectedIds };
+  const menuActions = {
+    'edit.selectAll': authoredSlideIds.length ? () => selection.selectAll(authoredSlideIds) : undefined,
+    'edit.clearSelection': selectedIds.size ? selection.clearSelection : undefined,
+    'edit.duplicate': keyboardActionSlideIds.length ? () => bulkActions.duplicateSlides(keyboardActionSlideIds) : undefined,
+    'edit.delete': keyboardActionSlideIds.length ? () => bulkActions.deleteSlides(keyboardActionSlideIds) : undefined,
+  };
+  return { slideIds, selection, handleSelectionKeys, selectedIds, menuActions };
 }

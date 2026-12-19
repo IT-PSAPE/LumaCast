@@ -10,6 +10,7 @@ import { CreateThemeDropZone } from './create-theme-drop-zone';
 import { ThemeBinItem } from './theme-bin-item';
 import { useThemeBin } from './use-theme-bin';
 import { runSelectionActions, useMultiSelectionKeyHandler } from '@lumacast/selection';
+import { useAssetBinShortcuts } from '../use-asset-bin-shortcuts';
 
 export function ThemeBinPanel() {
   const { sections, handleApplyTheme } = useThemeBin();
@@ -33,6 +34,15 @@ export function ThemeBinPanel() {
     presentationSelection.selectAll();
   };
   const handleSelectionKeys = useMultiSelectionKeyHandler({ selectedCount, selectAll, clearSelection });
+  const { handleBinKeys, panelProps } = useAssetBinShortcuts(handleSelectionKeys, {
+    visibleIds: sections.flatMap((section) => section.themes.map((theme) => theme.id)), selectedIds,
+    canRename: true, onSelectAll: selectAll, onClearSelection: clearSelection, onDuplicate: handleDuplicateThemes,
+    onDelete: handleDeleteThemes,
+    onToggle: (id) => {
+      const section = sections.find((entry) => entry.themes.some((theme) => theme.id === id));
+      if (section) selectionForType(section.type).select(id, { ctrlKey: true });
+    },
+  });
   const virtualSections = sections.map<GroupedVirtualizedCollectionSection<(typeof sections)[number]['themes'][number]>>((section) => ({
     key: section.type,
     label: section.label,
@@ -89,7 +99,7 @@ export function ThemeBinPanel() {
 
   return (
     <BinShell>
-      <BinShell.Content data-shortcuts-scope="ignore" onKeyDown={handleSelectionKeys}>
+      <BinShell.Content {...panelProps} data-shortcut-panel="assets" data-shortcut-selection={JSON.stringify([...selectedIds])} role="region" tabIndex={-1} aria-label="Themes" className="focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand" onKeyDown={handleBinKeys}>
         <GroupedVirtualizedCollection
           sections={virtualSections}
           mode={viewMode}

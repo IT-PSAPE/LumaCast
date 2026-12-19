@@ -11,6 +11,7 @@ import type { ThemeItemProps } from './theme-bin-types';
 import { ThemeContextMenuItems } from './theme-context-menu-items';
 import { useDeleteTheme } from './use-delete-theme';
 import { useMediaProxyMap } from '../../../hooks/use-media-proxy-map';
+import { handleCollectionItemShortcut, isCollectionContextMenuShortcut } from '@renderer/utils/collection-shortcuts';
 
 export function ThemeTileBody(props: ThemeItemProps) {
   const { theme, themeType, onApply, isResourceSelected, onSelectionClick, onContextMenuTarget, onDeleteResource, onDuplicateResource } = props;
@@ -49,14 +50,27 @@ export function ThemeTileBody(props: ThemeItemProps) {
       <div
         {...triggerHandlers}
         ref={triggerRef}
+        tabIndex={-1}
         onContextMenuCapture={() => onContextMenuTarget?.(theme.id)}
         onKeyDownCapture={(event) => {
-          if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) onContextMenuTarget?.(theme.id);
+          if (isCollectionContextMenuShortcut(event)) onContextMenuTarget?.(theme.id);
         }}
         onTouchStartCapture={() => onContextMenuTarget?.(theme.id)}
         className="rounded-hairline focus-visible:ring-2 focus-visible:ring-brand"
       >
-        <Thumbnail.Tile onClick={handleClick} selected={Boolean(isResourceSelected)}>
+        <Thumbnail.Tile
+          data-context-menu-delete-trigger=""
+          data-shortcut-id={theme.id}
+          onClick={handleClick}
+          onKeyDown={(event) => {
+            if (!handleCollectionItemShortcut(event, {
+              onToggle: () => { onSelectionClick?.(theme.id, { ctrlKey: true }); },
+              onRename: () => renameRef.current?.startEditing(),
+              onDuplicate: () => { void handleDuplicate().catch(() => undefined); },
+            })) triggerHandlers.onKeyDown(event);
+          }}
+          selected={Boolean(isResourceSelected)}
+        >
           <Thumbnail.Body>
             <SceneFrame width={scene.width} height={scene.height} className="bg-tertiary" stageClassName="absolute inset-0" checkerboard>
               <LazySceneStage scene={scene} surface="list" className="absolute inset-0" />

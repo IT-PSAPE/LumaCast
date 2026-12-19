@@ -9,6 +9,7 @@ import { useMultiSelection } from '@lumacast/selection';
 import { useMediaTypeBin, type MediaBinKind } from './use-media-type-bin';
 import { MediaBinItem } from './media-bin-item';
 import { runSelectionActions, useMultiSelectionKeyHandler } from '@lumacast/selection';
+import { useAssetBinShortcuts } from '../use-asset-bin-shortcuts';
 
 interface MediaBinPanelProps {
   binKind: MediaBinKind;
@@ -29,6 +30,11 @@ export function MediaBinPanel({ binKind }: MediaBinPanelProps) {
     selectedCount: selection.selectedIds.size,
     selectAll: selection.selectAll,
     clearSelection: selection.clearSelection,
+  });
+  const { handleBinKeys, panelProps } = useAssetBinShortcuts(handleSelectionKeys, {
+    visibleIds: orderedIds, selectedIds: selection.selectedIds,
+    onSelectAll: selection.selectAll, onClearSelection: selection.clearSelection, onDelete: handleDeleteResource,
+    onToggle: (id) => selection.select(id, { ctrlKey: true }),
   });
 
   function handleSelectionClick(id: string, modifiers: { shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean }) {
@@ -63,7 +69,7 @@ export function MediaBinPanel({ binKind }: MediaBinPanelProps) {
 
   return (
     <BinShell>
-      <BinShell.Content data-shortcuts-scope="ignore" onKeyDown={handleSelectionKeys}>
+      <BinShell.Content {...panelProps} data-shortcut-panel="assets" data-shortcut-selection={JSON.stringify([mediaLayerAssetId, videoLayerAssetId, ...selection.selectedIds])} role="region" tabIndex={-1} aria-label={binKind === 'image' ? 'Images' : 'Videos'} className="focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand" onKeyDown={handleBinKeys}>
         <BinPanelLayout gridItemSize={gridSize} mode={viewMode} virtualize>
           {mediaAssets.map((asset) => (
             <MediaBinItem

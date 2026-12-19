@@ -9,6 +9,7 @@ import { useMultiSelection } from '@lumacast/selection';
 import { useAudioBin } from './use-audio-bin';
 import { AudioRow } from './audio-row-body';
 import { runSelectionActions, useMultiSelectionKeyHandler } from '@lumacast/selection';
+import { useAssetBinShortcuts } from '../use-asset-bin-shortcuts';
 
 export function AudioBinPanel() {
   const {
@@ -26,6 +27,11 @@ export function AudioBinPanel() {
     selectedCount: selection.selectedIds.size,
     selectAll: selection.selectAll,
     clearSelection: selection.clearSelection,
+  });
+  const { handleBinKeys, panelProps } = useAssetBinShortcuts(handleSelectionKeys, {
+    visibleIds: orderedIds, selectedIds: selection.selectedIds, currentId: currentAudioAssetId,
+    onSelectAll: selection.selectAll, onClearSelection: selection.clearSelection, onDelete: handleDeleteResource,
+    onToggle: (id) => selection.select(id, { ctrlKey: true }),
   });
 
   function handleSelectionClick(id: string, modifiers: { shiftKey?: boolean; metaKey?: boolean; ctrlKey?: boolean }) {
@@ -60,14 +66,14 @@ export function AudioBinPanel() {
 
   return (
     <BinShell>
-      <BinShell.Content data-shortcuts-scope="ignore" onKeyDown={handleSelectionKeys}>
+      <BinShell.Content {...panelProps} data-shortcuts-scope="audio-focus" data-shortcut-panel="assets" data-shortcut-selection={JSON.stringify([currentAudioAssetId, ...selection.selectedIds])} role="region" tabIndex={-1} aria-label="Audio" className="focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand" onKeyDown={handleBinKeys}>
         {audioAssets.length === 0 ? (
           <EmptyState.Root fill>
             <EmptyState.Title>No audio files</EmptyState.Title>
             <EmptyState.Description>Import audio to build a reusable app-wide audio list.</EmptyState.Description>
           </EmptyState.Root>
         ) : (
-          <div data-shortcuts-scope="audio-focus" className="contents">
+          <div className="contents">
             <BinPanelLayout gridItemSize={1} mode={viewMode} virtualize>
               {audioAssets.map((asset) => (
                 <AudioRow

@@ -12,6 +12,7 @@ import type { SlideBrowserIntegrations } from './slide-browser-integrations';
 import { useProjectContent } from '../../contexts/use-project-content';
 import { getLabelColors } from '../../utils/label-colors';
 import type { OutlineSlideRow } from './use-slide-list-view';
+import { useSlideRowKeyboard } from '@renderer/hooks/use-slide-row-keyboard';
 
 export interface SlideOutlineRowProps extends SlideBrowserIntegrations {
   row: OutlineSlideRow;
@@ -35,6 +36,14 @@ export function SlideOutlineRowBody({ row, scene, isFocused, isSelected, onSelec
   const tagColors = getLabelColors(row.slide.tagId ? slideTagsById.get(row.slide.tagId)?.colorKey ?? null : null);
   const activeRef = useScrollAreaActiveItem<HTMLDivElement>(isFocused && !overlay);
   const { ref: triggerRef, onContextMenu: triggerContextMenu, ...triggerHandlers } = useContextMenuTrigger({ disabled: overlay || !slideOwned });
+  const handleKeyDown = useSlideRowKeyboard({
+    onKeyDown: triggerHandlers.onKeyDown,
+    dragKeyDown: dragHandleProps?.onKeyDown,
+    onSelect: (toggle) => {
+      onRangeSelect(row.index, false, toggle);
+      if (!toggle) onOpen(row.index);
+    },
+  });
 
   function handleSelect(event: React.MouseEvent<HTMLElement>) {
     const toggleSelection = event.metaKey || event.ctrlKey;
@@ -47,6 +56,7 @@ export function SlideOutlineRowBody({ row, scene, isFocused, isSelected, onSelec
       <Thumbnail.Row
         {...triggerHandlers}
         {...dragHandleProps}
+        onKeyDown={handleKeyDown}
         ref={(node) => {
           activeRef.current = node;
           triggerRef(node);
