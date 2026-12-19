@@ -1,7 +1,7 @@
 import { useCallback, type ReactNode } from 'react';
 import { OTHERWISE, type StepListRef } from '@lumacast/automation';
 import type { Id } from '@lumacast/kernel';
-import { EmptyState, Label, ListRow } from '@lumacast/ui';
+import { EmptyState, Label, ListRow, type ListRowSurfaceProps } from '@lumacast/ui';
 import { SortableList, useSortableOrder, type SortableOrderCommit } from '@renderer/components/layout/sortable-list';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
 import { useAutomation } from '../../features/automation';
@@ -21,9 +21,9 @@ function isSelected(selection: FlowSelection | null, target: FlowSelection): boo
 }
 
 /** A row that is not a step of its own: the trigger, a branch, a path. It cannot be dragged. */
-function PlainRow({ icon, label, selected, onSelect }: { icon: ReactNode; label: string; selected: boolean; onSelect: () => void }) {
+function PlainRow({ icon, label, selected, onSelect, surfaceProps }: { icon: ReactNode; label: string; selected: boolean; onSelect: () => void; surfaceProps?: ListRowSurfaceProps }) {
   return (
-    <ListRow density="compact" selected={selected} onClick={onSelect} title={label}>
+    <ListRow density="compact" selected={selected} onClick={onSelect} title={label} surfaceProps={surfaceProps}>
       <ListRow.Leading><span aria-hidden="true" className="flex *:size-icon-md">{icon}</span></ListRow.Leading>
       <ListRow.Content><Label.md>{label}</Label.md></ListRow.Content>
     </ListRow>
@@ -62,6 +62,7 @@ function StepNode({ step }: { step: DraftStep }) {
               label={path.label}
               selected={isSelected(selection, { kind: 'path', stepId: step.id, pathId: path.id })}
               onSelect={() => { select({ kind: 'path', stepId: step.id, pathId: path.id }); }}
+              surfaceProps={{ 'data-automation-path-step-id': step.id, 'data-automation-path-id': path.id }}
             />
             <StepList list={{ kind: 'path', stepId: step.id, pathId: path.id }} steps={path.steps} />
           </div>
@@ -108,15 +109,17 @@ export function AutomationEditorStepsPanel() {
 
   if (!currentAutomation) {
     return (
-      <EmptyState.Root fill data-ui-region="steps-panel">
-        <EmptyState.Title>No automation selected.</EmptyState.Title>
-      </EmptyState.Root>
+      <div data-shortcut-panel="steps" tabIndex={-1} role="group" aria-label="Automation steps">
+        <EmptyState.Root fill data-ui-region="steps-panel">
+          <EmptyState.Title>No automation selected.</EmptyState.Title>
+        </EmptyState.Root>
+      </div>
     );
   }
 
   const first = getBindingsForAutomation(currentAutomation.id)[0];
   return (
-    <div data-ui-region="steps-panel" className="flex w-full flex-col gap-0.5">
+    <div data-ui-region="steps-panel" data-shortcut-panel="steps" tabIndex={-1} role="group" aria-label="Automation steps" className="flex w-full flex-col gap-0.5 focus-visible:outline focus-visible:outline-focus-ring">
       <PlainRow
         icon={<TriggerIcon />}
         label={first ? TRIGGER_WHEN[first.triggerType] : 'Choose a trigger'}

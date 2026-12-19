@@ -89,8 +89,10 @@ describe('automation editor draft lifecycle', () => {
     expect(fixture.cues.get(cue.id)).toEqual(cue);
     expect(fixture.automations[0].name).toBe('first');
     await act(async () => { await result.current.actions.runCurrentAutomation(); });
-    expect(fixture.updateFields).toHaveBeenCalledWith('first', { name: 'Renamed', description: 'description' });
-    expect(fixture.setSteps).toHaveBeenCalledWith('first', [{ id: 'saved', kind: 'cue', cueId: 'new-cue-1' }]);
+    expect(fixture.updateFields).toHaveBeenCalledWith('first', { name: 'Renamed', description: 'description' }, expect.objectContaining({ label: 'save automation' }));
+    const batch = fixture.updateFields.mock.calls[0][2];
+    expect(fixture.setSteps).toHaveBeenCalledWith('first', [{ id: 'saved', kind: 'cue', cueId: 'new-cue-1' }], batch);
+    expect(fixture.ensureCue).toHaveBeenCalledWith(expect.anything(), batch);
     expect(fixture.runAutomation).toHaveBeenCalledWith('first');
     expect(result.current.state.hasPendingChanges).toBe(false);
     expect(result.current.state.pendingName).toBe('Renamed');
@@ -107,7 +109,7 @@ describe('automation editor draft lifecycle', () => {
     expect(result.current.state.hasPendingChanges).toBe(true);
     act(() => result.current.actions.updateCue(selected.stepId, { payload: { assetId: 'video' } }));
     await act(async () => { await result.current.actions.saveChanges(); });
-    expect(fixture.setSteps).toHaveBeenCalledWith('first', [expect.objectContaining({ id: 'saved' }), expect.objectContaining({ id: selected.stepId, kind: 'cue' })]);
+    expect(fixture.setSteps).toHaveBeenCalledWith('first', [expect.objectContaining({ id: 'saved' }), expect.objectContaining({ id: selected.stepId, kind: 'cue' })], expect.objectContaining({ label: 'save automation' }));
     expect(result.current.state.hasPendingChanges).toBe(false);
   });
 
@@ -250,4 +252,54 @@ it('retains the draft when saving on leaving fails', async () => {
   await waitFor(() => expect(result.current.state.isPushingChanges).toBe(false));
   expect(result.current.state.pendingName).toBe('Unsaved');
   expect(result.current.state.hasPendingChanges).toBe(true);
+});
+
+it('undoes and redoes draft edits, clears redo on a new edit, and duplicates nested steps with fresh IDs', () => {
+  const { result } = renderHook(useAutomationEditorScreen, { wrapper });
+  act(() => result.current.actions.addStep(ROOT_STEPS, 1, { kind: 'decision' }));
+  const decision = result.current.state.steps[1];
+  if (decision.kind !== 'decision') throw new Error('Expected decision');
+  act(() => result.current.actions.addStep({ kind: 'path', stepId: decision.id, pathId: decision.paths[0].id }, 0, { kind: 'wait' }));
+  act(() => result.current.actions.duplicateStep(decision.id));
+  const copy = result.current.state.steps[2];
+  if (copy.kind !== 'decision') throw new Error('Expected copied decision');
+  expect(copy.id).not.toBe(decision.id);
+  expect(copy.paths[0].id).not.toBe(decision.paths[0].id);
+  expect(copy.paths[0].steps[0].id).not.toBe((result.current.state.steps[1] as typeof decision).paths[0].steps[0].id);
+  act(() => result.current.actions.undoDraft());
+  expect(result.current.state.steps).toHaveLength(2);
+  expect(result.current.state.canRedoDraft).toBe(true);
+  act(() => result.current.actions.redoDraft());
+  expect(result.current.state.steps[2].id).toBe(copy.id);
+  act(() => result.current.actions.undoDraft());
+  act(() => result.current.actions.updateAutomationName('Another name'));
+  expect(result.current.state.canRedoDraft).toBe(false);
+});
+
+it('keeps redo available at the saved baseline and protects drafts during a run', () => {
+  const { result, rerender } = renderHook(useAutomationEditorScreen, { wrapper });
+  act(() => result.current.actions.updateAutomationName('Draft'));
+  act(() => result.current.actions.undoDraft());
+  expect(result.current.state.hasPendingChanges).toBe(false);
+  expect(result.current.state.canRedoDraft).toBe(true);
+  act(() => result.current.actions.redoDraft());
+  fixture.run = { outcome: null } as never;
+  rerender();
+  act(() => {
+    result.current.actions.updateAutomationName('Blocked');
+    result.current.actions.addStep(ROOT_STEPS, 0, { kind: 'wait' });
+    result.current.actions.undoDraft();
+  });
+  expect(result.current.state.pendingName).toBe('Draft');
+  expect(result.current.state.steps).toHaveLength(1);
+});
+
+it('saves when another surface switches the current automation', async () => {
+  const { result, rerender } = renderHook(useAutomationEditorScreen, { wrapper });
+  act(() => result.current.actions.updateAutomationName('External switch'));
+  fixture.currentId = 'second';
+  rerender();
+  await waitFor(() => expect(fixture.automations[0].name).toBe('External switch'));
+  expect(result.current.state.currentAutomation?.id).toBe('second');
+  expect(fixture.updateFields).toHaveBeenCalledTimes(1);
 });

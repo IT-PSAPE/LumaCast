@@ -38,13 +38,17 @@ interface AddStepMenuProps {
   /** Always shown at the end of a flow. Anywhere else it shows when its line is pointed at or focused. */
   alwaysShown: boolean;
   onAdd: (step: NewStep) => void;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
-export function AddStepMenu({ alwaysShown, onAdd }: AddStepMenuProps) {
+export function AddStepMenu({ alwaysShown, onAdd, open, onOpenChange }: AddStepMenuProps) {
   return (
     <DropdownMenu
       align="center"
       label="Add step"
+      open={open}
+      onOpenChange={onOpenChange}
       trigger={(
         <Button.Icon
           variant="default"

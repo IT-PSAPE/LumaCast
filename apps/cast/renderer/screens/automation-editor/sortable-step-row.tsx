@@ -23,6 +23,10 @@ export function SortableStepRow({ id, icon, label, isSelected, disabled, onSelec
   const { onKeyDown: dragKeyDown, ...dragActivatorProps } = handleProps as ListRowSurfaceProps;
   function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.target !== event.currentTarget || event.key !== ' ') return;
+    if (event.repeat || event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
+      event.preventDefault();
+      return;
+    }
     dragKeyDown?.(event);
     event.preventDefault();
   }
@@ -34,7 +38,10 @@ export function SortableStepRow({ id, icon, label, isSelected, disabled, onSelec
         selected={isSelected}
         onClick={onSelect}
         title={label}
-        surfaceProps={disabled ? undefined : { ...dragActivatorProps, onKeyDown: handleKeyDown, className: 'cursor-grab active:cursor-grabbing' }}
+        surfaceProps={{
+          'data-automation-step-id': id,
+          ...(!disabled ? { ...dragActivatorProps, onKeyDown: handleKeyDown, className: 'cursor-grab active:cursor-grabbing' } : {}),
+        }}
       >
         <ListRow.Leading><span aria-hidden="true" className="flex *:size-icon-md">{icon}</span></ListRow.Leading>
         <ListRow.Content><Label.md>{label}</Label.md></ListRow.Content>

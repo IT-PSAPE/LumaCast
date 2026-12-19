@@ -21,7 +21,7 @@ function Bin({ label, onClick }: { label: string; onClick: () => void }) {
 }
 
 export function AutomationEditorInspectorPanel() {
-  const { state: { currentAutomation, steps, selection, hasPendingChanges, isPushingChanges }, actions: { saveChanges, deleteCurrentAutomation } } = useAutomationEditorScreen();
+  const { state: { currentAutomation, steps, selection, hasPendingChanges, isPushingChanges, isRunning }, actions: { saveChanges, deleteCurrentAutomation } } = useAutomationEditorScreen();
   const confirmDelete = useConfirmDeleteAutomation();
   const confirmRemove = useConfirmRemoveStep();
 
@@ -81,16 +81,16 @@ export function AutomationEditorInspectorPanel() {
   }
 
   return (
-    <EditorInspectorPanel
-      region="automation-inspector-panel"
-      hasPendingChanges={hasPendingChanges}
-      isPushingChanges={isPushingChanges}
-      // saveChanges → updateAutomationFields/setAutomationSteps → updateAutomation rejects when
-      // the automation no longer exists (#214); mutatePatch has already reported the
-      // failure (#221), and EditorInspectorPanel absorbs the rethrow.
-      onSave={saveChanges}
-    >
-      {panel}
-    </EditorInspectorPanel>
+    <div className="h-full min-h-0" inert={isRunning}>
+      <EditorInspectorPanel
+        region="automation-inspector-panel"
+        hasPendingChanges={hasPendingChanges}
+        isPushingChanges={isPushingChanges}
+        // Saving reports failures through mutatePatch.
+        onSave={saveChanges}
+      >
+        {panel}
+      </EditorInspectorPanel>
+    </div>
   );
 }

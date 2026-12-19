@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import { Trash } from '@phosphor-icons/react';
+import { Copy, Trash } from '@phosphor-icons/react';
 import {
   describeCueLines,
   findStep,
@@ -11,7 +11,9 @@ import {
   type StepListRef,
 } from '@lumacast/automation';
 import { EmptyState, Plus, PointContextMenu, Popover, ScrollArea, usePointContextMenu, type MenuEntry } from '@lumacast/ui';
+import { hasPrimaryModifier, menuCommandClaimRegistry, menuCommandForEvent } from '@lumacast/commands';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
+import { castApi } from '@renderer/runtime/cast-gateway';
 import {
   FLOW_CARD_WIDTH,
   FLOW_LABEL_HEIGHT,
@@ -24,6 +26,7 @@ import {
   type FlowNode,
 } from '../../features/automation';
 import { AddStepMenu, addStepEntries } from './add-step-menu';
+import { focusDuplicatedStep } from './automation-selection-shortcuts';
 import { FlowCard } from './flow-card';
 import { FlowLabel } from './flow-label';
 import { clampZoom, FlowZoom } from './flow-zoom';
@@ -48,10 +51,12 @@ export function AutomationEditorFlowCanvas() {
   const { state: { currentAutomation } } = useAutomationEditorScreen();
   if (!currentAutomation) {
     return (
-      <EmptyState.Root fill>
-        <EmptyState.Title>Select an automation to edit</EmptyState.Title>
-        <EmptyState.Description>Pick one from the list, or add a new one with the + button.</EmptyState.Description>
-      </EmptyState.Root>
+      <div data-shortcut-panel="flow" tabIndex={-1} role="group" aria-label="Automation flow" className="size-full">
+        <EmptyState.Root fill>
+          <EmptyState.Title>Select an automation to edit</EmptyState.Title>
+          <EmptyState.Description>Pick one from the list, or add a new one with the + button.</EmptyState.Description>
+        </EmptyState.Root>
+      </div>
     );
   }
   return <FlowCanvas key={currentAutomation.id} automation={currentAutomation} />;
@@ -73,12 +78,15 @@ function isSelected(node: FlowNode, selection: FlowSelection | null): boolean {
 
 function FlowCanvas({ automation }: { automation: Automation }) {
   const { state: { steps, selection, editingKey, run, isRunning }, actions } = useAutomationEditorScreen();
-  const { select, editLabel, addStep } = actions;
+  const { select, editLabel, addStep, duplicateStep } = actions;
   const { state: { bindings } } = useAutomation();
   const remove = useConfirmRemoveStep();
   const menu = usePointContextMenu();
   const [menuNode, setMenuNode] = useState<FlowNode | null>(null);
   const [editedLabel, setEditedLabel] = useState<HTMLButtonElement | null>(null);
+  const [openSlot, setOpenSlot] = useState<string | null>(null);
+  const slotRefs = useRef(new Map<string, HTMLDivElement>());
+  const keyboardActivation = useRef(false);
 
   const layout = useMemo(() => layoutFlow(steps), [steps]);
   const marks = useMemo(() => flowMarks(steps, run), [run, steps]);
@@ -97,7 +105,7 @@ function FlowCanvas({ automation }: { automation: Automation }) {
   }
 
   function canRemove(node: FlowNode): boolean {
-    if (node.kind === 'trigger' || node.pathId === OTHERWISE) return false;
+    if (node.kind === 'trigger' || node.kind === 'join' || node.pathId === OTHERWISE) return false;
     if (node.kind !== 'path') return true;
     const decision = findStep(steps, node.stepId!);
     return decision?.kind === 'decision' && decision.paths.length > MIN_DECISION_PATHS;
@@ -122,18 +130,84 @@ function FlowCanvas({ automation }: { automation: Automation }) {
         children: addStepEntries((step) => requestAnimationFrame(() => addStep(place.list, place.index, step))),
       });
     }
+    if (node.kind !== 'trigger' && node.kind !== 'path' && node.kind !== 'join') {
+      entries.push({ id: 'duplicate', label: 'Duplicate', icon: <Copy />, onSelect: () => {
+        focusDuplicatedStep(viewportRef.current, duplicateStep(node.stepId!));
+      } });
+    }
     if (canRemove(node)) entries.push({ separator: true }, { id: 'remove', label: 'Remove', icon: <Trash />, danger: true, onSelect: () => removeNode(node) });
     return entries;
   }
 
+  function handleFlowKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    const target = event.target;
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.key === 'Dead'
+      || event.getModifierState('AltGraph') || !(target instanceof HTMLElement)
+      || !event.currentTarget.contains(target)) return;
+    const focusedButton = target.closest<HTMLElement>('[data-flow-key]');
+    if (target !== event.currentTarget && target !== focusedButton) return;
+    const node = focusedButton ? layout.nodes.find((item) => item.key === focusedButton.dataset.flowKey)
+      : layout.nodes.find((item) => isSelected(item, selection));
+    const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
+    const primary = hasPrimaryModifier(event, castApi.platform === 'darwin' ? 'darwin' : 'other');
+    const key = event.key.toLowerCase();
+    function consume(): void {
+      event.preventDefault();
+      event.stopPropagation();
+      const command = menuCommandForEvent(event.nativeEvent);
+      if (command) menuCommandClaimRegistry.claim(command);
+    }
+
+    // Modified activation keys must never click a card.
+    if (focusedButton && (event.key === ' ' || event.key === 'Enter') && !plain) {
+      consume();
+      return;
+    }
+    if (focusedButton && (event.key === ' ' || event.key === 'Enter')) {
+      keyboardActivation.current = true;
+      queueMicrotask(() => { keyboardActivation.current = false; });
+      return;
+    }
+    if (plain && (key === 'delete' || key === 'backspace')) {
+      consume();
+      if (!event.repeat && !isRunning && node && canRemove(node)) removeNode(node);
+      return;
+    }
+    if (primary && !event.altKey && !event.shiftKey && key === 'd') {
+      consume();
+      if (!event.repeat && !isRunning && node && node.kind !== 'trigger' && node.kind !== 'path' && node.kind !== 'join') {
+        focusDuplicatedStep(event.currentTarget, duplicateStep(node.stepId!));
+      }
+      return;
+    }
+    if (!plain || !['a', 't', 'f'].includes(key)) return;
+    consume();
+    if (event.repeat || isRunning) return;
+    if (key === 't') {
+      select({ kind: 'trigger' });
+      viewportRef.current?.querySelector<HTMLButtonElement>('[data-flow-key="trigger"]')?.focus();
+    } else if (key === 'f') {
+      fit();
+    } else {
+      const place = node ? placeAfter(node) : { list: ROOT_STEPS, index: steps.length };
+      const slot = place && layout.slots.find((item) => item.index === place.index && JSON.stringify(item.list) === JSON.stringify(place.list));
+      if (!slot) return;
+      slotRefs.current.get(slot.key)?.querySelector<HTMLButtonElement>('button')?.focus();
+      setOpenSlot(slot.key);
+    }
+  }
+
   const buttonProps = (node: FlowNode) => ({
     'data-flow-key': node.key,
+    'data-flow-kind': node.kind,
+    'data-flow-step-id': node.stepId,
+    'data-flow-path-id': node.pathId,
     selected: isSelected(node, selection) || node.key === editingKey,
     mark: marks.get(node.key) ?? 'idle',
     ref: node.key === editingKey ? setEditedLabel : undefined,
     onClick: () => {
       select(selectionOf(node));
-      if (!isRunning && (node.kind === 'wait' || (node.kind === 'path' && node.pathId !== OTHERWISE))) editLabel(node.key);
+      if (!keyboardActivation.current && !isRunning && (node.kind === 'wait' || (node.kind === 'path' && node.pathId !== OTHERWISE))) editLabel(node.key);
     },
     onContextMenu: (event: MouseEvent) => {
       event.preventDefault();
@@ -142,16 +216,13 @@ function FlowCanvas({ automation }: { automation: Automation }) {
       setMenuNode(node);
       menu.show(event);
     },
-    onKeyDown: (event: KeyboardEvent) => {
-      if (event.key !== 'Delete' && event.key !== 'Backspace') return;
-      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      if (!isRunning && canRemove(node)) removeNode(node);
-    },
   });
 
   return (
-    <div className="@container relative size-full min-h-0 overflow-hidden" data-ui-region="automation-flow">
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The focusable flow panel owns shortcuts for its cards.
+    <div className="@container relative size-full min-h-0 overflow-hidden focus-visible:outline focus-visible:outline-focus-ring"
+      data-ui-region="automation-flow" data-shortcut-panel="flow" tabIndex={-1} role="group" aria-label="Automation flow"
+      onKeyDown={handleFlowKeyDown}>
       <ScrollArea orientation="both" aria-label={`${automation.name} steps`} className="size-full" viewportRef={viewportRef} viewportClassName="*:min-h-full *:min-w-full *:flex">
         {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- clicking the empty canvas clears the selection, and Escape does the same */}
         <div
@@ -170,8 +241,13 @@ function FlowCanvas({ automation }: { automation: Automation }) {
                 <FlowPart key={node.key} node={node} automationBindings={bindings.filter((binding) => binding.targetType === 'automation' && binding.targetId === automation.id)} button={buttonProps(node)} />
               ))}
               {!isRunning && layout.slots.map((slot) => (
-                <div key={slot.key} className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: slot.x, top: slot.y }}>
-                  <AddStepMenu alwaysShown={slot.open} onAdd={(step) => addStep(slot.list, slot.index, step)} />
+                <div key={slot.key} ref={(element) => {
+                  if (element) slotRefs.current.set(slot.key, element);
+                  else slotRefs.current.delete(slot.key);
+                }} className="absolute -translate-x-1/2 -translate-y-1/2" style={{ left: slot.x, top: slot.y }}>
+                  <AddStepMenu alwaysShown={slot.open} open={openSlot === slot.key}
+                    onOpenChange={(open) => setOpenSlot((current) => open ? slot.key : current === slot.key ? null : current)}
+                    onAdd={(step) => addStep(slot.list, slot.index, step)} />
                 </div>
               ))}
             </div>
@@ -204,12 +280,14 @@ interface FlowPartProps {
   automationBindings: ReturnType<typeof useAutomation>['state']['bindings'];
   button: {
     'data-flow-key': string;
+    'data-flow-kind': FlowNode['kind'];
+    'data-flow-step-id': string | undefined;
+    'data-flow-path-id': string | undefined;
     selected: boolean;
     mark: NonNullable<ReturnType<ReturnType<typeof flowMarks>['get']>>;
     ref: ((element: HTMLButtonElement | null) => void) | undefined;
     onClick: () => void;
     onContextMenu: (event: MouseEvent) => void;
-    onKeyDown: (event: KeyboardEvent) => void;
   };
 }
 

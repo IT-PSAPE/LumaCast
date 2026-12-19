@@ -25,6 +25,7 @@ import {
 import { getSlideItemRef } from '@lumacast/composition';
 import type { ItemRef } from '@lumacast/composition';
 import { useCast } from '@renderer/contexts/app-context';
+import type { HistoryOptions } from '@renderer/contexts/app-store';
 import { useProjectContent } from '@renderer/contexts/use-project-content';
 import { useSlides } from '@renderer/contexts/slide-context';
 import { usePlaybackCommands } from '@renderer/contexts/playback/playback-context';
@@ -61,12 +62,12 @@ interface AutomationContextValue {
       onScopeExit?: OnScopeExit;
       loopEnabled?: boolean;
       loopCount?: number | null;
-    }) => Promise<void>;
+    }, history?: HistoryOptions) => Promise<void>;
     deleteAutomation: (id: Id) => Promise<void>;
     /** Absolute-position reorder of the automation list (v28 `order_index`). */
     reorderAutomation: (id: Id, newOrder: number) => Promise<void>;
     duplicateAutomation: (id: Id) => Promise<Automation | null>;
-    setAutomationSteps: (automationId: Id, steps: AutomationStep[]) => Promise<void>;
+    setAutomationSteps: (automationId: Id, steps: AutomationStep[], history?: HistoryOptions) => Promise<void>;
     runCue: (cueId: Id) => Promise<void>;
     runAutomation: (automationId: Id) => Promise<void>;
     /** Cancel or Revert every run of one automation. */
@@ -74,7 +75,7 @@ interface AutomationContextValue {
     cancelActiveAutomations: () => void;
     /** Forget how the last run went. Does nothing while one is still going. */
     clearAutomationRun: (automationId: Id) => void;
-    ensureCue: (input: { kind: CueKind; payload: CuePayload; failurePolicy?: CueFailurePolicy }) => Promise<Cue>;
+    ensureCue: (input: { kind: CueKind; payload: CuePayload; failurePolicy?: CueFailurePolicy }, history?: HistoryOptions) => Promise<Cue>;
     createBinding: (input: { triggerType: TriggerType; sourceId: Id | null; targetType: TriggerBindingTargetType; targetId: Id }) => Promise<void>;
     deleteBinding: (bindingId: Id) => Promise<void>;
     getBindingsForSource: (triggerType: TriggerType, sourceId: Id | null) => TriggerBinding[];
@@ -146,6 +147,13 @@ export function AutomationProvider({ children, observability }: {
   }
   const runtime = runtimeRef.current;
 
+  const requireEditableAutomation = useCallback((id: Id) => {
+    if (progress.get(id)?.outcome !== null) return;
+    const message = 'Stop the automation before editing it';
+    setStatusText(message);
+    throw new Error(message);
+  }, [progress, setStatusText]);
+
   // Public single-cue runner (bare-cue trigger bindings, command palette).
   // Runs unscoped/global with no lifecycle tracking and no delay.
   const runCue = useCallback(async (cueId: Id) => {
@@ -173,7 +181,7 @@ export function AutomationProvider({ children, observability }: {
     runtime.applyLifecycle('cancel', '*', null);
   }, [runtime]);
 
-  const ensureCue = useCallback(async (input: { kind: CueKind; payload: CuePayload; failurePolicy?: CueFailurePolicy }) => {
+  const ensureCue = useCallback(async (input: { kind: CueKind; payload: CuePayload; failurePolicy?: CueFailurePolicy }, history?: HistoryOptions) => {
     const payloadKey = JSON.stringify(input.payload);
     const failurePolicy = input.failurePolicy ?? 'continue';
     const existing = cuesRef.current.find((cue) => (
@@ -190,7 +198,7 @@ export function AutomationProvider({ children, observability }: {
     const promise = (async () => {
       try {
         const previousIds = new Set(cuesRef.current.map((cue) => cue.id));
-        const nextSnapshot = await mutatePatch(() => castApi.createCue({ kind: input.kind, payload: input.payload, failurePolicy }));
+        const nextSnapshot = await mutatePatch(() => castApi.createCue({ kind: input.kind, payload: input.payload, failurePolicy }), history);
         const created = nextSnapshot.cues.find((cue) => !previousIds.has(cue.id));
         if (!created) throw new Error('Cue creation succeeded but no new cue appeared in the snapshot');
         return created;
@@ -223,18 +231,20 @@ export function AutomationProvider({ children, observability }: {
     onScopeExit?: OnScopeExit;
     loopEnabled?: boolean;
     loopCount?: number | null;
-  }) => {
-    await mutatePatch(() => castApi.updateAutomation({ id, ...fields }));
-  }, [mutatePatch]);
+  }, history?: HistoryOptions) => {
+    requireEditableAutomation(id);
+    await mutatePatch(() => castApi.updateAutomation({ id, ...fields }), history);
+  }, [mutatePatch, requireEditableAutomation]);
 
   const reorderAutomation = useCallback(async (id: Id, newOrder: number) => {
     await mutatePatch(() => castApi.setAutomationOrder(id, newOrder));
   }, [mutatePatch]);
 
   const deleteAutomation = useCallback(async (id: Id) => {
+    requireEditableAutomation(id);
     await mutatePatch(() => castApi.deleteAutomation(id));
     setCurrentAutomationId((current) => (current === id ? null : current));
-  }, [mutatePatch]);
+  }, [mutatePatch, requireEditableAutomation]);
 
   const duplicateAutomation = useCallback(async (id: Id) => {
     const source = automationsById.get(id);
@@ -255,10 +265,11 @@ export function AutomationProvider({ children, observability }: {
     return created;
   }, [automations, automationsById, mutatePatch, setStatusText]);
 
-  const setAutomationSteps = useCallback(async (automationId: Id, steps: AutomationStep[]) => {
-    const next = await mutatePatch(() => castApi.updateAutomation({ id: automationId, steps }));
+  const setAutomationSteps = useCallback(async (automationId: Id, steps: AutomationStep[], history?: HistoryOptions) => {
+    requireEditableAutomation(automationId);
+    const next = await mutatePatch(() => castApi.updateAutomation({ id: automationId, steps }), history);
     latestRef.current = { automations: next.automations, cues: next.cues };
-  }, [mutatePatch]);
+  }, [mutatePatch, requireEditableAutomation]);
 
   const createBinding = useCallback(async (input: { triggerType: TriggerType; sourceId: Id | null; targetType: TriggerBindingTargetType; targetId: Id }) => {
     const duplicate = triggerBindings.some((binding) => (

@@ -17,6 +17,7 @@ import { WaitFields } from '../../../apps/cast/renderer/screens/automation-edito
 import { useNow } from '../../../apps/cast/renderer/screens/automation-editor/use-now';
 import { useConfirmRemoveStep } from '../../../apps/cast/renderer/screens/automation-editor/use-confirm-remove-step';
 import { useState } from 'react';
+import { getWorkspaceMenu, runWorkspaceMenuCommand } from '@lumacast/commands';
 import { act, renderHook } from '@testing-library/react';
 import type { DraftStep } from '../../../apps/cast/renderer/screens/automation-editor/automation-draft';
 
@@ -25,6 +26,7 @@ const fixture = vi.hoisted(() => ({
     currentAutomation: null as Automation | null, automations: [] as Automation[], steps: [] as DraftStep[], selection: null as FlowSelection | null,
     editingKey: null as string | null, run: null as AutomationRunView | null, isRunning: false, hasPendingChanges: false,
     isPushingChanges: false, pendingName: 'Demo', pendingDescription: '',
+    hasDraft: false, canUndoDraft: false, canRedoDraft: false,
   },
   actions: {
     select: vi.fn(), selectAutomation: vi.fn(), editLabel: vi.fn(), addStep: vi.fn(), updateCue: vi.fn(), updateWait: vi.fn(), updatePath: vi.fn(),
@@ -32,6 +34,7 @@ const fixture = vi.hoisted(() => ({
     removeStep: vi.fn(), removePath: vi.fn(), updateAutomationName: vi.fn(),
     updateAutomationDescription: vi.fn(), saveChanges: vi.fn(), deleteCurrentAutomation: vi.fn(),
     runCurrentAutomation: vi.fn(),
+    duplicateStep: vi.fn(), undoDraft: vi.fn(), redoDraft: vi.fn(),
   },
   confirm: vi.fn(), createAutomation: vi.fn(), duplicateAutomation: vi.fn(), deleteAutomation: vi.fn(), reorderAutomation: vi.fn(), stop: vi.fn(), updateFields: vi.fn(), createBinding: vi.fn(), deleteBinding: vi.fn(),
   bindings: [] as TriggerBinding[],
@@ -86,6 +89,7 @@ beforeEach(() => {
   Object.assign(fixture.state, {
     currentAutomation: { id: 'demo', name: 'Demo', description: '', scopeLevel: 'global', onScopeExit: 'cancel', loopEnabled: false, loopCount: null, steps: [], order: 0, createdAt: '', updatedAt: '' },
     steps: [parallel], selection: null, editingKey: null, run: null, isRunning: false, hasPendingChanges: false, isPushingChanges: false,
+    hasDraft: false, canUndoDraft: false, canRedoDraft: false,
   });
   const demo = fixture.state.currentAutomation!;
   fixture.state.automations = [demo, { ...demo, id: 'other', name: 'Other' }, { ...demo, id: 'third', name: 'Third' }];
@@ -101,6 +105,37 @@ beforeEach(() => {
   fixture.deleteBinding.mockResolvedValue(undefined);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it('saves without running and routes draft and focused-step commands', () => {
+  Object.assign(fixture.state, { hasDraft: true, canUndoDraft: true, canRedoDraft: true, hasPendingChanges: true });
+  const { container } = render(<SplitPanel><AutomationEditorScreen /></SplitPanel>);
+  const name = screen.getByRole('textbox', { name: 'Name' });
+  fireEvent.keyDown(name, { key: 's', ctrlKey: true, shiftKey: true });
+  expect(fixture.actions.saveChanges).not.toHaveBeenCalled();
+  fireEvent.keyDown(name, { key: 's', ctrlKey: true });
+  expect(fixture.actions.saveChanges).toHaveBeenCalledOnce();
+  fireEvent.keyDown(document.body, { key: 's', ctrlKey: true });
+  expect(fixture.actions.saveChanges).toHaveBeenCalledTimes(2);
+  const outsideField = document.createElement('textarea');
+  document.body.append(outsideField);
+  fireEvent.keyDown(outsideField, { key: 's', ctrlKey: true });
+  outsideField.remove();
+  expect(fixture.actions.saveChanges).toHaveBeenCalledTimes(2);
+  expect(fixture.actions.runCurrentAutomation).not.toHaveBeenCalled();
+  fireEvent.keyDown(name, { key: 'z', ctrlKey: true });
+  expect(fixture.actions.undoDraft).not.toHaveBeenCalled();
+
+  const wait = container.querySelector<HTMLButtonElement>('[data-flow-key="step:w1"]');
+  if (!wait) throw new Error('Missing wait');
+  act(() => wait.focus());
+  fireEvent.keyDown(wait, { key: 'z', ctrlKey: true });
+  fireEvent.keyDown(wait, { key: 'z', ctrlKey: true, shiftKey: true });
+  expect(fixture.actions.undoDraft).toHaveBeenCalledOnce();
+  expect(fixture.actions.redoDraft).toHaveBeenCalledOnce();
+  expect(getWorkspaceMenu('automation-editor')?.commands).toContain('edit.duplicate');
+  act(() => { runWorkspaceMenuCommand('automation-editor', 'edit.duplicate'); });
+  expect(fixture.actions.duplicateStep).toHaveBeenCalledWith('w1');
+});
 
 async function choose(label: string | RegExp, option: string | RegExp) {
   fireEvent.click(screen.getByRole('combobox', { name: label }));

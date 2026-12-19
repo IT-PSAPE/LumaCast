@@ -152,6 +152,25 @@ describe('automation provider persistence', () => {
 });
 
 describe('automation provider runtime', () => {
+  it('protects running automations from edits and deletion from other panels', async () => {
+    const { result } = renderHook(useControls, { wrapper });
+    let pending!: Promise<void>;
+    act(() => { pending = result.current.actions.runAutomation('show'); });
+    await act(async () => {
+      await expect(result.current.actions.updateAutomationFields('show', { name: 'Changed' })).rejects.toThrow('Stop the automation');
+      await expect(result.current.actions.setAutomationSteps('show', [])).rejects.toThrow('Stop the automation');
+      await expect(result.current.actions.deleteAutomation('show')).rejects.toThrow('Stop the automation');
+    });
+    expect(backend.updateAutomation).not.toHaveBeenCalled();
+    expect(backend.deleteAutomation).not.toHaveBeenCalled();
+    await act(async () => {
+      result.current.actions.stopAutomation('show', 'cancel');
+      await pending;
+      await result.current.actions.updateAutomationFields('show', { name: 'Changed' });
+    });
+    expect(backend.updateAutomation).toHaveBeenCalledWith({ id: 'show', name: 'Changed' });
+  });
+
   it('executes cues, exposes run progress, and reverts a pending run', async () => {
     const { result } = renderHook(useControls, { wrapper });
     await result.current.actions.runCue('missing');
